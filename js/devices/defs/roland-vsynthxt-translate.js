@@ -12,13 +12,12 @@
 
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { COMMON_MODEL, unit, emptyReport } from '../../core/mainlib/common.js';
+import { optionFeatures, featureIds, placeFeature, placeFeatureReported, featureChoice } from './translate-helpers.js';
 
 const FAMILY = 'roland-vsynth';
-const WAVES = ['saw', 'square', 'triangle', 'sine', 'ramp', 'juno', 'hq-saw', 'hq-square', 'noise', 'la-saw', 'la-square', 'supersaw', 'feedback', 'xmod'];
-// shared model wave -> analog waveform (index), with the ones that are only close
-const FROM_WAVE = { saw: 0, square: 1, triangle: 2, sine: 3, ramp: 4, juno: 5, noise: 8, supersaw: 11, feedback: 12, xmod: 13, 'hq-saw': 6, 'hq-square': 7, 'la-saw': 9, 'la-square': 10 };
-const NEAR_WAVE = { 'triangle-mod': 2, pulse: 1 };
-const LFO_WAVES = ['sine', 'triangle', 'saw', 'square', 'random', 'trapezoid', 'sample-hold', 'chaos'];
+// Analog waves, LFO waves and the TVF's filter types by the Head Library alias table
+// (core/mainlib/aliases.js), from the patch's own lists (OSC Analog Waveform, LFO Waveform; the COSM TVF
+// Filter Type list below, LP24 ... PEAK12).
 const FILTERS = ['LP24', 'BP24', 'HP24', 'NOTCH24', 'PEAK24', 'LP12', 'BP12', 'HP12', 'NOTCH12', 'PEAK12'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
 const u127 = (x) => clamp((x ?? 0) * 127, 0, 127);
@@ -46,6 +45,11 @@ export function vsTranslator(M) {
     const i = M.FX.slice(a, z).findIndex((f) => f[0] === name);
     return i;
   };
+  const DEV = M.model || 'roland-vsynth-xt';
+  const waveParam = () => P('t0', 'OSC 1 Analog Wavefrom');
+  const WAVES = featureIds('osc-wave', waveParam().options, DEV);
+  const LFO_WAVES = featureIds('lfo-wave', P('l0', 'LFO 1 Waveform').options, DEV);
+  const FILTER_IDS = featureIds('filter-type', FILTERS.map((l, i) => [i, l]), DEV);
   /** The slot n of effect parameter `label` for type t of block kind. */
   const fxParam = (kind, t, label) => {
     for (let n = 1; n <= 32; n++) {
@@ -79,7 +83,7 @@ export function vsTranslator(M) {
       const fv = (label) => { const s = fxParam('cosm', cosmType, label); return s ? readParam(d, P(ca, `COSM Parameter ${s.n}`)) : undefined; };
       const ft = FILTERS[fv('Filter Type')] || 'LP24';
       filter = {
-        type: ft.startsWith('LP') ? 'lpf' : ft.startsWith('HP') ? 'hpf' : ft.startsWith('BP') ? 'bpf' : ft.startsWith('NOTCH') ? 'notch' : 'peak',
+        type: FILTER_IDS[FILTERS.indexOf(ft)] || 'lpf',
         slope: ft.endsWith('24') ? 24 : 12, cutoff: unit(Math.min(127, fv('Cutoff') ?? 127)), resonance: unit(fv('Q') ?? 0),
         keyTrack: (fv('Cutoff Keyfollow') ?? 0) / 20, lfo1: (fv('Cutoff LFO Depth') ?? 0) / 63, envDepth: (fv('Cutoff Env Depth') ?? 0) / 63, env: env(9),
       };
@@ -115,6 +119,7 @@ export function vsTranslator(M) {
   function patchFromCommon(c, base) {
     const d = Uint8Array.from(base || M.defaults());
     const r = emptyReport();
+    const choices = [];
     const set = (block, name, v, what = name) => {
       if (v === undefined || v === null || Number.isNaN(v)) return;
       writeParam(d, P(block, name), v);
@@ -145,15 +150,11 @@ export function vsTranslator(M) {
       const n = i + 1;
       const pre = `OSC ${n}`;
       set(t, `${pre} Switch`, o.on === false ? 0 : 1, null);
-      let w = FROM_WAVE[o.wave];
-      if (w === undefined && NEAR_WAVE[o.wave] !== undefined) { w = NEAR_WAVE[o.wave]; r.approximated.push(`${pre} wave ${o.wave} → ${WAVES[w].toUpperCase()}`); }
-      if (w === undefined) {
-        w = 0;
-        r.approximated.push(`${pre} wave ${o.wave || '?'} → SAW${/^(rom|sample):/.test(o.wave || '') ? ' (sample waves are not moved yet)' : ''}`);
-      } else if (w > P(t, `${pre} Analog Wavefrom`).max) {
-        r.approximated.push(`${pre} wave ${WAVES[w].toUpperCase()} → SAW (not on this engine)`);
-        w = 0;
-      } else r.mapped.push(`${pre} waveform`);
+      // the waves this engine has (a table set with fewer analog waves stops earlier)
+      const wp = P(t, `${pre} Analog Wavefrom`);
+      const feats = optionFeatures('osc-wave', wp.options.filter(([x]) => x <= wp.max), DEV);
+      const w = o.wave ? placeFeatureReported(r, choices, `${pre} wave`, 'osc-wave', o.wave, feats, 'saw', { param: wp.key }) : 0;
+      if (/^(rom|sample):/.test(o.wave || '')) r.approximated.push(`${pre}: sample waves are not moved yet`);
       set(t, `${pre} Type`, 0, null);
       set(t, `${pre} Analog Wavefrom`, w, null);
       if (o.coarse !== undefined) {
@@ -206,10 +207,18 @@ export function vsTranslator(M) {
       const tvf = fxTypeIndex('cosm', 'TVF Mode0');
       set(ca, 'COSM Switch', 1, null);
       set(ca, 'COSM Type', tvf, null);
-      const sp = (label, val) => { const s = fxParam('cosm', tvf, label); if (s && val !== undefined) writeParam(d, P(ca, `COSM Parameter ${s.n}`), clamp(val, s.min, s.max)); };
-      const kind = { lpf: 'LP', hpf: 'HP', bpf: 'BP', notch: 'NOTCH', peak: 'PEAK' }[f.type] || 'LP';
-      if (!{ lpf: 1, hpf: 1, bpf: 1, notch: 1, peak: 1 }[f.type]) r.approximated.push(`Filter ${f.type} → LPF`);
-      sp('Filter Type', FILTERS.indexOf(`${kind}${(f.slope ?? 24) >= 18 ? 24 : 12}`));
+      const sp = (label, val) => { const s = fxParam('cosm', tvf, label); if (s && val !== undefined) writeParam(d, P(ca, `COSM Parameter ${s.n}`), clamp(val, s.min, s.max)); return s; };
+      // the type at the slope asked for (24 or 12 dB); a type the TVF lacks: its nearest, as an open choice
+      const slope = (f.slope ?? 24) >= 18 ? 24 : 12;
+      const feats = optionFeatures('filter-type', FILTERS.map((x, i) => [i, x]), DEV).filter((x) => x.label.endsWith(String(slope)));
+      const pl = placeFeature('filter-type', f.type || 'lpf', feats, 'lpf');
+      const s = sp('Filter Type', pl.value);
+      if (!pl.exact && s) {
+        const slot = P(ca, `COSM Parameter ${s.n}`);
+        const ch = featureChoice('Filter type', 'filter-type', f.type, FILTERS.map((x, i) => [i, x]), pl.value, { apply: (x, v, init) => writeParam(x, slot, v === null ? readParam(init, slot) : v) });
+        r.approximated.push(`Filter type ${ch.wanted} → ${FILTERS[pl.value]}`);
+        choices.push(ch);
+      }
       sp('Cutoff', clamp((f.cutoff ?? 1) * 126, 0, 126));
       sp('Q', u127(f.resonance));
       sp('Cutoff Keyfollow', clamp((f.keyTrack ?? 0) * 20, -20, 20));
@@ -238,14 +247,21 @@ export function vsTranslator(M) {
     // LFO: the shared LFO 1 drives every LFO of the zone (OSC 1, OSC 2, COSM 1, COSM 2, TVA)
     const [l1, l2] = c.lfo || [];
     if (l1) {
-      const wi = LFO_WAVES.indexOf(l1.wave);
+      const lp = P(l, 'LFO 1 Waveform');
+      const wi = l1.wave ? placeFeature('lfo-wave', l1.wave, optionFeatures('lfo-wave', lp.options, DEV), 'triangle') : { value: 1, exact: true };
+      if (!wi.exact) {
+        const ch = featureChoice('LFO 1 wave', 'lfo-wave', l1.wave, lp.options, wi.value, {
+          apply: (x, v, init) => { for (let n = 1; n <= 5; n++) { const q = P(l, `LFO ${n} Waveform`); writeParam(x, q, v === null ? readParam(init, q) : v); } },
+        });
+        r.approximated.push(`LFO 1 wave ${ch.wanted} → ${lp.options.find(([x]) => x === wi.value)?.[1]} (the five LFOs of zone 1)`);
+        choices.push(ch);
+      }
       for (let n = 1; n <= 5; n++) {
-        set(l, `LFO ${n} Waveform`, wi < 0 ? 1 : wi, null);
+        set(l, `LFO ${n} Waveform`, wi.value, null);
         set(l, `LFO ${n} Rate`, u127(l1.rate), null);
         if (l1.fade !== undefined) set(l, `LFO ${n} Fade Time`, u127(l1.fade), null);
       }
       r.mapped.push('LFO 1 (to the five LFOs of zone 1)');
-      if (wi < 0) r.approximated.push(`LFO wave ${l1.wave} → TRI`);
       r.approximated.push('LFO rate on the V-Synth scale (0-127)');
     }
     if (l2 && !(c.pitch?.lfo2 || c.filter?.lfo2 || c.amp?.lfo2)) { /* an unused LFO 2 is no loss */ }
@@ -287,7 +303,7 @@ export function vsTranslator(M) {
     if (c.tone && (c.tone.bass || c.tone.treble)) r.dropped.push('Tone control (bass/treble)');
     if (c.velocity?.depths && Object.values(c.velocity.depths).some((x) => Math.abs(x) > 0.01)) r.dropped.push('Velocity depth matrix');
     if (c.controller?.depths && Object.values(c.controller.depths).some((x) => Math.abs(x) > 0.01)) r.dropped.push('Controller depth matrix (the V-Synth matrix has 8 sources with 2 destinations; set them on the Patch page)');
-    return { data: d, report: r };
+    return { data: d, report: r, choices };
   }
 
   return { patchToCommon, patchFromCommon };

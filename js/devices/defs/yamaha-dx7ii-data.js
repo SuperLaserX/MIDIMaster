@@ -2,7 +2,7 @@
 // the additional data of 32 voices (AMEM) packing. Everything here was read from the DX7II v1.9
 // firmware's MIDI and edit code (listings re/dx/dx7ii_lower.lst and re/dx/dx7ii_upper.lst, made by
 // tools/yamaha/hd6303_dis.py; "L" = lower bank, "U" = upper bank, both seen at 8000-FFFF). See
-// docs/devices/yamaha-dx7ii.md. Not yet checked on a DX7II.
+// docs/devices/yamaha-dx7ii.md. Checked in an emulator of the v1.9 OS (tools/yamaha/check_editor.mjs dx7ii), not on a DX7II.
 //
 //   F0 43 0n 06 08 60 <32 x 35> cs F7          AMEM: 26 + 9 bytes a voice (RAM 4000h / 4680h, receiver L AF38,
 //                                              sender L B609; pack U DCC0/DD40, unpack U E01A/E0D6)
@@ -67,6 +67,15 @@ export function unpackAmem(p) {
   return a;
 }
 /**
+ * A voice the DX7II selects from its memory (VMEM + AMEM): its DX7 Ams (VCED operator byte 14, 0-3) is made from the
+ * 0-7 Ams of the additional data, held to 3 (U E01A -> E0CF), not taken from the VMEM. d: VCED + operator switches +
+ * ACED (the editor's voice).
+ */
+export function amsFromAced(d) {
+  for (let k = 0; k < 6; k++) d[k * 21 + 14] = Math.min(3, d[156 + 6 + k]); // OP6 first
+  return d;
+}
+/**
  * The additional data the DX7II makes for a voice that came without it (a 32-voice bulk with no AMEM
  * before it, L ACD0 -> BD88): INIT VOICE's additional data, with each operator's Ams from the voice's own
  * (0-3, VMEM byte 13 of the operator).
@@ -109,7 +118,8 @@ function sysParams() {
   P(12, 'MIDI out voice bank', 'MIDI', { options: opts([V.FC85, V.FC8B]), help: 'MIDI out Voice >1-32 >33-64: the 32 voices a bulk sends, and a dump request answers.' });
   P(20, 'Master tuning', 'Tuning', { format: (v) => `${v >= 64 ? '+' : '-'}${Math.abs(v - 64)}`, help: '>Master tuning: 64 = centre.' });
   ['Voice & Perf.', 'Fractional SC.', 'Micro tuning'].forEach((t, i) => P(16 + i, `Bank ${t}`, 'Cartridge', { format: (v) => String(v + 1), help: `Cartridge >Bank for ${t} (1-16, as the cartridge's size allows).` }));
-  P(19, 'Byte 19', 'Cartridge', { input: 'number', help: 'A value (0-3, initially 3) that no page shows; kept as it is and sent only with the whole setup.' });
+  // read only by the power-on check against the maxima (U E1B9 -> DFFB) and the setup's dump (checked in the emulator)
+  P(19, 'Byte 19 (not used)', 'Cartridge', { input: 'number', readOnly: true, help: 'A value (0-3, initially 3) that no page shows and the DX7II does not use; kept as it is and sent only with the whole setup.' });
   for (let i = 0; i < 64; i++) P(21 + i, `Memory ${i + 1}`, 'Program change table', { input: 'number', format: (v) => String(v + 1), help: 'Program sw:[ ] change trns #: the program number (1-128) sent for this memory when PC trns mode is programmable.' });
   return ps;
 }
@@ -118,9 +128,12 @@ export const isSys = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.h
 export function systemObject(variant, ch) {
   const params = variant.sysParams ? variant.sysParams({ chOpts, opts, OFFON }) : sysParams(); // the DX7s: its own pages
   const init = () => Uint8Array.from(variant.sysInit || FW.SYS_INIT.items);
+  // Bytes 0-18 as 19h 40h-52h. Master tuning (20) goes with the whole setup: the DX7II's receiver of 04h 40h (L A8ED, the
+  // same in v1.3-v1.9) stores RAM 549Fh instead of the value (-64 as a rule; checked in the emulator), although its
+  // own panel sends that message (L B268).
   const sendOne = (o, d, c) => {
     if (o <= 18) return paramChange(c, 6, sysNum(o), d[o]);
-    if (o === 20) return paramChange(c, 1, 64, d[20]);
+    if (o === 20 && variant.masterTuneParam) return paramChange(c, 1, 64, d[20]);
     return null;
   };
   return {
@@ -129,7 +142,7 @@ export function systemObject(variant, ch) {
     request: (ctx) => dumpRequestHeader(ch(ctx), SYS),
     match: isSys,
     decode: (raw) => Uint8Array.from(parseBulk(raw).body),
-    note: `The ${variant.name}'s MIDI and cartridge settings (MIDI and Cartridge pages). Most changes are sent on their own as you make them; a change in the program change table or in Byte 19 sends the whole setup.`,
+    note: `The ${variant.name}'s MIDI and cartridge settings (MIDI and Cartridge pages). Most changes are sent on their own as you make them; a change of the master tuning, the program change table or byte 19 sends the whole setup.`,
     sendParam: (p, _v, d, ctx) => {
       const c = ch(ctx);
       if (p.pair) return [sendOne(p.offset, d, c), sendOne(p.offset + 1, d, c)];
@@ -151,6 +164,11 @@ export function systemObject(variant, ch) {
     actions: [
       { label: 'Init', title: `The ${variant.name}'s initial system setup (not sent until you press Send)`, run: (api) => api.setData(init()) },
       { label: 'Memory protect off', title: 'Turn internal and cartridge memory protect off: needed before sending a bank or using Store', run: (api) => { api.send(paramChange(ch(api.ctx), 6, sysNum(0x13), 0)); api.toast('Memory protect INT and CRT off', 'good', 2000); } },
+      // the PAN button (19h 54h: RAM 536Eh bit 6, L AA09; the unit sends it when the button is pressed, U 88EA)
+      ...(variant.panButton === false ? [] : [['PAN on', 1], ['PAN off', 0]].map(([label, v]) => ({
+        label, title: `Turn the ${variant.name}'s PAN button ${v ? 'on (lit: the performance\'s PAN settings move the sound between the two outputs)' : 'off (both outputs the same)'}`,
+        run: (api) => { api.send(paramChange(ch(api.ctx), 6, sysNum(0x14), v)); api.toast(`PAN ${v ? 'on' : 'off'}`, 'good', 2000); },
+      }))),
     ],
   };
 }
@@ -187,6 +205,37 @@ export function equalTemperament() {
   for (let n = 0; n < 128 && d[2 * n]; n++) { d[2 * n] = d[2 * n + 24]; d[2 * n + 1] = d[2 * n + 25]; }
   return d;
 }
+/**
+ * Preset micro tuning table n (0-10: Equal temperament .. 1/8 Tone) as the unit makes it in its edit buffer when a
+ * performance selects it (L 9B64), at key 0-11 (C .. B; only presets 2-5 use it). Presets 1-9: one octave of table
+ * 85BC repeated, 8 steps of the high byte an octave (L 9858); presets 2-5 at another key: each value plus the key's
+ * offset (table 85CE, L 9BE0), moved up by the key (L 9C0B), the keys below filled an octave down (L 9C3A).
+ * Presets 10-11: steps of 1/24 or 1/48 octave from a start value, in the two 7-bit bytes (L A0FD, A126). Then (all
+ * but 10-11) each bottom key whose high byte is not 0 takes the key an octave up (L 9C4E). Checked against the
+ * DX7II v1.9 OS in an emulator for every table and key (tools/yamaha/check_editor.mjs dx7ii).
+ */
+export function mtPreset(n, key = 0) {
+  const d = new Uint8Array(MT_SIZE);
+  if (n === 9 || n === 10) {
+    const step = n === 9 ? { 0x2a: 0x2b, 0x55: 0xab, 0x00: 0x2a } : { 0x2a: 0x16, 0x40: 0x15, 0x55: 0x15, 0x6a: 0x96, 0x00: 0x15, 0x15: 0x15 };
+    let v = n === 9 ? 0x172a : 0x1f2a; // high byte << 8 | low byte
+    for (let k = 0; k < 128; k++) { d[2 * k] = v >> 8; d[2 * k + 1] = v & 0xff; v = (v + step[v & 0xff]) & 0xffff; }
+    return d;
+  }
+  const base = FW.MICRO_PRESETS.items[n];
+  let e = Array.from({ length: 128 }, (_, k) => { const v = base[k % 12] & 0x3fff; return [((v >> 7) + 8 * Math.floor(k / 12)) & 0x7f, v & 0x7f]; });
+  if (key && n >= 1 && n <= 4) {
+    const off = FW.MICRO_KEYS.items[n - 1][key];
+    const v = e.map(([hi, lo]) => ((((hi << 7) | lo) & 0x3fff) + off) & 0xffff);
+    const s = Array.from(v);
+    for (let k = 127; k >= 0; k--) if (k + key < 128) s[k + key] = v[k];
+    for (let k = key - 1; k >= 0; k--) s[k] = (s[k + 12] - 0x400) & 0xffff;
+    e = s.map((x) => [(x >> 7) & 0x7f, x & 0x7f]);
+  }
+  for (let k = 0; k < 128 && e[k][0]; k++) e[k] = e[k + 12];
+  e.forEach(([hi, lo], k) => { d[2 * k] = hi; d[2 * k + 1] = lo; });
+  return d;
+}
 const mtParam = (ch, n, d) => [0xf0, YAMAHA, 0x10 | (ch & 15), 0x18, 0x7e, n, d[2 * n] & 0x7f, d[2 * n + 1] & 0x7f, 0xf7];
 function mtParams() {
   return Array.from({ length: 128 }, (_, n) => {
@@ -202,15 +251,21 @@ function mtParams() {
 }
 const mtHeader = (raw) => { const b = parseBulk(raw); return b?.ok && b.body?.length === MT_SIZE && /^LM {2}MCRY[EMC]/.test(b.header) ? b.header : null; };
 
+/**
+ * The micro tuning edit buffer. variant.mtPresets {make(n, key), names, keys} replaces the DX7II's preset tables with
+ * a model's own (the TX802's, from its data ROM); variant.userTable names its two internal tables.
+ */
 export function microTuningObject(variant, ch) {
   const isMt = (raw) => mtHeader(raw) === MCRYE;
+  const presets = variant.mtPresets || { make: mtPreset, names: FW.MICRO_NAMES.items.slice(0, 11), keys: NOTES };
+  const userTable = variant.userTable || 'user table';
   return {
     key: 'microtuning', page: 'Micro tuning', icon: '♯', label: 'Micro tuning', size: MT_SIZE,
     init: equalTemperament, params: mtParams(), cols: 4,
     request: (ctx) => dumpRequestHeader(ch(ctx), MCRYE),
     match: isMt,
     decode: (raw) => Uint8Array.from(parseBulk(raw).body),
-    note: `The micro tuning being edited: each key's pitch (in steps of 1/1024 octave), shown as the ${variant.name} shows it: the nearest note and the distance from it. A performance plays it when its micro tuning table is set to the edit buffer; Send as user table stores it in internal table 1 or 2 (memory protect off).`,
+    note: `The micro tuning being edited: each key's pitch (in steps of 1/1024 octave), shown as the ${variant.name} shows it: the nearest note and the distance from it. A performance plays it when its micro tuning table is set to the edit buffer; Send as ${userTable} stores it in internal table 1 or 2 (memory protect off).`,
     sendParam: (p, _v, d, ctx) => mtParam(ch(ctx), p.offset / 2, d),
     sendAll: { label: 'Send', title: 'Send the micro tuning to the unit\'s edit buffer', build: (d, ctx) => bulkHeader(ch(ctx), MCRYE, d) },
     toSyx: (d, ctx) => bulkHeader(ch(ctx), MCRYE, d),
@@ -225,18 +280,27 @@ export function microTuningObject(variant, ch) {
       return null;
     },
     actions: [
-      { label: 'Equal temperament', title: 'Preset 1, Equal temperament, as the unit lays it out (not sent until you press Send)', run: (api) => api.setData(equalTemperament()) },
+      {
+        label: 'Preset', title: `One of the ${variant.name}'s preset tables, as it lays it out (not sent until you press Send)`,
+        run: async (api) => {
+          const r = await api.form('Preset micro tuning', [
+            { key: 'table', label: 'Table', type: 'select', value: '0', options: presets.names.map((t, i) => [String(i), `${i + 1} ${t}`]) },
+            { key: 'key', label: 'Key (tables 2-5)', type: 'select', value: '0', options: presets.keys.map((t, i) => [String(i), t]) },
+          ]);
+          if (r) api.setData(presets.make(Number(r.table), Number(r.key)));
+        },
+      },
       ...[0, 1].map((t) => ({
-        label: `Get user table ${t + 1}`, title: `Read internal micro tuning table ${t + 1} from the unit`,
+        label: `Get ${userTable} ${t + 1}`, title: `Read internal micro tuning table ${t + 1} from the unit`,
         run: async (api) => {
           const raw = await api.request(dumpRequestHeader(ch(api.ctx), mcrym(t)), (r) => mtHeader(r) === mcrym(t), (r) => r);
           api.setData(Uint8Array.from(parseBulk(raw).body));
         },
       })),
       ...[0, 1].map((t) => ({
-        label: `Send as user table ${t + 1}`, title: `Store the edited tuning in internal table ${t + 1} (memory protect INT must be off)`,
+        label: `Send as ${userTable} ${t + 1}`, title: `Store the edited tuning in internal table ${t + 1} (memory protect INT must be off)`,
         run: async (api) => {
-          if (!(await api.confirm('Store micro tuning', `Replace internal micro tuning table ${t + 1} (Programmed tune) of the ${variant.name}?`, 'Send', true))) return;
+          if (!(await api.confirm('Store micro tuning', `Replace internal micro tuning table ${t + 1} of the ${variant.name}?`, 'Send', true))) return;
           api.send(bulkHeader(ch(api.ctx), mcrym(t), api.data));
         },
       })),
@@ -326,7 +390,9 @@ export function fractionalObject(variant, ch) {
     match: isFks,
     decode: (raw) => parseFks(raw).body,
     note: `The fractional scaling of the voice being edited. For each operator, an offset and an output level for each of 40 key groups, used instead of the keyboard level scaling when the operator's Scaling mode (additional voice data) is fractional; the ${variant.name} ignores a change for an operator in normal mode.`,
-    sendParam: (p, _v, d, ctx) => fksParam(ch(ctx), p.fks[0], p.fks[1], d[p.offset]),
+    // The DX7II stores a change into the operator its Outlvl page has selected (RAM 536Fh, L B092 -> 930F) and only
+    // then selects the message's operator: the operator select (voice parameter 156, L A9AE) goes first.
+    sendParam: (p, _v, d, ctx) => (variant.fksOpSelect ? [paramChange(ch(ctx), 0, 156, p.fks[0]), fksParam(ch(ctx), p.fks[0], p.fks[1], d[p.offset])] : fksParam(ch(ctx), p.fks[0], p.fks[1], d[p.offset])),
     sendAll: { label: 'Send', title: 'Send the fractional scaling to the unit', build: (d, ctx) => fksBulk(ch(ctx), FKSYE, d) },
     toSyx: (d, ctx) => fksBulk(ch(ctx), FKSYE, d),
     fromSyx: (msgs) => { const m = msgs.find((x) => parseFks(x)); return m ? parseFks(m).body : null; },

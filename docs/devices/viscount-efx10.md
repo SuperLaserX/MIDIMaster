@@ -18,7 +18,8 @@ The listing was made with
 `python -I re/fx/tools/rdis8051.py fw/efx10_lo.bin efx10.lst 1b@116f 10@5528 10@5e08 f@5e47 e@5ee9 10@61ae f@662f b@67c2 e@6ad3 c@d8e9 1d@6ebd 2d@75b5 17@7cfc c@81c7 16@8911 c@8edb 10@9403 12@9771 1f@9f21 14@a88c 2f@b1d0 1a@c003 16@c7b2 16@cca9 24@d339 a@dc8f a@e3b1`
 (in `re/fx/viscount-efx10/`; the sizes are the page counts of the ROM records).
 
-**Not checked on hardware** (no EFX-10 is connected); the tests use the definition's simulator.
+**Validated in an emulator of its OS, not on hardware** (no EFX-10 is connected): the editor's messages and
+listeners were run against the v1.02 firmware's own receiver, parser, sender and front panel (see "Emulator check").
 
 ## Hardware as the firmware uses it
 
@@ -137,8 +138,9 @@ BULK DUMP / BULK LOAD.
 
 `F0 31 1n 02 ...` (Viscount, 1n = 10h + channel, model 02); the receiver (serial interrupt 1C3E) takes 1n
 for its channel or any with OMNI ON, and only with MIDI EDIT EXC. ON or while MIDI BULK LOAD shows WAITING
-(1CB1). In BULK LOAD the first message turns the display to DATA RECEIVING (0A0D), the end message to DATA
-RECEIVED and recalls the program again (0A21).
+(1CB1). In BULK LOAD the first message turns the display to DATA RECEIVING (0A0D); the end message would turn it
+to DATA RECEIVED and recall the program again (0A21), but the gate refuses everything while DATA RECEIVING shows,
+so without MIDI EDIT EXC. ON only one message gets in (see "Found by running the unit").
 
 | Message | Meaning |
 |---|---|
@@ -167,7 +169,7 @@ LEVEL) and MODULATION PRE DELAY (`1B 00 18` stores into 43, the MODE byte); the 
 two live (write the preset instead). A message whose value the parser cannot use for the algorithm shown
 is ignored or misread, so the editor's algorithm must match the program on the unit.
 
-Universal identity request `F0 7E 0F 06 01 F7` (only device number 0F, 1D2C) is answered with
+Universal identity request `F0 7E 0F 06 01 F7` (only device number 0F, 1D2C, and only with MIDI EDIT EXC. ON) is answered with
 `F0 7E 0F 06 02 31 00 1C 12 00 00 00 00 00 F7` (0B7A; also sent once at power-up, 05C2). Program change
 recalls through the map (on the channel, or any with OMNI). MIDI CTRL 1 / 2: controller changes (or pitch
 bend) move the parameter each preset assigns, within RANGE MIN / MAX.
@@ -180,19 +182,87 @@ bend) move the parameter each preset assigns, within RANGE MIN / MAX.
   for the "Program on the unit" chosen above the page (the unit takes it with MIDI EDIT EXC. ON while it shows
   that program, and the program must use the same algorithm). Get from device reads that program: a ROM
   preset from the firmware, a user preset by waiting for its MIDI BULK DUMP. "Write and recall" sends the
-  preset into that user preset and recalls it. Slots: user 028-128 (Edit waits for MIDI BULK DUMP of that preset, Read names
+  preset into that user preset and recalls it (a program change to the program before, then to it: the unit ignores a
+  program change to the program it shows). Slots: user 028-128 (Edit waits for MIDI BULK DUMP of that preset, Read names
   for SYSTEM To No.128, Store sends the block and the end message) and ROM 001-027 (from the firmware).
   Play sends program change preset - 1 (the map as the first power-up sets it).
-- **Algorithms** gallery: the 27 algorithms with the blocks their pages edit, in page order.
-- **Settings**: the MIDI menu settings and the program map (blocks F0-F2); Send to the EFX-10 after
-  putting it on MIDI BULK LOAD or with MIDI EDIT EXC. ON.
+- **Algorithms** gallery: the 27 algorithms with the blocks their pages edit, in page order, two blocks to a
+  row (longer chains wrap: KEYBOARD MULTI 1 has 5 blocks, GUITAR MULTI 7), so every tile keeps one text size.
+- **Settings**: the MIDI menu settings and the program map (blocks F0-F2); Send to the EFX-10 with
+  MIDI EDIT EXC. ON.
 - Branch Library: "Record a dump" or the complete dump (SYSTEM To No.128) records the blocks; a dump becomes
   its presets and one settings item.
 - Head Library translator: reverb (REV TIME / TIME, REV DELAY / PRE DELAY, its level or EFFECT LEVEL),
   delay (the first delay time, feedback, level), chorus / flanger / phaser (RATE, DEPTH, LEVEL) and the pitch
   shifter and rotary as `effects`; exact bytes in `extra`.
 
+## Found by running the unit
+
+- **Crystal 20 MHz**: timer 2 makes 31250 baud from RCAP2 FFECh, so a machine cycle is 0.6 us; timer 0 (3CB0h) is
+  the 30 ms main-loop tick.
+- **Front panel** (board model `tools/viscount/efx10_emu.mjs`): eight keys in a parallel-in shift register (P1.2
+  load, P1.3 data, P1.1 clock, 0B00), the jump table 0C9A in key order: 1 leaves a mode (PLAY), 2 EDIT, 3 switches
+  the data wheel between choosing the page and changing the value (and on MIDI BULK DUMP between To and FROM), 4
+  WRITE (store; starts MIDI BULK DUMP on its page), 5 MIDI (the menu), 8 the next program. The data wheel is on INT0
+  (P3.2, falling edge) with its direction on P3.3 (0B88). Key LEDs are the latch E000 (IRAM 2Bh).
+- **The SysEx gate (1CB1)**: the unit takes a SysEx message (also the identity request) only with MIDI EDIT EXC. ON
+  or while 42h is 0Ah (MIDI BULK LOAD, WAITING). The first message on BULK LOAD turns the display to DATA RECEIVING
+  (42h = 0Ch, 0A1B), which the gate does not accept: with MIDI EDIT EXC. OFF a BULK LOAD takes exactly one message,
+  its end message never arrives and the display stays on DATA RECEIVING. So the editor asks for MIDI EDIT EXC. ON.
+  The identity request is answered only then too (the unit also sends the identity once at power-up, 05C2).
+- **After a program change** the recall sets the DSP up for up to about 0.5 s (worst case over all 27 algorithms,
+  measured in the emulator); that code uses IRAM 54h, the byte the block receiver keeps its running checksum in
+  (1DB6 / 1DD3), so a preset block arriving then fails its checksum (** DATA ERROR **, 42h = FFh, 1E1C). The editor
+  leaves 1 s after a program change (def.gapAfter). Blocks after live edits, end messages or settings are safe.
+- **A program change to the program shown recalls nothing** (07D1 compares 38h with 30h): "Write and recall" now
+  sends the program before first, then the target, so the unit really reloads it.
+- **What the unit computes itself**: EARLY REF. (algorithm 5) keeps E.R. DELAY (bytes 21-22) + ACC. DELAY (23-24)
+  + 40 x ROOM SIZE (18) in bytes 28-29 (big-endian) whenever it sets the algorithm up: on a recall and after any
+  edit of its pages (checked on 144 combinations). No page shows it and the ROM preset holds FFFFh. The editor models
+  it (`unitDerived`, used by romPreset, the EARLY REF. pages' after() and the algorithm change). No other algorithm
+  writes a byte outside the page that was changed.
+- Byte 63 of the user presets after the first power-up: the copy (0359) never writes it, so it keeps what the RAM
+  held (the editor's factory copies keep the ROM's 55h; the byte is not used).
+- Live edits go through the parser's 256-byte ring (3C00, write pointer 3Eh, read 3Fh); each one has left the ring
+  before the next comes at the 100 ms gap, the edit buffer follows within a main-loop tick (30 ms), none is lost.
+
+## Emulator check
+
+No EFX-10 is connected, so the check is the firmware itself: the v1.02 image runs from reset in the 8031 emulator of
+the Alesis work (`tools/alesis/emu`: cpu.mjs in strict serial mode at 533 machine cycles a MIDI byte, board.mjs,
+emu.mjs) with the board model `tools/viscount/efx10_emu.mjs` (128 KB EPROM halves, P1.7 read select, the key shift
+register, the data wheel interrupt, the LCD buffer). From a blank RAM the unit makes its first power-up itself. The
+plan `tools/viscount/check_efx10.mjs` (run with `node tools/alesis/emu/check_editor.mjs [--quick] efx10`; quick plan
+in `tests/viscount-efx10-emu.test.js`, skipped without the image) drives the editor's own functions (slot fetch /
+store / recall / scanBank, object fetch / receive / sendParam / actions, libraryItems / fromSyx) and the unit's own
+panel. 16 checks, all equal (the full plan about 13 minutes):
+
+- First power-up: program map, settings and the 101 user presets equal initialSystem() / factoryUser() (byte 63
+  aside, see above); the 27 ROM presets recalled by program change equal romPreset() and the display line.
+- MIDI EDIT EXC. set ON on the panel; the identity request answered with IDENTITY only then.
+- MIDI BULK DUMP from the panel: single presets (FROM = To) heard by Edit (slot fetch) and receive(); SYSTEM To
+  No.128 (105 messages, 206-251 ms apart) heard by Read names and the Settings page; its 102 library items equal
+  the unit's RAM.
+- Store of every algorithm with every page changed (seed 1, lowest, highest): stored with the editor's checksum,
+  recalled by Play without DATA ERROR, the edit buffer equal (with what the unit computes itself).
+- Live edits: every value of every page of all 27 algorithms (106 869 MIDI EDIT EXC. messages; 1027 values the
+  parser cannot reach sent as the nearest) from the editor's sendParam, each algorithm after "Write and recall" of its ROM preset: the edit buffer equals the editor's data
+  (after() included); values the parser's 0-127 tables cannot reach are sent as the nearest the editor names; the
+  two GUITAR MULTI pages without a working message are not sent. A burst of every page of MULTI TAP DELAY, KEYBOARD
+  MULTI 1 and GUITAR MULTI at 100 ms without waiting ends equal. A message for another program is ignored.
+- Settings and the program map (Send to the EFX-10) at both ends of every list: the unit's RAM 3F00-3FDF and its
+  working copies equal; program changes through the map, only on the unit's channel with OMNI OFF (SysEx too), Play
+  of ROM and user presets with OMNI ON.
+- MIDI EDIT EXC. OFF: presets refused; BULK LOAD takes the first message only (see above).
+- The complete dump sent back as its Branch Library items (presets, then the settings item) with MIDI EDIT EXC. ON
+  at the client's pace: a second dump equals the first byte for byte.
+
+Fixed from the check: def.gapAfter (1 s after a program change), Write and recall (the program before first),
+EARLY REF. bytes 28-29 (unitDerived), the simulator (gate, one BULK LOAD message, program change to the program
+shown), and the texts that offered MIDI BULK LOAD as a way to send (MIDI EDIT EXC. ON is needed; the identity needs
+it too).
+
 ## Open
 
-- A hardware check: the block format and pacing, MIDI EDIT EXC. with each algorithm, the identity reply.
+- A hardware check (the emulator covers the firmware, not the DSP or a real MIDI interface).
 - What "xx" (the byte after 03) means to a Viscount controller: the EFX-10 does not read it.

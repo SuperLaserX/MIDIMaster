@@ -15,7 +15,12 @@
 //   03              store the current program into its user number (B9F7)
 //   40h current, 41h all user programs, 7Fh both (B865); 42h n is read but not answered (as on the Wedge).
 // Each program is checked against the Edit A / B maxima of its configuration (BA1A): a value above them
-// refuses the message. Identity reply (B7A5): F0 7E dd 06 02 00 00 0E 00 00 12 00 01 00 02 00 F7.
+// refuses the message. Identity reply (B7A5): F0 7E dd 06 02 00 00 0E 00 00 12 00 01 00 02 00 F7, but only to a
+// request with one byte more before F7 (F0 7E dd 06 01 xx F7); the standard request gets nothing.
+// The receive ring is 24 bytes of internal RAM (52h-69h) and each user program takes two EEPROM writes (about 5 ms
+// each): an 01 message (all 100 user programs) at MIDI speed overflows the ring and the rest is lost, so a dump
+// sent back goes as 100 single programs (02 n, def.rewriteOnSend). The unit echoes what it receives (soft thru).
+// Checked against the C4C v1.02 firmware run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
 import { ALGORITHMS, FORMATS, PRESETS, USER_BASE, PRESET_AB, USER_FACTORY, FIRMWARE } from './alesis-microverb4-fw.js';
 import { wedgeTranslator } from './alesis-wedge-translate.js';
@@ -98,7 +103,8 @@ function simulate() {
   return {
     state: st,
     handle(d) {
-      if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0, 0, 0x0e, 0, 0, 0x12, 0, 0x01, 0, 0x02, 0, 0xf7]];
+      // identity: answered only with one byte more before F7, as the C4C v1.02 does
+      if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return d.length === 7 ? [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0, 0, 0x0e, 0, 0, 0x12, 0, 0x01, 0, 0x02, 0, 0xf7]] : [];
       if (!isMicroverb4(d) || d[5] !== st.channel) return isMicroverb4(d) ? [] : null;
       const k = op(d);
       const c = { channel: st.channel };
@@ -189,7 +195,7 @@ function fromCommon(c, base) {
 
 // ------------------------------------------------------------------ definition
 export default {
-  coverage: 'Edits the user programs and the current program: Edit A, Edit B and the program they build on, each knob value shown as the display shows it, with the setting it changes. Names and configurations of the presets and factory programs are built in. Not checked on hardware.',
+  coverage: 'Edits the user programs and the current program: Edit A, Edit B and the program they build on, each knob value shown as the display shows it, with the setting it changes. Names and configurations of the presets and factory programs are built in. Checked against the Microverb 4\'s own software running in an emulator, not yet on a real Microverb 4.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x12 },
   minGap: 20,
   describe,
@@ -198,6 +204,11 @@ export default {
   isRequest: (raw) => isMicroverb4(raw) && (op(raw) & 0x40) !== 0,
   simulate,
   libraryItems,
+  // an 01 message (all user programs) overflows the unit's 24-byte receive ring while it writes its EEPROM (found in
+  // the emulated firmware): a dump goes back as one 02 message per user program, each a minGap apart
+  rewriteOnSend: (m) => (isMicroverb4(m) && op(m) === 1 && m.length >= 308 ? fromAll(m).map((d, n) => msg.program({ channel: m[5] }, n, d)) : null),
+  // a user program (02) or a store (03) writes two EEPROM bytes (up to 10 ms each): room for them before the next
+  gapAfter: (bytes) => (isMicroverb4(bytes) && (op(bytes) === 2 || op(bytes) === 3) ? 20 : 0),
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Current program', size: SIZE, autoLoad: true,

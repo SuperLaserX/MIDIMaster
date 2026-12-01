@@ -41,7 +41,10 @@ test('Microverb 4 against its simulator: current program, user programs, store',
     send: (out) => { for (const b of (Array.isArray(out[0]) ? out : [out])) c.send(Uint8Array.from(b)); },
     request: async (bytes, match, decode) => decode((await c.request(Uint8Array.from(bytes), { match: (_m, r) => match(r) })).raw, ctx),
   };
-  const id = await c.identity(0x7f, 400);
+  // the C4C v1.02 answers the identity request only with one byte more before F7 (found by running the firmware in
+  // an emulator, tests/alesis-emu.test.js)
+  await assert.rejects(c.identity(0x7f, 300));
+  const id = (await c.request(Uint8Array.from([0xf0, 0x7e, 0x7f, 0x06, 0x01, 0x00, 0xf7]), { match: (_m, r) => r[3] === 0x06 && r[4] === 0x02, timeout: 400 })).raw;
   assert.deepEqual([...id.slice(5, 16)], [0, 0, 0x0e, 0, 0, 0x12, 0, 0x01, 0, 0x02, 0]);
   const d = eff.decode((await c.request(Uint8Array.from(eff.request(ctx)), { match: (_m, r) => eff.match(r) })).raw);
   assert.equal(V.nameOf(d), 'Pno Hall');
@@ -73,4 +76,18 @@ test('Microverb 4: library items and the shared model', () => {
   assert.ok(/HALL|ROOM|REVERB|PLATE/.test(V.ALGORITHMS[V.baseRecord(r.data[0], r.data[1])[1]].name));
   assert.equal(V.fitProgram(Uint8Array.from(r.data)), 0);
   assert.ok(r.report.approximated[0].includes('only Edit A and Edit B'));
+});
+
+test('Microverb 4: a dump goes back as single user programs, each with room for its EEPROM writes', () => {
+  // the unit cannot take an 01 message (all user programs) at MIDI speed: its 24-byte receive ring overflows while it
+  // writes the EEPROM (found in the emulated firmware, tests/alesis-emu.test.js)
+  const progs = Array.from({ length: 100 }, (_, n) => V.userFactoryProgram(n));
+  const all = Uint8Array.from(V.msg.all({ channel: 3 }, progs));
+  const out = mv.rewriteOnSend(all, ctx);
+  assert.equal(out.length, 100);
+  out.forEach((m, n) => assert.deepEqual(Array.from(m), V.msg.program({ channel: 3 }, n, progs[n])));
+  assert.equal(mv.rewriteOnSend(Uint8Array.from(V.msg.current(ctx, progs[0])), ctx), null);
+  assert.equal(mv.gapAfter(Uint8Array.from(out[0])), 20);
+  assert.equal(mv.gapAfter(Uint8Array.from(V.msg.store(ctx))), 20);
+  assert.equal(mv.gapAfter(Uint8Array.from(V.msg.current(ctx, progs[0]))), 0);
 });

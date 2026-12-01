@@ -17,7 +17,8 @@
 //   01 n            "request one program": the v1.06 handler jumps to 0042h, where nothing answers (the unit restarts
 //                   through its illegal-opcode trap). Never sent.
 // Program change n loads program n + 1 into the sections that receive on its channel; control changes move the bands,
-// levels and bypass linked to them.
+// levels and bypass linked to them. After a whole 41h the unit restarts (about 0.5 s at its 1 MHz E clock; messages in
+// the first 0.3 s are lost): def.gapAfter waits for it (measured by running the firmware in an emulator, tools/digitech/emu).
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
@@ -259,7 +260,8 @@ function libraryItems(msgs) {
     if (m?.kind === 'all') {
       for (let i = 0; i < COUNT; i++) {
         const d = programFromDump(m.data, i);
-        items.push({ key: `p${i}`, label: `Program ${i + 1}`, name: name(d, m.model), object: 'effect', data: d, msgs: [] });
+        // each program with its own 42h message, so that it can be sent back alone (into the same program number)
+        items.push({ key: `p${i}`, label: `Program ${i + 1}`, name: name(d, m.model), object: 'effect', data: d, msgs: [Uint8Array.from(programMessage(i, d, m.ch, m.model))] });
       }
       items.push({ key: 'all', label: `${MODELS[m.model].name} memory (settings and programs)`, name: '', object: 'system', data: m.data, msgs: [Uint8Array.from(raw)] });
     } else if (m?.kind === 'program') {
@@ -349,10 +351,20 @@ const modelTarget = {
   options: () => MODELS.map((x, m) => [m, `${x.name} (model byte ${x.byte.toString(16).padStart(2, '0').toUpperCase()}h)`]),
   value: () => unit.model, set: (v) => { unit.model = Number(v); },
 };
+/** The pause after a message (def.gapAfter): after a whole memory (41h) the time it takes at MIDI speed and the restart. */
+function gapAfter(bytes) {
+  const m = parse(bytes);
+  return m?.kind === 'all' ? (bytes.length * 10000) / 31250 + 700 : 0;
+}
+const ALL_LABEL = 'Memory (settings and the 99 programs)';
 const def = {
-  coverage: 'Edits the MEQ\'s programs (the bands of the MEQ 28, MEQ 14 or MEQ 7 and the output levels, with the level page\'s texts), its 99 user programs and its settings (MIDI channels, controller links with the MIDI pages\' texts, power-up lock), and shows the 10 factory programs of each model. Band names from DigiTech\'s MIDI implementation manual. Reads and writes the unit\'s whole memory, writes single programs and loads them with a program change. Not checked on hardware.',
+  coverage: 'Edits the MEQ\'s programs (the bands of the MEQ 28, MEQ 14 or MEQ 7 and the output levels, with the level page\'s texts), its 99 user programs and its settings (MIDI channels, controller links with the MIDI pages\' texts, power-up lock), and shows the 10 factory programs of each model. Band names from DigiTech\'s MIDI implementation manual. Reads and writes the unit\'s whole memory, writes single programs and loads them with a program change. Validated in an emulator of its OS, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x10], model: 0x08 },
   minGap: 20,
+  gapAfter,
+  // the unit answers on its first channel's MIDI channel, and not at all while that channel is off or on every channel
+  requests: [{ label: ALL_LABEL, bytes: (ctx) => requestAll(chOf(ctx)), timeout: 5000 }],
+  fullDump: [{ request: ALL_LABEL, timeout: 5000, quiet: 2000, expect: 1 }],
   describe,
   recognise: (raw) => isMeq(raw),
   isOwn: isMeq,
@@ -426,7 +438,7 @@ const def = {
       actions: [
         { label: 'Send to the MEQ', title: 'Send the whole memory: these settings and the 99 programs as read; the unit restarts', run: async (api) => {
           const ok = await api.confirm('Send all memory', 'This replaces every program and setting with the copy read last (Get first); the unit restarts when it arrives.', 'Send');
-          if (ok) api.send([allMessage(api.data, chOf(api.ctx))]);
+          if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
         } },
         { label: 'First power-up contents', title: 'The memory as the unit sets it at its first power-up (the 10 factory programs, flat programs 11-99, every channel, no controllers)', run: (api) => api.setData(first()) },
       ],
@@ -442,5 +454,5 @@ const def = {
   ],
 };
 
-export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, drawColumns };
+export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, drawColumns, gapAfter };
 export default def;

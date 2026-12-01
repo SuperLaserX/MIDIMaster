@@ -17,6 +17,9 @@
 //   02                                   request: the unit answers with 00 (3320)
 //   03 p <bits 0-6> <bit 7 | bits 8-9 << 1>   parameter p 0-14 of the edit buffer (310F; limits 31C1)
 // Nothing else is sent but MIDI echo. Programs and settings use no names; v1.00 has the same MIDI code.
+// The dump comes from the EEPROM; the unit plays its working copy (RAM 44xx). A CONFIG change limits the delay time in
+// the working copy only, so the editor sends the limited delay time with it.
+// Checked against the v1.01 and v1.00 firmware run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
 import { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY, FIRMWARE } from './alesis-midiverb3-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
@@ -123,6 +126,14 @@ export function nameOf(d) {
 }
 
 const sendParam = (p) => (_v, _ctx, data) => { const d = fitted(data); return msg.param(p, p === 4 ? delayOf(d) : d[paramOffset(p)]); };
+// CONFIG (03 parameter 10): the unit limits the delay time to the new configuration (11AF) in its working copy only
+// (RAM 4444), not in the EEPROM edit buffer a dump sends (found in the emulated v1.01); so when the limit changes the
+// delay, the editor sends the limited delay time too, which writes both
+const sendConfig = (_v, _ctx, data) => {
+  const d = fitted(data);
+  const out = msg.param(10, d[11]);
+  return delayOf(d) !== delayOf(data) ? [out, msg.param(4, delayOf(d))] : out;
+};
 const levelParam = (key, group, label, off, p, help) => ({
   key, group, label, offset: off, min: 0, max: 99, sendKey: key, send: sendParam(p), format: (v) => texts(0)[v] ?? String(v), help,
   dynamic: (d) => (shown(cfgOf(d), off) ? {} : { hidden: true }),
@@ -130,7 +141,7 @@ const levelParam = (key, group, label, off, p, help) => ({
 const ledOptions = (desc, name) => texts(desc).map((t, v) => { const n = name?.(v, t); return [v, n ? `${t}: ${n}` : t]; });
 
 const programParams = [
-  { key: 'config', group: 'Configuration', label: 'CONFIG', offset: 11, options: CONFIGS.map((t, c) => [c, t]), relayout: true, sendKey: 'config', send: sendParam(10),
+  { key: 'config', group: 'Configuration', label: 'CONFIG', offset: 11, options: CONFIGS.map((t, c) => [c, t]), relayout: true, sendKey: 'config', send: sendConfig,
     help: 'CONFIG button: how the EQ, chorus, delay and reverb are connected (manual figure 10). LED 01-15',
     after: (d) => (fitProgram(d) ? 'DELAY TIME limited to the configuration\'s longest delay (the unit does the same, 11AF).' : null) },
   { key: 'inEq', group: 'EQ', label: 'INPUT EQ', offset: 0, sendKey: 'inEq', send: sendParam(0), options: ledOptions(8, (_v, t) => (t === 'OFF' ? 'no high cut' : `${t} kHz high cut`)),
@@ -197,13 +208,12 @@ function simulate() {
       const m = st.mem;
       if (k === 0x02) return [msg.dump(m)];
       if (k === 0x00) { m.set(memFrom(d).slice(0, Math.min(MEM.size, Math.floor((d.length - 7) / 2))), 0); st.restarts++; return []; }
+      // st.mem is the EEPROM, what a dump sends: 11AF limits the delay time in the unit's working copy only
       if (k === 0x01) {
         const n = d[6];
         const p = programFrom(d);
         m.set(p, MEM.edit);
         if (n < 100) { m.set(p, 16 * n); m[MEM.current] = n + 100; m[MEM.edited] = 0; } else m[MEM.edited] = 1;
-        const e = m.slice(MEM.edit, MEM.edit + SIZE);
-        if (delayOf(e) > DELAY_MAX[cfgOf(e)]) { m[MEM.edit + 4] = DELAY_MAX[cfgOf(e)] >> 8; m[MEM.edit + 5] = DELAY_MAX[cfgOf(e)] & 0xff; }
         return [];
       }
       if (k === 0x03 && d[6] < 15) {
@@ -211,11 +221,6 @@ function simulate() {
         const v = Math.min(SYSEX_PARAMS[p].limit, (d[7] & 0x7f) | ((d[8] & 1) << 7));
         if (p === 4) { m[MEM.edit + 4] = (d[8] >> 1) & 3; m[MEM.edit + 5] = v; } else m[MEM.edit + paramOffset(p)] = v;
         m[MEM.edited] = 1;
-        if (SYSEX_PARAMS[p].dsp === '11AF') { // configuration / reverb algorithm: 11AF limits the delay time
-          const e = m.slice(MEM.edit, MEM.edit + SIZE);
-          const lim = DELAY_MAX[cfgOf(e)];
-          if (delayOf(e) > lim) { m[MEM.edit + 4] = lim >> 8; m[MEM.edit + 5] = lim & 0xff; }
-        }
       }
       return [];
     },
@@ -352,7 +357,7 @@ function fromCommon(c, base) {
 const FACTORY_NAMES = FACTORY.map((h) => nameOf(hex(h)));
 
 export default {
-  coverage: 'Edits the MIDIVerb III\'s programs (each value shown as its display shows it; parameter names from the Alesis manuals, since the unit shows none), its MIDI settings and its MIDI program map, and shows the 100 factory programs. Sends each change as you make it, sends programs to play or to store, and reads and writes all the unit\'s data at once. Not checked on hardware.',
+  coverage: 'Edits the MIDIVerb III\'s programs (each value shown as its display shows it; parameter names from the Alesis manuals, since the unit shows none), its MIDI settings and its MIDI program map, and shows the 100 factory programs. Sends each change as you make it, sends programs to play or to store, and reads and writes all the unit\'s data at once. Checked against the MIDIVerb III\'s own software running in an emulator, not yet on a real MIDIVerb III.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x03 },
   // a program message writes 34 EEPROM bytes (each polled at 06D6) while MIDI waits in a 256-byte ring
   minGap: 400,
@@ -378,7 +383,7 @@ export default {
       fromCommon,
       cols: 4,
       layout: [{ group: 'Configuration', wide: true }, { group: 'Reverb' }, { group: 'Delay' }, { group: 'Chorus' }, { group: 'EQ' }, { group: 'Modulation' }, { group: 'Spare' }],
-      note: 'Each change is sent at once to the program the MIDIVerb III is playing. Reading asks the unit for all its data (about 3.5 KB). Programs have no names: the name shown is made from the configuration, reverb, chorus and delay time.',
+      note: 'Each change is sent at once to the program the MIDIVerb III is playing. Reading asks the unit for all its data (about 3.5 KB); a unit with software 1.00 does not answer, so send the data from its MIDI page (Snd, then STORE) and the editor takes it. Programs have no names: the name shown is made from the configuration, reverb, chorus and delay time.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the MIDIVerb III to play; nothing is stored', build: (data) => msg.program(EDIT_ONLY, fitted(data)) },
       toSyx: (data) => msg.program(EDIT_ONLY, fitted(data)),
       fromSyx: programFromSyx,

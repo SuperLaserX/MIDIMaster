@@ -4,7 +4,10 @@
 // through its editor, so the editor shows it and the device gets its own message (SysEx or NRPN).
 //
 // Settings (core/settings.js, kept in the browser and loaded at startup):
-//   inputs.slots[0-3]: {port, enabled, thru, toChannel}
+//   inputs.slots[0-3]: {port, enabled, thru, channel}
+//     channel: the channel what the input plays goes out on: 0-15 (default: input n -> channel n), 'device'
+//     (the open device's channel) or 'keep' (the controller's own). Slots saved before 2026-11-30 had
+//     toChannel (true: 'device'); they take the new default, false stays 'keep'.
 //   inputs.mappings:   global mappings, [{id, input: 'any'|0-3, channel: 'any'|0-15, cc, target}]
 // Each device's settings may hold inputMappings of the same shape: they come first, so a device
 // mapping overrides a global one for the same controller (target {type: 'none'} blocks it there).
@@ -14,12 +17,89 @@
 import { Emitter } from '../emitter.js';
 
 export const MAX_INPUTS = 4;
-export const emptySlot = () => ({ port: '', enabled: true, thru: true, toChannel: true });
+/** An unused slot: input i plays channel i (input 1 -> channel 1...). */
+export const emptySlot = (i = 0) => ({ port: '', enabled: true, thru: true, channel: i });
 
 /** The four slots of a settings value, filled up to MAX_INPUTS. */
 export function slotsOf(inputs) {
   const s = Array.isArray(inputs?.slots) ? inputs.slots : [];
-  return Array.from({ length: MAX_INPUTS }, (_, i) => ({ ...emptySlot(), ...(s[i] || {}) }));
+  return Array.from({ length: MAX_INPUTS }, (_, i) => {
+    const x = { ...emptySlot(i), ...(s[i] || {}) };
+    if (s[i] && s[i].channel === undefined) x.channel = s[i].toChannel === false ? 'keep' : i;
+    delete x.toChannel;
+    return x;
+  });
+}
+
+/** The channel a slot's message goes out on: msgCh, the controller's; deviceCh, the open device's. */
+export function outChannel(slot, msgCh, deviceCh) {
+  const c = slot?.channel;
+  if (c === 'keep') return msgCh & 15;
+  if (c === 'device') return deviceCh & 15;
+  return Number.isInteger(c) ? c & 15 : msgCh & 15;
+}
+
+/** A setting's channel value from a select's text ('0'-'15', 'device', 'keep'). */
+export const channelValue = (v) => (v === 'device' || v === 'keep' ? v : Math.max(0, Math.min(15, Number(v) || 0)));
+
+/**
+ * Input pacing: a fader moved on a controller sends far more messages than a device takes. Each target (a
+ * parameter, a controller number on a channel) keeps only its newest pending value; they go out every `gap()` ms
+ * (the device's pace: its client's minGap, set from the measured speed) and only while `busy()` is false (the
+ * device's queue is empty). The first one after a pause goes out at once.
+ *   push(key, fn): fn sends the newest value for key; flush(): send what is pending now; clear(): drop it.
+ */
+export class InputPacer {
+  constructor({ gap = () => 0, busy = () => false, now = () => performance.now(), maxWaits = 40 } = {}) {
+    this.gap = gap;
+    this.busy = busy;
+    this.now = now;
+    this.maxWaits = maxWaits;
+    this.pending = new Map();
+    this.timer = null;
+    this.last = -Infinity;
+    this.waits = 0;
+  }
+
+  get size() { return this.pending.size; }
+
+  push(key, fn) {
+    this.pending.delete(key); // the newest value, in the order the targets last moved
+    this.pending.set(key, fn);
+    this._arm();
+  }
+
+  flush() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.waits = 0;
+    if (!this.pending.size) return;
+    const list = [...this.pending.values()];
+    this.pending.clear();
+    this.last = this.now();
+    for (const fn of list) { try { fn(); } catch (err) { console.error(err); } }
+  }
+
+  clear() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.waits = 0;
+    this.pending.clear();
+  }
+
+  _arm() {
+    if (this.timer) return;
+    const gap = Math.max(0, Number(this.gap()) || 0);
+    const wait = this.last + gap - this.now();
+    if (wait <= 0 && !this.busy()) { this.flush(); return; }
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      // the device's queue is still busy: wait a little more (a long dump: send anyway after a while, its
+      // queue replaces an unsent live edit of the same parameter)
+      if (this.busy() && ++this.waits < this.maxWaits) { this.last = this.now(); this._arm(); return; }
+      this.flush();
+    }, Math.max(1, wait > 0 ? wait : gap || 10));
+  }
 }
 
 /** The mapping in `list` for controller `cc` from input slot `slot` on channel `ch`: the most specific. */

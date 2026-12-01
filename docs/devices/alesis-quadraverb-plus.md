@@ -10,7 +10,8 @@ that its `_usemapped` files are the dumps in CPU order (the low address lines A0
 
     python -I tools/alesis/quadraverb_fw.py "<v2.03 dump .bin>" > js/devices/defs/alesis-quadraverb-plus-fw.js
 
-**Not checked on hardware** (no Quadraverb Plus is connected); the tests use the definition's simulator.
+**Validated in an emulator of its OS, not on hardware** (no Quadraverb Plus is connected): the v2.03 and v2.02
+firmware run from reset in an 8031 emulator against every message of the editor (see "Emulator check" below).
 Everything in `alesis-quadraverb.md` holds (page engine, descriptors, SysEx, MIDI page); this file lists
 what v2 changes. Addresses are in the v2.03 CPU image; the generator finds them from code patterns.
 
@@ -43,8 +44,42 @@ what v2 changes. Addresses are in the v2.03 CPU image; the generator finds them 
 - Alesis program 84 (FLASHBACK) holds LOW MID EQ FREQ 600, above its page's 500: the receiver stores
   dumps without checks, so the editor sends programs as they are.
 
+## What the unit rewrites itself (v2)
+
+Everything in `alesis-quadraverb.md` ("What the unit rewrites itself") holds (the MOD TARGET check is 16B0 here, with
+groups up to 6: the down start is 5Fh; SAMPLING has no MOD targets and is not checked). Besides, found in the
+emulator and the code, and made by the editor (`unit` in `alesis-quadraverb-plus.js`):
+
+- The delay limits come from table 8269 (`DELAY_LIMITS`, compared with the image by the plan): RESONATOR→DL→REV
+  720 / 320 / 320 ms, below its pages' 800 / 400 / 400. They apply to a whole program, the DELAY TYPE page and every
+  other page edit (81B9 runs after each), not to the DELAY TIME pages themselves: a DELAY TIME of 800 is kept until
+  the next edit of anything else.
+- A delay type 3 outside 5BAND EQ→PCH→DLY becomes PING PONG (81C9).
+- DELAY TYPE to MULTI TAP (1380): the work area gets the default taps (1452: each tap 125 ms, volume 50, panning 99,
+  feedback 0), which a dump shows in the 40 tap bytes; from MULTI TAP to another type the 40 bytes get the values at
+  142A (swapped in by 13A5: the earlier values of those bytes are not kept). The generator exports both tables
+  (`TAP_DEFAULTS`, `TAP_RESET`).
+- TAP x DELAY TIME: the unit keeps at most 1500 ms less the other seven taps (16-bit arithmetic: with the others
+  above 1500 the stored value wraps, as the editor reproduces).
+- While MULTI TAP is selected the edit buffer RAM holds the other values in the tap bytes (13A5 swaps them around a
+  dump): only the dump shows the taps.
+
+## Emulator check
+
+`node tools/alesis/emu/check_editor.mjs quadraverbPlus quadraverbPlusv202` (about 30 s each; quick plan in
+`tests/alesis-emu.test.js`): the CPU-order images `re/fx/alesis-quadraverb/cpu/qv+v203_cpu.bin` and `Qvpv202.bin` from
+reset (RECALL ALL 70B1, SYSEX ENABLE ON through 7D37), the same plan as the Quadraverb (`alesis-quadraverb.md`):
+requests, the 90 Alesis programs, 36 programs (every configuration with each type) sent whole, 3918 live edits at
+both ends of every range (taps, resonators, ring modulator, sampling), 460 type switches, configurations, Rename,
+Write, slot stores, names, Play with each program change mode and channel, 266 MIDI page settings and the page's
+.syx, SYSEX ENABLE, the template, the complete dump sent back and equal, pacing, no receive overflow (the v2 ring is
+4 KB, 8000-8FFF). 26 checks each, all equal. v2.02 equals v2.03 in everything checked (the same factory programs).
+
+Found and fixed: the rewrites above (delay limits below the pages, every-page limit, MULTI TAP to and from, the tap
+total), the configuration change sent before fitting, the MIDI page bytes and reset values (as the Quadraverb).
+
 ## Open
 
-- A hardware check.
+- A hardware check (validated in an emulator of its OS only).
 - The 7E 01 / 02 packets (BC70) and the sampler's own memory (not part of programs).
 - The Quadraverb GT (model byte 07) is done on the same code: `alesis-quadraverb-gt.md`.

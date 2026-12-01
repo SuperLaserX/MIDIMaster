@@ -66,6 +66,26 @@ export function badge(text, kind = '', props = {}) {
   return h('wa-badge', { variant, appearance, pill: true, ...props }, text);
 }
 
+// ------------------------------------------------------------ context menu
+/**
+ * A menu at the pointer (Web Awesome's wa-dropdown), for a contextmenu event: items [{label, run(), title?}].
+ * The page's own handler calls ev.preventDefault() first. Closed by a choice, Escape or a click elsewhere.
+ */
+export function contextMenu(ev, items) {
+  if (typeof document === 'undefined' || !items.length) return null;
+  document.querySelectorAll?.('wa-dropdown.ctx-menu').forEach((x) => x.remove());
+  const anchor = h('span.ctx-anchor', { slot: 'trigger', style: { position: 'fixed', left: `${ev.clientX ?? 0}px`, top: `${ev.clientY ?? 0}px`, width: '1px', height: '1px' } });
+  const upgraded = !!globalThis.customElements?.get('wa-dropdown');
+  const choose = (i) => { Promise.resolve().then(() => items[i]?.run?.()); };
+  const dd = h('wa-dropdown.ctx-menu', { placement: 'bottom-start', distance: '2' }, anchor,
+    items.map((it, i) => h('wa-dropdown-item', { value: String(i), title: it.title || null, onclick: upgraded ? null : () => { choose(i); dd.remove(); } }, it.label)));
+  dd.addEventListener('wa-select', (e) => choose(Number(e.detail?.item?.value)));
+  dd.addEventListener('wa-after-hide', () => dd.remove());
+  document.body.append(dd);
+  if (upgraded) requestAnimationFrame(() => { dd.open = true; });
+  return dd;
+}
+
 // ------------------------------------------------------------ toasts
 /**
  * A note shown by its first sentence, with the rest behind "More": long explanations stay available

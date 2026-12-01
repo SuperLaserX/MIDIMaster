@@ -26,6 +26,17 @@ Helpers used since 2026-11-25 to fetch official firmware into `z:\firmwares\<Mak
 After adding firmware by hand: `node tools/firmware_checklist.mjs`, then `node tools/firmware/midi_devices_report.mjs --match`
 (the queue does both itself).
 
+Controllers (the user, 2026-12-01: "remove anything that is just a controller"): keyboard, pad and foot controllers,
+control surfaces, remotes and MIDI guitar or trigger converters are kept out of both lists: `removedControllers` in
+`midi_devices.json` (full records with `why`; `--add` does not bring one back) and `CONTROLLERS` in
+`tools/firmware_checklist.mjs` (their firmware is counted, not listed). MIDI interfaces, patchbays, MIDI processors,
+sync boxes and MIDI-to-CV converters went the same way the same day: `removedInterfaces` and `INTERFACES` (the audio
+interfaces once filed with them stay, under music computers and sound cards; `--add` with category `int` files a new
+one straight into `removedInterfaces`). `gen_rules.mjs` still finds both kinds, so their download folders keep their
+rules. `midi_devices_report.mjs` also writes `js/devices/researched.js` (the researched devices with the app catalog
+ids they stand for), which the front page counts as planned. Byte-identical copies of a file (repeated downloads such as `name(1).zip`) are listed
+under "Duplicates" at the end of the checklist and not counted.
+
 `node fw.mjs local <Maker> <Model> <version> <file> --url <container-url#member> [--note ..] [--source ..]` files a file
 that was read out of a downloaded container (e.g. a firmware image embedded in a maker's updater app) with the same checks
 as `get` (hash, same file anywhere in the collection, never overwriting); the log's `url` names the container and member.

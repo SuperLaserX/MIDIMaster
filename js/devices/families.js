@@ -1,23 +1,41 @@
-// What an instrument fundamentally is, for grouping the device picker: grooveboxes, FM, analog,
-// virtual analog, ROMplers, samplers, drum machines, effects processors...
+// What an instrument fundamentally is, for grouping the device picker and the README lists.
 //
-// One family per device. A multi-purpose instrument goes by its prominent feature (an opsix can do
-// subtractive synthesis but is an FM synthesizer; a V-Synth is built on sample playback), and a
-// groovebox is a groovebox whatever its synthesis (DX200, MC-303). A sampler (it records its own
-// sounds: K2000, Prophet 2000) is apart from a ROMpler (it plays factory samples: JV-2080, M1); the
-// catalog's sampler type (smp) wins over a maker's synthesizer pattern. Devices whose design is known are
-// matched by id below; the rest fall back to the catalog's type code. When an editor is added for a
-// synthesizer not matched here, add its id (the "Other synthesizers" group shows what is missing).
+// A synthesizer goes by its primary synthesis method: FM, analog, virtual analog, ROMpler (plays factory
+// samples from ROM: JV-2080), sampler (records or loads its own sounds: S1000, Prophet 2000), wavetable
+// (scans or steps through wavetables: PPG, Microwave, Quantum), physical modelling, and other synthesizers
+// (LA, vector and wave sequencing, phase distortion, additive, and non-sampling hybrids of digital waves and
+// analog filters: D-50, Wavestation, CZ, K5, DW-8000, Prophet VS). The user, 2026-12-01: wavetable and other
+// are separate groups. A multi-purpose synthesizer goes by its main method: an opsix can do subtractive
+// synthesis but is FM, a V-Synth plays samples too but is virtual analog. Digital models of analog
+// oscillators are virtual analog (Peak).
+//
+// Two kinds of instrument go by what they are built for instead, whatever their synthesis:
+//   - a groovebox: a pattern-based box with its own sounds, played from pads or step buttons (DX200, MC-303,
+//     MPC, Electribe; the Studio 440 and Remix 16 pad samplers with their sequencers);
+//   - a workstation: a sound engine with a built-in multitrack song sequencer (tracks recorded, edited and
+//     chained into songs), normally in a keyboard: M1, EX5, K2000, SY77, VFX-SD, and samplers with one
+//     (W-30, ASR-10, Emulator II, Emax; the user, 2026-12-01). A rack that keeps the sequencer is a
+//     workstation too (M1R, EX5R, TQ5, Emax rack); a rack
+//     without it goes by its synthesis (TG77 beside the SY77, JV-2080 beside the XP-80, TR-Rack).
+//     A plain note recorder (Six-Trak, Mirage) is not a song sequencer.
+// Grooveboxes and workstations are matched by id whatever the catalog's type; the synthesis rules apply to
+// the catalog's synthesizers (type syn) only, so a maker's pattern (oberheim-) does not take its drum
+// machines or interfaces, and the catalog's other types (sampler, drum machine, effects...) stand.
+// When an editor is added for a synthesizer not matched here, add its id (the "Other synthesizers" group
+// shows what is missing; tests/families.test.js fails for it).
 
 export const FAMILIES = [
-  { key: 'groovebox', label: 'Grooveboxes' },
   { key: 'fm', label: 'FM synthesizers' },
   { key: 'analog', label: 'Analog synthesizers' },
   { key: 'va', label: 'Virtual analog synthesizers' },
-  { key: 'rompler', label: 'ROMplers (sample playback synthesizers and workstations)' },
+  { key: 'rompler', label: 'ROMplers (sample playback synthesizers)' },
   { key: 'sampler', label: 'Samplers' },
-  { key: 'wave', label: 'Wavetable and other digital synthesizers' },
-  { key: 'synth', label: 'Other synthesizers' },
+  { key: 'wave', label: 'Wavetable synthesizers' },
+  { key: 'model', label: 'Physical modelling synthesizers' },
+  { key: 'digital', label: 'Other synthesizers' }, // LA, vector, phase distortion, additive, hybrids
+  { key: 'synth', label: 'Unsorted synthesizers' }, // matched by no rule (an editor must never land here)
+  { key: 'workstation', label: 'Workstations' },
+  { key: 'groovebox', label: 'Grooveboxes' },
   { key: 'drum', label: 'Drum machines' },
   { key: 'fx', label: 'Effects processors' },
   { key: 'piano', label: 'Pianos and organs' },
@@ -27,46 +45,69 @@ export const FAMILIES = [
 ];
 export const FAMILY_LABEL = Object.fromEntries(FAMILIES.map((f) => [f.key, f.label]));
 
-/** [id pattern, family]: the first match wins, so grooveboxes come first. */
-const BY_ID = [
-  // grooveboxes, whatever their synthesis
-  [/^yamaha-(dx200|an200|su200|su700|rm1x|rs7000|rs-?7000)$/, 'groovebox'],
-  [/^roland-(mc-?(303|307|505|909|808|707|101|09)|jx-?305|d2|dj-?70(mkii)?|sp-?(404|505|606|808)|mv-?8000|mv-?8800|tr-?8s?|verselab)/, 'groovebox'],
-  [/^korg-(electribe|er-?1|ea-?1|es-?1|emx|esx|electribe2|kaossilator|volca-sample)/, 'groovebox'],
+/** Grooveboxes, then workstations, whatever the catalog's type: [id pattern, family], the first match wins. */
+const BY_ROLE = [
+  // grooveboxes
+  [/^yamaha-(dx200|an200|su200|su700|rm1x|rs-?7000)$/, 'groovebox'],
+  [/^roland-(mc-?(303|307|505|909|808|707|101|09)(?!\d)|jx-?305|d-?2(?!\d)|dj-?70|sp-?(404|505|606|808)|mv-?8[08]00|verselab)/, 'groovebox'], // the D2, not the D-20
+  [/^korg-(electribe|er-?1|ea-?1|es-?1|emx|esx|kaossilator|volca-sample)/, 'groovebox'],
   [/^akai-(mpc|force)/, 'groovebox'],
   [/^novation-circuit/, 'groovebox'],
   [/^elektron-(machinedrum|monomachine|octatrack|digitakt|digitone|model-?(samples|cycles)|syntakt|analog-?rytm)/, 'groovebox'],
   [/^(teenage-engineering-op|polyend-(tracker|play))/, 'groovebox'],
-  // FM (Yamaha's FM family, Korg's opsix...)
-  [/^yamaha-(dx|tx(?!16w)|tq|fb-?01|fs1r|sy77|sy99|tg77|v50|ds-?55|reface-?dx|montage|modx)/, 'fm'],
+  [/^(sequential-studio-?440|akai-remix-?16)/, 'groovebox'], // pad samplers with a pattern sequencer
+  [/^(ensoniq-asr-?x|quasimidi-sirius|(emu|e-?mu)-(xl-?7|mp-?7))/, 'groovebox'],
+  // workstations (racks that keep the sequencer too: M1R, EX5R, TQ5, MV-30)
+  [/^korg-(m1(?!\d)|m3(?!r)|m50|t[123](?!\d)|01-?w|x3|n[23]64|trinity(?!-?rack)|triton(?!-?rack)|oasys|kronos|nautilus|krome)/, 'workstation'],
+  [/^yamaha-(ex-?[57]|v-?50|ys-?200|tq-?5|sy-?(55|77|85|99)|w-?[57](?!\d)|motif(?!-?rack)|mox|mo-?[68](?!\d)|montage|modx)/, 'workstation'],
+  [/^roland-(d-?20(?!\d)|w-?[35]0(?!\d)|mv-?30(?!\d)|jv-?1000|xp-?(50|60|80)|fantom(?!-?xr))/, 'workstation'],
+  [/^kurzweil-k2(000|vx|500|600|661)/, 'workstation'],
+  [/^ensoniq-(esq-?1|sq-?80|sq-?[12]|vfx-?sd|sd-?[12]|ks-?32|ts-?1[02]|kt-?(76|88)|zr-?76|mr-?(61|76)|eps(?!-?m)|asr-?(10|88))/, 'workstation'],
+  [/^((emu|e-?mu)-(emulator-?(2|3|ii|iii)(?![\d])|e-?iii?(?![\d])|emax)|fairlight-cmi)/, 'workstation'], // 8-track (EII), 16-track (Emax)
+];
+
+/** Synthesizers (catalog type syn) by their primary synthesis method: [id pattern, family], the first match wins. */
+const BY_SYNTHESIS = [
+  // FM
+  [/^yamaha-(dx|tx(?!16w)|tg-?77|fb-?01|fs1r|ys-?100|ds-?55|reface-?dx)/, 'fm'],
   [/^korg-(opsix|volca-fm|ds-?8|707)/, 'fm'],
-  [/^elektron-digitone/, 'fm'],
+  // physical modelling
+  [/^(yamaha-vl|technics-wsa)/, 'model'],
+  // wavetable, then the other digital methods, before the analog makers' patterns (the Prophet VS is not analog)
+  [/^(ppg-|waldorf-(microwave|wave|xt|quantum|iridium))/, 'wave'],
+  [/^korg-modwave/, 'wave'],
+  [/^ensoniq-fizmo/, 'wave'], // transwaves
+  [/^korg-(wavestation|wavestate|dw-?[68]000|ex-?8000)/, 'digital'], // wave sequencing and vector; DW: digital waves, analog filters
+  [/^sequential-prophet-?vs/, 'digital'], // vector synthesis, analog filters
+  [/^casio-(cz|vz)/, 'digital'], // phase distortion
+  [/^roland-(d-?(5|10|50|110|550)(?!\d)|mt-?32|cm-?(32|64))/, 'digital'], // LA synthesis
+  [/^yamaha-(sy-?35|tg-?33)/, 'digital'], // vector synthesis
+  [/^ensoniq-esq-?m/, 'digital'], // digital waves, analog filters
+  [/^(kawai-k[35]|dki-synergy)/, 'digital'], // K3 digital waves; K5, K5000 and the Synergy additive
   // analog
-  [/^oberheim-/, 'analog'],
-  [/^(sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)/, 'analog'],
-  [/^roland-(jupiter-?[468]|juno-?(6|60|106|1|2)|mks-?(30|50|70|80)|jx-?[38]p|jx-?10|sh-?(09|101|2)|system-?100|alpha-?juno)/, 'analog'],
-  [/^korg-(minilogue|monologue|prologue|ms-?20|polysix|mono-?poly|poly-?(61|800)|dw-?(6000|8000)|ex-?800)/, 'analog'],
+  [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
+  [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars)/, 'analog'],
+  [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident)/, 'analog'], // the MS-20, not the MS2000
+  [/^(akai-(ax|vx)|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-pulse|novation-(super-?)?bass-?station)/, 'analog'],
   // virtual analog
   [/^access-virus/, 'va'],
   [/^novation-(supernova|nova|k-?station|a-?station|ks-?\d|x-?station|ultranova|mininova|peak|summit)/, 'va'],
-  [/^roland-(jp-?8000|jp-?8080|jp8000|jp8080|sh-?32|sh-?201|gaia|system-?[18]|jd-?xi|jd-?xa)/, 'va'],
-  [/^(clavia-nord-(lead|modular)|nord-(lead|modular))/, 'va'],
+  [/^roland-(v-?synth|jp-?80[08]0|sh-?(32|201|01)(?!\d)|gaia|system-?[18](?!\d)|jd-?x[ia]|jupiter-?xm?(?![a-z\d]))/, 'va'],
+  [/^(clavia-)?nord-?(lead|modular)/, 'va'],
   [/^korg-(ms-?2000|microkorg|radias|r3|z1|prophecy|kingkorg)/, 'va'],
-  [/^waldorf-(q|micro-?q|blofeld)/, 'va'],
-  // samplers: they record (or load) their own sounds; the V-Synth samples and resynthesizes
-  // (VariPhrase), the K2000 / K2500 / K2600 take sampling options and load sample disks
-  [/^sequential-(prophet-?200[02]|studio-?440)/, 'sampler'],
-  [/^kurzweil-(k2000|k2500|k2600|k2vx|k2661|k2m)/, 'sampler'],
-  [/^roland-(vsynth|v-?synth)/, 'sampler'],
-  // ROMplers: factory samples in ROM (workstations too)
-  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?(5|10|20|50|110|550)|fantom|integra|mv-?30|sound-?canvas|sc-)/, 'rompler'],
-  [/^korg-(m1|m1r|m3|t[123]|01|03|05|trinity|triton|kronos|nautilus|wavestation|x[35]|n[1-5]|i[2-5])/, 'rompler'],
-  [/^kurzweil-(k2|k25|k26|pc)/, 'rompler'],
-  [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|xl-?7|mp-?7)/, 'rompler'],
-  [/^ensoniq-(sq|ts|vfx|kt|zr|mr)/, 'rompler'],
-  // wavetable and other digital
-  [/^(waldorf-(microwave|wave|xt)|ppg-|korg-(wavestate|modwave|dw))/, 'wave'],
-  [/^casio-cz/, 'wave'],
+  [/^waldorf-(q(?![a-z])|q-?rack|micro-?q|blofeld|kyra)/, 'va'], // the Q, not the Quantum
+  [/^(yamaha-(an-?1x|reface-?cs)|alesis-(micron|ion)|akai-miniak|studiologic-sledge|redsound-)/, 'va'],
+  // ROMplers
+  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|fantom-?xr|integra|sound-?canvas|sc-?\d|em-?\d)/, 'rompler'],
+  [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|triton-?rack|p3|z3)/, 'rompler'],
+  [/^yamaha-(mu|tg-?(55|100|300|500)(?!\d)|motif-?rack|cs-?[126]x)/, 'rompler'],
+  [/^kurzweil-(k1000|pc|forte)/, 'rompler'],
+  [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|audity|carnaval|proformance)/, 'rompler'],
+  [/^ensoniq-(sq|vfx|mr)/, 'rompler'], // the SQ-R, VFX and MR Rack (the keyboards with a sequencer are workstations)
+  [/^(alesis-(qs|quadrasynth|s4)|kawai-(k1|k4|gmega|gb-?1))/, 'rompler'], // k1: also the K11
+  [/^(360-midi-bass|boss-ds-?330|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-spectrum)/, 'rompler'],
+  // a percussion sound module goes with the drum machines
+  [/^(emu|e-?mu)-procussion/, 'drum'],
 ];
 
 const BY_TYPE = {
@@ -77,8 +118,9 @@ const BY_TYPE = {
 /** The family key of a catalog entry ({id, type}). */
 export function deviceFamily(entry) {
   const id = String(entry?.id || '');
-  const known = BY_ID.find(([re]) => re.test(id))?.[1];
-  // a sampler by the catalog stays a sampler (Prophet 2000: not an analog synthesizer), unless it is a groovebox
-  if (entry?.type === 'smp' && known !== 'groovebox') return 'sampler';
-  return known || BY_TYPE[entry?.type] || 'other';
+  const role = BY_ROLE.find(([re]) => re.test(id))?.[1];
+  if (role) return role;
+  const type = entry?.type || 'syn';
+  if (type === 'syn') return BY_SYNTHESIS.find(([re]) => re.test(id))?.[1] || 'synth';
+  return BY_TYPE[type] || 'other';
 }

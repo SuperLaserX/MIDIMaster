@@ -4,7 +4,7 @@ Definition: `js/devices/defs/yamaha-dx7s.js` (+ `yamaha-dx7s-data.js`): the DX7I
 (`yamaha-dx7ii.md`) with one voice per performance, the DX7II's micro tuning and fractional scaling
 objects, and the DX7s's own labels, value texts, ranges, performance and system pages. Tests:
 `tests/yamaha-dx7ii.test.js` ("DX7s: ...").
-**Not yet checked on a DX7s.**
+**Checked against its own v1.3 OS in an emulator ("Emulator check" below), not yet on a DX7s.**
 
 The DX7s v1.3 firmware (`z:/firmwares/Yamaha DX7S V1.3 with service manual - 27C256.zip`, 32 KB,
 with the service manual) holds the same bulk headers as the DX7II ("LM  8973PE", "LM  8973PM",
@@ -64,7 +64,54 @@ bytes 5, 9, 11 to 1 and the slider switches (19) to 5 (8C91); bytes 2, 6, 7, 14,
 never read. The system setup's bytes 1, 3, 6 and 19 have no page and no reference (initial values
 B186: byte 19 = 1; program change table 0-63, B178). The editor shows the unused bytes read-only.
 
-Open: check on a DX7s.
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs dx7s` (test: `tests/yamaha-dx-emu.test.js`, skipped without the firmware) runs
+the v1.3 OS (`re/dx/fw/dx7s/`) in `tools/yamaha/dx_emu.mjs` with the same plan as the DX7II (`dx7iiFamily` in
+`check_editor.mjs`): an HD6303Y like the DX7II's, ROM 8000h-FFFFh, RAM 2000h-3FFFh twice with the bank chosen by
+port 5 bit 6 (AEDF / ACE2 set it around each access to the voice memory): bank 0 the work RAM (3058h the system
+setup, 2FF2h the performance, 28C6h the voice edit buffer, 318Ch the operator switches, 3B73h the micro tuning edit
+buffer, 3973h / 3A73h the user tables, 2006h / 2686h the AMEM, the MIDI in ring 3459h-3558h: the SCI interrupt BE8B
+writes at 008Fh, the main loop reads at 008Bh), bank 1 the 64 voices (2000h / 3000h). The LCD (2 x 16) at 30h
+(command, bit 7 busy) and 31h (data) (DD71 / DD8A); the tone generator at 1000h-101Fh; the panel and keyboard
+sub-CPU (port 6 with IRQ1) not modelled: buttons go in as panel switch messages (1Bh nn); the battery the sub-CPU
+reports (33B6h) is set to a good value (below 70h the power-on check A9DF shows "Change battery !"). 39 checks, all
+equal:
+
+- boot; memory protect INT and CRT on after every power-on (30BEh / 30BFh, set at 8066): a 32-voice bulk refused
+  ("Memory Protected"), the editor's Memory protect off clears them; Exclusive (system byte 15) is also turned on at
+  every power-on (80AF);
+- the voice: sent whole, every voice parameter as a live edit (twice), the name, both range ends: the answers to
+  requests 5 and 0 equal (switches 318Ch); unlike the DX7II, the DX7s takes level and level scaling changes of an
+  operator in fractional mode and pitch bend range changes with a step;
+- the system setup: every setting the editor sends (master tuning as 04h 40h: the DX7s's receiver keeps the value),
+  the answer and RAM 3058h equal; sent whole;
+- the 64 internal voices: Store into both banks (receive block switched), Get both banks (MIDI out bank switched),
+  all 64 played (VOICE, then program change) and read back equal to the editor's Edit of the slot; in EDIT (3192h = 2)
+  a bare program change is ignored and Play selects; C01 with no cartridge in leaves the voice ("Format Conflict!");
+- the performance: sent whole, every byte its pages show as a live edit (twice), renamed: the answer and 2FF2h equal
+  (a received performance keeps every byte, voice mode included);
+- micro tuning: all 55 preset tables and keys equal to the editor's Preset (the same tables as the DX7II's), every
+  key as a live edit, sent whole, both user tables;
+- fractional scaling: every value as a live edit (twice, no operator select needed: the DX7s stores into the
+  message's operator), sent whole;
+- Exclusive off: no answer, no change taken; another channel ignored.
+
+Found by the check and fixed in the editor (2026-11-30):
+
+- **Play and Edit of a slot**: the DX7s takes no program change in EDIT and selects performances in performance play
+  (3192h: 0 voice, 1 performance, 2 EDIT); VOICE (panel switch 20h) returns to voice play from both and does
+  nothing in voice play, so Play presses it first.
+- **A voice from memory**: each operator's DX7 Ams (VCED byte 14) becomes the additional data's Ams when that is above
+  3 and stays the VMEM's otherwise (B005-B028: the value is stored, not held to 3; so 4-7 can stand there): the
+  editor's Edit of a slot does the same, and the DX7 Ams is 0-7 on the DX7s.
+- **Master tuning** stays a parameter change on the DX7s (the DX7II's receiver of it is faulty); the DX7s has no PAN
+  button (19h 54h changes nothing), so the System page offers none.
+- With no fractional scaling cartridge in, a voice from memory plays with every scaling mode normal and a ? before
+  its name (8B1E -> A66F): the DX7s has no internal fractional scaling; the Scal. mode help says so.
+- System byte 19: only the power-on check (B0CC) and the setup's dump (CC41) read it.
+
+Open: a hardware check on a DX7s; the cartridge is not in the emulator.
 
 ## Firmware references from the editor's former page texts
 

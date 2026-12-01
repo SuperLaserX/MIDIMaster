@@ -12,13 +12,15 @@
 
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
+import { optionFeatures, featureIds, placeFeature, placeFeatureReported, featureChoice } from './translate-helpers.js';
 
 const FAMILY = 'roland-d50';
 const MODEL_ID = 'roland-vsynth-xt-vc1';
 // structure 1-7: partial 1 and 2 type (S synth, P PCM) and ring modulation
 const STRUCTURES = [['S', 'S', false], ['S', 'S', true], ['P', 'S', false], ['P', 'S', true], ['S', 'P', true], ['P', 'P', false], ['P', 'P', true]];
 const CHORUS_NAMES = ['Chorus 1', 'Chorus 2', 'Flanger 1', 'Flanger 2', 'Feedback Chorus', 'Tremolo', 'Chorus Tremolo', 'Dimension'];
-const LFO_WAVES = ['triangle', 'saw', 'square', 'random'];
+// Synth partial waves (SQU / SAW) and LFO waves (TRI SAW SQU RND) by the Head Library alias table
+// (core/mainlib/aliases.js), from the patch's own lists.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
 const u = (v, max = 100) => Math.max(0, Math.min(1, v / max));
 const ratio = (t) => { const m = /^(-?)(\d+)(?:\/(\d+))?$/.exec(t); return m ? (m[1] ? -1 : 1) * Number(m[2]) / Number(m[3] || 1) : null; };
@@ -34,6 +36,8 @@ function hashBytes(d) {
 export function vc1Translator(M) {
   const PCM = M.LISTS.pcm;
   const KF = M.LISTS.keyfollow.map(ratio);
+  const LFO_WAVES = featureIds('lfo-wave', M.pOf('uc', 'LFO-1 Waveform').options, MODEL_ID);
+  const synthFeats = () => optionFeatures('osc-wave', M.pOf('u1', 'WG Waveform').options, MODEL_ID);
 
   // ------------------------------------------------------------ VC-1 -> shared model
   function patchToCommon(d) {
@@ -100,6 +104,7 @@ export function vc1Translator(M) {
   function patchFromCommon(c, base) {
     const d = Uint8Array.from(base || M.defaults());
     const r = emptyReport();
+    const choices = [];
     const set = (blk, name, v, what = name) => {
       if (v === undefined || v === null || Number.isNaN(v)) return;
       const p = M.pOf(blk, name);
@@ -132,22 +137,15 @@ export function vc1Translator(M) {
     // partials: synth (SQU/SAW) or PCM by wave
     const osc = (c.osc || []).slice(0, 2);
     while (osc.length < 2) osc.push({ on: false, wave: 'saw' });
+    // a synth partial for the waves it has (or the near ones: an open choice of SQU / SAW), a PCM
+    // partial for noise and the PCM waves by name; triangle-like waves get SQU (odd harmonics)
     const plan = osc.map((o, k) => {
       const w = String(o.wave || 'saw');
-      if (w === 'saw' || w === 'supersaw' || w === 'hq-saw' || w === 'la-saw' || w === 'ramp') {
-        if (w !== 'saw') r.approximated.push(`OSC ${k + 1} ${w} → SAW`);
-        return { type: 'S', wave: 1 };
-      }
-      if (w === 'square' || w === 'pulse' || w === 'hq-square' || w === 'la-square') return { type: 'S', wave: 0 };
-      if (w === 'triangle' || w === 'sine' || w === 'triangle-mod' || w === 'juno') {
-        r.approximated.push(`OSC ${k + 1} ${w} → SQU`);
-        return { type: 'S', wave: 0 };
-      }
       if (w === 'noise') return { type: 'P', pcm: PCM.indexOf('Noise') };
       const rom = /^rom:(.*)$/.exec(w);
       if (rom && PCM.includes(rom[1])) return { type: 'P', pcm: PCM.indexOf(rom[1]) };
-      r.approximated.push(`OSC ${k + 1} ${w} → SAW`);
-      return { type: 'S', wave: 1 };
+      const pl = placeFeature('osc-wave', w, synthFeats(), ['triangle', 'sine', 'triangle-mod'].includes(w) ? 'square' : 'saw');
+      return { type: 'S', wave: pl.value, exact: pl.exact, id: w };
     });
     let order = [0, 1];
     const ring = !!c.mix?.ring;
@@ -190,7 +188,13 @@ export function vc1Translator(M) {
       set(blk, 'WG Pitch Fine', 50 + (o.fine || 0), `OSC ${k + 1} fine`);
       set(blk, 'WG Pitch Keyfollow', kfIndex(o.keyfollow ?? 1), null);
       if (pl.type === 'S') {
-        set(blk, 'WG Waveform', pl.wave, `OSC ${k + 1} wave`);
+        set(blk, 'WG Waveform', pl.wave, pl.exact ? `OSC ${k + 1} wave` : null);
+        if (!pl.exact) {
+          const wp = M.pOf(blk, 'WG Waveform');
+          const ch = featureChoice(`OSC ${k + 1} wave`, 'osc-wave', pl.id, wp.options, pl.wave, { param: wp.key });
+          r.approximated.push(`OSC ${k + 1} wave ${ch.wanted} → ${wp.options.find(([x]) => x === pl.wave)?.[1]}`);
+          choices.push(ch);
+        }
         set(blk, 'WG Pulse Width', (o.pulseWidth ?? 0) * 100, null);
         set(blk, 'WG PW LFO Depth', (o.pwmDepth ?? 0) * 100, null);
         set(blk, 'WG PW LFO Select', 0, null);
@@ -239,9 +243,8 @@ export function vc1Translator(M) {
     if (p.lfo2) r.dropped.push('Pitch LFO 2 depth');
     const l1 = c.lfo?.[0];
     if (l1) {
-      const w = { triangle: 0, sine: 0, saw: 1, square: 2, random: 3, 'sample-hold': 3 }[l1.wave] ?? 0;
-      if (l1.wave === 'sine') r.approximated.push('LFO 1 sine → TRI');
-      set('uc', 'LFO-1 Waveform', w, null);
+      const lp = M.pOf('uc', 'LFO-1 Waveform');
+      if (l1.wave) set('uc', 'LFO-1 Waveform', placeFeatureReported(r, choices, 'LFO 1 wave', 'lfo-wave', l1.wave, optionFeatures('lfo-wave', lp.options, MODEL_ID), 'triangle', { param: lp.key }), null);
       set('uc', 'LFO-1 Rate', (l1.rate ?? 0.5) * 100, 'LFO 1');
       set('uc', 'LFO-1 Delay Time', (l1.fade ?? 0) * 100, null);
     }
@@ -285,7 +288,7 @@ export function vc1Translator(M) {
     if (c.name || M.nameOf(d)) M.writeName(d, 0x80, 10, String(c.name || M.nameOf(d)).slice(0, 10));
     r.mapped = [...new Set(r.mapped)];
     r.approximated = [...new Set(r.approximated)];
-    return { data: d, report: r };
+    return { data: d, report: r, choices };
   }
 
   return { patchToCommon, patchFromCommon };

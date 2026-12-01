@@ -159,6 +159,15 @@ test('Head Library import: real collections (skipped when absent)', { skip: !has
     assert.equal(w.frames, pcm.length);
     assert.ok(pcm.some((x) => x !== 0), 'the sample has sound');
     assert.ok(pcm.every((x, i) => Math.round(w.channels[0][i] * 32768) === x), 'the WAV holds the exact 16-bit audio');
+    // samples handed over as they are read (big disk images): none kept in memory, the same files written
+    const lib = await new MainLibrary(new KvStore(null), { pickFolder: async () => new MemoryFolder() }).load();
+    const sub = await lib.createSub('Streamed');
+    const k2 = await importFiles([{ name: 'TR909-0.KRZ', blob: await fs.openAsBlob('D:/midi/K2000/New/TR909-0.KRZ') }], { onSample: (smp) => lib.addSamples(sub, [smp]) });
+    assert.equal(k2.samples.length, 0);
+    assert.equal(k2.streamed, k.samples.length);
+    await lib.addPatches(sub, k2.patches);
+    const got = await lib.getSample(sub, k2.patches[0].samples[0].id);
+    assert.ok(got && String.fromCharCode(...got.bytes.subarray(0, 4)) === 'RIFF');
   }
 });
 

@@ -12,9 +12,9 @@
 // Preamp page 6 (CAB SIMULATOR PROGRAM / GLOBAL) and the global cabinet are settings (8590, 8591).
 
 import * as FW from './alesis-quadraverb-gt-fw.js';
-import { makeQuadraverb, FUNCS } from './alesis-quadraverb-common.js';
+import { makeQuadraverb, quadraverbUnit, FUNCS } from './alesis-quadraverb-common.js';
 
-export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS, TAP_MAP, PACK, INDEXED, GLOBAL, EFFECTS } from './alesis-quadraverb-gt-fw.js';
+export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS, TAP_MAP, TAP_DEFAULTS, TAP_RESET, PACK, INDEXED, GLOBAL, EFFECTS } from './alesis-quadraverb-gt-fw.js';
 export { SIZE, PACKED, EDIT, ALL, USER_COUNT, pack, unpack, valueBytes, valueOf } from './alesis-quadraverb-common.js';
 
 /** A Quadraverb / Quadraverb Plus program as the GT stores it when one arrives with the Quadraverb header
@@ -28,8 +28,22 @@ export function fromQuadraverb(src) {
   return d;
 }
 
+// What the v1.03 set-up rewrites (checked in the emulator): as the Plus (flange, PING PONG, the REVERSE gate and REVERB
+// INPUT 1 of 3 BAND EQ->REVERB, MULTI TAP to and from), with the delay limits of its table 80E3 (775 / 375 / 375 ms in
+// EQ->PCH->DL->REVERB and 1470 / 705 / 705 in 5BAND EQ->PCH->DLY, below their pages' maxima; every page edit but the
+// delay times applies them; the multi-tap delay holds 1470 ms in all), a whole program taking its EQ PRESET's EQ, an EQ
+// page edit setting EQ PRESET back to USER,
+// and a Quadraverb program sent with the Quadraverb header converted (fromQuadraverb).
+export const DELAY_LIMITS = [[775, 375, 375], [800, 400, 400], [1500, 750, 750], [1470, 705, 705], [1500, 1500, 1500], [800, 400, 400], [720, 320, 320], [0, 0, 0]];
+const UNIT = quadraverbUnit({
+  pitch: { cfgs: [0, 3], flange: [2, 3] }, delay: { pingPong: 2, limits: DELAY_LIMITS, everyPage: true }, reverse: { cfgs: [4] }, input1: { cfgs: [4] },
+  multiTap: { cfg: 3, type: 3, map: FW.TAP_MAP, defaults: FW.TAP_DEFAULTS, reset: FW.TAP_RESET, total: 1470 },
+  // an EQ page edit (LOW / MID / HI, the graphic bands, LOW MID / HIGH MID) sets EQ PRESET back to USER
+  eqPreset: { at: 0xb2, labels: /^(LOW|MID|HI|HIGH|LOW MID|HIGH MID) EQ |^(LOW MID|HIGH MID) EQ|^GRAPH / },
+});
+
 const Q = makeQuadraverb(FW, {
-  id: 'alesis-quadraverb-gt', name: 'Quadraverb GT', model: 0x07, family: 'alesis-quadraverb-gt',
+  id: 'alesis-quadraverb-gt', name: 'Quadraverb GT', model: 0x07, family: 'alesis-quadraverb-gt', unit: UNIT, emulated: 'v1.03',
   funcs: [...FUNCS.slice(0, 9), 'Name / modulation', 'Preamp'],
   programFuncs: [7, 10, 4, 3, 2, 1, 8, 9],
   has: { reverb: [0, 1, 4, 5, 6], delay: [0, 1, 2, 3, 5, 6], pitch: [0, 3], lezlie: [1] },
@@ -40,5 +54,5 @@ const Q = makeQuadraverb(FW, {
     if (od || dist) fx.distortion = { type: dist >= od ? 'DISTORTION' : 'OVERDRIVE', drive: Math.max(od, dist), level: d[0x7f] / 99 };
   },
 });
-export const { msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
+export const { msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
 export default Q.def;

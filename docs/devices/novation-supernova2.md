@@ -202,6 +202,59 @@ Checked on the Rack: the edit buffer (0D/0A) and U000, V000, W005 (13 bb pp) rea
 edited pattern (a Tie and a velocity 77) sent to the edit buffer read back exactly, and the original
 was sent back and verified byte for byte (global unchanged).
 
+The program's Pattern no. and a part's Part arp pattern no. are lists, as the menus count them (week of 11/30,
+U18): in the user banks 000-063 (mono) and 064-127 (poly); with Pattern bank Mono or Poly the 128 preset names
+(below). The Mono and Poly preset banks do not answer over MIDI (13 bb pp), so the editor carries them.
+
+**Preset patterns** (2026-11-30, found by C3, confirmed by C4 in the emulated Rack OS 2.0): the arpeggiator plays
+a pattern from **130-byte records**, not the 194-byte SysEx layout: a 2-byte header, then 64 steps of 2 bytes
+(note, gate/velocity byte as in user patterns: bits 0-6 velocity, bit 7 the Tie / Glide flag). Two tables:
+
+| Where (Rack OS 2.0) | Records | Header | Step note |
+|---|---|---|---|
+| 3B3EA + 130 x i (mono) | i = 0-116: **Arp M 011-127** (i = n - 11) | highest note used, No of steps | 1-12: the n-th held note |
+| 4511A + 130 x i (poly) | i = 0-127: **Arp P 000-127** (i = n) | No of steps, 0 | signed semitones from the played note |
+
+The user banks continue both tables (RAM): mono U / V / W 000-063 at index 117 + n / 181 + n / 245 + n (3EF54,
+40FD4, 43054), poly U / V / W 064-127 at 128 / 192 / 256 + (n - 64) (4921A, 4B29A, 4D31A). The OS's routines:
+16B90 says whether the pattern is mono (bank M, or a user bank with n < 64), 16BC0 whether it is M 000-010,
+18544 gives the index (M: n - 11, P: n, U: n + 75h / n + 40h, V: n + B5h / n + 80h, W: n + F5h / n + C0h),
+the mono player (176D4, 17E20, 18726: base 3B3EA) and the poly one (16A04, 1AB88, 1AE1A, 1B20E: base 4511A)
+multiply it by 82h (130). **M 000-010** have no record: the arpeggiator works UP, DOWN, UP & DOWN1, UP & DOWN2,
+PLAYED, WALKINGUP, WALKINGDOWN, WALKINGPLAYED, RANDOM1-3 out from the held notes. The OS's converters to the
+SysEx layout: 1D840 (mono: the header bytes as they are, then per step the note and the gate/velocity byte as two
+nibbles) and 1D8B6 (poly: 0, the steps, then per step note + 40h and the two nibbles); the editor converts the
+same way. The same 117 + 128 records are in the SuperNova II Keyboard OS 2.0 (44166 / 4DE96), the Nova II OS 2
+(423A2 / 4A052), the SuperNova OS 4.1 (29FB6 / 2FBE6, index routine 116D4 with the same rule) and Nova OS 4.1
+(2A284 / 2FEB4), and the Rack / Keyboard OS 1.5.
+
+Checked in the emulator (factory sounds loaded, program A000, arpeggiator on with packed NRPN 1 = 72, Pattern
+bank by packed NRPN 1, Pattern no. by CC 3, notes held on the global channel): M 011 and M 020 read records 0
+and 9 of the mono table, P 038 and P 127 records 38 and 127 of the poly table, step after step; M 005 read no
+record. With "Arpeggio notes to" Program & MIDI (packed NRPN 1 = 104) the played notes show how a **mono
+pattern reads its notes**: note n plays the n-th of the held notes in the Note ordering (Up: C E G gave 1 = C,
+2 = E, 3 = G; Down: 1 = G, 3 = C); a note above the number held wraps round with Fill in On (4 = C, 5 = E) and
+stays on the last with Fill in Off (4 = 5 = G); with six notes held, 1-5 were the first five. (The emulated
+output note numbers are offset, 60 -> 123 and so on, but each held note gives one number throughout.)
+
+The names are the Supernova II Keyboard manual's (OS 2.0) "Monophonic / Polyphonic preset patterns" lists;
+the manual prints M 064-127 two lines low (M 063 "3/3 Up Accented" is followed by "3/3 Up Slightly Accented"
+on line 66), and M 074 as "Walking Up2 Slightly Accented" where its steps are the Dn2 ones: the editor names
+it "Walking Dn2 Slightly Accented". The pairs (Accented / Slightly Accented) and the UP / DN names match the
+records' steps.
+
+The **Arp patterns** page lists "Mono presets" and "Poly presets" beside the user banks (SuperNova II, Nova II,
+and the SuperNova / Nova OS 4.1 editors): Edit shows a preset in the step grid (M 000-010 say that they have
+no steps), and Send / Store put a copy into the edit buffer or a user bank; the preset banks have no Store.
+The data is `js/devices/defs/novation-supernova2-arp.js`, written by
+`node tools/novation/h8/arp_presets.mjs --js` from the Rack OS 2.0 image (`node tools/novation/h8/arp_presets.mjs
+M020 P038` lists patterns).
+
+Read names (programs, performances) asks for the whole bank in one request (12 bb): the unit sends the bank as
+one dump (about 20 s for 128 programs, 40 s for performances). The editor shows a busy line as it asks and each
+name as its message arrives. The global Power-up program and Power-up performance are lists of the power-up
+bank's slots, with the names read into the Program / Performance slot lists (numbers until then).
+
 ## Rack and Keyboard
 
 The Global and Performance pages have a **Model** choice (Rack 24h / Keyboard 22h; a read from the
@@ -281,7 +334,10 @@ SuperNova II Rack OS 2.0 and Keyboard OS 2.0 (programs 346-351 parameters change
 608-798), the Nova II (except the part 7-8 slots its transmitter fills with copies of other
 parts), the SuperNova OS 4.1 and the Nova OS 4.1 (same exception), apart from the bytes the OS sets
 on every dump (format markers 238 bit 6 / 249 bit 2 / performance 16, the derived 209, cleared
-reserved bytes).
+reserved bytes). Since 2026-11-30 the check puts the old sound back into the edit buffer before it
+recalls, so the recall has to change it: equal on the SuperNova II Rack and Keyboard, the Nova II and the
+Nova; the emulated SuperNova OS 4.1 keeps the old sound (`novation-supernova.md`). Snapshots now keep the
+RAM above 300000 too (the OS 4.1 boards' RAM at 400000 / A00000).
 
 ## Panel selections (program bytes 18-21, 237)
 
@@ -308,28 +364,36 @@ NRPN 122 MSB (64-111) and reading the performance back; labels are the Keyboard 
 | Byte | Contents |
 |---|---|
 | 0 | bits 0-3 MIDI channel - 1, bit 6 set while the part is on ("Ext part MIDI ch" Off, 1-16: NRPN 120 MSB 40), bit 4 "Tx ext velocity" (set = No; NRPN 122 MSB 64: 0 sets, 1 clears), bit 5 Kbd notes Tx (set = No; NRPN 120 MSB 64 = 14 / 15). With bit 5 set the emulated keys no longer play on the part's channel; with it clear they do |
-| 1 | Tx options "PBMWAVSN" with "Tx ?": bit 6 Prog change, 5 Bank change, 4 Mod wheel, 3 Pitch bend, 2 Aftertouch, 1 Volume, 0 Sustain; set = No. NRPN 120 MSB 64 = k sets the bit of menu option k (0-6), k + 7 clears it; Kbd notes, option 7, is byte 0 bit 5 (14 / 15) |
+| 1 | Tx options "PBMWAVSN" with "Tx ?": bit 6 Prog change, 5 Bank change, 4 Mod wheel, 3 Pitch bend, 2 Aftertouch, 1 Volume, 0 Sustain; **set = Yes** (the performance-load sender 1176C sends bank select, program change and volume only for a set bit, and the live controllers 15B5A test the same bits; checked in the emulator: bit 6 sent C0 09, bit 5 B0 00 04 20 05, bit 1 B0 07 4D when the performance was selected). NRPN 120 MSB 64 + part = k sets the bit of menu option k (0-6), k + 7 clears it; Kbd notes, option 7, is byte 0 bit 5 (14 sets it = No, 15 clears it). (Corrected 2026-11-30: the earlier mapping read these bits as set = No.) |
 | 2, 3, 4 | Ext bank MSB, bank LSB, program no. (NRPN 120 MSB 88, 80, 72) |
 | 5, 6 | Ext lowest / highest note (MSB 56, 48) |
 | 7, 8 | Ext velocity min / max (MSB 24, 32; the maximum is kept at or above the minimum). The earlier mapping had these two the other way round |
 | 9, 10, 11 | Ext volume level (MSB 96), transpose (MSB 16, 4-124 shown signed), Mod wheel Tx CC (MSB 104) |
-| 12, 13 | Default velocity (1-127, NRPN 122 MSB 72), MIDI Stream byte (1-12, NRPN 122 MSB 80) |
-| 14, 15 | MIDI stream: NRPN 122 MSB 104 + part writes the part's first stream byte (message 20 byte 20 + 40 x part) and sets 15 bit 0, MSB 96 + part writes it and clears the bit. The rest of the stream (menus "Send MIDI stream", "No of bytes", "Message byte", channeliser) is not traced: typed values |
+| 12 | Default velocity (1-127, NRPN 122 MSB 72) |
+| 13 | bits 0-3 **No of bytes** (menu "Send MIDI stream" / "No of bytes", 0-12; NRPN 122 MSB 80 + part, 13-127 refused, receiver 13D9C keeps bits 4-7); bits 4-6 kept, not read |
+| 14, 15 | bit 7 of the MIDI stream bytes: 15 bits 0-6 = bytes 1-7, 14 bits 0-4 = bytes 8-12 (14 bits 5-6 not used) |
+| message 20 part block n, 20-31 | **MIDI stream bytes 1-12** of External part n (bits 0-6). Menu "MIDI Stream byte" (1-12, NRPN 122 MSB 88 + part) picks the byte to edit and is not stored (RAM 3B681 + part); the value field shows it in hex with its kind ("[Note On ][MIDI ch 1]", lists "Data" ... "Reset", "*UNDEFINED*"; "Data]", "MIDI ch 1-16]", "System]"; 2E640 / 2E876); NRPN 122 MSB 96 + part writes a data byte, MSB 104 + part the value + 80h (receiver 13E80) |
+
+**MIDI stream** (2026-11-30, C4, emulated Keyboard OS 2.0): when a performance is selected, the Keyboard sends
+each External part that is on: bank select, program change and volume as the Tx options say, then the first
+No of bytes stream bytes as they are (2E7F4 assembles each byte from the part block and the flag bits; 117FC sends
+them). Checked: Ext part 1 on channel 1, No of bytes 3, bytes 90h 3Ch 64h written by NRPN, the performance
+stored and selected: the emulated unit sent 90 3C 64. Part block bytes 19 and 32 are outside the stream (the
+cursor runs 1-12) and nothing reads them. The menus were not driven key by key: the Keyboard OS reaches them
+only with an External part selected; the NRPNs above are the setters the menus' ids name (Tx ext velocity 206 =
+MSB 64, Default velocity 207 = 72, No of bytes 208 = 80, MIDI Stream byte 209 = 88), and the receiver code
+and the sender agree with them.
 
 ## Not identified yet
 
-1. **MIDI stream** (Keyboard, Nova II): bytes 14-15 of each External Part except 15 bit 0, and the
-   part-block bytes 19 and 21-32 of message 20 (0 in every factory performance; the Rack neither sets
-   nor reads them). Only menu fields reach them; tracing needs the menus driven in the emulator.
-2. **1B 8**: sent as stored, nothing writes or reads it apart from copies (read only).
-3. 0 in every factory sound with no setter or reader (unchanged): 1E 75, 249 bits 3-4, effect byte
+1. **1B 8**: sent as stored, nothing writes or reads it apart from copies (read only).
+2. 0 in every factory sound with no setter or reader (unchanged): 1E 75, 249 bits 3-4, effect byte
    21 bit 3, 1E 41 bits 2-6, 1E 56 bits 2-6, 209 bit 4, 19 bit 6, 21 bit 6, part OS 2 block 0 bits
    2-6 and 33 bits 0-2 and 4-5; shown read only (group Reserved), kept by every edit.
 
 ## Open items
 
-1. The MIDI stream above (Keyboard and Nova II only; the Rack ignores it).
-2. SuperNova II units on OS 1.x are out of scope (the user's decision): the editor reads their
+1. SuperNova II units on OS 1.x are out of scope (the user's decision): the editor reads their
    messages, but nothing is done or checked for them.
 
 Part mutes checked on the SuperNova II Rack (2026-11-27, `tools/novation/sn2_partmute_check.py`, port "2- SuperNova",

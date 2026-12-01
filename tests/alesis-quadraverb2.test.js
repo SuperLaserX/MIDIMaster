@@ -176,3 +176,105 @@ test('Quadraverb 2 translator, monitor and library', () => {
   const items = qv2.libraryItems([Uint8Array.from(m), Uint8Array.from(E.globalsMessage(sys.init()))]);
   assert.deepEqual(items.map((x) => x.object), ['effect', 'system']);
 });
+
+// What the v2.01e firmware does with what it takes, as the emulator showed it (tools/alesis/emu/check_quadraverb2.mjs,
+// tests/alesis-emu.test.js): the editor models it.
+const T = (name) => E.TYPES.find((t) => t.name === name);
+const withBlocks = (names) => { const d = E.setBlockTypes(E.initProgram(), names.map((n) => (n ? T(n).cfg : 0)).concat(Array(8).fill(0)).slice(0, 8)); E.writeRoutes(d, []); return d; };
+const setWord = (d, k, off, v) => { const o = E.blockOf(d, k).off + off; d[o] = v >> 8; d[o + 1] = v & 0xff; };
+
+test('Quadraverb 2 unit model: the MOD check of a program load (797D), GLOBAL rules, bypass, pacing', () => {
+  const d = E.presetData(0);
+  d.set([130, 0, 5, 40], E.P.mods); // SOURCE beyond 129 and TO block 0
+  d.set([3, 12, 5, 40], E.P.mods + 4); // TO block 12
+  d.set([3, 2, 0x92, 40], E.P.mods + 8); // MIX target 18
+  d.set([3, 2, 0x62, 40], E.P.mods + 12); // route column 34
+  d.set([3, 2, 0x20, 40], E.P.mods + 16); // block parameter 32
+  d.set([3, 2, 0x1f, 40], E.P.mods + 20); // block parameter 31: kept
+  E.unitLoad(d);
+  assert.deepEqual(Array.from(d.slice(E.P.mods, E.P.mods + 24)), [0, 1, 5, 0, 3, 1, 5, 0, 3, 2, 0, 0, 3, 2, 0, 0, 3, 2, 0, 0, 3, 2, 0x1f, 40]);
+  // GLOBAL: the clock follows the input, THRU needs the optical input, OUT L never equals OUT R
+  const s = sys.init();
+  assert.equal(s[13], 2, 'the first power-up: footswitch TO User1-99 (0x12B)');
+  s[4] = 0; s[5] = 1; s[10] = 1; s[8] = 3; s[9] = 3;
+  assert.equal(E.fitGlobals(s), 3);
+  assert.deepEqual([s[5], s[10], s[8]], [0, 0, 4]);
+  s[4] = 1; s[5] = 2; s[10] = 1; s[8] = 8; s[9] = 8;
+  E.fitGlobals(s);
+  assert.deepEqual([s[5], s[10], s[8]], [1, 1, 7]);
+  assert.deepEqual(E.expandTexts(E.GLOBAL_PAGES.find((p) => p.off === 0xf7).t), ['INTERNAL', 'OPTICAL', '48kHz INPUT']);
+  assert.deepEqual(E.expandTexts(E.GLOBAL_PAGES.find((p) => p.off === 0xfc).t), ['NORMAL', 'THRU']);
+  assert.deepEqual(E.expandTexts(E.GLOBAL_PAGES.find((p) => p.off === 0xfb).t), ['1', '2', '3', '4', '5', '6', '7', '8']);
+  // bypass goes live as 0F; the unit's 0F (BYPASS key) and 0A (a refusal) are taken
+  const bp = byKey(prog, 'b2bypass');
+  const x = E.presetData(4);
+  writeParam(x, bp, 1);
+  assert.deepEqual(bp.send(1, {}, x), E.bypassMessage(x[E.P.bypass]));
+  assert.deepEqual(E.bypassMessage(0x66), [0xf0, 0, 0, 0x0e, 0x0f, 0x0f, 0x33, 0x00, 0xf7]);
+  assert.equal(prog.receive(Uint8Array.from(E.bypassMessage(0x81)), x, {})[E.P.bypass], 0x81);
+  const ctx = {};
+  assert.ok(prog.receive(Uint8Array.from([0xf0, 0, 0, 0x0e, 0x0f, 0x0a, 1, 0xf7]), x, ctx));
+  assert.match(prog.warning(ctx), /EFFECT MEMORY IS FULL/);
+  prog.decode(Uint8Array.from(E.programMessage(E.EDIT_BUFFER, x)), ctx);
+  assert.equal(prog.warning(ctx), null);
+  assert.match(qv2.describe([0xf0, 0, 0, 0x0e, 0x0f, 0x0a, 2, 0xf7]), /OUT OF LFOs/);
+  // the time the unit needs after a message (its 1 KB receive ring)
+  assert.equal(qv2.gapAfter(E.programMessage(E.EDIT_BUFFER, x)), 380);
+  assert.equal(qv2.gapAfter(E.programMessage(5, x)), 40);
+  assert.equal(qv2.gapAfter(E.editMessage(0, 1, 1, 1, 5)), 60);
+  assert.equal(qv2.gapAfter(E.editMessage(1, 1, 2, 1, 5)), 120);
+  assert.equal(qv2.gapAfter(E.globalsMessage(s)), 120);
+  // a block changed on the CONFIG pages is no longer bypassed
+  const y = E.presetData(4);
+  y[E.P.bypass] = 0xff;
+  assert.equal(E.setBlockTypes(y, { 2: 0x20 })[E.P.bypass], 0xfb);
+});
+
+test('Quadraverb 2 DSP resources: delay memory, LFOs, trigger units, multi taps; refused changes are not sent', () => {
+  // the delay memory of a time t (0.1 mS): checked for every t against the firmware's compiler
+  assert.deepEqual([1, 2, 3, 6, 10, 16, 1500, 50000].map(E.delayWords), [5, 10, 14, 30, 48, 78, 7200, 240000]);
+  for (let n = 0; n < 100; n++) assert.equal(E.dspRefusal(E.presetData(n)), 0, `preset ${n} runs`);
+  assert.equal(E.dspUse(E.presetData(0)).memory, 0x100 + 225584);
+  const two = withBlocks(['STEREO DELAY', 'STEREO DELAY']);
+  setWord(two, 0, 0, 50000); setWord(two, 0, 4, 50000); setWord(two, 1, 0, 50000);
+  assert.equal(E.dspRefusal(two), 1);
+  assert.equal(E.dspRefusal(withBlocks(['STEREO CHORUS', 'STEREO CHORUS', 'STEREO CHORUS', 'STEREO CHORUS', 'STEREO CHORUS'])), 2);
+  assert.equal(E.dspRefusal(withBlocks(['PHASOR', 'RING MODULATOR'])), 8);
+  assert.equal(E.dspRefusal(withBlocks(['SAMPLING', 'SAMPLING'])), 0);
+  assert.equal(E.dspRefusal(withBlocks(['MULTI TAP DELAY', 'MULTI TAP DELAY', 'MULTI TAP DELAY', 'MULTI TAP DELAY'])), 8);
+  const tap = withBlocks(['MULTI TAP DELAY']);
+  assert.equal(E.dspUse(tap).memory, 0x100 + 2 + E.delayWords(5 * 1500), 'the five taps together');
+  // a live delay time that does not fit: nothing sent, the value taken back, as the unit's EDIT page refuses it
+  const d = withBlocks(['MULTI TAP DELAY']);
+  const p = byKey(prog, 'b0p0');
+  const before = Uint8Array.from(d);
+  writeParam(d, view(p, d), 50000);
+  assert.equal(p.send(50000, {}, d), null);
+  assert.match(p.after(d, 50000, {}), /EFFECT MEMORY IS FULL/);
+  assert.deepEqual(Array.from(d), Array.from(before));
+  writeParam(d, view(p, d), 44000);
+  assert.ok(p.send(44000, {}, d));
+  assert.equal(p.after(d, 44000, {}), null);
+  // a block type the unit cannot add: refused the same way
+  const c = withBlocks(['PHASOR']);
+  const cp = byKey(prog, 'b1cfg');
+  writeParam(c, cp, T('RING MODULATOR').cfg);
+  assert.equal(cp.send(0, {}, c), null);
+  assert.match(cp.after(c, 0, {}), /BLOCK COMBINATION NOT ALLOWED/);
+  assert.equal(c[E.P.cfg + 1], 0);
+  // SAMPLING: MAXIMUM SAMPLE LENGTH sets START 0 and END to it, every SAMPLING block takes the edited one's data
+  const sm = withBlocks(['SAMPLING', null, 'SAMPLING']);
+  const mx = byKey(prog, 'b0p4');
+  writeParam(sm, view(mx, sm), 30000);
+  mx.after(sm, 30000, {});
+  const b0 = E.blockOf(sm, 0).off, b2 = E.blockOf(sm, 2).off;
+  assert.deepEqual(Array.from(sm.slice(b0 + 4, b0 + 10)), [0x75, 0x30, 0, 0, 0x75, 0x30]);
+  assert.deepEqual(Array.from(sm.slice(b2, b2 + 14)), Array.from(sm.slice(b0, b0 + 14)));
+  assert.ok(view(byKey(prog, 'b0p5'), sm).readOnly && view(byKey(prog, 'b0p6'), sm).readOnly, 'START / END follow the recording');
+});
+
+test('Quadraverb 2 Play sends the program to the edit buffer', async () => {
+  const sent = [];
+  await prog.slots.play({ send: async (m) => { sent.push(m); } }, 2, 7);
+  assert.deepEqual(sent, [E.programMessage(E.EDIT_BUFFER, E.presetData(7))]);
+});

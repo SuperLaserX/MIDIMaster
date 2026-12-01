@@ -15,7 +15,8 @@ for each of the three models: boot from reset with empty RAM (error "E1", a key,
 restart showing the model number), then the firmware's own display routines for every value, and program changes and
 SysEx through its MIDI receiver. The two display digits are read back through the firmware's own 7-segment font.
 
-**Not checked on hardware** (no MEQ is connected).
+**Not checked on hardware** (no MEQ is connected): validated in an emulator of its OS instead, for each of the three
+models (see "Emulator check").
 
 ## One firmware, three models
 
@@ -110,6 +111,47 @@ Vectors (`tests/digitech-meq.vectors.json`, MEQ 14) check the request and its an
 every channel, a 42h program, program changes on each channel's MIDI channel, controllers, a wrong model byte, a 41h
 memory with the restart, and the 01h request's illegal opcode.
 
+## Found by running the unit (emulator, 2026-12-01)
+
+- **After the first power-up every channel receives on every MIDI channel (17), so the unit answers no request** until
+  channel 1 is set to a MIDI channel (on its MIDI page, or with a Settings Send: the unit takes a 41h on any channel).
+  A request with another model byte is not answered either.
+- **The restart after a whole 41h** takes about 0.5 s at a 1 MHz E clock; a request in the first 0.3 s is lost.
+  def.gapAfter waits the message's time and 0.7 s.
+- A program change loads only the channels on its MIDI channel; the columns between channels (MEQ 14: 0, 15, 30;
+  MEQ 7: 7, 15, 23) are loaded only when every channel takes the change together. The editor's Play sends one program
+  change per channel's MIDI channel (from the memory read).
+- The power-up lock A5h stops the unit after the restart that the memory sending it causes (its lock loop C8E1h runs
+  with the timer interrupt only, no MIDI): the Settings page warns before sending it.
+- The 4000h matrix: keys on bits 0-4 of eight rows (4004h), the encoder on bits 6-7 of every row, the model jumpers on
+  row 7 bits 3 / 4, which the key code table (C136h) gives no code.
+
+## Emulator check
+
+`tools/digitech/emu/` runs the v1.06 firmware from its reset vector as each model (the jumpers on row 7) in the HD6303
+core of `tools/yamaha/hd6303.mjs` (timer, serial port; 1 MHz E clock): board `board.mjs` (RAM 8000-9FFF, latches, the
+LED / key matrix, the display read back through the firmware's font, the floating bus; keys through the key ring as the
+scan puts them; the MEQ 28's EEPROM step at D55E goes on at D5A2 as on the other models, no chip modelled; boot with
+empty RAM: "E1", a key, the factory initialisation, a restart), plan `check_editor.mjs meq28 meq14 meq7` through the
+editor's own functions (quick plan in `tests/digitech-emu.test.js`, skipped without the image). 10 checks per model,
+all equal:
+
+- the first power-up memory equals the editor's First power-up contents of the model;
+- no answer while channel 1 is on every MIDI channel; the memory sent with channel 1 on MIDI channel 1 (a restart),
+  then the request (def.requests, Settings Get, Program Get) answered with the whole memory equal to the RAM; a message
+  from the unit sets the editor's Model;
+- live edits (both ends and the middle of every band and output level) into programs 1, 38 and 99: stored, current and
+  in the edit buffer (808Fh);
+- stores into programs 1, 2, 3, 49, 50, 98, 99 read back with Read names and slot Edit, played into the edit buffer; the
+  10 factory programs equal the first power-up's;
+- every setting at both ends sent whole (a restart) and read back; at work: each channel on its own MIDI channel, Play
+  on every channel's MIDI channel, a band and a level on controllers; the power-up lock A5h;
+- the complete dump sent back after two stores, equal; 10 stores and 10 writes back to back with the editor's pacing,
+  then a request after a memory send;
+- no illegal opcode in the plan.
+
+    node tools/digitech/emu/check_editor.mjs meq28 meq14 meq7     (about 25 s each; --quick for the test's plan)
+
 ## The editor
 
 - Model (Settings page): MEQ 28 / MEQ 14 / MEQ 7; a message from the unit sets it.
@@ -120,11 +162,13 @@ memory with the restart, and the 01h request's illegal opcode.
   sends 42h) and the 10 factory programs of the model.
 - Settings: current program, MIDI channels, controller links (bands, levels, bypass), power-up lock (keep it Off),
   section masks (shown only). Send writes the whole memory (41h); the unit restarts.
+- Complete dump (Branch Library): the 00 request, one 41h answer (99 program items, each with its own 42h message, and
+  the memory); sent back whole.
 - Translator (Head Library): effects.eq with the bands (frequency, gain in dB) of channel 1, every channel's bands and the
   level texts; exact bytes in extra. Another model or device: each band takes the gain of the nearest source band.
 
 ## Open
 
-- A hardware check.
+- A hardware check (the emulator check stands in for it).
 - The MEQ 28's EEPROM programs (no MIDI message carries them).
 - The panel key names (the handlers say what each does; the panel's printing is not in the collection).

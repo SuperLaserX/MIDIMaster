@@ -114,6 +114,12 @@ export function setName(d, name, len = MRC_NAME_LEN) {
   for (let i = 0; i < len; i++) d[NAME_AT + i] = s.charCodeAt(i);
 }
 export const romPreset = (i) => Uint8Array.from(PRESETS[i][1].match(/../g).map((x) => parseInt(x, 16)));
+/** ROM preset i as the unit loads it (its preset selector, 06A6 -> 2FA4): the patches cleared, Src 0, Dest FFh (none), Scale 0. */
+export function presetData(i) {
+  const d = romPreset(i);
+  for (let k = 0; k < 4; k++) { d[SRC_AT + k] = 0; d[DEST_AT + k] = 0xff; d[SCALE_AT + k] = 0; }
+  return d;
+}
 export const PRESET_NAMES = PRESETS.map((p, i) => p[0] || `Preset ${i + 1} (${ALGS.find((a) => a.v === parseInt(p[1].slice(0, 2), 16))?.name ?? '?'})`);
 
 /** The word the MRC sends for fader step v of an item. */
@@ -137,6 +143,37 @@ export function wordText(it, w) {
   let below = -1;
   for (let s = 0; s < nSteps(it); s++) if (stepWord(it, s) <= w) below = s;
   return below < 0 ? `${hexw(w)} (below the MRC range)` : `${TABLES[it.t][below]} (${hexw(w)}, between MRC steps)`;
+}
+
+// ------------------------------------------------------------------ words the unit writes itself
+// Found by running the v1.06 firmware (tools/lexicon/emu, docs "What the unit does itself"). Each word of an algorithm has a
+// record in the algorithm's word table (descriptor + 6): routine A runs when a setup of another algorithm loads (or 41h changes
+// the algorithm), routine B when the word changes (a parameter message, a panel knob, a load into the same algorithm). In six
+// algorithms a word's routine writes other words through the parameter setter (0C09), from the word's value with the patches
+// added (0F6B, kept within 8000h-BFFFh): CHORUS 1 word 0 (-FDBK, 6C6F) sets RFDBK and LFDBK, DELAY 2 word 0 (+FDBK) FDBK,
+// INVERSE and GATE word 1 PDLY, DELAY 1 word 0 FDBK3 (6BFD, routine B only), CHORUS 2 word 1 TUNE (7656, routines A and B:
+// any load into CHORUS 2 sets TUNE from word 1).
+const clampW = (w) => Math.max(0x8000, Math.min(0xbfff, w)); // also the word plus patch outputs (beyond 16 bits)
+/** algorithm -> source word -> [[target word, f(source)]]. */
+export const LINKS = {
+  3: { 0: [[3, (w) => 0x10000 - clampW(w)], [6, (w) => 0xfc00 - clampW(w)]] },
+  4: { 0: [[3, clampW]] },
+  5: { 1: [[9, (w) => 0x7800 + ((clampW(w) - 0x8000) >> 2)]] },
+  6: { 1: [[8, clampW]] },
+  7: { 1: [[8, clampW]] },
+  8: { 0: [[6, clampW]] },
+};
+/** The words word n of algorithm a sets (empty when none). */
+export const linkTargets = (a, n) => LINKS[a]?.[n] || [];
+/** Setup d after its word n changed on the unit: the words it sets follow. */
+export function applyLinks(d, n) {
+  for (const [t, f] of linkTargets(algOf(d), n)) setWord(d, t, f(wordOf(d, n)));
+  return d;
+}
+/** Setup d as the unit keeps it after loading it over another algorithm (routine A: only CHORUS 2 sets TUNE from word 1). */
+export function unitLoad(d) {
+  if (algOf(d) === 5) applyLinks(d, 1);
+  return d;
 }
 
 // ------------------------------------------------------------------ parameters
@@ -164,10 +201,12 @@ function itemParam({ a, page, it }) {
     return opts.some(([x]) => x === w) ? opts : [...opts, [w, wordText(it, w)]].sort((x, y) => x[0] - y[0]);
   };
   const alg = ALGS.find((x) => x.v === a);
+  const src = Object.keys(LINKS[a] || {}).map(Number).find((n) => linkTargets(a, n).some(([t]) => t === it.w));
+  const by = src === undefined ? '' : ` The LXP-1 also sets it from word ${src} whenever that changes${a === 5 ? ' and whenever a setup loads (a TUNE set here lasts until the next load)' : ', or a setup of this algorithm loads over another of it'}.`;
   return {
     key: `a${a}w${it.w}`, group: `Page ${page}`, label: it.name, offset: 1 + 2 * it.w, size: 2, littleEndian: true,
     options: opts, lxp: { pp: it.w },
-    help: `${it.name} (${alg.name}, MRC page ${page}, fader ${it.slot % 4 + 1}): ${it.steps} steps; it sets word ${it.w} of the Words table`,
+    help: `${it.name} (${alg.name}, MRC page ${page}, fader ${it.slot % 4 + 1}): ${it.steps} steps; it sets word ${it.w} of the Words table.${by}`,
     dynamic: (d) => ({ hidden: algOf(d) !== a, options: withValue(d) }),
   };
 }
@@ -182,16 +221,31 @@ export function wordName(a, n) {
   return dn && !/^-+$/.test(dn) && dn !== 'NONE' ? dn : null;
 }
 function itemFor(a, n) { return ALGS.find((x) => x.v === a)?.pages.flatMap((p) => p.items).find((x) => x.w === n) || null; }
+const targetNames = (a, n) => linkTargets(a, n).map(([t]) => itemFor(a, t)?.name || `word ${t}`);
 const wordParams = Array.from({ length: WORDS }, (_, n) => ({
   key: `w${n}`, group: 'Words (exact)', label: `Word ${n}`, offset: 1 + 2 * n, size: 2, littleEndian: true, min: 0, max: 0xffff, input: 'number',
   lxp: { pp: n },
   help: `The value the algorithm reads as its parameter ${n} (0-65535)`,
+  // a word that sets others: the unit writes them at once (the editor follows, and reads them back: a patch on the word adds to it)
+  send: (v, ctx, d) => [paramMessage(n, v, chOf(ctx)), ...linkTargets(algOf(d), n).map(([t]) => requestMessage(REQ.param16, t, chOf(ctx)))],
+  after: (d) => { applyLinks(d, n); },
   dynamic: (d) => {
-    const nm = wordName(algOf(d), n);
-    const it = itemFor(algOf(d), n);
-    return { label: `Word ${n}${nm ? ` (${nm})` : ' (no name on the MRC)'}`, format: (w) => (it ? wordText(it, w) : hexw(w)) };
+    const a = algOf(d);
+    const nm = wordName(a, n);
+    const it = itemFor(a, n);
+    const sets = targetNames(a, n);
+    return {
+      label: `Word ${n}${nm ? ` (${nm})` : sets.length ? '' : ' (no name on the MRC)'}${sets.length ? ` (sets ${sets.join(' and ')})` : ''}`,
+      format: (w) => (it ? wordText(it, w) : hexw(w)),
+      help: sets.length ? `Word ${n}: the LXP-1 sets ${sets.join(' and ')} from it whenever it changes${a === 5 ? ' and whenever a setup loads' : ''} (it keeps the value within 8000h-BFFFh first; a patch on this word adds to it)` : `The value the algorithm reads as its parameter ${n} (0-65535)`,
+    };
   },
 }));
+/** The Dest list of algorithm a: words 0-10 by their MRC names, 7Fh (what the MRC sends for NONE) and FFh (a preset load), and value v. */
+function destOptions(a, v) {
+  const o = [...a.dest.map((t, n) => [n, t]), [NONE, 'NONE'], [0xff, 'NONE']];
+  return v === undefined || o.some(([x]) => x === v) ? o : [...o, [v, 'NONE']].sort((x, y) => x[0] - y[0]);
+}
 const SRC_OPTIONS = SRC.map(([v, t]) => [v, v === 0x45 ? `${t} (top of the MRC fader)` : t]);
 const SCALE_OPTIONS = SCALE.map((t, v) => [v, t]);
 const patchParams = [0, 1, 2, 3].flatMap((k) => [
@@ -199,16 +253,17 @@ const patchParams = [0, 1, 2, 3].flatMap((k) => [
     help: `Patch ${k + 1} source: controllers 0-31 and 64-95, NOTE, VEL, AFTCH, PBEND, TEMPO, or NONE` },
   ...ALGS.map((a) => ({
     key: `a${a.v}dest${k}`, group: `Patch ${k + 1}`, label: `DEST${k + 1}`, offset: DEST_AT + k, lxp: { pp: PP.patch + 4 + k },
-    options: [...a.dest.map((t, v) => [v, t]), [NONE, 'NONE']],
-    help: `Patch ${k + 1} destination: the parameter the patch moves, or NONE; the names are the MRC's for ${a.name}`,
-    dynamic: (d) => ({ hidden: algOf(d) !== a.v }),
+    options: destOptions(a),
+    help: `Patch ${k + 1} destination: the parameter the patch moves, or NONE (the MRC shows NONE for 10 and above; a preset loaded on the unit has FFh); the names are the MRC's for ${a.name}`,
+    dynamic: (d) => ({ hidden: algOf(d) !== a.v, options: destOptions(a, d[DEST_AT + k]) }),
   })),
   { key: `scale${k}`, group: `Patch ${k + 1}`, label: `SCALE${k + 1}`, offset: SCALE_AT + k, options: SCALE_OPTIONS, lxp: { pp: PP.patch + 8 + k },
     help: `Patch ${k + 1} scale: how far the source moves the destination, -200% to +200%` },
 ]);
 export const effectParams = [
   { key: 'alg', group: 'Algorithm', label: 'Algorithm', offset: 0, options: ALG_OPTIONS, relayout: true, lxp: { pp: PP.alg },
-    help: 'The MRC algorithm page. The unit changes the algorithm and keeps every other value.' },
+    after: (d) => { unitLoad(d); },
+    help: 'The MRC algorithm page. The unit changes the algorithm and keeps every other value (CHORUS 2 sets its TUNE from word 1).' },
   ...ITEMS.map(itemParam),
   ...patchParams,
   ...wordParams,
@@ -233,32 +288,55 @@ export function editMessages(d, ch = 0) {
 }
 
 // ------------------------------------------------------------------ simulator
+/** The patch output for controller value v and Scale byte s (signed, 40h = 100 %), as the unit adds it to the word (30C4). */
+export const patchAmount = (v, s) => Math.trunc(((v & 0x7f) * 128 * (s < 128 ? s : s - 256)) / 64);
 function simulate() {
-  const st = { setup: romPreset(0), registers: Array.from({ length: 128 }, () => new Uint8Array(SIZE)), program: 0, channel: 0, stored: 0 };
+  const st = { setup: presetData(0), registers: Array.from({ length: 128 }, () => new Uint8Array(SIZE)), program: 0, channel: 0, stored: 0, cc: new Uint8Array(96) };
+  // a register load (6n 71, a program change): routine A of every word, whatever the algorithm was
+  const loadRegister = (n) => { st.setup.set(st.registers[n]); unitLoad(st.setup); };
+  // a setup dump: routine B of every word when the algorithm stays (the linked words follow their sources), routine A when it changes
+  const load = (d) => {
+    const same = d[0] === st.setup[0];
+    st.setup.set(d.slice(0, SIZE));
+    if (!same) unitLoad(st.setup);
+    else for (const n of Object.keys(LINKS[algOf(st.setup)] || {})) applyLinks(st.setup, Number(n));
+  };
+  // a controller moves the words its patches point at: a linked word's targets follow the word plus the patch
+  const moved = () => {
+    const a = algOf(st.setup);
+    for (const n of Object.keys(LINKS[a] || {}).map(Number)) {
+      let w = wordOf(st.setup, n);
+      for (let k = 0; k < 4; k++) {
+        const s = st.setup[SRC_AT + k];
+        if (st.setup[DEST_AT + k] !== n || s > 0x3f) continue;
+        w += patchAmount(st.cc[s < 0x20 ? s : s + 0x20], st.setup[SCALE_AT + k]);
+      }
+      for (const [t, f] of linkTargets(a, n)) setWord(st.setup, t, f(w));
+    }
+  };
   const setP = (p, v) => {
-    if (p < WORDS) setWord(st.setup, p, v);
-    else if (p >= 0x20 && p < 0x30) st.setup[NAME_AT + p - 0x20] = v & 0xff;
+    if (p < WORDS) { if (wordOf(st.setup, p) !== (v & 0xffff)) { setWord(st.setup, p, v); applyLinks(st.setup, p); } } else if (p >= 0x20 && p < 0x30) st.setup[NAME_AT + p - 0x20] = v & 0xff;
     else if (p >= 0x30 && p < 0x3c) st.setup[SRC_AT + p - 0x30] = v & 0xff;
-    else if (p === PP.alg) st.setup[0] = v & 0xff;
-    else if (p === 0x40) { st.program = 0x40; st.setup.set(st.registers[0x40]); }
+    else if (p === PP.alg) { if (st.setup[0] !== (v & 0xff)) { st.setup[0] = v & 0xff; unitLoad(st.setup); } } else if (p === 0x40) { st.program = 0x40; loadRegister(0x40); }
   };
   const getP = (p) => (p < WORDS ? wordOf(st.setup, p) : p >= 0x20 && p < 0x30 ? st.setup[NAME_AT + p - 0x20]
     : p >= 0x30 && p < 0x3c ? st.setup[SRC_AT + p - 0x30] : p === 0x40 ? st.program : 0);
   return {
     state: st,
     handle(d) {
-      if ((d[0] & 0xf0) === 0xc0) { if ((d[0] & 15) === st.channel) { st.program = d[1] & 0x7f; st.setup.set(st.registers[st.program]); } return []; }
+      if ((d[0] & 0xf0) === 0xc0) { if ((d[0] & 15) === st.channel) { st.program = d[1] & 0x7f; loadRegister(st.program); } return []; }
+      if ((d[0] & 0xf0) === 0xb0) { if ((d[0] & 15) === st.channel && (d[1] < 32 || (d[1] >= 64 && d[1] < 96))) { st.cc[d[1]] = d[2] & 0x7f; moved(); } return []; }
       if (d[0] !== 0xf0) return null;
       const m = parse(d);
       if (!m || m.ch !== st.channel) return [];
       const ch = st.channel;
       switch (m.kind) {
         case 'param': setP(m.p, m.v); return [];
-        case 'setup': if (m.ok) st.setup.set(m.data); return [];
+        case 'setup': if (m.ok) load(m.data); return [];
         case 'register': if (m.ok) st.registers[m.n & 0x7f] = Uint8Array.from(m.data); return [];
         case 'all': if (m.ok) for (let i = 0; i < 128; i++) st.registers[i] = m.data.slice(i * SIZE, (i + 1) * SIZE); return [];
         case 'store': st.registers[m.n & 0x7f] = st.setup.slice(); st.stored++; return [];
-        case 'load': st.program = m.n & 0x7f; st.setup.set(st.registers[st.program]); return [];
+        case 'load': st.program = m.n & 0x7f; loadRegister(st.program); return [];
         case 'request':
           if (m.req === REQ.setup) return [Uint8Array.from(setupMessage(st.setup, ch))];
           if (m.req === REQ.register) return [Uint8Array.from(registerMessage(m.arg, st.registers[m.arg & 0x7f], ch))];
@@ -379,10 +457,10 @@ function fromCommon(c, base) {
   const a = pickAlgorithm(fx);
   if (a < 0) {
     r.dropped.push('No effect in the source sound: the setup keeps its algorithm and settings');
-    return { data: Uint8Array.from(base || romPreset(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || presetData(0)), report: tidy(r) };
   }
   const n = Math.max(0, PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === a));
-  const d = romPreset(n);
+  const d = presetData(n);
   r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from ROM preset ${n + 1}`);
   if (fx.reverb && REVERB[a]) {
     setFrac(d, a === 7 ? 'TIME' : a === 6 ? 'SIZE' : 'RTIME', fx.reverb.time, r, 'Reverb time');
@@ -411,29 +489,90 @@ function sendParam(p, v, d, ctx) {
   if (!p.lxp) return null;
   return paramMessage(p.lxp.pp, v, chOf(ctx));
 }
+/**
+ * The messages that make the unit's active setup d exactly: another algorithm first (41h), so the load runs every word's
+ * routine A and keeps the words as sent (a load into the same algorithm runs routine B: the linked words would follow their
+ * sources); CHORUS 2 still sets TUNE from word 1 (unitLoad). `back`: the setup read back after (3n 60).
+ */
+export function loadMessages(d, ch = 0, back = false) {
+  return [algMessage(d[0] === 1 ? 2 : 1, ch), setupMessage(d, ch), ...(back ? [requestMessage(REQ.setup, null, ch)] : [])];
+}
+/** d with a parameter message from the unit applied (a panel knob, a read-back), or null. */
+function withParam(m, d) {
+  if (m?.kind !== 'param' || !d) return null;
+  const x = Uint8Array.from(d);
+  if (m.p < WORDS) { setWord(x, m.p, m.v); if (m.form === 2) applyLinks(x, m.p); } // 2n: a knob on the unit (it set the linked words too)
+  else if (m.p >= PP.name && m.p < PP.name + NAME_LEN) x[NAME_AT + m.p - PP.name] = m.v & 0xff;
+  else if (m.p >= PP.patch && m.p < PP.patch + 12) x[SRC_AT + m.p - PP.patch] = m.v & 0xff;
+  else if (m.p === PP.alg) { x[0] = m.v & 0xff; unitLoad(x); } else return null;
+  return x;
+}
+/** Ask for the active setup on channel ch: resolves when the unit answers, rejects when it does not (about 0.4 s). */
+async function askSetup(api, ch) {
+  const bytes = requestMessage(REQ.setup, null, ch);
+  if (api.g?.client) {
+    const r = await api.g.client.request(Uint8Array.from(bytes), { match: (_m, raw) => isSetup(raw), timeout: 400 });
+    if (!isSetup(r?.raw ?? r)) throw new Error('no answer');
+    return parse(r.raw ?? r).data;
+  }
+  return api.request(bytes, isSetup, (r) => parse(r).data);
+}
+const setChannel = (api, ch) => { if (api.g) api.g.channel = ch; else if (api.ctx) api.ctx.channel = ch; };
+/**
+ * The pause the unit needs after a message (def.gapAfter; measured in the emulator, tools/lexicon/emu). Its receiver runs in the
+ * timer interrupt (one byte each, 236 us for 320 us bytes) and never loses a byte, and parameter messages wait in a 125-event
+ * queue, but setup and register dumps share one receive buffer that the main loop empties, and a load stops the main loop
+ * while the DSP is set up: a setup dump 0.35 s over another algorithm, 0.72 s over the same one, 41h 0.4 s, a register load
+ * 0.25 s. A dump sent during the stall would overwrite the one waiting in the buffer.
+ */
+export function gapAfter(bytes) {
+  const m = parse(bytes);
+  if (!m) return 0;
+  if (m.kind === 'setup') return 800;
+  if (m.kind === 'param' && m.p === PP.alg) return 450;
+  if (m.kind === 'load') return 300;
+  if (m.kind === 'register' || m.kind === 'all') return (bytes.length * 10) / 31.25 + 20;
+  return 0;
+}
 const groupInfo = {
-  'Words (exact)': { table: true, note: 'The ten 16-bit words of the setup as typed numbers (0-65535). Each algorithm reads them its own way; the MRC pages above set them in steps. A word with no MRC name is on no page and in no patch Dest list of the algorithm.' },
+  'Words (exact)': { table: true, note: 'The ten 16-bit words of the setup as typed numbers (0-65535). Each algorithm reads them its own way; the MRC pages above set them in steps. A word with no MRC name is on no page and in no patch Dest list of the algorithm; in six algorithms such a word (or -FDBK / +FDBK) sets other words on the unit, as its label says.' },
   'Page 1': { note: 'MRC page 1 (four faders).' },
   'Page 2': { note: 'MRC page 2.' },
 };
 export default {
-  coverage: 'Edits the LXP-1\'s active setup (the eight algorithms with the page names and fader value texts of the Lexicon MRC remote; the ten parameter words also as exact numbers; four patches; the name) and its 128 registers, and shows the 16 ROM presets. Sends each change as you make it, reads the setup and the registers, stores and loads registers. Not checked on hardware.',
+  coverage: 'Edits the LXP-1\'s active setup (the eight algorithms with the page names and fader value texts of the Lexicon MRC remote; the ten parameter words also as exact numbers, with the words the unit sets from others; four patches; the name) and its 128 registers, and shows the 16 ROM presets. Sends each change as you make it, reads the setup and the registers, stores and loads registers, finds and teaches the MIDI channel, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
   sysex: { manufacturer: [0x06], model: 0x02 },
   minGap: 20,
+  gapAfter,
   describe,
   recognise: (raw) => isLxp(raw),
   isOwn: isLxp,
   isRequest,
   simulate,
   libraryItems,
+  // the complete dump: all registers (7176 bytes, about 2.3 s on the wire), then the active setup
+  requests: [
+    { label: 'All registers', bytes: (ctx) => requestMessage(REQ.all, null, chOf(ctx)), timeout: 6000 },
+    { label: 'Active setup', bytes: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)) },
+  ],
+  fullDump: [
+    { request: 'All registers', timeout: 6000, quiet: 1000, expect: 1, seconds: 3 },
+    { request: 'Active setup', timeout: 3000, quiet: 1000, expect: 1, seconds: 1 },
+  ],
+  // a setup goes back over another algorithm first, so the unit keeps every word as sent (loadMessages)
+  rewriteOnSend: (raw, ctx) => {
+    const m = parse(raw);
+    return m?.kind === 'setup' && m.ok ? loadMessages(m.data, chOf(ctx)) : null;
+  },
   objects: [
     {
       key: 'effect', page: 'Setup', icon: '◆', label: 'Active setup', size: SIZE,
-      init: () => romPreset(0),
+      init: () => presetData(0),
       request: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)),
       match: isSetup,
       decode: (raw) => parse(raw).data,
-      receive: (raw) => { const m = parse(raw); return m?.ok && (m.kind === 'setup' || m.kind === 'register') ? m.data : null; },
+      // a setup or register dump, or a parameter message (the unit sends its knob changes; the read-backs of linked words)
+      receive: (raw, data) => { const m = parse(raw); return withParam(m, data) || (m?.ok && (m.kind === 'setup' || m.kind === 'register') ? m.data : null); },
       params: effectParams,
       groupInfo,
       sendParam,
@@ -444,23 +583,52 @@ export default {
       toCommon,
       fromCommon,
       cols: 4,
-      note: 'The LXP-1 has no display: the names and value texts are those of the Lexicon MRC remote. Each change is sent at once, as the MRC sends it. Get reads the active setup; Send writes it to the unit.',
+      note: 'The LXP-1 has no display: the names and value texts are those of the Lexicon MRC remote. Each change is sent at once, as the MRC sends it. Get reads the active setup; Send writes it to the unit. After using the knobs on the unit, Get the setup.',
       toSyx: (data, ctx) => setupMessage(data, chOf(ctx)),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.ok && (m.kind === 'setup' || m.kind === 'register')) return m.data; } return null; },
-      sendAll: { label: 'Send to the active setup', build: (data, ctx) => [setupMessage(data, chOf(ctx))] },
+      sendAll: { label: 'Send to the active setup', title: 'The unit changes to another algorithm first, so it keeps every value as sent', build: (data, ctx) => loadMessages(data, chOf(ctx), true) },
       actions: [
         { label: 'Store into register', title: 'Send this setup, then store the active setup into a register', run: async (api) => {
           const r = await api.form('Store into register', [{ key: 'n', label: 'Register (1-128)', value: 1, type: 'number', min: 1, max: 128 }]);
           if (!r) return;
           const n = Math.max(1, Math.min(128, Number(r.n) || 1)) - 1;
-          api.send([setupMessage(api.data, chOf(api.ctx)), storeMessage(n, chOf(api.ctx))]);
+          const ch = chOf(api.ctx);
+          api.send([...loadMessages(api.data, ch), storeMessage(n, ch), requestMessage(REQ.setup, null, ch)]);
         } },
         { label: 'Rename', run: async (api) => {
           const r = await api.form('Name', [{ key: 'name', label: 'Name (the MRC shows 8 characters; the unit keeps 16)', value: nameOf(api.data), maxlength: NAME_LEN }]);
           if (!r) return;
           const d = Uint8Array.from(api.data);
           setName(d, r.name, NAME_LEN);
+          const ch = chOf(api.ctx);
+          const out = [];
+          for (let i = 0; i < NAME_LEN; i++) if (d[NAME_AT + i] !== api.data[NAME_AT + i]) out.push(paramMessage(PP.name + i, d[NAME_AT + i], ch));
           api.setData(d);
+          if (out.length) api.send(out); // the name characters, as the MRC sends them
+        } },
+        { label: 'Find the MIDI channel', title: 'Ask the LXP-1 on each channel and use the one it answers on', run: async (api) => {
+          for (let ch = 0; ch < 16; ch++) {
+            let d = null;
+            try { d = await askSetup(api, ch); } catch { d = null; }
+            if (!d) continue;
+            setChannel(api, ch);
+            api.setData(d);
+            api.toast?.(`The LXP-1 answers on MIDI channel ${ch + 1}.`, 'good');
+            return;
+          }
+          api.toast?.('The LXP-1 answered on no channel.', 'warn');
+        } },
+        { label: 'Teach the MIDI channel', title: 'The unit takes the channel of a message that comes while its button is held', run: async (api) => {
+          const r = await api.form('Teach the MIDI channel', [{ key: 'ch', label: 'New MIDI channel (1-16)', value: chOf(api.ctx) + 1, type: 'number', min: 1, max: 16 }],
+            'OK', 'Hold the button on the LXP-1, press OK, and keep holding it until the editor says the channel is set.');
+          if (!r) return;
+          const ch = Math.max(1, Math.min(16, Number(r.ch) || 1)) - 1;
+          let d = null;
+          try { d = await askSetup(api, ch); } catch { d = null; }
+          if (!d) { api.toast?.('The LXP-1 did not answer: was its button held?', 'warn'); return; }
+          setChannel(api, ch);
+          api.setData(d);
+          api.toast?.(`The LXP-1 listens on MIDI channel ${ch + 1}. Release its button.`, 'good');
         } },
       ],
       slots: {
@@ -472,8 +640,8 @@ export default {
         names: (bank) => (bank === 1 ? PRESET_NAMES : null),
         writable: (bank) => bank === 0,
         name: nameOf,
-        recall: (bank, i, ctx) => [bank ? setupMessage(romPreset(i), chOf(ctx)) : loadMessage(i, chOf(ctx))],
-        fetch: async (api, bank, i) => (bank === 1 ? romPreset(i) : fetchRegister(api, i)),
+        recall: (bank, i, ctx) => (bank ? loadMessages(presetData(i), chOf(ctx)) : [loadMessage(i, chOf(ctx))]),
+        fetch: async (api, bank, i) => (bank === 1 ? presetData(i) : fetchRegister(api, i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { PRESET_NAMES.forEach((s, i) => onName(i, s)); return; }
           for (let i = 0; i < 128; i++) onName(i, nameOf(await fetchRegister(api, i)));
@@ -483,12 +651,13 @@ export default {
     },
   ],
   midiNotes: [
-    'SysEx F0 06 02 <function, channel> ... F7 on the unit\'s MIDI channel (set on its panel).',
+    'SysEx F0 06 02 <function, channel> ... F7 on the unit\'s MIDI channel. While its button is held, the unit takes a message on any channel and keeps that channel (Teach the MIDI channel); a program change then stores the active setup into that register.',
     'Requests (3n): 60 active setup, 61 rr register, 62 pp parameter (answered as 2n pp hb lo hi), 65 pp parameter (answered as 5n pp + four nibbles), 64 all registers.',
     'Dumps are sent in groups of eight bytes: one holding bit 7 of the next seven, then the seven. The count byte 38h is the number of bytes sent (56 = 49 data bytes).',
     'Parameter 40h loads register 64 whatever value it carries (the firmware passes the parameter number): the editor loads registers with 6n 71 rr.',
     'The ROM presets (programs 128-143) are reached only from the panel; the editor sends them as setup dumps.',
+    'The knobs on the unit send their changes as 2n messages (preset select 40h, the two adjust knobs words 0 and 1).',
   ],
 };
 
-export const _test = { simulate, toCommon, fromCommon, sendParam, describe, libraryItems };
+export const _test = { simulate, toCommon, fromCommon, sendParam, describe, libraryItems, withParam };

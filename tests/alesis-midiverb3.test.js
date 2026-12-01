@@ -79,7 +79,8 @@ test('MIDIVerb III against its simulator: all data, parameter edits, program wri
   await c.drain();
   const s = t.sim.state.mem;
   assert.deepEqual([s[M.MEM.edit + 8], M.delayOf(s.slice(M.MEM.edit)), s[M.MEM.edit + 13], s[M.MEM.edit + 2], s[M.MEM.edited]], [77, 64, 150, 19, 1]);
-  // configuration 15 and a long delay, then back to 1: the delay is limited (11AF)
+  // configuration 15 and a long delay, then back to 1: the unit limits the delay (11AF) in its working copy only, the
+  // dump (EEPROM) keeps 450 (found in the emulated v1.01), so the editor sends the limited delay with the CONFIG change
   writeParam(d, param('config'), 14);
   await c.send(Uint8Array.from(param('config').send(14, ctx, d)));
   writeParam(d, param('dlTime'), 450);
@@ -87,6 +88,12 @@ test('MIDIVerb III against its simulator: all data, parameter edits, program wri
   await c.drain();
   assert.equal(M.delayOf(s.slice(M.MEM.edit)), 450);
   await c.send(Uint8Array.from(M.msg.param(10, 0)));
+  await c.drain();
+  assert.equal(M.delayOf(s.slice(M.MEM.edit)), 450, 'the bare CONFIG message leaves the stored delay');
+  writeParam(d, param('config'), 0);
+  const out = param('config').send(0, ctx, d);
+  assert.equal(out.length, 2, 'CONFIG and the limited DELAY TIME');
+  for (const m of out) await c.send(Uint8Array.from(m));
   await c.drain();
   assert.equal(M.delayOf(s.slice(M.MEM.edit)), 100);
   // a user program (opcode 01, n < 100) is stored and selected

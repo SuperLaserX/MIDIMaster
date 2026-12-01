@@ -17,20 +17,16 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { CATEGORIES } from '../../core/mainlib/categories.js';
-import { clamp, tidy, nearestName, effectKind, hashBytes } from './translate-helpers.js';
+import { clamp, tidy, nearestName, effectKind, hashBytes, optionFeatures, featureIds, placeFeatureReported, ownFeature, ownSynthWaves, romSynthWave, featureChoice } from './translate-helpers.js';
 import { INT_A_WAVES, INT_B_WAVES } from './roland-jv2080-waves.js';
 import { SRJV80_BOARDS } from './roland-srjv80.js';
 
 const FAMILY = 'roland-jv';
 const MODEL_ID = 'roland-jv2080';
-const LFO_WAVES = ['triangle', 'sine', 'saw', 'square', 'triangle', 'sample-hold', 'sample-hold', 'sample-hold']; // TRI SIN SAW SQR TRP S&H RND CHS
-const LFO_FROM = { triangle: 0, sine: 1, saw: 2, 'saw-up': 2, square: 3, 'sample-hold': 5, random: 6 };
-const FILTERS = [null, 'lpf', 'bpf', 'hpf', 'peak']; // OFF LPF BPF HPF PKG
-const FILTER_FROM = { lpf: 1, bpf: 2, hpf: 3, peak: 4 };
-// INT-B waves that are plain synth waves (owner's manual names), both ways
-const SYNTH_OF = { 'Synth Saw 1': 'saw', 'JP-8 Saw A': 'saw', 'Synth Square': 'square', 'JP-8 SquareA': 'square', 'Synth Pulse1': 'pulse', Triangle: 'triangle', Sine: 'sine', 'White Noise': 'noise' };
-const SYNTH_WAVE = { saw: 'JP-8 Saw A', ramp: 'JP-8 Saw A', supersaw: 'JP-8 Saw A', 'double-saw': 'JP-8 Saw A', square: 'JP-8 SquareA', pulse: 'Synth Pulse1', triangle: 'Triangle', 'triangle-mod': 'Triangle', sine: 'Sine', noise: 'White Noise', feedback: 'Synth Saw 2' };
-const EXACT_SYNTH = new Set(['saw', 'square', 'pulse', 'triangle', 'sine', 'noise']);
+// LFO waves (TRI SIN SAW SQR TRP S&H RND CHS), filter types (OFF LPF BPF HPF PKG) and the INT waves that
+// are plain synth waves ('JP-8 Saw A', 'Synth Pulse1', 'Triangle'...) by the Head Library alias table
+// (core/mainlib/aliases.js), from the patch's own lists (the owner's manual's 'Synth Saw 1' and 'Synth Square'
+// are there too).
 const KF16 = [-100, -70, -50, -30, -10, 0, 10, 20, 30, 40, 50, 70, 100, 120, 150, 200];
 const REVERBS = ['ROOM1', 'ROOM2', 'STAGE1', 'STAGE2', 'HALL1', 'HALL2', 'DELAY', 'PAN-DLY'];
 
@@ -66,18 +62,24 @@ export function jvTranslator(B) {
     set: (s, l, v, what) => { if (v === undefined || v === null || Number.isNaN(v)) return; writeParam(d, P(s, l), Math.round(v)); if (what) r.mapped.push(what); },
   });
   const optionsOf = (P, s, l) => P(s, l).options.map(([, n]) => n);
+  const LFO_WAVES = featureIds('lfo-wave', PP('t0', 'LFO1 waveform').options, MODEL_ID);
+  const FILTERS = featureIds('filter-type', PP('t0', 'Filter type').options, MODEL_ID); // OFF: null
+  const filterFeats = () => optionFeatures('filter-type', PP('t0', 'Filter type').options, MODEL_ID).filter((x) => x.id);
+  const lfoFeats = () => optionFeatures('lfo-wave', PP('t0', 'LFO1 waveform').options, MODEL_ID);
+  /** apply() for a choice that sets one parameter in several sections (all the tones used). */
+  const applyAll = (P, sections, label) => (x, v, init) => { for (const sec of sections) { const q = P(sec, label); writeParam(x, q, v === null ? readParam(init, q) : v); } };
 
   // ------------------------------------------------------------ shared pieces
   const waveOf = (g, s) => {
     const [type, id, n] = [g(s, 'Wave group type'), g(s, 'Wave group ID'), g(s, 'Wave number')];
     const name = jvWaveName(type, id, n);
-    return name ? (type === 0 && SYNTH_OF[name]) || `rom:${name}` : `jv-wave:${type}-${id}-${n}`;
+    return name ? (type === 0 && ownFeature('osc-wave', name, MODEL_ID)) || `rom:${name}` : `jv-wave:${type}-${id}-${n}`;
   };
   const env4 = (g, s, k) => ({
     attack: g(s, `${k}-env time 1`) / 127, decay: (g(s, `${k}-env time 2`) + g(s, `${k}-env time 3`)) / 254,
     sustain: g(s, `${k}-env level 3`) / 127, release: g(s, `${k}-env time 4`) / 127,
   });
-  const setWave = (set, s, o, k, r) => {
+  const setWave = (set, s, o, k, r, P = PP, choices = null) => {
     const w = String(o.wave || 'saw');
     let t = null;
     const own = /^jv-wave:(\d)-(\d+)-(\d+)$/.exec(w);
@@ -92,9 +94,22 @@ export function jvTranslator(B) {
       }
     }
     if (!t) {
-      const name = SYNTH_WAVE[w] || 'JP-8 Saw A';
-      if (!EXACT_SYNTH.has(w)) r.approximated.push(`OSC ${k} ${w} → ${name}`);
-      t = jvWaveOf(name);
+      const sw = romSynthWave(w, MODEL_ID, ALL_INT, w === 'feedback' ? 'Synth Saw 2' : 'JP-8 Saw A');
+      t = jvWaveOf(sw.name);
+      if (!sw.exact && choices) {
+        const tOf = (i) => (i < INT_A_WAVES.length ? [0, 1, i] : [0, 2, i - INT_A_WAVES.length]);
+        const options = ownSynthWaves(MODEL_ID, ALL_INT).map(([i, nm]) => [i, nm]);
+        if (!options.some(([i]) => i === sw.index)) options.push([sw.index, sw.name]);
+        const ch = featureChoice(`OSC ${k} wave`, 'osc-wave', w, options, sw.index, {
+          apply: (x, v, init) => {
+            const labels = ['Wave group type', 'Wave group ID', 'Wave number'];
+            const tt = v === null ? labels.map((l) => readParam(init, P(s, l))) : tOf(v);
+            labels.forEach((l, j) => writeParam(x, P(s, l), tt[j]));
+          },
+        });
+        r.approximated.push(`OSC ${k} wave ${ch.wanted} → ${sw.name}`);
+        choices.push(ch);
+      } else if (!sw.exact) r.approximated.push(`OSC ${k} ${w} → ${sw.name}`);
     }
     set(s, 'Wave group type', t[0]); set(s, 'Wave group ID', t[1]); set(s, 'Wave number', t[2], `Tone ${k} wave`);
   };
@@ -246,10 +261,14 @@ export function jvTranslator(B) {
     const p = c.pitch || {};
     const [l1, l2] = c.lfo || [];
     const bal = oscs.length > 1 ? (c.mix?.balance ?? 0) : -1;
+    const choices = [];
+    // filter type and LFO waves: one placement for all the tones (one open choice each)
+    const fType = f.type || f.cutoff !== undefined ? placeFeatureReported(r, choices, 'Filter type', 'filter-type', f.type || 'lpf', filterFeats(), 'lpf', { apply: applyAll(PP, used, 'Filter type') }) : null;
+    const lWave = [l1, l2].map((l, j) => (l?.wave ? placeFeatureReported(r, choices, `LFO ${j + 1} wave`, 'lfo-wave', l.wave, lfoFeats(), 'triangle', { apply: applyAll(PP, used, `LFO${j + 1} waveform`) }) : null));
     for (const s of TONES) set(s, 'Tone switch', used.includes(s) ? 1 : 0);
     used.forEach((s, k) => {
       const o = oscs[k];
-      setWave(set, s, o, k + 1, r);
+      setWave(set, s, o, k + 1, r, PP, choices);
       if (typeof o.coarse === 'number') { set(s, 'Coarse tune', 48 + o.coarse, `Tone ${k + 1} coarse tune`); if (Math.abs(o.coarse) > 48) r.approximated.push(`Tone ${k + 1} coarse → ±48`); }
       else if (typeof o.coarse === 'string') { set(s, 'Coarse tune', o.coarse === 'wide+' ? 72 : 24); r.approximated.push(`OSC ${k + 1} range ${o.coarse} → two octaves`); }
       if (o.fine !== undefined) set(s, 'Fine tune', 50 + o.fine, `Tone ${k + 1} fine tune`);
@@ -258,11 +277,7 @@ export function jvTranslator(B) {
       if (typeof o.pan === 'number') set(s, 'Tone pan', 64 + o.pan * 63);
       if (o.sync) r.dropped.push('Oscillator sync');
       // filter
-      if (f.type || f.cutoff !== undefined) {
-        const ft = FILTER_FROM[f.type || 'lpf'];
-        set(s, 'Filter type', ft ?? 1, 'Filter type');
-        if (ft === undefined) r.approximated.push(`Filter ${f.type} → LPF`);
-      }
+      if (fType !== null) set(s, 'Filter type', fType);
       if (f.cutoff !== undefined) set(s, 'Cutoff frequency', f.cutoff * 127, 'Cutoff');
       if (f.resonance !== undefined) set(s, 'Resonance', f.resonance * 127, 'Resonance');
       if (f.keyTrack !== undefined) {
@@ -291,7 +306,7 @@ export function jvTranslator(B) {
       // LFOs (each tone has its own two; all get the same)
       for (const [n, l] of [[1, l1], [2, l2]]) {
         if (!l) continue;
-        if (l.wave) { const w = LFO_FROM[l.wave]; set(s, `LFO${n} waveform`, w ?? 0, `LFO ${n} waveform`); if (w === undefined) r.approximated.push(`LFO ${n} ${l.wave} → TRI`); }
+        if (lWave[n - 1] !== null) set(s, `LFO${n} waveform`, lWave[n - 1]);
         if (l.rate !== undefined) set(s, `LFO${n} rate`, l.rate * 127, `LFO ${n} rate`);
         if (l.fade !== undefined) set(s, `LFO${n} delay time`, l.fade * 127);
       }
@@ -315,7 +330,7 @@ export function jvTranslator(B) {
     if (c.tone && (c.tone.bass || c.tone.treble)) r.dropped.push('Tone (bass/treble)');
     if (c.velocity?.depths && Object.keys(c.velocity.depths).length) r.dropped.push('Velocity depths');
     if (c.controller?.depths && Object.keys(c.controller.depths).length) r.dropped.push('Controller depths');
-    return { data: d, report: tidy(r) };
+    return { data: d, report: tidy(r), choices };
   }
 
   /** The patch's Category (the Head Library uses the same 38 Roland categories). */
@@ -435,8 +450,7 @@ export function jvTranslator(B) {
       if (nt.muteGroup !== undefined) set(s, 'Mute group', nt.muteGroup);
       if (nt.sustain !== undefined) set(s, 'Envelope mode', nt.sustain ? 1 : 0);
       if (nt.filter) {
-        const ft = FILTER_FROM[nt.filter.type || 'lpf'];
-        set(s, 'Filter type', ft ?? 1);
+        set(s, 'Filter type', placeFeatureReported({ mapped: [], approximated: [] }, [], 'Filter type', 'filter-type', nt.filter.type || 'lpf', filterFeats(), 'lpf', {}));
         if (nt.filter.cutoff !== undefined) set(s, 'Cutoff frequency', nt.filter.cutoff * 127);
         if (nt.filter.resonance !== undefined) set(s, 'Resonance', nt.filter.resonance * 127);
       }

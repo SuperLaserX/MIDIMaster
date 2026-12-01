@@ -21,6 +21,8 @@
 //   07 <16 bytes>         GLOBAL pages (14 bytes); 08 requests them
 //   11 <256 bytes>        MIDI program table (128 entries, two bytes each); 12 requests it
 //   0F b1 b2              block bypass bits; 10 requests them; 09 a b  bypass / test
+//   0A n                  sent by the unit: it could not run a program or a change (n: 1 EFFECT MEMORY IS FULL,
+//                         2 OUT OF LFOs, 4 DSP IS FULL, 8 BLOCK COMBINATION NOT ALLOWED)
 //   05 / 06               DSP microcode and register writes (factory use; not offered)
 
 import {
@@ -29,6 +31,7 @@ import {
 } from './alesis-quadraverb2-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { blockChain } from './fx-blocks.js';
 
 export { FIRMWARE, TYPES, MOD_SOURCES, MOD_BLOCKS, MOD_AMOUNT, MIX_TARGETS, GENS, ROUTE_LEVELS, MIX_PAGES, GLOBAL_PAGES, MIDI_PAGES, PRESETS, CHECKS };
 
@@ -37,7 +40,7 @@ export const P = { name: 0, cfg: 14, mods: 22, levels: 54, gens: 72, blocks: 92,
 export const NAME_LEN = 14;
 export const N_BLOCKS = 8;
 export const N_PRESETS = 100;
-export const OP = { edit: 0x01, program: 0x02, request: 0x03, globals: 0x07, globalsReq: 0x08, bypassSet: 0x09, program1: 0x0c, request1: 0x0d, bypass: 0x0f, bypassReq: 0x10, table: 0x11, tableReq: 0x12 };
+export const OP = { edit: 0x01, program: 0x02, request: 0x03, globals: 0x07, globalsReq: 0x08, bypassSet: 0x09, refused: 0x0a, program1: 0x0c, request1: 0x0d, bypass: 0x0f, bypassReq: 0x10, table: 0x11, tableReq: 0x12 };
 export const EDIT_BUFFER = 200; // the editor's number for the edit buffer (64h in the messages)
 const WIRE_EDIT = 0x64;
 export const HEAD = [0xf0, 0x00, 0x00, 0x0e, 0x0f];
@@ -219,25 +222,154 @@ export function typeDefaults(t) {
   for (const pg of t.pages) writePage(b, 0, pg, pg.def);
   return b;
 }
-const TIME = new Set(['DECAY', 'REVERSE TIME', 'GATE TIME']);
-const NO_CARRY = new Set(['REFLECTION LEVEL', 'REFLECTION SPREAD', 'SWIRL', 'ATTACK']);
-const rkey = (pg) => { const k = (pg.mod || pg.label || '').replace(/\s+/g, ' '); return TIME.has(k) ? 'TIME' : k; };
-/** A block's data after a type change on the CONFIG page (checked against the firmware, CHECKS.config): another
- * function starts from the defaults; PITCH types keep the values page by page, REVERB types the shared reverb
- * parameters (by name; DECAY / REVERSE TIME / GATE TIME as one, not REFLECTION / SWIRL / ATTACK); DELAY and EQ
- * types start from the defaults. */
+// The CONFIG page's carry-over between two types of a function, measured in the emulated v2.01e firmware for every
+// pair (tools/alesis/emu/qv2_carry.mjs, three value sets; check_quadraverb2.mjs compares setBlockTypes with the panel):
+// per "from>to" type byte, for each page of the new type the old page whose value it takes as it is (-1: the new
+// type's default, -2: a trigger byte). Pairs not listed start from the defaults.
+const CARRY = {
+  '27>28': [0, 1, -1, -1, -1, 2, 3], '27>29': [0, 1, -1, -1, -1, -1, -1, -1, 2, 3], '28>27': [0, 1, 5, 6],
+  '28>29': [0, 1, -1, -1, -1, 2, 3, 4, 5, 6], '29>27': [0, 1, 8, 9], '29>28': [0, 1, 5, 6, 7, 8, 9],
+  '2c>2d': [0, 1, 2], '2d>2c': [0, 1, 2], '40>41': [0, 1, 2, 3, -1, 4], '40>42': [0, 1, 2, 3, -1, -1, -1],
+  '40>43': [0, 1, 2, -1], '40>44': [0, 1, 2, -1], '40>45': [0, 1], '41>40': [0, 1, 2, 3, -1],
+  '41>42': [0, 1, 2, 3, 4, -1, -1], '41>43': [0, 1, 2, -1], '41>44': [0, 1, 2, -1], '41>45': [0, 1],
+  '42>40': [0, 1, 2, 3, 5], '42>41': [0, 1, 2, 3, 4, -1], '42>43': [0, 1, 2, -1], '42>44': [0, 1, 2, -1],
+  '42>45': [0, 1], '43>40': [0, 1, -1, -1, -1], '43>41': [0, 1, -1, -1, -1, -1], '43>42': [0, 1, -1, -1, -1, -1, -1],
+  '43>44': [0, 1, 2, -1], '43>45': [0, 1], '44>40': [0, 1, -1, -1, -1], '44>41': [0, 1, -1, -1, -1, -1],
+  '44>42': [0, 1, -1, -1, -1, -1, -1], '44>43': [0, 1, 2, -1], '44>45': [0, 1], '45>40': [0, 1, -1, -1, -1],
+  '45>41': [0, 1, -1, -1, -1, -1], '45>42': [0, 1, -1, -1, -1, -1, -1], '45>43': [0, 1, -1, -1],
+  '45>44': [0, 1, -1, -1], '46>47': [0, 1, 2, -1], '47>46': [0, 1, 2], '4b>4c': [-2, -2, 2, 3, 4, 5, -1, -1],
+  '4c>4b': [-2, -2, 2, 3, 4, 5, -1, -1], '60>64': [0, 1, 2], '62>65': [0, 1, 2], '64>60': [0, 1, 2],
+  '65>62': [0, 1, 2], '80>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '80>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '80>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '80>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '80>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '80>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '80>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '80>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '80>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '80>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '80>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '80>8c': [0, 3, 4, 5, 6, 7], '80>8d': [0, 3, 4, 5, 6, 7], '81>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '81>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '81>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '81>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '81>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '81>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '81>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '81>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '81>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '81>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '81>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '81>8c': [0, 3, 4, 5, 6, 7], '81>8d': [0, 3, 4, 5, 6, 7], '82>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '82>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '82>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '82>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '82>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '82>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '82>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '82>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '82>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '82>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '82>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '82>8c': [0, 3, 4, 5, 6, 7], '82>8d': [0, 3, 4, 5, 6, 7], '83>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '83>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '83>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '83>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '83>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '83>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '83>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '83>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '83>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '83>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '83>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '83>8c': [0, 3, 4, 5, 6, 7], '83>8d': [0, 3, 4, 5, 6, 7], '84>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '84>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '84>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '84>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '84>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '84>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '84>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '84>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '84>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '84>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '84>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '84>8c': [0, 3, 4, 5, 6, 7], '84>8d': [0, 3, 4, 5, 6, 7], '85>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '85>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '85>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '85>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '85>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '85>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '85>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '85>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '85>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '85>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '85>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '85>8c': [0, 3, 4, 5, 6, 7], '85>8d': [0, 3, 4, 5, 6, 7], '86>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '86>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '86>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '86>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '86>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '86>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '86>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '86>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '86>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '86>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '86>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '86>8c': [0, 3, 4, 5, 6, 7], '86>8d': [0, 3, 4, 5, 6, 7], '87>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '87>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '87>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '87>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '87>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '87>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '87>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '87>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '87>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '87>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '87>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '87>8c': [0, 3, 4, 5, 6, 7], '87>8d': [0, 3, 4, 5, 6, 7], '88>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '88>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '88>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '88>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '88>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '88>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '88>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '88>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '88>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '88>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '88>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '88>8c': [0, 3, 4, 5, 6, 7], '88>8d': [0, 3, 4, 5, 6, 7], '89>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '89>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '89>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '89>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '89>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '89>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '89>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '89>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '89>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '89>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '89>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '89>8c': [0, 3, 4, 5, 6, 7], '89>8d': [0, 3, 4, 5, 6, 7], '8a>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8a>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '8a>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8a>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '8a>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8a>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8a>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8a>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8a>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8a>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '8a>8b': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8a>8c': [0, 3, 4, 5, 6, 7], '8a>8d': [0, 3, 4, 5, 6, 7], '8b>80': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8b>81': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '8b>82': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8b>83': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1], '8b>84': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1],
+  '8b>85': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8b>86': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8b>87': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8b>88': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8b>89': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1],
+  '8b>8a': [0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1, -1, -1], '8b>8c': [0, 3, 4, 5, 6, 7],
+  '8b>8d': [0, 3, 4, 5, 6, 7], '8c>80': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1],
+  '8c>81': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1], '8c>82': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1],
+  '8c>83': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1], '8c>84': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1],
+  '8c>85': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8c>86': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8c>87': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8c>88': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8c>89': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8c>8a': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8c>8b': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1], '8c>8d': [0, 1, 2, 3, 4, 5],
+  '8d>80': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1], '8d>81': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1],
+  '8d>82': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1], '8d>83': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1],
+  '8d>84': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1],
+  '8d>85': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8d>86': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8d>87': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8d>88': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8d>89': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8d>8a': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1, -1, -1],
+  '8d>8b': [0, -1, -1, 1, 2, 3, 4, 5, -1, -1, -1, -1], '8d>8c': [0, 1, 2, 3, 4, 5],
+};
+/** A block's data after a type change on the CONFIG page: the new type's defaults, with the values the unit carries
+ * over from the old type of the same function (CARRY). */
 export function convertBlock(oldType, oldData, newType) {
   const out = typeDefaults(newType);
   if (!oldType || oldType.f !== newType.f) return out;
-  if (newType.f === 2) {
-    newType.pages.forEach((pg, i) => { const o = oldType.pages[i]; if (o && o.w === pg.w) writePage(out, 0, pg, readPage(oldData, 0, o)); });
-  } else if (newType.f === 4) {
-    for (const pg of newType.pages) {
-      if (NO_CARRY.has(rkey(pg))) continue;
-      const o = oldType.pages.find((x) => rkey(x) === rkey(pg) && x.w === pg.w);
-      if (o) writePage(out, 0, pg, readPage(oldData, 0, o));
-    }
-  }
+  const map = CARRY[`${oldType.cfg.toString(16)}>${newType.cfg.toString(16)}`];
+  if (!map) return out;
+  newType.pages.forEach((pg, i) => {
+    const o = map[i] >= 0 ? oldType.pages[map[i]] : null;
+    if (!o) return;
+    if (pg.w === o.w) out.set(oldData.slice(o.off, o.off + (o.w ? 2 : 1)), pg.off);
+    else if (pg.w) { out[pg.off] = 0; out[pg.off + 1] = oldData[o.off]; } else out[pg.off] = oldData[o.off + 1];
+  });
   return out;
 }
 
@@ -253,7 +385,8 @@ export function setBlockTypes(d, cfgs) {
     out[P.cfg + k] = typeOf(cfg) ? cfg : 0;
     if (out[P.cfg + k] !== old) {
       data.set(k, typeOf(cfg) ? convertBlock(typeOf(old), data.get(k), typeOf(cfg)) : null);
-      if ((old >> 5) !== (out[P.cfg + k] >> 5)) out[P.levels + 1 + 2 * k] = 100; // a new function (or OFF): MIX TO L/R 100 %
+      if ((old >> 5) !== (out[P.cfg + k] >> 5)) { out[P.levels + 1 + 2 * k] = 100; out[P.levels + 2 + 2 * k] = 100; } // a new function (or OFF): LEVEL TO L/R and INMIX TO L/R 100 % (65DC)
+      out[P.bypass] &= ~(1 << k); // a block changed on the CONFIG pages is no longer bypassed
     }
   }
   let o = P.blocks;
@@ -264,15 +397,15 @@ export function setBlockTypes(d, cfgs) {
     out.set(b.slice(0, type.size), o);
     o += type.size;
   }
-  // routes from outputs a type no longer has go to its MIX output; a block that turns stereo sends its MIX
-  // routes to OUT L / OUT R from LEFT / RIGHT; routes of blocks turned off go
+  // routes from outputs a type no longer has go to its MIX output; a block changed to a stereo type from a mono one or
+  // from another function sends its MIX routes to OUT L / OUT R from LEFT / RIGHT; routes of blocks turned off go
   const stereo = (t) => !!t && t.outs[2] !== 'MIX';
   const fixed = [];
   for (const r of routes) {
     const dest = Math.floor(r.cell / 34);
     let src = r.cell % 34;
     const k = srcBlock(src);
-    if (k >= 0 && dest >= 8 && (src - 2) % 4 === 1 && out[P.cfg + k] !== d[P.cfg + k] && stereo(typeOf(out[P.cfg + k])) && !stereo(typeOf(d[P.cfg + k]))) src += dest - 7;
+    if (k >= 0 && dest >= 8 && (src - 2) % 4 === 1 && out[P.cfg + k] !== d[P.cfg + k] && stereo(typeOf(out[P.cfg + k])) && (!stereo(typeOf(d[P.cfg + k])) || (out[P.cfg + k] >> 5) !== (d[P.cfg + k] >> 5))) src += dest - 7;
     if (!destValid(out, dest)) continue;
     if (src >= 2 && !sourceValid(out, src)) {
       if (!typeOf(out[P.cfg + srcBlock(src)])) continue;
@@ -282,6 +415,90 @@ export function setBlockTypes(d, cfgs) {
   }
   writeRoutes(out, fixed);
   return out;
+}
+
+// ------------------------------------------------------------------ what the unit does with a program it takes
+// Checked in an emulator of the v2.01e firmware (tools/alesis/emu/check_quadraverb2.mjs; doc "Emulator check").
+/** A program loaded into the edit buffer (76E9; a store into a user memory keeps the bytes as sent): the MOD check
+ * (797D: a SOURCE above 129, a TO block 0 or above 11, a TO parameter beyond the block's 32, the 34 route columns or
+ * the 18 MIX levels is reset and its AMPLITUDE set to 0). The trigger bytes of the trigger types (TRIGGER 1 / 2, no
+ * page) are the triggers' running state, set and cleared by the unit as it plays: not modelled. Returns how many bytes
+ * changed. */
+export function unitLoad(d) {
+  let n = 0;
+  const put = (o, v) => { if (d[o] !== v) { d[o] = v; n++; } };
+  for (let m = 0; m < 8; m++) {
+    const o = P.mods + 4 * m;
+    if (d[o] >= 130) { put(o, 0); put(o + 3, 0); }
+    if (d[o + 1] === 0 || d[o + 1] >= 12) { put(o + 1, 1); put(o + 3, 0); }
+    const p = d[o + 2];
+    if (p & 0x80 ? (p & 0x7f) >= 18 : p & 0x40 ? (p & 0x3f) >= 34 : p >= 32) { put(o + 2, 0); put(o + 3, 0); }
+  }
+  return n;
+}
+
+// The DSP resources the unit's DSP compiler (81A7) counts for a program; it refuses a program (or a CONFIG or EDIT
+// page change) that needs more, shows the reason and sends 0A n. Delay memory: 100h words plus each block's (below),
+// under 40000h (n = 1); LFOs under 5 (n = 2); trigger units under 31 (Phasor, Stereo Lezlie, Ring Modulator and the
+// trigger types 25, Sampling 14: A34C / AA86) and fewer than 4 MULTI TAP DELAYs (n = 8). The DSP program itself
+// (512 bytes from 0600h, n = 4 DSP IS FULL) depends on how the compiler merges the routes: not predicted here.
+const H48 = [0, 5, 10, 14, 19, 24, 30, 34, 38, 43];
+/** The delay memory words a time of t tenths of a ms takes (48 kHz; checked for every t 1-50000). */
+export const delayWords = (t) => 48 * Math.floor(t / 10) + H48[t % 10];
+// per type byte: [memory words besides the delay times, LFOs, trigger units] (measured in the emulated firmware)
+const DSP_USE = {
+  0x20: [79, 0, 0], 0x21: [79, 0, 0], 0x22: [79, 0, 0], 0x23: [79, 0, 0], 0x24: [79, 0, 0], 0x25: [79, 0, 0], 0x26: [79, 0, 0], 0x27: [79, 0, 0],
+  0x28: [79, 0, 0], 0x29: [79, 0, 0], 0x2a: [79, 0, 0], 0x2b: [1024, 0, 0], 0x2c: [15, 1, 0], 0x2d: [15, 1, 0], 0x2e: [31, 0, 0], 0x2f: [6, 0, 0],
+  0x30: [6, 0, 0], 0x31: [512, 0, 25], 0x32: [1, 0, 0],
+  0x40: [5312, 1, 0], 0x41: [10624, 1, 0], 0x42: [21248, 1, 0], 0x43: [512, 1, 0], 0x44: [1024, 1, 0], 0x45: [9, 0, 25], 0x46: [1029, 2, 0],
+  0x47: [1029, 0, 25], 0x48: [8208, 1, 0], 0x49: [1000, 1, 0], 0x4a: [16, 0, 25], 0x4b: [512, 0, 25], 0x4c: [1024, 0, 25],
+  0x60: [1, 0, 0], 0x61: [1, 0, 0], 0x62: [1, 0, 0], 0x63: [2, 0, 0], 0x64: [1, 0, 0], 0x65: [1, 0, 0], 0x66: [1, 0, 14],
+  0x80: [66816, 0, 0], 0x81: [33280, 0, 0], 0x82: [33280, 0, 0], 0x83: [66816, 0, 0], 0x84: [33280, 0, 0], 0x85: [94208, 1, 0], 0x86: [106496, 1, 0],
+  0x87: [78048, 1, 0], 0x88: [76687, 1, 0], 0x89: [114688, 1, 0], 0x8a: [225584, 1, 0], 0x8b: [33280, 0, 0], 0x8c: [66816, 0, 0], 0x8d: [66816, 0, 0],
+};
+const wd = (d, o) => (d[o] << 8) | d[o + 1];
+function delayUse(cfg, d, o) {
+  switch (cfg) {
+    case 0x60: case 0x64: return delayWords(wd(d, o)); // MONO / TAP TEMPO MONO DELAY
+    case 0x61: return delayWords(wd(d, o)) + delayWords(wd(d, o + 4)); // STEREO DELAY: L + R
+    case 0x62: case 0x65: return 2 * delayWords(wd(d, o)); // PING PONG: twice its time
+    case 0x63: return delayWords(wd(d, o) + wd(d, o + 5) + wd(d, o + 10) + wd(d, o + 15) + wd(d, o + 20)); // MULTI TAP: the five taps together
+    case 0x66: return delayWords(wd(d, o + 4)); // SAMPLING: MAXIMUM SAMPLE LENGTH
+    default: return 0;
+  }
+}
+/** {memory, lfos, triggers, multiTaps} the program needs. */
+export function dspUse(d) {
+  const u = { memory: 0x100, lfos: 0, triggers: 0, multiTaps: 0 };
+  for (const b of layout(d).blocks) {
+    const [mem, lfo, trig] = DSP_USE[b.type.cfg];
+    u.memory += mem + delayUse(b.type.cfg, d, b.off);
+    u.lfos += lfo;
+    u.triggers += trig;
+    if (b.type.cfg === 0x63) u.multiTaps++;
+  }
+  return u;
+}
+export const REFUSALS = { 1: 'EFFECT MEMORY IS FULL', 2: 'OUT OF LFOs', 4: 'DSP IS FULL', 8: 'BLOCK COMBINATION NOT ALLOWED' };
+/** 0 when the unit can run the program, else the reason it refuses it (as in 0A n; DSP IS FULL not predicted). */
+export function dspRefusal(d) {
+  const u = dspUse(d);
+  if (u.memory >= 0x40000) return 1;
+  if (u.lfos >= 5) return 2;
+  if (u.triggers >= 31 || u.multiTaps >= 4) return 8;
+  return 0;
+}
+// A change the unit would refuse is not sent and taken back, as the unit's own pages refuse it: each set remembers the
+// program before it (set -> send -> after, editor.js change()).
+const BEFORE = new WeakMap();
+const REFUSED = new WeakMap(); // ctx -> the reason the unit last refused a program (0A n), until the program is read again
+const remember = (d) => BEFORE.set(d, Uint8Array.from(d));
+function takeBack(d) {
+  const r = dspRefusal(d);
+  if (!r) return null;
+  const prev = BEFORE.get(d);
+  if (prev) d.set(prev);
+  return `${REFUSALS[r]}: the Quadraverb 2 cannot run that, so it was not sent (the unit's own pages refuse it too).`;
 }
 
 // ------------------------------------------------------------------ programs
@@ -327,15 +544,28 @@ function writePage(d, base, pg, v) {
   if (pg.w) { d[base + pg.off] = (v >> 8) & 0xff; d[base + pg.off + 1] = v & 0xff; } else d[base + pg.off] = v & 0xff;
 }
 const sendProgram = (_v, ctx, data) => programMessage(EDIT_BUFFER, data);
+/** A change sent with the whole program: the editor's copy follows what the unit makes of it (unitLoad). */
+const afterProgram = (d) => { unitLoad(d); return null; };
+const SAMPLING = 0x66;
+/** What a SAMPLING page edit does besides its value: MAXIMUM SAMPLE LENGTH sets START 0 and END to the length (7366
+ * area), and every SAMPLING block of the program takes the edited block's data (7393). */
+function samplingAfter(d, k, pg) {
+  const b = blockOf(d, k);
+  if (!b || b.type.cfg !== SAMPLING) return;
+  if (pg.label === 'MAXIMUM SAMPLE LENGTH') { d[b.off + 6] = 0; d[b.off + 7] = 0; d[b.off + 8] = d[b.off + 4]; d[b.off + 9] = d[b.off + 5]; }
+  for (const o of layout(d).blocks) if (o.k !== k && o.type.cfg === SAMPLING) d.set(d.slice(b.off, b.off + b.type.size), o.off);
+}
 
 function blockParams(k) {
   const g = `Block ${k + 1}`;
   const cfgOptions = [[0, 'OFF'], ...TYPES.map((t) => [t.cfg, `${FUNCS[t.f]}: ${t.name}`])];
   const params = [{
-    key: `b${k}cfg`, group: g, label: `BLOCK ${k + 1} FUNCTION / TYPE`, offset: P.cfg + k, options: cfgOptions, relayout: true, send: sendProgram, sendKey: 'program',
-    help: `CONFIG pages BLOCK ${k + 1} FUNCTION and its TYPE. A new type starts from its default values, as on the unit; routes from outputs the new type does not have go to its MIX output`,
+    key: `b${k}cfg`, group: g, label: `BLOCK ${k + 1} FUNCTION / TYPE`, offset: P.cfg + k, options: cfgOptions, relayout: true, sendKey: 'program',
+    help: `CONFIG pages BLOCK ${k + 1} FUNCTION and its TYPE. A new type starts from its default values, as on the unit; routes from outputs the new type does not have go to its MIX output. A combination the unit cannot run (effect memory, LFOs, block combination) is refused, as on the unit`,
     dynamic: (d) => ({ label: blockTitle(d, k) }),
-    set: (d, v) => { d.set(setBlockTypes(d, { [k]: v })); },
+    set: (d, v) => { remember(d); d.set(setBlockTypes(d, { [k]: v })); },
+    send: (v, ctx, data) => (dspRefusal(data) ? null : programMessage(EDIT_BUFFER, data)),
+    after: (d) => takeBack(d) ?? afterProgram(d),
   }];
   for (let i = 0; i < MAX_SLOTS; i++) {
     params.push({
@@ -345,26 +575,42 @@ function blockParams(k) {
         const pg = b?.type.pages[i];
         if (!pg) return { hidden: true };
         const r = pageValues(pg);
+        if (pg.stub) return { label: pageLabel(pg), readOnly: true, input: 'number', min: pg.min, max: pg.max, help: `${pg.mod}: a modulation target only (no page): the trigger's state, set by the unit as it plays` };
+        if (b.type.cfg === SAMPLING && (pg.label === 'START' || pg.label === 'END')) {
+          return { label: `${pageLabel(pg)} (raw)`, readOnly: true, input: 'number', min: pg.min, max: pg.max, format: (v) => valueText(pg, v),
+            help: `"${pg.screen.trimEnd()}": where the recorded sample starts / ends. The unit keeps them inside what it has recorded (with nothing recorded: START 0.0mS, END 50.0mS) and sets them when MAXIMUM SAMPLE LENGTH changes, so they are set on the unit` };
+        }
         const help = `${pg.screen ? `"${pg.screen.trimEnd()}"` : 'no edit page on the unit'}${pg.mod ? `; MOD target ${pg.mod}` : ''}; ${r.texts[0] ?? pg.min} to ${r.texts.at(-1) ?? pg.max}`;
         return r.raws.length > BIG || !r.texts.length
           ? { label: `${pageLabel(pg)} (raw)`, input: 'number', min: pg.min, max: pg.max, format: (v) => valueText(pg, v), help }
           : { label: pageLabel(pg), options: optionsOf(pg), help };
       },
       get: (d) => { const b = blockOf(d, k); const pg = b?.type.pages[i]; return pg ? readPage(d, b.off, pg) : 0; },
-      set: (d, v) => { const b = blockOf(d, k); const pg = b?.type.pages[i]; if (pg) writePage(d, b.off, pg, v); },
+      set: (d, v) => { const b = blockOf(d, k); const pg = b?.type.pages[i]; if (pg) { remember(d); writePage(d, b.off, pg, v); } },
+      after: (d) => {
+        const msg = takeBack(d);
+        if (msg) return msg;
+        const pg = blockOf(d, k)?.type.pages[i];
+        if (pg) samplingAfter(d, k, pg);
+        return null;
+      },
     });
   }
-  params.push({ key: `b${k}bypass`, group: g, label: 'BYPASS (as stored)', offset: P.bypass, bits: 1, shift: k, options: [[0, 'Off'], [1, 'On']], send: sendProgram, sendKey: 'program',
-    help: 'The block\'s bypass state (BYPASS, then the block number on the unit) when the program was stored. The unit also sends and takes bypass changes as they happen' });
+  params.push({ key: `b${k}bypass`, group: g, label: 'BYPASS', offset: P.bypass, bits: 1, shift: k, options: [[0, 'Off'], [1, 'On']], sendKey: 'bypass',
+    send: (_v, ctx, d) => bypassMessage(d[P.bypass]),
+    help: 'The block\'s bypass (BYPASS, then the block number on the unit). Sent at once; a program keeps the states it was stored with' });
   return params;
 }
-/** EDIT pages go live (SysEx 01 00 block group page value); stubs have no page: the whole program goes. */
+/** EDIT pages go live (SysEx 01 00 block group page value); a change the unit would refuse is not sent. */
 function sendBlockPage(k, i, v, data) {
   const b = blockOf(data, k);
   const pg = b?.type.pages[i];
+  if (dspRefusal(data)) return null;
   if (!pg || pg.stub) return programMessage(EDIT_BUFFER, data);
   return editMessage(0, k + 1, pg.g + 1, pg.p + 1, v & 0xffff);
 }
+/** The block bypass bits (0F b1 b2: bits 7-1, then bit 0 as bit 6). */
+export const bypassMessage = (bits) => [...HEAD, OP.bypass, (bits >> 1) & 0x7f, (bits & 1) << 6, 0xf7];
 
 const LEVEL_TEXTS = Array.from({ length: 101 }, (_, i) => `${i}%`);
 function levelParams() {
@@ -373,6 +619,7 @@ function levelParams() {
     key: `lv${i}`, group: 'MIX', label: name(i), offset: P.levels + i, options: opt(LEVEL_TEXTS), sendKey: 'mix',
     help: `MOD target MIX ${128 + i}: ${MIX_TARGETS[i].replace(/^(DLY|EQ |RVB|PCH)\d /, 'block ')}${i >= 1 && i <= 16 && (i - 1) & 1 ? ' (no MIX page: sent with the program)' : ''}`,
     dynamic: i >= 1 && i <= 16 ? (d) => { const k = (i - 1) >> 1; const t = typeOf(d[P.cfg + k]); return t ? { label: `${ABBR[t.f]} ${k + 1} ${(i - 1) & 1 ? 'INMIX TO L/R' : 'LEVEL TO L/R'}` } : { hidden: true }; } : undefined,
+    after: i >= 1 && i <= 16 && (i - 1) & 1 ? afterProgram : undefined,
     send: (v, ctx, data) => {
       if (i === 0) return editMessage(1, 1, 2, 1, v);
       if (i === 17) return editMessage(1, 1, 3, 1, v);
@@ -400,24 +647,24 @@ function modParams(m) {
   const o = P.mods + 4 * m;
   const g = `MOD ${m + 1}`;
   return [
-    { key: `m${m}s`, group: g, label: `MOD ${m + 1} SOURCE`, offset: o, options: opt(MOD_SOURCES), send: sendProgram, sendKey: 'program', help: 'What drives the modulation: PITCH BEND, AFTERTOUCH, NOTE NUMBER, NOTE VELOCITY, CONTROLLER 000-125, LOCAL GENERATOR 1 / 2' },
-    { key: `m${m}b`, group: g, label: `MOD ${m + 1} TO (block)`, offset: o + 1, min: 0, max: 11, relayout: true, send: sendProgram, sendKey: 'program',
-      help: 'Where the modulation goes: a block, OUT L, OUT R or MIX (MOD x TO, the field before the dash)',
-      dynamic: (d) => ({ options: [[0, '(none)'], ...MOD_BLOCKS.map((s, i) => [i + 1, i < 8 ? destName(d, i) : s])] }) },
-    { key: `m${m}p`, group: g, label: `MOD ${m + 1} TO (parameter)`, offset: o + 2, min: 0, max: 255, send: sendProgram, sendKey: 'program',
+    { key: `m${m}s`, group: g, label: `MOD ${m + 1} SOURCE`, offset: o, options: opt(MOD_SOURCES), send: sendProgram, after: afterProgram, sendKey: 'program', help: 'What drives the modulation: PITCH BEND, AFTERTOUCH, NOTE NUMBER, NOTE VELOCITY, CONTROLLER 000-125, LOCAL GENERATOR 1 / 2' },
+    { key: `m${m}b`, group: g, label: `MOD ${m + 1} TO (block)`, offset: o + 1, min: 0, max: 11, relayout: true, send: sendProgram, after: afterProgram, sendKey: 'program',
+      help: 'Where the modulation goes: a block, OUT L, OUT R or MIX (MOD x TO, the field before the dash). 0 is only stored in a blank memory: the unit takes it as BLOCK 1 with AMPLITUDE 0',
+      dynamic: (d) => ({ options: [[0, '0 (taken as BLOCK 1, no amplitude)'], ...MOD_BLOCKS.map((s, i) => [i + 1, i < 8 ? destName(d, i) : s])] }) },
+    { key: `m${m}p`, group: g, label: `MOD ${m + 1} TO (parameter)`, offset: o + 2, min: 0, max: 255, send: sendProgram, after: afterProgram, sendKey: 'program',
       help: 'What the modulation changes: one of the block\'s own parameters, the level of a route into the block or output, or a MIX level',
       dynamic: (d) => { const list = modTargets(d, d[o + 1]); const v = d[o + 2]; return { options: list.some(([x]) => x === v) ? list : [...list, [v, `${v} (not a target here)`]] }; } },
-    { key: `m${m}a`, group: g, label: `MOD ${m + 1} AMPLITUDE`, offset: o + 3, signed: true, options: (() => { const t = expandTexts(MOD_AMOUNT.t); return t.map((s, i) => [MOD_AMOUNT.min + i, s]); })(), send: sendProgram, sendKey: 'program', help: 'How far and which way the modulation moves the target: -99 to +99' },
+    { key: `m${m}a`, group: g, label: `MOD ${m + 1} AMPLITUDE`, offset: o + 3, signed: true, options: (() => { const t = expandTexts(MOD_AMOUNT.t); return t.map((s, i) => [MOD_AMOUNT.min + i, s]); })(), send: sendProgram, after: afterProgram, sendKey: 'program', help: 'How far and which way the modulation moves the target: -99 to +99' },
   ];
 }
 function genParams(k) {
   const o = P.gens + 10 * k;
   const g = `GEN ${k + 1}`;
   const maxPages = Math.max(...GENS.map((x) => x.pages.length));
-  const params = [{ key: `g${k}t`, group: g, label: `GEN ${k + 1} TYPE`, offset: o, options: GENS.map((x, i) => [i, x.name]), relayout: true, send: sendProgram, sendKey: 'program',
+  const params = [{ key: `g${k}t`, group: g, label: `GEN ${k + 1} TYPE`, offset: o, options: GENS.map((x, i) => [i, x.name]), relayout: true, send: sendProgram, after: afterProgram, sendKey: 'program',
     help: 'The generator type. The types share the same memory, so a new type starts from what the previous one left there' }];
   for (let i = 1; i < maxPages; i++) {
-    params.push({ key: `g${k}p${i}`, group: g, label: `Page ${i}`, offset: 0, size: SIZE, min: -128, max: 255, send: sendProgram, sendKey: 'program',
+    params.push({ key: `g${k}p${i}`, group: g, label: `Page ${i}`, offset: 0, size: SIZE, min: -128, max: 255, send: sendProgram, after: afterProgram, sendKey: 'program',
       dynamic: (d) => { const pg = GENS[d[o]]?.pages[i]; return pg ? { label: `${pg.label}`, options: optionsOf(pg), help: `"${pg.screen.trimEnd()}"` } : { hidden: true }; },
       get: (d) => { const pg = GENS[d[o]]?.pages[i]; return pg ? readPage(d, o, pg) : 0; },
       set: (d, v) => { const pg = GENS[d[o]]?.pages[i]; if (pg) writePage(d, o, pg, v); } });
@@ -428,7 +675,7 @@ const NONE = 0xffff;
 function routeParams() {
   const params = [];
   for (let i = 0; i < MAX_ROUTES; i++) {
-    params.push({ key: `r${i}c`, group: 'ROUTES', label: `Route ${i + 1}`, offset: 0, size: SIZE, min: 0, max: NONE, relayout: true, send: sendProgram, sendKey: 'program',
+    params.push({ key: `r${i}c`, group: 'ROUTES', label: `Route ${i + 1}`, offset: 0, size: SIZE, min: 0, max: NONE, relayout: true, send: sendProgram, after: afterProgram, sendKey: 'program',
       dynamic: (d) => {
         const rs = readRoutes(d);
         if (i > rs.length) return { hidden: true };
@@ -444,7 +691,7 @@ function routeParams() {
         else rs.push({ cell: v, level: 58 });
         writeRoutes(d, rs);
       } });
-    params.push({ key: `r${i}l`, group: 'ROUTES', label: `Route ${i + 1} LEVEL`, offset: 0, size: SIZE, min: 0, max: 58, options: opt(ROUTE_LEVELS), send: sendProgram, sendKey: 'program',
+    params.push({ key: `r${i}l`, group: 'ROUTES', label: `Route ${i + 1} LEVEL`, offset: 0, size: SIZE, min: 0, max: 58, options: opt(ROUTE_LEVELS), send: sendProgram, after: afterProgram, sendKey: 'program',
       dynamic: (d) => (i < readRoutes(d).length ? { help: `LEVEL FROM: ${sourceName(d, readRoutes(d)[i].cell % 34)} (0 OFF, 1-58 -48.0 dB to +0.0 dB)` } : { hidden: true }),
       get: (d) => readRoutes(d)[i]?.level ?? 0,
       set: (d, v) => { const rs = readRoutes(d); if (rs[i]) { rs[i].level = v; writeRoutes(d, rs); } } });
@@ -457,11 +704,11 @@ export const programParams = [
   ...Array.from({ length: 8 }, (_, m) => modParams(m)).flat(),
   ...genParams(0), ...genParams(1),
   ...routeParams(),
-  { key: 'preset', group: 'Name', label: 'ROM preset', offset: 0, size: SIZE, options: PRESET_NAMES.map((n, i) => [i, `Preset${pad2(i)} ${n}`]), hidden: true, relayout: true, send: sendProgram, sendKey: 'program',
+  { key: 'preset', group: 'Name', label: 'ROM preset', offset: 0, size: SIZE, options: PRESET_NAMES.map((n, i) => [i, `Preset${pad2(i)} ${n}`]), hidden: true, relayout: true, send: sendProgram, after: afterProgram, sendKey: 'program',
     help: 'Loads a ROM preset into the editor (the gallery uses it); the value shows the preset the program equals',
     get: (d) => Math.max(0, PRESET_DATA.findIndex((p) => p.every((b, k) => b === d[k]))),
     set: (d, v) => d.set(presetData(v)) },
-  ...Array.from({ length: NAME_LEN }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: P.name + i, min: 0x20, max: 0x7f, kind: 'char', hidden: true, send: sendProgram, sendKey: 'program' })),
+  ...Array.from({ length: NAME_LEN }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: P.name + i, min: 0x20, max: 0x7f, kind: 'char', hidden: true, send: sendProgram, after: afterProgram, sendKey: 'program' })),
 ];
 
 // ------------------------------------------------------------------ globals and the program table
@@ -481,7 +728,7 @@ export function tableMessage(s) {
 }
 export function initialSystem() {
   const s = new Uint8Array(SYS_SIZE);
-  s.set([6, 0, 0x2b, 0, 0, 0, 1, 2, 1, 2, 0, 0, 0, 0]); // the first power-up (1958): contrast 6, footswitch Preset00 TO User1-99
+  s.set([6, 0, 0x2b, 0, 0, 0, 1, 2, 1, 2, 0, 0, 0, 2]); // the first power-up (1958): contrast 6, footswitch Preset00 TO User1-99 (0x12B: bit 8 in byte 13)
   return s;
 }
 function applySystem(s, raw) {
@@ -500,10 +747,23 @@ function applySystem(s, raw) {
   return false;
 }
 const gpage = (g, p = 0) => GLOBAL_PAGES.find((x) => x.g === g && x.p === p);
+/** What the unit makes of the GLOBAL pages it takes (07 runs every GLOBAL page's own routine, B601): the OPTICAL
+ * DATA input sets the clock to OPTICAL, which needs that input (else INTERNAL); DIGITAL OUTPUT MODE THRU needs the
+ * optical input (else NORMAL); OUT L never equals OUT R (it moves to R + 1, below R at 8). Returns the bytes changed. */
+export function fitGlobals(s) {
+  let n = 0;
+  const put = (i, v) => { if (s[i] !== v) { s[i] = v; n++; } };
+  const optical = s[4] === 1;
+  if (optical) put(5, 1); else if (s[5] === 1) put(5, 0);
+  if (!optical && s[10]) put(10, 0);
+  if (s[8] === s[9]) put(8, s[9] < 8 ? s[9] + 1 : s[9] - 1);
+  return n;
+}
 const globalAt = (addr) => (addr === 0xf1 || addr === 0xf3 ? -1 : GLOBAL_ORDER.indexOf(addr));
 function globalParam(pg, key) {
   const gi = globalAt(pg.off);
   const base = { key, section: 'settings', group: 'GLOBAL', label: pg.label || 'GLOBAL', sendKey: 'globals', send: (_v, ctx, s) => globalsMessage(s),
+    after: (s) => (fitGlobals(s) ? 'The unit keeps the GLOBAL pages consistent: the clock follows the input, THRU needs the optical input, OUT L differs from OUT R.' : null),
     help: `"${(pg.screen || '').trimEnd()}"` };
   if (pg.w) {
     // FOOTSWITCH range ends: high bit in byte 13 (F1 -> bit 0, F3 -> bit 1), low byte F2 / F4
@@ -545,7 +805,13 @@ function simulate() {
       if (o === OP.program || o === OP.program1) {
         const p = parseProgram(d);
         if (!p) return [];
-        if (p.n === EDIT_BUFFER) st.edit = p.data;
+        if (p.n === EDIT_BUFFER) {
+          const r = dspRefusal(p.data);
+          if (r) return [Uint8Array.from([...HEAD, OP.refused, r, 0xf7])];
+          st.edit = p.data;
+          unitLoad(st.edit);
+          st.bypass = st.edit[P.bypass];
+        }
         else st.users[p.n] = p.data;
         return [];
       }
@@ -566,12 +832,27 @@ function simulate() {
       }
       if (o === OP.globalsReq) return [Uint8Array.from(globalsMessage(st.system))];
       if (o === OP.tableReq) return [Uint8Array.from(tableMessage(st.system))];
-      if (o === OP.globals || o === OP.table) { applySystem(st.system, d); return []; }
-      if (o === OP.bypassReq) return [Uint8Array.from([...HEAD, OP.bypass, st.bypass >> 1, (st.bypass & 1) << 6, 0xf7])];
-      if (o === OP.bypass) { st.bypass = ((d[6] << 1) | (d[7] >> 6)) & 0xff; return []; }
+      if (o === OP.globals || o === OP.table) { applySystem(st.system, d); fitGlobals(st.system); return []; }
+      if (o === OP.bypassReq) return [Uint8Array.from(bypassMessage(st.bypass))];
+      if (o === OP.bypass) { st.bypass = ((d[6] << 1) | (d[7] >> 6)) & 0xff; st.edit[P.bypass] = st.bypass; return []; }
       return [];
     },
   };
+}
+
+/** The time the unit needs after a message before the next (ms from its start, besides minGap; measured in the emulated
+ * firmware: an EDIT page up to 108 ms, MIX LEVEL TO 67, DIRECT / MASTER 168, GLOBAL 163, a program into the edit
+ * buffer up to 315 after its 96 ms on the cable): its 1 KB receive ring would fill otherwise ("MIDI INPUT BUFFER
+ * OVERFLOW"). A store into a memory only needs its own time on the cable. */
+export function gapAfter(bytes) {
+  if (!isQv2(bytes)) return 0;
+  const o = bytes[5];
+  if (o === OP.edit) return bytes[6] === 1 && bytes[8] === 1 ? 20 : bytes[6] === 1 ? 120 : 60;
+  if ((o === OP.program && bytes[6] === WIRE_EDIT)) return 380;
+  if (o === OP.program || o === OP.program1) return 40;
+  if (o === OP.globals) return 120;
+  if (o === OP.table) return 30;
+  return 0;
 }
 
 // ------------------------------------------------------------------ monitor, library
@@ -589,6 +870,7 @@ function describe(raw) {
   if (o === OP.tableReq) return 'Quadraverb 2 program table request';
   if (o === OP.bypass) return 'Quadraverb 2 block bypass';
   if (o === OP.bypassReq) return 'Quadraverb 2 block bypass request';
+  if (o === OP.refused) return `Quadraverb 2 could not run a program or change: ${REFUSALS[raw[6]] ?? raw[6]}`;
   return `Quadraverb 2 message ${o.toString(16)}h`;
 }
 function libraryItems(msgs) {
@@ -674,22 +956,9 @@ function fromCommon(c, base) {
 }
 
 // ------------------------------------------------------------------ block diagram gallery
-const SVG = 'http://www.w3.org/2000/svg';
+/** A preset's blocks in block order, two to a row (fx-blocks.js: readable in a gallery tile). */
 function drawProgram({ value }) {
-  const d = presetData(value);
-  const lay = layout(d);
-  const svg = document.createElementNS(SVG, 'svg');
-  const W = Math.max(1, lay.blocks.length) * 46 + 10;
-  svg.setAttribute('viewBox', `0 0 ${W} 30`);
-  svg.setAttribute('width', String(Math.min(260, W)));
-  const el = (tag, attrs, text) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text) e.textContent = text; svg.append(e); return e; };
-  lay.blocks.forEach((b, i) => {
-    const x = 5 + i * 46;
-    el('rect', { x, y: 4, width: 40, height: 22, rx: 3, fill: 'none', stroke: 'currentColor' });
-    el('text', { x: x + 20, y: 14, 'text-anchor': 'middle', 'font-size': 7, fill: 'currentColor' }, `${ABBR[b.type.f]} ${b.k + 1}`);
-    el('text', { x: x + 20, y: 22, 'text-anchor': 'middle', 'font-size': 5, fill: 'currentColor' }, b.type.name.slice(0, 12));
-  });
-  return svg;
+  return blockChain(layout(presetData(value)).blocks.map((b) => ({ label: `${ABBR[b.type.f]} ${b.k + 1}`, sub: b.type.name.replace(/\s+/g, ' ') })));
 }
 
 // ------------------------------------------------------------------ definition
@@ -703,9 +972,10 @@ async function readSystem(api) {
 }
 const blockLayout = Array.from({ length: N_BLOCKS }, (_, k) => ({ group: `Block ${k + 1}` }));
 export default {
-  coverage: 'Edits the Quadraverb 2\'s programs: the eight blocks (function, type and every EDIT page of all 53 types, each value shown as the display shows it), the MIX levels, MOD 1-8, GEN 1 / 2, the routes, the name and the bypass states; shows the 100 presets; and edits the GLOBAL pages and the MIDI program table. EDIT and MIX page changes are sent at once; other changes send the whole program. Not checked on hardware.',
+  coverage: 'Edits the Quadraverb 2\'s programs: the eight blocks (function, type and every EDIT page of all 53 types, each value shown as the display shows it), the MIX levels, MOD 1-8, GEN 1 / 2, the routes, the name and the bypass states; shows the 100 presets; and edits the GLOBAL pages and the MIDI program table. EDIT and MIX page changes and bypass are sent at once; other changes send the whole program. Changes the unit cannot run (too much effect memory, LFOs or a block combination it refuses) are refused as on the unit. Checked against the unit\'s own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x0f },
   minGap: 60,
+  gapAfter,
   describe,
   recognise: isQv2,
   isOwn: isQv2,
@@ -718,7 +988,15 @@ export default {
       init: () => presetData(0),
       request: () => requestMessage(EDIT_BUFFER),
       match: (raw) => parseProgram(raw)?.n === EDIT_BUFFER,
-      decode: (raw) => parseProgram(raw).data,
+      decode: (raw, ctx) => { if (ctx) REFUSED.delete(ctx); return parseProgram(raw).data; },
+      // the unit sends 0F when its BYPASS key changes a block, 0A when it could not run a program sent to it (it then
+      // plays the program it had recalled again)
+      receive: (raw, data, ctx) => {
+        if (isOp(OP.bypass)(raw) && raw.length >= 9) { const d = Uint8Array.from(data); d[P.bypass] = ((raw[6] << 1) | (raw[7] >> 6)) & 0xff; return d; }
+        if (isOp(OP.refused)(raw) && ctx) { REFUSED.set(ctx, raw[6]); return Uint8Array.from(data); }
+        return null;
+      },
+      warning: (ctx) => (ctx && REFUSED.has(ctx) ? `The Quadraverb 2 could not run the program sent to it (${REFUSALS[REFUSED.get(ctx)] ?? REFUSED.get(ctx)}) and went back to the program it had recalled. Read the program from the unit before editing on.` : null),
       params: programParams,
       name: nameOf,
       setName,
@@ -728,7 +1006,7 @@ export default {
       fromCommon,
       cols: 3,
       layout: [...blockLayout, { group: 'MIX' }, ...Array.from({ length: 8 }, (_, m) => ({ group: `MOD ${m + 1}` })), { group: 'GEN 1' }, { group: 'GEN 2' }, { group: 'ROUTES', wide: true }],
-      note: 'The program the unit is playing. EDIT and MIX page changes are sent at once, as if made on the unit; other changes (blocks, MODs, generators, routes, name) send the whole program. SYSTEM EXCLUSIVE RECEIVE must be ON (MIDI page). Press STORE on the unit to keep it, or use the slot list.',
+      note: 'The program the unit is playing. EDIT and MIX page changes and bypass are sent at once, as if made on the unit; other changes (blocks, MODs, generators, routes, name) send the whole program, which takes the unit about half a second. SYSTEM EXCLUSIVE RECEIVE must be ON (MIDI page). Press STORE on the unit to keep it, or use the slot list.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the unit to play; nothing is stored', build: (data) => programMessage(EDIT_BUFFER, data) },
       toSyx: (data) => programMessage(EDIT_BUFFER, data),
       fromSyx: (msgs) => { const p = msgs.map(parseProgram).find(Boolean); return p ? p.data : null; },
@@ -753,11 +1031,13 @@ export default {
         label: 'Programs', banks: [[0, 'User 0'], [1, 'User 1'], [2, 'Preset (ROM)']],
         count: () => 100,
         slotLabel: (bank, i) => (bank === 2 ? `Preset${pad2(i)}` : `${bank}-${pad2(i)}`),
-        note: (bank) => (bank === 2 ? 'Built-in presets: Edit loads one from the editor\'s own copy; Play sends program change 0-99 (MIDI PROGRAM CHANGE ON recalls Preset 00-99).' : 'Edit reads the program from the unit; Store sends it into this memory. A program change reaches User programs only through the MIDI program table (MIDI PROGRAM CHANGE: TABLE).'),
+        note: (bank) => (bank === 2 ? 'Built-in presets: Edit loads one from the editor\'s own copy; Play sends it to the unit to play.' : 'Edit reads the program from the unit; Play sends it to the unit to play; Store sends it into this memory (the program the unit plays does not change).'),
         names: (bank) => (bank === 2 ? PRESET_NAMES : null),
         writable: (bank) => bank !== 2,
         name: nameOf,
-        recall: (bank, i, ctx) => (bank === 2 ? [[0xc0 | ((ctx?.channel ?? 0) & 15), i]] : []),
+        // Play sends the program to the edit buffer: a program change only recalls within the bank the unit is in
+        // (MIDI PROGRAM CHANGE ON) or through the table (TABLE), and does nothing while it is OFF (the reset state)
+        play: async (api, bank, i) => { const d = bank === 2 ? presetData(i) : await readProgram(api, bank * 100 + i); unitLoad(d); await api.send(programMessage(EDIT_BUFFER, d)); },
         fetch: async (api, bank, i) => (bank === 2 ? presetData(i) : readProgram(api, bank * 100 + i)),
         store: (bank, i, ctx, data) => [programMessage(bank * 100 + i, data)],
       },
@@ -772,7 +1052,11 @@ export default {
       layout: [{ group: 'GLOBAL' }, { group: 'PROGRAM TABLE', wide: true }],
       note: 'The GLOBAL pages and the MIDI program table. MIDI CHANNEL, MIDI PROGRAM CHANGE, MIDI THRU and SYSTEM EXCLUSIVE RECEIVE cannot be set over MIDI: set them on the unit.',
       actions: [
-        { label: 'Send to the Quadraverb 2', title: 'Send the GLOBAL pages and the program table', run: (api) => api.send([globalsMessage(api.data), tableMessage(api.data)]) },
+        { label: 'Send to the Quadraverb 2', title: 'Send the GLOBAL pages and the program table', run: async (api) => {
+          await api.send([globalsMessage(api.data), tableMessage(api.data)]);
+          const s = Uint8Array.from(api.data);
+          if (fitGlobals(s)) api.setData(s);
+        } },
         { label: 'First power-up contents', run: (api) => api.setData(initialSystem()) },
       ],
       toSyx: (data) => [...globalsMessage(data), ...tableMessage(data)],
@@ -791,7 +1075,8 @@ export default {
     'SysEx F0 00 00 0E 0F has no channel or device byte: every Quadraverb 2 on the cable takes it, with SYSTEM EXCLUSIVE RECEIVE ON (MIDI page).',
     'Programs: 02 n (User 0) / 0C n (User 1), n 64h = edit buffer; 256 bytes as 293 groups of 7 bits. Requests 03 n / 0D n; 03 65h asks for everything (200 programs, globals, program table).',
     'SysEx 01 sets one page of the edit buffer as the panel does: EDIT (block parameters), MIX, GLOBAL and CONFIG pages, by block, group and page; the value is clamped to the page range.',
-    'Program change: with MIDI PROGRAM CHANGE ON program 0-99 recalls Preset 00-99 (TABLE: the program table maps 0-127 to any of the 300 programs).',
+    'Program change: with MIDI PROGRAM CHANGE ON program n recalls program n of the bank the unit is in (Preset, User 0 or User 1; 100-127 as 0-27); TABLE maps 0-127 to any of the 300 programs; OFF (the reset state) ignores them.',
+    'The unit sends 0A n when it cannot run a program or a change (1 EFFECT MEMORY IS FULL, 2 OUT OF LFOs, 4 DSP IS FULL, 8 BLOCK COMBINATION NOT ALLOWED) and 0F when its BYPASS key changes a block.',
     'Messages 05 (DSP microcode) and 06 (a DSP register) are factory functions and not offered.',
   ],
 };

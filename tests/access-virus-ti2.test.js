@@ -377,6 +377,37 @@ test('Virus TI2: a multi store goes to bank 32h for slots 1-16 and bank 1 for 17
   assert.equal(V.multiNameOf(sim.state.multis.get('1:0')), 'Stored M');
 });
 
+test('Virus TI2: a dump sent back stores multis 001-016 as 11 32 pp and leaves out the ROM singles (rewriteOnSend, skipOnSend; checked on a TI2)', () => {
+  const dc = { deviceId: 0x00 }; // recorded answers carry the unit's own ID
+  const named = (i, text = `Multi ${V.slotNumber(i)}`) => { const d = V.initMulti(); d.set([...text.padEnd(10)].map((c) => c.charCodeAt(0)), 4); return d; };
+  for (const i of [0, 7, 15]) {
+    const out = def.rewriteOnSend(Uint8Array.from(V.msg.multi(dc, 1, i, named(i))), ctx);
+    assert.equal(out.length, 1);
+    assert.deepEqual(out[0].slice(5, 9), [0x00, 0x11, 0x32, i]); // device byte kept, bank 32h
+    assert.deepEqual([...V.multiFrom(out[0])], [...named(i)]);
+    assert.ok(V.checksumOk(out[0]));
+  }
+  for (const m of [V.msg.multi(dc, 1, 16, named(16)), V.msg.multi(dc, 1, 127, named(127)), V.msg.multi(dc, 0, 0x7f, named(0)), V.msg.multi(dc, 0x32, 3, named(3)), V.msg.single(dc, 1, 3, V.initSingle())]) assert.equal(def.rewriteOnSend(Uint8Array.from(m), ctx), null);
+  for (const [b, p] of [[5, 0], [30, 127]]) assert.match(def.skipOnSend(Uint8Array.from(V.msg.single(dc, b, p, V.initSingle())), ctx), /ROM singles/);
+  for (const m of [V.msg.single(dc, 0, V.SINGLE_PART, V.initSingle()), V.msg.single(dc, 4, 127, V.initSingle()), V.msg.multi(dc, 1, 0, named(0)), V.msg.multi(dc, 0, 0x7f, named(0))]) assert.equal(def.skipOnSend(Uint8Array.from(m), ctx), null);
+  // end to end in the simulator, whose receiver refuses bank 1 for slots 0-15 as the OS does (41E0)
+  const sim = def.simulate();
+  sim.state.global[118] = 0;
+  const recorded = sim.handle(V.msg.multiBankRequest(ctx, 1)).map((m) => Uint8Array.from(m));
+  assert.equal(recorded.length, 128);
+  const change = () => { for (let i = 0; i < 128; i++) sim.state.multis.get(`1:${i}`).set(named(i, 'Changed')); };
+  const names = () => Array.from({ length: 128 }, (_, i) => V.multiNameOf(sim.state.multis.get(`1:${i}`)));
+  change();
+  for (const m of recorded) sim.handle(m); // as recorded: multis 001-016 are refused
+  assert.deepEqual(names().map((n) => n === 'Changed'), Array.from({ length: 128 }, (_, i) => i < 16));
+  change();
+  const rom = Uint8Array.from(V.msg.single(dc, 5, 0, V.initSingle()));
+  const sent = [];
+  for (const m of [...recorded, rom]) for (const x of def.rewriteOnSend(m, ctx) || [m]) if (!def.skipOnSend(Uint8Array.from(x), ctx)) { sent.push(x); sim.handle(x); } // the Branch Library's order
+  assert.equal(sent.length, 128);
+  assert.deepEqual(sim.handle(V.msg.multiBankRequest(ctx, 1)).map((m) => [...m]), recorded.map((m) => [...m]));
+});
+
 test('Virus TI family: the TI and TI2 Desktop, Keyboard and Polar share the TI2 editor (one host OS)', async () => {
   const { CATALOG_EXTRA } = await import('../js/devices/catalog-extra.js');
   const ids = { 'access-virus-ti2-keyboard': 'Virus TI2 Keyboard', 'access-virus-ti2-polar': 'Virus TI2 Polar', 'access-virus-ti-desktop': 'Virus TI Desktop', 'access-virus-ti-keyboard': 'Virus TI Keyboard', 'access-virus-ti-polar': 'Virus TI Polar' };
@@ -384,6 +415,7 @@ test('Virus TI family: the TI and TI2 Desktop, Keyboard and Polar share the TI2 
     const m = (await import(`../js/devices/defs/${id}.js`)).default;
     assert.equal(m.model, model);
     assert.equal(m.objects, def.objects, id); // the same objects, parameters and messages
+    assert.ok(m.rewriteOnSend === def.rewriteOnSend && m.skipOnSend === def.skipOnSend, id); // and the same send-back
     assert.ok(m.coverage.startsWith(`${model}: `) && /Not checked on this model/.test(m.coverage), id);
     assert.equal(CATALOG_EXTRA.find((e) => e.id === id)?.model, model);
     assert.ok(fs.existsSync(`z:/MIDIMaster/docs/devices/${id}.md`), `doc for ${id}`);
@@ -395,5 +427,43 @@ test('Virus TI family: the TI and TI2 Desktop, Keyboard and Polar share the TI2 
     const diff = [...x.keys()].filter((i) => x[i] !== y[i]);
     assert.deepEqual(diff.map((i) => [i, x[i], y[i]]), [[0x0a, 7, 5]]);
     for (let n = 1; n <= 13; n++) { const f = `F${String(n).padStart(3, '0')}.bin`; assert.ok(fs.readFileSync(a.replace('F000.bin', f)).equals(fs.readFileSync(b.replace('F000.bin', f))), f); }
+    // 0009-000A is the OS build number (byte 9 x 128 + byte 10), which the Suite's updater compares: 263 (TI), 261 (TI2)
+    assert.deepEqual([x[9] * 128 + x[10], y[9] * 128 + y[10]], [263, 261]);
+  }
+});
+
+test('Virus TI family: the user\'s TI2 runs vti_2.bin; both TI images give 26 ROM banks (docs/devices/access-virus-ti-models.md)', () => {
+  const RE = 'z:/MIDIMaster/re/virusti';
+  // the unit's code memory read by request 3B (17 xx yy + 64 nibbles, low first), recorded 2026-11-25/26
+  const recs = [`${RE}/p2/req38_3b.syx`, `${RE}/p2/req38_3b_more.syx`];
+  const banks = (dir) => Array.from({ length: 13 }, (_, n) => `${RE}/fw/${dir}/bank${String(n + 1).padStart(2, '0')}.bin`);
+  if (recs.every(fs.existsSync) && [...banks('host'), ...banks('ti1host')].every(fs.existsSync)) {
+    const ti2 = banks('host').map((f) => fs.readFileSync(f)), ti1 = banks('ti1host').map((f) => fs.readFileSync(f));
+    const reads = recs.flatMap((f) => [...fs.readFileSync(f).toString('latin1').matchAll(/\xf0[^\xf0\xf7]*\xf7/g)])
+      .map((m) => Buffer.from(m[0], 'latin1')).filter((m) => m[6] === 0x17)
+      .map((m) => Buffer.from(Array.from({ length: 32 }, (_, i) => m[9 + 2 * i] | (m[10 + 2 * i] << 4))));
+    assert.equal(reads.length, 7);
+    const found = (img, d) => img.some((b) => b.indexOf(d) >= 0);
+    assert.deepEqual(reads.map((d) => found(ti2, d)), Array(7).fill(true), 'every read is in the TI2 image');
+    assert.deepEqual(reads.map((d) => found(ti1, d)), [false, ...Array(6).fill(true)], 'the TI image differs at 000A');
+    assert.deepEqual([reads[0][9], reads[0][10]], [2, 5], 'build 261 on the unit');
+  }
+  // ROM banks: the start-up count (common 4A8B) stops at the first slot whose format byte has bit 7 set; both images fill
+  // 26 banks of 128 (TI: A-S its sounds, format 8, T-Z "Empty"; TI2: A-U format 9, V-Z "Empty"), as the editor offers
+  assert.equal(V.ROM_BANKS.length, 26);
+  for (const [dir, fmt, firstEmpty] of [['ti1', 8, 19], ['ti2', 9, 21]]) {
+    const files = Array.from({ length: 52 }, (_, k) => `${RE}/fw/${dir}/P${String(64 + k).padStart(3, '0')}.bin`);
+    if (!files.every(fs.existsSync)) continue;
+    const singles = files.flatMap((f) => { const d = fs.readFileSync(f); return Array.from({ length: 64 }, (_, k) => d.subarray(512 * k, 512 * k + 512)); });
+    assert.equal(singles.length, 26 * 128, dir);
+    assert.ok(singles.every((d) => d[0] === fmt), `${dir}: every ROM slot holds a format ${fmt} single`);
+    const empty = (b) => singles.slice(128 * b, 128 * b + 128).every((d) => d.subarray(240, 250).toString('latin1') === 'Empty     ');
+    assert.deepEqual(Array.from({ length: 26 }, (_, b) => empty(b)), Array.from({ length: 26 }, (_, b) => b >= firstEmpty), dir);
+  }
+  // the OS tables read from the first TI's host (python -I tools/virus/os_tables.py ti) equal the TI2's
+  const tiOs = `${RE}/models/access-virus-ti-os.js`;
+  if (fs.existsSync(tiOs)) {
+    const body = (f) => fs.readFileSync(f, 'utf8').split('\n').slice(1).join('\n');
+    assert.equal(body(tiOs), body('z:/MIDIMaster/js/devices/defs/access-virus-ti2-os.js'));
   }
 });

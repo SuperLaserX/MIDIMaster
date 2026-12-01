@@ -14,7 +14,10 @@
 //   .iso .bin .img (+ .cue)  disk and CD images: every importable file inside is imported
 //   .zip              archives: every importable file inside (Mac resource forks skipped)
 //
-// importFiles(files, opts) -> {patches, samples, report}
+// importFiles(files, opts) -> {patches, samples, report, streamed}
+//   opts.onSample(sample) (async): each sample is handed over as soon as it is read (written to the library
+//   folder by the caller) instead of being kept in `samples` until the end, so a big disk image does not hold
+//   every WAV in memory; `streamed` counts them.
 //   files: [{name, blob}] (a File is fine); opts.onProgress(text); opts.hint: device id to prefer
 //   when a dump fits several models equally well; opts.device: the device the files are from (see
 //   importSysex).
@@ -29,10 +32,10 @@ import { parseWav } from '../wav.js';
 import { BlobSource, BytesSource } from '../disk/source.js';
 import { isZip } from '../disk/zip.js';
 
-export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|p00|p02|p10|zip|iso|bin|img|ima|cue)$/i;
-const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|p00|p02|p10|zip)$/i;
+export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip|iso|bin|img|ima|cue)$/i;
+const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|p00|p02|p10|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
@@ -194,7 +197,8 @@ async function importByDefs(bytes, file) {
     const entry = getDevice(id);
     const out = [];
     for (const it of items) {
-      const made = objectPatch(entry, def, it, file);
+      // an item without an object (e.g. a JP-8000 RPS pattern from a .ptn file) is kept as its messages
+      const made = objectPatch(entry, def, it, file) || (it.msgs?.length ? dataPatch(entry, it.label, it.msgs, { name: it.name, source: { file, slot: it.label } }) : null);
       if (!made) continue;
       out.push(made);
       linkParts(entry, def, made, it.parts || [], file, out);
@@ -207,7 +211,7 @@ async function importByDefs(bytes, file) {
 }
 
 // ------------------------------------------------------------------ Kurzweil
-async function importKrz(src, file) {
+async function importKrz(src, file, opts = {}) {
   const { readKrz, readAudio } = await import('../../devices/kurzweil-k2000/disk/krz.js');
   const { describeObjects, closure, soundblockRanges } = await import('../../devices/kurzweil-k2000/disk/importer.js');
   const { k2000Patch, k2000Sample } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
@@ -218,6 +222,7 @@ async function importKrz(src, file) {
   const entry = getDevice('kurzweil-k2000');
   const patches = [];
   const samples = [];
+  let streamed = 0;
   const sampleRefs = new Map(); // soundblock key -> sample refs
   async function samplesOf(it) {
     if (sampleRefs.has(it.key)) return sampleRefs.get(it.key);
@@ -228,7 +233,7 @@ async function importKrz(src, file) {
         const pcm = await readAudio(krz, r.lo, r.hi - r.lo + 1); // Int16Array, as writeWav takes it
         const s = k2000Sample(pcm, { rate: r.rate || 44100, name: `${it.name}${ranges.length > 1 ? ` ${n + 1}` : ''}`, soundblock: it.id, lo: r.lo, source: file });
         out.push(s.ref);
-        samples.push(s.file);
+        if (opts.onSample) { await opts.onSample(s.file); streamed++; } else samples.push(s.file);
       }
     }
     sampleRefs.set(it.key, out);
@@ -252,7 +257,7 @@ async function importKrz(src, file) {
       file, slot: `${typeName(o.type)} ${o.id}`, objs: [o], samples: smp, note: o.issue || '',
     }));
   }
-  return { patches, samples, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length, samples: samples.length }, note: krz.warnings.join(' ') || undefined }] };
+  return { patches, samples, streamed, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length, samples: samples.length + streamed }, note: krz.warnings.join(' ') || undefined }] };
 }
 
 // ------------------------------------------------------------------ WAV and JSON
@@ -290,7 +295,7 @@ function importJson(bytes, file) {
 // ------------------------------------------------------------------ one file, any kind
 async function importOne(name, getBytes, src, opts) {
   const lower = name.toLowerCase();
-  if (/\.(krz|k25|k26)$/.test(lower)) return importKrz(src || new BytesSource(await getBytes(), name), name);
+  if (/\.(krz|k25|k26)$/.test(lower)) return importKrz(src || new BytesSource(await getBytes(), name), name, opts);
   const bytes = await getBytes();
   if (/\.wav$/.test(lower)) return importWav(bytes, name);
   if (/\.json$/.test(lower)) return importJson(bytes, name);
@@ -323,7 +328,7 @@ async function importZip(f, opts, depth = 0) {
       else if (/\.(iso|img|ima)$/i.test(base)) r = await importImage({ name: base, blob: new Blob([bytes]) }, null, opts);
       else r = await importOne(base, async () => bytes, new BytesSource(bytes, base), opts);
       for (const p of r.patches) p.source = { ...p.source, file: `${path}${p.source.file && p.source.file !== base ? `/${p.source.file.split('/').slice(1).join('/')}` : ''}`.replace(/\/$/, '') };
-      out.patches.push(...r.patches); out.samples.push(...r.samples); out.report.push(...r.report.map((x) => ({ ...x, file: path })));
+      merge(out, { ...r, report: r.report.map((x) => ({ ...x, file: path })) });
     } catch (err) { out.report.push({ file: path, error: err.message }); }
   }
   return out;
@@ -340,7 +345,7 @@ async function importImage(f, cueText, opts) {
     try {
       const r = await importOne(x.path, async () => src.read(0, src.size), src, opts);
       for (const p of r.patches) p.source = { ...p.source, file: `${f.name}/${x.path}` };
-      out.patches.push(...r.patches); out.samples.push(...r.samples); out.report.push(...r.report.map((e) => ({ ...e, file: `${f.name}/${x.path}` })));
+      merge(out, { ...r, report: r.report.map((e) => ({ ...e, file: `${f.name}/${x.path}` })) });
     } catch (err) { out.report.push({ file: `${f.name}/${x.path}`, error: err.message }); }
   }
   return out;
@@ -374,4 +379,4 @@ export async function importFiles(files, opts = {}) {
   return out;
 }
 
-function merge(out, r) { out.patches.push(...r.patches); out.samples.push(...r.samples); out.report.push(...r.report); }
+function merge(out, r) { out.patches.push(...r.patches); out.samples.push(...r.samples); out.report.push(...r.report); out.streamed = (out.streamed || 0) + (r.streamed || 0); }

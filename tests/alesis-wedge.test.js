@@ -87,7 +87,10 @@ test('Wedge against its simulator: read, live edit, configuration change, store,
     send: (out) => { for (const b of (Array.isArray(out[0]) ? out : [out])) c.send(Uint8Array.from(b)); },
     request: async (bytes, match, decode) => decode((await c.request(Uint8Array.from(bytes), { match: (_m, r) => match(r) })).raw, ctx),
   };
-  const id = await c.identity(0x7f, 400);
+  // the W1 v1.02 answers the identity request only with one byte more before F7 (its receiver reads one at 19A0;
+  // found by running the firmware in an emulator, tests/alesis-emu.test.js)
+  await assert.rejects(c.identity(0x7f, 300));
+  const id = (await c.request(Uint8Array.from([0xf0, 0x7e, 0x7f, 0x06, 0x01, 0x00, 0xf7]), { match: (_m, r) => r[3] === 0x06 && r[4] === 0x02, timeout: 400 })).raw;
   assert.deepEqual([...id.slice(5, 16)], [0x00, 0x00, 0x0e, 0x00, 0x00, 0x15, 0x00, 0x01, 0x00, 0x02, 0x00]);
 
   const data = eff.decode((await c.request(Uint8Array.from(eff.request(ctx)), { match: (_m, r) => eff.match(r) })).raw);

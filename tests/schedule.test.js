@@ -41,6 +41,21 @@ test('device client: gapAfter leaves room for a long message; keyed edits still 
   assert.deepEqual(t.out[t.out.length - 1].bytes, [0xb0, 7, 7], 'the last value is the one sent');
 });
 
+test('device client: the device own pause after a message (gapAfterFn, from def.gapAfter)', async () => {
+  const t = new FakeTransport();
+  const c = new DeviceClient(t, { minGap: 20, timeout: 500 });
+  c.gapAfterFn = (b) => (b.length > 4 ? 150 : 0); // a long message (a drum kit) needs time on the device
+  const a = await c.send([0xf0, 1, 2, 3, 0xf7]);
+  await c.send([0xf0, 2, 0xf7]);
+  assert.ok(Math.abs(t.out[1].at - ((a.at ?? t.out[0].now) + 170)) < 2, 'the next message waits gap + the device pause');
+  const b = await c.send([0xf0, 3, 0xf7], { gapAfter: 60 });
+  await c.send([0xf0, 4, 0xf7]);
+  assert.ok(Math.abs(t.out[3].at - ((b.at ?? t.out[2].now) + 80)) < 2, 'a short message: only the caller gapAfter');
+  c.gapAfterFn = () => { throw new Error('bad'); };
+  await c.send([0xf0, 5, 0xf7]); // a broken hook never stops sending
+  assert.equal(t.out.length, 5);
+});
+
 test('device client: a request scheduled later waits for its reply that much longer', async () => {
   const t = new FakeTransport();
   const c = new DeviceClient(t, { minGap: 150, timeout: 60 });

@@ -40,7 +40,8 @@ export function translationView(report, mode) {
   const list = (title, items, cls) => (items?.length ? h('div.col', h('b' + cls, `${title} (${items.length})`), h('ul.ml-list', items.map((x) => h('li.small', x)))) : null);
   return h('div.col.ml-translation',
     h('div.small.muted', mode === 'native' ? 'Same model: the patch data is loaded exactly as stored.' : 'Another model: the settings went through the shared synth model.'),
-    list('Mapped', report.mapped, ''), list('Approximated', report.approximated, '.c-warn'), list('Left out', report.dropped, '.c-bad'));
+    list('Mapped', report.mapped, ''), list('Same feature, another name', report.same, '.c-good'),
+    list('Approximated', report.approximated, '.c-warn'), list('Left out', report.dropped, '.c-bad'));
 }
 
 export function categorySelect(value, onchange) {

@@ -4,8 +4,8 @@ import { h, clear, toast, confirmDialog, downloadBlob, pickFiles } from '../core
 import { icon } from '../core/ui/icons.js';
 import { library } from '../core/library.js';
 import { SETTING_DEFAULTS } from '../core/settings.js';
-import { DEVICES } from '../devices/registry.js';
-import { slotsOf } from '../core/midi/inputs.js';
+import { countsText, countsTitle } from './home.js';
+import { slotsOf, channelValue } from '../core/midi/inputs.js';
 import { mappingTable } from '../core/ui/mappings.js';
 
 const ACCENTS = ['#f2b544', '#5aa7f2', '#4fc28a', '#ef5d5d', '#b48cf2', '#f28cc2', '#3fd0d0'];
@@ -97,14 +97,19 @@ export function settingsView(root, shell) {
         h('option', { value: '' }, '(none)'),
         ...[...new Set([...names, ...(x.port && !names.includes(x.port) ? [x.port] : [])])].map((n) => h('option', { value: n, selected: n === x.port }, names.includes(n) ? n : `${n} (not connected)`)));
       const flag = (key, label, title) => h('label.row.small', { title }, h('input', { type: 'checkbox', checked: !!x[key], onchange: (e) => set(i, { [key]: e.target.checked }) }), label);
+      // the channel what it plays goes out on: input n -> channel n by default
+      const chSel = h('select', { title: 'The MIDI channel the notes and controllers of this input go out on', onchange: () => set(i, { channel: channelValue(chSel.value) }) },
+        ...Array.from({ length: 16 }, (_, c) => h('option', { value: String(c), selected: x.channel === c }, `Channel ${c + 1}`)),
+        h('option', { value: 'device', selected: x.channel === 'device' }, 'The open device\'s channel'),
+        h('option', { value: 'keep', selected: x.channel === 'keep' }, 'The controller\'s own channel'));
       const dot = h('span.dot' + (shell.inputs.status(i) === 'open' ? '.half' : ''));
       activity[i] = dot;
       return h('div.col.input-slot',
         h('div.row', h('b', `Input ${i + 1}`), sel, dot, h('span.small.muted', status[shell.inputs.status(i)])),
         x.port ? h('div.row',
           flag('enabled', 'On', 'Listen to this controller'),
-          flag('thru', 'Plays the open device', 'Notes, pitch bend, aftertouch and unmapped controllers go to the open device'),
-          flag('toChannel', 'On the device\'s channel', 'Change the MIDI channel to the open device\'s channel (off: keep the controller\'s channel)')) : null,
+          flag('thru', 'Plays the open device', 'Notes, pitch bend, aftertouch, program changes and unmapped controllers go to the open device'),
+          chSel) : null,
         x.port && x.port === devIn ? h('div.small.c-warn', 'This is also the open device\'s input port: with "Plays the open device" on, its own keys are heard twice (turn Local off on the device, or the option here).') : null);
     }),
     h('div.small.muted', 'What a controller sends goes to the device that is open. Mapped controllers change that device\'s parameter instead (below; each device\'s Input mappings page can override them).'));
@@ -161,7 +166,7 @@ export function settingsView(root, shell) {
         h('div.card.col',
           cardTitle('grip', 'Devices'),
           toggle('showNonMidi', 'List devices without MIDI', 'They can be browsed but there is nothing to edit over MIDI.'),
-          h('div.small.muted', `${DEVICES.length} devices in the catalog, ${DEVICES.filter((d) => d.openable).length} with MIDI.`),
+          h('div.small.muted', { title: countsTitle() }, countsText()),
           num('monitor.maxEntries', { label: 'Monitor lines kept', min: 50, max: 5000 })),
         h('div.card.col',
           cardTitle('database', 'Library and data'),

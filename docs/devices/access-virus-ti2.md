@@ -31,9 +31,12 @@ check. `re/virusti/scripts/sections.py` writes each section's data to a file.
 - `F020`-`F035`: DSP56367 code (24-bit words); `F060`/`F061`: the USB controller's code.
 - The TI2 build strings: "7.2 116", "11.01.2013", "B5.1.7.00".
 - `vti.bin` (the first TI) has the same host code as `vti_2.bin` except one byte at 000A (07 there, 05 in the
-  TI2 image; data between the interrupt vectors), the same DSP code (`F020`-`F035`) and USB code, and other
-  ROM banks (`P064`...). `vti_snow.bin` is a different host build (reset at 4C38) with the same display texts
-  (banks 4, 10-13 identical). Host banks for both: `re/virusti/fw/ti1host/`, `re/virusti/fw/snowhost/`.
+  TI2 image): 0009-000A is the OS build number (byte 0009 x 128 + byte 000A: 263 / 261), which the Suite's updater
+  compares and the host OS never addresses. The same DSP code (`F020`-`F035`) and USB code, other ROM banks
+  (`P064`...: the first TI's factory sounds, format 8) and no factory RAM banks (`vti_2.bin` has `S002`-`S009`).
+  `vti_snow.bin` is a different host build (reset at 4C38) with the same display texts (banks 4, 5, 10-13
+  identical). Host banks for both: `re/virusti/fw/ti1host/`, `re/virusti/fw/snowhost/`. Which unit gets which
+  image, and the user's TI2 running `vti_2.bin` (its code memory read by request 3B): `access-virus-ti-models.md`.
 
 ## USB ports
 
@@ -43,7 +46,9 @@ check. `re/virusti/scripts/sections.py` writes each section's data to a file.
 | **Virus TI MIDI** | the Virus's MIDI In/Out sockets as a USB MIDI interface ("the external MIDI ports can be used as a MIDI interface", Virus Control tutorial): what is sent to it leaves the MIDI Out socket, never reaching the synth (see "DIN and USB") |
 
 The definition uses "Virus TI Synth" for both input and output (`def.ports` picks it first). No identity
-reply (F0 7E 7F 06 01 gets no answer on either port). Virus Control itself talks over its own USB driver
+reply (F0 7E 7F 06 01 gets no answer on either port). Each time the input "Virus TI Synth" is opened the Virus
+sends `F0 00 20 33 01 00 73 40 40 00 F7` (global page F 64, Local On = 0) with nothing asked (seen 2026-11-30 on every
+open, also with no output open); it is a report, not a change, and the editor ignores it. Virus Control itself talks over its own USB driver
 (`virususb.sys`), not these ports; its device description still names the same MIDI messages.
 
 ## DIN and USB
@@ -71,10 +76,31 @@ section F060 without its 12-byte header).
 - Virus Control's initialisation sets global 82 = 1 (its "GlobalInit" list, which also sets play mode MIDI
   REMOTE, Soft Thru Off, Receive Dump Enable and sounddump cable 3).
 - on the user's TI2 it is on while connected to the computer with no Virus Control running (checked, phase 5
-  below); what turns it on then (the driver, the USB controller, a value kept since Virus Control ran) is not traced.
+  below). Traced 2026-11-30 (firmware only):
+  - the USB controller (F060, without its 12-byte header) sends the host only these parameter messages of its own
+    (cable 4, F6 pp ii vv): when USB comes up 73 53 01 (global 83 = 1; its handler A85D only stores a non-zero
+    value) and 74 7E 02 (page 74 index 126 = internal 0604, which the class dispatcher 578E with the table at bank 2
+    A134 (classes 0-5) does not handle); when USB goes away 73 52 00 and 73 53 00 (03B8 / 038E): USB MIDI mode off,
+    play mode Single. Neither turns USB MIDI mode on;
+  - the computer can: vendor request 12h (the request switch at 078F, case 12h at 0801) copies its 3 data bytes
+    (EP0 buffer FEB0) to 8A-8C and the main loop forwards them as one parameter message (035A), so software can set
+    global 82 without SysEx; the driver (virususb.sys 2.9.66) holds no Access SysEx and no such message of its own,
+    and passes vendor requests through for applications;
+  - so with Virus Control not running, USB MIDI mode is on only when something on the computer set global 82 (SysEx
+    73 52, or that vendor request, as Virus Control's GlobalInit does), the play mode is Remote, or Virus Control
+    set it earlier and the TI2 was neither switched off (start-up writes 82 = No, 535B) nor unplugged (73 52 00).
+  - **checked on the unit 2026-11-30:** the TI2 switched off and on with USB connected and no Virus Control, then
+    `python -I re/virusti/din/t_usbmode.py`: T1 and T3 answered on "Virus TI Synth" (T3 identical to T1), T2 and T4
+    no answer. The short form T3 is taken only in USB MIDI mode, so the mode is **on right after power-on while USB
+    is connected**: something on the computer side (the driver stack or a background program) or a path the trace
+    missed sets it after the start-up code's 82 = No. Rule for DIN: unplug the USB cable (start-up without USB, or
+    unplugging, leaves the mode off: 535B, 73 52 00 at 03B8).
 
 The Snow's host build routes the same way (USB MIDI mode is bit 25h: set by the global 82 handler at bank 2
-A839, cleared at 12E5 / 61F3; MIDI In receive at 2A5D).
+A839, cleared at 12E5 / 61F3; MIDI In receive at 2A5D); reproduced in the Snow's OS run in an emulator
+(`tools/virus/snow`, access-virus-snow.md "Emulator check": answers at the MIDI Out while the mode is off, on cable 1
+after "USB MidiPort active" Yes, the MIDI In then to the computer on cable 0, the short form taken, cable 1 ignored in
+the play mode MIDI REMOTE).
 
 **What works where:**
 
@@ -92,7 +118,8 @@ cable 4 are the USB controller's own path, not SysEx). Live edits stay SysEx ove
 31250 baud; SysEx is taken whatever Low Page / High Page say), so they do not depend on those globals.
 
 **Global settings DIN needs** (the editor cannot read them: no global request; every page shows them as a
-warning while the connection is DIN): USB MidiPort active **No** and play mode **not Remote** (USB MIDI off);
+warning while the connection is DIN): the USB cable **unplugged** (with USB connected the mode is on, checked
+above; USB MidiPort active No by itself is not enough while a computer is attached) and play mode **not Remote**;
 Receive Dump **Enable** to send or store sounds (Disable refuses dumps; To Bank A-D force the bank, To Edit
 Buffer keeps them in the edit buffer, Verify only compares); Soft Thru **Off** (On sends everything the editor
 sends back to the interface: harmless for reads, the generic code ignores echoes of what it sent, but confusing
@@ -155,7 +182,7 @@ answers requests sent with 10 and replies with its own ID, 00 here).
 | cc | Message | Checked |
 |---|---|---|
 | 10 bb pp | single: 256 bytes (pages A, B), checksum, 256 bytes (pages C, D), checksum. Checksum 1 = sum of bytes 5-264 & 7F, checksum 2 = sum of bytes 5-521 & 7F (Virus Control: `add7`). bb 0 = an edit buffer (pp 40 single mode, 00-0F a multi part), 1-4 RAM A-D, 5-30 ROM A-Z | yes: edit buffer, parts, RAM A/B, ROM A |
-| 11 bb pp | multi: 256 bytes, checksum (5-264). The edit buffer comes back as bb 00 pp 7F; RAM multis are bank 1. Sent to 00 7F it replaces the multi edit buffer only: the 16 part singles stay as they were. A store takes bank **32h** for slots 0-15 (multis 001-016) and bank 1 for 16-127 only: the receiver (state 1A/1B at 41CA/41E0) refuses 11 01 00-0F | read: yes; 11 00 7F: yes; store to RAM multi 001 (11 32 00): yes (2026-11-25) |
+| 11 bb pp | multi: 256 bytes, checksum (5-264). The edit buffer comes back as bb 00 pp 7F; RAM multis are bank 1. Sent to 00 7F it replaces the multi edit buffer only: the 16 part singles stay as they were. A store takes bank **32h** for slots 0-15 (multis 001-016) and bank 1 for 16-127 only: the receiver (state 1A/1B at 41CA/41E0) refuses 11 01 00-0F. So a dump sent back is rewritten (see "A dump sent back") | read: yes; 11 00 7F: yes; store to RAM multi 001 (11 32 00): yes (2026-11-25); 11 01 00-0F refused, 11 32 00-0F and 11 01 10-7F stored, all 128 at 20 ms (2026-11-30) |
 | 30 bb pp / 31 bb pp | single / multi request | yes |
 | 32 bb / 33 bb | single / multi bank request: 128 dumps | 32: yes |
 | 34 00 | arrangement request: the multi edit buffer (11 00 7F) then the 16 part singles (10 00 00-0F) | yes |
@@ -204,6 +231,23 @@ about 5 s. The single edit buffer was restored byte for byte after the test.
 
 Pages A and B can also travel as CC and poly pressure (global Low Page / High Page); SysEx is always
 accepted, so the editor sends SysEx only (also over DIN, see "DIN and USB").
+
+### A dump sent back
+
+The complete dump records the Virus's answers as they came: RAM multis as 11 01 pp (answers to 33 01), singles as
+10 bb pp. Sent back unchanged, multis 001-016 would be lost: the multi receiver (41E0) takes bank 1 for slots
+10h-7Fh only and bank 32h for 00h-0Fh. The single receiver (3F4A-3F6C) takes banks 0-4 (any slot) and 20h-2Fh
+(slots 0-15) and refuses 5-1Fh, so the ROM banks change nothing. A store copies only the 256 bytes of its slot
+(42E8 -> 62AB: memory bank E, 8000h + 100h x slot) and clears byte 1 (the status), so no single is touched.
+
+When the Branch Library sends a dump back (`js/devices/generic/views/librarian.js` sendMessages), the definition:
+- `def.rewriteOnSend`: 11 01 00-0F becomes 11 32 00-0F (`msg.multiStore`, the recorded device byte kept); everything
+  else goes as recorded (11 01 10-7F, the edit buffers 10 00 40 / 10 00 00-0F / 11 00 7F, RAM singles 10 01-04 pp,
+  template records 13 tt kk);
+- `def.skipOnSend`: leaves out the ROM singles (10 05-1E pp, 3328 with the ROM banks) and the toast says so.
+
+The thin TI / TI2 model files share both (`tiModel`). Tests: `tests/access-virus-ti2.test.js` (the simulator refuses
+11 01 00-0F as the OS does; a recorded multi bank sent back restores all 128 only through `rewriteOnSend`).
 
 ### Status bytes the Virus keeps
 
@@ -499,6 +543,23 @@ Phase 5, DIN and USB (2026-11-27; requests only, `re/virusti/din/t_usbmode.py`, 
   Synth": answered with the same 524 bytes, so the TI2 is in USB MIDI mode while connected (no Virus Control
   running): over DIN its MIDI In would go to the computer. On "Virus TI MIDI": no answer.
 - Memory Protect Disabled (73 00 76 00) sent at the end. Nothing else was sent; no global or memory changed.
+
+Phase 6, a dump sent back (2026-11-30; `re/virusti/sendback/t_sendback.py` with python-rtmidi over "Virus TI Synth",
+test messages built from the definition by `re/virusti/sendback/mk_sendback.mjs`; files in `re/virusti/live/sendback/`):
+
+- Backup: the single edit buffer, the arrangement (34 00) and the 128 RAM multis (33 01, 132 s): every slot once,
+  checksums good, status byte 00 in all; multis 001-017 read again one by one (31 01 pp): identical.
+- As recorded (`a_recorded.syx`): multis 001-017 as the Virus sent them (11 01 00-10, device byte 00), renamed
+  "SB-A 001" ..., 20 ms apart (the editor's minimum gap): read back, 001-016 unchanged byte for byte, 017 stored.
+- Through `def.rewriteOnSend` (`b_rewritten.syx`: 11 32 00-0F and 11 01 10), renamed "SB-B 001" ...: all 17 stored
+  (data as sent, status 00).
+- Restore through `def.rewriteOnSend` (`r_restore.syx`: the 128 recorded multis, 11 32 for 001-016), 20 ms apart:
+  the bank read back (33 01) identical to the backup, all 128 byte for byte.
+- A ROM single sent back (ROM A 001 renamed, 10 05 00): ROM A 001, RAM A 001, the single edit buffer and the
+  arrangement read back unchanged.
+- At the end the single edit buffer and the arrangement equal the backup (mode and sound untouched); Memory Protect
+  Disabled sent. Written: multis 001-017 by the tests and all 128 by the restore (each with its own backup); no
+  single, global or template.
 
 ## Next steps
 

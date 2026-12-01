@@ -1,11 +1,11 @@
-# Access Virus b (and kb, Indigo, Rack, Classic)
+# Access Virus b (and kb, Indigo, Classic)
 
 Editor: `js/devices/defs/access-virus-b.js` (also `access-virus-kb.js`, `access-virus-indigo.js`,
-`access-virus-rack.js`, `access-virus-classic.js`), built with `abcModel()` of
+`access-virus-classic.js`), built with `abcModel()` of
 `access-virus-abc.js` over the tables of the Virus B OS 4.9 (`access-virus-b-os.js`) or the Virus
 Classic OS 4.9 x061 (`access-virus-classic-os.js`). How the tables are read and the SysEx: see
 [access-virus-abc.md](access-virus-abc.md). Mapped from the firmware only: no Virus b, kb, Indigo,
-Rack or Classic was connected.
+or Classic was connected. The Virus Rack has its own OS and doc: [access-virus-rack.md](access-virus-rack.md).
 
 ## Firmware
 
@@ -16,7 +16,7 @@ Rack or Classic was connected.
 - Virus Classic: the update `Virus_Classic490x061_INT.zip` (build 061, 26.03.04): the B's code with
   everything from 2A3C on moved by -44h (`re/virus/old/maproutines.py` matched every routine used).
   Its tables come out identical to the B's (every label, range and value text).
-- Virus Rack: no firmware in the collection; the B OS 4.9 is assumed.
+- Virus Rack: its own Rack Classic OS 2.1 x071 (2026-12-01), see [access-virus-rack.md](access-virus-rack.md).
 
 Regenerate:
 
@@ -57,9 +57,11 @@ Regenerate:
 RAM A and B (SysEx banks 1-2) are stored; ROM C-H (3-8) are read only (1024 sounds since OS 4.5;
 "Store to Flash" copies RAM banks into the flash banks on the unit). 128 RAM multis (bank 1).
 
+## Emulator check
+
+Validated in an emulator of its OS, not on hardware: the editor's requests, dumps, stores and parameter changes run through its own OS's receiver (`tools/virus/abc/check_editor.mjs`; [access-virus-abc.md](access-virus-abc.md), "Emulator check"). B 4.9 specifics: global settings only a whole dump sets (C 47, 55, 63, 71, 76, 98, 117, 126) and none sets (C 3,
+97, 109, 120); multi delay output and part pan only with the whole multi; part effect send as page A 113.
+
 ## Open
 
-- A hardware check (b, kb, Indigo, Rack, Classic).
-- The DSP-side receiver: which requests each model answers, and refusals (Memory Protect, MIDI Dump
-  RX) are as Access documented them, not traced.
-- The Virus Rack's own OS (assumed B 4.9).
+- A hardware check (b, kb, Indigo).

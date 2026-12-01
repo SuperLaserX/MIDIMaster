@@ -4,7 +4,8 @@
 // Definition (on an object): galleries: [{
 //   key, page (tab label), icon, param (the parameter's key), note,
 //   label(value, optionLabel) -> text ("Algorithm 5"),
-//   draw({value, data, ctx}) -> Element (the picture),
+//   draw({value, data, ctx}) -> Element (the picture; tiles are about 170-200 px wide and shrink a wider one:
+//        effects block chains use defs/fx-blocks.js blockChain, checked by tests/fx-galleries.test.js),
 //   choosable(value) -> bool (values shown but not offered, e.g. DX7 algorithms a DX9 lacks: left out),
 //   after: section key -> shown as a tab of the object's own page, after that section (the DX voice:
 //          Voice, Algorithm, OP1...); without it the gallery is a page of its own

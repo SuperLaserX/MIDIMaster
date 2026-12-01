@@ -8,8 +8,9 @@ display routine in a small 8051 emulator (`tools/alesis/i8051.py`):
 
     python -I tools/alesis/wedge_fw.py "<image .bin>" > js/devices/defs/alesis-wedge-fw.js
 
-**Not checked on hardware** (no Wedge is connected). The tests run against the definition's
-simulator, which follows the receiver described here.
+**Not checked on hardware** (no Wedge is connected). The editor was validated in an emulator of its own
+firmware: the W1 v1.02 image runs in an 8031 emulator and every message the editor sends goes through the
+Wedge's own MIDI receiver (see "Emulator check" below).
 
 ## The display
 
@@ -53,7 +54,7 @@ source address each time).
 
 | Byte | Content |
 |---|---|
-| 0 | Edit position: page x 4 + slider shown when the program is recalled; a parameter change sets it (0x1DB3) |
+| 0 | Edit position: page x 4 + slider the EDIT mode opens on (0x3963). A parameter change sets it (0x1DB3), a recall sets it to 0 (0x392D), a store keeps it with the program |
 | 1 | Configuration 0-27 |
 | 2-13 | Name, 12 characters |
 | 14-37 | The configuration's 24 parameters |
@@ -64,9 +65,14 @@ source address each time).
 1Dh, the Util MIDI page channel minus 1 (0x168B; channel 0 also gives 0), unless Omni is on
 (flag bit 1, which CC 125 sets and CC 124 clears, 0x1809). The editor sends the channel set for the
 device. Bytes 0-13 of a program travel as they are; parameters and the 8-bit settings as two
-nibbles, high first (encoder 0x1C6E). The program decoder (0x1FFE) refuses the whole message unless
-byte 0 < DAh, configuration < 28, every name character >= 20h and every parameter <= its maximum;
-the editor limits values before sending.
+nibbles, high first (encoder 0x1C6E). The program decoder (0x1FFE) refuses a program unless
+byte 0 < DAh (always true for a 7-bit byte), configuration < 28, every name character >= 20h and every
+parameter <= its maximum, and shows "!!! SYSEX DATA ERROR !!!" (0x1D00). It writes each byte in place after
+saving the old one at A400h; on a refusal its restore loop (0x2105) puts back bytes 1 to the refused one
+but not byte 0, so the target keeps the new edit position. A bank (03) is decoded program by program: the
+programs before a refused one stay replaced. The global receiver (0x1DD0) also stores each value as it
+comes, so the values before a refused one are taken. The editor limits every value before sending, so none
+of this happens with its messages (checked in the emulator).
 
 | Op | Message | Handling |
 |---|---|---|
@@ -81,8 +87,10 @@ the editor limits values before sending.
 | 7F | request | All four, in the order global, table, user bank, edit buffer (0x1B13) |
 | 44 n | request | Read but answered by nothing: 0x1A36 passes 4, not the number, to the transmitter, whose single-program branch (0x1B47) needs bit 7. The editor reads a user program from the 43h dump |
 
-Universal identity request (`F0 7E 7F/dd 06 01 F7`) is answered at 0x1A55 with
-`F0 7E dd 06 02 00 00 0E 00 00 15 00 01 00 02 00 F7` (version 1.02).
+Universal identity: the reply (0x1A55) is `F0 7E dd 06 02 00 00 0E 00 00 15 00 01 00 02 00 F7` (version
+1.02), but the receiver reads one byte more after `06 01` (0x19A0) before it wants F7, so the standard
+request `F0 7E 7F 06 01 F7` gets no answer; `F0 7E 7F 06 01 00 F7` does (found in the emulator). The
+editor does not depend on it.
 
 ### Global flags (byte 8 of the System data)
 
@@ -100,8 +108,12 @@ The MIDI channel (A289h), the PChg mode (A28Eh: OFF, On, tbL), the Send Sysex pa
 Dry Defeat page value are front-panel settings that no message carries. Mod# lists Pitch bend
 (bnd), Aftertouch (AFt), Note number (not), Velocity (UEL) and Controller 000-119 (display 0x48A9);
 Amp is -99..+99 with 00 = off (0x4901). The Util page reaches Mod# 123 and Amp 198 but the
-receiver refuses those values, so the editor's lists stop one short. The I/O levels reset to 90
-(0x3DF1).
+receiver refuses those values, so the editor's lists stop one short.
+
+A reset (the RAM check at 0x0160 failing, as on the first power-on) leaves: I/O levels 90 (0x3DF1),
+Mod#X CC 001, Mod#Y CC 007, both amplitudes 00, Omni on (flags 02h), PChg tbL (A28Eh = 2) with the table
+mapping program change n to User n, MIDI channel 1, the edit buffer = preset 000 "Concert Hall", the user
+bank = the firmware's user programs (0x610B, 0x6FE3).
 
 ## Channel messages
 
@@ -119,6 +131,7 @@ receiver refuses those values, so the editor's lists stop one short. The I/O lev
   modulator lists, the flag bits, the identity reply.
 - Manual (Wedge reference manual, chapters 3 and 6): the unit names of the LCD icons, the CC 0 bank
   values (they agree with the code), the Mod#X/Y defaults (CC 001 and 007).
+- Emulator: the W1 v1.02 firmware itself, run against the editor's messages (below).
 - Unverified: everything on hardware. By the code, device byte 7Fh is no broadcast for the Wedge's
   own messages (only the identity request accepts it, 0x1987): outside Omni the channel must match.
 
@@ -131,3 +144,50 @@ times as ms / 2500) and keeps the 38 bytes in `extra` (family `alesis-wedge`), s
 exact. From other sounds it picks a configuration that holds the wanted effects (ROOM+CHORUS,
 ROOM+DELAY, LARGE HALL, MONO DELAY...), starts from the first preset that uses it and sets the
 decay, pre-delay, delay time, feedback, rate, depth and mixes.
+
+## Emulator check
+
+No Wedge is connected, so the check that stands in for a hardware check runs the Wedge's own firmware:
+`tools/alesis/emu/` (an 8031 core, `cpu.mjs`, on the Virus host core's instruction set with the 8051's own
+interrupt system; `units.mjs` the Wedge board as its code addresses it: RAM A000-BFFF, display controller
+2000 / 2001, DSP registers 0000-000F answering the frame and busy bits the code waits for, the slider
+converter on P1; `emu.mjs` boots the image from reset with its RAM empty, so the firmware initialises it as
+after a reset; `check_editor.mjs` the plan). MIDI goes into the 8031's serial port at 31250 baud (12 MHz
+crystal, timer 1 reload FFh) and comes back from its transmitter. Everything goes through the editor's own
+functions (request / match / decode, param send and after, Send to edit buffer, Rename, Store via Wedge,
+slots fetch / store / recall / Read names, the System object's fetch and sends, the complete dump with
+libraryItems / fromSyx), and read-backs are compared byte for byte with the dump answers and with the RAM:
+
+    node tools/alesis/emu/check_editor.mjs [--quick] wedge      (about 6 s; tests/alesis-emu.test.js runs --quick)
+
+What it checked (26 checks, all equal):
+- every request the editor offers (40h, 41h, 42h, 43h, 7Fh) answered with the messages and lengths its
+  objects read (19, 264, 70, 7944 bytes; 7Fh: global, table, user bank, edit buffer);
+- the edit buffer read equals RAM A2B4h; the user bank after a reset equals the editor's USER_FACTORY;
+  all 128 presets recalled on the unit (PChg On, CC 0 = 0, program change) equal the editor's PRESETS;
+- all 28 configurations: a program of each with every parameter changed and renamed, sent whole
+  (Send to edit buffer), read back from the dump answer and from RAM;
+- 948 live edits (06): every parameter of every configuration at both ends of its range, read back, the
+  edit position following each change as the editor sets it;
+- configuration changes (sent whole, limited to the new maxima) and the edit position at both ends;
+- Rename; Store via Wedge (02 then 05 n) into user 000 and 127; slot Store (04 n) into user 000, 001, 126,
+  127; each read back from the 43h dump and RAM A500h + 38n; Read names of the user bank;
+- programs the editor never sends (a value above its maximum, configuration 28, a name character below
+  20h) refused as described above;
+- Play: CC 0 + program change with PChg as the reset leaves it (tbL: User only), On (User and Preset) and
+  OFF (nothing); a recall sets the edit position to 0;
+- the System object: read equals RAM, every setting changed and sent (00 + 01), read back; every setting
+  (levels, Mod# / Amp, flags, all 128 table entries) at both ends of its list as the editor sends it;
+  Mod#X 123 / AmpX 198 refused at that byte;
+- channel and Omni: with Omni off on channel 5 a request on channel 1 is ignored and one on channel 5
+  answered; CC 125 / 124 switch Omni on / off;
+- the complete dump (7Fh): 4 messages, 131 library items each parsed by its object; the unit changed
+  (user 003, the edit buffer, the global settings), the dump sent back message by message, a second dump
+  equal to the first byte for byte;
+- no MIDI receive overflow (0x168E, " MIDI RECEIVE OVERFLOW") anywhere in the plan, the 7944-byte bank
+  included, at full MIDI speed.
+
+Found and fixed with it: the identity request (above; the definition's simulator now answers as the
+firmware does), the edit position after a recall (the editor's help said it was the page shown when the
+program is recalled), the reset values of the System object (Omni on), the refusal details.
+

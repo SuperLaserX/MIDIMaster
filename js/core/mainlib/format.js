@@ -7,7 +7,9 @@
 // Patch: {format: 'midimaster-patch', version, id, name, kind, device: {id, maker, model, types},
 //         category: {id, label, source}, tags, source: {file, bank, slot, imported},
 //         settings: {group: {label: shown value}}, params: {key: raw value},
-//         native: {object, bytes (base64)}, common?, samples: [{id, file, name, root, loop}], notes}
+//         native: {object, bytes (base64)}, common?, samples: [{id, file, name, root, loop}], notes,
+//         links?, choices?: {<device id>: [{what, wanted, kind?, id?, options, suggested, value}]}}
+//         (choices: decisions taken when it was translated for that device; value null = still open)
 
 export const PATCH_FORMAT = 'midimaster-patch';
 export const SUB_FORMAT = 'midimaster-sublibrary';
@@ -52,14 +54,18 @@ export function makePatch(p) {
     settings: p.settings || {}, params: p.params || {}, native: p.native || null,
     ...(p.common ? { common: p.common } : {}), samples: p.samples || [], notes: p.notes || '',
     ...(p.links?.length ? { links: p.links } : {}),
+    ...(p.choices && Object.keys(p.choices).length ? { choices: p.choices } : {}),
   };
 }
 
 export function isPatch(o) { return o && o.format === PATCH_FORMAT && o.id && o.device?.id; }
 
-/** The row kept for a patch in sublibrary.json (enough to list and filter without opening it). */
+/** The row kept for a patch in sublibrary.json (enough to list and filter without opening it).
+ *  open: {<device id>: n} open translation choices (patch.choices, devices/patches.js), only when there are some. */
 export function indexRow(p) {
-  return { id: p.id, name: p.name, kind: p.kind, device: p.device.id, model: p.device.model, types: p.device.types, category: p.category.id, tags: p.tags, samples: p.samples.length, native: !!p.native?.bytes, hasCommon: !!p.common, links: p.links?.length || 0 };
+  const open = {};
+  for (const [dev, list] of Object.entries(p.choices || {})) { const n = (list || []).filter((c) => c.value === null).length; if (n) open[dev] = n; }
+  return { id: p.id, name: p.name, kind: p.kind, device: p.device.id, model: p.device.model, types: p.device.types, category: p.category.id, tags: p.tags, samples: p.samples.length, native: !!p.native?.bytes, hasCommon: !!p.common, links: p.links?.length || 0, ...(Object.keys(open).length ? { open } : {}) };
 }
 
 export function makeSub(name, extra = {}) {

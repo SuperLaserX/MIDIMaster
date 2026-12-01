@@ -3,7 +3,16 @@
 // firmware; message formats as its own parser takes them (v1.5 E20A: formats 3 and 4, requests, parameter
 // changes 12h; the same as the DX100's). Its performance memories have no MIDI format (docs/devices/yamaha-dx21.md). Labels and value texts: the DX21's own screens (edit texts F612-F772, function texts
 // FECE-FFD9, zero-terminated). The function settings (parameter changes 65h-7Ch) are a send-only
-// object, below. Shared code: yamaha-dx4.js. Not yet checked on a DX21.
+// object, below. Shared code: yamaha-dx4.js. Checked in an emulator of its v1.5 OS (tools/yamaha/check_dx4.mjs),
+// not on a DX21.
+//
+// Panel switches F0 43 1n 08 ss vv F7 (vv 7Fh pressed, 0 released; receiver E2F0): 00h-1Fh the voice keys A1-A16 /
+// B1-B16 (in SINGLE play they select the internal voice), 21h DUAL, 22h SPLIT, 23h EDIT (in EDIT with an edited voice:
+// COMPARE; from FUNCTION it goes to the performance memory page), 24h SINGLE, 25h FUNCTION, 2Fh the Key Shift switch.
+// The DX21 takes voice parameter changes and the function settings 65h-78h / 7Ch only in EDIT or FUNCTION (1C65h = 2 or
+// 4; E343, E4BE) and program changes only in play, so the editor presses SINGLE and EDIT before its first change
+// (and after it has selected a voice), and SINGLE and FUNCTION, then Mem Protect OFF, before a 32-voice bulk (the DX21
+// turns Mem Protect on at every power-on, A998, and refuses the bulk, E2CA).
 
 import { buildDX4, packVoice4 } from './yamaha-dx4.js';
 import { TX81Z_TEXTS } from './yamaha-tx81z.js';
@@ -81,26 +90,65 @@ export const FN_PARAMS = [
   { offset: 11, pp: 0x79, key: 'bmon', label: 'Bend Mode on/off', max: 1, group: 'Key Shift and Bend Mode', options: ONOFF.map((t, i) => [i, t]), help: 'The panel switch. Taken in SINGLE and DUAL play only (not EDIT, FUNCTION or SPLIT).' },
   { offset: 12, pp: 0x66, key: 'split', label: 'Split point', max: 127, group: 'Performance', options: Array.from({ length: 128 }, (_, n) => [n, `${n} (${noteName(n)})`]), help: 'The key where SPLIT play changes voice, shown as its MIDI note number on the "SP:" screen (no label of its own). Taken only while the DX21 plays SPLIT.' },
 ];
-const fnMsgs = (ch, p, d) => (p.pp === 0x6c && !d[p.offset] ? paramChange(ch, 4, PC(0x6a), 1) : paramChange(ch, 4, PC(p.pp), p.pp === 0x6c ? d[p.offset] - 1 : d[p.offset]));
-const actionPC = (label, title, pp, v = 1) => ({ label, title, run: (api) => api.send(paramChange(api.ctx?.channel ?? 0, 4, PC(pp), v)) });
+const fnMsg = (ch, p, d) => (p.pp === 0x6c && !d[p.offset] ? paramChange(ch, 4, PC(0x6a), 1) : paramChange(ch, 4, PC(p.pp), p.pp === 0x6c ? d[p.offset] - 1 : d[p.offset]));
+
+// ------------------------------------------------------------------ panel switches and the DX21's modes
+export const SW = { DUAL: 0x21, SPLIT: 0x22, EDIT: 0x23, SINGLE: 0x24, FUNCTION: 0x25, KEY_SHIFT: 0x2f };
+/** A panel switch (group 08h): pressed (7Fh) or released (0). */
+export const panelSwitch21 = (ch, code, on = true) => [0xf0, 0x43, 0x10 | (ch & 15), 0x08, code & 0x7f, on ? 0x7f : 0, 0xf7];
+export const press = (ch, ...codes) => codes.flatMap((c) => [panelSwitch21(ch, c, true), panelSwitch21(ch, c, false)]);
+const asList = (m) => (m == null ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]);
+// What the editor last did to the DX21's mode, per connection (keyed by the connection's object data): 'edit' after it
+// pressed SINGLE and EDIT, 'play' after it selected a voice or play mode. Unknown counts as not in EDIT.
+const modes = new WeakMap();
+const keyOf = (ctx) => (ctx?.data && typeof ctx.data === 'object' ? ctx.data : null);
+const modeOf = (ctx) => { const k = keyOf(ctx); return k ? modes.get(k) : undefined; };
+const setMode = (ctx, m) => { const k = keyOf(ctx); if (k) modes.set(k, m); };
+const chOf = (ctx) => ctx?.channel ?? 0;
+/** SINGLE and EDIT, unless the editor put the DX21 in EDIT itself (it takes voice and function changes only there). */
+export const toEdit = (ctx) => { if (modeOf(ctx) === 'edit') return []; setMode(ctx, 'edit'); return press(chOf(ctx), SW.SINGLE, SW.EDIT); };
+/** SINGLE play (for the Key Shift and Bend Mode switches, taken only in play). */
+const toPlay = (ctx) => { if (modeOf(ctx) === 'play') return []; setMode(ctx, 'play'); return press(chOf(ctx), SW.SINGLE); };
+const fnMsgs = (ctx, p, d) => {
+  if (p.pp === 0x79 || p.pp === 0x7a) return [...toPlay(ctx), fnMsg(chOf(ctx), p, d)];
+  if (p.pp === 0x66) { setMode(ctx, 'play'); return [...press(chOf(ctx), SW.SPLIT), fnMsg(chOf(ctx), p, d)]; }
+  return [...toEdit(ctx), fnMsg(chOf(ctx), p, d)];
+};
+const actionPC = (label, title, pp, v = 1) => ({ label, title, run: (api) => api.send([...toEdit(api.ctx), paramChange(chOf(api.ctx), 4, PC(pp), v)]) });
+/** Mem Protect OFF (77h, taken in FUNCTION): SINGLE, FUNCTION, then the change. */
+export const protectOff21 = (ch) => [...press(ch, SW.SINGLE, SW.FUNCTION), paramChange(ch, 4, PC(0x77), 0)];
 
 const def = buildDX4({
   id: 'yamaha-dx21', name: 'DX21', T: DX21_TEXTS, init: Array.from(packVoice4(Uint8Array.from(VCED_INIT))), aced: false, peg: true, chorus: true, requests: true,
   deviceIds: ['yamaha-dx100', 'yamaha-tx81z', 'yamaha-dx11'],
-  coverage: 'Edits the DX21\'s voices, its 32-voice bank and its function settings. Every voice parameter of the 4-operator voice (with the DX21\'s pitch EG and chorus), its 32 internal voices, the algorithm diagram and envelope graphs, with the DX21\'s own INIT VOICE, names and value texts; and its function settings (FUNCTION CONTROL pages, MIDI switches, Key Shift, Bend Mode, split point), which can be sent but not read back. Not yet checked on a DX21.',
-  notes: { voice: 'Each change is sent as you make it. The voice and the 32-voice bank can be read from the DX21 while Sys Info is on. Its performance memories cannot be sent over MIDI: they go to tape only.' },
+  coverage: 'Edits the DX21\'s voices, its 32-voice bank and its function settings. Every voice parameter of the 4-operator voice (with the DX21\'s pitch EG and chorus), its 32 internal voices, the algorithm diagram and envelope graphs, with the DX21\'s own INIT VOICE, names and value texts; and its function settings (FUNCTION CONTROL pages, MIDI switches, Key Shift, Bend Mode, split point), which can be sent but not read back (the DX21 has no message for them); the editor puts the DX21 in EDIT before its changes and plays voices by its panel keys. Checked against the DX21\'s own software running in an emulator, not yet on a real DX21.',
+  notes: { voice: 'Each change is sent as you make it; the DX21 takes changes only in EDIT, so the editor presses SINGLE and EDIT on it first (after you play it from its own panel, use Edit mode). The voice and the 32-voice bank can be read from the DX21 while Sys Info is on. Its performance memories cannot be sent over MIDI: they go to tape only.' },
+  protectOff: protectOff21, switchesAlways: true,
+  slotPlay: (api, i) => { setMode(api.ctx, 'play'); api.send(press(chOf(api.ctx), SW.SINGLE, i)); },
+  slotNote: (bank) => `${bank ? 'Names and Edit come from the editor\'s copy of the 32 voices. ' : 'No bank yet: Get 32 voices (or Read names). '}Play presses SINGLE and the voice key on the DX21. Store puts the voice into the copy and sends all 32 (Mem Protect turned OFF first through FUNCTION).`,
+  voiceActions: [{ label: 'Edit mode', title: 'Press SINGLE and EDIT on the DX21: it takes voice changes only in EDIT or FUNCTION', run: (api) => { setMode(api.ctx, undefined); api.send(toEdit(api.ctx)); } }],
   prefer: () => 0.95,
   // FUNCTION page 1Ch: "BC Pitch Bias" = the plain number (F8C0), 0-99 (maximum B66F)
   bcpbMax: 99, bcpbFormat: (v) => String(v), bcpbHelp: 'Shown 0-99 as the DX21 shows it (50 = no bias).',
   extend(def2, { ch }) {
+    // the voice: EDIT first for every parameter change (whole voices are taken in any mode; the operator switches that
+    // follow one are a change)
+    const voice = def2.objects.find((o) => o.key === 'voice');
+    const send0 = voice.sendParam;
+    voice.sendParam = (p, v, d, ctx) => [...toEdit(ctx), ...asList(send0(p, v, d, ctx))];
+    // a whole voice: EDIT first too (SINGLE pressed after it would bring back the stored voice when the DX21 is in another
+    // mode), and the switches always after it (the DX21's voice bulk leaves them as they were)
+    const build0 = voice.sendAll.build;
+    voice.sendAll.build = (d, ctx) => [...toEdit(ctx), ...build0(d, ctx)];
+    const withEdit = (api) => Object.assign(Object.create(api), { send: (m, key) => api.send([...toEdit(api.ctx), ...asList(m)], key) });
+    for (const a of voice.actions.filter((x) => x.label === 'Rename')) { const run0 = a.run; a.run = (api) => run0(withEdit(api)); }
     const params = FN_PARAMS.map((p) => ({ ...p, min: 0 }));
     def2.objects.push({
       key: 'system', page: 'Function', icon: '⚙', label: 'Function', size: FN_SIZE, cols: 3,
       init: () => Uint8Array.from(FN_INIT), params,
       layout: [{ group: 'FUNCTION CONTROL' }, { group: 'MIDI' }, { group: 'Key Shift and Bend Mode' }, { group: 'Performance' }],
-      warning: 'The DX21 takes these only while it shows EDIT or FUNCTION (the Key Shift and Bend Mode switches only in play, the split point only in SPLIT play).',
-      note: 'The DX21 cannot send these settings, so the page shows its defaults until you change them here; each change is sent at once. The DX21 takes the FUNCTION CONTROL, MIDI, Key Shift and Bend Mode values only while it shows EDIT or FUNCTION (press FUNCTION first); the two on/off switches only in play, the split point only in SPLIT play. It reports Master Tune, Dual Detune, Key Shift and Bend Mode itself when they are changed on its panel. Mem Protect is shown OFF, your usual setting (the DX21 sets it ON at power-on).',
-      sendParam: (p, _v, d, ctx) => fnMsgs(ch(ctx), p, d),
+      note: 'The DX21 cannot send these settings (it has no message for them), so the page shows its defaults until you change them here; each change is sent at once. The editor presses SINGLE and EDIT on the DX21 first (it takes these only in EDIT or FUNCTION), SINGLE for the two on/off switches (play only) and SPLIT for the split point. It reports Master Tune, Dual Detune, Key Shift and Bend Mode itself when they are changed on its panel. Mem Protect is shown OFF, your usual setting (the DX21 sets it ON at power-on).',
+      sendParam: (p, _v, d, ctx) => fnMsgs(ctx, p, d),
       receive: (raw, d, ctx) => {
         const pc = parseParamChange(raw);
         if (!pc || pc.group !== 4 || pc.channel !== ch(ctx)) return null;
@@ -112,13 +160,13 @@ const def = buildDX4({
         return n;
       },
       actions: [
-        { label: 'Send all', title: 'Send every value shown (the DX21 must show EDIT or FUNCTION; the on/off switches and split point are skipped, they need play modes)', run: (api) => api.send(params.filter((p) => ![0x79, 0x7a, 0x66].includes(p.pp)).map((p) => fnMsgs(ch(api.ctx), p, api.data))) },
+        { label: 'Send all', title: 'Send every value shown (the on/off switches and the split point are skipped: they need play modes)', run: (api) => api.send([...toEdit(api.ctx), ...params.filter((p) => ![0x79, 0x7a, 0x66].includes(p.pp)).map((p) => fnMsg(ch(api.ctx), p, api.data))]) },
         { label: 'Defaults', title: 'The DX21\'s defaults (with Mem Protect OFF), not sent until you press Send all', run: (api) => api.setData(Uint8Array.from(FN_INIT)) },
-        actionPC('Midi Transmit', '"Midi Transmit ?": the DX21 sends its 32 voices (it must show EDIT or FUNCTION; Midi Switch and Sy Info must be ON)', 0x6e),
-        actionPC('Recall Edit', '"Recall Edit ?": the DX21 brings back the voice being edited before the last voice change (the DX21 must show EDIT or FUNCTION); read the voice again afterwards', 0x6f),
-        actionPC('Init. Voice', '"Init. Voice ?": the DX21 loads its INIT VOICE for editing (it must show EDIT or FUNCTION); read the voice again afterwards', 0x70),
-        actionPC('Compare on', 'EDIT COMPARE: the DX21 plays the stored voice instead of the edited one (while a voice is edited: the DX21 must show EDIT or FUNCTION)', 0x7b, 1),
-        actionPC('Compare off', 'Back to the edited voice (the DX21 must show EDIT or FUNCTION)', 0x7b, 0),
+        actionPC('Midi Transmit', '"Midi Transmit ?": the DX21 sends its 32 voices (Midi Switch and Sy Info must be ON)', 0x6e),
+        actionPC('Recall Edit', '"Recall Edit ?": the DX21 brings back the voice being edited before the last voice change; read the voice again afterwards', 0x6f),
+        actionPC('Init. Voice', '"Init. Voice ?": the DX21 loads its INIT VOICE for editing; read the voice again afterwards', 0x70),
+        actionPC('Compare on', 'EDIT COMPARE: the DX21 plays the stored voice instead of the edited one (while a voice is edited)', 0x7b, 1),
+        actionPC('Compare off', 'Back to the edited voice', 0x7b, 0),
       ],
     });
   },

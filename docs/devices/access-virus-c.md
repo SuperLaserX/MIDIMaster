@@ -86,9 +86,13 @@ RAM A and B (SysEx banks 1-2) are stored; ROM C-H (3-8) read only. 128 RAM multi
 (`re/virus/dumps/c_abm.syx`: 10 01 / 10 02 banks, 11 01 multis; `c_analog.syx`: 60 singles) are format 7
 and read back byte for byte (tests/access-virus-abc.test.js).
 
+## Emulator check
+
+Validated in an emulator of its OS, not on hardware: the editor's requests, dumps, stores and parameter changes run through its own OS's receiver (`tools/virus/abc/check_editor.mjs`; [access-virus-abc.md](access-virus-abc.md), "Emulator check"). C 6.6 specifics: global settings only a whole dump sets (C 0, 55, 63, 71, 76, 98, 117, 126) and none sets (C 97,
+120); multi delay output and part pan only with the whole multi.
+
 ## Open
 
 - A hardware check (C, KC, Indigo 2).
-- The DSP-side SysEx receiver is not traced: requests 30-35 are Access's documented ones.
 - The edit-mode test page (table 17), the store page (table 15: name entry, store targets) and the
   link records of table 9 (page FFh: jumps to other pages) are not parameters and are left out.

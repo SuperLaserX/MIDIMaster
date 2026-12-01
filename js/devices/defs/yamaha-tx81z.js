@@ -3,7 +3,7 @@
 // (PMEM), the system setup, the program change table, the effects and both micro tuning tables.
 // From the TX81Z v1.6 firmware (64 KB, two banks; maximum tables at 05F1, INIT VOICE 0088, texts
 // 2849-2F77, bulk headers "LM  8976AE/PE/PM/S0-S2", "LM  MCRTE0/1") and Yamaha's TX81Z data format.
-// Shared 4-op code: yamaha-dx4.js. See docs/devices/yamaha-tx81z.md. Not yet checked on a TX81Z.
+// Shared 4-op code: yamaha-dx4.js. See docs/devices/yamaha-tx81z.md. Checked in an emulator of its v1.6 OS (check_dx4.mjs).
 //
 // Addresses below are CPU addresses (8000-FFFF) of the lower bank (file 0000-7FFF: screens, packing)
 // or the upper bank (file 8000-FFFF: MIDI). RAM: PCED 6DD7, PMEM 6E45 (24 x 76), system 7565-756F and
@@ -20,6 +20,15 @@
 //     F0 43 1n 10 7D kk nn ff F7  octave micro tuning key kk (0-11): note, fine
 //     F0 43 1n 10 7E kk nn ff F7  full micro tuning key kk (0-127)
 //     F0 43 1n 10 7F pp hh ll F7  program change table: PGM pp+1 = hh<<7 | ll
+//   Panel switches F0 43 1n 13 pp vv F7 (receiver DF29, key codes from table DF87 into the key handler S8A08; each
+//   receiver reaches its screen by pressing these keys itself, DDD7 / DE08 / DE65):
+//     40h restart (vv >= 40h: jmp 8000h), 41h STORE (press 3 / release 4; held: "Mem Str I04>" or in EDIT "EG Copy"),
+//     42h UTILITY (5), 43h EDIT/COMPARE (6), 44h PLAY/PERFORM (7: single <-> performance play; from UTILITY or EDIT
+//     back to play), 45h / 46h the parameter keys down / up (8 / 9; in play: the voice bank I, A-D), 47h -1/NO (2),
+//     48h +1/YES (1), 49h / 4Ah the two keys that step the master volume (RAM 776Dh, by 2) or, after 4Bh (C), move
+//     the cursor (press 0Ah / 0Bh, release 0Dh / 0Eh); 42h-48h and 4Bh act on vv >= 40h only.
+//   Program changes act only in play (single or performance), through the program change table (cold start PGM n =
+//   voice n); the parameter changes for the system and the table leave the TX81Z in UTILITY.
 
 import { buildDX4 } from './yamaha-dx4.js';
 import { YAMAHA, bulkHeader, parseBulk, paramChange, dumpRequestHeader } from './yamaha-dx-sysex.js';
@@ -60,20 +69,29 @@ const signed = (v) => `${v > 0 ? '+' : ''}${v}`;
 const isHdr = (raw, hdr, size) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0x7e && b.header === hdr && b.body.length === size); };
 /** Group 10h messages 7Bh-7Fh (system, effects, micro tuning, program change table). */
 const longChange = (ch, num, ...bytes) => [0xf0, YAMAHA, 0x10 | (ch & 15), 0x10, num, ...bytes.map((b) => b & 0x7f), 0xf7];
-const parseLong = (raw) => (raw?.length >= 8 && raw[0] === 0xf0 && raw[1] === YAMAHA && (raw[2] & 0xf0) === 0x10 && raw[3] === 0x10 && raw[4] >= 0x7b && raw[raw.length - 1] === 0xf7
+/** A panel switch message (DF29); on = pressed. */
+export const panelSwitch = (ch, code, on = true) => [0xf0, YAMAHA, 0x10 | (ch & 15), 0x13, code & 0x7f, on ? 0x7f : 0, 0xf7];
+export const PANEL = { STORE: 0x41, UTILITY: 0x42, EDIT: 0x43, PLAY: 0x44, PARAM_DOWN: 0x45, PARAM_UP: 0x46, NO: 0x47, YES: 0x48, LEFT: 0x49, RIGHT: 0x4a, CURSOR: 0x4b };
+/** Mem Protect off (system byte 8): the TX81Z turns it on at every power-on (C56B) and then refuses every bulk. */
+export const protectOff = (ch) => longChange(ch, 0x7b, 8, 0);
+const parseLong = (raw) => (raw?.length >= 8 && raw[0] === 0xf0 && raw[1] === YAMAHA && (raw[2] & 0xf0) === 0x10 && raw[3] === 0x10 && raw[4] >= 0x78 && raw[raw.length - 1] === 0xf7
   ? { channel: raw[2] & 15, num: raw[4], args: Array.from(raw.slice(5, -1)) } : null);
 
 // ------------------------------------------------------------------ performance (PCED, 110 bytes)
 export const PCED_SIZE = 110;
 const PE = 'LM  8976PE';
 const MAXN = [8, 0, 159, 16, 127, 127, 14, 48, 99, 3, 3, 1]; // maximum table after the ACED one (0664)
-function pcedParams() {
+function pcedParams(V = {}) {
   const ps = [];
   for (let i = 0; i < 8; i++) {
     const b = i * 12;
     const s = `i${i}`;
     const P = (o, label, extra = {}) => ps.push({ key: `i${i}_${o}`, label, offset: b + o, min: 0, max: MAXN[o], group: `Instrument ${i + 1}`, section: s, ...extra });
-    P(0, 'MAX NOTES', { help: 'Notes (voices) the instrument may use; 0 = instrument off. The eight together have 8.' });
+    P(0, 'MAX NOTES', {
+      relayout: true, set: (d, v) => { d[b] = Math.min(8, v); fitNotes(d); },
+      dynamic: (d) => ({ max: 8 - Array.from({ length: i }, (_, j) => d[j * 12]).reduce((x, y) => x + y, 0) }),
+      help: 'Notes (voices) the instrument may use; 0 = instrument off. The eight share 8: an instrument can have what the ones before it leave, and when the total passes 8 the TX81Z turns off the last instruments that have notes.',
+    });
     ps.push({
       key: `i${i}_voice`, label: 'Voice', offset: b + 1, size: 2, min: 0, max: 159, group: `Instrument ${i + 1}`, section: s,
       get: (d) => (d[b + 1] << 7) | d[b + 2], set: (d, v) => { d[b + 1] = (v >> 7) & 1; d[b + 2] = v & 0x7f; },
@@ -95,7 +113,29 @@ function pcedParams() {
   C(98, 'Effect', 3, { options: [[0, 'off'], [1, 'delay'], [2, 'pan'], [3, 'chord']] });
   C(99, 'Micro tune key', 11, { options: opts(TX81Z_TEXTS.NOTES) });
   for (let i = 0; i < 10; i++) C(100 + i, `Name ${i + 1}`, 127, { hidden: true });
+  V.perfParams?.(ps);
   return ps;
+}
+
+/**
+ * The TX81Z's rule for the eight MAX NOTES (seen in the emulator of the v1.6 OS, for a change and for a whole PCED): each at
+ * most 8; while the total is above 8, the last instrument that has notes is set to 0.
+ */
+export function fitNotes(d) {
+  for (let i = 0; i < 8; i++) if (d[i * 12] > 8) d[i * 12] = 8;
+  let sum = Array.from({ length: 8 }, (_, i) => d[i * 12]).reduce((x, y) => x + y, 0);
+  for (let i = 7; i >= 0 && sum > 8; i--) { sum -= d[i * 12]; d[i * 12] = 0; }
+  return d;
+}
+/**
+ * A PCED as the TX81Z sends it, made exact: its sender (E383) shifts each instrument's voice byte 1 left in its RAM before it
+ * adds the voice's bit 7, every time it sends, so after the first send byte 1 reads 3, 7 ... for a voice of bank D: only bit
+ * 0 is the voice's bit 7.
+ */
+export function pcedFromTx(body) {
+  const d = Uint8Array.from(body);
+  for (let i = 0; i < 8; i++) d[i * 12 + 1] &= 1;
+  return d;
 }
 
 // ------------------------------------------------------------------ performance memory (PMEM)
@@ -148,7 +188,7 @@ export const PERF_TEMPLATES = [
   ['mono8', 'MONO8     ', T8(Array.from({ length: 8 }, (_, i) => `61 0${i} ${(0x20 * Math.min(3, i + 1) + i).toString(16)} 00 7f 07 18 63`))],
   ['poly4', 'POLY4     ', T8(Array.from({ length: 8 }, (_, i) => `6${i < 4 ? 2 : 0} 0${i} ${(0x20 * Math.min(3, i + 1) + i).toString(16)} 00 7f 07 18 63`))],
 ].map(([key, name, inst]) => ({ key, name: name.trim(), record: Uint8Array.from([...inst, 0, 0, ...[...name].map((c) => c.charCodeAt(0))]) }));
-const initPerf = (key = 'singl') => unpackPerf(PERF_TEMPLATES.find((t) => t.key === key).record);
+const initPerf = (key = 'singl', templates = PERF_TEMPLATES) => unpackPerf(templates.find((t) => t.key === key).record);
 const isPced = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.header === PE && b.body.length === PCED_SIZE); };
 const isPmem = (raw) => isHdr(raw, PM, PM_SIZE);
 const pmemName = (bank, i) => textAt(bank, i * PMEM_REC + 66);
@@ -188,7 +228,7 @@ function perfFromCommon(c) {
 const S0 = 'LM  8976S0';
 const SYS_SIZE = 27;
 const CHG = ['off', 'norm', ...Array.from({ length: 16 }, (_, i) => `G${i + 1}`)];
-function sysParams() {
+function sysParams(V = {}) {
   const ps = [];
   const P = (o, label, max, group, extra = {}) => ps.push({ key: `s${o}`, label, offset: o, min: 0, max, group, ...extra });
   P(0, 'Master Tune', 127, 'UTILITY', { format: (v) => signed(v - 64), help: 'Shown as -64..+63.' });
@@ -203,10 +243,11 @@ function sysParams() {
   P(6, 'Note on/off', 2, 'MIDI control', { options: opts(['all', 'odd', 'even']) });
   P(7, 'Exclusive', 1, 'MIDI control', { options: opts(TX81Z_TEXTS.OFFON) });
   for (let i = 0; i < 16; i++) P(11 + i, `Message ${i + 1}`, 127, 'Message', { hidden: true });
+  V.sysParams?.(ps);
   return ps;
 }
-function initSystem() {
-  const d = Uint8Array.from([64, 16, 0, 1, 1, 1, 0, 1, 0, 1, 0, ...[...'<Good morning!!>'].map((c) => c.charCodeAt(0))]);
+function initSystem(message = '<Good morning!!>') {
+  const d = Uint8Array.from([64, 16, 0, 1, 1, 1, 0, 1, 0, 1, 0, ...[...message].map((c) => c.charCodeAt(0))]);
   return d;
 }
 
@@ -216,11 +257,12 @@ function initSystem() {
 const S1 = 'LM  8976S1';
 const PC_SIZE = 256;
 const pcName = (v) => (v < 160 ? voiceName(v) : `PF${String(v - 159).padStart(2, '0')}`);
-function pcParams() {
+/** PGM 1-128: a voice (0-159) or a performance memory (A0h + memory; 24 on the TX81Z, 32 on the DX11). */
+function pcParams(pmems = 24) {
   return Array.from({ length: 128 }, (_, n) => ({
-    key: `pgm${n}`, label: `PGM ${n + 1}`, offset: 2 * n, size: 2, min: 0, max: 183, group: `PGM ${(n & ~31) + 1}-${(n & ~31) + 32}`,
+    key: `pgm${n}`, label: `PGM ${n + 1}`, offset: 2 * n, size: 2, min: 0, max: 159 + pmems, group: `PGM ${(n & ~31) + 1}-${(n & ~31) + 32}`,
     section: `p${n >> 5}`, get: (d) => ((d[2 * n] & 1) << 7) | (d[2 * n + 1] & 0x7f), set: (d, v) => { d[2 * n] = (v >> 7) & 1; d[2 * n + 1] = v & 0x7f; },
-    options: Array.from({ length: 184 }, (_, v) => [v, pcName(v)]),
+    options: Array.from({ length: 160 + pmems }, (_, v) => [v, pcName(v)]),
   }));
 }
 const initPc = () => { const d = new Uint8Array(PC_SIZE); for (let n = 0; n < 128; n++) { d[2 * n] = 0; d[2 * n + 1] = n; } return d; };
@@ -313,21 +355,64 @@ function rawFromCommon(field, init, what) {
   };
 }
 
+/**
+ * Play through the program change table: a program change selects in play only (single or performance), so PLAY/PERFORM is
+ * pressed first (from any mode it reaches a play mode). A PGM whose entry is the value is used; otherwise PGM 128 is pointed
+ * at the value for the program change and set back after it (that leaves the TX81Z in UTILITY: PLAY, and PLAY again for a
+ * performance, returns it to play). Checked in the emulator of the v1.6 OS from every mode.
+ */
+export async function playByTable(api, value) {
+  const c = api.ctx?.channel ?? 0;
+  let table = api.ctx?.loaded?.has?.('pctable') ? api.ctx.data.pctable : null;
+  if (!table) {
+    table = await api.request(dumpRequestHeader(c, S1), (r) => isHdr(r, S1, PC_SIZE), (r) => Uint8Array.from(parseBulk(r).body));
+    if (api.g?.setObjectData) api.g.setObjectData('pctable', table);
+    else if (api.ctx?.data) { api.ctx.data.pctable = table; api.ctx.loaded?.add?.('pctable'); }
+  }
+  const entry = (n) => ((table[2 * n] & 1) << 7) | (table[2 * n + 1] & 0x7f);
+  const sys = api.ctx?.loaded?.has?.('system') ? api.ctx.data.system : null;
+  if (sys && sys[3] === 0) api.toast?.('P.Change is off on the TX81Z (System page): it ignores program changes.', 'warn');
+  const pgm = Array.from({ length: 128 }, (_, n) => n).find((n) => entry(n) === value);
+  const play = panelSwitch(c, PANEL.PLAY);
+  if (pgm !== undefined) { api.send([play, [0xc0 | c, pgm]]); return; }
+  const old = entry(127);
+  api.send([longChange(c, 0x7f, 127, value >> 7, value), play, [0xc0 | c, 127], longChange(c, 0x7f, 127, old >> 7, old), play, ...(value >= 0xa0 ? [play] : [])]);
+}
+
 /** The TX81Z-style definition (also the DX11's, which adds its own data). */
 export function buildTX81Z(V) {
-  const full = !!V.full; // the TX81Z's own objects (memories, system, tables, effects), not checked for the DX11
-  const isOther = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0x7e && /^LM {2}(8976(PM|S[0-4])|MCRTE[01]|976CRT)/.test(b.header || '')); };
+  const full = !!V.full; // the memories, system, tables, effects and micro tunings (TX81Z and DX11)
+  const panel = !!V.panel; // the TX81Z's panel switch actions and Play through the program change table (checked on the TX81Z OS)
+  const pmems = V.pmems ?? 24; // performance memories (the PM bulk always holds 32 records: the TX81Z's last 8 are templates)
+  const templates = V.templates || PERF_TEMPLATES;
+  const initP = (key) => initPerf(key, templates);
+  const sysInit = () => initSystem(V.message);
+  // the effects: one set (TX81Z, "LM  8976S2", changes 10 7Ch) or the DX11's four (S2-S5, changes 7Ch, 78h, 79h, 7Ah)
+  const fxSets = V.effects || [{ hdr: S2, num: 0x7c, object: 'effects', label: 'Effects', page: 'Effects' }];
+  const isOther = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0x7e && /^LM {2}(8976(PM|S[0-5])|MCRTE[01]|976CRT)/.test(b.header || '')); };
   const kinds = full ? [
     { hdr: S0, size: SYS_SIZE, object: 'system', label: 'System setup' },
     { hdr: S1, size: PC_SIZE, object: 'pctable', label: 'Program change table' },
-    { hdr: S2, size: FX_SIZE, object: 'effects', label: 'Effects' },
+    ...fxSets.map((x) => ({ ...x, size: FX_SIZE, fx: true })),
     { hdr: MT0, size: 24, object: 'microtune-oct', label: 'Micro tuning (octave)' },
     { hdr: MT1, size: 256, object: 'microtune-full', label: 'Micro tuning (full keyboard)' },
   ] : [];
+  const initOf = (kd) => (kd.fx ? Uint8Array.from(FX_INIT) : kd.object === 'system' ? sysInit() : INITS[kd.object]());
   const kindOf = (raw) => kinds.find((x) => isHdr(raw, x.hdr, x.size));
   return buildDX4({
-    id: V.id, name: V.name, T: TX81Z_TEXTS, init: V.init || TX81Z_INIT, aced: true, peg: false, chorus: false, requests: true,
+    id: V.id, name: V.name, T: V.T || TX81Z_TEXTS, init: V.init || TX81Z_INIT, aced: true, at: !!V.at, vmemFix: V.vmemFix, peg: !!V.peg, chorus: false, requests: true,
     formats: [0x7e], coverage: V.coverage, deviceIds: V.deviceIds || [],
+    notKept: V.notKept, wholeOnly: V.wholeOnly, finLimit: V.finLimit, oponScreen: 'the "E1111" of the EDIT screens',
+    ...(V.voiceExtra || {}),
+    ...(panel ? {
+      protectOff,
+      slotPlay: (api, i) => playByTable(api, i),
+      slotNote: (bank) => `${bank ? 'Names and Edit come from the editor\'s copy of the 32 voices. ' : 'No bank yet: Get 32 voices (or Read names). '}Play selects the voice through the TX81Z\'s program change table (PLAY/PERFORM, then a program change). Store puts the voice into the copy and sends all 32 (Mem Protect turned off first).`,
+      voiceActions: [{
+        label: 'Compare', title: 'EDIT/COMPARE: the TX81Z plays the stored voice instead of the edited one; press again to go back (Get reads the voice it plays)',
+        run: (api) => api.send([paramChange(api.ctx?.channel ?? 0, 4, 0x100 + 93, api.data[93] & 15), panelSwitch(api.ctx?.channel ?? 0, PANEL.EDIT)]),
+      }],
+    } : {}),
     notes: { voice: `Get from device reads the voice being edited on the ${V.name}, with its additional settings. Each change is sent as you make it.` },
     moreRequests: [
       { label: 'Performance edit buffer', bytes: (ctx) => dumpRequestHeader(ctx?.channel ?? 0, PE) },
@@ -337,16 +422,17 @@ export function buildTX81Z(V) {
       { label: 'Effects', bytes: (ctx) => dumpRequestHeader(ctx?.channel ?? 0, S2) },
       { label: 'Micro tuning (octave)', bytes: (ctx) => dumpRequestHeader(ctx?.channel ?? 0, MT0) },
       { label: 'Micro tuning (full)', bytes: (ctx) => dumpRequestHeader(ctx?.channel ?? 0, MT1) },
+      ...fxSets.slice(1).map((x) => ({ label: x.label, bytes: (ctx) => dumpRequestHeader(ctx?.channel ?? 0, x.hdr) })),
       ...(V.moreRequests || []),
     ],
     recognise: (raw) => isPced(raw) || isOther(raw) || !!V.recognise?.(raw),
     prefer: V.prefer || ((msgs) => (msgs.some((m) => isPced(m) || isOther(m)) ? 2 : 1.2)),
     libraryItem: (m, k) => {
-      if (isPced(m)) { const d = parseBulk(m).body; return [{ key: `p${k}`, label: `Performance "${textAt(d, 100)}"`, name: textAt(d, 100), object: 'performance', data: Uint8Array.from(d), msgs: [m] }]; }
+      if (isPced(m)) { const d = pcedFromTx(parseBulk(m).body); return [{ key: `p${k}`, label: `Performance "${textAt(d, 100)}"`, name: textAt(d, 100), object: 'performance', data: d, msgs: [m] }]; }
       if (full && isPmem(m)) {
         const bank = parseBulk(m).body;
         const ch = parseBulk(m).channel;
-        return Array.from({ length: 24 }, (_, i) => {
+        return Array.from({ length: pmems }, (_, i) => {
           const d = unpackPerf(bank.subarray(i * PMEM_REC, (i + 1) * PMEM_REC));
           return { key: `pm${k}-${i}`, label: `PF${String(i + 1).padStart(2, '0')} ${pmemName(bank, i)}`, name: pmemName(bank, i), object: 'performance', data: d, msgs: [Uint8Array.from(bulkHeader(ch, PE, d))] };
         });
@@ -357,22 +443,22 @@ export function buildTX81Z(V) {
       return V.libraryItem?.(m, k) ?? null;
     },
     simulateRequest: (unit, hdr, c) => {
-      if (hdr === PE) return [bulkHeader(c, PE, unit.perf ||= initPerf())];
+      if (hdr === PE) return [bulkHeader(c, PE, unit.perf ||= initP())];
       if (!full) return [];
-      if (hdr === PM) return [bulkHeader(c, PM, unit.pmem ||= initPmem())];
+      if (hdr === PM) return [bulkHeader(c, PM, unit.pmem ||= initPmem(templates))];
       const kd = kinds.find((x) => x.hdr === hdr);
-      return kd ? [bulkHeader(c, hdr, (unit[kd.object] ||= INITS[kd.object]()))] : [];
+      return kd ? [bulkHeader(c, hdr, (unit[kd.object] ||= initOf(kd)))] : [];
     },
     simulateBulk: (unit, b) => {
-      if (b?.ok && b.header === PE) unit.perf = Uint8Array.from(b.body);
+      if (b?.ok && b.header === PE) unit.perf = fitNotes(pcedFromTx(b.body));
       if (!full || !b?.ok) return;
       if (b.header === PM && b.body.length === PM_SIZE) unit.pmem = Uint8Array.from(b.body);
       const kd = kinds.find((x) => x.hdr === b.header && x.size === b.body.length);
       if (kd) unit[kd.object] = Uint8Array.from(b.body);
     },
-    simulateParam: (unit, pc) => { if (pc.group === 4 && pc.num < PCED_SIZE) (unit.perf ||= initPerf())[pc.num] = pc.value; return []; },
+    simulateParam: (unit, pc) => { if (pc.group === 4 && pc.num < PCED_SIZE) (unit.perf ||= initP())[pc.num] = pc.value; return []; },
     extend(def, { ch }) {
-      const params = pcedParams();
+      const params = pcedParams(V);
       const pbankOf = (ctx) => ctx?.data?.[PBANK_KEY] || null;
       async function readPmem(api) {
         const raw = await api.request(dumpRequestHeader(ch(api.ctx), PM), isPmem, (r) => r);
@@ -381,11 +467,11 @@ export function buildTX81Z(V) {
         return api.g.objectData[PBANK_KEY];
       }
       const perf = {
-        key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: PCED_SIZE, init: () => initPerf(), params, cols: 3,
+        key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: PCED_SIZE, init: () => initP(), params, cols: 3,
         sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: 8 }, (_, i) => ({ key: `i${i}`, label: `Inst ${i + 1}` }))],
         request: (ctx) => dumpRequestHeader(ch(ctx), PE),
         match: isPced,
-        decode: (raw) => Uint8Array.from(parseBulk(raw).body),
+        decode: (raw) => pcedFromTx(parseBulk(raw).body),
         name: (d) => textAt(d, 100),
         setName: (d, n) => { for (let i = 0; i < 10; i++) d[100 + i] = Math.max(32, Math.min(126, String(n ?? '').charCodeAt(i) || 32)); return d; },
         note: 'Eight instruments, each with its voice, receive channel, key limits and share of the eight notes. Each change is sent as you make it.',
@@ -394,12 +480,12 @@ export function buildTX81Z(V) {
         toSyx: (d, ctx) => bulkHeader(ch(ctx), PE, d),
         fromSyx: (msgs) => {
           const m = msgs.find(isPced);
-          if (m) return Uint8Array.from(parseBulk(m).body);
+          if (m) return pcedFromTx(parseBulk(m).body);
           const pm = full && msgs.find(isPmem);
           return pm ? unpackPerf(parseBulk(pm).body.subarray(0, PMEM_REC)) : null;
         },
         receive: (raw, d, ctx) => {
-          if (isPced(raw)) return Uint8Array.from(parseBulk(raw).body);
+          if (isPced(raw)) return pcedFromTx(parseBulk(raw).body);
           if (full && isPmem(raw) && ctx?.data) { ctx.data[PBANK_KEY] = Uint8Array.from(parseBulk(raw).body); ctx.loaded?.add?.(PBANK_KEY); return Uint8Array.from(d); }
           return null;
         },
@@ -407,33 +493,36 @@ export function buildTX81Z(V) {
           {
             label: 'Init', title: 'The Init function\'s templates: singl, dual, split, mono8, poly4; not sent until you press Send',
             run: async (api) => {
-              const r = await api.form('Init performance', [{ key: 't', label: 'Template', type: 'select', value: 'singl', options: PERF_TEMPLATES.map((t) => [t.key, `${t.key} (${t.name})`]) }]);
-              if (r) api.setData(initPerf(r.t));
+              const r = await api.form('Init performance', [{ key: 't', label: 'Template', type: 'select', value: 'singl', options: templates.map((t) => [t.key, `${t.key} (${t.name})`]) }]);
+              if (r) api.setData(initP(r.t));
             },
           },
           ...(full ? [
-            { label: 'Get 24 performances', title: 'Read the 24 performance memories from the unit', run: async (api) => { await readPmem(api); api.toast('24 performances received', 'good', 2000); api.setData(Uint8Array.from(api.data)); } },
+            { label: `Get ${pmems} performances`, title: `Read the ${pmems} performance memories from the unit`, run: async (api) => { await readPmem(api); api.toast(`${pmems} performances received`, 'good', 2000); api.setData(Uint8Array.from(api.data)); } },
             {
               label: 'Send memories', title: 'Send the editor\'s copy of the 24 performance memories: replaces every memory', run: async (api) => {
                 const b = pbankOf(api.ctx);
                 if (!b) { api.toast('The editor holds no performance memories yet: Get 24 performances first.', 'warn'); return; }
-                if (!(await api.confirm('Send memories', `Replace all 24 performance memories of the ${V.name}? (Mem Protect off.)`, 'Send', true))) return;
-                api.send(bulkHeader(ch(api.ctx), PM, b));
+                if (!(await api.confirm('Send memories', `Replace all ${pmems} performance memories of the ${V.name}? (Memory protect is turned off first.)`, 'Send', true))) return;
+                api.send([protectOff(ch(api.ctx)), bulkHeader(ch(api.ctx), PM, b)]);
               },
             },
           ] : []),
         ],
         ...(full ? {
           slots: {
-            label: 'Performance memories', banks: [[0, 'PF 1-24']], count: 24, slotLabel: (_b, i) => `PF${String(i + 1).padStart(2, '0')}`,
-            names: (_b, ctx) => { const b = pbankOf(ctx); return b ? Array.from({ length: 24 }, (_, i) => pmemName(b, i)) : null; },
+            label: 'Performance memories', banks: [[0, `PF 1-${pmems}`]], count: pmems, slotLabel: (_b, i) => `PF${String(i + 1).padStart(2, '0')}`,
+            names: (_b, ctx) => { const b = pbankOf(ctx); return b ? Array.from({ length: pmems }, (_, i) => pmemName(b, i)) : null; },
             scannable: () => true,
-            scanBank: async (api, _bank, onName) => { const b = await readPmem(api); for (let i = 0; i < 24; i++) onName(i, pmemName(b, i)); },
-            note: (_b, ctx) => (pbankOf(ctx) ? 'Names and Edit come from the editor\'s copy of the memories. Store puts the performance into the copy and sends all the memories. A memory is played through the program change table (PF01-PF24).' : 'No memories yet: Get 24 performances (or Read names).'),
+            scanBank: async (api, _bank, onName) => { const b = await readPmem(api); for (let i = 0; i < pmems; i++) onName(i, pmemName(b, i)); },
+            note: (_b, ctx) => (V.perfSlotNote ? V.perfSlotNote(pbankOf(ctx)) : panel
+              ? `${pbankOf(ctx) ? 'Names and Edit come from the editor\'s copy of the memories. ' : 'No memories yet: Get 24 performances (or Read names). '}Play selects the memory through the program change table (PLAY/PERFORM and a program change; when no PGM selects it, PGM 128 is pointed at it for a moment and set back). Store puts the performance into the copy and sends all the memories (Mem Protect turned off first).`
+              : pbankOf(ctx) ? 'Names and Edit come from the editor\'s copy of the memories. Store puts the performance into the copy and sends all the memories. A memory is played through the program change table (PF01-PF24).' : 'No memories yet: Get 24 performances (or Read names).'),
+            ...(V.perfPlay ? { play: (api, _b, i) => V.perfPlay(api, i) } : panel ? { play: (api, _b, i) => playByTable(api, 0xa0 + i) } : {}),
             name: (d) => textAt(d, 100),
             fetch: async (api, _b, i) => { const b = pbankOf(api.ctx) || await readPmem(api); return unpackPerf(b.subarray(i * PMEM_REC, (i + 1) * PMEM_REC)); },
             writable: (_b, ctx) => !!(pbankOf(ctx) && ctx.loaded?.has?.(PBANK_KEY)),
-            store: (_b, i, ctx, d) => { const b = pbankOf(ctx); b.set(packPerf(d), i * PMEM_REC); return [bulkHeader(ch(ctx), PM, b)]; },
+            store: (_b, i, ctx, d) => { const b = pbankOf(ctx); b.set(packPerf(d), i * PMEM_REC); return [protectOff(ch(ctx)), bulkHeader(ch(ctx), PM, b)]; },
           },
         } : {}),
         multi: {
@@ -466,11 +555,12 @@ export function buildTX81Z(V) {
           receive: (raw) => (isHdr(raw, kd.hdr, kd.size) ? Uint8Array.from(parseBulk(raw).body) : null),
           ...o,
         });
-        const [ks0, ks1, ks2, kmt0, kmt1] = kinds;
+        const ks0 = kinds.find((x) => x.object === 'system'), ks1 = kinds.find((x) => x.object === 'pctable');
+        const kmt0 = kinds.find((x) => x.object === 'microtune-oct'), kmt1 = kinds.find((x) => x.object === 'microtune-full');
         def.objects.push(simple(ks0, {
-          page: 'System', icon: '⚙', init: initSystem, params: sysParams(), cols: 3,
+          page: 'System', icon: '⚙', init: sysInit, params: sysParams(V), cols: 3,
           name: (d) => textAt(d, 11, 16),
-          note: 'The UTILITY pages (master tune, memory protect, combine) and MIDI control; each change is sent as you make it. The 16-character message is shown at power-on (as delivered: "<Good morning!!>") and under UTILITY MODE.',
+          note: `The UTILITY pages (master tune, memory protect, combine) and MIDI control; each change is sent as you make it. The 16-character message is shown at power-on (as delivered: "${V.message || '<Good morning!!>'}") and under UTILITY MODE.`,
           sendParam: (p, _v, d, ctx) => longChange(ch(ctx), 0x7b, p.offset, d[p.offset]),
           actions: [
             {
@@ -483,27 +573,30 @@ export function buildTX81Z(V) {
                 api.setData(d);
               },
             },
-            { label: 'Init', title: 'The initial setup (with Mem Protect off), not sent until you press Send', run: (api) => api.setData(initSystem()) },
+            { label: 'Init', title: 'The initial setup (with Mem Protect off), not sent until you press Send', run: (api) => api.setData(sysInit()) },
           ],
         }));
         def.objects.push(simple(ks1, {
-          page: 'Program changes', icon: '⇄', init: initPc, params: pcParams(), cols: 4,
+          page: 'Program changes', icon: '⇄', init: initPc, params: pcParams(pmems), cols: 4,
           sections: [0, 1, 2, 3].map((i) => ({ key: `p${i}`, label: `PGM ${i * 32 + 1}-${i * 32 + 32}` })),
-          note: 'What each received program change selects (UTILITY "Edit P.Cng Tbl?"): a voice I01-D32 or a performance PF01-PF24. Each change is sent as you make it.',
+          note: `What each received program change selects (UTILITY "Edit P.Cng Tbl?"): a voice I01-D32 or a performance PF01-PF${pmems}. Each change is sent as you make it.`,
           sendParam: (p, _v, d, ctx) => longChange(ch(ctx), 0x7f, p.offset >> 1, d[p.offset], d[p.offset + 1]),
           actions: [{ label: 'Init', title: 'PGM n = voice n (as UTILITY "Init P.Cng Tbl?" sets it), not sent until you press Send', run: (api) => api.setData(initPc()) }],
           toCommon: rawToCommon('program-map', 'pc81'),
           fromCommon: rawFromCommon('pc81', initPc, 'program change table'),
         }));
-        def.objects.push(simple(ks2, {
-          page: 'Effects', icon: '◎', init: () => Uint8Array.from(FX_INIT), params: fxParams(), cols: 4,
-          sections: [{ key: 'fx', label: 'Delay and pan' }, { key: 'chord', label: 'Chords' }],
-          note: 'The performance effects (UTILITY "Edit Effect 1-3"): delay, pan and the chord of each key; the performance picks one (Effect). Each change is sent as you make it.',
-          sendParam: (p, _v, d, ctx) => longChange(ch(ctx), 0x7c, p.offset, d[p.offset]),
-          actions: [{ label: 'Init', title: 'The initial effects, not sent until you press Send', run: (api) => api.setData(Uint8Array.from(FX_INIT)) }],
-          toCommon: rawToCommon('effects-setup', 'fx81'),
-          fromCommon: rawFromCommon('fx81', () => Uint8Array.from(FX_INIT), 'effects setup'),
-        }));
+        for (const kd of kinds.filter((x) => x.fx)) {
+          def.objects.push(simple(kd, {
+            page: kd.page, icon: '◎', init: () => Uint8Array.from(FX_INIT), params: fxParams(), cols: 4,
+            sections: [{ key: 'fx', label: 'Delay and pan' }, { key: 'chord', label: 'Chords' }],
+            note: kd.note || 'The performance effects (UTILITY "Edit Effect 1-3"): delay, pan and the chord of each key; the performance picks one (Effect). Each change is sent as you make it.',
+            // the receiver (TX81Z DD1C, its page table DD4A; DX11 E46D, table E4BE) takes number 4 for Direction (byte 5) and 5 for Select (byte 4)
+            sendParam: (p, _v, d, ctx) => longChange(ch(ctx), kd.num, p.offset === 4 ? 5 : p.offset === 5 ? 4 : p.offset, d[p.offset]),
+            actions: [{ label: 'Init', title: kd.initTitle || 'The initial effects, not sent until you press Send', run: (api) => api.setData(Uint8Array.from(FX_INIT)) }],
+            toCommon: rawToCommon('effects-setup', 'fx81'),
+            fromCommon: rawFromCommon('fx81', () => Uint8Array.from(FX_INIT), 'effects setup'),
+          }));
+        }
         for (const [kd, keys] of [[kmt0, 12], [kmt1, 128]]) {
           def.objects.push(simple(kd, {
             page: keys === 12 ? 'Micro tune octave' : 'Micro tune full', icon: '♯', init: () => initMt(keys), params: mtParams(keys), cols: 4,
@@ -518,7 +611,7 @@ export function buildTX81Z(V) {
         const describe = def.describe;
         def.describe = (raw) => {
           const x = parseLong(raw);
-          if (x) return `${V.name} ${{ 0x7b: 'system', 0x7c: 'effects', 0x7d: 'octave micro tuning', 0x7e: 'full micro tuning', 0x7f: 'program change table' }[x.num]} change ${x.args.join(' ')}`;
+          if (x) return `${V.name} ${{ 0x78: 'effects 2', 0x79: 'effects 3', 0x7a: 'effects 4', 0x7b: 'system', 0x7c: 'effects', 0x7d: 'octave micro tuning', 0x7e: 'full micro tuning', 0x7f: 'program change table' }[x.num]} change ${x.args.join(' ')}`;
           return describe(raw);
         };
       }
@@ -527,16 +620,23 @@ export function buildTX81Z(V) {
   });
 }
 const INITS = { system: initSystem, pctable: initPc, effects: () => Uint8Array.from(FX_INIT), 'microtune-oct': () => initMt(12), 'microtune-full': () => initMt(128) };
-function initPmem() {
+function initPmem(templates = PERF_TEMPLATES) {
   const b = new Uint8Array(PM_SIZE);
-  for (let i = 0; i < 32; i++) b.set(PERF_TEMPLATES[0].record, i * PMEM_REC);
+  for (let i = 0; i < 32; i++) b.set(templates[0].record, i * PMEM_REC);
   return b;
 }
 
 const def = buildTX81Z({
-  id: 'yamaha-tx81z', name: 'TX81Z', full: true,
-  coverage: 'Edits the TX81Z\'s voices, performances, system setup, effects and micro tunings. Every voice parameter and the additional voice settings (fixed frequency, fine, the eight waves, EG shift, reverb, foot controller) with the TX81Z\'s own frequency display, the 32 internal voices, the performance (eight instruments: notes, voice, receive channel, key limits, detune, note shift, volume, output, LFO, micro tuning; micro tuning table, assign mode, effect) with a MIDI channels page and its 24 memories, the system setup, the program change table, the effects (delay, pan, chords) and both micro tuning tables; names from the TX81Z\'s own screens. Not yet checked on a TX81Z.',
+  id: 'yamaha-tx81z', name: 'TX81Z', full: true, panel: true,
+  // checked in the emulator of the v1.6 OS: chorus and the pitch EG are not kept (the edit buffer answers 0 and 99 99 99
+  // 50 50 50 whatever it received); the sustain and portamento foot switches are kept from a voice bulk, but their
+  // parameter changes (44h, 45h) are ignored (DAFC)
+  // OP1's EG shift (additional data byte 19, editor byte 113): its parameter change is ignored (D93E stops at 12h) and the voice
+  // check 8645 clears it in every voice received or stored, so the TX81Z keeps it off; FIN 0-7 while CRS is 0-3 (8668)
+  notKept: { 70: 0, 87: 99, 88: 99, 89: 99, 90: 50, 91: 50, 92: 50, 113: 0 }, wholeOnly: [68, 69], finLimit: true,
+  coverage: 'Edits the TX81Z\'s voices, performances, system setup, effects and micro tunings. Every voice parameter and the additional voice settings (fixed frequency, fine, the eight waves, EG shift, reverb, foot controller) with the TX81Z\'s own frequency display, the 32 internal voices, the performance (eight instruments: notes, voice, receive channel, key limits, detune, note shift, volume, output, LFO, micro tuning; micro tuning table, assign mode, effect) with a MIDI channels page and its 24 memories, the system setup, the program change table, the effects (delay, pan, chords) and both micro tuning tables; names from the TX81Z\'s own screens; the operator on/off switches, Compare, and Play of voices and performance memories through the program change table. Checked against the TX81Z\'s own software running in an emulator, not yet on a real TX81Z.',
 });
 
 export const _test = { pcedParams, initPerf, isPced, PE, initPmem, longChange, parseLong, FX_INIT };
+export { longChange, NOTE, isHdr, initSystem, sysParams };
 export default def;

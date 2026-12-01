@@ -9,7 +9,7 @@
 // option lists (roland-jv2080-ui.js), including the names of EFX parameters 1-12 for each
 // of the 40 EFX types. Bank select follows the decoder at 0x0E1230BC.
 
-import { named, readText, readParam } from '../../core/model/memmap.js';
+import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import { dt1, dt1Chunks, rq1, parseDt1, readBlock, intToAddr, addrToInt } from '../../core/midi/roland.js';
 import { JV2080_BLOCKS as FW } from './roland-jv2080-fw.js';
 import { LISTS, EFX_TYPES } from './roland-jv2080-ui.js';
@@ -527,6 +527,24 @@ function fromSyxInto(built, bases) {
 const PATCH_BASE = A('03 00 00 00');
 const partPatchBase = (part) => A('02 00 00 00') + part * A('00 01 00 00');
 const patchTarget = { key: 'patch', base: PATCH_BASE };
+// Envelope graphs of the tone (and rhythm key) cards Pitch, Filter, Amplifier: time 1-4 to level 1-4 (owner's
+// manual: level 3 is held while the key is down, time 4 runs to level 4; the amplifier's ends at 0; the pitch
+// envelope swings around its centre, level 63 = 0). The groups repeat in every tone section, so the spec is made
+// from the card's own parameters (groupInfo envelope as a function).
+function toneEnvelope(prefix, levels, extra = {}) {
+  return (ps) => {
+    const key = (label) => ps.find((p) => p.label === label)?.key;
+    const times = [1, 2, 3, 4].map((i) => key(`${prefix}-env time ${i}`));
+    const lv = Array.from({ length: levels }, (_, i) => key(`${prefix}-env level ${i + 1}`));
+    if ([...times, ...lv].some((k) => !k)) return false;
+    return { times, levels: levels === 4 ? lv : [...lv, 0], start: 0, sustain: 2, ...extra };
+  };
+}
+const ENVELOPES = {
+  Pitch: { envelope: toneEnvelope('P', 4, { bipolar: true }) },
+  Filter: { envelope: toneEnvelope('F', 4) },
+  Amplifier: { envelope: toneEnvelope('A', 3) },
+};
 const patchBuilt = build([
   { key: 'c', fw: 'patchCommon', names: PATCH_COMMON, address: PATCH_BASE, section: 'common',
     group: (i) => (i < 12 ? 'Name' : i < 0x21 ? 'EFX' : i < 0x2e ? 'Chorus, reverb and tempo' : i < 0x3a ? 'Common' : 'Controls and structure') },
@@ -607,6 +625,15 @@ function rhythmBankCount(bank, ctx) {
 }
 /** Select rhythm set n of a group into performance part 10 (bytes 02-05: group type, ID, number). */
 const rhythmSelect = (ctx, type, id, n) => dt1(MODEL, ctx.deviceId, intToAddr(PART10 + 2), [type, id, n >> 4, n & 15]);
+/** Every rhythm set part 10 can play now (the MIDI channels page): [{label, group, values}]; boards once found. */
+const rhythmKits = (ctx) => RHYTHM_BANKS.flatMap((b) => {
+  const id = rhythmBankId(b, ctx);
+  if (!id) return [];
+  return rhythmSetNames(b.type, id, ctx).map((name, n) => ({
+    label: `${b.label} ${n + 1}${name ? ` ${name}` : ''}`, group: b.label,
+    values: { 'Patch group type': b.type, 'Patch group ID': id, 'Patch number': n },
+  }));
+});
 
 /** System data if it has been read from the device. */
 const sysData = (ctx) => (ctx?.loaded?.has('system') ? ctx.data.system : null);
@@ -1048,6 +1075,7 @@ export default {
       params: patchBuilt.params,
       receive: receiver(patchBuilt),
       sections: TONE_SECTIONS, cols: 3,
+      groupInfo: ENVELOPES,
       name: (d) => nameOf(d),
       target: {
         label: 'Edit', title: 'The patch-mode patch, or the patch a performance part plays',
@@ -1122,6 +1150,16 @@ export default {
           { label: 'Key range', params: ['Key range lower', 'Key range upper'] },
         ],
         note: 'The JV-2080 plays these parts in performance mode (System page: Panel mode PERFORM). Each change goes to the temporary performance; store it on the Performance page to keep the setup.',
+        // Part 10 plays a rhythm set (generic drum-part hook): one list of every set it can select,
+        // by group as part 10's bytes 02-05 hold them, set with one DT1 as the PERFORM Part page does.
+        drumPart: (i) => i === 9,
+        drumLabel: 'Rhythm set',
+        drumKits: (ctx) => rhythmKits(ctx),
+        setDrumKit: (i, kit, d, ctx) => {
+          const v = kit.values;
+          for (const [label, value] of Object.entries(v)) { const p = perfBuilt.params.find((x) => x.section === `p${i}` && x.label === label); if (p) writeParam(d, p, value); }
+          return rhythmSelect(ctx, v['Patch group type'], v['Patch group ID'], v['Patch number']);
+        },
       },
       groupInfo: { [XP_GROUP]: { note: `${XP_PART_NOTE} Keyboard mode is stored but likewise unused.`, wide: true } },
       name: (d) => nameOf(d),
@@ -1157,6 +1195,7 @@ export default {
       receive: receiver(rhythmBuilt),
       sections: RHY_KEYS.map((k) => ({ key: `k${k}`, label: `Key ${k} ${NOTE(k)}` })),
       sectionLabel: 'Key', cols: 3,
+      groupInfo: ENVELOPES,
       name: (d) => nameOf(d),
       target: {
         label: 'Edit', title: 'The rhythm set of the performance (part 10), or a user rhythm set in memory',

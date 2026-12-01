@@ -95,8 +95,9 @@ def dx7ii(rom):
     t['INIT_VCED'] = {'table': '0163', 'items': list(b[0x163:0x1FF])}
     t['INIT_ACED'] = {'table': '0200', 'items': list(b[0x200:0x231])}
     t['INIT_PCED'] = {'table': '0231', 'items': list(b[0x231:0x264])}
-    # parameter maximum tables: VCED (EC4E), ACED (ECE9), PCED (ED1A, without the name)
-    t['VCED_MAX'] = {'table': 'EC4E', 'items': list(b[0xEC4E:0xECE9])}
+    # parameter maximum tables: VCED (ECC1: the 21 bytes of an operator, read for each of the six, then ECD6: the
+    # 19 voice bytes 126-144; U DFD6 / E518), ACED (ECE9), PCED (ED1A, without the name). Items: VCED bytes 0-144.
+    t['VCED_MAX'] = {'table': 'ECC1 ECD6', 'items': list(b[0xECC1:0xECD6]) * 6 + list(b[0xECD6:0xECE9])}
     t['ACED_MAX'] = {'table': 'ECE9', 'items': list(b[0xECE9:0xECE9 + 49])}
     t['PCED_MAX'] = {'table': 'ED1A', 'items': list(b[0xED1A:0xED1A + 31])}
     t['FIXED_FREQ'] = {'table': 'EE60', 'items': [(b[0xEE60 + 2 * i] << 8) | b[0xEE61 + 2 * i] for i in range(100)]}
@@ -121,6 +122,17 @@ def dx7ii(rom):
     # the 12 semitone steps of an octave in 1/1024 octave (084C0, 14-bit words as two 7-bit bytes): equal temperament
     t['EQUAL_STEPS'] = {'table': '04C0', 'items': [(b[0x4C0 + 2 * i] << 7) | b[0x4C1 + 2 * i] for i in range(12)]}
     t['VALUES2'] = {'table': 'FD28', 'items': texts(0xFD28, 0xFDFC)}
+    # the preset micro tuning tables (lower bank 9B64 -> 9858): presets 1-9 as one octave of 12 keys each (14-bit
+    # words as two 7-bit bytes, C first; pointer table 85BC), repeated over the octaves; presets 2-5 moved to a key
+    # by the offsets of table 85CE (4 x 12 words, U 9BE0). Presets 10 and 11 (1/4 Tone, 1/8 Tone) are made by
+    # code (L A0FD, A126). Signed: a negative value is the key below C (14 bits).
+    sgn = lambda v: v - 16384 if v >= 8192 else v
+    ptr = [(b[0x5BC + 2 * i] << 8) | b[0x5BD + 2 * i] for i in range(9)]
+    t['MICRO_PRESETS'] = {'table': '05BC', 'items': [[sgn((b[p - 0x8000 + 2 * k] << 7) | b[p - 0x8000 + 2 * k + 1]) for k in range(12)] for p in ptr]}
+    # the key of presets 2-5 as the micro tuning page shows it (L 996D): flats from C (83C8), Pure (Minor) from A
+    # in the sharps list (83E0, key + 9)
+    t['MICRO_KEY_NAMES'] = {'table': '03C8 03E0', 'items': [[b[a + 2 * i:a + 2 * i + 2].decode('latin1').strip() for i in range(12)] for a in (0x3C8, 0x3E0)]}
+    t['MICRO_KEYS'] = {'table': '05CE', 'items': [[(b[0x5CE + 24 * n + 2 * k] << 8) | b[0x5CF + 24 * n + 2 * k] for k in range(12)] for n in range(4)]}
     # system setup (RAM 5000h, 85 bytes "LM  8973S "): maxima of bytes 0-20 (ED39, checked by E1B9) and
     # the initial values (lower bank 8CA4 = file 0CA4, copied by F4F6)
     t['SYS_MAX'] = {'table': 'ED39', 'items': list(b[0xED39:0xED39 + 21])}

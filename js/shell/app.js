@@ -3,7 +3,7 @@
 // pages, optional docks, a status area and a SysEx decoder.
 
 import { MidiTransport } from '../core/midi/transport.js';
-import { MidiInputs, slotsOf, effectiveMapping } from '../core/midi/inputs.js';
+import { MidiInputs, slotsOf, effectiveMapping, outChannel, InputPacer, newMappingId } from '../core/midi/inputs.js';
 import { Settings, rememberDevice, recentDevices, clearRecent, connectedDevices, saveConnected } from '../core/settings.js';
 import { applyTheme } from '../core/theme.js';
 import { h, clear, toast, confirmDialog } from '../core/ui/dom.js';
@@ -36,10 +36,20 @@ export class Shell extends Emitter {
     this.inputs = new MidiInputs(this.settings, (slot, data) => this.routeInput(slot, data));
     this.inputProgram = new Map(); // device id -> program number the inputs' next/previous actions are at
     this.actionState = new Map(); // mapping id -> last value (buttons act on press)
+    // controller moves are paced to the open device (core/midi/inputs.js InputPacer): mapped parameters at its
+    // client's pace (minGap: the measured speed) while its queue is empty; controllers at the link's byte rate.
+    // Each target keeps only its newest value.
+    const client = () => this.device?.instance?.client || this.device?.instance?.context?.client || null;
+    this.paceParams = new InputPacer({ gap: () => client()?.s?.minGap ?? 0, busy: () => (client()?.pending || 0) > 0 });
+    this.paceCC = new InputPacer({ gap: () => 3000 / (client()?.s?.bytesPerSecond || this.settings.value.midi?.bytesPerSecond || 3125) });
   }
 
   // ------------------------------------------------------------ MIDI inputs (controllers)
-  /** A message from controller input `slot`: a mapped controller, or thru to the open device. */
+  /**
+   * A message from controller input `slot`: a mapped controller (paced, newest value per target), or thru to
+   * the open device on the slot's channel (core/midi/inputs.js outChannel). Notes, pitch bend, pressure and
+   * program changes go out at once; controllers waiting to go out are sent before them, so the order holds.
+   */
   routeInput(slot, data) {
     const s = slotsOf(this.settings.value.inputs)[slot];
     const dev = this.device;
@@ -51,8 +61,11 @@ export class Shell extends Emitter {
     }
     if (!s.thru || !dev || !this.transport.output) return;
     const b = Uint8Array.from(data);
-    if (s.toChannel && st >= 0x80 && st < 0xf0) b[0] = st | ((dev.host.device.value.channel ?? 0) & 15);
-    try { this.transport.send(b); } catch { /* no output */ }
+    if (st >= 0x80 && st < 0xf0) b[0] = st | outChannel(s, ch, dev.host.device.value.channel ?? 0);
+    const out = () => { try { this.transport.send(b); } catch { /* no output */ } };
+    if (st === 0xb0) { this.paceCC.push(`cc:${b[0] & 15}:${b[1]}`, out); return; }
+    this.paceCC.flush();
+    out();
   }
 
   /** Carry out mapping m with controller value v; false when nothing on the open device takes it. */
@@ -63,7 +76,7 @@ export class Shell extends Emitter {
     const send = (b) => { try { this.transport.send(b); } catch { /* no output */ } };
     switch (t.type) {
       case 'none': return true;
-      case 'cc': if (dev && this.transport.output) send([0xb0 | ch, t.cc & 127, v & 127]); return true;
+      case 'cc': if (dev && this.transport.output) this.paceCC.push(`cc:${ch}:${t.cc & 127}`, () => send([0xb0 | ch, t.cc & 127, v & 127])); return true;
       case 'action': {
         // buttons send 127 when pressed and 0 when released: act once per press
         const was = this.actionState.get(m.id) ?? 0;
@@ -80,6 +93,13 @@ export class Shell extends Emitter {
       }
       case 'function': case 'param': {
         const ctx = dev?.instance.context;
+        // a target this device has: its newest value goes out at the device's pace
+        if (ctx?.mappedTarget) {
+          const r = ctx.mappedTarget(t);
+          if (!r) return false;
+          this.paceParams.push(`p:${r.obj.key}:${r.p.key}`, () => ctx.applyMapped(t, v));
+          return true;
+        }
         return !!ctx?.applyMapped?.(t, v);
       }
       default: return false;
@@ -154,9 +174,53 @@ export class Shell extends Emitter {
     this.transport.send(bytes, at);
   }
 
-  panic() {
+  /**
+   * Panic (top right): stop what is waiting to go out and what is running, then all notes off. Clears the open
+   * device's request queue and the MIDI inputs' pending sends, stops a port scan, name reads and the
+   * connect-time reads; a running complete dump (or transfer) is kept unless the user says to stop it too.
+   */
+  async panic({ ask = true } = {}) {
+    this.paceParams.clear();
+    this.paceCC.clear();
+    this._stopScan = true; // a running port scan stops after the port it is on
+    const g = this.device?.instance?.context;
+    const client = this.device?.instance?.client || g?.client;
+    g?.stopOperations?.(); // name reads, connect-time reads (generic/module.js)
+    if (!g?.stopOperations) client?.cancelAll?.('Stopped (panic)');
     this.keyboard.allOff();
     try { for (let ch = 0; ch < 16; ch++) { this.send([0xb0 | ch, 120, 0]); this.send([0xb0 | ch, 123, 0]); } } catch { /* no output */ }
+    const job = this.deviceJob();
+    if (job && ask && !this._panicAsking) {
+      this._panicAsking = true;
+      try {
+        const what = job.kind === 'transfer' ? `${job.title} is running` : `A ${job.title.toLowerCase()} is running (${job.count} messages so far)`;
+        if (await confirmDialog('Stop it too?', `${what}. Panic left it running. Stop it as well?${job.kind === 'transfer' ? '' : ' What has arrived is saved.'}`, 'Stop it', true)) job.stop(true);
+      } finally { this._panicAsking = false; }
+    }
+  }
+
+  // ------------------------------------------------------------ mapping a control to a MIDI input
+  /** True when a controller input is chosen (Settings, MIDI inputs): controls offer "Map to a MIDI input". */
+  canMapControls() { return slotsOf(this.settings.value.inputs).some((x) => x.port && x.enabled); }
+
+  /**
+   * Map parameter p of object obj (generic device module g) to a controller: the mapping dialog with the
+   * parameter filled in and Learn started (editMapping's `learn` option); saved as one of the device's own
+   * mappings (its Input mappings page). Called from a control's context menu (core/ui, agent A's hook).
+   */
+  async mapControl(g, obj, p) {
+    if (!this.canMapControls()) { toast('Choose a controller in Settings, MIDI inputs first.', 'warn', 5000); return null; }
+    const dev = g.host.device;
+    const own = dev.value.inputMappings || [];
+    const [{ editMapping }, { mappableParams }] = await Promise.all([import('../core/ui/mappings.js'), import('../devices/generic/views/inputs.js')]);
+    const existing = own.find((m) => m.target?.type === 'param' && m.target.object === obj.key && m.target.param === p.key);
+    const seed = existing || { id: newMappingId(), input: 'any', channel: 'any', cc: 1, target: { type: 'param', object: obj.key, param: p.key } };
+    const m = await editMapping(this, seed, { params: mappableParams(g), deviceName: g.entry.model, learn: !existing });
+    if (!m) return null;
+    const list = (dev.value.inputMappings || []).filter((x) => x.id !== m.id && !(x.cc === m.cc && x.input === m.input && x.channel === m.channel));
+    dev.update({ inputMappings: [...list, m] });
+    toast(`${p.label}: CC ${m.cc} mapped.`, 'good');
+    return m;
   }
 
   error(err, context = '') {
@@ -174,7 +238,8 @@ export class Shell extends Emitter {
   async scanConnected(onProgress) {
     if (!this.real.access) await this.real.init();
     const { scanPorts } = await import('../devices/identify.js');
-    const r = await scanPorts(this.real.access, { onProgress });
+    this._stopScan = false;
+    const r = await scanPorts(this.real.access, { onProgress, shouldStop: () => this._stopScan });
     saveConnected(r);
     this.renderNav();
     this.emit('connected', r);

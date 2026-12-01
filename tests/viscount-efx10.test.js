@@ -129,25 +129,28 @@ test('EFX-10 against its simulator: blocks, bulk load, edit buffer, edits, progr
   const c = new DeviceClient(t, { minGap: 1, timeout: 600 });
   const sim = t.sim;
   const api = { g: { transport: t }, toast: () => {} };
-  // identity
-  const id = await c.request(Uint8Array.from(E.IDENTITY_REQUEST), { match: (_m, r) => E.isIdentityReply(r) });
-  assert.deepEqual(Array.from(id.raw), E.IDENTITY);
-  // MIDI EDIT EXC. OFF: a preset block is refused; ON: stored
+  // MIDI EDIT EXC. OFF: a preset block and the identity request are refused (the gate 1CB1); ON: taken
   const d = E.romPreset(12);
   E.setName(d, 'SENT');
   await c.send(Uint8Array.from(eff.slots.store(0, 3, {}, d)[0]));
   await c.drain();
   assert.notEqual(E.nameOf(sim.state.presets[3]), 'SENT');
+  await assert.rejects(c.request(Uint8Array.from(E.IDENTITY_REQUEST), { match: (_m, r) => E.isIdentityReply(r), timeout: 50 }));
   sim.state.system[E.SET_AT + E.S.flags] |= 2;
+  const id = await c.request(Uint8Array.from(E.IDENTITY_REQUEST), { match: (_m, r) => E.isIdentityReply(r) });
+  assert.deepEqual(Array.from(id.raw), E.IDENTITY);
   for (const m of eff.slots.store(0, 3, {}, d)) await c.send(Uint8Array.from(m));
   await c.drain();
   assert.equal(E.nameOf(sim.state.presets[3]), 'SENT');
   assert.equal(sim.state.presets[3][62], E.checksum(sim.state.presets[3]));
-  // write and recall: the program change goes through the map
+  // write and recall: the program changes go through the map; the one before first, as the unit ignores a program
+  // change to the program it shows (07D1)
+  sim.recall(40);
   for (const m of E.writeAndRecall(d, 40, 0)) await c.send(Uint8Array.from(m));
   await c.drain();
   assert.equal(sim.state.current, 40);
   assert.equal(E.nameOf(sim.state.edit), 'SENT');
+  assert.deepEqual(E.writeAndRecall(d, 40, 0).slice(2), [[0xc0, 39], [0xc0, 40]]);
   // MIDI EDIT EXC.: one parameter of the program shown
   E.unit.program = 40;
   const fb = E.paramOf(12, page(12, 'DELAY LEFT', 'FEED').n);
@@ -165,16 +168,24 @@ test('EFX-10 against its simulator: blocks, bulk load, edit buffer, edits, progr
   await c.drain();
   assert.equal(E.nameOf(sim.state.edit), 'EDITBUF');
   assert.notEqual(E.nameOf(sim.state.presets[50 - 27]), 'EDITBUF');
-  // MIDI BULK LOAD waiting takes data with MIDI EDIT EXC. OFF
+  // MIDI BULK LOAD waiting with MIDI EDIT EXC. OFF takes the first message only (v1.02: WAITING turns to DATA
+  // RECEIVING, which the gate refuses); with MIDI EDIT EXC. ON the settings go in
   sim.state.mode = 'bulkload';
   sim.state.system[E.SET_AT + E.S.flags] &= ~2;
   const s = E.initialSystem();
   s[E.MAP_AT + 5] = 60;
+  s[E.MAP_AT + 64] = 61;
   s[E.SET_AT + E.S.flags] = 0x42;
   for (const m of [...E.systemBlocks(s), E.endMessage()]) await c.send(Uint8Array.from(m));
   await c.drain();
   assert.equal(sim.state.system[E.MAP_AT + 5], 60);
-  assert.equal(sim.state.display, 'DATA RECEIVED');
+  assert.notEqual(sim.state.system[E.MAP_AT + 64], 61);
+  assert.equal(sim.state.mode, 'receiving');
+  sim.state.mode = 'play';
+  sim.state.system[E.SET_AT + E.S.flags] |= 2;
+  for (const m of [...E.systemBlocks(s), E.endMessage()]) await c.send(Uint8Array.from(m));
+  await c.drain();
+  assert.equal(sim.state.system[E.MAP_AT + 64], 61);
   await c.send(Uint8Array.from([0xc0, 5]));
   await c.drain();
   assert.equal(sim.state.current, 60);
@@ -227,7 +238,7 @@ test('EFX-10: registry, catalog and doc', () => {
   assert.ok(fs.readFileSync('z:/MIDIMaster/js/devices/registry.js', 'utf8').includes("'viscount-efx10'"));
   assert.ok(fs.readFileSync('z:/MIDIMaster/js/devices/catalog-data.js', 'utf8').includes('"id": "viscount-efx10"'));
   const doc = fs.readFileSync('z:/MIDIMaster/docs/devices/viscount-efx10.md', 'utf8');
-  assert.match(doc, /not checked on hardware/i);
+  assert.match(doc, /validated in an emulator of its OS, not on hardware/i);
   assert.equal(sys.params.filter((p) => p.key.startsWith('map')).length, 128);
   assert.equal(efx.panelDump.expect, 105);
   assert.equal(efx.isRequest(Uint8Array.from(E.IDENTITY_REQUEST)), false);

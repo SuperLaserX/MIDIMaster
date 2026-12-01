@@ -86,3 +86,33 @@ test('Quadraverb Plus programs through the shared model (exact within the family
   const res = P.presetData(0); res[0x44] = 6;
   assert.ok(qeff.fromCommon(eff.toCommon(res), null).data[0x44] < 5);
 });
+
+test('Quadraverb Plus: what the v2.03 unit rewrites (checked in its emulator): delay limits, MULTI TAP to and from, tap total', () => {
+  // RESONATOR→DL→REV: the delay limits of table 8269 (720 / 320 ms) are below its pages' 800 / 400, applied to a whole
+  // program, the DELAY TYPE page and every other page edit, not to the DELAY TIME page itself
+  assert.deepEqual(P.DELAY_LIMITS[6], [720, 320, 320]);
+  const d = P.presetData(0);
+  d[0x44] = 6; d[0x27] = 0; d[0x2a] = 0x03; d[0x2b] = 0x20;
+  P.unitLoad(d);
+  assert.equal((d[0x2a] << 8) | d[0x2b], 720);
+  const time = param('b2aw'), fb = param('b2c');
+  writeParam(d, time, 800); time.after(d, 800, {});
+  assert.equal((d[0x2a] << 8) | d[0x2b], 800, 'the DELAY TIME page keeps its value');
+  writeParam(d, fb, 10); fb.after(d, 10, {});
+  assert.equal((d[0x2a] << 8) | d[0x2b], 720, 'the next page edit applies the limit');
+  // a delay type 3 outside 5BAND EQ→PCH→DLY becomes PING PONG
+  const t = P.presetData(0); t[0x44] = 0; t[0x27] = 3; P.unitLoad(t);
+  assert.equal(t[0x27], 2);
+  // the DELAY TYPE page to MULTI TAP gives the 40 tap bytes their defaults, away from it the values at 142A
+  const m = P.presetData(0); m[0x44] = 3; m[0x27] = 0; P.unitLoad(m);
+  const type = param('b27');
+  writeParam(m, type, 3);
+  assert.deepEqual(P.TAP_MAP.map((at) => m[at]), P.TAP_DEFAULTS);
+  writeParam(m, type, 1);
+  assert.deepEqual(P.TAP_MAP.map((at) => m[at]), P.TAP_RESET);
+  // TAP x DELAY TIME: at most 1500 ms less the other seven taps
+  writeParam(m, type, 3);
+  const tap1 = eff.params.find((p) => p.key === 'tap1_0');
+  writeParam(m, tap1, 1500); tap1.after(m, 1500, {});
+  assert.equal(readParam(m, tap1), 1500 - 7 * 125);
+});

@@ -9,19 +9,24 @@
 //
 // Read-only on the firmware folder: nothing is extracted or run. Member names of .zip files are read
 // from their central directory; those of .rar/.7z come from tools/firmware/catalog.json when listed.
+// Files of equal size are hashed to find byte-identical copies (repeated downloads, "name(1).zip"):
+// those are listed apart under "Duplicates" and not counted as firmware.
 //
 // Which device a firmware belongs to, first match wins:
 //   1. RULES below (path relative to the firmware folder, with forward slashes);
 //   2. the `archives` of the MIDIMaster catalog (js/devices/catalog-data.js, catalog-extra.js);
 //   3. the catalog builder's rules (tools/firmware/devices.py), for files added since the catalog was built.
 // A folder that none of these names is walked into when it holds archives or folders, otherwise it
-// is one item. Anything left is listed under "Not identified".
-// Editor state: the registry (js/devices/registry.js), js/devices/levels.js, EDITORS below (wording
-// from docs/devices/*.md and intdocs/FUTURE_WORK.md) and the translator backlog in tests/mainlib.test.js.
+// is one item. Anything left is listed under "Not identified". Devices without MIDI (MIDI_OVERRIDES)
+// and devices that are only controllers (CONTROLLERS) or MIDI interfaces, patchbays and sync boxes (INTERFACES)
+// are counted but not listed.
+// Editor state: the registry (js/devices/registry.js), js/devices/levels.js (its FULL and MISSING texts)
+// and the translator backlog in tests/mainlib.test.js.
 
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { join, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 // ---------------------------------------------------------------------------------------------
 // Tables to extend
@@ -34,7 +39,6 @@ const NEW_DEVICES = {
   'korg-multipoly': { maker: 'Korg', model: 'multipoly (module)', type: 'syn', midi: 'Y' },
   'korg-opsix': { maker: 'Korg', model: 'opsix (mkII, module, SE)', type: 'syn', midi: 'Y' },
   'korg-wavestate': { maker: 'Korg', model: 'wavestate (mkII, module, SE)', type: 'syn', midi: 'Y' },
-  'roland-system-8': { maker: 'Roland', model: 'System-8', type: 'syn', midi: 'Y' },
   'yamaha-kx88': { maker: 'Yamaha', model: 'KX88 / KX76', type: 'ctl', midi: 'Y' },
   // Novation OS updates the user downloaded from Novation (2026-11-25), top level of z:/firmwares
   'novation-a-station': { maker: 'Novation', model: 'A-Station', type: 'syn', midi: 'Y' },
@@ -47,6 +51,24 @@ const NEW_DEVICES = {
   'roland-r-8-mkii': { maker: 'Roland', model: 'R-8 MKII', type: 'drm', midi: 'Y' },
   'roland-r-8m': { maker: 'Roland', model: 'R-8M', type: 'drm', midi: 'Y' },
   'e-mu-emulator': { maker: 'E-mu', model: 'Emulator', type: 'smp', midi: '?' },
+  // Files the user added (2026-11-27 to 2026-12-01; ids as in tools/firmware/midi_devices.json)
+  'akai-apc64': { maker: 'Akai', model: 'APC64', type: 'ctl', midi: 'Y' },
+  'akai-mpc-xl': { maker: 'Akai', model: 'MPC XL', type: 'smp', midi: 'Y' },
+  'clavia-nord-c1': { maker: 'Clavia', model: 'Nord C1 / C2', type: 'pno', midi: 'Y' },
+  'clavia-nord-electro-7': { maker: 'Clavia', model: 'Nord Electro 7', type: 'pno', midi: 'Y' },
+  'clavia-nord-grand': { maker: 'Clavia', model: 'Nord Grand', type: 'pno', midi: 'Y' },
+  'clavia-nord-organ-3': { maker: 'Clavia', model: 'Nord Organ 3', type: 'pno', midi: 'Y' },
+  'clavia-nord-piano': { maker: 'Clavia', model: 'Nord Piano', type: 'pno', midi: 'Y' },
+  'roland-kr-370': { maker: 'Roland', model: 'KR-370', type: 'pno', midi: 'Y' },
+  'twisted-electrons-acid8': { maker: 'Twisted Electrons', model: 'Acid8', type: 'syn', midi: 'Y' },
+  'twisted-electrons-ay3': { maker: 'Twisted Electrons', model: 'AY3', type: 'syn', midi: 'Y' },
+  'twisted-electrons-blast-beats': { maker: 'Twisted Electrons', model: 'Blast Beats', type: 'drm', midi: 'Y' },
+  'twisted-electrons-deton8': { maker: 'Twisted Electrons', model: 'Deton8', type: 'drm', midi: 'Y' },
+  'twisted-electrons-hapines': { maker: 'Twisted Electrons', model: 'hapiNES', type: 'syn', midi: 'Y' },
+  'twisted-electrons-megafm': { maker: 'Twisted Electrons', model: 'MEGAfm', type: 'syn', midi: 'Y' },
+  'twisted-electrons-therapsid': { maker: 'Twisted Electrons', model: 'TherapSID', type: 'syn', midi: 'Y' },
+  'twisted-electrons-twistfm': { maker: 'Twisted Electrons', model: 'TWISTfm', type: 'syn', midi: 'Y' },
+  'waldorf-protein': { maker: 'Waldorf', model: 'Protein', type: 'syn', midi: 'Y' },
   // Official downloads in z:/firmwares/<Maker>/<Model>/ (see z:/firmwares/DOWNLOADS.md and each maker's MANIFEST.md);
   // ids, makers and models as in tools/firmware/midi_devices.json. The two download blocks are written by the
   // script that fetched the files; edit them by hand only to fix an entry.
@@ -54,30 +76,30 @@ const NEW_DEVICES = {
   '1010music-blackbox': { maker: '1010music', model: 'Blackbox', type: 'smp', midi: 'Y' },
   '1010music-bluebox': { maker: '1010music', model: 'Bluebox', type: 'mix', midi: 'Y' },
   '1010music-lemondrop': { maker: '1010music', model: 'Lemondrop', type: 'syn', midi: 'Y' },
-  'akai-ewi4000s': { maker: 'Akai', model: 'EWI4000s', type: 'oth', midi: 'Y' },
+  'akai-ewi4000s': { maker: 'Akai', model: 'EWI4000s', type: 'ctl', midi: 'Y' },
   'akai-force': { maker: 'Akai', model: 'Force', type: 'smp', midi: 'Y' },
   'akai-mpc-key-61': { maker: 'Akai', model: 'MPC Key 61', type: 'smp', midi: 'Y' },
   'akai-mpc-live': { maker: 'Akai', model: 'MPC Live', type: 'smp', midi: 'Y' },
   'akai-mpc-one': { maker: 'Akai', model: 'MPC One', type: 'smp', midi: 'Y' },
-  'akai-mpc-renaissance': { maker: 'Akai', model: 'MPC Renaissance', type: 'oth', midi: 'Y' },
+  'akai-mpc-renaissance': { maker: 'Akai', model: 'MPC Renaissance', type: 'ctl', midi: 'Y' },
   'akai-mpc-x': { maker: 'Akai', model: 'MPC X', type: 'smp', midi: 'Y' },
-  'akai-mpk49': { maker: 'Akai', model: 'MPK49', type: 'oth', midi: 'Y' },
+  'akai-mpk49': { maker: 'Akai', model: 'MPK49', type: 'ctl', midi: 'Y' },
   'akai-mpx16': { maker: 'Akai', model: 'MPX16', type: 'smp', midi: 'Y' },
   'alesis-adat-hd24': { maker: 'Alesis', model: 'ADAT HD24', type: 'rec', midi: 'Y' },
   'alesis-andromeda-a6': { maker: 'Alesis', model: 'Andromeda A6', type: 'syn', midi: 'Y' },
   'alesis-dm10': { maker: 'Alesis', model: 'DM10', type: 'drm', midi: 'Y' },
   'alesis-fusion': { maker: 'Alesis', model: 'Fusion', type: 'syn', midi: 'Y' },
   'alesis-ion': { maker: 'Alesis', model: 'Ion', type: 'syn', midi: 'Y' },
-  'alesis-photon-x25': { maker: 'Alesis', model: 'Photon X25', type: 'oth', midi: 'Y' },
+  'alesis-photon-x25': { maker: 'Alesis', model: 'Photon X25', type: 'ctl', midi: 'Y' },
   'alesis-samplepad': { maker: 'Alesis', model: 'SamplePad', type: 'drm', midi: 'Y' },
   'alesis-strike': { maker: 'Alesis', model: 'Strike', type: 'drm', midi: 'Y' },
-  'alesis-vortex': { maker: 'Alesis', model: 'Vortex', type: 'oth', midi: 'Y' },
+  'alesis-vortex': { maker: 'Alesis', model: 'Vortex', type: 'ctl', midi: 'Y' },
   'arturia-astrolab': { maker: 'Arturia', model: 'AstroLab', type: 'syn', midi: 'Y' },
-  'arturia-beatstep': { maker: 'Arturia', model: 'BeatStep', type: 'oth', midi: 'Y' },
+  'arturia-beatstep': { maker: 'Arturia', model: 'BeatStep', type: 'ctl', midi: 'Y' },
   'arturia-beatstep-pro': { maker: 'Arturia', model: 'BeatStep Pro', type: 'seq', midi: 'Y' },
   'arturia-drumbrute': { maker: 'Arturia', model: 'DrumBrute', type: 'drm', midi: 'Y' },
-  'arturia-keylab': { maker: 'Arturia', model: 'KeyLab', type: 'oth', midi: 'Y' },
-  'arturia-keystep': { maker: 'Arturia', model: 'KeyStep', type: 'oth', midi: 'Y' },
+  'arturia-keylab': { maker: 'Arturia', model: 'KeyLab', type: 'ctl', midi: 'Y' },
+  'arturia-keystep': { maker: 'Arturia', model: 'KeyStep', type: 'ctl', midi: 'Y' },
   'arturia-keystep-pro': { maker: 'Arturia', model: 'KeyStep Pro', type: 'seq', midi: 'Y' },
   'arturia-matrixbrute': { maker: 'Arturia', model: 'MatrixBrute', type: 'syn', midi: 'Y' },
   'arturia-microbrute': { maker: 'Arturia', model: 'MicroBrute', type: 'syn', midi: 'Y' },
@@ -94,12 +116,12 @@ const NEW_DEVICES = {
   'behringer-deepmind-12': { maker: 'Behringer', model: 'DeepMind 12', type: 'syn', midi: 'Y' },
   'behringer-jt-4000': { maker: 'Behringer', model: 'JT-4000', type: 'syn', midi: 'Y' },
   'behringer-model-d': { maker: 'Behringer', model: 'Model D', type: 'syn', midi: 'Y' },
-  'behringer-motor-49': { maker: 'Behringer', model: 'Motor 49', type: 'oth', midi: 'Y' },
+  'behringer-motor-49': { maker: 'Behringer', model: 'Motor 49', type: 'ctl', midi: 'Y' },
   'behringer-neutron': { maker: 'Behringer', model: 'Neutron', type: 'syn', midi: 'Y' },
   'behringer-pro-vs-mini': { maker: 'Behringer', model: 'Pro VS Mini', type: 'syn', midi: 'Y' },
   'behringer-rd-8': { maker: 'Behringer', model: 'RD-8', type: 'drm', midi: 'Y' },
   'behringer-wing': { maker: 'Behringer', model: 'Wing', type: 'mix', midi: 'Y' },
-  'behringer-x-touch': { maker: 'Behringer', model: 'X-Touch', type: 'oth', midi: 'Y' },
+  'behringer-x-touch': { maker: 'Behringer', model: 'X-Touch', type: 'ctl', midi: 'Y' },
   'behringer-x32': { maker: 'Behringer', model: 'X32', type: 'mix', midi: 'Y' },
   'behringer-xr18': { maker: 'Behringer', model: 'XR18', type: 'mix', midi: 'Y' },
   'black-corporation-deckard-s-dream': { maker: 'Black Corporation', model: 'Deckard\'s Dream', type: 'syn', midi: 'Y' },
@@ -114,7 +136,7 @@ const NEW_DEVICES = {
   'boss-dd-200': { maker: 'Boss', model: 'DD-200', type: 'fx', midi: 'Y' },
   'boss-dd-500': { maker: 'Boss', model: 'DD-500', type: 'fx', midi: 'Y' },
   'boss-dr-880': { maker: 'Boss', model: 'DR-880', type: 'drm', midi: 'Y' },
-  'boss-es-8': { maker: 'Boss', model: 'ES-8', type: 'oth', midi: 'Y' },
+  'boss-es-8': { maker: 'Boss', model: 'ES-8', type: 'fx', midi: 'Y' },
   'boss-gt-001': { maker: 'Boss', model: 'GT-001', type: 'gtr', midi: 'Y' },
   'boss-gt-1': { maker: 'Boss', model: 'GT-1', type: 'gtr', midi: 'Y' },
   'boss-gt-10': { maker: 'Boss', model: 'GT-10', type: 'gtr', midi: 'Y' },
@@ -158,7 +180,7 @@ const NEW_DEVICES = {
   'dreadbox-typhon': { maker: 'Dreadbox', model: 'Typhon', type: 'syn', midi: 'Y' },
   'e-mu-emulator-iv': { maker: 'E-mu', model: 'Emulator IV', type: 'smp', midi: 'Y' },
   'e-mu-proteus-pk-6': { maker: 'E-mu', model: 'Proteus PK-6', type: 'syn', midi: 'Y' },
-  'edirol-pcr-300': { maker: 'Edirol', model: 'PCR-300', type: 'oth', midi: 'Y' },
+  'edirol-pcr-300': { maker: 'Edirol', model: 'PCR-300', type: 'ctl', midi: 'Y' },
   'electro-harmonix-45000': { maker: 'Electro-Harmonix', model: '45000', type: 'fx', midi: 'Y' },
   'elektron-analog-four': { maker: 'Elektron', model: 'Analog Four', type: 'syn', midi: 'Y' },
   'elektron-analog-heat': { maker: 'Elektron', model: 'Analog Heat', type: 'fx', midi: 'Y' },
@@ -188,11 +210,11 @@ const NEW_DEVICES = {
   'fractal-audio-axe-fx-ii': { maker: 'Fractal Audio', model: 'Axe-Fx II', type: 'gtr', midi: 'Y' },
   'fractal-audio-axe-fx-iii': { maker: 'Fractal Audio', model: 'Axe-Fx III', type: 'gtr', midi: 'Y' },
   'fractal-audio-fm3': { maker: 'Fractal Audio', model: 'FM3', type: 'gtr', midi: 'Y' },
-  'fractal-audio-mfc-101': { maker: 'Fractal Audio', model: 'MFC-101', type: 'oth', midi: 'Y' },
+  'fractal-audio-mfc-101': { maker: 'Fractal Audio', model: 'MFC-101', type: 'ctl', midi: 'Y' },
   'gem-s2': { maker: 'GEM', model: 'S2', type: 'syn', midi: 'Y' },
   'gem-wk4': { maker: 'GEM', model: 'WK4', type: 'arr', midi: 'Y' },
   'genoqs-octopus': { maker: 'genoQs', model: 'Octopus', type: 'seq', midi: 'Y' },
-  'haken-audio-continuum': { maker: 'Haken Audio', model: 'Continuum', type: 'oth', midi: 'Y' },
+  'haken-audio-continuum': { maker: 'Haken Audio', model: 'Continuum', type: 'ctl', midi: 'Y' },
   'headrush-pedalboard': { maker: 'Headrush', model: 'Pedalboard', type: 'gtr', midi: 'Y' },
   'ik-multimedia-uno-synth': { maker: 'IK Multimedia', model: 'UNO Synth', type: 'syn', midi: 'Y' },
   'jomox-alpha-base': { maker: 'Jomox', model: 'Alpha Base', type: 'drm', midi: 'Y' },
@@ -219,16 +241,15 @@ const NEW_DEVICES = {
   'korg-kronos': { maker: 'Korg', model: 'Kronos', type: 'syn', midi: 'Y' },
   'korg-m3': { maker: 'Korg', model: 'M3', type: 'syn', midi: 'Y' },
   'korg-m50': { maker: 'Korg', model: 'M50', type: 'syn', midi: 'Y' },
-  'korg-microkey': { maker: 'Korg', model: 'microKEY', type: 'oth', midi: 'Y' },
-  'korg-microkontrol': { maker: 'Korg', model: 'microKONTROL', type: 'oth', midi: 'Y' },
+  'korg-microkey': { maker: 'Korg', model: 'microKEY', type: 'ctl', midi: 'Y' },
+  'korg-microkontrol': { maker: 'Korg', model: 'microKONTROL', type: 'ctl', midi: 'Y' },
   'korg-microkorg-2': { maker: 'Korg', model: 'microKORG 2', type: 'syn', midi: 'Y' },
   'korg-microkorg-xl': { maker: 'Korg', model: 'microKORG XL', type: 'syn', midi: 'Y' },
   'korg-microx': { maker: 'Korg', model: 'MicroX', type: 'syn', midi: 'Y' },
   'korg-minilogue': { maker: 'Korg', model: 'minilogue', type: 'syn', midi: 'Y' },
   'korg-mono-poly': { maker: 'Korg', model: 'Mono/Poly', type: 'syn', midi: 'N', midiUpgrades: [{"maker":"Tubbutec","product":"ModyPoly","url":"https://tubbutec.de/modypoly/"},{"maker":"Kenton","product":"Mono/Poly MIDI retrofit kit","url":"https://kentonuk.com/support/retrofit-kit-manuals/"},{"maker":"CHD Elektroservis","product":"MP-KBD(A) Mono/Poly MIDI Interface \"A\"","url":"https://www.chd-el.cz/products/korg-mono-poly-midi-interface-a/"},{"maker":"CHD Elektroservis","product":"MP-KBD(B) Mono/Poly MIDI Interface \"B\"","url":"https://www.chd-el.cz/products/korg-mono-poly-midi-interface-b/"}] },
   'korg-monologue': { maker: 'Korg', model: 'monologue', type: 'syn', midi: 'Y' },
-  'korg-ms2000': { maker: 'Korg', model: 'MS2000', type: 'syn', midi: 'Y' },
-  'korg-nanokontrol': { maker: 'Korg', model: 'nanoKONTROL', type: 'oth', midi: 'Y' },
+  'korg-nanokontrol': { maker: 'Korg', model: 'nanoKONTROL', type: 'ctl', midi: 'Y' },
   'korg-nautilus': { maker: 'Korg', model: 'Nautilus', type: 'syn', midi: 'Y' },
   'korg-nts-1': { maker: 'Korg', model: 'nts-1', type: 'syn', midi: 'Y' },
   'korg-oasys': { maker: 'Korg', model: 'OASYS', type: 'syn', midi: 'Y' },
@@ -245,7 +266,7 @@ const NEW_DEVICES = {
   'korg-phase8': { maker: 'Korg', model: 'phase8', type: 'syn', midi: 'Y' },
   'korg-prologue': { maker: 'Korg', model: 'prologue', type: 'syn', midi: 'Y' },
   'korg-radias': { maker: 'Korg', model: 'Radias', type: 'syn', midi: 'Y' },
-  'korg-rk-100s': { maker: 'Korg', model: 'RK-100S', type: 'oth', midi: 'Y' },
+  'korg-rk-100s': { maker: 'Korg', model: 'RK-100S', type: 'ctl', midi: 'Y' },
   'korg-sq-64': { maker: 'Korg', model: 'SQ-64', type: 'seq', midi: 'Y' },
   'korg-sv-1': { maker: 'Korg', model: 'SV-1', type: 'pno', midi: 'Y' },
   'korg-sv-2': { maker: 'Korg', model: 'SV-2', type: 'pno', midi: 'Y' },
@@ -273,9 +294,9 @@ const NEW_DEVICES = {
   'lexicon-mx200': { maker: 'Lexicon', model: 'MX200', type: 'fx', midi: 'Y' },
   'lexicon-pcm96': { maker: 'Lexicon', model: 'PCM96', type: 'fx', midi: 'Y' },
   'linn-adrenalinn': { maker: 'Linn', model: 'AdrenaLinn', type: 'fx', midi: 'Y' },
-  'linn-linnstrument': { maker: 'Linn', model: 'LinnStrument', type: 'oth', midi: 'Y' },
-  'm-audio-hammer-88': { maker: 'M-Audio', model: 'Hammer 88', type: 'oth', midi: 'Y' },
-  'm-audio-oxygen-8': { maker: 'M-Audio', model: 'Oxygen 8', type: 'oth', midi: 'Y' },
+  'linn-linnstrument': { maker: 'Linn', model: 'LinnStrument', type: 'ctl', midi: 'Y' },
+  'm-audio-hammer-88': { maker: 'M-Audio', model: 'Hammer 88', type: 'ctl', midi: 'Y' },
+  'm-audio-oxygen-8': { maker: 'M-Audio', model: 'Oxygen 8', type: 'ctl', midi: 'Y' },
   'manikin-memotron': { maker: 'Manikin', model: 'Memotron', type: 'syn', midi: 'Y' },
   'manikin-schrittmacher': { maker: 'Manikin', model: 'Schrittmacher', type: 'seq', midi: 'Y' },
   'melbourne-instruments-nina': { maker: 'Melbourne Instruments', model: 'Nina', type: 'syn', midi: 'Y' },
@@ -293,9 +314,9 @@ const NEW_DEVICES = {
   'mutable-instruments-shruthi-1': { maker: 'Mutable Instruments', model: 'Shruthi-1', type: 'syn', midi: 'Y' },
   'nonlinear-labs-c15': { maker: 'Nonlinear Labs', model: 'C15', type: 'syn', midi: 'Y' },
   'novation-bass-station-ii': { maker: 'Novation', model: 'Bass Station II', type: 'syn', midi: 'Y' },
-  'novation-launch-control-xl': { maker: 'Novation', model: 'Launch Control XL', type: 'oth', midi: 'Y' },
-  'novation-launchkey': { maker: 'Novation', model: 'Launchkey', type: 'oth', midi: 'Y' },
-  'novation-launchpad': { maker: 'Novation', model: 'Launchpad', type: 'oth', midi: 'Y' },
+  'novation-launch-control-xl': { maker: 'Novation', model: 'Launch Control XL', type: 'ctl', midi: 'Y' },
+  'novation-launchkey': { maker: 'Novation', model: 'Launchkey', type: 'ctl', midi: 'Y' },
+  'novation-launchpad': { maker: 'Novation', model: 'Launchpad', type: 'ctl', midi: 'Y' },
   'novation-ultranova': { maker: 'Novation', model: 'UltraNova', type: 'syn', midi: 'Y' },
   'oberheim-ob-6': { maker: 'Oberheim', model: 'OB-6', type: 'syn', midi: 'Y' },
   'oberheim-ob-x8': { maker: 'Oberheim', model: 'OB-X8', type: 'syn', midi: 'Y' },
@@ -307,10 +328,10 @@ const NEW_DEVICES = {
   'polyend-tracker': { maker: 'Polyend', model: 'Tracker', type: 'seq', midi: 'Y' },
   'radikal-technologies-accelerator': { maker: 'Radikal Technologies', model: 'Accelerator', type: 'syn', midi: 'Y' },
   'radikal-technologies-spectralis': { maker: 'Radikal Technologies', model: 'Spectralis', type: 'syn', midi: 'Y' },
-  'rjm-mastermind-gt': { maker: 'RJM', model: 'Mastermind GT', type: 'oth', midi: 'Y' },
-  'roland-a-49': { maker: 'Roland', model: 'A-49', type: 'oth', midi: 'Y' },
-  'roland-aerophone-ae-10': { maker: 'Roland', model: 'Aerophone AE-10', type: 'oth', midi: 'Y' },
-  'roland-aerophone-ae-30': { maker: 'Roland', model: 'Aerophone AE-30', type: 'oth', midi: 'Y' },
+  'rjm-mastermind-gt': { maker: 'RJM', model: 'Mastermind GT', type: 'ctl', midi: 'Y' },
+  'roland-a-49': { maker: 'Roland', model: 'A-49', type: 'ctl', midi: 'Y' },
+  'roland-aerophone-ae-10': { maker: 'Roland', model: 'Aerophone AE-10', type: 'ctl', midi: 'Y' },
+  'roland-aerophone-ae-30': { maker: 'Roland', model: 'Aerophone AE-30', type: 'ctl', midi: 'Y' },
   'roland-ax-edge': { maker: 'Roland', model: 'AX-Edge', type: 'syn', midi: 'Y' },
   'roland-bk-5': { maker: 'Roland', model: 'BK-5', type: 'arr', midi: 'Y' },
   'roland-cm-32p': { maker: 'Roland', model: 'CM-32P', type: 'syn', midi: 'Y' },
@@ -322,7 +343,7 @@ const NEW_DEVICES = {
   'roland-fantom-g': { maker: 'Roland', model: 'Fantom-G', type: 'syn', midi: 'Y' },
   'roland-fantom-s': { maker: 'Roland', model: 'Fantom-S', type: 'syn', midi: 'Y' },
   'roland-fantom-x': { maker: 'Roland', model: 'Fantom-X', type: 'syn', midi: 'Y' },
-  'roland-fc-300': { maker: 'Roland', model: 'FC-300', type: 'oth', midi: 'Y' },
+  'roland-fc-300': { maker: 'Roland', model: 'FC-300', type: 'ctl', midi: 'Y' },
   'roland-g-70': { maker: 'Roland', model: 'G-70', type: 'arr', midi: 'Y' },
   'roland-gaia-2': { maker: 'Roland', model: 'GAIA 2', type: 'syn', midi: 'Y' },
   'roland-gaia-sh-01': { maker: 'Roland', model: 'GAIA SH-01', type: 'syn', midi: 'Y' },
@@ -366,7 +387,7 @@ const NEW_DEVICES = {
   'roland-mv-8000': { maker: 'Roland', model: 'MV-8000', type: 'smp', midi: 'Y' },
   'roland-mv-8800': { maker: 'Roland', model: 'MV-8800', type: 'smp', midi: 'Y' },
   'roland-mx-1': { maker: 'Roland', model: 'MX-1', type: 'mix', midi: 'Y' },
-  'roland-octapad-spd-30': { maker: 'Roland', model: 'Octapad SPD-30', type: 'oth', midi: 'Y' },
+  'roland-octapad-spd-30': { maker: 'Roland', model: 'Octapad SPD-30', type: 'ctl', midi: 'Y' },
   'roland-p-6': { maker: 'Roland', model: 'P-6', type: 'smp', midi: 'Y' },
   'roland-pr-100': { maker: 'Roland', model: 'PR-100', type: 'seq', midi: 'Y' },
   'roland-rss-10': { maker: 'Roland', model: 'RSS-10', type: 'fx', midi: 'Y' },
@@ -420,7 +441,7 @@ const NEW_DEVICES = {
   'roland-tr-8': { maker: 'Roland', model: 'TR-8', type: 'drm', midi: 'Y' },
   'roland-tr-808': { maker: 'Roland', model: 'TR-808', type: 'drm', midi: 'N', midiUpgrades: [{"maker":"Tubbutec","product":"TR-8oh8","url":"https://tubbutec.de/tr-8oh8/"},{"maker":"Kenton","product":"TR-808 MIDI retrofit kit","url":"https://kentonuk.com/support/retrofit-kit-manuals/"},{"maker":"CHD Elektroservis","product":"TR808-M TR-808 MIDI Interface","url":"https://www.chd-el.cz/products/roland-tr808-midi-interface/"},{"maker":"Tubbutec","product":"uniPulse","url":"https://tubbutec.de/unipulse/"}] },
   'roland-tr-8s': { maker: 'Roland', model: 'TR-8S', type: 'drm', midi: 'Y' },
-  'roland-v-accordion-fr-8x': { maker: 'Roland', model: 'V-Accordion FR-8x', type: 'oth', midi: 'Y' },
+  'roland-v-accordion-fr-8x': { maker: 'Roland', model: 'V-Accordion FR-8x', type: 'ctl', midi: 'Y' },
   'roland-v-synth': { maker: 'Roland', model: 'V-Synth', type: 'syn', midi: 'Y' },
   'roland-v-synth-gt': { maker: 'Roland', model: 'V-Synth GT', type: 'syn', midi: 'Y' },
   'roland-varios': { maker: 'Roland', model: 'VariOS', type: 'syn', midi: 'Y' },
@@ -466,14 +487,14 @@ const NEW_DEVICES = {
   'sonicware-smpltrek': { maker: 'Sonicware', model: 'SmplTrek', type: 'smp', midi: 'Y' },
   'squarp-hapax': { maker: 'Squarp', model: 'Hapax', type: 'seq', midi: 'Y' },
   'squarp-pyramid': { maker: 'Squarp', model: 'Pyramid', type: 'seq', midi: 'Y' },
-  'steinberg-cc121': { maker: 'Steinberg', model: 'CC121', type: 'oth', midi: 'Y' },
+  'steinberg-cc121': { maker: 'Steinberg', model: 'CC121', type: 'ctl', midi: 'Y' },
   'steinberg-midex-8': { maker: 'Steinberg', model: 'MIDEX-8', type: 'if', midi: 'Y' },
-  'synthaxe-synthaxe': { maker: 'SynthAxe', model: 'SynthAxe', type: 'oth', midi: 'Y' },
+  'synthaxe-synthaxe': { maker: 'SynthAxe', model: 'SynthAxe', type: 'ctl', midi: 'Y' },
   'synthstrom-deluge': { maker: 'Synthstrom', model: 'Deluge', type: 'seq', midi: 'Y' },
   'tascam-2488': { maker: 'Tascam', model: '2488', type: 'rec', midi: 'Y' },
   'tascam-dm-24': { maker: 'Tascam', model: 'DM-24', type: 'mix', midi: 'Y' },
   'tascam-mx-2424': { maker: 'Tascam', model: 'MX-2424', type: 'rec', midi: 'Y' },
-  'tascam-us-428': { maker: 'Tascam', model: 'US-428', type: 'oth', midi: 'Y' },
+  'tascam-us-428': { maker: 'Tascam', model: 'US-428', type: 'ctl', midi: 'Y' },
   'tc-electronic-g-major': { maker: 'TC Electronic', model: 'G-Major', type: 'gtr', midi: 'Y' },
   'tc-electronic-g-natural': { maker: 'TC Electronic', model: 'G-Natural', type: 'gtr', midi: 'Y' },
   'tc-electronic-g-sharp': { maker: 'TC Electronic', model: 'G-Sharp', type: 'gtr', midi: 'Y' },
@@ -580,6 +601,96 @@ const MIDI_OVERRIDES = {
   'yamaha-pss595': 'Y', 'yamaha-psr36': 'Y', 'yamaha-psr60': 'Y', 'yamaha-psr230': 'Y', // Portasound list / manuals
   // unknown (catalog said no MIDI; tools/firmware/midi_devices.json lists MIDI in/out; not settled)
   'vermona-sk86': '?',
+};
+
+/**
+ * Devices that are only controllers: keyboard, pad and foot controllers, control surfaces, remotes and programmers,
+ * MIDI guitars and guitar- or trigger-to-MIDI converters. No sound of their own and nothing for an editor to edit, so
+ * they are left out of the list like the devices without MIDI: their firmwares are counted in the summary, which names
+ * them. The user, 2026-12-01: "remove anything that is just a controller (like the M-Audio Axiom)". Kept: anything that
+ * makes or processes sound (EWI and Aerophone wind synths, RK-100S, Continuum, Octapad SPD-30, V-Accordion, Boss ES-8),
+ * any device with an editor (an id here that gets one is listed again, with a warning) and a controller whose firmware
+ * an editor is built from (the Lexicon MRC). The device list keeps the same devices apart: `removedControllers` in
+ * tools/firmware/midi_devices.json.
+ */
+const CONTROLLERS = {
+  'akai-apc64': 'pad controller', 'akai-mpc-renaissance': 'controller for the MPC software (with an audio interface)',
+  'akai-mpk49': 'keyboard controller', 'alesis-photon-x25': 'keyboard controller', 'alesis-vortex': 'keytar controller',
+  'arturia-beatstep': 'pad controller and step sequencer', 'arturia-keylab': 'keyboard controller',
+  'arturia-keystep': 'keyboard controller and sequencer', 'behringer-bcf2000': 'fader controller',
+  'behringer-bcr2000': 'knob controller', 'behringer-fcb1010': 'foot controller', 'behringer-motor-49': 'keyboard controller',
+  'behringer-x-touch': 'control surface', 'digidesign-control24': 'control surface (with preamps)',
+  'doepfer-drehbank': 'knob controller', 'dynacord-mcc1': 'MIDI control centre', 'edirol-pcr-300': 'keyboard controller',
+  'elka-mk88': 'master keyboard', 'fractal-audio-mfc-101': 'foot controller', 'jlcooper-cs10': 'control surface',
+  'kenton-controlfreak': 'fader controller', 'korg-microkey': 'keyboard controller', 'korg-microkontrol': 'keyboard controller',
+  'korg-nanokontrol': 'controller', 'kurzweil-expressionmate': 'ribbon controller', 'lexicon-mpxr1': 'foot controller (remote)',
+  // not the Lexicon MRC (a remote too): its v4.00 firmware is the source of the LXP-1 and LXP-5 editors
+  'linn-linnstrument': 'controller', 'm-audio-hammer-88': 'keyboard controller',
+  'm-audio-oxygen-8': 'keyboard controller', 'novation-launch-control-xl': 'controller', 'novation-launchkey': 'keyboard controller',
+  'novation-launchpad': 'pad controller', 'oberheim-xk': 'master keyboard', 'peavey-pc1600x': 'fader controller',
+  'rjm-mastermind-gt': 'foot controller', 'roland-a-49': 'keyboard controller', 'roland-fc-300': 'foot controller',
+  'roland-gi10': 'guitar-to-MIDI converter', 'roland-pg1000': 'programmer (D-50)', 'roland-rc100': 'remote controller',
+  'steinberg-cc121': 'control surface', 'studiologic-2001': 'master keyboard', 'synthaxe-synthaxe': 'guitar controller',
+  'tascam-us-428': 'control surface (with an audio interface)', 'yamaha-kx88': 'master keyboard',
+  'yamaha-mcs2': 'MIDI control station', 'yamaha-ptx8': 'trigger-to-MIDI converter',
+  'fairlight-vt5': 'pitch-to-MIDI converter (Voicetracker)',
+};
+
+/**
+ * MIDI interfaces, patchbays, MIDI processors, sync boxes and MIDI-to-CV converters: no sound of their own, left out
+ * like the controllers (the user, 2026-12-01: "MIDI interfaces, patchbays and sync boxes should be removed also").
+ * The device list keeps them apart: `removedInterfaces` in tools/firmware/midi_devices.json, with the audio interfaces
+ * (Digi 002, Edirol FA-101 / UA-25 / UA-101 / UA-700) and the Rocktron Patchmate (the user, 2026-12-01: removed; none
+ * of them has a device here). Kept: anything with an editor.
+ */
+const INTERFACES = {
+  'anatek-smp16': 'MIDI patchbay and processor', 'cmlabs-pm216': 'MIDI patchbay', 'emagic-unitor8': 'MIDI interface and sync',
+  'friendchip-srcat': 'SMPTE/MIDI sync box', 'garfield-drclick2': 'sync and clock converter', 'jlcooper-msbplus': 'MIDI patchbay',
+  'kenton-prodcb': 'MIDI-to-DCB converter', 'midiman-midisport-2x2': 'USB MIDI interface', 'midiman-midisport8x8': 'USB MIDI interface and patchbay',
+  'midiman-portmanpcs': 'MIDI interface (parallel port)', 'miditemp-mp44': 'MIDI patchbay and processor', 'motu-dtp': 'sync box',
+  'motu-midiexpressxt': 'MIDI interface', 'motu-mtpav': 'MIDI interface and sync', 'motu-mtp2': 'MIDI interface and sync',
+  'mulogix-slave32': 'MIDI interface', 'music-quest-pc-midi-card': 'MIDI interface card (MPU-401 compatible)', 'opcode-studio64x': 'MIDI interface and sync', 'opcode-studio128x': 'MIDI interface and sync',
+  'paia-midi2cv8': 'MIDI-to-CV converter', 'rfx-midiwizard': 'MIDI processor', 'rfx-patchwork': 'MIDI patchbay',
+  'roland-a880': 'MIDI patchbay', 'roland-mpu-401': 'MIDI interface (MPU-401)', 'roland-sbx-1000': 'sync box',
+  'steinberg-midex-8': 'USB MIDI interface', 'waldorf-mb15': 'MIDI patchbay', 'yamaha-mep4': 'MIDI event processor',
+  'yamaha-mjc8': 'MIDI patchbay',
+};
+
+/**
+ * Source devices, left out like the controllers: the app is for destination devices (the user, 2026-12-01: "remove any
+ * mixers ... We are looking for destination devices, not source devices to interface with in this app"; then "Please
+ * remove the sequencers, music computers, keep the sound cards, and remove the multitrack recorders"). Every device of
+ * a kind's catalog type is left out, and each table adds ones filed under another type. Kept: anything with an editor
+ * and the devices in MAKES_SOUND. The device list keeps them apart: `removedMixers`, `removedSequencers`,
+ * `removedRecorders` and `removedComputers` in tools/firmware/midi_devices.json.
+ */
+const SOURCES = {
+  mix: { what: 'mixers', type: 'mix', ids: { 'ensoniq-kmx8': 'MIDI-controlled keyboard mixer (catalog type if)' } },
+  seq: {
+    what: 'sequencers and MIDI data filers', type: 'seq',
+    ids: {
+      'alesis-datadisk': 'MIDI data filer and sequencer player (catalog type if)', 'doepfer-regelwerk': 'sequencer (catalog type ctl)',
+      'oberheim-cyclone': 'MIDI sequencer and arpeggiator (catalog type if)', 'oberheim-drummer': 'MIDI drum pattern sequencer, no sounds (catalog type drm)',
+      'oberheim-strummer': 'MIDI strum and pattern sequencer (catalog type if)',
+    },
+  },
+  rec: { what: 'multitrack recorders', type: 'rec', ids: {} },
+  cpu: {
+    what: 'music computers', type: null, // type cpu holds the sound cards too: those stay
+    ids: {
+      'atari-520-st': 'computer with MIDI ports', 'atari-falcon030': 'computer with MIDI ports',
+      'atari-mega-ste': 'computer with MIDI ports', 'atari-tt030': 'computer with MIDI ports',
+    },
+  },
+};
+/** Devices of a source type that make sound of their own: kept (grooveboxes, sequencers with a tone generator). */
+const MAKES_SOUND = {
+  'roland-mc303': 'groovebox', 'yamaha-rm1x': 'groovebox', 'dirtywave-m8': 'tracker with synth engines',
+  'polyend-tracker': 'sampler tracker', 'synthstrom-deluge': 'synth and sampler groovebox',
+  'yamaha-qy20': 'sequencer with a tone generator', 'yamaha-qy70': 'sequencer with an XG tone generator',
+  'yamaha-qy300': 'sequencer with a GM tone generator', 'yamaha-qy700': 'sequencer with a tone generator',
+  'roland-mt-100': 'MT-32 sounds and a sequencer', 'roland-mt120': 'GS sounds and a sequencer',
+  'roland-sd35': 'MIDI player with GS sounds', 'roland-mv-30': 'sequencer and sound module (Studio M)',
 };
 
 /**
@@ -1176,12 +1287,41 @@ const RULES = [
   [/(^|\/)Virus_Classic/i, { id: 'access-virus-classic', version: 'OS 490x061' }],
   [/(^|\/)Virus_OSB/i, { id: 'access-virus-b', version: 'OS 490x050' }],
   [/(^|\/)Virus_OSC/i, { id: 'access-virus-c', version: 'OS 650x352' }],
-  [/(^|\/)Virus_rackXL/i, { id: 'access-virus-rack-xl', version: 'OS 650x79' }],
+  [/(^|\/)Virus_rackXL_OS650x79/i, { id: 'access-virus-rack-xl', version: 'OS 650x79' }],
+  [/(^|\/)Virus_rackXL_OS600x76/i, { id: 'access-virus-rack-xl', version: 'OS 600x76' }],
+  [/(^|\/)Virus_rackC_OSR210x071/i, { id: 'access-virus-rack', version: 'OS R2.10 build 071 (Rack Classic, the last)' }],
+  [/(^|\/)VirusOSR200/i, { id: 'access-virus-rack', version: 'OS R2.00 (Rack Classic)' }],
+  [/(^|\/)TheUsualSuspects-Osirus/i, { other: 'Osirus (The Usual Suspects): a Virus A/B/C emulator for Windows; needs a Virus OS image, ships none' }],
   [/(^|\/)Virus TI Software Suite/i, { id: 'access-virus-ti2', version: '5.1.7.00', note: 'Virus TI Software Suite installer (64-bit); carries the TI firmware (also covers the Virus TI/TI1 and Snow)' }],
   [/(^|\/)VirusTI2$/, { id: 'access-virus-ti2', note: 'also covers the Virus TI/TI1 and Snow; the Virus TI Software Suite unpacked: `firmware_bin` (+64), VirusControl plug-ins, USB drivers, soundsets, ROM bank backups (TI, TI2, Snow), manuals' }],
 
   // Roland
-  [/(^|\/)Roland System 8/i, { id: 'roland-system-8' }],
+  [/(^|\/)Roland System 8/i, { id: 'roland-system8', note: 'also the PLUG-OUT engines (JUPITER-8, JUNO-106, SH-101, JX-3P, JUNO-60, JUPITER-4, PROMARS, SH-2, SYSTEM-100), which have editors of their own' }],
+  [/(^|\/)ROLAND KR-370\.zip$/i, { id: 'roland-kr-370', note: 'one 512 KiB image `HN27C4096AG-12_KR-370_70781789.BIN` (HN27C4096 EPROM, Roland part 70781789)' }],
+
+  // Files the user added (2026-11-27 to 2026-12-01)
+  [/^Akai\/APC64$/, { id: 'akai-apc64', version: 'fw 1.2.1.6 (updater 1.0.7, Windows)' }],
+  [/^Akai\/MPCX$/, { ids: [{ id: 'akai-mpc-live' }, { id: 'akai-mpc-one' }, { id: 'akai-mpc-x' }, { id: 'akai-mpc-key-61' }], version: 'v3.10.1 (Gen 1: standalone .img and Windows updater)' }],
+  [/^Akai\/MPCXL$/, { id: 'akai-mpc-xl', version: 'v3.10.1 (Gen 2: standalone .img and Windows updater)' }],
+  [/^Clavia\/Nord C1 OS/i, { id: 'clavia-nord-c1' }],
+  [/^Clavia\/Nord C2 OS/i, { id: 'clavia-nord-c1', note: 'Nord C2' }],
+  [/^Clavia\/Electro 7 OS/i, { id: 'clavia-nord-electro-7' }],
+  [/^Clavia\/Nord Drum 2 OS/i, { id: 'clavia-nord-drum', note: 'Nord Drum 2' }],
+  [/^Clavia\/Update Nord Drum 3 OS/i, { id: 'clavia-nord-drum', note: 'Nord Drum 3P' }],
+  [/^Clavia\/Update Nord Grand OS/i, { id: 'clavia-nord-grand' }],
+  [/^Clavia\/Update Nord Grand 2 OS/i, { id: 'clavia-nord-grand', note: 'Nord Grand 2' }],
+  [/^Clavia\/Update Nord Organ ?3 OS/i, { id: 'clavia-nord-organ-3' }],
+  [/^Clavia\/Piano\/Update Nord Piano/i, { id: 'clavia-nord-piano' }],
+  [/^Clavia\/Piano\/Nord[ _]Piano.*Factory[ _]Restore/i, { id: 'clavia-nord-piano', note: 'factory restore: the piano and sample library as shipped (sound data, not the OS)' }],
+  [/^Twisted-Electrons\/AY3V[\d.]+\.zip$/i, { id: 'twisted-electrons-ay3', version: 'v4.5 (3.4 to 4.4 inside)', note: 'SysEx updates' }],
+  [/^Twisted-Electrons\/firmware-acid8-mkii\.zip$/i, { id: 'twisted-electrons-acid8', version: 'v3.0 (Acid8 MKII)', note: 'SysEx update' }],
+  [/^Twisted-Electrons\/firmware-blastbeats\.zip$/i, { id: 'twisted-electrons-blast-beats', version: 'v7.1 (R2 boards since September 2023; R2 2.9 to 7.0 inside)' }],
+  [/^Twisted-Electrons\/firmware-deton8\.zip$/i, { id: 'twisted-electrons-deton8', version: 'R11 (R5 to R10 inside)' }],
+  [/^Twisted-Electrons\/firmware-hapines-l\.zip$/i, { id: 'twisted-electrons-hapines', version: 'R10 (hapiNES L; R6 to R9 inside)' }],
+  [/^Twisted-Electrons\/firmware-megafm\.zip$/i, { id: 'twisted-electrons-megafm', version: 'v5.0 (R1 to 3.3 inside)', note: 'SysEx updates' }],
+  [/^Twisted-Electrons\/firmware-twistfm\.zip$/i, { id: 'twisted-electrons-twistfm', version: 'v3.3 (3.2 inside; MIDI engine 3.0)', note: 'firmware file for the microSD card' }],
+  [/^Twisted-Electrons\/TherapSID$/, { id: 'twisted-electrons-therapsid', version: 'v4.0 (TherapSID 2.0 to 3.1 and MKII 1.1 to 1.9 in "Previous versions")', note: 'SysEx updates and changelog' }],
+  [/^Waldorf\/Protein$/, { id: 'waldorf-protein', version: 'v1.02 (build b2-232, 21 Sep 2026; UF2 image for the ESP32 board)' }],
 
   // Corrections to the catalog's grouping (contents checked)
   [/(^|\/)KX firmware\.zip$/i, { id: 'yamaha-kx88', note: 'holds `KX88_76 in0110 V1.7.bin` and `V1.8.bin` (the catalog lists it as "Unknown KX firmware")' }],
@@ -1214,26 +1354,12 @@ const RULES = [
 ];
 
 /**
- * Editor notes per device that has an editor in the registry. Every device with an editor is ticked
- * (the user: "mark any editor we have as complete"); whether it is finished (a Full editor) comes from
- * js/devices/levels.js, and one that is not counts as work still open in the summary. The note comes
- * from the device's doc, intdocs/FUTURE_WORK.md and levels.js.
+ * Every device with an editor in the registry is ticked (the user: "mark any editor we have as complete").
+ * Its note comes from js/devices/levels.js, which main keeps current: a Full editor's FULL text (first
+ * clause), or what MISSING says is still open. EDITORS only overrides the doc link.
  */
 const EDITORS = {
-  'kurzweil-k2000': { note: 'its own module (`js/devices/kurzweil-k2000`): programs, keymaps, samples, effects, Branch Library, disk import and front panel; still open: the program translator and program settings by parameter in the Head Library', doc: 'PROTOCOL.md' },
-  'korg-m1': { note: 'full editor: every byte named from the M1R v1.06 firmware, checked on an M1R; program and combination translators' },
-  'korg-m1r': { note: 'full editor (same as the M1): every byte named from the v1.06 firmware, checked on an M1R; program and combination translators' },
-  'oberheim-matrix1000': { note: 'mapped from the v1.13 firmware and checked against the ROM, patch translator; still open: a hardware check, master bytes without names' },
-  'roland-jp8080': { note: 'full editor: every byte named from OS 1.04, checked on a JP-8080; patch and performance translators' },
-  'roland-jp8000': { note: 'mapped from the OS 1.05 firmware, patch and performance translators; still open: a JP-8000 hardware check (none available), system 12h-16h without names' },
-  'roland-jv2080': { note: 'mapped from the v1.02 firmware, checked on a JV-2080, patch, performance and rhythm set translators; still open: preset and board rhythm sets for part 10, the XP-format bytes, data cards' },
-  'roland-vsynth-xt': { note: 'full editor: V-Synth engine, mapped from OS 2.02, checked on a V-Synth XT; translator' },
-  'roland-vsynth-xt-vc1': { note: 'full editor: VC-1 (D-50) engine, mapped from OS 2.02, checked on the XT; translator' },
-  'roland-vsynth-xt-vc2': { note: 'VC-2 (Vocal Designer) engine, mapped from OS 2.02, checked on the XT, translator; still open: names of the modulator waves' },
-  'novation-supernova2': { done: false, note: 'mapped from Rack OS 2.0 and checked on a SuperNova II Rack, with the arpeggio pattern page, a Rack/Keyboard choice and the Keyboard OS 2.0 menu displays; still open: a few unnamed bytes and bits (factory-data evidence in the doc), Keyboard Tx option bits, OS 1.x' },
-  'novation-supernova': { done: false, note: 'mapped from its own OS 4.1 image (Novation OS update decoded); not checked on a SuperNova (none available)' },
-  'novation-nova': { done: false, note: 'mapped from the Nova OS 4.1 image (one OS for desktop and Laptop); not checked on a Nova (none available)' },
-  'novation-nova2': { done: false, note: 'the SuperNova II editor with model 23, from the Nova II Keyboard OS 2 image; not checked on a Nova II (none available); no rack/desktop OS published' },
+  'kurzweil-k2000': { doc: 'PROTOCOL.md' },
 };
 
 /** Groups (catalog type codes) in the order the document lists them. */
@@ -1245,10 +1371,10 @@ const GROUPS = [
   ['gtr', 'Guitar and bass processors'],
   ['voc', 'Vocal processors'],
   ['seq', 'Sequencers'],
-  ['ctl', 'Controllers and master keyboards'],
+  ['ctl', 'Wind, drum and keytar instruments and remotes'], // controllers that are only controllers are left out (CONTROLLERS)
   ['pno', 'Pianos and organs'],
   ['arr', 'Arranger keyboards'],
-  ['if', 'MIDI interfaces, patchbays and sync'],
+  ['if', 'MIDI tools (data filers, MIDI processors, MIDI-controlled mixers)'], // interfaces, patchbays and sync boxes are left out (INTERFACES)
   ['mix', 'Mixers'],
   ['rec', 'Recorders'],
   ['cpu', 'Computers and sound cards'],
@@ -1292,6 +1418,23 @@ for (const [id, m] of Object.entries(MIDI_OVERRIDES)) {
 }
 /** No factory MIDI and no third-party MIDI upgrade: left out of the list (counted only). */
 const noMidi = (id) => { const d = DEVICES.get(id); return d?.midi === 'N' && !(d.midiUpgrades || []).length; };
+for (const [name, table] of [['CONTROLLERS', CONTROLLERS], ['INTERFACES', INTERFACES], ['MAKES_SOUND', MAKES_SOUND], ...Object.entries(SOURCES).map(([k, s]) => [`SOURCES.${k}`, s.ids])]) {
+  for (const id of Object.keys(table)) {
+    if (!DEVICES.has(id)) warn.push(`${name}: no device ${id}`);
+    else if (EDITOR_IDS.has(id)) warn.push(`${name}: ${id} has an editor now; listed again (remove it from the table)`);
+  }
+}
+/** Only a controller (CONTROLLERS) and no editor: left out of the list (counted only). */
+const controllerOnly = (id) => Object.hasOwn(CONTROLLERS, id) && !EDITOR_IDS.has(id);
+/** A MIDI interface, patchbay or sync box (INTERFACES) and no editor: left out of the list (counted only). */
+const interfaceOnly = (id) => Object.hasOwn(INTERFACES, id) && !EDITOR_IDS.has(id);
+/** The SOURCES kind of a source device (mixer, sequencer, recorder, music computer) with no editor, else null. */
+const sourceKind = (id) => {
+  if (EDITOR_IDS.has(id) || Object.hasOwn(MAKES_SOUND, id)) return null;
+  const type = DEVICES.get(id)?.type;
+  return Object.keys(SOURCES).find((k) => Object.hasOwn(SOURCES[k].ids, id))
+    || Object.keys(SOURCES).find((k) => SOURCES[k].type && SOURCES[k].type === type) || null;
+};
 
 /** Catalog archive name -> device ids. */
 const BY_ARCHIVE = new Map();
@@ -1301,7 +1444,7 @@ for (const d of registry.DEVICES) for (const a of d.archives || []) {
 }
 
 /** Editor levels (Full editor or not): js/devices/levels.js, the source of docs/devices/STATUS.md too. */
-const { editorLevel } = await import(new URL('js/devices/levels.js', REPO));
+const { editorLevel, FULL, MISSING } = await import(new URL('js/devices/levels.js', REPO));
 
 /** tests/mainlib.test.js BACKLOG: device id -> sound objects without a translator. */
 let BACKLOG = {};
@@ -1495,6 +1638,7 @@ const items = []; // { rel, isDir, files, members, versionInfo, version, note, d
 const others = []; // { rel, isDir, note }
 const unknown = []; // { rel, isDir, files, members, why }
 const fallback = []; // items matched by tools/firmware/devices.py only
+const dupes = []; // { rel, of }: byte-identical copies of another file
 
 function ruleFor(rel) {
   const extra = {};
@@ -1511,6 +1655,7 @@ function ruleFor(rel) {
 
 function visit(rel, abs, isDir) {
   const name = basename(rel);
+  if (!isDir && DUP_OF.has(rel)) return void dupes.push({ rel, of: DUP_OF.get(rel) });
   const rule = ruleFor(rel);
   const walk = () => {
     loadManifest(rel, abs);
@@ -1556,6 +1701,40 @@ function visit(rel, abs, isDir) {
 }
 
 if (!existsSync(FW)) { console.error(`Firmware folder not found: ${FW}`); process.exit(1); }
+
+/**
+ * Byte-identical copies: rel -> rel of the copy that stays listed. Files of equal size are hashed (files over
+ * DUP_MAX are not compared). The copy that stays: the one the catalog names, then one without a "(1)" suffix,
+ * then the older, then path order. Files under paths the RULES call `other` (scratch, tools) take no part.
+ */
+const DUP_MAX = 256 << 20;
+const DUP_OF = new Map();
+{
+  const isOther = (rel) => rel.split('/').some((_, i, seg) => ruleFor(seg.slice(0, i + 1).join('/')).other);
+  const files = [];
+  const collect = (rel, abs) => {
+    for (const e of readdirSync(abs, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) collect(r, join(abs, e.name));
+      else if (e.isFile()) { try { const st = statSync(join(abs, e.name)); files.push({ rel: r, abs: join(abs, e.name), size: st.size, birth: st.birthtimeMs }); } catch { /* unreadable */ } }
+    }
+  };
+  collect('', FW);
+  const groupBy = (xs, key) => { const m = new Map(); for (const x of xs) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return [...m.values()]; };
+  const catalogPaths = new Set(registry.DEVICES.flatMap((d) => d.archives || []));
+  const copyName = (rel) => /\s?\(\d+\)(\.[a-z0-9]+)?$/i.test(basename(rel)); // "name(1).zip", "name (2).zip", "name.zip(1).zip"
+  for (const sized of groupBy(files.filter((f) => f.size > 0 && f.size <= DUP_MAX), (f) => f.size)) {
+    if (sized.length < 2) continue;
+    const candidates = sized.filter((f) => !isOther(f.rel));
+    if (candidates.length < 2) continue;
+    for (const same of groupBy(candidates, (f) => createHash('sha256').update(readFileSync(f.abs)).digest('hex'))) {
+      if (same.length < 2) continue;
+      same.sort((a, b) => (catalogPaths.has(b.rel) - catalogPaths.has(a.rel)) || (copyName(a.rel) - copyName(b.rel)) || (a.birth - b.birth) || byPath(a.rel, b.rel));
+      for (const f of same.slice(1)) DUP_OF.set(f.rel, same[0].rel);
+    }
+  }
+}
+
 for (const e of readdirSync(FW, { withFileTypes: true }).sort((a, b) => natural(a.name, b.name))) {
   visit(e.name, join(FW, e.name), e.isDirectory());
 }
@@ -1565,22 +1744,52 @@ for (const e of readdirSync(FW, { withFileTypes: true }).sort((a, b) => natural(
 /** device id -> [{ item, note }] */
 const byDevice = new Map();
 let leftOut = 0; // firmwares of devices without MIDI (MIDI_OVERRIDES, catalog midi N): counted, not listed
+let leftOutCtl = 0; // firmwares of devices that are only controllers (CONTROLLERS): counted, not listed
+let leftOutIf = 0; // firmwares of MIDI interfaces, patchbays and sync boxes (INTERFACES): counted, not listed
+const leftOutSrc = Object.fromEntries(Object.keys(SOURCES).map((k) => [k, 0])); // firmwares of source devices (SOURCES), by kind
+const ctlLeftOut = new Set(); // their device ids
+const ifLeftOut = new Set();
+const srcLeftOut = Object.fromEntries(Object.keys(SOURCES).map((k) => [k, new Set()]));
 for (const item of items) {
-  const ds = item.devices.filter((d) => !noMidi(d.id));
-  if (!ds.length) { leftOut++; continue; }
+  const midi = item.devices.filter((d) => !noMidi(d.id));
+  const ds = midi.filter((d) => !controllerOnly(d.id) && !interfaceOnly(d.id) && !sourceKind(d.id));
+  if (!midi.length) { leftOut++; continue; }
+  if (!ds.length) {
+    if (midi.every((d) => interfaceOnly(d.id))) leftOutIf++;
+    else if (midi.every((d) => sourceKind(d.id))) leftOutSrc[sourceKind(midi[0].id)]++;
+    else leftOutCtl++;
+    for (const d of midi) (interfaceOnly(d.id) ? ifLeftOut : sourceKind(d.id) ? srcLeftOut[sourceKind(d.id)] : ctlLeftOut).add(d.id);
+    continue;
+  }
   for (const d of ds) {
     if (!byDevice.has(d.id)) byDevice.set(d.id, []);
     byDevice.get(d.id).push({ item, note: d.note });
   }
 }
 
+/** First clause of a levels.js text (up to a ';' outside parentheses), at most about 200 characters. */
+function clause(s) {
+  s = String(s);
+  let depth = 0, end = s.length;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')') depth = Math.max(0, depth - 1);
+    else if (s[i] === ';' && !depth) { end = i; break; }
+  }
+  const c = s.slice(0, end).trim();
+  return c.length > 200 ? c.slice(0, c.lastIndexOf(' ', 197)) + ' ...' : c;
+}
+
 function editorState(d) {
   if (!EDITOR_IDS.has(d.id)) return null;
   const level = editorLevel(d);
-  const e = EDITORS[d.id] || { note: `${level.toLowerCase()} (state not reviewed for this checklist: add it to EDITORS in tools/firmware_checklist.mjs)` };
+  const full = level === 'Full editor';
+  const text = full
+    ? `full editor${/checked on/i.test(FULL[d.id] || '') ? ', checked on hardware' : ''}: ${clause(FULL[d.id] || '')}`
+    : `${level.toLowerCase()}${(MISSING[d.id] || []).length ? `; still open: ${MISSING[d.id].map(clause).join('; ')}` : ''}`;
   const backlog = BACKLOG[d.id];
-  const note = backlog?.length ? `${e.note}; translator not written yet (${backlog.join(', ')})` : e.note;
-  return { done: true, finished: level === 'Full editor', note, level };
+  const note = backlog?.length ? `${text}; translator not written yet (${backlog.join(', ')})` : text;
+  return { done: true, finished: full, note, level };
 }
 
 const MIDI_TAG = { R: 'MIDI in some versions only', '?': 'MIDI unknown', 'Y?': 'MIDI likely', N: 'no MIDI', H: 'MIDI host (computer/card)', D: 'sound data' };
@@ -1612,7 +1821,11 @@ function deviceLine(d) {
 }
 
 const lines = [];
-const fwCount = items.length - leftOut;
+const leftOutSources = Object.values(leftOutSrc).reduce((a, b) => a + b, 0);
+const fwCount = items.length - leftOut - leftOutCtl - leftOutIf - leftOutSources;
+const ctlNames = [...ctlLeftOut].map((id) => DEVICES.get(id).title).sort(natural);
+const ifNames = [...ifLeftOut].map((id) => DEVICES.get(id).title).sort(natural);
+const srcNames = Object.fromEntries(Object.entries(srcLeftOut).map(([k, ids]) => [k, [...ids].map((id) => DEVICES.get(id).title).sort(natural)]));
 const devs = [...byDevice.keys()].map((id) => DEVICES.get(id));
 const finished = devs.filter((d) => editorState(d)?.done);
 const partial = devs.filter((d) => editorState(d) && !editorState(d).finished);
@@ -1627,14 +1840,18 @@ lines.push(
   '',
   `Generated ${date} by \`node tools/firmware_checklist.mjs\` from the firmware folder, the device catalog`,
   '(`js/devices/catalog-data.js`, `catalog-extra.js`), the registry (`js/devices/registry.js`),',
-  'the editor levels (`js/devices/levels.js`) and the editor notes in the script. Run it again when firmware is added; new',
+  'the editor levels (`js/devices/levels.js`) and the tables in the script. Run it again when firmware is added; new',
   'file-name rules and devices go in the tables at the top of the script. Do not edit this file by hand.',
   '',
   '## Summary',
   '',
   `- **${devs.length} devices** with firmware here: **${finished.length}** with an editor (ticked; ${partial.length} of them with work still open, see their notes), **${devs.length - finished.length}** without an editor.`,
   `- **${fwCount} firmwares** (archives, files and unpacked folders)${unknown.length ? `, plus **${unknown.length} not identified**` : ''}; ${others.length} other files and folders (notes, tools, scratch) are listed at the end.`,
+  `- **${dupes.length} duplicate files**: byte-identical copies of another file (repeated downloads such as \`name(1).zip\`), listed apart at the end and not counted.`,
   `- ${leftOut} firmwares of devices without MIDI are in the folder but left out of this list (\`MIDI_OVERRIDES\` in the script and the catalog's MIDI field).`,
+  `- ${leftOutCtl} firmwares of ${ctlNames.length} devices that are only controllers (no sound of their own) are left out too (\`CONTROLLERS\` in the script): ${ctlNames.join(', ') || 'none'}.`,
+  `- ${leftOutIf} firmwares of ${ifNames.length} MIDI interfaces, patchbays, MIDI processors and sync boxes (no sound of their own) are left out as well (\`INTERFACES\` in the script): ${ifNames.join(', ') || 'none'}.`,
+  ...Object.entries(SOURCES).map(([k, s]) => `- ${leftOutSrc[k]} firmwares of ${srcNames[k].length} ${s.what} (sources the app would interface with, not destination devices) are left out too (\`SOURCES.${k}\` in the script): ${srcNames[k].join(', ') || 'none'}.`),
   `- **${newDevs.length} devices are not in the MIDIMaster catalog yet**: ${newDevs.sort((a, b) => natural(a.title, b.title)).map((d) => d.title).join(', ') || 'none'}.`,
   '',
   '| Group | Devices | Firmwares | With an editor | Of which work still open |',
@@ -1687,8 +1904,14 @@ lines.push(`## Other files (not firmware) (${others.length})`, '');
 for (const o of others.sort((a, b) => byPath(a.rel, b.rel))) lines.push(`- ${pathOf(o)} — ${o.note}`);
 lines.push('');
 
+lines.push(`## Duplicates (${dupes.length})`, '',
+  'Byte-identical copies of another file in the folder (mostly repeated downloads with "(1)" in the name). Not counted',
+  'as firmware; each can be deleted. Each line: the copy, then the file it repeats (listed above).', '');
+for (const x of dupes.sort((a, b) => byPath(a.rel, b.rel))) lines.push(`- ${code(x.rel)} — same bytes as ${code(x.of)}`);
+lines.push('');
+
 // Differences from the catalog, for whoever rebuilds it.
-const moved = registry.DEVICES.filter((d) => d.maker !== 'Unknown' && (d.archives || []).length && !byDevice.has(d.id) && !noMidi(d.id));
+const moved = registry.DEVICES.filter((d) => d.maker !== 'Unknown' && (d.archives || []).length && !byDevice.has(d.id) && !noMidi(d.id) && !controllerOnly(d.id) && !interfaceOnly(d.id) && !sourceKind(d.id));
 const absent = registry.DEVICES.flatMap((d) => (d.archives || []).filter((a) => !existsSync(join(FW, a))).map((a) => `${code(a)} (${d.title})`));
 lines.push(
   '## Differences from the MIDIMaster catalog',
@@ -1706,6 +1929,6 @@ if (toStdout) process.stdout.write(text);
 else writeFileSync(OUT, text);
 
 const log = toStdout ? console.error : console.log;
-log(`${devs.length} devices (${finished.length} with an editor, ${partial.length} of them with work still open), ${fwCount} firmwares, ${unknown.length} not identified, ${others.length} other files`);
+log(`${devs.length} devices (${finished.length} with an editor, ${partial.length} of them with work still open), ${fwCount} firmwares, ${unknown.length} not identified, ${others.length} other files, ${dupes.length} duplicates; left out: ${leftOut} no-MIDI, ${leftOutCtl} controller, ${leftOutIf} interface and ${leftOutSources} source-device firmwares (${Object.entries(leftOutSrc).map(([k, n]) => `${k} ${n}`).join(', ')})`);
 for (const w of warn) console.warn(`warning: ${w}`);
 if (!toStdout) log(`wrote ${OUT}`);

@@ -24,6 +24,7 @@
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import * as FW from './novation-supernova2-fw.js';
 import * as TR from './novation-supernova2-translate.js';
+import { MONO_NAMES, POLY_NAMES, MONO_RECORDS, POLY_RECORDS } from './novation-supernova2-arp.js';
 
 export const PROGRAM_SIZE = 286;
 export const PROGRAM_EXT_SIZE = 88;
@@ -285,8 +286,8 @@ function arpeggiator() {
   const e = PROGRAM_SIZE;
   const ord = 244; // packed NRPN 1, 122-127: fill-in (bit 0) and note ordering (bits 1-2) together
   return [
-    P(240, 'Pattern bank', g, s, { options: named(['Mono', 'Poly', 'User(U)', 'User(V)', 'User(W)'], 76) }), // NRPN 1: 76-78, NRPN 122 MSB 43 for V/W
-    U(241, 'Pattern no.', g, s, { help: 'CC 3' }),
+    P(240, 'Pattern bank', g, s, { options: named(['Mono', 'Poly', 'User(U)', 'User(V)', 'User(W)'], 76), relayout: true }), // NRPN 1: 76-78, NRPN 122 MSB 43 for V/W
+    U(241, 'Pattern no.', g, s, { control: 'list', options: PATTERN_NUMBERS, dynamic: patternNoDynamic(240), help: 'CC 3. Mono and Poly: 128 preset patterns each (the Arp patterns page shows them); User banks: 000-063 mono, 064-127 poly' }),
     P(e + 32, 'Arp gate time', g, s, { min: 1, max: 99, format: (v) => `${v}%` }), // NRPN 122 MSB 48
     L(253, 'Arp gate time (OS 1)', g, s, ['25%', '50%', '75%', '99%'], 0, { help: 'The 25/50/75/99% gate earlier operating systems use; the SuperNova updates it with Arp gate time' }),
     L(248, 'Latch type', g, s, ['Constant', 'Pattern'], 79),
@@ -399,12 +400,12 @@ function effects2(at, chorusAt, section, prefix = '') {
 
 // ------------------------------------------------------------------ reading from the unit
 /** Send a request and collect the SysEx replies of the given types (count messages, or until quiet). */
-async function collect(api, request, types, count, bytes) {
+async function collect(api, request, types, count, bytes, onMessage = null) {
   const c = api.g.client;
   const bps = c.s?.bytesPerSecond ?? 3000;
   const timeout = (c.s?.timeout ?? 2500) + (bytes / bps) * 1000 + 1500;
   const r = await c.request(Uint8Array.from(request), {
-    collect: (_m, raw) => types.includes(typeOf(raw)),
+    collect: (_m, raw) => { const ok = types.includes(typeOf(raw)); if (ok && onMessage) onMessage(Uint8Array.from(raw)); return ok; },
     complete: (list) => list.length >= count,
     timeout, quiet: 2500, resolveOnQuiet: true,
   });
@@ -461,14 +462,19 @@ async function fetchStoredPerformance(api, bank, slot) {
   return performanceFrom(main, m.find((x) => typeOf(x) === 0x1c), m.find((x) => typeOf(x) === 0x21));
 }
 
-/** Names of a whole bank from one bank request (12 bb): 128 programs (50 drums) or performances. */
+/** Names of a whole bank from one bank request (12 bb): 128 programs (50 drums) or performances. The unit answers
+ *  with the whole bank as one dump (about 20 s for programs, 40 s for performances): each name is shown as its
+ *  message arrives, so the slot list and the busy line move while the dump comes in. */
 function scanBank(kind) {
   return async (api, bank, onName) => {
     const n = kind === 'perf' ? 128 : bankSize(bank);
     const per = kind === 'perf' ? 3 : 2;
     const types = kind === 'perf' ? [0x07, 0x1c, 0x21] : [0x02, 0x1f];
-    const m = await collect(api, msg.bankRequest(api.ctx, bank), types, n * per, n * (kind === 'perf' ? 880 : 400));
-    for (const x of m) if (typeOf(x) === types[0] && x[8] === bank) onName(x[9], nameOf(dataOf(x)));
+    api.g.setBusy?.(1, `Asking for ${bankName(bank)} (the whole bank comes as one dump)`);
+    const seen = new Set();
+    const take = (x) => { if (typeOf(x) === types[0] && x[8] === bank && !seen.has(x[9])) { seen.add(x[9]); onName(x[9], nameOf(dataOf(x))); } };
+    const m = await collect(api, msg.bankRequest(api.ctx, bank), types, n * per, n * (kind === 'perf' ? 880 : 400), take);
+    for (const x of m) take(x);
   };
 }
 
@@ -477,6 +483,15 @@ const ch = (ctx) => (ctx?.channel ?? 0) & 15;
 /** Bank select LSB + program change on the global channel (CC 0 is sent as 0, as the manual recommends). */
 const select = (ctx, bank, slot) => [[0xb0 | ch(ctx), 0, 0], [0xb0 | ch(ctx), 32, bank], [0xc0 | ch(ctx), slot]];
 const slotNumber = (i) => String(i).padStart(3, '0');
+/** Arpeggio pattern numbers as the menus count them: in the user banks 000-063 mono, 064-127 poly. */
+const PATTERN_NUMBERS = Array.from({ length: 128 }, (_, n) => [n, `${slotNumber(n)} (${n < 64 ? 'mono' : 'poly'})`]);
+/** The Mono and Poly preset banks (Pattern bank 76 / 77): every pattern of the bank is mono / poly, named as the manual lists them. */
+const PRESET_NUMBERS = {
+  76: MONO_NAMES.map((name, n) => [n, `${slotNumber(n)} ${name}`]),
+  77: POLY_NAMES.map((name, n) => [n, `${slotNumber(n)} ${name}`]),
+};
+/** Pattern no. list for the Pattern bank value at `bankAt` (program 240, part block 34). */
+const patternNoDynamic = (bankAt) => (d) => ({ options: PRESET_NUMBERS[d[bankAt]] || PATTERN_NUMBERS });
 
 // ------------------------------------------------------------------ Branch Library and files
 /** Group a dump into programs, performances, global data and the rest. */
@@ -655,8 +670,8 @@ const SPARE_HELP = {
   [PERF_SIZE + 5]: 'Not used: the SuperNova II sends 0 here; 3 or 4 in the Nova\'s factory performances, whose vocoder settings differ',
   [PERF_SIZE + 8]: 'Kept and sent as stored; no menu or controller of the SuperNova II reaches it',
   ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [PERF_SIZE + 9 + i, 'Not used: the SuperNova always sends 0 here'])),
-  // message 20, part block byte 20: the Keyboard OS keeps External part n's first MIDI stream byte here
-  ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [PERF_SIZE + PERF_EXT_SIZE + 40 * i + 20, `SuperNova II Keyboard: the first MIDI stream byte of External part ${i + 1} (NRPN 122 MSB ${96 + i} / ${104 + i}, the second also setting its stream flag); the Rack neither sets nor reads it. 0 in the factory performances`])),
+  // message 20, part block bytes 19 and 32 (20-31 are External part n's MIDI stream bytes, shown with it)
+  ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [19, 32].map((k) => [PERF_SIZE + PERF_EXT_SIZE + 40 * i + k, `Not used: the MIDI stream bytes of External part ${i + 1} are bytes 20-31 of this block (Keyboard OS 2.0 13F0E, 2E824); nothing writes or reads byte ${k}. 0 in the factory performances`])).flat()),
 };
 const spare = (o, section, base = 0, tag = '') => P(o, `${tag}${(o - base).toString(16).toUpperCase().padStart(2, '0')}h`, 'Reserved', section, {
   input: 'number', readOnly: true, min: 0, max: 127,
@@ -671,6 +686,13 @@ const PART = (i) => 20 + 44 * i;
 const PFX = (i) => PERF_SIZE + PERF_EXT_SIZE + 40 * i;
 const MIDI_CHANNELS = [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'Omni'], [17, 'Global']];
 const PROG_BANK_OPTS = [...PROG_BANKS, ...DRUM_BANKS];
+/** The power-up program bank (global byte 11 bits 0-3, + 13 for a drum map). */
+const powerUpBank = (d) => (d[11] & 15) + (d[GLOBAL_SIZE + 14] & 0x40 ? 13 : 0);
+/** [[slot, "000 Name"]] of a bank: the names read into the slot list of object `key` (numbers until then). */
+function slotChoices(ctx, key, bank, count) {
+  const names = ctx?.names?.[key];
+  return Array.from({ length: count }, (_, i) => { const nm = names?.get?.(`${bank}:${i}`); return [i, nm ? `${slotNumber(i)} ${nm}` : slotNumber(i)]; });
+}
 const SWITCH_OPTS = ['Off', 'Sustain', 'Arp latch', 'Arp mute', 'Part mute', 'Sustain(I)', 'Arp latch(I)', 'Arp mute(I)', 'Part mute(I)', 'Program + 1', 'Program - 1', 'Pattern + 1', 'Pattern - 1', 'Voc freeze'];
 const SUS_OPTS = ['Enable', 'Arp latch', 'Arp mute', 'Part mute', 'Enable(I)', 'Arp latch(I)', 'Arp mute(I)', 'Part mute(I)', 'Program + 1', 'Program - 1', 'Pattern + 1', 'Pattern - 1', 'Voc freeze', 'Off'];
 const VEL_CURVES = ['Normal', 'Inverse', 'Cross fade - High', 'Cross fade - Low', 'To value 60', 'From value 61', 'To value 70', 'From value 71', 'To value 80', 'From value 81', 'To value 90', 'From value 91', 'To value 100', 'From value 101', 'To value 110', 'From value 111'];
@@ -713,8 +735,8 @@ function partParams(i) {
     BIT(f + 33, 3, 'Pedal/breath', 'MIDI', s), // 122/33
     BIT(f + 33, 6, 'Arp bank & pattern used from', g, s, ['Program', 'Part']), // 122/12 (Part sets the bit)
     // used instead of the program's Pattern bank / Pattern no. when the bit above is Part (15EC2)
-    P(f + 34, 'Part arp pattern bank', g, s, { options: named(['Mono', 'Poly', 'User(U)', 'User(V)', 'User(W)'], 76) }),
-    U(f + 35, 'Part arp pattern no.', g, s),
+    P(f + 34, 'Part arp pattern bank', g, s, { options: named(['Mono', 'Poly', 'User(U)', 'User(V)', 'User(W)'], 76), relayout: true }),
+    U(f + 35, 'Part arp pattern no.', g, s, { control: 'list', options: PATTERN_NUMBERS, dynamic: patternNoDynamic(f + 34) }),
     ...effects(b + 12, s, 'FX '),
     ...effects2(f, b + 12 + 21, s, 'FX OS 2 '),
     P(f + 15, 'Pass to effects, digital', 'FX OS 2 Configuration', s, { options: DIGITAL_PASS, help: 'With the digital I/O option card; Pass to effects clears it' }),
@@ -730,7 +752,27 @@ function partParams(i) {
  * displays are the Keyboard menus' (records 77816-78340 there).
  */
 const TX_OPTS = ['Prog change', 'Bank change', 'Mod wheel', 'Pitch bend', 'Aftertouch', 'Volume', 'Sustain']; // menu "PBMWAVSN" 0-6
-const YES_NO_INV = ['Yes', 'No']; // a set bit stops the transmission ("Tx ?" No)
+const YES_NO_INV = ['Yes', 'No']; // byte 0 bits 4-5: a set bit stops the transmission ("Tx ?" No)
+// byte 1: a set bit sends the message (performance load 1176C: bank select, program change, volume; the live
+// controllers 15B5A test the same bits)
+const YES_NO = ['No', 'Yes'];
+/**
+ * The MIDI stream (Keyboard OS 2.0: receiver 13D9C-13F44, sender 2E7F4 called at performance load, 117FC):
+ * stream byte k (1-12) is part block n's byte 19 + k (bits 0-6, message 20) with bit 7 in External part byte 15
+ * bit k - 1 (k 1-7) or byte 14 bit k - 8 (k 8-12). The menu shows each byte as hex with its kind ("[Note On ]
+ * [MIDI ch 1]": 2E640, 2E876).
+ */
+const STREAM_KINDS = ['Note Off', 'Note On', 'Poly Atouch', 'Control Change', 'Program Change', 'Mono Atouch', 'Pitch Bend'];
+const STREAM_SYSTEM = { 0xf0: 'Sysex Start', 0xf1: 'Time Code', 0xf2: 'Song Position', 0xf3: 'Song Select', 0xf6: 'Tune Request', 0xf7: 'Sysex End', 0xf8: 'Clock', 0xfa: 'Start', 0xfb: 'Continue', 0xfc: 'Stop', 0xfe: 'Active Sensing', 0xff: 'Reset' };
+export const streamByteText = (v) => `${v.toString(16).toUpperCase().padStart(2, '0')}h ${v < 0x80 ? 'Data' : v < 0xf0 ? `${STREAM_KINDS[(v >> 4) - 8]}, MIDI ch ${(v & 15) + 1}` : `${STREAM_SYSTEM[v] ?? '*UNDEFINED*'}, System`}`;
+function streamByte(o, blk, k) {
+  const flagAt = k <= 7 ? o + 15 : o + 14;
+  const bit = k <= 7 ? k - 1 : k - 8;
+  return {
+    get: (d) => (d[blk + 19 + k] & 0x7f) | ((d[flagAt] >> bit) & 1 ? 0x80 : 0),
+    set: (d, v) => { d[blk + 19 + k] = v & 0x7f; d[flagAt] = v & 0x80 ? d[flagAt] | (1 << bit) : d[flagAt] & ~(1 << bit); },
+  };
+}
 function extPart(at, n) {
   const g = `External part ${n + 1}`;
   const o = at + 16 * n;
@@ -742,7 +784,7 @@ function extPart(at, n) {
       set: (d, v) => { d[o] = v ? (d[o] & 0x30) | 0x40 | ((v - 1) & 15) : d[o] & ~0x40; },
       help: 'Menu "Ext part MIDI ch" (Off, 1-16): NRPN 120 MSB 40 + part. Bit 6 is set while the part is on, bits 0-3 hold the channel',
     }),
-    ...TX_OPTS.map((t, i) => x(1, `Tx ${t}`, { shift: 6 - i, bits: 1, options: named(YES_NO_INV), help: `Menu "PBMWAVSN" ${t} with "Tx ?": NRPN 120 MSB 64 + part = ${i} sets the bit (No), ${i + 7} clears it (Yes)` })),
+    ...TX_OPTS.map((t, i) => x(1, `Tx ${t}`, { shift: 6 - i, bits: 1, options: named(YES_NO), help: `Menu "PBMWAVSN" ${t} with "Tx ?": NRPN 120 MSB 64 + part = ${i} sets the bit (Yes), ${i + 7} clears it (No)` })),
     x(0, 'Tx Kbd notes', { shift: 5, bits: 1, options: named(YES_NO_INV), help: 'Menu "PBMWAVSN" Kbd notes with "Tx ?": NRPN 120 MSB 64 + part = 14 sets it (No), 15 clears it (Yes). With No the keys no longer play on the part\'s channel' }),
     x(0, 'Tx ext velocity', { shift: 4, bits: 1, options: named(YES_NO_INV), help: 'Menu "Tx ext  velocity" (No / Yes): NRPN 122 MSB 64 + part = 0 sets the bit, 1 clears it. With No the part plays at Default velocity' }),
     x(2, 'bank MSB', { min: 0, max: 127, help: 'Menu "Ext bank MSB": NRPN 120 MSB 88 + part' }),
@@ -756,9 +798,13 @@ function extPart(at, n) {
     x(10, 'transpose', { bias: 64, min: -60, max: 60, format: plus, help: 'Menu "transpose" (4-124 shown signed): NRPN 120 MSB 16 + part' }),
     x(11, 'Mod wheel Tx CC', { min: 0, max: 127, format: (v) => `CC ${v}`, help: 'Menu "Mod wheel Tx   CC": NRPN 120 MSB 104 + part' }),
     x(12, 'Default velocity', { min: 1, max: 127, help: 'Menu "Default velocity" (1-127): NRPN 122 MSB 72 + part' }),
-    x(13, 'MIDI Stream byte', { min: 1, max: 12, help: 'Menu "MIDI Stream byte" (1-12): NRPN 122 MSB 80 + part' }),
-    x(14, 'stream byte 14', { input: 'number', min: 0, max: 127, help: 'MIDI stream data (menus "Send MIDI stream", "No of bytes", "Message byte"); 0 in the factory performances' }),
-    x(15, 'stream flags', { input: 'number', min: 0, max: 127, help: 'MIDI stream: NRPN 122 MSB 104 + part sets bit 0 and NRPN 122 MSB 96 + part clears it, each writing the part\'s first stream byte; what the other bits do is not known' }),
+    x(13, 'No of bytes', { bits: 4, min: 0, max: 12, help: 'Menu "Send MIDI stream" / "No of bytes" (0-12): how many MIDI stream bytes the Keyboard sends when the performance is selected, after the part\'s bank, program and volume. NRPN 122 MSB 80 + part' }),
+    ...Array.from({ length: 12 }, (_, j) => P(PFX(n) + 20 + j, `Ext ${n + 1} MIDI stream byte ${j + 1}`, g, 'keyboard', {
+      input: 'number', min: 0, max: 255, format: streamByteText, ...streamByte(o, PFX(n), j + 1), ...KBD_ONLY,
+      help: `Menu "MIDI Stream byte" ${j + 1}: the byte in hex with its kind, as the menu shows it. Sent when No of bytes is ${j + 1} or more. NRPN 122 MSB 88 + part = ${j + 1} picks it, then MSB 96 + part writes a data byte (00-7F), MSB 104 + part a status byte (value + 80h)`,
+    })),
+    P(o + 13, `20: ${320 + 16 * n + 13} bits 4-6`, 'Reserved', 'keyboard', { input: 'number', readOnly: true, shift: 4, bits: 3, min: 0, max: 7, ...KBD_ONLY, help: 'Kept by the No of bytes setter; nothing reads them. 0 in the factory performances' }),
+    P(o + 14, `20: ${320 + 16 * n + 14} bits 5-6`, 'Reserved', 'keyboard', { input: 'number', readOnly: true, shift: 5, bits: 2, min: 0, max: 3, ...KBD_ONLY, help: 'Bits 0-4 are the top bits of MIDI stream bytes 8-12; these two are not used. 0 in the factory performances' }),
   ];
 }
 function keyboardParams() {
@@ -795,7 +841,7 @@ const PERFORMANCE = [
   ...Array.from({ length: 8 }, (_, i) => partParams(i)).flat(),
   ...keyboardParams(),
 ];
-const PART_FX_SPARE = Array.from({ length: 14 }, (_, i) => 19 + i);
+const PART_FX_SPARE = [19, 32]; // 20-31: the External parts' MIDI stream bytes (keyboard section)
 const PERF_SPARE = [X + 5, X + 8, ...Array.from({ length: 7 }, (_, i) => X + 9 + i),
   ...Array.from({ length: 8 }, (_, i) => PART_FX_SPARE.map((o) => PFX(i) + o)).flat()];
 
@@ -862,13 +908,13 @@ const GLOBAL = [
   // The sound selected when the global settings were last written (the power-up sound, read at AD10).
   P(10, 'Power-up mode', 'Power-up sound', G, { bits: 2, options: [[1, 'Program'], [2, 'Performance'], [0, 'Program (0)'], [3, 'Program (3)']] }),
   P(11, 'Power-up program bank', 'Power-up sound', G, { // bits 0-3, plus 13 when bit 6 of message 15 byte 14 is set (drum maps)
-    options: PROG_BANK_OPTS,
+    options: PROG_BANK_OPTS, relayout: true,
     get: (d) => (d[11] & 15) + (d[G2 + 14] & 0x40 ? 13 : 0),
     set: (d, v) => { d[11] = (d[11] & 0x70) | ((v >= 18 ? v - 13 : v) & 15); d[G2 + 14] = v >= 18 ? d[G2 + 14] | 0x40 : d[G2 + 14] & ~0x40; },
   }),
-  U(12, 'Power-up program', 'Power-up sound', G),
-  P(13, 'Power-up performance bank', 'Power-up sound', G, { bits: 4, options: PERF_BANKS }),
-  U(14, 'Power-up performance', 'Power-up sound', G),
+  U(12, 'Power-up program', 'Power-up sound', G, { control: 'list', dynamic: (d, ctx) => ({ options: slotChoices(ctx, 'program', powerUpBank(d), bankSize(powerUpBank(d))) }), help: 'A program of the power-up program bank; its name once the bank\'s names have been read on the Program page' }),
+  P(13, 'Power-up performance bank', 'Power-up sound', G, { bits: 4, options: PERF_BANKS, relayout: true }),
+  U(14, 'Power-up performance', 'Power-up sound', G, { control: 'list', dynamic: (d, ctx) => ({ options: slotChoices(ctx, 'performance', d[13] & 15, 128) }), help: 'A performance of the power-up performance bank; its name once the bank\'s names have been read on the Performance page' }),
   // Digital I/O option card (handlers at 1217A-12308 act only when the card is fitted, RAM 692BE = 1).
   P(G2 + 22, 'Sample rate', 'Digital I/O option', G, { bits: 2, options: named(FW.SAMPLE_RATE) }), // NRPN 122 MSB 52
   P(G2 + 22, 'Sync', 'Digital I/O option', G, { shift: 2, bits: 3, options: named(FW.DIG_SYNC) }), // NRPN 122 MSB 53
@@ -903,7 +949,8 @@ const nrpn = (c, msb, lsb, v) => [[0xb0 | c, 99, msb], [0xb0 | c, 98, lsb], [0xb
  * which clears breath mode and disturbs breath sensing: after a global write, set both again by NRPN.
  */
 export function globalRepair(ctx, d) {
-  const c = ch(ctx);
+  // on the global channel being written (byte 0): a write that moves it ignores NRPNs on the old one (emulated Nova II, 2026-11-30)
+  const c = d[0] < 16 ? d[0] : ch(ctx);
   const s = (d[G2 + 1] >> 3) & 15;
   return [...nrpn(c, 0, 1, s === 0 ? 64 : s <= 5 ? 64 + s : 53 + s), ...nrpn(c, 0, 113, 89 + Math.min(2, (d[G2 + 2] >> 4) & 3))];
 }
@@ -974,7 +1021,9 @@ export function initPerformance() {
 export const PATTERN_SIZE = 194;
 const PAT_DATA = 1 + PATTERN_SIZE; // the object: pattern number, then the 194 bytes
 const PAT_BANKS = [[15, 'User bank U'], [16, 'User bank V'], [17, 'User bank W']];
-const patLabel = (bank, n) => `${'UVW'[bank - 15] ?? '?'}${slotNumber(n)} ${n < 64 ? 'mono' : 'poly'}`;
+/** The Mono and Poly preset banks (SysEx bank 13 / 14, Pattern bank 76 / 77): in the OS, not readable over MIDI. */
+export const PATTERN_PRESET_BANKS = [[13, 'Mono presets'], [14, 'Poly presets']];
+const patLabel = (bank, n) => (bank === 13 || bank === 14 ? `${bank === 13 ? 'M' : 'P'}${slotNumber(n)}` : `${'UVW'[bank - 15] ?? '?'}${slotNumber(n)} ${n < 64 ? 'mono' : 'poly'}`);
 const GATES = ['Norm', 'Tie', 'Rest', 'Glide'];
 const stepByte = (d, s) => ((d[4 + 3 * s] & 15) << 4) | (d[5 + 3 * s] & 15);
 const setStepByte = (d, s, b) => { d[4 + 3 * s] = (b >> 4) & 15; d[5 + 3 * s] = b & 15; };
@@ -999,6 +1048,27 @@ export function patternFrom(raw) {
   const d = new Uint8Array(PAT_DATA);
   d[0] = raw[at - 1];
   d.set(Uint8Array.from(raw.slice(at, -1)).slice(0, PATTERN_SIZE), 1);
+  return d;
+}
+/**
+ * Preset pattern n of bank 13 (Mono) or 14 (Poly) as pattern object data, from the OS's records
+ * (novation-supernova2-arp.js) converted as the OS's own 1D840 / 1D8B6 do; null for M 000-010, which the
+ * arpeggiator works out from the held notes. The object's pattern number is `number` when it is of the
+ * same kind (000-063 mono, 064-127 poly), else 000 / 064: sending it puts it into the edit buffer.
+ */
+export function presetPattern(bank, n, number = -1) {
+  const mono = bank === 13;
+  const hex = mono ? (n >= 11 ? MONO_RECORDS[n - 11] : null) : POLY_RECORDS[n];
+  if (hex == null) return null;
+  const r = new Uint8Array(130);
+  for (let i = 0; i < hex.length / 2; i++) r[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  const d = new Uint8Array(PAT_DATA);
+  d[0] = mono ? (number >= 0 && number < 64 ? number : 0) : (number >= 64 && number < 128 ? number : 64);
+  if (mono) { d[1] = r[0]; d[2] = r[1]; } else { d[1] = 0; d[2] = r[0]; }
+  for (let s = 0; s < 64; s++) {
+    d[3 + 3 * s] = mono ? r[2 + 2 * s] : (r[2 + 2 * s] + 0x40) & 0xff;
+    setStepByte(d, s, r[3 + 2 * s]);
+  }
   return d;
 }
 export function initPattern(n = 0) {
@@ -1158,16 +1228,24 @@ export default {
       toCommon: (d) => TR.patternToCommon(d),
       fromCommon: (c, base) => TR.patternFromCommon(c, base),
       slots: {
-        label: 'User patterns', banks: PAT_BANKS, count: 128,
+        label: 'Patterns', banks: [...PAT_BANKS, ...PATTERN_PRESET_BANKS], count: 128,
         slotLabel: (bank, i) => patLabel(bank, i), name: () => '',
+        names: (bank) => (bank === 13 ? MONO_NAMES : bank === 14 ? POLY_NAMES : null),
         fetch: async (api, bank, i) => {
+          if (bank === 13 || bank === 14) {
+            const d = presetPattern(bank, i, api.data?.[0] ?? -1);
+            if (!d) throw new Error(`M${slotNumber(i)} ${MONO_NAMES[i]} has no steps: the arpeggiator works it out from the notes you hold.`);
+            return d;
+          }
           const m = await collect(api, msg.patternSlotRequest(api.ctx, bank, i), [0x0c, 0x22], 1, 210);
           if (!m.length) throw new Error(`No reply for ${patLabel(bank, i)}.`);
           return patternFrom(m[0]);
         },
         store: (bank, i, ctx, data) => { const d = Uint8Array.from(data); d[0] = i; return msg.storePattern(ctx, bank, i, d); },
-        writable: () => true,
-        note: () => 'Read reads one pattern. Store writes it into the bank (Memory protect off). Patterns 000-063 are mono, 064-127 poly: a pattern stored into the other half is read the other way. The Mono and Poly preset banks are in ROM and cannot be read over MIDI.',
+        writable: (bank) => bank >= 15,
+        note: (bank) => (bank === 13 || bank === 14
+          ? `The ${bank === 13 ? 'Mono' : 'Poly'} presets are built into the SuperNova and cannot be changed. Edit shows one here; Send puts a copy into the pattern edit buffer, and Store keeps it in a user bank.${bank === 13 ? ' M000-M010 have no steps: the arpeggiator works them out from the notes you hold.' : ''}`
+          : 'Read reads one pattern. Store writes it into the bank (Memory protect off). Patterns 000-063 are mono, 064-127 poly: a pattern stored into the other half is read the other way.'),
       },
     },
     {

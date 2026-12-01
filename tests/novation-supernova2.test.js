@@ -115,7 +115,8 @@ test('SuperNova II: Sysex transmission/reception and breath settings as the firm
   const d = obj('global').init();
   writeParam(d, p('Breath sensing'), 8); // -3
   writeParam(d, p('Breath mode'), 2); // Mod. -
-  assert.deepEqual(SN.globalRepair({ channel: 15 }, d), [[0xbf, 99, 0], [0xbf, 98, 1], [0xbf, 6, 61], [0xbf, 99, 0], [0xbf, 98, 113], [0xbf, 6, 91]]);
+  writeParam(d, p('Global MIDI chan'), 15); // sent on the global channel being written (16)
+  assert.deepEqual(SN.globalRepair({ channel: 3 }, d), [[0xbf, 99, 0], [0xbf, 98, 1], [0xbf, 6, 61], [0xbf, 99, 0], [0xbf, 98, 113], [0xbf, 6, 91]]);
   writeParam(d, p('Power-up program bank'), 20);
   assert.equal(readParam(d, p('Power-up program bank')), 20, 'drum map c: 7 and the drum flag');
   assert.equal(d[11] & 15, 7); assert.ok(d[272 + 14] & 0x40);
@@ -219,14 +220,24 @@ test('SuperNova II: bytes named from its own OS run in the emulator (tools/novat
   const mutes = perf.params.filter((p) => p.label === 'Part mute');
   writeParam(d, mutes[0], 1); writeParam(d, mutes[7], 1);
   assert.deepEqual([d[19] & 0x7f, d[16] & 0x40], [1, 0x40]);
-  // External part 1: MIDI channel in bits 0-3 with bit 6 = on; Tx options set = No
+  // External part 1: MIDI channel in bits 0-3 with bit 6 = on; Tx options (byte 1) set = Yes, Kbd notes (byte 0) set = No
   const ep = (l) => perf.params.find((p) => p.label === `Ext 1 ${l}`);
   const x = new Uint8Array(SN.PERF_DATA);
   writeParam(x, ep('MIDI ch'), 5); assert.equal(x[E], 0x44);
   writeParam(x, ep('Tx Kbd notes'), 1); assert.equal(x[E], 0x64);
   writeParam(x, ep('MIDI ch'), 0); assert.equal(x[E], 0x24, 'Off clears bit 6 only');
   writeParam(x, ep('Tx Prog change'), 1); writeParam(x, ep('Tx Sustain'), 1); assert.equal(x[E + 1], 0x41);
-  assert.deepEqual([ep('velocity min').offset - E, ep('velocity max').offset - E, ep('Default velocity').offset - E, ep('MIDI Stream byte').offset - E], [7, 8, 12, 13]);
+  assert.deepEqual([ep('velocity min').offset - E, ep('velocity max').offset - E, ep('Default velocity').offset - E, ep('No of bytes').offset - E], [7, 8, 12, 13]);
+  // the MIDI stream: byte k in part block 1 byte 19 + k, bit 7 in byte 15 bit k - 1 (1-7) / byte 14 bit k - 8 (8-12)
+  const B = SN.PERF_SIZE + SN.PERF_EXT_SIZE;
+  writeParam(x, ep('No of bytes'), 12); assert.equal(x[E + 13] & 15, 12);
+  writeParam(x, ep('MIDI stream byte 1'), 0x90); writeParam(x, ep('MIDI stream byte 2'), 60); writeParam(x, ep('MIDI stream byte 12'), 0xf8);
+  assert.deepEqual([x[B + 20], x[B + 21], x[B + 31], x[E + 15], x[E + 14]], [0x10, 60, 0x78, 1, 0x10]);
+  assert.equal(readParam(x, ep('MIDI stream byte 12')), 0xf8);
+  assert.equal(SN.streamByteText(0x90), '90h Note On, MIDI ch 1');
+  assert.equal(SN.streamByteText(0xf8), 'F8h Clock, System');
+  assert.equal(SN.streamByteText(0x3c), '3Ch Data');
+  assert.equal(ep('Tx Prog change').options[1][1], 'Yes');
   const k = perf.params.find((p) => p.label === 'Keyboard octave');
   assert.equal(k.offset, E + 128);
 });

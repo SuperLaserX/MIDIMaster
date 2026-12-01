@@ -44,12 +44,27 @@ The B's ancestor, with its own layout:
   output, effect send and the part switches; no part pan (page C 43 is a global setting on the A), so the MIDI
   channels page has no Pan column.
 
-## Assumed (not in the OS host code)
+## Banks, sound format, multis (2026-11-30)
 
-- Banks: the menus offer A-D; RAM A-B (SysEx banks 1-2) and ROM C-D (3-4) are assumed.
-- The sound format the A's DSP writes in page A 0 (6 is used for new sounds, as on the B); 128 RAM multis.
+- **Banks:** RAM A-B (SysEx banks 1-2), ROM C-D (3-4). The host texts: "Use Bank A / B" / "to store !!!" (bank 1
+  E5C9), the MIDI dump list (bank 1 F600: ControllerDump, SingleBuff, SingleBankA, SingleBankB, MultiBuff,
+  Arrangement, MultiBank; the same at B AE0), the dump reception choices ForceToBankA / ForceToBankB, and "LOAD BANK
+  A / B with FACTORY-SOUNDS ?". The update's second MIDI file (`second_A_28.mid`, decoded with
+  `re/virus/old/osupd.py`: flash segments 8-14) holds the 256 ROM sounds, two banks of 128 at flash 50000 and 58000
+  ("Overture K", "First K", "Virus K" ... " VOC room ").
+- **Sound format 2:** page A 0 of all 256 ROM sounds (the B update's 1024 ROM sounds carry 6, the C's 7). The editor
+  starts new A sounds with 2 and tells A dumps from B dumps by it.
+- **Multis:** 128 RAM multis. The RAM test checks $000000-$018000 ("RAM-Bank-Check"): 96 KB = the two single banks
+  (2 x 128 x 256 bytes) and 128 multis of 256 bytes; its receiver confirms it (33 01 answers 128 multis, multis 1 and
+  128 stored and read back; 33 02 and banks 5 on unanswered: the OS counts 4 single banks).
+
+## Emulator check
+
+Validated in an emulator of its OS, not on hardware: the editor's requests, dumps, stores and parameter changes run through its own OS's receiver (`tools/virus/abc/check_editor.mjs`; [access-virus-abc.md](access-virus-abc.md), "Emulator check"). A 2.8 specifics: the arrangement (34) starts its singles at the program number of the request before it, so the
+editor asks for the multi edit buffer first; knob display over MIDI is a step number (stored 0 / 33 / 77 / 127);
+category, Memory Protect value 2, soft thru and LCD contrast only by a whole global dump; the multi tempo and delay
+are page B 16 and page A 114-118.
 
 ## Open
 
-- A hardware check; the DSP-side SysEx receiver (requests as Access documented them).
-- Which banks are RAM, the A's own sound format and multi count (no A dump in the collection).
+- A hardware check.

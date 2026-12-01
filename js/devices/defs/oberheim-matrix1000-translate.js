@@ -18,13 +18,16 @@
 
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
-import { paramIO, tidy } from './translate-helpers.js';
+import { readParam, writeParam } from '../../core/model/memmap.js';
+import { paramIO, tidy, optionFeatures, featureIds, placeFeature, placeFeatureReported, featureChoice } from './translate-helpers.js';
 
 const FAMILY = 'oberheim-matrix';
 const MODEL_ID = 'oberheim-matrix1000';
-// Triangle, Up saw, Down saw, Square, Random, Noise, Sampled
-const LFO_WAVES = ['triangle', 'saw', 'saw', 'square', 'sample-hold', 'sample-hold', 'sample-hold'];
-const LFO_FROM = { triangle: 0, sine: 0, saw: 1, 'saw-up': 1, 'saw-down': 2, square: 3, 'sample-hold': 4, random: 4, noise: 5 };
+// LFO waveshapes (Triangle, Up saw, Down saw, Square, Random, Noise, Sampled) and the DCO waves by the
+// Head Library alias table (core/mainlib/aliases.js), from the patch's own lists; a DCO wave is its
+// Waveform (Pulse / Wave / Noise) with the Waveshape for Wave (0 sawtooth, 63 triangle).
+const DEV = 'oberheim-matrix1000';
+const DCO_CHOICES = [[1, 'Pulse', 1], [2, 'Wave (Waveshape 0)', 2, 0], [3, 'Wave (Waveshape 63)', 2, 63], [4, 'Noise', 4]]; // [value, name, Waveform, Waveshape]
 // matrix sources / destinations used here (oberheim-matrix1000.js SOURCES, DESTINATIONS)
 const SRC = { env1: 1, env2: 2, env3: 3, lfo1: 4, lfo2: 5 };
 const DST = { dco1: 1, dco2: 4, vcf: 9, vca1: 11, vca2: 12 };
@@ -33,6 +36,7 @@ const ENV = (n) => 40 + 10 * n;
 
 /** P: the patch parameters of oberheim-matrix1000.js (keys p<remote number>, m<slot>src/amt/dst). */
 export function matrixTranslator(params) {
+  const LFO_WAVES = () => featureIds('lfo-wave', params.find((q) => q.key === 'p82').options, DEV);
   function patchToCommon(d) {
     const { get } = paramIO(params);
     const g = (n) => get(d, `p${n}`);
@@ -75,7 +79,7 @@ export function matrixTranslator(params) {
         envDepth: g(22) / 63, lfo1: lfoTo(SRC.lfo1, [DST.vcf]), lfo2: lfoTo(SRC.lfo2, [DST.vcf]), env: env(1),
       },
       amp: { level: u(g(27)), lfo1: lfoTo(SRC.lfo1, [DST.vca1, DST.vca2]), lfo2: lfoTo(SRC.lfo2, [DST.vca1, DST.vca2]), env: env(2), pan: 'off' },
-      lfo: [{ wave: LFO_WAVES[g(82)] ?? 'triangle', rate: u(g(80)) }, { wave: LFO_WAVES[g(92)] ?? 'triangle', rate: u(g(90)) }],
+      lfo: [{ wave: LFO_WAVES()[g(82)] ?? 'sample-hold', rate: u(g(80)) }, { wave: LFO_WAVES()[g(92)] ?? 'sample-hold', rate: u(g(90)) }],
       extra: { family: FAMILY, model: MODEL_ID, patch: toBase64(d), match: toBase64(Uint8Array.from(d.subarray(8))) },
     };
   }
@@ -90,6 +94,7 @@ export function matrixTranslator(params) {
       return { data: d, report: r };
     }
     const { get, set } = paramIO(params, r);
+    const choices = [];
     const p = (n, v, what) => set(d, `p${n}`, v, what);
     const s63 = (x) => Math.round((x ?? 0) * 63);
 
@@ -109,18 +114,23 @@ export function matrixTranslator(params) {
     const form = (o, n) => {
       const w = String(o?.wave || 'saw');
       if (o?.on === false) return { form: 0 };
-      if (w === 'noise') {
-        if (n === 2) return { form: 4 };
-        r.approximated.push('DCO 1 noise → pulse (only DCO 2 has noise)');
-        return { form: 1 };
-      }
-      if (w === 'square' || w === 'pulse' || /square/.test(w)) return { form: 1 };
-      if (w === 'triangle' || w === 'sine' || w === 'triangle-mod') {
-        if (w !== 'triangle') r.approximated.push(`DCO ${n} ${w} → triangle (Waveshape 63)`);
-        return { form: 2, shape: 63 };
-      }
-      if (w !== 'saw') r.approximated.push(`DCO ${n} ${w} → sawtooth`);
-      return { form: 2, shape: 0 };
+      // only DCO 2 has noise
+      const list = DCO_CHOICES.filter((x) => n === 2 || x[2] !== 4);
+      const feats = optionFeatures('osc-wave', list.map(([v, l]) => [v, l]), DEV);
+      const fallback = w === 'noise' ? 'square' : ['sine', 'triangle-mod'].includes(w) ? 'triangle' : 'saw';
+      const [fk, sk] = n === 2 ? ['p16', 'p15'] : ['p6', 'p5'];
+      const v = placeFeatureReported(r, choices, `DCO ${n} wave`, 'osc-wave', w, feats, fallback, {
+        apply: (x, val, init) => {
+          const c0 = list.find((y) => y[0] === val);
+          for (const [k, want] of [[fk, c0?.[2]], [sk, c0?.[3]]]) {
+            const q = params.find((y) => y.key === k);
+            if (!q) continue;
+            if (val === null) writeParam(x, q, readParam(init, q)); else if (want !== undefined) writeParam(x, q, want);
+          }
+        },
+      });
+      const c0 = list.find((y) => y[0] === v);
+      return { form: c0[2], shape: c0[3] };
     };
     const f1 = form(o1, 1);
     p(6, f1.form, 'DCO 1 waveform');
@@ -203,10 +213,8 @@ export function matrixTranslator(params) {
     const [l1, l2] = c.lfo || [];
     const lw = (l, n, key) => {
       if (!l?.wave) return;
-      const w = LFO_FROM[l.wave];
-      p(key, w ?? 0, `LFO ${n} waveshape`);
-      if (w === undefined) r.approximated.push(`LFO ${n} ${l.wave} → triangle`);
-      if (l.wave === 'sine') r.approximated.push(`LFO ${n} sine → triangle`);
+      const q = params.find((y) => y.key === `p${key}`);
+      p(key, placeFeatureReported(r, choices, `LFO ${n} wave`, 'lfo-wave', l.wave, optionFeatures('lfo-wave', q.options, DEV), 'triangle', { param: q.key }));
     };
     if (l1) { lw(l1, 1, 82); if (l1.rate !== undefined) p(80, s63(l1.rate), 'LFO 1 speed'); if (l1.fade) r.dropped.push('LFO 1 fade'); }
     if (l2) { lw(l2, 2, 92); if (l2.rate !== undefined) p(90, s63(l2.rate), 'LFO 2 speed'); }
@@ -217,7 +225,7 @@ export function matrixTranslator(params) {
     if (c.velocity?.depths && Object.keys(c.velocity.depths).length) r.dropped.push('Velocity depths');
     if (c.controller?.depths && Object.keys(c.controller.depths).length) r.dropped.push('Controller depths');
     if ((c.osc || []).length > 2) r.dropped.push(`${c.osc.length - 2} oscillator(s) beyond DCO 1 and 2`);
-    return { data: d, report: tidy(r) };
+    return { data: d, report: tidy(r), choices };
   }
 
   return { patchToCommon, patchFromCommon };

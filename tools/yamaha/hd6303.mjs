@@ -7,8 +7,9 @@
 //   const cpu = new HD6303({ read(a), write(a, v) });  // external bus: everything but 00-1F, 80-FF
 //   cpu.reset(); cpu.step() -> cycles; cpu.midiIn(bytes); cpu.tx: bytes the serial port sent
 //
-// On-chip (mode 2 / 3, expanded): registers 00-1F (ports 1-4, timer 08-0E, serial 10-13, RAM control 14)
-// and 128 bytes of RAM at 80-FF. Serial: 31250 baud from the board's clock (byteCycles per byte); a
+// On-chip (mode 2 / 3, expanded): registers 00-1F (ports 1-4, timer 08-0E, serial 10-13, RAM control 14; the board hooks ports through
+// regRead / regWrite)
+// and the on-chip RAM (80-FF; 40-FF on the X types, ramStart). cpu.ram is indexed by address. Serial: 31250 baud from the board's clock (byteCycles per byte); a
 // received byte sets RDRF and, with RIE, raises the SCI interrupt (FFF0); a byte written to TDR is sent
 // and TDRE comes back one byte time later. Timer: FRC counts cycles; OCF at FRC = OCR (OCI FFF4 with
 // EOCI), TOF on overflow (TOI FFF2 with ETOI). IRQ1 (FFF8): the board's irq1 line (level).
@@ -67,7 +68,7 @@ const op = (c, m, mode, cyc) => { OPS[c] = [m, mode, cyc]; };
 export { OPS };
 
 export class HD6303 {
-  constructor(bus, { byteCycles = 640 } = {}) {
+  constructor(bus, { byteCycles = 640, ramStart = 0x80 } = {}) {
     this.bus = bus;
     this.a = 0; this.b = 0; this.x = 0; this.sp = 0xff; this.pc = 0; this.cc = 0xd0;
     this.cycles = 0;
@@ -77,9 +78,11 @@ export class HD6303 {
     this.irq1 = false; // external IRQ1 line (level)
     this.nmiPending = false;
     this.hooks = new Map(); // pc -> fn(cpu): true when it handled the instruction
-    this.ram = new Uint8Array(128); // 80-FF
+    this.ramStart = ramStart; // 80h (HD6303R / HD6301V1), 40h (HD6303X / HD6301X: 192 bytes)
+    this.ram = new Uint8Array(0x100); // indexed by address; only ramStart-FF is on-chip
     this.reg = new Uint8Array(32);
-    this.ports = { read: [null, null, null, null], write: [null, null, null, null] }; // port 1-4 callbacks
+    this.regRead = {}; // register -> fn(cpu): value (ports, or HD6301X ports 5/6 at 15h-17h)
+    this.regWrite = {}; // register -> fn(v, cpu)
     // timer
     this.frc = 0; this.ocr = 0xffff; this.tcsr = 0; this.tcsrRead = 0; this.frcLatch = 0; this.frcWriteHi = 0;
     // serial
@@ -97,13 +100,13 @@ export class HD6303 {
   read(a) {
     a &= 0xffff;
     if (a < 0x20) return this.readReg(a);
-    if (a >= 0x80 && a < 0x100 && (this.reg[0x14] & 0x40 || true)) return this.ram[a - 0x80];
+    if (a >= this.ramStart && a < 0x100) return this.ram[a];
     return this.bus.read(a) & 0xff;
   }
   write(a, v) {
     a &= 0xffff; v &= 0xff;
     if (a < 0x20) { this.writeReg(a, v); return; }
-    if (a >= 0x80 && a < 0x100) { this.ram[a - 0x80] = v; return; }
+    if (a >= this.ramStart && a < 0x100) { this.ram[a] = v; return; }
     this.bus.write(a, v);
   }
   rw(a) { return (this.read(a) << 8) | this.read(a + 1); }
@@ -111,11 +114,6 @@ export class HD6303 {
 
   readReg(r) {
     switch (r) {
-      case 0x02: case 0x03: case 0x06: case 0x07: {
-        const p = { 2: 0, 3: 1, 6: 2, 7: 3 }[r];
-        const f = this.ports.read[p];
-        return f ? f(this) & 0xff : this.reg[r];
-      }
       case 0x08: this.tcsrRead = this.tcsr; return this.tcsr;
       case 0x09: if (this.tcsrRead & 0x20) this.tcsr &= ~0x20; this.frcLatch = this.frc & 0xff; return (this.frc >> 8) & 0xff;
       case 0x0a: return this.frcLatch;
@@ -124,17 +122,13 @@ export class HD6303 {
       case 0x10: return this.rmcr;
       case 0x11: this.trcsrRead = this.trcsr; return this.trcsr | (this.cycles >= this.tdreAt ? 0x20 : 0);
       case 0x12: this.trcsr &= ~0xc0; return this.rdr;
-      default: return this.reg[r];
+      default: { const f = this.regRead[r]; return f ? f(this) & 0xff : this.reg[r]; }
     }
   }
   writeReg(r, v) {
     this.reg[r] = v;
+    this.regWrite[r]?.(v, this);
     switch (r) {
-      case 0x02: case 0x03: case 0x06: case 0x07: {
-        const p = { 2: 0, 3: 1, 6: 2, 7: 3 }[r];
-        this.ports.write[p]?.(v, this);
-        break;
-      }
       case 0x08: this.tcsr = (this.tcsr & 0xe0) | (v & 0x1f); break;
       case 0x09: this.frcWriteHi = v; this.frc = 0xfff8; break;
       case 0x0a: this.frc = (this.frcWriteHi << 8) | v; break;
@@ -418,8 +412,9 @@ export class HD6303 {
     }
   }
 
-  /** Run the subroutine at addr until it returns. */
+  /** Run the subroutine at addr until it returns, then go on where the CPU was (registers restored). */
   call(addr, { maxCycles = 50_000_000, a, b, x } = {}) {
+    const saved = { pc: this.pc, a: this.a, b: this.b, x: this.x, cc: this.cc };
     if (a !== undefined) this.a = a & 0xff;
     if (b !== undefined) this.b = b & 0xff;
     if (x !== undefined) this.x = x & 0xffff;
@@ -432,5 +427,6 @@ export class HD6303 {
       this.step();
       if (this.cycles > end) throw new HD6303Error(`call ${addr.toString(16)}: cycle limit at ${this.pc.toString(16)}`);
     }
+    Object.assign(this, saved);
   }
 }

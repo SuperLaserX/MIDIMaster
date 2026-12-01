@@ -8,6 +8,20 @@
 // another folder keeps its own folder handle ("external").
 
 import { MAIN_FORMAT, VERSION, makeSub, indexRow, fileName, isPatch } from './format.js';
+import { setUserEquivalents, cleanGroups, aliasesDoc } from './aliases.js';
+import { setSavedMappings, cleanPairs, mappingsDoc, pairKey } from './mappings.js';
+
+// The user's equivalents (aliases.js) live in aliases.json at the library folder's root; the cache
+// keeps a copy under 'aliases' ({doc, pending}), the only copy before a folder is chosen.
+const ALIASES = 'aliases.json';
+// The saved maps of translations (mappings.js) the same way: mappings.json, cache key 'mappings'.
+const MAPPINGS = 'mappings.json';
+const groupKey = (g) => `${g.kind}|${g.id || ''}|${g.names.map((n) => n.toLowerCase()).sort().join('|')}`;
+/** Groups of a and b without repeats (a first). */
+export function mergeGroups(a, b) {
+  const seen = new Set();
+  return cleanGroups([...(a || []), ...(b || [])]).filter((g) => { const k = groupKey(g); if (seen.has(k)) return false; seen.add(k); return true; });
+}
 
 // ------------------------------------------------------------------ folder backends
 // A backend is a folder: readText/writeText/readBytes/writeBytes/remove/list(dir).
@@ -160,6 +174,8 @@ export class MainLibrary {
     this.manifest = { format: MAIN_FORMAT, version: VERSION, sublibraries: [] };
     this.externals = new Map(); // sub id -> folder backend
     this.listeners = new Set();
+    this.aliasGroups = []; // the user's equivalents (aliases.json)
+    this.mapPairs = {}; // the saved maps of translations (mappings.json)
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -177,8 +193,94 @@ export class MainLibrary {
       if (this.state === 'connected') await this.refreshFromFolder();
     }
     await this.loadExternals();
+    await this.loadAliases();
+    await this.loadMappings();
     this.emit();
     return this;
+  }
+
+  // -------------------------------------------------------------- the user's equivalents (aliases.json)
+  /** The user's equivalence groups ([{kind, id?, names, note?}], see aliases.js). */
+  aliases() { return this.aliasGroups.map((g) => ({ ...g, names: [...g.names] })); }
+
+  /** Read aliases.json (the folder's when it is reachable, else the cache) and apply it to every lookup. */
+  async loadAliases() {
+    const cached = await this.kv.get('aliases');
+    let groups = cached?.doc?.groups || [];
+    if (this.state === 'connected') {
+      const text = await this.root.readText(ALIASES);
+      let doc = null;
+      try { doc = text ? JSON.parse(text) : null; } catch { doc = null; }
+      // changes made while the folder was not reachable are added to the folder's
+      if (cached?.pending) { groups = mergeGroups(doc?.groups, groups); await this.writeAliases(groups); } else if (doc) {
+        groups = doc.groups || [];
+        await this.kv.set('aliases', { doc: aliasesDoc(groups), pending: false });
+      }
+    }
+    this.aliasGroups = cleanGroups(groups);
+    setUserEquivalents(this.aliasGroups);
+    return this.aliases();
+  }
+
+  async writeAliases(groups) {
+    const doc = aliasesDoc(groups);
+    let written = false;
+    if (this.state === 'connected') { try { await this.root.writeText(ALIASES, JSON.stringify(doc, null, 1)); written = true; } catch { written = false; } }
+    // without a folder the cache is the library's home: nothing is pending
+    await this.kv.set('aliases', { doc, pending: !written && !!this.root });
+  }
+
+  /** Replace the user's equivalence groups (the Equivalents page). */
+  async setAliases(groups) {
+    this.aliasGroups = cleanGroups(groups);
+    setUserEquivalents(this.aliasGroups);
+    await this.writeAliases(this.aliasGroups);
+    this.emit();
+    return this.aliases();
+  }
+
+  /** Add groups ("Always use this" in a translation choice); groups already there are not repeated. */
+  async addEquivalents(groups) { return this.setAliases(mergeGroups(this.aliasGroups, groups)); }
+
+  // -------------------------------------------------------------- saved maps of translations (mappings.json)
+  /** Every saved map: {"from>to/object": [{path, to}]}. */
+  mappings() { return structuredClone(this.mapPairs); }
+
+  /** Read mappings.json (the folder's when reachable, else the cache) and apply it to every translation. */
+  async loadMappings() {
+    const cached = await this.kv.get('mappings');
+    let pairs = cached?.doc?.pairs || {};
+    if (this.state === 'connected') {
+      let doc = null;
+      try { const text = await this.root.readText(MAPPINGS); doc = text ? JSON.parse(text) : null; } catch { doc = null; }
+      // maps saved while the folder was not reachable win over the folder's for the same pair
+      if (cached?.pending) { pairs = { ...(doc?.pairs || {}), ...pairs }; await this.writeMappings(pairs); } else if (doc) {
+        pairs = doc.pairs || {};
+        await this.kv.set('mappings', { doc: mappingsDoc(pairs), pending: false });
+      }
+    }
+    this.mapPairs = cleanPairs(pairs);
+    setSavedMappings(this.mapPairs);
+    return this.mappings();
+  }
+
+  async writeMappings(pairs) {
+    const doc = mappingsDoc(pairs);
+    let written = false;
+    if (this.state === 'connected') { try { await this.root.writeText(MAPPINGS, JSON.stringify(doc, null, 1)); written = true; } catch { written = false; } }
+    await this.kv.set('mappings', { doc, pending: !written && !!this.root });
+  }
+
+  /** Save (map) or forget (null / []) the default map of translations from device `from` into `to`'s object. */
+  async setMapping(from, to, objKey, map) {
+    const pairs = { ...this.mapPairs };
+    const k = pairKey(from, to, objKey);
+    if (map?.length) pairs[k] = map; else delete pairs[k];
+    this.mapPairs = cleanPairs(pairs);
+    setSavedMappings(this.mapPairs);
+    await this.writeMappings(this.mapPairs);
+    this.emit();
+    return this.mappings();
   }
 
   get folderName() { return this.root?.handle?.name || (this.root ? 'folder' : ''); }
@@ -227,6 +329,23 @@ export class MainLibrary {
     }
     await this.flush();
     await this.saveManifest();
+    if (mode === 'open') {
+      // the library in that folder brings its own equivalents
+      await this.kv.set('aliases', { doc: aliasesDoc([]), pending: false });
+      await this.loadAliases();
+      await this.kv.set('mappings', { doc: mappingsDoc({}), pending: false });
+      await this.loadMappings();
+    } else {
+      // the equivalents made before are added to the folder's
+      let doc = null;
+      try { doc = JSON.parse((await f.readText(ALIASES)) || 'null'); } catch { doc = null; }
+      await this.setAliases(mergeGroups(doc?.groups, this.aliasGroups));
+      let mdoc = null;
+      try { mdoc = JSON.parse((await f.readText(MAPPINGS)) || 'null'); } catch { mdoc = null; }
+      this.mapPairs = cleanPairs({ ...(mdoc?.pairs || {}), ...this.mapPairs });
+      setSavedMappings(this.mapPairs);
+      await this.writeMappings(this.mapPairs);
+    }
     this.emit();
     return true;
   }
@@ -247,6 +366,8 @@ export class MainLibrary {
     this.state = 'connected';
     await this.flush();
     await this.refreshFromFolder();
+    await this.loadAliases();
+    await this.loadMappings();
     this.emit();
     return true;
   }
@@ -280,7 +401,8 @@ export class MainLibrary {
   }
 
   async pendingCount() {
-    let n = 0;
+    let n = (await this.kv.get('aliases'))?.pending ? 1 : 0;
+    if ((await this.kv.get('mappings'))?.pending) n += 1;
     for (const s of this.subs()) if (this.has(s.id)) n += await this.folderOf(s.id).pendingCount();
     return n;
   }
@@ -399,11 +521,7 @@ export class MainLibrary {
     const sub = await this.getSub(subId);
     const total = patches.length + samples.length;
     let done = 0;
-    for (const s of samples) {
-      await f.writeBytes(`samples/${s.id}.wav`, s.bytes);
-      await f.writeText(`samples/${s.id}.json`, JSON.stringify(s.info || {}, null, 1));
-      onProgress?.(++done, total);
-    }
+    await this.addSamples(subId, samples, { onProgress: () => onProgress?.(++done, total) });
     const rows = new Map(sub.patches.map((r) => [r.id, r]));
     for (const p of patches) {
       if (!isPatch(p)) throw new Error(`Not a Head Library patch: ${p?.name ?? p}`);
@@ -416,6 +534,18 @@ export class MainLibrary {
     await this.saveSub(sub);
     this.emit();
     return patches.length;
+  }
+
+  /** Write samples ({id, bytes (WAV), info}) into a sub-library's folder; the patches that use them are added
+   *  later (addPatches). Importers hand big imports' samples over one by one (importers.js opts.onSample). */
+  async addSamples(subId, samples, { onProgress } = {}) {
+    const f = this.folderOf(subId);
+    for (const s of samples) {
+      await f.writeBytes(`samples/${s.id}.wav`, s.bytes);
+      await f.writeText(`samples/${s.id}.json`, JSON.stringify(s.info || {}, null, 1));
+      onProgress?.();
+    }
+    return samples.length;
   }
 
   async getPatch(subId, id) {

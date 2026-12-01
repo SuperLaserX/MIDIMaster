@@ -32,6 +32,12 @@ handlers run in segment E064, so a handler word h in a field record is the code 
 | 11 bb nn / 1A bb nn | program / combination write | refused (22) while memory protect is on |
 | 41 pl ph vl vh | parameter change | edit modes only; numbers 0-27, the high byte is ignored |
 
+All data (50 bb) is two bytes that the sequence dump (48) also starts with (23 1C on the M1R), then one 7-in-8
+packed stream: the global settings (861 bytes), the 100 combinations (124 each), the 100 programs (143 each) and the
+sequence data (the 48 dump's own data). Checked against the M1R's replies to 0F, 1C, 1D and 18: every block is equal.
+The Branch Library and the Head Library split it into the 100 programs and 100 combinations (each stored into its own
+number), the global settings, and keep the whole dump for the sequences (`allDataParts` in `korg-m1.js`).
+
 Without the memory byte, the bulk requests answer 26 (format error). Replies: 21 write
 completed, 22 write error, 23 data load completed, 24 data load error (wrong mode), 26 format
 error. Dumps are 7-in-8 packed (a byte of high bits, then 7 bytes). The M1R also answers the

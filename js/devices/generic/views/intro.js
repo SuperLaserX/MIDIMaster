@@ -8,6 +8,7 @@ import { describeUniversal, manufacturerName } from '../../../core/midi/describe
 import { deviceLogo, MIDI_LABEL } from '../../registry.js';
 import { isFullEditor } from '../../levels.js';
 import { measureSpeed, speedObject, SPEED_GAPS } from '../speedtest.js';
+import { selfTestCard } from './selftest.js';
 
 const TYPE_NAMES = {
   syn: 'Synthesizer / sound module', smp: 'Sampler', drm: 'Drum machine', fx: 'Effects processor', seq: 'Sequencer',
@@ -102,6 +103,7 @@ export function introView(root, g) {
     return h('div.card.col', box);
   }
 
+  const tests = selfTestCard(g); // editors not checked on the hardware: tests whose report goes to the author
   root.append(
     h('div.intro',
       h('div.intro-logo', h('pre.ascii-logo', deviceLogo(entry))),
@@ -133,11 +135,12 @@ export function introView(root, g) {
           h('div.small', `CPU: ${entry.cpu?.length ? entry.cpu.join(', ') : 'not detected'}`),
           h('ul.small', entry.archives.map((a) => h('li', a))),
           entry.strings?.length ? h('details', h('summary.small', 'Text found in the firmware'), h('pre.small.mono.wrap', entry.strings.join('\n'))) : null)),
-      speedCard()));
+      speedCard(),
+      tests));
 
   if (g.identityReply) showIdentity(g.identityReply);
   const off = g.on('identity', showIdentity);
   const offPort = g.transport.on('connection', () => redrawSpeed()); // another port: its own speed
   if (!g.connected && host.device.value.output) g.connect().catch((err) => toast(err.message, 'warn'));
-  return { destroy() { off(); offPort?.(); ports.destroy?.(); } };
+  return { destroy() { off(); offPort?.(); ports.destroy?.(); tests?.destroy?.(); } };
 }

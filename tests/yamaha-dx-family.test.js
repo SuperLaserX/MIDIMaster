@@ -216,11 +216,17 @@ test('TX802 performance: eight TGs from the v1.5 firmware, ASCII-hex dumps, link
     perf.params.forEach((p) => { if (!p.hidden && p.offset >= 8) x[p.offset] = fill ? p.max : p.min; });
     assert.deepEqual(Array.from(T.unpackPerf(T.packPerf(x))), Array.from(x));
   }
-  const pm = T.tx802Bulk(0, T.PM, T.packPerf(d));
+  // The 64 memories: ONE message of 64 blocks (count, header, ASCII hex, checksum each), one F7 (AA0B)
+  const d2 = T.initPerf(); d2[32] = 55;
+  const pm = mod.tx802PmBulk(0, [T.packPerf(d), T.packPerf(d2)]);
   assert.deepEqual(pm.slice(4, 6), [0x01, 0x28]);
-  const items = tx802.libraryItems([pm, pm, m]);
-  assert.deepEqual(items.map((i) => i.label), ['01 Init perf', '02 Init perf', 'Performance "Init perf"']);
+  assert.equal(pm.length, 4 + 2 * 181 + 1);
+  assert.equal(pm.filter((b) => b === 0xf7).length, 1);
+  assert.deepEqual(mod.parseTx802Pm(pm).mems.map((x) => Array.from(x)), [T.packPerf(d), T.packPerf(d2)].map((x) => Array.from(x)));
+  const items = tx802.libraryItems([pm, m]);
+  assert.deepEqual(items.map((i) => i.label), ['INT01 Init perf', 'INT02 Init perf', 'Performance "Init perf"']);
   assert.deepEqual(Array.from(items[0].data), Array.from(d));
+  assert.equal(items[1].data[32], 55);
   // Labels and value lists from the screens
   const byKey = (k) => perf.params.find((p) => p.key === k);
   const show = (k, v) => byKey(k).options.find(([x]) => x === v)?.[1];
@@ -283,6 +289,53 @@ test('TX802 performance: eight TGs from the v1.5 firmware, ASCII-hex dumps, link
   assert.ok(!v.layout.find((l) => l.group === 'Controllers').rows.some((r) => /MIDI IN/.test(r.label)));
 });
 
+test('TX802 performance memories and panel switches as the v1.5 OS takes them; its preset micro tunings; alternate assign', async () => {
+  const mod = await import('../js/devices/defs/yamaha-tx802.js');
+  const D2 = await import('../js/devices/defs/yamaha-dx7ii-data.js');
+  const tx802 = mod.default;
+  const perf = objOf(tx802, 'performance');
+  const S = perf.slots;
+  const keys = (msgs) => msgs.map((m) => m[4] - 0x41);
+  // Play: PLAY, INT / CRT, two digits, ENTER (one 1Bh message a press)
+  assert.deepEqual(keys(S.recall(0, 11, { channel: 2 })), [0x10, 0x0a, 1, 2, 0x0c]);
+  assert.deepEqual(S.recall(1, 6, { channel: 2 })[1], [0xf0, 0x43, 0x12, 0x1b, 0x4c, 0x7f, 0xf7]);
+  // Store: the performance, then PLAY, STORE, INT, two digits, ENTER, YES, YES; internal memories only
+  const d = mod._test.initPerf();
+  const out = S.store(0, 4, { channel: 2 }, d);
+  assert.ok(mod._test.parseTx802(out[0]));
+  assert.deepEqual(keys(out.slice(1)), [0x10, 0x17, 0x0a, 0, 5, 0x0c, 0x0e, 0x0e]);
+  assert.equal(S.writable(1), false);
+  // names and Edit without the TX802 from the 64 read at once
+  const all = new Uint8Array(64 * 84);
+  const x = mod._test.initPerf(); perf.setName(x, 'SLOT TEN'); x[33] = 44;
+  all.set(mod.packPerf(x), 9 * 84);
+  const ctx = { channel: 0, data: { [mod.PMEM_KEY]: all }, loaded: new Set([mod.PMEM_KEY]) };
+  assert.equal(S.names(0, ctx)[9].trim(), 'SLOT TEN');
+  assert.equal(S.names(1, ctx), null);
+  assert.equal((await S.fetch({ ctx, g: { connected: false } }, 0, 9))[33], 44);
+  // Memory protect off: SYSTEM SETUP, the menu's eighth key, off, PLAY
+  const sent = [];
+  objOf(tx802, 'system').actions.find((a) => a.label === 'Memory protect off').run({ ctx: { channel: 0 }, send: (m) => sent.push(m) });
+  assert.deepEqual(sent.map((m) => m[4]), [0x53, 0x60, 0x4e, 0x51]);
+  // its own preset micro tunings (data ROM 2000h / 2200h): equal temperament as the DX7II's, the others its own
+  assert.deepEqual(Array.from(mod.tx802MtPreset(0)), Array.from(D2.mtPreset(0)));
+  assert.deepEqual(Array.from(mod.tx802MtPreset(1, 3).subarray(0, 4)), [7, 0x38, 0, 0x2a]);
+  assert.notDeepEqual(Array.from(mod.tx802MtPreset(1, 0)), Array.from(D2.mtPreset(1, 0)));
+  const ex = {};
+  await objOf(tx802, 'microtuning').actions.find((a) => a.label === 'Preset').run({ form: async () => ({ table: '3', key: '7' }), setData: (v) => { ex.got = v; } });
+  assert.deepEqual(Array.from(ex.got), Array.from(mod.tx802MtPreset(3, 7)));
+  // alternate assign (8B39): TG2-8 only, when the TG and the one before it start groups on the same channel
+  const a = mod._test.initPerf();
+  a.set([0, 1, 2, 3, 4, 5, 6, 7], 0); a.fill(1, 80, 88);
+  mod.normaliseAlt(a);
+  assert.deepEqual(Array.from(a.subarray(80, 88)), [0, 1, 1, 1, 1, 1, 1, 1]);
+  writeParam(a, perf.params.find((p) => p.key === 't2_1'), 5);
+  assert.deepEqual(Array.from(a.subarray(80, 88)), [0, 1, 0, 0, 1, 1, 1, 1]);
+  assert.equal(perf.params.find((p) => p.key === 't3_10').dynamic(a).readOnly, true);
+  assert.equal(perf.params.find((p) => p.key === 't0_10').dynamic(a).readOnly, true);
+  assert.equal(perf.params.find((p) => p.key === 't5_10').dynamic(a).readOnly, undefined);
+});
+
 test('DX5 names for the 94-byte function data: the TX7\'s read-only bytes', () => {
   const perf = objOf(tx7, 'performance');
   const at = (o) => perf.params.filter((p) => p.offset === o);
@@ -343,7 +396,16 @@ test('TX816: TF1 modules (function data with key limits in the name, Modules pag
   assert.deepEqual(Array.from(mods.fromCommon(rc).data), Array.from(rack));
   const fromParts = mods.fromCommon({ kind: 'performance', parts: [{ channel: 3, program: 40 }, { channel: 4, program: 2, low: 60 }] });
   assert.deepEqual(Array.from(fromParts.data.subarray(0, 4)), [3, 31, 0, 127]);
-  assert.equal(fromParts.data[8 + 2], 60);
+  assert.equal(fromParts.data[10 + 2], 60);
+  // the status bytes on the Modules page: omni (byte 12 bit 4, set on the module only) and the battery (byte 14,
+  // tenths of a volt); Por P&K (byte 8) is never used by the TF1 (D7F0 sends 1)
+  const ms = mods.receive(Uint8Array.from(bulk(0, 0x7d, [...[...T.HDR].map((x) => x.charCodeAt(0)), 1, 1, 0x1a, 0, 27, 0])), T.initRack());
+  assert.deepEqual([readParam(ms, mods.params.find((p) => p.key === 'm0_8')), readParam(ms, mods.params.find((p) => p.key === 'm0_9'))], [1, 27]);
+  assert.equal(mods.params.find((p) => p.key === 'm0_9').format(27), '2.7 V');
+  assert.ok(mods.params.find((p) => p.key === 'm0_8').readOnly && mods.params.find((p) => p.key === 'm0_9').readOnly);
+  assert.ok(fn.params.find((p) => p.offset === 8).readOnly, 'Por P&K: never used');
+  const oldRack = new Uint8Array(64); oldRack.set([5, 3, 0, 127, 64, 0, 0, 5], 8);
+  assert.deepEqual(Array.from(mods.fromCommon({ extra: { rack: Buffer.from(oldRack).toString('base64') } }).data.subarray(10, 20)), [5, 3, 0, 127, 64, 0, 0, 5, 0, 0], 'a rack saved with 8 bytes per module');
 });
 
 test('DX5: its voice labels, the 94-byte performance from the v6 firmware, group 1 numbers, MIDI channels', async () => {
@@ -373,7 +435,21 @@ test('DX5: its voice labels, the 94-byte performance from the v6 firmware, group
   assert.equal(sv('SUBJOB4: System exclu. communication'), 1);
   assert.equal(sv('M prot'), 1);
   assert.equal(sv('SUBJOB6: Transmit channel'), 0);
-  assert.ok(st.params.every((p) => p.readOnly), 'the DX5 takes none of them over MIDI');
+  assert.ok(st.params.filter((p) => p.key !== 'mtune').every((p) => p.readOnly), 'the DX5 takes none of them over MIDI');
+  // M tune: taken as group 1 40h (C99C), in no answer: kept from the editor's data
+  const mt = st.params.find((p) => p.key === 'mtune');
+  assert.deepEqual([0, 63, 126].map((x) => mt.format(x)), ['-63', '+0', '+63']);
+  assert.deepEqual(st.sendParam(mt, 100, Object.assign(st.init(), { 6: 100 }), { channel: 0 }), [0xf0, 0x43, 0x10, 0x04, 0x40, 100, 0xf7]);
+  assert.equal(st.decode(Uint8Array.from(ans), { data: { system: Object.assign(st.init(), { 6: 90 }) } })[6], 90);
+  assert.equal(sv('EDIT'), 0);
+  // Play: EDIT and FUNCTION off (9Dh / 9Eh), then the program change; channel B current: 33-64
+  assert.deepEqual(v.slots.recall(0, 4, { channel: 0 }), [[0xf0, 0x43, 0x10, 0x01, 0x1d, 0, 0xf7], [0xf0, 0x43, 0x10, 0x01, 0x1e, 0, 0xf7], [0xc0, 4]]);
+  assert.deepEqual(v.slots.recall(0, 4, { channel: 0, data: { performance: Object.assign(T.initPerf(), { 61: 1 }) } }).at(-1), [0xc0, 36]);
+  // a name character, then the algorithm (leaves the name page, where program changes are ignored)
+  const vd = v.init();
+  assert.deepEqual(v.sendParam(v.params.find((p) => p.offset === 145), vd[145], vd, { channel: 0 }).map((m) => m[4]), [17, 6]);
+  // the frequency display B9E3: three digits from table 80F4
+  assert.deepEqual([[0, 0, 0], [0, 31, 99], [1, 0, 4], [1, 1, 4], [1, 2, 4], [1, 3, 44]].map(([m, c, f]) => { const pc = vp('op1_pc'); return pc.dynamic(Object.assign(v.init(), { [pc.offset - 1]: m, [pc.offset + 1]: f })).options[c][1]; }), ['0.50', '61.69', '1.10 Hz', '11.0 Hz', '110 Hz', '2750 Hz']);
   assert.equal(readParam(st.init(), st.params.find((p) => p.label === 'M prot')), 0, 'shown off before Get');
   assert.equal(dx5.libraryItems([Uint8Array.from(ans)])[0].object, 'system');
   const rom = 're/dx/fw/dx5/Yamaha DX5 IC12 V6 27256.bin';
@@ -401,6 +477,8 @@ test('DX5: its voice labels, the 94-byte performance from the v6 firmware, group
   assert.deepEqual([whole[3], whole.length], [1, 102], 'channel B while A is current: the whole performance (format 1)');
   assert.deepEqual(perf.sendParam(at(33), 0, Object.assign(T.initPerf(), { 61: 1 }), { channel: 0 }), [0xf0, 0x43, 0x10, 0x04, 3, 5, 0xf7]);
   assert.deepEqual(perf.sendParam(at(63), 0, d, { channel: 0 }), [0xf0, 0x43, 0x10, 0x04, 33, 39, 0xf7]);
+  assert.equal(perf.sendParam(at(0), 0, d, { channel: 0 })[3], 1, 'the voice goes whole: group 1 number 0 is M tune');
+  assert.deepEqual(perf.sendParam(at(64), 0, d, { channel: 0 }).map((m) => m[4]), [34, 32], 'a name character, then Detune (leaves the name page)');
   assert.equal(at(63).options.find(([x]) => x === 39)[1], 'C3');
   // MIDI channels page: A and B with their Source
   assert.equal(perf.multi.count, 2);
@@ -504,7 +582,8 @@ test('Format 2 memories written back: TX7 (twice, per voice), DX5 (64), TX816 (o
     if (def === tx7) assert.equal(back[0] & 31, 5, 'memory 6 belongs to voice 6');
     sim.handle(u8(out[0]));
     assert.deepEqual(sim.unit.fmem, b.data);
-    if (s.recall) assert.deepEqual(s.recall(0, 5, ctx), [0xc2, 5]);
+    // the TX7 takes program changes only on its voice page: system parameter 4 (84h) = 0 shows it first
+    if (s.recall) assert.deepEqual(s.recall(0, 5, ctx), def === tx7 ? [[0xf0, 0x43, 0x12, 0x11, 0x04, 0, 0xf7], [0xc2, 5]] : [0xc2, 5]);
   }
   // the TX816 keeps a copy per module
   const s816 = tx816.objects.find((o) => o.key === 'performance').slots;
@@ -512,4 +591,45 @@ test('Format 2 memories written back: TX7 (twice, per voice), DX5 (64), TX816 (o
   ctx.data['fmem-bank-ch3'] = new Uint8Array(4096); ctx.loaded.add('fmem-bank-ch3');
   assert.equal(s816.writable(0, ctx), true);
   assert.equal(s816.writable(0, { ...ctx, channel: 4 }), false);
+});
+
+test('TX7: the voice page before program changes, its function data read as the editor shows it, both PB nibbles kept', async () => {
+  const FN = await import('../js/devices/defs/yamaha-dx-fn94.js');
+  const v = objOf(tx7, 'voice');
+  const perf = objOf(tx7, 'performance');
+  const ctx = { channel: 1, data: {}, loaded: new Set() };
+  const cmb = [0xf0, 0x43, 0x11, 0x11, 0x04, 0, 0xf7]; // group 4, system parameter 4 = 0: the CMB voice page (DF89)
+  assert.deepEqual(v.slots.recall(0, 3, ctx), [cmb, [0xc1, 3]]);
+  assert.deepEqual(perf.sendAll.build(perf.init(), ctx)[0], cmb, 'a function data bulk selects its voice only on that page (DDE3)');
+  // a function memory received in format 2 is answered with MONO as 40h and PORTA mode as 2 (E065)
+  const d = perf.init(); d[2] = 0x40; d[7] = 2; d[32] = 0x40; d[37] = 2;
+  const got = perf.decode(Uint8Array.from(bulk(1, 1, d)));
+  assert.deepEqual([got[2], got[7], got[32], got[37]], [1, 1, 1, 1]);
+  // PB rng and PB stp are two nibbles the TX7 keeps (E065), not the DX5's "12 while a step is set"
+  const h = perf.init(); h[3] = 5; h[4] = 2;
+  const r = FN.packFn94(h);
+  assert.deepEqual([FN.unpackFn94(r, { split: true })[3], FN.unpackFn94(r)[3]], [5, 12]);
+});
+
+test('DX9: function settings as group 3 (41h-4Dh), Play after MEMORY SELECT, messages without F7, MIDDLE C C2-C4', async () => {
+  const dx9 = (await import('../js/devices/defs/yamaha-dx9.js')).default;
+  const v = objOf(dx9, 'voice');
+  const fn = objOf(dx9, 'system');
+  const ctx = { channel: 0, data: {}, loaded: new Set() };
+  assert.deepEqual(fn.params.map((p) => p.num), Array.from({ length: 13 }, (_, i) => 0x41 + i));
+  const d = fn.init();
+  const pb = fn.params.find((p) => p.label === 'P BEND RANGE');
+  d[pb.offset] = 7;
+  assert.deepEqual(fn.sendParam(pb, 7, d, ctx), [0xf0, 0x43, 0x10, 0x0c, 0x43, 7, 0xf7]);
+  // the DX9 sends its parameter changes and dumps without F7
+  assert.equal(fn.receive(Uint8Array.from([0xf0, 0x43, 0x10, 0x0c, 0x43, 9]), d, ctx)[pb.offset], 9);
+  const raw = bulk(0, 0, v.init().subarray(0, 155));
+  const got = v.receive(Uint8Array.from(raw.slice(0, -1)), v.init(), ctx);
+  assert.ok(got, 'a voice dump ending with its checksum is taken');
+  assert.deepEqual(v.slots.recall(0, 4, ctx), [[0xf0, 0x43, 0x10, 0x0c, 0x07, 0x7f, 0xf7], [0xc0, 4]]);
+  const mc = v.params.find((p) => p.offset === 144);
+  assert.deepEqual([mc.min, mc.max, mc.options.length], [12, 36, 25]);
+  const x = v.init(); x[144] = 36; x[142] = 4; x[143] = 5;
+  const out = v.sendAll.build(x, ctx);
+  assert.deepEqual(out.slice(-2), [[0xf0, 0x43, 0x10, 0x01, 14, 4, 0xf7], [0xf0, 0x43, 0x10, 0x01, 15, 5, 0xf7]], 'LFO WAVE and P MOD SENS. again after a voice at C4');
 });

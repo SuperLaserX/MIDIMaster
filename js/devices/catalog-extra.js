@@ -1,6 +1,18 @@
 // Devices added to the firmware collection after js/devices/catalog-data.js was generated
 // (tools/firmware/catalog.py). Kept here by hand until the catalog is rebuilt from the new archives;
 // an id that the generated catalog also has is ignored here.
+//
+// CATALOG_FIXES corrects fields of generated entries that the firmware scan got wrong (applied to the
+// generated entries when this module loads, so they hold after the catalog is rebuilt).
+
+import { CATALOG as GENERATED } from './catalog-data.js';
+
+export const CATALOG_FIXES = {
+  // the scan found MIDI strings only ("Y?"); the v1.02 firmware's MIDI receiver and dumps are mapped
+  // (docs/devices/viscount-efx10.md)
+  'viscount-efx10': { midi: 'Y' },
+};
+for (const c of GENERATED) if (CATALOG_FIXES[c.id]) Object.assign(c, CATALOG_FIXES[c.id]);
 
 export const CATALOG_EXTRA = [
   {
@@ -96,7 +108,7 @@ export const CATALOG_EXTRA = [
   // The earlier Virus models (8051 host, DSP56300): editors over access-virus-abc.js with tables read from each
   // model's host OS (docs/devices/access-virus-abc.md). The Virus B and C are in the generated catalog.
   ...[['access-virus-kb', 'Virus kb', 'Virus_OSB490x050_INT.zip'], ['access-virus-indigo', 'Virus Indigo', 'Virus_OSB490x050_INT.zip'],
-    ['access-virus-rack', 'Virus Rack', 'Virus_OSB490x050_INT.zip'], ['access-virus-classic', 'Virus Classic', 'Virus_Classic490x061_INT.zip'],
+    ['access-virus-rack', 'Virus Rack', 'Access/Virus Rack Classic/Virus_rackC_OSR210x071_INT.zip'], ['access-virus-classic', 'Virus Classic', 'Virus_Classic490x061_INT.zip'],
     ['access-virus-kc', 'Virus KC', 'Virus_OSC650x352_INT (1).zip'], ['access-virus-indigo2', 'Virus Indigo 2', 'Virus_OSC650x352_INT (1).zip'],
     ['access-virus-rack-xl', 'Virus Rack XL', 'Virus_rackXL_OS650x79_INT (1).zip'], ['access-virus-a', 'Virus A', 'Virus_A_Series_OS280-EN.zip']].map(([id, model, archive]) => ({
     id, maker: 'Access', model, type: 'syn', midi: 'Y', sysex: '00 20 33',

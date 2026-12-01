@@ -113,7 +113,7 @@ test('LXP-1: editor parameters, live messages, slots, simulator round trip', asy
   assert.deepEqual(eff.sendParam(byKey('a1dest2'), 5, d, {}), [0xf0, 6, 2, 0x50, 0x36, 0, 0, 0, 5, 0xf7]);
   const w8 = view(byKey('w8'), d);
   assert.equal(w8.label, 'Word 8 (no name on the MRC)');
-  assert.equal(view(byKey('w0'), L.romPreset(12)).label, 'Word 0 (-FDBK)');
+  assert.equal(view(byKey('w0'), L.romPreset(12)).label, 'Word 0 (-FDBK) (sets RFDBK and LFDBK)');
   // every visible parameter of every algorithm reads a text for its own value
   for (const a of L.ALGS) {
     const x = L.romPreset(Math.max(0, L.PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === a.v)));
@@ -122,14 +122,14 @@ test('LXP-1: editor parameters, live messages, slots, simulator round trip', asy
   // simulator: Get, register fetch, store
   const sim = lxp.simulate();
   const got = sim.handle(Uint8Array.from(eff.request({})));
-  assert.deepEqual(eff.decode(got[0]), L.romPreset(0));
+  assert.deepEqual(eff.decode(got[0]), L.presetData(0));
   sim.handle(Uint8Array.from(L.registerMessage(3, L.romPreset(5))));
   const reg = sim.handle(Uint8Array.from(L.requestMessage(L.REQ.register, 3)));
   assert.deepEqual(L.parse(reg[0]).data, L.romPreset(5));
   sim.handle(Uint8Array.from(eff.slots.recall(0, 3, {})[0]));
   assert.deepEqual(sim.state.setup, L.romPreset(5));
-  sim.handle(Uint8Array.from(eff.slots.recall(1, 10, {})[0]));
-  assert.deepEqual(sim.state.setup, L.romPreset(10));
+  for (const m of eff.slots.recall(1, 10, {})) sim.handle(Uint8Array.from(m)); // over another algorithm first: kept as sent
+  assert.deepEqual(sim.state.setup, L.presetData(10));
   assert.equal(L.PRESET_NAMES.length, 16);
   assert.equal(L.PRESET_NAMES[1], 'DUMB HALL');
   assert.match(L.PRESET_NAMES[0], /^Preset 1 \(REVERB\)$/);
@@ -155,4 +155,86 @@ test('LXP-1: translator', () => {
   assert.equal(eff.fromCommon({ effects: {} }).report.dropped.length, 1);
   const pl = eff.toCommon(L.romPreset(8));
   assert.equal(pl.effects.reverb.type, 'Plate');
+});
+
+// What the v1.06 firmware does itself, found by running it in the emulator (tools/lexicon/emu/check_editor.mjs lxp1): the values
+// below are the RAM after each message there.
+test('LXP-1: words the unit sets from others, loads, Dest FFh, receive', () => {
+  const at = (a, n, w) => { const d = L.presetData(Math.max(0, L.PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === a))); L.setWord(d, n, w); return L.applyLinks(d, n); };
+  // CHORUS 1 -FDBK: RFDBK = 10000h - c, LFDBK = FC00h - c (c: the word within 8000h-BFFFh)
+  assert.deepEqual([0x0000, 0x8001, 0x9000, 0xbfff, 0xffff].map((w) => { const d = at(3, 0, w); return [L.wordOf(d, 3), L.wordOf(d, 6)]; }),
+    [[0x8000, 0x7c00], [0x7fff, 0x7bff], [0x7000, 0x6c00], [0x4001, 0x3c01], [0x4001, 0x3c01]]);
+  // CHORUS 2 word 1: TUNE = 7800h + (c - 8000h) / 4
+  assert.deepEqual([0x4000, 0x8040, 0x9000, 0xa000, 0xbfc0, 0xffff].map((w) => L.wordOf(at(5, 1, w), 9)), [0x7800, 0x7810, 0x7c00, 0x8000, 0x87f0, 0x87ff]);
+  // DELAY 2 +FDBK, INVERSE / GATE word 1, DELAY 1 word 0: the word within 8000h-BFFFh
+  for (const [a, n, t] of [[4, 0, 3], [6, 1, 8], [7, 1, 8], [8, 0, 6]]) assert.deepEqual([0, 0x8040, 0xa000, 0xc000].map((w) => L.wordOf(at(a, n, w), t)), [0x8000, 0x8040, 0xa000, 0xbfff]);
+  assert.deepEqual(L.linkTargets(1, 0), []);
+  // the Words table: a source word reads its targets back (3n 65) and the page follows at once
+  const d = at(8, 0, 0x8000);
+  const w0 = byKey('w0');
+  assert.equal(view(w0, d).label, 'Word 0 (sets FDBK3)');
+  writeParam(d, w0, 0x9100);
+  assert.deepEqual(w0.send(0x9100, { channel: 1 }, d), [[0xf0, 6, 2, 0x51, 0, 9, 1, 0, 0, 0xf7], [0xf0, 6, 2, 0x31, 0x65, 6, 0xf7]]);
+  w0.after(d);
+  assert.equal(L.wordOf(d, 6), 0x9100);
+  // a load over another algorithm keeps the words, CHORUS 2 excepted (TUNE from word 1); the preset as the unit loads it
+  const p14 = L.presetData(13);
+  assert.equal(L.wordOf(L.unitLoad(Uint8Array.from(p14)), 9), 0x8000);
+  assert.deepEqual(L.loadMessages(p14, 2).map((m) => L.parse(m).kind), ['param', 'setup']);
+  assert.deepEqual(L.parse(L.loadMessages(p14)[0]), { kind: 'param', ch: 0, p: 0x41, v: 1, form: 5 });
+  assert.deepEqual(L.parse(L.loadMessages(L.presetData(0))[0]).v, 2);
+  assert.deepEqual(Array.from(L.presetData(3).slice(L.SRC_AT)), [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+  assert.deepEqual(eff.slots.recall(1, 13, {}).map((m) => L.parse(m).kind), ['param', 'setup']);
+  assert.ok(view(byKey('a1dest0'), L.presetData(0)).options.some(([v, t]) => v === 0xff && t === 'NONE'));
+  // the simulator: a register load keeps the words (CHORUS 2: TUNE), a setup dump over the same algorithm makes them follow
+  const sim = lxp.simulate();
+  const q = L.presetData(14); L.setWord(q, 6, 0x9123);
+  sim.handle(Uint8Array.from(L.registerMessage(2, q)));
+  for (const m of L.loadMessages(q)) sim.handle(Uint8Array.from(m));
+  assert.equal(L.wordOf(sim.state.setup, 6), 0x9123);
+  sim.handle(Uint8Array.from(L.loadMessage(2)));
+  assert.equal(L.wordOf(sim.state.setup, 6), 0x9123);
+  sim.handle(Uint8Array.from(L.setupMessage(q)));
+  assert.equal(L.wordOf(sim.state.setup, 6), 0x8000);
+  // a controller on a patch to DELAY 1 word 0 (Scale +100 %): FDBK3 follows the word plus the patch output
+  q[L.SRC_AT] = 1; q[L.DEST_AT] = 0; q[L.SCALE_AT] = 0x40;
+  for (const m of L.loadMessages(q)) sim.handle(Uint8Array.from(m));
+  sim.handle(Uint8Array.from([0xb0, 1, 32]));
+  assert.equal(L.wordOf(sim.state.setup, 6), 0x9000);
+  // receive: a knob on the unit (2n, the linked words follow), a read-back (5n), a setup dump; 40h is left for Get
+  const r = L.presetData(14);
+  const k = eff.receive(Uint8Array.from(L.param2Message(0, 0x9400)), r, {});
+  assert.deepEqual([L.wordOf(k, 0), L.wordOf(k, 6)], [0x9400, 0x9400]);
+  const rb = eff.receive(Uint8Array.from(L.paramMessage(6, 0x8123)), k, {});
+  assert.deepEqual([L.wordOf(rb, 0), L.wordOf(rb, 6)], [0x9400, 0x8123]);
+  assert.equal(eff.receive(Uint8Array.from(L.param2Message(0x40, 0x83)), r, {}), null);
+  assert.equal(eff.receive(Uint8Array.from(L.setupMessage(L.presetData(2))), r, {})[0], L.presetData(2)[0]);
+});
+
+test('LXP-1: complete dump, pacing, MIDI channel, Rename', async () => {
+  assert.deepEqual(lxp.requests.map((r) => r.bytes({ channel: 3 })), [[0xf0, 6, 2, 0x33, 0x64, 0xf7], [0xf0, 6, 2, 0x33, 0x60, 0xf7]]);
+  assert.equal(lxp.fullDump.length, 2);
+  const back = lxp.rewriteOnSend(Uint8Array.from(L.setupMessage(L.presetData(13))), { channel: 0 });
+  assert.deepEqual(back.map((m) => L.parse(m).kind), ['param', 'setup']);
+  assert.equal(lxp.rewriteOnSend(Uint8Array.from(L.registerMessage(3, L.presetData(1))), {}), null);
+  assert.deepEqual([L.setupMessage(L.presetData(0)), L.algMessage(3), L.loadMessage(4), L.storeMessage(4)].map((m) => lxp.gapAfter(m)), [800, 450, 300, 0]);
+  assert.ok(Math.abs(lxp.gapAfter(L.registerMessage(0, L.presetData(0))) - (64 * 10) / 31.25 - 20) < 1e-9);
+  // channel actions through a fake connection: the simulator answers on its channel only
+  const sim = lxp.simulate();
+  sim.state.channel = 6;
+  const ctx = { channel: 0 };
+  const api = {
+    ctx, data: L.presetData(0),
+    g: { set channel(c) { ctx.channel = c; } },
+    request: async (bytes, match, decode) => { const r = sim.handle(Uint8Array.from(bytes)).find(match); if (!r) throw new Error('timeout'); return decode(r); },
+    setData: (x) => { api.data = x; }, toast: () => {}, send: (out) => { api.sent.push(...out); }, sent: [],
+    form: async () => api.next,
+  };
+  await eff.actions.find((a) => a.label === 'Find the MIDI channel').run(api);
+  assert.equal(ctx.channel, 6);
+  // Rename sends the changed characters
+  api.next = { name: 'EMU' };
+  await eff.actions.find((a) => a.label === 'Rename').run(api);
+  assert.equal(L.nameOf(api.data), 'EMU');
+  assert.ok(api.sent.length >= 3 && api.sent.every((m) => L.parse(m).kind === 'param' && L.parse(m).p >= 0x20 && L.parse(m).p < 0x30));
 });

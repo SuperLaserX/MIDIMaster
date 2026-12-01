@@ -65,6 +65,13 @@ test('DSP-256XL: factory presets, first power-up memory and messages', () => {
   assert.equal(sim.current, V.programChange.current);
   assert.equal(X.PRESET_NAMES[V.programChange.current - 128], V.programChange.title.trim());
   assert.deepEqual(Array.from(xl.simulate().handle(X.requestAll())[0]), all);
+  // the XL's receive ring has 100 slots, apart from its 42h buffer: a single program message is safe, no read needed;
+  // after the program change the unit loads the program (up to 236 ms, nothing taken from its queue meanwhile)
+  X._test.unit.dump = null;
+  assert.deepEqual(X.writeAndLoad(d, 4, 1).map((m) => Array.from(m)), [X.programMessage(4, d, 1), [0xc1, 4]]);
+  assert.deepEqual(xl.objects[0].slots.store(0, 4, {}, d).map((m) => Array.from(m)), [X.programMessage(4, d)]);
+  assert.equal(xl.gapAfter(Uint8Array.from([0xc1, 4])), 300);
+  assert.equal(xl.rewriteOnSend(Uint8Array.from(X.programMessage(4, d)), {}), null);
   // the two models do not take each other's messages
   assert.equal(X.parse(Uint8Array.from(D.programMessage(1, D.factory(0)))), null);
   assert.equal(dsp.recognise(Uint8Array.from(pv.msg)), false);

@@ -262,7 +262,9 @@ export class Machine {
     const flash = this.opt.flash || new Uint8Array(0);
     const head = Buffer.alloc(12);
     head.writeUInt32LE(json.length, 0); head.writeUInt32LE(flash.length, 4); head.writeUInt32LE(0x300000, 8);
-    return gzipSync(Buffer.concat([head, json, this.mem.subarray(0, 0x300000), this.mem.subarray(0xfffd00), this.reg, flash]));
+    // RAM areas above 300000 (the OS 4.1 boards: SuperNova 400000, Nova A00000) follow the flash
+    const extra = (this.opt.ram || []).filter(([s]) => s >= 0x300000).map(([s, e]) => this.mem.subarray(s, e));
+    return gzipSync(Buffer.concat([head, json, this.mem.subarray(0, 0x300000), this.mem.subarray(0xfffd00), this.reg, flash, ...extra]));
   }
   restore(buf) {
     const b = gunzipSync(buf);
@@ -273,6 +275,11 @@ export class Machine {
     this.mem.set(b.subarray(o, o + 0x300), 0xfffd00); o += 0x300;
     this.reg.set(b.subarray(o, o + 256)); o += 256;
     if (fl && this.opt.flash) this.opt.flash.set(b.subarray(o, o + fl));
+    o += fl;
+    for (const [s, e] of (this.opt.ram || []).filter(([x]) => x >= 0x300000)) { // absent in older snapshots
+      if (o + (e - s) > b.length) break;
+      this.mem.set(b.subarray(o, o + (e - s)), s); o += e - s;
+    }
     this.cpu.r.set(st.r); this.cpu.pc = st.pc; this.cpu.ccr = st.ccr; this.cpu.sleeping = st.sleeping; this.cpu.ue = st.ue;
     this.ssr = st.ssr; this.rdr = st.rdr; this.tcnt.set(st.tcnt); this.cycles = st.cycles; this.rxReadyAt = st.rxReadyAt;
     this.txBusyUntil = st.txBusyUntil; this.adDoneAt = st.adDoneAt;

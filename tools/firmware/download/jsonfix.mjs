@@ -36,11 +36,14 @@ for (const f of fixes) {
   }
 }
 if (!dry && n) {
-  // same layout as midi_devices_report.mjs save(): header pretty-printed, one device per line, sorted
-  db.devices.sort((a, b) => a.maker.localeCompare(b.maker) || a.model.localeCompare(b.model, 'en', { numeric: true }));
+  // same layout as midi_devices_report.mjs save(): header pretty-printed, then removedControllers, removedInterfaces
+  // and devices one record per line, sorted
+  const order = (a, b) => a.maker.localeCompare(b.maker) || a.model.localeCompare(b.model, 'en', { numeric: true });
+  const arrays = ['removedControllers', 'removedInterfaces', 'devices'].filter((k) => db[k]);
+  for (const k of arrays) db[k].sort(order);
   db.updated = new Date().toISOString().slice(0, 10);
-  const lines = db.devices.map((d) => '    ' + JSON.stringify(d));
-  const head = { ...db }; delete head.devices;
-  fs.writeFileSync(JSON_PATH, JSON.stringify(head, null, 2).replace(/\n}$/, ',\n  "devices": [\n' + lines.join(',\n') + '\n  ]\n}\n'));
+  const head = { ...db }; for (const k of arrays) delete head[k];
+  const tail = arrays.map((k) => `  "${k}": [\n` + db[k].map((d) => '    ' + JSON.stringify(d)).join(',\n') + '\n  ]').join(',\n');
+  fs.writeFileSync(JSON_PATH, JSON.stringify(head, null, 2).replace(/\n}$/, ',\n' + tail + '\n}\n'));
 }
 console.log(`${n} change(s)${dry ? ' (dry run, not saved)' : n ? ' saved' : ''}`);

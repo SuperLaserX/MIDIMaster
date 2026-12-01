@@ -22,6 +22,7 @@
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { blockChain } from './fx-blocks.js';
 
 export const SIZE = 98;
 export const E = { status: 0, blocks: 1, config: 2, present: 3, mix: 4, eq: 7, aes: 14, fx: 15, title: 33, pmUsed: 49, pm: 50 };
@@ -160,11 +161,27 @@ export function makeAlpha(FW, M) {
     }
     return n;
   }
-  /** The edit buffer as sent: values limited, each assignment's runtime bytes set as recalling leaves them
-   *  (byte 4 = the controlled parameter's value, which STORE writes back; byte 5 = FFh). */
+  /** The X-15 status bits the unit keeps: a switch stays on only while a parameter of an effect in use (EQUALIZER,
+   *  A.E.S. or the chain; not MIX) names it (2044 marks them, 5BBF turns the others off, and the status the unit
+   *  reports, packs and stores is rebuilt from the switches, 6D65). */
+  function statusMask(d) {
+    let m = 0;
+    for (const t of [T.eq, T.aes, ...CONFIGS[cfgOf(d)]]) {
+      if (!inUse(d, t)) continue;
+      for (const P of TYPES[t].params) { const k = SWITCH_OF_BIT.indexOf(P.x15); if (k >= 0) m |= 1 << k; }
+    }
+    return m;
+  }
+  /** The edit buffer as sent, and as the unit keeps it once it has taken it (found by running its firmware: the 05
+   *  task 5DB6 and the recall settle it the same way): values limited, every parameter of an effect not in use at
+   *  its record's "unused" value and the bytes after the chain 0 (settle; the A.E.S. byte about 0.25 s later), the
+   *  X-15 status without the switches no effect in use has (statusMask), and each assignment's runtime bytes as
+   *  recalling leaves them (byte 4 = the controlled parameter's value, which STORE writes back; byte 5 = FFh). */
   function prepare(data) {
     const d = Uint8Array.from(data.slice(0, SIZE));
     fitEdit(d);
+    settle(d);
+    d[E.status] &= statusMask(d);
     for (let k = 0; k < 8; k++) {
       const o = E.pm + 6 * k;
       if (!((d[E.pmUsed] >> k) & 1)) continue;
@@ -324,11 +341,12 @@ export function makeAlpha(FW, M) {
       }
       d[o + 5] = 0xff;
     }
-    return settleSE(d);
+    return settle(d);
   }
-  /** What the SE's recall does next (AT.settle): every parameter of an effect not in use takes its record's
-   *  "unused" value, the others are limited to their ranges, bytes after the chain become 0. */
-  function settleSE(d) {
+  /** What the unit does to an edit buffer it takes (05, 5DB6) or recalls (the SE's 1B76 / 1B88; the Alpha 2 the same,
+   *  found by running its firmware): every parameter of an effect not in use takes its record's "unused" value, the
+   *  others are limited to their ranges, bytes after the chain become 0. */
+  function settle(d) {
     const list = paramList(cfgOf(d));
     for (const { t, i, offset } of list) {
       const P = TYPES[t].params[i];
@@ -440,12 +458,14 @@ export function makeAlpha(FW, M) {
     return { n, packed: unpair(raw, 8, raw[7]) };
   }
   const entryEdit = (n, e, bank = DEFAULT_BANK) => (e.rom ? romPreset(n, e.rom === true ? null : e.rom, bank) : e.data ? Uint8Array.from(e.data) : unpack(e.packed));
-  /** The messages that write an edit buffer as preset n. Alpha 2: the packed preset (06), or "in ROM" for
-   *  an empty one from 116 on. SE (no single-preset message): the edit buffer (05), then STORE (0A). */
+  /** The messages that write an edit buffer as preset n. Alpha 2: the packed preset (06); an empty one from 116 on
+   *  through the edit buffer and STORE (05 + 0A), as the panel deletes a preset: STORE (6AEE) gives the preset's memory
+   *  back, while 06 n n 02 n n leaves it used until all presets are loaded again (0B clears the memory first, 6DC7;
+   *  found by running the firmware). SE (no single-preset message): the edit buffer (05), then STORE (0A). */
   function storeMessage(n, data, ctx) {
     const d = prepare(data);
-    if (SE) return [msg.edit(d, ctx), msg.store(n, ctx)];
-    return n >= N_FACTORY && isEmptyPreset(d) ? msg.presetRom(n, ctx) : msg.preset(n, pack(d), ctx);
+    if (SE || (n >= N_FACTORY && isEmptyPreset(d))) return [msg.edit(d, ctx), msg.store(n, ctx)];
+    return msg.preset(n, pack(d), ctx);
   }
 
   // ---------------------------------------------------------------- settings (03 s v) and program table
@@ -668,12 +688,15 @@ export function makeAlpha(FW, M) {
     { key: 'pm', section: 'settings', group: 'MIDI', label: 'MIDI ENABLE PM', offset: S.pm, options: opt(UTIL.pm.values), help: 'Performance MIDI: the presets\' controller assignments' },
     { key: 'prog', section: 'settings', group: 'MIDI', label: 'MIDI ENABLE PROG', offset: S.prog, options: opt(UTIL.prog.values), help: `Program changes recall the preset the MIDI program table gives${SE ? '; after an odd CC 32 (bank select LSB) value they reach table entries 128-199' : ''}` },
     { key: 'fxEnable', section: 'settings', group: 'MIDI', label: 'FX ON/OFF ENABLE (USING X-15)', offset: S.fxEnable, options: opt(UTIL.fxEnable.values), help: 'The FX ON/OFF controllers below turn the X-15 switches on (64-127) and off (0-63)' },
-    { key: 'mptPage', section: 'settings', group: 'MIDI', label: 'MIDI PROG (program table page)', offset: S.mptPage, min: 0, max: N_MAP - 1, input: 'number', help: 'The program number the MIDI PROG= / PRESET= page shows' },
+    { key: 'mptPage', section: 'settings', group: 'MIDI', label: 'MIDI PROG (program table page)', offset: S.mptPage, min: 0, max: 127, input: 'number',
+      // the SE's page goes to 199 on the panel, but its 03 / 43 messages carry 7 bits (5FEF stores the byte, 634C
+      // answers it AND 7Fh)
+      help: `The program number the MIDI PROG= / PRESET= page shows${SE ? ' (the panel goes up to 199; MIDI sends and reads 0-127 only)' : ''}` },
     ...X15.map((name, k) => ({ key: `ctrl${k}`, section: 'settings', group: 'FX ON/OFF CONTROLLERS', label: name, offset: S.ctrl + k, options: ctrlOptions,
       help: `The controller that turns switch ${name} on / off (MIDI page 'ENTER' to EDIT ON/OFF CONTROLRS; 0-120)` })),
-    { key: 'same', section: 'settings', group: 'Status', label: 'Edit buffer as stored', offset: S.same, options: [[0, 'No (edited)'], [1, 'Yes']], readOnly: true, help: 'Yes while the edit buffer matches the current preset as stored; the display shows a "not equal" sign when it does not' },
+    { key: 'same', section: 'settings', group: 'Status', label: 'Edit buffer as stored', offset: S.same, options: [[0, 'No (edited)'], [1, 'Yes']], readOnly: true, help: SE ? 'Yes after a preset is recalled, until the edit buffer changes (also by one sent over MIDI); the display shows a "not equal" sign when No' : 'Yes while the edit buffer matches the current preset as stored; the display shows a "not equal" sign when it does not' },
     { key: 'current', section: 'settings', group: 'Status', label: 'Preset shown', offset: SYS.current, min: 0, max: 199, readOnly: true, format: (v) => String(v + 1), help: 'The preset number the unit shows' },
-    { key: 'stored', section: 'settings', group: 'Status', label: 'Last store fitted', offset: SYS.status, bits: 1, options: [[0, 'No (memory full)'], [1, 'Yes']], readOnly: true, help: 'Cleared when a preset did not fit in the preset memory' },
+    { key: 'stored', section: 'settings', group: 'Status', label: 'Last store fitted', offset: SYS.status, bits: 1, options: [[0, 'No (memory full)'], [1, 'Yes']], readOnly: true, help: `Cleared when a preset did not fit in the preset memory${SE ? '' : '; sending all presets back (a complete dump) packs the memory'}` },
     { key: 'version', section: 'settings', group: 'Status', label: 'Software version', offset: SYS.version, size: 2, readOnly: true, get: (d) => (d[SYS.version + 1] << 8) | d[SYS.version], format: (v) => `v${v >> 8}.${String(v & 0xff).padStart(2, '0')}`,
       help: `The software version the unit reports (its UTILITY page shows "${UTIL.version.trim()}")${SE ? '; the SE 1.03 / 1.04 report 2.03 / 2.04' : ''}` },
     ...Array.from({ length: N_MAP }, (_, c) => ({
@@ -707,6 +730,8 @@ export function makeAlpha(FW, M) {
     }
     return { packed: pk };
   }
+  /** What the unit keeps of an edit buffer it takes or recalls: settled, X-15 switches without an effect in use off. */
+  const taken = (d0) => { const d = settle(Uint8Array.from(d0)); d[E.status] &= statusMask(d); return d; };
   function simulate() {
     const st = { channel: 0, edit: factoryEdit(0), presets: Array(N_PRESETS).fill(null), sys: initSystem(), recalled: [] };
     st.sys[S.channel] = 1;
@@ -740,7 +765,7 @@ export function makeAlpha(FW, M) {
           case 0x4d: return [[...head(ctx()), 0x0d, ...pair(st.sys[SYS.status]), 0xf7]];
           case 0x4f: return [[...head(ctx()), 0x0f, ...st.presets.flatMap((p, n) => (SE ? (p.packed ? [0x62, ...pairs(unpack(p.packed))] : [0x02, ...pair(n)]) : (p ? [0x62, ...pairs(unpack(p))] : [0x02, ...pair(n)]))), 0xf7]];
           case 0x03: applySystem(st.sys, d); return [];
-          case 0x05: st.edit = unpair(d, 5, SIZE); return [];
+          case 0x05: st.edit = taken(unpair(d, 5, SIZE)); return [];
           case 0x06: {
             if (SE) return [];
             const e = presetFrom(d);
@@ -752,7 +777,7 @@ export function makeAlpha(FW, M) {
           case 0x11: if (SE && num(d, 7) < N_PRESETS && num(d, 5) < N_MAP) st.sys[SYS.map + num(d, 5)] = num(d, 7); return [];
           case 0x09: {
             const n = num(d, 5);
-            if (d[6] & 0x40) { if (n < N_FACTORY) st.edit = SE ? bankEdit(bank(), n) : factoryEdit(n); } else if (n < N_PRESETS) { st.sys[SYS.current] = n; st.edit = presetOf(n); st.recalled.push(n); }
+            if (d[6] & 0x40) { if (n < N_FACTORY) st.edit = taken(SE ? bankEdit(bank(), n) : factoryEdit(n)); } else if (n < N_PRESETS) { st.sys[SYS.current] = n; st.edit = taken(presetOf(n)); st.recalled.push(n); }
             return [];
           }
           case 0x0a: {
@@ -804,7 +829,8 @@ export function makeAlpha(FW, M) {
   /** The message(s) that put a preset back into slot n. */
   const slotMessages = (n, e, d, ctx) => {
     if (SE) return [msg.edit(prepare(d), ctx), msg.store(n, ctx)];
-    return [e.rom ? msg.presetRom(n, ctx) : msg.preset(n, e.packed || pack(prepare(d)), ctx)];
+    if (e.rom) return n >= N_FACTORY ? storeMessage(n, d, ctx) : [msg.presetRom(n, ctx)]; // a factory preset again: 06 n n 02 n n
+    return [msg.preset(n, e.packed || pack(prepare(d)), ctx)];
   };
   function libraryItems(msgs) {
     const items = [];
@@ -996,7 +1022,7 @@ export function makeAlpha(FW, M) {
       ? (bank) => (bank
         ? `The ${bankLabel(bank - 1)} presets built into the unit: Edit shows one here, Play sends it to the unit to play. Store it into a preset slot from the Presets 1-200 list.`
         : 'Each slot holds a preset of your own or points to a built-in one (SLOT page: OPEN = the selected BANK\'s preset of the same number, or BANK A-D #n). Edit and Read names read all 200 at once. Store sends the preset to the unit and has it STORE it, since the unit cannot take a single preset over MIDI; a preset equal to a built-in one is stored as a reference to it, an empty one leaves the slot empty. Play recalls the preset.')
-      : () => `Edit reads one preset; Read names reads all 200 at once. Store writes the preset without changing what the unit is playing; an empty preset from ${N_FACTORY + 1} on is stored as empty. Presets 1-${N_FACTORY} are the factory presets until overwritten (storing over MIDI ignores the 1..${N_FACTORY} lock). Play recalls the preset.`,
+      : () => `Edit reads one preset; Read names reads all 200 at once. Store writes the preset without changing what the unit is playing; an empty preset from ${N_FACTORY + 1} on empties the slot the way the panel deletes one (the unit then plays the empty preset). Presets 1-${N_FACTORY} are the factory presets until overwritten (storing over MIDI ignores the 1..${N_FACTORY} lock). Play recalls the preset.`,
     writable: (bank) => !bank,
     name: nameOf,
     names: SE ? (bank) => (bank ? BANKS[bank - 1].titles.map((_, i) => romName(bank - 1, i)) : null) : undefined,
@@ -1013,7 +1039,7 @@ export function makeAlpha(FW, M) {
   if (!SE) delete slots.names;
 
   const def = {
-    coverage: `Edits the ${WHO}'s presets (all ${CONFIGS.length - BROKEN.length} configurations, each value shown as the edit display shows it; MIX, EQUALIZER, A.E.S., the X-15 FX ON/OFF states, the title and the eight PERFORMANCE MIDI assignments), ${SE ? `shows the four built-in preset banks (${BANKS.map((b) => `${b.name} ${b.presets.length}`).join(', ')}) and the slots that point to them` : `shows the ${N_FACTORY} factory presets`}, and edits the UTILITY and MIDI settings, the FX ON/OFF controllers and the MIDI program table. Every change is sent as you make it; ${SE ? 'all presets can be read and written at once, stored and recalled' : 'presets can be read, written, recalled and stored one by one or all at once'}. Not checked on hardware.`,
+    coverage: `Edits the ${WHO}'s presets (all ${CONFIGS.length - BROKEN.length} configurations, each value shown as the edit display shows it; MIX, EQUALIZER, A.E.S., the X-15 FX ON/OFF states, the title and the eight PERFORMANCE MIDI assignments), ${SE ? `shows the four built-in preset banks (${BANKS.map((b) => `${b.name} ${b.presets.length}`).join(', ')}) and the slots that point to them` : `shows the ${N_FACTORY} factory presets`}, and edits the UTILITY and MIDI settings, the FX ON/OFF controllers and the MIDI program table. Every change is sent as you make it; ${SE ? 'all presets can be read and written at once, stored and recalled' : 'presets can be read, written, recalled and stored one by one or all at once'}. Checked against the ${WHO}'s own software running in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x1a], model: 0x11 },
     minGap: 120, // the edit buffer is 202 bytes; the unit applies it from its main loop
     describe,
@@ -1078,6 +1104,13 @@ export function makeAlpha(FW, M) {
             api.setData(SE ? bankEdit(bank, n) : factoryEdit(n));
           } },
         ],
+        // the configurations as their chains of effects (fx-blocks.js: the rule for every effects gallery)
+        galleries: [{
+          key: 'configs', page: 'Configurations', icon: '▦', param: 'config',
+          note: 'The chain of effects each configuration can hold, in signal order. Choosing one keeps the values of the effects it shares with the current one and adds the others.',
+          label: (v) => `${v}: ${CONFIGS[v].map((t) => TYPES[t].abbr.trim()).join(' ')}`,
+          draw: ({ value }) => blockChain(CONFIGS[value].map((t) => TYPES[t].name)),
+        }],
         slots,
       },
       {

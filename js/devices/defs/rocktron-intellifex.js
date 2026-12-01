@@ -14,7 +14,7 @@
 //         chosen there (the message has no preset number)
 //   2Ah   first message of the user data (DUMP USER DATA / LOAD USER DATA): preset 1; then 81 x 2Bh:
 //         presets 2-80, the program map (128 bytes, XRAM 0001) and the globals (6 bytes, 1BE9-1BEE)
-// The unit leaves about 1.8 s between those messages (0633) while the receiver writes its EEPROM (0C9B).
+// The unit leaves about 2 s between those messages (0633; 2.05-2.14 s in the emulator) while the receiver writes its EEPROM (0C9B).
 
 import { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE } from './rocktron-intellifex-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
@@ -180,8 +180,10 @@ function listen(api, { done, first = 90000, gap = 10000, hint }) {
     });
   });
 }
-const PRESET_HINT = 'On the Intellifex: MIDI DUMP/LOAD, PRESET DUMP, choose the preset and start the dump.';
-const USER_HINT = 'On the Intellifex: MIDI DUMP/LOAD, DUMP USER DATA (82 messages, about 2 1/2 minutes).';
+// MIDI DUMP/LOAD is in the menus of the user presets only (368F rows 0-6); STORE (03BB) starts a dump, the preset knob
+// chooses the preset on PRESET DUMP / PRESET LOAD (1-80, 0C41)
+const PRESET_HINT = 'On the Intellifex: recall a user preset, then MIDI DUMP/LOAD > PRESET DUMP, choose the preset with the preset knob and press STORE.';
+const USER_HINT = 'On the Intellifex: recall a user preset, then MIDI DUMP/LOAD > DUMP USER DATA and press STORE (82 messages, about 3 minutes).';
 async function receivePreset(api) {
   const got = await listen(api, { done: (g) => op(g.at(-1)) === OP.preset, hint: PRESET_HINT });
   const u = unpack(got.at(-1));
@@ -454,15 +456,15 @@ function fromCommon(c, base) {
 const pad3 = (n) => String(n).padStart(3, ' ');
 let rxIndex = -1;
 export default {
-  coverage: 'Edits the Intellifex\'s presets (all six configurations, each page with its display label and value texts; the title; the eight controller assignments), shows the 80 factory presets, and edits the globals and the program map. The unit cannot be asked for its data: start each dump on the unit (MIDI DUMP/LOAD); the editor listens for PRESET DUMP and DUMP USER DATA and sends what PRESET LOAD and LOAD USER DATA take. Not checked on hardware.',
+  coverage: 'Edits the Intellifex\'s presets (all six configurations, each page with its display label and value texts; the title; the eight controller assignments), shows the 80 factory presets, and edits the globals and the program map. The unit cannot be asked for its data: start each dump on the unit (MIDI DUMP/LOAD); the editor listens for PRESET DUMP and DUMP USER DATA and sends what PRESET LOAD and LOAD USER DATA take. Checked against the Intellifex\'s own software running in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x29], model: 0x02 },
   minGap: 2000, // the unit's own pace between dump messages (0633) while it writes the EEPROM
   describe,
   recognise: isIntellifex,
   isOwn: isIntellifex,
   isRequest: () => false, // the Intellifex answers no request
-  // complete dump: started on the unit; 82 messages about 1.8 s apart (0633)
-  panelDump: { text: 'MIDI DUMP/LOAD > DUMP USER DATA (82 messages, about 2 1/2 min)', quiet: 4000, expect: USER_COUNT + 2 },
+  // complete dump: started on the unit; 82 messages about 2 s apart (0633)
+  panelDump: { text: 'recall a user preset, then MIDI DUMP/LOAD > DUMP USER DATA, STORE (82 messages, about 3 min)', quiet: 4000, expect: USER_COUNT + 2 },
   simulate,
   libraryItems,
   objects: [
@@ -479,13 +481,13 @@ export default {
       toCommon,
       fromCommon,
       cols: 4,
-      note: 'The Intellifex takes no edits over MIDI: change the preset here, then put the unit on MIDI DUMP/LOAD > PRESET LOAD with the preset number to write and press Send. A preset the unit sends with PRESET DUMP shows up here by itself.',
+      note: 'The Intellifex takes no edits over MIDI: change the preset here, then on the unit recall a user preset, go to MIDI DUMP/LOAD > PRESET LOAD, choose the number with the preset knob and press Send. The unit stores the preset and plays it. A preset the unit sends with PRESET DUMP shows up here by itself.',
       sendAll: { label: 'Send to PRESET LOAD', title: 'Send the preset; the unit stores it into the preset chosen on its PRESET LOAD page', build: (data) => presetMessage(data) },
       toSyx: (data) => presetMessage(data),
       fromSyx: (msgs) => { const m = msgs.find((r) => isIntellifex(r) && unpack(r).data.length === P_SIZE); return m ? unpack(m).data : null; },
       actions: [
         { label: 'Rename', run: async (api) => {
-          const r = await api.form('Preset title', [{ key: 'name', label: 'Title (13 characters: A-Z, 0-9, space and punctuation up to [)', value: titleOf(api.data), maxlength: TITLE_LEN }]);
+          const r = await api.form('Preset title', [{ key: 'name', label: 'Title (13 characters: A-Z, 0-9, space and punctuation up to [; the unit shows . ; [ as blanks)', value: titleOf(api.data), maxlength: TITLE_LEN }]);
           if (!r) return;
           const d = Uint8Array.from(api.data);
           setName(d, r.name);
@@ -496,7 +498,7 @@ export default {
         label: 'Presets', banks: [[0, 'User 1-80'], [1, 'Factory 81-160']], count: USER_COUNT,
         slotLabel: (bank, i) => pad3(bank ? 81 + i : 1 + i),
         note: (bank) => (bank ? 'Factory presets are built into the unit; Edit loads one the way FACTORY RESTORE copies it into a user preset. '
-          : 'Read waits for PRESET DUMP of that preset; Read names waits for DUMP USER DATA. Write sends the preset to PRESET LOAD: choose its number on the unit first. ')
+          : 'Read waits for PRESET DUMP of that preset; Read names waits for DUMP USER DATA. Write sends the preset to PRESET LOAD: choose its number on the unit first (MIDI DUMP/LOAD is in the menus of user presets only). ')
           + 'Play sends a program change (program = preset - 1, as with PROG MAPPING OFF; 129-160 need the map).',
         names: (bank) => (bank === 1 ? ROM_NAMES.map((s) => s.trim()) : null),
         writable: (bank) => bank === 0,
@@ -535,8 +537,8 @@ export default {
       layout: [{ group: UTIL.blocks.channel }, { group: 'Memory' }, { group: UTIL.blocks.footswitch }, { group: UTIL.blocks.mapping, wide: true }],
       note: 'Everything DUMP USER DATA sends: the globals, the program map and the 80 user presets (edit those on the Preset page). The unit only takes all of it at once, on LOAD USER DATA: send what was read from it, changed, or the factory contents.',
       actions: [
-        { label: 'Send to LOAD USER DATA', title: 'Send all 82 messages (about 2 1/2 minutes); this replaces all 80 user presets', run: async (api) => {
-          const ok = await api.confirm('Send user data', 'Put the Intellifex on MIDI DUMP/LOAD > LOAD USER DATA first. This replaces its globals, program map and all 80 user presets with what this page holds.', 'Send');
+        { label: 'Send to LOAD USER DATA', title: 'Send all 82 messages (about 3 minutes); this replaces all 80 user presets', run: async (api) => {
+          const ok = await api.confirm('Send user data', 'Put the Intellifex on MIDI DUMP/LOAD > LOAD USER DATA first (recall a user preset to get that menu). This replaces its globals, program map and all 80 user presets with what this page holds; then it plays its PWR ON PR preset.', 'Send');
           if (ok) api.send(userDataMessages(api.data));
         } },
         { label: 'Factory contents (code 249)', title: 'What FACTORY RESTORE with ENTER CODE 249 leaves: program map 1:1 and OFF, OMNI, the factory presets in 1-80', run: (api) => api.setData(restoredUserData(249)) },
@@ -547,8 +549,8 @@ export default {
     },
   ],
   midiNotes: [
-    'Dumps are started on the unit: MIDI DUMP/LOAD > PRESET DUMP (one preset) or DUMP USER DATA (everything, 82 messages about 1.8 s apart). The Branch Library\'s "Record a dump" and complete dump record them.',
-    'The unit takes SysEx only while MIDI DUMP/LOAD shows PRESET LOAD (one preset, stored into the number chosen there) or LOAD USER DATA (the whole 82-message sequence, which must start with the 2Ah message).',
+    'Dumps are started on the unit: MIDI DUMP/LOAD > PRESET DUMP (one preset, chosen with the preset knob) or DUMP USER DATA (everything, 82 messages about 2 s apart), then STORE. MIDI DUMP/LOAD is in the menus of the user presets only: recall one first. The Branch Library\'s "Record a dump" and complete dump record them.',
+    'The unit takes SysEx only while MIDI DUMP/LOAD shows PRESET LOAD (one preset, stored into the number chosen there with the preset knob; the unit then plays it) or LOAD USER DATA (the whole 82-message sequence, which must start with the 2Ah message; the unit then plays its PWR ON PR preset).',
     'Program change: preset = program + 1 with PROG MAPPING OFF; ON looks it up in the program map (presets 1-160 or OFF). MIDI CHANNL OMNI takes every channel, OFF none.',
     'Controllers: each preset has eight assignments (NUMB = controller 0-120, PARA = parameter, ULIM / LLIM = range); controller changes are taken while the current preset is a user preset (1AF1: below 81).',
   ],

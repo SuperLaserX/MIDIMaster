@@ -5,13 +5,50 @@ import { icon } from '../core/ui/icons.js';
 import { DEVICES, MIDI_LABEL } from '../devices/registry.js';
 import { isFullEditor } from '../devices/levels.js';
 import { FAMILIES, deviceFamily } from '../devices/families.js';
+import { RESEARCHED, LEFT_OUT } from '../devices/researched.js';
 import { recentDevices, connectedDevices } from '../core/settings.js';
 
 // how the port scan found a device (js/devices/identify.js)
 const HOW = {
   identity: ['Identity reply', 'live'], request: ['Answered a request', 'live'], port: ['Port name', 'ram'],
-  maker: ['Identity reply: maker only', 'warn'], name: ['Port name only', 'warn'], 'identity-unknown': ['Identity reply, no editor', 'warn'],
+  'maker-name': ['Maker replied, model from the port name', 'warn'], name: ['Port name only', 'warn'], 'identity-unknown': ['Unknown model', 'warn'],
+  maker: ['Identity reply: maker only', 'warn'], // scans saved before 2026-11-30
 };
+
+/**
+ * Front page counts, always current (the registry, and js/devices/researched.js from the researched device list).
+ * editors: app devices with an editor. planned: every other device MIDIMaster means to support: the researched MIDI
+ * devices without an editor (those whose firmware is still wanted too) and the app's MIDI devices without an editor
+ * that no researched device stands for; never the devices kept out of the list (no MIDI, only controllers, audio and
+ * MIDI interfaces, mixers, sequencers, recorders, music computers) nor the catalog's unidentified firmware entries. wanted: planned devices whose firmware is still
+ * wanted. midi / total: the app catalog (devices with MIDI, all).
+ */
+export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
+  const hasEditor = (d) => !!d && !!(d.hasModule || d.hasDef);
+  const byId = new Map(list.map((d) => [d.id, d]));
+  const covered = new Set(researched.flatMap((r) => r[4] || []));
+  const skip = new Set(leftOut);
+  // a researched row: [id, maker, model, firmware in the collection (1/0), app catalog ids]
+  const fromList = researched.filter((r) => !(r[4] || []).some((id) => hasEditor(byId.get(id))));
+  const fromApp = list.filter((d) => d.openable && !hasEditor(d) && !covered.has(d.id) && !skip.has(d.id)
+    && d.maker !== 'Unknown' && !/unidentified/i.test(d.model));
+  return {
+    editors: list.filter(hasEditor).length,
+    planned: fromList.length + fromApp.length,
+    wanted: fromList.filter((r) => !r[3]).length,
+    researched: researched.length,
+    midi: list.filter((d) => d.openable).length,
+    total: list.length,
+  };
+}
+
+/** "x devices with an editor. y devices planned." */
+export const countsText = (c = deviceCounts()) => `${c.editors} devices with an editor. ${c.planned} devices planned.`;
+
+/** The counts' tooltip: what "planned" covers. */
+export const countsTitle = (c = deviceCounts()) => `Planned: every other MIDI device researched for MIDIMaster, `
+  + `including ${c.wanted} whose firmware is still wanted (${c.editors + c.planned} devices in all). `
+  + 'Those in the device list open in the generic MIDI tools until their editor is built.';
 
 const TYPE_NAMES = {
   syn: 'Synthesizer', smp: 'Sampler', drm: 'Drum machine', fx: 'Effects', seq: 'Sequencer', ctl: 'Controller',
@@ -26,15 +63,19 @@ export function homeView(root, shell) {
   const st = { q: saved.q || '', maker: saved.maker || '', type: saved.type || '', status: saved.status || 'midi' };
   const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify(st)); } catch { /* ignore */ } };
 
-  const makers = [...new Set(DEVICES.map((d) => d.maker))].sort((a, b) => a.localeCompare(b));
-  const types = [...new Set(DEVICES.map((d) => d.type))].sort();
+  // devices without MIDI are left out everywhere unless Settings lists them ("List devices without MIDI")
+  const nonMidi = !!shell.settings.get('showNonMidi');
+  const universe = nonMidi ? DEVICES : DEVICES.filter((d) => d.openable);
+  if (!nonMidi && st.status === 'all') st.status = 'midi';
+  const makers = [...new Set(universe.map((d) => d.maker))].sort((a, b) => a.localeCompare(b));
+  const types = [...new Set(universe.map((d) => d.type))].sort();
   const q = h('input', { type: 'search', placeholder: 'Search devices (name, maker, CPU...)', 'aria-label': 'Search devices', value: st.q, oninput: () => { st.q = q.value; save(); render(); } });
   const makerSel = h('select', { onchange: () => { st.maker = makerSel.value; save(); render(); } },
     h('option', { value: '' }, 'All makers'), ...makers.map((m) => h('option', { value: m, selected: m === st.maker }, m)));
   const typeSel = h('select', { onchange: () => { st.type = typeSel.value; save(); render(); } },
     h('option', { value: '' }, 'All types'), ...types.map((t) => h('option', { value: t, selected: t === st.type }, TYPE_NAMES[t] || t)));
   const statusSel = h('select', { onchange: () => { st.status = statusSel.value; save(); render(); } },
-    [['midi', 'Devices with MIDI'], ['editors', 'Full editors only'], ['all', 'Everything in the collection']].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
+    [['midi', 'All devices'], ['editors', 'Devices with an editor'], ...(nonMidi ? [['all', 'Also devices without MIDI']] : [])].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
   const count = h('span.small.muted');
   const grid = h('div.dev-sections');
 
@@ -81,8 +122,8 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
 
   function render() {
     const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const showAll = st.status === 'all' || shell.settings.get('showNonMidi');
-    const list = DEVICES.filter((d) => {
+    const showAll = nonMidi && st.status === 'all';
+    const list = universe.filter((d) => {
       if (st.status === 'editors' && !available(d)) return false;
       if (!showAll && !d.openable) return false;
       if (st.maker && d.maker !== st.maker) return false;
@@ -90,7 +131,7 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
       const hay = `${d.maker} ${d.model} ${d.id} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-    count.textContent = `${list.length} of ${DEVICES.length} devices`;
+    count.textContent = `${list.length} of ${universe.length} devices`;
     // Available editors first, then everything else greyed out below them.
     const ready = list.filter(available);
     const rest = list.filter((d) => !available(d));
@@ -131,13 +172,14 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
     const [how, cls] = HOW[d.how] || [d.how, ''];
     const ports = `${d.output}${d.input && d.input !== d.output ? ` / ${d.input}` : ''}`;
     const alts = (d.alternatives || []).map((id) => DEVICES.find((x) => x.id === id)).filter(Boolean);
+    const noEditor = e && !(e.hasDef || e.hasModule);
     return h('div.dev-card' + (e ? '' : '.off'), { title: `${d.detail || ''}
 Out: ${d.output}
-In: ${d.input || '(none found)'}`, onclick: () => { if (e) shell.openConnected(d); } },
+In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic MIDI tools.' : ''}`, onclick: () => { if (e) shell.openConnected(d); } },
       e ? h('div.dev-maker', e.maker) : null,
       h('div.dev-model', e ? e.model : d.title),
       h('div.dev-ports', ports),
-      h('div.row.dev-badges', badge(how, cls)),
+      h('div.row.dev-badges', badge(how, cls), noEditor ? badge('No editor yet') : null),
       alts.length ? h('select.small', { onclick: (ev) => ev.stopPropagation(), onchange: (ev) => { if (ev.target.value) shell.openConnected(d, ev.target.value); } },
         h('option', { value: '' }, `Or another model (${alts.length})...`), ...alts.map((x) => h('option', { value: x.id }, x.title))) : null);
   }
@@ -162,19 +204,15 @@ In: ${d.input || '(none found)'}`, onclick: () => { if (e) shell.openConnected(d
     try { await shell.scanConnected((t) => { scan.progress.textContent = t; }); } catch (err) { shell.error(err, 'Scan MIDI ports'); } finally { scan.running = false; renderConnected(); }
   }
 
-  const stats = {
-    total: DEVICES.length,
-    midi: DEVICES.filter((d) => d.openable).length,
-    editors: DEVICES.filter((d) => d.hasModule || d.hasDef).length,
-  };
+  const stats = deviceCounts();
 
-  const stat = (n, label) => h('div.stat', h('b', String(n)), h('span', label));
+  const stat = (n, label, title) => h('div.stat', { title }, h('b', String(n)), h('span', label));
   root.append(h('div.home',
     h('header.hero',
       h('div',
         h('h1', 'Devices'),
-        h('div.sub', `${stats.editors} device editors. Every other MIDI device (${stats.midi} in all) opens in the generic MIDI tools.`)),
-      h('div.hero-stats', stat(stats.editors, 'Editors'), stat(stats.midi, 'MIDI devices'), stat(stats.total, 'In the collection'))),
+        h('div.sub', { title: countsTitle(stats) }, countsText(stats))),
+      h('div.hero-stats', stat(stats.editors, 'With an editor'), stat(stats.planned, 'Planned', countsTitle(stats)), nonMidi ? stat(stats.total - stats.midi, 'Without MIDI') : null)),
     h('div.home-top', recentBox, connBox),
     h('div.row.dev-filters', h('div.search', icon('magnifying-glass'), q), makerSel, typeSel, statusSel, count),
     grid));

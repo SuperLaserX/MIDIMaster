@@ -19,7 +19,19 @@
 //   01 hb lo                 program request: jumps to RAM 0042h (JSR $42): not used
 //   40 a b c d               a DSP register write (raw): not used
 // Program change: the program map turns MIDI program 1-128 into program 1-256 (1:1 after the first power-up).
+// A whole 41h makes the unit restart (about 4.4 s at its 1 MHz E clock; bytes before its serial port is on again, about
+// 2.5 s, are lost): def.gapAfter waits for it. On OMNI or NONE the unit answers no request (its sender leaves them out).
+//
+// The DSP-256 (v1.04 and v1.05, opt.ringBug) queues the bytes it receives in a ring of 101 slots (0725h-0789h: its wrap
+// test lets the index reach 100), and slot 100 is 0789h, the first byte of its 42h buffer: the program number. When the
+// ring index passes slot 100 while a 42h message comes in (after the number, before the last pair: 76 of every 101
+// positions), the number becomes a byte of that message and the program goes into another user program. The editor
+// cannot know where the ring index is, so for the DSP-256 it writes programs as a 41h message cut after that program
+// (the titles, then programs 1 to n, written as they come in, no restart), built from the memory read last. The
+// DSP-256XL's ring has 100 slots and no overlap: it gets 42h messages. Found by running the firmware in an emulator
+// (tools/digitech/emu).
 
+import { blockChain } from './fx-blocks.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 
@@ -44,10 +56,20 @@ export function makeDsp256(FW, opt) {
   const requestAll = (ch = 0) => [...hdr(ch), 0x00, 0xf7];
   const programMessage = (n, d, ch = 0) => [...hdr(ch), 0x42, ...pairs([n & 0x7f, ...Array.from({ length: SIZE }, (_, i) => d[i] ?? 0)]), 0xf7];
   const allMessage = (dump, ch = 0) => [...hdr(ch), 0x41, ...pairs(Array.from({ length: DUMP_SIZE }, (_, i) => dump[i] ?? 0)), 0xf7];
+  /** A 41h message cut after the first upTo bytes of the memory: written as it comes in, without the restart. */
+  const cutMessage = (dump, upTo, ch = 0) => [...hdr(ch), 0x41, ...pairs(Array.from({ length: upTo }, (_, i) => dump[i] ?? 0)), 0xf7];
   const programChange = (n, ch = 0) => [0xc0 | (ch & 15), n & 0x7f];
 
   function parse(raw) {
-    if (!isDsp256(raw) || raw.at(-1) !== 0xf7) return null;
+    if (!isDsp256(raw)) return null;
+    // the editor's own write: a cut 41h and a program change in one message (so that queued edits replace each other)
+    if (raw.at(-1) !== 0xf7) {
+      const end = Array.prototype.indexOf.call(raw, 0xf7);
+      const tail = end > 0 ? Array.from(raw).slice(end + 1) : [];
+      if (tail.length !== 2 || (tail[0] & 0xf0) !== 0xc0) return null;
+      const m = parse(raw.slice(0, end + 1));
+      return m ? { ...m, load: tail[1] } : null;
+    }
     const a = Array.from(raw);
     const ch = a[4] & 15;
     const body = a.slice(7, -1);
@@ -55,7 +77,8 @@ export function makeDsp256(FW, opt) {
       case 0x00: return { kind: 'request', ch };
       case 0x01: return { kind: 'programRequest', ch, n: body.length >= 2 ? ((body[0] & 1) << 7) | body[1] : null };
       case 0x40: return { kind: 'dsp', ch, bytes: body };
-      case 0x41: return body.length === 2 * DUMP_SIZE ? { kind: 'all', ch, data: unpairs(body) } : null;
+      case 0x41: return body.length === 2 * DUMP_SIZE ? { kind: 'all', ch, data: unpairs(body) }
+        : body.length && body.length < 2 * DUMP_SIZE && !(body.length & 1) ? { kind: 'cut', ch, data: unpairs(body) } : null;
       case 0x42: {
         if (body.length !== 2 * (1 + SIZE)) return null;
         const d = unpairs(body);
@@ -106,9 +129,12 @@ export function makeDsp256(FW, opt) {
   const tableOf = (pg, d) => (pg.by != null && d ? pg.ts[d[pg.by]] ?? pg.t : pg.t);
   const textOf = (c, p, v, d = null) => { const pg = pageOf(c, p); return pg && v <= pg.max ? TABLES[tableOf(pg, d)][v] : null; };
 
-  // what the editor knows of the unit: the user program edits go to, the last memory read
-  const unit = { target: 0, dump: null };
+  // what the editor knows of the unit: the user program edits go to, the last memory read (kept up to date with the
+  // editor's own writes)
+  const unit = { target: 0, dump: null, version: opt.versions?.[0]?.[0] ?? null };
   const memorySource = () => unit.dump || FIRST;
+  const RING_BUG = !!opt.ringBug;
+  const NEED_READ = `Read the ${NAME}'s memory first (Get, or Read names): the ${NAME} stores a single program message into the wrong program most of the time, so the editor writes programs with the memory before them, as read.`;
 
   // ------------------------------------------------------------------ program parameters
   const GROUP_WORDS = { Band: 'EQ', Graphic: 'EQ', LPF: 'EQ', Early: 'Reverb', Subsequent: 'Reverb', Subsqnt: 'Reverb', Norm: 'Reverb', Damping: 'Reverb', Envelopment: 'Reverb', 'Pre-Delay': 'Reverb', Accent: 'Gate', Dry: 'Mix' };
@@ -148,8 +174,39 @@ export function makeDsp256(FW, opt) {
   /** The parameter of configuration c whose page label is `label`. */
   const findPage = (c, label) => CONFIGS[c]?.params.find((x) => x.label === label) || null;
 
-  /** What each edit sends: the program into the user program edited, then a program change that loads it. */
-  const writeAndLoad = (d, n, ch = 0) => [programMessage(n, d, ch), programChange(n, ch)];
+  /**
+   * The message that stores program d into user program n (0-127): a 42h message; on the DSP-256 (ring bug) a 41h message
+   * cut after that program, from the memory read last (null when none was read). The editor's copy of the memory
+   * follows.
+   */
+  function storeMessage(n, d, ch = 0) {
+    if (RING_BUG && !unit.dump) return null;
+    if (unit.dump) { const m = Uint8Array.from(unit.dump); programIntoDump(m, n, d); unit.dump = m; }
+    return RING_BUG ? cutMessage(unit.dump, AT.programs + PROG * (n + 1), ch) : programMessage(n, d, ch);
+  }
+  /** What each edit sends: the program into the user program edited, then a program change that loads it (on the
+   *  DSP-256 one message, the cut 41h and the program change, so that a queued edit is replaced by the next one). */
+  const writeAndLoad = (d, n, ch = 0) => {
+    const s = storeMessage(n, d, ch);
+    if (!s) return null;
+    return RING_BUG ? [Uint8Array.from([...s, ...programChange(n, ch)])] : [s, programChange(n, ch)];
+  };
+  /**
+   * The pause the unit needs after a message (def.gapAfter): the time a long message takes at MIDI speed; after a program
+   * change the program load (up to 236 ms, measured for every factory program in the emulator; the main loop takes
+   * nothing from its 100-byte queue meanwhile, which fills in 32 ms, and a full queue stops the unit with "Midi Data
+   * Buffer Overflow" until a key is pressed); after a whole 41h the restart (about 4.4 s, nothing taken for 2.5 s).
+   */
+  const LOAD_MS = 300;
+  const wire = (bytes) => (bytes.length * 10000) / 31250;
+  function gapAfter(bytes) {
+    if ((bytes[0] & 0xf0) === 0xc0) return LOAD_MS;
+    const m = parse(bytes);
+    if (m?.kind === 'all') return wire(bytes) + 5000;
+    if (m?.kind === 'cut') return wire(bytes) + (m.load !== undefined ? LOAD_MS : 0);
+    if (m?.load !== undefined) return wire(bytes) + LOAD_MS;
+    return 0;
+  }
 
   // ------------------------------------------------------------------ settings (the 41h dump)
   const U = UTILITY;
@@ -158,8 +215,12 @@ export function makeDsp256(FW, opt) {
   const linkByte = new Map(U.links.map(([off, name]) => [off, name]));
   const LINK_OPTIONS = tx(U.linkTexts).map(([v, t]) => [v, `CC ${t}`.replace('CC ChP', 'ChP (channel pressure)')]);
   const FUNCTION_OPTIONS = U.functions.map((t, v) => [v, t]);
+  // opt.versions: [[version, function names or null for the tables' own], ...] when a firmware version has another foot
+  // switch function list (the DSP-256 v1.04 has no Repeat Hold); the Settings page's Firmware choice picks it
+  const VERSIONS = opt.versions || null;
+  const functionOptions = () => { const v = VERSIONS?.find(([x]) => x === unit.version)?.[1]; return v ? v.map((t, i) => [i, t]) : FUNCTION_OPTIONS; };
   const settingsParams = [
-    { key: 'channel', section: 'midi', group: 'MIDI', label: U.channel.label, offset: AT.channel, options: tx(U.channel.texts), help: 'Utility page MIDI Channel: NONE takes no channel message or SysEx, OMNI takes every channel' },
+    { key: 'channel', section: 'midi', group: 'MIDI', label: U.channel.label, offset: AT.channel, options: tx(U.channel.texts), help: 'Utility page MIDI Channel: NONE takes no channel message or SysEx, OMNI takes every channel; on NONE and OMNI the unit answers no request (Get needs a channel)' },
     { key: 'transmit', section: 'midi', group: 'MIDI', label: 'Transmit Program Change', offset: AT.transmit, options: tx(U.transmit.texts), help: 'Utility page Transmit ProgramChange?' },
     { key: 'contrast', section: 'midi', group: 'Unit', label: U.contrast.label, offset: AT.contrast, options: tx(U.contrast.texts), help: 'Utility page LCD Contrast' },
     { key: 'current', section: 'midi', group: 'Unit', label: 'Program loaded', offset: AT.current, options: PROGRAM_OPTIONS, readOnly: true, help: 'The program the unit had loaded when it sent its memory' },
@@ -181,6 +242,7 @@ export function makeDsp256(FW, opt) {
       help: 'Hand Controller (the keys do what their legends say) or Foot Controller (each switch does the function below)' },
     ...Array.from({ length: 15 }, (_, k) => ({
       key: `fn${k + 1}`, section: 'foot', group: 'Foot switch functions', label: `Switch ${k + 1}`, offset: AT.functions + k + 1, options: FUNCTION_OPTIONS,
+      ...(VERSIONS ? { dynamic: (d) => ({ options: withValue(functionOptions(), d[AT.functions + k + 1]) }) } : {}),
       help: `The function of foot controller switch code ${k + 1} (the switch you press on the controller page; its number is not shown)`,
     })),
     ...Array.from({ length: 15 }, (_, k) => ({
@@ -210,6 +272,8 @@ export function makeDsp256(FW, opt) {
       get current() { return loaded(); },
       handle(d) {
         const ch = st.dump[AT.channel];
+        const m0 = d[0] === 0xf0 ? parse(d) : null;
+        if (m0?.load !== undefined) { const end = Array.prototype.indexOf.call(d, 0xf7) + 1; this.handle(d.slice(0, end)); return this.handle(d.slice(end)); }
         if ((d[0] & 0xf0) === 0xc0) {
           if (ch === 17 || (d[0] & 15) === ch - 1) st.dump[AT.current] = st.dump[AT.map + (d[1] & 0x7f)];
           return [];
@@ -220,6 +284,7 @@ export function makeDsp256(FW, opt) {
         switch (m.kind) {
           case 'request': return [Uint8Array.from(allMessage(st.dump, m.ch))];
           case 'all': st.dump.set(m.data); return [];
+          case 'cut': st.dump.set(m.data); return [];
           case 'program': if (m.n < 128) { programIntoDump(st.dump, m.n, m.data); st.stored++; } return [];
           default: return [];
         }
@@ -232,8 +297,10 @@ export function makeDsp256(FW, opt) {
   function describe(raw) {
     const m = parse(raw);
     if (!m) return isDsp256(raw) ? NAME + ' message' : null;
+    if (m.load !== undefined) return `${NAME} memory write up to program ${(m.data.length - AT.programs) / PROG}, then program change ${m.load + 1}`;
     switch (m.kind) {
       case 'request': return NAME + ' request: all memory';
+      case 'cut': return m.data.length > AT.programs ? `${NAME} memory write: titles and programs 1-${Math.floor((m.data.length - AT.programs) / PROG)} (a 41h message cut short)` : `${NAME} memory write: ${m.data.length} bytes (a 41h message cut short)`;
       case 'programRequest': return `${NAME} program request ${m.n == null ? '' : m.n + 1} (jumps to RAM in v1.05: not used)`;
       case 'dsp': return NAME + ' DSP register write';
       case 'all': return NAME + ' all memory (128 programs, configuration memories, settings)';
@@ -352,25 +419,9 @@ export function makeDsp256(FW, opt) {
   }
 
   // ------------------------------------------------------------------ gallery
-  const SVG = 'http://www.w3.org/2000/svg';
   const blocksOf = (v) => { const n = CONFIGS[v]?.name || ''; return n.includes('+') ? n.split('+') : [n]; };
-  function drawBlocks({ value }) {
-    const bl = blocksOf(value);
-    const w = 64;
-    const gap = 10;
-    const W = Math.max(1, bl.length) * (w + gap) + gap;
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${W} 40`);
-    svg.setAttribute('width', String(Math.min(260, W)));
-    const el = (tag, attrs, text) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text) e.textContent = text; svg.append(e); return e; };
-    bl.forEach((b, i) => {
-      const x = gap + i * (w + gap);
-      el('rect', { x, y: 8, width: w, height: 24, rx: 3, fill: 'none', stroke: 'currentColor' });
-      el('text', { x: x + w / 2, y: 24, 'text-anchor': 'middle', 'font-size': b.length > 10 ? 7 : 8, fill: 'currentColor' }, b);
-      if (i) el('line', { x1: x - gap, y1: 20, x2: x, y2: 20, stroke: 'currentColor' });
-    });
-    return svg;
-  }
+  // the chain of blocks wrapped two to a row (fx-blocks.js blockChain: the text keeps one size in every tile)
+  const drawBlocks = ({ value }) => blockChain(blocksOf(value));
 
   // ------------------------------------------------------------------ definition
   const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
@@ -383,11 +434,23 @@ export function makeDsp256(FW, opt) {
     return d;
   }
   const sendParam = (_p, _v, d, ctx) => writeAndLoad(d, unit.target, chOf(ctx));
+  const ALL_LABEL = 'All memory (programs, configuration memories, settings)';
   const def = {
-    coverage: `Edits the ${NAME}'s programs (all 27 configurations with every edit page and the value texts its display shows; the title), its 128 user programs, its configuration memories and its utility settings (MIDI channel, program map, the Linked to CC controller of each of the 90 named parameters, transmit program change, LCD contrast, the foot controller switch functions and patches), and shows the 128 factory presets. Reads and writes the unit\'s whole memory, writes single programs and loads them with a program change. Not checked on hardware.`,
+    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations with every edit page and the value texts its display shows; the title), its 128 user programs, its configuration memories and its utility settings (MIDI channel, program map, the Linked to CC controller of each named parameter, transmit program change, LCD contrast, the foot controller switch functions and patches), and shows the 128 factory presets. Reads and writes the unit\'s whole memory, writes single programs ${RING_BUG ? '(as the memory up to that program: its single-program message is unsafe) ' : ''}and loads them with a program change. Validated in an emulator of its OS, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x00, 0x10], model: LAYOUT.model },
     minGap: 20,
+    gapAfter,
     describe,
+    requests: [{ label: ALL_LABEL, bytes: (ctx) => requestAll(chOf(ctx)), timeout: 8000 }],
+    fullDump: [{ request: ALL_LABEL, timeout: 8000, quiet: 3000, expect: 1 }],
+    // a program message from a file or the library: on the DSP-256 written as the memory up to it (the read copy)
+    rewriteOnSend: (bytes, ctx) => {
+      const m = parse(bytes);
+      if (m?.kind === 'all') { unit.dump = Uint8Array.from(m.data); return null; }
+      if (!RING_BUG || m?.kind !== 'program' || m.n > 127 || !unit.dump) return null;
+      return [storeMessage(m.n, m.data, chOf(ctx))];
+    },
+    skipOnSend: (bytes) => (RING_BUG && parse(bytes)?.kind === 'program' && !unit.dump ? `program message(s): read the ${NAME}'s memory first (it stores single program messages into the wrong program most of the time)` : null),
     recognise: (raw) => isDsp256(raw),
     isOwn: isDsp256,
     isRequest,
@@ -398,7 +461,13 @@ export function makeDsp256(FW, opt) {
         key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: SIZE,
         init: () => factory(0),
         fetch: async (api) => (unit.target < 128 ? programFromDump(await fetchAll(api), unit.target) : factory(unit.target - 128)),
-        receive: (raw) => { const m = parse(raw); return m?.kind === 'program' ? m.data : null; },
+        receive: (raw) => {
+          const m = parse(raw);
+          if (m?.kind !== 'program') return null;
+          if (unit.dump && m.n < 128) programIntoDump(unit.dump, m.n, m.data);
+          return m.data;
+        },
+        warning: () => (RING_BUG && !unit.dump ? NEED_READ : ''),
         params: programParams,
         groupInfo: { 'Bytes (exact)': { table: true, note: 'The 21 parameter bytes as typed numbers (the pages above show the same bytes with the unit\'s texts).' } },
         sendParam,
@@ -414,7 +483,9 @@ export function makeDsp256(FW, opt) {
           options: () => Array.from({ length: 128 }, (_, i) => [i, `${i + 1} ${unit.dump ? titleOf(programFromDump(unit.dump, i)) : ''}`.trim()]),
           value: () => unit.target, set: (v) => { unit.target = Number(v); },
         },
-        note: 'The unit cannot take edits to the program it is playing: each change writes the whole program into the user program chosen above and loads it with a program change, so it is heard. Get reads the whole memory (about 4 s) and takes that program from it.',
+        note: RING_BUG
+          ? 'The unit cannot take edits to the program it is playing: each change writes the memory up to the user program chosen above (titles and programs, from the copy read with Get) and loads it with a program change, so it is heard: about 1.3 s for user program 1, up to 3 s for 128. Get reads the whole memory (about 4 s) and takes that program from it.'
+          : 'The unit cannot take edits to the program it is playing: each change writes the whole program into the user program chosen above and loads it with a program change, so it is heard. Get reads the whole memory (about 4 s) and takes that program from it.',
         toSyx: (data, ctx) => programMessage(unit.target, data, chOf(ctx)),
         fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'program') return m.data; if (m?.kind === 'all') return programFromDump(m.data, unit.target); } return null; },
         sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
@@ -438,9 +509,10 @@ export function makeDsp256(FW, opt) {
           count: () => 128,
           slotLabel: (bank, i) => String(bank ? 129 + i : 1 + i),
           note: (bank) => (bank ? 'Factory presets, built into the unit: Edit loads one from the editor\'s own copy; Play loads it with a program change when the program map points there.'
-            : 'Edit and Read names read the whole memory; Store writes the program (without loading it); Play sends a program change (program map 1:1).'),
+            : `Edit and Read names read the whole memory; Store writes the program (without loading it${RING_BUG ? '; as the memory up to it' : ''}); Play sends a program change (program map 1:1).`),
           names: (bank) => (bank === 1 ? PRESET_NAMES : null),
-          writable: (bank) => bank === 0,
+          // the DSP-256 stores with the memory before the program: only once the memory has been read
+          writable: (bank) => bank === 0 && (!RING_BUG || !!unit.dump),
           name: titleOf,
           recall: (bank, i, ctx) => { if (!bank) unit.target = i; return bank ? [] : [programChange(i, chOf(ctx))]; },
           fetch: async (api, bank, i) => { if (bank === 1) return factory(i); unit.target = i; return programFromDump(unit.dump || await fetchAll(api), i); },
@@ -449,11 +521,21 @@ export function makeDsp256(FW, opt) {
             const d = await fetchAll(api);
             for (let i = 0; i < 128; i++) onName(i, titleOf(programFromDump(d, i)));
           },
-          store: (_bank, i, ctx, data) => [programMessage(i, data, chOf(ctx))],
+          store: (_bank, i, ctx, data) => {
+            const s = storeMessage(i, data, chOf(ctx));
+            if (!s) throw new Error(NEED_READ);
+            return [s];
+          },
         },
       },
       {
         key: 'system', page: 'Settings', icon: '⚙', label: 'Settings', size: DUMP_SIZE, notLive: true,
+        ...(VERSIONS ? {
+          target: {
+            label: 'Firmware', title: `The ${NAME}'s version (its last utility page shows it): the foot switch function lists differ`,
+            options: () => VERSIONS.map(([v]) => [v, `v${v}`]), value: () => unit.version, set: (v) => { unit.version = v; },
+          },
+        } : {}),
         init: () => Uint8Array.from(FIRST),
         fetch: async (api) => fetchAll(api),
         receive: (raw) => { const m = parse(raw); if (m?.kind !== 'all') return null; unit.dump = Uint8Array.from(m.data); return m.data; },
@@ -463,8 +545,8 @@ export function makeDsp256(FW, opt) {
         note: 'The unit\'s whole memory: the utility settings, the configuration memories and, not shown here, the 128 user programs. The unit has no message for the settings alone: Send writes the whole memory back, programs included, as they were read.',
         actions: [
           { label: `Send to the ${NAME}`, title: 'Send the whole memory: settings, configuration memories and the 128 user programs as read', run: async (api) => {
-            const ok = await api.confirm('Send all memory', 'This replaces every user program, the configuration memories and the settings with the copy read last (Get first).', 'Send');
-            if (ok) api.send([allMessage(api.data, chOf(api.ctx))]);
+            const ok = await api.confirm('Send all memory', 'This replaces every user program, the configuration memories and the settings with the copy read last (Get first). The unit restarts (about 5 s).', 'Send');
+            if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
           } },
           { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory presets in the user programs, channel 1, map 1:1)', run: (api) => api.setData(Uint8Array.from(FIRST)) },
         ],
@@ -473,7 +555,9 @@ export function makeDsp256(FW, opt) {
       },
     ],
     midiNotes: [
-      'SysEx F0 00 00 10 <channel - 1> 06 <command> ... F7, taken on the unit MIDI channel (any with OMNI, none with NONE). Data bytes travel as pairs: bit 7, then bits 6-0.',
+      `SysEx F0 00 00 10 <channel - 1> ${LAYOUT.model.toString(16).padStart(2, '0').toUpperCase()} <command> ... F7, taken on the unit MIDI channel (any with OMNI, none with NONE; on OMNI and NONE the unit answers no request). Data bytes travel as pairs: bit 7, then bits 6-0.`,
+      ...(RING_BUG ? ['The DSP-256 stores a single program message (42h) into the wrong program whenever its receive ring wraps inside the message (most of the time): the editor writes programs as a whole-memory message cut after the program instead.'] : []),
+      'A whole-memory message makes the unit restart: it takes nothing for about 2.5 s, and answers after about 4.4 s.',
       'Commands: 00 request (the unit answers 41h), 41h all memory (5718 bytes: 128 titles, 128 programs, 27 configuration memories, settings), 42h one program (number 0-127, 22 program bytes, 16 title characters: stored, not loaded).',
       '01h (program request) jumps to RAM address 0042h in v1.04 and v1.05, and 40h writes a DSP register directly: the editor sends neither.',
       'Program change: the program map (utility pages) turns MIDI program 1-128 into program 1-256; taken while the unit shows a program (not in the utility or title pages).',
@@ -481,7 +565,7 @@ export function makeDsp256(FW, opt) {
     ],
   };
 
-  const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, setConfig, blocks };
+  const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, setConfig, blocks, storeMessage, gapAfter };
 
-  return { def, _test, FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, FIRST, isDsp256, pairs, unpairs, requestAll, programMessage, allMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle, PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf, findPage, writeAndLoad, settingsParams, blocksOf };
+  return { def, _test, FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, FIRST, isDsp256, pairs, unpairs, requestAll, programMessage, allMessage, cutMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle, PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf, findPage, writeAndLoad, settingsParams, blocksOf };
 }

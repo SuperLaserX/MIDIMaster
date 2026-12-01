@@ -11,7 +11,8 @@
 //   0A pp <194> / 0C pp <194> arpeggio pattern; 03 08 10 13 requests; 12 14 16 bank/pattern requests
 //   Nova only: 1B <16> / 1C bb nn <16> the performance's vocoder settings, 1D 1 byte
 // Types 01 02 06 07 0B 0C 0F 15 16 write memory and are refused while Memory protect is on (RAM
-// 23496 / 27498 = 78h). The SuperNova accepts types 00-16, the Nova 00-1D.
+// 23496 / 27498 = 78h; SuperNova check 14498, Nova type list 15BD1 with 1C and 1D as well). The SuperNova
+// accepts types 00-16, the Nova 00-1D.
 //
 // Program bytes: the controller map (CC/NRPN -> byte; SuperNova 36AAA, Nova 36D88) is the SuperNova
 // II Rack OS 2.0 table (6525C) word for word, and every CC, NRPN and packed-NRPN setter (SuperNova
@@ -57,7 +58,9 @@ const CHORUS_TYPES = ['Quad chorus', 'Chorus/flanger', 'Phaser']; // menu 'Type'
 
 function programParams(V) {
   const base = SN2.programParams.filter((p) => p.offset < PROG && p.group !== 'Spare bytes' && !PROG_DROP.has(p.label))
-    .map((p) => ({ ...p, label: rename(p.label), ...(p.label === 'Osc page' ? { options: p.options.map(([v, n]) => [v, n === 'Harden' ? 'Soften' : n]) } : {}), ...(p.offset === 239 ? { help: 'The arpeggio speed a program keeps, as on the SuperNova II (on this model CC 9 does not change it; the factory programs carry values)' } : {}) }));
+    .map((p) => ({ ...p, label: rename(p.label), ...(p.label === 'Osc page' ? { options: p.options.map(([v, n]) => [v, n === 'Harden' ? 'Soften' : n]) } : {}), ...(p.offset === 239 ? { help: 'The arpeggio speed a program keeps, as on the SuperNova II (on this model CC 9 does not change it; the factory programs carry values)' } : {}),
+      // the Nova's program fix-up (1689A, for programs with model byte 21 or 23) turns Env 1 (2) into Env 2: its panel selects Env 2 or 3
+      ...(p.label === 'Selected envelope' && V.envSelect === 2 ? { options: p.options.slice(0, 2), help: 'Env 2 or Env 3: the Nova changes Env 1 (value 2) to Env 2 when a program arrives' } : {}) }));
   const voice = 'voice';
   return [
     ...base,
@@ -81,13 +84,18 @@ function performanceParams(V) {
   const keep = (p) => p.offset < PERF && p.group !== 'Spare bytes' && p.section !== 'keyboard' && p.label !== 'Expression pedal (Nova)';
   const SUS = ['Enable', 'Arp latch', 'Arp mute', 'Part mute', 'Enable(I)', 'Arp latch(I)', 'Arp mute(I)', 'Part mute(I)', 'Program + 1', 'Program - 1', 'Pattern + 1', 'Pattern - 1', ...(V.vocoder ? ['Voc freeze'] : []), 'Off'];
   const OUTS = ['1 & 2', '3 & 4', '5 & 6', '7 & 8'].slice(0, V.parts === 6 ? 3 : 4);
-  const banks = V.progBanks;
+  // every bank the unit can hold (the Nova's C-D once Copy banks has been done: a part then plays them; checked in the
+  // emulated OS 4.1, where a received part bank 7 is changed when RAM 27487 is not FFh)
+  const banks = V.midiProgBanks ?? V.progBanks;
+  const LATER = V.midiProgBanks ? { help: `Banks C-D exist on a ${V.name} once Copy banks (Global page) has been done` } : {};
   const out = SN2.performanceParams.filter(keep).map((p) => {
     const q = { ...p, label: rename(p.label) };
     const part = /^part(\d)$/.exec(p.section);
     if (q.label === 'Sustain') q.options = opts(SUS, 77);
+    // the receiver changes a current part beyond the model's parts to part 1 (emulated Nova OS 4.1: 6 and 7 read back 0)
+    if (q.label === 'Current part') q.options = q.options.slice(0, V.parts);
     if (q.label === 'Part outputs') q.options = opts(OUTS, 98);
-    if (q.label === 'Bank' && part) q.options = banks;
+    if (q.label === 'Bank' && part) Object.assign(q, { options: banks, ...LATER });
     if (q.label === 'MIDI channel' && !V.vocoder) q.label = 'Midi channel';
     if (part && Number(part[1]) >= V.parts) Object.assign(q, { readOnly: true, help: `The ${V.name} has ${V.parts} parts; kept so a backup restores exactly` });
     return q;
@@ -108,8 +116,10 @@ function performanceParams(V) {
       P(X + 4, 'Vocoder balance', 'Vocoder', 'common', { min: 0, max: 127 }),
       P(X + 6, 'Sibilance level', 'Vocoder', 'common', { bias: 96, min: 0, max: 15, help: 'Menu values 96-111' }),
       P(X + 7, 'Sibilance type', 'Vocoder', 'common', { options: opts(['Hpass', 'Noise']), help: 'Menu values 16/17' }),
-      RES(X + 5, '1B: 05h', 'Reserved', 'common', 'No Nova menu field, CC or NRPN writes it; 3 or 4 in the factory performances. The transmitter (16EE0) takes the block from the performance at +148h and sends this byte as stored; the receiver fix-up (1761C) limits bytes 1-2 only; no other code addresses the block at a fixed offset'),
-      ...Array.from({ length: 8 }, (_, i) => RES(X + 8 + i, `1B: ${(8 + i).toString(16).toUpperCase().padStart(2, '0')}h`, 'Reserved', 'common', i === 0 ? 'No Nova menu field, CC or NRPN writes it; sent as stored (transmitter 16EE0); 0 in the factory performances' : 'The transmitter clears it before sending (Nova 16F18-16F34): never sent other than 0')),
+      // bytes 5 and 8: OS 4.1 never reads or writes them other than copying the block (tools/novation/h8/nova_vocoder.mjs:
+      // the emulated OS run through MIDI, panel and DSP use; docs/devices/novation-nova.md, "Vocoder bytes 5 and 8")
+      RES(X + 5, '1B: 05h', 'Reserved', 'common', 'Not used: the Nova only stores and sends it (3 or 4 in the factory performances). No menu, controller, panel or sound code reads or writes it (checked in its emulated OS 4.1)'),
+      ...Array.from({ length: 8 }, (_, i) => RES(X + 8 + i, `1B: ${(8 + i).toString(16).toUpperCase().padStart(2, '0')}h`, 'Reserved', 'common', i === 0 ? 'Not used: the Nova only stores and sends it (0 in the factory performances). No menu, controller, panel or sound code reads or writes it (checked in its emulated OS 4.1)' : 'Not used: the Nova clears it before sending (16F18-16F34), so it is always sent as 0')),
     );
   }
   return out;
@@ -121,15 +131,17 @@ const GLOBAL_DROP = new Set(['Aftertouch Tx (Keyboard)', 'Key velocity Tx (Keybo
 function globalParams(V) {
   const G = 'global';
   const within = (p, [lo, hi]) => p.options.filter(([v]) => v >= lo && v <= hi);
-  const mapBanks = [[0, 'Current bank'], ...V.perfBanks, ...V.progBanks];
+  const progBanks = V.midiProgBanks ?? V.progBanks, perfBanks = V.midiPerfBanks ?? V.perfBanks;
+  const mapBanks = [[0, 'Current bank'], ...perfBanks, ...progBanks];
+  const later = (what) => (V.midiProgBanks ? { help: `${what} exist on a ${V.name} once Copy banks (Global page) has been done` } : {});
   const base = SN2.globalParams.filter((p) => !GLOBAL_DROP.has(p.label) && p.group !== 'Reserved').map((p) => {
     const q = { ...p };
     if (q.label === 'Pedal/breath') q.label = 'Breath control';
     if (q.label === 'MIDI clock') q.options = opts(['Int', 'Ext'], 105);
     if (q.label === 'Sysex transmission') Object.assign(q, { options: within(q, V.sysexTx), help: `The dump the MIDI button sends (menu values ${V.sysexTx.join('-')})` });
     if (q.label === 'Sysex reception') Object.assign(q, { options: within(q, V.sysexRx), help: `Menu values ${V.sysexRx.join('-')}` });
-    if (q.label === 'Power-up program bank') Object.assign(q, { options: V.progBanks, get: undefined, set: undefined });
-    if (q.label === 'Power-up performance bank') q.options = V.perfBanks;
+    if (q.label === 'Power-up program bank') Object.assign(q, { options: progBanks, get: undefined, set: undefined, ...later('Banks C-D') });
+    if (q.label === 'Power-up performance bank') Object.assign(q, { options: perfBanks, ...later('Performance bank B') });
     if (/^Map \d+ bank$/.test(q.label)) q.options = mapBanks;
     return q;
   });
@@ -194,6 +206,14 @@ export function buildOS4(V) {
     currentPerformanceRequest: (ctx) => [...hdr(ctx, 0x08), 0xf7],
     globalRequest: (ctx) => [...hdr(ctx, 0x10), 0xf7],
     singleRequest: (ctx, bank, slot) => [...hdr(ctx, 0x13), bank, slot, 0xf7],
+    // bank and dump requests (lengths 9 / 10 in the receiver's table; answered in the emulated OS 4.1, 2026-11-30):
+    // 12 bb one bank (02 or 07 + 1C), 04 every program bank, 09 every performance bank, 0E the 128 user patterns (0C),
+    // 11 all of these and the global (0F + 15)
+    bankRequest: (ctx, bank) => [...hdr(ctx, 0x12), bank, 0xf7],
+    allProgramsRequest: (ctx) => [...hdr(ctx, 0x04), 0xf7],
+    allPerformancesRequest: (ctx) => [...hdr(ctx, 0x09), 0xf7],
+    arpPatternsRequest: (ctx) => [...hdr(ctx, 0x0e), 0xf7],
+    totalRequest: (ctx) => [...hdr(ctx, 0x11), 0xf7],
     program: (ctx, d, part = 9) => [...hdr(ctx, 0x00), part, ...body(d.slice(0, PROG)), 0xf7],
     storeProgram: (ctx, bank, slot, d) => [...hdr(ctx, 0x02), bank, slot, ...body(d.slice(0, PROG)), 0xf7],
     performance: (ctx, d) => [[...hdr(ctx, 0x05), ...body(d.slice(0, PERF)), 0xf7], ...(V.vocoder ? [[...hdr(ctx, 0x1b), ...body(d.slice(PERF, PERF + VOC)), 0xf7]] : [])],
@@ -249,6 +269,7 @@ export function buildOS4(V) {
     msgs.forEach((m, i) => {
       const t = typeOf(m);
       if (t === 0x1c || t === 0x1b || t === 0x15) return; // carried with their 07 / 05 / 0F
+      if (t === 0x0a || t === 0x0c) { items.push({ key: `a${i}`, label: t === 0x0a ? `Pattern edit buffer (${num(m[8])})` : `U${num(m[8])}`, name: '', object: 'pattern', msgs: [m] }); return; }
       const object = { 0x00: 'program', 0x02: 'program', 0x05: 'performance', 0x07: 'performance', 0x0f: 'global' }[t] || null;
       const name = object === 'program' || object === 'performance' ? nameOf(dataOf(m)) : '';
       const label = t === 0x02 ? `${progLetter(m[8])}${num(m[9])}` : t === 0x07 ? `${perfLetter(m[8])}${num(m[9])}` : describe(m) || 'Other message';
@@ -258,9 +279,10 @@ export function buildOS4(V) {
     return items;
   }
   const first = (msgs, types) => msgs.find((x) => types.includes(typeOf(x)));
-  const progSlots = { label: 'Programs', banks: V.progBanks, count: 128, slotLabel: (b, i) => `${progLetter(b)}${num(i)}`, name: nameOf };
-  const perfSlots = { label: 'Performances', banks: V.perfBanks, count: 128, slotLabel: (b, i) => `${perfLetter(b)}${num(i)}`, name: nameOf };
-  const UNVERIFIED = `Built from the ${V.name}'s system software (OS 4.1); not checked on a ${V.name} (none was available).`;
+  // the memory slots: the banks the unit reads, stores and selects over MIDI (the Nova also C-D and performance B)
+  const progSlots = { label: 'Programs', banks: V.midiProgBanks ?? V.progBanks, count: 128, slotLabel: (b, i) => `${progLetter(b)}${num(i)}`, name: nameOf };
+  const perfSlots = { label: 'Performances', banks: V.midiPerfBanks ?? V.perfBanks, count: 128, slotLabel: (b, i) => `${perfLetter(b)}${num(i)}`, name: nameOf };
+  const UNVERIFIED = `Built from the ${V.name}'s system software (OS 4.1) and checked against it in an emulator; not checked on a ${V.name} (none was available).`;
   const partSections = Array.from({ length: 8 }, (_, i) => ({ key: `part${i}`, label: i < V.parts ? `Part ${i + 1}` : `Part ${i + 1} (unused)` }));
 
   // Arpeggio patterns: the SuperNova II's 194-byte format (same receivers and lengths: 0A/0C 204
@@ -268,10 +290,14 @@ export function buildOS4(V) {
   // V/W). 0D asks for the edit buffer (reply 0A), 14 pp for pattern pp of bank U (reply 0C), 0C pp
   // writes it (memory).
   /**
-   * Nova message 1D (handler 1675A): accepted with model byte 21 and data 7F, right after CC 99 = 127
-   * (the CC 99 handler, C8CA, arms it), and only while RAM 27487 is not FFh (it is set to FFh then):
-   * the Nova copies program banks A-B (5-6) into C-D (7-8) and performance bank A into bank B.
+   * Nova message 1D (handler 1675A): accepted with model byte 21 and data 7F, right after CC 99 = 127 (the CC 99 handler,
+   * C8CA, arms it), and only while RAM 27487 is not FFh: the Nova copies program banks A-B (5-6) into C-D (7-8) and
+   * performance bank A into bank B and sets 27487 to FFh. 27487 = FFh is what gives the Nova banks C-D and performance
+   * bank B (1E998: highest program bank 8, else 6; 1E9AA: 2 performance banks, else 1; used by the menus, bank select
+   * and the SysEx handlers); it is kept with the global settings in the flash (loaded at power-on, 80A6).
    */
+  /** Memory protect (RAM 23496 / 27498 = 78h On): packed NRPN 1 = 120 On / 121 Off on the global channel. */
+  msg.memoryProtect = (ctx, on) => [[0xb0 | ch(ctx), 99, 0], [0xb0 | ch(ctx), 98, 1], [0xb0 | ch(ctx), 6, on ? 120 : 121]];
   msg.copyBanks = (ctx) => [[0xb0 | ((ctx?.channel ?? 0) & 15), 99, 127], [...hdr(ctx, 0x1d), 0x7f, 0xf7]];
   const PAT = 1 + SN2.PATTERN_SIZE;
   msg.patternRequest = (ctx) => [...hdr(ctx, 0x0d), 0xf7];
@@ -284,26 +310,33 @@ export function buildOS4(V) {
     return m ? patternOf(m) : fail('arpeggio pattern');
   }
   const SN2PAT = SN2.default.objects.find((o) => o.key === 'pattern');
+  // the pattern number of message 0A: the receiver (Nova 16180) takes it only when it moves between mono (000-063) and
+  // poly (064-127); otherwise the edit buffer keeps its number and only the steps change (emulated OS 4.1, 2026-11-30)
+  const PATNUM_HELP = '000-063 mono, 064-127 poly. The synth takes a new number only when it changes between mono and poly; otherwise it keeps its own number and takes the steps';
   const patternObject = {
     ...SN2PAT,
+    params: SN2PAT.params.map((p) => (p.label === 'Pattern number' ? { ...p, help: PATNUM_HELP } : p)),
     fetch: (api) => fetchPattern(api, msg.patternRequest(api.ctx), 0x0a),
     sendParam: (_p, _v, d, ctx) => msg.pattern(ctx, d),
     note: `Changes go to the pattern edit buffer, which the arpeggiator plays when a program or part uses this user pattern. Store writes it into user bank U (Memory protect Off). ${UNVERIFIED}`,
     sendAll: { label: `Send to ${V.name}`, title: 'Send the pattern into the pattern edit buffer', build: (d, ctx) => msg.pattern(ctx, d) },
     toSyx: (d, ctx) => [msg.pattern(ctx, d)],
     fromSyx: (msgs) => { const m = first(msgs, [0x0a, 0x0c]); return m ? patternOf(m) : null; },
+    // the Mono and Poly presets: the same records and bank / number rule as the SuperNova II (OS 4.1 index
+    // routine 116D4 on the SuperNova, tables 29FB6 / 2FBE6; Nova 2A284 / 2FEB4)
     slots: {
-      label: 'User patterns', banks: [[15, 'User bank U']], count: 128,
-      slotLabel: (_b, i) => `U${num(i)} ${i < 64 ? 'mono' : 'poly'}`, name: () => '',
-      fetch: (api, _b, i) => fetchPattern(api, msg.patternSlotRequest(api.ctx, i), 0x0c),
+      label: 'Patterns', banks: [[15, 'User bank U'], ...SN2.PATTERN_PRESET_BANKS], count: 128,
+      slotLabel: (b, i) => (b === 15 ? `U${num(i)} ${i < 64 ? 'mono' : 'poly'}` : SN2PAT.slots.slotLabel(b, i)), name: () => '',
+      names: SN2PAT.slots.names,
+      fetch: (api, b, i) => (b === 15 ? fetchPattern(api, msg.patternSlotRequest(api.ctx, i), 0x0c) : SN2PAT.slots.fetch(api, b, i)),
       store: (_b, i, ctx, d) => { const x = Uint8Array.from(d); x[0] = i; return msg.storePattern(ctx, i, x); },
-      writable: () => true,
-      note: () => 'Read reads one pattern. Store writes it into bank U (Memory protect Off). Patterns 000-063 are mono, 064-127 poly.',
+      writable: (b) => b === 15,
+      note: (b) => (b === 15 ? 'Read reads one pattern. Store writes it into bank U (Memory protect Off). Patterns 000-063 are mono, 064-127 poly.' : SN2PAT.slots.note(b).replace('the SuperNova', `the ${V.name}`)),
     },
   };
 
   const def = {
-    coverage: `Edits the ${V.name}'s programs, performances and global settings. Programs (oscillators, mixer, LFOs, envelopes, filter, voice, arpeggiator, effects), performances (${V.parts} parts, MIDI channels page${V.vocoder ? ', vocoder' : ''}) and global settings. ${UNVERIFIED}`,
+    coverage: `Edits the ${V.name}'s programs, performances, arpeggio patterns and global settings. Programs (oscillators, mixer, LFOs, envelopes, filter, voice, arpeggiator, effects), performances (${V.parts} parts, MIDI channels page${V.vocoder ? ', vocoder' : ''}), the user patterns and global settings; memories with their names and the complete dump. ${UNVERIFIED}`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: V.model, deviceIdDefault: 0x7f },
     minGap: 40,
     describe,
@@ -321,13 +354,16 @@ export function buildOS4(V) {
         fromSyx: (msgs) => { const m = first(msgs, [0x00, 0x02]); return m ? programOf(m) : null; },
         toCommon: (d) => TR.sn1ProgramToCommon(d, V.id),
         fromCommon: (c, base) => TR.sn1ProgramFromCommon(c, base),
+        // Head Library category in this model's numbering (Organ, User 1-5; the SuperNova II has Brass, User 1-4)
+        category: (d) => TR.sn1ProgramCategory(d),
+        setCategory: (d, id) => TR.sn1ProgramSetCategory(d, id),
         setName,
         slots: {
           ...progSlots,
           recall: (bank, i, ctx) => select(ctx, bank, i),
           fetch: (api, bank, i) => fetchProgram(api, msg.singleRequest(api.ctx, bank, i), 0x02),
           store: (bank, i, ctx, d) => msg.storeProgram(ctx, bank, i, d), writable: () => true,
-          note: () => (V.progBanks.length > 4 ? 'Banks E-H exist only on a SuperNova with 1024 programs. ' : '') + 'Storing needs Memory protect Off.',
+          note: (bank) => (V.progBanks.length > 4 ? 'Banks E-H exist only on a SuperNova with 1024 programs. ' : '') + (V.midiProgBanks && !V.progBanks.some(([b]) => b === bank) ? `Banks C-D are there once Copy banks (Global page) has been done on this ${V.name}; before that it does not answer for them. ` : '') + 'Storing needs Memory protect Off.',
         },
       },
       {
@@ -364,6 +400,7 @@ export function buildOS4(V) {
           recall: (bank, i, ctx) => select(ctx, bank, i),
           fetch: (api, bank, i) => fetchPerformance(api, msg.singleRequest(api.ctx, bank, i), 0x07, 0x1c),
           store: (bank, i, ctx, d) => msg.storePerformance(ctx, bank, i, d), writable: () => true,
+          note: (bank) => (V.midiPerfBanks && !V.perfBanks.some(([b]) => b === bank) ? `Bank B is there once Copy banks (Global page) has been done on this ${V.name}; before that it does not answer for it. ` : '') + 'Storing needs Memory protect Off.',
         },
       },
       patternObject,
@@ -374,19 +411,37 @@ export function buildOS4(V) {
         groupInfo: { 'Program change map': { table: true, wide: true }, Reserved: { note: 'Values this model does not use. Kept so a backup restores exactly.', table: true } },
         note: `Changes here are not sent as you make them, because sending global settings writes them into memory: use Write global settings (Memory protect Off). ${UNVERIFIED}`,
         actions: [
-          { label: 'Write global settings', run: async (api) => { if (await api.confirm('Write global settings', `Replace the ${V.name}'s global settings?`, 'Write', true)) api.send(msg.global(api.ctx, api.data)); } },
-          ...(V.copyBanks ? [{ label: 'Copy banks', title: 'Copies program banks A-B into C-D and performance bank A into B, once', run: async (api) => {
-            if (await api.confirm('Copy banks', 'The Nova copies program banks A-B over its banks C-D and performance bank A over bank B. It does this only once: afterwards it ignores the command. Continue?', 'Copy', true)) api.send(msg.copyBanks(api.ctx));
+          // message 15 byte 2 (breath mode) lands in the breath sensing byte (the receiver bug of the SuperNova II, 1C454; seen
+          // in the emulated Nova OS 4.1 and SuperNova OS 4.1): on the Nova breath sensing and mode are set again by NRPN
+          // afterwards, as on the SuperNova II (its NRPN 1 59-69 / 113 89-91 checked there; not on the SuperNova)
+          { label: 'Write global settings', run: async (api) => { if (await api.confirm('Write global settings', `Replace the ${V.name}'s global settings?`, 'Write', true)) api.send([...msg.global(api.ctx, api.data), ...(V.breathRepair ? SN2.globalRepair(api.ctx, api.data) : [])]); } },
+          // global NRPNs: in performance mode only taken when a part listens on the global channel (emulated Nova OS 4.1; the
+          // emulated SuperNova OS 4.1 did not take them at all, so it has no such buttons)
+          ...(V.breathRepair ? [
+            { label: 'Memory protect off', title: 'Turn memory protect off: allows Store and Write global settings. In performance mode it works only when a part listens on the global channel', run: async (api) => api.send(msg.memoryProtect(api.ctx, false)) },
+            { label: 'Memory protect on', title: 'Turn memory protect on. In performance mode it works only when a part listens on the global channel', run: async (api) => api.send(msg.memoryProtect(api.ctx, true)) },
+          ] : []),
+          ...(V.copyBanks ? [{ label: 'Copy banks', title: 'Adds program banks C-D and performance bank B, filled with copies of A-B and performance bank A (once)', run: async (api) => {
+            if (await api.confirm('Copy banks', 'This adds program banks C-D and performance bank B to a Nova that does not have them yet, filled with copies of program banks A-B and performance bank A. A Nova that has them already ignores it. Continue?', 'Copy', true)) api.send(msg.copyBanks(api.ctx));
           } }] : []),
         ],
         toSyx: (d, ctx) => msg.global(ctx, d),
         fromSyx: (msgs) => { const a = first(msgs, [0x0f]); return a ? globalOf(a, first(msgs, [0x15])) : null; },
       },
     ],
+    // Branch Library "Complete dump": the current performance with its parts' programs, then Total data (every
+    // program and performance bank with the vocoder settings, the 128 user patterns, the global settings)
+    fullDump: ['Current performance', { request: 'Total data', timeout: 15000, seconds: V.totalSeconds }],
     requests: [
       { label: 'Current program', bytes: (ctx) => msg.currentProgramRequest(ctx) },
       { label: 'Current performance', bytes: (ctx) => msg.currentPerformanceRequest(ctx) },
       { label: 'Global data', bytes: (ctx) => msg.globalRequest(ctx) },
+      ...progSlots.banks.map(([b, l]) => ({ label: `${l} (128 programs)`, bytes: (ctx) => msg.bankRequest(ctx, b) })),
+      ...perfSlots.banks.map(([b, l]) => ({ label: `${l} (128 performances)`, bytes: (ctx) => msg.bankRequest(ctx, b) })),
+      { label: 'All programs', bytes: (ctx) => msg.allProgramsRequest(ctx) },
+      { label: 'All performances', bytes: (ctx) => msg.allPerformancesRequest(ctx) },
+      { label: 'All arpeggio patterns', bytes: (ctx) => msg.arpPatternsRequest(ctx) },
+      { label: 'Total data', bytes: (ctx) => msg.totalRequest(ctx) },
     ],
   };
   return { def, msg, isMine, typeOf, dataOf, nameOf };
@@ -405,8 +460,15 @@ function finish(list, prefix, sendKey) {
 export const SUPERNOVA = {
   id: 'novation-supernova', model: 0x20, name: 'SuperNova', parts: 8, vocoder: false, constantGate: false,
   progBanks: SN2.PROG_BANKS, perfBanks: SN2.PERF_BANKS, sysexTx: [88, 127], sysexRx: [66, 79],
+  totalSeconds: 175, // Total data: 1024 programs, 512 performances, 128 patterns, global (about 527 KB at MIDI speed)
 };
 export const NOVA = {
-  id: 'novation-nova', model: 0x21, name: 'Nova', parts: 6, vocoder: true, constantGate: true, copyBanks: true,
+  id: 'novation-nova', model: 0x21, name: 'Nova', parts: 6, vocoder: true, constantGate: true, copyBanks: true, envSelect: 2, breathRepair: true,
   progBanks: SN2.PROG_BANKS.slice(0, 2), perfBanks: SN2.PERF_BANKS.slice(0, 1), sysexTx: [88, 115], sysexRx: [66, 73],
+  totalSeconds: 95, // Total data: 512 programs, 256 performances with their vocoder settings, 128 patterns, global (about 284 KB)
+  // also program banks C-D and performance bank B once RAM 27487 = FFh (Copy banks, message 1D; see msg.copyBanks):
+  // then the menus, bank select and the SysEx handlers take them (emulated OS 4.1, 2026-11-30: 12 / 13 requests
+  // answered, 02 / 07 + 1C stored, bank select 7-8 / 2 + program change selects them; flash 8D2000-8E3FFF,
+  // between bank B and performance bank A). progBanks / perfBanks: the banks every Nova has
+  midiProgBanks: SN2.PROG_BANKS.slice(0, 4), midiPerfBanks: SN2.PERF_BANKS.slice(0, 2),
 };

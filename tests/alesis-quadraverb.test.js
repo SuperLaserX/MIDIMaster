@@ -149,3 +149,80 @@ test('Quadraverb programs through the shared model', () => {
   assert.equal(Q.nameOf(other.data), Q.nameOf(d));
   assert.equal(Q.fitProgram(Uint8Array.from(other.data)), 0);
 });
+
+test('Quadraverb: what the unit rewrites when it takes a program and after page edits (v1.07, checked in its emulator)', () => {
+  // PING PONG (delay type 2): the right channel bytes 2D-2F copy DELAY TIME and FEEDBACK (7047)
+  const d = Q.presetData(0);
+  d[0x44] = 0; d[0x27] = 2; d[0x2a] = 1; d[0x2b] = 44; d[0x2c] = 33; d[0x2d] = 0; d[0x2e] = 5; d[0x2f] = 7;
+  Q.unitLoad(d);
+  assert.deepEqual([d[0x2d], d[0x2e], d[0x2f]], [1, 44, 33]);
+  // both delay times limited to the DELAY TIME page maximum of the type (6E9F): MONO 800 ms in EQ→PCH→DL→REVERB
+  const m = Q.presetData(0);
+  m[0x44] = 0; m[0x27] = 0; m[0x2d] = 0x03; m[0x2e] = 0xe8;
+  Q.unitLoad(m);
+  assert.equal((m[0x2d] << 8) | m[0x2e], 800);
+  // MONO / STEREO FLANGE clear LFO WAVESHAPE; in 3 BAND EQ→REVERB byte 1A is REVERB CHORUS and 1C is left
+  for (const [cfg, mode, want] of [[0, 2, 0], [3, 3, 0], [0, 1, 1], [4, 2, 1]]) {
+    const x = Q.presetData(0); x[0x44] = cfg; x[0x1a] = mode; x[0x1c] = 1;
+    Q.unitLoad(x);
+    assert.equal(x[0x1c], want, `configuration ${cfg} mode ${mode}`);
+  }
+  // 3 BAND EQ→REVERB: REVERSE clears GATE, REVERB INPUT 1 above 1 becomes 1
+  const r = Q.presetData(0); r[0x44] = 4; r[0x32] = 4; r[0x3e] = 1; r[0x34] = 3;
+  Q.unitLoad(r);
+  assert.deepEqual([r[0x3e], r[0x34]], [0, 1]);
+  // an unknown configuration becomes the first (8E3A)
+  const u = Q.presetData(0); u[0x44] = 7; Q.unitLoad(u);
+  assert.equal(u[0x44], 0);
+  // MOD TARGETs not in the configuration's lists move (14BC): GRAPHIC EQ→DELAY has no reverb group, so a reverb
+  // target goes to the first delay target; an item past the last group's list goes to its last item
+  const t = Q.presetData(0);
+  t[0x44] = 2; t[0x51] = 0x05; t[0x54] = 0x4f;
+  Q.fixTargets(t);
+  assert.equal(t[0x51], 0x10);
+  assert.ok(Q.targetName(t, t[0x54]) && Q.targetName(t, t[0x54] + 1) === null, 'the last mix target');
+  // page edits: DELAY TIME in PING PONG copies to the right channel, DELAY TYPE limits and copies
+  const p = Q.presetData(0);
+  p[0x44] = 0; p[0x27] = 2; Q.unitLoad(p);
+  const time = param('b2aw');
+  writeParam(p, time, 321);
+  time.after(p, 321, {});
+  assert.equal((p[0x2d] << 8) | p[0x2e], 321);
+  const type = param('b27');
+  const q = Q.presetData(0);
+  q[0x44] = 0; q[0x27] = 0; q[0x2a] = 0x03; q[0x2b] = 0x20; Q.unitLoad(q);
+  writeParam(q, type, 1);
+  type.after(q, 1, {});
+  assert.equal((q[0x2a] << 8) | q[0x2b], 400, 'STEREO limits the delay to 400 ms');
+  // a configuration change sends the program as the editor then holds it (fitted, with the unit's rewrites)
+  const cfg = param('b44');
+  const c = Q.presetData(0);
+  const out = cfg.send(2, {}, c);
+  writeParam(c, cfg, 2);
+  cfg.after(c, 2, {});
+  assert.deepEqual(Array.from(Q.unpack(out, 7)), Array.from(c));
+});
+
+test('Quadraverb: MIDI page values as a reset leaves them, the table page and SEND MIDI PROG', () => {
+  const g = glob.init();
+  assert.deepEqual(Array.from(g.slice(0, 10)), [16, 1, 0, 0, 1, 1, 0, 0, 0, 99]);
+  const gp = (k) => glob.params.find((p) => p.key === k);
+  // a table entry leaves the PROGRAM TABLE page showing it; choosing an entry shows its program
+  gp('t9').after(g, 55, {});
+  assert.deepEqual([g[2], g[3]], [9, 55]);
+  g[_tableAt() + 20] = 44;
+  g[2] = 20; gp('m2').after(g, 20, {});
+  assert.equal(g[3], 44);
+  g[3] = 12; gp('m3').after(g, 12, {});
+  assert.equal(g[_tableAt() + 20], 12);
+  // SEND MIDI PROG: a first value of 00-99 or EDIT sets the second; with ALL DATA a second value sets both
+  assert.deepEqual(gp('m6').options.slice(-2), [[100, 'EDIT'], [101, 'ALL DATA']]);
+  g[6] = 3; g[7] = 9; gp('m6').after(g, 5, {}); g[6] = 5;
+  assert.equal(g[7], 5);
+  g[6] = 101; gp('m7').after(g, 40, {}); g[7] = 40;
+  assert.deepEqual([g[6], g[7]], [40, 40]);
+  // the page's .syx: every setting but SYSEX ENABLE, the table, then the entry shown
+  const syx = glob.toSyx(glob.init(), {});
+  const msgs = syx.join(',').split(',247').length - 1;
+  assert.equal(msgs, 7 + 2 * 128 + 1);
+});
