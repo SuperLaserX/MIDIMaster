@@ -63,7 +63,9 @@ test('complete dump job: runs without its page, keeps going, saves each bank as 
   assert.throws(() => startCompleteDump(g, steps), /still running/, 'one job at a time');
   await done;
   assert.equal(g.job, null);
-  assert.deepEqual(saved.map((e) => e.name.replace(/ complete dump .*: /, ': ')), ['Test: Bank A', 'Test: Bank B', 'Test: Settings and other data']);
+  // the bank's name only: the device is the entry's own, the date in its created time and notes
+  assert.deepEqual(saved.map((e) => e.name), ['Bank A', 'Bank B', 'Settings and other data']);
+  assert.ok(saved.every((e) => e.device === 'test-synth' && /^Test complete dump, /.test(e.notes)));
   assert.equal(saved[0].bytes.length, 9);
   assert.equal(libraryEvents, 1);
   assert.ok(events.some(([k, l]) => k === 'job' && l === 'Bank B'), 'progress reaches the page when it is open');
@@ -77,7 +79,17 @@ test('complete dump job: runs without its page, keeps going, saves each bank as 
   g.emit('destroyed');
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, 'Recorded dump');
   assert.equal(g.job, null);
+});
+
+test('complete dump entries: the bank only ("ROM M singles" -> "ROM M")', async () => {
+  const { entryName } = await import('../js/devices/generic/dumpjob.js');
+  assert.equal(entryName('ROM M singles'), 'ROM M');
+  assert.equal(entryName('RAM 1+2 singles'), 'RAM 1+2');
+  assert.equal(entryName('RAM multis'), 'RAM multis');
+  assert.equal(entryName('All user patches'), 'All user patches');
+  assert.equal(entryName('Settings and other data'), 'Settings and other data');
 });
 
 test('complete dump: a step counts only its own replies (a stray dump does not shift the steps after it)', async () => {

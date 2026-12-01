@@ -2,20 +2,20 @@
 
 The editors of the earlier Virus models share one definition, `js/devices/defs/access-virus-abc.js`
 (`abcModel()`), and differ in the tables read from each model's own operating system
-(`access-virus-<os>-os.js`, written by `tools/virus/abc_tables.py`). Nothing here was checked on a
-unit: none was connected (phase 6 of the Virus work, 2026-11-26).
+(`access-virus-<os>-os.js`, written by `tools/virus/abc_tables.py`). No unit was connected: each model's editor
+is checked against its own OS run in an emulator ("Emulator check" below, 2026-11-30).
 
 | Model | OS used | Device file | Doc |
 |---|---|---|---|
 | Virus b (desktop) | B OS 4.9 (T build 049 = the VB_490T flash dump) | `access-virus-b.js` | [access-virus-b.md](access-virus-b.md) |
 | Virus kb | B OS 4.9 (boot text "VIRUS kb") | `access-virus-kb.js` | [access-virus-kb.md](access-virus-kb.md) |
 | Virus Indigo | B OS 4.9 (boot text "VIRUS Indigo") | `access-virus-indigo.js` | [access-virus-indigo.md](access-virus-indigo.md) |
-| Virus Rack | assumed B OS 4.9 (no Rack firmware in the collection) | `access-virus-rack.js` | [access-virus-rack.md](access-virus-rack.md) |
+| Virus Rack | Rack Classic OS 2.1 build 071 (its own OS; the Rack XL's OS was made from it) | `access-virus-rack.js` | [access-virus-rack.md](access-virus-rack.md) |
 | Virus Classic | Classic OS 4.9 build 061 | `access-virus-classic.js` | [access-virus-classic.md](access-virus-classic.md) |
 | Virus C | C OS 6.6 (flash dump am29f040b_6v6) | `access-virus-c.js` | [access-virus-c.md](access-virus-c.md) |
 | Virus KC | C OS 6.6 (boot text "V I R U S    K C") | `access-virus-kc.js` | [access-virus-kc.md](access-virus-kc.md) |
 | Virus Indigo 2 | C OS 6.6 (boot text "I n d i g o  2") | `access-virus-indigo2.js` | [access-virus-indigo2.md](access-virus-indigo2.md) |
-| Virus Rack XL | Rack XL OS 6.5 build 079 | `access-virus-rack-xl.js` | [access-virus-rack-xl.md](access-virus-rack-xl.md) |
+| Virus Rack XL | Rack XL OS 6.5 build 079 (the Rack Classic code with the analog filter; 6.0 build 076 compared) | `access-virus-rack-xl.js` | [access-virus-rack-xl.md](access-virus-rack-xl.md) |
 | Virus A | A OS 2.8 (update Virus_A_Series_OS280) | `access-virus-a.js` | [access-virus-a.md](access-virus-a.md) |
 
 ## Firmware
@@ -23,22 +23,24 @@ unit: none was connected (phase 6 of the Virus work, 2026-11-26).
 - Flash dumps (am29f040b, 512 KB): Virus B OS 4.9 (`re/virus/b/flash`), Virus C OS 5.5 and 6.6
   (`re/virus/c/flash55`, `flash66`).
 - OS updates as standard MIDI files (A 2.80, B 4.9 S / T, Classic 4.9 x061, C 6.5 x352, Rack XL
-  6.5 x79), unpacked to `re/virus/upd/` and decoded with `re/virus/old/osupd.py`: messages
+  6.5 x79 and 6.0 x76, Rack Classic 2.10 x071 S / T and 2.00), unpacked to `re/virus/upd/` and decoded with `re/virus/old/osupd.py`: messages
   `F0 00 20 33 01 kk bb ss <128 nibbles, low nibble first> cs F7` carry 64 bytes at block bb
   (256 bytes) quarter ss of the current 32 KB segment, `kk 7F nn 7F` starts segment nn; kk is the
-  model's update id (50 A, 51 B "S", 53 B "T", 57 C, 58 Rack XL, 59 Classic). The decoded B T image
+  model's update id (50 A, 51 B "S", 53 B "T", 57 C, 58 Rack XL, 59 Classic, 52 Rack "S", 54 Rack "T", 56 the Rack's
+  second file). The decoded B T image
   equals the flash dump byte for byte. Images: `re/virus/upd/bin/*.bin`, first 64 KB in
   `re/virus/hosts/`.
 - The readmes name the models of each OS: B 4.9 for the Virus b, kb and Indigo (the S and T
   versions are two hardware revisions, "no quality or performance difference"); C 6.5 for the
-  Virus c, kc and Indigo-2; the Classic and the Rack XL have their own builds; A 2.8 for the Virus A.
+  Virus c, kc and Indigo-2; the Classic and the Rack XL have their own builds; A 2.8 for the Virus A; OSR 2.10 for
+  the Virus rack classic.
 
 ## Host OS
 
 The host is an 8051 driving a 2 x 16 LCD (HD44780 on port 1); 0000-7FFF is fixed code, 8000-FFFF a
-32 KB bank of the flash chosen by SFR F8 bits 4-7 (B 4.9: 2AC6). The sound engine and the MIDI
-receiver run on the DSP (56300 code in the flash from bank 3, loaded through the host port at boot,
-B 4.9 41EF); the host asks it for parameters it does not keep itself.
+32 KB bank of the flash chosen by SFR F8 bits 4-7 (B 4.9: 2AC6). It receives MIDI on its serial port and parses the
+SysEx itself ("Emulator check"); the sound engine runs on the DSP (56300 code in the flash from bank 3, loaded through
+the host port at boot, B 4.9 41EF), which also sends the MIDI out bytes back to the host.
 
 What the tables come from (addresses of B 4.9; the Classic's build is the same code with everything
 from 2A3C on moved by -44h; the C OS 6.6 is reorganised: 18 edit-mode tables, its own reader and knob
@@ -70,21 +72,24 @@ display. The text a display prints after the label is the value's screen text. T
 range and texts of the record shown in single mode first (some multi-mode records print the part's
 bank and program instead of a title).
 
-## SysEx (as the TI kept it)
+## SysEx
 
 | Message | Meaning |
 |---|---|
-| `10 bb pp <256> cs` | single: page A (0-127) and page B (128-255); bb 0 = edit buffer (pp 40 single mode, 0-15 part), 1-2 RAM A-B, 3-8 ROM C-H |
+| `10 bb pp <256> cs` | single: page A (0-127) and page B (128-255); bb 0 = edit buffer (pp 40 single mode, 0-15 part), 1-2 RAM A-B; banks 3 on (ROM) are refused |
 | `11 bb pp <256> cs` | multi: bb 0 = edit buffer (pp 7F), 1 = RAM multis 0-127; common bytes = page C index, part p of page C ci at 32 + 16 (ci - 32) + p, part switches C 72-78 = bits 0-6 of byte 240 + p |
-| `12 bb pp <256> cs` | global settings: byte i = page C index i (the host's 2400 + i) |
-| `30 bb pp`, `31 bb pp`, `32 bb`, `33 bb`, `34`, `35` | requests: single, multi, single bank, multi bank, multi edit buffer with the 16 part singles, global |
-| `70 / 71 / 72 pp ii vv` | parameter of page A / B / C, part pp (40 single mode) |
+| `12 01 66 <256> cs` | global settings: byte i = page C index i (the host's 2400h + i). The receiver takes bank byte 01 only (B 4.9 2393) and checks every byte against a min / max table (bank 1 8100h: lo <= v < hi) |
+| `30 bb pp` | single: bb 0 with pp 40 or 0-15 (edit buffers), bb 1 to the bank count (8; the A 4) with pp 0-127 |
+| `31 bb pp` | multi: bb 0 (edit buffer, answered 11 00 pp) or 1 (RAM multi pp) |
+| `32 bb` / `33 01` | a single bank (128 dumps) / the 128 RAM multis |
+| `34` | arrangement: the multi edit buffer (11 00 7F) and the singles of its enabled parts (10 00 p; part enable = bit 0 of byte 240 + p) |
+| `35` | the global settings (answered 12 01 66) |
+| `36` / `37` | everything (the OS's TOTAL dump: edit buffer, RAM banks, multis, global) / the edit buffer as controllers (through the DSP); the editor uses neither |
+| `70 / 71 / 72 pp ii vv` | parameter of page A / B / C, part pp (40 single mode, 7F the current part) |
 
-cs = (sum of dd .. the last data byte) & 7F. The dump layouts and the checksum are confirmed by the
-dumps Access shipped with the updates (`ABM.mid` of the B and the C: 10 01 / 10 02 banks, 10 00 pp
-edit buffers, 11 00 7F, 11 01 pp multis, one 12 global dump; the C's "Analog Filter Sounds.syx"):
-`re/virus/dumps/`. The receiver runs on the DSP (56300 code, no disassembler here): the request
-numbers are Access's documented ones (the TI still answers 30-34), not traced in the code.
+cs = (sum of dd .. the last data byte) & 7F; a bad checksum shows a message and the dump is still taken (B 4.9 20BB).
+The dump layouts are also those of the dumps Access shipped with the updates (`ABM.mid` of the B and the C, the C's
+"Analog Filter Sounds.syx", `re/virus/dumps/`).
 
 ## Single page
 
@@ -99,12 +104,103 @@ DSP, nothing). Page A 0 is the sound format (6 in B sounds, 7 in C sounds); in a
 page A 4 holds the panel selections the knob handlers test (filter select bits 0-1, Osc 1 / Osc 2
 knob Wave or Pulse Width bits 5 / 6).
 
+## Emulator check (2026-11-30): the receiver run against the editor's messages
+
+**Where the receiver is.** The SysEx receiver of the A / B / C is the host OS's, not the DSP's: MIDI In is the 8051's
+serial port (B 4.9: interrupt 0023h -> 60FC stores each byte in a ring at XRAM 3000h-37FFh), the main loop's parser
+1AE1 takes the bytes (status dispatch 1AB0, SysEx states through 1A28: header 1F13-1F2B, device ID 1F3F against XRAM
+245Dh or 10h omni, commands 1F62), the dump states store into the edit buffers / RAM pages, and the requests set XRAM
+7F30 for the dump sender 615B. The same dispatch is in every OS (A 2.8 5533, B 4.9 1F62, Classic 1F4C, C 6.6 2C23,
+Rack XL 248F, Rack Classic 2.1 248F). gearmulator's source agrees (Osirus, `re/virusabc/gearmulator`, fetched 2026-11-30, nothing of it run):
+its `virusLib/microcontroller.cpp` is a C++ stand-in for this host code and answers the SysEx itself; the DSP only gets
+presets and parameter changes from the host and sends MIDI out back to it. So the firmware's own receiver is the 8051
+code, and it runs in an emulator here; no DSP emulator is needed for it.
+
+**The emulator** (`tools/virus/abc/`): `i8051.mjs` an 8051 / 80C535 core (every instruction with its cycles, the four
+interrupt levels, timers 0-2, serial port 0 at 31250 baud from the 12 MHz clock); `board.mjs` the host board read from
+the OS code (code 0000-7FFF fixed, 8000-FFFF the 32 KB flash page P5 bits 4-7 select; XRAM 0000-7FFF RAM, 8000-FFFF a
+RAM page by the same bits (RAM A = page A, RAM B = page B, RAM multis = page 9); the DSP's host port HI08 at XRAM
+0400-0407 while P3.3 is low (ICR bit 5 swaps the byte order, address 7 completes a word), its request line on P3.2 /
+INT0; the HD44780 LCD on port 1); `emu.mjs` the flash images (first + second file of each OS update = the flash dumps
+byte for byte), boot from reset, the factory sounds loaded by the OS's own LOAD ... FACTORY-SOUNDS routines (B 4.9
+50EF / 50F6 / 50FD: RAM multis from flash 48000h, RAM A from 50000h = ROM C, RAM B from 58000h = ROM D), a snapshot per
+model; `check_editor.mjs` the editor's own functions against it; `probe.mjs` every value of every parameter;
+`rx_tables.mjs` writes what the probes found to `js/devices/defs/access-virus-abc-rx.js`.
+
+**The DSP stand-in.** The host talks to the DSP in words: commands with ICR 31h (F4 75 55 then 10 pp 00 / 11 60 00 a
+preset to load, 22 66 00 / 23 66 00 a single / multi to bring to the current format, 56h words each, answered F4 F4 F4
+"nothing to change" or F4 xx F4 and the updated words; 20 01 then MIDI bytes packed three a word up to F4 F4 75 55 20 00:
+MIDI out; F4 F4 7x pp ii vv a parameter change), MIDI bytes it passes on with ICR 39h. The stand-in answers F4 F4 F4 to
+every preset and gives the MIDI-out bytes back one a word, which the host's INT0 routine (429A) writes to its serial
+port: so every answer the checks read is built and sent by the host OS. The same protocol is in gearmulator
+(`microcontroller.cpp` sends F47555 + 10/11 presets and F4F4 7x parameter words; `hdi08TxParser.cpp` takes F4F4F4 /
+F400F4 + preset and the A / B / C MIDI out as one byte a word). It plays no sound and changes no preset format: a sound of
+an older format sent to these models is not converted here.
+
+Run it (the images are local, not in git; `re/virusabc/flash/<os>_second.bin` are the update's second files decoded
+with `python -I re/virus/old/osupd.py "<update>/OS/<second>.mid" re/virusabc/flash/<os>_second.bin`):
+
+    node tools/virus/abc/check_editor.mjs [--quick] [a28 b49 classic c66 rxl rackc]
+    node tools/virus/abc/probe.mjs --json re/virusabc/probe/probe.json    (every value of every parameter, global dumps)
+    node tools/virus/abc/probe.mjs --find re/virusabc/probe               (which message edits each multi byte)
+    node tools/virus/abc/rx_tables.mjs re/virusabc/probe                  (-> js/devices/defs/access-virus-abc-rx.js)
+
+**What was checked** (`node tools/virus/abc/check_editor.mjs [--quick] a28 b49 classic c66 rxl rackc`; tests/access-virus-abc-emu.test.js
+runs the quick plan, skipped without the firmware), each model on its own OS (A 2.8, B 4.9 T (b, kb, Indigo), Classic 4.9
+x061, C 6.6 (C, KC, Indigo 2), Rack XL 6.5 x079, Rack Classic 2.1 x071 (2026-12-01)); validated in an emulator of its OS,
+not on hardware:
+- every request the editor offers, answered as its fetch functions take it (single and part edit buffers, multi edit
+  buffer, arrangement, global, every single bank, the RAM multis);
+- the single edit buffer read, every parameter changed and sent whole, read back; every editable parameter as a live
+  edit at both ends of its range (`probe.mjs`: every value 0-127), read back: all kept as sent, except the Rack XL's
+  and the Rack's switches (Osc 2 sync, LFO 1 / 2 env mode), where they store a 1 as 127;
+- the part edit buffers 1 and 16, sent whole and read back;
+- every bank read (names and the first and last slot); Store into RAM A and RAM B slots 1 and 128 read back; a dump
+  into a ROM bank refused (the single receiver takes bank 0-2 only, B 4.9 2047); Play;
+- a RAM multi sent into the edit buffer, the arrangement read, every parameter changed and sent whole, live edits in
+  Multi mode, stored into RAM multis 1 and 128 and read back, the 128 names;
+- the global settings changed and sent (12 01 66), read back; live edits; Memory Protect;
+- the complete dump (Branch Library) taken, each message parsed by its object, sent back after changes, a second dump
+  equal to the first (data bytes 1-3, which the Virus writes, left out).
+
+**Found, and what the editor does now:**
+- *Bulk Delay.* After each dump it sends, the Virus ignores requests for a while, and the messages of a bank are that
+  far apart (B 4.9: the request states refuse while XRAM 7F30 is not FFh; 6182 arms the delay from global C 48 "Bulk
+  Delay", at least 4 steps; 5581 counts it down). Measured from the request's last byte: A / B / Classic 17 ms + 24.6 ms
+  a step (10, the value after Initialize Global Memory: 263 ms; 127: 3.15 s); Rack XL 49 ms + 30.8 ms a step (10: 357 ms;
+  127: 3.96 s); Rack Classic 2.1 17 ms sooner (32 ms + 30.8 ms a step); the C 6.6 497 ms whatever C 48 holds (it has no
+  menu for it). The editor waits out the delay it knows
+  (C 48 read with the global settings) after each request and asks once more when nothing came; the complete dump's
+  steps end half a second after the longest delay without an answer instead of counting answers.
+- *Global dump.* The receiver takes `12 01 xx` only (bank byte 01); the editor sent `12 00 00`, which every model ignored.
+  It now sends `12 01 66`, the header the Virus itself uses. After a global dump the Virus misses what arrives for up to
+  a second (B 4.9 23EF -> 0349), so the complete dump records the global last.
+- *Global settings over MIDI* (`access-virus-abc-rx.js`, from the probes): some settings no parameter change sets, only
+  the whole dump (B: LED blink repeat, store bank, buttons, program-select category, pure tuning, MIDI dump TX, knob
+  mode, LCD contrast; they are sent with the Global page's Send to Virus); some neither (B: C 3, knob display, C 109,
+  soft thru: read only); some keep a smaller range than the menu offers (B: Def 1 / 2 global 0-99, clock RX 0-1).
+  The A takes knob display as a step number and stores 0 / 33 / 77 / 127.
+- *Multi edits* reach the Virus in Multi and Multi Single mode only (single mode ignores 72 for the multi). The tempo is
+  page B 16, the delay page A 112-119 and page B 20 (clock) of any part; C 15-24 do nothing. Delay output (multi byte
+  22) and the part pan row (C 43) have no message that edits them (C 43 changes the current part only), so they go with
+  the whole multi; the B / Classic / Rack XL / Rack part effect send is page A 113 of the part. The editor sends each as its model takes it.
+- *Bytes the Virus writes.* Page A 1-3 of a single: 1 / bank / number when it arrives in an edit buffer (the bank
+  letter then shows in lower case), 0 / bank / number after a program change, A 1 = 0 when stored into a RAM slot.
+  Multi bytes 0-3: format (0 A, 1 B / C), the edited marker, byte 2, the multi number. Shown read only.
+- *Virus A arrangement.* The A 2.8 starts the arrangement's singles at the program number of the request before it
+  (7F33 not cleared: after 30 00 40 it sends none). The editor asks for the multi edit buffer (31 00 00) first.
+- *Memory Protect* (Warn / On) does not stop a SysEx store on any model (only the panel's).
+- *Banks and formats.* Virus A: RAM A-B, ROM C-D (the OS counts 4 banks: 30 / 32 for bank 5 unanswered), sound format
+  2, 128 RAM multis (33 01 answers 128; multis 1 and 128 stored and read). B / Classic / C / Rack XL / Rack: 8 banks, 128
+  multis. The Rack XL's ROM is the C's (its update's second file equals the C's byte for byte; format 7). The Rack's ROM
+  C-H is its own factory set (183 of its 768 sounds equal the B 4.9's; format 6), its RAM multis the B 4.9's.
+
 ## Open
 
-- Every model now has its editor (the C, Rack XL and A added 2026-11-26 with configs `C66`, `RXL`, `A28` in
-  `abc_host.py`). What each assumes is in its doc.
-- A hardware check of every model (none was connected).
-- The DSP-side receiver (requests, refusals) is not traced.
+- A hardware check of every model (none was connected): the emulator covers the host OS; the DSP's own handling
+  (sound, converting older sound formats) is the stand-in's.
+- The Virus Rack (2026-12-01): built from its own Rack Classic OS 2.1 x071 and checked against it in the emulator
+  (access-virus-rack.md); only the hardware check is open, as for the others.
 
 ## Firmware references from the editor's former page texts
 

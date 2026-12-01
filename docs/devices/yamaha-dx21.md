@@ -1,6 +1,6 @@
 # Yamaha DX21
 
-Definition: `js/devices/defs/yamaha-dx21.js` over `yamaha-dx4.js` (see `yamaha-tx81z.md` for the format). **Not yet checked on a DX21.**
+Definition: `js/devices/defs/yamaha-dx21.js` over `yamaha-dx4.js` (see `yamaha-tx81z.md` for the format). **Checked in an emulator of its v1.5 OS (23 checks), not on a DX21.**
 
 From the DX21 v1.5 firmware (`z:/firmwares/Yamaha DX21 Firmware v1.5.zip`, v1.4 also present): the INIT VOICE in edit form (3CB6; it fixes the VCED byte order, including the pitch EG at 87-92), the coarse frequency ratio table (7587) used for the CRS display of every 4-op model, and the labels and value texts of its own screens (zero-terminated texts): the voice edit texts F614-F772 ("ALGORITHM SELECT", "FEEDBACK", "LFO WAVE:", "LFO SPEED", "LFO DELAY", "LFO PMD", "LFO AMD", "P MOD SENS.", "A MOD SENS.", "E BIAS SENS.", "KEY VELOCITY", "FREQUENCY =", "DETUNE    =", " EG  AR" ... " EG  RR", "OUTPUT LEVEL", "RATE SCALE", "LEVEL SCALE", "PEG RATE 1-3", "PEG LEVEL 1-3", "SAW UP", "SQUARE", "TRIANGL", "S/HOLD", "LFO SYNC : ") and the function texts FECE-FFD9 ("Poly Mode" / "Mono Mode", "P Bend Range", "Fingered Porta" / "Full Time Porta", "Porta Time", "Foot Volume", "Foot Sustain:", "Foot Porta  :", "MW Pitch", "MW Amplitude", "BC Pitch", "BC Amplitude", "BC Pitch Bias", "BC EG Bias", "Middle C = ", "Chorus      :"). AME has no own text and keeps the TX81Z's.
 
@@ -70,6 +70,54 @@ and Bend Mode of the performance being played can be set with parameter changes 
 PMEM byte 0 bits 0-4 hold the receive channel (26BFh), byte 2 Dual Detune, byte 3 the split point, byte
 4 Midi Switch / Ch Info / Sy Info (bits 6-4) and the transmit channel (bits 0-3), byte 5 bits 6-7 Bend
 Mode (packing B6F0, unpacking B775).
+
+## EDIT first, panel switches
+
+Read in the v1.5 receiver (group 12h, dispatch E302): voice numbers 0-3Dh and 57h-5Eh (E343) and 3Eh-56h (E422) are taken
+only while the DX21 shows EDIT or FUNCTION (1C65h = 2 or 4; E343 sets 2, E422 sets 4); in play they are ignored, and
+program changes are taken only in play. 5Dh (93) = the operator switches (RAM 1C69h = value AND 0Fh, bit 3 OP1),
+5Eh (94) = the operator being edited (1C67h = 3 - value).
+
+Panel switches `F0 43 1n 08 ss vv F7` (vv 7Fh pressed, 0 released), seen in the emulator from SINGLE play: 00h-1Fh the
+voice keys A1-A16 / B1-B16 (select the internal voice), 21h DUAL, 22h SPLIT, 23h EDIT (with an edited voice in EDIT it
+toggles COMPARE; from FUNCTION it goes to the performance memory page), 24h SINGLE, 25h FUNCTION, 2Fh the Key Shift
+switch ("K"); 20h and 26h-2Eh show no change from SINGLE.
+
+So the editor:
+- presses SINGLE and EDIT before its first voice or function change, before a whole voice, and after anything of its
+  own that leaves EDIT (Play); it remembers this per connection. When the DX21 was played from its own panel meanwhile,
+  the voice page's **Edit mode** action presses SINGLE and EDIT again (pressing SINGLE from DUAL, SPLIT or FUNCTION
+  brings back the stored voice into the edit buffer, so a whole voice goes after it);
+- sends the operator switches after every whole voice (the DX21's voice bulk leaves them as they were; selecting a
+  voice turns all four on);
+- plays a voice with SINGLE and its voice key; the Key Shift / Bend Mode switches (79h / 7Ah, play only) after SINGLE;
+  the split point (66h, SPLIT only) after SPLIT;
+- before a 32-voice bulk presses SINGLE and FUNCTION and sends Mem Protect OFF (77h 0): the DX21 turns Mem Protect on
+  at every power-on (A998, on-chip RAM 53h bit 0) and refuses the bulk (E2CA).
+
+A voice request and a 32-voice request (format 3 / 4) leave the DX21 in EDIT. Its voice bulk is taken in every mode.
+
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs dx21` (plan `dx21` in `tools/yamaha/check_dx4.mjs` on the shared `dx4Family`; test
+`tests/yamaha-dx-emu.test.js`). Board `dx21` in `tools/yamaha/dx_emu.mjs`: an HD6303X (RAM 40-FF on chip), ROM 8000-FFFF,
+RAM 1000-27FF; MIDI in ring 253F-263E (SCI interrupt E734 at 00DA, main loop at 00D6); the LCD byte at 0026 latched by
+port 2 (bit 7 E, bit 6 R/W, bit 5 RS; EE7D / EE8F), its busy flag on port 5 bit 7; 2800 / 3000 / 3800 the scan strobes
+of the timer interrupt DF2A (inputs read 0). The RAM is first set by its own A5BA (Midi Switch, Ch Info, Sy Info on,
+omni, transmit channel 1) with the cold start's master tune (A492), the 32 voices from its presets (ROM 8000, 128 voices
+of 73 bytes, the first four groups as "Group to Bank ?" copies them), then a power-on.
+
+23 checks, all equal: boot; Mem Protect on after power-on (a 32-voice bulk refused); the voice (INIT whole, every
+parameter as a live edit twice, renamed, both range ends: the pitch EG and chorus kept); all 16 operator switch
+combinations; the 32 voices (Store with Mem Protect off through FUNCTION, Get, all 32 played from EDIT, FUNCTION,
+SINGLE and DUAL); EDIT first (a bare change in SINGLE ignored; the editor's SINGLE, EDIT and change taken; Edit mode
+from DUAL); no request but formats 3 and 4 answered (the function page cannot be read: a device limit); every function
+setting at both ends from DUAL and SINGLE in RAM with its FUNCTION page text; Midi Transmit, Init. Voice, Compare on /
+off, Recall Edit; Sy Info off; Midi Recv Ch 2.
+
+Found and fixed in the editor (2026-11-30): EDIT first for every change (they were ignored in play), Mem Protect off
+before the bank store (refused after a power-on), the operator switches after every whole voice, Play by SINGLE and
+the voice key, Edit mode action.
 
 Open: a hardware check (none of this was tried on a DX21).
 

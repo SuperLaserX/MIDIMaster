@@ -51,6 +51,66 @@ export function valueOf(b1, b2, b3) {
   return (((((b2 & 0x3f) << 2) | ((b3 >> 5) & 3)) & 0xff) << 8) | (((b1 << 1) | ((b2 >> 6) & 1)) & 0xff);
 }
 
+/**
+ * The bytes the Quadraverb family's configuration set-up rewrites (opt.unit for makeQuadraverb), from each model's
+ * firmware (addresses in v1.07):
+ *   pitch:   {cfgs, flange}  MONO / STEREO FLANGE clear LFO WAVESHAPE (1C) in those configurations (74F7)
+ *   delay:   {pingPong, limits}  both delay times (2A-2B, 2D-2E) limited to the type's maximum (6E9F, table 6F2D:
+ *            limits[configuration][type]; without it the DELAY TIME page's maximum, which v1.07's table equals), then
+ *            PING PONG copies DELAY TIME and FEEDBACK into the right channel's bytes 2D-2F (7047, 72A8); v2: a delay
+ *            type 3 outside the multi-tap configuration becomes PING PONG (81C9 in v2.03); everyPage: every page edit
+ *            but the delay times runs the limit (v2: seen where a limit is below the page's maximum, Plus RESONATOR->DL->
+ *            REV, GT EQ->PCH->DL->REVERB and 5BAND EQ->PCH->DLY)
+ *   reverse: {cfgs}  a REVERSE reverb clears REVERB GATE (3E) in those configurations (8305)
+ *   input1:  {cfgs}  REVERB INPUT 1 (34) above 1 becomes 1 in those configurations (839A)
+ *   multiTap: {cfg, type, map, defaults, reset, total}  v2: the DELAY TYPE page to MULTI TAP gives the 40 tap bytes
+ *            their default taps (1452 in v2.03), away from it the values at 142A (swapped in by 13A5); a TAP x DELAY
+ *            TIME page edit is limited to `total` less the other seven taps (16-bit arithmetic, as the unit has it)
+ *   eqPreset: {at, labels}  GT: a whole program with EQ PRESET (work byte `at`) 1-6 takes that preset's EQ (EFFECTS);
+ *            an EQ page edit (labels) sets EQ PRESET back to USER
+ * A whole program runs all of them; a page edit of PITCH MODE, DELAY TYPE, REVERB TYPE the one behind it, and of
+ * DELAY TIME or FEEDBACK the PING PONG copy.
+ */
+export function quadraverbUnit(R) {
+  const pitch = (d, H) => { if (R.pitch?.cfgs.includes(H.cfgOf(d)) && R.pitch.flange.includes(d[0x1a])) d[0x1c] = 0; };
+  const copy = (d) => { if (d[0x27] === R.delay.pingPong) { d[0x2d] = d[0x2a]; d[0x2e] = d[0x2b]; d[0x2f] = d[0x2c]; } };
+  const delay = (d, H) => {
+    const page = H.pageMax(d, 0x2a, 2);
+    if (page === null) return; // no delay in this configuration and type (or the multi-tap delay)
+    const max = R.delay.limits ? R.delay.limits[H.cfgOf(d)][d[0x27]] : page;
+    for (const at of [0x2a, 0x2d]) if (((d[at] << 8) | d[at + 1]) > max) { d[at] = max >> 8; d[at + 1] = max & 0xff; }
+    copy(d);
+  };
+  const reverse = (d, H) => { if (R.reverse?.cfgs.includes(H.cfgOf(d)) && d[0x32] === 4) d[0x3e] = 0; };
+  const input1 = (d, H) => { if (R.input1?.cfgs.includes(H.cfgOf(d)) && d[0x34] > 1) d[0x34] = 1; };
+  const M = R.multiTap;
+  return {
+    // a page value written by the editor that changes other bytes as it is written (it needs the old value)
+    write: M ? (d, off, v, H) => {
+      const was = H.cfgOf(d) === M.cfg && d[0x27] === M.type;
+      d[off] = v;
+      const now = H.cfgOf(d) === M.cfg && d[0x27] === M.type;
+      if (now !== was) M.map.forEach((at, i) => { d[at] = (now ? M.defaults : M.reset)[i]; });
+    } : null,
+    writeBytes: M ? [0x27] : [],
+    pageBytes: [0x1a, 0x27, 0x2a, 0x2c, 0x32],
+    load(d, H) {
+      if (R.eqPreset && H.get(d, R.eqPreset.at)) H.effects(d, R.eqPreset.at, H.get(d, R.eqPreset.at));
+      if (M && d[0x27] === M.type && H.cfgOf(d) !== M.cfg) d[0x27] = R.delay.pingPong;
+      pitch(d, H); delay(d, H); reverse(d, H); input1(d, H);
+    },
+    tapTotal: M?.total,
+    everyPage: !!R.delay.everyPage || !!R.eqPreset,
+    page(d, off, H, label) {
+      if (R.eqPreset && label && R.eqPreset.labels.test(label)) H.set(d, R.eqPreset.at, 0);
+      if (R.delay.everyPage && off !== 0x2a && off !== 0x2d) delay(d, H);
+      if (off === 0x1a) pitch(d, H);
+      else if (off === 0x27) delay(d, H);
+      else if (off === 0x2a || off === 0x2c) { if (H.pageMax(d, 0x2a, 2) !== null) copy(d); } else if (off === 0x32) reverse(d, H);
+    },
+  };
+}
+
 /** A Quadraverb-family definition from its generated tables (FW) and model specifics. */
 export function makeQuadraverb(FW, opt) {
   const { FIRMWARE, SELECTOR, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS } = FW;
@@ -167,7 +227,62 @@ export function makeQuadraverb(FW, opt) {
     return !f.int && (f.texts.length <= 12 || f.texts.some((t) => /[A-Z]{2}/.test(t.replace(/dB|Hz|OCTAVES|millisec\w*|%/g, ''))));
   };
 
-  /** Values outside the ranges of the pages the current configuration shows brought into range. */
+  // ------------------------------------------------------------------ what the unit rewrites itself
+  // A whole program the unit takes (the edit buffer, a recall, a configuration change: 8E3A in v1.07) runs the
+  // configuration's set-up, which rewrites a few bytes (opt.unit.load: delay times limited to the type's maximum, the
+  // PING PONG right channel = the left...) and moves each MOD TARGET that is not in the configuration's lists
+  // (fixTargets); a page edit of some bytes (opt.unit.pageBytes) runs part of it (opt.unit.page). The editor makes the
+  // same changes, so its copy stays what the unit holds (checked against each firmware in an emulator:
+  // tools/alesis/emu/check_quadraverb.mjs).
+  const UNIT = opt.unit || {};
+  const H = {
+    cfgOf, locate, get: (d, off) => getv(d, store(off)), set: (d, off, v) => setv(d, store(off), v), effects: applyEffects,
+    /** The maximum of the page that shows byte `off` (size 1 / 2) in program d, or null. */
+    pageMax: (d, off, size = 1) => locate(d, off, size)?.desc.max ?? null,
+  };
+  const MOD_AT = 0x50;
+  const LAST_GROUP = opt.lastGroup ?? (TARGET_FUNCS ? TARGET_FUNCS.length - 1 : 0);
+  function targetList(d, g) {
+    const per = TARGETS[cfgOf(d)]?.[g] || [];
+    return per.length ? per[Math.min(per.length - 1, selOf(d, TARGET_FUNCS[g]))] : [];
+  }
+  /** The unit's MOD TARGET check (14BC, run for the eight slots by 153E in v1.07; 16B0 in v2.03): a target whose
+   *  item is past its group's list moves to the first item of the next group; past the last group to that group's
+   *  last item, or, when the last group has no list, down from the item before it (3Fh in v1, 5Fh in v2) to the
+   *  nearest target there is. Moving down sets the panel's down-key bit (20.2), so the following slots of the same
+   *  load move down too. A configuration without MOD targets (v2 SAMPLING) is not checked. */
+  function fixTargets(d) {
+    if (!TARGET_FUNCS || !TARGETS[cfgOf(d)]?.some((per) => per.some((l) => l.length))) return 0;
+    let down = false, changed = 0;
+    for (let k = 0; k < 8; k++) {
+      const at = MOD_AT + 3 * k + 1;
+      let v = d[at];
+      for (let guard = 0; guard < 600; guard++) {
+        const g = v >> 4;
+        const list = targetList(d, g);
+        if (list.length && (v & 15) <= list.length - 1) break;
+        if (down) { v -= 1; if (v < 0) { v = 0; down = false; } } else if (g !== LAST_GROUP) v = ((g + 1) << 4) & 0xff;
+        else if (!list.length) { down = true; v = (LAST_GROUP << 4) - 1; } else v = (LAST_GROUP << 4) + list.length - 1;
+      }
+      if (v !== d[at]) { d[at] = v; changed++; }
+    }
+    return changed;
+  }
+  /** What the unit does to a whole program it takes (no page ranges: it stores dumps unchecked). */
+  function unitLoad(d) {
+    const before = Uint8Array.from(d);
+    if (d[CFG_AT] >= CONFIGS.length) d[CFG_AT] = 0; // 8E3A: an unknown configuration becomes the first
+    UNIT.load?.(d, H);
+    fixTargets(d);
+    let n = 0;
+    for (let i = 0; i < d.length; i++) if (d[i] !== before[i]) n++;
+    return n;
+  }
+  /** What a page edit of program byte `off` also changes on the unit. */
+  const unitPage = (d, off, label) => UNIT.page?.(d, off, H, label);
+
+  /** Values outside the ranges of the pages the current configuration shows brought into range, then what the
+   *  unit rewrites when it takes the program (unitLoad). */
   function fitProgram(d) {
     let changed = 0;
     for (const s of SLOTS) {
@@ -179,7 +294,7 @@ export function makeQuadraverb(FW, opt) {
       if (c !== v) { setv(d, st, c); changed++; }
     }
     for (let i = 0; i < NAME_LEN; i++) if (d[NAME_AT + i] < 32 || d[NAME_AT + i] > 127) { d[NAME_AT + i] = 32; changed++; }
-    return changed;
+    return changed + unitLoad(d);
   }
   // dumps go out as they are: the receiver (A54C) stores them without checks, and factory programs hold
   // values the pages would not reach (Plus program 84: LOW MID EQ FREQ 600, page maximum 500)
@@ -201,7 +316,9 @@ export function makeQuadraverb(FW, opt) {
     const here = (d) => { const at = locate(d, s.off, s.size); return at && groupOf(at.desc, at.func) === s.group ? at : null; };
     if (s.off === CFG_AT) {
       return {
-        key, group: s.group, label: first.label, offset: s.off, options: CONFIGS.map((n, v) => [v, n]), relayout: true, send: sendWhole,
+        key, group: s.group, label: first.label, offset: s.off, options: CONFIGS.map((n, v) => [v, n]), relayout: true,
+        // the program as after() leaves it: values in the new pages' ranges and what the unit rewrites
+        send: (v, _ctx, data) => { const d = Uint8Array.from(data); d[CFG_AT] = v; fitProgram(d); return msg.edit(d); },
         help: 'The effect configuration; changing it sends the whole program to the unit (the other pages follow it)',
         after: (d) => (fitProgram(d) ? 'Values outside the new configuration\'s page ranges were brought into range.' : null),
       };
@@ -211,6 +328,9 @@ export function makeQuadraverb(FW, opt) {
     return {
       key, group: s.group, label: first.label, ...st, min, max,
       relayout: SELECTORS.has(s.off) || effects || undefined,
+      // the unit's own changes behind this page (opt.unit.page: e.g. PING PONG copies the delay to the right channel)
+      after: UNIT.everyPage || UNIT.pageBytes?.includes(s.off) ? (d) => { unitPage(d, s.off, here(d)?.desc.label); return null; } : undefined,
+      set: UNIT.writeBytes?.includes(s.off) && !st.bits && st.size !== 2 ? (d, v) => UNIT.write(d, s.off, v, H) : undefined,
       send: (v, _ctx, data) => {
         // EQ MODE / EQ PRESET: the unit's own routine changes the EQ; the editor makes the same writes and
         // sends the whole program so both hold the same values (USER restores the EQ the unit copied at recall)
@@ -254,7 +374,18 @@ export function makeQuadraverb(FW, opt) {
           get: size === 2 ? (d) => (d[hi] << 8) | d[lo] : undefined,
           set: size === 2 ? (d, v) => { d[hi] = v >> 8; d[lo] = v & 0xff; } : undefined,
           send: (v, _ctx, data) => { const a = at(data); return a ? [msg.param(2, a.tapPage, n), msg.param(2, a.page, v)] : msg.edit(fitted(data)); },
-          after: (d) => { d[0x69] = n; return null; },
+          after: (d) => {
+            d[0x69] = n;
+            // TAP x DELAY TIME: at most the total less the other taps (16-bit, as the unit computes it)
+            if (k === 0 && UNIT.tapTotal) {
+              let others = 0;
+              for (let t = 0; t < 8; t++) if (t !== n) others += (d[TAP_MAP[5 * t]] << 8) | d[TAP_MAP[5 * t + 1]];
+              const lim = (UNIT.tapTotal - others) & 0xffff;
+              const v = (d[hi] << 8) | d[lo];
+              if (v > (lim >= 0x8000 ? lim - 0x10000 : lim)) { d[hi] = lim >> 8; d[lo] = lim & 0xff; }
+            }
+            return null;
+          },
           dynamic: (d) => {
             const a = at(d);
             if (!a) return { hidden: true };
@@ -289,7 +420,7 @@ export function makeQuadraverb(FW, opt) {
         out.push({
           key: `res${n + 1}_${off.toString(16)}`, group: 'Resonator', label, ...st, min: any.min, max: any.max,
           send: (v, _ctx, data) => { const a = at(data); return a ? [msg.param(4, a.numPage, n), msg.param(4, a.page, v)] : msg.edit(fitted(data)); },
-          after: (d) => { d[FW.INDEX_BYTE] = n; return null; },
+          after: (d) => { d[FW.INDEX_BYTE] = n; unitPage(d, off); return null; },
           dynamic: (d) => {
             const a = at(d);
             if (!a) return { hidden: true };
@@ -323,11 +454,13 @@ export function makeQuadraverb(FW, opt) {
   const MIDI_SIZE = GLOBAL ? GLOBAL.alt[1] + 1 : 10 + 128;
   const TABLE_AT = 10;
   const selDesc = GLOBAL && DESCS.find((ds) => ds.func === GLOBAL.func && ds.off === GLOBAL.select[1]);
+  /** The MIDI page as a reset leaves it (A115 in v1.07, B398 in the GT: channel OMNI, program change ON, thru ON,
+   *  footswitch range 00-99, the table n -> n mod 100; the GT's cabinet settings 0), except SYSEX ENABLE shown ON (the
+   *  editor works only while it is ON). SEND MIDI PROG is set to the current program at each power-on (0119). */
   function initMidi() {
     const s = new Uint8Array(MIDI_SIZE);
-    for (const ds of DESCS) if (ds.func === MIDI_FUNC && ds.off < 10) s[ds.off] = ds.init;
+    s.set([16, 1, 0, 0, 1, 1, 0, 0, 0, 99]);
     for (let n = 0; n < 128; n++) s[TABLE_AT + n] = n % USER_COUNT;
-    if (selDesc) s[GLOBAL.select[1]] = selDesc.init;
     return s;
   }
   const midiOptions = (ds) => { const o = []; for (let v = ds.min; v <= ds.max; v++) o.push([v, formatValue(ds, v)]); return o; };
@@ -337,6 +470,8 @@ export function makeQuadraverb(FW, opt) {
     return { key: `m${off}`, group: 'MIDI', label, offset: off, options: midiOptions(ds), help, send: (v) => msg.param(5, page, v) };
   };
   const tablePage = (off) => PAGES[0][MIDI_FUNC][0].indexOf(DESCS.indexOf(midiDesc(off)));
+  /** SEND MIDI PROG values as the page shows them ("05   TO  03": the first or the second part). */
+  const sendRange = (off) => { const ds = midiDesc(off); const o = []; for (let v = ds.min; v <= ds.max; v++) o.push([v, formatValue(ds, v).split(/\s+TO\s+/)[off === 6 ? 0 : 1] ?? formatValue(ds, v)]); return o; };
   const midiParams = [
     midiParam(0, 'MIDI channel', 'MIDI CHANNEL page: the channel for program changes and modulation sources (OMNI = all)'),
     midiParam(1, 'Program change', 'MIDI PROGRAM CHANGE: OFF, ON (program n recalls program n) or TABLE (looked up below)'),
@@ -349,7 +484,25 @@ export function makeQuadraverb(FW, opt) {
       options: Array.from({ length: USER_COUNT }, (_, p) => [p, `Program ${pad2(p)}`]),
       help: `PROGRAM TABLE: the program recalled by program change ${n} when MIDI PROGRAM CHANGE is TABLE`,
       send: (v) => [msg.param(5, tablePage(2), n), msg.param(5, tablePage(3), v)],
+      // the PROGRAM TABLE page now shows this entry (8502 / 8503)
+      after: (d, v) => { d[2] = n; d[3] = v; return null; },
     })),
+    // the PROGRAM TABLE page's own two values: the entry it shows (8502; choosing one shows its program, 8503) and
+    // that entry's program (8503, written into the table too)
+    { key: 'm2', group: 'Program change table', label: 'Table page: MIDI program shown', offset: 2, options: Array.from({ length: 128 }, (_, n) => [n, String(n).padStart(3, '0')]),
+      help: 'PROGRAM TABLE page, first value: the program change number the page shows (kept by the unit; choosing it shows its table entry)',
+      send: (v) => msg.param(5, tablePage(2), v), after: (d, v) => { d[3] = d[TABLE_AT + v]; return null; } },
+    { key: 'm3', group: 'Program change table', label: 'Table page: its program', offset: 3, options: Array.from({ length: USER_COUNT }, (_, p) => [p, `Program ${pad2(p)}`]),
+      help: 'PROGRAM TABLE page, second value: the program of the entry shown (written into the table too)',
+      send: (v) => msg.param(5, tablePage(3), v), after: (d, v) => { d[TABLE_AT + d[2]] = v; return null; } },
+    // SEND MIDI PROG xx TO yy (8506 / 8507): the range the page's dump sends when started on the unit; a new first
+    // value (00-99, EDIT) sets the second to it, ALL DATA leaves it; a second value while the first is ALL DATA sets both
+    { key: 'm6', group: 'MIDI', label: 'Send MIDI prog from', offset: 6, options: sendRange(6),
+      help: 'SEND MIDI PROG xx TO yy, first value: the dump the page sends when started on the unit (a program, EDIT or ALL DATA); the second value follows it',
+      send: (v) => msg.param(5, tablePage(6), v), after: (d, v) => { if (v < ALL) d[7] = v; return null; } },
+    { key: 'm7', group: 'MIDI', label: 'Send MIDI prog to', offset: 7, options: sendRange(7),
+      help: 'SEND MIDI PROG xx TO yy, second value: the last program the dump sends',
+      send: (v) => msg.param(5, tablePage(7), v), after: (d, v) => { if (d[6] === ALL) d[6] = v; return null; } },
     ...(GLOBAL ? [
       { key: 'cabsrc', group: 'Preamp', label: 'Cab simulator', offset: GLOBAL.select[1], options: midiOptions(selDesc),
         help: `CAB SIMULATOR PROGRAM / GLOBAL (Preamp page ${GLOBAL.select[0] + 1}): PROGRAM uses each program's CAB SIMULATOR, GLOBAL the one below for every program`,
@@ -381,7 +534,7 @@ export function makeQuadraverb(FW, opt) {
           if (ch !== 16 && (d[0] & 15) !== ch) return [];
           if (st.midi[1] === 0) return [];
           const n = st.midi[1] === 2 ? st.midi[TABLE_AT + d[1]] : d[1];
-          if (n < USER_COUNT) { st.program = n; st.edit = Uint8Array.from(st.user[n]); }
+          if (n < USER_COUNT) { st.program = n; st.edit = Uint8Array.from(st.user[n]); unitLoad(st.edit); }
           return [];
         }
         if (!isQuadraverb(d) || !st.sysex) return isQuadraverb(d) ? [] : null;
@@ -409,13 +562,15 @@ export function makeQuadraverb(FW, opt) {
             } else if (ds.off >= SIZE && TAP_MAP) { // tap page: field ds.off - 80h of tap TAP NUMBER (69h)
               const i = 5 * (st.edit[0x69] & 7) + ds.off - 0x80;
               if (ds.size === 2) { st.edit[TAP_MAP[i]] = c >> 8; st.edit[TAP_MAP[i + 1]] = c & 0xff; } else st.edit[TAP_MAP[i]] = c;
-            } else if (ds.size === 2) { st.edit[ds.off] = c >> 8; st.edit[ds.off + 1] = c & 0xff; } else st.edit[ds.off] = c;
+            } else if (ds.size === 2) { st.edit[ds.off] = c >> 8; st.edit[ds.off + 1] = c & 0xff; } else if (UNIT.writeBytes?.includes(ds.off)) UNIT.write(st.edit, ds.off, c, H);
+            else st.edit[ds.off] = c;
+            if (f !== MIDI_FUNC && (UNIT.everyPage || UNIT.pageBytes?.includes(ds.off))) unitPage(st.edit, ds.off, ds.label);
             return [];
           }
           case 0x02: {
             const n = d[6];
             if (n < USER_COUNT) st.user[n] = unpack(d, 7);
-            else if (n === EDIT) st.edit = unpack(d, 7);
+            else if (n === EDIT) { st.edit = unpack(d, 7); unitLoad(st.edit); }
             else for (let k = 0; k < USER_COUNT; k++) st.user[k] = unpack(d, 7 + k * PACKED);
             return [];
           }
@@ -479,7 +634,7 @@ export function makeQuadraverb(FW, opt) {
   const dev = (ctx) => (ctx?.channel ?? 0) & 0x0f;
 
   const def = {
-    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, each page with the label and value texts its display shows), shows the ${PRESETS.length} factory programs, and sets the MIDI page. Reads and writes the current program, single programs and all 100 at once, and sends each change as you make it. The MIDI page can be sent but not read back. Not checked on hardware.`,
+    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, each page with the label and value texts its display shows), shows the ${PRESETS.length} factory programs, and sets the MIDI page. Reads and writes the current program, single programs and all 100 at once, and sends each change as you make it. The MIDI page can be sent but not read back. ${opt.emulated ? `Checked against its own ${opt.emulated} firmware in an emulator, not on hardware.` : 'Not checked on hardware.'}`,
     sysex: { manufacturer: [0x00, 0x00, 0x0e], model: opt.model },
     minGap: 20,
     describe,
@@ -552,9 +707,10 @@ export function makeQuadraverb(FW, opt) {
         layout: [{ group: 'MIDI' }, ...(GLOBAL ? [{ group: 'Preamp' }] : []), { group: 'Program change table' }],
         note: `The MIDI page${GLOBAL ? ', the global cab simulator' : ''} and the program change table can be sent over MIDI but not read back: this page shows the ${NAME}'s defaults until you change a value, then what was sent.`,
         // one .syx of page edits: channel, program change, thru, footswitch range, (GT: cab simulator), then the table
-        toSyx: (data) => [...[0, 1, 4, 8, 9].map((off) => midiParams.find((p) => p.offset === off).send(data[off])),
+        toSyx: (data) => [...[0, 1, 4, 8, 9, 6, 7].map((off) => midiParams.find((p) => p.offset === off).send(data[off])),
           ...(GLOBAL ? midiParams.find((p) => p.key === 'cabsrc').send(data[GLOBAL.select[1]], null, data) : []),
-          ...Array.from({ length: 128 }, (_, n) => midiParams.find((p) => p.key === `t${n}`).send(data[TABLE_AT + n])).flat()].flat(),
+          ...Array.from({ length: 128 }, (_, n) => midiParams.find((p) => p.key === `t${n}`).send(data[TABLE_AT + n])).flat(),
+          midiParams.find((p) => p.key === 'm2').send(data[2])].flat(),
       },
     ],
     requests: [
@@ -576,6 +732,6 @@ export function makeQuadraverb(FW, opt) {
   };
 
 
-  return { def, msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, nameOf, setName, presetData, initMidi, SLOTS, SPARE,
+  return { def, msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE,
     _test: { programParams, midiParams, simulate, TABLE_AT, SLOTS } };
 }

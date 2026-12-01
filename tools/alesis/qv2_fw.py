@@ -540,6 +540,32 @@ def page_entries(pages, mods=None):
     return out
 
 
+def fix_global(img, pages):
+    """GLOBAL pages whose survey texts are not the value's own: the panel's store refused the value in the survey state
+    (SAMPLE CLOCK SOURCE OPTICAL needs the optical input, DIGITAL OUTPUT MODE THRU likewise) or the display skips the
+    other channel's number (DIG CH OUT L / R are never equal). Their texts come from the firmware's own tables (lo
+    5EDA: 12-character clock names with no length byte, 5BCA: a length byte 06 and then the 6-character output modes)
+    or the digit itself, at the page's column."""
+    tables = {0xf7: (0x5eda, 12, 3), 0xfc: (0x5bca + 1, 6, 2)}
+    for pg in pages:
+        a = pg.get('addr')
+        if a not in (0xf7, 0xfa, 0xfb, 0xfc) or 'screen' not in pg:
+            continue
+        col = pg['rec'][0] if not isinstance(pg['rec'], str) else int(pg['rec'][:2], 16)
+        scr = pg['screen'] if isinstance(pg['screen'], str) else pg['screen'].decode('latin1')
+        out = []
+        for v in range(pg['min'], pg['max'] + 1):
+            if a in tables:
+                at, n, _ = tables[a]
+                t = img[at + n * v:at + n * (v + 1)].decode('latin1')
+            else:
+                t = str(v)
+            s = scr[:col] + t + scr[col + len(t):]
+            out.append(s.encode('latin1') if not isinstance(pg['screen'], str) else s)
+        pg['lcds'] = out
+    return pages
+
+
 TYPE_NAMES = {1: (0xe2bf, 22), 2: (0xe462, 19), 3: (0xe55a, 20), 4: (0xe5e7, 11)}   # hi bank, the TYPE page texts
 
 
@@ -593,7 +619,7 @@ def emit(img, out, blocks, mods, modes, routes, presets, sx, config):
     lev = next(p for p in modes['routing'] if p['g'] == 1 and p['p'] == 1)
     put('ROUTE_LEVELS', [x[24:].strip() for x in lev['lcds']])
     put('MIX_PAGES', page_entries(modes['mix']))
-    put('GLOBAL_PAGES', page_entries(modes['global']))
+    put('GLOBAL_PAGES', page_entries(fix_global(img, modes['global'])))
     put('MIDI_PAGES', page_entries(modes['midi']))
     put('PRESETS', [p[:2 * (len(bytes.fromhex(p).rstrip(bytes(1))))] for p in presets])
     put('CHECKS', {'global': sx['global_bytes'], 'globalMsg': sx['global'], 'tableMsg': sx['table'][:12],

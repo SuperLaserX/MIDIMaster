@@ -6,3 +6,6 @@ Virus b, kb and Indigo"; the OS's boot text for it is "VIRUS kb"). Its editor is
 [access-virus-b.md](access-virus-b.md) and [access-virus-abc.md](access-virus-abc.md). The keyboard
 settings of the global page (KEYBOARD, KEYB MODWHEEL / PEDAL / PRESSURE / VELOCITY menus) are the
 ones its OS offers. Not checked on a Virus kb (none was connected).
+
+Emulator check (2026-11-30): the editor's messages run through the B 4.9 OS's own receiver in an emulator (validated in
+an emulator of its OS, not on hardware); see [access-virus-abc.md](access-virus-abc.md), "Emulator check".

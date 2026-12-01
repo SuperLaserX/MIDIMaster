@@ -2,11 +2,11 @@
 // channel and 32 voices. From the TF1 firmware (HD6303, 16 KB at C000h, Yamaha_TF1_iN0104-2.zip;
 // listing re/dx/tf1.lst): SysEx receiver CFC0, senders D238-D524, parameter changes EA8E (group 1),
 // ED7C (group 4). The TF1 has only a two-digit LED display, so the voice labels are the DX7's and the
-// function data's the DX5's (yamaha-dx-fn94.js). See docs/devices/yamaha-tx816.md. Not yet checked
-// on a TX816.
+// function data's the DX5's (yamaha-dx-fn94.js). See docs/devices/yamaha-tx816.md. Checked against
+// the TF1 OS run in an emulator (tools/yamaha/check_editor.mjs tf1), not yet on a TX816.
 //
 //   formats 0 (voice), 1 (function data, 94 bytes), 2 (function memories, 4096 bytes), 9 (32 voices);
-//   requests for each and 7Dh, which answers "LM  8950  " 01 01, flags, channel... (D49F)
+//   requests for each and 7Dh, which answers "LM  8950  " 01 01, flags, channel, battery (D49F)
 //   group 1: 1 MIDI channel (1-16), 2-16 and 26 the function data, 64 master tune (DX7 function 64)
 //   group 4 (+128): 5 / 6 key limit low / high, 7 memory protect (0 / 7Fh), 8 = 7Fh initialise
 // Each module listens on its own channel (unless omni), so the editor reaches a module by its channel.
@@ -46,9 +46,11 @@ const noteOpts = Array.from({ length: 128 }, (_, n) => [n, noteText(n)]);
 
 // ------------------------------------------------------------------ function data (format 1)
 // What the TF1 reads: group 1 numbers 2-16 and 26 (EB69 maxima), channel B instead of A when byte 61 is B
-// (D1A8), and the key limits in the name.
-const READS = new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 26, 61, ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 26].map((o) => o + 30)]);
-const SENT = new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 26]);
+// (D1A8), and the key limits in the name. Byte 8 (Por P&K) it stores but never uses, and its sender (D7F0)
+// sets it to 1 first: read only.
+const USED = [2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 26];
+const READS = new Set([...USED, 61, ...USED.map((o) => o + 30)]);
+const SENT = new Set(USED);
 function fnParams() {
   const ps = fn94Params({
     reads: (o) => READS.has(o),
@@ -75,11 +77,13 @@ const isFmem = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format 
 const isStatus = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0x7d && b.data.length === 16 && String.fromCharCode(...b.data.subarray(0, 10)) === HDR); };
 /** Function data a TF1 sent: its name holds the "Lo: / Hi:" key limits. */
 const isTf1Fn = (raw) => isFn(raw) && / {2}Lo:/.test(String.fromCharCode(...parseBulk(raw).data.subarray(NAME)));
-/** {channel, omni, protect} of a module's 7Dh answer (D49F). */
+/** {channel, omni, protect, voicePage, battery} of a module's 7Dh answer (D49F): byte 12 = 0Ah + 10h omni (5401h)
+ *  + 20h memory protect (53FFh) + 40h while its panel shows the voice select page (11h), 13 the channel, 14 the
+ *  battery in tenths of a volt (5407h). */
 export function parseStatus(raw) {
   if (!isStatus(raw)) return null;
   const d = parseBulk(raw).data;
-  return { channel: d[13] & 15, omni: !!(d[12] & 0x10), protect: !!(d[12] & 0x20), raw: Array.from(d.subarray(10)) };
+  return { channel: d[13] & 15, omni: !!(d[12] & 0x10), protect: !!(d[12] & 0x20), voicePage: !!(d[12] & 0x40), battery: d[14], raw: Array.from(d.subarray(10)) };
 }
 
 function fnToCommon(d) {
@@ -114,9 +118,12 @@ function fnFromCommon(c) {
 }
 
 // ------------------------------------------------------------------ the rack (Modules page)
-// Per module (8 bytes): channel, voice, key limit low, high, master tune, attenuation, memory protect, and
-// the channel the module was last told (where the next channel change goes).
-const MOD = 8;
+// Per module (10 bytes): channel, voice, key limit low, high, master tune, attenuation, memory protect, the
+// channel the module was last told (where the next channel change goes), and from its 7Dh answer (D49F) the
+// omni switch (byte 12 bit 4: 5401h, set on its panel only) and the battery (byte 14: 5407h, tenths of a volt,
+// measured by CCEE at power-on and on the panel's battery page; below 2.2 V the module shows a warning).
+const MOD = 10;
+const OLD_MOD = 8; // racks saved before the status bytes
 function moduleParams() {
   const ps = [];
   for (let m = 0; m < 8; m++) {
@@ -136,12 +143,14 @@ function moduleParams() {
     P(5, 'Attenuation', 7, { send: (v, _ctx, d) => paramChange(d[b], 1, 26, v), help: 'The module\'s output attenuation (also on the Function data page).' });
     P(6, 'Memory protect', 1, { options: opts(['off', 'on']), send: (v, _ctx, d) => paramChange(d[b], 4, 135, v ? 127 : 0), help: 'Memory protect of the module. Keep it off to send voices.' });
     P(7, 'Last channel sent', 15, { hidden: true });
+    P(8, 'Omni', 1, { options: opts(['off', 'on']), readOnly: true, help: 'On when the module takes every channel. It is set on the module itself; Find modules reads it.' });
+    P(9, 'Battery', 99, { readOnly: true, format: (v) => `${(v / 10).toFixed(1)} V`, help: 'The voltage of the module memory battery as it last measured it (at power-on). Below 2.2 V the voices may be lost. Find modules reads it.' });
   }
   return ps;
 }
 export function initRack() {
   const d = new Uint8Array(8 * MOD);
-  for (let m = 0; m < 8; m++) d.set([m, 0, 0, 127, 64, 0, 0, m], m * MOD);
+  for (let m = 0; m < 8; m++) d.set([m, 0, 0, 127, 64, 0, 0, m, 0, 0], m * MOD);
   return d;
 }
 function rackToCommon(d) {
@@ -154,7 +163,13 @@ function rackToCommon(d) {
 function rackFromCommon(c) {
   const report = emptyReport();
   const d = initRack();
-  if (c?.extra?.rack && fromBase64(c.extra.rack).length === 8 * MOD) { d.set(fromBase64(c.extra.rack)); report.mapped.push('the whole rack (TX816)'); return { data: d, report }; }
+  const old = c?.extra?.rack ? fromBase64(c.extra.rack) : null;
+  if (old?.length === 8 * MOD || old?.length === 8 * OLD_MOD) {
+    const n = old.length / 8;
+    for (let m = 0; m < 8; m++) d.set(old.subarray(m * n, m * n + Math.min(n, MOD)), m * MOD);
+    report.mapped.push('the whole rack (TX816)');
+    return { data: d, report };
+  }
   (c?.parts || []).filter((p) => p.on !== false).slice(0, 8).forEach((p, m) => {
     const b = m * MOD;
     d[b] = d[b + 7] = Math.max(0, Math.min(15, p.channel ?? m));
@@ -181,7 +196,7 @@ const def = buildDX({
   functionParams: null,
   formats: [1, 2, 0x7d],
   bankNote: 'The module\'s memory protect must be off (Modules page).',
-  coverage: 'Edits each of the TX816\'s TF1 modules: voices, function data and module settings. Each module is reached on its own MIDI channel: the DX7 voice (with the DX7\'s names, as the TF1 has no display), its 32 voices, the function data (with the DX5\'s names; the settings the TF1 uses are editable, key limits kept in the name as the TF1 does) and the Modules page (channel, voice, key limits, master tune, attenuation, memory protect per module) with a MIDI channels page; Find modules looks for a module on each channel. The function memories are read and written back per module from the Function data page\'s slot list (and the Branch Library). Not yet checked on a TX816.',
+  coverage: 'Edits each of the TX816\'s TF1 modules: voices, function data and module settings. Each module is reached on its own MIDI channel: the DX7 voice (with the DX7\'s names, as the TF1 has no display), its 32 voices, the function data (with the DX5\'s names; the settings the TF1 uses are editable, key limits kept in the name as the TF1 does) and the Modules page (channel, voice, key limits, master tune, attenuation, memory protect per module) with a MIDI channels page; Find modules looks for a module on each channel and shows its omni switch and battery. The function memories are read and written back per module from the Function data page\'s slot list (and the Branch Library). Checked against the TF1\'s own software running in an emulator, not yet on a real TX816.',
   notes: { voice: 'Each TF1 module answers on its own channel: set the channel (top bar) to the module you edit, or use the Modules page.' },
   moreRequests: [
     { label: 'Function data', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 1) },
@@ -200,7 +215,7 @@ const def = buildDX({
   simulateRequest: (unit, d) => {
     const c = d[2] & 15;
     if (d[3] === 1) return [bulk(0, 1, unit.fn ||= initFn())];
-    if (d[3] === 0x7d) return [bulk(0, 0x7d, [...[...HDR].map((x) => x.charCodeAt(0)), 1, 1, 0x0a, c, 0, 0])];
+    if (d[3] === 0x7d) return [bulk(0, 0x7d, [...[...HDR].map((x) => x.charCodeAt(0)), 1, 1, 0x0a, c, 30, 0])];
     return simulateFmem(unit, d, initFn) || [];
   },
   simulateBulk: (unit, b, d) => { if (b?.ok && b.format === 1) unit.fn = Uint8Array.from(b.data); else simulateFmem(unit, d, initFn); return []; },
@@ -245,7 +260,7 @@ const def = buildDX({
             } finally { off?.(); g.setBusy?.(0); }
             if (!found.length) { api.toast('No TF1 answered (connect a module\'s MIDI OUT).', 'warn'); return; }
             const d = Uint8Array.from(api.data);
-            found.slice(0, 8).forEach((s, m) => { d[m * MOD] = d[m * MOD + 7] = s.channel; d[m * MOD + 6] = s.protect ? 1 : 0; });
+            found.slice(0, 8).forEach((s, m) => { d[m * MOD] = d[m * MOD + 7] = s.channel; d[m * MOD + 6] = s.protect ? 1 : 0; d[m * MOD + 8] = s.omni ? 1 : 0; d[m * MOD + 9] = s.battery; });
             api.setData(d);
             api.toast(`${found.length} module${found.length > 1 ? 's' : ''} answered: channel ${found.map((s) => s.channel + 1).join(', ')}`, 'good');
           },
@@ -270,6 +285,8 @@ const def = buildDX({
         const m = Array.from({ length: 8 }, (_, i) => i).find((i) => next[i * MOD] === s.channel);
         if (m === undefined) return null;
         next[m * MOD + 6] = s.protect ? 1 : 0;
+        next[m * MOD + 8] = s.omni ? 1 : 0;
+        next[m * MOD + 9] = s.battery;
         return next;
       },
       multi: {

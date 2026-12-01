@@ -12,6 +12,9 @@ import { dataMessages } from '../devices/patches.js';
 import { CATEGORY_LABEL } from '../core/mainlib/categories.js';
 import { loadDef, getDevice } from '../devices/registry.js';
 import { sendToDevice, fitFor } from '../devices/generic/sendto.js';
+import { equivalentsCard } from './equivalents.js';
+import { choicesForm, alwaysGroups, openBadge } from '../devices/generic/views/choices.js';
+import { setChoices } from '../devices/patches.js';
 import {
   settingsView, importReportView, categorySelect, categoryOf, samplesView, targetsFor, filterRows, filterBar,
   chooseSub, folderStatus, kindLabel, subLabel, deviceSelect,
@@ -43,6 +46,7 @@ export function mainLibraryView(root, shell) {
     subChecked: new Set(), // sub-libraries ticked for merging
     importDevice: '', // device the imported files are from ('' = detect)
     dedup: null, // {sub, mode, sameDevice, prefer, groups, running}
+    equiv: false, // the Equivalents card is open
   };
   const saveFilter = () => { try { sessionStorage.setItem(STORE, JSON.stringify(st.f)); } catch { /* ignore */ } };
   const saveSubSearch = () => { try { sessionStorage.setItem(SUB_STORE, JSON.stringify({ sf: st.sf, sort: st.subSort })); } catch { /* ignore */ } };
@@ -53,12 +57,14 @@ export function mainLibraryView(root, shell) {
   const importBox = h('div.card.col');
   const browseBox = h('div.card.col');
   const dedupBox = h('div.card.col', { hidden: true });
+  const equivBox = h('div', { hidden: true });
+  let equiv = null; // the Equivalents card (equivalents.js), made when the library is open
   const detailBox = h('div.ml-detail', { hidden: true });
 
   root.append(
     h('h1', 'Head Library'),
     h('div.sub', 'Patches from every device in one place. A patch can be sent to its own device, or to another model through its translator.'),
-    folderBox, subsBox, importBox, dedupBox,
+    folderBox, subsBox, importBox, equivBox, dedupBox,
     h('div.row.editor-split', h('div.grow', browseBox), detailBox));
 
   // ------------------------------------------------------------ loading
@@ -90,7 +96,7 @@ export function mainLibraryView(root, shell) {
       for (const k of [...st.checked]) if (!st.rows.some((r) => keyOf(r) === k)) st.checked.delete(k);
       for (const k of [...st.subChecked]) if (!st.subInfo.has(k)) st.subChecked.delete(k);
       if (st.open && !st.rows.some((r) => keyOf(r) === keyOf(st.open.row))) st.open = null;
-      renderFolder(); renderSubs(); renderImport(); renderDedup(); renderBrowse(); renderDetail();
+      renderFolder(); renderSubs(); renderImport(); renderEquiv(); renderDedup(); renderBrowse(); renderDetail();
       st.refreshErrors = 0;
     } catch (err) {
       // the library changed while it was being read (e.g. a merge removing a sub-library): read it again
@@ -353,29 +359,45 @@ export function mainLibraryView(root, shell) {
     if (!usable.length) { toast('None of these files is a format the Head Library reads.', 'warn'); return; }
     setBusy(`Reading ${usable.length} file(s)...`);
     let r;
+    const name = niceName(label || (usable.length === 1 ? usable[0].name.replace(/\.[^.]+$/, '') : `Import ${new Date().toLocaleDateString()}`));
+    // samples are written to the sub-library as they are read (a big disk image holds hundreds of WAVs): the
+    // sub-library is made with the first one, its device set when the import is over
+    let made = null;
+    let saved = 0;
+    const onSample = async (s) => {
+      made ??= into ? null : await st.lib.createSub(name, { device: deviceRef(getDevice(st.importDevice || '')) });
+      await st.lib.addSamples(into || made, [s]);
+      saved++;
+    };
     try {
       const device = st.importDevice || undefined;
-      r = await importFiles(usable, { onProgress: (t) => setBusy(`Reading ${t}`), hint: device, device });
-    } catch (err) { setBusy(null); throw err; }
+      r = await importFiles(usable, { onProgress: (t) => setBusy(`Reading ${t}${saved ? ` (${saved} sample(s) saved)` : ''}`), hint: device, device, onSample });
+    } catch (err) {
+      setBusy(null);
+      if (made) await st.lib.removeSub(made).catch(() => {});
+      throw err;
+    }
+    const sampleCount = r.samples.length + (r.streamed || 0);
     const rows = [...r.report, ...skipped.slice(0, 50).map((f) => ({ file: f.name, note: 'not a patch file: skipped' }))];
     if (skipped.length > 50) rows.push({ file: `${skipped.length - 50} more`, note: 'skipped' });
     if (!r.patches.length) {
       setBusy(null);
+      if (made) await st.lib.removeSub(made).catch(() => {});
       st.report = { title: 'Nothing to import', rows };
       renderImport();
       return;
     }
     try {
-      const name = niceName(label || (usable.length === 1 ? usable[0].name.replace(/\.[^.]+$/, '') : `Import ${new Date().toLocaleDateString()}`));
       // a new sub-library's device: the one chosen, else the only device the files held
       const found = [...new Set(r.patches.map((p) => p.device.id).filter((id) => getDevice(id)))];
       const device = deviceRef(getDevice(st.importDevice || (found.length === 1 ? found[0] : '')));
-      const subId = into || (await st.lib.createSub(name, { device }));
+      const subId = into || made || (await st.lib.createSub(name, { device }));
+      if (made && device && !st.importDevice) await st.lib.editSub(made, { device });
       setBusy(`Saving ${r.patches.length} item(s)${r.samples.length ? ` and ${r.samples.length} sample(s)` : ''}...`, 0);
       await st.lib.addPatches(subId, r.patches, r.samples, { onProgress: (d, n) => setBusy(`Saving ${d}/${n}`, d / n) });
       st.f.sub = subId;
       saveFilter();
-      st.report = { title: `Imported ${r.patches.length} item(s)${r.samples.length ? ` with ${r.samples.length} sample(s)` : ''} into "${st.lib.subs().find((s) => s.id === subId)?.name}"`, rows };
+      st.report = { title: `Imported ${r.patches.length} item(s)${sampleCount ? ` with ${sampleCount} sample(s)` : ''} into "${st.lib.subs().find((s) => s.id === subId)?.name}"`, rows };
       toast(`${r.patches.length} item(s) imported.`, 'good');
     } finally {
       setBusy(null);
@@ -411,6 +433,7 @@ export function mainLibraryView(root, shell) {
       h('button.btn.small', { onclick: () => { st.checked.clear(); renderBrowse(); } }, 'Clear selection')) : null;
     clear(browseBox).append(
       h('div.card-head.row', h('h2.grow', 'Patches', h('span.small.muted', ` ${shown.length} of ${st.rows.length}`)),
+        h('button.btn', { title: 'Your own names for the same feature (Union Saw = Super saw), used when patches are translated', onclick: () => { st.equiv = true; equiv = null; renderEquiv(); equivBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Equivalents...'),
         h('button.btn', { title: 'Find patches that are in the library more than once', onclick: () => { st.dedup ??= { sub: st.f.sub || '', mode: 'name', sameDevice: true, prefer: '', groups: null }; renderDedup(); dedupBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Find duplicates...')),
       filterBar(st.rows, st.f, () => { st.limit = PAGE; saveFilter(); renderBrowse(); renderSubs(); }, { subs: lib.subs() }),
       bulk,
@@ -420,7 +443,7 @@ export function mainLibraryView(root, shell) {
           const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); renderBrowse(); } });
           return h('tr' + (st.open && keyOf(st.open.row) === keyOf(r) ? '.sel' : ''), { onclick: guard(() => openPatch(r), 'Open') },
             h('td', box),
-            h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null),
+            h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r))),
             h('td.small', CATEGORY_LABEL[r.category] || r.category),
             h('td.small', r.model),
             h('td.small', kindLabel(r.kind)),
@@ -506,6 +529,17 @@ export function mainLibraryView(root, shell) {
     } finally { setBusy(null); }
     st.checked.clear();
     toast(read ? `${read} data item(s) read again: now ${made} item(s).` : 'Nothing new: the editors read these the same way as before.', read ? 'good' : 'info', 6000);
+  }
+
+  // ------------------------------------------------------------ equivalents
+  function renderEquiv() {
+    equivBox.hidden = !st.equiv;
+    if (!st.equiv) return;
+    if (!equiv) {
+      equiv = equivalentsCard(st.lib, { guard, onClose: () => { st.equiv = false; renderEquiv(); } });
+      clear(equivBox).append(equiv.el);
+    }
+    equiv.render();
   }
 
   // ------------------------------------------------------------ duplicates
@@ -655,9 +689,31 @@ export function mainLibraryView(root, shell) {
             href: `#/d/${encodeURIComponent(t.id)}/librarian`, title: `Open the ${t.model} Branch Library (Head Library panel) to load it`,
           }, `${t.model}${t.mode === 'native' ? '' : ' (translated)'}`)))
           : h('div.small.muted', patch.kind === 'data' ? 'Stored SysEx: send it from its device\'s Branch Library (Export .syx).' : 'No editor can load it yet.')),
+      choicesView(row, patch),
       samplesView(lib, row.sub, patch),
       h('b', 'Settings'),
       settingsView(patch)));
+  }
+
+  /** The decisions taken when the patch was translated, per device: change them, or set the open ones. */
+  function choicesView(row, patch) {
+    const devs = Object.entries(patch.choices || {}).filter(([, list]) => list?.length);
+    if (!devs.length) return null;
+    return h('div.col',
+      h('b', { title: 'Values that had no one-to-one match when this patch was translated. They are used the next time it is loaded into that model.' }, 'Translation choices'),
+      devs.map(([dev, list]) => {
+        const model = getDevice(dev)?.model || dev;
+        const form = choicesForm(list, { title: false });
+        const save = guard(async () => {
+          const answered = form.read();
+          setChoices(patch, dev, answered);
+          await st.lib.updatePatch(row.sub, patch);
+          const groups = alwaysGroups(answered, patch.device.model, model);
+          if (groups.length) await st.lib.addEquivalents(groups);
+          toast(`Saved: used the next time it is loaded into the ${model}.`, 'good');
+        }, 'Choices');
+        return h('div.col.ml-choice-dev', h('div.row', h('span.grow', h('b', `For the ${model}`)), h('button.btn.small', { onclick: save }, 'Save')), form.el);
+      }));
   }
 
   async function moveOne(row) {
@@ -683,6 +739,10 @@ export function mainLibraryView(root, shell) {
 
   return { destroy() { st.destroyed = true; off?.(); } };
 }
+
+/** Open translation choices of an index row (all devices), and which devices they are for. */
+const openCount = (r) => Object.values(r.open || {}).reduce((a, b) => a + b, 0);
+const openTitle = (r) => `Translation choices left for later (${Object.keys(r.open || {}).map((id) => getDevice(id)?.model || id).join(', ')}): open the patch to set them`;
 
 /** Bytes from a message list in any nesting (numbers, arrays, Uint8Arrays). */
 function flatBytes(x) {

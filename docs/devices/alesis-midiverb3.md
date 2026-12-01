@@ -11,7 +11,9 @@ in the 8051 emulator (`tools/alesis/i8051.py`):
 
     python -I tools/alesis/midiverb3_fw.py "<v1.01 image .bin>" > js/devices/defs/alesis-midiverb3-fw.js
 
-**Not checked on hardware** (no MIDIVerb III is connected); the tests use the definition's simulator.
+**Not checked on hardware** (no MIDIVerb III is connected). The editor was validated in an emulator of its own
+firmware, v1.01 and v1.00: each image runs in an 8031 emulator with its EEPROM, and every message the editor sends
+goes through the unit's own MIDI receiver (see "Emulator check" below).
 
 ## Where the names come from
 
@@ -79,8 +81,8 @@ SysEx `F0 00 00 0E 03 <op> ... F7`, no channel byte; header check 2FF0, opcode b
 |---|---|---|
 | 00 | `00 <bytes as bits 0-6, bit 7>` | All data (3261): bytes go to a buffer at 4100 until F7, are written to EEPROM 0000 on (as many as came), then the unit restarts (331B). The unit sends this (3320) with all 1750 bytes |
 | 01 | `01 n <16 bytes as bits 0-6, bit 7>` | One program (3049) into the edit buffer; n < 100 also stores it as program 100 + n and makes that current (0650 = n + 100, edited off); otherwise the buffer is marked edited. 11AF then limits its delay time |
-| 02 | `02` | Request: answered with 00 at once (3320) |
-| 03 | `03 p <bits 0-6> <bit 7, bits 8-9 in bits 1-2>` | Parameter p 0-14 of the edit buffer (310F): 0-3 = bytes 0-3, 4 = delay time (bytes 4 / 5), 5-14 = bytes 6-15; limited to table 31C1 (the delay time to 1-490 only through 11AF on a configuration change); marks the buffer edited and runs the parameter's DSP routine |
+| 02 | `02` | Request: answered with 00 at once (3320). **v1.00 answers nothing**: its 3320 does not select register bank 0 (v1.01 does: PUSH PSW, CLR PSW.4 / PSW.3), so called from the SysEx parser it runs in bank 3 and writes the dump into the receive ring (found in the emulator). Its MIDI SEND page (called from the main loop in bank 0) sends the dump normally |
+| 03 | `03 p <bits 0-6> <bit 7, bits 8-9 in bits 1-2>` | Parameter p 0-14 of the edit buffer (310F): 0-3 = bytes 0-3, 4 = delay time (bytes 4 / 5), 5-14 = bytes 6-15; limited to table 31C1; marks the buffer edited and runs the parameter's DSP routine (table 31A3). Each value goes into the RAM work copy (44xx) and the EEPROM edit buffer (06xx) |
 | 04-07 | | Ignored |
 
 With MIDI ECHO on, the header of a SysEx message for the unit is echoed and closed with F7
@@ -90,6 +92,12 @@ SysEx except the dump.
 Channel messages (2D38): program change with Pon recalls the mapped program (2E4B); MOD ROUTING sources:
 pitch bend (P), controller 1 (1), note number (n) and velocity (U) of note-ons, aftertouch / channel
 pressure (A), controller 64 (S), controller 2 (b) and controller 7 (7) on the MIDI channel.
+
+The unit plays its RAM work copy (4440-444F); a dump sends the EEPROM (0640-064F). The delay limit of 11AF
+(after 01, and after 03 parameter 6 or 10) changes only the work copy: after a CONFIG change from 14 / 15 to a
+100 ms configuration the unit plays 100 ms while its dump still says 490 (found in the emulator). The editor
+therefore sends the limited DELAY TIME (03 parameter 4) with such a CONFIG change, which writes both; and it limits
+programs before sending them (01).
 
 ## Editor
 
@@ -104,8 +112,12 @@ pressure (A), controller 64 (S), controller 2 (b) and controller 7 (7) on the MI
   flag, the 128-entry program map; user programs and edit buffer are edited on the Program page. Sent only
   as a whole (opcode 00; the unit writes it for about 10 s and restarts). Factory contents = what INT. PROG
   + STORE at power-on leaves (010B-0169: channel 1, Pon, Eon, the map 000-127 to themselves, program 000).
-- minGap 400 ms: a program message writes 34 EEPROM bytes (each polled at 06D6) while MIDI waits in the
-  256-byte receive ring.
+- minGap 400 ms: a program message to a user number writes 35 EEPROM bytes (17 for the edit buffer only),
+  each polled at 06D6, while MIDI waits in the 256-byte receive ring (checked in the emulator with 10 ms
+  writes, the slowest 2816 type: nothing lost).
+- Reading asks for the all-data dump (02). A v1.00 unit does not answer it (above): the note on the Program
+  page asks the user to send the dump from the unit's MIDI page (Snd, then STORE), which both objects take
+  through receive().
 
 ## Head Library
 
@@ -116,6 +128,41 @@ the algorithm number as depth), the 16 bytes in `extra` (family `alesis-midiverb
 MIDIVerb III is exact. From another family: configuration 1 (reverb with pre-delay), 2 (reverb) or 14 (no
 reverb), started from the first factory program with that configuration, then reverb kind, decay, levels,
 delay time, regeneration, chorus kind / depth / speed; the report lists each.
+
+## Emulator check
+
+No MIDIVerb III is connected, so the check that stands in for a hardware check runs its own firmware in the
+8031 emulator of `tools/alesis/emu/` (see `docs/devices/alesis-wedge.md`, "Emulator check", for the tools).
+The board (`units.mjs`): the EEPROM at 0000-07FF as a 2816 type (`ParallelEeprom`: a write cycle of 5 ms during
+which reads return the complement of bit 7, DATA polling), RAM 4000-47FF, the DSP RAM 6000-60FF (P3.5 follows
+P3.4 once the DSP has switched halves, 1267), the latches 6800 / 7000, the key matrix on P1 (nothing pressed).
+Both images boot from reset with an empty EEPROM: the firmware's own first power-on fills it (its result equals
+the editor's Factory contents byte for byte).
+
+    node tools/alesis/emu/check_editor.mjs [--quick] midiverb3 midiverb3v100   (about 16 s each)
+
+What it checked, on v1.01 (16 checks) and v1.00 (17 checks), all equal:
+- the request (02) answered with the 3507-byte dump the editor reads (v1.01) or by nothing (v1.00; every read
+  there is the MIDI SEND page's dump, taken by the objects' receive() as the editor takes it); opcodes 04-07
+  ignored;
+- the memory after a reset equals initMemory() and the EEPROM; the edit buffer read equals EEPROM 0640 and
+  RAM 4440;
+- all 15 configurations: a program of each with every parameter changed, sent whole (01 7F), read back and in
+  the EEPROM; 348 live edits (03, every shown parameter of each configuration at both ends of its range), read
+  back; CONFIG changes after the longest DELAY TIME, limited as the editor limits them;
+- Store as user program 100 and 199 (01 n: stored, made current, unedited); slot Store into 100, 101, 198,
+  199; each read back from the dump and the EEPROM; Read names;
+- Play: program changes through the map (factory 000, 057, 099, user 100, 127), the edit buffer equal to the
+  slot (limited by table 31D0 as fitProgram does);
+- the Memory object: every MIDI setting and all 128 map entries at both ends of their lists, sent whole (00),
+  the unit restarting, read back;
+- the complete dump: 102 library items each parsed; the unit changed, the dump sent back (it stores it and
+  restarts), a second dump equal to the first byte for byte;
+- pacing: program stores and live edits sent minGap (400 ms) apart without waiting for the unit, EEPROM
+  writes of 10 ms: all stored, none lost; no receive overflow anywhere.
+
+Found and fixed with it: the delay limit kept in the work copy only (CONFIG now sends the limited DELAY TIME;
+the simulator's memory is the EEPROM and no longer limits), v1.00's dead request (note on the Program page).
 
 ## Unverified
 

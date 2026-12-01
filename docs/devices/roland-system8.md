@@ -1,6 +1,6 @@
 # Roland SYSTEM-8: MIDI implementation, PLUG-OUT format and firmware
 
-Status (2026-11-27): phase 5: the SD-card files (.s8p, .s8f, backup) decoded and written by the editor ("Save to SD card..."), checked against a backup the unit wrote itself; the bank receive of the OS read from the code but not triggered on the unit (no MIDI save); PLUG-OUT install from the Head Library. Phase 4: PLUG-OUT library, install (checked live) and slot backup from the editor; browser checks on the unit; plain DT1 writes into user memory do not survive a power cycle. Phase 3: The OS plaintext is dumped and read: every value's range and screen text from the OS
+Status (2026-11-30): queue row 11: the six PLUG-OUTs not on the unit (JX-3P, JUNO-60, JUPITER-4, PROMARS, SH-2 installed into PLUG-OUT 3 from the editor; SYSTEM-100, found in PLUG-OUT 2) checked live, every engine value as a live edit; the DT1 alignment rule (a write inside an OS parameter hangs the unit), names 32-125, the per-slot range rule, what an install does to a slot's patches (sections "PLUG-OUT engines checked on the unit", "What hangs the unit"). Phase 5 (2026-11-27): the SD-card files (.s8p, .s8f, backup) decoded and written by the editor ("Save to SD card..."), checked against a backup the unit wrote itself; the bank receive of the OS read from the code but not triggered on the unit (no MIDI save); PLUG-OUT install from the Head Library. Phase 4: PLUG-OUT library, install (checked live) and slot backup from the editor; browser checks on the unit; plain DT1 writes into user memory do not survive a power cycle. Phase 3: The OS plaintext is dumped and read: every value's range and screen text from the OS
 parameter catalog, the system block, every performance byte, the CC map, the SysEx leaf map, the PLUG-OUT install
 handler; PLUG-OUT engine editors for the nine plug-outs. Work notes and the unit's state are in
 [roland-system8-handoff.md](roland-system8-handoff.md). Work files (firmware, Roland Cloud plugin
@@ -364,11 +364,12 @@ Where the formatter prints only a number for a scale (EXT GAIN x0 ... x4, EXT OF
 What the catalog settles: the system block (below); every performance byte (above); MONO SW = POLY / MONO / UNISON;
 F / A ENV VARIATION = TYPE1-3; CHORD MEMORY Form = 1-10, USER; chord notes NONE, C-1 ... G9 (stored note + 1);
 CHORUS / FLANGER / MFX LFO SOURCE = INT / EXT; MFX TYPE, PARAMETER 01-16 and ASSIGN RANGE 0-255 (numbers), ASSIGN
-TARGET PARAMETER 1-16; step sequencer SMOOTH AUTO / OFF / ON, DUMMY1/2 0-1; step flags and assign targets / values are
-raw 32-bit words for the OS too (NOTE FLAG, SLIDE FLAG, MUTE FLAG, ASSIGN FLAG, PARAMETER ID, PARAMETER VALUE); the
+TARGET PARAMETER 1-16; step sequencer SMOOTH AUTO / OFF / ON, DUMMY1/2 0-1 (placeholders: see "Editor pages"); step
+flags and assign targets / values are raw 32-bit words for the OS too (NOTE FLAG, SLIDE FLAG, MUTE FLAG, ASSIGN FLAG,
+PARAMETER ID, PARAMETER VALUE); the
 effect types' short screen names (DLY, PAN, CH1 ...); the patch name area holds 64 characters (PATCH NAME 000-003 ...
 060-063), the unit uses 16. The comment (patch2 leaf 9) and the rating (leaf 16) are words the OS reserves; the plugin
-keeps its comment and rating there.
+keeps the NOTES and RATING of its patch list there.
 
 The SYSTEM menu (sys_com: LCD Contrast, LED Bright, Knob LED, Auto Off, Startup, Knob Mode, USB Drv, Velocity, Fixed
 Velo, Velo Crv, Velo Offset, Hold / Exp Polarity, Local Sw, Master Tune, Boost Mode, OutputGain, TempoSync, Rx
@@ -399,7 +400,7 @@ untested).
 
 | Values | Screen texts from |
 |---|---|
-| Patch panel values (patch struct) | names: Roland's plugin script; ranges and storage: the plugin script (the engine's); texts: the unit's region 0 lists (waves, ranges, variations, filter types, patch cords) and the OS catalog for the rest (MONO, envelope variations, LFO CV GAIN, CONDITION, arpeggio, effect / delay / reverb types, OSC3 tune ...); delay time and LFO rate synced to tempo, PORTA TYPE: the plugin's tables (the OS has none) |
+| Patch panel values (patch struct) | names: Roland's plugin script; ranges and storage: the plugin script (the engine's); texts: the unit's region 0 lists (waves, ranges, variations, filter types, patch cords; shown by their full names from the reference manual, `FULL_NAMES`: SAW2 = Super Saw; the wave and filter type lists follow their VARIATION, and CUTOFF / RESONANCE / HPF CUTOFF name what they do in each filter variation) and the OS catalog for the rest (MONO, envelope variations, LFO CV GAIN, CONDITION, arpeggio, effect / delay / reverb types, OSC3 tune ...); delay time and LFO rate synced to tempo, PORTA TYPE: the plugin's tables (the OS has none) |
 | patch2 / patch3 (effects, chord memory, sensitivities, tempo, step sequencer) | the OS catalog: ranges, storage, defaults and texts (the OS clamps to them) |
 | Performance, setup block | the OS catalog (CV/GATE OUT Src: the menu's list at 0x6009A9A4) |
 | PLUG-OUT engines | each engine's region 0 (pages, labels, lists, ranges), its plugin script (names), the OS catalog for the values no page shows |
@@ -446,7 +447,8 @@ named "JUNO-106 1.07 for PLUG-OUT 3"; Export writes the file back unchanged.
 2. Asks the slot (1-3, with what each holds) and the patch bank to write afterwards: none, or a Branch Library entry
    holding the 64 complete patches of one slot (a slot backup below, or a complete dump's "PLUG-OUT n patches (64)"
    entry; a backup made from another PLUG-OUT is not offered).
-3. Confirms: "PLUG-OUT n (now ...) and its 64 patches are replaced by ...; do not switch the SYSTEM-8 off".
+3. Confirms: "PLUG-OUT n (now ...) is replaced by ...; its 64 stored patches stay (converted for the new engine, see
+   "What an install does to the slot's patches"); do not switch the SYSTEM-8 off".
 4. A background transfer (`startTransfer`: exclusive port, progress and Stop on the Branch Library page): START [slot]
    (5 s, one try: codes 07 / 08 / 64h explained); the 4096 records exactly as stored (device ID set), paced at 32000
    bytes/s (the SDK web installer's pace: Web MIDI's send never blocks), with the flow-control query before every
@@ -487,11 +489,119 @@ One catalog entry per engine (`roland-system8-jupiter8`, `-sh101`, `-juno106`, `
 each engine's region 0 image (SYNINFO model id and version; pages with the OS parameter ids, the engine's own labels,
 ranges, value lists and display kinds: 0 / 2 number, 1 bipolar, 4 list, 5 variation) and its plugin's `Script.xml`
 (names, ranges, defaults of the patch struct). The patch struct keeps the SYSTEM-8 layout (OS id 1741 = offset 0);
-values on no page of the engine stay in "Off the panel" (raw); patch2 / patch3 are the SYSTEM-8's OS parameters. Each
+values on no page of the engine are on an "Off the panel" page of their own, with the same controls as the panel
+(lists, knobs; a typed number only for 16-bit and wider words); values the plugin fixes (range 0-0: the SYSTEM-100's
+(FILTER LPF TYPE), (PORTA MODE), (MOD ASIGN), several on the SH-101, SH-2 and PROMARS) cannot change and are not
+shown, so the SYSTEM-100 has no such page. The OS record at a value's offset names the SYSTEM-8's value there; its
+texts are used for an engine's value only when they cover the engine's range (the SYSTEM-100's S&H LAG and SAMPLE
+TIME 0-255 sit where the OS keeps F ENV VARIATION TYPE1-3, and its region-0 list 16 is empty: plain knobs).
+patch2 / patch3 are the SYSTEM-8's OS parameters. Each
 editor reads and edits the temporary patch, reads / stores / recalls the patches of PLUG-OUT slots 1-3 ("Find its
 slot" reads the slot records `70 00 01 00`), and translates (exact within the engine; cutoff, resonance, the two
 envelopes and the LFO rate from other instruments). The unit's own 192 PLUG-OUT patches (JUPITER-8, SH-101, JUNO-106)
 decode within every range (test). The images used are the Roland Cloud versions (JUPITER-8 1.08, the unit has 1.06).
+
+### PLUG-OUT engines checked on the unit (2026-11-30, queue row 11)
+
+`tools/system8/live_engines.mjs` runs the editor's own code over SYSTEM-8 CTRL (`tools/system8/midi_bridge.py`,
+python-rtmidi; `--sim` runs the same against the simulator): `install` = the Branch Library install (`installAction`,
+`startTransfer`), `slot` = the slot backup read (`readSlotPatches`), `check` = Play on the scratch patch (`playSlot`),
+the temporary patch read, every parameter of the engine editor as a live edit (`sendParam`; each value alone, then its
+leaf read back; lists: every entry up to 16, else min / max / middle; every leaf put back and verified), whole patches
+sent (a random patch in every range, the init patch, the original), Store of the random patch into PLUG-OUT n H-8, read
+back, recall (the temporary patch then equals it), the original stored back, read back and recalled. Work files in
+`re/system8/row11/<engine>/` (check.json, trace.log, the slot reads).
+
+| Engine (slot) | Install from the editor | Live edits (values) | Whole patches, Store / recall | Found |
+|---|---|---|---|---|
+| JUNO-106 1.07 (3, as found) | (reinstalled at the end: 21.7 s, slot 3 = backup) | 9576 (patch, patch2, patch3) | equal | Notes and rating not kept (below) |
+| JUNO-60 1.01 (3) | 21.6 s, 128 flow replies equal | 9461 | equal but the 3 values below | LFO / OSC1 / OSC2 VARIATION, HPF TYPE: the unit keeps 0-2 / 0-1 (plugin 0-8) |
+| JUPITER-4 1.00 (3) | 22.3 s | 9455 | equal but the variations | LFO / OSC1 / OSC2 / FILTER VARIATION: 0-2 / 0-1 (plugin 0-8) |
+| JX-3P 1.01 (3) | 21.8 s | 9448 | equal (the Store step after a power cycle: the 4th hang, above) | none |
+| PROMARS 1.04 (3) | 20.2 s | 903 (patch, patch2) | equal but MOD ASIGN | (MOD ASIGN) kept 0-1: the JX-3P's range left in the slot's table (below) |
+| SH-2 1.06 (3) | 20.4 s | 901 (patch, patch2) | equal but MOD ASIGN | the same |
+| SYSTEM-100 1.03 (2, as found) | not reinstalled | 926 (patch, patch2) | equal but CONDITION | CONDITION: the unit keeps 0-1 (plugin 0-255, default 128) |
+| JUPITER-8 1.06 (1, as found) | - | 9 values (the variations) | - | VCO1 MOD, VCF ENV MOD SOURCE, LFO VARIATION: 0-1 / 0-1 / 0-2 (plugin 0-8) |
+
+The step sequencer (patch3) is the OS's and the same for every engine: checked value by value on four engines, then
+left out for PROMARS, SH-2 and SYSTEM-100 to keep the load down. Play selected the patch every time (the setup block
+showed it within the first poll) and wrote the loaded sound back unchanged.
+
+**Ranges the unit keeps.** The OS keeps one range table per slot: after power-on the OS catalog ranges, overwritten by
+the slot's engine where its region 0 page record gives a range (min < max). A value with such a page range takes it
+(SYSTEM-100 S&H LAG 0-255, JX-3P DCO2 Tune -128..127); a value without one is clamped to the OS catalog record's range at
+its offset. Where the plugin script allows more (the 0-8 variations of JUPITER-8, JUNO-60 and JUPITER-4; SYSTEM-100
+CONDITION 0-255), the editor offers what the unit keeps (`UNIT_RANGES` in `roland-system8-engines.js`, derived by this
+rule; the init patch clamped the same way: SYSTEM-100 CONDITION 128 -> 1). These values are on none of the engine's
+pages. An install overwrites only the entries the new engine's pages give, so until the next power-on a value without one
+keeps the range of the engine that was in the slot before: after PROMARS (VCO-2 TUNE SEL 0-1 at offset 34) the reinstalled
+JUNO-106 kept OSC2 RING 2 as 1 (it took 0-3 after the power-on before), PROMARS and SH-2 kept (MOD ASIGN) 0-1 after the
+JX-3P (Porta Type 0-1 at offset 104). Values on the engine's pages are not affected.
+
+**What an install does to the slot's patches.** The OS reloads the slot's 64 patches from the flash and converts them
+for the engine now installed, in RAM only (the flash patches are not written): an OS parameter both engines use keeps its
+meaning (OSC2 coarse tune 0 semitones: JUNO-106 stores 11, the JX-3P 128), a value outside the new engine's range is reset
+(JX-3P: A-4 key assign 3 -> 0; PROMARS: C-8 2 -> 0; slot 2's old SH-101 patches show S&H MODE 4 under the SYSTEM-100).
+The same happens at power-on. Seen on the unit: after the JX-3P and PROMARS installs slot 3 showed those changes (also
+after a power cycle with the JX-3P installed); the SH-2 install then brought back every original value, which only the
+flash still held; the JUNO-106 reinstall left slot 3 equal to the backup byte for byte. So a PLUG-OUT swap loses no
+stored patch; WRITE on the unit would store the converted patch.
+
+## Editor pages: step sequencer, high resolution, notes (week of 11/30/2026)
+
+**Step sequencer** (patch3, `roland-system8.js` "patch3"). A step leaf (236 bytes, step s at packed 0x800 + 0x800 s)
+holds, from the OS catalog `pat3_seq_step0` and the reference manual p. 41-46:
+
+| Bytes | OS name | Meaning |
+|---|---|---|
+| 0-7 | STEP SEQ Note (voice 1-8) | the note of each of the 8 voices (C-1 ... G9); a step plays up to 8 notes, a chord |
+| 8-15 | STEP SEQ Velo (voice 1-8) | velocity 0-127 |
+| 16-23 | STEP SEQ Gate (voice 1-8) | gate 1-100 % (the OS clamps 0 to 1; the plugin's default 49, the OS's 50 = SEQ MENU Default Gate) |
+| 24-31 | NOTE FLAG | bit v = voice v + 1 plays (STEP REC: a key held; REST = no bit) |
+| 32-39 | SLIDE FLAG | bit v = the note is tied into the next step (STEP REC: TIE while the key is held). The PLUG-OUT patches of the unit tie whole chords over 2-3 steps this way, the tied steps with gate 50 |
+| 40-47 | MUTE FLAG | "each step's mute settings" (manual); 0 in every patch of the unit, its bits not traced |
+| 48-79, 80-111, 112-115, 116-123 | Assign 1-4 Target / Value / Transient, ASSIGN FLAG | up to 4 recorded knob moves: the OS parameter number (the catalog's index, e.g. 1770 = FILTER Cutoff, the knob recording screen's "FILTER:Cutoff"), the value, a transient byte 0-5, one flag bit per slot |
+
+The editor shows the 64 steps as one step grid / tracker ("Steps" card, `core/ui/stepgrid.js`): per voice a lane
+of the virtual parameter `seq_s<step>_v<voice>` (rest = NOTE FLAG bit off; tie = NOTE FLAG and SLIDE FLAG bits;
+1-127 = the velocity), with the voice's note and gate lanes under it, then the MUTE FLAG word. A change of a voice
+lane sends the step's bytes 8-39 (velocities and the flag words) in one DT1; a voice switched on in a step takes the
+note it played in the nearest earlier step. The grid shows the steps up to LENGTH or LAST STEP in pages of 16 and
+the voices in use plus one. Recorded knob moves are listed (as a table) only for the steps that hold one; the
+editor does not add them (record them on the unit). The Step 1-64 pages are gone.
+
+DUMMY1 / DUMMY2 (common bytes 10-11, OS ids 2427 / 2428, range 0-1, no menu, 0 in every patch): no MOVW of either id
+exists in the OS code (every other step-sequencer id is loaded somewhere: LENGTH 5 places, SMOOTH 1, NOTE FLAG 14),
+so they are placeholders; the editor keeps them and hides them.
+
+**High resolution** (patch2 leaf 0 LFO RATE, leaf 5 FILTER CUTOFF; OS range 0-1065353216 = 3F800000h): IEEE floats
+0.0-1.0 that every factory patch keeps at panel value / 255 (LFO RATE 40 -> 0.15686). A knob over the raw word moved
+the float only in the last 5 % of its turn (0.5 = 3F000000h is 99.2 % of the word's range), and a typed "0.5" was
+taken as the word 0 or 1. The editor shows them on the panel value's scale in hundredths (0-25500 = 0.00-255.00): the
+knob is even, and a value that already reads the same is written back unchanged (the float may be finer).
+
+**Notes and rating** (patch2 leaf 9 "comment", 40 characters, and leaf 16 "rating" 0-3): the NOTES and RATING columns
+of the patch list in Roland Cloud's SYSTEM-8 plugin (`ScriptBrowseCmn.xml`: "BANK,NAME,RATING,NOTES"; stars
+`brStarCmn.png`). The OS keeps both words as reserved and does not store them: written into the temporary patch or
+user memory they read back 0 (checked on the unit 2026-11-30). The editor shows the notes as one text field and the
+rating as None / 1-3 stars, keeps them with the patch in the libraries and files, and sends nothing for them.
+
+**Values on a scale** (`roland-system8-os.js` osDescribe): a value of more than 41 steps whose screen texts are values
+on a scale (OFF, 1 ... 255; -INF, -53.0dB ... +10.0dB; LW64 ... UP63; D128 ... W127; -1200cent ... +1200cent; 0.0ms
+...) is a knob that shows those texts; names (notes, A-1 ... H-8, PLUG-OUT n, model names, CV/GATE sources) stay
+lists. EFFECT / DELAY / REVERB levels and PORTAMENTO of the SYSTEM-8 and every engine (JUNO-106 Effect Depth, the
+SYSTEM-100 Phaser), the performance and part levels, balances, damping and pre-delays are knobs.
+
+**Play** in the slot lists (week of 11/30, U13; not checked on the unit). Reported: after Play on a PLUG-OUT patch the
+unit sometimes stays silent until a temporary patch is sent. Not reproduced here (no live MIDI); the likely cause is
+the engine switch: a program change into another slot makes the OS load that PLUG-OUT into the voice cores, and
+values pushed before the engine is ready are lost; a DT1 into the temporary patch (what "Send to temporary patch"
+does) makes the OS push those values again. Play now sends bank select 85 / slot and the program change as before;
+over SYSTEM-8 CTRL it then reads the setup block (01 50 00 00, 24 bytes) until CUR_PATCH_NUM (bytes 08-09) is the
+chosen patch (up to 4 s), waits 400 ms and writes the sound the unit loaded into its temporary patch back to it (the
+three structs, unchanged: 96 DT1). If the unit does not show the patch (another Patch Ch, Rx Prog Chg / Rx Bank Sel
+off, performance mode) it says so. Over USB `SYSTEM-8` or DIN only the program change is sent. The user's live check
+is in `intdocs/WEEK_1130.md` (U13).
 
 ## Checked on the unit in the browser (2026-11-27, SYSTEM-8 CTRL, scratch Chrome)
 
@@ -519,6 +629,36 @@ writes in other slots before them; the phase-5 tests without such writes did not
 (section "Saving over MIDI"). A PLUG-OUT install itself is kept (the OS
 writes the slot's flash at END). Without MIDI, the SD-card files ("Save to SD card...") bring patches and
 performances to the unit through IMPORT (then WRITE) or RESTORE.
+
+### What hangs the unit: a DT1 that starts inside an OS parameter (2026-11-30)
+
+During the engine checks (row 11) the unit hung three times, each time on a DT1 into the temporary patch name: it
+answered nothing more on SYSTEM-8 CTRL (no RQ1, no setup block, no `70 00` query) until it was switched off and on.
+The OS keeps the patch name as 32-bit words of 4 characters (PATCH NAME 000-003 at `03 00 01 00`, 004-007 at
+`03 00 01 08` ...; the performance name and the 40 Notes characters the same). A DT1 at `03 00 01 00` (character 1,
+the word's start) was taken every time; every DT1 at `03 00 01 02` (character 2 alone, inside the word) hung the unit,
+whatever the character (`~` the first time, a space the third). Sent as its whole word, character 2 took all 94
+characters 32-125, each held 250 ms and read back (`live_engines.mjs names`). **Rule: every DT1 starts at an OS
+parameter's own address and covers whole OS parameters.** The editor's `sendParam` (patch, PLUG-OUT engines,
+performance) widens a value to the OS parameter(s) around it (`OS_SPANS` / `osAlign` in `roland-system8.js`, from the
+OS catalog groups, their reserved 8-nibble words and the step layout repeated for the 64 steps); everything else goes
+out as whole leaves (Send, Store, Play's write-back, restores). `tests/roland-system8-align.test.js` checks every
+parameter of the SYSTEM-8 patch and performance and of the nine engines, and every leaf of Send / Store.
+
+Names: the editor writes only the characters of the unit's own name entry (OS 1.32 list at 0x600976F4: A-Z a-z 0-9
+`! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ ` { | }` and space = 32-125; `NAME_CHARS`); `~` (126) is not
+in it and is never written. The 48 extra name characters (PATCH / PERFORM NAME 016-063, 0 in every patch) are shown
+read only.
+
+A fourth hang (JX-3P check, 22:21) came during a Store of a random test patch into PLUG-OUT 3 H-8 (whole leaves, the
+same step that had passed for JUNO-106, JUNO-60 and JUPITER-4), after 3 installs and about 30000 DT1s since power-on.
+After the power cycle the same Store passed; the test patch then kept the step sequencer's raw words (random assign
+targets and flag words) as the unit had them. Cause not found (the load, or a random step word in user memory); the
+editor never writes random raw words.
+
+**Notes and rating are not kept by the unit.** The OS reserved words of patch2 leaf 9 (the plugin's NOTES) and leaf 16
+(RATING) read back 0 after any write, in the temporary patch and in user memory (checked 2026-11-30; 0 in every patch
+of the unit). The editor keeps them with the patch in the libraries and files and sends nothing for them.
 
 ## Plan
 

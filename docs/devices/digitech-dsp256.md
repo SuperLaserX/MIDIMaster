@@ -20,7 +20,8 @@ of every page of every configuration, and the utility pages' display and value r
 buffer (04C2h, 2 x 16) holds afterwards. Every page was also run with other values in the other program bytes: no
 text depends on them. The vectors feed MIDI bytes through the SCI interrupt (at MIDI speed) and the main-loop parser.
 
-**Not checked on hardware** (no DSP-256 is connected).
+**Not checked on hardware** (no DSP-256 is connected): validated in an emulator of its OS instead (v1.05 and v1.04, see
+"Emulator check").
 
 ## Hardware as the firmware uses it
 
@@ -85,26 +86,93 @@ OMNI any n; with NONE nothing is taken). Data bytes travel as pairs: bit 7, then
 | `00` | request: the unit sends the 41h dump at once (41F0h) |
 | `41 <5718 pairs>` | all memory 08CEh-1F23h: titles, programs, configuration memories, settings |
 | `42 <39 pairs>` | one program: number 0-127, 22 program bytes, 16 title characters. Stored into that user program; not loaded |
-| `01 hb lo` | program request: the handler does `JSR $42` (direct page) and so runs RAM at 0042h, in v1.04 and v1.05 alike. Not used |
+| `01 hb lo` | program request: the handler does `JSR $42` (direct page) and so runs RAM at 0042h, in v1.04 and v1.05 alike (`JSR $4204`, the 42h sender, was probably meant). Not used |
 | `40 a b c d` | a DSP register write (5E65h): not used |
+
+With MIDI Channel OMNI or NONE the unit answers no request: its sender (S42A0) leaves out channels above 16 and 0.
+A whole 41h message makes the unit restart (L45CD: `jmp` to the reset code) once its last byte is in; a 41h message cut
+short (F7 before the end) writes the bytes it has and does not restart.
 
 Program change: the program map turns MIDI program 1-128 into program 1-256 (taken while the unit shows a program:
 modes 0 and 2). Control changes move the parameters linked to them.
+
+## Found by running the unit (emulator, 2026-12-01)
+
+- **The receive ring overlaps the 42h buffer (v1.04 and v1.05).** The SCI interrupt queues every byte for the unit (its
+  SysEx after the header, and B0 / C0 / D0 messages on its channel) at 0725h + index (S61CB), and both the interrupt and
+  the main loop (S4423) wrap the index with `subd #$64 / bls`: the index runs 0-100, so the ring has 101 slots and slot
+  100 is 0789h, the first byte of the 42h buffer (0789h-07AFh: the program number, 22 program bytes, the title). When the
+  index passes slot 100 while a 42h message comes in, after its program number and before its last pair (76 of every 101
+  positions), the number becomes a byte of that message and the program and title go into another user program (or, for
+  the bit-7 bytes, program 1 / 2). In the emulator 24 of 30 42h messages in a row (as other software sends them) went into
+  the wrong program. The DSP-256XL fixed it (wrap at 99, ring 0727h-078Ah, buffer 078Bh).
+  The editor therefore writes DSP-256 programs as a 41h message cut after the program (titles 1-128, programs 1 to n, from
+  the memory read last: 4148 bytes for program 1, 9736 for program 128, written as they come in, no restart) and needs
+  the memory read first (Get or Read names; without it nothing is sent and the Program page says why). A live edit is
+  one message (the cut 41h and the program change together) so that a queued edit is replaced by the next one; the
+  Branch Library turns a 42h message from a file or the library into the same (def.rewriteOnSend) and leaves it out when no
+  memory was read (def.skipOnSend).
+- **A program load holds the main loop up to 236 ms** (measured for all 128 factory programs: 71-236 ms by configuration),
+  while the 100-byte queue fills in 32 ms at MIDI speed; a full queue shows "Midi Data Buffer Overflow" and waits for a
+  key, then restarts. def.gapAfter waits 300 ms after a program change (also on the DSP-256XL).
+- **The restart after a whole 41h** takes 4.4 s (ROM checksum, initialisation, the program load); bytes in the first
+  2.5 s are lost (the receiver is off). def.gapAfter waits the message's time and 5 s.
+- **v1.04 differs from v1.05 only in the foot switch functions:** the same configurations, pages, texts, factory
+  presets, dump layout and messages (tools/digitech/dsp256_fw.py run on both images: equal output but the list), but its
+  function list (2A3Fh) has no Repeat Hold, so Patch Select is 12, not 13 (its value page stops at 12). The Settings page
+  has a Firmware choice (v1.05 / v1.04) for that list.
+- The configuration switch on the panel (Configuration page, value up) loads the next configuration's memory exactly as
+  the editor's Configuration list does; the panel also saves the program it leaves into its configuration's memory
+  (S62A3, on every value change). Programs written and loaded over MIDI leave the memories alone, so the editor's copy
+  follows the last read.
+- The panel's keys are a 4 x 3 matrix on port 1 (0305h selects the column) and a remote's 4-bit code on 0200h (active
+  low, 0Fh none; codes through table 47D9h in Hand Controller mode, the switch functions in Foot Controller mode).
+
+## Emulator check
+
+`tools/digitech/emu/` runs the DSP-256 firmware (v1.05 and v1.04) from its reset vector in the HD6303 core of
+`tools/yamaha/hd6303.mjs` (its on-chip timer and serial port; the SCI clock comes from outside, so the E clock is taken
+from the delay routines: 1 MHz, S3F0F counts 250 x 4 cycles per millisecond): board `board.mjs` (RAM 0020-1FFF, the LCD,
+the key matrix and the remote input, the latches; boot with empty RAM: "Battery Failure", a key, the factory
+initialisation), plan `check_editor.mjs` through the editor's own functions (requests, object fetch, writeParam +
+sendParam, sendAll, Rename, slots fetch / store / recall / scanBank, the Settings actions, fullDump with libraryItems /
+fromSyx, rewriteOnSend, gapAfter; messages paced as the app's client sends them), quick plan in
+`tests/digitech-emu.test.js` (skipped without the images). 14 checks on each image, all equal:
+
+- the first power-up memory (5718 bytes) equals the editor's First power-up contents;
+- the request (def.requests, Settings Get, Program Get) answered with the whole memory, equal to the RAM;
+- all 128 factory presets played through the program map equal the editor's copies (program and title as loaded);
+- 1291 live edits (both ends and the middle of every page of all 27 configurations, each in another user program)
+  stored and loaded (edit buffer 0436h, title 0416h, current program 1E20h);
+- the Configuration list against the panel's own configuration switch;
+- Rename with every character of the title list, shown on the LCD;
+- stores into user programs 1, 2, 3, 64, 65, 127, 128, read back with Read names and slot Edit, played;
+- every setting at both ends sent whole (the unit restarts) and read back; settings at work: MIDI Channel 5 / OMNI /
+  NONE, the program map, LCD contrast, a CC link, a foot switch with Patch Select (and the function list's length
+  against the unit's value page);
+- the complete dump, sent back after two stores, equal; 10 stores and 10 writes back to back with the editor's pacing;
+- the 42h message as other software sends it (24 of 30 in the wrong program: the ring overlap above);
+- no receive overflow, MIDI error or illegal opcode in the plan.
+
+    node tools/digitech/emu/check_editor.mjs dsp256 dsp256v104     (about 1.5 minutes each; --quick for the test's plan)
 
 ## The editor
 
 - Program: the configuration (switching it loads that configuration's memory, as the panel does: from the memory read
   with Settings, else as after the first power-up), every page of the configuration with the LCD text of every value,
-  the 21 bytes as numbers, the title (Rename). The unit has no edit-buffer message: each change writes the whole
-  program into the chosen user program (42h) and loads it with a program change. Slots: user programs 1-128 (read from
-  the 41h dump, stored with 42h) and the factory presets 129-256 (from the firmware). Gallery of the configurations.
+  the 21 bytes as numbers, the title (Rename). The unit has no edit-buffer message: each change writes the program into
+  the chosen user program and loads it with a program change; on the DSP-256 the write is the memory up to that program
+  (a cut 41h, see above), on the DSP-256XL a 42h message. Slots: user programs 1-128 (read from the 41h dump, stored the
+  same way) and the factory presets 129-256 (from the firmware). Gallery of the configurations.
 - Settings: the whole 41h dump (MIDI, program map, Linked to CC, foot controller, configuration memories). Send writes
-  the whole memory back (the user programs too, as read).
+  the whole memory back (the user programs too, as read); the unit restarts. Firmware choice (v1.05 / v1.04) for the
+  foot switch function list.
+- Complete dump (Branch Library): the 00 request, one 41h answer (128 program items and the memory); sent back whole.
 - Translator (Head Library): reverb, delay, chorus / flange and EQ blocks from the configuration, values as fractions of
   the pages' ranges; exact bytes and title in extra.
 
 ## Open
 
-- A hardware check.
-- The 01h program request (jumps to 0042h): what a real unit does with it.
-- v1.04 not compared beyond the MIDI code (both have the same receiver).
+- A hardware check (the emulator check stands in for it).
+- The 01h program request (jumps to 0042h): what a real unit does with it (never sent).
+- The E clock (1 MHz from the delay loops): the program load and restart times scale with it.

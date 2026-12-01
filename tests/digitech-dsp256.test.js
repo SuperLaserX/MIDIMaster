@@ -99,11 +99,43 @@ test('DSP-256: program editor pages, configuration switch and live sends', () =>
   writeParam(d, D.paramOf('config'), 6);
   assert.deepEqual(d.slice(0, D.PROG), D.memoryOf(D.FIRST, 6));
   assert.equal(D.titleOf(d), 'Echoing Chorus');
-  // each change: the program into the target user program, then a program change
+  // each change: the program into the target user program, then a program change. The DSP-256's single-program
+  // message (42h) goes into the wrong program whenever its 101-slot receive ring wraps inside it, so the editor writes
+  // the memory up to that program (a 41h cut after it) with the program change in the same message; without a memory
+  // read it sends nothing and says why (tools/digitech/emu/check_editor.mjs runs this against the firmware)
   D._test.unit.target = 9;
+  D._test.unit.dump = null;
+  assert.equal(prog.sendParam(D.paramOf('c6p1'), 3, d, { channel: 2 }), null);
+  assert.match(prog.warning(), /Read the DSP-256's memory first/);
+  assert.throws(() => prog.slots.store(0, 9, { channel: 2 }, d), /memory first/);
+  assert.match(dsp.skipOnSend(Uint8Array.from(D.programMessage(9, d, 2))), /read the DSP-256's memory first/);
+  D._test.unit.dump = Uint8Array.from(D.FIRST);
   const out = prog.sendParam(D.paramOf('c6p1'), 3, d, { channel: 2 });
-  assert.deepEqual(out[0], D.programMessage(9, d, 2));
-  assert.deepEqual(out[1], [0xc2, 9]);
+  assert.equal(out.length, 1);
+  const want = D.FIRST.slice(0, D.AT.programs + D.PROG * 10);
+  want.set(d.slice(0, D.PROG), D.AT.programs + D.PROG * 9);
+  want.set(d.slice(D.PROG), D.AT.titles + 16 * 9);
+  assert.deepEqual(Array.from(out[0]), [...D.cutMessage(want, want.length, 2), 0xc2, 9]);
+  const m = D.parse(out[0]);
+  assert.deepEqual([m.kind, m.load, m.data.length], ['cut', 9, D.AT.programs + D.PROG * 10]);
+  assert.deepEqual(D.programFromDump(D._test.unit.dump, 9), d, 'the editor copy of the memory follows');
+  assert.ok(Math.abs(dsp.gapAfter(out[0]) - (out[0].length * 0.32 + 300)) < 1, 'the time it takes, then the program load');
+  assert.equal(dsp.gapAfter(Uint8Array.from([0xc0, 1])), 300);
+  assert.ok(dsp.gapAfter(Uint8Array.from(D.allMessage(D.FIRST))) > 5000, 'the restart after the whole memory');
+  assert.match(dsp.describe(out[0]), /memory write up to program 10, then program change 10/);
+  const st = prog.slots.store(0, 3, {}, D.factory(7));
+  assert.deepEqual(D.parse(st[0]).data.length, D.AT.programs + D.PROG * 4);
+  const rw = dsp.rewriteOnSend(Uint8Array.from(D.programMessage(5, D.factory(8))), {});
+  assert.equal(D.parse(rw[0]).kind, 'cut');
+  // the simulator takes the editor's message as the unit does
+  const sim = dsp.simulate();
+  sim.state.dump[D.AT.channel] = 3; // the messages above are on MIDI channel 3
+  sim.handle(out[0]);
+  assert.deepEqual(D.programFromDump(sim.state.dump, 9), d);
+  assert.equal(sim.current, 9);
+  assert.deepEqual(dsp.requests.map((r) => r.bytes({ channel: 2 })), [D.requestAll(2)]);
+  assert.equal(dsp.fullDump.length, 1);
+  D._test.unit.dump = null;
   D._test.unit.target = 0;
   // an out-of-range byte is shown as such
   d[1] = 200;

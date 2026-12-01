@@ -25,7 +25,7 @@ export const SETTING_DEFAULTS = {
   keyboard: { show: true, channel: 0, velocity: 100, octave: 3, computerKeys: true, patternBpm: 120 },
   // MIDI inputs (core/midi/inputs.js): up to 4 controllers; global controller mappings
   inputs: {
-    slots: Array.from({ length: 4 }, () => ({ port: '', enabled: true, thru: true, toChannel: true })),
+    slots: Array.from({ length: 4 }, (_, i) => ({ port: '', enabled: true, thru: true, channel: i })), // input n -> channel n
     mappings: [],
   },
   monitor: { maxEntries: 400 },

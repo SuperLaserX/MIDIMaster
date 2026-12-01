@@ -135,16 +135,18 @@ async function readEvents(client, dev, start, size, { quiet = 800, timeout = 300
 // 0-47), 7-in-8 packed like the motions, in DT1 messages of E7h bytes (checked by running the OS in an
 // emulator: tools/roland/jp8000). The JP-8080 OS has no SysEx for them. Each event is 6 bytes:
 //   0  ticks to wait after the event (MIDI clocks: 24 a beat, 96 a measure)
-//   1  0          2  note number (80h: the end of the pattern)   3  velocity 1-127 (end: 16h)
-//   4-5  gate time in ticks (high, low)
-// Every factory pattern is 4 measures (384 ticks) long, the end event filling up to the last tick.
+//   1  not read by the player: 0 in the factory patterns, the event's start time (low byte) in
+//      recorded ones          2  note number; 80h no note (time only: an erased note, or the
+//      filler up to the pattern's end)   3  velocity 1-127 (filler: 16h)   4-5  gate time in ticks (high, low)
+// Every pattern the unit makes is 4 measures (384 ticks) long; the key's Loop Length (system
+// 00 00 10 00 + n, 1-4 measures) sets how much of it plays.
 export const PATTERN_KEYS = Array.from({ length: 48 }, (_, i) => NOTE(37 + i)); // C#2 .. C6
 export const patternAddr = (n) => A('08 00 00 00') + n * A('00 01 00 00');
 /** Read RPS pattern n (0-47) from a JP-8000; an empty pattern gives an empty array. */
 export function readPattern(client, dev, n, opts) { return readEvents(client, dev, patternAddr(n), A('00 01 00 00'), opts); }
 /** DT1 messages that write RPS pattern n (E7h data bytes each, as the unit sends them). */
 export function patternMessages(dev, n, raw) { return dt1Chunks(MODEL, dev, intToAddr(patternAddr(n)), raw, 0xe7); }
-/** Pattern events as notes: [{tick, note, velocity, gate}], with the total length in ticks and the end event. */
+/** Pattern events as notes: [{tick, note, velocity, gate}], with the total length in ticks and the last time-only (80h) event. */
 export function patternTimeline(raw) {
   const notes = [];
   let tick = 0, end = null;
@@ -154,6 +156,7 @@ export function patternTimeline(raw) {
   }
   return { total: tick, notes, end };
 }
+export const patternLoopAddr = (n) => A('00 00 10 00') + n;
 /** Identity reply as the firmware sends it (no 41h manufacturer byte; JP-8000 and JP-8080 alike). */
 export const isJPIdentity = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 6 && raw[6] === 1;
 
@@ -485,7 +488,8 @@ export function buildJP(M) {
       if (p?.ok) {
         const a = addrToInt(p.addr);
         const [aa, bb, cc] = [a >> 21, (a >> 14) & 127, (a >> 7) & 127];
-        if (aa === 0) { key = 'sys'; label = 'System'; object = 'system'; }
+        if (aa === 0 && M.patterns && p.data.length === 1 && a >= patternLoopAddr(0) && a < patternLoopAddr(48)) { const n = a - patternLoopAddr(0); key = `ptn${n}`; label = `RPS pattern ${PATTERN_KEYS[n]}`; } // a pattern's own loop length (.ptn imports)
+        else if (aa === 0) { key = 'sys'; label = 'System'; object = 'system'; }
         else if (aa === 1 && cc >= 0x40) { key = `tp${cc >= 0x42 ? 1 : 0}`; label = `Temporary patch (${cc >= 0x42 ? 'lower' : 'upper'})`; object = 'patch'; base = A(cc >= 0x42 ? '01 00 42 00' : '01 00 40 00'); }
         else if (aa === 1) { key = 'tf'; label = 'Temporary performance'; object = 'performance'; base = A('01 00 00 00'); }
         else if (aa === 2) { const n = (a - A('02 00 00 00')) >> 8; key = `up${n}`; label = `User patch ${patchNumber(n)}`; object = 'patch'; base = userPatch(n); }
@@ -603,10 +607,20 @@ export function buildJP(M) {
     libraryParts: (item) => (/^uf/.test(item.key) ? [['Upper', 0x40], ['Lower', 0x42]].map(([role, cc]) => ({
       role, object: 'patch', msgs: item.msgs.filter((m) => { const p = parseDt1(m, MODEL); return p?.ok && (((addrToInt(p.addr) >> 7) & 127) & ~1) === cc; }),
     })).filter((x) => x.msgs.length) : []),
-    // WinJPLib .pat / .pfm files (JP-8000 format; see roland-jp-common.js).
+    // WinJPLib .pat / .pfm / .ptn files (JP-8000 format; see roland-jp-common.js). A .ptn pattern
+    // becomes the DT1 messages that write it (08 nn 00 00) and its key's loop length (00 00 10 nn).
     readFile: M.id === 'roland-jp8000' ? (name, bytes) => {
       const f = readWinJpLib(bytes);
       if (!f) return null;
+      if (f.kind === 'pattern') {
+        const file = String(name || '').replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '');
+        return f.records.flatMap((r, n) => (r.data.length ? [{
+          label: `RPS pattern ${PATTERN_KEYS[n]}`,
+          name: `${file ? `${file} ` : ''}RPS ${PATTERN_KEYS[n]}${r.damaged ? ' (damaged in the file)' : ''}`,
+          msgs: [...patternMessages(0x10, n, r.data), dt1(MODEL, 0x10, intToAddr(patternLoopAddr(n)), [Math.max(1, Math.min(4, r.loop))])].map((m) => Uint8Array.from(m)),
+          pattern: { key: PATTERN_KEYS[n], loop: r.loop, ticks: r.ticks, damaged: r.damaged },
+        }] : []));
+      }
       const patchOf = (rec) => { const d = patchDefaults(); d.set(rec.subarray(0, PATCH_SIZE)); return d; };
       if (f.kind === 'patch') return f.records.map((r, k) => ({ object: 'patch', data: patchOf(r.patch), label: `User patch ${patchNumber(k)}` }));
       return f.records.map((r, k) => {
@@ -734,6 +748,14 @@ export function buildJP(M) {
         sendAll: { label: `Send to ${M.name}`, build: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId).flat(),
         fromSyx: fromSyxInto(perfBuilt, PERF_SIZE, perfDefaults, (a) => (a >> 21 === 1 ? [A('01 00 00 00')] : a >> 21 === 3 ? [a & ~A('00 00 7f 7f')] : [])),
+        // Store with its patches (a Head Library performance's linked Upper / Lower patches): a user
+        // performance keeps its own two patches at 03 nn 40 00 / 42 00, where libraryParts reads them
+        // (written, recalled and read back in the emulated JP-8000 OS 1.05: tests/roland-jp-linked.test.js).
+        linkedParts: {
+          store: (bank, slot, role, ctx, data) => (PERF_BANKS[bank]?.user && /^(upper|lower)$/i.test(role)
+            ? dt1Chunks(MODEL, ctx.deviceId, intToAddr(userPerf(slot) + A(/^lower$/i.test(role) ? '00 00 42 00' : '00 00 40 00')), Array.from(data.slice(0, PATCH_SIZE)), 0x80)
+            : []),
+        },
         slots: {
           label: 'Performances',
           banks: PERF_BANKS.map((b, i) => [i, b.label]),
@@ -780,6 +802,6 @@ export function buildJP(M) {
 
   const MOTION_SLOTS = TXRX_PATCH.map((o, i) => [i, knobName(o)]);
   def.motionSlots = MOTION_SLOTS;
-  const test = { MOTION_SLOTS, unpack7, patternAddr, ...(M.patterns ? { readPattern, patternMessages, patternTimeline } : {}), MOTIONS, PATTERN_KEYS, MODEL, A, sysParams, perfParams, patchParams, sysBuilt, perfBuilt, patchBuilt, patchTarget, userPatch, userPerf, patchDefaults, perfDefaults, sysDefaults, addressOf, display, SYNC, TXRX_PATCH, libraryItems, isJP8080Identity: isJPIdentity, PATCH_BANKS, PERF_BANKS };
+  const test = { MOTION_SLOTS, unpack7, patternAddr, ...(M.patterns ? { readPattern, patternMessages, patternTimeline, patternLoopAddr } : {}), MOTIONS, PATTERN_KEYS, MODEL, A, sysParams, perfParams, patchParams, sysBuilt, perfBuilt, patchBuilt, patchTarget, userPatch, userPerf, patchDefaults, perfDefaults, sysDefaults, addressOf, display, SYNC, TXRX_PATCH, libraryItems, isJP8080Identity: isJPIdentity, PATCH_BANKS, PERF_BANKS };
   return { def, test };
 }

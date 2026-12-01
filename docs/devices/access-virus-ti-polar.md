@@ -1,8 +1,17 @@
 # Access Virus TI Polar
 
-The TI2 editor with this name (`js/devices/defs/access-virus-ti-polar.js` over `access-virus-ti2.js`): the same host OS, DSP code,
-SysEx and USB ports. Evidence and what is not checked: `access-virus-ti-models.md`; the editor itself:
-`access-virus-ti2.md`. Not checked on a Virus TI Polar (only a TI2 Desktop was connected).
+The TI2 editor with this name (`js/devices/defs/access-virus-ti-polar.js` over `access-virus-ti2.js`); the editor itself:
+`access-virus-ti2.md`; the evidence for this model: `access-virus-ti-models.md`.
+
+**What was checked (2026-11-30, from the firmware):** the Software Suite 5.1.7's updater writes the first TI's image
+(`vti.bin`) to every first TI, Desktop, Keyboard or Polar (it picks the image by generation, not by model). Its host
+OS equals the TI2's (`vti_2.bin`) byte for byte except 000A, the low byte of the OS build number (263 here, 261 in
+the TI2 image), which the updater reads and the host OS never addresses; the DSP and USB controller code are
+identical. So the editor's messages were checked on the same host OS code, on the user's TI2 Desktop. The OS tables
+re-extracted from `vti.bin` equal the TI2's. Its ROM banks: A-S the first TI factory sounds (format 8, the Suite's
+`BackupTIROMA`-`S` byte for byte), T-Z 128 singles named "Empty" each; the start-up count gives 26 ROM banks as on
+the TI2. The editor converts format 8 as the TI2 unit did for three of these sounds (recorded). Not checked on a
+Virus TI Polar (only a TI2 Desktop was connected).
 
 ## Firmware references from the editor's former page texts
 

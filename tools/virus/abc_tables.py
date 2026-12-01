@@ -105,8 +105,10 @@ def js(osname, image, raw, out_js):
     for k in R['knobs']:
         tg = []
         for t in k['targets']:
-            if t['page'] > 1: continue
-            tg.append([t['name'], 128 * t['page'] + t['index']])
+            # page C targets (the racks' multi effects knob page: C 17-19, the master volume C 127) are parameters of
+            # the multi / global settings, not of the knob's single offsets
+            if t['page'] > 2 or (t['page'] == 2 and not A.get('knobs_page_c')): continue
+            if t['page'] <= 1: tg.append([t['name'], 128 * t['page'] + t['index']])
             key = (t['page'], t['index'])
             if key not in params:
                 texts = [clean(t['texts'][str(v)]) for v in range(128)]

@@ -1,7 +1,7 @@
 // Yamaha TX7: the DX7's tone generator as a module, with function data (performance) per voice.
 // From the TX7 v1.4 firmware (HD6303, 16 KB at C000h; parser DA08, transmitters E152-E32A) and the
 // DX7 v1.8 firmware for the voice (the TX7 has no voice edit display: its voice labels and value
-// displays are the DX7's). Shared DX code: yamaha-dx.js. Not yet checked on a TX7.
+// displays are the DX7's). Shared DX code: yamaha-dx.js. Checked in an emulator of its v1.4 OS (tools/yamaha/check_editor.mjs), not on a TX7.
 //
 //   receives  formats 0 (voice), 1 (function data, 94 bytes), 2 (function memories, 4096 bytes), 9 (32 voices);
 //             parameter changes group 0 (voice), 1 (function data, number = byte), 2 (DX7 function 64-77),
@@ -55,6 +55,18 @@ function perfParams() {
   return [...ps, ...dx5];
 }
 const SENT = new Set([2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 26]); // group 1 numbers the TX7 applies (DFAB)
+// The TX7 selects a voice (program change, D9CE; and the voice number of a received function data, DDE3)
+// only on its voice pages 3Ch (CMB: the voice and its function memory, D3D0) and 3Dh (IND: the function
+// memory only, D3B6), and every bulk it receives leaves it on "MIDI RECEIVED!" (page 0, DDBB) until a
+// button is pressed. System parameter 4 (group 4, 84h) shows page 3Ch (value 0) or 3Dh (DF89): the editor
+// sends it before each program change and function data bulk (found in the emulated OS, check_editor.mjs).
+const CMB = (c) => paramChange(c, 4, 0x84, 0);
+const select = (c, n) => [CMB(c), [0xc0 | (c & 15), n & 0x7f]];
+// A function memory received in format 2 is kept with POLY/MONO as 40h and PORTA mode as 2 (E065); the TX7
+// sends them so in its function data (format 1, E1F9 from 74CAh) and plays them right (it tests for not 0).
+// The editor reads them as 1. (Its format 2 packer E3D4 shifts that 2 onto the Por P&K bit, so the TX7 loses
+// the PORTA mode of such a memory when it sends its memories: a firmware fault, docs/devices/yamaha-tx7.md.)
+const fnData = (raw) => { const d = Uint8Array.from(parseBulk(raw).data); for (const i of [2, 7, 32, 37]) if (d[i]) d[i] = 1; return d; };
 
 function initPerf() {
   const d = new Uint8Array(PERF_SIZE);
@@ -161,7 +173,7 @@ const def = buildDX({
   functionParams: null,
   formats: [1, 2, 0x7d],
   bankNote: 'MEM. PROTECT must be off.',
-  coverage: 'Edits the TX7\'s voices, function data and system settings. Every voice parameter (the DX7 voice, with the DX7\'s names and displays, as the TX7 has no voice edit display) and the TX7\'s function data (play mode, pitch wheel, portamento, controllers, attenuation) with its own display texts. The voice, the function data and the 32 voices are read from the TX7; each change is sent as you make it. The function memories are read and written back from the Function data page\'s slot list (and the Branch Library). The System page reads the MIDI switches, MIDI RCV.CH., battery and volume, and sends the settings the TX7 accepts (MASTER TUNE, MEM. PROTECT, LOAD FUNC, OMNI MODE, CTL.CHNG.RCV., D.ENTRY RCV. / VOL, key limits). Not yet checked on a TX7.',
+  coverage: 'Edits the TX7\'s voices, function data and system settings. Every voice parameter (the DX7 voice, with the DX7\'s names and displays, as the TX7 has no voice edit display) and the TX7\'s function data (play mode, pitch wheel, portamento, controllers, attenuation) with its own display texts. The voice, the function data and the 32 voices are read from the TX7; each change is sent as you make it. The function memories are read and written back from the Function data page\'s slot list (and the Branch Library). The System page reads the MIDI switches, MIDI RCV.CH., battery and volume, and sends the settings the TX7 accepts (MASTER TUNE, MEM. PROTECT, LOAD FUNC, OMNI MODE, CTL.CHNG.RCV., D.ENTRY RCV. / VOL, key limits). Checked against the TX7\'s own software running in an emulator, not yet on a real TX7.',
   notes: { voice: 'Get from device reads the voice being edited on the TX7; each change is sent as you make it.' },
   moreRequests: [
     { label: 'Function data (performance edit)', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 1) },
@@ -175,7 +187,7 @@ const def = buildDX({
     if (isSys(m)) return [{ key: `s${k}`, label: 'System status (LM  8951)', name: '', object: 'system', data: decodeSys(m), msgs: [m] }];
     if (isPerf(m)) return [{ key: `p${k}`, label: `Function data, voice ${parseBulk(m).data[0] + 1}`, name: '', object: 'performance', data: parseBulk(m).data, msgs: [m] }];
     // format 2: the 32 function memories in the DX5's 64-byte form, sent twice (E32A / E396)
-    if (isPmem(m)) return fmemItems(parseBulk(m), k, { twice: true, name: (d) => `voice ${d[0] + 1}`, build: (c, d) => bulk(c, 1, d) });
+    if (isPmem(m)) return fmemItems(parseBulk(m), k, { twice: true, split: true, name: (d) => `voice ${d[0] + 1}`, build: (c, d) => bulk(c, 1, d) });
     return null;
   },
   simulateRequest: (unit, d) => {
@@ -200,21 +212,22 @@ const def = buildDX({
     v.request = (ctx) => dumpRequest(ch(ctx), 0);
     v.match = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0 && b.data.length === 155); };
     v.decode = (raw) => { const d = new Uint8Array(156); d.set(parseBulk(raw).data); d[155] = 0x3f; return d; };
+    v.slots.recall = (_b, i, ctx) => select(ch(ctx), i); // Play: the voice page first, then the program change
     const params = perfParams();
     def2.objects.push({
       key: 'performance', page: 'Function data', icon: '▦', label: 'Function data', size: PERF_SIZE,
       init: initPerf, params, cols: 3,
       request: (ctx) => dumpRequest(ch(ctx), 1),
       match: isPerf,
-      decode: (raw) => Uint8Array.from(parseBulk(raw).data),
+      decode: fnData,
       name: (d) => `voice ${d[0] + 1}${textAt(d, 64, 30) ? '' : ''}`,
       note: 'The TX7\'s function data for one voice (laid out like a DX1/DX5 performance). Each change is sent as you make it; the read-only values are ones the TX7 sends but does not use.',
-      sendParam: (p, _v, d, ctx) => (SENT.has(p.offset) ? paramChange(ch(ctx), 1, p.offset, d[p.offset]) : bulk(ch(ctx), 1, d)),
-      sendAll: { label: 'Send', title: 'Send the function data to the TX7', build: (d, ctx) => bulk(ch(ctx), 1, d) },
+      sendParam: (p, _v, d, ctx) => (SENT.has(p.offset) ? paramChange(ch(ctx), 1, p.offset, d[p.offset]) : [CMB(ch(ctx)), bulk(ch(ctx), 1, d)]),
+      sendAll: { label: 'Send', title: 'Send the function data to the TX7', build: (d, ctx) => [CMB(ch(ctx)), bulk(ch(ctx), 1, d)] },
       toSyx: (d, ctx) => bulk(ch(ctx), 1, d),
-      fromSyx: (msgs) => { const m = msgs.find(isPerf); return m ? Uint8Array.from(parseBulk(m).data) : null; },
+      fromSyx: (msgs) => { const m = msgs.find(isPerf); return m ? fnData(m) : null; },
       // the 32 function memories (format 2, E32A; received by DE02: bytes 0-7 and the attenuation of half A)
-      slots: fmemSlots({ label: 'Function memories', count: 32, twice: true, perVoice: true, name: (d) => `${d[2] ? 'MONO' : 'POLY'}, PW RNG ${d[3]}`, recall: (c, i) => [0xc0 | c, i], note: 'memory n belongs to voice n (Play selects the voice and its function data); the TX7 takes the play mode, pitch wheel, portamento, controllers and attenuation from it' }),
+      slots: fmemSlots({ label: 'Function memories', count: 32, twice: true, perVoice: true, split: true, name: (d) => `${d[2] ? 'MONO' : 'POLY'}, PW RNG ${d[3]}`, recall: select, note: 'memory n belongs to voice n (Play selects the voice and its function data); the TX7 takes the play mode, pitch wheel, portamento, controllers and attenuation from it' }),
       toCommon: perfToCommon,
       fromCommon: (c) => perfFromCommon(c),
     });

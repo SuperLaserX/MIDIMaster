@@ -15,7 +15,7 @@ import * as M from './roland-system8-mem.js';
 import { ENGINES } from './roland-system8-plugouts.js';
 import { OS_GROUPS } from './roland-system8-fw.js';
 import { osDescribe, osText } from './roland-system8-os.js';
-import { SHARED } from './roland-system8.js';
+import { SHARED, NAME_CHARS } from './roland-system8.js';
 import { saveAction } from './roland-system8-sd.js';
 import { tidy } from './translate-helpers.js';
 
@@ -30,41 +30,83 @@ const keyOf = (s) => clean(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(
 const OS_PATCH = new Map();
 for (const g of Object.values(OS_GROUPS)) if ((g.addr >>> 21) === 3) for (const r of g.rows) OS_PATCH.set(g.addr - A(3) + r[2], r);
 
+// The range the unit takes for an engine value (checked on the unit 2026-11-30, tools/system8/live_engines.mjs: a DT1
+// past it reads back as its limit, the unit clamps). The OS keeps one range table per slot: at power-on the OS catalog
+// ranges, overwritten by the slot's engine where its region 0 page record gives a range (min < max). So a value with a
+// page range takes that range; a value without one takes the OS catalog record's range at its offset (stored with the
+// record's bias). The plugin scripts give more to a few of the latter (the variations of JUPITER-8, JUNO-60 and
+// JUPITER-4: 0-8 where the OS keeps LFO VARIATION 1-3 and OSC1 / OSC2 / FILTER VARIATION 1-2; the SYSTEM-100's
+// CONDITION 0-255 where the OS keeps Trig Env OFF / ON): the editor offers what the unit keeps. An install overwrites
+// only the entries the new engine's pages give: until the next power-on, values without one keep the range of the
+// engine that was in the slot before (seen: JUNO-106 OSC2 RING 2 kept as 1 after PROMARS had been in PLUG-OUT 3). These
+// values are on no page of the engine (they do not change its sound).
+function unitRange(min, max, os, q) {
+  if (q && q[2] < q[3]) {
+    if (q[3] - q[2] === max - min || q[2] < 0) return [min, max]; // the page range is the plugin's, shifted
+    return [Math.max(min, q[2]), Math.min(max, q[3])];
+  }
+  if (!os) return [min, max];
+  const [, , , , omin, omax, , bias, flags] = os;
+  if (!(flags & 2) && omin < 0) return [min, max];
+  const lo = omin + (flags & 2 ? bias : 0); const hi = omax + (flags & 2 ? bias : 0);
+  if (hi < lo || min > hi || max < lo) return [min, max];
+  return [Math.max(min, lo), Math.min(max, hi)];
+}
+const pageRecords = (E) => { const m = new Map(); E.pages.forEach(([page, ps]) => ps.forEach((q) => { if (!m.has(q[0])) m.set(q[0], { page, q }); })); return m; };
+/** engine name -> packed offset -> [min, max] where the unit takes less than the plugin script's range. */
+export const UNIT_RANGES = Object.fromEntries(Object.entries(ENGINES).map(([name, E]) => {
+  const onPage = pageRecords(E);
+  const out = {};
+  for (const [, off, , , min, max] of E.rows) {
+    if (min === max) continue;
+    const os = OS_PATCH.get(off) || null;
+    const r = unitRange(min, max, os, os ? onPage.get(os[0])?.q : null);
+    if (r[0] !== min || r[1] !== max) out[off] = r;
+  }
+  return [name, out];
+}));
 const PAT_GROUP = (name) => (/ARP|SCATTER|OCTAVE|KEY HOLD/.test(name) ? 'Arpeggio / keyboard' : /BEND|MOD SENS|CONDITION/.test(name) ? 'Bend / mod' : 'More');
 /** The engine's patch-struct parameters: pages from region 0, the rest after them. */
 export function engineParams(E) {
   const onPage = new Map();
   E.pages.forEach(([page, ps]) => ps.forEach((q) => { if (!onPage.has(q[0])) onPage.set(q[0], { page, q }); }));
   const used = new Set();
-  return E.rows.map(([sname, off, bytes, bits, min, max]) => {
+  return E.rows.map(([sname, off, bytes, bits, min0, max0]) => {
+    const unit = UNIT_RANGES[E.name]?.[off];
+    const [min, max] = unit || [min0, max0];
     const os = OS_PATCH.get(off) || null;
     const pg = os ? onPage.get(os[0]) : null;
     let key = keyOf(sname) || `v${off}`;
     while (used.has(key)) key += '_';
     used.add(key);
     const hidden = /^\(/.test(sname) && !pg;
+    // "Off the panel": values of the patch struct the engine shows on no page, on a page of their own with the same
+    // controls as the rest (week of 11/30, U16); a value the plugin fixes (range 0-0, e.g. the SYSTEM-100's FILTER
+    // LPF TYPE, PORTA MODE, MOD ASIGN) cannot change and is not shown (U14)
     const p = {
       key, label: (pg && pg.q[1]) || clean(sname), group: pg ? pg.page : hidden ? 'Off the panel' : PAT_GROUP(sname),
       offset: S_PATCH.compact(off), ...(bits === 4 ? { nibbles: bytes } : { size: 1 }), min, max, ...(min < 0 ? { signed: true } : {}),
-      section: 'panel', ...(os ? { os: os[0] } : {}),
-      help: `Plugin: ${sname}${os ? `; OS catalog: ${os[1].trim()}` : ''}${hidden ? '; the engine shows it on no page' : ''}`,
+      section: hidden ? 'offpanel' : 'panel', ...(os ? { os: os[0] } : {}), ...(min === max ? { hidden: true } : {}),
+      help: `Plugin: ${sname}${os ? `; OS catalog: ${os[1].trim()}` : ''}${hidden ? '; the engine shows it on no page' : ''}${min === max ? `; fixed at ${min} by the plugin` : ''}${unit ? `; the unit keeps ${min}-${max} (the plugin script says ${min0}-${max0})` : ''}`,
     };
     // region 0: [OS id, label, min, max, list, display kind (0/2 number, 1 bipolar, 4 list, 5 variation), index]
     const q = pg && pg.q;
     const kindList = q && (q[5] === 4 || q[5] === 5);
-    if (q && q[4] > 0 && E.lists[q[4]]) p.options = range(min, max).map((v) => [v, E.lists[q[4]][v - min] ?? String(v)]);
+    // the OS record names the SYSTEM-8's value at this offset; its texts describe the engine's value only when they
+    // cover the engine's range (the SYSTEM-100's S&H LAG 0-255 sits where the OS keeps F ENV VARIATION TYPE1-3)
+    const osFits = !!os && os[5] >= os[4] && os[5] - os[4] >= max - min;
+    if (q && q[4] > 0 && E.lists[q[4]]?.length) p.options = range(min, max).map((v) => [v, E.lists[q[4]][v - min] ?? String(v)]);
     else if (kindList && min === 0 && max === 1 && !(os && os[9].includes(''))) p.options = ONOFF;
     else if (q && q[5] === 1) p.format = (v) => sgn(v - 128);
     else if (q && q[2] < 0 && q[3] - q[2] === max - min) p.format = (v) => sgn(v - min + q[2]);
-    else if (os) {
+    else if (osFits) {
       const [, , , , omin, omax, , bias, flags, text] = os;
       const b = flags & 2 ? bias : 0;
-      const d = omax >= omin ? osDescribe(text, omin, omax) : {};
+      const d = osDescribe(text, omin, omax);
       if (d.options && max - min <= 255) { const by = new Map(d.options); p.options = range(min, max).map((v) => [v, by.get(v - b) ?? osText(text, v - b, omin)]); }
       else if (d.format) p.format = (v) => d.format(v - b);
-      if (max - min > 255 || omax < omin) p.input = 'number';
     } else if (min === 0 && max === 1) p.options = ONOFF;
-    if (hidden && !p.options) p.input = 'number';
+    if (!p.options && max - min > 255) p.input = 'number'; // raw words (INPUT JACK USING, cable colours)
     return p;
   });
 }
@@ -75,7 +117,8 @@ export function engineInit(E) {
   d.fill(0, 0, 0x80); d.fill(0, 0x100, 640);
   for (const [, off, bytes, bits, , , def] of E.rows) {
     if (typeof def !== 'number') continue;
-    let v = def >>> 0;
+    const r = UNIT_RANGES[E.name]?.[off];
+    let v = (r ? Math.min(r[1], Math.max(r[0], def)) : def) >>> 0; // the unit clamps (SYSTEM-100 CONDITION 128 -> 1)
     const c = S_PATCH.compact(off);
     for (let i = bytes - 1; i >= 0; i--) { d[c + i] = bits === 4 ? v & 15 : v & 0x7f; v = bits === 4 ? v >>> 4 : v >>> 7; }
   }
@@ -155,7 +198,7 @@ export function engineDef(name) {
   const init = () => engineInit(E);
   const TR = makeTranslator(E, family);
   const nameOf = (d) => { let s = ''; for (let i = 0; i < 16; i++) s += String.fromCharCode(((d[0x80 + 2 * i] & 15) << 4) | (d[0x81 + 2 * i] & 15)); return s.replace(/[^\x20-\x7e]/g, ' ').trimEnd(); };
-  const setName = (d, text) => { const s = String(text).padEnd(16).slice(0, 16); for (let i = 0; i < 16; i++) { const c = s.charCodeAt(i) >= 32 && s.charCodeAt(i) < 127 ? s.charCodeAt(i) : 32; d[0x80 + 2 * i] = c >> 4; d[0x81 + 2 * i] = c & 15; } };
+  const setName = (d, text) => { const s = String(text).padEnd(16).slice(0, 16); for (let i = 0; i < 16; i++) { const c = s.charCodeAt(i) >= NAME_CHARS[0] && s.charCodeAt(i) <= NAME_CHARS[1] ? s.charCodeAt(i) : 32; d[0x80 + 2 * i] = c >> 4; d[0x81 + 2 * i] = c & 15; } };
   const readAt = (api, bases) => M.readFull(api.g.client, bases, SHARED.dev(api.ctx), init());
   const groups = [...new Set(own.map((p) => p.group))];
   const isPlugSlot = (raw) => { const p = SHARED.DATA(raw); const l = p && M.locate(p.addr); return !!l && ((l.kind === 'slot' && l.slot > 0) || l.kind === 'temp'); };
@@ -181,13 +224,13 @@ export function engineDef(name) {
       fetch: (api) => readAt(api, M.tempBases(SHARED.unit.target)),
       target: { label: 'Temporary area', title: 'Which temporary patch the page reads and edits (it must hold a patch of this engine)', options: () => SHARED.TARGETS, value: () => SHARED.unit.target, set: (v) => { SHARED.unit.target = Number(v); } },
       params,
-      sections: SHARED.SECTIONS,
+      sections: own.some((p) => p.section === 'offpanel' && !p.hidden) ? [SHARED.SECTIONS[0], { key: 'offpanel', label: 'Off the panel' }, ...SHARED.SECTIONS.slice(1)] : SHARED.SECTIONS,
       sectionLabel: 'Section',
       sendParam: SHARED.sendParam,
       name: nameOf,
       setName,
-      layout: [...groups, 'Delay / chorus', 'Reverb', 'MFX (no menu)', 'Velocity / tempo', 'High resolution', 'Comment', 'Chord memory', 'Step sequencer'].map((group) => ({ group })),
-      groupInfo: { 'Off the panel': { table: true, note: 'Values of the patch struct that this engine shows on no page (kept as the plugin and the unit store them).' } },
+      layout: [...groups, ...SHARED.SOUND_GROUPS].map((group) => ({ group })),
+      groupInfo: { ...SHARED.SOUND_GROUP_INFO, 'Off the panel': { wide: true, envelope: false, note: 'Values of the patch that this engine shows on no page of the unit, kept as the plugin and the unit store them.' } },
       cols: 4,
       note: `The ${E.name} engine plays these patches only from a PLUG-OUT slot that holds it ("Find its slot"). Every change goes at once to the temporary patch over SYSTEM-8 CTRL.`,
       actions: [
@@ -207,6 +250,7 @@ export function engineDef(name) {
         fetch: (api, bank, i) => readAt(api, M.slotBases(bank, i)),
         fetchName: (api, bank, i) => SHARED.readName(api, M.slotPatchAddr(bank, i)),
         recall: (bank, i, ctx) => SHARED.recall(bank)(bank, i, ctx),
+        play: (api, bank, i) => SHARED.playSlot(api, bank, i),
         store: (bank, i, ctx, data) => M.fullMessages(M.slotBases(bank, i), data, SHARED.dev(ctx)),
         note: () => `Store only into a slot that holds ${E.name}. ${SHARED.STORE_NOTE}`,
       },

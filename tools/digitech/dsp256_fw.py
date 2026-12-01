@@ -43,7 +43,7 @@ PATTERNS = {
     'chan': ('F6 ?? ?? C1 10 2E 0B 36 84 0F', 1),
     'model': ('81 ?? 26 CE 96 C6 B7', 1),
     'pc': ('CE ?? ?? 3A A6 00 B7 ?? ?? BD', 0),
-    'fn': ('87 CE ?? ?? 3A E6 00 5C C1 0E', 2),
+    'fn': ('87 CE ?? ?? 3A E6 00 5C C1 ?? 2C', 2),            # the switch function value up: its limit is the count
     'patch': ('87 CE ?? ?? 3A E6 00 C1 FF', 2),
     'mode': ('B6 ?? ?? 26 22 5D 27 25', 1),
     'fnnames': ('37 58 CE ?? ?? 3A EE 00 BD', 3),
@@ -75,7 +75,7 @@ def layout(img):
         'PRESET_TITLES': word(at['titles'][0] + 6), 'USER_TITLES': word(at['titles'][0] + 14), 'TITLE_BUF': word(at['titles'][0] + 21),
         'UTIL_TABLE': word(at['util'][1]), 'DUMP_FROM': word(at['dump'][0] + 1), 'DUMP_TO': word(at['dump'][0] + 6),
         'CHANNEL': word(at['chan'][1]), 'MODEL': img[at['model'][1]], 'MAP': word(at['pc'][0] + 1),
-        'FUNCS': word(at['fn'][1]), 'PATCHES': word(at['patch'][1]), 'MODE': word(at['mode'][1]),
+        'FUNCS': word(at['fn'][1]), 'FUNC_COUNT': img[at['fn'][0] + 9], 'PATCHES': word(at['patch'][1]), 'MODE': word(at['mode'][1]),
         'FUNC_NAMES': word(at['fnnames'][1]), 'MODE_HAND': word(at['modetexts'][0] + 1), 'MODE_FOOT': word(at['modetexts'][0] + 8),
         'IDS': word(at['ids'][1]),
     }
@@ -318,8 +318,8 @@ class Runner:
         out['transmit'] = {'label': 'Transmit ProgramChange?', 'texts': {k: v.split()[-1] for k, v in reach(idx('Transmit'), L['TRANSMIT'], 1).items()}}
         # LCD Contrast: 1F23h
         out['contrast'] = {'label': 'LCD Contrast', 'texts': reach(idx('Contrast'), L['CONTRAST'], 0x40)}
-        # foot controller: function names (pointer table 2A4Eh, 14 entries, 0-13) and the mode names
-        out['functions'] = [text_at(img, w(img, FUNC_NAMES + 2 * k)) for k in range(14)]
+        # foot controller: function names (pointer table 2A4Eh; v1.05 14 entries 0-13, v1.04 13) and the mode names
+        out['functions'] = [text_at(img, w(img, FUNC_NAMES + 2 * k)) for k in range(L['FUNC_COUNT'])]
         out['modes'] = {0xFF: text_at(img, L['MODE_HAND']), 0x00: text_at(img, L['MODE_FOOT'])}
         out['version'] = ' '.join(shown[idx('Version')].split())
         return out

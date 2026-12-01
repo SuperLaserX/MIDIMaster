@@ -41,8 +41,16 @@ test('Nova: OS 4.1 global settings of its own (message 15 bytes 12, 13, 24, 25)'
   assert.ok(!param(sn1, 'global', 'Pedal mode'), 'the SuperNova has none');
   assert.ok(param(nova, 'program', 'Constant gate'));
   assert.ok(!param(sn1, 'program', 'Constant gate'));
-  assert.deepEqual(obj(nova, 'program').slots.banks.map((b) => b[0]), [5, 6]);
-  assert.deepEqual(obj(nova, 'performance').slots.banks.map((b) => b[0]), [1]);
+  // every Nova has programs A-B and performances A; C-D and B once Copy banks (1D) set RAM 27487 = FFh
+  assert.deepEqual(obj(nova, 'program').slots.banks.map((b) => b[0]), [5, 6, 7, 8]);
+  assert.deepEqual(obj(nova, 'performance').slots.banks.map((b) => b[0]), [1, 2]);
+  assert.match(obj(nova, 'program').slots.note(7), /once Copy banks/);
+  assert.doesNotMatch(obj(nova, 'program').slots.note(5), /Copy banks/);
+  assert.match(obj(nova, 'performance').slots.note(2), /once Copy banks/);
+  assert.deepEqual(param(nova, 'global', 'Power-up program bank').options.map((o) => o[0]), [5, 6, 7, 8], 'C-D once Copy banks has been done');
+  assert.deepEqual(param(nova, 'performance', 'Bank', 'part0').options.map((o) => o[0]), [5, 6, 7, 8]);
+  assert.deepEqual(param(nova, 'global', 'Power-up performance bank').options.map((o) => o[0]), [1, 2]);
+  assert.deepEqual(param(sn1, 'performance', 'Bank', 'part0').options.map((o) => o[0]), [5, 6, 7, 8, 9, 10, 11, 12], 'the SuperNova unchanged');
 });
 
 test('Nova: the same OS 4.1 program format as the SuperNova (exact copy between them)', () => {
@@ -64,7 +72,7 @@ test('Nova II: the SuperNova II definition with model 23 and the Nova II menus',
   assert.equal(nova2.sysex.model, 0x23);
   assert.deepEqual(prog.slots.banks.map((b) => b[0]), [5, 6, 7, 8, 18, 19, 20, 21]);
   assert.deepEqual(obj(nova2, 'performance').slots.banks.map((b) => b[0]), [1, 2]);
-  assert.deepEqual(obj(nova2, 'pattern').slots.banks.map((b) => b[0]), [15, 16]);
+  assert.deepEqual(obj(nova2, 'pattern').slots.banks.map((b) => b[0]), [15, 16, 13, 14], 'user banks U-V and the Mono / Poly presets');
   assert.equal(obj(nova2, 'performance').multi.count, 6);
   assert.ok(!obj(nova2, 'global').params.some((p) => p.group === 'Digital I/O option'), 'no option card handlers (NRPN 122 MSB 49-57)');
   assert.deepEqual(param(nova2, 'program', 'Pattern bank').options.map((o) => o[1]), ['Mono', 'Poly', 'User(U)', 'User(V)']);
@@ -83,7 +91,8 @@ test('OS 4.1 arpeggio patterns (SuperNova II format, bank U) and the Nova messag
     const m = pat.toSyx(pat.init(), ctx)[0];
     assert.deepEqual([m[5], m[7], m.length], [def.sysex.model, 0x0a, 204]);
     assert.deepEqual(Array.from(pat.fromSyx([m])), Array.from(pat.init()));
-    assert.deepEqual(pat.slots.banks.map((b) => b[0]), [15]);
+    assert.deepEqual(pat.slots.banks.map((b) => b[0]), [15, 13, 14], 'bank U and the Mono / Poly presets (the same records in the OS 4.1 images)');
+    assert.equal(pat.slots.writable(13), false);
     assert.deepEqual(pat.slots.store(15, 70, ctx, pat.init()).slice(7, 9), [0x0c, 70]);
     assert.ok(pat.groupInfo.Steps.pattern, 'the generic step grid model');
   }
@@ -114,4 +123,35 @@ test('OS 4.1 (SuperNova): its panel pages and the shared part mutes', () => {
   const mutes = obj(sn1, 'performance').params.filter((p) => p.label === 'Part mute');
   assert.equal(mutes.length, 8);
   assert.deepEqual(mutes.map((p) => [p.offset, p.shift]), [[19, 0], [19, 1], [19, 2], [19, 3], [19, 4], [19, 5], [19, 6], [16, 6]]);
+});
+
+test('Nova and Nova II: what their emulated OSes do with the editor messages (2026-11-30)', async () => {
+  const ctx = { deviceId: 0x7f, channel: 3 };
+  // Selected envelope: Env 1 comes back as Env 2 (Nova 1689A, model bytes 21 and 23); Current part: parts 1-6
+  for (const def of [nova, nova2]) {
+    assert.deepEqual(param(def, 'program', 'Selected envelope').options.map((o) => o[1]), ['Env 2', 'Env 3']);
+    assert.deepEqual(param(def, 'performance', 'Current part').options.map((o) => o[0]), [0, 1, 2, 3, 4, 5]);
+    assert.match(param(def, 'pattern', 'Pattern number').help, /only when it changes between mono and poly/);
+  }
+  assert.equal(param(sn1, 'program', 'Selected envelope').options.length, 3, 'the SuperNova keeps its list');
+  // vocoder bytes 5 and 8: not used by OS 4.1 (tools/novation/h8/nova_vocoder.mjs)
+  for (const k of [5, 8]) {
+    const p = obj(nova, 'performance').params.find((q) => q.offset === 372 + k);
+    assert.ok(p.readOnly && p.group === 'Reserved' && /^Not used/.test(p.help), `1B ${k}`);
+  }
+  // the complete dump reads every memory: the current performance, then Total data (11)
+  assert.deepEqual(nova.fullDump.map((s) => (typeof s === 'string' ? s : s.request)), ['Current performance', 'Total data']);
+  assert.deepEqual(nova.requests.find((r) => r.label === 'Total data').bytes(ctx), [0xf0, 0, 0x20, 0x29, 1, 0x21, 0x7f, 0x11, 0xf7]);
+  assert.ok(nova.requests.some((r) => r.label === 'Prog bank D (128 programs)'));
+  assert.deepEqual(nova.libraryItems([NV.msg.storePattern(ctx, 5, obj(nova, 'pattern').init())]).map((i) => i.object), ['pattern']);
+  // Memory protect, and Write global settings with the breath repair on the channel being written (Nova only)
+  const run = async (def, label, data) => { const out = []; await obj(def, 'global').actions.find((a) => a.label === label).run({ ctx, data, confirm: async () => true, send: (x) => out.push(...x) }); return out; };
+  assert.deepEqual(await run(nova, 'Memory protect off'), [[0xb3, 99, 0], [0xb3, 98, 1], [0xb3, 6, 121]]);
+  const g = obj(nova, 'global').init();
+  g[0] = 9;
+  const w = await run(nova, 'Write global settings', g);
+  assert.deepEqual(w.map((m) => (m[0] === 0xf0 ? m[7] : m[0])), [0x0f, 0x15, 0xb9, 0xb9, 0xb9, 0xb9, 0xb9, 0xb9]);
+  assert.deepEqual((await run(sn1, 'Write global settings', obj(sn1, 'global').init())).map((m) => m[7]), [0x0f, 0x15], 'not on the SuperNova (unchecked there)');
+  // banks C-D and performance bank B: in the part and power-up lists, with the Copy banks note
+  assert.match(param(nova, 'performance', 'Bank', 'part0').help, /Copy banks/);
 });

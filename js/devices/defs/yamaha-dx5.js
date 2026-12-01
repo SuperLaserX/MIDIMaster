@@ -2,14 +2,17 @@
 // split, and the 94-byte performance the TX7 and TF1 also use. From the DX5 v6 firmware (6809, 32 KB
 // at 8000h, z:/firmwares/Yamaha DX5 v6.zip; listing re/dx/dx5_v6.lst by tools/yamaha/m6809_dis.py):
 // labels from its edit records (8234), the performance names, maxima and value texts through
-// yamaha-dx-fn94.js, SysEx receiver A505. See docs/devices/yamaha-dx5.md. Not yet checked on a DX5.
+// yamaha-dx-fn94.js, SysEx receiver A505. See docs/devices/yamaha-dx5.md. Checked against its v6 OS run in an
+// emulator (tools/yamaha/check_editor.mjs dx5), not yet on a DX5.
 //
 //   F0 43 0n ...   n + 1 must be the Source of the current channel (A or B, performance byte 61),
 //                  unless that channel is omni (A505)
 //   formats 0 (the current channel's voice, 76C7), 1 (performance, 73A2), 2 (performance memories,
 //   6000h, 4096 bytes), 9 (32 voices: INT 01-32 when A is current, 33-64 when B); 7Dh "LM  DX5   "
-//   group 0: voice parameters (DX7 numbers); group 1 (C919): 0-29 the current channel's bytes (17-25
-//   ignored), 30-33 bytes 60-63 (30 key assign, 31 single channel), 34-63 the name
+//   group 0: voice parameters (DX7 numbers), 9Dh-9Fh the panel modes EDIT / FUNCTION / STORE (C8BB);
+//   group 1 (C919): 1-29 the current channel's bytes (17-25 ignored; 0 and 40h are M tune), 30-33 bytes
+//   60-63 (30 key assign, 31 single channel), 34-63 the name
+//   program changes (A459): ignored in EDIT, STORE and on the name pages; 0-31 channel A, 32-63 channel B
 
 import { buildDX } from './yamaha-dx.js';
 import { bulk, parseBulk, paramChange, dumpRequest } from './yamaha-dx-sysex.js';
@@ -18,6 +21,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
 import { DX7_FW, DX7_LABELS, DX7_HELP } from './yamaha-dx7.js';
 import { fn94Params, FN_SIZE, fmemItems, fmemSlots, simulateFmem } from './yamaha-dx-fn94.js';
+import { voiceName, setVoiceName } from './yamaha-dx-voice.js';
 
 // The DX5's voice edit labels (records 8234: "RD", "RC", "BP", "LC", "LD", "RS", "AM", "KV", "OPL",
 // "Freq", "Detune", "ALG", "FBL", "Wave", "Spd", "Dly", "PMD", "PMS", "AMD", "Sync", "Os K Sync",
@@ -28,12 +32,28 @@ const LABELS = {
 };
 // Its own value displays (table B8A7 by edit index): curves "-L" "-E" "+E" "+L" (B99C), oscillator mode "R" /
 // "Hz" (B9CC), Detune "-7".."+0".."+7" (B9B7), Sync and Os K Sync "Off" / "On" (BAE4, texts BAFB), Transpose
-// "-24".."+0".."+24" semitones (BB38), BP as a key (E0E2: value + 21, the same names as the DX7's), ALG + 1.
-// The frequency (B9E3) and the plain numbers are left as the DX7 shows them.
+// "-24".."+0".."+24" semitones (BB38), BP as a key (E0E2: value + 21, the same names as the DX7's), ALG + 1,
+// the frequency (B9E3, below). The EG and level values are plain numbers on both.
+//
+// Frequency (B9E3): the ratio as the DX7 shows it ((coarse or 0.5) x (100 + fine), "0.50" .. "61.69"); the fixed
+// frequency with three digits from its own table 80F4 (BCD, F FINE 0-99) and the decade from coarse bits 0-1:
+// "1.00", "10.0", "100", "1000" (the DX7 shows four: 1.000Hz). The table is exact where the DX7's has 2716 for
+// fine 44 (the DX5 shows 2.75). Checked against the DX5's own routine for all 6400 values (check_editor.mjs).
+export const DX5_FIXED = [100, 102, 105, 107, 110, 112, 115, 117, 120, 123, 126, 129, 132, 135, 138, 141, 145, 148, 151, 155, 158, 162, 166, 170, 174, 178, 182, 186, 191, 195, 200, 204, 209, 214, 219, 224, 229, 234, 240, 245, 251, 257, 263, 269, 275, 282, 288, 295, 302, 309, 316, 324, 331, 339, 347, 355, 363, 372, 380, 389, 398, 407, 417, 427, 437, 447, 457, 468, 479, 490, 501, 513, 525, 537, 550, 562, 575, 589, 603, 617, 631, 646, 661, 676, 692, 708, 724, 741, 759, 776, 794, 813, 832, 851, 871, 891, 912, 933, 955, 977];
+export function dx5FreqText(mode, coarse, fine) {
+  if (!mode) {
+    const x = coarse === 0 ? (100 + fine) >> 1 : coarse * (100 + fine);
+    return `${Math.floor(x / 100)}.${String(x % 100).padStart(2, '0')}`;
+  }
+  const d = String(DX5_FIXED[fine]);
+  const t = [`${d[0]}.${d.slice(1)}`, `${d.slice(0, 2)}.${d[2]}`, d, `${d}0`][coarse & 3];
+  return `${t} Hz`;
+}
 const FW = {
   ...DX7_FW, WAVES: ['Tri', 'SaD', 'SaU', 'Sqr', 'Sin', 'S/H'], CURVES: ['-L', '-E', '+E', '+L'], OSC_MODES: ['R', 'Hz'], OFFON: ['Off', 'On'],
   DETUNE: Array.from({ length: 15 }, (_, v) => `${v < 7 ? '-' : '+'}${Math.abs(v - 7)}`),
   TRANSPOSE: Array.from({ length: 49 }, (_, v) => `${v < 24 ? '-' : '+'}${Math.abs(v - 24)}`),
+  freqText: dx5FreqText,
 };
 const HELP = { ...DX7_HELP, trnp: 'Transpose in semitones, as the DX5 shows it: -24..+24 (24 = +0).' };
 
@@ -59,11 +79,18 @@ const isPmem = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format 
 const isStatus = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0x7d && String.fromCharCode(...b.data.subarray(0, 10)) === 'LM  DX5   '); };
 const perfName = (d) => String.fromCharCode(...d.subarray(64, 94)).replace(/[^\x20-\x7e]/g, ' ').trim();
 
-/** Group 1 number of a byte: the current channel's 0-29, then 30-63 for bytes 60-93 (C919, table CA40). */
+/** Group 1 number of a byte: the current channel's 1-29, then 30-63 for bytes 60-93 (C919, table CA40). Each
+ *  works like the panel: it selects the parameter's page in FUNCTION mode and sets the value. Number 0 is not the
+ *  voice: it selects the M tune page (as 40h does) and sets the master tune, so a voice goes as the whole
+ *  performance (its voice bytes are taken whole, E51D). After a name character the DX5 stays on the name page,
+ *  where it ignores program changes (A461): the editor re-sends Detune (32) to leave it. */
+const leavePerfName = (c, d) => paramChange(c, 1, 32, d[62]);
 function sendPerf(p, d, c) {
   const o = p.offset;
+  if (o >= 64) return [paramChange(c, 1, o - 30, d[o]), leavePerfName(c, d)];
   if (o >= 60) return paramChange(c, 1, o - 30, d[o]);
   if ((o % 30) >= 17 && (o % 30) <= 25) return bulk(c, 1, d); // ignored as parameter changes
+  if (o % 30 === 0) return bulk(c, 1, d); // the voice: number 0 is M tune
   if (half(o) === (d[61] ? 'B' : 'A')) return paramChange(c, 1, o % 30, d[o]);
   return bulk(c, 1, d); // the other channel: the DX5 applies parameter changes to the current one only
 }
@@ -110,10 +137,11 @@ function perfFromCommon(c) {
 // ------------------------------------------------------------------ system status (7Dh)
 // Answer to F0 43 2n 7D F7 while SysEx communication is on (F06F -> EFA7): F0 43 0n 7D 00 10 + 16 bytes:
 // "LM  DX5   ", ROM bytes 8000-8001 (06 00: version 6), then
-//   12: bits 0-4 RAM 76EA bits 3-7 (the play state the panel switches toggle; the DX5 reports 08h, 10h, 20h as
-//       group 1 numbers 1Dh-1Fh when they change, CA5E), bit 5 M prot (7401: Internal memory write protect,
-//       set at power-on 919E; refuses bulks, A600), bit 6 flag 7720 (set while the routine A92D runs: it
-//       turns MIDI and SysEx off, M tune 3Fh, and steps through a note table, B708)
+//   12: bits 0-4 RAM 76EA bits 3-7, the status line's EDIT, FNCT, STOR, CTGA, CTGB (texts F1F7: the panel modes
+//       and the channels' voices from the cartridge); the DX5 sends EDIT, FNCT and STOR as group 0 numbers
+//       9Dh-9Fh when they change (CA5E) and takes them the same way (C8BB), bit 5 M prot (7401: Internal memory
+//       write protect, set at power-on 919E; refuses bulks, A600), bit 6 flag 7720 (set while the routine A92D
+//       runs: it turns MIDI and SysEx off, M tune 3Fh, and steps through a note table, B708)
 //   13: bit 0 MIDI switch (7402), 1 SUBJOB1 Basic event data output (7403), 2 SUBJOB2 Other event data output
 //       (7404), 3 SUBJOB4 System exclu. communication (7405), 4 / 5 SUBJOB5 OMNI mode A / B (7406 / 7407),
 //       6 SUBJOB7 Prog. change mode VOICE / PERFORMANCE (7408, D99A)
@@ -121,9 +149,11 @@ function perfFromCommon(c) {
 //       every message it sends, F052)
 //   15: SUBJOB8 Y/N switch assign (740B 0-32: 0 off, else control number 740B + 3Fh, DA42)
 // (MIDI utility pages D6CA-D830, texts DA62-DC9E.) The DX5 takes no 7Dh bulk and no parameter change for any of
-// these (its receiver takes formats 0, 1, 2, 9 and groups 0 and 1 only), and M tune (7400h, 0-126 shown -63..+63,
-// BBF6) is in no message: the page only reads.
-const STATUS_SIZE = 6;
+// these (its receiver takes formats 0, 1, 2, 9 and groups 0 and 1 only). M tune (7400h, 0-126 shown -63..+63,
+// BBF6) is in no answer but is taken as group 1 number 40h (or 0; C99C): byte 6 here, sent only.
+const STATUS_SIZE = 7;
+const MTUNE = 6;
+const mtuneText = (v) => `${v < 63 ? '-' : '+'}${Math.abs(v - 63)}`;
 const SUB = (n, t) => `SUBJOB${n}: ${t}`;
 function statusParams() {
   const ps = [];
@@ -140,9 +170,14 @@ function statusParams() {
   P(4, SUB(6, 'Transmit channel'), { shift: 1, bits: 4, max: 15, options: Array.from({ length: 16 }, (_, c) => [c, String(c + 1)]) });
   B(3, 6, SUB(7, 'Prog. change mode'), { options: [[0, 'VOICE'], [1, 'PERFORMANCE']], help: 'What a received program change selects.' });
   P(5, SUB(8, 'Y/N switch assign'), { options: [[0, 'off'], ...Array.from({ length: 32 }, (_, i) => [0x40 + i, String(0x40 + i)])], help: 'The control number the panel\'s YES / NO switches send (64-95).' });
+  ps.push({ key: 'mtune', label: 'M tune', offset: MTUNE, min: 0, max: 126, group: 'FUNCTION', format: mtuneText, help: 'Master tune, -63 to +63. The DX5 takes it but cannot report it: the page shows +0 (or what you sent) until you change it here.' });
   B(2, 5, 'M prot', { group: 'FUNCTION', help: 'Internal memory write protect: the DX5 sets it on at every power-on and then refuses voices and banks sent to it. It cannot be changed over MIDI.' });
-  P(2, 'Play state', { group: 'FUNCTION', shift: 0, bits: 5, max: 31, input: 'number', help: 'The play-mode switches of the panel, as one number; shown for information.' });
-  B(2, 6, 'Internal routine running', { group: 'FUNCTION', help: 'On while the DX5 runs one of its internal routines (with MIDI and SysEx off and master tune centred); shown for information.' });
+  B(2, 0, 'EDIT', { group: 'Status line', help: 'On while the DX5 is in voice EDIT mode. It then ignores program changes; Play in the editor turns it off first.' });
+  B(2, 1, 'FNCT', { group: 'Status line', help: 'On while the DX5 is in FUNCTION mode (each performance change from the editor turns it on).' });
+  B(2, 2, 'STOR', { group: 'Status line', help: 'On while the DX5 is in STORE mode; it then ignores changes and program changes.' });
+  B(2, 3, 'CTGA', { group: 'Status line', help: 'On when channel A plays a voice from the cartridge.' });
+  B(2, 4, 'CTGB', { group: 'Status line', help: 'On when channel B plays a voice from the cartridge.' });
+  B(2, 6, 'Internal routine running', { group: 'Status line', help: 'On while the DX5 runs one of its internal routines (with MIDI and SysEx off and master tune centred); shown for information.' });
   P(0, 'Version', { group: 'FUNCTION', input: 'number', help: 'The software version the DX5 reports (6 for version 6).' });
   P(1, 'Version, second byte', { group: 'FUNCTION', input: 'number' });
   return ps;
@@ -160,7 +195,7 @@ const def = buildDX({
   functionParams: null,
   formats: [1, 2, 0x7d],
   bankNote: 'Internal memory write protect (FUNCTION, M prot) must be off; the 32 voices go to INT 01-32 when channel A is current, 33-64 when B is.',
-  coverage: 'Edits the DX5\'s voices and performances and shows its system settings. The voice of the current channel (the DX7 voice, with the DX5\'s own names and display texts) with the 32-voice Branch Library; the System page (MIDI switch, SUBJOB1-8 settings, M prot: read only, as the DX5 takes none of them over MIDI); and the whole performance (channels A and B, key assign, dual detune, split, name) with the DX5\'s names, ranges and value texts, each change sent as you make it; a MIDI channels page for A and B. The 64 performance memories are read and written back from the Performance page\'s slot list (and the Branch Library). Not yet checked on a DX5.',
+  coverage: 'Edits the DX5\'s voices and performances and shows its system settings. The voice of the current channel (the DX7 voice, with the DX5\'s own names and display texts) with the 32-voice Branch Library; the System page (MIDI switch, SUBJOB1-8 settings, M prot and the status line: read only, as the DX5 takes none of them over MIDI; M tune: sent only, as it cannot report it); and the whole performance (channels A and B, key assign, dual detune, split, name) with the DX5\'s names, ranges and value texts, each change sent as you make it; a MIDI channels page for A and B. The 64 performance memories are read and written back from the Performance page\'s slot list (and the Branch Library). Checked against the DX5\'s own software running in an emulator, not yet on a real DX5.',
   notes: { voice: 'The DX5 takes SysEx on the Source channel of its current channel (A or B: the performance\'s Single channel). The voice page edits that channel\'s voice.' },
   moreRequests: [
     { label: 'Performance', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 1) },
@@ -172,7 +207,7 @@ const def = buildDX({
     if (isPerf(m)) { const d = parseBulk(m).data; return [{ key: `p${k}`, label: `Performance "${perfName(d)}"`, name: perfName(d), object: 'performance', data: Uint8Array.from(d), msgs: [m] }]; }
     // format 2: the 64 memories at 6000h, unpacked as F999 does
     if (isPmem(m)) return fmemItems(parseBulk(m), k, { name: perfName, build: (c, d) => bulk(c, 1, d) });
-    if (isStatus(m)) return [{ key: `s${k}`, label: 'DX5 status', name: '', object: 'system', data: Uint8Array.from(parseBulk(m).data.subarray(10, 16)), msgs: [m] }];
+    if (isStatus(m)) return [{ key: `s${k}`, label: 'DX5 status', name: '', object: 'system', data: Uint8Array.from([...parseBulk(m).data.subarray(10, 16), 63]), msgs: [m] }];
     return null;
   },
   simulateRequest: (unit, d) => {
@@ -185,6 +220,32 @@ const def = buildDX({
     v.request = (ctx) => dumpRequest(ch(ctx), 0);
     v.match = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 0 && b.data.length === 155); };
     v.decode = (raw) => { const d = new Uint8Array(156); d.set(parseBulk(raw).data); d[155] = 0x3f; return d; };
+    // The panel modes as group 0 numbers 9Dh EDIT, 9Eh FUNCTION (0 off, 1 on; C8BB). Program changes are ignored
+    // in EDIT (every voice change from the editor turns it on) and on the name pages in FUNCTION (A459), so Play
+    // turns both off first; leaving EDIT also turns every operator on (BDE3). A program change 0-31 selects
+    // channel A's voice 1-32, 32-63 channel B's 33-64 (A491), so with channel B current (the voices sent and read
+    // are 33-64) Play sends 32 + n.
+    const bCurrent = (c) => !!c?.data?.performance?.[61];
+    v.slots.recall = (_b, i, c) => [paramChange(ch(c), 0, 0x9d, 0), paramChange(ch(c), 0, 0x9e, 0), [0xc0 | ch(c), i + (bCurrent(c) ? 32 : 0)]];
+    const note0 = v.slots.note;
+    v.slots.note = (b, c) => note0(b, c).replace(/Play sends program change \d+-\d+\./, `Play turns EDIT off on the DX5, then sends program change ${bCurrent(c) ? "33-64 (channel B)" : "1-32 (channel A)"}.`);
+    // A voice name character leaves the DX5 on its voice name page: the editor re-sends the algorithm, which
+    // selects another page. A voice bulk keeps the DX5's operator switches (76E2), so the whole voice sends them too.
+    const leaveName = (c, d) => paramChange(c, 0, 134, d[134]);
+    const sp0 = v.sendParam;
+    v.sendParam = (p, val, d, c) => (p.offset >= 145 && p.offset < 155 ? [sp0(p, val, d, c), leaveName(ch(c), d)] : sp0(p, val, d, c));
+    const build0 = v.sendAll.build;
+    v.sendAll.build = (d, c) => { const m = build0(d, c); return d[155] === 0x3f ? [...m, paramChange(ch(c), 0, 155, 0x3f)] : m; };
+    const rn = v.actions?.find((a) => a.label === 'Rename');
+    if (rn) {
+      rn.run = async (api) => {
+        const r = await api.form('Voice name', [{ key: 'name', label: 'Name (10 characters)', value: voiceName(api.data), maxlength: 10 }]);
+        if (!r) return;
+        const d = setVoiceName(Uint8Array.from(api.data), r.name);
+        api.send([...Array.from({ length: 10 }, (_, i) => paramChange(ch(api.ctx), 0, 145 + i, d[145 + i])), leaveName(ch(api.ctx), d)]);
+        api.setData(d);
+      };
+    }
     def2.objects.push({
       key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: FN_SIZE,
       init: initPerf, params: perfParams(), cols: 3,
@@ -205,7 +266,7 @@ const def = buildDX({
           if (!r) return;
           const d = Uint8Array.from(api.data);
           for (let i = 0; i < 30; i++) d[64 + i] = Math.max(32, Math.min(126, r.name.charCodeAt(i) || 32));
-          api.send(Array.from({ length: 30 }, (_, i) => paramChange(ch(api.ctx), 1, 34 + i, d[64 + i])));
+          api.send([...Array.from({ length: 30 }, (_, i) => paramChange(ch(api.ctx), 1, 34 + i, d[64 + i])), leavePerfName(ch(api.ctx), d)]);
           api.setData(d);
         },
       }],
@@ -226,15 +287,18 @@ const def = buildDX({
       toCommon: perfToCommon,
       fromCommon: (c) => perfFromCommon(c),
     });
+    // the 7Dh answer's bytes 10-15, and M tune (sent only: kept from the editor's data)
+    const status = (raw, old) => { const d = new Uint8Array(STATUS_SIZE); d.set(parseBulk(raw).data.subarray(10, 16)); d[MTUNE] = old?.length === STATUS_SIZE ? old[MTUNE] : 63; return d; };
     def2.objects.push({
       key: 'system', page: 'System', icon: '⚙', label: 'System status', size: STATUS_SIZE, cols: 3,
-      init: () => Uint8Array.from([6, 0, 0, 0x09, 0, 0]), params: statusParams(),
+      init: () => Uint8Array.from([6, 0, 0, 0x09, 0, 0, 63]), params: statusParams(),
       request: (ctx) => dumpRequest(ch(ctx), 0x7d),
       match: isStatus,
-      decode: (raw) => Uint8Array.from(parseBulk(raw).data.subarray(10, 16)),
-      receive: (raw) => (isStatus(raw) ? Uint8Array.from(parseBulk(raw).data.subarray(10, 16)) : null),
-      fromSyx: (msgs) => { const m = msgs.find(isStatus); return m ? Uint8Array.from(parseBulk(m).data.subarray(10, 16)) : null; },
-      note: 'The DX5\'s FUNCTION / MIDI settings as it reports them; Get from device reads them (while System exclu. communication is on). The DX5 cannot take them over MIDI, so they are shown only: change them on its panel (MIDI switch, SUBJOB1-8, M prot). M tune cannot be read at all. Before Get, the page shows MIDI and System exclu. communication on and M prot off (your usual setting; the DX5 turns it on at power-on).',
+      decode: (raw, ctx) => status(raw, ctx?.data?.system),
+      receive: (raw, d) => (isStatus(raw) ? status(raw, d) : null),
+      fromSyx: (msgs) => { const m = msgs.find(isStatus); return m ? status(m) : null; },
+      sendParam: (p, _v, d, c2) => (p.offset === MTUNE ? paramChange(ch(c2), 1, 0x40, d[MTUNE]) : null),
+      note: 'The DX5\'s FUNCTION / MIDI settings as it reports them; Get from device reads them (while System exclu. communication is on). The DX5 cannot take them over MIDI, so they are shown only: change them on its panel (MIDI switch, SUBJOB1-8, M prot). M tune is the other way round: the DX5 takes it but cannot report it. Before Get, the page shows MIDI and System exclu. communication on and M prot off (your usual setting; the DX5 turns it on at power-on).',
     });
   },
 });

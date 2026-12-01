@@ -114,7 +114,7 @@ holds invalid ones, C605) and receives the ones changed on the panel.
 
 ## Emulator check
 
-`tools/yamaha/check_editor.mjs dx7` (test: `tests/yamaha-dx7.test.js`, skipped without the firmware)
+`tools/yamaha/check_editor.mjs dx7` (test: `tests/yamaha-dx-emu.test.js`, skipped without the firmware)
 runs the v1.8 OS in `tools/yamaha/dx_emu.mjs` (HD6303 core `tools/yamaha/hd6303.mjs`: on-chip timer and
 serial port, MIDI at 31250 baud) from its reset vector, with RAM 1000h-27FFh, the 8255 at 2800h (LCD on
 ports A/B, latched on E falling; port C bit 7 = LCD busy) and the other I/O as write-only latches. The

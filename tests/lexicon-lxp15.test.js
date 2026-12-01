@@ -194,6 +194,56 @@ test('LXP-15 translator: exact within the family, effects to an algorithm that h
   assert.deepEqual([Object.keys(c.effects).sort(), c.extra.family], [['delay', 'reverb'], 'lexicon-lxp15']);
 });
 
+test('LXP-15: what the v2.00 unit does itself (found in the emulator, tools/lexicon/emu) and how the editor follows it', () => {
+  // the algorithm and the name are sent live
+  const alg = eff.params.find((p) => p.key === 'alg');
+  assert.equal(hexOf(eff.sendParam(alg, 3, L.romPreset(0), {})), 'f0060620000' + '3f7');
+  assert.equal(L.nameMessages(L.romPreset(0)).length, 12);
+  // the patch Scale / Offset in the units of the Dest (the unit's display routines 2155 / 2352)
+  assert.deepEqual([L.patchText(1, 1, 0, 0), L.patchText(1, 1, 0, 511), L.patchText(1, 127, 0, 0), L.patchText(1, 127, 1, -8192), L.patchText(5, 4, 1, 8191), L.patchText(1, 20, 0, 0)],
+    ['-16.4ms', '16.1ms', '-200%', '-202%', '2.06s', '200%L']);
+  const scale = eff.params.find((q) => q.lxp?.a === 1 && q.lxp.p === 30);
+  const d = L.romPreset(0); d[29] = 1;
+  assert.equal(scale.dynamic(d).format(0), '-16.4ms');
+  // the patch edits read the Offset back; receive takes parameter messages
+  const src = eff.params.find((q) => q.lxp?.a === 1 && q.lxp.p === 27);
+  assert.deepEqual(src.send(5, {}).map(hexOf), ['f00606201b05f7', 'f00606306520f7']);
+  assert.equal(eff.receive(Uint8Array.from(L.paramMessage(32, 1000, 2)), L.romPreset(0))[33], 1000 >> 7);
+  // ROM presets are played with Preset (76), another number first; registers are stored after Store into the same register
+  assert.deepEqual(eff.slots.recall(1, 6, {}).map(hexOf), ['f00606204c07f7', 'f00606204c06f7']);
+  assert.deepEqual(eff.slots.store(0, 9, {}, L.romPreset(1)).map((m) => hexOf(m).slice(0, 12)), ['f00606607009', 'f00606100943']);
+  // pauses the unit needs
+  assert.deepEqual([L.gapAfter(Uint8Array.from(L.paramMessage(76, 3))), L.gapAfter(Uint8Array.from(L.paramMessage(0, 2))), L.gapAfter(Uint8Array.from(L.loadMessage(3))), L.gapAfter(Uint8Array.from(L.paramMessage(12, 3)))], [1000, 600, 650, 0]);
+  assert.ok(L.gapAfter(Uint8Array.from(L.registerMessage(0, L.romPreset(0)))) > 40);
+  // the global Dest list follows the algorithm; the settings side effects
+  assert.equal(L.globalDests(2)[1][1], 'Predely');
+  const st = { setup: Uint8Array.from(L.SETUP0), registers: L.PRESETS.map((_, i) => L.romPreset(i)), map: new Uint8Array(256) };
+  L.unitParam(st, 74, 9); assert.deepEqual([st.setup[71], st.setup[72]], [9, 1]);
+  L.unitParam(st, 87, 129, 2); assert.deepEqual([st.setup[89], st.setup[90]], [1, 2]);
+  L.unitParam(st, 84, 3); L.unitParam(st, 85, 12); assert.equal(st.setup[98 + 3], 12);
+  L.unitParam(st, 76, 20); assert.equal(L.nameOf(st.setup), L.PRESET_NAMES[20]);
+  // complete dump: all registers, map, setup; the setup goes back as parameter messages, a register dump after Store
+  assert.deepEqual(lxp.fullDump.map((s) => s.request), ['All registers', 'Program map', 'Active setup and settings']);
+  const back = lxp.rewriteOnSend(Uint8Array.from(L.setupDumpMessage(L.SETUP0)), {});
+  assert.ok(back.length > 60 && back.every((m) => L.parse(m)?.kind === 'param'));
+  assert.equal(L.parse(back.at(-1)).p, L.P.midiChannel);
+  assert.equal(L.parse(lxp.rewriteOnSend(Uint8Array.from(L.registerMessage(4, L.romPreset(4))), {})[0]).kind, 'store');
+});
+
+test('LXP-15 simulator: the global patch and the patch Offset as the unit does them', async () => {
+  const sim = lxp.simulate();
+  const s = sim.state.setup;
+  for (const m of [L.paramMessage(80, 1), L.paramMessage(84, 3), L.paramMessage(85, 9)]) sim.handle(Uint8Array.from(m));
+  sim.handle(Uint8Array.from([0xb0, 9, 50]));
+  assert.equal(s[3], 50);
+  // a patch with a Src and a Dest writes (source - Thresh) x (Scale - 256) / 4 into its Offset
+  for (const m of [L.paramMessage(29, 1), L.paramMessage(27, 1), L.paramMessage(28, 10), L.paramMessage(30, 300, 2)]) sim.handle(Uint8Array.from(m));
+  const off = (s[32] | (s[33] << 7)) - 16384;
+  assert.equal(off, ((0 - 10) * 44) >> 2);
+  sim.handle(Uint8Array.from(L.paramMessage(27, 127)));
+  assert.equal(s[32] | (s[33] << 7), 0);
+});
+
 test('LXP-15: registry, catalog and doc', () => {
   assert.ok(fs.readFileSync('z:/MIDIMaster/js/devices/registry.js', 'utf8').includes("'lexicon-lxp15'"));
   assert.ok(fs.readFileSync('z:/MIDIMaster/js/devices/catalog-data.js', 'utf8').includes('"id": "lexicon-lxp15"'));

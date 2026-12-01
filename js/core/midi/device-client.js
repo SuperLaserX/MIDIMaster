@@ -64,6 +64,8 @@ export class DeviceClient extends Emitter {
    * opts.noReply         -> resolve as soon as the message is sent (scheduled: it may go out up to
    *                         schedule.js's look-ahead later, in order)
    * opts.gapAfter        -> extra ms before the next message (e.g. the time a long message takes)
+   * client.gapAfterFn(bytes) -> ms: the device's own pause after any message it is sent (set by the
+   *                         generic module from def.gapAfter); the longer of the two applies
    * While `hold` is set (a text: why), requests that wait for a reply are refused with it; messages
    * sent without one still go out (a complete dump sets it: another request would cut it short).
    */
@@ -97,9 +99,19 @@ export class DeviceClient extends Emitter {
 
   get pending() { return this.queue.length + (this.current ? 1 : 0); }
 
-  cancelAll(reason = 'cancelled') {
-    for (const q of this.queue) q.reject(this.makeError(reason));
-    this.queue = [];
+  /** Reject everything still queued (the errors carry `cancelled: true`: nobody needs to be told). */
+  cancelAll(reason = 'cancelled') { this.cancelWhere(() => true, reason); }
+
+  /** Drop the queued messages `which(item)` picks ({bytes, opts}); they are rejected with `reason`. */
+  cancelWhere(which, reason = 'cancelled') {
+    const keep = [];
+    for (const q of this.queue) {
+      if (!which(q)) { keep.push(q); continue; }
+      const err = this.makeError(reason);
+      err.cancelled = true;
+      q.reject(err);
+    }
+    this.queue = keep;
   }
 
   /** Resolve once every queued message has been sent and answered. */
@@ -128,7 +140,11 @@ export class DeviceClient extends Emitter {
           const at = Math.max(now, this.lastSend + this.s.minGap);
           if (at > now + 1) this.t.send(item.bytes, at); else this.t.send(item.bytes);
           this.stats.sent++;
-          this.lastSend = at + (item.opts.gapAfter || 0);
+          // the device's own pause after a message (gapAfterFn, e.g. a definition's def.gapAfter: the time an EX5
+          // takes to store a large drum kit before it takes the next message), besides the caller's opts.gapAfter
+          let own = 0;
+          try { own = Number(this.gapAfterFn?.(item.bytes)) || 0; } catch { own = 0; }
+          this.lastSend = at + Math.max(item.opts.gapAfter || 0, own);
           if (item.opts.noReply) {
             this.current = null;
             item.resolve({ sent: true, at });

@@ -127,8 +127,9 @@ export function packFn94(h) {
  * The 94 bytes of a 64-byte memory, as the DX5 unpacks it (F999): voice A from 1-32 and B from 33-64,
  * PB rng shown 12 while a step is set, key assign held to 2. The DX5 leaves bytes 17-25 as they were;
  * here they are the inverse of its packing (the DX1's data).
+ * split: the TX7's way (E065): PB rng and PB stp are the two nibbles of byte 1, both kept.
  */
-export function unpackFn94(r) {
+export function unpackFn94(r, { split = false } = {}) {
   const h = new Uint8Array(FN_SIZE);
   for (let k = 0; k < 2; k++) {
     const s = k * 30;
@@ -136,7 +137,7 @@ export function unpackFn94(r) {
     h[s] = (r[o] & 0x1f) | (k ? 0x20 : 0) | (r[o + 14] & 0x40);
     h[s + 1] = r[o + 14] & 0x20 ? 16 : (r[o + 3] >> 3) & 15;
     h[s + 2] = (r[o] >> 6) & 1;
-    h[s + 3] = Math.min(r[o + 1], 12);
+    h[s + 3] = Math.min(split ? r[o + 1] & 15 : r[o + 1], 12);
     h[s + 4] = Math.min(r[o + 1] >> 4, 12) | (r[o + 15] & 0x40 ? 8 : 0);
     h[s + 5] = r[o + 2];
     h[s + 6] = r[o + 3] & 1;
@@ -160,14 +161,14 @@ export function unpackFn94(r) {
   return h;
 }
 /** The 64 memories of a format 2 bulk (4096 bytes), unpacked. */
-export const fmemPerformances = (data) => Array.from({ length: Math.floor(data.length / FMEM_SIZE) }, (_, i) => unpackFn94(data.subarray(i * FMEM_SIZE, (i + 1) * FMEM_SIZE)));
+export const fmemPerformances = (data, opts) => Array.from({ length: Math.floor(data.length / FMEM_SIZE) }, (_, i) => unpackFn94(data.subarray(i * FMEM_SIZE, (i + 1) * FMEM_SIZE), opts));
 /**
  * Branch Library items for a format 2 bulk: one 94-byte performance each (object `object`, sent as format 1).
  * twice: the TX7 and the TF1 send their 32 memories twice, so the second 32 are listed only when they differ.
  */
-export function fmemItems(b, k, { object = 'performance', twice = false, name = () => '', build }) {
+export function fmemItems(b, k, { object = 'performance', twice = false, name = () => '', build, split = false }) {
   const data = b.data;
-  const all = fmemPerformances(data);
+  const all = fmemPerformances(data, { split });
   const same = twice && all.length === 64 && data.subarray(0, 2048).every((x, i) => x === data[2048 + i]);
   const list = same ? all.slice(0, 32) : all;
   return list.map((d, i) => ({ key: `fm${k}-${i}`, label: `${String(i + 1).padStart(2, '0')} ${name(d)}`.trim(), name: name(d), object, data: d, msgs: [Uint8Array.from(build(b.channel, d))] }));
@@ -190,7 +191,7 @@ export function fmemSlots(o) {
   const key = (ctx) => (o.perChannel ? `${FMEM_KEY}-ch${ch(ctx) + 1}` : FMEM_KEY);
   const copyOf = (ctx) => ctx?.data?.[key(ctx)] || null;
   const loaded = (ctx) => !!(copyOf(ctx) && ctx.loaded?.has?.(key(ctx)));
-  const at = (c, i) => unpackFn94(c.subarray(i * FMEM_SIZE, (i + 1) * FMEM_SIZE));
+  const at = (c, i) => unpackFn94(c.subarray(i * FMEM_SIZE, (i + 1) * FMEM_SIZE), { split: !!o.split });
   async function read(api) {
     const raw = await api.request(dumpRequest(ch(api.ctx), 2), isFmemBulk, (r) => r);
     const k = key(api.ctx);

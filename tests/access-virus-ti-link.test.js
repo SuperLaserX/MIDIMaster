@@ -35,7 +35,7 @@ test('Virus TI link: what each pair of ports carries', () => {
   const din = l(OCTA, OCTA);
   assert.equal(din.key, 'din');
   assert.deepEqual(din.can, V.LINK_ALL);
-  assert.match(din.note, /USB MIDI is off/);
+  assert.match(din.note, /Unplug the Virus.s USB cable/, 'with USB connected the Virus answers over USB only (checked 2026-11-30)');
   for (const input of ['Virus TI Synth', 'Virus TI MIDI', '']) {
     const x = l(input, OCTA);
     assert.equal(x.key, 'din-out', input);
@@ -127,10 +127,11 @@ test('Virus TI link: over DIN the editor reads, edits and stores as over USB (US
     }
     g.destroy();
   }
-  // the Snow has no Remote mode
+  // the Snow has the play mode MIDI REMOTE too (its emulated OS: it turns USB MIDI mode on and ignores cable 1;
+  // tools/virus/snow/check_editor.mjs, routing)
   const { g } = await context(snow, OCTA, OCTA);
-  const w = V.dinWarning(g.ctx, { remote: false });
-  assert.ok(w.includes('"USB MidiPort active" No') && !w.includes('Remote'));
+  const w = V.dinWarning(g.ctx);
+  assert.ok(w.includes('"USB MidiPort active" No') && w.includes('play mode not Remote'));
   assert.equal(snow.objects[0].warning(g.ctx), w);
   g.destroy();
 });

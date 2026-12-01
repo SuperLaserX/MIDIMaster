@@ -94,7 +94,8 @@ test('Alpha 2 messages: header, pairs, presets, all presets, recall', () => {
   assert.equal(all.length, 200);
   assert.deepEqual([all[0].rom, all[199].rom, Array.from(all[120].packed)], [true, true, Array.from(pk)]);
   // an empty preset from 116 on is written as "empty" (02), anything else packed
-  assert.equal(A.storeMessage(130, A.emptyEdit(), ctx)[7], 2);
+  // an empty preset from 116 on goes through STORE (05 + 0A), which gives its memory back (06 n n 02 n n does not)
+  assert.deepEqual(A.storeMessage(130, A.emptyEdit(), ctx).map((m) => m[4]), [0x05, 0x0a]);
   assert.equal(A.storeMessage(130, d, ctx)[7], pk.length);
   assert.match(alpha.describe(Uint8Array.from(A.msg.preset(130, pk, ctx))), /preset 131 "AMBIENT TALK REV"/);
   assert.match(alpha.describe(Uint8Array.from(A.msg.getSetting(0x20, ctx))), /request MIDI CHANNEL/);
@@ -276,4 +277,29 @@ test('Alpha 2: registry, catalog and doc', () => {
   const doc = fs.readFileSync(new URL('../docs/devices/art-multiverb-alpha2.md', import.meta.url), 'utf8');
   assert.match(doc, /not checked on hardware/i);
   assert.equal(sys.params.filter((p) => p.section === 'map').length, 128);
+});
+
+test('Alpha 2: what the unit does to an edit buffer it takes (found in its emulated firmware, tools/art/emu)', () => {
+  // configuration 9: LOW-PASS > REGEN-DDL-S > REVERB-2 > FLANGER > PANNER; only LOW-PASS and the reverb in use
+  const d = A.initEdit(9);
+  d[A.E.present] = 0b00101;
+  d[A.E.blocks] = 1; // EQUALIZER in use, A.E.S. not
+  d[A.E.aes] = 5;
+  for (let o = A.E.fx; o < A.E.title; o++) d[o] = (d[o] + 1) & 0x1f;
+  d[A.E.status] = 0x3f;
+  const x = A.prepare(d);
+  const list = A.paramList(9);
+  for (const { t, i, offset } of list) {
+    const P = A.TYPES[t].params[i];
+    if (!A.inUse(x, t)) assert.equal(x[offset], P.unused, `${A.TYPES[t].name} ${P.name}: the value the DSP gets while unused`);
+    else assert.ok(x[offset] >= P.min && x[offset] <= P.max);
+  }
+  for (let o = A.E.mix + list.length; o < A.E.title; o++) assert.equal(x[o], 0, `byte ${o} after the chain`);
+  // X-15 switches: #4 EQUALIZER (EQ, LOW-PASS) and #6 REVERB stay, #7 DELAY, #8 PITCH, #9 FLNG/CHOR, #10 SPECL FX go off
+  assert.equal(x[A.E.status], 0b000011);
+  // the simulator keeps what the unit keeps: the edit buffer read back equals prepare()
+  const sim = alpha.simulate();
+  sim.handle(Uint8Array.from([0xf0, 0x1a, 0, 0x11, 0x05, ...Array.from(d).flatMap((b) => [b & 0x7f, b >> 7]), 0xf7]));
+  for (const { offset } of list) assert.equal(sim.state.edit[offset], x[offset]);
+  assert.equal(sim.state.edit[A.E.status], 0b000011);
 });

@@ -16,19 +16,32 @@ import { parseWav, writeWav } from '../../../core/wav.js';
 import { T, typeName } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
 import { programKeymaps, keymapSamples } from './importer.js';
+import { programSettings } from '../model/programpages.js';
+import { programToCommon, patchContext } from '../model/translate.js';
 
 /**
  * A Head Library patch from K2000 objects.
  * objs: [{type, id, name, data}] (the first is the program, or the lone object);
  * samples: [{id, file, name, rate, soundblock, words}] already added to `stored` by the caller.
+ * A program's settings are listed parameter by parameter as the Program Editor shows them
+ * (model/programpages.js), and it gets the shared model (model/translate.js).
  */
 export function k2000Patch(entry, { name, kind, file = '', slot = '', objs, samples = [], note = '' }) {
   const main = objs[0];
   const keymaps = objs.filter((o) => o.type === T.KEYMAP).map((o) => `${o.id} ${o.name}`);
   const blocks = objs.filter((o) => o.type === T.SOUNDBLOCK).map((o) => `${o.id} ${o.name}`);
+  const program = kind === 'program' && main.type === T.PROGRAM;
+  const ctx = program ? patchContext(objs, samples) : null;
+  let pages = {};
+  let common = null;
+  if (program) {
+    try { pages = programSettings(main.data, ctx.names); } catch { /* unreadable program: objects only */ }
+    try { common = programToCommon(main.data, ctx); } catch { /* no translation */ }
+  }
   const settings = kind === 'program'
     ? {
-      Program: { Name: name, ID: String(main.id), ...(note ? { Note: note } : {}) },
+      ...pages,
+      Program: { Name: name, ID: String(main.id), ...(note ? { Note: note } : {}), ...(pages.Program || {}) },
       Keymaps: Object.fromEntries(keymaps.map((k, i) => [`Keymap ${i + 1}`, k])),
       Samples: Object.fromEntries(blocks.map((k, i) => [`Soundblock ${i + 1}`, k])),
     }
@@ -40,7 +53,21 @@ export function k2000Patch(entry, { name, kind, file = '', slot = '', objs, samp
     source: { file, slot },
     settings,
     native: { object: 'krz', objects: objs.map((o) => ({ type: o.type, id: o.id, name: o.name, data: toBase64(o.data) })) },
+    ...(common ? { common } : {}),
     samples,
+  });
+}
+
+/**
+ * A K2000 program translated from another instrument's Head Library patch, as a patch krzFromPatches
+ * takes (the program object only: its keymaps are the K2000's ROM ones). data: the program bytes
+ * (model/translate.js programFromCommon); id: the program ID it is offered at on the Disk Import page.
+ */
+export function translatedK2000Patch(entry, patch, data, id) {
+  const name = String(patch.name || 'Translated').slice(0, 16);
+  return k2000Patch(entry, {
+    name, kind: 'program', file: patch.source?.file || '', slot: `Program ${id}`,
+    objs: [{ type: T.PROGRAM, id, name, data }], note: `Translated from ${patch.device?.model || patch.device?.id || 'another instrument'}`,
   });
 }
 

@@ -17,8 +17,9 @@ shared with the SE (`art-multiverb-alpha2-common.js`, thin model files):
 
     python -I tools/art/alpha2_fw.py re/fx/art-alpha2/fw/alpha2_v202.bin js/devices/defs/art-multiverb-alpha2-fw.js tests/art-multiverb-alpha2.vectors.json
 
-**Not checked on hardware** (no Alpha 2 is connected); the tests use the definition's simulator and the
-emulator's results.
+**Not checked on hardware** (no Alpha 2 is connected). Validated in an emulator of its OS instead: the v2.02
+image runs from reset in a Z80 emulator of its board (`tools/art/emu`) and takes every message the editor makes
+through its own MIDI receiver; see "Emulator check" below.
 
 Every name in the editor is the text the unit's LCD shows (parameter labels and values from the edit
 display 2CD7, page titles and values from the UTILITY / MIDI pages, controller names, switch names);
@@ -68,9 +69,16 @@ The edit buffer (C0E6) holds a preset expanded in 98 bytes; the 05 message carri
 | 49 | PERFORMANCE MIDI assignments in use, bit k = #k+1 |
 | 50 + 6k | assignment #k+1: controller (0-120 = MC n, 121 NOTE OFF KEY #, 122 NOTE OFF VELOCTY, 123 NOTE ON KEY #, 124 NOTE ON VELOCITY, 125 POLY AFTER TOUCH, 126 CHANNEL PRESSURE, 127 PITCH BEND WHEEL, 128 OFF), LOW VALUE, HIGH VALUE, parameter (1-29 = bytes 4-32 as the edit pages number them, 0 = none: the page shows MIDI DataMONITOR), then two runtime bytes: the parameter's value as recalled (6BC6; STORE writes it back, 6AEE) and a controller value not yet applied (5B56, FFh none) |
 
-Parameters of effects not in use, and bytes after the configuration's last effect, are not stored:
-recalling a preset leaves whatever the edit buffer held there (69C2). The editor fills them with the
-defaults instead.
+Parameters of effects not in use, and bytes after the configuration's last effect, are not stored. The
+recall routine (6A38 / 69C2) leaves whatever the edit buffer held there, but the unit then settles the buffer
+from its main loop, as it does with an edit buffer it receives (05, 5DB6): every parameter of an effect not in
+use takes its record's "unused" value (the value the DSP gets), the others are limited to their ranges and the
+bytes after the chain become 0 (within about 30 ms; the A.E.S. byte 0.2-0.3 s later). It also turns off every
+X-15 switch that no parameter of an effect in use names (2044 marks the switches of the EQUALIZER, A.E.S. and
+chain parameters in use, 5BBF turns the others off), and sends the FX ON/OFF controller of each switch it sets
+(CC 73-79 with 0 or 7Fh at the factory settings, 61F9), so an X-15 follows. Byte 0 stays as received until the
+unit packs the buffer (45, STORE), which rebuilds it from the switches (6D65). The editor's `prepare()` makes
+the same buffer (found by running the firmware, see "Emulator check").
 
 **Packed form** (6CDB; the form stored in memory and sent in 06 / 0B): byte 0, bytes 1-6, the 7 EQ
 bytes if bit 0 of byte 1, the A.E.S. byte if bit 1, the bytes of each effect in use, the title as 16
@@ -157,7 +165,7 @@ then). Preset numbers 0-199 and data bytes travel as pairs: bits 0-6, then bit 7
 | 03 | s v (s 40: n n; s 41: version) | a setting (above); 03 00 00 / 01 is the manual's Set Bypass OFF / ON |
 | 05 | 98 pairs | the edit buffer; taken whole (5DB6), then the switch states and the DSP follow it |
 | 06 | n n L, L pairs | preset n packed (L 3-80); stored without touching the edit buffer (5F81) |
-| 06 | n n 02 n n | preset n is in ROM: the unit sends this for factory and empty presets; received, preset n below 116 becomes its factory preset again, from 116 empty |
+| 06 | n n 02 n n | preset n is in ROM: the unit sends this for factory and empty presets; received, preset n below 116 becomes its factory preset again, from 116 empty; the memory the slot's preset used is not given back (only an all-presets load, 0B, clears the memory; STORE of an empty buffer frees it) |
 | 08 | c n n | MIDI program table entry c -> preset n |
 | 09 | n n | recall preset n (6199); with 40h in the second byte (number 2000h + n), recall factory preset n into the edit buffer only (HIT RECALL FOR A.R.T. PRESET) |
 | 0A | n n | store the edit buffer as preset n (6AEE, the STORE routine; no lock check) |
@@ -165,6 +173,10 @@ then). Preset numbers 0-199 and data bytes travel as pairs: bits 0-6, then bit 7
 | 0C | 128 pairs | the MIDI program table |
 | 0D | n n | answer to 4D: C0C0, bit 0 = the last store found room in memory |
 | 0F | 200 x (62h, 98 pairs or 02 n n) | answer to 4F: every preset expanded (each recalled through the edit buffer); not received |
+
+The receiver acts on one message at a time: a message that arrives within about 10 ms of the one before
+(back to back) is lost; the editor's 120 ms between messages is safe. The receiver ignores 03 04 and 03 41
+(read-only), and 03 40 n n sets the preset shown without recalling it.
 
 Requests: 41, 43 s, 45 (05), 46 n n (06), 48 c (08), 4B (0B), 4C (0C), 4D (0D), 4F (0F). The MIDI page
 PRESS ENTER TO sends SEND A PRESET = 05 (the edit buffer), SEND ENTIRE MPT = 0C, SEND ALL PRESETS = 0B.
@@ -187,8 +199,11 @@ CC 124 / 125 on the channel set OMNI off / on; Performance MIDI takes the contro
   13A4). Choosing an assignment's parameter sets LOW / HIGH to its range (1195). Before sending, each
   assignment's recalled value is set to its parameter's value so STORE keeps it. Actions: Store as preset
   (05 + 0A), Rename, Recall factory preset (09 with 40h). Slots 1-200: Edit reads one preset (46), Read
-  names all of them (4B), Store writes the packed preset (06; an empty one from 116 on as 02), Play
-  recalls (09).
+  names all of them (4B), Store writes the packed preset (06; an empty one from 116 on through 05 + 0A, as
+  the panel deletes a preset, since 06 n n 02 n n would leave its memory used), Play recalls (09). The
+  Configurations page shows the 54 chains as blocks (`fx-blocks.js`); choosing one sets the configuration.
+  Before sending, the editor settles the edit buffer as the unit does (unused values, X-15 switches without an
+  effect in use off), so what it shows equals what the unit keeps.
 - **Settings**: the UTILITY and MIDI settings, the FX ON/OFF controllers, status (edited, preset shown,
   store status, version) and the MIDI program table; each change is sent at once (03 / 08).
 - Branch Library: the complete dump asks for all presets (4B), the program table (4C), every setting
@@ -207,9 +222,72 @@ see `docs/devices/art-multiverb-alpha2-se.md` (done, same editor). The SGE Mach 
 show the same software family (the same init texts, effect abbreviations and NO MORE FX / MIDI CONTRL) and
 are not covered yet.
 
+## Emulator check
+
+The check that stands in for a hardware check (editor queue row 16, 2026-12-01): validated in an emulator of its
+OS, not on hardware. The v2.02 image (and the SE's v1.03 / v1.04, see `art-multiverb-alpha2-se.md`) runs from
+reset, and every message the editor makes goes through the unit's own ACIA receiver, tasks and sender.
+
+    node tools/art/emu/check_alpha.mjs [--quick] [--mhz=6] [alpha2 alpha2se alphase]   (about 75 s a full run)
+    node --test tests/art-z80.test.js tests/art-multiverb-alpha2-emu.test.js            (quick plans; skipped without the images)
+
+- **CPU** `tools/art/emu/z80.mjs`: a JS Z80 with every documented instruction, the undocumented ones firmware uses,
+  X / Y flags, R, T-states, IM 0 / 1 / 2 on a level INT line (one instruction late after EI), NMI and HALT.
+  `tests/art-z80.test.js` checks flags, timings and interrupts; `tools/art/emu/z80_diff.mjs` compares it with the
+  older Python core (`tools/art/z80.py`) on random code: 117 000 steps equal, apart from what only the JS core
+  models (the DDCB register copies, an LDIR that overwrites itself).
+- **Board** `tools/art/emu/board.mjs`, from the survey of the code: 0000-9FFF the image, A000-BFFF the 8 KB page of
+  port 28h, C000-DFFF battery RAM, E000-FFFF the DSP's memory (written and read back; the start-up test 55BA runs an
+  80-byte DSP program that clears F04E and sets it to 1, modelled); a 6850-style ACIA for MIDI (OUT 60h control:
+  17h reset, 95h 8N1 /16 with the receive interrupt, B5h with the transmit interrupt; OUT 61h data; IN 62h status,
+  IN 63h data; 31250 baud, overrun when a byte arrives before the last was read); the timer interrupt (IN 1Ch
+  clears it) on the same INT line, RST 38 = 0038 -> 62F0 reads the ACIA status first and jumps to the timer part
+  0069 when its IRQ bit is clear; the LCD at 70h-72h; the panel keys (OUT 47h selects one of 8 columns, IN 10h bits
+  0-1 the two rows, bits 2-3 the data wheel); the other ports (00-06 the serial lines and latches of the analog /
+  DSP control chips, 24h, 27h, 40h-47h, 85h, FDh) take writes.
+- **Clock**: not printed in anything we have. The timer counts the sampler length in ticks and divides by 12 for
+  its 10 ms display steps (926D: 1200 Hz), and the LCD start-up delays (4A9F, 1127 T a step for 100 us) allow up
+  to 11.27 MHz. The board runs a 6 MHz Z80 (one MIDI byte = 1920 T). The quick plans pass at 4 MHz too; the
+  receive ring (256 bytes at DE00) peaks at 35 bytes during an all-presets load at 6 MHz and 59 at 4 MHz, and
+  overflows only below about 3.5 MHz, so the pacing results hold for any clock the code allows down to 4 MHz.
+- **Start** `tools/art/emu/emu.mjs`: boot from reset with the battery RAM empty, then the factory reset as a user
+  does it (PRESET, 0/ENTER and 4/MIDI held: the main loop's key check 0928 jumps to 0305), to the main loop;
+  saved and restored for every check. Addresses that differ between the images are found by code pattern.
+
+Checked (full run, 19 checks, all equal):
+
+- factory reset: every setting in RAM equals the editor's `initSystem()`, program c recalls preset c + 1; the
+  settings read (43 for each setting, 40, 41, 4D, 4C) equal RAM; 41 answered 01; each of the editor's requests
+  answered as it reads it; 45 equals the RAM edit buffer (C0E6);
+- all 115 factory presets recalled by the unit (09 n 40h) equal `factoryEdit()`; Read names (4B) gives the 115
+  titles; all 200 slots fetched by the editor (46) equal the unit's own recall of them (Play, 09), every byte;
+- the edit buffer sent whole for all 54 configurations with everything in use (read back with 45); 7121 live
+  edits (every editable parameter of all 54 configurations at both ends of its range, each the whole 05 as the
+  editor sends it) and a walk through every configuration change: the unit's edit buffer equals the editor's;
+- slot stores (06) into presets 1, 2, 115, 116, 199, 200, fetched back (46) and recalled (09); Store as preset
+  (05 + 0A), an empty preset (emptied through STORE), the packed bytes equal `pack()`, a factory preset back with
+  06 n n 02 n n; the expanded presets (4F, the unit's own recall of each) equal the editor's fetch;
+- program changes through a table entry the editor set, channel and OMNI on and off, MIDI ENABLE PROG off; no
+  SysEx answer on another channel even with OMNI on;
+- Rename and Recall factory preset through the editor's actions;
+- memory full: large presets until one does not fit (preset 167): the store status (4D) turns No and the slot
+  stays empty; the editor's Store of an empty preset gives the memory back, 06 n n 02 n n does not;
+- 304 settings changes (every UTILITY / MIDI setting and FX ON/OFF controller at both ends, MIDI CHANNEL 16 and
+  back, every program table entry at both ends), each in RAM and answered by 43; Send all settings read back;
+- the complete dump (30 messages, 202 library items, each parsed) sent back after changes, paced as the
+  librarian sends it: a second dump equals the first byte for byte (but the read-only status 04);
+- 30 live edits 120 ms apart from start to start (as the client sends knob moves) and the whole plan: no
+  overrun, no MIDI INPUT ERROR.
+
+Found and fixed: the unit settles every edit buffer it takes and turns off the X-15 switches no effect in use
+has (the editor's `prepare()` now does both); 06 n n 02 n n leaves the slot's memory used (an empty preset from
+116 on is now stored through STORE); messages back to back are lost (the client's pacing is safe); the
+Configurations gallery (fx-blocks.js) added.
+
 ## Open
 
-- A hardware check: the messages, the pacing of 05 for live edits (`minGap` 120 ms) and the 0B load.
+- A hardware check: the messages, the pacing of 05 for live edits (`minGap` 120 ms) and the 0B load. The CPU
+  clock (6 MHz assumed, see "Emulator check").
 - The descriptors' order byte (record byte 9) is not used by the MIDI code; what it orders was not traced.
 
 ## Firmware references from the editor's former page texts

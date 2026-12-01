@@ -14,6 +14,7 @@ class FNode {
   insertBefore(c, ref) { c.parentNode?.removeChild(c); const i = ref ? this.childNodes.indexOf(ref) : -1; if (i < 0) this.childNodes.push(c); else this.childNodes.splice(i, 0, c); c.parentNode = this; return c; }
   removeChild(c) { const i = this.childNodes.indexOf(c); if (i >= 0) this.childNodes.splice(i, 1); c.parentNode = null; return c; }
   remove() { this.parentNode?.removeChild(this); }
+  replaceWith(...n) { const p = this.parentNode; if (!p) return; for (const x of n) p.insertBefore(typeof x === 'object' ? x : new FText(String(x)), this); p.removeChild(this); }
   get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new FText(String(v))); }
 }

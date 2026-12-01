@@ -45,6 +45,10 @@ test('Virus TI Snow: 4 parts on the MIDI channels page; parts 5-16 kept as reser
   for (let o = 0; o < 256; o++) if (!(o >= 4 && o <= 13)) assert.ok(covered.has(o) || multi.params.some((p) => p.offset === o), `multi byte ${o}`);
   assert.ok(multi.params.some((p) => p.label === 'Part 5 (page 32)' && p.readOnly));
   assert.deepEqual(single.target.options().map(([v]) => v), [0x40, 0, 1, 2, 3]);
+  // a part's Bank: list 67 limited by the range routine to global 68 (at most 4 ROM banks on the Snow) + 3
+  const bank = multi.params.find((p) => p.part === 0 && p.label === 'Bank');
+  assert.deepEqual(bank.options.map(([, n]) => n), ['RAM-A', 'RAM-B', 'RAM-C', 'RAM-D', 'ROM-A', 'ROM-B', 'ROM-C', 'ROM-D']);
+  assert.match(bank.help, /RAM-A = RAM 1\+2/);
 });
 
 test('Virus TI Snow: banks of 64 named as the screen does, SysEx banks of 128', () => {
@@ -57,6 +61,24 @@ test('Virus TI Snow: banks of 64 named as the screen does, SysEx banks of 128', 
   assert.equal(S.slotText(3, 70), 'RAM 6 07');
   assert.deepEqual(single.slots.store(4, 2, ctx, V.initSingle()).slice(5, 9), [0x10, 0x10, 2, 66]);
   assert.ok(single.slots.writable(8) && !single.slots.writable(9));
+});
+
+test('Virus TI Snow: its image (vti_snow.bin): 4 parts and 4 ROM banks of 128, as the editor offers (docs: access-virus-ti-models.md)', () => {
+  const RE = 'z:/MIDIMaster/re/virusti/fw';
+  const host = `${RE}/snowhost/bank01.bin`;
+  if (fs.existsSync(host)) {
+    const b = fs.readFileSync(host);
+    // the part check of the parameter / dump receiver (352E): CJNE R7,#04 / JC 3520 (parts 0-3 taken, the rest refused)
+    assert.deepEqual([...b.subarray(0x3536, 0x353a)], [0xbf, 0x04, 0x00, 0x40]);
+    // the start-up ROM bank count (481E): internal parameter 68 = banks before the first erased slot, at most 4
+    assert.deepEqual([...b.subarray(0x481e, 0x4824)], [0x7e, 0x04, 0x7f, 0x68, 0x12, 0x01]);
+  }
+  const files = Array.from({ length: 8 }, (_, k) => `${RE}/snow/P${String(64 + k).padStart(3, '0')}.bin`);
+  if (files.every(fs.existsSync)) {
+    const singles = files.flatMap((f) => { const d = fs.readFileSync(f); return Array.from({ length: 64 }, (_, k) => d.subarray(512 * k, 512 * k + 512)); });
+    assert.ok(singles.every((d) => d[0] === 8), 'every ROM slot holds a format 8 single (none erased)');
+  }
+  assert.deepEqual(single.slots.banks.slice(8).map(([b]) => S.sysexBank(b)), [5, 5, 6, 6, 7, 7, 8, 8]);
 });
 
 test('Virus TI Snow: multis hold their 4 singles: read with 34 20h+m, stored with 11 32 m and 10 20h+m pp', async () => {
@@ -101,6 +123,50 @@ test('Virus TI Snow: single banks, parts and refusals in the simulator; Branch L
   assert.equal(items[1].label, 'RAM 1 04');
   assert.ok(multi.fromSyx(items[0].msgs.map((m) => Uint8Array.from(m))));
   assert.match(def.describe(Uint8Array.from(V.msg.single(ctx, 0x22, 1, V.initSingle()))), /multi 003 part 2/);
+});
+
+test('Virus TI Snow: remote templates with the name in record 0 (38 tt 20 / 13 tt 20), records 1-31 (checked in the emulated OS)', () => {
+  const setup = def.objects.find((o) => o.key === 'setup');
+  assert.ok(setup, 'a Remote templates page');
+  const d = S.initTemplate();
+  for (let i = 0; i < 16; i++) d[i] = 'Snow Template 07'.charCodeAt(i);
+  d[16] = 1;
+  d.set(S.parseMidiString('B3 4A *'), 32 * 4 + 12);
+  d[32 * 4 + 10] = 64;
+  const msgs = S.templateWrite(ctx, 7, d);
+  assert.equal(msgs.length, 32);
+  assert.deepEqual(msgs[0].slice(6, 9), [0x13, 7, 0x20]);
+  assert.equal(msgs[0].length, 28); // 17 bytes of record 0 as they are
+  assert.deepEqual(msgs.slice(1).map((m) => m[8]), S.TEMPLATE_RECORDS);
+  assert.ok(msgs.slice(1).every((m) => m.length === 65));
+  const back = S.templateFrom(msgs.map((m) => Uint8Array.from(m)), 7);
+  assert.deepEqual([...back.subarray(0, 17)], [...d.subarray(0, 17)]);
+  for (const k of S.TEMPLATE_RECORDS) assert.deepEqual([...back.subarray(32 * k, 32 * k + 32)], [...d.subarray(32 * k, 32 * k + 32)].map((x, i) => (i < 10 ? x & 0x7f : x)));
+  assert.equal(S.templateNameOf(back), 'Snow Template 07');
+  // the VALUE knobs are records 1, 2 and 4 (knob table bank 1 D0DE: soft knob functions 5-7 on knobs 1, 2, 4)
+  assert.deepEqual(Object.keys(S.RECORD_KNOB).map(Number), [1, 2, 4]);
+  assert.match(setup.params.find((p) => p.key === 'k4_midi').dynamic(back).options[0][1], /B3 4A \* \(Control Change ch 4 CC 74\)/);
+  // library items and the complete dump read every record
+  const items = def.libraryItems(msgs.map((m) => Uint8Array.from(m)));
+  assert.deepEqual(items.map((i) => [i.object, i.label, i.name]), [['setup', 'Remote template 07', 'Snow Template 07']]);
+  const steps = def.fullDump.filter((s) => s.group === 'the 32 remote templates (one request per record)');
+  assert.equal(steps.length, 32 * 32);
+  assert.match(def.describe(Uint8Array.from(msgs[5])), /remote template 07 record 5/);
+});
+
+test('Virus TI Snow: a complete dump sent back stores its multis as 11 32 m (the Snow refuses bank 1, 3791)', () => {
+  const m = V.multiNameOf ? V.msg.multi(ctx, 1, 9, multi.init().subarray(0, 256)) : null;
+  const out = def.rewriteOnSend(Uint8Array.from(m), ctx);
+  assert.equal(out.length, 1);
+  assert.deepEqual(out[0].slice(6, 9), [0x11, 0x32, 9]);
+  assert.equal(def.rewriteOnSend(Uint8Array.from(V.msg.multi(ctx, 0, 0x7f, multi.init().subarray(0, 256))), ctx), null);
+  assert.equal(def.rewriteOnSend(Uint8Array.from(V.msg.single(ctx, 1, 3, V.initSingle())), ctx), null);
+});
+
+test('Virus TI Snow: globals the OS does not keep are said so (emulator: 10-12 move the soft knobs, 58-60 kept only in USB MIDI mode)', () => {
+  const g = def.objects.find((o) => o.key === 'global');
+  assert.deepEqual([10, 11, 12].map((o) => g.params.find((p) => p.offset === o).label), ['Soft knob 1 value', 'Soft knob 2 value', 'Soft knob 3 value']);
+  for (const o of [58, 59, 60]) assert.match(g.params.find((p) => p.offset === o).help, /USB MIDI mode/);
 });
 
 test('Virus TI Snow: through the shared model (singles exact within the TI family)', () => {

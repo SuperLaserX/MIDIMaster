@@ -162,7 +162,7 @@ a.btn.small { padding-inline: 0.85em; }
 button.brand:not(:disabled):hover { background: var(--wa-color-neutral-fill-quiet); }
 .brand-mark { width: 26px; height: 26px; flex: none; }
 .brand-mark rect { fill: var(--accent-fill, var(--accent)); }
-.brand-mark circle { fill: var(--accent-ink, #1b1406); }
+.brand-mark circle, .brand-mark rect.pin { fill: var(--accent-ink, #1b1406); }
 .brand-mark circle.ring { fill: none; stroke: var(--accent-ink, #1b1406); stroke-width: 4.5; }
 .logo { display: none; }
 .crumb { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-s); white-space: nowrap; min-width: 0; }
@@ -365,6 +365,14 @@ table:not(.list) tbody tr { border-block-start-color: var(--line); }
 .env-svg .env-pt:hover { fill: var(--accent); }
 .env-svg .env-axis { stroke: var(--line); }
 .env-svg text { fill: var(--muted); font-size: 9px; }
+/* common envelope and EQ graphs (core/ui/envgraph.js, eqgraph.js) */
+.card-graphs { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.env-wrap { display: flex; flex-direction: column; gap: 2px; }
+.env-caption { min-height: 1.2em; font-family: var(--mono); }
+.env-svg.env-graph { height: 92px; }
+.env-svg.eq-svg { height: 120px; }
+.env-svg .env-line, .env-svg .env-axis { vector-effect: non-scaling-stroke; }
+.env-svg .eq-pt.off { stroke: var(--muted); fill: var(--bg); }
 
 /* ---------------------------------------------------------- remote / front panel */
 .remote { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
@@ -675,6 +683,10 @@ label.check input { margin-top: 2px; }
 .row > .ml-filters { margin-bottom: 0; }
 .ml-bulk { gap: 8px; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--wa-color-brand-border-normal); border-radius: var(--radius-m); background: var(--accent-soft); }
 .ml-table { max-height: 62vh; }
+/* the map dialog of a translation (devices/generic/views/mapping.js) */
+.map-table { max-height: 58vh; }
+.map-table input.map-to { width: 100%; min-width: 14em; }
+.map-table input.map-to.bad { border-color: var(--bad); }
 .ml-table tr { cursor: pointer; }
 .ml-report { max-height: 40vh; }
 .ml-detail { width: 420px; flex: 0 0 420px; position: sticky; top: 0; max-height: calc(100vh - 80px); overflow: auto; }

@@ -2,7 +2,8 @@
 
 Definition: `js/devices/defs/yamaha-dx7ii.js` (`buildDX7II`, also used by the DX7s) over the DX
 family code (`yamaha-dx7.md`). Firmware tables: `yamaha-dx7ii-fw.js` (`tools/yamaha/dx_fw.py dx7ii`).
-Tests: `tests/yamaha-dx-family.test.js`. **Not yet checked on a DX7II.**
+Tests: `tests/yamaha-dx-family.test.js`, `tests/yamaha-dx7ii.test.js`, `tests/yamaha-dx-emu.test.js`. **Checked
+against its own v1.9 OS in an emulator ("Emulator check" below), not yet on a DX7II.**
 
 ## Sources: firmware and documents
 
@@ -83,10 +84,10 @@ Tests: `tests/yamaha-dx-family.test.js`. **Not yet checked on a DX7II.**
 |---|---|---|
 | Voice | VCED 0-155 (DX7 layout, `yamaha-dx7.md`) + ACED 156-204 | edit buffer: ACED (format 5) then VCED (0); requests 5 and 0; parameter changes group 0 / 18h (ACED 39-48 as 40h-49h) |
 | 64 voices | 2 x (VMEM + AMEM) | AMEM (format 6) first, then VMEM (9), per bank of 32 (system bytes 12/13 switched by 19h 4Ch/4Dh): Get 64 voices, Store, Send bank, bank files |
-| Performance | PCED 51 | "LM  8973PE"; request with the header; parameter change 19h |
-| System setup | 85 | "LM  8973S "; 19h 40h-52h, master tuning 04h 40h, the rest as the whole setup; Memory protect off (19h 53h 0) |
-| Micro tuning | 256 (128 keys) | "LM  MCRYE "; 18h 7Eh kk hh ll; Get / Send as user table 1-2 ("LM  MCRYM" 0/1) |
-| Fractional scaling | 246 (6 x 41) | "LM  FKSYE " (492 characters); 18h 7Fh oo pp hh ll |
+| Performance | PCED 51 | "LM  8973PE" then 19h 00h-02h (the unit keeps its voice mode and voices from the bulk) and the PERFORMANCE button; request with the header; parameter change 19h |
+| System setup | 85 | "LM  8973S "; 19h 40h-52h, the rest (master tuning, byte 19, the program change table) as the whole setup; Memory protect off (19h 53h 0); PAN on / off (19h 54h) |
+| Micro tuning | 256 (128 keys) | "LM  MCRYE "; 18h 7Eh kk hh ll; Get / Send as user table 1-2 ("LM  MCRYM" 0/1); Preset: the 11 preset tables as the unit makes them |
+| Fractional scaling | 246 (6 x 41) | "LM  FKSYE " (492 characters); voice parameter 156 (operator select) then 18h 7Fh oo pp hh ll |
 
 ACED (49): 0-5 Scaling mode OP6-OP1 (normal / fractional); 6-11 Ams OP6-OP1 (0-7); 12 Peg Rng
 (8, 2, 1, 1/2 octaves); 13 LFO Mode (single, multi); 14 Peg Vel; 15 Key mode; 16-18 Pitch bend
@@ -109,8 +110,9 @@ Voices (ACED + VCED pairs), 32-voice banks (VMEM with the AMEM before or after i
 the additional data the DX7II itself would make), performances (single and the 32 of
 "LM  8973PM"), the system setup, micro tuning tables (edit buffer, user tables, cartridge
 tables) and fractional scaling (edit buffer, cartridge sets) are split into items for their
-objects. Slot Edit selects the voice (program change) and reads the edit buffer, so it is exact;
-offline it unpacks the voice's AMEM entry.
+objects. Slot Edit selects the voice (program change, after the button of the voice mode that takes
+the DX7II back to voice play) and reads the edit buffer, so it is exact; offline it unpacks the voice's
+AMEM entry and makes the DX7 Ams from it, as the DX7II does. Play does the same as Edit's selection.
 
 The slot list has three banks: INTERNAL I01-I32 and I33-I64 (program change 1-32 and 33-64) and
 CARTRIDGE C01-C64 (65-128). Get 64 voices reads the system setup, then each internal bank with
@@ -124,18 +126,86 @@ data (reported); a performance is a one- or two-part performance; a micro tuning
 pitch of each key in cents (kind 'tuning'); fractional scaling travels only between DX7II-family
 models.
 
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs dx7ii` (test: `tests/yamaha-dx-emu.test.js`, skipped without the firmware) runs
+the v1.9 OS (`re/dx/fw/dx7ii/lower.bin`, `upper.bin`) in `tools/yamaha/dx_emu.mjs`: an HD6303Y (on-chip RAM
+40h-13Fh, registers up to 27h, external space 28h-3Fh), the 64 KB EPROM as two 32 KB halves at 8000h switched by port
+5 bit 6 (its A15; the pin is pulled up while an input, so the reset runs in the upper half, which jumps to U 8053),
+RAM 1000h-5FFFh, port 5 bit 7 as the switch to the second plane (the tone generator at 1Axxh and the FD's extra RAM,
+which the power-on test at U 8092 does not find, as on a DX7II-D), the LCD (2 x 40) at 3Eh (command; bit 7 busy) and
+3Fh (data) (U 968C / 9697). The panel and keyboard sub-CPU (port 6 with IRQ1, U E81F) is not modelled: panel buttons
+go in as the panel switch messages (1Bh nn, pressed with a value, released with 0, L A904). The editor's own messages
+go in through the serial port (31250 baud; the SCI interrupt L A180 fills the ring 5BCAh-5CC9h at 0099h, the main
+loop L A20F takes from 0095h) and every result is read through the DX7II's own answers to the editor's requests and
+its RAM. The initial system setup (L 8CA4) is put into the battery-backed RAM first. 40 checks, all equal:
+
+- boot to the voice screen; memory protect INT and CRT on after every power-on (U 8201): a 32-voice bulk refused
+  ("** MIDI bulk rejected by memory protect!"); the editor's Memory protect off (19h 53h 0) clears 5494h;
+- the voice: sent whole (ACED, then VCED), every voice parameter as a live edit (twice), the name, both range ends:
+  the answers to requests 5 and 0 equal (operator switches in RAM 006Bh); the editor's Get equals the edit buffer
+  (50BBh, the current voice's address at 0085h);
+- fractional mode: with an operator's Scaling mode fractional, the DX7II takes no change of its level and keyboard
+  level scaling (VCED operator bytes 8-12, 16; its Outlvl page shows the Scaling mode only); a pitch bend Step fixes
+  the range (the page shows 12, a change is ignored);
+- the system setup: every setting as the editor sends it, the answer ("LM  8973S ") and RAM 5000h equal; sent whole;
+- the 64 internal voices: Store into I05 and I39 (the receive block switched to 33-64 and back: 2000h / 3000h equal to
+  the editor's copy), Get both banks (the MIDI out voice bank switched and back: VMEM and AMEM equal), all 64 played
+  and read back equal to the editor's Edit of the slot; a bare program change after a live edit is ignored, Play
+  selects; C01 with no cartridge in leaves the voice;
+- the performance: sent whole, every byte its page shows as a live edit (twice, in two voice modes), renamed: the
+  answer ("LM  8973PE") and RAM 5055h equal;
+- micro tuning: all 11 preset tables, and keys 0-11 of tables 2-5 (55 tables), selected by the performance: the edit
+  buffer the DX7II answers equals the editor's Preset; every key as a live edit (58D5h equal); sent whole; Send as
+  user table 1 / 2 (56D5h / 57D5h) and Get user table equal;
+- fractional scaling: every value as a live edit (246, twice) and sent whole: the answer ("LM  FKSYE ") equal;
+- the PAN button: the editor's PAN on / off set and clear 536Eh bit 6; pressed on the panel (1Bh 2Bh) the DX7II sends
+  19h 54h 01h;
+- device number off (500Fh): no answer, no change taken; another channel ignored.
+
+Found by the check and fixed in the editor (2026-11-30):
+
+- **Master tuning** is sent with the whole setup: the receiver of 04h 40h (L A8ED, the same code in v1.3, v1.8 and
+  v1.9) stores RAM 549Fh instead of the message's value (master tuning -64 as a rule), although the DX7II's own panel
+  sends that message (L B268).
+- **Fractional scaling**: a change goes into the operator the Outlvl page has selected (RAM 536Fh) and only then
+  selects the message's operator (L B092 -> 930F): the first change of another operator landed in the previous one.
+  The editor sends the operator select (voice parameter 156, L A9AE) before each change.
+- **Performance Send**: a received performance leaves the voice mode and voices A and B as they were (L AEA2 saves
+  bytes 0-2 and puts them back); the editor sends them as parameter changes after the bulk, then PERFORMANCE (from
+  performance EDIT back to performance play).
+- **Performance pages**: the DX7II takes a change of a byte only while its page shows it (U E6AF and the pages):
+  voice B, balance and PAN mode in dual and split, dual detune in dual, split point in split, the key in tables
+  2-5 (flats from C, Pure (Minor) sharps from A: L 996D, tables 83C8 / 83E0), the soft pedal range with the foot switch
+  on Soft; the editor hides them otherwise. The slider switch byte 19 is four >A >B switches (bits 0-1 CS1, 2-3 CS2,
+  L E750 / E769), shown only for a slider set to a voice parameter (5 and up, L E785).
+- **Play and Edit of a slot**: the DX7II takes no program change in EDIT (536Dh bit 7, L A3F6), where every parameter
+  change leaves it (U 8780), and selects performances in performance play. The editor reads the voice mode (performance
+  byte 0) and presses its button (SINGLE / DUAL / SPLIT: 1Bh 24h-26h; U 85BF / 8601 / 8637), which leaves EDIT and
+  performance play and does nothing in voice play; after a performance change from the editor, PERFORMANCE goes first
+  (in performance EDIT the voice mode buttons show "Not available in this mode"). PERFORMANCE in voice play would
+  switch to performance play, and the way back sets performance bytes 3-30 to INIT PERF's (seen in the emulator).
+- **A voice from memory**: its DX7 Ams (VCED operator byte 14) is made from the additional data's Ams, held to 3
+  (U E01A -> E0CF), not taken from the VMEM: the editor's Edit of a slot does the same.
+- **Read only in the editor**: an operator's level and keyboard level scaling in fractional mode; the pitch bend range
+  with a step (shown 12).
+- Named: system byte 19 (not used: read only by the power-on check against the maxima, U E1B9 -> DFFB, and the setup's
+  dump), parameter 54h (the PAN button, 536Eh bit 6, LED 5490h bit 1; U 88EA sends it when pressed), the 11 preset
+  micro tuning tables (`mtPreset`: tables 85BC / 85CE and the code at L 9858, 9BBA-9C4E, A0FD, A126; generated
+  tables MICRO_PRESETS, MICRO_KEYS, MICRO_KEY_NAMES in `yamaha-dx7ii-fw.js`). `dx_fw.py` now reads the VCED maxima
+  from ECC1h (21 operator bytes) and ECD6h (19 voice bytes): the old table at EC4Eh was the panel jump tables (unused
+  by the editor).
+
 ## Open
 
 - No MIDI channels page: voices A and B take their channels from the system setup (System page).
-- System byte 19 (max 3) and parameter 54h (a panel toggle, bit 6 of RAM 536Eh): not named.
-- The preset micro tuning tables other than Equal temperament (L 84DA-8582 and the key rotation
-  L 9BE0-9C3A) are not offered as presets.
-- Not checked on a DX7II: everything above.
+- A hardware check on a DX7II.
+- The cartridge (voices C01-C64, cartridge micro tuning and fractional scaling) is not in the emulator.
 
 ## Firmware references from the editor's former page texts
 
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Micro tuning >Table select (names: table 859C; groups as the display at 98E2 shows them): Preset 1-11, the two internal user tables, the cartridge's.
-- Maximum 3, initial 3 (tables ED39, 0CA4); no screen or code reads it by name. Sent only with the whole setup.
+- System byte 19: maximum 3, initial 3 (tables ED39, 0CA4); not used (only the power-on check and the dump read it, seen in the emulator). Sent only with the whole setup.
 - The initial system setup: the DX7II's at lower bank 8CA4, the DX7s's at B186.

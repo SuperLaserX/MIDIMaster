@@ -263,6 +263,101 @@ test('Branch Library: an entry stored as a whole MIDI file shows its patches, no
   view.destroy();
 });
 
+test('Branch Library: dumps ticked and added to the Head Library at once, each its own sub-library', async () => {
+  const { librarianView } = await import('../js/devices/generic/views/librarian.js');
+  const jp00 = (await import('../js/devices/defs/roland-jp8000.js')).default;
+  const o00 = jp00.objects.find((o) => o.key === 'patch');
+  const bank = (name, slot) => { const d = o00.init(); d.set([...name.padEnd(16)].map((c) => c.charCodeAt(0))); return o00.slots.store(0, slot, { deviceId: 0x10 }, d).map((m) => Uint8Array.from(m)); };
+  const join = (msgs) => { const out = new Uint8Array(msgs.reduce((a, m) => a + m.length, 0)); let o = 0; for (const m of msgs) { out.set(m, o); o += m.length; } return out; };
+  const entries = [
+    { id: 1, device: 'roland-jp8000', name: 'Bank A', bytes: join(bank('LD Bank A', 0)), created: 2, notes: '' },
+    { id: 2, device: 'roland-jp8000', name: 'Bank B', bytes: join(bank('PD Bank B', 1)), created: 1, notes: '' },
+  ];
+  const { lib } = await setup();
+  const busy = [];
+  const g = {
+    entry: getDevice('roland-jp8000'), def: jp00, ctx: { deviceId: 0x10 }, connected: false,
+    host: { library: { list: async () => entries }, shell: { mainLibrary: async () => lib }, settings: { value: { midi: { bytesPerSecond: 3000 } } } },
+    transport: { on: () => () => {} }, client: {}, loadedKeys: new Set(), objectData: {}, slotNames: {},
+    error: (e) => { throw e; }, setObjectData() {}, nav() {}, job: null, on: () => () => {}, setBusy: (n, t) => busy.push([n, t]),
+  };
+  const root = document.createElement('div');
+  const view = librarianView(root, g);
+  await settle();
+  assert.ok(byText(root, 'tr', 'Bank A').textContent.includes('JP-8000'), 'the device as a tag');
+  for (const name of ['Bank A', 'Bank B']) { const box = byText(root, 'tr', name).findAll((e) => e.tagName === 'INPUT')[0]; change(box, true); }
+  await settle();
+  byText(root, 'button', 'Add to Head Library...').click();
+  await settle();
+  await answer('Add');
+  await settle();
+  const made = lib.subs().filter((x) => x.name === 'Bank A' || x.name === 'Bank B');
+  assert.equal(made.length, 2, lib.subs().map((x) => x.name).join());
+  assert.ok(made.every((x) => x.device?.id === 'roland-jp8000'));
+  const a = (await lib.getSub(made.find((x) => x.name === 'Bank A').id)).patches;
+  assert.deepEqual(a.map((r) => r.name), ['LD Bank A']);
+  assert.deepEqual(busy.at(-1), [0, undefined]);
+  view.destroy();
+});
+
+test('Branch Library panel: Send to device (edit buffer), one patch defaults to the edit buffer, no performances', async () => {
+  const { lib, sub, jp00, e00 } = await setup();
+  const { mainLibraryPanel } = await import('../js/devices/generic/views/mainlib-panel.js');
+  const perf = jp00.objects.find((o) => o.key === 'performance');
+  const pd = perf.init();
+  for (let i = 0; i < 16; i++) pd[i] = 'PF Together     '.charCodeAt(i);
+  await lib.addPatches(sub, [patchFromObject(e00, jp00, perf, pd)]);
+  const sent = [];
+  const clientSent = [];
+  const g = {
+    def: jp00, entry: e00, host: { shell: { mainLibrary: async () => lib }, settings: { value: { midi: { bytesPerSecond: 3000 } } } },
+    loadedKeys: new Set(), objectData: {}, slotNames: {}, ctx: { deviceId: 0x10, channel: 0 }, connected: true,
+    client: { s: { bytesPerSecond: 3000 }, send: async (b) => { clientSent.push(b); return { at: null }; } },
+    setObjectData() {}, nav() {}, error: (e) => { throw e; }, setSlotName() {}, setBusy() {},
+  };
+  const panel = mainLibraryPanel(g, { sendMessages: async (title, msgs) => sent.push([title, msgs]) });
+  await settle();
+  assert.ok(!panel.el.textContent.includes('PF Together'), 'performances are not listed');
+  const row = byText(panel.el, 'tr', 'PD Thousand');
+  assert.ok(row.textContent.includes('Load') && row.textContent.includes('Send to device') && row.textContent.includes('Store to...'));
+  byText(row, 'button', 'Send to device').click();
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][0], /edit buffer/);
+  // ticking one patch: "Send to the JP-8000..." offers the edit buffer first
+  change(byText(panel.el, 'tr', 'PD Thousand').findAll((e) => e.tagName === 'INPUT')[0], true);
+  await settle();
+  byText(panel.el, 'button', 'Send to the JP-8000...').click();
+  await settle(3);
+  const sel = openDialog().findAll((e) => e.tagName === 'SELECT')[0];
+  assert.equal(sel.value, 'buffer');
+  await answer('Send');
+  await settle();
+  assert.ok(clientSent.length > 0, 'sent to the edit buffer');
+  panel.destroy();
+});
+
+test('Import from Head Library (Branch Library): ticking keeps the list in place; no performances', async () => {
+  const { lib, sub, jp00, e00 } = await setup();
+  const { importFromMainLibrary } = await import('../js/devices/generic/views/mainlib-pick.js');
+  const perf = jp00.objects.find((o) => o.key === 'performance');
+  await lib.addPatches(sub, [patchFromObject(e00, jp00, perf, perf.init())]);
+  const g = { def: jp00, entry: e00, host: { shell: { mainLibrary: async () => lib } }, slotNames: {}, ctx: { deviceId: 0x10 } };
+  const p = importFromMainLibrary(g);
+  await settle(3);
+  const dlg = openDialog();
+  assert.ok(!dlg.findAll((e) => e.tagName === 'TD' && e.textContent === 'Performance').length, 'no performance rows');
+  const table = dlg.findAll((e) => e.classList.contains('ml-table'))[0];
+  const tr = byText(dlg, 'tr', 'PD Thousand');
+  tr.click();
+  await settle();
+  assert.equal(dlg.findAll((e) => e.classList.contains('ml-table'))[0], table, 'the list is not drawn again (its scroll position stays)');
+  assert.ok(tr.classList.contains('sel'));
+  assert.match(dlg.textContent, /1 selected/);
+  await answer('Cancel');
+  await p;
+});
+
 test('Head Library page: search the sub-libraries for patches, and sort them', async () => {
   const { lib, sub } = await setup();
   const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
@@ -305,5 +400,141 @@ test('Head Library page: search the sub-libraries for patches, and sort them', a
   assert.ok(table.textContent.includes('BA Two') && !table.textContent.includes('BA One'), table.textContent.slice(0, 300));
   assert.ok(sub);
   assert.deepEqual(errors, []);
+  view.destroy();
+});
+
+test('Head Library page: Equivalents, the user\'s groups of names saved with the library', async () => {
+  const { lib } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  const { canonicalOf, setUserEquivalents } = await import('../js/core/mainlib/aliases.js');
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
+  await settle();
+  const card = () => root.findAll((e) => e.classList.contains('ml-equiv'))[0];
+  assert.ok(!card(), 'closed at first');
+  byText(root, 'button', 'Equivalents...').click();
+  await settle();
+  assert.ok(card().textContent.includes('No groups yet'));
+  assert.ok(card().textContent.includes('HyperSaw') && card().textContent.includes('Virus'), 'the built-in names are listed');
+
+  // a new group: Union Saw is a super saw
+  byText(card(), 'button', 'Add group').click();
+  await settle();
+  const rowOf = () => card().findAll((e) => e.tagName === 'TR' && e.findAll((x) => x.tagName === 'WA-TAG-INPUT').length)[0];
+  change(rowOf().findAll((e) => e.tagName === 'SELECT')[1], 'supersaw');
+  await settle();
+  assert.ok(rowOf().textContent.includes('Add a name.'), 'not complete yet: kept on screen, not saved');
+  assert.equal(lib.aliases().length, 0);
+  change(rowOf().findAll((e) => e.tagName === 'WA-TAG-INPUT')[0], ['Union Saw']);
+  await settle();
+  assert.deepEqual(lib.aliases(), [{ kind: 'osc-wave', id: 'supersaw', names: ['Union Saw'] }]);
+  assert.equal(canonicalOf('osc-wave', 'Union Saw'), 'supersaw', 'in use at once');
+
+  // a group of names without a feature, then removed again
+  byText(card(), 'button', 'Add group').click();
+  await settle();
+  const second = card().findAll((e) => e.tagName === 'TR' && e.findAll((x) => x.tagName === 'WA-TAG-INPUT').length)[1];
+  change(second.findAll((e) => e.tagName === 'SELECT')[0], 'filter-type');
+  await settle();
+  change(card().findAll((e) => e.tagName === 'TR' && e.findAll((x) => x.tagName === 'WA-TAG-INPUT').length)[1].findAll((e) => e.tagName === 'WA-TAG-INPUT')[0], ['Ladder', 'LPF']);
+  await settle();
+  assert.equal(lib.aliases().length, 2);
+  assert.equal(canonicalOf('filter-type', 'Ladder'), 'lpf');
+  byText(card().findAll((e) => e.tagName === 'TR' && e.findAll((x) => x.tagName === 'WA-TAG-INPUT').length)[1], 'button', 'Remove').click();
+  await settle();
+  assert.equal(lib.aliases().length, 1);
+  // the lookup finds built-in and own names
+  const look = card().findAll((e) => e.tagName === 'INPUT' && e.getAttribute('placeholder') === 'Look up a name')[0];
+  look.value = 'Union Saw';
+  look.dispatchEvent(new Event('input'));
+  assert.ok(card().textContent.includes('Super saw'));
+  byText(card(), 'button', 'Close').click();
+  await settle();
+  assert.ok(root.findAll((e) => e.classList.contains('ml-equiv'))[0].parentNode.hidden, 'closed');
+  assert.deepEqual(errors, []);
+  setUserEquivalents([]);
+  view.destroy();
+});
+
+test('Branch Library: sending a dump back, the definition rewrites some messages (rewriteOnSend) and leaves some out (skipOnSend)', async () => {
+  const { librarianView } = await import('../js/devices/generic/views/librarian.js');
+  const bytes = Uint8Array.from([0xf0, 0x7d, 0x01, 0xf7, 0xf0, 0x7d, 0x02, 0xf7, 0xf0, 0x7d, 0x03, 0xf7]);
+  const entries = [{ id: 1, device: 'roland-jp8000', name: 'Mixed dump', bytes, created: 1, notes: '' }];
+  const def = {
+    objects: [],
+    // a store bulk sent as a panel sequence instead; one message that must not go back
+    rewriteOnSend: (m) => (m[2] === 0x01 ? [[0xf0, 0x7d, 0x0a, 0xf7], [0xb0, 0, 1], [0xf0, 0x7d, 0x0b, 0xf7]] : null),
+    skipOnSend: (m) => (m[2] === 0x02 ? 'drum kits (not safe to store by bulk)' : null),
+  };
+  const sent = [];
+  const { lib } = await setup();
+  const g = {
+    entry: getDevice('roland-jp8000'), def, ctx: {}, connected: true, cannot: () => null,
+    host: { library: { list: async () => entries }, shell: { mainLibrary: async () => lib }, settings: { value: { midi: { bytesPerSecond: 3000 } } } },
+    transport: { on: () => () => {} }, client: { s: { bytesPerSecond: 3000 }, send: async (b) => { sent.push(Array.from(b)); return { at: null }; } },
+    loadedKeys: new Set(), objectData: {}, slotNames: {},
+    error: (e) => { throw e; }, setObjectData() {}, nav() {}, job: null, on: () => () => {},
+  };
+  // the page's toast box (core/ui/dom.js toast looks it up by id)
+  const toastBox = document.createElement('div');
+  const getById = document.getElementById;
+  document.getElementById = (id) => (id === 'toasts' ? toastBox : null);
+  const root = document.createElement('div');
+  const view = librarianView(root, g);
+  await settle();
+  byText(byText(root, 'tr', 'Mixed dump'), 'button', 'Open').click();
+  await settle();
+  byText(root, 'button', 'Send selected').click();
+  await settle(10);
+  assert.deepEqual(sent, [[0xf0, 0x7d, 0x0a, 0xf7], [0xb0, 0, 1], [0xf0, 0x7d, 0x0b, 0xf7], [0xf0, 0x7d, 0x03, 0xf7]], 'rewritten in place, the skipped one left out, the rest as stored');
+  document.getElementById = getById;
+  assert.ok(toastBox.textContent.includes('Left out: 1 drum kits (not safe to store by bulk)'), toastBox.textContent);
+  view.destroy();
+});
+
+test('Branch Library: sending a dump back waits for the unit answer where the definition asks (awaitOnSend)', async () => {
+  const { librarianView } = await import('../js/devices/generic/views/librarian.js');
+  // three program writes: the unit answers 21 (written), 22 (refused), and nothing to the third
+  const bytes = Uint8Array.from([0xf0, 0x7d, 0x11, 0x01, 0xf7, 0xf0, 0x7d, 0x11, 0x02, 0xf7, 0xf0, 0x7d, 0x11, 0x03, 0xf7, 0xf0, 0x7d, 0x51, 0xf7]);
+  const entries = [{ id: 1, device: 'roland-jp8000', name: 'Program writes', bytes, created: 1, notes: '' }];
+  const def = {
+    objects: [],
+    awaitOnSend: (m) => (m[2] === 0x11 ? { answer: (raw) => raw[2] === 0x21 || raw[2] === 0x22, ok: (raw) => raw[2] === 0x21, timeout: 50 } : null),
+  };
+  const log = [];
+  const answers = { 1: [0xf0, 0x7d, 0x21, 0xf7], 2: [0xf0, 0x7d, 0x22, 0xf7] };
+  const { lib } = await setup();
+  const g = {
+    entry: { ...getDevice('roland-jp8000'), model: 'Test unit' }, def, ctx: {}, connected: true, cannot: () => null,
+    host: { library: { list: async () => entries }, shell: { mainLibrary: async () => lib }, settings: { value: { midi: { bytesPerSecond: 3000 } } } },
+    transport: { on: () => () => {} },
+    client: {
+      s: { bytesPerSecond: 3000 },
+      send: async (b) => { log.push(['send', Array.from(b)]); return { at: null }; },
+      request: async (b, opts) => {
+        log.push(['request', Array.from(b)]);
+        const a = answers[b[3]];
+        if (!a) throw new Error('timeout');
+        assert.ok(opts.match({}, Uint8Array.from(a)), 'the answer matches');
+        return {};
+      },
+    },
+    loadedKeys: new Set(), objectData: {}, slotNames: {},
+    error: (e) => { throw e; }, setObjectData() {}, nav() {}, job: null, on: () => () => {},
+  };
+  const toastBox = document.createElement('div');
+  const getById = document.getElementById;
+  document.getElementById = (id) => (id === 'toasts' ? toastBox : null);
+  const root = document.createElement('div');
+  const view = librarianView(root, g);
+  await settle();
+  byText(byText(root, 'tr', 'Program writes'), 'button', 'Open').click();
+  await settle();
+  byText(root, 'button', 'Send selected').click();
+  await settle(10);
+  document.getElementById = getById;
+  assert.deepEqual(log.map(([how, b]) => `${how} ${b[2].toString(16)}`), ['request 11', 'request 11', 'request 11', 'send 51'], 'program writes wait for their answer; the rest is sent as before');
+  assert.ok(toastBox.textContent.includes('1 refused by the Test unit') && toastBox.textContent.includes('1 not answered'), toastBox.textContent);
   view.destroy();
 });

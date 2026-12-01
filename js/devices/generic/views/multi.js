@@ -16,8 +16,21 @@
 //                                        the part channels to apply, e.g. combination type MULTI
 //   channels?: [[value, label]]          channel values for "Channels in order" (default 0-15)
 //   note?: string | (ctx) -> string
+//
+// Drum parts (optional): parts that play a drum kit / rhythm set instead of a patch get one list of
+// kits in the 'patch' column, and "By channel" names the kit.
+//   drumPart(i, data, ctx) -> bool       part i is a drum part (the JV-2080's part 10, a GS "use for rhythm
+//                                        part" setting, an XG part mode...)
+//   drumKits(ctx, i, data) -> [{label, values: {<param label>: raw value}, group?}]
+//                                        the kits part i can play; each sets these parameters of the part's
+//                                        section (usually the 'patch' column's: group type, group ID, number).
+//                                        `group` sorts them into the list's groups (a bank, a board...)
+//   drumLabel?: 'Rhythm set'             what a kit is called (default 'Drum kit')
+//   setDrumKit?(i, kit, data, ctx) -> messages
+//                                        write the kit into data and return what to send (one message for
+//                                        the whole kit); without it each parameter goes the normal way
 
-import { h, clear, toast } from '../../../core/ui/dom.js';
+import { h, clear, toast, badge } from '../../../core/ui/dom.js';
 import { readParam, writeParam, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
 
@@ -73,6 +86,50 @@ export function multiView(root, g, _params = {}, obj) {
   }
 
   const roleCol = (role) => m.columns.find((c) => c.role === role);
+
+  // ------------------------------------------------------------ drum parts
+  const drumLabel = m.drumLabel || 'Drum kit';
+  const isDrum = (i) => { try { return !!(m.drumKits && m.drumPart?.(i, data(), g.ctx)); } catch { return false; } };
+  const kitsOf = (i) => { try { return m.drumKits(g.ctx, i, data()) || []; } catch { return []; } };
+  /** The kit part i plays now (all its values match), or null. */
+  function currentKit(i, kits = kitsOf(i)) {
+    return kits.find((k) => Object.entries(k.values || {}).every(([label, v]) => {
+      const p = find(m.section(i), label);
+      return p && readParam(data(), view(p)) === v;
+    })) || null;
+  }
+
+  function setKit(i, kit) {
+    const d = data();
+    if (m.setDrumKit) {
+      const out = m.setDrumKit(i, kit, d, g.ctx);
+      if (out) sendOut(g, out, `${obj.key}:drum${i}`);
+    } else {
+      for (const [label, v] of Object.entries(kit.values || {})) {
+        const p = find(m.section(i), label);
+        if (!p || !writeParam(d, view(p), v)) continue;
+        const value = readParam(d, view(p));
+        const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
+        if (out) sendOut(g, out, `${obj.key}:${p.sendKey || p.key}`);
+      }
+    }
+    render();
+  }
+
+  /** One list of the kits a drum part can play, grouped. */
+  function kitCell(i) {
+    const kits = kitsOf(i);
+    const cur = currentKit(i, kits);
+    const groups = [...new Set(kits.map((k) => k.group || ''))];
+    const opt = (k) => h('option', { value: String(kits.indexOf(k)), selected: k === cur }, k.label);
+    const sel = h('select.drum-kit', { title: `${drumLabel} this part plays`, onchange: () => { const k = kits[Number(sel.value)]; if (k) setKit(i, k); } },
+      cur ? null : h('option', { value: '', selected: true }, `(${patchText(i) || 'not in the list'})`),
+      groups.length > 1 ? groups.map((gr) => h('optgroup', { label: gr || 'Other' }, kits.filter((k) => (k.group || '') === gr).map(opt))) : kits.map(opt));
+    return sel;
+  }
+  /** What the 'patch' column's parameters show for part i. */
+  const patchText = (i) => { const col = roleCol('patch'); return col ? partParams(i, col).map(shown).join(' ') : ''; };
+
   function isOn(i) {
     if (m.on) return m.on(i, data(), g.ctx);
     const col = roleCol('on');
@@ -136,14 +193,17 @@ export function multiView(root, g, _params = {}, obj) {
 
   function partsTable() {
     const rows = [];
+    let drums = false;
     for (let i = 0; i < count(); i++) {
       const on = isOn(i);
-      rows.push(h('tr' + (on ? '' : '.off'),
-        h('td.mono', m.partLabel ? m.partLabel(i) : `Part ${i + 1}`),
-        m.columns.map((col) => h('td', h('div.row.multi-cell', partParams(i, col).map(cell))))));
+      const drum = isDrum(i);
+      drums ||= drum;
+      rows.push(h('tr' + (on ? '' : '.off') + (drum ? '.drum-part' : ''),
+        h('td.mono', m.partLabel ? m.partLabel(i) : `Part ${i + 1}`, drum ? h('span', ' ', badge(drumLabel.toLowerCase(), 'ram', { title: `This part plays a ${drumLabel.toLowerCase()}` })) : null),
+        m.columns.map((col) => h('td', h('div.row.multi-cell', drum && col.role === 'patch' ? kitCell(i) : partParams(i, col).map(cell))))));
     }
     return h('div.table-wrap', h('table.list.multi-table',
-      h('thead', h('tr', h('th', ''), m.columns.map((c) => h('th', c.label)))),
+      h('thead', h('tr', h('th', ''), m.columns.map((c) => h('th', c.role === 'patch' && drums ? `${c.label} / ${drumLabel.toLowerCase()}` : c.label)))),
       h('tbody', rows)));
   }
 
@@ -158,7 +218,8 @@ export function multiView(root, g, _params = {}, obj) {
       const p = partParams(i, col)[0];
       if (!p) continue;
       const ch = shown(p);
-      const patch = patchCol ? partParams(i, patchCol).map(shown).join(' ') : '';
+      const kit = isDrum(i) ? currentKit(i) : null;
+      const patch = kit ? `${kit.label} (${drumLabel.toLowerCase()})` : patchCol ? partParams(i, patchCol).map(shown).join(' ') : '';
       if (!byChannel.has(ch)) byChannel.set(ch, []);
       byChannel.get(ch).push(`${m.partLabel ? m.partLabel(i) : `Part ${i + 1}`}${patch ? `: ${patch}` : ''}`);
     }

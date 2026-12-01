@@ -14,9 +14,10 @@ const sourceText = (shell, m) => {
 
 /**
  * Edit one mapping in a dialog. opts.params: [{object, objectLabel, key, label}] of the open device
- * (offers "this device's parameter"); returns the mapping or null.
+ * (offers "this device's parameter"); opts.learn: Learn starts as the dialog opens (a new mapping from a
+ * control's "Map to a MIDI input..."); returns the mapping or null.
  */
-export async function editMapping(shell, m0, { params = null, deviceName = '' } = {}) {
+export async function editMapping(shell, m0, { params = null, deviceName = '', learn: learnNow = false } = {}) {
   const m = structuredClone(m0 || { id: newMappingId(), input: 'any', channel: 'any', cc: 1, target: { type: 'function', fn: 'cutoff' } });
   const slots = slotsOf(shell.settings.value.inputs);
   const sel = (options, value, onchange) => {
@@ -32,18 +33,20 @@ export async function editMapping(shell, m0, { params = null, deviceName = '' } 
   };
   drawSource();
   const learnNote = h('span.small.muted');
+  const startLearn = () => {
+    if (!shell.inputs?.access) { learnNote.textContent = 'MIDI is not allowed yet (Settings, MIDI inputs).'; return; }
+    learnNote.textContent = 'Move a control on the controller now...';
+    shell.inputs.learn = ({ input, channel, cc: n }) => {
+      m.cc = n; m.input = input; m.channel = channel;
+      cc.value = n; drawSource();
+      learnNote.textContent = `Learned CC ${n} from input ${input + 1}, channel ${channel + 1}.`;
+    };
+  };
   const learn = h('button.btn.small', {
     title: 'Move a knob, fader or button on a controller: its CC number, input and channel are filled in',
-    onclick: () => {
-      if (!shell.inputs.access) { learnNote.textContent = 'MIDI is not allowed yet (Settings, MIDI inputs).'; return; }
-      learnNote.textContent = 'Move a control on the controller now...';
-      shell.inputs.learn = ({ input, channel, cc: n }) => {
-        m.cc = n; m.input = input; m.channel = channel;
-        cc.value = n; drawSource();
-        learnNote.textContent = `Learned CC ${n} from input ${input + 1}, channel ${channel + 1}.`;
-      };
-    },
+    onclick: startLearn,
   }, 'Learn');
+  if (learnNow) startLearn();
   const types = [['function', 'A function (found on every device)'], ...(params ? [['param', `A ${deviceName} parameter`]] : []), ['action', 'An action'], ['cc', 'Send it as another CC'], ['none', 'Nothing (block it)']];
   const targetBox = h('div.col');
   const drawTarget = () => {
@@ -68,11 +71,11 @@ export async function editMapping(shell, m0, { params = null, deviceName = '' } 
       t.type === 'function' ? h('div.small.muted', 'Each device finds its own parameter for the function (shown on its Input mappings page); a device mapping can name another.') : null);
   };
   drawTarget();
-  const ok = await dialog(m0 ? 'Edit mapping' : 'New mapping', h('div.col',
+  const ok = await dialog(m0 && !learnNow ? 'Edit mapping' : 'New mapping', h('div.col',
     h('div.row', h('label.field', 'Controller (CC)', cc), learn), learnNote,
     h('div.row', h('label.field', 'From', inputSel), h('label.field', 'Channel', chanSel)),
     h('label.field', 'Does', targetBox)), [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }]);
-  shell.inputs.learn = null;
+  if (shell.inputs) shell.inputs.learn = null;
   if (!ok) return null;
   if (m.target.type === 'action' && !m.target.action) m.target.action = ACTIONS[0].id;
   return m;

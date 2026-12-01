@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseBulk, dumpRequestHeader } from '../js/devices/defs/yamaha-dx-sysex.js';
 import { ratio4, ratio4Text, fixHz, CRS_STEP, RATIOS, FIX_RANGES } from '../js/devices/defs/yamaha-dx4.js';
-import tx81z, { packPerf, unpackPerf, PERF_TEMPLATES, PMEM_REC, _test as T } from '../js/devices/defs/yamaha-tx81z.js';
+import tx81z, { packPerf, unpackPerf, PERF_TEMPLATES, PMEM_REC, _test as T, fitNotes, pcedFromTx, panelSwitch, PANEL, playByTable } from '../js/devices/defs/yamaha-tx81z.js';
 import dx11 from '../js/devices/defs/yamaha-dx11.js';
 import dx21 from '../js/devices/defs/yamaha-dx21.js';
 
@@ -76,7 +76,9 @@ test('TX81Z: memory slots, Branch Library items and the simulator', async () => 
   assert.equal(perf.slots.writable(0, api.ctx), true);
   const p2 = Uint8Array.from(p);
   p2[0] = 4; p2[12] = 4;
-  const [st] = perf.slots.store(0, 5, api.ctx, p2);
+  const sm = perf.slots.store(0, 5, api.ctx, p2);
+  assert.deepEqual(sm[0], [0xf0, 0x43, 0x12, 0x10, 0x7b, 8, 0, 0xf7], 'Mem Protect off first');
+  const st = sm.at(-1);
   assert.equal(parseBulk(Uint8Array.from(st)).header, 'LM  8976PM');
   assert.deepEqual(unpackPerf(parseBulk(Uint8Array.from(st)).body.subarray(5 * PMEM_REC, 6 * PMEM_REC)), p2);
 });
@@ -131,5 +133,71 @@ test('TX81Z: system, program change table, effects and micro tuning objects', ()
     assert.ok(seen.every((n) => n === 1), `${o.key}: every byte once`);
   }
   assert.match(tx81z.describe(Uint8Array.from(T.longChange(0, 0x7b, 8, 0))), /system change 8 0/);
-  assert.equal(objOf(dx11, 'system'), undefined, 'the DX11 keeps these as data (not checked against its firmware)');
+  // the DX11: the same objects (checked in the emulator of its OS), its four effect sets and its setup
+  assert.deepEqual(dx11.objects.map((x) => x.key), ['voice', 'performance', 'system', 'pctable', 'effects', 'effects2', 'effects3', 'effects4', 'microtune-oct', 'microtune-full', 'setup']);
+  assert.equal(objOf(dx11, 'effects4').sendParam(objOf(dx11, 'effects4').params[0], 5, Uint8Array.from([5]), ctx)[4], 0x7a);
+  assert.equal(objOf(dx11, 'pctable').params[0].options.at(-1)[1], 'PF32');
+  assert.equal(objOf(dx11, 'performance').slots.count, 32);
+});
+
+test('TX81Z: operator switches, bytes it does not keep, FIN at CRS 0-3 (checked in the emulator of the v1.6 OS)', () => {
+  const v = objOf(tx81z, 'voice');
+  const P = (k) => v.params.find((p) => p.key === k);
+  const d = v.init();
+  assert.equal(d[93], 15, 'all four operators on');
+  writeParam(d, P('op2_on'), 0);
+  assert.equal(d[93], 0b1011, 'OP1 = bit 3');
+  assert.deepEqual(v.sendParam(P('op2_on'), 0, d, { channel: 1 }), [0xf0, 0x43, 0x11, 0x12, 0x5d, 0b1011, 0xf7], 'parameter 93');
+  const all = v.sendAll.build(d, { channel: 1 });
+  assert.equal(parseBulk(Uint8Array.from(all[0])).header, 'LM  8976AE');
+  assert.equal(parseBulk(Uint8Array.from(all[1])).format, 3);
+  assert.deepEqual(all[2], [0xf0, 0x43, 0x11, 0x12, 0x5d, 0b1011, 0xf7], 'the switches after the voice bulk (which turns all on)');
+  assert.equal(v.sendAll.build(v.init(), {}).length, 2, 'all on: nothing more');
+  for (const k of ['ch', 'pr1', 'pl3', 'op1_shft']) assert.equal(P(k).readOnly, true, `${k} read only`);
+  assert.equal(P('op4_shft').readOnly, undefined);
+  assert.deepEqual([...d.subarray(87, 93)], [99, 99, 99, 50, 50, 50], 'the pitch EG as the TX81Z answers it');
+  assert.equal(v.sendParam(P('su'), 1, d, {}).length, 3, 'the sustain switch goes with the whole voice and the switches');
+  // FIN: 0-7 while CRS is 0-3; a CRS there brings FIN back to 7 and sends it
+  const x = v.init();
+  writeParam(x, P('op2_crs'), 12); writeParam(x, P('op2_fin'), 13);
+  const view = (p) => ({ ...p, ...p.dynamic(x, {}) });
+  assert.equal(view(P('op2_fin')).options.length, 16);
+  writeParam(x, P('op2_crs'), 2);
+  assert.equal(readParam(x, P('op2_fin')), 7);
+  assert.equal(view(P('op2_fin')).options.length, 8);
+  assert.deepEqual(v.sendParam(P('op2_crs'), 2, x, {}), [[0xf0, 0x43, 0x10, 0x12, 13 + 11, 2, 0xf7], [0xf0, 0x43, 0x10, 0x13, 5 + 2, 7, 0xf7]]);
+});
+
+test('TX81Z: MAX NOTES rule, the PCED byte 1 shift, effects numbers, panel switches and Play through the table', async () => {
+  const perf = objOf(tx81z, 'performance');
+  const d = perf.init();
+  [5, 4, 0, 0, 1, 2, 0, 3].forEach((n, i) => { d[i * 12] = n; });
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => fitNotes(d)[i * 12]), [5, 0, 0, 0, 0, 0, 0, 0]);
+  const e = perf.init(); e[0] = 6;
+  const mx = perf.params.find((p) => p.key === 'i1_0');
+  assert.equal(mx.dynamic(e, {}).max, 2, 'what the instruments before leave');
+  writeParam(e, mx, 2); writeParam(e, perf.params.find((p) => p.key === 'i0_0'), 7);
+  assert.equal(e[12], 0, 'the last instrument with notes gives them back');
+  const raw = Uint8Array.from(perf.init()); raw[1] = 3; raw[2] = 25;
+  assert.equal(pcedFromTx(raw)[1], 1, 'only bit 0 is the voice bit 7');
+  const fx = objOf(tx81z, 'effects');
+  const f = fx.init();
+  assert.equal(fx.sendParam(fx.params.find((p) => p.offset === 4), 0, f, {})[5], 5, 'Select (byte 4) is number 5');
+  assert.equal(fx.sendParam(fx.params.find((p) => p.offset === 5), 0, f, {})[5], 4, 'Direction (byte 5) is number 4');
+  assert.deepEqual(panelSwitch(3, PANEL.PLAY), [0xf0, 0x43, 0x13, 0x13, 0x44, 0x7f, 0xf7]);
+  // Play: the table read once, a PGM that selects the value used, else PGM 128 pointed at it and set back
+  const sent = [];
+  const table = Uint8Array.from({ length: 256 }, (_, i) => (i & 1 ? i >> 1 : 0));
+  table[2 * 9] = 1; table[2 * 9 + 1] = 0x22; // PGM 10 = PF03
+  const g = { objectData: {}, loadedKeys: new Set() };
+  const api = { ctx: { channel: 0, data: g.objectData, loaded: g.loadedKeys }, g: { ...g, setObjectData: (k, x) => { g.objectData[k] = x; g.loadedKeys.add(k); } }, send: (m) => sent.push(...m), request: async () => table };
+  await playByTable(api, 0xa2);
+  assert.deepEqual(sent, [panelSwitch(0, PANEL.PLAY), [0xc0, 9]]);
+  assert.equal(g.loadedKeys.has('pctable'), true);
+  sent.length = 0;
+  await playByTable(api, 0xa5);
+  assert.deepEqual(sent.map((m) => m.slice(0, 8).join(' ')), ['240 67 16 16 127 127 1 37', '240 67 16 19 68 127 247', '192 127', '240 67 16 16 127 127 0 127', '240 67 16 19 68 127 247', '240 67 16 19 68 127 247']);
+  sent.length = 0;
+  await playByTable(api, 4);
+  assert.deepEqual(sent, [panelSwitch(0, PANEL.PLAY), [0xc0, 4]]);
 });

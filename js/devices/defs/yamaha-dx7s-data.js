@@ -5,6 +5,15 @@
 // "User" + (n - 10) with "[INT n]" (11-12) or "[CRT n]" (13-75, maximum 4Bh at 9C4B).
 export const MICRO_NAMES_DX7S = ['Equal', 'Pure(major)', 'Pure(minor)', 'Mean tone', 'Pythagorean', 'Werckmeister', 'Kirnberger', 'Vallotti,yong', '1/4 Shift eql', '1/4 Tone', '1/8 Tone', 'User'];
 export const MICRO_MAX_DX7S = 0x4b;
+/**
+ * A voice the DX7s selects from its memory (VMEM + AMEM): each operator's DX7 Ams (VCED byte 14) becomes the 0-7 Ams of
+ * the additional data when that is above 3, and stays the VMEM's otherwise (B005-B028: the value is stored, not held
+ * to 3; seen in the emulator). d: the editor's voice (VCED + operator switches + ACED at 156).
+ */
+export function amsFromAcedDX7s(d) {
+  for (let k = 0; k < 6; k++) if (d[156 + 6 + k] > 3) d[k * 21 + 14] = d[156 + 6 + k]; // OP6 first
+  return d;
+}
 export const microText = (v) => {
   const name = `${v + 1}:${MICRO_NAMES_DX7S[Math.min(v, 11)]}`;
   if (v <= 10) return name;
@@ -37,8 +46,8 @@ export function dx7sPced(names) {
     set(ps, 'p3', { label: 'Micro tune', max: MICRO_MAX_DX7S, options: Array.from({ length: MICRO_MAX_DX7S + 1 }, (_, v) => [v, microText(v)]), help: `>Micro tune<: ${names.slice(0, 11).join(', ')}; User 1-2 internal, 3-65 the cartridge's 1-63.` });
     set(ps, 'p4', { label: 'Key', dynamic: (d) => ({ hidden: !(d[3] >= 1 && d[3] <= 4), options: (d[3] === 2 ? SHARPS : FLATS).map((t, i) => [i, t]) }), help: 'Key: shown for Pure(major), Pure(minor), Mean tone and Pythagorean; Pure(minor) names the minor key (from A).' });
     set(ps, 'p5', { readOnly: true, help: 'Micro tuning A/B: the DX7s sets 1 when it loads a performance.' });
-    set(ps, 'p6', NOT_SHOWN('dual detune'));
-    set(ps, 'p7', NOT_SHOWN('split point'));
+    set(ps, 'p6', { ...NOT_SHOWN('dual detune'), dynamic: undefined });
+    set(ps, 'p7', { ...NOT_SHOWN('split point'), dynamic: undefined });
     set(ps, 'p8', { label: 'Forced damp', options: [[0, 'off'], [1, 'on']] });
     set(ps, 'p9', { readOnly: true, help: 'Sustain foot switch A/B: the DX7s sets 1 when it loads a performance.' });
     set(ps, 'p10', { label: 'FS', options: [[0, 'sustain'], [1, 'portamento'], [2, 'key hold'], [3, 'Soft']], help: 'FS : what the foot switch does.' });
@@ -46,12 +55,14 @@ export function dx7sPced(names) {
     set(ps, 'p12', { label: 'FS soft', dynamic: () => ({ hidden: false }), help: 'FS soft =: the soft pedal range 0-7.' });
     set(ps, 'p13', { label: 'Key shift', help: 'Key shift =: 24 = none.' });
     set(ps, 'p14', NOT_SHOWN('note shift B'));
-    set(ps, 'p15', NOT_SHOWN('balance'));
+    set(ps, 'p15', { ...NOT_SHOWN('balance'), dynamic: undefined });
     set(ps, 'p16', { label: 'Total volume' });
     set(ps, 'p17', { label: 'CS1', options: Array.from({ length: 106 }, (_, v) => [v, csText(v)]) });
     set(ps, 'p18', { label: 'CS2', options: Array.from({ length: 106 }, (_, v) => [v, csText(v)]) });
-    set(ps, 'p19', { readOnly: true, help: 'Continuous slider switches: the DX7s sets 5 when it loads a performance.' });
-    for (let o = 20; o <= 30; o++) set(ps, `p${o}`, NOT_SHOWN('PAN'));
+    // the slider switches as one byte (the DX7II's four A / B switches): fixed by the DX7s
+    for (const k of ['p19a', 'p19b', 'p19c']) ps.splice(ps.findIndex((q) => q.key === k), 1);
+    set(ps, 'p19', { label: 'Continuous slider switches', readOnly: true, shift: undefined, bits: undefined, max: 15, options: undefined, input: 'number', dynamic: undefined, help: 'Continuous slider switches: the DX7s sets 5 when it loads a performance.' });
+    for (let o = 20; o <= 30; o++) set(ps, `p${o}`, { ...NOT_SHOWN('PAN'), dynamic: undefined });
   };
 }
 

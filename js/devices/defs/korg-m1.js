@@ -534,23 +534,41 @@ const slotLabel = (bank, i) => `${bank ? 'C' : 'I'}${String(i).padStart(2, '0')}
 
 // ------------------------------------------------------------------ Branch Library
 /** Split a dump into programs, combinations and the rest; single items carry write requests. */
+/** All data dump (50 bb): two bytes the sequence dump (48) also starts with, then one packed stream: the global
+ *  settings (861), the 100 combinations (124 each), the 100 programs (143 each), the sequence data (the 48 dump's).
+ *  Checked against the M1R's own 50, 4C, 4D and 48 replies (re/m1/live_req0f.syx ...): every block equal. */
+const ALL_COMBIS = GLOBAL_SIZE;
+const ALL_PROGRAMS = ALL_COMBIS + 100 * COMBI_SIZE;
+export const allDataParts = (raw) => {
+  const d = unpack(raw.slice(8, -1));
+  return { global: d.slice(0, GLOBAL_SIZE), combis: d.slice(ALL_COMBIS, ALL_PROGRAMS), programs: d.slice(ALL_PROGRAMS, ALL_PROGRAMS + 100 * PROGRAM_SIZE), sequence: d.slice(ALL_PROGRAMS + 100 * PROGRAM_SIZE) };
+};
+
 function libraryItems(msgs, ctx) {
   const items = [];
+  // the 100 programs or combinations of a bulk block, one item each (Store into the same number)
+  const slotItems = (prog, card, d, from = '') => {
+    const size = prog ? PROGRAM_SIZE : COMBI_SIZE;
+    for (let i = 0; i < 100 && (i + 1) * size <= d.length; i++) {
+      const one = d.slice(i * size, (i + 1) * size);
+      items.push({
+        key: `${from}${prog ? 'p' : 'c'}${card}:${i}`, label: `${prog ? 'Program' : 'Combination'} ${slotLabel(card, i)}`, name: nameOf(one),
+        object: prog ? 'program' : 'combination', single: one,
+        msgs: [msg.mode(ctx, prog ? 2 : 0, card), prog ? msg.program(ctx, one) : msg.combi(ctx, one), prog ? msg.writeProgram(ctx, card, i) : msg.writeCombi(ctx, card, i)].map((x) => Uint8Array.from(x)),
+      });
+    }
+  };
   for (const m of msgs) {
     const f = fn(m);
-    if (f === 0x4c || f === 0x4d) {
-      const prog = f === 0x4c;
-      const size = prog ? PROGRAM_SIZE : COMBI_SIZE;
+    if (f === 0x4c || f === 0x4d) slotItems(f === 0x4c, m[5] & 1, dumpData(m));
+    else if (f === 0x50 && m.length > 10) {
+      // all data: programs and combinations one by one, the global settings, and the whole dump (with the sequences)
       const card = m[5] & 1;
-      const d = dumpData(m);
-      for (let i = 0; i < 100 && (i + 1) * size <= d.length; i++) {
-        const one = d.slice(i * size, (i + 1) * size);
-        items.push({
-          key: `${prog ? 'p' : 'c'}${card}:${i}`, label: `${prog ? 'Program' : 'Combination'} ${slotLabel(card, i)}`, name: nameOf(one),
-          object: prog ? 'program' : 'combination', single: one,
-          msgs: [msg.mode(ctx, prog ? 2 : 0, card), prog ? msg.program(ctx, one) : msg.combi(ctx, one), prog ? msg.writeProgram(ctx, card, i) : msg.writeCombi(ctx, card, i)].map((x) => Uint8Array.from(x)),
-        });
-      }
+      const parts = allDataParts(m);
+      slotItems(true, card, parts.programs, 'a');
+      slotItems(false, card, parts.combis, 'a');
+      if (parts.global.length === GLOBAL_SIZE) items.push({ key: `ag${card}`, label: 'Global (from all data)', name: '', object: 'global', single: parts.global, msgs: [Uint8Array.from(msg.global(ctx, parts.global, card))] });
+      items.push({ key: `x${items.length}`, label: 'M1 all data dump (with the sequence data)', name: '', object: null, msgs: [m] });
     } else if (f === 0x40 || f === 0x49) {
       const d = dumpData(m);
       items.push({ key: `e${items.length}`, label: f === 0x40 ? 'Program (edit buffer)' : 'Combination (edit buffer)', name: nameOf(d), object: f === 0x40 ? 'program' : 'combination', msgs: [m] });
@@ -615,6 +633,17 @@ function simulate() {
 
 // ------------------------------------------------------------------ objects
 const programParams = finish(PROGRAM, 'p').map((p) => ({ ...p, sendKey: 'program' }));
+// Envelope graphs of the program's EG cards (owner's manual: the pitch EG runs Start level -> Attack level ->
+// 0 -> Release level; the VDF / VDA EGs Attack level -> Break point -> Sustain level (held) -> Release level / 0).
+const egKey = (group, label) => programParams.find((p) => p.group === group && p.label === label)?.key;
+const EG_INFO = Object.fromEntries([1, 2].flatMap((o) => {
+  const k = (g, l) => egKey(`OSC${o} ${g}`, l);
+  return [
+    [`OSC${o} pitch EG`, { envelope: { times: [k('pitch EG', 'Attack time'), k('pitch EG', 'Decay time'), k('pitch EG', 'Release time')], levels: [k('pitch EG', 'Attack level'), 0, k('pitch EG', 'Release level')], start: k('pitch EG', 'Start level'), sustain: 1, bipolar: true } }],
+    [`OSC${o} VDF EG`, { envelope: { times: [k('VDF EG', 'Attack time'), k('VDF EG', 'Decay time'), k('VDF EG', 'Slope time'), k('VDF EG', 'Release time')], levels: [k('VDF EG', 'Attack level'), k('VDF EG', 'Break point'), k('VDF EG', 'Sustain level'), k('VDF EG', 'Release level')], start: 0, sustain: 2, bipolar: true } }],
+    [`OSC${o} VDA EG`, { envelope: { times: [k('VDA EG', 'Attack time'), k('VDA EG', 'Decay time'), k('VDA EG', 'Slope time'), k('VDA EG', 'Release time')], levels: [k('VDA EG', 'Attack level'), k('VDA EG', 'Break point'), k('VDA EG', 'Sustain level'), 0], start: 0, sustain: 2 } }],
+  ];
+}));
 const combiParams = finish(COMBINATION, 'c').map((p) => ({ ...p, sendKey: 'combination' }));
 const globalParams = finish(GLOBAL, 'g').map((p) => ({ ...p, sendKey: 'global' }));
 // Head Library: the shared synth model (korg-m1-translate.js)
@@ -658,6 +687,7 @@ export default {
       key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, autoLoad: true,
       init: initProgram, fetch: fetchProgram, params: programParams, name: nameOf, cols: 3,
       sections: [{ key: 'common', label: 'Common' }, { key: 'osc1', label: 'OSC1 / VDF1 / VDA1' }, { key: 'osc2', label: 'OSC2 / VDF2 / VDA2' }],
+      groupInfo: EG_INFO,
       sendParam: (_p, _v, data, ctx) => [...needMode(ctx, 'program'), msg.program(ctx, data)],
       note: 'Every change sends the whole program to the M1, so it is heard at once. Store writes it into a memory (turn off program memory protect on the M1 first).',
       sendAll: { label: 'Send to M1', title: 'Send the whole program to the M1 to hear it', build: (data, ctx) => [...needMode(ctx, 'program'), msg.program(ctx, data)] },

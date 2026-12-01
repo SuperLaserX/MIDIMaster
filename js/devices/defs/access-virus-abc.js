@@ -20,8 +20,8 @@
 // the request numbers are Access's documented ones, the same the Virus TI still answers. Nothing here was checked on
 // a unit (none connected).
 
-import { readParam } from '../../core/model/memmap.js';
-import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber, collect } from './access-virus-ti2.js';
+import { readParam, writeParam } from '../../core/model/memmap.js';
+import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber } from './access-virus-ti2.js';
 import * as TR from './access-virus-abc-translate.js';
 
 export const SINGLE_SIZE = 256;
@@ -38,7 +38,7 @@ const dump = (ctx, cmd, bank, prog, data) => { const m = [...hdr(ctx, cmd), bank
 export const abcMsg = {
   single: (ctx, bank, prog, data) => dump(ctx, 0x10, bank, prog, data),
   multi: (ctx, bank, prog, data) => dump(ctx, 0x11, bank, prog, data),
-  global: (ctx, data) => dump(ctx, 0x12, 0, 0, data),
+  global: (ctx, data) => dump(ctx, 0x12, 1, 0x66, data),
   singleRequest: msg.singleRequest, multiRequest: msg.multiRequest, singleBankRequest: msg.singleBankRequest, multiBankRequest: msg.multiBankRequest,
   arrangementRequest: msg.arrangementRequest,
   globalRequest: (ctx) => [...hdr(ctx, 0x35), 0xf7],
@@ -53,6 +53,55 @@ export const singleFrom = (raw) => dataFrom(raw, 0x10);
 export const globalFrom = (raw) => dataFrom(raw, 0x12);
 export const nameOf = (d) => Array.from(d.subarray(240, 250), (b) => (b < 32 || b > 126 ? ' ' : String.fromCharCode(b))).join('').trimEnd();
 export { multiNameOf, slotNumber };
+
+// ------------------------------------------------------------------ requests
+/**
+ * How long the Virus takes no request after one it answered: it keeps its dump sender busy for its Bulk Delay (global
+ * C 48) and ignores requests meanwhile (B 4.9: the request states refuse while XRAM 7F30 is not FFh; 6182 arms the delay
+ * from C 48, at least 4; 5581 counts it down); the same delay separates the messages of a bank dump. Measured on each
+ * OS run in an emulator, from the request's last byte (C 48 is 10 after Initialize Global Memory): A / B / Classic
+ * 17 ms + 24.6 ms a step (10: 263 ms; 127: 3.15 s); Rack XL 49 ms + 30.8 ms a step (10: 357 ms; 127: 3.96 s); Rack
+ * Classic OS 2.1 17 ms sooner (32 ms + 30.8 ms a step); the C 6.6 takes no Bulk Delay (no menu for it; C 48 changes
+ * nothing): 497 ms.
+ */
+export const busyMs = (steps) => Math.round(17 + 24.6 * Math.max(4, steps ?? 10));
+export const busyRackXL = (steps) => Math.round(49 + 30.8 * Math.max(4, steps ?? 10));
+export const busyRack = (steps) => Math.round(32 + 30.8 * Math.max(4, steps ?? 10));
+export const busyC = () => 497;
+/**
+ * Send a request and collect its answers. Each request waits out the Bulk Delay of the one before (gapAfter); a request
+ * that brings nothing (sent while the Virus was still busy: a larger Bulk Delay than known) is sent once more.
+ */
+async function ask(api, wait, request, cmds, count, test = () => true, each = null, complete = (list) => list.length >= count) {
+  const c = api.g.client;
+  const step = wait + 40;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const timeout = (c.s?.timeout ?? 2500) + count * Math.max(1500, step) + 1500;
+    // the messages of an answer are a delay apart and the last one keeps the Virus busy as long again: the next request
+    // waits until count delays after this one (and 40 ms)
+    let r;
+    try {
+      r = await c.request(Uint8Array.from(request), {
+        collect: (_m, raw) => { const ok = cmds.includes(cmdOf(raw)) && test(raw); if (ok) each?.(raw); return ok; },
+        complete, timeout, quiet: Math.max(4000, step + 500), resolveOnQuiet: true, gapAfter: count * wait + 40,
+      });
+    } catch (e) {
+      if (e?.cancelled) throw e;
+      r = { messages: [] };
+    }
+    const got = (r.messages || []).map((m) => Uint8Array.from(m.raw ?? m));
+    if (got.length || attempt) return got;
+  }
+  return [];
+}
+/** The arrangement (34) is the multi and the singles of its enabled parts (part enable: bit 0 of multi byte 240 + part). */
+const arrangementComplete = (list) => {
+  const m = list.find((raw) => cmdOf(raw) === 0x11);
+  if (!m || m.length < 267) return false;
+  let parts = 0;
+  for (let p = 0; p < 16; p++) if (m[9 + 240 + p] & 1) parts++;
+  return list.length >= 1 + parts;
+};
 
 // ------------------------------------------------------------------ parameters from a model's OS tables
 const SECTION_OF_TITLE = [
@@ -101,9 +150,12 @@ const knobGroup = (...texts) => {
 };
 const pageIndex = (o) => `${'AB'[o >> 7]} ${o & 127}`;
 /** Sound parameters set with panel buttons and shown by LEDs only (no screen text): page A index -> [group, values]. */
+const ON = [[0, 'Off'], [1, 'On (1)'], [127, 'On']];
+/* The switches hold 127 when on in most factory sounds (1 in a few: B / C ROM, A 28 / 69 / 81); the Rack XL stores a 1 it
+ * receives as 127. */
 const PANEL_BUTTONS = {
-  28: ['Oscillator 2', ['Off', 'On'], 'Osc2Sync'], 51: ['Filter 1', ['LP', 'HP', 'BP', 'BS'], 'Filt1Mode'], 52: ['Filter 2', ['LP', 'HP', 'BP', 'BS'], 'Filt2Mode'],
-  53: ['Filters', ['Ser4', 'Ser6', 'Par4', 'Split'], 'FiltRouting'], 69: ['LFO 1', ['Off', 'On'], 'Lfo1EnvMode'], 81: ['LFO 2', ['Off', 'On'], 'Lfo2EnvMode'],
+  28: ['Oscillator 2', ON, 'Osc2Sync'], 51: ['Filter 1', ['LP', 'HP', 'BP', 'BS'], 'Filt1Mode'], 52: ['Filter 2', ['LP', 'HP', 'BP', 'BS'], 'Filt2Mode'],
+  53: ['Filters', ['Ser4', 'Ser6', 'Par4', 'Split'], 'FiltRouting'], 69: ['LFO 1', ON, 'Lfo1EnvMode'], 81: ['LFO 2', ON, 'Lfo2EnvMode'],
 };
 /** Page A 4 of a B / Classic sound: the panel selections the knob handlers test (B 4.9: 6780 bits 0-1, 26E8 bit 6, 27C8 bit 5). */
 const hex2 = (v) => `${v.toString(16).toUpperCase().padStart(2, '0')}h`;
@@ -114,8 +166,40 @@ export const B_PANEL = {
 };
 /** The C OS 6.6 keeps the filter select in page A 4 and the panel's section selections in page B 125-127 (its knob
  * handlers read them: 3A76 LFO, 3B4C / 3DA7 / 3E11 / 3E75 oscillator, 3BF2 / 3D37 effects, 3CCE / 3EA8 filter). */
-/** The Rack XL keeps only the filter select (page A 4 bits 0-1; its knob pages replace the C's section selects). */
-export const RXL_PANEL = { get 4() { return C_PANEL[4]; } };
+/**
+ * The racks keep two panel selections in page A 4: the Rack (Rack Classic OS 2.1) and the Rack XL (OS 6.5 x079) run the
+ * same reader (08E4, 0908, 091A) and knob kinds (table 2AF3) at the same addresses, checked in each image and with each
+ * receiver run in an emulator of its OS (their knob pages replace the C's section selects):
+ * - bits 0-1 the filter select, which its FILTERS menu shows as page B 122 (Select: Filt1 / Filt2 / Filt1+2; reader
+ *   08E4: 1 -> 0, 2 -> 1, 3 -> 2, 0 -> 127, which the screen also shows as Filt1+2) and sets with a B 122 parameter
+ *   change (value v stores v + 1, 2 and more store 3); the reader's B 126 / 127 are the selected filter's resonance /
+ *   env amount through it;
+ * - bits 5 / 6: whether parameter knob 2 on the Osc 1 / Osc 2 knob page edits Wave or Pulse Width (knob kinds 9 / 10,
+ *   2BD5 / 2BF9); the Virus sets them itself when the Shape knob there is turned (kinds 7 / 8, 2D58 / 2D7A: bit set at
+ *   64 and more). No parameter change sets them.
+ */
+const knob2 = (v, bit) => (v & bit ? 'PWidth' : 'Wave');
+/**
+ * What the racks' receivers do with the page B numbers their reader maps elsewhere (run in an emulator of each OS): B 122 v
+ * sets the filter select (A 4 bits 0-1) to v + 1 (2 and more: 3), the other bits kept; B 126 / 127 store into the selected
+ * filter's resonance / env amount (Filt1 A 42 / 44, Filt2 A 43 / 45, Filt1+2 or 0 both). Used when the unit sends them.
+ */
+const filters = (d) => ({ 1: [0], 2: [1] }[d[4] & 3] ?? [0, 1]);
+export const RACK_LIVE_IN = {
+  250: (d, v) => { d[4] = (d[4] & ~3) | Math.min(3, v + 1); },
+  254: (d, v) => { for (const f of filters(d)) d[42 + f] = v; },
+  255: (d, v) => { for (const f of filters(d)) d[44 + f] = v; },
+};
+export const RACK_PANEL = {
+  4: [
+    { key: 's4', label: 'Select', group: 'Filters', section: 'filter', readOnly: false, input: undefined, bits: 2, shift: 0, min: 1, max: 3,
+      options: [[1, 'Filt1'], [2, 'Filt2'], [3, 'Filt1+2']], live: (d) => [1, 122, Math.max(0, (d[4] & 3) - 1)], initValue: 3,
+      help: "Page A 4 bits 0-1, the FILTERS menu's Select (shown as page B 122): the filter the filter page's knobs and B 126 / 127 edit. Sent as a page B 122 change (Filt1 0, Filt2 1, Filt1+2 2). A sound holding 0 here shows Filt1+2 too (the menu stores 1-3)." },
+    { key: 's4p', label: 'Osc knob selections', group: 'Set by the Virus', readOnly: true, input: 'number', min: 0, max: 127,
+      format: (v) => `Osc 1 knob 2 ${knob2(v, 0x20)}; Osc 2 knob 2 ${knob2(v, 0x40)} (${hex2(v)})`,
+      help: 'Page A 4, written by the Virus: bit 5 / 6 whether parameter knob 2 on the Osc 1 / Osc 2 page edits Wave or Pulse Width (PWidth); the Virus sets the bit when the Shape knob there is turned to 64 or more and clears it below. Bits 0-1 are the filter select (Filters: Select); the other bits are kept as sent. Controller 4 (Foot) is a performance control, not stored here.' },
+  ],
+};
 export const C_PANEL = {
   4: { label: 'Filter select', group: 'Panel selections', format: (v) => `${['none', 'Filter 1', 'Filter 2', 'Filter 1+2'][v & 3]} (${hex2(v)})`, help: "Page A 4 bits 0-1: the filter the Cutoff, Resonance, Env Amount and Keyfollow knobs edit (stored with the sound). Controller 4 (Foot) is a performance control, not stored here." },
   253: { label: 'Effects select', group: 'Panel selections', readOnly: false, input: undefined, max: 2, options: [[0, 'Distortion'], [1, 'Phaser'], [2, 'Chorus']], help: "Page B 125: the effect the two effects knobs edit (Distortion type / intensity, Phaser mix / feedback, Chorus mix / depth); stored with the sound, set with the panel's effects button (no screen text: the names are the parameters the knobs edit)." },
@@ -123,6 +207,21 @@ export const C_PANEL = {
   255: { label: 'Oscillator select', group: 'Panel selections', readOnly: false, input: undefined, max: 2, options: [[0, 'Osc 1'], [1, 'Osc 2'], [2, 'Osc 3']], help: "Page B 127: the oscillator the Wave / PW, Detune, Semitone and Sub / Osc 3 knobs edit (Osc 1 / 2: Wave while its Shape is below 64, else Pulse Width; Osc 3: its mode); stored with the sound, set with the panel's oscillator button." },
 };
 
+/**
+ * Page A 1-3 of a single are not sound settings: the Virus writes them (checked on the A 2.8, B 4.9, Classic, C 6.6,
+ * Rack XL and Rack Classic 2.1 OS run in an emulator; B 4.9 receiver 2118-2134 for an edit buffer, 2191 for a RAM slot). A program change
+ * loads 0, bank, number into the edit buffer; a single that arrives in an edit buffer by SysEx gets 1 and the bank and
+ * number the play screen shows (the bank letter then shows in lower case); one stored into a RAM slot by SysEx gets 0 in
+ * A 1 and keeps A 2-3 as sent.
+ */
+const SET_BY_VIRUS = {
+  1: { label: 'Edited', options: [[0, 'No'], [1, 'Yes (bank letter in lower case)']], max: 1,
+    help: 'Page A 1, written by the Virus: 1 when the single arrived in an edit buffer by SysEx (the play screen then shows the bank letter in lower case), 0 after a program change or in a single stored into a RAM slot by SysEx.' },
+  2: { label: 'Loaded from bank', options: 'ABCDEFGH'.split('').map((l, i) => [i, l]), max: 7,
+    help: 'Page A 2, written by the Virus: the bank (0 = A) of the program the edit buffer was loaded from, or the bank shown when a single arrived by SysEx. A stored single keeps the value it was sent with.' },
+  3: { label: 'Loaded from number', format: (v) => String(v + 1).padStart(3, '0'),
+    help: 'Page A 3, written by the Virus: the number (0-127, shown 001-128) of the program the edit buffer was loaded from, or the number shown when a single arrived by SysEx. A stored single keeps the value it was sent with.' },
+};
 function singleParams(T, panel) {
   const out = [];
   const knobOf = KNOB_TEXT(T);
@@ -157,38 +256,53 @@ function singleParams(T, panel) {
     const cls = T.CLASS[`${'AB'[o >> 7]}${i}`];
     const cc = o < 128 ? T.CC_NAMES[i] : '';
     const p = { key: `s${o}`, offset: o, group: 'Not in the sound', section: 'reserved', min: 0, max: 127, input: 'number', readOnly: true };
-    if (o === 0) { out.push({ ...p, label: 'Sound format', group: 'Common', section: 'common', help: 'Page A 0: the sound\'s version (6 in Virus B sounds, 7 in Virus C sounds); the Virus updates older sounds when they arrive. No screen shows it.' }); continue; }
-    if (panel?.[o]) { out.push({ ...p, group: 'Common', section: 'common', ...panel[o] }); continue; }
+    if (o === 0) { out.push({ ...p, label: 'Sound format', group: 'Common', section: 'common', help: 'Page A 0: the sound\'s version (2 in Virus A sounds, 6 in Virus B sounds, 7 in Virus C sounds); the Virus updates older sounds when they arrive. No screen shows it.' }); continue; }
+    if (panel?.[o]) { for (const x of [].concat(panel[o])) out.push({ ...p, group: 'Common', section: 'common', ...x }); continue; }
+    if (SET_BY_VIRUS[o]) { out.push({ ...p, group: 'Set by the Virus', ...SET_BY_VIRUS[o] }); continue; }
     const button = PANEL_BUTTONS[o];
     if (button && cls === 'single') {
-      out.push({ key: `s${o}`, offset: o, label: cc || button[2], group: button[0], section: sectionOf(button[0].toUpperCase()), min: 0, max: button[1].length - 1, options: button[1].map((t, v) => [v, t]),
+      const opts = Array.isArray(button[1][0]) ? button[1] : button[1].map((t, v) => [v, t]);
+      out.push({ key: `s${o}`, offset: o, label: cc || button[2], group: button[0], section: sectionOf(button[0].toUpperCase()), min: 0, max: opts.at(-1)[0], options: opts,
         help: `${pageIndex(o)}: set with a panel button and shown by its LEDs only (no menu or screen text); the value names are from Access's documentation.` });
       continue;
     }
     const what = cls === 'controller' ? `a performance controller (${cc || `controller ${i}`}), not part of the sound`
       : cls === 'dsp' ? 'used inside the Virus\'s sound engine; no menu shows it'
-        : cls === 'alias' ? 'the Virus uses this number for another setting (on the Rack XL, B 126 / 127 are the resonance / env amount of the selected filter, kept at A 42 / 43 or 44 / 45), not this value'
-          : 'no menu, knob or screen of the Virus shows it';
+        : cls === 'alias' ? 'the Virus uses this number for another setting (on the Rack and Rack XL, B 126 / 127 are the resonance / env amount of the selected filter, kept at A 42 / 43 or 44 / 45, both with Filter 1+2), not this value'
+          : cls === 'panel' ? 'the Virus shows the filter select (page A 4 bits 0-1) under this number, not this byte'
+            : 'no menu, knob or screen of the Virus shows it';
     out.push({ ...p, label: o < 128 ? `Controller ${i}${cc ? ` (${cc})` : ''}` : `Reserved (${pageIndex(o)})`, help: `${pageIndex(o)}: ${what}. Kept as the Virus sends it.` });
   }
   return out;
 }
 
+/** A page C row's card and where the Virus shows it: a menu, or (the racks: C 17-19 on the multi effects knob page, the
+ * master volume C 127) a parameter knob only ('Panel knobs: <knob page title>'). */
+const KNOB_ROW = /^Panel knobs:?\s*/;
+const rowGroup = (title) => (KNOB_ROW.test(title) ? titleCase(title.replace(KNOB_ROW, '')) || 'Panel knobs' : titleCase(title));
+const rowWhere = (title, knobNames = []) => (KNOB_ROW.test(title) ? `no menu: a parameter knob${knobNames.length ? `, knob display ${knobNames.join(' / ')}` : ''}` : `menu ${title || 'none'}`);
 // multi: page C indexes of the multi class (common) and the part rows / bits, as the TI kept the layout
 export const partAt = (ci, part) => 32 + 16 * (ci - 32) + part;
 const PART_LABEL = { 32: 'Bank', 33: 'Patch', 34: 'MIDI channel', 72: 'Part enable' };
 /** Page C indexes the reader takes from a part's row (1220h + 10h x row + part) or switch bits (12F0h + part); C 31 reads
  * the same row as C 32 (Bank). */
 const isPartIndex = (T, ci) => T.CLASS[`C${ci}`] === 'part' && ci !== 31;
+/** Multi bytes 0-3, written by the Virus (checked on the A 2.8, B 4.9 and C 6.6 OS run in an emulator). */
+const MULTI_SET_BY_VIRUS = {
+  0: { label: 'Multi format', help: 'Byte 0: the version of the multi (0 in Virus A multis, 1 in Virus B and C multis). No screen shows it.' },
+  1: { label: 'Edited', options: [[0, 'No'], [1, 'Yes (m in lower case)']], max: 1, help: 'Byte 1, written by the Virus: 1 when the multi arrived in the edit buffer by SysEx (the play screen then shows a lower-case m), 0 after a multi program change and in stored multis.' },
+  2: { label: 'Byte 2', help: 'Byte 2, written by the Virus: 0 after a multi program change (C: 2); a stored multi keeps the value it was sent with (the factory multis hold 8). No screen shows it.' },
+  3: { label: 'Number', format: (v) => String(v + 1).padStart(3, '0'), help: 'Byte 3: the number of the multi (0-127, shown 001-128). A multi program change sets it; a multi that arrives in the edit buffer by SysEx keeps its own (the B and C then show that number; the A writes the number shown into it).' },
+};
 function multiParams(T, names = () => []) {
   const out = [];
   const known = new Set();
-  for (const [ci, label, title, min, max, list] of T.PAGE_C) {
+  for (const [ci, label, title, min, max, list, knobNames] of T.PAGE_C) {
     const cls = T.CLASS[`C${ci}`];
     if (ci >= 4 && ci <= 13) continue; // multi name
     if (cls !== 'multi') continue;
     known.add(ci);
-    out.push({ key: `m${ci}`, offset: ci, label, group: titleCase(title), section: 'common', min, max, help: `page C ${ci} (menu ${title})`, ...display(T, min, max, list) });
+    out.push({ key: `m${ci}`, offset: ci, label, group: rowGroup(title), section: 'common', min, max, help: `page C ${ci} (${rowWhere(title, knobNames)})`, ...display(T, min, max, list) });
   }
   const partRows = T.PAGE_C.filter(([ci]) => isPartIndex(T, ci));
   for (let part = 0; part < 16; part++) {
@@ -205,10 +319,11 @@ function multiParams(T, names = () => []) {
   const used = new Set(out.filter((p) => !p.bits).map((p) => p.offset));
   for (let o = 0; o < MULTI_SIZE; o++) {
     if (used.has(o) || (o >= 4 && o <= 13) || o >= 240) continue;
+    if (MULTI_SET_BY_VIRUS[o]) { out.push({ key: `m${o}`, offset: o, group: 'Set by the Virus', section: 'common', min: 0, max: 127, input: 'number', readOnly: true, ...MULTI_SET_BY_VIRUS[o] }); continue; }
     const page = o >= 32 ? 32 + ((o - 32) >> 4) : o;
     out.push({ key: `m${o}`, offset: o, group: 'Reserved bytes', section: 'reserved', min: 0, max: 127, input: 'number', readOnly: true,
       label: o >= 32 ? `Part ${((o - 32) & 15) + 1} (page C ${page})` : `Multi byte ${o}`,
-      help: o >= 32 ? `Page C ${page} of part ${((o - 32) & 15) + 1}: no menu of the Virus shows it. Kept as the Virus sends it.` : `Page C ${o}: ${T.CLASS[`C${o}`] === 'global' ? 'a global setting (Global page), not the multi\'s' : 'not a multi setting'}. Kept as the Virus sends it.` });
+      help: o >= 32 ? `Page C ${page} of part ${((o - 32) & 15) + 1}: no menu of the Virus shows it. Kept as the Virus sends it.` : `Page C ${o}: ${T.CLASS[`C${o}`] === 'global' ? 'a global setting (Global page), not the multi\'s' : T.CLASS[`C${o}`] === 'multi' ? 'a multi byte (the parameter reader takes this page C number from the multi), but no menu of the Virus shows it' : 'not a multi setting'}. Kept as the Virus sends it.` });
   }
   return out;
 }
@@ -216,13 +331,36 @@ function multiParams(T, names = () => []) {
 const UNLABELLED_GLOBAL = {
   71: ['Category (program select)', 'Program select', 'Shown under the bank and program on the program screen, with no label: stepping the program skips to the next sound whose Category 1 or Category 2 (single page B 123 / 124) is this one (B 4.9 36C7 / 372A, C 6.6 42D5).'],
 };
-function globalParams(T) {
+/** The values of a parameter the receiver keeps (rx: {min, max} or {steps}): its options narrowed, or a knob's range. */
+function narrow(p, r, T, list) {
+  if (r.steps) {
+    const texts = T.LISTS[list] || [];
+    return { ...p, options: r.steps.map((v) => [v, texts[v - p.min] ?? String(v)]), format: undefined, min: r.steps[0], max: r.steps.at(-1), steps: r.steps };
+  }
+  if (p.options) return { ...p, options: p.options.filter(([v]) => v >= r.min && v <= r.max), min: r.min, max: r.max };
+  return { ...p, min: r.min, max: r.max };
+}
+const RX_HELP = {
+  param: (r, p) => (r.steps ? ` Over MIDI the Virus takes the step number (0, 1, 2 ...) as a parameter change and stores ${r.steps.join(', ')}; the global dump does not set it.` : ` Over MIDI the Virus keeps ${r.min}-${r.max} only (its menu offers ${p.min}-${p.max}).`),
+  dump: (r, p) => ` The Virus ignores a parameter change for it: it reaches the Virus with Send to Virus, the whole global settings (values ${r.min}-${r.max}${r.min !== p.min || r.max !== p.max ? `; the menu offers ${p.min}-${p.max}` : ''}).`,
+  none: () => ' The Virus takes no value for it over MIDI (neither a parameter change nor the global dump): set it on the unit.',
+};
+function globalParams(T, rx = {}) {
   const out = [];
-  for (const [ci, label, title, min, max, list, , more, modes] of T.PAGE_C) {
+  for (const [ci, label, title, min, max, list, knobNames, more, modes] of T.PAGE_C) {
     if (T.CLASS[`C${ci}`] !== 'global' || ci === 122) continue;
     const [ul, ug, uh] = /^Unlabelled/.test(label) ? UNLABELLED_GLOBAL[ci] || [] : [];
-    out.push({ key: `g${ci}`, offset: ci, label: ul || label || titleCase(title), group: ug || titleCase(title) || 'Other', section: 'global', min, max,
-      help: `page C ${ci} (menu ${title || 'none'}${more.length ? `, also ${more.join(', ')}` : ''})${modes.length < T.MODES.length ? `; shown in ${modes.join(', ')}` : ''}${uh ? `. ${uh}` : ''}`, ...display(T, min, max, list) });
+    let p = { key: `g${ci}`, offset: ci, label: ul || label || titleCase(title), group: ug || rowGroup(title) || 'Other', section: 'global', min, max,
+      help: `page C ${ci} (${rowWhere(title, knobNames)}${more.length ? `, also ${more.join(', ')}` : ''})${modes.length && modes.length < T.MODES.length ? `; shown in ${modes.join(', ')}` : ''}${uh ? `. ${uh}` : ''}`, ...display(T, min, max, list) };
+    const r = rx[ci];
+    if (r) {
+      const help = p.help + RX_HELP[r.via](r, p);
+      if (r.via === 'none') p = { ...p, readOnly: true, input: p.options ? undefined : 'number' };
+      else p = narrow(p, r, T, list);
+      p.help = help;
+      if (r.via === 'dump') p.viaDump = true;
+    }
+    out.push(p);
   }
   return out;
 }
@@ -259,48 +397,68 @@ export const BANKS_AH = [[1, 'RAM A', true], [2, 'RAM B', true], ...'CDEFGH'.spl
  * model: display name; T: the OS tables (access-virus-<os>-os.js); banks: [[sysex bank, name, writable]] of singles;
  * multis: number of RAM multis; init: a factory single (256 bytes) to start from; note: what the doc says of the model.
  */
-export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, parts = 16, panelByte = false, panel = panelByte ? B_PANEL : null }) {
-  const unit = { part: SINGLE_PART, partNames: [] };
-  const sParams = singleParams(T, panel);
+/**
+ * arrangementFrom: the A OS 2.8 starts the singles of an arrangement (34) at the program number of the request before
+ * it (XRAM 7F33 is not cleared; after 30 00 40 it sends no part at all), so the editor asks for the multi edit buffer
+ * (31 00 00) first; found by running its OS in an emulator.
+ */
+export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, parts = 16, panelByte = false, panel = panelByte ? B_PANEL : null, arrangementFrom = false, rx = {}, busy = busyMs, liveIn = {} }) {
+  const unit = { part: SINGLE_PART, partNames: [], bulkDelay: undefined };
+  // values the receiver does not keep as sent (the Rack XL stores a switch sent as 1 as 127) are not offered
+  const sParams = singleParams(T, panel).map((p) => {
+    const r = rx.single?.[p.offset];
+    if (!r || !p.options) return p;
+    return { ...p, options: p.options.filter(([v]) => r[v] === undefined), help: `${p.help} The Virus stores ${Object.entries(r).map(([a, b]) => `${a} as ${b}`).join(', ')}.` };
+  });
   const catMax = T.PAGE_B.find(([i]) => i === 123)?.[4] ?? 16;
   const byOffset = new Map(sParams.map((p) => [p.offset, p]));
-  const mParams = multiParams(T, () => unit.partNames);
-  const gParams = globalParams(T);
+  const mParams = multiParams(T, () => unit.partNames).map((p) => {
+    // multi bytes the Virus edits through another page / index (its receiver, probed in an emulator), or not at all
+    const r = p.part === undefined ? rx.multi?.[p.offset] : p.page !== undefined ? rx.part?.[p.page] : undefined;
+    if (!r || p.readOnly) return p;
+    if (r === 'none') return { ...p, help: `${p.help}. No parameter change sets it: it reaches the Virus with the whole multi (Send to Virus).`, noLive: true };
+    return { ...p, via: r, help: `${p.help}. Sent as page ${'ABC'[r[0] - 0x70]} ${r[1]}${p.part === undefined ? '' : ' of the part'} (the Virus edits it there).` };
+  });
+  const gParams = globalParams(T, rx.global);
+  const bulkParam = gParams.find((p) => /^bulk\s*delay$/i.test(p.label)); // C 48: the pause after each dump message
   const findMulti = (part, ci) => mParams.find((p) => p.part === part && p.page === ci);
-  const initS = () => initSingle(T, format);
+  // a panel selection with a start value of its own (the Rack's filter select: Filt1+2)
+  const initS = () => { const d = initSingle(T, format); for (const p of sParams) if (p.initValue !== undefined) writeParam(d, p, p.initValue); return d; };
   const bankName = (b) => (b === 0 ? 'Edit buffer' : banks.find(([x]) => x === b)?.[1] ?? `bank ${b}`);
   const slotText = (b, i) => `${bankName(b)} ${slotNumber(i)}`;
   const partLabel = (p) => (p === SINGLE_PART ? 'Single mode' : `Part ${p + 1}`);
   const fxModes = T.PAGE_A.find(([i]) => i === 112) ? T.LISTS[T.PAGE_A.find(([i]) => i === 112)[5]] : null;
 
   async function fetchSingle(api, bank, prog) {
-    const m = await collect(api, abcMsg.singleRequest(api.ctx, bank, prog), [0x10], 1, (raw) => raw[7] === bank && raw[8] === prog);
+    const m = await ask(api, busy(unit.bulkDelay), abcMsg.singleRequest(api.ctx, bank, prog), [0x10], 1, (raw) => raw[7] === bank && raw[8] === prog);
     const d = m[0] && singleFrom(m[0]);
     if (!d) throw new Error(`The Virus did not send ${bank ? slotText(bank, prog) : `the ${partLabel(prog)} edit buffer`}.`);
     return d;
   }
   async function fetchArrangement(api) {
-    const m = await collect(api, abcMsg.arrangementRequest(api.ctx), [0x10, 0x11], 17, (raw) => raw[7] === 0 && (raw[6] === 0x11 || raw[8] < 16));
+    if (arrangementFrom) await ask(api, busy(unit.bulkDelay), abcMsg.multiRequest(api.ctx, 0, 0), [0x11], 1, (raw) => raw[7] === 0);
+    const m = await ask(api, busy(unit.bulkDelay), abcMsg.arrangementRequest(api.ctx), [0x10, 0x11], 17, (raw) => raw[7] === 0 && (raw[6] === 0x11 || raw[8] < 16), null, arrangementComplete);
     for (const raw of m) if (cmdOf(raw) === 0x10) unit.partNames[raw[8]] = nameOf(singleFrom(raw));
     const d = dataFrom(m.find((raw) => cmdOf(raw) === 0x11) || [], 0x11);
     if (!d) throw new Error('The Virus did not send its multi edit buffer.');
     return d;
   }
   async function fetchMulti(api, prog) {
-    const m = await collect(api, abcMsg.multiRequest(api.ctx, 1, prog), [0x11], 1, (raw) => raw[7] === 1 && raw[8] === prog);
+    const m = await ask(api, busy(unit.bulkDelay), abcMsg.multiRequest(api.ctx, 1, prog), [0x11], 1, (raw) => raw[7] === 1 && raw[8] === prog);
     const d = m[0] && dataFrom(m[0], 0x11);
     if (!d) throw new Error(`The Virus did not send multi ${slotNumber(prog)}.`);
     return d;
   }
   async function fetchGlobal(api) {
-    const m = await collect(api, abcMsg.globalRequest(api.ctx), [0x12], 1);
+    const m = await ask(api, busy(unit.bulkDelay), abcMsg.globalRequest(api.ctx), [0x12], 1);
     const d = m[0] && globalFrom(m[0]);
     if (!d) throw new Error('The Virus did not send its global settings.');
+    if (bulkParam) unit.bulkDelay = d[bulkParam.offset];
     return d;
   }
   const scan = (cmd) => async (api, bank, onName) => {
     const single = cmd === 0x10;
-    await collect(api, single ? abcMsg.singleBankRequest(api.ctx, bank) : abcMsg.multiBankRequest(api.ctx, 1), [cmd], 128,
+    await ask(api, busy(unit.bulkDelay), single ? abcMsg.singleBankRequest(api.ctx, bank) : abcMsg.multiBankRequest(api.ctx, 1), [cmd], 128,
       (raw) => raw[7] === (single ? bank : 1), (x) => onName(x[8], single ? nameOf(singleFrom(x)) : multiNameOf(dataFrom(x, 0x11))));
   };
 
@@ -308,7 +466,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
     const part = unit.part;
     if (isVirus(raw)) {
       const page = PAGES.indexOf(raw[6]);
-      if (page >= 0 && page < 2 && raw[7] === part && raw.length >= 11) { const d = Uint8Array.from(data); d[page * 128 + raw[8]] = raw[9]; return d; }
+      if (page >= 0 && page < 2 && raw[7] === part && raw.length >= 11) { const d = Uint8Array.from(data); const o = page * 128 + raw[8]; if (liveIn[o]) liveIn[o](d, raw[9]); else d[o] = raw[9]; return d; }
       if (raw[6] === 0x10 && raw[7] === 0 && raw[8] === part) return singleFrom(raw);
       return null;
     }
@@ -316,6 +474,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
     const st = raw[0] & 0xf0;
     if ((raw[0] & 15) !== ch || part !== SINGLE_PART) return null;
     if (st === 0xb0 && byOffset.has(raw[1]) && !byOffset.get(raw[1]).readOnly) { const d = Uint8Array.from(data); d[raw[1]] = raw[2]; return d; }
+    if (st === 0xa0 && liveIn[128 + raw[1]]) { const d = Uint8Array.from(data); liveIn[128 + raw[1]](d, raw[2]); return d; }
     if (st === 0xa0 && byOffset.has(128 + raw[1]) && !byOffset.get(128 + raw[1]).readOnly) { const d = Uint8Array.from(data); d[128 + raw[1]] = raw[2]; return d; }
     return null;
   };
@@ -375,7 +534,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
           case 0x10: { const x = singleFrom(Uint8Array.from(d)); if (!x) return []; if (b === 0) buf(p).set(x); else if (writable(b) && s.global[118] === 0) singles.get(`${b}:${p}`)?.set(x); return []; }
           case 0x11: { const x = dataFrom(Uint8Array.from(d), 0x11); if (!x) return []; if (b === 0) s.multi.set(x); else if (b === 1 && p < multis && s.global[118] === 0) multisM[p].set(x); return []; }
           case 0x12: { const x = globalFrom(Uint8Array.from(d)); if (x) s.global.set(x); return []; }
-          case 0x70: case 0x71: buf(b)[(c - 0x70) * 128 + p] = d[9]; return [];
+          case 0x70: case 0x71: { const o = (c - 0x70) * 128 + p; if (liveIn[o]) liveIn[o](buf(b), d[9]); else buf(b)[o] = d[9]; return []; }
           case 0x72:
             if (p >= 72 && p <= 78) { const at = 240 + (b & 15); s.multi[at] = (s.multi[at] & ~(1 << (p - 72))) | ((d[9] & 1) << (p - 72)); } else if (T.CLASS[`C${p}`] === 'part') s.multi[partAt(Math.max(32, p), b & 15)] = d[9];
             else if (T.CLASS[`C${p}`] === 'multi') s.multi[p] = d[9]; else s.global[p] = d[9];
@@ -412,7 +571,8 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         target: PART_TARGET,
         sections: SINGLE_SECTIONS,
         groupInfo: { 'Not in the sound': { note: 'Values no menu, panel knob or screen of the Virus shows: performance controllers (page A 1-16, 64-66, not part of the sound) and places without a setting. Kept as the Virus sends them, so a backup restores exactly.', table: true, wide: true } },
-        sendParam: (p, _v, data, ctx) => abcMsg.param(ctx, p.offset >> 7, unit.part, p.offset & 127, data[p.offset]),
+        // p.live: a byte the Virus edits through another page / index (the Rack's filter select: page B 122)
+        sendParam: (p, _v, data, ctx) => { const [pg, ix, v] = p.live ? p.live(data) : [p.offset >> 7, p.offset & 127, data[p.offset]]; return abcMsg.param(ctx, pg, unit.part, ix, v); },
         receive,
         note: 'Each change is sent at once to the edit buffer chosen above. Store writes the single into a RAM slot.',
         sendAll: { label: 'Send to Virus', title: 'Send the whole single into the chosen edit buffer', build: (data, ctx) => abcMsg.single(ctx, 0, unit.part, data) },
@@ -440,8 +600,13 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         fetch: (api) => fetchArrangement(api),
         sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: 16 }, (_, i) => ({ key: `part${i}`, label: `Part ${i + 1}` })), { key: 'reserved', label: 'Reserved bytes' }],
         groupInfo: { 'Reserved bytes': { note: 'Multi values no menu of the Virus shows. Kept as the Virus sends them.', table: true, wide: true } },
-        sendParam: (p, _v, data, ctx) => (p.part === undefined ? abcMsg.param(ctx, 2, 0, p.offset, data[p.offset]) : abcMsg.param(ctx, 2, p.part, p.page, readParam(data, p))),
-        note: 'Each change is sent at once. A part plays the single of its Bank and Patch on its MIDI channel; in multi mode the parts\' sounds are in their part edit buffers (Single page, Edit buffer: Multi part n).',
+        sendParam: (p, _v, data, ctx) => {
+          if (p.noLive) return null;
+          const v = p.part === undefined ? data[p.offset] : readParam(data, p);
+          if (p.via) return abcMsg.param(ctx, p.via[0] - 0x70, p.part ?? 0, p.via[1], v);
+          return p.part === undefined ? abcMsg.param(ctx, 2, 0, p.offset, v) : abcMsg.param(ctx, 2, p.part, p.page, v);
+        },
+        note: 'Each change is sent at once; the Virus takes them in Multi and Multi Single mode only (in Single mode use Send to Virus). A part plays the single of its Bank and Patch on its MIDI channel; in multi mode the parts\' sounds are in their part edit buffers (Single page, Edit buffer: Multi part n).',
         sendAll: { label: 'Send to Virus', title: 'Send the multi into the Virus\'s multi edit buffer', build: (data, ctx) => abcMsg.multi(ctx, 0, 0x7f, data) },
         toSyx: (data, ctx) => [abcMsg.multi(ctx, 0, 0x7f, data)],
         fromSyx: (msgs) => { const m = msgs.find((x) => cmdOf(x) === 0x11); return m ? dataFrom(m, 0x11) : null; },
@@ -477,23 +642,38 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         init: () => { const d = new Uint8Array(GLOBAL_SIZE); d[118] = 0; return d; }, params: gParams, cols: 3,
         fetch: (api) => fetchGlobal(api),
         sections: [{ key: 'global', label: 'Settings' }],
-        sendParam: (p, _v, data, ctx) => abcMsg.param(ctx, 2, 0, p.offset, data[p.offset]),
+        sendParam: (p, _v, data, ctx) => {
+          if (p === bulkParam) unit.bulkDelay = data[p.offset];
+          if (p.viaDump) return null; // only the whole global dump sets it (Send to Virus)
+          return abcMsg.param(ctx, 2, 0, p.offset, p.steps ? Math.max(0, p.steps.indexOf(data[p.offset])) : data[p.offset]);
+        },
         toSyx: (data, ctx) => [abcMsg.global(ctx, data)],
         fromSyx: (msgs) => { const m = msgs.find((x) => cmdOf(x) === 0x12); return m ? globalFrom(m) : null; },
-        note: 'The global settings. Get from device reads them; each change is sent at once. Memory Protect should stay Off.',
+        sendAll: { label: 'Send to Virus', title: 'Send all global settings at once (the settings the Virus takes only this way are marked in their help); the Virus then misses MIDI for up to a second', build: (data, ctx) => abcMsg.global(ctx, data) },
+        note: 'The global settings. Get from device reads them; most changes are sent at once, the rest with Send to Virus. Memory Protect should stay Off.',
       },
     ],
-    // Each step ends as soon as its dumps are in (expect). The seconds are an estimate (not measured on these models:
-    // a 267-byte dump takes 86 ms at MIDI speed); the ROM banks are an optional group, ticked.
-    fullDump: [
-      { request: 'Single edit buffer', expect: 1, timeout: 3000, seconds: 1 },
-      { request: 'Arrangement (multi and its 16 singles)', expect: 17, timeout: 30000, seconds: 3 },
-      { request: 'Global settings', expect: 1, timeout: 3000, seconds: 1 },
-      ...banks.filter(([, , w]) => w).map(([, n]) => ({ request: `${n} singles`, expect: 128, timeout: 30000, seconds: 15 })),
-      { request: 'RAM multis', expect: multis, timeout: 30000, seconds: 15 },
-      ...banks.filter(([, , w]) => !w).map(([, n]) => ({ request: `${n} singles`, expect: 128, timeout: 30000, seconds: 15,
-        group: `ROM banks ${banks.filter(([, , w]) => !w).map(([, x]) => x.replace(/^ROM /, '')).join('').replace(/^(.).*(.)$/, '$1-$2')} (the factory sounds)`, optional: true })),
-    ],
+    // The Virus ignores a request while its Bulk Delay after a dump runs (busy), and it separates the messages of a
+    // bank by the same delay. So each step ends when nothing more came for half a second longer than the delay at its
+    // largest (127), which also lets it pass before the next step's request. The seconds assume the delay of a freshly
+    // initialised Virus (10); measured on each model's OS run in an emulator.
+    fullDump: (() => {
+      const per = busy(10) / 1000;
+      const quiet = Math.round(busy(127) + 500);
+      const step = (request, n, extra = {}) => ({ request, quiet, timeout: 5000, seconds: Math.round(n * per + quiet / 1000), ...extra });
+      return [
+        step('Single edit buffer', 1),
+        ...(arrangementFrom ? [step('Multi edit buffer', 1)] : []),
+        step('Arrangement (multi and its 16 singles)', 17),
+        ...banks.filter(([, , w]) => w).map(([, n]) => step(`${n} singles`, 128)),
+        step('RAM multis', multis),
+        ...banks.filter(([, , w]) => !w).map(([, n]) => step(`${n} singles`, 128, {
+          group: `ROM banks ${banks.filter(([, , w]) => !w).map(([, x]) => x.replace(/^ROM /, '')).join('').replace(/^(.).*(.)$/, '$1-$2')} (the factory sounds)`, optional: true })),
+        // last: after taking a global dump the Virus misses what arrives for up to a second (B 4.9: 23EF calls 0349),
+        // so sending the dump back puts nothing behind it
+        step('Global settings', 1),
+      ];
+    })(),
     requests: [
       { label: 'Single edit buffer', bytes: (ctx) => abcMsg.singleRequest(ctx, 0, SINGLE_PART) },
       ...Array.from({ length: 16 }, (_, i) => ({ label: `Part ${i + 1} single`, bytes: (ctx) => abcMsg.singleRequest(ctx, 0, i) })),

@@ -17,7 +17,8 @@ the factory programs), then the page records for every value of every page of ev
 for every value. The board's copy of the image has the display font replaced so that the four display bytes read back
 as the characters the firmware chose (each with its decimal point); the texts below are those characters.
 
-**Not checked on hardware** (no DSP-128 Plus is connected).
+**Not checked on hardware** (no DSP-128 Plus is connected): validated in an emulator of its OS instead (see "Emulator
+check").
 
 ## Hardware as the firmware uses it
 
@@ -113,23 +114,62 @@ link has that controller take value x 2 x (range + 1) / 256 (E266); channel pres
 vectors check the request, a whole and a cut 41h message, a program change, a wrong channel and a controller moving a
 linked page, all through the SCI interrupt and the main-loop parser.
 
+## Found by running the unit (emulator, 2026-12-01)
+
+- **Its main loop takes a 41h message slower than MIDI brings it** (about 80 % of the speed at a 1 MHz E clock): the
+  2041-slot receive ring holds the rest, and the unit finishes a whole memory 0.17 s after its last byte (a cut one in
+  proportion). Messages sent back to back (the app's 20 ms gap) piled up until the ring was full ("Err C", a key wait,
+  a restart) and once a byte was lost ("Err b"). def.gapAfter now waits the message's time, a quarter more and 0.1 s.
+- A program load (program change, or the reload at a 41h's F7) is quick here (the ring never held more than a few bytes
+  after one).
+- The key debounce (FAF1) loads its count with `ldaa $06` (port 3, which the bus mode does not have) where `ldaa #$06`
+  was meant; the floating bus gives 06h anyway.
+- After a battery failure the delay record list pointer (4118h) is not set yet, so the first program load walks memory
+  from 0100h to the first 0Eh; on the multiplexed bus an empty address reads as its low byte, so it stops at 010Eh.
+- "CH o" (every channel) answers a request on channel 1 (its channel byte AND 0Fh); "CH n" takes nothing, and only the
+  unit's MIDI page sets it back.
+- The configuration switch on the panel (page 1, value up / down: keys 37h / 3Eh; the first press after a page change
+  only wakes the value) loads the configuration's start program exactly as the editor's Configuration list does.
+
+## Emulator check
+
+`tools/digitech/emu/` runs the v2.00 firmware from its reset vector in the HD6303 core of `tools/yamaha/hd6303.mjs`
+(timer, serial port; 1 MHz E clock as for the DSP-256): board `board.mjs` (RAM 4000-5FFF, latches, keys on 2008h / 2009h
+with a driver that waits for the main loop to take each key, the display read back through the firmware's own font, the
+floating bus; boot with empty RAM: "BATT", a key, "F Pr"), plan `check_editor.mjs dsp128p` through the editor's own
+functions (quick plan in `tests/digitech-emu.test.js`, skipped without the image). 10 checks, all equal:
+
+- the first power-up memory (programs and MIDI settings) equals the editor's First power-up contents;
+- the request (def.requests, Settings Get, Program Get) answered with the whole memory, equal to the RAM;
+- 569 live edits (both ends and the middle of every page of all 15 configurations, each into another program) stored and
+  loaded, the programs before each one unchanged;
+- the Configuration list against the panel's configuration switch;
+- stores into programs 1, 2, 3, 64, 65, 127, 128 read back with Read names and slot Edit, played;
+- the MIDI channel (every value, read back on it) and every controller link at both ends, sent whole and read back;
+  at work: "CH o", "CH n", a controller link and channel pressure (value x 2 x (range + 1) / 256);
+- the complete dump sent back after two stores, equal; 10 stores and 10 writes back to back with the editor's pacing;
+- no error display (ring full, overrun, half pair) and no illegal opcode in the plan.
+
+    node tools/digitech/emu/check_editor.mjs dsp128p     (about 25 s; --quick for the test's plan)
+
 ## The editor
 
 - Program: the configuration (switching loads its start program, as the panel does), every page of the configuration
   with the display text of every value, the 11 bytes as numbers. The unit has no edit-buffer or single-program message,
   so each change writes programs 1 to n through a 41h message cut after the chosen program n and loads it with a
-  program change. Program 1 needs nothing else; for program n > 1 the programs before it are sent as last read (Get or
+  program change, both in one message (a queued edit is replaced by the next one). Program 1 needs nothing else; for program n > 1 the programs before it are sent as last read (Get or
   Read names), and until the memory has been read those changes are not sent. Slots: user programs 1-128 (read from
   the 41h dump; Store writes programs 1 to n) and the 128 factory programs (from the firmware). Gallery of the
   configurations' pages.
 - MIDI settings: the MIDI channel and the controller of each link, from the whole 41h dump. Send writes the whole memory
   back (the 128 programs too, as read).
+- Complete dump (Branch Library): the 00 request, one 41h answer (128 program items as data, the memory); sent back whole.
 - Translator (Head Library): reverb ("rd", "rL"), delay ("d", "F", "dL"), chorus / flange ("SP", "DE", "CL" / "FL") and EQ
   blocks from the configuration's pages, values as fractions of the pages' ranges; exact bytes in extra.
 
 ## Open
 
-- A hardware check.
+- A hardware check (the emulator check stands in for it).
 - Which key panel the DSP-128 Plus has (the firmware has both tables).
 - The expansion ROM (none in the collection).
 

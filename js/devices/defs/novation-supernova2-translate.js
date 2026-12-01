@@ -10,11 +10,23 @@
 
 import { COMMON_MODEL, unit, fromUnit, bipolar, fromBipolar, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
+import { optionFeatures, placeFeatureReported, byteApply } from './translate-helpers.js';
 
 const FAMILY = 'novation-sn2';
-const WAVES = ['square', 'saw', 'input:1', 'input:2', 'double-saw'];
-const FROM_WAVE = { square: 0, pulse: 0, saw: 1, ramp: 1, 'input:1': 2, 'input:2': 3, 'double-saw': 4, supersaw: 4, 'hq-saw': 1, 'la-saw': 1, juno: 1, 'hq-square': 0, 'la-square': 0 };
-const LFO_WAVES = ['square', 'saw', 'triangle', 'sample-hold'];
+// Oscillator / LFO waves and filter types by the Head Library alias table (core/mainlib/aliases.js),
+// from the program's own lists (the definition's Wave and Filter type options; tests compare them).
+// The audio inputs have no feature in the table: they stay 'input:1' / 'input:2'.
+const DEV = 'novation-supernova2';
+const OSC_WAVE_LABELS = ['Square', 'Saw', 'Audio input (1)', 'Audio input (2)', 'Double saw'];
+const INPUTS = { 2: 'input:1', 3: 'input:2' };
+const oscFeats = (n) => optionFeatures('osc-wave', OSC_WAVE_LABELS.map((l, w) => [10 * n + w, l]), DEV).map((f, w) => ({ ...f, id: f.id ?? INPUTS[w] ?? null }));
+const WAVES = oscFeats(0).map((f) => f.id);
+const LFO_WAVE_LABELS = ['Square', 'Saw', 'Triangle', 'S/H'];
+const lfoFeats = (first) => optionFeatures('lfo-wave', LFO_WAVE_LABELS.map((l, w) => [first + w, l]), DEV);
+const LFO_WAVES = lfoFeats(0).map((f) => f.id);
+export const FILTER_TYPE_LABELS = ['LPF', 'BPF', 'HPF', 'Res LPF', 'Res BPF', 'Res HPF', 'Notch', 'LPF+LPF', 'BPF+BPF', 'HPF+HPF', 'LPF+BPF', 'BPF+HPF']; // values 3-14
+const filterFeats = () => optionFeatures('filter-type', FILTER_TYPE_LABELS.map((l, i) => [3 + i, l]), DEV);
+export const NOVA_LABELS = { OSC_WAVE_LABELS, LFO_WAVE_LABELS, FILTER_TYPE_LABELS };
 const CATS = ['synth-bass', 'synth-bass', 'soft-lead', 'hard-lead', 'soft-lead', 'pulsating', 'pulsating', 'bell', 'soft-pad', 'strings', 'keyboards', 'synth-fx', 'drums', 'ac-piano', 'organ', 'synth-brass', 'none', 'none', 'none', 'none'];
 const CAT_FROM = { 'synth-bass': 0, bass: 0, 'soft-lead': 2, 'hard-lead': 3, pulsating: 5, 'techno-synth': 6, bell: 7, mallet: 7, 'soft-pad': 8, 'bright-pad': 8, strings: 9, orchestra: 9, keyboards: 10, 'el-piano': 10, 'synth-fx': 11, 'sound-fx': 11, drums: 12, percussion: 12, 'ac-piano': 13, organ: 14, 'synth-brass': 15, 'ac-brass': 15 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
@@ -28,6 +40,18 @@ export const programCategory = (d) => CATS[d[17]] ?? 'none';
 export function programSetCategory(d, id) {
   const c = CAT_FROM[id];
   if (c !== undefined) d[17] = c;
+}
+
+// Program category (byte 17): the OS 4.1 models (SuperNova, Nova) have Organ (14) then User 1-5 (15-19); the
+// SuperNova II has Organ (14), Brass (15), User 1-4 (16-19). 0-14 are the same. (The SuperNova II's own conversion
+// 1DE84 copies the byte as it is, so its User 1 arrives as Brass; the editor keeps the meaning instead.)
+export const catSn1ToSn2 = (v) => (v >= 15 && v <= 19 ? Math.min(19, v + 1) : v); // User 5 has no place: User 4
+export const catSn2ToSn1 = (v) => (v === 15 ? 19 : v >= 16 && v <= 19 ? v - 1 : v); // Brass has no place: User 5
+/** Head Library category of an OS 4.1 program. */
+export const sn1ProgramCategory = (d) => CATS[catSn1ToSn2(d[17])] ?? 'none';
+export function sn1ProgramSetCategory(d, id) {
+  const c = CAT_FROM[id];
+  if (c !== undefined && c < 15) d[17] = c; // the OS 4.1 models have no Brass
 }
 
 // ------------------------------------------------------------------ program -> shared model
@@ -75,7 +99,7 @@ export function programToCommon(d) {
 }
 
 // ------------------------------------------------------------------ shared model -> program
-function semanticToProgram(c, d, r) {
+function semanticToProgram(c, d, r, choices = []) {
   const set = (o, v, what) => { if (v === undefined || v === null || Number.isNaN(v)) return; d[o] = clamp(v, 0, 127); r.mapped.push(what); };
   const v = c.voice || {};
   if (v.mode) { d[238] = v.mode === 'unison' ? d[238] | 0x20 : d[238] & ~0x20; r.mapped.push('Unison'); if (v.mode === 'mono' || v.mode === 'legato') r.approximated.push(`${v.mode} → poly (a SuperNova program sets mono per part)`); }
@@ -90,8 +114,7 @@ function semanticToProgram(c, d, r) {
   (c.osc || []).slice(0, 3).forEach((o, n) => {
     if (!o) return;
     const b = OSC(n);
-    const w = FROM_WAVE[o.wave];
-    if (w !== undefined) { d[b] = 10 * n + w; r.mapped.push(`Osc ${n + 1} wave`); } else if (o.wave) { d[b] = 10 * n + 1; r.approximated.push(`Osc ${n + 1} wave ${o.wave} → saw`); }
+    if (o.wave) d[b] = placeFeatureReported(r, choices, `Osc ${n + 1} wave`, 'osc-wave', o.wave, oscFeats(n), 'saw', { apply: byteApply(b) });
     if (typeof o.coarse === 'number') {
       const oct = clamp(Math.floor((o.coarse + 6) / 12), -2, 2);
       d[b + 1] = 32 + 5 * n + oct; d[b + 2] = 57 + 25 * n + clamp(o.coarse - 12 * oct, -12, 12);
@@ -119,7 +142,7 @@ function semanticToProgram(c, d, r) {
     r.approximated.push('Pitch envelope → Env 2 (shared with the filter)');
   }
   const f = c.filter || {};
-  if (f.type) { const t = { lpf: 3, bpf: 4, hpf: 5, notch: 9 }[f.type]; if (t) set(207, t, 'Filter type'); else r.approximated.push(`Filter ${f.type} → LPF`); }
+  if (f.type) d[207] = placeFeatureReported(r, choices, 'Filter type', 'filter-type', f.type, filterFeats(), 'lpf', { apply: byteApply(207) });
   if (f.slope) set(208, f.slope >= 24 ? 2 : f.slope >= 18 ? 1 : 0, 'Filter slope');
   if (f.cutoff !== undefined) set(211, fromUnit(f.cutoff), 'Filter cutoff');
   if (f.resonance !== undefined) set(221, fromUnit(f.resonance), 'Filter resonance');
@@ -134,8 +157,8 @@ function semanticToProgram(c, d, r) {
   putEnv(194, a.env, 'Env 1 (amplifier)');
   if (a.lfo1 || a.lfo2) r.dropped.push('Amplifier LFO depth (no LFO to amplitude in a SuperNova program)');
   const [l1, l2] = c.lfo || [];
-  if (l1) { const w = LFO_WAVES.indexOf(l1.wave === 'sine' ? 'triangle' : l1.wave); set(161, 16 + (w < 0 ? 2 : w), 'LFO 1 wave'); set(163, fromUnit(l1.rate), 'LFO 1 speed'); if (l1.fade !== undefined) set(160, fromUnit(l1.fade), 'LFO 1 delay'); }
-  if (l2) { const w = LFO_WAVES.indexOf(l2.wave === 'sine' ? 'triangle' : l2.wave); set(171, 20 + (w < 0 ? 2 : w), 'LFO 2 wave'); set(173, fromUnit(l2.rate), 'LFO 2 speed'); }
+  if (l1) { if (l1.wave) d[161] = placeFeatureReported(r, choices, 'LFO 1 wave', 'lfo-wave', l1.wave, lfoFeats(16), 'triangle', { apply: byteApply(161) }); set(163, fromUnit(l1.rate), 'LFO 1 speed'); if (l1.fade !== undefined) set(160, fromUnit(l1.fade), 'LFO 1 delay'); }
+  if (l2) { if (l2.wave) d[171] = placeFeatureReported(r, choices, 'LFO 2 wave', 'lfo-wave', l2.wave, lfoFeats(20), 'triangle', { apply: byteApply(171) }); set(173, fromUnit(l2.rate), 'LFO 2 speed'); }
   if (c.tone) { set(FX + 2, fromBipolar(c.tone.bass ?? 0), 'EQ bass'); set(FX + 3, fromBipolar(c.tone.treble ?? 0), 'EQ treble'); }
   const fx = c.effects || {};
   if (fx.modulation) { set(FX + 16, fromUnit(fx.modulation.level), 'Chorus send'); if (fx.modulation.type && !/chorus|flang|phas/i.test(fx.modulation.type)) r.approximated.push(`Effect ${fx.modulation.type} → chorus`); }
@@ -162,8 +185,9 @@ export function programFromCommon(c, base) {
     }
     return { data: d, report: r };
   }
-  semanticToProgram(c, d, r);
-  return { data: d, report: r };
+  const choices = [];
+  semanticToProgram(c, d, r, choices);
+  return { data: d, report: r, choices };
 }
 
 /**
@@ -193,9 +217,10 @@ export function sn1ProgramFromCommon(c, base) {
   }
   const pad = new Uint8Array(374);
   pad.set(sn1ToSn2Program(d));
-  semanticToProgram(c, pad, r);
-  d.set(sn2ToSn1Program(pad));
-  return { data: d, report: r };
+  const choices = []; // the wave, filter and LFO bytes are the same in both formats
+  semanticToProgram(c, pad, r, choices);
+  d.set(sn2ToSn1Program(pad, d));
+  return { data: d, report: r, choices };
 }
 
 // ------------------------------------------------------------------ performance
@@ -274,10 +299,11 @@ export function sn1ToSn2Program(src) {
   for (let n = 0; n < 3; n++) if (d[22 + 34 * n] === 10 * n + 1) for (let k = 19; k <= 24; k++) d[22 + 34 * n + k] = 0x40;
   for (const o of [210, 236, 216, 217, 259]) d[o] = Math.max(0, Math.min(127, conv[o](d[o])));
   if (!(d[249] & 4)) d[254] = Math.max(0, Math.min(127, conv[254](d[254])));
+  d[17] = catSn1ToSn2(d[17]);
   return d;
 }
 /** The other way: for each converted value, the old value whose conversion is nearest. */
-export function sn2ToSn1Program(src) {
+export function sn2ToSn1Program(src, orig = null) {
   const d = Uint8Array.from(src.subarray(0, 286));
   for (const o of [210, 236, 216, 217, 259, 254]) {
     let best = 0;
@@ -285,5 +311,7 @@ export function sn2ToSn1Program(src) {
     d[o] = best;
   }
   d[249] &= ~4;
+  // the category back in the OS 4.1 numbering; an original program's own (User 5) is kept when it still applies
+  d[17] = orig && catSn1ToSn2(orig[17]) === src[17] ? orig[17] : catSn2ToSn1(src[17]);
   return d;
 }

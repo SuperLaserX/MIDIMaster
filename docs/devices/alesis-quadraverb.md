@@ -8,7 +8,8 @@ is wired the same way. Editor: `js/devices/defs/alesis-quadraverb.js`; tables
     python -I tools/alesis/quadraverb_fw.py "<EPROM dump .bin>" > js/devices/defs/alesis-quadraverb-fw.js
     python -I tools/alesis/quadraverb_fw.py "<EPROM dump .bin>" --report     (page lists and descriptors)
 
-**Not checked on hardware** (no Quadraverb is connected); the tests use the definition's simulator.
+**Validated in an emulator of its OS, not on hardware** (no Quadraverb is connected): the v1.07 and v1.03 firmware
+run from reset in an 8031 emulator against every message of the editor (see "Emulator check" below).
 
 ## Reading the dump
 
@@ -87,13 +88,40 @@ The editor sends each change as opcode 01 for the page the Quadraverb shows it o
 configuration; the configuration, the name and the spare bytes send the whole program (opcode 02,
 program 100). Reading uses opcode 03 (one program at a time, or 101 for the bank scan).
 
+## What the unit rewrites itself
+
+The receiver stores a program unchecked, but taking it whole (edit buffer load 8E3A, a recall 126C, the
+configuration's set-up 698E) rewrites a few bytes, and some page edits run part of that set-up. Found by running
+every configuration and type in the emulator (load, page edit, type switch) and read in the code; the editor makes
+the same changes (`quadraverbUnit` and `fixTargets` in `alesis-quadraverb-common.js`, the `unit` option of the
+model), so its copy stays what the unit holds:
+
+| When | What | Where |
+|---|---|---|
+| a whole program | CONFIGURATION 5 or above becomes 0 | 8E3A |
+| a whole program, DELAY TYPE page | both delay times (2A-2B, 2D-2E) limited to the DELAY TIME page's maximum for the type (800 / 400 / 400 ms; 1500 / 750 / 750 in GRAPHIC EQ→DELAY and 5BAND EQ→PCH→DLY) | 6E9F, table 6F2D |
+| the same, and the DELAY TIME / FEEDBACK pages | PING PONG copies DELAY TIME and FEEDBACK into the right channel (2D-2F) | 7047, 72A8 |
+| a whole program, PITCH MODE page | MONO / STEREO FLANGE clear LFO WAVESHAPE (1C) in EQ→PCH→DL→REVERB and 5BAND EQ→PCH→DLY | 74F7 |
+| a whole program, REVERB TYPE page | 3 BAND EQ→REVERB: REVERSE clears REVERB GATE (3E) | 8305 |
+| a whole program | 3 BAND EQ→REVERB: REVERB INPUT 1 (34) above 1 becomes 1 | 839A |
+| a whole program | each MOD TARGET not in the configuration's lists moves to the first item of the next group; past MIX to MIX's last item (or, with no MIX list, down from 3Fh); after one moved down the following slots move down too (bit 20.2, the panel's down key) | 153E / 14BC |
+
+A program written into memory (02 n) is stored as sent; the rewrites happen when it is recalled. A page edit of
+REVERB TYPE does not check the MOD TARGETs (only a whole program does), and the editor does the same.
+
 ## MIDI page (function 5)
 
 8500 MIDI CHANNEL (00-15 = 01-16, 16 = OMNI), 8501 MIDI PROGRAM CHANGE (OFF / ON / TABLE), 8502 /
 8503 PROGRAM TABLE entry and value (the table is at 850A + n, 128 entries; 6A81 / 6AC2), 8504 MIDI
 THRU, 8505 SYSEX ENABLE, 8506 / 8507 SEND MIDI PROG range (the dump is started from the panel),
 8508 / 8509 FOOTSWITCH RANGE. No message reads them, so the editor's MIDI page is send-only (opcode 01,
-function 5; a table entry is two messages: select the entry, then set its program).
+function 5; a table entry is two messages: select the entry, then set its program). Every byte is a parameter:
+the table page's entry shown (8502; choosing one shows its program in 8503) and its program (8503, written into
+the table too), SEND MIDI PROG from / to (a first value 00-99 or EDIT sets the second to it, ALL DATA leaves it; a
+second value while the first is ALL DATA sets both; setting it over SysEx sends nothing, the dump starts only on
+the panel; each power-on sets both to the current program, 0119). The page shows the reset values (A115: channel
+OMNI, program change ON, thru ON, footswitch range 00-99, the table n → n mod 100) until a value is sent, with
+SYSEX ENABLE shown ON (the editor works only then).
 
 ## Code layout
 
@@ -102,8 +130,47 @@ generated tables; `alesis-quadraverb.js` (v1.07) and `alesis-quadraverb-plus.js`
 `alesis-quadraverb-plus.md`) are thin wrappers. The generator finds every table and variable from code
 patterns, so it reads both versions.
 
+## Emulator check
+
+`tools/alesis/emu/check_quadraverb.mjs` (run by `node tools/alesis/emu/check_editor.mjs quadraverb quadraverbv103`,
+about 20 s each; quick plan in `tests/alesis-emu.test.js`, skipped without the images) runs the CPU-order image
+(`re/fx/alesis-quadraverb/cpu/qv_v107.bin`, `qv_v103.bin`) from reset in the 8031 emulator (`tools/alesis/emu`, board
+`qv_units.mjs`: RAM 8000-FFFF, LCD 0200 / 0201, DSP registers written only, MIDI at 31250 baud; every address found by
+a code pattern). After a cold start the setup runs the unit's own RECALL ALL (5E7F) and SYSEX ENABLE ON through the
+MIDI page's routine (6A81), as a user would on the panel. Then the editor's own functions (requests, decode, param
+send and after, sendAll, actions, slots, the MIDI page, templates, complete dump) talk to the unit's receiver:
+
+- every request answered as the editor reads it (02 100 / 0 / 101: 155 and 14708 bytes);
+- the editor's 90 Alesis programs equal the ROM table D2FE and memory 00-89 after RECALL ALL; Play on each sends it
+  and reads it back;
+- the edit buffer read equals RAM 8300; 25 programs (every configuration with each reverb / delay / pitch type and
+  direct signal select) with every parameter changed and renamed, sent whole, read back and in RAM;
+- 2626 live edits (every parameter each page shows, at both ends of its range) and 304 type switches (each type from
+  every other type, its pages at either end), read back: this found the rewrites above;
+- every configuration in turn; Rename; Write to program 00 / 99; slot stores 00, 01, 98, 99 read back (03 n) and in
+  RAM CE00 + 80h n; the names read from the all-programs dump;
+- Play: program change with MIDI PROGRAM CHANGE ON / TABLE (an entry set by the editor) / OFF, MIDI CHANNEL 03 (a
+  program change on channel 1 ignored);
+- the MIDI page: 266 settings at both ends of their lists as the editor sends them, the whole page in RAM 8500 as the
+  editor's after() rules have it; the page's .syx (261 messages, 20 ms apart) puts the reset values back; SYSEX
+  ENABLE OFF cuts the editor off until the panel sets it ON;
+- the template "Recall program 00"; the complete dump (all programs + edit buffer) sent back after changes at MIDI
+  speed, the edit buffer right after the 14708-byte message: a second dump equals the first byte for byte; a library
+  item sent back on its own; 40 live edits 20 ms apart without waiting; no MIDI INPUT BUFFER OVERFLOW (the 256-byte
+  ring at 8000) in the whole plan.
+
+Found and fixed: a configuration change sent the program before bringing it into the new pages' ranges (the editor
+then showed values the unit did not have); the unit's rewrites above were not modelled; the MIDI page lacked bytes 2,
+3, 6, 7 and showed the descriptors' initial values instead of the reset's (channel 01 instead of OMNI).
+
+v1.03: the same pages, texts and MOD target lists (the generator's tables equal v1.07's but for the addresses).
+Differences: 35 of its 90 Alesis programs differ from v1.07's (LOW FREQUENCY DECAY, inputs; the editor shows
+v1.07's), and it checks the MOD TARGETs of a program against the delay type of the program before it (LEZLIE→DL→
+REVERB: a stereo-delay target such as R DELAY FEEDBACK, 14h, moves to the next group after a mono-delay program; sent
+again it stays). Both shown by the plan (26 checks, all as expected).
+
 ## Open
 
-- A hardware check of everything above.
+- A hardware check (validated in an emulator of its OS only).
 - Quadraverb GT (model byte 07): done on the same code, `alesis-quadraverb-gt.md` (it also loads
   Quadraverb programs sent with this header, converting them). The Quadraverb 2 is a different design.

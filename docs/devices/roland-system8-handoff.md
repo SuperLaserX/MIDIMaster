@@ -17,6 +17,8 @@ Device documentation proper: [roland-system8.md](roland-system8.md).
 
 | 2026-11-27 (phase 5) | After the user's power cycle: `keep_test.py send` (SYSTEM-8 bank, H-8 "MM KEEP TEST", between the markers 64 / 1), then `send2` (Roland's plugin queries first, then the same): no "Receiving" screen either time, H-8 renamed in working memory only. SD card (E:, the user's own `sys8_bak.bin` / `.txt` left untouched, a copy in `re/system8/sdcard-user/`): `MMSDTEST.s8p`, `MMSDJUNO.s8p`, `MMSDBANK.s8p`, `MMSDPERF.s8f` written (new names, still on the card). The user imported them: read correctly, but IMPORT loads one patch / performance at a time into the edit buffer and saves nothing ("not a functional choice"). | **verified**: after the user's power cycle, `backup.py --slots=0 --no-edit` -> `20261127-phase5-after`; system, performances and slot 0 compared with `20261127-flag0-after`: 1466192 bytes, 0 differ in patches and performances; 3 bytes of the setup block (01 50 07 / 08 / 13: the current patch is now one of PLUG-OUT 3, selected by the user in the SD steps; 07 is the program-change toggle) = state, not memory. Slots 1-3 were not written in this session. |
 
+| 2026-11-30 (row 11, engines) | State at start (21:41): slot 2 = **SYSTEM-100 1.03** (installed by someone since 11-27; its 64 patches are the old SH-101 ones with S&H MODE reset to 4), slots 0 / 1 / 3 as before, patch mode SYSTEM-8 A-1. Backup `re/system8/backup/20261130-row11-start` (complete; = `20261127-phase4-final` except slot 2). Four hangs, four power cycles by the user: three by DT1s into the middle of a name word (doc "What hangs the unit"), one during a Store after ~30000 DT1s and 3 installs. Installs into PLUG-OUT 3 from the editor's Branch Library path (`tools/system8/live_engines.mjs install`): JUNO-60, JUPITER-4, JX-3P (no patch bank); each engine checked (`check`). | **restored and verified** (2026-12-01 00:04-00:20): JUNO-106 1.07 reinstalled into PLUG-OUT 3 from the editor (no patch bank needed: slot 3 = the backup right after the install), PLUG-OUT 2 SYSTEM-100 and PLUG-OUT 1 checked in place (temporary patch and H-8 put back), SYSTEM-8 A-1 recalled twice (setup block as at the start); final backup `re/system8/backup/20261201-row11-end` = `20261130-row11-start`: 5343632 / 5343632 bytes, 0 differ; slot records SYSTEM-8 1.20, JUPITER-8 1.06, SYSTEM-100 1.03, JUNO-106 1.07 as at the start |
+
 Unit as found (2026-11-26, read over `SYSTEM-8 CTRL`): OS 1.32 (engine interface `0x136E`), 4 slots, 8 x 8 = 64
 patches per slot, 64 performances:
 
@@ -139,6 +141,8 @@ Phase 5 (2026-11-27):
 | `tools/system8/s8files.py check` | SD-card formats in Python: factory `.s8p` checks, rebuild, plugin bank -> internal byte for byte |
 | `node tools/system8/sd_files.mjs DIR SLOT3DIR CARD [--restore]` | SD-card test files from a backup onto a card (or folder) |
 | `tools/system8/find_bl.py OS.bin ADDR...` | Thumb BL / B.W calls to an address (calls Ghidra did not disassemble) |
+| `node tools/system8/live_engines.mjs state / slot / install / check / names / tempvals / slotvals / select / temp [--sim]` | row 11: the editor's own code over SYSTEM-8 CTRL (`midi_bridge.py`): slot records and setup block, slot read and compare, the Branch Library install, the engine check (live edits leaf by leaf with read-back, whole patches, store / recall), single values; `--sim` = the simulator (header of the file) |
+| `tools/system8/midi_bridge.py "SYSTEM-8 CTRL"` | a port as hex lines for the Node tools (exact port names) |
 | `tools/system8/clamp_check.py` | out-of-range DT1 into the temporary patch2 / patch3, read back, restore and verify |
 | `tools/system8/os_tables.py OS.bin OUT.json` | the OS parameter catalog, CC map, leaf map, formatter tables |
 | `tools/system8/gen_fw_js.py SCRIPT.xml REGION0.bin OUT.js [OS.json]` | `roland-system8-fw.js` (plugin rows, region 0, OS catalog) |
@@ -151,6 +155,15 @@ re/system8/images/SYSTEM-8_s1_region0.bin js/devices/defs/roland-system8-fw.js r
 `python -I tools/system8/gen_plugouts_js.py js/devices/defs/roland-system8-plugouts.js`.
 
 ## Findings to remember
+
+* **Every DT1 must start at an OS parameter's own address** (2026-11-30): a DT1 into the middle of a 4-character name word
+  (`03 00 01 02`) hung the unit three times; the editor widens every value to whole OS parameters (`osAlign`). Never
+  send a sub-range RQ1 / DT1 by hand either (tools included).
+* The unit hung a fourth time during a Store after ~30000 DT1s and 3 installs since power-on (cause not found): keep
+  live sessions short, power-cycle between long runs if possible.
+* PLUG-OUT installs never write the slot's patch flash: the OS converts the slot's patches for the new engine in RAM (at
+  install and power-on); the old values come back with the old PLUG-OUT (doc "What an install does to the slot's
+  patches"). The per-slot range table keeps the previous engine's ranges for off-page values until power-on.
 
 * Only `SYSTEM-8 CTRL` answers SysEx; device ID 10h only. Replies to the temporary areas can take > 50 ms.
 * patch2 / patch3 bytes outside the script's fields are 0 in every patch of every slot (checked on the backup).
@@ -224,4 +237,4 @@ Next, each needs the user:
    re/system8/backup/20261127-flag0-after re/system8/backup/20261127-phase4-final <card> --restore`, RESTORE
    `MMRESTST.bin` (H-8 renamed), power cycle, check; RESTORE `MMBACKUP.bin`, power cycle, full backup and compare. If it
    works, offer "everything for RESTORE" again in "Save to SD card..." (the code path was removed, `backupFile` stays).
-3. The six PLUG-OUTs not installed here; DIN MIDI (as before).
+3. ~~The six PLUG-OUTs not installed here~~: done 2026-11-30 (queue row 11; doc "PLUG-OUT engines checked on the unit"). DIN MIDI (as before).

@@ -19,6 +19,7 @@
 // cs = the sum of the data bytes AND 7Fh. Receiver 3687 (bank A), dispatcher 04A5, sender 2BC5.
 
 import { FIRMWARE, ALGS, SYS, TABLES, PRESETS, MAPVALS, SETUP0, PARAM_NAMES } from './lexicon-lxp15-fw.js';
+import { TABLES as PATCH_TABLES, DEST as PATCH_DEST } from './lexicon-lxp15-patch.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
@@ -104,6 +105,13 @@ export const mapMessage = (data, ch = 0) => { const d = clean(data, MAP_SIZE); r
 /** The active setup as the unit sends it (0n 7D + parameters 0-124). */
 export const setupDumpMessage = (data, ch = 0) => { const d = clean(data, SETUP_SIZE); return [...hdr(0, ch), 0x7d, ...d, checksum(d), 0xf7]; };
 export const storeMessage = (n, ch = 0) => [...hdr(6, ch), 0x70, n & 0x7f, 0xf7];
+/**
+ * A register written by a register dump, the way it reaches register n on a v2.00 unit. The receiver keeps the register number
+ * as a 16-bit word whose high byte is left from the last 14-bit parameter message (5n pp lo hi: hi), so a dump after one with
+ * hi > 0 is copied to 8000h + 67 x (n + 256 hi): another register, the work RAM or nowhere (the emulator, tools/lexicon/emu).
+ * Store (6n 70 n) clears that byte (as 5n with hi 0 does), and the dump that follows replaces what it stored.
+ */
+export const registerStoreMessages = (n, data, ch = 0) => [storeMessage(n, ch), registerMessage(n, data, ch)];
 export const loadMessage = (n, ch = 0) => [...hdr(6, ch), 0x71, n & 0x7f, 0xf7];
 
 /** {kind, ...} of a message from or for the unit, or null. kind: setup, register, all, map, param, request, store, load. */
@@ -160,18 +168,49 @@ function presetValuesOutside(a, it) {
   }
   return [...out].sort((x, y) => x - y);
 }
+const PATCH_CACHE = new Map();
+/** The text the unit shows for a patch Scale (kind 0, 0-511) or Offset (kind 1, -8192..8191) with Dest `dest` in algorithm a. */
+export function patchText(a, dest, kind, v) {
+  const ids = PATCH_DEST[a]?.[dest] ?? PATCH_DEST[a]?.[0x7f];
+  if (!ids) return null;
+  let t = PATCH_CACHE.get(ids[kind]);
+  if (!t) { t = decodeTable(PATCH_TABLES[ids[kind]]); PATCH_CACHE.set(ids[kind], t); }
+  return t[kind ? v + 8192 : v] ?? null;
+}
 function pageGroup(page) { return page >= 7 ? `Patch ${page - 6}` : `Page ${page}`; }
+// The patches (27-54, 7 bytes each: Src, Thresh, Dest, Scale lo / hi, Offset lo / hi). While a patch has a Src and a Dest, the
+// unit writes its output into the Offset: (source value - Thresh) x (Scale - 256) / 4 (arithmetic shift; 3174), each time that
+// changes (the source moves, or Src / Thresh / Scale / Dest are set); Src Off sets the Offset to 0. The source value is the
+// unit's (a MIDI controller, the LFO...), so after those edits the editor reads the Offset back (3n 65; receive takes the 5n).
+export const PATCH = { first: 27, size: 7, count: 4, offset: 5 };
+const patchOf = (p) => (p >= PATCH.first && p < PATCH.first + PATCH.size * PATCH.count ? Math.floor((p - PATCH.first) / PATCH.size) : -1);
+const offsetOf = (k) => PATCH.first + PATCH.size * k + PATCH.offset;
+function patchReadBack(p, form) {
+  const k = patchOf(p);
+  if (k < 0 || p - PATCH.first - PATCH.size * k >= PATCH.offset) return null; // not a patch, or the Offset itself
+  return (v, ctx) => [paramMessage(p, v, form, chOf(ctx)), requestMessage(REQ.param14, offsetOf(k), chOf(ctx))];
+}
 function itemParam(a, page, it) {
   const key = itemKey(a, it);
   ITEMS.set(key, { a, page, it });
   const label = it.long || it.name;
+  const send = patchReadBack(it.p, it.form);
   const base = {
     key, group: pageGroup(page), label, offset: it.p,
     lxp: { a, p: it.p, form: it.form },
     help: `${it.name} (PAGE ${page}, soft button ${it.soft + 1})`,
     dynamic: (d) => ({ hidden: algOf(d) !== a }),
+    ...(send ? { send } : {}),
   };
+  if (patchOf(it.p) >= 0 && it.p === offsetOf(patchOf(it.p))) base.help += '. While the patch has a Src and a Dest, the unit writes its output here: (source - Thresh) x (Scale - 256) / 4.';
   if (it.form === 2) Object.assign(base, { size: 2, get: get14(it.p, it.signed), set: set14(it.p) });
+  // Scale and Offset are shown in the units of the patch's Dest (lexicon-lxp15-patch.js)
+  const k = patchOf(it.p), rel = k >= 0 ? it.p - PATCH.first - PATCH.size * k : -1;
+  if (rel === 3 || rel === PATCH.offset) {
+    const destAt = PATCH.first + PATCH.size * k + 2, kind = rel === 3 ? 0 : 1;
+    return { ...base, min: it.min, max: it.max, input: 'number', format: (v) => itemText(it, v) ?? String(v),
+      dynamic: (d) => ({ hidden: algOf(d) !== a, format: (v) => patchText(a, d[destAt], kind, v) ?? itemText(it, v) ?? String(v) }) };
+  }
   if (it.t == null) return { ...base, min: it.min, max: it.max, input: 'number' };
   const reach = valuesOf(it);
   if (reach.length <= 130) {
@@ -184,13 +223,13 @@ function itemParam(a, page, it) {
 }
 const ALG_OPTIONS = ALGS.map((a) => [a.v, `${a.v} ${a.name}`]);
 export const effectParams = [
-  { key: 'alg', group: 'Algorithm', label: 'Algorithm', offset: P.alg, options: ALG_OPTIONS, relayout: true,
+  { key: 'alg', group: 'Algorithm', label: 'Algorithm', offset: P.alg, options: ALG_OPTIONS, relayout: true, lxp: { p: P.alg, form: 1 },
     help: 'PAGE 6, Algthm. Changing it keeps every other value: each algorithm reads them its own way.' },
   ...ALGS.flatMap((x) => {
     const seen = new Set(); // a parameter on two pages gets one control
     return x.pages.flatMap((pg) => pg.items.filter((it) => !it.none && !seen.has(it.p) && seen.add(it.p)).map((it) => itemParam(x.v, pg.page, it)));
   }),
-  ...Array.from({ length: NAME_LEN }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: NAME_AT + i, min: 0x20, max: 0x7e, kind: 'char', hidden: true })),
+  ...Array.from({ length: NAME_LEN }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: NAME_AT + i, min: 0x20, max: 0x7e, kind: 'char', hidden: true, lxp: { p: NAME_AT + i, form: 1 } })),
 ];
 const PARAM_BY_KEY = new Map(effectParams.map((p) => [p.key, p]));
 export const paramOf = (a, p) => PARAM_BY_KEY.get(`a${a}p${p}`);
@@ -201,6 +240,9 @@ export function textOfParam(a, p, d) {
   if (!x) return null;
   return itemText(x.it, readParam(d, PARAM_BY_KEY.get(`a${a}p${p}`)));
 }
+
+/** The name as parameter messages (55-66, one character each). */
+export const nameMessages = (d, ch = 0) => Array.from({ length: NAME_LEN }, (_, i) => paramMessage(NAME_AT + i, d[NAME_AT + i], 1, ch));
 
 /** The parameter messages that set the register part of the active setup to d (algorithm first). */
 export function editMessages(d, ch = 0) {
@@ -215,7 +257,14 @@ export function editMessages(d, ch = 0) {
 }
 
 // ------------------------------------------------------------------ the unit's settings (setup 67-124)
-const MAPVAL = 94;
+// What the unit does itself when it takes a settings parameter (the v2.00 firmware run in an emulator, tools/lexicon/emu):
+//   Preset (76) loads ROM preset n into the active setup, Setup # (77) = n, 78 = 1; Registr (75) loads register n, 77 = n,
+//   78 = 0; Setup # (77) loads setup n of the kind in 78 and sets Reg # (91) = n; PreScan (74) / RegScan (73) set 71 = n and
+//   72 = 1 / 0; the SysEx Transmit Param (86) / Registr (87) set 89 = n and 90 = 0 / 1 + (n >> 7); PgmChg (96) on map entry n
+//   shows the entry in MapVal (94), and MapVal then writes the entry (with OFF / PRE / REG it is only stored).
+//   The global patch keeps one source for each destination at 98 + Dest (28 of them; 125, for Setup -, is outside the dump):
+//   Dest (84) shows that source in Source (85), and Source writes it.
+const MAPVAL = 94, PGMCHG = 96, GDEST = 84, GSRC = 85, GTABLE = 98;
 const sysItems = SYS.flatMap((pg) => pg.items.filter((it) => !it.none && it.p >= SIZE && it.p < SETUP_SIZE).map((it) => ({ ...it, page: pg.page })));
 /** Text of a settings item for value v (from its table or the screens the panel stepped through). */
 export function sysText(it, v) {
@@ -224,26 +273,123 @@ export function sysText(it, v) {
   const x = it.texts?.find((t) => t[0] === v);
   return x ? x[1] : null;
 }
+/** The global patch Dest list of algorithm a (PAGE 13): Algthm, the algorithm's parameters 1-25 as its patch Dest shows them, Setup + / -. */
+export function globalDests(a) {
+  const it = findItem(a, 'Patch Dest 1') || findItem(1, 'Patch Dest 1');
+  return [[0, 'Algthm'], ...Array.from({ length: 25 }, (_, i) => [i + 1, itemText(it, i + 1)]), [26, 'Setup +'], [27, 'Setup -']];
+}
+const w14 = (d, o) => (d[o] & 0x7f) | ((d[o + 1] & 0x7f) << 7);
+const readBack = (p, v, form, ctx) => [paramMessage(p, v, form, chOf(ctx)), requestMessage(REQ.setup, null, chOf(ctx))];
+// side effects the editor reproduces (after) or reads back from the unit (send: the parameter, then a setup request)
+const SIDE = {
+  76: { after: (d, v) => { d.set(romPreset(v), 0); d[77] = v; d[78] = 1; return `The LXP-15 loads preset ${v + 1} into the active setup.`; } },
+  75: { send: (v, ctx) => readBack(75, v, 1, ctx), after: (d, v) => { d[77] = v; d[78] = 0; return `The LXP-15 loads register ${v + 1} into the active setup.`; } },
+  74: { after: (d, v) => { d[71] = v; d[72] = 1; } },
+  73: { after: (d, v) => { d[71] = v; d[72] = 0; } },
+  86: { after: (d, v) => { d[89] = v; d[90] = 0; } },
+  87: { after: (d, v) => { d[89] = v & 0x7f; d[90] = 1 + (v >> 7); } },
+  [PGMCHG]: { send: (v, ctx) => (v >= 3 ? readBack(PGMCHG, v, 2, ctx) : [paramMessage(PGMCHG, v, 2, chOf(ctx))]) },
+  [MAPVAL]: { after: (d) => { const n = w14(d, PGMCHG) - 3; return n >= 0 ? `Map ${n + 1} changed on the LXP-15: Get the Program map page to see it.` : null; } },
+  [GDEST]: { send: (v, ctx) => (GTABLE + v >= SETUP_SIZE ? readBack(GDEST, v, 1, ctx) : [paramMessage(GDEST, v, 1, chOf(ctx))]),
+    after: (d, v) => { if (GTABLE + v < SETUP_SIZE) d[GSRC] = d[GTABLE + v]; } },
+  [GSRC]: { after: (d, v) => { if (GTABLE + d[GDEST] < SETUP_SIZE) d[GTABLE + d[GDEST]] = v; } },
+};
 function sysParam(it) {
   const base = {
     key: `s${it.p}`, group: SYS_GROUPS[it.page] || `PAGE ${it.page}`, label: it.long || it.name, offset: it.p,
     lxp: { p: it.p, form: it.form },
     help: `${it.name} (PAGE ${it.page}, soft button ${it.soft + 1})`,
+    ...SIDE[it.p],
   };
   if (it.form === 2) Object.assign(base, { size: 2, get: get14(it.p, false), set: set14(it.p) });
+  if (it.p === GDEST) return { ...base, options: globalDests(1), dynamic: (d) => ({ options: globalDests(d[P.alg]) }), help: `${base.help}. The list follows the algorithm. Each destination keeps its own Source (below).` };
   const vals = it.p === MAPVAL ? MAPVALS.map((_, v) => v) : it.texts ? it.texts.map((t) => t[0]) : Array.from({ length: it.max - it.min + 1 }, (_, i) => it.min + i);
   if (vals.every((v) => sysText(it, v) != null) && vals.length <= 260) return { ...base, options: vals.map((v) => [v, sysText(it, v)]) };
   return { ...base, min: it.min, max: it.max, input: 'number' };
 }
 const SYS_GROUPS = { 0: 'Setup (PAGE 0)', 11: 'MIDI and display (PAGE 11)', 12: 'SysEx Transmit (PAGE 12)', 13: 'Program change and global patch (PAGE 13)', 15: 'Store (PAGE 15)' };
 const SYS_NAMED = new Set(sysItems.map((it) => it.p).flatMap((p) => { const it = sysItems.find((x) => x.p === p); return it.form === 2 ? [p, p + 1] : [p]; }));
+const SOURCE_OPTIONS = sysParam(sysItems.find((it) => it.p === GSRC)).options;
+// the global patch source of each destination (98 + Dest; Dest 27 at 125 is outside the dump)
+const globalSources = Array.from({ length: SETUP_SIZE - GTABLE }, (_, k) => ({
+  key: `g${k}`, group: 'Global patch sources (PAGE 13)', label: `Source for ${globalDests(1)[k][1]}`, offset: GTABLE + k, options: SOURCE_OPTIONS,
+  lxp: { p: GTABLE + k, form: 1 },
+  dynamic: (d) => ({ label: `Source for ${globalDests(d[P.alg])[k][1]}` }),
+  help: `The global patch Source while Dest is ${k} (PAGE 13: choose the Dest, then its Source). The unit keeps one for each destination.`,
+}));
+// the other bytes of the setup dump: working values with no page of their own (read only), named by what sets them
+const OTHER = {
+  71: ['Scan number (set by PreScan / RegScan)', null],
+  72: ['Scan of', [[0, 'Registers (RegScan)'], [1, 'Presets (PreScan)']]],
+  77: ['Setup # (the setup loaded last)', null],
+  78: ['Setup # is a', [[0, 'Register'], [1, 'Preset']]],
+  89: ['SysEx Transmit selection: number', null],
+  90: ['SysEx Transmit selection: kind', [[0, 'Parameter'], [1, 'Register'], [2, 'All Registers (0) / Midi Map Table (1)']]],
+};
 export const systemParams = [
   ...sysItems.map(sysParam),
-  ...Array.from({ length: SETUP_SIZE - SIZE }, (_, i) => SIZE + i).filter((p) => !SYS_NAMED.has(p)).map((p) => ({
-    key: `x${p}`, group: 'Other setup bytes', label: `Setup ${p}${SETUP_NAMES[p] ? ` (${SETUP_NAMES[p]})` : ''}`, offset: p, min: 0, max: 127, input: 'number', readOnly: true,
-    help: `Sent by the unit with the active setup but on no page of its panel${SETUP_NAMES[p] ? `; the SysEx Transmit page calls it ${SETUP_NAMES[p]}` : ''}. Shown as stored.`,
-  })),
+  ...globalSources,
+  ...Array.from({ length: GTABLE - SIZE }, (_, i) => SIZE + i).filter((p) => !SYS_NAMED.has(p)).map((p) => {
+    const [label, options] = OTHER[p] || [`Setup ${p}${SETUP_NAMES[p] ? ` (${SETUP_NAMES[p]})` : ''}`, null];
+    return {
+      key: `x${p}`, group: 'Other setup bytes', label, offset: p, readOnly: true, ...(options ? { options } : { min: 0, max: 127, input: 'number' }),
+      help: `Sent by the unit with the active setup but on no page of its panel${SETUP_NAMES[p] ? `; the SysEx Transmit page calls it ${SETUP_NAMES[p]}` : ''}. Shown as stored.`,
+    };
+  }),
 ];
+
+/**
+ * The parameter messages that put the setup dump d (0-124) back into the unit (the v2.00 receiver takes no 0n dump), in the
+ * order its own side effects need: the loads (Preset, Registr, then Setup # of the kind 78 says), the register part, then
+ * the settings, each working value after the setting that changes it, Memory Protect and the MIDI channel last.
+ */
+export function setupMessages(d, ch = 0) {
+  const one = (p) => paramMessage(p, d[p], 1, ch);
+  const two = (p) => paramMessage(p, w14(d, p), 2, ch);
+  return [
+    one(76), one(75), one(78), one(77), // 78 (the kind Setup # loads) is stored as it comes
+    ...editMessages(d, ch),
+    one(91), one(73), one(74), one(71), one(72), one(86), two(87), one(89), one(90),
+    two(PGMCHG), ...(w14(d, PGMCHG) < 3 ? [two(MAPVAL)] : []),
+    ...Array.from({ length: SETUP_SIZE - GTABLE }, (_, k) => one(GTABLE + k)), one(GDEST), one(GSRC),
+    one(67), one(68), one(69), one(70), one(80), one(81), one(83), one(92), one(93),
+    one(P.memProt), one(P.midiChannel),
+  ];
+}
+
+/**
+ * A parameter message as the v2.00 firmware applies it to the active setup (st.setup, 129 bytes), the registers and the
+ * map: the side effects above (emulator, tools/lexicon/emu). Returns true when it loaded a setup.
+ */
+export function unitParam(st, p, v, form = 1) {
+  const s = st.setup;
+  if (form === 2) { s[p] = v & 0x7f; s[p + 1] = (v >> 7) & 0x7f; } else s[p] = v & 0x7f;
+  v = form === 2 ? v & 0x3fff : v & 0x7f;
+  const load = (kind, n) => { s.set(kind ? romPreset(n) : st.registers[n], 0); s[77] = n; s[78] = kind; };
+  switch (p) {
+    case 76: load(1, v); return true;
+    case 75: load(0, v); return true;
+    case 77: load(s[78], v); s[91] = v; return true;
+    case 74: s[71] = v; s[72] = 1; break;
+    case 73: s[71] = v; s[72] = 0; break;
+    case 86: s[89] = v; s[90] = 0; break;
+    case 87: s[89] = v & 0x7f; s[90] = 1 + (v >> 7); break;
+    case PGMCHG: if (v >= 3) { const e = mapEntry(st.map, v - 3); s[MAPVAL] = e & 0x7f; s[MAPVAL + 1] = e >> 7; } break;
+    case MAPVAL: { const n = w14(s, PGMCHG) - 3; if (n >= 0) setMapEntry(st.map, n, v); break; }
+    case GDEST: s[GSRC] = s[GTABLE + v] ?? 0x7f; break;
+    case GSRC: s[GTABLE + s[GDEST]] = v; break;
+    default:
+  }
+  // a patch with a Src and a Dest writes its output into its Offset when that changes (source values: st.sources, else 0)
+  const k = patchOf(p);
+  if (k >= 0 && p < offsetOf(k)) {
+    const b0 = PATCH.first + PATCH.size * k, o = offsetOf(k);
+    st.patchOut ??= [0, 0, 0, 0];
+    const out = s[b0] === 0x7f ? 0 : s[b0 + 2] === 0x7f ? null : ((Math.max(0, st.sources?.[s[b0]] ?? 0) - s[b0 + 1]) * (w14(s, b0 + 3) - 256)) >> 2;
+    if (out !== null && (s[b0] === 0x7f || out !== st.patchOut[k])) { s[o] = out & 0x7f; s[o + 1] = (out >> 7) & 0x7f; st.patchOut[k] = out; }
+  }
+  return false;
+}
 
 // ------------------------------------------------------------------ program map (7n: 128 entries of two bytes)
 // Entry n (bytes 2n, 2n+1): the number 0-127, then 20h for a register, 10h for a preset, 0 for OFF (MapVal on
@@ -275,20 +421,26 @@ function simulate() {
   const channel = () => st.setup[P.midiChannel];
   const takes = (ch) => channel() >= 16 || ch === channel();
   const protectedMem = () => !!st.setup[P.memProt];
-  const loadRegister = (n) => { st.setup.set(st.registers[n], 0); st.setup[P.regNum] = n; };
-  const loadPreset = (n) => { st.setup.set(romPreset(n), 0); st.setup[P.setupNum] = n; st.setup[P.preNum] = n; };
+  // the global patch (PAGE 13, Mode 80: Off, Delayed, Immed): source n (a MIDI controller) sets each destination (a parameter
+  // 0-25) whose source it is (98 + Dest); Immed sets them again when a setup loads (from the sources received so far)
+  st.sources = new Array(128).fill(-1);
+  const globalPatch = (only = -1) => {
+    if (!st.setup[80]) return;
+    for (let dest = 0; dest <= 25; dest++) { const src = st.setup[GTABLE + dest]; if (src !== 0x7f && (only < 0 || src === only) && st.sources[src] >= 0) st.setup[dest] = st.sources[src]; }
+  };
+  const loadRegister = (n) => { st.setup.set(st.registers[n], 0); st.setup[P.setupNum] = n; st.setup[78] = 0; if (st.setup[80] === 2) globalPatch(); };
   return {
     state: st,
     handle(d) {
       if ((d[0] & 0xf0) === 0xc0) return [];
+      if ((d[0] & 0xf0) === 0xb0 && d.length >= 3 && takes(d[0] & 15)) { st.sources[d[1] & 0x7f] = d[2] & 0x7f; globalPatch(d[1] & 0x7f); return []; }
       if (d[0] !== 0xf0) return null;
       const m = parse(d);
       if (!m || !takes(m.ch)) return [];
       const ch = channel() & 15;
       switch (m.kind) {
         case 'param':
-          if (m.p === P.setupNum && m.form === 1) { loadPreset(m.v & 0x7f); return []; }
-          if (m.form === 2) { st.setup[m.p] = m.v & 0x7f; st.setup[m.p + 1] = (m.v >> 7) & 0x7f; } else st.setup[m.p] = m.v & 0x7f;
+          unitParam(st, m.p, m.v, m.form);
           return [];
         case 'request':
           if (m.req === REQ.setup) return [Uint8Array.from(setupDumpMessage(st.setup, ch))];
@@ -465,6 +617,34 @@ function fromCommon(c, base) {
 
 // ------------------------------------------------------------------ definition
 const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
+/** data with parameter message m applied (when m is one and fits in n bytes), else null. */
+function withParam(m, data, n) {
+  if (m?.kind !== 'param' || !data || m.p + (m.form === 2 ? 1 : 0) >= n) return null;
+  const d = Uint8Array.from(data);
+  if (m.form === 2) { d[m.p] = m.v & 0x7f; d[m.p + 1] = (m.v >> 7) & 0x7f; } else d[m.p] = m.v & 0x7f;
+  return d;
+}
+/**
+ * The pause the unit needs after a message (def.gapAfter; measured in the emulator, tools/lexicon/emu). Its receiver runs in the
+ * timer interrupt and never loses a byte, and parameter messages wait in a 128-event queue, but:
+ *   - Preset (76), Registr (75) and Setup # (77) load a setup 1024 interrupts (297 ms) after the change (6BF0), then set up the
+ *     DSP (about 0.55 s): a change sent before the load is overwritten;
+ *   - register, map and setup dumps share one receive buffer that the main loop empties: the next dump must not come before
+ *     (about 12 ms after the last byte), and the main loop stops for up to 0.7 s while the DSP is set up again (an algorithm,
+ *     Room Size, a register load).
+ */
+const LOADS = new Set([P.regNum, P.preNum, P.setupNum]);
+const ROOM_SIZE = 15;
+export function gapAfter(bytes) {
+  const m = parse(bytes);
+  if (!m) return 0;
+  if (m.kind === 'param' && m.form === 1 && LOADS.has(m.p)) return 1000;
+  if (m.kind === 'param' && m.p === P.alg) return 600;
+  if (m.kind === 'param' && m.p === ROOM_SIZE) return 450;
+  if (m.kind === 'load') return 650;
+  if (m.kind === 'register' || m.kind === 'map' || m.kind === 'setup') return (bytes.length * 10) / 31.25 + 20;
+  return 0;
+}
 const isSetup = (r) => parse(r)?.kind === 'setup';
 async function fetchRegister(api, n) {
   return api.request(requestMessage(REQ.register, n, chOf(api.ctx)), (r) => { const m = parse(r); return m?.kind === 'register' && m.n === n; }, (r) => parse(r).data);
@@ -474,15 +654,36 @@ function sendParam(p, v, d, ctx) {
   return paramMessage(p.lxp.p, v, p.lxp.form || 1, chOf(ctx));
 }
 export default {
-  coverage: 'Edits the LXP-15\'s active setup (all five algorithms: every PAGE 1-10 soft button with its name, long name and value texts; four patches; the name), its 128 registers, its settings (MIDI channel, display, memory protect, program change and global patch, setup numbers) and its program map, and shows the 128 ROM presets. Sends each change as you make it, reads the setup, the registers and the map, stores and loads registers. Not checked on hardware.',
+  coverage: 'Edits the LXP-15\'s active setup (all five algorithms: every PAGE 1-10 soft button with its name, long name and value texts; four patches; the name), its 128 registers, its settings (MIDI channel, display, memory protect, program change and global patch, setup numbers) and its program map, and shows the 128 ROM presets. Sends each change as you make it, reads the setup, the registers and the map, stores and loads registers, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
   sysex: { manufacturer: [0x06], model: 0x06 },
   minGap: 20,
+  gapAfter,
   describe,
   recognise: (raw) => isLxp(raw),
   isOwn: isLxp,
   isRequest,
   simulate,
   libraryItems,
+  // the complete dump: all registers (the unit sums the 8576 bytes for about a second before the data follows: about 4 s in
+  // all), the program map, the active setup with the settings
+  requests: [
+    { label: 'All registers', bytes: (ctx) => requestMessage(REQ.all, null, chOf(ctx)), timeout: 8000 },
+    { label: 'Program map', bytes: (ctx) => requestMessage(REQ.map, null, chOf(ctx)) },
+    { label: 'Active setup and settings', bytes: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)) },
+  ],
+  fullDump: [
+    { request: 'All registers', timeout: 8000, quiet: 2000, expect: 1, seconds: 5 },
+    { request: 'Program map', timeout: 3000, quiet: 1000, expect: 1, seconds: 1 },
+    { request: 'Active setup and settings', timeout: 3000, quiet: 1000, expect: 1, seconds: 1 },
+  ],
+  // the v2.00 receiver takes no setup dump (0n): it goes back as the parameter messages that set it
+  // and a register dump goes after Store into the same register (the receiver's register number bug: registerStoreMessages)
+  rewriteOnSend: (raw, ctx) => {
+    const m = parse(raw);
+    if (m?.kind === 'setup' && m.ok && m.count >= SETUP_SIZE) return setupMessages(m.data, chOf(ctx));
+    if (m?.kind === 'register' && m.ok) return [storeMessage(m.n, chOf(ctx)), Array.from(raw)];
+    return null;
+  },
   objects: [
     {
       key: 'effect', page: 'Setup', icon: '◆', label: 'Active setup', size: SIZE,
@@ -490,7 +691,8 @@ export default {
       request: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)),
       match: isSetup,
       decode: (raw) => parse(raw).data.slice(0, SIZE),
-      receive: (raw) => { const m = parse(raw); return m?.ok && (m.kind === 'setup' || m.kind === 'register') ? m.data.slice(0, SIZE) : null; },
+      // a setup or register dump, or a parameter message (the unit sends every panel change, and the Offset read-backs)
+      receive: (raw, data) => { const m = parse(raw); return withParam(m, data, SIZE) || (m?.ok && (m.kind === 'setup' || m.kind === 'register') ? m.data.slice(0, SIZE) : null); },
       params: effectParams,
       sendParam,
       name: nameOf,
@@ -511,30 +713,34 @@ export default {
           const n = Math.max(1, Math.min(128, Number(r.n) || 1)) - 1;
           api.send([...editMessages(api.data, chOf(api.ctx)), storeMessage(n, chOf(api.ctx))]);
         } },
-        { label: 'Rename', run: async (api) => {
+        { label: 'Rename', title: 'Rename the active setup (sent as the name characters, as Name Edit on PAGE 14 sends them)', run: async (api) => {
           const r = await api.form('Name', [{ key: 'name', label: 'Name (12 characters)', value: nameOf(api.data), maxlength: NAME_LEN }]);
           if (!r) return;
           const d = Uint8Array.from(api.data);
           setName(d, r.name);
           api.setData(d);
+          api.send(nameMessages(d, chOf(api.ctx)));
         } },
       ],
       slots: {
         label: 'Registers and presets', banks: [[0, 'Registers 1-128'], [1, 'Presets 1-128 (ROM)']],
         count: () => 128,
         slotLabel: (bank, i) => `${bank ? 'P' : 'R'}${i + 1}`,
-        note: (bank) => (bank ? 'ROM presets: Edit loads one from the editor\'s own copy; Play loads it on the unit (as Setup # = preset - 1).'
+        note: (bank) => (bank ? 'ROM presets: Edit loads one from the editor\'s own copy; Play loads it on the unit (as Preset on PAGE 0 does).'
           : 'Edit reads the register; Store writes it (Memory Protect Off); Play loads it.'),
         names: (bank) => (bank === 1 ? PRESET_NAMES : null),
         writable: (bank) => bank === 0,
         name: nameOf,
-        recall: (bank, i, ctx) => [bank ? paramMessage(P.setupNum, i, 1, chOf(ctx)) : loadMessage(i, chOf(ctx))],
+        // a ROM preset is loaded by Preset (76); Setup # (77) loads from the kind loaded last (78): a register after one
+        // (the unit loads only when the number changes, so another number goes first: within the 297 ms the load waits, only the
+        // last one loads)
+        recall: (bank, i, ctx) => (bank ? [paramMessage(P.preNum, i ^ 1, 1, chOf(ctx)), paramMessage(P.preNum, i, 1, chOf(ctx))] : [loadMessage(i, chOf(ctx))]),
         fetch: async (api, bank, i) => (bank === 1 ? romPreset(i) : fetchRegister(api, i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { PRESET_NAMES.forEach((s, i) => onName(i, s)); return; }
           for (let i = 0; i < 128; i++) onName(i, nameOf(await fetchRegister(api, i)));
         },
-        store: (_bank, i, ctx, data) => [registerMessage(i, data, chOf(ctx))],
+        store: (_bank, i, ctx, data) => registerStoreMessages(i, data, chOf(ctx)),
       },
     },
     {
@@ -543,12 +749,12 @@ export default {
       request: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)),
       match: isSetup,
       decode: (raw) => { const d = new Uint8Array(SETUP_SIZE); d.set(parse(raw).data.slice(0, SETUP_SIZE)); return d; },
-      receive: (raw) => { const m = parse(raw); return m?.ok && m.kind === 'setup' ? m.data.slice(0, SETUP_SIZE) : null; },
+      receive: (raw, data) => { const m = parse(raw); return withParam(m, data, SETUP_SIZE) || (m?.ok && m.kind === 'setup' ? m.data.slice(0, SETUP_SIZE) : null); },
       params: systemParams,
       sendParam,
       cols: 3,
       note: "The unit's own settings, sent with the active setup. Each change is sent at once. The MIDI channel changes the channel the unit listens on: set the editor's channel to match.",
-      toSyx: (data, ctx) => systemParams.filter((p) => p.lxp).map((p) => paramMessage(p.lxp.p, readParam(data, p), p.lxp.form, chOf(ctx))).flat(),
+      toSyx: (data, ctx) => setupMessages(data, chOf(ctx)).flat(),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.ok && m.kind === 'setup') return m.data.slice(0, SETUP_SIZE); } return null; },
     },
     {
@@ -573,6 +779,9 @@ export default {
     'Every change on the panel is sent at once as a parameter message (2n pp vv, or 5n pp lo hi for 14-bit values); the unit takes the same messages, without checking ranges.',
     'The active setup dump the unit sends (0n 7D, 125 parameters) cannot be sent back: the v2.00 receiver wants a count of 81h, a status byte. The editor sets the active setup with parameter messages.',
     'Register dumps (1n) and Store (6n 70) are refused while Memory Protect is On; the all-registers dump (4n) is stored even then.',
+    'A register dump after a 14-bit parameter message can land in another register (the v2.00 receiver keeps the last high byte): the editor sends Store into the same register first, which clears it.',
+    'Preset, Registr and Setup # load a setup about 0.3 s after the change, and only when the number changes; the editor waits 1 s after them.',
+    'While a patch has a Src and a Dest, the unit writes the patch output into its Offset; with the global patch on, MIDI controllers set parameters themselves.',
   ],
 };
 

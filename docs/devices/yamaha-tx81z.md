@@ -4,7 +4,8 @@ Definition: `js/devices/defs/yamaha-tx81z.js` over the 4-operator code `yamaha-d
 format, packing, the 8 algorithms, parameters, builder, translator), shared with the DX11
 (`yamaha-dx11.md`), DX21 (`yamaha-dx21.md`) and DX100/DX27 (`yamaha-dx100.md`). Graphics:
 `yamaha-dx-draw.js` (algorithm diagram and chooser; a 4-op EG graph). Tests:
-`tests/yamaha-dx4.test.js`, `tests/yamaha-tx81z.test.js`. **Not yet checked on a TX81Z.**
+`tests/yamaha-dx4.test.js`, `tests/yamaha-tx81z.test.js`. **Checked against its own v1.6 OS in an emulator ("Emulator
+check" below, 47 checks), not yet on a TX81Z.**
 
 ## Sources: firmware and documents
 
@@ -69,15 +70,31 @@ format, packing, the 8 algorithms, parameters, builder, translator), shared with
 
 ## Objects
 
-- **Voice** (116 bytes: VCED 93 + ACED 23): per operator AR D1R D2R RR D1L LS RS EBS AME KVS OUT
-  CRS DET and FIX, Fix Range, FIN, OSW (W1-W8), SHFT; voice ALG, Feedback, LFO, sensitivities,
+- **Voice** (117 bytes: VCED 0-92, the operator switches 93, ACED 94-116): per operator AR D1R D2R RR D1L LS RS EBS
+  AME KVS OUT CRS DET and FIX, Fix Range, FIN, OSW (W1-W8), SHFT; voice ALG, Feedback, LFO, sensitivities,
   Middle C, Poly/Mono, P Bend Range, portamento, sustain/portamento switches, controllers, name;
   Reverb Rate, FC Pitch/Amplitude. CRS and FIN are labelled and valued as the TX81Z shows them:
   "CRS(RATIO)" / "FIN(RATIO)" with the ratio including FIN, "CRS(FIX)" / "FIN(FIX)" with the frequency
   in Hz (CRS in brackets, four CRS values per step); Fix Range as 255Hz-32KHz. The DX11 shares this.
-  Read by request ("LM  8976AE" then format 3); parameter changes 12h / 13h.
+  Read by request ("LM  8976AE" then format 3); parameter changes 12h / 13h. Seen in the emulator of the v1.6 OS
+  and followed by the editor:
+  - **Operator switches** (OP1-OP4, parameter 93: bit 3 OP1 .. bit 0 OP4; receiver DA3F -> RAM 776E-7771, the
+    "E1111" of the EDIT screens): in no bulk; a voice bulk and every voice selected turn all four on, so a whole
+    voice is sent as "LM  8976AE", format 3, then parameter 93 when one is off.
+  - **Not kept** (read only, the editor holds what the TX81Z answers): chorus (byte 70, answered 0), the pitch EG
+    (87-92, answered 99 99 99 50 50 50) and the EG shift of OP1 (ACED byte 19): its parameter change 13h 13h is
+    ignored (D93E handles 00h-12h) and the voice check 8645 clears it in every voice received or stored (the 32-voice
+    bulk too); the SHFT page shows OP1 "of".
+  - **Sustain / portamento switches** (68, 69): kept from a voice bulk, but their parameter changes are ignored
+    (DAFC): a change sends the whole voice.
+  - **FIN 0-7 while CRS is 0-3** (the step with n = 0; the check 8668 brings it to 7 in a received voice, the data
+    entry stops at 7, a bare FIN change above 7 is refused): the editor offers 0-7 there, and a CRS change into 0-3
+    brings FIN to 7 and sends it after the CRS (the TX81Z itself keeps FIN on a CRS change).
+  - **Compare** action: parameter 93 (to reach voice EDIT) and EDIT/COMPARE (43h): the TX81Z plays and answers the
+    stored voice ("c" on its screen); pressed again, the edited one.
 - **32 internal voices** (format 4, VMEM): kept by the editor, read by request; Edit, Store (whole
-  bank), Play (program change).
+  bank, after Mem Protect off), Play: PLAY/PERFORM (a program change acts only in play) and the program change
+  the table gives (below).
 - **Performance** (PCED, "LM  8976PE", 110 bytes): eight instruments (MAX NOTES, voice I01-I32 or
   A-D presets over two bytes, RECEIVE CH 1-16/omni, LIMIT/L-H, INST DETUNE, NOTE SHIFT, volume, OUT
   ASSIGN, LFO SELECT, MICROTUNE) and MICTUN table, Assign, Effect, micro tune key, name. The
@@ -85,7 +102,23 @@ format, packing, the 8 algorithms, parameters, builder, translator), shared with
   performance is the firmware's SINGLE template; Init offers the five templates.
 - **24 performance memories** (PMEM, "LM  8976PM"): the performance page's slot list (PF01-PF24):
   Get 24 performances / Read names, Edit (unpacks a memory), Store (packs into the editor's copy and
-  sends all 32 records), Send memories. No Play: a memory is selected through the program change table.
+  sends all 32 records, after Mem Protect off), Send memories, Play through the program change table.
+- **Play through the program change table** (voices and memories): the TX81Z takes program changes only in play
+  (single or performance) and maps them through its table. The editor reads the table (once; it becomes the
+  Program changes page's data), presses PLAY/PERFORM (from UTILITY or EDIT back to play; between single and
+  performance play it toggles, and a program change works in both) and sends a PGM whose entry is the voice or
+  memory. When no PGM selects it, PGM 128 is pointed at it (`10 7F 7F hh ll`), PLAY, program change 127, PGM 128
+  set back, then PLAY (and PLAY again for a performance: the table change leaves the TX81Z in UTILITY, from where
+  PLAY returns to single play). Needs P.Change on (a warning when the System page shows it off).
+- **Mem Protect**: the TX81Z turns it on at every power-on (C56B) and then refuses every bulk ("Memory
+  Protected"); Store, Send bank and Send memories send Mem Protect off (`10 7B 08 00`) first.
+- **Performance rules**: MAX NOTES of an instrument at most 8; while the eight add up to more than 8 the TX81Z sets
+  the last instrument that has notes to 0 (for a change and for a whole PCED alike); the editor applies the same rule
+  and offers each instrument what the ones before it leave. The PCED sender E383 shifts each instrument's voice byte
+  1 left in RAM before adding the voice's bit 7, at every send (also the one the TX81Z makes when it enters
+  performance play), so after the first send a bank D voice answers 3, 7 ...: the editor keeps bit 0.
+- **Effects numbers**: the receiver DD1C (pages DD4A) takes number 4 for Direction (byte 5) and 5 for Select (byte 4);
+  the editor sends them so.
 - **System setup** ("LM  8976S0"): the UTILITY and MIDI control pages and the power-on message
   (Message action); changes as `10 7B pp vv`. Init: the firmware's values with Mem Protect off.
 - **Program change table** ("LM  8976S1"): PGM 1-128 -> I01-D32 or PF01-PF24; changes `10 7F`.
@@ -103,14 +136,75 @@ operators (carriers and modulators by role and level, the 4-op algorithm with th
 carriers; reported), and a 4-operator voice goes onto a DX7 as OP3-OP6 of the 6-op algorithm with the
 same connections. Other families build on algorithm 5 (two FM pairs).
 
+## Panel switches
+
+`F0 43 1n 13 pp vv F7` (receiver DF29; key codes from table DF87 into the key handler S8A08). Each receiver reaches
+its screen by pressing these keys itself (DDD7 UTILITY, DE08 voice EDIT, DE65 performance EDIT). Seen in the emulator:
+
+| pp | Key code | What it does (from play) |
+|---|---|---|
+| 40h | - | vv >= 40h: restarts the TX81Z (jmp 8000h); not offered |
+| 41h | 3 pressed / 4 released | STORE: while held "Mem Str I04>" (or "Memory Protected"); in EDIT "EG Copy OP1>OP" |
+| 42h | 5 | UTILITY (from performance play: the performance utility "P.UT") |
+| 43h | 6 | EDIT/COMPARE: voice EDIT (performance EDIT from performance play); in EDIT: compare |
+| 44h | 7 | PLAY/PERFORM: single <-> performance play; from UTILITY or EDIT back to the play mode it came from |
+| 45h / 46h | 8 / 9 | the parameter keys down / up; in play: the voice bank (I, D, C, B, A) |
+| 47h / 48h | 2 / 1 | -1/NO, +1/YES (in play: the voice or performance, wrapping) |
+| 49h / 4Ah | 0Ah / 0Bh pressed, 0Dh / 0Eh released | master volume down / up (RAM 776Dh + / - 2; repeats until released), or the cursor after 4Bh |
+| 4Bh | 0Ch | CURSOR: switches 49h / 4Ah to the cursor (RAM 7790h) |
+
+42h-48h and 4Bh act on vv >= 40h only. Offered: Compare (voice page) and the Play of voices and performance
+memories; the rest move the TX81Z's own screens, and the master volume is not in any dump (relative steps only).
+
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs tx81z` (plan in `tools/yamaha/check_dx4.mjs`: the shared 4-op part `dx4Family`
+and the TX81Z's own part; test `tests/yamaha-dx-emu.test.js`, skipped without the firmware) runs the v1.6 OS
+(`re/dx/fw/tx81z/lower.bin`, `upper.bin`) in `tools/yamaha/dx_emu.mjs`: an HD6303X (RAM 40h-FFh on chip; port 6 at 17h,
+DDR 16h); the two 32 KB halves at 8000h chosen by port 6 bit 3 (1 = upper, the MIDI code; both halves start alike at
+8000h, so the reset runs on into the upper half; every vector stub of the lower half sets the bit first); RAM
+6000h-7FFFh (stack 7FFFh; MIDI in ring 7E0Ch-7EE7h, written by the SCI interrupt E014 at 00BAh, read at 00B6h); the
+OPZ at 2000h / 2001h (never busy); the LCD (2 x 16) at 4000h / 4001h with its address counter read back (the screens
+save and restore the cursor) and the custom characters in CGRAM; the panel keys (port 2 bits 5-7, port 5, port 6
+bits 0-2, low when pressed: all up). The battery-backed RAM is first set as the TX81Z's own initialisation leaves it
+(lower half 9539: mode 0, operator switches on, master tune 40h; 9998: the 32 voices from the presets (table 876B),
+the 24 performance memories, effects, program change table and message; 96C4: the system setup with Exclusive on),
+run as subroutines in the lower half; then the OS powers on (about 25 M cycles). Every result is read through the
+TX81Z's own answers to the editor's requests and its RAM. RAM used: 6001 + 78 x n the voices, 6A67 the voice edit
+buffer (87 VCED bytes, then the ACED at 6ABE), 6DD7 the performance, 6E45 the memories (76 bytes), 7565-756F the
+system (756Ch Exclusive, 756Dh Mem Protect, 7566h Basic Rcv.Ch), 7571 the program change table (a byte per PGM),
+75F1 the effects, 7740 the message, 776D master volume, 776E-7771 the operator switches, 7772 the mode (0 UTILITY, 1
+EDIT, 2 PLAY SINGLE, 4 performance UTILITY, 5 PERFORMANCE EDIT, 6 performance play), 7779 the memory selected.
+
+47 checks, all equal:
+
+- boot; Mem Protect on after power-on (a 32-voice bulk refused);
+- the voice: INIT sent whole, every parameter as a live edit (twice), renamed, both range ends, read through the
+  answers to "LM  8976AE" and format 3 and the switches in RAM; all 16 operator switch combinations (RAM and the
+  EDIT screen), after a whole voice and a voice selected; the bytes it does not keep; FIN at CRS 0-3;
+- the 32 internal voices: Store into I05 (Mem Protect off first), Get, all 32 played by the editor from EDIT,
+  UTILITY, single and performance play in turn and read back equal to the editor's Edit of the slot; Compare;
+- the panel switch codes from play (mode, screen, RAM);
+- the performance: the SINGLE template whole, every parameter as a live edit (twice), the five Init templates, the
+  MAX NOTES rule, the byte 1 shift; the 24 memories: Get equal to RAM 6E45h, Store into PF12, Edit, Play of PF01 /
+  06 / 12 / 24 from four modes (the table set back), Play through a PGM already in the table (two messages), the
+  Branch Library's 24 items;
+- the system setup (every setting, the message, Init), the program change table, the effects and both micro tuning
+  tables: every value as a live edit (twice), Init whole, the answers and RAM equal;
+- Exclusive off: no answer, no change; Basic Rcv.Ch 2: SysEx on channel 1 ignored, on channel 2 answered.
+
+Found by the check and fixed in the editor (2026-11-30): the operator switches (now offered) after the voice bulk;
+chorus, the pitch EG and OP1's EG shift read only; the sustain / portamento switches sent with the whole voice; FIN
+0-7 at CRS 0-3; the MAX NOTES rule; the PCED byte 1 shift; Select / Direction numbers; Mem Protect off before every
+bulk store (the bulks were refused after a power-on). Added: Play of voices and performance memories through the
+program change table, Compare.
+
 ## Open
 
-- VCED parameter 93 (accepted by the receiver, not in the bulk: the operator on/off switches in
-  Yamaha's 4-op lists) is not offered; the panel switch messages (13h 40h-4Bh) are not offered.
 - The pan Direction's second glyph is a custom LCD character (taken as output II).
-- The DX11 keeps PMEM / system / tables / effects / micro tuning as data (its firmware has the same
-  headers but its layouts are not compared yet).
-- Not checked on a TX81Z.
+- The DX11 shares these objects (`buildTX81Z` options pmems, effects, templates, perfParams, sysParams, at, peg);
+  its differences are in `yamaha-dx11.md` (checked in the emulator of its OS).
+- Not checked on a TX81Z (checked in the emulator of its v1.6 OS).
 
 ## Firmware references from the editor's former page texts
 

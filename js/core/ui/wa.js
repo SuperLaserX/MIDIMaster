@@ -18,6 +18,9 @@ import '../../../vendor/webawesome/components/divider/divider.js';
 import '../../../vendor/webawesome/components/switch/switch.js';
 import '../../../vendor/webawesome/components/radio-group/radio-group.js';
 import '../../../vendor/webawesome/components/radio/radio.js';
+import '../../../vendor/webawesome/components/dropdown/dropdown.js';
+import '../../../vendor/webawesome/components/dropdown-item/dropdown-item.js';
+import '../../../vendor/webawesome/components/tag-input/tag-input.js';
 import { installTooltips } from './tooltips.js';
 
 const vendor = (p) => new URL(`../../../vendor/${p}`, import.meta.url).href.replace(/\/$/, '');

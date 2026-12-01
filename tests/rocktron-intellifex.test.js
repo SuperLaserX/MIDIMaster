@@ -187,7 +187,7 @@ test('Intellifex: registry, catalog and doc', () => {
   assert.ok(fs.readFileSync('z:/MIDIMaster/js/devices/registry.js', 'utf8').includes("'rocktron-intellifex'"));
   assert.ok(fs.readFileSync('z:/MIDIMaster/js/devices/catalog-data.js', 'utf8').includes('"id": "rocktron-intellifex"'));
   const doc = fs.readFileSync('z:/MIDIMaster/docs/devices/rocktron-intellifex.md', 'utf8');
-  assert.match(doc, /not checked on hardware/i);
+  assert.match(doc, /validated in an emulator of its OS, not on hardware/i);
   assert.equal(sys.params.filter((p) => p.key.startsWith('map')).length, 129);
   assert.ok(ifx.objects.every((o) => o.notLive));
   assert.equal(ifx.panelDump.expect, 82);

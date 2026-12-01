@@ -3,13 +3,18 @@
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, splitSysex, concatBytes, safeFileName } from '../../../core/ui/dom.js';
 import { sleep } from '../../../core/bits.js';
 import { SampleDump, sdsSampleNumber } from '../../../core/midi/sds.js';
-import { chooseSub } from '../../../core/ui/mainlib.js';
+import { chooseSub, translationView } from '../../../core/ui/mainlib.js';
+import { objectFromPatch } from '../../patches.js';
 import { TYPES, TYPE_BY_ID, T, typeName } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
 import { build, parse, MSG } from '../protocol.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
-import { programFromK2000, k2000Patch, k2000Sample, krzFromPatches } from '../disk/mainlib.js';
+import { programFromK2000, k2000Patch, k2000Sample, krzFromPatches, translatedK2000Patch } from '../disk/mainlib.js';
+import { K2000_PROGRAM } from '../model/translate.js';
 import { addMemorySource } from './diskimport.js';
+
+// Head Library kinds that are one sound (devices/patches.js SAME_KIND): these translate into K2000 programs.
+const SOUND_KINDS = ['patch', 'program', 'voice', 'single'];
 
 export function libraryView(root, app) {
   const st = { type: T.PROGRAM, bank: 127, ramOnly: false, items: [], selected: new Set(), filter: '' };
@@ -169,18 +174,43 @@ export function libraryView(root, app) {
     if (!lib.subs().length) { toast('The Head Library has no sub-libraries yet.', 'warn'); return; }
     const sub = await chooseSub(lib, 'Load from the Head Library', { allowNew: false, okLabel: 'Next' });
     if (!sub) return;
-    const rows = (await lib.getSub(sub)).patches.filter((r) => r.device === 'kurzweil-k2000');
-    if (!rows.length) { toast('That sub-library has no K2000 items.', 'warn'); return; }
+    const all = (await lib.getSub(sub)).patches;
+    const rows = all.filter((r) => r.device === 'kurzweil-k2000');
+    // other instruments' sounds become K2000 programs through the translator (model/translate.js)
+    const others = all.filter((r) => r.device !== 'kurzweil-k2000' && r.hasCommon && SOUND_KINDS.includes(r.kind));
+    if (!rows.length && !others.length) { toast('That sub-library has no K2000 items or sounds to translate.', 'warn'); return; }
     const boxes = rows.map((r) => h('input', { type: 'checkbox', checked: r.kind === 'program' }));
+    const oboxes = others.map(() => h('input', { type: 'checkbox' }));
     const ok = await dialog('Load from the Head Library', h('div.col',
       h('p.small.muted', 'The chosen items open on the Disk Import page, where you choose the IDs and send them (samples go by Sample Dump).'),
-      h('div.col.ml-samples', rows.map((r, i) => h('label.row', boxes[i], r.name, h('span.small.muted', `  ${r.kind}${r.samples ? `, ${r.samples} sample(s)` : ''}`))))), [
+      rows.length ? h('div.col.ml-samples', rows.map((r, i) => h('label.row', boxes[i], r.name, h('span.small.muted', `  ${r.kind}${r.samples ? `, ${r.samples} sample(s)` : ''}`)))) : null,
+      others.length ? h('b', { title: 'Each becomes a K2000 program on the ROM waves of the K2000. What could not be matched is listed after loading.' }, 'Sounds of other instruments (translated)') : null,
+      others.length ? h('div.col.ml-samples', others.map((r, i) => h('label.row', oboxes[i], r.name, h('span.small.muted', `  ${r.model}`)))) : null), [
       { label: 'Cancel', value: false }, { label: 'Open in Disk Import', value: true, primary: true }]);
     if (!ok) return;
     const chosen = rows.filter((_, i) => boxes[i].checked);
-    if (!chosen.length) return;
+    const translate = others.filter((_, i) => oboxes[i].checked);
+    if (!chosen.length && !translate.length) return;
     const patches = [];
     for (const r of chosen) { const p = await lib.getPatch(sub, r.id); if (p?.native?.objects) patches.push(p); }
+    const reports = [];
+    const taken = new Set(patches.flatMap((p) => p.native.objects.filter((o) => o.type === T.PROGRAM).map((o) => o.id)));
+    let nextId = 200;
+    for (const r of translate) {
+      const p = await lib.getPatch(sub, r.id);
+      let res = null;
+      try { res = p && objectFromPatch(app.host.entry, { deviceIds: [] }, K2000_PROGRAM, p); } catch (err) { app.error(err, `Translate ${r.name}`); }
+      if (!res) continue;
+      while (taken.has(nextId)) nextId++;
+      taken.add(nextId);
+      patches.push(translatedK2000Patch(app.host.entry, p, res.data, nextId));
+      if (res.report.approximated.length || res.report.dropped.length) reports.push([p.name, res.report]);
+    }
+    if (!patches.length) return;
+    if (reports.length) {
+      await dialog('Translated into K2000 programs', h('div.col',
+        reports.map(([n, rep]) => h('details', h('summary', n), translationView(rep, 'translate')))), [{ label: 'OK', value: true, primary: true }]);
+    }
     const name = `${lib.subs().find((x) => x.id === sub)?.name || 'Head Library'} (${patches.length})`;
     const krz = await krzFromPatches(patches, (id) => lib.getSample(sub, id), name);
     for (const w of krz.warnings) toast(w, 'warn', 6000);

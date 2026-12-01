@@ -118,6 +118,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
 export function freqText(fw, mode, coarse, fine) {
   coarse &= 31;
   fine = fine > 99 ? 0 : fine;
+  if (fw.freqText) return fw.freqText(mode, coarse, fine); // a model with its own display (the DX5)
   if (!mode) {
     const x = coarse === 0 ? 50 + (fine >> 1) : coarse * (100 + fine);
     return `${Math.floor(x / 100)}.${pad2(x % 100)}`;

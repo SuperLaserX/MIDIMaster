@@ -93,3 +93,24 @@ test('the unit\'s own PLUG-OUT patches (backup, slots 1-3) decode within every e
     for (const it of items) inRange(def.objects[0], it.data, `${engine} ${it.label} ${it.name}`);
   }
 });
+
+test('engine ranges the unit takes where the plugin script is wider (checked on the unit 2026-11-30)', async () => {
+  const { UNIT_RANGES } = await import('../js/devices/defs/roland-system8-engines.js');
+  // the unit's per-slot range table (docs: "PLUG-OUT engines checked on the unit"): a value without its own page range
+  // is kept within the OS catalog range; checked live on JUNO-60, JUPITER-4, JUPITER-8 and SYSTEM-100
+  const V = { 512: [0, 2], 528: [0, 1], 552: [0, 1], 584: [0, 1] };
+  assert.deepEqual(UNIT_RANGES, { 'JUPITER-8': V, 'SH-101': {}, 'JUNO-106': {}, 'JX-3P': {}, 'JUNO-60': V, 'JUPITER-4': V, PROMARS: {}, 'SH-2': {}, 'SYSTEM-100': { 520: [0, 1] } });
+  const s100 = (await load(ENGINE_IDS['SYSTEM-100'])).objects[0];
+  assert.equal(readParam(s100.init(), s100.params.find((p) => p.key === 'condition')), 1, 'the init patch holds what the unit keeps (128 -> 1)');
+  for (const [engine, offs] of Object.entries(UNIT_RANGES)) {
+    const o = (await load(ENGINE_IDS[engine])).objects[0];
+    for (const [off, [min, max]] of Object.entries(offs)) {
+      const p = o.params.find((q) => q.offset === MEM.S_PATCH.compact(Number(off)));
+      assert.ok(p, `${engine} @${off}`);
+      assert.deepEqual([p.min, p.max], [min, max], `${engine} ${p.key}`);
+      if (p.options) assert.deepEqual(p.options.map(([v]) => v), Array.from({ length: max - min + 1 }, (_, i) => min + i), `${engine} ${p.key} options`);
+    }
+  }
+  const j60 = (await load(ENGINE_IDS['JUNO-60'])).objects[0];
+  assert.deepEqual(j60.params.find((p) => p.key === 'hpf_type').options.map(([, t]) => t), ['JUNO-60', 'JUNO-106']);
+});

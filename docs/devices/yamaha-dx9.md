@@ -1,7 +1,8 @@
 # Yamaha DX9
 
 Definition: `js/devices/defs/yamaha-dx9.js`: the DX7 definition (`yamaha-dx7.md`) with the DX9's
-parameters marked. **Not yet checked on a DX9.**
+parameters marked, and its Function page. **Validated in an emulator of its OS, not on hardware** (no DX9
+was connected; section "Emulator check").
 
 ## From the firmware
 
@@ -37,11 +38,72 @@ DX7 messages.
   status 0n / 1n on the DX9's MIDI CH (15D7h); 2n (dump requests) is refused. Bulks (format 0 with
   count 011Bh, format 9 with 2000h) need SYS INFO AVAIL (15D8h), the 32 voices also MEM. PROTECT off
   (15DAh). Parameter changes: group 0 (voice, with SYS INFO AVAIL, F495), groups 1-2 ignored, group 3
-  handled by F59C / F5C7 (not named).
+  (byte 0Ch) as below.
 - Its screens (E7AD-E96B) use the DX7's words (ALGORITHM, FEEDBACK, A MOD SENS., P MOD SENS., F
   COARSE, F FINE, OSC DETUNE, OUTPUT, MIDDLE C, OSC KEY SYNC), so the DX7 labels stay.
 
+## Group 3: function settings and panel buttons (2026-11-30)
+
+`F0 43 1n 0C pp vv F7` (receiver C649): numbers 41h-4Dh are the function settings (F59C, with SYS INFO
+AVAIL), stored at 15CAh + pp - 41h; numbers 0-1Bh are the panel buttons (F5C7, value 7Fh; button 4 only
+with value 0). Named from the FUNCTION CONTROL screens of the DX9 itself (its LCD read in the emulated
+OS, each page stepped to its ends; maxima also in the page table E134: address, maximum):
+
+| Number | RAM | Screen (number button) | Range |
+|---|---|---|---|
+| 41h | 15CA | MASTER TUNE ADJ (1; set with the data entry slider, no number shown) | 0-127 |
+| 42h | 15CB | POLY MODE / MONO MODE (2) | 0-1 |
+| 43h | 15CC | P BEND RANGE= (3) | 0-12 |
+| 44h | 15CD | FULL TIME PORTA / FINGERED PORTA (4; FINGERED only in MONO MODE) | 0-1 |
+| 45h | 15CE | PORTA TIME  = (5) | 0-99 |
+| 46h-49h | 15CF-15D2 | WHEEL RANGE = (11), WHEEL PITCH, WHEEL AMP, WHEEL EG B. (12-14) :OFF / : ON | 0-99, 0-1 |
+| 4Ah-4Dh | 15D3-15D6 | BREATH RANGE= (15), BREATH PITCH, BREATH AMP, BREATH EG B. (16-18) | 0-99, 0-1 |
+
+Not in group 3: MIDI CH / SYS INFO AVAIL / UNAVAIL / MIDI TRANSMIT ? (button 6, pressed again), tape
+(7-10), EDIT RECALL ? / VOICE INIT ? / BATTERY VOLT= (19), MEM. PROTECT (20).
+
+Panel buttons (number = button): 0 the data entry slider (its position applied to the shown parameter,
+E39A), 1 YES / +1, 2 NO / -1, 3 STORE (MEMORY PROTECT shown while protected), 4 (value 0) leaves STORE
+for MEMORY SELECT, 5 FUNCTION, 6 EDIT, 7 MEMORY SELECT, 8-27 the number buttons 1-20.
+
+The editor's **Function** page sends 41h-4Dh as group 3 (`functionGroup: 3` in the shared builder). The
+DX9 cannot report them: it sends a setting when its page is selected (E0D2-E10C: F040, the page's value
+as a group 3 change), and its +1 / -1 and slider as control changes 60h / 61h / 6. The editor takes the
+first.
+
+## Program changes, F7, MIDDLE C
+
+- A program change selects a voice only in MEMORY SELECT mode (C4E2; as the number buttons, 20 and up =
+  20). The editor's Play sends the MEMORY SELECT button (group 3 number 7) first.
+- The DX9 sends no F7: its voice and 32-voice dumps end with the checksum (F231, F299), its parameter
+  changes with the value (F040). Every 64 timer interrupts (about 80 ms) with nothing else to send it
+  sends a bare F0 43 (D89B / C427). The editor completes such a message when one arrives; a computer's MIDI
+  input may drop an unterminated SysEx before the editor sees it (not checked on hardware).
+- MIDDLE C is C2-C4 on the DX9 (12-36; its receiver F727 takes value - 12). Its clamp at F72C-F730 loads
+  the wrong register: a whole voice (or a bank voice) with MIDDLE C at C4 or higher arrives with LFO WAVE
+  TRIANGLE and P MOD SENS. 3. The editor offers C2-C4 and sends LFO WAVE and P MOD SENS. again after a voice
+  at C4; in a 32-voice bulk the DX9 changes them (factory ROM1 A voice 14 shows it).
+- Received voices: the DX9 keeps a received voice in 1500h, unpacks it into its edit layout 1583h (DCC8)
+  and selects it as voice 20 (ED63); live edits (group 0) go to 1583h through table F500.
+
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs dx9` (test: `tests/yamaha-dx-emu.test.js`, skipped without the
+firmware) runs the DX9 OS in `tools/yamaha/dx_emu.mjs`: RAM 0800h-17FFh, the MIDI rings (in 0AAAh-0DC9h,
+pointers 00DD / 00DF), the LCD at 0028h / 0029h, the A/D converter (channel at 0024h, done on port 1 bit
+4, value at 0022h: pitch bend, wheel, breath, data entry slider, battery), the EGS at 1800h as latches.
+SYS INFO AVAIL on and MEM. PROTECT off are set as on its panel. 13 checks, all equal:
+
+- a whole voice (format 0) and every DX9 parameter as a live edit (70 changes, twice) and at both range
+  ends: the DX9's own dump of its edit (packed by DC68, sent by F188) equal in the DX9 parameters, and
+  the dump ends without F7;
+- the 32 voices stored (format 9); Play (MEMORY SELECT + program change) of voices 1-20: the voice the
+  DX9 sends (F172) equal, but the MIDDLE C fault above (shown); MIDI TRANSMIT from its panel: the bulk,
+  completed by the editor, equal;
+- every function setting (group 3) in its RAM place; a page selected on the DX9 reports its value and the
+  editor takes it; another channel ignored.
+
 ## Open
 
-- Group 3 parameter changes (F59C / F5C7) not named.
-- Not checked on a DX9.
+- Not checked on a DX9 (validated in the emulated OS).
+- Whether a computer's MIDI input passes the DX9's unterminated SysEx on.

@@ -8,8 +8,12 @@
 //                                               characters "0"-"9" "A"-"F" a byte, high first); the
 //                                               count is the data only (232), the checksum also covers
 //                                               the header (bulk sender A9DD, receiver 9FA4/A2E6)
-//   F0 43 0n 7E 01 28 "LM  8952PM" <168> cs F7  one performance memory: the 84-byte packed form as
-//                                               ASCII hex; the TX802 sends 64 of them, 1-64 in order
+//   F0 43 0n 7E [01 28 "LM  8952PM" <168> cs] x 64 F7
+//                                               the 64 performance memories in ONE message: 64 blocks, each
+//                                               its count, header, the 84-byte packed form as ASCII hex and
+//                                               its checksum, then one F7 (sender AA0B); the receiver (J9FB8,
+//                                               JA22F) stores block n into memory n (from 1, counted from the
+//                                               F0), so a message with fewer blocks writes the first ones
 //   F0 43 0n 7E 02 11 "LM  8952S " <263> cs F7  system setup (count with the header, plain bytes)
 //   F0 43 1n 1A pp vv F7                        performance parameter pp (= byte number); voice and
 //   F0 43 1n 1A pp hi lo F7                     micro tuning (pp 10h-17h, 58h-5Fh) carry two bytes:
@@ -62,10 +66,109 @@ export function parseTx802(raw) {
   if (body.length !== (header === PE ? PCED_SIZE : PMEM_SIZE)) return null;
   return { channel: raw[2] & 15, header, body };
 }
+/**
+ * The 64 performance memories as the TX802 sends them (AA0B): one SysEx of 64 blocks (count 01 28, "LM  8952PM",
+ * the 84 packed bytes as ASCII hex, checksum of header and data), one F7 at the end. mems: 64 packed memories.
+ */
+export function tx802PmBulk(ch, mems) {
+  const out = [0xf0, YAMAHA, ch & 15, 0x7e];
+  for (const m of mems) {
+    const data = [...PM].map((c) => c.charCodeAt(0));
+    for (const b of m) data.push(HEX.charCodeAt((b >> 4) & 15), HEX.charCodeAt(b & 15));
+    out.push(0x01, 0x28, ...data, checksum(data));
+  }
+  out.push(0xf7);
+  return out;
+}
+/** {channel, mems: [84-byte packed memories]} of a "LM  8952PM" message (one or more blocks), or null. */
+export function parseTx802Pm(raw) {
+  if (!raw || raw.length < 20 || raw[0] !== 0xf0 || raw[1] !== YAMAHA || (raw[2] & 0xf0) || raw[3] !== 0x7e || raw[raw.length - 1] !== 0xf7) return null;
+  const BLOCK = 2 + 10 + 2 * PMEM_SIZE + 1;
+  const n = (raw.length - 5) / BLOCK;
+  if (!Number.isInteger(n) || n < 1 || n > 64) return null;
+  const mems = [];
+  for (let k = 0; k < n; k++) {
+    const at = 4 + k * BLOCK;
+    if (raw[at] !== 0x01 || raw[at + 1] !== 0x28) return null;
+    const data = Array.from(raw.slice(at + 2, at + BLOCK - 1));
+    if (String.fromCharCode(...data.slice(0, 10)) !== PM || checksum(data) !== raw[at + BLOCK - 1]) return null;
+    const body = new Uint8Array(PMEM_SIZE);
+    for (let i = 0; i < PMEM_SIZE; i++) {
+      const hi = HEX.indexOf(String.fromCharCode(data[10 + 2 * i]));
+      const lo = HEX.indexOf(String.fromCharCode(data[11 + 2 * i]));
+      if (hi < 0 || lo < 0) return null;
+      body[i] = (hi << 4) | lo;
+    }
+    mems.push(body);
+  }
+  return { channel: raw[2] & 15, mems };
+}
 const isPe = (raw) => parseTx802(raw)?.header === PE;
-const isPm = (raw) => parseTx802(raw)?.header === PM;
+const isPm = (raw) => !!parseTx802Pm(raw);
 const isSys = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.header === SYS); };
-const isTx802 = (raw) => !!parseTx802(raw) || isSys(raw);
+const isTx802 = (raw) => !!parseTx802(raw) || isPm(raw) || isSys(raw);
+
+/**
+ * A panel switch over MIDI: F0 43 1n 1B 41h + code vv F7 (receiver A78F; 40h restarts the TX802). Each message is
+ * one press (the value is not read), so a press is one message. Codes (seen in the emulator of the v1.5 OS): 0-9 the
+ * digits, 0Ah INT, 0Bh CRT, 0Ch ENTER, 0Dh -1 / NO / off, 0Eh +1 / YES / on, 10h PLAY (performance play), 11h VOICE
+ * SELECT, 12h SYSTEM SETUP, 13h UTILITY, 14h PERFORMANCE EDIT, 15h VOICE EDIT (I), 16h VOICE EDIT (II), 17h STORE,
+ * 18h-1Fh the eight keys under the menu line.
+ */
+export const panelKey = (ch, code) => [0xf0, YAMAHA, 0x10 | (ch & 15), 0x1b, 0x41 + code, 0x7f, 0xf7];
+export const KEY = { ENTER: 0x0c, NO: 0x0d, YES: 0x0e, INT: 0x0a, CRT: 0x0b, PLAY: 0x10, SYSTEM: 0x12, STORE: 0x17, MENU8: 0x1f };
+const digits = (n) => [Math.floor(n / 10) % 10, n % 10];
+/** Select performance memory n (0-63) of the internal (bank 0) or cartridge (1) memories: PLAY, INT / CRT, two digits, ENTER. */
+export const selectPerfKeys = (ch, bank, n) => [KEY.PLAY, bank ? KEY.CRT : KEY.INT, ...digits(n + 1), KEY.ENTER].map((k) => panelKey(ch, k));
+/** Store the performance edit buffer into internal memory n (0-63): PLAY, STORE, INT, two digits, ENTER, YES ("Are you sure?"), YES. */
+export const storePerfKeys = (ch, n) => [KEY.PLAY, KEY.STORE, KEY.INT, ...digits(n + 1), KEY.ENTER, KEY.YES, KEY.YES].map((k) => panelKey(ch, k));
+/** Internal memory protect off: SYSTEM SETUP, the menu's eighth key (SYSTEM8 "Internal memory protect"), off, PLAY. */
+export const protectOffKeys = (ch) => [KEY.SYSTEM, KEY.MENU8, KEY.NO, KEY.PLAY].map((k) => panelKey(ch, k));
+
+// ------------------------------------------------------------------ preset micro tunings
+// The TX802 makes a preset table in the TG's micro tuning (RAM 3000h + TG x 100h) from its data ROM (page 11h, file
+// 2000h-23FFh; CA72-CB7B): 23 steps for each table (2000h + table x 46) and, for each of the 12 keys, the value of
+// key C-2 (2200h + table x 24); only Pure/major .. Pythagorean (1-4) use the key (CAA3). Key 0 takes the first value,
+// each next key adds the next step of the twelve starting at step 11 - key, the twelve over again (CB3D); a value
+// from F000h up is stored 1000h (an octave) higher. It keeps four times the 1/1024-octave value and sends the value
+// / 4 (CA16). Checked for every table and key against the v1.5 OS in an emulator.
+const MT_STEPS = [
+  [0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154],
+  [0x1c8, 0x17c, 0xf0, 0x180, 0xf0, 0x1c8, 0xf0, 0x17c, 0x1c8, 0xf0, 0x180, 0xf0, 0x1c8, 0x17c, 0xf0, 0x180, 0xf0, 0x1c8, 0xf0, 0x17c, 0x1c8, 0xf0, 0x180],
+  [0x17c, 0x1c8, 0xf0, 0x180, 0xf0, 0x1c8, 0xf0, 0x17c, 0x1c8, 0xf0, 0x180, 0xf0, 0x17c, 0x1c8, 0xf0, 0x180, 0xf0, 0x1c8, 0xf0, 0x17c, 0x1c8, 0xf0, 0x180],
+  [0x190, 0x190, 0x104, 0x190, 0x100, 0x190, 0x104, 0x190, 0x190, 0x104, 0x190, 0x104, 0x190, 0x190, 0x104, 0x190, 0x100, 0x190, 0x104, 0x190, 0x190, 0x104, 0x190],
+  [0x138, 0x134, 0x184, 0x134, 0x184, 0x134, 0x184, 0x134, 0x134, 0x184, 0x134, 0x180, 0x138, 0x134, 0x184, 0x134, 0x184, 0x134, 0x184, 0x134, 0x134, 0x184, 0x134],
+  [0x160, 0x15c, 0x148, 0x170, 0x134, 0x170, 0x148, 0x148, 0x170, 0x148, 0x170, 0x130, 0x160, 0x15c, 0x148, 0x170, 0x134, 0x170, 0x148, 0x148, 0x170, 0x148, 0x170],
+  [0x160, 0x158, 0x13c, 0x17c, 0x13c, 0x168, 0x148, 0x14c, 0x16c, 0x13c, 0x17c, 0x134, 0x160, 0x158, 0x13c, 0x17c, 0x13c, 0x168, 0x148, 0x14c, 0x16c, 0x13c, 0x17c],
+  [0x15c, 0x15c, 0x140, 0x178, 0x130, 0x16c, 0x150, 0x14c, 0x16c, 0x130, 0x178, 0x144, 0x15c, 0x15c, 0x140, 0x178, 0x130, 0x16c, 0x150, 0x14c, 0x16c, 0x130, 0x178],
+  [0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154, 0x154, 0x158, 0x154],
+  [0xac, 0xa8, 0xac, 0xac, 0xa8, 0xac, 0xac, 0xa8, 0xac, 0xac, 0xa8, 0xac, 0xac, 0xa8, 0xac, 0xac, 0xa8, 0xac, 0xac, 0xa8, 0xac, 0xac, 0xa8],
+  [0x54, 0x54, 0x58, 0x54, 0x54, 0x58, 0x54, 0x54, 0x58, 0x54, 0x54, 0x58, 0x54, 0x54, 0x58, 0x54, 0x54, 0x58, 0x54, 0x54, 0x58, 0x54, 0x54],
+];
+const MT_FIRST = [
+  Array(12).fill(0xfea8),
+  [0xfee0, 0xfee0, 0xfee0, 0xfee0, 0xfe54, 0xfee0, 0xfe0c, 0xfe98, 0xfee0, 0xfee0, 0xfee0, 0xfe0c],
+  [0xfee0, 0xfee0, 0xfee0, 0xfee0, 0xfe54, 0xfee0, 0xfe08, 0xfee0, 0xfee0, 0xfee0, 0xfe94, 0xfe0c],
+  [0xfecc, 0xfecc, 0xfecc, 0xfecc, 0xfe40, 0xfecc, 0xfe40, 0xfed0, 0xfed0, 0xfed0, 0xfed0, 0xfe40],
+  [0xfe94, 0xfe94, 0xfe94, 0xfe94, 0xfee4, 0xfe94, 0xfee4, 0xfe94, 0xfe94, 0xfe94, 0xfe94, 0xfee0],
+  Array(12).fill(0xfed0), Array(12).fill(0xfecc), Array(12).fill(0xfebc), Array(12).fill(0xff54),
+  Array(12).fill(0x2ea8), Array(12).fill(0x3ea8),
+];
+/** Preset micro tuning n (0-10) at key 0-11 (C .. B; tables 1-4 only) as the TX802 makes it: 128 keys, hi / lo. */
+export function tx802MtPreset(n, key = 0) {
+  const k = n >= 1 && n <= 4 ? key % 12 : 0;
+  const d = new Uint8Array(D2.MT_SIZE);
+  let v = MT_FIRST[n][k];
+  for (let i = 0; i < 128; i++) {
+    const s = v >= 0xf000 ? (v + 0x1000) & 0xffff : v;
+    d[2 * i] = (s >> 9) & 0x7f; d[2 * i + 1] = (s >> 2) & 0x7f;
+    v = (v + MT_STEPS[n][11 - k + (i % 12)]) & 0xffff;
+  }
+  return d;
+}
+const MT_NAMES = ['Equal tmpr', 'Pure/major', 'Pure/minor', 'Mean tone', 'Pythagorean', 'Werckmeistr', 'Kirnberger', 'Vallotti&Y', '1/4 shift', '1/4 tone', '1/8 tone']; // data ROM 1F00h
+/** The Preset action's tables, names and keys (major key names: data ROM 1090h). */
+export const TX802_MT = { make: tx802MtPreset, names: MT_NAMES, keys: ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] };
 
 /** Parameter change: pp = byte number; voice and micro tuning send two data bytes. */
 export function perfParam(ch, pp, v) {
@@ -127,6 +230,15 @@ export function normaliseLinks(d) {
     if (d[t] === t) head = t;
     else d[t] = head;
   }
+  return normaliseAlt(d);
+}
+/**
+ * Its rule for alternate assign (8B39, run with every channel map, CCCA): TG1 never; TG n only when it and TG n-1 both
+ * start a group on the same receive channel (the two groups then take the notes in turn); otherwise it is cleared.
+ */
+export const altAllowed = (d, t) => t > 0 && d[t - 1] === t - 1 && d[t] === t && d[8 + t - 1] === d[8 + t];
+export function normaliseAlt(d) {
+  for (let t = 0; t < 8; t++) if (!altAllowed(d, t)) d[80 + t] = 0;
   return d;
 }
 const headOf = (d, t) => { let h = t; while (h > 0 && d[h] !== h) h--; return h; };
@@ -161,7 +273,7 @@ function pcedParams() {
       dynamic: (d) => ({ options: t === 0 ? [[0, 'starts a group (TG1)']] : [[t, `starts a group (TG${t + 1})`], [headOf(d, t - 1), `joins TG${headOf(d, t - 1) + 1}`]] }),
       help: 'A TG that starts a group plays its own voice with its own settings; each TG after it that joins its group adds two notes to it (the voice, channel and settings are the first TG\'s). The play screen shows the voice of each group\'s first TG only.',
     });
-    P(1, 'Receive channel', { options: Array.from({ length: 17 }, (_, c) => [c, c < 16 ? String(c + 1) : 'omni']), help: 'PERF.EDIT1: the MIDI channel the group plays on (omni: all).' });
+    P(1, 'Receive channel', { options: Array.from({ length: 17 }, (_, c) => [c, c < 16 ? String(c + 1) : 'omni']), relayout: true, set: (d, v) => { d[8 + t] = v; normaliseAlt(d); }, help: 'PERF.EDIT1: the MIDI channel the group plays on (omni: all).' });
     P(2, 'Voice', { options: voiceOpts, help: 'I01-I64 internal, C01-C64 cartridge, A01-A64 and B01-B64 the preset banks in ROM.' });
     P(3, 'Detune', { format: (v) => `${v > 7 ? '+' : ''}${v - 7}`, help: 'PERF.EDIT7 Performance detune: -7 to +7.' });
     P(4, 'Volume', { help: 'The vol page: output volume 0-99.' });
@@ -170,7 +282,11 @@ function pcedParams() {
     P(7, 'Note limit high', { options: noteOpts, dynamic: (d) => ({ readOnly: !!d[80 + t] }), help: 'PERF.EDIT4 (shows "alt", and takes no change, while the TG plays in alternate assign).' });
     P(8, 'Note shift', { format: (v) => `${v > 24 ? '+' : ''}${v - 24}`, help: 'PERF.EDIT5 Midi note shift: -24 to +24 semitones.' });
     P(9, 'EG forced damp', { options: opts(['off', 'on']), help: 'PERF.EDIT1 EG forced damp.' });
-    P(10, 'Alternate assign', { options: opts(['off', 'on']), relayout: true, help: 'PERF.EDIT1 "Altr asgn" (marked on the receive channel and play screens): notes alternate between the groups on the same channel; their note limits do not apply.' });
+    P(10, 'Alternate assign', {
+      options: opts(['off', 'on']), relayout: true,
+      dynamic: (d) => (altAllowed(d, t) ? {} : { readOnly: true }),
+      help: t ? `PERF.EDIT1 "Altr asgn" (marked on the receive channel and play screens): TG${t} and TG${t + 1} take the notes in turn; their note limits do not apply. Only when both start a group on the same channel (the TX802 turns it off otherwise).` : 'TG1 has no alternate assign (it pairs a TG with the one before it).',
+    });
     P(11, 'Micro tuning', { options: MICRO_OPTS, help: 'PERF.EDIT6: the preset tables (pure, mean tone and Pythagorean with their key), the two internal tables or one of the cartridge\'s.' });
   }
   for (let i = 0; i < 20; i++) ps.push({ key: `name${i}`, label: `Name ${i + 1}`, offset: 96 + i, min: 32, max: 127, hidden: true });
@@ -273,7 +389,7 @@ function systemObject(ch) {
     request: (ctx) => dumpRequestHeader(ch(ctx), SYS),
     match: isSysData,
     decode: (raw) => Uint8Array.from(parseBulk(raw).body),
-    note: 'The SYSTEM SETUP MENU pages (midi, ctrl, pfrm, syex, bank, mtun). The receive block and the master tuning are sent on their own; any other change sends the whole setup (internal memory protect must be off).',
+    note: 'The SYSTEM SETUP MENU pages (midi, ctrl, pfrm, syex, bank, mtun). The receive block and the master tuning are sent on their own; any other change sends the whole setup. The TX802 turns its internal memory protect on at every power-on: use Memory protect off before sending the setup, voices, performances or internal micro tunings.',
     sendParam: (p, _v, d, ctx) => {
       if (p.offset === 2) return [0xf0, YAMAHA, 0x10 | ch(ctx), 0x19, 0x4d, d[2], 0xf7];
       if (p.offset === 11) return [0xf0, YAMAHA, 0x10 | ch(ctx), 0x04, 0x40, d[11], 0xf7];
@@ -285,6 +401,9 @@ function systemObject(ch) {
     receive: (raw, d) => (isSysData(raw) ? Uint8Array.from(parseBulk(raw).body) : null),
     actions: [
       { label: 'Init', title: 'The TX802\'s initial setup, with the control number and program change tables of UTIL6 (not sent until you press Send)', run: (api) => api.setData(initSystem()) },
+      // SYSTEM8 "Internal memory protect" (565Ch, set at every power-on by 8B68): no parameter change reaches it, the
+      // panel switches do (SYSTEM SETUP, the menu's eighth key, off, PLAY); checked in the emulator of the v1.5 OS.
+      { label: 'Memory protect off', title: 'Turn the TX802\'s internal memory protect off (it turns it on at every power-on); the TX802 goes back to performance play', run: (api) => { for (const m of protectOffKeys(ch(api.ctx))) api.send(m); } },
     ],
   };
 }
@@ -341,13 +460,18 @@ function tx802Banks(ch) {
     simIn: (unit) => (unit.sys802?.[2] ? 1 : 0),
     recall: (ctx, b, i) => {
       const tgs = tgsOnChannel(perfOf(ctx), ch(ctx));
-      return tgs.length ? tgs.map((t) => perfParam(ch(ctx), 0x10 + t, tx802VoiceByte(b, i))) : [0xc0 | ch(ctx), b < 2 ? 32 * b + i : i];
+      return (tgs.length ? tgs : [0]).map((t) => perfParam(ch(ctx), 0x10 + t, tx802VoiceByte(b, i)));
     },
-    playNote: (b, ctx) => {
-      const tgs = tgsOnChannel(perfOf(ctx), ch(ctx));
-      return tgs.length ? `Play sets the voice of ${tgs.map((t) => `TG${t + 1}`).join(', ')} (the groups on the editor's channel) through the performance.`
-        : `Play sends a program change (${b < 2 ? `${32 * b + 1}-${32 * b + 32}` : '1-64'}): each TG on the channel takes that voice number in the bank its voice is in${b < 2 ? '' : ` (Get the performance to set ${TX_BANKS[b][1].split(' ')[0].toLowerCase()} voices exactly)`}.`;
+    // Play reads the performance first (the TGs on the editor's channel) and sets their voice through it: a program
+    // change would select a performance on the Perform select channel (J99E6) and keeps each TG's bank.
+    play: async (api, b, i) => {
+      const c = ch(api.ctx);
+      const perf = Uint8Array.from(parseTx802(await api.request(dumpRequestHeader(c, PE), isPe, (r) => r)).body);
+      if (api.g?.setObjectData) api.g.setObjectData('performance', perf);
+      const tgs = tgsOnChannel(perf, c);
+      for (const t of tgs.length ? tgs : [0]) api.send(perfParam(c, 0x10 + t, tx802VoiceByte(b, i)));
     },
+    playNote: () => 'Play reads the performance and sets the voice of each group on the editor\'s channel (TG1 when none is on it).',
     notes: Object.fromEntries([2, 3, 4].map((b) => [b, `Edit and Read names set the voice of TG1 (with the performance read: the first group on the editor's channel) and read it back, so that TG's voice in the performance edit buffer is replaced.${b === 2 ? ' With no cartridge in, the TX802 keeps the voice it had.' : ' The two preset banks are in the data ROM.'} No bulk carries them: Store is not offered.`])),
   };
 }
@@ -362,6 +486,56 @@ async function tx802SelectFetch(api, _program, { ch: c, full, isAced, bank, slot
   return full(parseBulk(vc).data, parseBulk(ac).data);
 }
 
+// ------------------------------------------------------------------ performance memories in the slot list
+// 64 internal memories (RAM 4066h, 84 packed bytes each) and the cartridge's 64. No message selects or writes one
+// memory: the panel switches do (selectPerfKeys / storePerfKeys, checked in the emulator of the v1.5 OS), so they
+// work whatever the Perform select channel is. Internal memory protect does not stop a store from the panel (STORE
+// shows "Memory protected!", but YES, YES store: BCA0 and C822 check only the cartridge's protect). The 64 memories are read in one message ("LM  8952PM"), kept by the
+// editor under PMEM_KEY (64 x 84 packed bytes) for the names and Edit without the TX802.
+export const PMEM_KEY = 'performance-memories';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function perfSlots(ch) {
+  const copy = (ctx) => (ctx?.loaded?.has?.(PMEM_KEY) ? ctx.data?.[PMEM_KEY] : null);
+  const memOf = (all, i) => unpackPerf(all.subarray(i * PMEM_SIZE, (i + 1) * PMEM_SIZE));
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const readAll = async (api) => {
+    const pm = parseTx802Pm(await api.request(dumpRequestHeader(ch(api.ctx), PM), (r) => parseTx802Pm(r)?.mems.length === 64, (r) => r));
+    const all = new Uint8Array(64 * PMEM_SIZE);
+    pm.mems.forEach((m, i) => all.set(m, i * PMEM_SIZE));
+    if (api.g?.setObjectData) api.g.setObjectData(PMEM_KEY, all);
+    else if (api.ctx?.data) { api.ctx.data[PMEM_KEY] = all; api.ctx.loaded?.add?.(PMEM_KEY); }
+    return all;
+  };
+  return {
+    label: 'Performances', banks: [[0, 'INTERNAL INT01-INT64'], [1, 'CARTRIDGE CRT01-CRT64']], count: 64,
+    slotLabel: (b, i) => `${b ? 'CRT' : 'INT'}${pad2(i + 1)}`,
+    names: (b, ctx) => { const all = b ? null : copy(ctx); return all ? Array.from({ length: 64 }, (_, i) => perfName(memOf(all, i))) : null; },
+    scannable: (b) => b === 0,
+    scanNote: () => null,
+    scanBank: async (api, _b, onName) => { const all = await readAll(api); for (let i = 0; i < 64; i++) onName(i, perfName(memOf(all, i))); },
+    name: perfName,
+    recall: (b, i, ctx) => selectPerfKeys(ch(ctx), b, i),
+    fetch: async (api, b, i) => {
+      if (api.g?.connected) {
+        for (const m of selectPerfKeys(ch(api.ctx), b, i)) api.send(m);
+        await sleep(300);
+        return Uint8Array.from(parseTx802(await api.request(dumpRequestHeader(ch(api.ctx), PE), isPe, (r) => r)).body);
+      }
+      const all = b ? null : copy(api.ctx);
+      if (!all) throw new Error('Connect the TX802 (Edit selects the performance on it and reads it), or read the 64 performances first.');
+      return memOf(all, i);
+    },
+    writable: (b) => b === 0,
+    store: (_b, i, ctx, d) => {
+      copy(ctx)?.set(packPerf(d), i * PMEM_SIZE);
+      return [tx802Bulk(ch(ctx), PE, d), ...storePerfKeys(ch(ctx), i)];
+    },
+    note: (b, ctx) => (b
+      ? 'Play and Edit select a cartridge performance on the TX802 (with no cartridge in, it keeps the performance it had); Store is not offered.'
+      : `Play selects the performance on the TX802 (PLAY, INT, its number, ENTER). Edit selects it and reads it${copy(ctx) ? '; without the TX802 it comes from the 64 performances read last' : ''}. Store sends the editor's performance and stores it there (STORE, number, YES, YES).`),
+  };
+}
+
 // ------------------------------------------------------------------ definition
 const def = buildDX7II({
   id: 'yamaha-tx802',
@@ -369,6 +543,12 @@ const def = buildDX7II({
   noPerformance: true,
   noSystemRequest: true,
   acedLow: true, // keeps ACED bytes 0-38 only, numbered as bytes
+  // An operator in fractional scaling mode takes no change of its level and keyboard level scaling, as on the DX7II;
+  // the pitch bend range is taken with a step (no lock). A voice from memory keeps the DX7 Ams of its VMEM (the
+  // DX7II makes it from the AMEM). Both seen in the emulator of the v1.5 OS.
+  editLocks: true,
+  pbLock: false,
+  amemFix: (d) => d,
   // AMEM: the DX7II's format 6 (32 x 35 bytes): the TX802 sends each voice's 26 bytes of RAM 39E6 / 3D26
   // and nine zeros (A974), keeps bytes 1-26 of each 35 when receiving (9F40, A195), answers its request
   // (AC0B) and sends it before the voices (A961), as the DX7II does.
@@ -385,10 +565,12 @@ const def = buildDX7II({
   libraryItem: (m, k, msgs) => {
     const t = parseTx802(m);
     if (t?.header === PE) return [{ key: `p${k}`, label: `Performance "${perfName(t.body)}"`, name: perfName(t.body), object: 'performance', data: Uint8Array.from(t.body), msgs: [m] }];
-    if (t?.header === PM) {
-      const n = (msgs || []).slice(0, k).filter(isPm).length;
-      const d = unpackPerf(t.body);
-      return [{ key: `pm${k}`, label: `${String(n + 1).padStart(2, '0')} ${perfName(d)}`, name: perfName(d), object: 'performance', data: d, msgs: [Uint8Array.from(tx802Bulk(t.channel, PE, d))] }];
+    const pm = parseTx802Pm(m);
+    if (pm) {
+      return pm.mems.map((p, i) => {
+        const d = unpackPerf(p);
+        return { key: `pm${k}-${i}`, label: `INT${String(i + 1).padStart(2, '0')} ${perfName(d)}`, name: perfName(d), object: 'performance', data: d, msgs: [Uint8Array.from(tx802Bulk(pm.channel, PE, d))] };
+      });
     }
     if (isSysData(m)) return [{ key: `s${k}`, label: 'System setup', name: '', object: 'system', data: Uint8Array.from(parseBulk(m).body), msgs: [m] }];
     if (isSys(m)) return [{ key: `s${k}`, label: 'System setup (kept as it is)', name: '', msgs: [m] }];
@@ -398,7 +580,7 @@ const def = buildDX7II({
   simulateRequest: (unit, d, hdr) => {
     if (hdr === PE) return [tx802Bulk(d[2] & 15, PE, unit.perf802 ||= initPerf())];
     if (hdr === SYS) return [bulkHeader(d[2] & 15, SYS, unit.sys802 ||= initSystem())];
-    if (hdr === PM) return Array.from({ length: 64 }, () => tx802Bulk(d[2] & 15, PM, packPerf(unit.perf802 ||= initPerf())));
+    if (hdr === PM) return [tx802PmBulk(d[2] & 15, unit.pmem802 ||= Array.from({ length: 64 }, () => packPerf(initPerf())))];
     if (/^LM {2}(MCRY|FKSY)/.test(hdr)) return D2.simulateRequest(unit, d, hdr) || [];
     return [];
   },
@@ -429,6 +611,7 @@ const def = buildDX7II({
       key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: PCED_SIZE,
       init: initPerf, params: pcedParams(), cols: 3,
       sections: Array.from({ length: 8 }, (_, t) => ({ key: `tg${t}`, label: `TG${t + 1}` })),
+      slots: perfSlots(ch),
       request: (ctx) => dumpRequestHeader(ch(ctx), PE),
       match: isPe,
       decode: (raw) => Uint8Array.from(parseTx802(raw).body),
@@ -442,7 +625,7 @@ const def = buildDX7II({
         const m = msgs.find(isPe);
         if (m) return Uint8Array.from(parseTx802(m).body);
         const pm = msgs.find(isPm);
-        return pm ? unpackPerf(parseTx802(pm).body) : null;
+        return pm ? unpackPerf(parseTx802Pm(pm).mems[0]) : null;
       },
       receive: (raw, d, ctx) => {
         if (isPe(raw)) return Uint8Array.from(parseTx802(raw).body);
@@ -481,10 +664,10 @@ const def = buildDX7II({
       fromCommon: (c) => perfFromCommon(c),
     });
     def2.objects.push(systemObject(ch));
-    def2.objects.push(tgObject(D2.microTuningObject({ name: 'TX802' }, ch), ch, 'micro tuning of the TG being edited'));
+    def2.objects.push(tgObject(D2.microTuningObject({ name: 'TX802', mtPresets: TX802_MT, userTable: 'internal table' }, ch), ch, 'micro tuning of the TG being edited'));
     def2.objects.push(tgObject(D2.fractionalObject({ name: 'TX802' }, ch), ch, 'fractional scaling of the voice of the TG being edited'));
   },
-  coverage: 'Edits the TX802\'s voices, its eight-TG performance and its voice banks. The DX7II voice editor (the TX802 uses the same voices) with its 64 internal voices, the cartridge and the preset banks in the slot list, the Branch Library, and the TX802\'s own eight-TG performance (TG link, receive channel, voice, detune, volume, output, note limits, note shift, EG forced damp, alternate assign, micro tuning, name) with its MIDI channels page, all with the TX802\'s own screen names; the 64 performance memories are read by the Branch Library. The system setup is kept as data. Not yet checked on a TX802.',
+  coverage: 'Edits the TX802\'s voices, its eight-TG performance and its voice banks. The DX7II voice editor (the TX802 uses the same voices) with its 64 internal voices, the cartridge and the preset banks in the slot list, the Branch Library, and the TX802\'s own eight-TG performance (TG link, receive channel, voice, detune, volume, output, note limits, note shift, EG forced damp, alternate assign, micro tuning, name) with its MIDI channels page, all with the TX802\'s own screen names; the 64 performance memories in the slot list (Play, Edit and Store through the panel switches, names from the 64 read at once) and the Branch Library, the system setup (with Memory protect off), micro tuning per TG with the TX802\'s own preset tables, and fractional scaling. Checked against the TX802\'s own software running in an emulator, not yet on a real TX802.',
 });
 
 /**
@@ -513,15 +696,24 @@ const tg = { n: 0 }; // the TG the micro tuning / fractional scaling pages addre
  * unchanged value); without it they address whichever TG the TX802 is editing.
  */
 function tgObject(o, ch, what) {
+  const perfIn = (ctx) => (ctx?.data?.performance && ctx.loaded?.has?.('performance') ? ctx.data.performance : null);
+  // a TG that joins a group uses the group's first TG: a change for it edits that one (S8EE1 after A6F4)
   const select = (ctx) => {
-    const p = ctx?.data?.performance;
-    return p && ctx.loaded?.has?.('performance') ? perfParam(ch(ctx), 8 + tg.n, p[8 + tg.n]) : null;
+    const p = perfIn(ctx);
+    if (!p) return null;
+    const t = headOf(p, tg.n);
+    return perfParam(ch(ctx), 8 + t, p[8 + t]);
   };
   const withSelect = (ctx, m) => { const s = select(ctx); if (!s) return m; return [s, ...(Array.isArray(m[0]) ? m : [m])]; };
+  const groupLabel = (p, t) => { let e = t; while (e < 7 && p[e + 1] === t) e++; return e > t ? `TG${t + 1}-${e + 1}` : `TG${t + 1}`; };
   return {
     ...o,
-    target: { label: 'TG', title: 'The tone generator whose data these pages read and change', options: () => Array.from({ length: 8 }, (_, t) => [t, `TG${t + 1}`]), value: () => tg.n, set: (v) => { tg.n = Number(v) & 7; } },
-    note: `${o.note} The TX802 keeps one per TG: this is the ${what}. With the performance read from the TX802, the editor first selects the TG chosen above; otherwise the TG being edited on the TX802 is used.`,
+    target: {
+      label: 'TG', title: 'The tone generator (group) whose data these pages read and change',
+      options: (ctx) => { const p = perfIn(ctx); return p ? Array.from({ length: 8 }, (_, t) => t).filter((t) => p[t] === t).map((t) => [t, groupLabel(p, t)]) : Array.from({ length: 8 }, (_, t) => [t, `TG${t + 1}`]); },
+      value: () => tg.n, set: (v) => { tg.n = Number(v) & 7; },
+    },
+    note: `${o.note} The TX802 keeps one per TG: this is the ${what}. With the performance read from the TX802, the editor first selects the group chosen above (a TG that joins a group uses the group's first TG); otherwise the TG being edited on the TX802 is used.`,
     fetch: async (api) => {
       const s = select(api.ctx);
       if (s) api.send(s);
@@ -537,8 +729,8 @@ function tgObject(o, ch, what) {
 function applyPerfParam(d, pp, v) {
   if (pp < 8) { d[pp] = d[pp] === pp ? 0 : pp; return normaliseLinks(d); }
   d[pp] = v;
-  return d;
+  return normaliseAlt(d);
 }
 
-export const _test = { initSystem, pcedParams, initPerf, parseTx802, tx802Bulk, packPerf, unpackPerf, normaliseLinks, perfParam, parsePerfParam, applyPerfParam, perfToCommon, perfFromCommon, PE, PM };
+export const _test = { initSystem, pcedParams, initPerf, parseTx802, tx802Bulk, packPerf, unpackPerf, normaliseLinks, perfParam, parsePerfParam, applyPerfParam, perfToCommon, perfFromCommon, PE, PM, PMEM_KEY };
 export default def;

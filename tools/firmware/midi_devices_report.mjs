@@ -8,6 +8,17 @@
 //                 own firmware: such a device gets `kitInCollection` and stays in the wanted list
 //   --add FILE    merge a compact maker list (format below) into the JSON, then --match and rebuild
 //
+// Left out of the lists: devices without MIDI (`removedNoMidi`: names), devices that are only controllers
+// (`removedControllers`), audio and MIDI interfaces, patchbays and sync boxes (`removedInterfaces`), and mixers,
+// sequencers, multitrack recorders and music computers (`removedMixers`, `removedSequencers`, `removedRecorders`,
+// `removedComputers`: sources the app would interface with, not destination devices); all but the first hold the full
+// records, each with `why` (the user, 2026-12-01). --add does not bring a removed device back (take it out of its array
+// first); --match warns when the checklist still lists one (tools/firmware_checklist.mjs leaves them out through its
+// CONTROLLERS and INTERFACES tables).
+//
+// Also writes js/devices/researched.js: the ids, makers and models of every researched device (the front page counts
+// them as planned).
+//
 // Compact list format (one maker block per `@maker` line; `#` starts a comment line):
 //   @maker Roland | sysex 41 | src https://... https://...
 //   model | years | cat | midi | fw | versions | variants | where/what to look for | =Checklist name; =Other (=- for no match)
@@ -20,13 +31,14 @@
 //   Write a literal pipe in a name as "\|". A device already in the JSON (same maker + model) is replaced.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const JSON_PATH = path.join(ROOT, 'tools/firmware/midi_devices.json');
 const CHECKLIST = path.join(ROOT, 'intdocs/FIRMWARE_CHECKLIST.md');
 const LIST_MD = path.join(ROOT, 'intdocs/MIDI_DEVICE_LIST.md');
 const WANTED_MD = path.join(ROOT, 'intdocs/FIRMWARE_WANTED.md');
+const RESEARCHED_JS = path.join(ROOT, 'js/devices/researched.js');
 
 export const CATS = {
   syn: 'Synthesizers and sound modules', wks: 'Workstations', smp: 'Samplers',
@@ -63,13 +75,27 @@ function load() {
   }
   return JSON.parse(fs.readFileSync(JSON_PATH, 'utf8'));
 }
+/** Devices kept apart, as full records with `why` (the user, 2026-12-01): array -> what they are, the checklist's table. */
+export const REMOVED = {
+  removedControllers: { what: 'only a controller', table: 'CONTROLLERS' },
+  removedInterfaces: { what: 'an audio or MIDI interface, patchbay or sync box', table: 'INTERFACES' },
+  removedMixers: { what: 'a mixer', table: 'SOURCES.mix' },
+  removedSequencers: { what: 'a sequencer', table: 'SOURCES.seq' },
+  removedRecorders: { what: 'a multitrack recorder', table: 'SOURCES.rec' },
+  removedComputers: { what: 'a music computer', table: 'SOURCES.cpu' },
+};
+const removedOf = (db) => Object.keys(REMOVED).flatMap((k) => (db[k] || []).map((r) => ({ r, k })));
+
 function save(db) {
-  db.devices.sort((a, b) => a.maker.localeCompare(b.maker) || a.model.localeCompare(b.model, 'en', { numeric: true }));
+  const order = (a, b) => a.maker.localeCompare(b.maker) || a.model.localeCompare(b.model, 'en', { numeric: true });
+  db.devices.sort(order);
+  for (const k of Object.keys(REMOVED)) if (db[k]) db[k].sort(order);
   db.updated = new Date().toISOString().slice(0, 10);
-  const lines = db.devices.map((d) => '    ' + JSON.stringify(d));
-  const head = { ...db }; delete head.devices;
-  let out = JSON.stringify(head, null, 2).replace(/\n}$/, ',\n  "devices": [\n' + lines.join(',\n') + '\n  ]\n}\n');
-  fs.writeFileSync(JSON_PATH, out);
+  // the device arrays one record per line, after the pretty-printed head
+  const arrays = [...Object.keys(REMOVED), 'devices'].filter((k) => db[k]);
+  const head = { ...db }; for (const k of arrays) delete head[k];
+  const tail = arrays.map((k) => `  "${k}": [\n` + db[k].map((d) => '    ' + JSON.stringify(d)).join(',\n') + '\n  ]').join(',\n');
+  fs.writeFileSync(JSON_PATH, JSON.stringify(head, null, 2).replace(/\n}$/, ',\n' + tail + '\n}\n'));
 }
 
 function midiOf(code) {
@@ -108,6 +134,12 @@ function parseCompact(text, db) {
       firmware: { storage: codes.map((ch) => FW[ch]), officialDownload: fw.includes('!'), ...(where ? { where } : {}) },
       versions, ...(match.length ? { match } : {}), inCollection: false, sources: db.makers[maker].sources,
     };
+    const gone = removedOf(db).find(({ r }) => r.id === rec.id);
+    if (gone) { console.log(`skipped ${rec.id}: in ${gone.k} (${REMOVED[gone.k].what})`); continue; }
+    if (cat === 'int') { // MIDI interfaces, patchbays and sync boxes are kept apart
+      delete rec.inCollection; (db.removedInterfaces ||= []).push({ ...rec, why: 'MIDI interface, patchbay or sync box (added with --add)' });
+      console.log(`${rec.id}: a MIDI interface, kept apart in removedInterfaces`); continue;
+    }
     const i = db.devices.findIndex((d) => d.id === rec.id);
     if (i >= 0 && db.devices[i].midiUpgrades) rec.midiUpgrades = db.devices[i].midiUpgrades; // kept: the compact format has no field for them
     if (i >= 0) db.devices[i] = rec; else db.devices.push(rec);
@@ -167,12 +199,20 @@ function match(db) {
   const isKit = (r, file) => !r.firmware.storage.every((s) => s === 'retrofit kit')
     && kits.some((k) => norm(k.maker) !== norm(r.maker) && (file === k.dir || file.startsWith(k.dir + '/')));
   const used = new Set();
-  for (const r of db.devices) {
+  const hitsOf = (r, removed = false) => {
     const hits = new Set();
-    for (const n of (r.match || []).filter((x) => x !== '-')) { const d = byName.get(n); if (d) hits.add(d); else console.warn(`! ${r.id}: no checklist device "${n}"`); }
+    for (const n of (r.match || []).filter((x) => x !== '-')) { const d = byName.get(n); if (d) hits.add(d); else if (!removed) console.warn(`! ${r.id}: no checklist device "${n}"`); }
     if (!(r.match || []).length) {
-      for (const k of [r.model, ...r.variants]) for (const d of index.get(norm(r.maker + ' ' + k)) || []) hits.add(d);
+      for (const k of [r.model, ...(r.variants || [])]) for (const d of index.get(norm(r.maker + ' ' + k)) || []) hits.add(d);
     }
+    return hits;
+  };
+  // a removed device the checklist still lists: tools/firmware_checklist.mjs should leave it out (CONTROLLERS, INTERFACES)
+  for (const { r, k } of removedOf(db)) {
+    for (const d of hitsOf(r, true)) { used.add(d.name); console.warn(`! ${r.id}: ${REMOVED[k].what} (${k}), but the checklist lists "${d.name}"; add it to ${REMOVED[k].table} in tools/firmware_checklist.mjs`); }
+  }
+  for (const r of db.devices) {
+    const hits = hitsOf(r);
     const found = [...hits].map((d) => { used.add(d.name); return { checklistDevice: d.name, files: d.files.map((f) => (isKit(r, f.file) ? { ...f, kit: true } : f)) }; });
     const factory = found.some((c) => c.files.some((f) => !f.kit));
     r.inCollection = factory ? found : false;
@@ -257,6 +297,9 @@ function build(db) {
     `- **${devs.filter((d) => d.firmware.officialDownload).length}** devices have official OS/firmware downloads from their maker (${miss.filter((d) => d.firmware.officialDownload).length} of them missing).`,
     `- **${devs.filter((d) => d.kitInCollection).length}** devices have only retrofit-kit firmware in the collection (folders marked \`"factory": false\` in \`tools/firmware/download/also.json\`); they count as missing until their factory firmware is found.`,
     `- **${devs.filter((d) => (d.midiUpgrades || []).length).length}** devices get MIDI (or earlier versions get it) from third-party upgrades (retrofit kits, named on each line as "MIDI: ... (retrofit)"); devices with no MIDI and no known kit are left out (\`removedNoMidi\` in the JSON: ${(db.removedNoMidi || []).length}).`,
+    `- Devices that are only controllers (keyboard, pad and foot controllers, control surfaces, remotes, MIDI guitars and guitar- or trigger-to-MIDI converters; no sound of their own) are left out too: \`removedControllers\` in the JSON (${(db.removedControllers || []).length}, each with why).`,
+    `- So are audio and MIDI interfaces, patchbays, loop switchers, MIDI processors, sync boxes and MIDI-to-CV converters (no sound of their own): \`removedInterfaces\` in the JSON (${(db.removedInterfaces || []).length}, each with why).`,
+    `- So are the sources the app would interface with, not destination devices (the user, 2026-12-01): mixers (\`removedMixers\`, ${(db.removedMixers || []).length}), sequencers and MIDI data filers without sounds of their own (\`removedSequencers\`, ${(db.removedSequencers || []).length}; the ones with a sound engine are listed under grooveboxes or workstations), multitrack recorders (\`removedRecorders\`, ${(db.removedRecorders || []).length}) and music computers (\`removedComputers\`, ${(db.removedComputers || []).length}; the sound cards stay), each with why.`,
     `- Collection devices not matched to any device here: ${(db.checklistNotListed || []).length}${(db.checklistNotListed || []).length ? ' (listed at the end)' : ''}.`, '');
   const pending = Object.entries(db.makers).filter(([, m]) => m.status && m.status !== 'done').map(([k, m]) => `${k} (${m.status})`);
   if (pending.length) L.push(`- Makers only partly researched: ${pending.join(', ')}.`, '');
@@ -323,6 +366,51 @@ function build(db) {
   console.log(`${devs.length} devices, ${makers.length} makers, ${have.length} in collection, ${miss.length} missing; checklist devices not matched: ${(db.checklistNotListed || []).length}`);
 }
 
+/**
+ * js/devices/researched.js: every researched device, for the front page's "planned" count (js/shell/home.js
+ * deviceCounts). Each row: [id, maker, model, firmware in the collection (1/0), app catalog ids it stands for]. The
+ * catalog ids are found by name as tools/readme_devices.mjs does (maker + model or variant against the catalog's maker
+ * + model, its model without parentheses and each of several names, "DX100/DX27") and through the checklist names the
+ * device matched. LEFT_OUT: catalog ids of the devices kept apart (removedNoMidi, removedControllers, removedInterfaces),
+ * never planned.
+ */
+async function writeResearched(db) {
+  const { DEVICES } = await import(pathToFileURL(path.join(ROOT, 'js/devices/registry.js')).href);
+  const keys = new Map();
+  const add = (k, id) => { const n = norm(k); if (!n) return; if (!keys.has(n)) keys.set(n, new Set()); keys.get(n).add(id); };
+  for (const d of DEVICES) {
+    const base = String(d.model).replace(/\s*\(.*?\)\s*/g, ' ').trim();
+    for (const m of [d.model, base, ...base.split('/')]) add(`${d.maker} ${m}`, d.id);
+  }
+  const catalogOf = (r) => {
+    const ids = new Set();
+    for (const m of [r.model, ...(r.variants || [])]) for (const id of keys.get(norm(`${r.maker} ${m}`)) || []) ids.add(id);
+    for (const c of [...(r.inCollection || []), ...(r.kitInCollection || [])]) for (const id of keys.get(norm(c.checklistDevice)) || []) ids.add(id);
+    return [...ids].sort();
+  };
+  const rows = db.devices.map((r) => JSON.stringify([r.id, r.maker, r.model, r.inCollection ? 1 : 0, catalogOf(r)]));
+  const covered = new Set(db.devices.flatMap(catalogOf));
+  const noMidi = (db.removedNoMidi || []).flatMap((n) => [...(keys.get(norm(n)) || [])]);
+  const leftOut = [...new Set([...removedOf(db).flatMap(({ r }) => catalogOf(r)), ...noMidi])].filter((id) => !covered.has(id)).sort();
+  const out = [
+    `// Generated ${db.updated} by \`node tools/firmware/midi_devices_report.mjs\` from tools/firmware/midi_devices.json. Do not edit.`,
+    '// Every MIDI device researched for MIDIMaster (intdocs/MIDI_DEVICE_LIST.md), for the front page counts (js/shell/home.js).',
+    '',
+    `export const RESEARCHED_DATE = '${db.updated}';`,
+    '',
+    '/** [id, maker, model, firmware in the collection (1) or still wanted (0), app catalog ids it stands for] */',
+    'export const RESEARCHED = [',
+    ...rows.map((r) => `  ${r},`),
+    '];',
+    '',
+    '/** App catalog ids of devices kept out of the list (no MIDI, only controllers, MIDI interfaces and sync boxes): never planned. */',
+    `export const LEFT_OUT = ${JSON.stringify(leftOut)};`,
+    '',
+  ];
+  fs.writeFileSync(RESEARCHED_JS, out.join('\n'));
+  console.log(`js/devices/researched.js: ${rows.length} devices, ${covered.size} catalog ids covered, ${leftOut.length} left out`);
+}
+
 const args = process.argv.slice(2);
 const db = load();
 let doMatch = args.includes('--match');
@@ -332,3 +420,4 @@ for (let i = 0; i < args.length; i++) {
 if (doMatch) match(db);
 save(db);
 build(db);
+await writeResearched(db);

@@ -104,7 +104,9 @@ test('DX7II system setup: 85 bytes from the MIDI pages, parameter changes 19h 40
   assert.deepEqual(sys.sendParam(P('Transmit channel'), 16, d, ctx), [[0xf0, 0x43, 0x12, 0x19, 0x40, 15, 0xf7], [0xf0, 0x43, 0x12, 0x19, 0x41, 0, 0xf7]]);
   writeParam(d, P('Receive block'), 1);
   assert.deepEqual(sys.sendParam(P('Receive block'), 1, d, ctx), [0xf0, 0x43, 0x12, 0x19, 0x4d, 1, 0xf7]);
-  assert.deepEqual(sys.sendParam(P('Master tuning'), 64, d, ctx), [0xf0, 0x43, 0x12, 0x04, 0x40, 64, 0xf7]);
+  // master tuning goes whole: the DX7II's receiver of 04h 40h stores RAM 549Fh instead of the value (L A8ED)
+  assert.equal(parseBulk(sys.sendParam(P('Master tuning'), 64, d, ctx)).header, 'LM  8973S ');
+  assert.equal(P('Byte 19 (not used)').readOnly, true);
   writeParam(d, P('Memory 5'), 99);
   const whole = sys.sendParam(P('Memory 5'), 99, d, ctx);
   assert.equal(parseBulk(whole).header, 'LM  8973S ');
@@ -173,8 +175,9 @@ test('DX7II fractional scaling: 6 x 41 bytes, two characters a byte, parameter c
   assert.equal(d[0], 148);
   writeParam(d, P('op2_f3'), 200);
   assert.equal(d[4 * 41 + 4], 55, 'stored as 255 minus the level');
-  assert.deepEqual(fk.sendParam(P('op2_f3'), 200, d, { channel: 0 }), [0xf0, 0x43, 0x10, 0x18, 0x7f, 4, 4, 0, 55, 0xf7]);
-  assert.deepEqual(fk.sendParam(P('op6_fofs'), 20, d, { channel: 0 }), [0xf0, 0x43, 0x10, 0x18, 0x7f, 0, 0, 1, 20, 0xf7]);
+  // each change after the operator select (voice parameter 156): the DX7II stores into the selected operator (L B092)
+  assert.deepEqual(fk.sendParam(P('op2_f3'), 200, d, { channel: 0 }), [[0xf0, 0x43, 0x10, 0x01, 0x1c, 4, 0xf7], [0xf0, 0x43, 0x10, 0x18, 0x7f, 4, 4, 0, 55, 0xf7]]);
+  assert.deepEqual(fk.sendParam(P('op6_fofs'), 20, d, { channel: 0 }), [[0xf0, 0x43, 0x10, 0x01, 0x1c, 0, 0xf7], [0xf0, 0x43, 0x10, 0x18, 0x7f, 0, 0, 1, 20, 0xf7]]);
   const syx = u8(fk.toSyx(d, { channel: 0 }));
   assert.equal(parseBulk(syx).count, 502);
   assert.deepEqual(Array.from(parseBulk(syx).body.subarray(0, 2)), [0x30 + 9, 0x30 + 4], 'byte 148 as 39h 34h');
@@ -238,6 +241,7 @@ test('TX802 micro tuning and fractional scaling per TG; its AMEM (A974 / A195)',
   assert.deepEqual(mt.target.options().map(([, l]) => l), ['TG1', 'TG2', 'TG3', 'TG4', 'TG5', 'TG6', 'TG7', 'TG8']);
   const perf = objOf(tx802, 'performance');
   const p = perf.init();
+  p.set([0, 1, 2, 3, 4, 5, 6, 7], 0); // every TG starts its own group
   p[8 + 3] = 5; // TG4 receives on channel 6
   const d = mt.init();
   const key = mt.params[60];
@@ -250,6 +254,11 @@ test('TX802 micro tuning and fractional scaling per TG; its AMEM (A974 / A195)',
   assert.deepEqual(out[0], [0xf0, 0x43, 0x10, 0x1a, 0x0b, 5, 0xf7]);
   assert.deepEqual(out[1].slice(3, 6), [0x18, 0x7e, 60]);
   assert.equal(fk.sendAll.build(fk.init(), ctx).length, 2);
+  // a TG that joins a group uses the group's first TG (S8EE1): the choice lists the groups, TG4 in TG3's group selects TG3
+  const joined = Uint8Array.from(p); joined[3] = 2;
+  const ctxJ = { channel: 0, data: { performance: joined }, loaded: new Set(['performance']) };
+  assert.deepEqual(mt.target.options(ctxJ).map(([, l]) => l), ['TG1', 'TG2', 'TG3-4', 'TG5', 'TG6', 'TG7', 'TG8']);
+  assert.deepEqual(mt.sendParam(key, 0, d, ctxJ)[0], [0xf0, 0x43, 0x10, 0x1a, 0x0a, 0, 0xf7]);
   // the simulator answers and keeps both; dumps become their objects in the Branch Library
   const sim = tx802.simulate();
   const sent = [];
@@ -316,8 +325,9 @@ test('DX7II 64 voices: banks I01-I32, I33-I64 through system bytes 12/13, cartri
   assert.equal(v.slots.names(0, ctx), null, 'bank 1-32 not read yet');
   // Edit I40: program change 39, then the edit buffer (ACED, VCED)
   sent.length = 0;
+  // (back to voice play first: the performance read for its voice mode, INIT PERF's dual, then DUAL pressed and released)
   const d = await v.slots.fetch(api, 1, 7);
-  assert.deepEqual(sent[0], [0xc0, 39]);
+  assert.deepEqual(sent.slice(1), [[0xf0, 0x43, 0x10, 0x1b, 0x25, 0x7f, 0xf7], [0xf0, 0x43, 0x10, 0x1b, 0x25, 0, 0xf7], [0xc0, 39], [0xf0, 0x43, 0x20, 0x05, 0xf7], [0xf0, 0x43, 0x20, 0x00, 0xf7]]);
   assert.equal(d[156 + 16], 5);
   // Store into I35: receive block to 33-64 (19h 4Dh 1), AMEM, VMEM, receive block back
   assert.equal(v.slots.writable(1, ctx), true);
@@ -339,7 +349,7 @@ test('DX7II 64 voices: banks I01-I32, I33-I64 through system bytes 12/13, cartri
   // the cartridge: Play and Edit by program change 65-128, names by selecting each
   sent.length = 0;
   await v.slots.fetch(api, 2, 0);
-  assert.deepEqual(sent[0], [0xc0, 64]);
+  assert.deepEqual(sent.find((m) => m[0] === 0xc0), [0xc0, 64]);
   assert.match(v.slots.note(2, ctx), /program change 65-128/);
   assert.equal(v.slots.scannable(2, ctx), true);
 });
@@ -400,9 +410,10 @@ test('TX802 64 voices: blocks I01-I32 / I33-I64 through the Voice data receive b
   assert.deepEqual([s.slotLabel(0, 0), s.slotLabel(1, 31), s.slotLabel(2, 0), s.slotLabel(3, 63), s.slotLabel(4, 1)], ['I01', 'I64', 'C01', 'A64', 'B02']);
   // the performance's voice byte: bits 7-6 = I, C, A, B (FECF)
   assert.deepEqual([tx802VoiceByte(1, 0), tx802VoiceByte(2, 0), tx802VoiceByte(3, 5), tx802VoiceByte(4, 63)], [32, 0x40, 0x85, 0xff]);
-  // without the performance: a program change (the TG keeps its bank, 9A42)
-  assert.deepEqual(s.recall(1, 4, { channel: 3 }), [0xc3, 36]);
-  assert.deepEqual(s.recall(3, 4, { channel: 3 }), [0xc3, 4]);
+  // without the performance: TG1's voice through the performance (a program change would select a performance on
+  // the Perform select channel, J99E6, and keeps each TG's bank, 9A42)
+  assert.deepEqual(s.recall(1, 4, { channel: 3 }), [[0xf0, 0x43, 0x13, 0x1a, 0x10, 0, 36, 0xf7]]);
+  assert.deepEqual(s.recall(3, 4, { channel: 3 }), [[0xf0, 0x43, 0x13, 0x1a, 0x10, 1, 4, 0xf7]]);
   // with it: the voice of each group on the channel through the performance (1Ah 10h + TG, two bytes)
   const perf = T.initPerf();
   perf.set([0, 1, 1, 3, 3, 3, 6, 7], 0); // groups TG1, TG2(+3), TG4(+5,6), TG7, TG8
@@ -413,7 +424,7 @@ test('TX802 64 voices: blocks I01-I32 / I33-I64 through the Voice data receive b
   const loaded = new Set(['performance']);
   const ctx = { channel: 2, data, loaded };
   assert.deepEqual(s.recall(3, 5, ctx), [1, 3, 7].map((t) => [0xf0, 0x43, 0x12, 0x1a, 0x10 + t, 1, 0x05, 0xf7]));
-  assert.match(s.note(3, ctx), /TG2, TG4, TG8/);
+  assert.match(s.note(3, ctx), /each group on the editor's channel/);
   // Read names of I33-I64: system setup first, receive block to 33-64 (19h 4Dh 1), AMEM and VMEM, back to 1-32
   const sim = tx802.simulate();
   const other = v.init();

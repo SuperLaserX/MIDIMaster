@@ -22,9 +22,12 @@ import rxl from '../js/devices/defs/access-virus-rack-xl.js';
 import va from '../js/devices/defs/access-virus-a.js';
 import * as A28 from '../js/devices/defs/access-virus-a-os.js';
 import * as RXL from '../js/devices/defs/access-virus-rack-xl-os.js';
+import * as RACK from '../js/devices/defs/access-virus-rack-os.js';
 import * as TI from '../js/devices/defs/access-virus-ti2.js';
 import { importSysex } from '../js/core/mainlib/importers.js';
 import { fullDumpSteps, optionalGroups } from '../js/devices/generic/fulldump.js';
+/** Value lists that are not a whole range: the panel switches (0, 1, 127) and settings the Virus takes in steps. */
+const sparse = (p) => !!p.steps || ['s28', 's69', 's81'].includes(p.key);
 
 const ctx = { deviceId: 0x10 };
 const apiFor = (sim) => ({
@@ -70,14 +73,16 @@ test('Virus B: every single byte is a parameter (the name aside); knob-only para
   assert.equal(textOf(cut, 127), '127');
   const shape = param(single, 's68');
   assert.equal(textOf(shape, 0), 'Sine');
+  // page A 1-3: written by the Virus (edited marker, bank, number; found by running its OS in an emulator)
   assert.equal(param(single, 's1').readOnly, true);
-  assert.match(param(single, 's1').help, /performance controller/);
+  assert.equal(param(single, 's1').label, 'Edited');
+  assert.match(param(single, 's2').help, /written by the Virus/);
   assert.match(textOf(param(single, 's4'), 0x22), /Filter 2; Osc 1 knob Pulse Width; Osc 2 knob Wave/);
   // set with panel buttons, shown by LEDs only: the controller list's names, Access's value names
   assert.deepEqual([param(single, 's53').label, param(single, 's53').options.map(([, t]) => t)], ['FiltRouting', ['Ser4', 'Ser6', 'Par4', 'Split']]);
   assert.equal(param(single, 's28').label, 'Osc2Sync');
   // every value list covers its whole range
-  for (const p of single.params) if (p.options && !p.readOnly) assert.equal(p.options.length, p.max - p.min + 1, p.key);
+  for (const p of single.params) if (p.options && !p.readOnly && !sparse(p)) assert.equal(p.options.length, p.max - p.min + 1, p.key);
 });
 
 test('Virus B: single dumps of 267 bytes with one checksum; the TI reads the same pages A / B', () => {
@@ -147,9 +152,8 @@ test('Virus B: banks RAM A-B stored, ROM C-H read; store and edit buffer through
   assert.equal((await single.fetch(api))[40], 77);
 });
 
-test('Virus kb, Indigo, Rack and Classic: the same editor over their OS tables', () => {
-  for (const def of [kb, indigo, rack]) assert.equal(def.objects[0].params.length, single.params.length);
-  assert.match(rack.coverage, /assumed/);
+test('Virus kb, Indigo and Classic: the same editor over their OS tables', () => {
+  for (const def of [kb, indigo]) assert.equal(def.objects[0].params.length, single.params.length);
   assert.match(COS.OS, /Classic/);
   assert.deepEqual(listOf(COS, 'A', 68).slice(0, 2), ['Sine', 'Triangle']);
   assert.equal(classic.objects[0].params.filter((p) => !p.readOnly).length, classic.objects[0].params.filter((p) => !p.readOnly).length);
@@ -205,7 +209,7 @@ test('Virus C: every single byte is a parameter; the panel selections B 125-127;
   const [s] = vc.objects;
   const covered = new Set(s.params.map((p) => p.offset));
   for (let o = 0; o < 256; o++) if (o < 240 || o >= 250) assert.ok(covered.has(o), `single byte ${o}`);
-  for (const p of s.params) if (p.options && !p.readOnly) assert.equal(p.options.length, p.max - p.min + 1, p.key);
+  for (const p of s.params) if (p.options && !p.readOnly && !sparse(p)) assert.equal(p.options.length, p.max - p.min + 1, p.key);
   assert.equal(s.init()[0], 7);
   const p = (k) => s.params.find((x) => x.key === k);
   assert.deepEqual(p('s255').options.map(([, t]) => t), ['Osc 1', 'Osc 2', 'Osc 3']);
@@ -276,8 +280,10 @@ test('Virus families: a file read without a device hint goes to the family its m
 
 test('Virus A / B / C complete dump: each step expects its dumps; the ROM banks are an optional group', () => {
   const steps = fullDumpSteps(vb);
-  assert.ok(steps.every((s) => s.expect && s.seconds));
-  assert.equal(steps.find((s) => s.label === 'RAM A singles').expect, 128);
+  // each step ends half a second after the Bulk Delay at its largest (B: 127 = 3.15 s) without an answer; the global last
+  assert.ok(steps.every((s) => !s.expect && s.quiet >= 3500 && s.seconds));
+  assert.equal(steps.at(-1).label, 'Global settings');
+  assert.ok(steps.find((s) => s.label === 'RAM A singles').seconds >= 30);
   const groups = optionalGroups(steps);
   assert.equal(groups.length, 1);
   assert.match(groups[0].group, /ROM banks C-H/);
@@ -300,19 +306,37 @@ test('Virus Rack XL OS 6.5 x079: its 11 edit modes and four parameter knobs read
   // C 43: the part's pan (the RANDOM menu shows the same index as ParaDepth)
   assert.equal(RXL.PAGE_C.find(([i]) => i === 43)[1], 'PartPan');
   assert.deepEqual([RXL.CLASS.B126, RXL.CLASS.C43, RXL.CLASS.C44], ['alias', 'part', 'global']);
+  // page C rows only a parameter knob edits: the multi effects knob page (C 17-19), the master volume (C 127)
+  assert.deepEqual(RXL.PAGE_C.filter(([i]) => [17, 18, 19, 127].includes(i)).map((r) => [r[0], r[1], r[2]]),
+    [[17, 'Predelay', 'Panel knobs: REVERB (MULTI)'], [18, 'Feedbck', 'Panel knobs: REVERB (MULTI)'], [19, 'Time', 'Panel knobs: REVERB (MULTI)'], [127, 'MasterVol', 'Panel knobs']]);
+  // the analog filter (OS 6.5) the Rack does not have: Filter 1 Drive is page A 36's name in the filter menu
+  assert.ok(RXL.PAGE_A.find(([i]) => i === 36)[7].includes('FILTER 1 / Drive'));
 });
 
 test('Virus Rack XL: every single byte is a parameter; format 7; multi, global, banks', () => {
   const [s, m, g] = rxl.objects;
   const covered = new Set(s.params.map((p) => p.offset));
   for (let o = 0; o < 256; o++) if (o < 240 || o >= 250) assert.ok(covered.has(o), `single byte ${o}`);
-  for (const p of s.params) if (p.options && !p.readOnly) assert.equal(p.options.length, p.max - p.min + 1, p.key);
+  for (const p of s.params) if (p.options && !p.readOnly && !sparse(p)) assert.equal(p.options.length, p.max - p.min + 1, p.key);
   assert.equal(s.init()[0], 7);
   assert.match(s.params.find((p) => p.offset === 254).help, /resonance/);
   for (const col of m.multi.columns) for (const name of col.params) assert.ok(m.params.some((p) => p.part === 0 && p.label === name), `${col.label}: ${name}`);
   assert.ok(g.params.some((p) => p.offset === 93));
   assert.deepEqual(s.slots.banks.map(([, n]) => n).slice(0, 2), ['RAM A', 'RAM B']);
   assert.deepEqual(s.fromCommon(s.toCommon(s.init()), s.init()).data, s.init());
+  // the same page A 4 panel selections as the Rack (same reader and knob kinds in its OS): the filter select through B 122
+  const sel = s.params.find((p) => p.key === 's4');
+  assert.deepEqual([sel.label, sel.group, sel.bits, sel.readOnly], ['Select', 'Filters', 2, false]);
+  assert.deepEqual(s.sendParam(sel, 1, Object.assign(s.init(), { 4: 0x21 }), ctx), [0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x71, 0x40, 122, 0, 0xf7]);
+  assert.ok(s.params.find((p) => p.key === 's4p').readOnly);
+  const sx = [0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x71, 0x40, 126, 70, 0xf7];
+  const got = s.receive(sx, Object.assign(s.init(), { 4: 2 }), ctx);
+  assert.deepEqual([got[42], got[43]], [s.init()[42], 70]);
+  // multi C 17-19 from its knob page (sent as page A 114-116 of a part), the master volume C 127 (whole dump only)
+  const pre = m.params.find((p) => p.key === 'm17');
+  assert.deepEqual([pre.label, pre.via], ['Predelay', [0x70, 114]]);
+  const mv = g.params.find((p) => p.offset === 127);
+  assert.deepEqual([mv.label, mv.viaDump], ['MasterVol', true]);
 });
 
 test('Virus A OS 2.8: three play-mode tables and the 32 panel knobs read in the emulator', () => {
@@ -329,10 +353,102 @@ test('Virus A: every single byte is a parameter; banks A-D; panel buttons and sh
   const [s, m] = va.objects;
   const covered = new Set(s.params.map((p) => p.offset));
   for (let o = 0; o < 256; o++) if (o < 240 || o >= 250) assert.ok(covered.has(o), `single byte ${o}`);
-  for (const p of s.params) { assert.ok(p.label, p.key); if (p.options && !p.readOnly) assert.equal(p.options.length, p.max - p.min + 1, p.key); }
+  for (const p of s.params) { assert.ok(p.label, p.key); if (p.options && !p.readOnly && !sparse(p)) assert.equal(p.options.length, p.max - p.min + 1, p.key); }
   assert.deepEqual([s.params.find((p) => p.offset === 42).label, s.params.find((p) => p.offset === 43).label], ['Reso1', 'Reso2']);
   assert.equal(s.params.find((p) => p.offset === 28).label, 'Osc2Sync');
   assert.deepEqual(s.slots.banks.map(([, n]) => n), ['RAM A', 'RAM B', 'ROM C', 'ROM D']);
+  assert.deepEqual(s.slots.banks.map(([b]) => s.slots.writable(b)), [true, true, false, false], 'stores into banks A / B only ("Use Bank A / B to store !!!")');
+  assert.equal(s.init()[0], 2, 'sound format 2, as the 256 ROM sounds of OS 2.8 carry');
   for (const col of m.multi.columns) for (const name of col.params) assert.ok(m.params.some((p) => p.part === 0 && p.label === name), `${col.label}: ${name}`);
   assert.deepEqual(s.fromCommon(s.toCommon(s.init()), s.init()).data, s.init());
+});
+
+// ------------------------------------------------------------------ Virus Rack (Rack Classic OS 2.1 build 071)
+test('Virus Rack Classic OS 2.1 x071: its 11 edit modes and four parameter knobs read in the emulator', () => {
+  assert.match(RACK.OS, /Rack Classic OS 2\.1 \(build 071/);
+  assert.ok(RACK.MODES.includes('Oscillators') && RACK.MODES.includes('Multi parts (multi mode)'));
+  // the Rack XL's menus without the analog filter modes and with 40 arpeggiator patterns
+  assert.deepEqual(listOf(RACK, 'A', 51), ['LowPass', 'HighPass', 'BandPass', 'BandStop']);
+  assert.equal(RACK.PAGE_B.find(([i]) => i === 2)[4], 39);
+  assert.equal(listOf(RACK, 'B', 123).at(-1), 'Digital');
+  assert.equal(listOf(RACK, 'C', 32).at(-1), 'H');
+  assert.equal(listOf(RACK, 'B', 65)[1], 'PatchVol');
+  assert.deepEqual(RACK.PAGE_A.find(([i]) => i === 17).slice(1, 3), ['Shape', 'OSCILLATOR 1']);
+  const k1 = RACK.KNOBS.find(([k]) => k === 1);
+  assert.ok(k1[2].some(([n, o]) => n === 'Cutoff1' && o === 40));
+  assert.deepEqual([RACK.CLASS.B122, RACK.CLASS.B126, RACK.CLASS.C43, RACK.CLASS.A4], ['panel', 'alias', 'part', 'controller']);
+});
+
+test('Virus Rack: every single byte is a parameter; format 6; the filter select and the bytes the Virus writes in page A 4', () => {
+  const [s, m, g] = rack.objects;
+  const covered = new Set(s.params.map((p) => p.offset));
+  for (let o = 0; o < 256; o++) if (o < 240 || o >= 250) assert.ok(covered.has(o), `single byte ${o}`);
+  for (const p of s.params) if (p.options && !p.readOnly && !sparse(p)) assert.equal(p.options.length, p.max - p.min + 1, p.key);
+  assert.match(rack.coverage, /own system software/);
+  assert.equal(s.init()[0], 6);
+  // page A 4 bits 0-1: the FILTERS menu's Select (B 122 on the screen and over MIDI: v stores v + 1)
+  const sel = s.params.find((p) => p.key === 's4');
+  assert.deepEqual([sel.label, sel.group, sel.bits, sel.options.map(([, t]) => t)], ['Select', 'Filters', 2, ['Filt1', 'Filt2', 'Filt1+2']]);
+  assert.equal(s.init()[4], 3, 'the init sound starts with Filt1+2');
+  const d = s.init();
+  d[4] = 0x62;
+  assert.deepEqual(s.sendParam(sel, 2, d, ctx), [0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x71, 0x40, 122, 1, 0xf7]);
+  // what the Rack sends: B 122 sets the select (other bits kept), B 126 / 127 the selected filter's resonance / env amount
+  const sx = (idx, v) => [0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x71, 0x40, idx, v, 0xf7];
+  assert.equal(s.receive(sx(122, 0), d, ctx)[4], 0x61);
+  const r = s.receive(sx(126, 55), d, ctx);
+  assert.deepEqual([r[42], r[43]], [d[42], 55]);
+  d[4] = 0x63;
+  const both = s.receive(sx(127, 9), d, ctx);
+  assert.deepEqual([both[44], both[45]], [9, 9]);
+  // bits 5 / 6: written by the Virus (the Osc 1 / 2 Shape knob), read only
+  const osc = s.params.find((p) => p.key === 's4p');
+  assert.ok(osc.readOnly);
+  assert.match(osc.format(0x22), /Osc 1 knob 2 PWidth; Osc 2 knob 2 Wave/);
+  assert.match(s.params.find((p) => p.offset === 250).help, /filter select/);
+  assert.match(s.params.find((p) => p.offset === 254).help, /resonance/);
+  for (const col of m.multi.columns) for (const name of col.params) assert.ok(m.params.some((p) => p.part === 0 && p.label === name), `${col.label}: ${name}`);
+  assert.ok(g.params.some((p) => p.offset === 93));
+  assert.deepEqual(s.slots.banks.map(([, n]) => n), ['RAM A', 'RAM B', 'ROM C', 'ROM D', 'ROM E', 'ROM F', 'ROM G', 'ROM H']);
+  assert.equal(ABC.busyRack(10), 340);
+  // multi C 17-19: no menu, the multi effects knob page; edited through page A 114-116 of a part (its receiver)
+  const pre = m.params.find((p) => p.key === 'm17');
+  assert.deepEqual([pre.label, pre.group, pre.max, pre.via], ['Predelay', 'Reverb (Multi)', 92, [0x70, 114]]);
+  assert.match(pre.help, /knob display Predelay \/ Time \(ms\)/);
+  assert.deepEqual(m.sendParam(pre, 0, Object.assign(m.init(), { 17: 40 }), ctx), [0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x70, 0x00, 114, 40, 0xf7]);
+  assert.deepEqual(['m18', 'm19'].map((k) => m.params.find((p) => p.key === k).label), ['Feedbck', 'Time']);
+  // the master volume C 127 (parameter knob 4 of knob page 5)
+  assert.equal(g.params.find((p) => p.offset === 127).label, 'MasterVol');
+});
+
+test('Virus Rack translator: its singles and multis round trip; a Rack single reaches a Virus B and back', async () => {
+  const [s, m] = rack.objects;
+  const d = s.init();
+  d[40] = 90; d[38] = 50; d[4] = 0x22; d[130] = 39;
+  const c = s.toCommon(d);
+  assert.equal(c.extra.family, 'access-virus-abc');
+  assert.equal(c.extra.model, 'access-virus-rack');
+  assert.deepEqual(s.fromCommon(c, s.init()).data, d);
+  assert.deepEqual(single.fromCommon(c, single.init()).data, d);
+  assert.equal(s.fromCommon({ filter: { cutoff: 1 } }, s.init()).data[40], 127);
+  const mm = m.init();
+  assert.deepEqual(m.fromCommon(m.toCommon(mm), m.init()).data, mm);
+  // through the simulator: stored into RAM A and read back
+  const sim = rack.simulate();
+  const api = apiFor(sim);
+  sim.handle(s.slots.store(1, 3, ctx, d));
+  assert.deepEqual(await s.slots.fetch(api, 1, 3), d);
+});
+
+test('Virus Rack: its factory ROM sounds (the second file of its update) read and translate, when present', { skip: !fs.existsSync('re/virusabc/flash/rackc_second.bin') }, () => {
+  const [s] = rack.objects;
+  const flash = fs.readFileSync('re/virusabc/flash/rackc_second.bin');
+  // ROM C 1 (flash 50000h, the first of the six ROM banks)
+  const d = Uint8Array.from(flash.subarray(0x50000, 0x50100));
+  assert.equal(ABC.nameOf(d), 'SpaceNighJ');
+  assert.equal(d[0], 6);
+  const back = s.fromCommon(s.toCommon(d), s.init()).data;
+  assert.deepEqual(back, d);
+  const msg = ABC.abcMsg.single(ctx, 3, 0, d);
+  assert.deepEqual(rack.libraryItems([Uint8Array.from(msg)]).map((x) => [x.label, x.name]), [['ROM C 001', 'SpaceNighJ']]);
 });

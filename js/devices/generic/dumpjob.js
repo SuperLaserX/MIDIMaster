@@ -54,9 +54,20 @@ function update(g, job, patch) {
   g.emit('job', job);
 }
 
-/** Save a finished dump in the Branch Library: each bank of sounds as an entry of its own, the rest
- *  together (dumpEntries); returns the number of entries. */
-async function saveDump(g, results, { base, notes }) {
+// a bank's request label without the kind of sound it holds, when what is left names the bank ("ROM M singles"
+// -> "ROM M", "RAM 1+2 singles" -> "RAM 1+2"; "All user patches" and "RAM multis" stay as they are)
+const KIND_WORDS = /^(singles|multis|patches|programs|voices|performances|presets|tones|sounds|combinations|kits|sets|samples)$/i;
+/** The name of a complete dump's entry: the bank only. The device is the entry's own; the date is in its
+ *  created time and notes. */
+export function entryName(label) {
+  const w = String(label || '').trim().split(/\s+/);
+  if (w.length >= 3 && KIND_WORDS.test(w[w.length - 1]) && /^([A-Za-z]|[A-Za-z]?\d[\d+]*)$/.test(w[w.length - 2])) return w.slice(0, -1).join(' ');
+  return w.join(' ');
+}
+
+/** Save a finished dump in the Branch Library: each bank of sounds as an entry of its own, named after the
+ *  bank ("ROM M"), the rest together ("Settings and other data"; dumpEntries); returns the number of entries. */
+async function saveDump(g, results, { base, notes, when }) {
   const lib = g.host.library;
   const device = g.entry.id;
   const entries = dumpEntries(results, soundTester(g));
@@ -65,8 +76,9 @@ async function saveDump(g, results, { base, notes }) {
     await lib.put({ device, name: base, bytes: joinMsgs(msgs), kind: 'sysex', notes });
     return 1;
   }
+  const created = Date.now(); // one time for the whole dump: the Branch Library lists its entries together, in order
   for (const e of entries) {
-    await lib.put({ device, name: `${base}: ${e.label ?? 'complete dump'}`, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `Complete dump (${base}): ${e.merged.join('; ')}` });
+    await lib.put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${e.merged.join('; ')}` });
   }
   return entries.length;
 }
@@ -115,9 +127,9 @@ export function startCompleteDump(g, steps) {
     if (!results.length) { toast(`${model}: the complete dump got no reply. Check the MIDI ports and the device ID on the Connect page.`, 'bad', 8000); return; }
     const empty = run.results.filter((r) => !r.count).map((r) => r.label);
     const when = new Date().toLocaleString();
-    const base = `${model} ${cancel ? 'partial dump' : 'complete dump'} ${when}`;
+    const base = cancel ? 'Partial dump' : 'Complete dump';
     try {
-      const n = await saveDump(g, run.results, { base, notes: `${cancel ? 'Stopped early; ' : ''}Complete dump: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : 'no reply'}`).join('; ')}` });
+      const n = await saveDump(g, run.results, { base, when, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : 'no reply'}`).join('; ')}` });
       toast(`${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}.`, 'good', 12000);
       g.emit('library');
     } catch (err) { g.error(err, 'Saving the complete dump'); }
@@ -160,9 +172,10 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
     end(g, job);
     if (!save) { if (!g.destroyed) toast('Recording cancelled.', 'warn'); return; }
     if (!messages.length) { toast(`${model}: nothing was received.`, 'warn'); return; }
-    const label = name || `${model} dump ${new Date().toLocaleString()}`;
+    const label = name || 'Recorded dump';
+    const when = `${model}, ${new Date().toLocaleString()}`;
     try {
-      await g.host.library.put({ device: g.entry.id, name: label, bytes: joinMsgs(messages), kind: 'sysex', notes });
+      await g.host.library.put({ device: g.entry.id, name: label, bytes: joinMsgs(messages), kind: 'sysex', notes: notes ? `${when}: ${notes}` : when });
       toast(`${model}: "${label}" saved in the Branch Library (${messages.length} message${messages.length === 1 ? '' : 's'}, ${job.bytes} bytes).`, 'good', 8000);
       g.emit('library', label);
     } catch (err) { g.error(err, 'Saving the dump'); }

@@ -1,7 +1,8 @@
 # Yamaha TX7
 
 Definition: `js/devices/defs/yamaha-tx7.js` over the DX family code (see `yamaha-dx7.md`). Tests:
-`tests/yamaha-dx-family.test.js`. **Not yet checked on a TX7.**
+`tests/yamaha-dx-family.test.js`. **Validated in an emulator of its OS, not on hardware** (no TX7 was
+connected; section "Emulator check").
 
 ## Sources
 
@@ -50,14 +51,33 @@ TF1 sender D347 build the same records): 0/16 voice bits 4-0 | half B 20h | Ply/
 << 4 | PB rng, 2/18 P time, 3/19 Source << 3 | Por P&K 4 | P mode 2 | PG sw 1, 4-7/20-23 the four
 controllers (EAP << 4 | range), 8-13/24-29 the DX1 bytes 17-25, 14/30 Att | P out 8 | Sus pdl 10h |
 Source 16 as 20h | voice cartridge bit 40h, 15/31 Key sft | PB stp bit 3 as 40h, 32 Key assign |
-Single channel << 2 | Detune << 3, 33 Split, 34-63 the name. Unpacked as the DX5 does (voice A from
-1-32, B from 33-64; PB rng shown 12 while a step is set).
+Single channel << 2 | Detune << 3, 33 Split, 34-63 the name. Unpacked as the DX5 does (voice A from 1-32, B from 33-64), except PB rng and PB stp: the TX7 keeps
+both nibbles of byte 1 (E065), so the editor does too (`unpackFn94(r, { split: true })`; the DX5 shows
+PB rng 12 while a step is set).
 The Branch Library splits them into function data items (the second 32 only when they differ). The
 Function data page's slot list (Function memories 1-32) reads them (request format 2), Edits one, and
 Stores by packing it into the editor's copy (both copies, the voice bits set to the slot: memory n
 belongs to voice n) and sending all 64 records: the TX7's receiver (DE02) takes the first 32, bytes 0-7
 and the attenuation of half A, into the voice's function memory (70CAh, or 72CAh while 7B37h is set),
 except while RAM 7B69h is set. Play sends program change n (the voice and its function data).
+
+Two TX7 v1.4 faults with format 2 (found in the emulated OS): its receiver (DE02, converted by E065)
+keeps POLY/MONO as 40h and PORTA mode as 2 in the function memory. It plays them right (it only tests
+for not 0) and sends them so in its function data (format 1 bytes 2 and 7, E1F9 from 74CAh): the editor
+reads any value but 0 as 1. Its format 2 packer (E3D4: PORTA mode << 1) then shifts that 2 onto the Por
+P&K bit, so a memory received with FULL TIME / FOLLOW loses that PORTA mode when the TX7 sends its
+memories again. Set it again on the TX7 or from the editor's Function data page (a parameter change keeps
+0 / 1).
+
+## Voice page and program changes
+
+The TX7 selects a voice (program change, D9CE) only while its display is on a voice page: 3Ch (CMB: the
+voice and its function memory, D3D0) or 3Dh (IND: the function memory only, D3B6). A received function
+data bulk selects the voice in its byte 0 (or 30, by Single channel) through the same routine (DDE3).
+Every bulk it receives ends on "MIDI RECEIVED!" (page 0, DDAD / DDBB), where it stays until a button is
+pressed, so a program change after a Store would be ignored. System parameter 4 (group 4, 84h; DF89)
+shows page 3Ch (value 0) or 3Dh: the editor sends 84h = 0 before each program change (Play in both slot
+lists) and before a function data bulk.
 
 ## System (7Dh status, parameter changes)
 
@@ -91,6 +111,30 @@ The editor's **System** page reads the 7Dh answer (Get from device; the Branch L
 message as this object) and sends each setting as above; MASTER TUNE, LOAD FUNC and the key limits are
 not in the answer, so they show the defaults (or what was sent) until changed. Actions: Send all, VOICE
 INIT. MEM. PROTECT is shown OFF (the user's setting).
+
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs tx7` (test: `tests/yamaha-dx-emu.test.js`, skipped without the
+firmware) runs the v1.4 OS (`re/dx/fw/tx7/`) in `tools/yamaha/dx_emu.mjs`: an HD6303X-type CPU (RAM
+40h-FFh on chip, port 6 at 16h / 17h for the LCD, control on port 2), RAM 6000h-7FFFh, the battery
+comparator on port 5 bit 6 against the DAC at 4800h (CDAA), the other I/O as latches. The editor's own
+messages go in through the serial port and every result is read back through the TX7's own answers to
+dump requests (formats 0, 1, 2, 9, 7Dh) and its RAM. 25 checks, all equal:
+
+- MEM. PROTECT turned off (on at power-on); the voice sent whole, every voice parameter as a live edit
+  (161 changes, twice), the name, every parameter at both range ends: the TX7's voice answer equal (the
+  operator switches, in no dump, in RAM 70B9h), and the edit buffer 701Eh;
+- Store into the internal voices: memory 601Eh equals the editor copy; the TX7's 32-voice answer, taken
+  by the editor, equals it; all 32 voices played (voice page + program change) and read back equal;
+- function data: the answer decodes in range; every kept parameter (23 messages, twice) and the whole
+  bulk with voice 8 in byte 0 read back equal; channel B sent as the copy of A, voice + 32 (E29D);
+- function memories: Store into 03 and Play: the TX7's function data equals the stored one; the two
+  faults above shown (40h / 2 kept, PORTA mode lost by the packer);
+- system: every setting the editor sends read back from the 7Dh answer or RAM (MASTER TUNE 7B7Fh, LOAD
+  FUNC 7B37h, key limits 74D8h / 74D9h); D.ENTRY VOL turning D.ENTRY RCV. off; another channel ignored.
+
+Fixed in the editor from this check: the voice page before program changes and function data bulks,
+the function data's 40h / 2 read as 1, and both PB nibbles kept in the function memories.
 
 ## Editor
 

@@ -40,7 +40,6 @@ const opts = (texts, min = 0) => texts.map((t, i) => [i + min, t]);
 const signed = (bias) => (v) => (v - bias > 0 ? `+${v - bias}` : String(v - bias));
 const off255 = (v) => (v ? String(v) : 'OFF');
 const fromTable = (name, offset = 0) => (v) => TABLES[name]?.[v + offset] ?? String(v);
-const slice6 = (n, variation) => opts(list(n).slice(variation * 6, variation * 6 + 6));
 const NOTE = (n) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12]}${Math.floor(n / 12) - 1}`;
 const noteOpts = (max = 127) => Array.from({ length: max + 1 }, (_, n) => [n, NOTE(n)]);
 // reference manual p. 15-16 (Patch Effects: DELAY/CHORUS and REVERB parameters)
@@ -66,17 +65,64 @@ const keyOf = (name) => name.replace(/[()]/g, '').toLowerCase().replace(/[^a-z0-
 
 // Region 0 list numbers: 1 LFO waves, 2 OSC waves, 3 ranges, 4 OSC MOD sources, 5 OSC3 waves, 6 variation numbers,
 // 7 filter variations, 8 filter types, 9 patch-cord sources.
+// The editor shows the full names of these short screen texts (the unit's display is small: SAW2 is the super
+// saw). Source: the reference manual's panel descriptions (LFO, OSC 1/2, OSC 3, FILTER), entry for entry with
+// region 0; tests/roland-system8.test.js checks that every list keeps its length.
+const FEET = ['64 feet', '32 feet', '16 feet', '8 feet', '4 feet', '2 feet'];
+const LPF3 = ['LPF -24dB', 'LPF -18dB', 'LPF -12dB', 'LPF -12dB', 'LPF -12dB', 'LPF -12dB'];
+export const FULL_NAMES = {
+  1: ['Sine', 'Triangle', 'Saw', 'Square', 'Sample & Hold', 'Random',
+    'Sine x2', 'Triangle x2', 'Saw x2', 'Square x2', 'Sample & Hold x2', 'Random x2',
+    'Type 1', 'Type 2', 'Type 3', 'Type 4', 'Type 5', 'Type 6'],
+  2: ['Saw', 'Square', 'Triangle', 'Super Saw', 'Super Square', 'Super Triangle',
+    'Noise Saw', 'Logic Operation', 'FM', 'FM + Sync', 'Vowel', 'Cowbell',
+    'FM 1:1', 'FM 1:1.5', 'FM 1:2', 'FM 1:3.5', 'FM 1:15', 'FM 6:1',
+    'FM Type A', 'FM Type B', 'FM Type C', 'FM Type D', 'FM Type E', 'FM Type F'],
+  3: FEET,
+  4: ['Manual', 'LFO', 'Pitch Env', 'Filter Env', 'Amp Env', 'OSC 3'],
+  5: ['Sine -2 Oct', 'Sine -1 Oct', 'Sine', 'Triangle', 'Triangle -1 Oct', 'Triangle -2 Oct'],
+  6: ['1 Basic', '2 Distinctive', '3 FM 2-operator', '4 FM 5-operator'],
+  7: ['LPF/HPF', 'Side Band (SBF)', 'SYSTEM-1', 'JUPITER-8', 'JUNO-106', 'Formant 2', 'Formant 3', 'Harmonic (HARM)'],
+  8: ['LPF -24dB', 'LPF -18dB', 'LPF -12dB', 'HPF -12dB', 'HPF -18dB', 'HPF -24dB',
+    'SBF 1', 'SBF 2', 'SBF 3', 'SBF 4', 'SBF 5', 'SBF 6', ...LPF3, ...LPF3, ...LPF3,
+    'Formant u-a', 'Formant u-e', 'Formant u-i', 'Formant o-a', 'Formant o-e', 'Formant o-i',
+    'Formant u-i-a', 'Formant u-e-a', 'Formant u-i-e', 'Formant o-i-a', 'Formant o-e-a', 'Formant o-i-e', ...FEET],
+};
+const named = (n) => (FULL_NAMES[n]?.length === list(n).length ? FULL_NAMES[n] : list(n));
+const slice6 = (n, variation) => opts(named(n).slice(variation * 6, variation * 6 + 6));
+// What the filter's knobs do in each filter variation (reference manual, 7 FILTER): [CUTOFF, RESO, HPF CUTOFF]
+const FILTER_KNOBS = [
+  ['Cutoff'], ['Band Interval', 'Band Width'], ['Cutoff'], ['Cutoff'], ['Cutoff'],
+  ['Formant'], ['Formant'], ['Harmonics', 'Feedback', 'LPF/HPF'],
+];
+const FILTER_TYPE_HELP = {
+  1: 'SBF 1-3: low, mid, high band range with the original sound; SBF 4-6: high, mid, low without it',
+  2: 'Three slopes: the fourth to sixth steps are all LPF -12dB', 3: 'Three slopes: the fourth to sixth steps are all LPF -12dB', 4: 'Three slopes: the fourth to sixth steps are all LPF -12dB',
+  7: 'The delay length: usually the same feet as OSC 1 or OSC 2',
+};
+const knobLabel = (label, i) => (d) => {
+  const as = FILTER_KNOBS[Math.min(7, varOf(d, 'filter_variation'))]?.[i];
+  return as && !label.toUpperCase().endsWith(as.toUpperCase()) ? { label: `${label} (${as})` } : {};
+};
 const EXTRA = {
   'LFO WAVE': { dynamic: (d) => ({ options: slice6(1, Math.min(2, varOf(d, 'lfo_variation'))) }) },
-  'LFO VARIATION': { options: opts(['1', '2', '3']), help: 'Region 0: LFO variations 1-3 (wave lists SIN..RND, SINx2..RNDx2, TYPE1..TYPE6)' },
-  'OSC1 VARIATION': { options: opts(list(6)) }, 'OSC2 VARIATION': { options: opts(list(6)) },
+  'LFO VARIATION': { options: opts(['1 Single', '2 Dual', '3 Resonant Pulse']), help: 'Changes the LFO WAVE choices' },
+  'OSC1 VARIATION': { options: opts(named(6)), help: 'Changes the OSC1 WAVE choices' }, 'OSC2 VARIATION': { options: opts(named(6)), help: 'Changes the OSC2 WAVE choices' },
   'OSC1 WAVE': { dynamic: (d) => ({ options: slice6(2, Math.min(3, varOf(d, 'osc1_variation'))) }) },
   'OSC2 WAVE': { dynamic: (d) => ({ options: slice6(2, Math.min(3, varOf(d, 'osc2_variation'))) }) },
-  'OSC1 MOD': { options: opts(list(4)) }, 'OSC2 MOD': { options: opts(list(4)) },
-  'OSC1 RANGE': { options: opts(list(3)) }, 'OSC2 RANGE': { options: opts(list(3)) },
-  'OSC3 WAVE': { options: opts(list(5)) },
-  'FILTER VARIATION': { options: opts(list(7)) },
-  'FILTER TYPE': { dynamic: (d) => ({ options: slice6(8, Math.min(7, varOf(d, 'filter_variation'))) }) },
+  'OSC1 MOD': { options: opts(named(4)) }, 'OSC2 MOD': { options: opts(named(4)) },
+  'OSC1 RANGE': { options: opts(named(3)) }, 'OSC2 RANGE': { options: opts(named(3)) },
+  'OSC3 WAVE': { options: opts(named(5)) },
+  'FILTER VARIATION': { options: opts(named(7)), help: 'Changes the FILTER TYPE choices and what CUTOFF and RESONANCE do' },
+  'FILTER TYPE': {
+    dynamic: (d) => {
+      const v = Math.min(7, varOf(d, 'filter_variation'));
+      return { options: slice6(8, v), ...(FILTER_TYPE_HELP[v] ? { help: FILTER_TYPE_HELP[v] } : {}) };
+    },
+  },
+  'FILTER CUTOFF': { dynamic: knobLabel('FILTER CUTOFF', 0) },
+  'FILTER RESONANCE': { dynamic: knobLabel('FILTER RESONANCE', 1) },
+  'FILTER HPF CUTOFF': { dynamic: knobLabel('FILTER HPF CUTOFF', 2) },
   'PORTA TYPE': { options: opts(TABLES.portamentoType), help: 'The OS catalog has no text for this byte ((MOD ASIGN)); the plugin list' },
   'DELAY TIME': { dynamic: (d) => (varOf(d, 'tempo_sync') ? { format: fromTable('efxDelayTime') } : {}) },
   'LFO RATE': { dynamic: (d) => (varOf(d, 'tempo_sync') ? { format: fromTable('modulatorRate') } : {}) },
@@ -105,6 +151,9 @@ function withOs(p, st, offset, bytes) {
   const os = { os: i, osLabel: name.trim(), ...(st !== S_PATCH ? { osDefault: def } : {}) };
   if (max < min) return { ...p, ...os, input: 'number', help: `OS: ${name.trim()} (${text.replace(/[\x00-\x1f]+/g, ' ').trim()}), a raw 32-bit word` };
   if (st !== S_PATCH) return { ...p, ...os, min, max, signed: undefined, bias: undefined, ...osStore(flags, bias, min), ...osDescribe(text, min, max), input: undefined };
+  // the OS record's texts describe the engine's value only when they cover its range (CIRCUIT MOD 0-255 sits where
+  // the OS keeps (OSC1 EXTEND) --, 1): otherwise the value is a plain number
+  if (max - min < p.max - p.min) return { ...p, ...os };
   const b = flags & 2 ? bias : 0;
   const lo = p.min; const hi = p.max;
   const d = osDescribe(text, min, max);
@@ -129,19 +178,40 @@ function rowParam([name, leaf, offset, bytes, bits, min, max], st = S_PATCH, ext
   };
   p = withOs(p, st, offset + at, bits === 4 ? bytes : 1);
   if (/^\(/.test(name)) p.help = `The SYSTEM-8 keeps this value off its panel and menus (name in parentheses in the plugin's Script.xml, ${p.osLabel || name} in the OS); ${p.help || 'raw value'}.`;
-  return Object.fromEntries(Object.entries({ ...p, ...(extra[name] || {}) }).filter(([, v]) => v !== undefined));
+  const x = extra[name] || {};
+  return Object.fromEntries(Object.entries({ ...p, ...(x.options ? { format: undefined } : {}), ...x }).filter(([, v]) => v !== undefined));
 }
 
 // patch2: effect details, chord memory, sensitivities, tempo, comment, rating. Ranges and texts: the OS catalog
 // (withOs); labels: the OS's menu names (the same as the reference manual p. 15-16).
 const DC = 'Delay / chorus';
+/** The high-resolution words (patch2 LFO RATE H, FILTER CUTOFF H): IEEE floats 0.0-1.0 that factory patches keep at
+ *  panel value / 255 (40 -> 0.15686). Shown on the panel value's scale in hundredths (0-25500 = 0.00-255.00), so a
+ *  knob turn and a typed value move them evenly; the raw word would only move in the last 5 % of a knob's turn. */
+const FINE_STEPS = 25500;
+const wordAt = (d, o) => { let v = 0; for (let i = 0; i < 8; i++) v = v * 16 + (d[o + i] & 15); return v; };
+const floatBits = (f) => { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, f); return b.getUint32(0); };
+/** get / set of a high-resolution word at byte offset o (8 nibbles). */
+const fineOf = (w) => Math.round(Math.max(0, Math.min(1, floatOf(w) || 0)) * FINE_STEPS);
+const fine = (o, osDefault) => ({
+  min: 0, max: FINE_STEPS,
+  get: (d) => fineOf(wordAt(d, o)),
+  // a word that already reads as v is kept as it is (its float may be finer than a hundredth)
+  set: (d, v) => {
+    if (fineOf(wordAt(d, o)) === v) return;
+    let w = floatBits(Math.max(0, Math.min(FINE_STEPS, v)) / FINE_STEPS);
+    for (let i = 7; i >= 0; i--) { d[o + i] = w & 15; w >>>= 4; }
+  },
+  format: (v) => (v / 100).toFixed(2),
+  ...(osDefault !== undefined ? { osDefault: fineOf(osDefault) } : {}),
+});
 const P2 = {
-  'LFO RATE H': { group: 'High resolution', label: 'LFO RATE (float)', format: (v) => floatOf(v).toFixed(5), help: 'IEEE float 0.0-1.0 (3F800000 = 1.0): the fine LFO rate the plugin keeps beside the 8-bit panel value (OS: LFO RATE, 0-1065353216)' },
-  'FILTER CUTOFF H': { group: 'High resolution', label: 'FILTER CUTOFF (float)', format: (v) => floatOf(v).toFixed(5), help: 'IEEE float 0.0-1.0: the fine cutoff beside the 8-bit panel value (OS: FILTER CUTOFF, 0-1065353216)' },
+  'LFO RATE H': { group: 'High resolution', label: 'LFO RATE (fine)', fine: true, help: 'The fine LFO rate kept beside the panel LFO RATE (0-255), on the same scale with two decimals. Stored as a 32-bit float 0.0-1.0 (OS: LFO RATE).' },
+  'FILTER CUTOFF H': { group: 'High resolution', label: 'FILTER CUTOFF (fine)', fine: true, help: 'The fine cutoff kept beside the panel FILTER CUTOFF (0-255), on the same scale with two decimals. Stored as a 32-bit float 0.0-1.0 (OS: FILTER CUTOFF).' },
   'FILTER VELOCITY SENS': { group: 'Velocity / tempo', label: 'FILTER Velo Sens' }, 'AMP VELOCITY SENS': { group: 'Velocity / tempo', label: 'AMP Velo Sens' },
   'Patch Tempo': { group: 'Velocity / tempo', label: 'PatchTempo', help: 'TEMPO: PatchTempo 40.0-300.0 (used when SYSTEM: SYNC/TEMPO: Patch Tempo is ON)' },
   'CHORD MEMORY SW': { group: 'Chord memory' }, 'CHORD MEMORY Form': { group: 'Chord memory' },
-  rating: { group: 'Comment', options: opts(['0', '1', '2', '3']), help: 'The plugin patch rating (0-3 stars); the OS keeps this word as reserved' },
+  rating: { group: 'Notes and rating', label: 'Rating', options: opts(['None', '1 star', '2 stars', '3 stars']), help: 'RATING in the patch list of the Roland Cloud SYSTEM-8 plugin. The SYSTEM-8 does not keep it (an OS reserved word: written into the temporary patch or user memory, it reads back 0); kept in the library only, not sent.', send: () => null },
 };
 const P2_GROUP = { PAT2_DLY: DC, PAT2_CHO: DC, PAT2_FL: DC, PAT2_MFX: 'MFX (no menu)', PAT2_REV: 'Reverb', PAT2_CHORD: 'Chord memory' };
 function p2Param(r, st = S_PATCH2, at = 0, prefix = '') {
@@ -151,29 +221,121 @@ function p2Param(r, st = S_PATCH2, at = 0, prefix = '') {
   const group = x.group || P2_GROUP[r[1]] || 'Effects';
   const label = x.label || p.osLabel || p.label;
   const help = /SEPARATIOIN|LFO SOURCE|LFO EXT|^MFX/.test(name) ? `${p.help ? `${p.help}. ` : ''}No SYSTEM-8 menu shows it (reference manual p. 15-16); OS catalog name ${p.osLabel || name}` : p.help;
-  return Object.fromEntries(Object.entries({ ...p, group, ...x, label, help: x.help || help, key: prefix + p.key }).filter(([, v]) => v !== undefined));
+  const { fine: isFine, ...xs } = x;
+  return Object.fromEntries(Object.entries({ ...p, group, ...(xs.options ? { format: undefined } : {}), ...xs, ...(isFine ? fine(p.offset, p.osDefault) : {}), label, help: x.help || help, key: prefix + p.key }).filter(([, v]) => v !== undefined));
 }
 const PATCH2_ROWS = ROWS2.filter((r) => r[1] !== 'NAME');
 
 // patch3: step sequencer common + 64 steps (leaf 1 + step). Ranges and texts: the OS catalog (withOs; the steps
-// share step 1's records), labels: the OS's names.
+// share step 1's records), labels: the OS's names. Each step holds up to 8 notes (a chord: one "voice" each, with
+// its note, velocity and gate), bit masks of the voices that play (NOTE FLAG), that are tied into the next step
+// (SLIDE FLAG: the TIE button of STEP REC) and MUTE FLAG, and up to 4 recorded knob moves (Assign 1-4: the OS
+// parameter number, the value, a transient byte and ASSIGN FLAG). The step values stay hidden parameters (one byte
+// or word each); the "Steps" card draws them as a step grid (stepGrid below) through the virtual voice parameters.
+const STEPS = 64;
+const VOICES = 8;
+const TIE = 128; // the voice lane's value for a tie (NOTE FLAG and SLIDE FLAG bits set)
+const stepLeaf = (s) => 0x800 + s * 0x800; // packed offset of step s (0-63)
+const KNOB_GROUP = { lfo: 'LFO', osc1: 'OSC1', osc2: 'OSC2', mix: 'MIXER', pit: 'PITCH', flt: 'FILTER', amp: 'AMP', efx: 'EFFECT', ctrl: 'CONTROL', extend: 'EXTEND' };
+/** OS parameter number -> "FILTER:Cutoff" (the knob recording screen's form), for the patch struct's values. */
+const KNOB_NAMES = new Map(Object.entries(OS_GROUPS).filter(([k]) => KNOB_GROUP[k]).flatMap(([k, g]) => g.rows.map((r) => [r[0], `${KNOB_GROUP[k]}:${r[1].trim()}`])));
+const nibWord = (d, o) => { let v = 0; for (let i = 0; i < 8; i++) v = v * 16 + (d[o + i] & 15); return v >>> 0; };
+const putNibWord = (d, o, v) => { let w = v >>> 0; for (let i = 7; i >= 0; i--) { d[o + i] = w & 15; w >>>= 4; } };
+
+/** The virtual parameter of voice v in step s: 0 = rest (NOTE FLAG bit off), TIE = tied into the next step (NOTE
+ *  FLAG and SLIDE FLAG bits), 1-127 = the note's velocity. It spans the step's velocities and flag words (bytes 8-39
+ *  of the step leaf), so a change sends those 32 bytes in one DT1. Switching a voice on in a step where it was off
+ *  takes the note of the same voice in the nearest earlier step that plays it. */
+/** The voices in use in data d: the highest NOTE FLAG bit set in any step (0-8). */
+function voicesUsed(d) {
+  let used = 0;
+  for (let s = 0; s < STEPS; s++) used |= nibWord(d, S_PATCH3.compact(stepLeaf(s)) + 24);
+  return 32 - Math.clz32(used & 0xff);
+}
+// the grid shows the voices in use and one more: a change that alters that number redraws the page (relayout below)
+const grid = { voices: -1, redraw: false };
+function voiceParam(s, v) {
+  const c0 = S_PATCH3.compact(stepLeaf(s));
+  const bit = 1 << v;
+  const on = (d, st) => (nibWord(d, S_PATCH3.compact(stepLeaf(st)) + 24) & bit) !== 0;
+  const voice = {
+    key: `seq_s${s + 1}_v${v + 1}`, label: `Step ${s + 1} voice ${v + 1}`, group: 'Steps', section: 'seq',
+    offset: c0 + 8, size: 32, min: 0, max: TIE,
+    get: (d) => {
+      if (!(nibWord(d, c0 + 24) & bit)) return 0;
+      if (nibWord(d, c0 + 32) & bit) return TIE;
+      return Math.max(1, d[c0 + 8 + v] & 0x7f);
+    },
+    set: (d, x) => {
+      let nf = nibWord(d, c0 + 24);
+      let sf = nibWord(d, c0 + 32);
+      if (!x) { nf &= ~bit; sf &= ~bit; } else {
+        if (!(nf & bit)) for (let t = s - 1; t >= 0; t--) if (on(d, t)) { d[c0 + v] = d[S_PATCH3.compact(stepLeaf(t)) + v]; break; }
+        nf |= bit;
+        if (x >= TIE) { sf |= bit; if (!d[c0 + 8 + v]) d[c0 + 8 + v] = 100; } else { sf &= ~bit; d[c0 + 8 + v] = Math.max(1, Math.min(127, x)); }
+      }
+      putNibWord(d, c0 + 24, nf);
+      putNibWord(d, c0 + 32, sf);
+      if (voicesUsed(d) !== grid.voices) grid.redraw = true;
+    },
+    format: (x) => (!x ? 'rest' : x >= TIE ? 'tie into the next step' : `velocity ${x}`),
+    help: 'Rest, a note with its velocity, or a note tied into the next step (TIE).',
+  };
+  // read by the editor after a change: true once when the voices in use changed (a lane to add or remove)
+  Object.defineProperty(voice, 'relayout', { get: () => { const r = grid.redraw; grid.redraw = false; return r; }, enumerable: false });
+  return voice;
+}
+
+const STEP_HELP = {
+  'NOTE FLAG': 'NOTE FLAG: one bit per voice (bit 0 = voice 1), set when the voice plays a note in this step',
+  'SLIDE FLAG': 'SLIDE FLAG: one bit per voice, set when the note is tied into the next step (TIE)',
+  'MUTE FLAG': 'MUTE FLAG: the step\'s mute setting (0 in every factory patch; its bits are not traced)',
+  'ASSIGN FLAG': 'ASSIGN FLAG: one bit per knob slot (bit 0 = Assign 1) that holds a recorded knob move',
+  'PARAMETER ID': 'the OS parameter number of the recorded knob',
+  'PARAMETER VALUE': 'the recorded value',
+};
 function p3Params() {
   const out = [];
   for (const r of ROWS3.filter((x) => x[1] === 'PAT3_SEQ_COM')) {
     const p = rowParam(r, S_PATCH3, {});
-    out.push({ ...p, label: p.osLabel || p.label, group: 'Step sequencer', section: 'seq', ...(/DUMMY/.test(r[0]) ? { help: 'OS: DUMMY1/DUMMY2 0-1, no menu' } : {}) });
+    // DUMMY1 / DUMMY2: no menu shows them and the OS code never loads their parameter numbers (2427, 2428): placeholders
+    const dummy = /DUMMY/.test(r[0]);
+    out.push({
+      ...p, label: p.osLabel || p.label, group: 'Step sequencer', section: 'seq',
+      ...(dummy ? { hidden: true, help: 'OS: DUMMY1 / DUMMY2 (0-1), placeholders: no menu shows them and the OS never reads them; 0 in every patch' } : {}),
+      ...(/LENGTH|FIRST STEP|LAST STEP/.test(r[0]) ? { relayout: true } : {}),
+    });
   }
   const stepRows = ROWS3.filter((x) => x[1] === 'SEQ_STEP0');
-  for (let s = 0; s < 64; s++) {
+  for (let s = 0; s < STEPS; s++) {
+    const flagAt = S_PATCH3.compact(stepLeaf(s) + 116);
     for (const r of stepRows) {
       const p = rowParam([r[0], `SEQ_STEP${s}`, r[2] + s * 0x800, ...r.slice(3)], S_PATCH3, {});
-      const flag = /Flag$|Assign \d (Target|Value)/.test(r[0]);
-      out.push({
-        ...p, key: `s${s + 1}_${p.key.replace(/^step_seq_/, '')}`, label: r[0].replace(/^STEP SEQ /, ''), group: `Step ${s + 1}`, section: `step${s}`,
-        ...(flag ? { help: `OS: ${p.osLabel} (${{ 'NOTE FLAG': 'bit per voice: the voice plays a note', 'SLIDE FLAG': 'bit per voice: slide', 'MUTE FLAG': 'bit per voice: muted', 'ASSIGN FLAG': 'bit per assign slot: a recorded knob', 'PARAMETER ID': 'the OS parameter number of the recorded knob', 'PARAMETER VALUE': 'the recorded value' }[(OS_BY_ADDR.get(A(6) + 0x800 + (r[2] % 0x800)) || [])[9]] || 'raw word'}), a raw 32-bit word` } : {}),
-      });
+      const text = (OS_BY_ADDR.get(A(6) + 0x800 + (r[2] % 0x800)) || [])[9];
+      const assign = /Assign (\d)/.exec(r[0]);
+      const q = {
+        ...p, key: `s${s + 1}_${p.key.replace(/^step_seq_/, '')}`, label: `Step ${s + 1} ${r[0].replace(/^STEP SEQ /, '')}`, group: `Step ${s + 1}`, section: 'seq', hidden: true,
+        ...(STEP_HELP[text] ? { help: `OS: ${STEP_HELP[text]}` } : {}),
+      };
+      if (assign) {
+        // recorded knob moves: shown (as a table) only for the steps that hold one
+        const k = Number(assign[1]) - 1;
+        const target = S_PATCH3.compact(stepLeaf(s) + 48 + 8 * k);
+        delete q.hidden;
+        q.group = 'Recorded knobs';
+        q.label = `Step ${s + 1} knob ${k + 1} ${/Target/.test(r[0]) ? 'parameter' : /Value/.test(r[0]) ? 'value' : 'transient'}`;
+        q.dynamic = (d) => ({ hidden: !d || (!((nibWord(d, flagAt) >>> k) & 1) && !nibWord(d, target)) });
+        if (/Target/.test(r[0])) q.format = (v) => KNOB_NAMES.get(v) || String(v);
+      }
+      if (/Assign Flag/.test(r[0])) {
+        delete q.hidden;
+        q.group = 'Recorded knobs';
+        q.dynamic = (d) => ({ hidden: !d || !nibWord(d, flagAt) });
+      }
+      out.push(q);
     }
   }
+  for (let s = 0; s < STEPS; s++) for (let v = 0; v < VOICES; v++) out.push(voiceParam(s, v));
   return out;
 }
 
@@ -181,12 +343,13 @@ const NAME_AT = 0x80;
 const COMMENT_AT = S_PATCH2.compact(18432);
 export const PARAMS = [
   ...ROWS.filter((r) => r[1] !== 'NAME0').map((r) => ({ ...rowParam(r), section: 'panel' })),
-  ...Array.from({ length: 16 }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: NAME_AT + 2 * i, nibbles: 2, min: 32, max: 126, kind: 'char', hidden: true, section: 'panel' })),
+  ...Array.from({ length: 16 }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: NAME_AT + 2 * i, nibbles: 2, min: 32, max: 125, kind: 'char', hidden: true, section: 'panel' })),
   // the OS keeps room for 64 name characters (PATCH NAME 000-003 .. 060-063, 4 characters per 32-bit word); the
   // unit shows and the plugin writes 16; the rest is 0 in every patch of the backup
-  ...Array.from({ length: 12 }, (_, k) => ({ key: `name_x${k}`, group: 'Name (unused)', label: `PATCH NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: NAME_AT + 32 + 8 * k, nibbles: 8, min: 0, max: 0xffffffff, input: 'number', section: 'effects', help: 'OS: name characters 17-64 (2 nibbles each); unused by the SYSTEM-8, 0 in every patch' })),
+  ...Array.from({ length: 12 }, (_, k) => ({ key: `name_x${k}`, group: 'Name (unused)', label: `PATCH NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: NAME_AT + 32 + 8 * k, nibbles: 8, min: 0, max: 0xffffffff, input: 'number', readOnly: true, section: 'effects', help: 'OS: name characters 17-64 (2 nibbles each); unused by the SYSTEM-8, 0 in every patch; shown, not written (the unit takes only the name characters of its own name entry)' })),
   ...PATCH2_ROWS.map((r) => ({ ...p2Param(r), section: /^CHORD/.test(r[0]) ? 'chord' : 'effects' })),
-  ...Array.from({ length: 40 }, (_, i) => ({ key: `comment${i}`, group: 'Comment', label: `Comment ${i + 1}`, offset: COMMENT_AT + 2 * i, nibbles: 2, min: 0, max: 126, kind: 'char', hidden: true, section: 'effects' })),
+  // "comment": the NOTES column (40 characters) of the patch list in the Roland Cloud SYSTEM-8 plugin; the unit shows it nowhere
+  ...Array.from({ length: 40 }, (_, i) => ({ key: `comment${i}`, group: 'Notes and rating', label: `Notes ${i + 1}`, offset: COMMENT_AT + 2 * i, nibbles: 2, min: 0, max: 126, kind: 'char', hidden: true, send: () => null, section: 'effects' })),
   ...p3Params(),
 ];
 const byKey = new Map(PARAMS.map((p) => [p.key, p]));
@@ -194,10 +357,76 @@ TR.setParams(PARAMS);
 function varOf(d, key) { const p = byKey.get(key); return p ? readParam(d, p) : 0; }
 
 const charsAt = (d, at, n) => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(((d[at + 2 * i] & 15) << 4) | (d[at + 2 * i + 1] & 15)); return s.replace(/[^\x20-\x7e]/g, ' ').trimEnd(); };
-const putChars = (d, at, n, text) => { const s = String(text).padEnd(n).slice(0, n); for (let i = 0; i < n; i++) { const c = s.charCodeAt(i) >= 32 && s.charCodeAt(i) < 127 ? s.charCodeAt(i) : 32; d[at + 2 * i] = c >> 4; d[at + 2 * i + 1] = c & 15; } };
+// Patch and performance names: the characters the unit's own name entry offers (OS 1.32 list at 0x600976F4: A-Z a-z
+// 0-9 ! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ ` { | } and space = 32-125). 126 (~) is not among them: a
+// name holding it hung the unit twice on 2026-11-30 (a DT1 into the temporary patch name, the unit answered nothing
+// more until a power cycle), so the editor never writes it (NAME_CHARS, the name0-15 / pname0-15 ranges).
+export const NAME_CHARS = [32, 125];
+const putChars = (d, at, n, text) => { const s = String(text).padEnd(n).slice(0, n); for (let i = 0; i < n; i++) { const c = s.charCodeAt(i) >= NAME_CHARS[0] && s.charCodeAt(i) <= NAME_CHARS[1] ? s.charCodeAt(i) : 32; d[at + 2 * i] = c >> 4; d[at + 2 * i + 1] = c & 15; } };
 export const nameOf = (d) => charsAt(d, NAME_AT, 16);
 export const setName = (d, name) => putChars(d, NAME_AT, 16, name);
 export const commentOf = (d) => charsAt(d, COMMENT_AT, 40);
+
+// ------------------------------------------------------------------ cards drawn from several values
+/** The "Notes and rating" card: the plugin's NOTES text (patch2 "comment", 40 characters) as one text field. */
+function notesField({ data, set, prev }) {
+  const text = commentOf(data);
+  if (prev) {
+    const inp = prev.querySelector('input');
+    if (inp && document.activeElement !== inp) inp.value = text;
+    return prev;
+  }
+  const inp = document.createElement('input');
+  Object.assign(inp, { type: 'text', maxLength: 40, value: text, placeholder: '(none)', spellcheck: false });
+  inp.style.width = '100%';
+  inp.addEventListener('change', () => {
+    const t = inp.value.padEnd(40).slice(0, 40);
+    for (let i = 0; i < 40; i++) { const c = t.charCodeAt(i); set(`comment${i}`, c >= 32 && c < 127 ? c : 32); }
+  });
+  const box = document.createElement('label');
+  box.className = 'col';
+  const cap = document.createElement('span');
+  cap.className = 'small muted';
+  cap.textContent = 'Notes (40 characters)';
+  box.append(cap, inp);
+  return box;
+}
+
+const P3 = (key) => byKey.get(key);
+/** The steps the grid shows: up to the end of LENGTH or LAST STEP, in whole pages of 16 (the unit's step buttons). */
+const gridLength = (d) => Math.min(STEPS, Math.max(16, Math.ceil((Math.max(varOf(d, 'step_seq_length'), varOf(d, 'step_seq_last_step')) + 1) / 16) * 16));
+const NOTE_TEXTS = (P3('s1_note_voice_1')?.options || []).map(([, t]) => t);
+/** The "Steps" card: the 64 steps as a step grid / tracker (core/ui/stepgrid.js). Each voice is a lane (rest, a
+ *  note with its velocity, or a tie) with its note and gate lanes under it; the voices in use and one more are shown. */
+function stepGrid({ data }) {
+  const length = gridLength(data);
+  grid.voices = voicesUsed(data);
+  grid.redraw = false;
+  const voices = Math.min(VOICES, grid.voices + 1);
+  const steps = (f) => Array.from({ length }, (_, s) => P3(f(s + 1)));
+  const lanes = [];
+  for (let v = 1; v <= voices; v++) {
+    lanes.push({ label: `Voice ${v}`, kind: 'note', steps: steps((s) => `seq_s${s}_v${v}`), min: 1, max: 127, rest: 0, tie: TIE, on: 100 });
+    lanes.push({ label: `Voice ${v} note`, kind: 'bar', steps: steps((s) => `s${s}_note_voice_${v}`), min: 0, max: 127, zero: 0, names: NOTE_TEXTS });
+    lanes.push({ label: `Voice ${v} gate`, kind: 'bar', steps: steps((s) => `s${s}_gate_voice_${v}`), min: 1, max: 100, zero: 1 });
+  }
+  lanes.push({ label: 'Mute flag', kind: 'bar', steps: steps((s) => `s${s}_mute_flag`), min: 0, max: 255, zero: 0 });
+  return { length, end: varOf(data, 'step_seq_length') + 1, lanes };
+}
+
+/** groupInfo of the cards every SYSTEM-8 sound has (the SYSTEM-8 engine and the PLUG-OUT engines). */
+export const SOUND_GROUP_INFO = {
+  'Notes and rating': { note: 'NOTES and RATING of the patch list in the Roland Cloud SYSTEM-8 plugin. The SYSTEM-8 does not keep them: they stay with the patch in the library and its files and are not sent to the unit.', draw: notesField },
+  'Step sequencer': { note: 'LENGTH, FIRST STEP and LAST STEP set the steps played; the grid below shows them in pages of 16.' },
+  Steps: {
+    wide: true,
+    note: 'Each step plays up to 8 notes (a chord), one voice lane each. Click a voice cell to switch its note on or off, Shift+click to tie it into the next step (TIE), drag up or down for the velocity. The note and gate (1-100 %) lanes of each voice are under it; one more voice lane appears once the last one is used. The tracker takes note names (C 4, C#4) and numbers.',
+    pattern: stepGrid,
+  },
+  'Recorded knobs': { table: true, note: 'Knob moves recorded into steps (up to 4 a step): the OS parameter number, the value and the transient byte, for the steps that hold one. Record them on the unit (STEP REC or REAL TIME REC).' },
+};
+/** The cards after the panel, in page order (both editors). */
+export const SOUND_GROUPS = ['Delay / chorus', 'Reverb', 'MFX (no menu)', 'Velocity / tempo', 'High resolution', 'Notes and rating', 'Chord memory', 'Step sequencer', 'Steps', 'Recorded knobs'];
 
 /** The default sound: the plugin script's defaults in the patch struct, the OS catalog's in patch2 / patch3. */
 export function initPatch() {
@@ -220,13 +449,46 @@ export function initPatch() {
 // ------------------------------------------------------------------ the temporary area being edited
 const unit = { target: 0 }; // 0 patch mode, 1 upper part, 2 lower part (performance mode)
 const TARGETS = [[0, 'Patch mode'], [1, 'Performance: upper part'], [2, 'Performance: lower part']];
-/** DT1 of one parameter into the temporary struct it belongs to. */
+// Every DT1 starts at an OS parameter's own address and covers whole OS parameters. A DT1 that starts inside one (the
+// second character of a 4-character name word PATCH NAME 000-003, 03 00 01 02) hung the unit three times on 2026-11-30:
+// it answered nothing more until it was switched off and on; the same write at the word's start (03 00 01 00) was taken.
+// So a value that is part of a wider OS parameter (one name or notes character of a 32-bit word) goes out as the whole
+// word(s) around it. OS_SPANS: per address block (3 patch, 4 performance, 5 patch2, 6 patch3) the [packed offset,
+// bytes] of every OS parameter and of every reserved 8-nibble word (the catalog groups; patch3's step 1 layout
+// repeated for the 64 steps).
+const OS_SPANS = (() => {
+  const by = {};
+  for (const [key, g] of Object.entries(OS_GROUPS)) {
+    const b0 = g.addr >>> 21;
+    const rel = g.addr - M.A(b0);
+    const reps = key === 'pat3_seq_step0' ? 64 : 1;
+    for (let s = 0; s < reps; s++) {
+      const at = rel + s * 0x800;
+      (by[b0] ??= []).push(...g.rows.map((r) => [at + r[2], r[3]]));
+      for (const [o, n] of g.reserved || []) for (let k = 0; k + 8 <= n; k += 8) by[b0].push([at + o + k, 8]);
+    }
+  }
+  for (const k of Object.keys(by)) by[k].sort((x, y) => x[0] - y[0]);
+  return by;
+})();
+/** [start, end) packed, widened to the OS parameters that bytes [start, end) of address block b0 touch. */
+export function osAlign(b0, start, end) {
+  let a = start; let b = end;
+  for (const [o, n] of OS_SPANS[b0] || []) { if (o >= b) break; if (o + n > start) { a = Math.min(a, o); b = Math.max(b, o + n); } }
+  return [a, b];
+}
+/** DT1 of the bytes of a struct (compact offsets [c, c + n)) at `base`, widened to whole OS parameters. */
+function alignedDT1(st, b0, base, c, n, data, id) {
+  const [a, b] = osAlign(b0, st.packed(c), st.packed(c) + n);
+  const bytes = [];
+  for (let q = a; q < b; q++) { const k = st.compact(q); bytes.push(k >= 0 ? data[k] : 0); }
+  return dt1(base + a, bytes, id);
+}
+/** DT1 of one parameter into the temporary struct it belongs to (whole OS parameters, see OS_SPANS). */
 function sendParam(p, _v, data, ctx) {
   const st = M.structOf(p.offset);
-  const n = p.nibbles || p.size || 1;
-  const base = M.tempBases(unit.target)[[S_PATCH, S_PATCH2, S_PATCH3].indexOf(st)];
-  const bytes = Array.from(data.slice(p.offset, p.offset + n));
-  return dt1(base + st.packed(p.offset), bytes, dev(ctx));
+  const k = [S_PATCH, S_PATCH2, S_PATCH3].indexOf(st);
+  return alignedDT1(st, [3, 5, 6][k], M.tempBases(unit.target)[k], p.offset, p.nibbles || p.size || 1, data, dev(ctx));
 }
 
 /** Read a full patch, or only its name (fetchName: the 32-byte name leaf). */
@@ -278,8 +540,8 @@ export const PERF_PARAMS = [
   ...perfGroup('pfm_in_fl', { prefix: 'in_', group: 'INPUT(Dly)', section: 'input' }),
   ...perfGroup('pfm_in_mfx', { prefix: 'in_', group: 'INPUT MFX (no menu)', section: 'input' }),
   ...perfGroup('pfm_in_rev', { prefix: 'in_', group: 'INPUT(Rev)', section: 'input' }),
-  ...Array.from({ length: 16 }, (_, i) => ({ key: `pname${i}`, label: `Name ${i + 1}`, offset: PL(10, 2 * i), nibbles: 2, min: 32, max: 126, kind: 'char', hidden: true, group: 'Name', section: 'common' })),
-  ...Array.from({ length: 12 }, (_, k) => ({ key: `pname_x${k}`, group: 'Name (unused)', label: `PERFORM NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: PL(10, 32 + 8 * k), nibbles: 8, min: 0, max: 0xffffffff, input: 'number', section: 'common', help: 'OS: name characters 17-64 (2 nibbles each); unused, 0 in every factory performance' })),
+  ...Array.from({ length: 16 }, (_, i) => ({ key: `pname${i}`, label: `Name ${i + 1}`, offset: PL(10, 2 * i), nibbles: 2, min: 32, max: 125, kind: 'char', hidden: true, group: 'Name', section: 'common' })),
+  ...Array.from({ length: 12 }, (_, k) => ({ key: `pname_x${k}`, group: 'Name (unused)', label: `PERFORM NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: PL(10, 32 + 8 * k), nibbles: 8, min: 0, max: 0xffffffff, input: 'number', readOnly: true, section: 'common', help: 'OS: name characters 17-64 (2 nibbles each); unused, 0 in every factory performance; shown, not written' })),
 ];
 export const perfNameOf = (d) => charsAt(d, PL(10, 0), 16);
 export const setPerfName = (d, s) => putChars(d, PL(10, 0), 16, s);
@@ -388,9 +650,26 @@ function simulate() {
     if (a[1] === 0x20 && a[2] === 1) { state.banks.push([a[3], p.data[0]]); bankMarker(a[3], p.data[0]); return []; } // patch bank start / end
     return [];
   }
+  // bank select 85 / slot + program change on the patch channel (patch mode): the current patch in the setup block
+  // (08-09, 13), the toggle byte 07 (checked on the unit 2026-11-27) and the sound copied into the temporary patch
+  const sys = (o, v) => mem.set(M.SYSTEM_BASE + o, v);
+  let bankLsb = 0;
+  function channelMessage(d) {
+    const st = d[0] & 0xf0;
+    if (st === 0xb0 && d[1] === 32) bankLsb = d[2] & 3;
+    if (st !== 0xc0 || d[1] > 63) return [];
+    const slot = bankLsb; const i = d[1];
+    const n = slot * 64 + i;
+    sys(8, n >> 4); sys(9, n & 15); sys(0x13, slot); sys(7, (mem.get(M.SYSTEM_BASE + 7) ?? 0) ^ 1);
+    const from = M.slotBases(slot, i); const to = M.tempBases(0);
+    M.FULL.forEach((st2, k) => st2.leaves.forEach(([q, len]) => { for (let j = 0; j < len; j++) mem.set(to[k] + q + j, mem.get(from[k] + q + j) ?? 0); }));
+    state.programChanges = (state.programChanges || 0) + 1;
+    return [];
+  }
   return {
     state,
     handle(d) {
+      if (d?.[0] >= 0x80 && d[0] < 0xf0) return channelMessage(d);
       const p = parse(d);
       if (!p) return null;
       if (p.cmd === 0x11) {
@@ -481,13 +760,49 @@ const fullDump = [
 ];
 
 const recall = (slot) => (_bank, i, ctx) => [[0xb0 | channel(ctx), 0, 85], [0xb0 | channel(ctx), 32, slot], [0xc0 | channel(ctx), i]];
-const PANEL_LAYOUT = ['LFO', 'OSC1', 'OSC2', 'OSC3', 'Mixer', 'Pitch', 'Filter', 'Amp', 'Effects', 'Control', 'Bend / mod', 'Arpeggio / keyboard', 'Routing', 'Delay / chorus', 'Reverb', 'MFX (no menu)', 'Velocity / tempo', 'High resolution', 'Comment', 'Chord memory', 'Step sequencer'].map((group) => ({ group }));
-const SECTIONS = [{ key: 'panel', label: 'Panel' }, { key: 'effects', label: 'Effects / more' }, { key: 'chord', label: 'Chord memory' }, { key: 'seq', label: 'Step sequencer' }, ...Array.from({ length: 64 }, (_, s) => ({ key: `step${s}`, label: `Step ${s + 1}` }))];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The current patch of patch mode in the setup block (01 50 00 08-09: slot x 64 + patch; 13: the slot of PATCH), or null. */
+async function currentPatch(api) {
+  const r = await api.g.client.request(Uint8Array.from(rq1(M.SYSTEM_BASE, 0x18, dev(api.ctx))), {
+    collect: (_m, raw) => { const p = DATA(raw.raw ?? raw); return !!p && p.addr === M.SYSTEM_BASE; },
+    complete: (got) => got.length > 0, timeout: 1500,
+  });
+  const m = r?.messages?.[0];
+  const p = m && DATA(m.raw ?? m);
+  if (!p || p.data.length < 0x14) return null;
+  return { number: (p.data[8] << 4) | p.data[9], slot: p.data[0x13] };
+}
+/** Play in a slot list: bank select 85 / slot and the program change, as recall sends them. Over SYSTEM-8 CTRL the
+ *  editor then waits until the setup block shows that patch as the current one (patch mode) and writes the sound the
+ *  unit has just loaded into its temporary patch back to it (the three structs, unchanged). Reported by the user
+ *  (2026-11-30): after a program change that switches PLUG-OUT, the engine sometimes stays silent until a temporary
+ *  patch is sent; writing the same values back makes the engine take every value again once it is loaded. */
+async function playSlot(api, slot, i) {
+  api.send(recall(slot)(slot, i, api.ctx));
+  if (!api.g?.client?.request || (api.g.can && !api.g.can('sysex'))) return; // USB (SYSTEM-8) or DIN: the program change only
+  const want = slot * 64 + i;
+  const label = `${slot ? `PLUG-OUT ${slot}` : 'SYSTEM-8'} ${slotLabel(0, i)}`;
+  let cur = null;
+  for (let t = 0; t < PLAY_POLL.tries && cur?.number !== want; t++) { await wait(t ? PLAY_POLL.ms : PLAY_POLL.ms / 2); cur = await currentPatch(api).catch(() => null); }
+  if (cur?.number !== want) {
+    api.toast(`The SYSTEM-8 did not show ${label} as its patch: in patch mode it takes the program change on SYSTEM: MIDI Patch Ch (the editor's channel) with Rx Prog Chg and Rx Bank Sel on.`, 'warn', 9000);
+    return;
+  }
+  await wait(PLAY_SETTLE_MS);
+  const bases = M.tempBases(0);
+  const d = await M.readFull(api.g.client, bases, dev(api.ctx), initPatch());
+  api.send(M.fullMessages(bases, d, dev(api.ctx)), 'play:refresh');
+}
+/** How long Play waits after the switch before it writes the sound back (engine load; a guess to check on the unit). */
+let PLAY_SETTLE_MS = 400;
+const PLAY_POLL = { tries: 20, ms: 200 }; // up to 4 s for the switch
+const PANEL_LAYOUT = ['LFO', 'OSC1', 'OSC2', 'OSC3', 'Mixer', 'Pitch', 'Filter', 'Amp', 'Effects', 'Control', 'Bend / mod', 'Arpeggio / keyboard', 'Routing', ...SOUND_GROUPS].map((group) => ({ group }));
+const SECTIONS = [{ key: 'panel', label: 'Panel' }, { key: 'effects', label: 'Effects / more' }, { key: 'chord', label: 'Chord memory' }, { key: 'seq', label: 'Step sequencer' }];
 // Checked on the unit 2026-11-27 with two power cycles (tools/system8/persist_test.py): DT1 writes into user memory,
 // plain or a whole bank between the patch-bank brackets with flag 1 or flag 0 (Roland's plugin), before or after the
 // brackets, in the SYSTEM-8 slot and in PLUG-OUT slots, were all gone: the unit keeps them until it is switched off.
 const KEEP_NOTE = 'The SYSTEM-8 keeps what Store writes only until it is switched off: to keep a patch or performance, select it on the unit and press WRITE.';
-const STORE_NOTE = `Store writes the sound (patch, effects/chord memory and step sequencer structs) into user memory over SYSTEM-8 CTRL, the way Roland's plugin writes patches. ${KEEP_NOTE} Play sends bank select 85/0-3 and a program change (taken on both USB ports).`;
+const STORE_NOTE = `Store writes the sound (patch, effects/chord memory and step sequencer structs) into user memory over SYSTEM-8 CTRL, the way Roland's plugin writes patches. ${KEEP_NOTE} Play sends bank select 85/0-3 and a program change (taken on both USB ports); over SYSTEM-8 CTRL it then waits for the unit to switch and sends the loaded sound back to its temporary patch, so a newly loaded PLUG-OUT engine takes every value.`;
 
 // "Save to SD card..." (roland-system8-sd.js): the PLUG-OUTs the editor knows, for a patch whose slot is unknown
 const engineList = async () => Object.values((await import('./roland-system8-plugouts.js')).ENGINES).map(({ model, version, name }) => ({ model, version, name }));
@@ -532,6 +847,7 @@ export default {
       name: nameOf,
       setName,
       layout: PANEL_LAYOUT,
+      groupInfo: SOUND_GROUP_INFO,
       cols: 4,
       note: 'Every change is sent at once to the temporary patch over SYSTEM-8 CTRL. WRITE on the unit (or Store here) keeps it.',
       actions: [
@@ -550,6 +866,7 @@ export default {
         fetch: (api, _bank, i) => readFullAt(api, M.slotBases(0, i)),
         fetchName: (api, _bank, i) => readName(api, M.slotPatchAddr(0, i)),
         recall: recall(0),
+        play: (api, _bank, i) => playSlot(api, 0, i),
         store: (_bank, i, ctx, data) => M.fullMessages(M.slotBases(0, i), data, dev(ctx)),
         note: () => STORE_NOTE,
       },
@@ -579,6 +896,7 @@ export default {
         fetch: (api, bank, i) => readFullAt(api, M.slotBases(bank, i)),
         fetchName: (api, bank, i) => readName(api, M.slotPatchAddr(bank, i)),
         recall: (bank, i, ctx) => recall(bank)(bank, i, ctx),
+        play: (api, bank, i) => playSlot(api, bank, i),
         store: (bank, i, ctx, data) => M.fullMessages(M.slotBases(bank, i), data, dev(ctx)),
         note: () => 'A PLUG-OUT patch belongs to the engine installed in its slot: store it only into a slot that holds the same PLUG-OUT. ' + STORE_NOTE,
       },
@@ -607,7 +925,7 @@ export default {
         note: 'A performance plays an upper and a lower part (DUAL or SPLIT: Perf Mode, Range Lower / Upper). The parts receive on the SYSTEM: MIDI Upper Ch and Lower Ch, which the SYSTEM-8 keeps out of its SysEx map (no editor can read or set them): set them on the unit. Changes go to the temporary performance.',
       },
       groupInfo: { Common: { table: false }, INPUT: { table: true, note: 'The INPUT leaf: byte meanings still to be confirmed (see the doc).' } },
-      sendParam: (p, _v, data, ctx) => dt1(M.TEMP_PERF + S_PERF.packed(p.offset), Array.from(data.slice(p.offset, p.offset + (p.nibbles || 1))), dev(ctx)),
+      sendParam: (p, _v, data, ctx) => alignedDT1(S_PERF, 4, M.TEMP_PERF, p.offset, p.nibbles || p.size || 1, data, dev(ctx)),
       name: perfNameOf,
       setName: setPerfName,
       note: 'Changes go to the temporary performance (04 00 00 00). The two patches it plays are referenced by model button and number.',
@@ -642,6 +960,6 @@ export default {
   ],
 };
 
-export const _test = { simulate, LEAVES, PARAMS, PERF_PARAMS, initPatch, initPerf, libraryItems, link, unit };
+export const _test = { simulate, LEAVES, PARAMS, PERF_PARAMS, initPatch, initPerf, libraryItems, link, unit, playSlot, setPlaySettle: (ms, poll) => { PLAY_SETTLE_MS = ms; Object.assign(PLAY_POLL, poll || {}); } };
 /** What the PLUG-OUT engine editors (roland-system8-engines.js) share with this definition. */
-export const SHARED = { unit, TARGETS, sendParam, readFullAt, readName, simulate, link, DATA, recall, SECTIONS, STORE_NOTE, slotLabel, dev, initPatch, PARAMS };
+export const SHARED = { unit, TARGETS, sendParam, readFullAt, readName, simulate, link, DATA, recall, playSlot, SECTIONS, STORE_NOTE, slotLabel, dev, initPatch, PARAMS, SOUND_GROUP_INFO, SOUND_GROUPS };

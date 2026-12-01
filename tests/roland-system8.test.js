@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import S8, * as M from '../js/devices/defs/roland-system8.js';
 import * as MEM from '../js/devices/defs/roland-system8-mem.js';
 import * as OS from '../js/devices/defs/roland-system8-os.js';
-import { OS_GROUPS, OS_CC } from '../js/devices/defs/roland-system8-fw.js';
-import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { OS_GROUPS, OS_CC, LISTS } from '../js/devices/defs/roland-system8-fw.js';
+import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 
 const hex = (a) => Array.from(a, (b) => b.toString(16).padStart(2, '0')).join(' ');
 const obj = (k) => S8.objects.find((o) => o.key === k);
@@ -84,15 +84,28 @@ test('full patch: every value in range at init, unique keys, steps replicated, n
   assert.equal(P('patch_tempo').format(1200), '120.0', 'OS: Tempo 40.0-300.0, one decimal');
 });
 
-test('value lists come from the unit\'s region 0 tables and follow the variations', () => {
+test('value lists: region 0 tables with full names, following the variations', () => {
   const d = patchObj.init();
   const wave = (p) => view(p, d).options.map(([, t]) => t);
-  assert.deepEqual(wave(P('osc1_wave')), ['SAW', 'SQR', 'TRI', 'SAW2', 'SQR2', 'TRI2']);
+  for (const [n, names] of Object.entries(M.FULL_NAMES)) assert.equal(names.length, LISTS[n].length, `full names of region 0 list ${n}`);
+  assert.deepEqual(wave(P('osc1_wave')), ['Saw', 'Square', 'Triangle', 'Super Saw', 'Super Square', 'Super Triangle'], 'SAW2 on the screen is the super saw');
+  writeParam(d, P('osc1_variation'), 1);
+  assert.deepEqual(wave(P('osc1_wave')), ['Noise Saw', 'Logic Operation', 'FM', 'FM + Sync', 'Vowel', 'Cowbell']);
   writeParam(d, P('osc1_variation'), 2);
   assert.deepEqual(wave(P('osc1_wave')), ['FM 1:1', 'FM 1:1.5', 'FM 1:2', 'FM 1:3.5', 'FM 1:15', 'FM 6:1']);
+  assert.deepEqual(wave(P('osc2_wave')), ['Saw', 'Square', 'Triangle', 'Super Saw', 'Super Square', 'Super Triangle'], 'OSC 2 has its own variation');
+  writeParam(d, P('lfo_variation'), 1);
+  assert.deepEqual(wave(P('lfo_wave')), ['Sine x2', 'Triangle x2', 'Saw x2', 'Square x2', 'Sample & Hold x2', 'Random x2']);
+  assert.equal(view(P('filter_cutoff'), d).label, 'FILTER CUTOFF');
   writeParam(d, P('filter_variation'), 1);
-  assert.deepEqual(wave(P('filter_type')), ['SBF1', 'SBF2', 'SBF3', 'SBF4', 'SBF5', 'SBF6']);
-  assert.deepEqual(P('osc1_variation').options.map(([, t]) => t), ['1', '2', '3', '4']);
+  assert.deepEqual(wave(P('filter_type')), ['SBF 1', 'SBF 2', 'SBF 3', 'SBF 4', 'SBF 5', 'SBF 6']);
+  assert.equal(view(P('filter_cutoff'), d).label, 'FILTER CUTOFF (Band Interval)', 'the knobs say what they do in each filter variation');
+  assert.equal(view(P('filter_resonance'), d).label, 'FILTER RESONANCE (Band Width)');
+  writeParam(d, P('filter_variation'), 7);
+  assert.deepEqual(wave(P('filter_type')), ['64 feet', '32 feet', '16 feet', '8 feet', '4 feet', '2 feet']);
+  assert.equal(view(P('filter_hpf_cutoff'), d).label, 'FILTER HPF CUTOFF (LPF/HPF)');
+  assert.deepEqual(P('osc1_variation').options.map(([, t]) => t), ['1 Basic', '2 Distinctive', '3 FM 2-operator', '4 FM 5-operator']);
+  assert.deepEqual(P('filter_variation').options.map(([, t]) => t), ['LPF/HPF', 'Side Band (SBF)', 'SYSTEM-1', 'JUPITER-8', 'JUNO-106', 'Formant 2', 'Formant 3', 'Harmonic (HARM)']);
   assert.equal(P('lfo_cv_in').options[0][1], '(OPEN)');
 });
 
@@ -137,7 +150,9 @@ test('performance: factory layout (parts, ranges, tempo), INPUT effects reuse th
     assert.ok(v >= p.min && v <= p.max, `${p.key} = ${v}`);
   }
   assert.equal(PP('perf_tempo').format(readParam(d, PP('perf_tempo'))), '120.0');
-  const txt = (p, v) => p.options.find(([x]) => x === v)[1];
+  // the level is a knob showing the OS's level table (a 128-step scale, not a list: week of 11/30, U15)
+  assert.equal(PP('up_level').options, undefined);
+  const txt = (p, v) => formatParam(p, v);
   assert.equal(txt(PP('up_level'), 107), '0.0dB');
   assert.equal(txt(PP('up_level'), 2), '-50.9dB', 'the OS level table is not linear');
   assert.equal(PP('in_high_cut').offset, MEM.S_PERF.starts[9] + 2);
@@ -219,7 +234,8 @@ test('translator: exact within the SYSTEM-8 (all three structs), valid values fr
   const { data, report } = patchObj.fromCommon(foreign, patchObj.init());
   assert.equal(readParam(data, P('osc1_wave')), 2);
   assert.equal(readParam(data, P('filter_type')), 3);
-  assert.ok(report.approximated.some((x) => /OSC2 wave noise/.test(x)));
+  assert.ok(report.approximated.some((x) => /OSC2 wave Noise → Saw/.test(x)), report.approximated.join('; '));
+  assert.deepEqual(patchObj.fromCommon(foreign, patchObj.init()).choices.map((x) => [x.what, x.id, x.suggested]), [['OSC2 wave', 'noise', 0]], 'an open choice for the noise');
   const plug = obj('plugoutpatch');
   assert.deepEqual(Array.from(plug.fromCommon(plug.toCommon(d), plug.init()).data), Array.from(d));
   assert.ok(plug.fromCommon(c, plug.init()).report.dropped.length);
@@ -259,7 +275,7 @@ test('patch values: OS texts (MONO, envelope variations, chord memory), region-0
   assert.equal(t('delay_type', 1), 'PAN');
   assert.equal(t('step_seq_smooth', 0), 'AUTO');
   assert.equal(t('osc1_coarse_tune', 11), '0');
-  assert.deepEqual(view(P('osc1_wave'), d).options.map(([, x]) => x).slice(0, 3), ['SAW', 'SQR', 'TRI'], 'region 0');
+  assert.deepEqual(view(P('osc1_wave'), d).options.map(([, x]) => x).slice(0, 3), ['Saw', 'Square', 'Triangle'], 'region 0');
   assert.equal(P('lfo_cv_gain').format(128), '128');
   assert.match(P('lfo_cv_gain').help, /x0\.0 … x1\.0 … x2\.0/);
 });

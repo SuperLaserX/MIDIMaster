@@ -102,12 +102,26 @@ RXL = dict(
     # (A 41 / 42 / 55 / 57 ...) is named by the knob that edits it outside the vocoder
     knob_names=['Value', 'Parameter knob 1', 'Parameter knob 2', 'Parameter knob 3', 'Parameter knob 4'], knob_over_titles=['VOCODER'],
     knob_style='rxl', knob_entry=0x2ab0, knob_value=0x4eeb, rec_byte=0x0150, knob_store=0x2cc5, kdisplay=0x71c0, knob_pages=24,
+    # the multi effects knob page (15) edits multi bytes C 17-19 that no menu shows, knob page 5 the master volume C 127
+    knobs_page_c=True,
     classes={0x07a4: 'none', 0x0805: 'global', 0x080f: 'single', 0x0818: 'global', 0x081d: 'controller', 0x08a4: 'single',
              0x08b0: 'single', 0x08ba: 'single', 0x08c9: 'single', 0x08d2: 'single', 0x08db: 'global', 0x08e4: 'panel',
              0x0928: 'multi', 0x07df: 'global',
              # B 126 / 127: the selected filter's resonance / env amount (page A 42 / 43, 44 / 45 by the filter select)
              0x0908: 'alias', 0x091a: 'alias',
              **{0x0933 + 4 * k: 'part' for k in range(12)}, **{0x0978 + 5 * k: 'part' for k in range(5)}, 0x0991: 'part'},
+)
+
+# The Virus Rack (Rack Classic) OS 2.1 build 071 (31.01.03; boot text "VIRUS rack", "OS 2.1 T"; the update
+# Virus_rackC_OSR210x071_INT, T version first file): the build the Rack XL's OS 6.5 was made from. Its fixed code up to
+# 3DD3 and the parameter reader (0788, handlers 1408) are the Rack XL's byte for byte; from there on the code moves (-28h,
+# then -4Eh from the LCD routines on). The same 11 edit modes of 23-byte records (pointers at 0138), XRAM layout (play
+# mode 4202, part 51h, knob display variables 425C-4263) and knob pages; the menus are the Rack XL's without the analog
+# filter modes (Filter 1 Mode 0-3) and Filter 1 Drive, and with 40 arpeggiator patterns (0-39). One label fewer (C2h).
+RACKC = dict(
+    RXL, name='Virus Rack Classic OS 2.1 (build 071, 31.01.03)',
+    titles=0xd68c, labels=0xdcbc, label_count=0xc2, lcd_cmd=0x692e, lcd_chr=0x6989, loader=0x3dfc, display=0x6f69,
+    label_print=0x6e2d, names=0xe8dc, cc_names=0xbf71, knob_value=0x4ec3, kdisplay=0x7172,
 )
 
 # The Virus A OS 2.8 (the update Virus_A_Series_OS280: re/virus/upd/bin/a280.bin): the B's ancestor. Three play-mode
@@ -132,7 +146,7 @@ A28 = dict(
              0x3a9d: 'panel', 0x3abf: 'multi',
              **{0x3aca + 4 * k: 'part' for k in range(11)}, **{a: 'part' for a in (0x3b0b, 0x3b10, 0x3b15, 0x3b1a, 0x3b1f)}},
 )
-OSES = {'b49': B49, 'classic': CLASSIC, 'c66': C66, 'rxl': RXL, 'a28': A28}
+OSES = {'b49': B49, 'classic': CLASSIC, 'c66': C66, 'rxl': RXL, 'a28': A28, 'rackc': RACKC}
 
 
 def tables_of(img, A):

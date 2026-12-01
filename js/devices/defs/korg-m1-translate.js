@@ -19,18 +19,16 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
-import { clamp, tidy, nearestName, effectKind, hashBytes } from './translate-helpers.js';
+import { clamp, tidy, nearestName, effectKind, hashBytes, ownFeature, ownSynthWaves, romSynthWave, featureChoice } from './translate-helpers.js';
 
 const FAMILY = 'korg-m1';
 const MG_WAVES = ['triangle', 'saw', 'saw-down', 'square'];
 const MG_FROM = { triangle: 0, sine: 0, saw: 1, 'saw-up': 1, 'saw-down': 2, square: 3 };
 const KEY_MODES = ['single', 'layer', 'split', 'velocity-switch', 'multi'];
 const KEY_FROM = { single: 0, layer: 1, dual: 1, split: 2, 'velocity-switch': 3, multi: 4 };
-// Synth waves of other instruments -> the M1's nearest multisound
-const SYNTH_MS = { saw: 'Saw Wave', ramp: 'Saw Wave', supersaw: 'Saw Wave', 'double-saw': 'Saw Wave', square: 'SquareWave', pulse: '25% Pulse', triangle: 'DWGS TRI', sine: 'DWGS Sine', 'triangle-mod': 'DWGS TRI', feedback: 'Saw Wave', noise: 'Breath' };
-const EXACT_SYNTH = new Set(['saw', 'square', 'triangle', 'sine', 'pulse']);
-// ... and the multisounds that are plain synth waves, named as such for other instruments
-const SYNTH_OF = { 'Saw Wave': 'saw', SquareWave: 'square', 'DWGS TRI': 'triangle', 'DWGS Sine': 'sine', '25% Pulse': 'pulse', '10% Pulse': 'pulse' };
+// Multisounds that are plain synth waves ('Saw Wave', 'SquareWave', '25% Pulse', 'DWGS TRI'...): the
+// Head Library alias table's M1 names, both ways (translate-helpers.js ownFeature / romSynthWave).
+const DEV = 'korg-m1';
 const PULSE_WIDTH = { SquareWave: 0.5, '25% Pulse': 0.25, '10% Pulse': 0.1 };
 
 /** Effect type for a shared-model effect (name first, then its kind). */
@@ -122,7 +120,7 @@ export function m1Translator(M) {
       const ms = d[n === 1 ? 12 : 14];
       const oct = g(n === 1 ? 13 : 15);
       return {
-        wave: mode === 2 ? `drum-kit:${ms + 1}` : ms >= 100 ? `m1-card:${ms - 100}` : SYNTH_OF[M.MULTISOUNDS[ms]] || `rom:${M.MULTISOUNDS[ms]}`,
+        wave: mode === 2 ? `drum-kit:${ms + 1}` : ms >= 100 ? `m1-card:${ms - 100}` : ownFeature('osc-wave', M.MULTISOUNDS[ms], DEV) || `rom:${M.MULTISOUNDS[ms]}`,
         ...(PULSE_WIDTH[M.MULTISOUNDS[ms]] ? { pulseWidth: PULSE_WIDTH[M.MULTISOUNDS[ms]] } : {}),
         coarse: 12 * oct + (n === 2 ? g(16) : 0), fine: n === 2 ? g(17) : 0, level: g(86 + b) / 99,
       };
@@ -172,7 +170,8 @@ export function m1Translator(M) {
     const pair = oscs.slice(0, 2);
     const drums = /^drum-kit:(\d)$/.exec(pair[0].wave || '');
     set(10, drums ? 2 : pair.length > 1 ? 1 : 0, 'OSC mode', 'OSC mode');
-    const msFor = (o, n) => {
+    const choices = [];
+    const msFor = (o, n, off, label) => {
       const w = String(o.wave || 'saw');
       const rom = /^rom:(.*)$/.exec(w);
       if (rom) {
@@ -181,22 +180,30 @@ export function m1Translator(M) {
       }
       const card = /^m1-card:(\d+)$/.exec(w);
       if (card) return 100 + Number(card[1]);
-      const name = w === 'pulse' && (o.pulseWidth ?? 0.25) < 0.17 ? '10% Pulse' : SYNTH_MS[w] || 'Saw Wave';
-      if (!EXACT_SYNTH.has(w)) r.approximated.push(`OSC${n} ${w} → ${name}`);
-      return M.MULTISOUNDS.indexOf(name);
+      if (w === 'pulse' && (o.pulseWidth ?? 0.25) < 0.17) return M.MULTISOUNDS.indexOf('10% Pulse');
+      // the M1 has no noise multisound: Breath is the nearest
+      const sw = romSynthWave(w, DEV, M.MULTISOUNDS, w === 'noise' ? 'Breath' : 'Saw Wave');
+      if (!sw.exact) {
+        const options = ownSynthWaves(DEV, M.MULTISOUNDS).map(([i, nm]) => [i, nm]);
+        if (!options.some(([i]) => i === sw.index)) options.push([sw.index, sw.name]);
+        const ch = featureChoice(`OSC${n} wave`, 'osc-wave', w, options, sw.index, { param: PP(off, label).key });
+        r.approximated.push(`OSC${n} wave ${ch.wanted} → ${sw.name}`);
+        choices.push(ch);
+      }
+      return sw.index;
     };
     const octOf = (coarse, n) => {
       if (typeof coarse === 'string') { r.approximated.push(`OSC${n} range ${coarse} → ${coarse === 'wide+' ? "4'" : "16'"}`); return coarse === 'wide+' ? 1 : -1; }
       return clamp((coarse || 0) / 12, -1, 1);
     };
     if (drums) set(12, Number(drums[1]) - 1, 'OSC1 Multisound', 'Drum kit');
-    else set(12, msFor(pair[0], 1), 'OSC1 Multisound', 'OSC1 multisound');
+    else set(12, msFor(pair[0], 1, 12, 'OSC1 Multisound'), 'OSC1 Multisound', 'OSC1 multisound');
     const c1 = typeof pair[0].coarse === 'number' ? pair[0].coarse : 0;
     const o1 = octOf(pair[0].coarse, 1);
     set(13, o1, 'OSC1 Octave', 'OSC1 octave');
     if (Math.abs(c1 - 12 * o1) >= 1 && typeof pair[0].coarse === 'number') r.approximated.push(`OSC1 ${c1} semitones → ${12 * o1} (octaves only)`);
     if (pair[1]) {
-      set(14, msFor(pair[1], 2), 'OSC2 Multisound', 'OSC2 multisound');
+      set(14, msFor(pair[1], 2, 14, 'OSC2 Multisound'), 'OSC2 Multisound', 'OSC2 multisound');
       const c2 = typeof pair[1].coarse === 'number' ? pair[1].coarse : 0;
       const o2 = octOf(pair[1].coarse, 2);
       set(15, o2, 'OSC2 Octave', 'OSC2 octave');
@@ -297,7 +304,7 @@ export function m1Translator(M) {
     if (c.tone && (c.tone.bass || c.tone.treble)) r.dropped.push('Tone (bass/treble)');
     if (c.velocity?.depths && Object.keys(c.velocity.depths).length) r.dropped.push('Velocity depths');
     if (c.controller?.depths && Object.keys(c.controller.depths).length) r.dropped.push('Controller depths');
-    return { data: d, report: tidy(r) };
+    return { data: d, report: tidy(r), choices };
   }
 
   // ------------------------------------------------------------ combination

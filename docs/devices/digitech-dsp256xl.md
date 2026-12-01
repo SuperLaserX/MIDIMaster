@@ -32,9 +32,26 @@ from the 41h dump.
 
 The translator keeps a program exact between the two models when the configuration (by name) has the same pages.
 
-**Not checked on hardware** (no DSP-256XL is connected).
+**Not checked on hardware** (no DSP-256XL is connected): validated in an emulator of its OS instead.
+
+## Emulator check
+
+The image runs from reset in `tools/digitech/emu/` (the DSP-256 board: every address by code pattern; boot with empty
+RAM: "Battery Failure", a key, the factory initialisation), plan `check_editor.mjs dsp256xl` (quick plan in
+`tests/digitech-emu.test.js`), the same 14 checks as the DSP-256 (`docs/devices/digitech-dsp256.md`, "Emulator check"),
+all equal: the first power-up memory (5744 bytes), the request, all 128 factory presets through the program map, 1300 live
+edits (both ends and the middle of every page of all 28 configurations) stored and loaded (edit buffer 0438h, title
+0418h), the Configuration list against the panel's switch, Rename with every title character, stores into 7 user
+programs read back and played, every setting at both ends and at work (channel 5 / OMNI / NONE, map, contrast, a CC
+link, a foot switch with Patch Select: 14 functions as v1.05), the complete dump sent back equal, writes back to back.
+
+Found: its receive ring has 100 slots (0727h-078Ah, wrap at 99) apart from the 42h buffer (078Bh), so unlike the DSP-256
+v1.04 / v1.05 its single-program message is safe: 30 in a row all landed where they belong, and the editor keeps 42h
+writes here. A program load holds the main loop up to 236 ms, as on the DSP-256 (Dry 60 ms ... Para+Cho+Dly+Mix 236 ms):
+def.gapAfter waits 300 ms after each program change. With OMNI or NONE it answers no request.
 
 ## Open
 
-- A hardware check; which firmware version the archive really is (1.04 on the screen, 1.08 in the archive name).
+- A hardware check (the emulator check stands in for it); which firmware version the archive really is (1.04 on the
+  screen, 1.08 in the archive name).
 - The "Dump Program n as m" pages (a unit-side send) are not offered by the editor.

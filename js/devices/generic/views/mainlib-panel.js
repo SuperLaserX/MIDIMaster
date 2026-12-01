@@ -9,10 +9,15 @@ import { importSysex } from '../../../core/mainlib/importers.js';
 import { CATEGORY_LABEL } from '../../../core/mainlib/categories.js';
 import { patchFromObject, objectFromPatch, dataPatch, dataMessages } from '../../patches.js';
 import { asList } from '../objects.js';
-import { translationView, filterRows, filterBar, chooseSub, folderStatus, kindLabel, settingsView } from '../../../core/ui/mainlib.js';
+import { translationView, filterRows, filterBar, chooseSub, folderStatus, kindLabel, settingsView, subLabel } from '../../../core/ui/mainlib.js';
+import { deviceRef } from '../../../core/mainlib/format.js';
+import { sysexMessages } from '../../../core/midi/smf.js';
 import { fitFor, sendToDevice } from '../sendto.js';
+import { choicesForm, settleChoices, rememberOpen, openBadge } from './choices.js';
 
 const PAGE = 200;
+// performances (and combinations, multis) are not listed here: the panel offers sounds (2026-11-30)
+const PERFORMANCE_KINDS = ['performance', 'combination', 'multi'];
 
 /**
  * g: the device module; sendMessages(title, msgs): the Branch Library's sender (progress, pacing).
@@ -45,7 +50,10 @@ export function mainLibraryPanel(g, { sendMessages }) {
   function render() {
     const lib = st.lib;
     const subs = lib.subs();
-    const base = st.onlyLoadable ? st.rows.filter((r) => fit(r)) : st.rows;
+    // the list keeps its scroll position when it is drawn again (ticking a patch, opening one)
+    const top = el.querySelector?.('.ml-table')?.scrollTop || 0;
+    const sounds = st.rows.filter((r) => !PERFORMANCE_KINDS.includes(r.kind));
+    const base = st.onlyLoadable ? sounds.filter((r) => fit(r)) : sounds;
     const shown = filterRows(base, st.f);
     const page = shown.slice(0, st.limit);
     const subName = new Map(subs.map((s) => [s.id, s.name]));
@@ -55,10 +63,11 @@ export function mainLibraryPanel(g, { sendMessages }) {
       type: 'checkbox', title: 'Select all shown (a whole sub-library or the search results)', checked: !!shown.length && shown.every((r) => st.checked.has(keyOf(r))),
       onchange: () => { for (const r of shown) { if (all.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); } render(); },
     });
-    const bulk = checkedShown.length ? h('div.row.ml-bulk',
+    // always there while patches are listed (disabled with none ticked), so ticking the first does not move the list
+    const bulk = page.length ? h('div.row.ml-bulk',
       h('b', `${checkedShown.length} selected`),
-      h('button.btn.small.primary', { title: `Store them into ${g.entry.model} memory slots one after another (or load one into the editor)`, onclick: guard(() => sendToDevice(g, lib, checkedShown), 'Send') }, `Send to the ${g.entry.model}...`),
-      h('button.btn.small', { onclick: () => { st.checked.clear(); render(); } }, 'Clear selection')) : null;
+      h('button.btn.small.primary', { disabled: !checkedShown.length, title: checkedShown.length === 1 ? `Send it to the ${g.entry.model}'s edit buffer, or store it` : `Store them into ${g.entry.model} memory slots one after another`, onclick: guard(() => sendToDevice(g, lib, checkedShown), 'Send') }, `Send to the ${g.entry.model}...`),
+      h('button.btn.small', { disabled: !checkedShown.length, onclick: () => { st.checked.clear(); render(); } }, 'Clear selection')) : null;
     clear(el).append(
       h('div.card-head.row', h('h2.grow', 'Head Library'),
         h('button.btn.small', { title: `Save what the editor pages hold (read from the ${g.entry.model} or loaded) as Head Library patches`, onclick: guard(addEditorData, 'Add to Head Library') }, 'Add editor data...'),
@@ -74,6 +83,8 @@ export function mainLibraryPanel(g, { sendMessages }) {
         h('tbody', page.map((r) => row(r, subName))))) : h('div.empty', st.rows.length ? 'Nothing matches.' : 'The Head Library is empty.')) : null,
       shown.length > page.length ? h('button.btn.small', { onclick: () => { st.limit += PAGE * 3; render(); } }, `Show more (${shown.length - page.length} not shown)`) : null,
       st.open ? detail() : null);
+    const t = el.querySelector?.('.ml-table');
+    if (t && top) t.scrollTop = top;
   }
 
   function row(r, subName) {
@@ -90,9 +101,10 @@ export function mainLibraryPanel(g, { sendMessages }) {
       h('td.small', CATEGORY_LABEL[r.category] || r.category),
       h('td.small', r.model),
       h('td.small', kindLabel(r.kind)),
-      h('td', badge),
+      h('td', badge, openBadge(r.open?.[g.entry.id] || 0, `Translation choices for the ${g.entry.model} left for later: Load it to set them`)),
       h('td.row', { onclick: (ev) => ev.stopPropagation() },
         m && m.mode !== 'data' ? h('button.btn.small.primary', { title: 'Put it in the editor (nothing is sent)', onclick: guard(() => load(r), 'Load') }, 'Load') : null,
+        m?.obj?.sendAll ? h('button.btn.small', { title: `Load it and send it to the ${g.entry.model}'s edit buffer (heard at once; no memory slot changes)`, onclick: guard(() => sendToBuffer(r), 'Send to device') }, 'Send to device') : null,
         canStore ? h('button.btn.small', { title: `Write it into a ${g.entry.model} memory slot`, onclick: guard(() => storeTo(r), 'Store') }, 'Store to...') : null,
         m?.mode === 'data' ? h('button.btn.small', { title: `Send the stored SysEx to the ${g.entry.model}`, onclick: guard(() => sendData(r), 'Send') }, 'Send') : null));
   }
@@ -119,22 +131,53 @@ export function mainLibraryPanel(g, { sendMessages }) {
     if (!patch) { toast('That patch file is not reachable. Reconnect the library folder.', 'warn'); return null; }
     const res = m?.obj ? objectFromPatch(g.entry, def, m.obj, patch) : null;
     if (!res) { toast(`The ${g.entry.model} cannot load "${patch.name}".`, 'warn'); return null; }
-    return { patch, obj: m.obj, ...res };
+    return { patch, obj: m.obj, sub: r.sub, ...res };
   }
 
   const lossy = (rep) => rep.approximated.length || rep.dropped.length;
 
+  /**
+   * A translated patch's report and open choices, asked before it is loaded or sent (only when something
+   * is lost or open). False when cancelled; otherwise the answers are written into c.data and kept.
+   */
+  async function confirmTranslation(c, verb) {
+    if (c.mode !== 'translate' || !(lossy(c.report) || c.choices.length)) return true;
+    const form = choicesForm(c.choices);
+    const ok = await dialog(`${verb} "${c.patch.name}" from the ${c.patch.device.model}`, h('div.col', translationView(c.report, c.mode), form.el), [
+      { label: 'Cancel', value: false }, { label: verb, value: true, primary: true }]);
+    if (!ok) return false;
+    if (c.choices.length) await answer(c, form.read());
+    return true;
+  }
+
+  /** Write the answers into c.data and keep them (the patch's decisions, "Always use this"). */
+  async function answer(c, answered) {
+    c.choices = answered;
+    c.pending = await settleChoices({ lib: st.lib, sub: c.sub, patch: c.patch, deviceId: g.entry.id, obj: c.obj, data: c.data, answered, from: c.patch.device.model, to: g.entry.model });
+  }
+
+  const openNote = (c) => (c.pending?.length ? ` ${c.pending.length} choice(s) left open: the page shows them.` : '');
+  const remember = (c, r) => rememberOpen(g, c.obj, { sub: r.sub, id: r.id, name: c.patch.name, from: c.patch.device.model, choices: c.choices });
+
   async function load(r) {
     const c = await convert(r);
     if (!c) return;
-    if (c.mode === 'translate' && lossy(c.report)) {
-      const ok = await dialog(`Load "${c.patch.name}" from the ${c.patch.device.model}`, translationView(c.report, c.mode), [
-        { label: 'Cancel', value: false }, { label: 'Load', value: true, primary: true }]);
-      if (!ok) return;
-    }
+    if (!(await confirmTranslation(c, 'Load'))) return;
     g.setObjectData(c.obj.key, c.data);
-    toast(`"${c.patch.name}" is in the ${c.obj.page || c.obj.label} page${c.mode === 'translate' ? ` (translated from the ${c.patch.device.model})` : ''}. Nothing was sent: use its send or store buttons to put it on the ${g.entry.model}.`, 'info', 6000);
+    remember(c, r);
+    toast(`"${c.patch.name}" is in the ${c.obj.page || c.obj.label} page${c.mode === 'translate' ? ` (translated from the ${c.patch.device.model})` : ''}. Nothing was sent: use its send or store buttons to put it on the ${g.entry.model}.${openNote(c)}`, 'info', 6000);
     g.nav(c.obj.key);
+  }
+
+  /** Load a patch and send it to the device's edit buffer (obj.sendAll). */
+  async function sendToBuffer(r) {
+    if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    const c = await convert(r);
+    if (!c) return;
+    if (!(await confirmTranslation(c, 'Send'))) return;
+    g.setObjectData(c.obj.key, c.data);
+    remember(c, r);
+    await sendMessages(`"${c.patch.name}" to the edit buffer`, asList(c.obj.sendAll.build(c.data, g.ctx)).map((m) => Uint8Array.from(m)));
   }
 
   async function storeTo(r) {
@@ -156,13 +199,15 @@ export function mainLibraryPanel(g, { sendMessages }) {
     };
     bankSel.addEventListener('change', fillSlots);
     fillSlots();
+    const form = choicesForm(c.choices);
     const ok = await dialog(`Store "${c.patch.name}"`, h('div.col',
       h('div.row', h('label.field', 'Bank', bankSel), h('label.field', 'Slot', slotSel)),
       h('p.small.c-warn', 'This replaces what is in that slot on the device.'),
-      c.mode === 'translate' ? translationView(c.report, c.mode) : null), [
+      c.mode === 'translate' ? translationView(c.report, c.mode) : null, form.el), [
       { label: 'Cancel', value: false }, { label: 'Store', value: true, danger: true }]);
     if (!ok) return;
     if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (c.choices.length) await answer(c, form.read());
     const bank = Number(bankSel.value);
     const i = Number(slotSel.value);
     const label = s.slotLabel ? s.slotLabel(bank, i) : String(i + 1);
@@ -192,15 +237,66 @@ export function mainLibraryPanel(g, { sendMessages }) {
     await addTo(patches, [], `${g.entry.model} sounds`);
   }
 
+  /** Head Library patches from SysEx messages of this device. */
+  async function patchesOf(name, msgs) {
+    // the dump came from this device: its unreadable SysEx stays its data, its sub-library is a device one
+    if (def?.recognise) return (await importSysex(msgs, { file: name, hint: g.entry.id, device: g.entry.id })).patches;
+    return [dataPatch(g.entry, name, msgs, { source: { file: name } })];
+  }
+
   /** Add SysEx messages (a recorded dump or part of one) to the Head Library. */
   async function addMessages(name, msgs) {
     if (!st.lib) { toast('The Head Library is still opening.', 'warn'); return; }
-    let patches;
-    // the dump came from this device: its unreadable SysEx stays its data, its sub-library is a device one
-    if (def?.recognise) patches = (await importSysex(msgs, { file: name, hint: g.entry.id, device: g.entry.id })).patches;
-    else patches = [dataPatch(g.entry, name, msgs, { source: { file: name } })];
+    const patches = await patchesOf(name, msgs);
     if (!patches.length) { toast('Nothing in it to add.', 'warn'); return; }
     await addTo(patches, [], name);
+  }
+
+  /**
+   * Add several Branch Library entries (e.g. the banks of a complete dump) in one go, asked with one dialog:
+   * each entry becomes its own sub-library (named after the entry, with this device), or all go into one.
+   */
+  async function addEntries(entries) {
+    if (!st.lib) { toast('The Head Library is still opening.', 'warn'); return; }
+    if (!entries.length) return;
+    const lib = st.lib;
+    const subs = lib.subs().sort((a, b) => (b.device?.id === g.entry.id) - (a.device?.id === g.entry.id));
+    const modeSel = h('wa-radio-group', { value: entries.length > 1 ? 'each' : 'one', orientation: 'vertical', 'aria-label': 'Sub-libraries' },
+      h('wa-radio', { value: 'each' }, entries.length > 1 ? `Each its own sub-library (${entries.length})` : 'Its own sub-library'),
+      h('wa-radio', { value: 'one' }, 'All into one sub-library'));
+    const subSel = h('select', [...subs.map((x) => h('option', { value: x.id }, subLabel(x))), h('option', { value: '', selected: !subs.length }, 'New sub-library...')]);
+    const nameInp = h('input', { type: 'text', value: entries.length === 1 ? entries[0].name : `${g.entry.model} dumps` });
+    const nameRow = h('label.field', 'Name of the new sub-library', nameInp);
+    const oneBox = h('div.col', h('label.field', 'Sub-library', subSel), nameRow);
+    const sync = () => { const one = (modeSel.value || 'each') === 'one'; oneBox.hidden = !one; nameRow.hidden = subSel.value !== ''; };
+    modeSel.addEventListener('change', sync);
+    subSel.addEventListener('change', sync);
+    sync();
+    const r = await dialog(`Add ${entries.length === 1 ? `"${entries[0].name}"` : `${entries.length} dumps`} to the Head Library`, h('div.col',
+      h('div.small.muted', { title: entries.map((e) => e.name).join(', ') }, `From the ${g.entry.model}: ${entries.slice(0, 6).map((e) => e.name).join(', ')}${entries.length > 6 ? ', ...' : ''}.`),
+      modeSel, oneBox), [
+      { label: 'Cancel', value: null },
+      { label: 'Add', primary: true, value: () => ({ mode: modeSel.value || 'each', sub: subSel.value, name: nameInp.value.trim() }) }]);
+    if (!r) return;
+    let target = r.mode === 'one' ? r.sub || null : null;
+    let n = 0;
+    let subsMade = 0;
+    try {
+      for (const [i, e] of entries.entries()) {
+        g.setBusy(1, `Adding to the Head Library ${i + 1}/${entries.length}: ${e.name}`);
+        const patches = await patchesOf(e.name, sysexMessages(e.bytes));
+        if (!patches.length) continue;
+        let sub = target;
+        if (!sub) {
+          sub = await lib.createSub(r.mode === 'one' ? r.name || `${g.entry.model} dumps` : e.name, { device: deviceRef(g.entry) });
+          subsMade++;
+          if (r.mode === 'one') target = sub;
+        }
+        await lib.addPatches(sub, patches, []);
+        n += patches.length;
+      }
+    } finally { g.setBusy(0); }
+    toast(`Added ${n} patch${n === 1 ? '' : 'es'} from ${entries.length} dump${entries.length === 1 ? '' : 's'}${r.mode === 'one' ? ` to "${lib.subs().find((x) => x.id === target)?.name || ''}"` : ` as ${subsMade} sub-librar${subsMade === 1 ? 'y' : 'ies'}`}.`, 'good', 6000);
   }
 
   async function addTo(patches, samples, name) {
@@ -213,5 +309,5 @@ export function mainLibraryPanel(g, { sendMessages }) {
     toast(`Added ${what} to "${st.lib.subs().find((s) => s.id === sub)?.name}".`, 'good');
   }
 
-  return { el, addMessages: guard(addMessages, 'Add to Head Library'), destroy() { st.destroyed = true; off?.(); } };
+  return { el, addMessages: guard(addMessages, 'Add to Head Library'), addEntries: guard(addEntries, 'Add to Head Library'), destroy() { st.destroyed = true; off?.(); } };
 }

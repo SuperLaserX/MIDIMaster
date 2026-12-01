@@ -17,26 +17,12 @@ import { algorithmDiagram, describeAlgorithm } from '../model/algorithms.js';
 import { fwCard, fwControl } from './fwpage.js';
 import { T } from '../model/types.js';
 import { fmt, noteName } from '../model/tables.js';
+import { PG, layerName, outputName, effectName, envName, blockName } from '../model/programpages.js';
 import { build } from '../protocol.js';
 import { K2Error } from '../client.js';
 
 const MAX_LAYERS = 3;
 const LAST_KEY = 'midimaster.k2000.lastProgram';
-
-// Firmware page ids (title objects) of the K2000 Program Editor.
-const PG = {
-  COMMON: 0x51, LAYER: 0x52, KEYMAP: 0x53, OUTPUT: 0x54, PITCH: 0x55, AMPENV: 0x56, ENV2: 0x57,
-  ENV3: 0x58, ENVCTL: 0x59, LFO: 0x5a, ASR: 0x5b, VTRIG: 0x5c, FUN: 0x5d, EFFECT: 0x5e,
-};
-
-// LAYER page row "S" holds the enable control's sense and its low/high window.
-const LAYER_NAMES = { '9:2': 'Enable sense', '1:0': 'Enable low', '11:0': 'Enable high' };
-
-// The OUTPUT page overlays layouts for one- and two-output algorithms; name its fields by block.
-const OUTPUT_NAMES = {
-  '286:14:3:2': 'Pair', '286:15:4:4': 'Pan', '286:15:2:2': 'Mode', '286:14:0:3': 'Gain', '286:3:4:4': 'Pan 2',
-  '285:14:3:2': 'Upper Pair', '285:15:4:4': 'Upper Pan', '285:15:2:2': 'Upper Mode', '285:14:0:3': 'Upper Gain', '285:3:4:4': 'Upper Pan 2',
-};
 
 export function programView(root, app, params = {}) {
   const st = {
@@ -296,19 +282,6 @@ export function programView(root, app, params = {}) {
     if (cards.length) commonArea.append(h('div.section-title', 'Program'), h('div.grid.cols-2', cards));
   }
 
-  function effectName(e) {
-    const { loc, off } = e.p;
-    if (loc === 0x113 && off === 2) return 'Effect';
-    if (loc === 0x113 && off === 3) return 'Wet/Dry';
-    // Page rows: Wet/Dry (value, Source, Depth), then two FX mods (target, Adjust, Source, Depth).
-    const mods = {
-      6: 'Wet/Dry Source', 7: 'Wet/Dry Depth',
-      11: 'Mod 1 Target', 8: 'Mod 1 Adjust', 9: 'Mod 1 Source', 10: 'Mod 1 Depth',
-      15: 'Mod 2 Target', 12: 'Mod 2 Adjust', 13: 'Mod 2 Source', 14: 'Mod 2 Depth',
-    };
-    return loc === 0x107 ? mods[off] : null;
-  }
-
   function renderLayerStrip() {
     const p = st.prog;
     clear(layerStrip);
@@ -348,10 +321,10 @@ export function programView(root, app, params = {}) {
     };
 
     section('Layer, keymap and pitch', [
-      pageCard(PG.LAYER, 'Layer', { onChanged: keysChanged, rename: (e) => LAYER_NAMES[`${e.p.off}:${e.p.sh}`] }),
+      pageCard(PG.LAYER, 'Layer', { onChanged: keysChanged, rename: layerName }),
       pageCard(PG.KEYMAP, 'Keymap', { onChanged: kmChanged }),
       pageCard(PG.PITCH, 'Pitch'),
-      pageCard(PG.OUTPUT, 'Output', { rename: (e) => OUTPUT_NAMES[`${e.p.loc}:${e.p.off}:${e.p.sh}:${e.p.w}`] }),
+      pageCard(PG.OUTPUT, 'Output', { rename: outputName }),
       pageCard(PG.VTRIG, 'Velocity triggers'),
     ], 'cols-3');
 
@@ -422,8 +395,6 @@ export function programView(root, app, params = {}) {
     return cards;
   }
 
-  function blockName(block) { return ['F1', 'F2', 'F3', 'F4 AMP'][block - 1] || `F${block}`; }
-
   // ------------------------------------------------------------ envelopes
   function envelopeCard(pageId, title, loc) {
     const map = st.map;
@@ -461,12 +432,6 @@ export function programView(root, app, params = {}) {
     };
     card = pageCard(pageId, title, { extra: graph, onChanged: () => updateGraph(), rename: envName });
     return card;
-  }
-
-  function envName(e) {
-    if (e.p.off === 1 && e.p.sh === 3) return 'Loop count';
-    if (e.p.loc === 0x112 && e.p.off === 2) return 'Mode';
-    return null;
   }
 
   function snap(p, v) {

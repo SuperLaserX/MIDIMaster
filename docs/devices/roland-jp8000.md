@@ -153,15 +153,48 @@ E7h bytes. One RQ1 from 08 00 00 00 with size 00 30 00 00 answers every pattern 
 | Byte | Meaning |
 |---|---|
 | 0 | Ticks to wait after the event (MIDI clocks: 24 a beat, 96 a measure) |
-| 1 | 0 |
-| 2 | Note number; 80h ends the pattern (its wait fills the pattern to its length) |
-| 3 | Velocity (end event: 16h) |
+| 1 | Not read by the player: 0 in the factory patterns, the event's start time (low byte) in patterns recorded on a unit |
+| 2 | Note number; 80h no note (time only): an erased note (Note Erase, as on the JP-8080), or the filler that takes the pattern to its end |
+| 3 | Velocity (filler: 16h; an erased note keeps its old bytes) |
 | 4-5 | Gate time in ticks, high byte first |
 
-Every factory pattern is 384 ticks (4 measures). The editor reads and writes them through the
-Branch Library: a request "All RPS patterns (C#2-C6)" and a step of the complete dump; each pattern
-is a library item ("RPS pattern C#2" ...) that can be sent back. Byte 1 was 0 in every factory
-event; the player was not traced further.
+Every pattern the unit makes is 384 ticks (4 measures); the key's Loop Length (system 00 00 10 00 +
+n, 1-4 measures) sets how much of it plays. The factory patterns end with a filler event (C0h ticks
+after a 2-measure pattern); patterns recorded on a unit carry their recording's start times in byte 1
+and can start with an erased note. The editor reads and writes them through the Branch Library: a
+request "All RPS patterns (C#2-C6)" and a step of the complete dump; each pattern is a library item
+("RPS pattern C#2" ...) that can be sent back.
+
+### WinJPLib .ptn files
+
+Roland's WinJPLib (1997) keeps all 48 patterns in one `.ptn` file. Layout, from the file and
+WinJPLib's own reader and writer (`WINJPLIB.EXE` 4153A4 / 4152FB, the pattern document
+`CPatternDoc`):
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0 | 128 | "JP-8000 PATTERN" padded to 24 characters, "0001", zeros |
+| 128 | | 48 blocks, keys C#2-C6 |
+
+Each block:
+
+| Byte | Contents |
+|---|---|
+| 0 | Loop Length of the key, 1-4 measures (system 00 00 10 00 + n) |
+| 1 | WinJPLib's own flag (field +18h of its pattern record, 1 by default; 1 in every block seen); not sent to the unit |
+| 2-5 | Data length in bytes, 32-bit little-endian |
+| 6- | The pattern's events, 7-in-8 packed: exactly the data of the DT1 messages at 08 nn 00 00 |
+
+Importing a `.ptn` file into the Head Library makes one entry per non-empty pattern ("GRAB_BAG RPS
+C#2" ...): the DT1 messages that write the pattern and one that sets its key's Loop Length. In the
+Branch Library the two stay one item. The reader flags a block whose 7-byte groups or ticks do not
+add up (whole measures) as "damaged in the file".
+
+Checked with the user's `GRAB_BAG.PTN` (2026-11-30): patterns C#2-D3 are recorded ones (start times in
+byte 1, an erased note first); D#3-C6 equal the JP-8000's factory patterns and Loop Lengths byte for
+byte, except G#3, which lost 14 bytes in WinJPLib's transfer (2 bytes at offset 471 and the last 12;
+the reader marks it damaged). All 48 were written to the emulated JP-8000 (OS 1.05) with the
+imported messages and read back equal, Loop Lengths included.
 
 ## Emulator
 
@@ -220,3 +253,6 @@ for byte. Motion A[1]'s replies, read through the reworked motion reader, decode
 
 - A check on a real JP-8000 (none available; the emulator check above stands in for it).
 - RPS patterns move as data (Branch Library); there is no page that shows or edits their notes.
+- `.ptn` import in the app: the definition reads the files (`readFile`), but the Head Library importer
+  (`js/core/mainlib/importers.js`) must list `.ptn` as importable and keep entries without an object as
+  data entries (asked of main, 2026-11-30).

@@ -324,6 +324,50 @@ export function initSingle() {
 // Arpeggiator user pattern: 32 steps of 3 bytes from 384 (length, velocity, bitfield), length at 383.
 const ARP = 384;
 const stepParam = (i, k) => byOffset.get(ARP + 3 * i + k);
+// Arpeggiator Pattern (130): 0 = User, 1-63 the preset patterns "2" ... "64". The user pattern card follows it
+// (week of 11/30, U12): the grid is the user pattern; with a preset chosen it is drawn faint and the card says so.
+// The presets are part of the DSP program (Virus Control shows none either: its pattern editor is inactive unless
+// Pattern is User), so they cannot be shown yet.
+const PATTERN = 130;
+if (byOffset.get(PATTERN)) byOffset.get(PATTERN).relayout = true;
+const patternText = (d) => byOffset.get(PATTERN)?.options?.find(([v]) => v === d[PATTERN])?.[1] ?? String(d[PATTERN] + 1);
+function patternStatus({ data, prev }) {
+  const user = data[PATTERN] === 0;
+  const text = user
+    ? 'Pattern User: the arpeggiator plays this pattern.'
+    : `Pattern ${patternText(data)} is one of the Virus's preset patterns, which it keeps in its DSP program: they cannot be shown or changed here. The user pattern below plays when Pattern is User.`;
+  const el = prev || document.createElement('div');
+  el.className = `small ${user ? 'muted' : 'c-info'}`;
+  el.textContent = text;
+  return el;
+}
+
+// The EQ card (U11): low shelf, mid peak with its Q, high shelf. The Virus's texts mix units without saying so
+// ("1831" is Hz, "24.0" kHz on High Frequency; Mid Frequency "19" Hz ... "23.9" kHz): a number below 100 with a
+// decimal point is kHz. A gain shown "Off" is 0 dB.
+const shownText = (key, v) => { const p = singleParams_.find((x) => x.key === key); return p?.options?.find(([x]) => x === v)?.[1] ?? String(v); };
+const textHz = (t) => { const n = parseFloat(t); return /\./.test(t) && n < 100 ? n * 1000 : n; };
+const HZ = new Map();
+/** Hz of every value of a frequency parameter, from its texts. One text breaks the order (Mid Frequency 51 reads
+ *  "314" between "323" and "361", probably 341): such a value is drawn between its neighbours. */
+function hzTable(key) {
+  if (!HZ.has(key)) {
+    const t = Array.from({ length: 128 }, (_, v) => textHz(shownText(key, v)));
+    for (let v = 1; v < 127; v++) if (t[v] < t[v - 1] && t[v + 1] >= t[v - 1]) t[v] = Math.sqrt(t[v - 1] * t[v + 1]);
+    HZ.set(key, t);
+  }
+  return HZ.get(key);
+}
+const EQ_GRAPH = {
+  bands: [
+    { type: 'lowshelf', freq: `s${173}`, gain: `s${223}`, label: 'Low' },
+    { type: 'peak', freq: `s${221}`, gain: `s${220}`, q: `s${222}`, label: 'Mid' },
+    { type: 'highshelf', freq: `s${174}`, gain: `s${224}`, label: 'High' },
+  ],
+  hz: (v, key) => hzTable(key)[v] ?? 1000,
+  db: (v, key) => { const t = shownText(key, v); return /off/i.test(t) ? 0 : parseFloat(t); },
+  qv: (v, key) => parseFloat(shownText(key, v)),
+};
 
 // ------------------------------------------------------------------ multi
 const partAt = (ci, part) => 32 + 16 * (ci - 32) + part;
@@ -665,6 +709,16 @@ export const tiSigns = (msgs) => msgs.some((m) => (cmdOf(m) === 0x10 && ((m[7] >
 export const snowSigns = (msgs) => msgs.some((m) => cmdOf(m) === 0x10 && m[7] >= 0x30 && m[7] < 0x60);
 export const longSingles = (msgs) => { const s = msgs.filter((m) => cmdOf(m) === 0x10); return s.length ? s.filter((m) => m.length >= 524).length / s.length : 0; };
 const prefer = (msgs) => 1 + longSingles(msgs) + (tiSigns(msgs) ? 0.5 : 0) - (snowSigns(msgs) ? 0.5 : 0);
+/**
+ * def.rewriteOnSend (a dump sent back from the Branch Library): the Virus sends its RAM multis as 11 01 pp (33 01,
+ * 31 01 pp), but its receiver (41E0) takes bank 1 for slots 10h-7Fh only and bank 32h for 00h-0Fh. So multis 001-016
+ * go back as 11 32 pp (msg.multiStore, the device byte kept), the others as they are. Checked on a TI2 (2026-11-30):
+ * 11 01 00-0F changed nothing, 11 32 00-0F stored, a complete dump sent back restored all 128 multis.
+ */
+export const rewriteOnSend = (m) => (cmdOf(m) === 0x11 && m[7] === 1 && m[8] < 16 && multiFrom(m) ? [msg.multiStore({ deviceId: m[5] }, m[8], multiFrom(m))] : null);
+/** def.skipOnSend: ROM singles (10 05-1E pp, the ROM banks of a complete dump) are left out of a dump sent back: the
+ * single receiver refuses banks 5-1Fh (3F5E-3F6C). Checked on a TI2: ROM A 001 sent back changed nothing. */
+export const skipOnSend = (m) => (cmdOf(m) === 0x10 && m[7] >= 5 && m[7] <= 30 ? 'ROM singles (the Virus cannot write its ROM banks)' : null);
 
 function libraryItems(msgs) {
   const items = [];
@@ -724,13 +778,13 @@ function simulate() {
           const data = singleFrom(Uint8Array.from(d));
           if (!data) return [];
           if (d[7] === 0) buf(d[8]).set(data);
-          else if (d[7] >= 1 && d[7] <= 4 && s.global[118] === 0) singles.get(key)?.set(data);
+          else if (d[7] >= 1 && d[7] <= 4 && s.global[118] === 0 && singles.has(key)) { data[1] = 0; singles.get(key).set(data); } // a store clears the status byte
           return [];
         }
         case 0x11: {
           const data = multiFrom(Uint8Array.from(d));
           if (data && d[7] === 0) s.multi.set(data);
-          else if (data && s.global[118] === 0 && ((d[7] === 1 && d[8] >= 16) || (d[7] === MULTI_STORE_LOW && d[8] < 16))) multis.get(`1:${d[8]}`)?.set(data); // as the OS: bank 1 only for 16-127
+          else if (data && s.global[118] === 0 && ((d[7] === 1 && d[8] >= 16) || (d[7] === MULTI_STORE_LOW && d[8] < 16)) && multis.has(`1:${d[8]}`)) { data[1] = 0; multis.get(`1:${d[8]}`).set(data); } // as the OS: bank 1 only for 16-127; the store clears the status byte (42E8)
           return [];
         }
         case 0x70: case 0x71: case 0x6e: case 0x6f: buf(d[7])[PAGES.indexOf(c) * 128 + d[8]] = d[9]; return [];
@@ -750,7 +804,9 @@ function simulate() {
 //                    UART1 (3288): USB-MIDI packets with their cable number, the 9th bit marking each first byte.
 //   USB MIDI mode    bit 24h: set while global 82 "USB MidiPort active" is not No (its handler, bank 2 A835; Virus
 //                    Control's initialisation sets it to 1) and in the MIDI REMOTE play mode (05F7); cleared when 82
-//                    goes back to No (05C8, 6387). The start-up code writes 82 = No (535B), and the USB controller sends
+//                    goes back to No (05C8, 6387). On the unit it is on whenever USB is connected, also right after
+//                    power-on with no Virus Control (checked 2026-11-30, re/virusti/din/t_usbmode.py): for DIN, unplug
+//                    USB. The start-up code writes 82 = No (535B), and the USB controller sends
 //                    73 52 00 when its USB state changes (F060 code 038E).
 //     set            the MIDI In bytes go only to the computer, as USB cable 0 (23B9 -> 22B0: the input "Virus TI
 //                    MIDI"), not to the synth; all the Virus sends (dumps 3A84 / 45B3, parameter messages 6561,
@@ -789,7 +845,7 @@ export function tiLink({ input = '', output = '' } = {}) {
   } else {
     const answers = !!input && !SYNTH_PORT.test(input) && !MIDI_PORT.test(input);
     l = answers
-      ? { key: 'din', label: `DIN MIDI ("${output}")`, short: 'DIN', can: LINK_ALL, note: 'DIN: a MIDI interface on the Virus\'s MIDI In and Out. The Virus takes messages there and answers at its MIDI Out only while its USB MIDI is off (USB MidiPort active No, play mode not Remote).' }
+      ? { key: 'din', label: `DIN MIDI ("${output}")`, short: 'DIN', can: LINK_ALL, note: 'DIN: a MIDI interface on the Virus\'s MIDI In and Out. Unplug the Virus\'s USB cable: while USB is connected it answers over USB only.' }
       : { key: 'din-out', label: `DIN MIDI ("${output}") without an input for the answers`, short: 'DIN, answers not read', can: LINK_SEND,
         note: `DIN: a MIDI interface on the Virus's MIDI In. Over DIN the Virus answers at its MIDI Out socket${input ? `, not on "${input}"` : ''}: reading needs the interface input cabled to it.` };
   }
@@ -799,7 +855,7 @@ export function tiLink({ input = '', output = '' } = {}) {
 /** What a DIN connection needs of the Virus's global settings (the editor cannot read them: no global request). */
 export function dinWarning(ctx, { remote = true } = {}) {
   if (!ctx?.link?.key?.startsWith('din')) return '';
-  return `Over DIN the Virus takes the editor's messages at its MIDI In and answers at its MIDI Out only while its USB MIDI is off: global "USB MidiPort active" No${remote ? ', play mode not Remote' : ''}. It is No after the Virus is switched on without a computer; with its USB connected to a computer it is usually on (Virus Control turns it on): the Virus then passes its MIDI In to the computer (port "Virus TI MIDI") and answers over USB only, so use the port "Virus TI Synth". Sending and storing sounds also need "Receive Dump" Enable (Disable refuses dumps; To Bank A-D, To Edit Buffer and Verify change where they go). Set "Soft Thru" Off: On sends everything the editor sends back out to the interface.`;
+  return `For DIN, unplug the Virus's USB cable: while USB is connected, the Virus passes its MIDI In to the computer and answers over USB only (then use the port "Virus TI Synth"). Without USB it also needs "USB MidiPort active" No (as after switching on)${remote ? ' and play mode not Remote' : ''}. Sending and storing sounds need "Receive Dump" Enable. Set "Soft Thru" Off, or everything the editor sends comes back out to the interface.`;
 }
 /**
  * The DIN warning on an object page. The generic page shows any `warning` it finds (also when the function returns
@@ -833,6 +889,9 @@ const DEF = {
   isRequest,
   isOwn,
   prefer,
+  // a dump sent back from the Branch Library: multis 001-016 as 11 32 pp, ROM singles left out (checked on a TI2)
+  rewriteOnSend,
+  skipOnSend,
   objects: [
     withDinWarning({
       key: 'single', page: 'Single', icon: '◆', label: 'Single', size: SINGLE_SIZE, autoLoad: true, needs: READ,
@@ -843,8 +902,10 @@ const DEF = {
       groupInfo: {
         'Reserved bytes': { note: 'Values that are not sound settings on the TI2: no screen shows them and the Virus ignores changes to them. Some hold where older sounds kept settings the Virus now keeps elsewhere, or controller values older sounds stored. Kept so a backup restores exactly.', table: true, wide: true },
         'Panel selections': { note: 'Which page of a front-panel section is shown; the Virus keeps it with the sound.' },
+        EQ: { eq: EQ_GRAPH },
         'Arpeggiator User Pattern': {
           wide: true,
+          draw: patternStatus,
           note: 'The user pattern (Arpeggiator Pattern "User"): 32 steps of length, velocity and Virus Control\'s "Bitfield" (0/1); steps after User Pattern Length are not played.',
           pattern: ({ data }) => ({
             length: 32, end: Math.min(32, (data[383] ?? 31) + 1), stepLabel: (i) => String(i + 1),
@@ -852,7 +913,7 @@ const DEF = {
               { label: 'Bitfield', kind: 'bar', steps: Array.from({ length: 32 }, (_, i) => stepParam(i, 2)), min: 0, max: 1, zero: 0 },
               { label: 'Velocity', kind: 'bar', steps: Array.from({ length: 32 }, (_, i) => stepParam(i, 1)), min: 0, max: 127, zero: 0 },
               { label: 'Length', kind: 'bar', steps: Array.from({ length: 32 }, (_, i) => stepParam(i, 0)), min: 0, max: 127, zero: 0 },
-            ],
+            ].map((l) => ({ ...l, muted: data[PATTERN] !== 0 })),
           }),
         },
       },

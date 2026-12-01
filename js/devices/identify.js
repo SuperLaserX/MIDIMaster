@@ -1,28 +1,48 @@
 // Which devices are connected: every MIDI output is asked who it is, and the answers are matched with
-// the editors (js/devices/defs). Three ways, strongest first:
+// the catalog. Strongest first:
 //   1. identity: the Universal Identity Request (F0 7E 7F 06 01 F7); a definition recognises its reply
-//      with describeIdentity(raw) or identity(raw); otherwise the reply's maker names the candidates;
-//   2. request: outputs that did not answer get each editor's own read request (def.probe; else the edit
-//      buffer an object reads: an object with request + match, small; else the definition's first
-//      request when it reads one small thing, its reply taken by recognise / isOwn); a reply the match
-//      takes is the device (several editors taking it are ranked with their prefer(msgs) hooks);
-//   3. port name: def.ports (a definition's own port names) or the model's name in the port name
-//      (unconfirmed; left out for a device already found on another port).
+//      with describeIdentity(raw) or identity(raw), or declares its codes: def.identity (or a catalog
+//      entry's identity) = {family: [lo, hi], model?: [lo, hi]}, compared with the reply's family and
+//      model codes. The reply's maker alone never names a device (one maker makes many);
+//   2. request: outputs that did not name themselves get each editor's own read request (def.probe; else
+//      the edit buffer an object reads: an object with request + match, small; else the definition's first
+//      request when it reads one small thing, its reply taken by the definition's recognise / isOwn); a
+//      reply the match takes is the device; several editors taking it are ranked (see rank);
+//   3. port name: def.ports (a definition's own port names), or a catalog model's whole name as whole
+//      words of the port name ("2- D4" is the Alesis D4, not the Microverb 4), for every catalog device
+//      with MIDI, editor or not (a device without an editor opens the generic MIDI tools). A port that gave
+//      an identity reply is matched among that maker's devices only. Unconfirmed; left out for a device
+//      already found on another port. MIDI interfaces are never matched by name: their port names say the
+//      interface, not what is plugged into it.
 // Only reads are sent. Devices made before about 1995 often answer nothing; they are listed as silent.
 //
 // scanPorts(access, {onProgress}) -> {at, devices: [{id, title, input, output, how, detail,
 //   alternatives: [id]}], silent: [port], busy: [port]}
+// how: 'identity' | 'request' | 'port' | 'name' | 'maker-name' (identity maker + port name) |
+//      'identity-unknown' (id null; alternatives: that maker's editors)
 
 import { DEVICES, loadDef, MODULE_IDS } from './registry.js';
-import { identityInfo, describeUniversal } from '../core/midi/describe.js';
+import { FULL } from './levels.js';
+import { identityInfo, describeUniversal, manufacturerName } from '../core/midi/describe.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IDENTITY = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
 const isIdentityReply = (d) => d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x02;
 const key = (b) => Array.from(b).join(',');
 const asList = (out) => (!out ? [] : Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
-const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const GENERIC = new Set(['desktop', 'keyboard', 'rack', 'module', 'and', 'laptop', 'the', 'midi', 'usb', 'port', 'in', 'out']);
+const tokens = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const words = (s) => tokens(String(s || '').replace(/\(.*?\)/g, ' ')); // a model's words, without its "(...)" note
+const sameMaker = (a, b) => !!a && String(a).toUpperCase().trim() === String(b || '').toUpperCase().trim();
+// trailing words that name a model's case, not the model ("Virus TI Desktop" is called "Virus TI" on its ports)
+const FORM = new Set(['desktop', 'keyboard', 'rack', 'module', 'tabletop', 'expander']);
+// catalog types whose port names say the box itself, not the device behind it
+const NOT_BY_NAME = new Set(['if', 'cpu']);
+
+/** True when an editor has been checked on the hardware (levels.js FULL, not "validated ... not on hardware"). */
+export function checkedOnHardware(entry) {
+  const t = FULL[entry?.id];
+  return !!t && !/not on hardware/i.test(t);
+}
 
 /** The editors with their definitions loaded: [{entry, def}] (definitions shared by models appear once per model). */
 export async function editorDefs() {
@@ -46,37 +66,100 @@ export function probeOf(entry, def) {
       if (msgs.length) return { msgs, match: (raw) => { try { return !!obj.match(raw, ctx); } catch { return false; } } };
     }
     // the definition's first request, when it reads one small thing (an edit buffer, the system
-    // settings; never a bank or "all"), with the reply recognised by the definition's own test
+    // settings; never a bank or "all"), with the reply recognised by the definition's own test (never
+    // the maker's ID alone: another device of the same maker would be taken for this one)
     const r = def?.requests?.[0];
-    if (!r || /(all|banks?|dump|memory)/i.test(r.label)) return null;
+    if (!r || /(all|banks?|dump|memory)/i.test(r.label)) return null;
     const msgs = asList(r.bytes(ctx)).map((m) => Uint8Array.from(m)).filter((m) => m[0] === 0xf0);
-    const mfr = def.sysex?.manufacturer;
-    const own = def.recognise || def.isOwn || (mfr ? (raw) => mfr.every((b, i) => raw[1 + i] === b) : null);
+    const own = def.recognise || def.isOwn;
     if (!msgs.length || !own) return null;
     return { msgs, match: (raw) => { try { return !def.isRequest?.(raw) && !!own(raw); } catch { return false; } } };
   } catch { return null; }
 }
 
-/** Editors whose model name is in a port name: [{entry, score}] (best first). */
-export function byPortName(name, entries = DEVICES.filter((d) => d.hasDef || d.hasModule), defs = new Map()) {
-  const port = norm(name);
+/** Codes {family, model} (numbers or [lo, hi]) against an identity reply; true when every given code matches. */
+function codesMatch(codes, raw, maker) {
+  if (!codes || typeof codes !== 'object') return false;
+  const info = identityInfo(raw, maker || '');
+  if (maker && !sameMaker(info.id, maker)) return false;
+  const eq = (want, got) => {
+    if (want === undefined || want === null) return true;
+    const w = typeof want === 'number' ? [want & 127, want >> 7] : Array.from(want);
+    return w.every((b, i) => b === got[i]);
+  };
+  if (codes.family === undefined && codes.model === undefined) return false;
+  return eq(codes.family, info.family) && eq(codes.model, info.model);
+}
+
+/** True when a definition (or its catalog entry) recognises an identity reply as its own model. */
+export function identityTakes(entry, def, raw) {
+  try {
+    if (def?.describeIdentity?.(raw)) return true;
+    if (typeof def?.identity === 'function') return !!def.identity(raw);
+    if (def?.identity && codesMatch(def.identity, raw, entry.sysex)) return true;
+    return !!(entry?.identity && codesMatch(entry.identity, raw, entry.sysex));
+  } catch { return false; }
+}
+
+/** A model's names as the run of letters and digits its port names would show: the whole name, and without a
+ *  trailing case word ("virustidesktop", "virusti"). */
+export function modelForms(model) {
+  const w = words(model);
+  const forms = [w.join('')];
+  let end = w.length;
+  while (end > 1 && FORM.has(w[end - 1])) end--;
+  if (end < w.length) forms.push(w.slice(0, end).join(''));
+  return [...new Set(forms)].filter((f) => /[a-z]/.test(f));
+}
+
+/** The longest model form that is one or more whole words of the port name (0: none). */
+function nameMatch(entry, portWords, runs) {
+  let best = 0;
+  for (const f of modelForms(entry.model)) {
+    if (!runs.has(f)) continue;
+    // a short name without a digit ("One", "MAX", "POD") is a word anything could carry: it needs the maker too
+    if (f.length <= 3 && !/\d/.test(f) && !words(entry.maker).some((m) => portWords.includes(m))) continue;
+    best = Math.max(best, f.length);
+  }
+  return best;
+}
+
+/** Concatenations of up to 5 consecutive words of a port name. */
+function wordRuns(portWords) {
+  const runs = new Set();
+  for (let i = 0; i < portWords.length; i++) {
+    let s = '';
+    for (let j = i; j < Math.min(portWords.length, i + 5); j++) { s += portWords[j]; runs.add(s); }
+  }
+  return runs;
+}
+
+const ORDER = new Map(DEVICES.map((d, i) => [d.id, i]));
+/** Ties: checked on hardware first, then the longer model name in the port name, an editor before none, catalog order. */
+function tieBreak(a, b) {
+  return (checkedOnHardware(b.entry) - checkedOnHardware(a.entry))
+    || ((b.name || 0) - (a.name || 0))
+    || ((b.entry.hasDef || b.entry.hasModule ? 1 : 0) - (a.entry.hasDef || a.entry.hasModule ? 1 : 0))
+    || ((ORDER.get(a.entry.id) ?? 0) - (ORDER.get(b.entry.id) ?? 0));
+}
+
+/**
+ * Catalog devices named by a port: [{entry, score, name}] (best first). score: 1000 for a definition's own port
+ * names (def.ports), else the length of the model's name found as whole words; name: that length either way.
+ */
+export function byPortName(name, entries = DEVICES.filter((d) => d.openable), defs = new Map()) {
+  const pw = tokens(name);
+  const runs = wordRuns(pw);
   const found = [];
   for (const entry of entries) {
+    if (NOT_BY_NAME.has(entry.type)) continue;
     const def = defs.get(entry.id);
-    if (def?.ports?.output?.test(name) || def?.ports?.input?.test(name)) { found.push({ entry, score: 2 }); continue; }
-    // the model's words, single letters joined to the next ("V-Synth XT" -> vsynth, xt)
-    const words = [];
-    for (const w of String(entry.model).toLowerCase().replace(/\(.*?\)/g, ' ').split(/[^a-z0-9]+/).filter(Boolean)) {
-      if (words.length && words[words.length - 1].length === 1) words[words.length - 1] += w; else words.push(w);
-    }
-    const sig = words.filter((w) => !GENERIC.has(w));
-    if (!sig.length) continue;
-    const hits = sig.filter((w) => port.includes(w));
-    if (!hits.some((w) => w.length >= 4) && !port.includes(norm(entry.model))) continue;
-    const score = port.includes(norm(entry.model)) ? 1.5 : hits.length / sig.length;
-    if (score >= 0.5) found.push({ entry, score });
+    const n = nameMatch(entry, pw, runs);
+    if (def?.ports?.output?.test(name) || def?.ports?.input?.test(name)) { found.push({ entry, score: 1000, name: n }); continue; }
+    if (n) found.push({ entry, score: n, name: n });
   }
-  return found.sort((a, b) => b.score - a.score);
+  const strong = (c) => (c.score >= 1000 ? 1 : 0);
+  return found.sort((a, b) => (strong(b) - strong(a)) || (strong(a) ? 0 : b.score - a.score) || tieBreak(a, b));
 }
 
 /** The input that belongs to an output: the one that answered, else the same name. */
@@ -86,13 +169,17 @@ function pairInput(inputs, outName, answeredOn) {
   return inputs.find((i) => i.name === outName)?.name || inputs.find((i) => base(i.name) === base(outName))?.name || '';
 }
 
-/** Rank the editors that took a reply: their prefer(replies) hooks, then catalog order. */
-function rank(cands, replies) {
+/**
+ * Rank the editors that took a reply: their prefer(replies) hooks (e.g. the Virus TI and Snow signs in their
+ * dumps), then, where the reply cannot tell models apart (the TI and TI2 run one OS), the model the editor was
+ * checked on, then catalog order. The others become the result's alternatives.
+ */
+export function rank(cands, replies) {
   const score = (c) => { try { return c.def?.prefer ? Number(c.def.prefer(replies)) || 0 : 1; } catch { return 1; } };
-  return cands.map((c) => ({ ...c, s: score(c) })).sort((a, b) => b.s - a.s);
+  return cands.map((c) => ({ ...c, s: score(c) })).sort((a, b) => (b.s - a.s) || tieBreak(a, b));
 }
 
-export async function scanPorts(access, { onProgress = () => {}, identityMs = 900, probeMs = 1800, gap = 25 } = {}) {
+export async function scanPorts(access, { onProgress = () => {}, identityMs = 900, probeMs = 1800, gap = 25, shouldStop = () => false } = {}) {
   const inputs = [...access.inputs.values()];
   const outputs = [...access.outputs.values()];
   const heard = [];
@@ -107,9 +194,21 @@ export async function scanPorts(access, { onProgress = () => {}, identityMs = 90
   const devices = [];
   const silent = [];
   const busy = [];
+  const makers = new Map(); // output name -> the maker its identity reply named (no model known)
   const send = (out, bytes) => out.send(Array.from(bytes));
+  // the editors' read requests, grouped by the bytes they send
+  const probes = new Map(); // bytes key -> {msgs, cands: [{entry, def, match}]}
+  for (const { entry, def } of defs) {
+    const p = probeOf(entry, def);
+    if (!p) continue;
+    const k = p.msgs.map(key).join('|');
+    if (!probes.has(k)) probes.set(k, { msgs: p.msgs, cands: [] });
+    probes.get(k).cands.push({ entry, def, match: p.match });
+  }
+  let stopped = false;
   try {
     for (const [i, out] of outputs.entries()) {
+      if (shouldStop()) { stopped = true; break; }
       const n = `${i + 1}/${outputs.length}`;
       // 1. identity request
       onProgress(`${n} ${out.name}: identity request...`);
@@ -117,29 +216,24 @@ export async function scanPorts(access, { onProgress = () => {}, identityMs = 90
       try { await out.open?.(); send(out, IDENTITY); } catch { busy.push(out.name); continue; }
       await sleep(identityMs);
       const ids = heard.filter((x) => x.at >= t0 && isIdentityReply(x.data));
-      if (ids.length) {
-        const raw = ids[0].data;
-        const strong = defs.filter(({ def }) => { try { return !!(def.describeIdentity?.(raw) || def.identity?.(raw)); } catch { return false; } });
-        const info = identityInfo(raw);
-        const maker = strong.length ? [] : defs.filter(({ entry }) => entry.sysex && entry.sysex.toUpperCase() === String(info.id).toUpperCase());
-        const list = strong.length ? rank(strong, [raw]) : maker;
-        if (list.length) {
-          devices.push({ id: list[0].entry.id, title: list[0].entry.title, input: ids[0].input, output: out.name, how: strong.length ? 'identity' : 'maker', detail: describeUniversal(raw), alternatives: list.slice(1).map((x) => x.entry.id) });
+      const idRaw = ids[0]?.data || null;
+      if (idRaw) {
+        const strong = defs.filter(({ entry, def }) => identityTakes(entry, def, idRaw));
+        if (strong.length) {
+          const list = rank(strong, [idRaw]);
+          devices.push({ id: list[0].entry.id, title: list[0].entry.title, input: ids[0].input, output: out.name, how: 'identity', detail: describeUniversal(idRaw), alternatives: list.slice(1).map((x) => x.entry.id) });
           continue;
         }
-        devices.push({ id: null, title: describeUniversal(raw), input: ids[0].input, output: out.name, how: 'identity-unknown', detail: describeUniversal(raw), alternatives: [] });
-        continue;
+        // a catalog device without an editor that declares its codes
+        const listed = DEVICES.filter((e) => e.openable && !e.hasDef && e.identity && identityTakes(e, null, idRaw));
+        if (listed.length) {
+          devices.push({ id: listed[0].id, title: listed[0].title, input: ids[0].input, output: out.name, how: 'identity', detail: describeUniversal(idRaw), alternatives: listed.slice(1).map((x) => x.id) });
+          continue;
+        }
       }
+      if (shouldStop()) { stopped = true; break; }
       // 2. the editors' own read requests
       onProgress(`${n} ${out.name}: trying each editor's read request...`);
-      const probes = new Map(); // bytes key -> {msgs, cands: [{entry, def, match}]}
-      for (const { entry, def } of defs) {
-        const p = probeOf(entry, def);
-        if (!p) continue;
-        const k = p.msgs.map(key).join('|');
-        if (!probes.has(k)) probes.set(k, { msgs: p.msgs, cands: [] });
-        probes.get(k).cands.push({ entry, def, match: p.match });
-      }
       const sent = new Set();
       t0 = performance.now();
       try {
@@ -159,29 +253,49 @@ export async function scanPorts(access, { onProgress = () => {}, identityMs = 90
         devices.push({ id: best[0].entry.id, title: best[0].entry.title, input: best[0].replies[0].input, output: out.name, how: 'request', detail: `answered the ${best[0].entry.model} editor's read request`, alternatives: best.slice(1).map((x) => x.entry.id) });
         continue;
       }
+      if (idRaw) {
+        const info = identityInfo(idRaw);
+        makers.set(out.name, { raw: idRaw, maker: info.id, input: ids[0].input });
+        continue;
+      }
       silent.push(out.name);
     }
   } finally {
     offs.forEach((off) => off());
   }
-  // 3. port names, for the outputs that answered nothing: a definition's own port names first (e.g.
-  // "SYSTEM-8 CTRL"), then model names; none for a device already found, nor for another port of the same
-  // USB device as a port that answered ("Virus TI MIDI" beside "Virus TI Synth")
+  // 3. port names: a definition's own port names first (e.g. "SYSTEM-8 CTRL"), then model names; none for a
+  // device already found, nor for another port of the same USB device as a port that answered ("Virus TI MIDI"
+  // beside "Virus TI Synth")
   const found = new Set(devices.map((d) => d.id).filter(Boolean));
   const word = (n) => { const w = String(n).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || ''; return /^[a-z][a-z0-9]{2,}$/.test(w) ? w : ''; };
-  const answered = new Set(devices.map((d) => word(d.output)).filter(Boolean));
+  const answered = new Set();
+  const answer = (name) => { const w = word(name); if (w) answered.add(w); };
+  devices.forEach((d) => answer(d.output));
   const named = [];
-  const editors = DEVICES.filter((d) => d.hasDef || MODULE_IDS.includes(d.id));
+  const catalog = DEVICES.filter((d) => d.openable || MODULE_IDS.includes(d.id));
+  // an identity reply that named only its maker: that maker's devices by the port name, else "unknown"
+  for (const [name, m] of makers) {
+    const mine = catalog.filter((e) => e.sysex && sameMaker(e.sysex, m.maker));
+    const cands = byPortName(name, mine, defById).filter((c) => !found.has(c.entry.id));
+    if (cands.length) {
+      devices.push({ id: cands[0].entry.id, title: cands[0].entry.title, input: m.input, output: name, how: 'maker-name', detail: `${describeUniversal(m.raw)}; port name "${name}"`, alternatives: cands.slice(1, 6).map((c) => c.entry.id) });
+      found.add(cands[0].entry.id);
+    } else {
+      const editors = mine.filter((e) => e.hasDef || e.hasModule).slice(0, 12).map((e) => e.id);
+      devices.push({ id: null, title: `${manufacturerName(m.maker)} device`, input: m.input, output: name, how: 'identity-unknown', detail: describeUniversal(m.raw), alternatives: editors });
+    }
+    answer(name);
+  }
   for (const strongPass of [true, false]) {
     for (const name of silent) {
       if (named.includes(name)) continue;
-      const cands = byPortName(name, editors, defById).filter((c) => !found.has(c.entry.id) && (strongPass ? c.score >= 2 : c.score < 2));
+      const cands = byPortName(name, catalog, defById).filter((c) => !found.has(c.entry.id) && (strongPass ? c.score >= 1000 : c.score < 1000));
       if (!cands.length || (!strongPass && answered.has(word(name)))) continue;
       devices.push({ id: cands[0].entry.id, title: cands[0].entry.title, input: pairInput(inputs, name, null), output: name, how: strongPass ? 'port' : 'name', detail: `port name "${name}"`, alternatives: cands.slice(1, 6).map((c) => c.entry.id) });
       found.add(cands[0].entry.id);
-      answered.add(word(name));
+      answer(name);
       named.push(name);
     }
   }
-  return { at: Date.now(), devices, silent: silent.filter((n) => !named.includes(n)), busy };
+  return { at: Date.now(), devices, silent: silent.filter((n) => !named.includes(n)), busy, stopped };
 }

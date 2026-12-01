@@ -1,7 +1,7 @@
 # Yamaha TX802
 
 Definition: `js/devices/defs/yamaha-tx802.js` (built on the DX7II definition, `yamaha-dx7ii.md`).
-**Not yet checked on a TX802.**
+**Checked against its own v1.5 OS (with its data ROM) in an emulator ("Emulator check" below), not yet on a TX802.**
 
 Sources (read only, never run):
 
@@ -31,7 +31,16 @@ firmware:
 | Pitch bend mode (ACED 18) | none (maximum 0) | ACED maximum table, data ROM 0D34 |
 | Key mode (ACED 15) | poly / mono (bit 0) | F2B3: "polymono" at F2D5 |
 
-The editor shows those as read-only (kept for DX7II voices).
+The editor shows those as read-only (kept for DX7II voices). Seen in the emulator: a pitch bend mode sent as 2 is
+held to 0, and ACED 39-48 are answered as 0.
+
+Also seen in the emulator (2026-11-30), and set in the editor:
+
+- **Fractional mode locks**, as on the DX7II: an operator whose Scaling mode is fractional takes no change of its level
+  and keyboard level scaling (VCED operator bytes 8-12, 16); the editor shows them read only (`editLocks`).
+- **No pitch bend lock**: with a pitch bend Step the TX802 still takes a range change (the DX7II does not): `pbLock: false`.
+- **A voice from memory keeps the DX7 Ams of its VMEM** (VCED operator byte 14): the DX7II makes it from the AMEM's
+  Ams, the TX802 does not (`amemFix` keeps the voice as it is).
 
 ### 64 voices, program changes and the slot list
 
@@ -54,9 +63,10 @@ So a program change cannot move a TG to another bank; the voice parameter of the
 The editor's Voices slot list (voice page): INTERNAL I01-I32 and I33-I64 (Get / Read names switch the
 receive block to the block, request the AMEM and the voices, and set it back; Store sends the AMEM and
 voices with the same switch around them), CARTRIDGE C01-C64, PRESET A01-A64 and B01-B64 (the data
-ROM's banks). Play sets the voice of each group on the editor's channel through the performance
-(exact bank) when the performance was read; otherwise it sends the program change, and the TG keeps its
-bank. Edit and Read names of any bank put the voice into one TG (the first group on the editor's
+ROM's banks: voices at data ROM 4000h / 6000h). Play reads the performance and sets the voice of each
+group on the editor's channel through it (exact bank; TG1 when no group is on the channel). It never
+sends a program change: on the Perform select channel (system byte 0, channel 1 after Init system) that
+selects a performance, and elsewhere the TG keeps its bank. Edit and Read names of any bank put the voice into one TG (the first group on the editor's
 channel, else TG1) with that voice parameter and read the TG's voice back (the parameter change makes
 it the TG being edited, A6F4; the voice requests answer that TG through D614, A93C / A915), so that TG's
 voice in the performance edit buffer is replaced. A 32-voice bulk the TX802 sends by itself (UTIL1) is
@@ -92,7 +102,12 @@ Pythagorean tables (major key names data ROM 1090h "C Db D ... B", minor 10A8h "
 B0h-B1h the internal tables 1-2; C0h-FEh the cartridge's 1-63 (maximum FEh).
 
 Links: a link change sent as a parameter change toggles whether the TG starts a group (the value
-byte is ignored, AD83/B3DF), then the TX802 applies rule 8DED, so the TGs after it follow. The
+byte is ignored, AD83/B3DF), then the TX802 applies rule 8DED, so the TGs after it follow.
+
+Alternate assign (8B39, run with every channel map, CCCA): TG1 never; TG n only while TG n-1 and TG n both
+start a group on the same receive channel (the two groups take the notes in turn); otherwise the TX802
+clears it. The editor applies the same rule after a link or channel change and shows the byte read only
+where it cannot be on (checked in the emulator). The
 editor offers each TG "starts a group" or "joins TG n" and applies the same rule. Only the group's
 first TG plays its voice on its channel (channel map CCCA, note count CC89: two notes per TG);
 alternate assign rejects note limit changes (A73D) and the TX802 shows "alt" for them.
@@ -102,7 +117,7 @@ alternate assign rejects note limit changes (A73D) and the TX802 shows "alt" for
 | Message | Bytes |
 |---|---|
 | Edit buffer | `F0 43 0n 7E 01 68 "LM  8952PE" <232> cs F7`: the 116 bytes as ASCII hex, two characters "0"-"9" "A"-"F" a byte, high digit first (D70E; decoder D652). The count is the data only (0168h = 232), unlike the other 7Eh dumps whose count includes the header; the checksum covers header and data (A9DD, 9FA4). |
-| Memories | 64 messages `F0 43 0n 7E 01 28 "LM  8952PM" <168> cs F7`, performances 1-64 in order, each the 84-byte packed form as ASCII hex (AA0B). |
+| Memories | ONE message `F0 43 0n 7E` + 64 blocks `01 28 "LM  8952PM" <168> cs` + `F7`: performances 1-64 in order, each block its count, header, the 84-byte packed form as ASCII hex and its checksum (sender AA0B; 11589 bytes). The receiver (J9FB8, JA22F) writes block n into memory n (4066h + n x 84, counted from the F0; memory protect off). The editor read 64 separate messages before 2026-11-30 (wrong). |
 | Parameter | `F0 43 1n 1A pp vv F7`, pp = byte number (0-73h). Voice and micro tuning (pp 10h-17h, 58h-5Fh) carry two data bytes `hi lo` (hi = bit 7) (A6E2, A35C). |
 | Requests | `F0 43 2n 7E "LM  8952PE" F7` / `"LM  8952PM"` / `"LM  8952S "`. |
 
@@ -114,6 +129,33 @@ The editor: the Performance page (one section per TG), the MIDI channels page (l
 channel, volume, note limits, note shift, output per TG; a TG plays when it starts a group),
 Branch Library (edit buffer and the 64 memories, unpacked), translator (exact TX802 to TX802; from
 other performances: the eight TGs shared out between the parts).
+
+### Performance memories in the slot list, and the panel switches
+
+No message selects or writes one performance memory. The panel switch messages do: `F0 43 1n 1B 41h+code vv F7`
+(receiver A78F; `40h` restarts the TX802). Each message is one press: the value byte is not read, so a press
+is one message (not a press and a release). Codes, seen in the emulator: 0-9 the digits, 0Ah INT, 0Bh CRT, 0Ch
+ENTER, 0Dh -1 / NO / off, 0Eh +1 / YES / on, 10h PLAY (performance play, mode 0 in RAM 5964h), 11h VOICE
+SELECT (1), 12h SYSTEM SETUP (2; the menu page is cleared, B7C6), 13h UTILITY (3), 14h PERFORMANCE EDIT (4),
+15h VOICE EDIT (I) (5), 16h VOICE EDIT (II) (6), 17h STORE, 18h-1Fh the eight keys under the menu line.
+
+| Editor | Panel switches |
+|---|---|
+| Play INTnn / CRTnn | PLAY, INT or CRT, two digits, ENTER (the digits wait for ENTER) |
+| Store into INTnn | the performance (edit buffer bulk), then PLAY, STORE, INT, two digits, ENTER, YES ("Are you sure?"), YES ("Completed!") |
+| Memory protect off (System page) | SYSTEM SETUP, the eighth menu key (SYSTEM8 "Internal memory protect"), -1 (off), PLAY |
+
+A program change on the Perform select channel also selects a performance (J99E6 -> 9A69; with the assign table
+on, through table 56E4h), but only in the play modes (5964h 0 or 1), and that channel can be off; the editor uses
+the panel switches, which work whatever the setup. The slot list: INTERNAL INT01-INT64 (names from the 64 read in
+one message, kept by the editor under `performance-memories`; Edit selects and reads the edit buffer, or, without
+the TX802, unpacks the copy), CARTRIDGE CRT01-CRT64 (Play and Edit only).
+
+Internal memory protect (565Ch) does not stop a store from the panel: STORE shows "Memory protected!" (the display
+checks it), but YES, YES store the performance (BCA0 and C822 check only the cartridge's protect). It does stop
+the bulks: AMEM, VMEM, the 64 performances, the system setup and the internal micro tunings (SA0B6, called by
+9F45, 9F7C, 9FB8, 9FD6, A050). The TX802 sets it at every power-on (8B68), and no parameter change reaches it:
+the editor's Memory protect off goes through the panel switches.
 
 ## System setup ("LM  8952S ", 263 bytes)
 
@@ -137,7 +179,8 @@ control number table 8E06 and the program table 8E27 (UTIL6).
 | 135-262 | SYSTEM3 Perform select number assign, programs 1-128 | INT01-64, CRT01-64 |
 
 The TX802 takes no other system parameter change (group 19h only 4Dh; 1Bh the panel switches
-41h-60h, 40h a reset), so the editor sends the whole setup for any other change.
+41h-60h, 40h a reset), so the editor sends the whole setup for any other change (memory protect off:
+the System page's Memory protect off action, above).
 
 ## Micro tuning and fractional scaling (per TG)
 
@@ -153,8 +196,24 @@ which any performance parameter change for a TG selects (A6F4: TG = pp & 7):
 
 The pages choose a TG: with the performance read from the TX802 they first send that TG's receive
 channel again (unchanged, `1A 08+t ch`) so the TX802 edits it; without it, they address the TG the
-TX802 is editing. The Equal temperament action writes the DX7II's table (its 1/1024-octave steps,
-DX7II 84C0); the TX802's own preset tables were not found in its program or data ROM in that form.
+TX802 is editing. A TG that joins a group uses the group's first TG (the TX802 moves the TG being edited
+to the group's head, S8EE1), so the TG choice lists the groups (e.g. "TG4-6") and selects the head.
+
+The internal tables ("LM  MCRYM" 00h / 01h, RAM 5764h / 5864h) are kept as received (hi / lo); a TG's table
+holds four times the value (converted when loaded, CB21, and when sent, CA16).
+
+**Preset tables (the TX802's own, 2026-11-30).** They are not the DX7II's: a performance's micro tuning value
+(high nibble 0-10) makes the table in the TG's RAM from the data ROM (page 11h, file 2000h-23FFh; CA72-CB7B): 23
+steps for each table at 2000h + table x 46 and, for each of the 12 keys, the value of key C-2 at 2200h + table x 24;
+only tables 2-5 (Pure/major, Pure/minor, Mean tone, Pythagorean) use the key (CAA3). Key C-2 takes the first value
+and each next key adds the next of twelve steps starting at step 11 - key, the twelve over again (CB3D); a value
+from F000h up is stored 1000h (an octave) higher. Equal temperament and the three quarter / eighth tone tables
+come out as the DX7II's; tables 2-8 differ from the DX7II's by a step here and there (seen in the emulator: up
+to 128 of 256 bytes). The editor's Preset action makes them (`tx802MtPreset`, the table names from data ROM 1F00h,
+the keys from 1090h); checked for all 55 tables and keys against the v1.5 OS in an emulator.
+
+Fractional scaling: the TX802 takes a change (18h 7Fh) directly into the operator the message names (no
+operator select first, unlike the DX7II).
 
 ## AMEM
 
@@ -163,9 +222,52 @@ voice's 26 bytes (ACED 0-38) from RAM 39E6h (block 1-32) or 3D26h (33-64) follow
 (A974), keeps bytes 1-26 of each 35 when receiving (9F40, A195), answers its request (AC0B) and sends
 it before the 32 voices (A961). The editor's bank reads and writes it as on the DX7II.
 
-Also open: selecting a performance memory from the editor (the TX802 selects them with program
-changes on its "Perform select channel"); the cartridge tables ("LM  MCRYC", "LM  FKSYC") are read
-by the Branch Library only.
+The cartridge tables ("LM  MCRYC", "LM  FKSYC") are read by the Branch Library only.
+
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs tx802` (test: `tests/yamaha-dx-emu.test.js`, skipped without the firmware) runs
+the v1.5 OS (`re/dx/fw/tx802/Yamaha TX802-1.5  XB224 IC6 27C256.bin`) with its data ROM (`re/dx/fw/tx802/XB536.bin`,
+the XB536 of the v1.4 set `Yamaha_TX802_ROM_v1.4.zip`; the XB536-B image differs only in its voice banks) in
+`tools/yamaha/dx_emu.mjs`: an HD6303Y (on-chip RAM 40h-13Fh), ROM 8000h-FFFFh, RAM 2000h-5FFFh, the window
+6000h-7FFFh chosen by the latch at 1200h (00h the 64 internal voices, 10h-13h the four 8 KB pages of the data ROM,
+20h-3Fh the cartridge: none, port 5 bit 6 high), the LCD (2 x 40) at 1600h / 1601h, the panel keys as a matrix (port
+2 selects a column, 1000h reads its rows, 1 = pressed: AEB7, AE09), the tone generator side on port 6 with the
+handshake flag 21h bit 7 always ready. MIDI in: the SCI interrupt (8115) fills the ring 5CF0h-5E7Fh at 0046h, the
+main loop takes from 0048h. The battery-backed RAM is first set as the TX802's own initialisation leaves it (test
+mode's Init system DBD0 / DBAD and its first step DB6C / DB8D, run as subroutines), then the OS powers on again. Every
+result is read through the TX802's own answers to the editor's requests and its RAM. 48 checks, all equal:
+
+- boot to the performance screen; memory protect on after every power-on (a 32-voice bulk refused); the editor's
+  Memory protect off (panel switches) clears 565Ch and returns to performance play;
+- the voice (of the TG being edited): sent whole, every parameter as a live edit (twice), the name, both range ends:
+  the answers to requests 5 and 0 equal (ACED 39-48 and the pitch bend mode not kept); Get equals 2000h + TG x 200h;
+  the fractional mode locks and no pitch bend lock;
+- the system setup: every setting as the editor sends it (19h 4Dh, 04h 40h, the rest whole), both tables, the
+  answer ("LM  8952S ") and RAM 565Dh equal;
+- the 64 internal voices: Store into I05 and I39 (receive block switched and back), Get both blocks (VMEM equal, AMEM
+  equal in the 26 bytes the TX802 keeps), all 64 played by the editor and read back equal to its Edit of the slot;
+  preset voices A01, A38, B01, B64 read by Edit equal the data ROM's;
+- the performance: sent whole, every byte as a live edit (twice, links toggled as the TX802 groups them), renamed,
+  RAM 3800h; alternate assign as the TX802 keeps and clears it;
+- the 64 performance memories: Read names (one message), the Branch Library's 64 items, Play of INT01 / 05 / 32 / 64,
+  Edit (on the TX802 and from the copy), Store into INT12 (also with memory protect on: it stores);
+- micro tuning: all 55 preset tables and keys selected by the performance equal the editor's Preset; every key as a
+  live edit (3000h, x 4), sent whole, internal tables 1 / 2 sent and read back; the TG choice (TG6 alone, and TG6 in
+  TG4's group: TG4 edited);
+- fractional scaling: every value as a live edit (twice), sent whole;
+- device number off: no answer, no change; device number 1: another channel ignored.
+
+Found by the check and fixed in the editor (2026-11-30): the 64-memory message format; the preset micro tuning
+tables (the TX802's own); the voice Ams from memory (VMEM kept); the fractional mode locks (as the DX7II) and no
+pitch bend lock; alternate assign; the TG choice for TGs in a group; voice Play without a program change.
+Added: performance memory Play / Edit / Store and Memory protect off through the panel switches.
+
+## Open
+
+- A hardware check on a TX802.
+- The cartridge (voices C01-C64, performances CRT01-CRT64, cartridge micro tuning and fractional scaling) is not in
+  the emulator.
 
 ## Firmware references from the editor's former page texts
 

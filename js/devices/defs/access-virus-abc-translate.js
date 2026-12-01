@@ -10,6 +10,7 @@
 
 import { COMMON_MODEL, unit, fromUnit, bipolar, fromBipolar, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
+import { optionFeatures, placeFeature, placeFeatureReported, featureChoice, byteApply } from './translate-helpers.js';
 
 const FAMILY = 'access-virus-abc';
 const TI_FAMILY = 'access-virus-ti';
@@ -26,8 +27,7 @@ const O = {
 };
 /** Where a Virus TI single keeps the parameters it moved (TI byte -> A/B/C byte), as the TI's OS converts older sounds. */
 const TI_MOVED = { 50: 38, 504: 97, 505: 98, 506: 99, 507: 100, 508: 101, 509: 102, 143: 129 };
-const LFO_WAVES = ['sine', 'triangle', 'saw', 'square', 'sample-hold', 'sample-glide'];
-const FROM_LFO = { sine: 0, triangle: 1, saw: 2, ramp: 2, square: 3, pulse: 3, 'sample-hold': 4, random: 4, 'sample-glide': 5 };
+const LFO_WAVES = () => lfoFeats().map((f) => f.id); // LFO shapes by the alias table (VIRUS_LABELS.lfo)
 // Category 1 (B 123: Off, Lead, Bass, Pad, Decay, Pluck, Acid, Classic, Arpeggiator, Effects, Drums, Percussion,
 // Input, Vocoder, Favourites 1-3; the C OS 6.6 adds Organ, Piano, String, FM, Digital) -> Head Library categories
 const CATS = ['none', 'soft-lead', 'synth-bass', 'soft-pad', 'synth-fx', 'plucked', 'techno-synth', 'other-synth', 'pulsating', 'sound-fx', 'drums', 'percussion', 'other-synth', 'vox', 'none', 'none', 'none',
@@ -54,7 +54,7 @@ function oscWave(d, shape, wave) {
   if (s < 32) return d[wave] === 0 ? 'sine' : d[wave] === 1 ? 'triangle' : `rom:virus-wave-${d[wave] + 1}`;
   return s < 96 ? 'saw' : 'square';
 }
-const OSC3 = ['off', 'slave', 'saw', 'square', 'sine', 'triangle'];
+const OSC3 = () => ['off', 'slave', ...osc3Feats().map((f) => f.id)]; // Osc 3 models by the alias table (VIRUS_LABELS.osc3)
 /** Delay / reverb mode (A 112): 0 Off, 1 Delay, 2-? delay patterns, reverb types from the screen's list. */
 const isReverb = (mode, modeTexts) => /Rev|Room|Hall|Ambience|Chamber|Plate/i.test(modeTexts?.[mode] ?? '');
 
@@ -75,7 +75,7 @@ export function singleToCommon(d, model = 'access-virus-b', fxModes = null) {
     osc: [
       { wave: oscWave(d, O.osc1Shape, O.osc1Wave), coarse: d[O.osc1Semi] - 64, fine: 0, pulseWidth: unit(d[O.osc1Pw]) },
       { wave: oscWave(d, O.osc2Shape, O.osc2Wave), coarse: d[O.osc2Semi] - 64, fine: Math.round((d[O.osc2Detune] / 127) * 50), pulseWidth: unit(d[O.osc2Pw]), sync: d[O.sync] > 0 },
-      ...(osc3 > 0 ? [{ wave: OSC3[osc3] ?? `rom:virus-wave-${osc3 - 5}`, coarse: d[O.osc3Semi] - 64, fine: 0, level: unit(d[O.osc3Volume]) }] : []),
+      ...(osc3 > 0 ? [{ wave: OSC3()[osc3] ?? `rom:virus-wave-${osc3 - 5}`, coarse: d[O.osc3Semi] - 64, fine: 0, level: unit(d[O.osc3Volume]) }] : []),
     ],
     mix: { balance: bipolar(d[O.oscBalance]), ring: d[O.ring] > 0, noise: unit(d[O.noise]), sub: unit(d[O.subVolume]) },
     pitch: { lfo1: bipolar(d[O.lfo1Osc]) },
@@ -85,9 +85,9 @@ export function singleToCommon(d, model = 'access-virus-b', fxModes = null) {
     },
     amp: { level: unit(d[O.volume]), env: env(O.aenv) },
     lfo: [
-      { wave: LFO_WAVES[d[O.lfo1Shape]] ?? 'triangle', rate: unit(d[O.lfo1Rate]) },
-      { wave: LFO_WAVES[d[O.lfo2Shape]] ?? 'triangle', rate: unit(d[O.lfo2Rate]) },
-      { wave: LFO_WAVES[d[O.lfo3Shape]] ?? 'triangle', rate: unit(d[O.lfo3Rate]) },
+      { wave: LFO_WAVES()[d[O.lfo1Shape]] ?? 'triangle', rate: unit(d[O.lfo1Rate]) },
+      { wave: LFO_WAVES()[d[O.lfo2Shape]] ?? 'triangle', rate: unit(d[O.lfo2Rate]) },
+      { wave: LFO_WAVES()[d[O.lfo3Shape]] ?? 'triangle', rate: unit(d[O.lfo3Rate]) },
     ],
     effects: {
       chorus: { level: d[O.chorusOn] ? unit(d[O.chorusMix]) : 0, rate: unit(d[O.chorusRate]), depth: unit(d[O.chorusDepth]) },
@@ -99,8 +99,23 @@ export function singleToCommon(d, model = 'access-virus-b', fxModes = null) {
 }
 
 // ------------------------------------------------------------------ shared model -> single
-const FROM_WAVE = { saw: [64], ramp: [64], 'hq-saw': [64], 'la-saw': [64], juno: [64], supersaw: [64], 'double-saw': [64], square: [127], pulse: [127], 'hq-square': [127], 'la-square': [127], sine: [0, 0], triangle: [0, 1] };
-function semanticToSingle(c, d, r) {
+// Waves, filter modes and LFO shapes by the Head Library alias table (core/mainlib/aliases.js), from the
+// single's own lists (tests compare them). Osc 1/2 waves are a Classic shape and a spectral wave: the
+// Virus names for them, with those bytes.
+const DEV = 'access-virus-b';
+const OSC_CHOICES = [['Saw', [64]], ['Pulse', [127]], ['Sine', [0, 0]], ['Triangle', [0, 1]]]; // [shape, wave]
+export const VIRUS_LABELS = {
+  filter: ['LP', 'HP', 'BP', 'BS'],
+  lfo: ['Sine', 'Triangle', 'Sawtooth', 'Square', 'S&H', 'S&G'],
+  osc3: ['Off', 'Slave', 'Saw', 'Pulse', 'Sin', 'Tri'],
+};
+// the A/B/C screens' short names (LP, Sin...) are in the alias table under the Virus naming
+const feats = (kind, labels) => optionFeatures(kind, labels.map((l, i) => [i, l]), DEV);
+const oscFeats = () => optionFeatures('osc-wave', OSC_CHOICES.map(([l], i) => [i, l]), DEV);
+const filterFeats = () => feats('filter-type', VIRUS_LABELS.filter);
+const lfoFeats = () => feats('lfo-wave', VIRUS_LABELS.lfo);
+const osc3Feats = () => feats('osc-wave', VIRUS_LABELS.osc3).slice(2);
+function semanticToSingle(c, d, r, choices = []) {
   const set = (o, v, what) => { if (v === undefined || v === null || Number.isNaN(v)) return; d[o] = clamp(v, 0, 127); r.mapped.push(what); };
   const v = c.voice || {};
   if (v.mode) {
@@ -116,8 +131,12 @@ function semanticToSingle(c, d, r) {
   (c.osc || []).slice(0, 2).forEach((o, n) => {
     if (!o) return;
     const [shape, wave, semi, pw] = oscs[n];
-    const w = FROM_WAVE[o.wave];
-    if (w) { d[shape] = w[0]; if (w[1] !== undefined) d[wave] = w[1]; r.mapped.push(`Osc ${n + 1} wave`); } else if (o.wave) { d[shape] = 64; r.approximated.push(`Osc ${n + 1} wave ${o.wave} → saw`); }
+    if (o.wave) {
+      const put = (x, v) => { const w = OSC_CHOICES[v]?.[1]; if (!w) return; x[shape] = w[0]; if (w[1] !== undefined) x[wave] = w[1]; };
+      put(d, placeFeatureReported(r, choices, `Osc ${n + 1} wave`, 'osc-wave', o.wave, oscFeats(), 'saw', {
+        apply: (x, v, init) => { if (v === null) { x[shape] = init[shape]; x[wave] = init[wave]; } else put(x, v); },
+      }));
+    }
     if (typeof o.coarse === 'number') set(semi, 64 + clamp(o.coarse, -48, 48), `Osc ${n + 1} semitone`);
     if (o.pulseWidth !== undefined) set(pw, fromUnit(o.pulseWidth), `Osc ${n + 1} pulse width`);
     if (n === 1 && o.fine !== undefined) set(O.osc2Detune, (Math.abs(o.fine) / 50) * 127, 'Osc 2 detune');
@@ -125,9 +144,7 @@ function semanticToSingle(c, d, r) {
   });
   const o3 = (c.osc || [])[2];
   if (o3) {
-    const m = OSC3.indexOf(o3.wave);
-    d[O.osc3Mode] = m > 0 ? m : 2;
-    if (m <= 0) r.approximated.push(`Osc 3 wave ${o3.wave} → saw`);
+    if (o3.wave) d[O.osc3Mode] = placeFeatureReported(r, choices, 'Osc 3 wave', 'osc-wave', o3.wave, osc3Feats(), 'saw', { apply: byteApply(O.osc3Mode) });
     if (typeof o3.coarse === 'number') d[O.osc3Semi] = 64 + clamp(o3.coarse, -48, 48);
     if (o3.level !== undefined) d[O.osc3Volume] = fromUnit(o3.level);
     r.mapped.push('Osc 3');
@@ -139,8 +156,7 @@ function semanticToSingle(c, d, r) {
   if (m.sub !== undefined) set(O.subVolume, fromUnit(m.sub), 'Sub oscillator');
   const f = c.filter || {};
   if (f.type) {
-    const t = { lpf: 0, hpf: 1, bpf: 2, notch: 3 }[f.type];
-    if (t !== undefined) { d[O.mode1] = t; r.mapped.push('Filter type'); } else r.approximated.push(`Filter type ${f.type} → low pass`);
+    d[O.mode1] = placeFeatureReported(r, choices, 'Filter type', 'filter-type', f.type, filterFeats(), 'lpf', { apply: byteApply(O.mode1) });
   }
   if (f.cutoff !== undefined) set(O.cutoff1, fromUnit(f.cutoff), 'Cutoff');
   if (f.resonance !== undefined) set(O.res1, fromUnit(f.resonance), 'Resonance');
@@ -160,8 +176,7 @@ function semanticToSingle(c, d, r) {
     if (!l) return;
     const [rate, shape] = [[O.lfo1Rate, O.lfo1Shape], [O.lfo2Rate, O.lfo2Shape], [O.lfo3Rate, O.lfo3Shape]][n];
     if (l.rate !== undefined) set(rate, fromUnit(l.rate), `LFO ${n + 1} rate`);
-    const w = FROM_LFO[l.wave];
-    if (w !== undefined) { d[shape] = w; r.mapped.push(`LFO ${n + 1} shape`); } else if (l.wave) r.approximated.push(`LFO ${n + 1} wave ${l.wave} left as it was`);
+    if (l.wave) d[shape] = placeFeatureReported(r, choices, `LFO ${n + 1} wave`, 'lfo-wave', l.wave, lfoFeats(), 'triangle', { apply: byteApply(shape) });
   });
   const fx = c.effects || {};
   const ch = fx.chorus || fx.modulation;
@@ -191,8 +206,9 @@ export function singleFromCommon(c, base) {
     r.dropped.push('pages C and D of the TI single (TI-only parameters)');
     return { data: d, report: r };
   }
-  semanticToSingle(c, d, r);
-  return { data: d, report: r };
+  const choices = [];
+  semanticToSingle(c, d, r, choices);
+  return { data: d, report: r, choices };
 }
 
 // ------------------------------------------------------------------ multi

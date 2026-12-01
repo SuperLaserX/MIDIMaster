@@ -21,11 +21,16 @@
 // on no page, read by no routine and 0 in every factory program.
 
 import * as FW from './alesis-quadraverb-fw.js';
-import { makeQuadraverb } from './alesis-quadraverb-common.js';
+import { makeQuadraverb, quadraverbUnit } from './alesis-quadraverb-common.js';
 
 export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS } from './alesis-quadraverb-fw.js';
 export { SIZE, PACKED, EDIT, ALL, USER_COUNT, FUNCS, pack, unpack, valueBytes, valueOf } from './alesis-quadraverb-common.js';
 
-const Q = makeQuadraverb(FW, { id: 'alesis-quadraverb', name: 'Quadraverb', model: 0x02 });
-export const { msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
+// What the v1.07 set-up rewrites (8E3A -> 698E per configuration; checked in the emulator): flange clears LFO
+// WAVESHAPE in EQ->PCH->DL->REVERB and 5BAND EQ->PCH->DLY, PING PONG (delay type 2) copies the left channel, the
+// REVERSE reverb of 3 BAND EQ->REVERB clears GATE and its REVERB INPUT 1 is 0 or 1.
+const UNIT = quadraverbUnit({ pitch: { cfgs: [0, 3], flange: [2, 3] }, delay: { pingPong: 2 }, reverse: { cfgs: [4] }, input1: { cfgs: [4] } });
+
+const Q = makeQuadraverb(FW, { id: 'alesis-quadraverb', name: 'Quadraverb', model: 0x02, unit: UNIT, emulated: 'v1.07 and v1.03' });
+export const { msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
 export default Q.def;

@@ -124,8 +124,13 @@ flash 200000-3FFFFF, RAM 400000, DSP host ports one byte apart from 800000, an H
 port A). Novation's factory file (`total.mid`) is loaded over MIDI, and
 `node tools/novation/h8/check_editor.mjs sn1` drives the editor's own fetch / Send / Store / Recall
 functions against it: every editable parameter of a program (283) and a performance (410) changed,
-sent to the edit buffer, stored into bank A 7, recalled, and each read back byte for byte equal
-(2026-11-27). **Validated in an emulator of its OS, not on hardware.**
+sent to the edit buffer, stored into bank A 7, and each read back byte for byte equal (2026-11-27).
+**Validated in an emulator of its OS, not on hardware.** Recall (bank select + program change) is not
+confirmed: since 2026-11-30 the check puts the old sound back into the edit buffer before it recalls (before,
+the edit buffer already held the stored sound), and the emulated SuperNova OS 4.1 then keeps the old sound
+(the Nova OS 4.1, SuperNova II and Nova II load the recalled one). Whether that is the emulator (the DSP host
+ports are only answered "ready") or the OS is open. The snapshots now also keep the RAM at 400000 (SuperNova)
+and A00000 (Nova); before, a restored OS 4.1 machine lost its edit buffers and global settings.
 
 Found with it: the panel pages a program keeps (byte 19 bits 0-2 osc page Pitch / Width / Sync / Mix
 / Soften, 20 bits 0-3 which mods the "Filter mod." knob edits, Freq or Res/width, 21 bits 0-1 what
@@ -133,8 +138,26 @@ the tune knob edits, Fine tune / Coarse tune / Octave; every switch pressed and 
 after it), and that performance byte 19 / byte 16 bit 6 hold the part mutes as on the SuperNova II
 (the receiver moves 16 bit 6 into 19 bit 7 and the transmitter back).
 
+**Shared with the Nova (2026-11-30, editor queue row 9, `novation-os4.js`):** the complete dump is now the current
+performance and Total data (11: all program and performance banks, the 128 user patterns, the global), with requests
+for each bank, all programs, all performances and all patterns. Run on the emulated SuperNova OS 4.1 with
+`check_editor.mjs --only=actions,dump,global sn1` (not part of this editor's own check): the Total data request is
+answered (1675 messages, each parsed into a library item); the rest did not come out clean and is left open (item 3
+below): packed NRPN 1 = 120 / 121 did not change RAM 23496 (program or performance mode), so the Nova's Memory protect
+buttons are not offered here and a store "with Memory protect On" was kept; a stored program came back with bytes 22,
+56 and 90 lowered by 2 (the first byte of each oscillator, with values from a second edit pass); banks E-H (empty in the
+emulator) did not come back unchanged after the dump was sent back; message 15 byte 2 (breath mode) landed in byte 1 as
+on the Nova (the Nova's editor sends breath sensing and mode again by NRPN; not added here, as the SuperNova's NRPN 1
+values 59-69 differ from the SuperNova II's).
+
 ## Not covered / open
 
 1. A check on a SuperNova unit (none available): the emulator check above stands in for it.
 2. The arpeggio pattern page is checked only against the factory patterns and the emulated OS.
-3. Program category User 1-5 is passed to the Head Library with the SuperNova II's numbering.
+3. The shared-builder run of 2026-11-30 (above): Memory protect, the oscillator bytes 22 / 56 / 90 after a store,
+   empty banks E-H after a dump is sent back, and the breath mode byte of message 15, on the emulated SuperNova OS 4.1.
+   Not looked into (another editor's row); its own check (`check_editor.mjs --basic sn1`) is unchanged.
+
+Program category (byte 17), done 2026-11-30: the Head Library category reads this model's list (Organ = organ,
+User 1-5 = no category); translations to and from the SuperNova II keep the meaning (User 1-4 = its User 1-4, User 5
+becomes its User 4, its Brass becomes User 5). The SuperNova II's own conversion (1DE84) copies the byte unchanged.

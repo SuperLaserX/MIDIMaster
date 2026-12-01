@@ -19,8 +19,9 @@ the MIDI receive buffer.
 (about 40 minutes without a cache; `--cache DIR` keeps every stage as JSON; stages can be named:
 `blocks mods modes routes presets sysex config emit`.)
 
-**Not checked on hardware** (no Quadraverb 2 is connected); the tests use the definition's simulator and the
-values the generator recorded from the firmware (`CHECKS` in the tables).
+**Not checked on hardware** (no Quadraverb 2 is connected): validated in an emulator of its OS instead, the v2.01e
+firmware run from reset against the editor's own messages (section "Emulator check"); the unit tests also use the
+definition's simulator and the values the generator recorded from the firmware (`CHECKS` in the tables).
 
 ## Hardware as the firmware uses it
 
@@ -73,18 +74,18 @@ Sources 0 INPUT LEFT, 1 INPUT RIGHT, then four per block: INMIX (its input mix),
 stereo output, LEFT / RIGHT (ADD ROUTE FROM texts; mono types show MIX on all three). The matrix cell holds
 80h + level; LEVEL FROM sets the level, DELETE ROUTE clears the cell.
 
-CONFIG (eleven changes run in the emulator, `CHECKS.config`; the eight the unit took are reproduced byte for
-byte by the editor's `setBlockTypes`): another function (or OFF) starts the block from the type's defaults
-and sets its LEVEL TO L/R to 100 %; within PITCH the values carry over page by page; within REVERBERATION the
-shared reverb parameters carry over by name (DECAY, REVERSE TIME and GATE TIME as one; REFLECTION LEVEL /
-SPREAD, SWIRL and ATTACK start from their defaults); DELAY types start from the defaults (EQ: not checked,
-treated the same). The data of the following blocks moves along. Routes from LEFT / RIGHT of a type that has
-only MIX move to MIX, a block that turns stereo sends its MIX routes to OUT L / OUT R from LEFT / RIGHT, and
-routes from and to a block turned OFF go. Defaults: EQ, PITCH and DELAY types as the firmware set them when
-the generator changed Concert Hall's reverb (another function); REVERB types from their page records (the
-recorded data carries Concert Hall's values). The unit also refuses combinations its DSP cannot run ("DSP IS
-FULL", "EFFECT MEMORY IS FULL", "OUT OF LFOs", "BLOCK COMBINATION NOT ALLOWED", lo 9276: three of the checked
-changes); the editor does not check these.
+CONFIG (the block type pages), as the unit's own panel does it in the emulated firmware (every pair of types of a
+function, three value sets, `tools/alesis/emu/qv2_carry.mjs`; the editor's `setBlockTypes` checked against the panel by
+`check_quadraverb2.mjs`): another function (or OFF) starts the block from the type's defaults and sets its LEVEL TO
+L/R and INMIX TO L/R to 100 % (65DC); within a function the new type starts from its defaults and takes some values
+of the old type as they are, page by page as the CARRY table lists them (228 of the 722 pairs carry something: 8 EQ,
+34 PITCH (chorus / flanging / phasor speeds and depths, feedback and predelays among the choruses, the two LEZLIEs),
+4 DELAY, 182 REVERB); the changed block is no longer bypassed. The data of the following blocks moves along. Routes
+from LEFT / RIGHT of a type that has only MIX move to MIX, a block that turns stereo sends its MIX routes to OUT L /
+OUT R from LEFT / RIGHT, and routes from and to a block turned OFF go. Defaults: EQ, PITCH and DELAY types as the
+firmware set them when the generator changed Concert Hall's reverb (another function); REVERB types from their page
+records. A change the DSP cannot run is refused (section "What the unit does itself"). STEREO DELAY and SAMPLING to the other
+delays did not change on the panel with the survey's values (long delay times): those 10 pairs are not in the table.
 
 Value texts: each page's display routine (record bytes 11-12) run for every value. Ranges over 3000 values
 (delay times, 0.1 mS steps up to 5000.0 mS) are run for the first and last thousand and every 61st value in
@@ -111,13 +112,16 @@ display routines (5455 / 5462) only move the cursor round; their bytes 0 / 1 are
 | `0D n` | request a User 1 program (64h: the edit buffer) |
 | `07 <16>` | GLOBAL data, 14 bytes: 00F0, F2, F4-FE, then F3 bit 0 << 1 \| F1 bit 0 (BD8E / B577); `08` requests it |
 | `11 <256>` | MIDI program table, 128 entries of two bytes: low 7 bits, then bit 8 << 1 \| bit 7 (0C00 + bit table 0C80); `12` requests it |
-| `0F b1 b2` | block bypass bits (b1 << 1 \| b2 >> 6); `10` requests them |
+| `0F b1 b2` | block bypass bits (b1 << 1 \| b2 >> 6); `10` requests them; the unit sends it when its BYPASS key changes a block |
+| `0A n` | sent by the unit (BE2F) when it cannot run a program or a change: n 1 EFFECT MEMORY IS FULL, 2 OUT OF LFOs, 4 DSP IS FULL, 8 BLOCK COMBINATION NOT ALLOWED (05F3); taken in, it is ignored |
 | `09 a b` | bypass / factory test switches (E1C1, E772) |
 | `0B` | asks for a display refresh (1BEF) |
 | `05`, `06` | DSP microcode upload, one DSP register: factory functions, not offered |
 
 MIDI CHANNEL (00E0, 1-16 / OMNI), MIDI PROGRAM CHANGE (OFF / ON / TABLE), MIDI THRU and SYSTEM EXCLUSIVE
-RECEIVE travel in no message.
+RECEIVE travel in no message (set on the panel). The parser starts a request's answer as soon as it has the byte before
+F7 and switches the receiver off (SCON REN) while it sends, so it never sees the request's F7 (it needs none); after
+an answer it empties its receive ring.
 
 ## GLOBAL pages
 
@@ -128,9 +132,15 @@ RECEIVE travel in no message.
 | 00F3-F4 | 13 bit 1, 2 | FOOTSWITCH TO |
 | 00F5 | 3 | VU METER PEAK HOLD OFF / ON |
 | 00F6 | 4 | INPUT AUDIO SOURCE ANALOG DATA / OPTICAL DATA (the unit sets the clock with it) |
-| 00F7 | 5 | SAMPLE CLOCK SOURCE INTERNAL / OPTICAL / 48kHz INPUT |
+| 00F7 | 5 | SAMPLE CLOCK SOURCE INTERNAL / OPTICAL / 48kHz INPUT (texts lo 5EDA) |
 | 00F8-FB | 6-9 | DIG CH IN L / R, OUT L / R 1-8 |
-| 00FC | 10 | DIGITAL OUTPUT MODE |
+| 00FC | 10 | DIGITAL OUTPUT MODE NORMAL / THRU (texts lo 5BCA) |
+
+The GLOBAL dump (07) runs every GLOBAL page's own routine (B601): the OPTICAL DATA input sets the clock to OPTICAL,
+which needs that input (with ANALOG DATA it goes to INTERNAL); THRU needs the optical input (else NORMAL); OUT L never
+equals OUT R (it moves to R + 1, below R at 8); FOOTSWITCH ends above 299 come back as 299. The editor does the same
+(`fitGlobals`). The generator's texts for OPTICAL, THRU and OUT L 2 / OUT R 1 were the neighbours' (the survey state
+refused those values): `qv2_fw.py` now takes them from the firmware's tables (`fix_global`). Checked 2026-12-01 by a full run: the clock-name table at 5EDA has no length byte (the output-mode table at 5BCA has one, 06), so its start is 5EDA, not 5EDB; with that, the generator reproduces `alesis-quadraverb2-fw.js` byte for byte.
 | 00FD | 11 | TAP TEMPO FOOTSWITCH NONE / BYPASS / ADVANCE |
 | 00FE | 12 | GLOBAL DIRECT SIGNAL ON / MUTE |
 
@@ -139,11 +149,109 @@ RECEIVE travel in no message.
 - Program object (the edit buffer): name, the eight blocks (function / type, then the type's pages with the
   LCD's label and value texts; pages with more than 1500 values are typed in raw with the LCD text shown),
   the MIX levels, MOD 1-8, GEN 1 / 2, the routes (one slot per route, cells named with the program's blocks),
-  the bypass bits. EDIT and MIX page values go live (SysEx 01); everything else sends the program to the edit
-  buffer (02 64h). Slots User 0 / User 1 (request 03 / 0D, store 02 / 0C) and the ROM presets; a gallery of
-  the presets with their blocks.
+  the bypass bits. EDIT and MIX page values go live (SysEx 01), bypass too (0F); everything else sends the
+  program to the edit buffer (02 64h) and the editor's copy follows what the unit makes of it (`unitLoad`).
+  Changes the unit could not run are not sent and taken back with the reason (`dspRefusal`); a 0A from the unit
+  shows a warning on the page until the program is read again. Slots User 0 / User 1 (request 03 / 0D, store
+  02 / 0C) and the ROM presets; Play sends the program to the edit buffer (a program change only reaches the
+  bank the unit is in, and does nothing in the reset state). A gallery of the presets with their blocks
+  (fx-blocks.js, two to a row).
+- Messages are paced as the unit takes them (`def.gapAfter`, measured in the emulated firmware: an EDIT page up to
+  108 ms, MIX DIRECT / MASTER 168 ms, GLOBAL 163 ms, a program into the edit buffer up to 315 ms after its 96 ms on
+  the cable); its receive ring (1 KB) would overflow otherwise.
 - Globals object: the GLOBAL pages and the program table (07 / 08, 11 / 12).
 - Simulator and translator (reverb, delay and chorus blocks to effects.*, the program in extra).
+
+## What the unit does itself
+
+Found by running the v2.01e firmware against the editor's messages (section "Emulator check"); the editor models each
+point (`unitLoad`, `dspRefusal`, `fitGlobals`, `gapAfter`, the SAMPLING and CONFIG rules).
+
+- **A program into the edit buffer (02 64h, 76E9)** is taken as sent except the MOD check (797D): a SOURCE above 129
+  becomes PITCH BEND, a TO block 0 or above 11 becomes block 1, a TO parameter beyond the block's 32 parameters, the
+  34 route columns or the 18 MIX levels becomes 0, each with AMPLITUDE 0 (blank memories hold TO block 0). A store
+  into a user memory (02 n / 0C n) keeps the bytes as sent.
+- **The trigger bytes** (TRIGGERED PANNING, MONO / STEREO TRIGGER FLANGE bytes 0 / 1, MOD targets only) are the
+  triggers' running state: the unit sets and clears them as it plays. The editor shows them read only.
+- **DSP resources.** Its DSP compiler (81A7) refuses a program, a CONFIG change or an EDIT page value that needs more
+  than the DSP has; it shows the reason, sends `0A n` (BE2F) and keeps or recalls what it had:
+  - delay memory (05D0-D2, n = 1): 100h words plus per block a fixed amount (DSP_USE) and its delay times: MONO /
+    TAP TEMPO MONO DELAY the time t, STEREO DELAY L + R, PING PONG twice its time, MULTI TAP the five taps together,
+    SAMPLING the MAXIMUM SAMPLE LENGTH, each as 48 x (t div 10) + (0, 5, 10, 14, 19, 24, 30, 34, 38, 43)[t mod 10]
+    words (checked for every t from 1 to 50000); the total must stay under 40000h;
+  - LFOs (05D6, n = 2): fewer than 5 (choruses, flangers, tremolos, MONO LEZLIE 2, pitch shifter / detune, the
+    second-generation reverbs);
+  - trigger units (0801, n = 8): under 31 (PHASOR, STEREO LEZLIE, RING MODULATOR and the trigger types 25 each,
+    A34C; SAMPLING 14, AA86) and at most 3 MULTI TAP DELAYs;
+  - the DSP program (512 bytes from 0600h, n = 4 DSP IS FULL): its size depends on how the compiler merges the routes
+    into the blocks' code (route costs from -4 to 20 bytes with the same blocks): not predicted by the editor.
+
+  The editor refuses changes that break the first three as the unit's own pages do (nothing sent, the value taken
+  back, the reason shown). For a program it sends that the unit refuses (DSP IS FULL) the unit recalls the program it
+  had recalled (Preset 00 after a reset) but keeps the refused program's GEN 1 / 2 and the last name character; the
+  editor's page then shows a warning until the program is read again. For about 2.4 s after a refusal (the message
+  on its display, 27.2) the unit takes no program.
+- **SAMPLING:** a MAXIMUM SAMPLE LENGTH change sets START to 0 and END to the length (7366); a START or END change
+  puts them inside what the sampler has recorded (with nothing recorded START 0.0mS, END 50.0mS): the editor shows
+  START / END read only. Every SAMPLING block of a program takes the edited block's data (7393).
+- **CONFIG** (the type of a block): the new type starts from its defaults with some values of the old type of the
+  same function carried over, as measured for every pair (CARRY, `tools/alesis/emu/qv2_carry.mjs`); a changed block
+  is no longer bypassed; another function sets its LEVEL TO L/R to 100 %.
+- **GLOBAL** (07): the clock follows the input, THRU needs the optical input, OUT L never equals OUT R (above).
+- **Program changes:** OFF after a reset. ON: program n recalls program n of the bank the unit is in (Preset, User 0
+  or User 1; 100-127 as 0-27, B259); TABLE: through the program table. The editor's Play sends programs whole.
+- **MIDI THRU ON** sends on everything that comes in, SysEx included, byte by byte (BA45).
+- **Pacing.** The unit needs up to 108 ms for an EDIT page value, 67 ms for a MIX LEVEL TO, 168 ms for DIRECT /
+  MASTER, 163 ms for the GLOBAL dump and up to 315 ms to load a program into the edit buffer (after its 96 ms on the
+  cable); its receive ring (1000-13FF) overflows when messages come faster ("MIDI INPUT BUFFER OVERFLOW", 005E).
+- **Power-up:** with the RAM empty (no 43 53 at 0084) it clears its system RAM and sets the defaults (1958) but
+  leaves the user memories as the RAM held them; holding PROGRAM and the two keys beside it initialises both user
+  banks (18B5: blank name, INPUT -> OUT, MOD TO block 0) and the program table (000 = User0-00 ...).
+
+## Emulator check
+
+No Quadraverb 2 is connected: the editor is validated in an emulator of its OS, not on hardware. The v2.01e image (the
+only Quadraverb 2 firmware in the collection) runs from reset in the JS 8031 emulator of queue rows 14 / 15
+(`tools/alesis/emu`): `qv2_units.mjs` is its board, ported from `qv2_board.py` / `qv2_emu.py` (code banks by the
+8008 latch, the User 1 RAM bank by P1.5, the LCD, the DSP status 801B, the key matrix 8002 / P1, the encoder and its
+ENTER on P3.5; timers and the serial port as the chip has them: timer 0 in mode 3, a byte that arrives while the
+receiver is off or the byte before is unread is lost). It powers up with the factory initialisation and runs to its
+main loop; every MIDI byte goes through its serial interrupt into its 1 KB ring and its own parser.
+`check_quadraverb2.mjs` drives the editor's own functions against it (`node tools/alesis/emu/check_editor.mjs
+quadraverb2`, about 4 minutes; `--quick` in `tests/alesis-emu.test.js`). 29 checks, all equal (about 160 s):
+
+- every request answered as the editor reads it (edit buffer, User 0 / User 1 programs, everything: 200 programs +
+  GLOBAL + table, GLOBAL, table, bypass);
+- the editor's 100 presets equal the ROM (hi 1C00 + C0h n) and Play of each (02 64) reads back equal;
+- 50 programs (each of the 53 types in turn in blocks 1-8 with a second block, routed, every page, MIX level, MOD,
+  GEN, route level, name and bypass changed) sent whole and read back as the editor models the load; 620 live
+  EDIT page values at both ends of every range; 116 MIX (live), MOD, GEN, route level and name changes at both ends;
+- 865 block type changes as the editor makes them, read back; 607 CONFIG changes on the unit's own panel (every EQ
+  to EQ, every other pair within the other functions, to other functions, to OFF) equal to the editor's
+  `setBlockTypes` byte for byte (MONO CHORUS SHAPE from another function aside: the unit leaves what the block's
+  memory held; 3 pairs the emulated panel did not set, with the slow main loop of a trigger type; 1 refusal within
+  1 % of the memory limit from another function, where the unit counted that memory too);
+- DSP resources: 300 random programs: the editor's delay memory, LFOs and trigger units equal the unit's compiler's,
+  and its refusals equal the unit's 0A (DSP IS FULL aside: 49 of 88 refusals, not predicted); a refused program, the
+  0A, what the unit plays then and the editor's warning;
+- bypass live (0F) at every block, the 10 request and the program byte FF;
+- slot stores into User 0 / User 1 00, 01, 98, 99 read back, in RAM (both banks) and played; Rename; the names of
+  all 200 user memories read slot by slot;
+- every GLOBAL page and every program table entry at both ends (07 + 11), read back and in RAM, the 180 combinations
+  of input, clock, output mode and digital channels as `fitGlobals` keeps them;
+- the MIDI page set on the emulated panel: program changes OFF / TABLE / ON (bank-relative), MIDI CHANNEL 3, THRU
+  (it echoes program changes and SysEx), SYSTEM EXCLUSIVE RECEIVE OFF / ON;
+- the complete dump (203 messages, 202 library items) sent back after changes as the app paces it: a second dump
+  equal byte for byte; 32 live edits and 8 whole programs as the app paces them; no ring overflow and no byte lost
+  at the serial port in the whole plan (the F7 of a request aside, see "SysEx").
+
+Found and fixed with it: the MOD check on load (`unitLoad`), the DSP resource limits and the 0A message (refusals,
+warning, monitor), SAMPLING MAXIMUM SAMPLE LENGTH and shared SAMPLING data, START / END and the trigger bytes read
+only, the CONFIG carry-over of every pair (CARRY), INMIX TO L/R 100 % and no bypass on a CONFIG change, stereo
+routes after a change from another function, the GLOBAL rules (`fitGlobals`) and four GLOBAL value lists, the first
+power-up's FOOTSWITCH TO (User1-99), bypass sent live (0F) and taken from the unit, Play sending programs whole, the
+pacing (`gapAfter`). Left: a check on hardware; the DSP program size (DSP IS FULL) is reported by the unit, not
+predicted.
 
 ## The 53 block types
 

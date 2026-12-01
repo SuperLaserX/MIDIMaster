@@ -4,6 +4,7 @@
 
 import { h, svg } from './dom.js';
 import { noteName, parseNoteName } from '../music.js';
+import { parseShown } from '../model/memmap.js';
 
 const onOff = (v) => (v ? 'On' : 'Off');
 
@@ -23,12 +24,18 @@ function arcPath(cx, cy, r, a0, a1) {
 }
 
 /**
- * Rotary knob.
- * opts: {label, value, min, max, format(v)->string, conf, onChange(v), title}
+ * Rotary knob. Click the value (or double-click the knob) to type one as it is shown: "+90", "-3 dB", "8k".
+ * opts: {label, value, min, max, format(v)->string, conf, onChange(v), title, readOnly,
+ *        parse(text, current) -> value | null (default: parseShown over the shown texts),
+ *        scale: {pos(v) -> 0..1, value(t) -> v} (turn by the shown number; core/model/memmap.js shownScale)}
  */
 export function knob(opts) {
   const { min, max } = opts;
   let value = opts.value;
+  const scale = opts.scale || null;
+  const shown = (v) => (opts.format ? opts.format(v) : String(v));
+  const parse = opts.parse || ((text, cur) => parseShown(text, { min, max, format: shown, current: cur }));
+  const pos = (v) => (scale ? scale.pos(v) : (v - min) / (max - min || 1));
   const A0 = Math.PI * 0.75;
   const A1 = Math.PI * 2.25;
   const track = svg('path', { class: 'k-track', d: arcPath(23, 23, 19, A0, A1), fill: 'none', 'stroke-width': 3.5, 'stroke-linecap': 'round' });
@@ -43,8 +50,8 @@ export function knob(opts) {
 
   const zero = min < 0 && max > 0 ? 0 : min;
   function draw() {
-    const t = (value - min) / (max - min || 1);
-    const tz = (zero - min) / (max - min || 1);
+    const t = pos(value);
+    const tz = pos(zero);
     const a = A0 + (A1 - A0) * t;
     const az = A0 + (A1 - A0) * tz;
     arc.setAttribute('d', Math.abs(a - az) < 0.01 ? '' : arcPath(23, 23, 19, Math.min(a, az), Math.max(a, az)));
@@ -60,38 +67,59 @@ export function knob(opts) {
     if (notify) opts.onChange?.(v);
   }
 
+  // Dragging: a full turn in about 160 pixels (Shift: fine). Knobs turning by the shown number (scale) move
+  // their position and take the value showing the number there.
   let dragY = null;
   let dragV = 0;
   icon.addEventListener('pointerdown', (e) => {
     if (opts.readOnly) return;
     icon.setPointerCapture(e.pointerId);
-    dragY = e.clientY; dragV = value;
+    dragY = e.clientY; dragV = scale ? pos(value) : value;
   });
   icon.addEventListener('pointermove', (e) => {
     if (dragY === null) return;
+    const dy = dragY - e.clientY;
+    if (scale) { set(scale.value(dragV + dy * (e.shiftKey ? 1 / 1600 : 1 / 160))); return; }
     const range = max - min;
-    const speed = e.shiftKey ? 0.15 : range > 64 ? Math.max(0.5, range / 160) : Math.max(0.12, range / 120);
-    set(dragV + (dragY - e.clientY) * speed);
+    const speed = e.shiftKey ? Math.max(0.15, range / 1600) : range > 64 ? Math.max(0.5, range / 160) : Math.max(0.12, range / 120);
+    set(dragV + dy * speed);
   });
   icon.addEventListener('pointerup', () => { dragY = null; });
+  icon.addEventListener('pointercancel', () => { dragY = null; });
+  // The wheel: one step (Shift: ten) on ranges up to 255; wider ranges about 1/200 of the turn (Shift: finer)
   icon.addEventListener('wheel', (e) => {
     if (opts.readOnly) return;
     e.preventDefault();
-    set(value + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 10 : 1));
+    const dir = e.deltaY < 0 ? 1 : -1;
+    if (scale) { // the next value that shows another number
+      let next = value;
+      for (let k = 1; k <= 64 && next === value; k *= 2) next = scale.value(pos(value) + dir * k * (e.shiftKey ? 0.001 : 0.005));
+      set(next);
+      return;
+    }
+    const range = max - min;
+    const step = range > 255 ? Math.max(1, Math.round(range / (e.shiftKey ? 2000 : 200))) : e.shiftKey ? 10 : 1;
+    set(value + dir * step);
   }, { passive: false });
   icon.addEventListener('dblclick', () => edit());
   valueEl.addEventListener('click', () => edit());
 
   function edit() {
     if (opts.readOnly) return;
-    const inp = h('input', { type: 'number', value, min, max });
+    const inp = h('input', { type: 'text', value: shown(value), spellcheck: false, title: `Type a value as shown (${shown(min)} to ${shown(max)}); Enter sets it, Esc cancels` });
     valueEl.replaceWith(inp);
     inp.focus(); inp.select();
     let finished = false;
     const done = (commit) => {
       if (finished) return; // Enter removes the input, which fires blur again
       finished = true;
-      if (commit && inp.value !== '') set(Number(inp.value));
+      if (commit && inp.value.trim() !== '' && inp.value.trim() !== shown(value)) {
+        const v = parse(inp.value, value);
+        if (v == null) {
+          el.classList.add('error');
+          setTimeout(() => el.classList.remove('error'), 1200);
+        } else set(v);
+      }
       inp.replaceWith(valueEl);
       draw();
     };

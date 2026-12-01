@@ -23,15 +23,33 @@
 //   galleries: [{..., after: section}]   a gallery with `after` is a tab of this page after that
 //                                        section (views/gallery.js); the others are pages of their own
 //   params: [...]                        see core/model/memmap.js; plus send(v, ctx, data) -> message(s)
-//                                        and dynamic(data, ctx) -> {label, options, format, max, hidden}
-//                                        for parameters whose meaning depends on other values.
-//                                        Parameters with options show as a list; input: 'number' as a
-//                                        typed number; the rest as knobs (click the value to type it).
+//                                        and dynamic(data, ctx) -> {label, options, format, max, hidden, help}
+//                                        for parameters whose meaning depends on other values. After every
+//                                        change the other shown controls follow at once: a new list, label
+//                                        or range rebuilds the control, a new value (bytes shared with the
+//                                        changed one) moves it, a parameter appearing or disappearing
+//                                        redraws the page.
+//                                        Controls (memmap.js controlKind): options show as a list, except
+//                                        a list of over 32 plain amounts ("OFF", "1".."255") on a label
+//                                        that does not pick an item (not Program, Bank, Channel, Type...),
+//                                        which is a knob; input: 'number' as a typed stored value; the rest
+//                                        as knobs. A knob's value is typed as it is shown: "+90", "-3 dB",
+//                                        "8k", "0.5" (parse(text) -> value when the text is not enough).
+//                                        control: 'list' | 'knob' | 'number' | 'cc' overrides the choice
+//                                        ('list' without options lists every value with its shown text).
+//                                        control: 'cc' (or a label such as "CC", "Control No.", "Ctrl #" on
+//                                        0-127, or values shown as "CC 7"): a list "Modulation (1)",
+//                                        "Volume (7)", "CC 3"; the stored value is unchanged.
+//                                        knobScale: 'shown' turns a knob by the shown number, 'raw' by the
+//                                        stored value (default: by the stored value, except wide ranges
+//                                        whose shown number is squeezed at one end, e.g. a float word).
 //                                        readOnly: true shows the value without letting it change.
+//                                        Right-click on a control offers "Map to a MIDI input..." (the
+//                                        shell's mapControl(g, obj, p)) when canMapControls() is true.
 //                                        after(data, value, ctx) -> message?  runs once a change is sent: other
 //                                        values the device changes with it (e.g. the VC-2 loading an
 //                                        algorithm's INIT PATCH); a returned message is shown.
-//   groupInfo: {[group]: {note, table, wide, pattern}}  a note under a card's title; table: one row per
+//   groupInfo: {[group]: {note, table, wide, pattern, draw, envelope, eq}}  a note under a card's title; table: one row per
 //                                        parameter with a typed value (for raw or undocumented bytes);
 //                                        pattern({data, params, ctx}) -> a pattern model (core/ui/stepgrid.js)
 //                                        whose lanes hold step parameters and header parameters: the
@@ -41,6 +59,22 @@
 //                                        controls, redrawn after every change; prev is the element it
 //                                        returned last time (update it in place to keep a drag going);
 //                                        set changes a parameter as its control would
+//     envelope: {...} | [{...}] | false | (ps, data, ctx) -> spec | [spec] | false (a function of the
+//                                        card's parameters, for a group name shared by several sections)
+//                                        an envelope graph above the card's controls (core/ui/envgraph.js),
+//                                        dragged to change the stages: {keys: {delay, attack, hold, decay,
+//                                        sustain, slope, release}} (ADSR, DAHDSR, AD, AR: the keys given
+//                                        decide the shape), or {times | rates: [keys], levels: [keys or
+//                                        0..1], start, sustain: index} for multi-stage envelopes; optional
+//                                        time(v, key, stage) -> seconds, level(v, key) -> 0..1, bipolar,
+//                                        label. Cards with knobs labelled Attack and Decay or Release (plus
+//                                        Delay, Hold, Sustain, Sustain Time) get one without it; false: none.
+//     eq: {bands: [{type, freq, gain, q, on, label}], range, hz, db, qv}  an EQ curve (core/ui/eqgraph.js):
+//                                        type 'lowshelf' | 'peak' | 'highshelf' | 'lowcut' | 'highcut';
+//                                        freq / gain / q: parameter keys or fixed numbers; hz(v, key) ->
+//                                        Hz, db(v, key) -> dB, qv(v, key) -> Q (on the eq or a band;
+//                                        default: the number the value shows, "8.0 kHz" = 8000). The
+//                                        handles drag frequency and gain, the wheel over one sets its Q.
 //   sendParam(p, v, data, ctx)           used when a parameter has no send()
 //   layout: [{group, rows?: [{label, keys}], wide?}]  optional card order, row layout, full-width cards
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
@@ -55,14 +89,17 @@
 //           store(bank, slot, ctx, data), writable(bank), name(data),
 //           play(api, bank, slot) (async Play, instead of sending recall())}  (more in ../objects.js)
 
-import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { knob, selectField, numberField } from '../../../core/ui/controls.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
-import { readParam, writeParam, paramRange, formatParam } from '../../../core/model/memmap.js';
+import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
+import { eqGraph } from '../../../core/ui/eqgraph.js';
+import { readParam, writeParam, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions } from '../../../core/model/memmap.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, readBankNames } from '../objects.js';
 import { importFromMainLibrary } from './mainlib-pick.js';
+import { openChoicesNotice } from './choices.js';
 import { galleryGrid, galleryNote } from './gallery.js';
 
 export function editorView(root, g, params = {}, obj) {
@@ -117,36 +154,105 @@ export function editorView(root, g, params = {}, obj) {
     ctl?.setState?.(null);
     const said = p.after?.(d, value, g.ctx);
     if (said) toast(said, 'info');
-    if (p.relayout || p.after) render();
+    if (p.relayout || p.after || shownSetChanged() || !follow(p.key)) render();
     else { renderHead(); for (const name of drawn.keys()) paint(name); }
   }
 
   // ------------------------------------------------------------ controls
   const view = (p) => (p.dynamic ? { ...p, ...p.dynamic(data(), g.ctx) } : p);
+  const paramByKey = new Map((obj.params || []).map((p) => [p.key, p]));
+  const shownControls = new Map(); // key -> the control shown for it (graphs move them along)
+
+  // A change can alter other controls: a dynamic parameter's list, label or range (the SYSTEM-8's waves follow its
+  // VARIATION), or a value sharing bytes with the changed one. Each control remembers what it showed; after a
+  // change the controls whose meaning changed are rebuilt in place and the others take their new value. A
+  // parameter appearing or disappearing (dynamic hidden), or a table row changing meaning, redraws the page.
+  const shownAs = new Map(); // key -> {sig, v, group}
+  const sigOf = (p, v) => (p.dynamic ? JSON.stringify([p.label, p.readOnly, p.min, p.max, p.input, p.control, p.options?.map((o) => o[1]), formatParam(p, v)]) : '');
+  let hiddenSig = '';
+  const hiddenNow = () => {
+    const d = data();
+    let s = '';
+    for (const p of obj.params || []) {
+      if (!p.dynamic || p.hidden || (sections && p.section !== undefined && p.section !== st.section)) continue;
+      try { s += p.dynamic(d, g.ctx).hidden ? '1' : '0'; } catch { s += '?'; }
+    }
+    return s;
+  };
+  const shownSetChanged = () => hiddenNow() !== hiddenSig;
+  /** Brings the other shown controls up to date after a change; false when the page must be redrawn instead. */
+  function follow(changedKey) {
+    const d = data();
+    for (const [key, el] of [...shownControls]) {
+      if (key === changedKey) continue; // the turned control already shows its value
+      const p0 = paramByKey.get(key);
+      const was = shownAs.get(key);
+      if (!p0 || !was) continue;
+      let p;
+      try { p = view(p0); } catch { continue; }
+      const v = readParam(d, p);
+      if (sigOf(p, v) !== was.sig) {
+        if (was.table) return false;
+        el.replaceWith(control(p0, was.group));
+      } else if (v !== was.v) { el.setValue?.(v); was.v = v; }
+    }
+    return true;
+  }
+  // a knob's turn by the shown number (shownScale) is worked out once per definition parameter
+  const scales = new WeakMap();
+  const scaleOf = (p0, p) => {
+    if (p0.dynamic) return paramScale(p);
+    if (!scales.has(p0)) scales.set(p0, paramScale(p));
+    return scales.get(p0);
+  };
+
+  // Right-click on a control: "Map to a MIDI input..." when a controller input is chosen (the shell's
+  // canMapControls / mapControl); otherwise the browser's own menu
+  function mappable(el, p0) {
+    el.addEventListener('contextmenu', (ev) => {
+      const shell = g.host?.shell;
+      if (typeof shell?.mapControl !== 'function' || (shell.canMapControls && !shell.canMapControls())) return;
+      ev.preventDefault();
+      contextMenu(ev, [{
+        label: 'Map to a MIDI input...',
+        title: `Move a control on your MIDI controller to change ${p0.label}`,
+        run: () => Promise.resolve(shell.mapControl(g, obj, p0)).catch((err) => g.error(err, 'Map to a MIDI input')),
+      }]);
+    });
+    return el;
+  }
 
   // Inside a card the card's title is not repeated: "Part 1 Receive Channel" in "Part 1" reads
   // "Receive Channel" (the tooltip keeps the full name).
   const shortLabel = (label, group) => (group && label.length > group.length + 1 && label.startsWith(`${group} `) ? label.slice(group.length + 1) : label);
 
+  // The control a parameter gets (core/model/memmap.js controlKind): a list, a list of controller names, a
+  // knob (typed values in the shown units), or a typed stored value.
   function control(p0, group) {
     const p = view(p0);
     const value = readParam(data(), p);
     const label = shortLabel(p.label, group);
+    const kind = controlKind(p);
     let el;
-    if (p.options) {
-      const opts = p.options.map(([v, l]) => ({ value: v, label: l }));
+    if (kind === 'select' || kind === 'cc') {
+      const opts = (kind === 'cc' ? ccOptions(p) : listOptions(p)).map(([v, l]) => ({ value: v, label: l }));
       if (!opts.some((o) => o.value === value)) opts.push({ value, label: String(value) });
       el = selectField({ label, value, options: opts, readOnly: p.readOnly, onChange: (v) => change(p0, v, el) });
       el.title = p.help || p.label;
-    } else if (p.input === 'number' || p.readOnly) {
+    } else if (kind === 'number') {
       const { min, max } = paramRange(p);
       el = numberField({ label, value, min, max, readOnly: p.readOnly, format: p.format || p.unit ? (v) => formatParam(p, v) : null, onChange: (v) => change(p0, v, el) });
       el.title = p.help || `${p.label}: ${min}-${max}`;
     } else {
       const { min, max } = paramRange(p);
-      el = knob({ label, value, min, max, format: (v) => formatParam(p, v), onChange: (v) => change(p0, v, el), title: p.help || p.label });
+      el = knob({
+        label, value, min, max, readOnly: p.readOnly, format: (v) => formatParam(p, v), onChange: (v) => change(p0, v, el), title: p.help || p.label,
+        parse: (text, cur) => parseParam(p, text, cur), scale: scaleOf(p0, p),
+      });
     }
-    return el;
+    shownControls.set(p0.key, el);
+    shownAs.set(p0.key, { sig: sigOf(p, value), v: value, group });
+    return p.readOnly ? el : mappable(el, p0);
   }
 
   /** A table row per parameter: label and description, a typed value, its reading and range. */
@@ -167,26 +273,76 @@ export function editorView(root, g, params = {}, obj) {
             change(p0, v);
           },
         });
-        show(readParam(data(), p));
+        const v0 = readParam(data(), p);
+        show(v0);
+        inp.setValue = (v) => { inp.value = v; show(v); };
+        shownControls.set(p0.key, inp);
+        shownAs.set(p0.key, { sig: sigOf(p, v0), v: v0, table: true });
+        if (!p.readOnly) mappable(inp, p0);
         return h('tr', h('td.mono', p.label), h('td.small', p.help || ''), h('td', inp), shown, h('td.small.muted.mono', `${min}-${max}`));
       }))));
   }
 
-  // Graphics a card draws from the data (groupInfo.draw), redrawn after every change.
-  const drawn = new Map(); // group -> {el, info, holder}
+  // Graphics a card draws from the data (groupInfo.draw, envelope, eq), redrawn after every change.
+  const drawn = new Map(); // group -> {el, draw, holder}
   function paint(name) {
     const d = drawn.get(name);
     if (!d) return;
-    const el = d.info.draw({
+    const el = d.draw({
       data: data(), params: obj.params, ctx: g.ctx, prev: d.el,
-      set: (key, v) => { const p = obj.params.find((x) => x.key === key); if (p) change(p, v); },
+      set: (key, v) => {
+        const p = paramByKey.get(key);
+        if (!p) return;
+        change(p, v);
+        shownControls.get(key)?.setValue?.(readParam(data(), view(p))); // the card's control follows the graph
+      },
     });
     if (el && el !== d.el) { clear(d.holder).append(el); d.el = el; }
+  }
+
+  // A value for the graphs: {v, min, max, text, label, format, readOnly}
+  function valueOf(key) {
+    const p0 = paramByKey.get(key);
+    if (!p0) return null;
+    const p = view(p0);
+    const v = readParam(data(), p);
+    const { min, max } = paramRange(p);
+    return { v, min, max, text: formatParam(p, v), label: p.label, format: (x) => formatParam(p, x), readOnly: !!p.readOnly };
+  }
+
+  // Envelopes a card holds without a groupInfo.envelope (envgraph.js findEnvelopes: knobs labelled Attack and
+  // Decay or Release, with Delay, Hold, Sustain, Sustain Time)
+  const autoEnvelopes = (group, ps) => findEnvelopes(group, ps.map((p0) => {
+    const p = view(p0);
+    return { key: p.key, label: shortLabel(p.label, group), knob: !p.readOnly && controlKind(p) === 'knob' };
+  }));
+
+  // groupInfo.envelope / groupInfo.eq (or the envelopes found in the card): one draw function for them all
+  function graphsFor(name, ps, info) {
+    // groupInfo.envelope may be a function of the card's parameters: (ps, data, ctx) -> spec | [spec] | false
+    // (one group name used by several sections, e.g. the JV-2080's Pitch / Filter / Amplifier for each tone)
+    let envSpec = info?.envelope;
+    if (typeof envSpec === 'function') { try { envSpec = envSpec(ps, data(), g.ctx); } catch { envSpec = false; } }
+    const envs = envSpec === false ? [] : envSpec ? [].concat(envSpec) : info?.pattern || info?.table ? [] : autoEnvelopes(name, ps);
+    const eqs = info?.eq ? [].concat(info.eq) : [];
+    if (!envs.length && !eqs.length) return null;
+    return ({ prev, set }) => {
+      const box = prev?.graphs ? prev : Object.assign(h('div.card-graphs'), { graphs: [] });
+      const setOk = (key, v) => { const x = valueOf(key); if (x && !x.readOnly) set(key, v); };
+      const els = [
+        ...eqs.map((spec, i) => eqGraph({ spec, get: valueOf, set: setOk, prev: box.graphs[i] })),
+        ...envs.map((spec, i) => envelopeGraph({ spec, get: valueOf, set: setOk, prev: box.graphs[eqs.length + i] })),
+      ];
+      if (!prev?.graphs) box.append(...els);
+      box.graphs = els;
+      return box;
+    };
   }
 
   function groupCard(name, ps, rows, wide) {
     const byKey = new Map(ps.map((p) => [p.key, p]));
     const info = obj.groupInfo?.[name];
+    const draw = info?.draw || graphsFor(name, ps, info);
     let content;
     if (info?.table) content = paramTable(ps);
     else if (info?.pattern) {
@@ -207,7 +363,7 @@ export function editorView(root, g, params = {}, obj) {
     } else content = h('div.params', ps.map((p) => control(p, name)));
     return h('div.card' + (wide || info?.wide ? '.wide' : ''), h('div.card-head', h('h2', name)),
       info?.note ? shortNote(info.note) : null,
-      info?.draw ? (() => { const holder = h('div.card-draw'); drawn.set(name, { el: null, info, holder }); paint(name); return holder; })() : null,
+      draw ? (() => { const holder = h('div.card-draw'); drawn.set(name, { el: null, draw, holder }); paint(name); return holder; })() : null,
       content);
   }
 
@@ -238,6 +394,7 @@ export function editorView(root, g, params = {}, obj) {
         : `Default values shown. Get from device reads the ${obj.label.toLowerCase()}${obj.notLive ? '' : '; changes are sent as you make them'}.`)
       : null,
     (() => { const w = typeof obj.warning === 'function' ? obj.warning(g.ctx) : obj.warning; return w ? h('div.notice.warn', h('b', 'Note: '), w) : null; })(),
+    openChoicesNotice(g, obj), // a Head Library translation left choices for later (views/choices.js)
     obj.needs && g.cannot?.(obj.needs) ? h('div.notice.warn', `${g.cannot(obj.needs)} Changes made here are kept in the editor; what the connection carries is still sent.`) : null,
     obj.note ? shortNote(typeof obj.note === 'function' ? obj.note(g.ctx) : obj.note) : null);
   }
@@ -267,6 +424,9 @@ export function editorView(root, g, params = {}, obj) {
   function render() {
     renderHead();
     drawn.clear();
+    shownControls.clear();
+    shownAs.clear();
+    hiddenSig = hiddenNow();
     clear(body);
     const bar = sectionBar();
     if (bar && bar.parentNode !== barEl) clear(barEl).append(bar);

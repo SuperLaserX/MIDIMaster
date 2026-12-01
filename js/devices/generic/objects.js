@@ -123,9 +123,12 @@ export const canScan = (obj, bank, ctx) => {
 };
 
 /** Read every name in a bank, one slot at a time, so other messages can go in between. */
-export async function readBankNames(g, obj, bank, { onProgress, shouldStop } = {}) {
+export async function readBankNames(g, obj, bank, { onProgress, shouldStop: should } = {}) {
   const s = obj.slots;
   if (g.cannot && !g.can(s.needs ?? obj.needs)) throw new Error(g.cannot(s.needs ?? obj.needs));
+  // Panic (shell/app.js -> GenericContext.stopOperations) stops a name read too
+  const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  const shouldStop = () => !!should?.() || !!g.stoppedSince?.(t0);
   const api = objectApi(g, obj);
   const count = typeof s.count === 'function' ? s.count(bank, g.ctx) : s.count;
   if (s.scanBank) {

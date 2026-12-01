@@ -14,11 +14,29 @@
 //                   performance and combination are taken as the same, see kindsOf)
 //   obj.setName(data, name): write a name (a translated patch keeps the Head Library patch's name)
 //   obj.setCategory(data, categoryId): write the device's nearest category
+//
+// Open choices: fromCommon may return {data, report, choices} for values without a one-to-one target:
+//   choices: [{what, wanted, options: [[value, label]], suggested, param | apply, kind?, id?}]
+//     what       'Osc 1 wave' (the report's words)       wanted     'SUPER SAW' (the source's value, shown)
+//     options    the target's values for it               suggested  the value the translator wrote into data
+//     param      key of the object's parameter it sets, or apply(data, value, init) for anything else
+//                (value null: init's value is put back: "None (decide later)")
+//     kind, id   the alias kind and the feature wanted (core/mainlib/aliases.js: 'osc-wave', 'supersaw'), so
+//                "Always use this" can store an equivalent and the user's equivalents can answer it
+//   objectFromPatch answers each choice (the Head Library patch's stored decision for this device, else
+//   the user's equivalents, else the suggestion), applies it and returns the choices with `value` and
+//   `source`; value null is an open choice. Patch files keep the decisions per device:
+//   patch.choices = {<device id>: [{what, wanted, kind, id, options, suggested, value}]} (setChoices).
+//   Translation reports also get `same`: features that arrived under another name
+//   ("Osc 1 wave: SUPER SAW -> HyperSaw (the same feature)", aliases.js).
 
-import { readParam, formatParam } from '../core/model/memmap.js';
+import { readParam, writeParam, formatParam } from '../core/model/memmap.js';
 import { makePatch, toBase64, fromBase64 } from '../core/mainlib/format.js';
 import { categorize } from '../core/mainlib/categories.js';
 import { deviceTypes } from '../core/mainlib/devicetypes.js';
+import { feature, nameFor, same, isNear, sameLine, resolveChoice } from '../core/mainlib/aliases.js';
+import { savedMapping } from '../core/mainlib/mappings.js';
+import { withoutPaths, applyMapping } from './mapping.js';
 
 /** Label -> shown value for every parameter, grouped (section and group). */
 export function settingsOf(obj, data, ctx = {}) {
@@ -102,24 +120,142 @@ export function loadMode(entry, def, obj, patch) {
   return null;
 }
 
-/** {data, mode, report: {mapped, approximated, dropped}} for loading `patch` into `obj`, or null. */
-export function objectFromPatch(entry, def, obj, patch) {
+/**
+ * {data, mode, report: {mapped, approximated, dropped, same}, choices, mapping} for loading `patch` into `obj`, or null.
+ * opts.answers: {<what>: value | null} decided in a dialog (they win over the stored decisions).
+ * opts.mapping: a manual map ([{path, to}], devices/mapping.js) for this load; without it the map saved as the
+ * default of this device pair (core/mainlib/mappings.js) applies. The translator gets the shared model without
+ * the mapped fields; each is then written where the map says (to null: left out).
+ */
+export function objectFromPatch(entry, def, obj, patch, opts = {}) {
   const mode = loadMode(entry, def, obj, patch);
   if (mode === 'native') {
     const raw = fromBase64(patch.native.bytes);
     const data = obj.init();
     data.set(raw.subarray(0, data.length), 0);
-    const report = { mapped: ['all settings (native data)'], approximated: [], dropped: raw.length > data.length ? [`${raw.length - data.length} bytes beyond this object`] : [] };
-    return { data, mode, report };
+    const report = { mapped: ['all settings (native data)'], approximated: [], dropped: raw.length > data.length ? [`${raw.length - data.length} bytes beyond this object`] : [], same: [] };
+    return { data, mode, report, choices: [] };
   }
   if (mode === 'translate') {
-    const { data, report } = obj.fromCommon(patch.common, obj.init());
+    const mapping = opts.mapping !== undefined ? opts.mapping || [] : savedMapping(patch.device?.id, entry.id, obj.key) || [];
+    const common = mapping.length ? withoutPaths(patch.common, mapping.map((m) => m.path)) : patch.common;
+    const res = obj.fromCommon(common, obj.init());
+    const { data } = res;
+    const report = { mapped: [], approximated: [], dropped: [], ...res.report };
+    report.same = [...(report.same || [])];
     // the shared model carries no name: the patch's own (obj.setName(data, name) when the object has one)
     if (obj.setName && patch.name) obj.setName(data, patch.name);
     if (obj.setCategory && patch.category?.id) obj.setCategory(data, patch.category.id);
-    return { data, mode, report };
+    const choices = answerChoices(entry, res.choices, patch, opts.answers);
+    applyChoices(obj, data, choices);
+    featureReport(report, common, obj, data, patch.device?.id, entry.id, choices);
+    applyMapping(obj, data, patch.common, mapping, report, entry.id);
+    return { data, mode, report, choices, mapping };
   }
   return null;
+}
+
+// ------------------------------------------------------------------ open choices
+const choiceKey = (c) => `${c.what}\u0000${c.wanted}`;
+
+/** The translator's choices, each with `value` (null: open) and `source` ('answer' | 'stored' | 'equivalent' | 'suggested'). */
+export function answerChoices(entry, choices, patch = null, answers = null) {
+  const stored = new Map((patch?.choices?.[entry.id] || []).map((c) => [choiceKey(c), c]));
+  const has = (c, v) => v === null || (c.options || []).some(([x]) => x === v);
+  return (choices || []).map((c0) => {
+    const c = { ...c0 };
+    if (answers && c.what in answers && has(c, answers[c.what])) return { ...c, value: answers[c.what], source: 'answer' };
+    const s = stored.get(choiceKey(c));
+    if (s && has(c, s.value)) return { ...c, value: s.value, source: 'stored' };
+    const eq = resolveChoice(c, entry.id);
+    if (eq) return { ...c, value: eq.value, source: 'equivalent' };
+    return { ...c, value: c.suggested, source: 'suggested' };
+  });
+}
+
+/**
+ * Write each choice's value into `data` (its `param`, or its apply(data, value, init)); value null puts
+ * back the object's initial value ("None (decide later)"). Returns the open ones: [{what, wanted}].
+ */
+export function applyChoices(obj, data, choices) {
+  let init = null;
+  const initData = () => (init ??= obj.init());
+  for (const c of choices || []) {
+    const value = c.value === undefined ? c.suggested : c.value;
+    if (c.apply) { c.apply(data, value, initData()); continue; }
+    const p = (obj.params || []).find((x) => x.key === c.param);
+    if (!p) continue;
+    writeParam(data, p, value === null ? readParam(initData(), p) : value);
+  }
+  return (choices || []).filter((c) => c.value === null).map(({ what, wanted }) => ({ what, wanted }));
+}
+
+/** The decisions kept in a Head Library patch file for a device (what is stored and shown later). */
+export function storedChoices(choices) {
+  return (choices || []).map(({ what, wanted, kind, id, options, suggested, value }) => ({ what, wanted, ...(kind ? { kind } : {}), ...(id ? { id } : {}), options, suggested, value: value === undefined ? suggested : value }));
+}
+
+/** Keep the decisions for device `deviceId` in `patch` (patch.choices); returns the patch. */
+export function setChoices(patch, deviceId, choices) {
+  const list = storedChoices(choices);
+  if (list.length) (patch.choices ??= {})[deviceId] = list;
+  else if (patch.choices) { delete patch.choices[deviceId]; if (!Object.keys(patch.choices).length) delete patch.choices; }
+  return patch;
+}
+
+/** Open choices per device in a patch file: {<device id>: n} (only devices with some). */
+export function openChoices(patch) {
+  const out = {};
+  for (const [dev, list] of Object.entries(patch?.choices || {})) {
+    const n = (list || []).filter((c) => c.value === null).length;
+    if (n) out[dev] = n;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the same feature under another name
+const said = (s) => String(s).toLowerCase().replace(/oscillator/g, 'osc').replace(/waveform/g, 'wave').replace(/[^a-z0-9]+/g, '');
+
+/** Named values of a shared model compared after a translation: [[key, what, kind, value, part]]
+ *  (key: the words a report line uses, squeezed; part: the line's subject without the feature word). */
+function namedValues(c) {
+  const out = [];
+  (c?.osc || []).forEach((o, i) => { if (o && o.on !== false && typeof o.wave === 'string') out.push([`osc${i + 1}wave`, `Osc ${i + 1} wave`, 'osc-wave', o.wave, `osc${i + 1}`]); });
+  if (typeof c?.filter?.type === 'string') out.push(['filtertype', 'Filter type', 'filter-type', c.filter.type, 'filter']);
+  (c?.lfo || []).forEach((l, i) => { if (typeof l?.wave === 'string') out.push([`lfo${i + 1}wave`, `LFO ${i + 1} wave`, 'lfo-wave', l.wave, `lfo${i + 1}`]); });
+  return out;
+}
+
+const shownAs = (kind, v, deviceId) => (feature(kind, v) ? nameFor(kind, v, deviceId) : String(v).replace(/^rom:/, ''));
+
+/**
+ * Compare the source's waves and filter type with what the target now holds (its own toCommon): the
+ * same feature under another name is listed in report.same; a different one the translator did not
+ * mention is moved from mapped to approximated. Values an open choice covers are left to it.
+ */
+function featureReport(report, src, obj, data, from, to, choices) {
+  if (!src || !obj.toCommon) return;
+  let back = null;
+  try { back = obj.toCommon(data); } catch { return; }
+  const got = new Map(namedValues(back).map(([key, , , v]) => [key, v]));
+  const covered = (key) => (choices || []).some((c) => said(c.what).includes(key));
+  // a line about this value already: "OSC1 wave x → SAW", or "OSC1 supersaw → Saw Wave"
+  const about = (x, key, part, v) => said(x).includes(key) || (said(x).startsWith(part) && said(x).includes(said(v)));
+  const mentioned = (key, part, v, list) => list.some((x) => about(x, key, part, v));
+  for (const [key, what, kind, v, part] of namedValues(src)) {
+    const b = got.get(key);
+    if (b === undefined || covered(key)) continue;
+    if (v === b || same(kind, v, b)) {
+      const line = sameLine(what, kind, v, b, from, to);
+      if (!line) continue;
+      report.same.push(line);
+      if (v !== b) report.approximated = report.approximated.filter((x) => !about(x, key, part, v));
+      continue;
+    }
+    if (mentioned(key, part, v, report.approximated) || mentioned(key, part, v, report.dropped)) continue;
+    report.mapped = report.mapped.filter((x) => said(x) !== key);
+    report.approximated.push(`${what}: ${shownAs(kind, v, from)} -> ${shownAs(kind, b, to)} (${isNear(kind, v, b) ? 'close' : 'nearest'})`);
+  }
 }
 
 /** The SysEx of a 'data' patch. */

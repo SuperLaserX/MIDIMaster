@@ -506,7 +506,7 @@ export async function installAction(api, entry, opts = {}) {
   const src = pick.bank === '' ? null : sources[Number(pick.bank)];
   const now = unit.slots[slot];
   const ok = await api.confirm(`Install into PLUG-OUT ${slot}`,
-    `PLUG-OUT ${slot} (now ${slotText(now)}) and its 64 patches are replaced by ${describe(c)}${src ? `; then its 64 patches are written from "${src.entry.name}"` : ''}. Do not switch the SYSTEM-8 off and do not use it until the install ends (about ${seconds(c, src)} s; keep this tab in front). If it stops answering, power-cycle it and install again: the slot keeps its old PLUG-OUT unless the transfer completed.`,
+    `PLUG-OUT ${slot} (now ${slotText(now)}) is replaced by ${describe(c)}${src ? `; then its 64 patches are written from "${src.entry.name}"` : '; its 64 stored patches stay (the SYSTEM-8 shows them converted for the new engine; values it cannot take are reset until the old PLUG-OUT is back)'}. Do not switch the SYSTEM-8 off and do not use it until the install ends (about ${seconds(c, src)} s; keep this tab in front). If it stops answering, power-cycle it and install again: the slot keeps its old PLUG-OUT unless the transfer completed.`,
     'Install', true);
   if (!ok) return null;
   const dev = devOf(api);

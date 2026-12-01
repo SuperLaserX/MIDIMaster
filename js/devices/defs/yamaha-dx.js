@@ -9,6 +9,7 @@
 //                                 DETUNE, FIXED, INIT (packed init voice)), labels / help per voice field
 //   requests                      true when the unit answers dump requests (F0 43 2n ff F7)
 //   functionParams                [{num, label, max, options?, bits?...}] group 2 parameters (function object), or null
+//   functionGroup                 the parameter change group of the function parameters (2; the DX9: 3)
 //   coverage, notes               texts for the Connect page and the voice page
 //   extend(def, tools)            adds the model's own objects (performance, ...)
 //   libraryItem(m, k, msgs)       Branch Library items for the model's own messages
@@ -181,7 +182,8 @@ export function buildDX(M) {
   // bulk reads and writes it), count(b), program(b, i), slotOf(program) -> [b, i], slotLabel(b, i), read(api, b, go)
   // (wraps a bulk read of bank b, e.g. switching the unit's MIDI out bank), storeMsgs(ctx, b, msgs) (wraps the
   // messages that write bank b), outBank(ctx) (the bank a bulk the unit sends by itself holds), notes,
-  // recall(ctx, b, i) (Play, instead of a program change), playNote(b, ctx) (what Play does, for the note)}.
+  // recall(ctx, b, i) (Play, instead of a program change), play(api, b, i) (Play as async steps, e.g. reading the
+  // unit's state first), playNote(b, ctx) (what Play does, for the note)}.
   // M.selectFetch(api, program, {ch, full, isAced, bank, slot}) reads a voice by selecting it on the unit.
   const VB = M.voiceBanks || null;
   const BANKS = VB ? VB.banks : [[0, 'INTERNAL 1-32']];
@@ -200,6 +202,8 @@ export function buildDX(M) {
   /** The bank's additional data: the one read with it, or the model's own for a bank that came without. */
   const amemOf = (data, b = 0) => (AM && data?.[bankKey(b)] ? (data[amemKey(b)] ||= amemFromBank(AM, data[bankKey(b)])) : null);
   const acedOf = (amem, i) => (AM && amem ? AM.unpack(amem.subarray(i * AM.size, (i + 1) * AM.size)) : null);
+  /** A voice of a bank as the unit selects it (AM.fixVoice: what the unit makes of the pair, e.g. the DX7II's Ams). */
+  const fromMemory = (vced, aced) => (AM?.fixVoice && aced ? AM.fixVoice(full(vced, aced)) : full(vced, aced));
   /** The messages that put a bank (and its additional data) into the unit: AMEM first, then VMEM. */
   const bankMsgs = (c, data, b = 0) => [...(AM ? [bulk(c, AM.format, amemOf(data, b))] : []), msg.bank(c, data[bankKey(b)])];
   /** ... into bank b of the unit (M.voiceBanks: with the messages that point the unit's bulk receive at it). */
@@ -433,6 +437,7 @@ export function buildDX(M) {
       },
       name: voiceName,
       recall: (bank, i, ctx) => (VB?.recall ? VB.recall(ctx, bank, i) : msg.program(ch(ctx), programOf(bank, i))),
+      ...(VB?.play ? { play: (api, bank, i) => VB.play(api, bank, i, programOf(bank, i)) } : {}),
       fetch: async (api, bank, i) => {
         const internal = INTERNAL.includes(bank);
         let b = internal ? bankOf(api.ctx, bank) : null;
@@ -440,7 +445,7 @@ export function buildDX(M) {
         if (M.selectFetch && api.g?.connected) return M.selectFetch(api, programOf(bank, i), { ch, full, isAced, bank, slot: i });
         if (!internal) throw new Error(`Connect the ${M.name}: Edit selects the voice on it and reads the edit buffer.`);
         if (!b) throw new Error('The editor holds no bank yet: Get 32 voices or open a bank file first.');
-        return full(vmemToVced(b.subarray(i * VMEM_SIZE, (i + 1) * VMEM_SIZE)), acedOf(amemOf(api.g?.objectData || api.ctx?.data, bank), i));
+        return fromMemory(vmemToVced(b.subarray(i * VMEM_SIZE, (i + 1) * VMEM_SIZE)), acedOf(amemOf(api.g?.objectData || api.ctx?.data, bank), i));
       },
       // The DX7 has no single-voice write: the voice goes into the editor's copy of the bank and the
       // whole bank is sent (memory protect INTERNAL off). Only offered once the bank was read from the unit.
@@ -474,7 +479,7 @@ export function buildDX(M) {
         const amm = AM ? [msgs[k - 1], msgs[k + 1]].find(isAmemBulk) : null;
         const amem = AM ? (amm ? parseBulk(amm).data : amemFromBank(AM, parseBulk(m).data)) : null;
         bankVoices(parseBulk(m).data).forEach((v, i) => {
-          const d = full(v, acedOf(amem, i));
+          const d = fromMemory(v, acedOf(amem, i));
           items.push({ key: `b${k}-${i}`, label: `${String(i + 1).padStart(2, '0')} ${voiceName(d)}`, name: voiceName(d), object: 'voice', data: d, msgs: voiceMsgs(parseBulk(m).channel, d).map((x) => Uint8Array.from(x)) });
         });
       } else {
@@ -516,22 +521,24 @@ export function buildDX(M) {
 // ------------------------------------------------------------------ function object (group 2)
 function functionObject(M, ch) {
   const ps = M.functionParams.map((p) => ({ min: 0, group: p.group || 'Function', ...p, key: p.key || `f${p.num}`, offset: p.num - 64 }));
+  const G = M.functionGroup ?? 2;
+  const fnMsg = (c, num, v) => paramChange(c, G, num, v);
   return {
     key: 'system', page: 'Function', icon: '⚙', label: 'Function', size: 16,
     init: () => Uint8Array.from(M.functionInit || new Uint8Array(16)),
     params: ps,
     cols: 3,
     note: M.notes?.function || null,
-    sendParam: (p, _v, d, ctx) => msg.functionParam(ch(ctx), p.num, d[p.offset]),
+    sendParam: (p, _v, d, ctx) => fnMsg(ch(ctx), p.num, d[p.offset]),
     // function changes made on the unit's panel (sent while SYS INFO AVAIL is on)
     receive: (raw, d, ctx) => {
       const pc = parseParamChange(raw);
-      if (!pc || pc.group !== 2 || pc.channel !== ch(ctx) || !ps.some((p) => p.num === pc.num)) return null;
+      if (!pc || pc.group !== G || pc.channel !== ch(ctx) || !ps.some((p) => p.num === pc.num)) return null;
       const next = Uint8Array.from(d);
       next[pc.num - 64] = pc.value;
       return next;
     },
-    sendAll: { label: 'Send all', title: 'Send every function value to the unit', build: (d, ctx) => ps.filter((p, i) => ps.findIndex((q) => q.num === p.num) === i).map((p) => msg.functionParam(ch(ctx), p.num, d[p.offset])) },
+    sendAll: { label: 'Send all', title: 'Send every function value to the unit', build: (d, ctx) => ps.filter((p, i) => ps.findIndex((q) => q.num === p.num) === i).map((p) => fnMsg(ch(ctx), p.num, d[p.offset])) },
   };
 }
 

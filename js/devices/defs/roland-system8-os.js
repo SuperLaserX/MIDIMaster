@@ -132,9 +132,13 @@ export const specHelp = (spec) => `OS value text: ${parseSpec(spec).body.replace
 export const groupOf = (gkey) => OS_GROUPS[gkey];
 const keyOf = (s) => s.replace(/[()#]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
+/** Screen texts of a value on a scale: numbers with a unit, a balance (LW / UP, D / W), OFF, -INF. */
+const SCALE_TEXT = /^(?:-INF|OFF|ON|--|(?:LW|UP|[DWLRx])?[-+]?\d+(?:\.\d+)?(?:dB|ms|cent|%|Hz|kHz)?)$/;
 /** How the editor shows a value of description `text` over min..max: {options} for lists and selections (up to
- *  41 values, or any listed / labelled range), else {format} (the OS formatter) with `help` for scale anchors;
- *  {input: 'number'} for raw words (flags, parameter ids, floats). */
+ *  41 values, or any listed / labelled range of names: notes, patch numbers), else {format} (the OS formatter) with
+ *  `help` for scale anchors; {input: 'number'} for raw words (flags, parameter ids, floats). A longer range whose
+ *  texts are values on a scale (OFF, 1 ... 255; -INF, -53.0dB ... +10.0dB; LW64 ... UP63) is a knob showing those
+ *  texts, not a list (week of 11/30, U15). */
 export function osDescribe(text, min, max) {
   const span = max - min;
   if (span < 0 || span > 0xffff) return { input: 'number', help: specHelp(text) };
@@ -142,6 +146,10 @@ export function osDescribe(text, min, max) {
   const fmt = raw ? (v) => String(v) : (v) => osText(text, v, min);
   let opts = span <= 255 ? osOptions(text, min, max) : null;
   if (!(opts && opts.length === span + 1) && span <= 40) opts = range(min, max).map((v) => [v, fmt(v)]);
+  if (opts && opts.length === span + 1 && span > 40 && opts.filter(([, t]) => SCALE_TEXT.test(String(t).trim())).length >= 0.9 * opts.length) {
+    const by = new Map(opts);
+    return { format: (v) => by.get(v) ?? fmt(v) };
+  }
   if (opts && opts.length === span + 1) return { options: opts };
   const out = { format: fmt };
   if (raw || /[\x01\x04]/.test(text)) out.help = specHelp(text);
@@ -168,7 +176,8 @@ export function osParams(gkey, { structBase, at, prefix = '', group, section, ov
       osDefault: def, ...(flags & 1 ? { readOnly: true } : {}), group, ...(section ? { section } : {}),
       ...osDescribe(text, min, max),
     };
-    return { ...p, ...(over[name.trim()] || {}) };
+    const o = over[name.trim()] || {};
+    return { ...p, ...(o.options ? { format: undefined } : {}), ...o }; // named options given here replace the OS format
   });
 }
 

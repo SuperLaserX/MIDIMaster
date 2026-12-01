@@ -1,10 +1,14 @@
-// Access Virus Rack (2000): the Virus B's sound engine in a rack. No Rack OS is in the firmware collection, so this
-// editor assumes the Virus B OS 4.9's parameters, ranges and texts (the Rack plays B sounds and takes the B's SysEx;
-// its own smaller panel and menus are not mapped). Editor: access-virus-abc.js with the B OS tables.
-import { abcModel, BANKS_AH } from './access-virus-abc.js';
-import * as T from './access-virus-b-os.js';
+// Access Virus Rack (2000; Rack Classic from OS 2.0): the Virus B's sound engine in a rack, with its own OS. This
+// editor is built from the latest one in the collection, Rack Classic OS 2.1 build 071 (31.01.03, the update
+// Virus_rackC_OSR210x071_INT, first file of the T version), read and run in an emulator of its 8051 host
+// (tools/virus/abc_host.py, tools/virus/abc; docs/devices/access-virus-rack.md): its 11 edit modes and the value knob
+// with four parameter knobs (the code the Rack XL's OS 6.5 was made from), B sounds (format 6), banks RAM A-B and
+// ROM C-H, 128 multis. Editor: access-virus-abc.js.
+import { RX } from './access-virus-abc-rx.js';
+import { abcModel, busyRack, BANKS_AH, RACK_PANEL, RACK_LIVE_IN } from './access-virus-abc.js';
+import * as T from './access-virus-rack-os.js';
 
 export default abcModel({
-  model: 'Virus Rack', id: 'access-virus-rack', T, banks: BANKS_AH, panelByte: true,
-  note: 'assumed to work like the Virus B (OS 4.9): the Rack\'s own system software was not available.',
+  model: 'Virus Rack', id: 'access-virus-rack', rx: RX.rackc, busy: busyRack, T, banks: BANKS_AH, panel: RACK_PANEL, liveIn: RACK_LIVE_IN,
+  note: 'built from its own system software (Rack Classic OS 2.1).',
 });

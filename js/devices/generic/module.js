@@ -43,6 +43,11 @@ export class GenericContext extends Emitter {
     this.loadedKeys = new Set(); // object keys read from the device (or a file)
     this.client = new DeviceClient(this.transport, this.clientSettings(), { deviceName: entry.model });
     if (def?.parse) this.client.parse = (raw) => def.parse(raw) || DeviceClient.prototype.parse.call(this.client, raw);
+    // def.gapAfter(bytes, ctx) -> ms: a pause the device needs after a message before it takes the next one
+    // (the EX5 after a large drum kit); every path that sends through the client honours it.
+    // (def.skipOnSend(bytes, ctx) -> reason: messages the Branch Library leaves out when it sends a dump back,
+    // views/librarian.js.)
+    if (def?.gapAfter) this.client.gapAfterFn = (bytes) => def.gapAfter(bytes, this.ctx);
     this.offs = [
       host.settings.on('change', () => this.client.setSettings(this.clientSettings())),
       this.client.on('busy', (n) => { if (!this.opBusy) host.setBusy(n); }),
@@ -150,7 +155,8 @@ export class GenericContext extends Emitter {
     toast(`${ch.length} name${ch.length > 1 ? 's' : ''} changed on the ${this.entry.model} since last time: ${list}${ch.length > 6 ? '; ...' : ''}`, 'info', 8000);
   }
 
-  error(err, context) { this.host.error(err, context); }
+  // a request dropped on purpose (Panic, leaving the device: DeviceClient.cancelWhere) is not an error to show
+  error(err, context) { if (!err?.cancelled) this.host.error(err, context); }
 
   // ------------------------------------------------------------ MIDI inputs (core/midi/inputs.js)
   /** Objects a controller can change: the page last shown first, then sounds, then the rest. */
@@ -191,15 +197,20 @@ export class GenericContext extends Emitter {
     return true;
   }
 
+  /** {obj, p} a mapping target ({type: 'param', object, param} | {type: 'function', fn}) means here, or null. */
+  mappedTarget(t) {
+    if (t?.type === 'param') {
+      const obj = (this.def?.objects || []).find((o) => o.key === t.object);
+      const p = obj?.params?.find((x) => x.key === t.param);
+      return obj && p ? { obj, p } : null;
+    }
+    return t?.type === 'function' ? this.resolveMapped(t.fn) : null;
+  }
+
   /** Apply a mapped controller (target {type: 'function', fn} | {type: 'param', object, param}) with
    *  value 0-127: written into the editor's data and sent as the parameter's own message. */
   applyMapped(t, value7) {
-    let obj;
-    let p;
-    if (t.type === 'param') {
-      obj = (this.def?.objects || []).find((o) => o.key === t.object);
-      p = obj?.params?.find((x) => x.key === t.param);
-    } else ({ obj, p } = this.resolveMapped(t.fn) || {});
+    const { obj, p } = this.mappedTarget(t) || {};
     if (!obj || !p) return null;
     const ctx = this.ctx;
     const d = (this.objectData[obj.key] ??= obj.init());
@@ -211,6 +222,21 @@ export class GenericContext extends Emitter {
     }
     return { obj, p };
   }
+
+  /**
+   * Panic: drop what waits in the request queue and stop running reads (the connect-time reads, bank names:
+   * objects.js readBankNames checks stoppedSince). A background job (a complete dump, a transfer) goes on: only
+   * live edits are dropped from the queue while it runs.
+   */
+  stopOperations(reason = 'Stopped (panic)') {
+    this.stopAt = performance.now();
+    if (this.job) this.client.cancelWhere((q) => !!q.opts.key, reason);
+    else this.client.cancelAll(reason);
+    this.emit('stopped');
+  }
+
+  /** True when stopOperations ran after `t0` (a performance.now() time). */
+  stoppedSince(t0) { return (this.stopAt ?? -Infinity) >= t0; }
 
   /** Busy indicator for a multi-step operation; the request queue does not clear it meanwhile. */
   setBusy(n, text) {
@@ -244,7 +270,8 @@ export class GenericContext extends Emitter {
     const objs = this.def?.objects || [];
     if (this.loadingStandard || !this.connected || !objs.length) return;
     this.loadingStandard = true;
-    const stop = () => this.destroyed || !this.connected || !!this.job;
+    const t0 = performance.now();
+    const stop = () => this.destroyed || !this.connected || !!this.job || this.stoppedSince(t0);
     const failed = [];
     try {
       for (const obj of objs.filter((o) => o.autoLoad && canFetch(o) && this.can(o.needs))) {

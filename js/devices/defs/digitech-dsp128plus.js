@@ -18,6 +18,9 @@
 //   40 a b c d         a DSP register write (raw): not used
 // Program change n loads program n + 1. A control change moves every parameter of the current program whose link has
 // that controller (value x 2 x (range + 1) / 256); channel pressure counts as controller 100 ("CP").
+// Its main loop takes a 41h message slower than MIDI brings it (about 80 %: its 2041-byte receive ring holds the rest)
+// and finishes up to 0.17 s after a whole one: def.gapAfter waits for that, or messages sent back to back fill the ring
+// ("Err C", then a restart). Measured by running the firmware in an emulator (tools/digitech/emu).
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
@@ -48,7 +51,15 @@ export const allMessage = (dump, ch = 0) => memoryMessage(Array.from({ length: D
 export const programChange = (n, ch = 0) => [0xc0 | (ch & 15), n & 0x7f];
 
 export function parse(raw) {
-  if (!isDsp128(raw) || raw.at(-1) !== 0xf7) return null;
+  if (!isDsp128(raw)) return null;
+  // the editor's own write: a 41h message and a program change in one message (so that queued edits replace each other)
+  if (raw.at(-1) !== 0xf7) {
+    const end = Array.prototype.indexOf.call(raw, 0xf7);
+    const tail = end > 0 ? Array.from(raw).slice(end + 1) : [];
+    if (tail.length !== 2 || (tail[0] & 0xf0) !== 0xc0) return null;
+    const m = parse(raw.slice(0, end + 1));
+    return m ? { ...m, load: tail[1] } : null;
+  }
   const a = Array.from(raw);
   const ch = a[4] & 15;
   const body = a.slice(7, -1);
@@ -120,19 +131,27 @@ export function writeMessage(d, n, ch = 0, dump = unit.dump) {
   data.set(d.slice(0, PROG), PROG * n);
   return memoryMessage(data, ch);
 }
-/** What each edit sends: programs 1..n with the edited one last, then a program change that loads it. */
+/** What each edit sends: programs 1..n with the edited one last, then a program change that loads it, as one message
+ *  (a queued edit is replaced by the next one). */
 export function writeAndLoad(d, n, ch = 0) {
   const m = writeMessage(d, n, ch);
   if (!m) return [];
   if (unit.dump) programIntoDump(unit.dump, n, d);
-  return [m, programChange(n, ch)];
+  return [Uint8Array.from([...m, ...programChange(n, ch)])];
+}
+/** The pause after a message (def.gapAfter): a 41h message takes its time at MIDI speed and the unit about a quarter
+ *  more to take it in (its main loop is slower than MIDI there), plus 0.1 s. */
+export function gapAfter(bytes) {
+  const m = parse(bytes);
+  if (m?.kind !== 'all') return 0;
+  return (bytes.length * 10000 / 31250) * 1.25 + 100;
 }
 
 // ------------------------------------------------------------------ settings (the end of the 41h dump)
 const tx = (a) => a.map((t, v) => [v, t]);
 export const settingsParams = [
   { key: 'channel', section: 'midi', group: 'MIDI', label: 'MIDI channel', offset: AT.channel, options: tx(MIDI.channel),
-    help: 'MIDI page 0: "CH 1" - "CH16", "CH o" takes every channel, "CH n" none' },
+    help: 'MIDI page 0: "CH 1" - "CH16", "CH o" takes every channel (and answers on channel 1), "CH n" none (then only the unit\'s MIDI page sets it back)' },
   ...MIDI.links.map((l) => ({
     key: `link${l.k}`, section: 'links', group: 'Controllers', label: l.name.trim() || `Link ${l.k}`, offset: AT.links + l.k, options: opts(l.t, 100),
     help: `MIDI page ${l.k} "${l.name}": the controller that moves the pages with link ${l.k}; "n" none, 1-99 the controller, "CP" channel pressure`
@@ -164,6 +183,8 @@ function simulate() {
     state: st,
     get current() { return st.current; },
     handle(m) {
+      const x0 = m[0] === 0xf0 ? parse(m) : null;
+      if (x0?.load !== undefined) { const end = Array.prototype.indexOf.call(m, 0xf7) + 1; this.handle(m.slice(0, end)); return this.handle(m.slice(end)); }
       const s = m[0] & 0xf0;
       if (s >= 0xb0 && s <= 0xd0 && m[0] < 0xf0) {
         if (!accepts(m[0] & 15)) return [];
@@ -188,6 +209,7 @@ function simulate() {
 function describe(raw) {
   const m = parse(raw);
   if (!m) return isDsp128(raw) ? NAME + ' message' : null;
+  if (m.load !== undefined) return `${NAME} programs 1-${m.programs} (memory message cut there), then program change ${m.load + 1}`;
   switch (m.kind) {
     case 'request': return NAME + ' request: memory';
     case 'dsp': return NAME + ' DSP register write';
@@ -321,9 +343,12 @@ async function fetchAll(api) {
 }
 const sendParam = (_p, _v, d, ctx) => writeAndLoad(d, unit.target, chOf(ctx));
 const def = {
-  coverage: 'Edits the DSP-128 Plus\'s programs (all 15 configurations with every page and the value texts its display shows), its 128 user programs and its MIDI pages (channel, the controller of each of the 44 links), and shows the 128 factory programs and each configuration\'s start program. Reads and writes the unit\'s whole memory and loads programs with a program change. Not checked on hardware.',
+  coverage: 'Edits the DSP-128 Plus\'s programs (all 15 configurations with every page and the value texts its display shows), its 128 user programs and its MIDI pages (channel, the controller of each of the 44 links), and shows the 128 factory programs and each configuration\'s start program. Reads and writes the unit\'s whole memory and loads programs with a program change. Validated in an emulator of its OS, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x10], model: MODEL },
   minGap: 20,
+  gapAfter,
+  requests: [{ label: 'Memory (128 programs, MIDI settings)', bytes: (ctx) => requestAll(chOf(ctx)), timeout: 5000 }],
+  fullDump: [{ request: 'Memory (128 programs, MIDI settings)', timeout: 5000, quiet: 2000, expect: 1 }],
   describe,
   recognise: (raw) => isDsp128(raw),
   isOwn: isDsp128,
@@ -391,7 +416,7 @@ const def = {
       actions: [
         { label: `Send to the ${NAME}`, title: 'Send the whole memory: the 128 programs as read and these settings', run: async (api) => {
           const ok = await api.confirm('Send all memory', 'This replaces every user program and the MIDI settings with the copy read last (Get first).', 'Send');
-          if (ok) api.send([allMessage(api.data, chOf(api.ctx))]);
+          if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
         } },
         { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory programs, channel 1, no controllers)', run: (api) => api.setData(Uint8Array.from(FIRST)) },
       ],
@@ -407,5 +432,5 @@ const def = {
   ],
 };
 
-export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, blocks, drawPages };
+export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, blocks, drawPages, gapAfter };
 export default def;

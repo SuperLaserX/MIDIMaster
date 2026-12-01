@@ -101,6 +101,10 @@ def detect(d):
     # 40 program bytes listed at `tap_map` (13A5 swaps them on recall and around a dump)
     m = re.search(rb'\x90(..)\x75.\x83\x85.\xa0\x78\x80\x7a\x28', d, re.S)
     M['tap_map'] = list(d[w16(m.group(1), 0):w16(m.group(1), 0) + 40]) if m else None
+    # the delay type page (1380): to the multi-tap delay the work area gets the default taps (1452, MOV DPTR / CLR
+    # 29.0); away from it the 40 tap bytes get the values at 142A (MOV DPTR / SETB 29.0: copied, then swapped in)
+    m = re.search(rb'\x90(..)\xd2\x48\x02..\x90(..)\xc2\x48\x75.\x83', d, re.S)
+    M['tap_tables'] = (list(d[w16(m.group(2), 0):w16(m.group(2), 0) + 40]), list(d[w16(m.group(1), 0):w16(m.group(1), 0) + 40])) if m and M['tap_map'] else None
     # Quadraverb GT: the preamp and a few other values live in work bytes 83A8h-83C9h while a program is
     # edited; 1476 (MOV DPTR,#83A8 / MOV 7Ah,#83 / MOV P2,7Ah / MOV R0,#7C) packs them into program bits
     # before a store or dump, 13DB unpacks them on recall (pack_map() runs 1476 to find every field)
@@ -289,7 +293,8 @@ def page_texts(img, ds, base, xram=None):
     (the GT's global CAB SIMULATOR)."""
     tmpl = ds['screen']
     if ds['pos'] >= 0x20:
-        return squash(tmpl), ['%+d' % (v + ds['add']) if v + ds['add'] else '0' for v in range(ds['min'], ds['max'] + 1)]
+        # the label: the first line and the band on the second (the GT draws the bars after it on that line)
+        return squash(tmpl[:16] + ' ' + (tmpl[16:].split() or [''])[0]), ['%+d' % (v + ds['add']) if v + ds['add'] else '0' for v in range(ds['min'], ds['max'] + 1)]
     func = ds['func']
     screens = []
     for v in range(ds['min'], ds['max'] + 1):
@@ -461,7 +466,11 @@ def main():
           'export const SELECTOR = ' + json.dumps({str(k): v for k, v in M['selector'].items()}) + ';',
           'export const TARGET_FUNCS = ' + json.dumps(target_funcs) + ';',
           '// TAP_MAP[5 n + k]: the program byte holding field k of multi-tap delay tap n (pages 80h + k)',
-          'export const TAP_MAP = ' + json.dumps(M['tap_map']) + ';'] + extra
+          'export const TAP_MAP = ' + json.dumps(M['tap_map']) + ';'] + ([
+          '// TAP_DEFAULTS[i]: tap byte TAP_MAP[i] when the delay type changes to MULTI TAP; TAP_RESET[i]: the same',
+          '//   byte when it changes from MULTI TAP to another type (tables of the delay type page, 1452 / 142A in v2.03)',
+          'export const TAP_DEFAULTS = ' + json.dumps(M['tap_tables'][0]) + ';',
+          'export const TAP_RESET = ' + json.dumps(M['tap_tables'][1]) + ';'] if M['tap_tables'] else []) + extra
     for k, v in [('CONFIGS', configs), ('DESCS', out_descs), ('FORMATS', formats), ('PAGES', pages), ('TARGETS', targets),
                  ('PRESETS', [p.hex() for p in presets])]:
         js.append('export const %s = %s;' % (k, json.dumps(v, separators=(',', ':'), ensure_ascii=False)))

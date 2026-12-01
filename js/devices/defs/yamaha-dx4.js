@@ -9,13 +9,20 @@
 // 70 chorus, 71-72 MW pitch/amplitude, 73-76 BC pitch/amplitude/pitch bias/EG bias, 77-86 name,
 // 87-92 pitch EG rates 1-3 and levels 1-3 (DX21). Checked with the INIT VOICE of the DX21 v1.5 firmware
 // (3CB6, stored in this form) and the maximum table of the TX81Z / DX11 / DX100 firmware (05F1...).
-// ACED (TX81Z / DX11, "LM  8976AE", 23 bytes; group 4 + 3 = 13h): per operator (OP4, OP2, OP3, OP1)
-// FIX, FIX range, FINE, wave (OSW), EG shift; then reverb rate, FC pitch, FC amplitude.
+// Byte 93 of the editor's voice: the operator on/off switches, parameter 93 (bit 3 OP1 .. bit 0 OP4; the
+// TX81Z's receiver DA3F -> RAM 776E-7771, shown "E1111"; the DX21's E360 -> 1C69h, the DX100's B1D1); not in
+// any bulk: every voice the unit selects or receives turns all four on.
+// ACED (TX81Z / DX11, "LM  8976AE", 23 bytes; group 4 + 3 = 13h; the editor's bytes 94-116): per operator
+// (OP4, OP2, OP3, OP1) FIX, FIX range, FINE, wave (OSW), EG shift; then reverb rate, FC pitch, FC amplitude.
 // VMEM (format 4, 32 x 128): per operator 10 bytes (AR D1R D2R RR D1L LS, AME<<6|EBS<<3|KVS, OUT, CRS,
 // RS<<3|DET), 40 SY<<6|FBL<<3|ALG, 41-44 LFO, 45 PMS<<4|AMS<<2|WAVE, 46 transpose, 47 PB range,
 // 48 CH<<4|MO<<3|SU<<2|PO<<1|PM, 49-56 portamento time .. BC EG bias, 57-66 name, 67-72 pitch EG,
 // 73-80 per operator SHFT<<4|FIX<<3|FIXRG and OSW<<4|FINE (packing routine 8431 of the TX81Z firmware),
-// 81 reverb rate, 82-83 FC pitch/amplitude. Checked with the presets and init voices of the firmware.
+// 81 reverb rate, 82-83 FC pitch/amplitude; the DX11 adds its after touch at 84-87 (AT pitch, AT amplitude,
+// AT pitch bias as 0..50 = 0..+50 and 51..100 = -50..-1, AT EG bias; its lower bank AC96 / its receiver). Checked
+// with the presets and init voices of the firmware.
+// AT (DX11, "LM  8023AE", 4 bytes then six zeros; parameter change group 13h numbers 23-26, after the ACED; the
+// editor's bytes 117-120): AT pitch, AT amplitude, AT pitch bias (0-100, 50 = 0), AT EG bias.
 
 import { h, toast } from '../../core/ui/dom.js';
 import { bulk, bulkHeader, parseBulk, paramChange, parseParamChange, dumpRequest, dumpRequestHeader, isYamaha, isRequest } from './yamaha-dx-sysex.js';
@@ -28,6 +35,14 @@ import { textAt, freqValue, ALGORITHMS } from './yamaha-dx-voice.js';
 
 export const VCED4 = 93;
 export const ACED4 = 23;
+export const OPON4 = 93; // the operator switches (parameter 93), after the VCED
+export const ACED_AT = 94; // the additional data in the editor's voice
+export const AT4 = 4;
+export const AT_AT = ACED_AT + 23; // the DX11's after touch in the editor's voice (117-120)
+export const AT_HDR = 'LM  8023AE';
+/** The DX11's after touch pitch bias in its 32-voice bulk: 0..50 = 0..+50, 51..100 = -50..-1 (edit buffer: 0-100, 50 = 0). */
+export const atBiasToMem = (v) => (v + 51) % 101;
+export const atBiasFromMem = (m) => (m + 50) % 101;
 export const VMEM4 = 128;
 const ORDER = [4, 2, 3, 1]; // operators in the data
 export const opBase4 = (op) => ORDER.indexOf(op) * 13;
@@ -73,8 +88,8 @@ export const fixHz = (crs, fin, range) => (((crs & 0x3c) ? (crs & 0x3c) << 2 : 8
 export const FIX_RANGES = ['255Hz', '510Hz', '1KHz', '2KHz', '4KHz', '8KHz', '16KHz', '32KHz'];
 
 // ------------------------------------------------------------------ packed memory
-/** VCED (93) + ACED (23) -> VMEM (128). */
-export function packVoice4(v, a = new Uint8Array(ACED4)) {
+/** VCED (93) + ACED (23) [+ the DX11's after touch (4)] -> VMEM (128). */
+export function packVoice4(v, a = new Uint8Array(ACED4), at = null) {
   const m = new Uint8Array(VMEM4);
   for (let k = 0; k < 4; k++) {
     const s = k * 13;
@@ -99,9 +114,10 @@ export function packVoice4(v, a = new Uint8Array(ACED4)) {
   for (let i = 0; i < 10; i++) m[57 + i] = v[NAME4 + i] & 0x7f;
   for (let i = 0; i < 6; i++) m[67 + i] = v[87 + i] & 0x7f;
   m[81] = a[20] & 7; m[82] = a[21] & 0x7f; m[83] = a[22] & 0x7f;
+  if (at) { m[84] = at[0] & 0x7f; m[85] = at[1] & 0x7f; m[86] = atBiasToMem(at[2] % 101); m[87] = at[3] & 0x7f; }
   return m;
 }
-/** VMEM (128) -> {vced (93), aced (23)}. */
+/** VMEM (128) -> {vced (93), aced (23), at (4: the DX11's after touch, bytes 84-87)}. */
 export function unpackVoice4(m) {
   const v = new Uint8Array(VCED4);
   const a = new Uint8Array(ACED4);
@@ -126,7 +142,8 @@ export function unpackVoice4(m) {
   for (let i = 0; i < 10; i++) v[NAME4 + i] = m[57 + i] & 0x7f;
   for (let i = 0; i < 6; i++) v[87 + i] = m[67 + i] & 0x7f;
   a[20] = m[81] & 7; a[21] = m[82] & 0x7f; a[22] = m[83] & 0x7f;
-  return { vced: v, aced: a };
+  const at = Uint8Array.from([m[84] & 0x7f, m[85] & 0x7f, atBiasFromMem((m[86] & 0x7f) % 101), m[87] & 0x7f]);
+  return { vced: v, aced: a, at };
 }
 export const voiceName4 = (d) => textAt(d, NAME4);
 
@@ -147,12 +164,14 @@ export function voiceParams4(M) {
     const s = `op${op}`;
     const g = (n) => `OP${op} ${n}`;
     const k = (f) => `op${op}_${f}`;
-    const a = VCED4 + acedBase4(op);
+    const a = ACED_AT + acedBase4(op);
     // With the additional data the labels and values are the TX81Z's screen: "CRS(RATIO)=1.06", "FIN(FIX)=  440Hz".
     const mode = (d) => (d[a] ? 'FIX' : 'RATIO');
     const freq = (d, crs, fin) => (d[a] ? `${fixHz(crs, fin, d[a + 1])}Hz` : ratio4Text(crs, fin));
     P(k('crs'), L.crs, b + 11, 63, g('Oscillator'), s, M.aced ? {
       relayout: true,
+      // the TX81Z keeps FIN 0-7 while CRS is 0-3 (its voice check 8668, its data entry): a CRS of 0-3 brings FIN back to 7
+      ...(M.finLimit ? { finAt: a + 2, set: (d, v) => { d[b + 11] = v; if (!(v & 0x3c) && d[a + 2] > 7) d[a + 2] = 7; } } : {}),
       dynamic: (d) => ({ label: `${L.crs}(${mode(d)})`, options: Array.from({ length: 64 }, (_, i) => [i, d[a] ? `${freq(d, i, d[a + 2])} (${i})` : freq(d, i, d[a + 2])]) }),
       help: 'Coarse frequency. RATIO: the ratio with FIN as the TX81Z shows it; FIX: the frequency in Hz (CRS in brackets; four CRS values share each step).',
     } : { dynamic: () => ({ options: Array.from({ length: 64 }, (_, i) => [i, ratioText(i)]) }) });
@@ -162,8 +181,8 @@ export function voiceParams4(M) {
       P(k('fixrg'), L.fixrg, a + 1, 7, g('Oscillator'), s, { options: opts(FIX_RANGES), relayout: true, help: 'Fixed frequency range (used with FIX): the highest frequency it reaches.' });
       P(k('fin'), L.fin, a + 2, 15, g('Oscillator'), s, {
         relayout: true,
-        dynamic: (d) => ({ label: `${L.fin}(${mode(d)})`, options: Array.from({ length: 16 }, (_, i) => [i, freq(d, d[b + 11], i)]) }),
-        help: 'Fine frequency 0-15 (accepted at every CRS: the receive check allows 15).',
+        dynamic: (d) => ({ label: `${L.fin}(${mode(d)})`, options: Array.from({ length: M.finLimit && !(d[b + 11] & 0x3c) ? 8 : 16 }, (_, i) => [i, freq(d, d[b + 11], i)]) }),
+        help: M.finLimit ? `Fine frequency: 0-15, and 0-7 while CRS is 0-3 (the ${M.name} refuses more there; choosing such a CRS brings FIN back to 7).` : 'Fine frequency 0-15.',
       });
       P(k('osw'), L.osw, a + 3, 7, g('Oscillator'), s, { options: opts(T.OSW) });
       P(k('shft'), L.shft, a + 4, 3, g('EG'), s, { options: opts(T.SHFT) });
@@ -206,13 +225,28 @@ export function voiceParams4(M) {
   P('bca', L.bca, 74, 99, 'Controllers', V);
   P('bcpb', L.bcpb, 75, M.bcpbMax ?? 100, 'Controllers', V, { format: M.bcpbFormat || ((v) => `${v > 50 ? '+' : ''}${v - 50}`), ...(M.bcpbHelp ? { help: M.bcpbHelp } : {}) });
   P('bceb', L.bceb, 76, 99, 'Controllers', V);
-  for (let i = 0; i < 3; i++) P(`pr${i + 1}`, `${L.pr} ${i + 1}`, 87 + i, 99, 'Pitch EG', V, M.peg ? {} : unused('Pitch EG'));
-  for (let i = 0; i < 3; i++) P(`pl${i + 1}`, `${L.pl} ${i + 1}`, 90 + i, 99, 'Pitch EG', V, M.peg ? {} : unused('Pitch EG'));
+  for (let i = 0; i < 3; i++) P(`pr${i + 1}`, L.prN?.[i] ?? `${L.pr} ${i + 1}`, 87 + i, 99, 'Pitch EG', V, M.peg ? {} : unused('Pitch EG'));
+  for (let i = 0; i < 3; i++) P(`pl${i + 1}`, L.plN?.[i] ?? `${L.pl} ${i + 1}`, 90 + i, 99, 'Pitch EG', V, M.peg ? {} : unused('Pitch EG'));
   for (let i = 0; i < 10; i++) P(`name${i + 1}`, `Name character ${i + 1}`, NAME4 + i, 127, 'Voice', V, { hidden: true });
   if (M.aced) {
-    P('rev', L.rev, VCED4 + 20, 7, 'Voice', V, { help: 'Reverb rate: release time after key off (0 off).' });
-    P('fcp', L.fcp, VCED4 + 21, 99, 'Controllers', V);
-    P('fca', L.fca, VCED4 + 22, 99, 'Controllers', V);
+    P('rev', L.rev, ACED_AT + 20, 7, 'Voice', V, { help: 'Reverb rate: release time after key off (0 off).' });
+    P('fcp', L.fcp, ACED_AT + 21, 99, 'Controllers', V);
+    P('fca', L.fca, ACED_AT + 22, 99, 'Controllers', V);
+  }
+  if (M.at) {
+    P('atp', L.atp, AT_AT, 99, 'After touch', V);
+    P('ata', L.ata, AT_AT + 1, 99, 'After touch', V);
+    P('atpb', L.atpb, AT_AT + 2, 100, 'After touch', V, { format: (v) => `${v > 50 ? '+' : ''}${v - 50}` });
+    P('ateb', L.ateb, AT_AT + 3, 99, 'After touch', V);
+  }
+  // the operator switches (parameter 93): the edit buffer only, every voice the unit selects or receives turns all four on
+  for (let op = 1; op <= 4; op++) {
+    P(`op${op}_on`, `OP${op}`, OPON4, 1, 'Algorithm', V, { shift: 4 - op, bits: 1, options: opts(T.OFFON), help: `Operator ${op} on or muted (${M.oponScreen || 'the edit buffer only'}; not stored with the voice: every voice the ${M.name} selects or receives turns all four on).` });
+  }
+  // bytes the model does not keep (it reports the same value whatever it receives) and bytes it takes only in a whole voice
+  for (const p of ps) {
+    if (M.notKept && p.offset in M.notKept) Object.assign(p, { readOnly: true, help: `Not kept by the ${M.name}: it always reports ${M.notKept[p.offset]} here (kept for other models' voices).` });
+    else if (M.wholeOnly?.includes(p.offset)) p.help = `${p.help ? `${p.help} ` : ''}The ${M.name} ignores a single change of it, so each change sends the whole voice.`;
   }
   return ps;
 }
@@ -256,27 +290,53 @@ export const BANK4_KEY = 'voice-bank';
 
 /**
  * M: {id, name, T (texts), init: [VMEM 128] (the firmware's INIT VOICE, packed), aced (TX81Z/DX11),
- * peg, chorus, requests, coverage, notes, extend(def, tools), formats, recognise, libraryItem}
+ * peg, chorus, requests, coverage, notes, extend(def, tools), formats, recognise, libraryItem,
+ * notKept: {offset: the value the model always reports}, wholeOnly: [offsets whose single change the model ignores],
+ * derive(d): bytes the model makes from others (the DX100's PO = not SU), protectOff(ch): the message that turns memory
+ * protect off (sent before a bank store), voices: the internal voices the model keeps of the 32-voice bulk (the DX100:
+ * 24), slotLabel(i), noAnswer: the hint shown when a request gets no answer, voiceActions, slotPlay(api, i), slotNote}
+ * The editor's voice: VCED (0-92), the operator switches (93), the additional data (94-116) when M.aced.
  */
 export function buildDX4(M) {
-  const SIZE = VCED4 + (M.aced ? ACED4 : 0);
-  const init = () => { const u = unpackVoice4(Uint8Array.from(M.init)); const d = new Uint8Array(SIZE); d.set(u.vced); if (M.aced) d.set(u.aced, VCED4); return d; };
+  const SIZE = ACED_AT + (M.aced ? ACED4 : 0) + (M.at ? AT4 : 0);
+  const ACED_END = ACED_AT + ACED4;
+  const VOICES = M.voices ?? 32;
+  // what the model keeps of a voice: the bytes it always reports the same, FIN 0-7 while CRS is 0-3 (M.finLimit)
+  const keep = (d) => {
+    for (const [o, v] of Object.entries(M.notKept || {})) d[o] = v;
+    if (M.finLimit && M.aced) for (let op = 1; op <= 4; op++) { const f = ACED_AT + acedBase4(op) + 2; if (!(d[opBase4(op) + 11] & 0x3c) && d[f] > 7) d[f] = 7; }
+    M.derive?.(d);
+    return d;
+  };
+  const init = () => { const u = unpackVoice4(Uint8Array.from(M.init)); const d = new Uint8Array(SIZE); d.set(u.vced); d[OPON4] = 0x0f; if (M.aced) d.set(u.aced, ACED_AT); if (M.at) d.set(u.at, AT_AT); return keep(d); };
   const params = voiceParams4(M);
   const ch = (ctx) => ctx?.channel ?? 0;
   const isV = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 3 && b.data.length === VCED4); };
   const isB = (raw) => { const b = parseBulk(raw); return !!(b?.ok && b.format === 4 && b.data.length === 32 * VMEM4); };
   const isA = (raw) => { if (!M.aced) return false; const b = parseBulk(raw); return !!(b?.ok && b.header === 'LM  8976AE' && b.body.length === ACED4); };
-  const full = (vced, aced) => { const d = init(); d.set(vced.subarray(0, VCED4)); if (M.aced && aced) d.set(aced.subarray(0, ACED4), VCED4); return d; };
-  const fromMem = (m) => { const u = unpackVoice4(m); return full(u.vced, u.aced); };
-  const voiceMsgs = (c, d) => [...(M.aced ? [bulkHeader(c, 'LM  8976AE', d.subarray(VCED4, SIZE))] : []), bulk(c, 3, d.subarray(0, VCED4))];
+  const isT = (raw) => { if (!M.at) return false; const b = parseBulk(raw); return !!(b?.ok && b.header === AT_HDR && b.body.length === 10); };
+  const full = (vced, aced, at) => { const d = init(); d.set(vced.subarray(0, VCED4)); if (M.aced && aced) d.set(aced.subarray(0, ACED4), ACED_AT); if (M.at && at) d.set(at.subarray(0, AT4), AT_AT); return keep(d); };
+  const fromMem = (m) => { const u = unpackVoice4(m); return full(u.vced, u.aced, u.at); };
+  const atMsg = (c, d) => bulkHeader(c, AT_HDR, [...d.subarray(AT_AT, AT_AT + AT4), 0, 0, 0, 0, 0, 0]);
+  // the additional data first; the voice bulk turns every operator on, so the switches follow it when one is off
+  const voiceMsgs = (c, d) => [...(M.at ? [atMsg(c, d)] : []), ...(M.aced ? [bulkHeader(c, 'LM  8976AE', d.subarray(ACED_AT, ACED_END))] : []), bulk(c, 3, d.subarray(0, VCED4))];
+  /** The voice packed into its 128-byte memory form (with the model's own normalising, M.vmemFix). */
+  const toMem = (d) => { const m = packVoice4(d.subarray(0, VCED4), M.aced ? d.subarray(ACED_AT, ACED_END) : undefined, M.at ? d.subarray(AT_AT, AT_AT + AT4) : null); return M.vmemFix ? M.vmemFix(m) : m; };
+  // (M.switchesAlways: the model's voice bulk leaves the switches as they were, the DX21's, so they always follow it)
+  const withSwitches = (c, d) => [...voiceMsgs(c, d), ...(M.switchesAlways || (d[OPON4] & 15) !== 15 ? [paramChange(c, 4, 0x100 + OPON4, d[OPON4] & 15)] : [])];
   const bankOf = (ctx) => ctx?.data?.[BANK4_KEY] || null;
+  // memory protect off before a bank store: one message (TX81Z, DX11) or several (the DX21 presses its keys first)
+  const protectMsgs = (c) => { const m = M.protectOff ? M.protectOff(c) : null; return !m ? [] : Array.isArray(m[0]) ? m : [m]; };
   const bankLoaded = (ctx) => !!(bankOf(ctx) && ctx.loaded?.has?.(BANK4_KEY));
-  const TR = dx4Translator({ model: M.name, init, aced: !!M.aced, size: SIZE });
-  const req = async (api, bytes, match) => api.request(bytes, match, (r) => r);
+  const TR = dx4Translator({ model: M.name, init, aced: !!M.aced, at: !!M.at, size: SIZE, keep });
+  const req = async (api, bytes, match) => {
+    try { return await api.request(bytes, match, (r) => r); } catch (e) { if (M.noAnswer) throw new Error(M.noAnswer); throw e; }
+  };
   async function readVoice(api) {
+    const t = M.at ? await req(api, dumpRequestHeader(ch(api.ctx), AT_HDR), isT) : null;
     const a = M.aced ? await req(api, dumpRequestHeader(ch(api.ctx), 'LM  8976AE'), isA) : null;
     const v = await req(api, dumpRequest(ch(api.ctx), 3), isV);
-    return full(parseBulk(v).data, a ? parseBulk(a).body : null);
+    return full(parseBulk(v).data, a ? parseBulk(a).body : null, t ? parseBulk(t).body : null);
   }
   async function readBank(api) {
     const raw = await req(api, dumpRequest(ch(api.ctx), 4), isB);
@@ -298,7 +358,7 @@ export function buildDX4(M) {
   const voiceObj = {
     key: 'voice', page: 'Voice', icon: '◆', label: 'Voice', size: SIZE, init, params, cols: 2,
     sections: [{ key: 'voice', label: 'Voice' }, ...[1, 2, 3, 4].map((i) => ({ key: `op${i}`, label: `OP${i}` }))],
-    layout: [{ group: 'Algorithm', wide: true }, { group: 'LFO' }, { group: 'Play mode' }, { group: 'Controllers' }, { group: 'Pitch EG' }, { group: 'Voice' },
+    layout: [{ group: 'Algorithm', wide: true }, { group: 'LFO' }, { group: 'Play mode' }, { group: 'Controllers' }, ...(M.at ? [{ group: 'After touch' }] : []), { group: 'Pitch EG' }, { group: 'Voice' },
       ...[1, 2, 3, 4].flatMap((i) => ['Oscillator', 'EG', 'Output and sensitivity', 'Scaling'].map((g) => ({ group: `OP${i} ${g}` })))],
     groupInfo,
     // the Algorithm tab (after Voice): the eight algorithms as diagrams (views/gallery.js)
@@ -309,32 +369,40 @@ export function buildDX4(M) {
     name: voiceName4,
     setName: (d, n) => { for (let i = 0; i < 10; i++) d[NAME4 + i] = Math.max(32, Math.min(126, String(n ?? '').charCodeAt(i) || 32)); return d; },
     note: M.notes?.voice || null,
-    sendParam: (p, _v, d, ctx) => (p.offset >= VCED4 ? paramChange(ch(ctx), 4, 0x180 + (p.offset - VCED4), d[p.offset]) : paramChange(ch(ctx), 4, 0x100 + p.offset, d[p.offset])),
-    sendAll: { label: 'Send to edit buffer', title: M.aced ? 'Send the voice with its additional settings to the unit\'s edit buffer' : 'Send the voice to the unit\'s edit buffer', build: (d, ctx) => voiceMsgs(ch(ctx), d) },
+    sendParam: (p, _v, d, ctx) => {
+      if (M.wholeOnly?.includes(p.offset)) return withSwitches(ch(ctx), d);
+      if (p.finAt !== undefined && !(d[p.offset] & 0x3c)) return [paramChange(ch(ctx), 4, 0x100 + p.offset, d[p.offset]), paramChange(ch(ctx), 4, 0x180 + (p.finAt - ACED_AT), d[p.finAt])];
+      if (p.offset === OPON4) return paramChange(ch(ctx), 4, 0x100 + OPON4, d[OPON4] & 15);
+      return p.offset >= ACED_AT ? paramChange(ch(ctx), 4, 0x180 + (p.offset - ACED_AT), d[p.offset]) : paramChange(ch(ctx), 4, 0x100 + p.offset, d[p.offset]);
+    },
+    sendAll: { label: 'Send to edit buffer', title: M.aced ? 'Send the voice with its additional settings to the unit\'s edit buffer' : 'Send the voice to the unit\'s edit buffer', build: (d, ctx) => withSwitches(ch(ctx), d) },
     toSyx: (d, ctx) => voiceMsgs(ch(ctx), d),
     fromSyx: (msgs) => {
       const v = msgs.find(isV);
       const a = msgs.find(isA);
-      if (v) return full(parseBulk(v).data, a ? parseBulk(a).body : null);
+      const t = msgs.find(isT);
+      if (v) return full(parseBulk(v).data, a ? parseBulk(a).body : null, t ? parseBulk(t).body : null);
       const b = msgs.find(isB);
       return b ? fromMem(parseBulk(b).data.subarray(0, VMEM4)) : null;
     },
     ...(M.requests ? { fetch: readVoice } : {}),
     receive: (raw, d, ctx) => {
       const b = parseBulk(raw);
-      if (isV(raw)) { const n = Uint8Array.from(d); n.set(b.data); return n; }
-      if (isA(raw)) { const n = Uint8Array.from(d); n.set(b.body, VCED4); return n; }
+      if (isV(raw)) { const n = Uint8Array.from(d); n.set(b.data); n[OPON4] = 0x0f; return keep(n); }
+      if (isA(raw)) { const n = Uint8Array.from(d); n.set(b.body, ACED_AT); return n; }
+      if (isT(raw)) { const n = Uint8Array.from(d); n.set(b.body.subarray(0, AT4), AT_AT); return n; }
       const pc = parseParamChange(raw);
       if (pc && pc.group === 4 && pc.channel === ch(ctx)) {
         const n = Uint8Array.from(d);
-        if (pc.num >= 0x100 && pc.num < 0x100 + VCED4) { n[pc.num - 0x100] = pc.value; return n; }
-        if (M.aced && pc.num >= 0x180 && pc.num < 0x180 + ACED4) { n[VCED4 + pc.num - 0x180] = pc.value; return n; }
+        if (pc.num >= 0x100 && pc.num <= 0x100 + OPON4) { n[pc.num - 0x100] = pc.num === 0x100 + OPON4 ? pc.value & 15 : pc.value; return keep(n); }
+        if (M.aced && pc.num >= 0x180 && pc.num < 0x180 + ACED4 + (M.at ? AT4 : 0)) { n[ACED_AT + pc.num - 0x180] = pc.value; return n; }
       }
-      if (isB(raw) && ctx?.data) { ctx.data[BANK4_KEY] = Uint8Array.from(b.data); ctx.loaded?.add?.(BANK4_KEY); toast(`32 voices received from the ${M.name}`, 'good', 2000); return Uint8Array.from(d); }
+      if (isB(raw) && ctx?.data) { ctx.data[BANK4_KEY] = Uint8Array.from(b.data); ctx.loaded?.add?.(BANK4_KEY); toast(`${VOICES} voices received from the ${M.name}`, 'good', 2000); return Uint8Array.from(d); }
       return null;
     },
     actions: [
       { label: 'Init', title: `The ${M.name}'s INIT VOICE`, run: (api) => api.setData(init()) },
+      ...(M.voiceActions || []),
       {
         label: 'Rename', run: async (api) => {
           const r = await api.form('Voice name', [{ key: 'name', label: 'Name (10 characters)', value: voiceName4(api.data), maxlength: 10 }]);
@@ -344,24 +412,25 @@ export function buildDX4(M) {
           api.setData(d);
         },
       },
-      ...(M.requests ? [{ label: 'Get 32 voices', title: 'Read the 32 internal voices from the unit', run: async (api) => { await readBank(api); api.toast('32 voices received', 'good', 2000); api.setData(Uint8Array.from(api.data)); } }] : []),
+      ...(M.requests ? [{ label: `Get ${VOICES} voices`, title: `Read the ${VOICES} internal voices from the unit`, run: async (api) => { await readBank(api); api.toast(`${VOICES} voices received`, 'good', 2000); api.setData(Uint8Array.from(api.data)); } }] : []),
       {
-        label: 'Send bank', title: 'Send the editor\'s 32 voices to the unit: replaces every internal voice', run: async (api) => {
+        label: 'Send bank', title: `Send the editor's ${VOICES} voices to the unit: replaces every internal voice`, run: async (api) => {
           const b = bankOf(api.ctx);
-          if (!b) { api.toast('The editor holds no bank yet: Get 32 voices first.', 'warn'); return; }
-          if (!(await api.confirm('Send bank', `Replace all 32 internal voices of the ${M.name}? (Memory protect off.)`, 'Send', true))) return;
-          api.send(bulk(ch(api.ctx), 4, b));
+          if (!b) { api.toast(`The editor holds no bank yet: Get ${VOICES} voices first.`, 'warn'); return; }
+          if (!(await api.confirm('Send bank', `Replace all ${VOICES} internal voices of the ${M.name}?${M.protectOff ? ' (Memory protect is turned off first.)' : ' (Memory protect off.)'}`, 'Send', true))) return;
+          api.send([...protectMsgs(ch(api.ctx)), bulk(ch(api.ctx), 4, b)]);
         },
       },
     ],
     slots: {
-      label: 'Internal voices', banks: [[0, 'INTERNAL 1-32']], count: 32, slotLabel: (_b, i) => String(i + 1).padStart(2, '0'),
-      names: (_b, ctx) => { const b = bankOf(ctx); return b ? Array.from({ length: 32 }, (_, i) => textAt(b, i * VMEM4 + 57)) : null; },
+      label: 'Internal voices', banks: [[0, `INTERNAL 1-${VOICES}`]], count: VOICES, slotLabel: (_b, i) => (M.slotLabel ? M.slotLabel(i) : String(i + 1).padStart(2, '0')),
+      names: (_b, ctx) => { const b = bankOf(ctx); return b ? Array.from({ length: VOICES }, (_, i) => textAt(b, i * VMEM4 + 57)) : null; },
       scannable: () => !!M.requests,
-      scanBank: async (api, _bank, onName) => { const b = await readBank(api); for (let i = 0; i < 32; i++) onName(i, textAt(b, i * VMEM4 + 57)); },
-      note: (_b, ctx) => (bankOf(ctx) ? 'Names and Edit come from the editor\'s copy of the 32 voices. Play sends a program change; Store puts the voice into the copy and sends all 32.' : 'No bank yet: Get 32 voices (or Read names). Play sends a program change.'),
+      scanBank: async (api, _bank, onName) => { const b = await readBank(api); for (let i = 0; i < VOICES; i++) onName(i, textAt(b, i * VMEM4 + 57)); },
+      note: (_b, ctx) => (M.slotNote ? M.slotNote(bankOf(ctx)) : bankOf(ctx) ? 'Names and Edit come from the editor\'s copy of the 32 voices. Play sends a program change; Store puts the voice into the copy and sends all 32.' : 'No bank yet: Get 32 voices (or Read names). Play sends a program change.'),
       name: voiceName4,
       recall: (_b, i, ctx) => [0xc0 | ch(ctx), i],
+      ...(M.slotPlay ? { play: (api, _b, i) => M.slotPlay(api, i) } : {}),
       fetch: async (api, _b, i) => {
         let b = bankOf(api.ctx);
         if (!b && M.requests) b = await readBank(api);
@@ -369,7 +438,7 @@ export function buildDX4(M) {
         return fromMem(b.subarray(i * VMEM4, (i + 1) * VMEM4));
       },
       writable: (_b, ctx) => bankLoaded(ctx),
-      store: (_b, i, ctx, d) => { const b = bankOf(ctx); b.set(packVoice4(d.subarray(0, VCED4), M.aced ? d.subarray(VCED4, SIZE) : undefined), i * VMEM4); return [bulk(ch(ctx), 4, b)]; },
+      store: (_b, i, ctx, d) => { const b = bankOf(ctx); b.set(toMem(d), i * VMEM4); return [...protectMsgs(ch(ctx)), bulk(ch(ctx), 4, b)]; },
     },
     toCommon: (d) => TR.toCommon(d),
     fromCommon: (c, base) => TR.fromCommon(c, base),
@@ -379,13 +448,19 @@ export function buildDX4(M) {
     const items = [];
     msgs.forEach((m, k) => {
       if (isA(m) && msgs[k + 1] && isV(msgs[k + 1])) return;
+      if (isT(m) && msgs[k + 1] && (isA(msgs[k + 1]) || isV(msgs[k + 1]))) return;
       if (isV(m)) {
         const a = k > 0 && isA(msgs[k - 1]) ? msgs[k - 1] : null;
-        const d = full(parseBulk(m).data, a ? parseBulk(a).body : null);
-        items.push({ key: `v${k}`, label: `Voice "${voiceName4(d)}"`, name: voiceName4(d), object: 'voice', data: d, msgs: a ? [a, m] : [m] });
+        const tAt = k - (a ? 2 : 1);
+        const t = tAt >= 0 && isT(msgs[tAt]) ? msgs[tAt] : null;
+        const d = full(parseBulk(m).data, a ? parseBulk(a).body : null, t ? parseBulk(t).body : null);
+        items.push({ key: `v${k}`, label: `Voice "${voiceName4(d)}"`, name: voiceName4(d), object: 'voice', data: d, msgs: [t, a, m].filter(Boolean) });
       } else if (isB(m)) {
         const data = parseBulk(m).data;
+        // a model with fewer internal voices (the DX100: 24) fills the rest of its answer with its INIT VOICE: left out
+        const pad = VOICES < 32 ? toMem(init()) : null;
         for (let i = 0; i < 32; i++) {
+          if (pad && i >= VOICES && pad.every((x, j) => x === data[i * VMEM4 + j])) continue;
           const d = fromMem(data.subarray(i * VMEM4, (i + 1) * VMEM4));
           items.push({ key: `b${k}-${i}`, label: `${String(i + 1).padStart(2, '0')} ${voiceName4(d)}`, name: voiceName4(d), object: 'voice', data: d, msgs: voiceMsgs(parseBulk(m).channel, d).map((x) => Uint8Array.from(x)) });
         }
@@ -410,7 +485,7 @@ export function buildDX4(M) {
       if (isRequest(raw)) return `${M.name} dump request`;
       return null;
     },
-    recognise: (raw) => isV(raw) || isB(raw) || isA(raw) || !!M.recognise?.(raw),
+    recognise: (raw) => isV(raw) || isB(raw) || isA(raw) || isT(raw) || !!M.recognise?.(raw),
     isOwn: (raw) => { const b = parseBulk(raw); return !!(b && [3, 4, ...(M.formats || [])].includes(b.format)); },
     isRequest,
     prefer: M.prefer || (() => 1),
@@ -419,13 +494,13 @@ export function buildDX4(M) {
     simulate: () => simulator4(M, init, SIZE),
     objects: [voiceObj],
     requests: M.requests ? [
-      ...(M.aced ? [{ label: 'Voice edit buffer (additional data, then voice)', bytes: (ctx) => [dumpRequestHeader(ch(ctx), 'LM  8976AE'), dumpRequest(ch(ctx), 3)] }] : [{ label: 'Voice edit buffer', bytes: (ctx) => dumpRequest(ch(ctx), 3) }]),
-      { label: '32 internal voices', bytes: (ctx) => dumpRequest(ch(ctx), 4), timeout: 4000 },
+      ...(M.aced ? [{ label: 'Voice edit buffer (additional data, then voice)', bytes: (ctx) => [...(M.at ? [dumpRequestHeader(ch(ctx), AT_HDR)] : []), dumpRequestHeader(ch(ctx), 'LM  8976AE'), dumpRequest(ch(ctx), 3)] }] : [{ label: 'Voice edit buffer', bytes: (ctx) => dumpRequest(ch(ctx), 3) }]),
+      { label: `${VOICES} internal voices`, bytes: (ctx) => dumpRequest(ch(ctx), 4), timeout: 4000 },
       ...(M.moreRequests || []),
     ] : [],
     midiNotes: M.midiNotes || [],
   };
-  M.extend?.(def, { ch, init, full, TR, isV, isA, voiceMsgs, SIZE });
+  M.extend?.(def, { ch, init, full, TR, isV, isA, isT, voiceMsgs, toMem, SIZE, readBank, bankOf });
   return def;
 }
 
@@ -435,12 +510,12 @@ function simulator4(M, init, SIZE) {
   return {
     unit,
     handle(d) {
-      if (d[0] >= 0xc0 && d[0] <= 0xcf) { const u = unpackVoice4(unit.bank.subarray((d[1] & 31) * VMEM4, ((d[1] & 31) + 1) * VMEM4)); unit.voice.set(u.vced); if (M.aced) unit.voice.set(u.aced, VCED4); return []; }
+      if (d[0] >= 0xc0 && d[0] <= 0xcf) { const u = unpackVoice4(unit.bank.subarray((d[1] & 31) * VMEM4, ((d[1] & 31) + 1) * VMEM4)); unit.voice.set(u.vced); unit.voice[OPON4] = 0x0f; if (M.aced) unit.voice.set(u.aced, ACED_AT); if (M.at) unit.voice.set(u.at, AT_AT); return []; }
       if (!isYamaha(d)) return null;
       const pc = parseParamChange(d);
       if (pc) {
-        if (pc.group === 4 && pc.num >= 0x100 && pc.num < 0x100 + VCED4) unit.voice[pc.num - 0x100] = pc.value;
-        if (M.aced && pc.group === 4 && pc.num >= 0x180 && pc.num < 0x180 + ACED4) unit.voice[VCED4 + pc.num - 0x180] = pc.value;
+        if (pc.group === 4 && pc.num >= 0x100 && pc.num <= 0x100 + OPON4) unit.voice[pc.num - 0x100] = pc.value;
+        if (M.aced && pc.group === 4 && pc.num >= 0x180 && pc.num < 0x180 + ACED4 + (M.at ? AT4 : 0)) unit.voice[ACED_AT + pc.num - 0x180] = pc.value;
         return M.simulateParam?.(unit, pc) ?? [];
       }
       if (isRequest(d)) {
@@ -449,12 +524,14 @@ function simulator4(M, init, SIZE) {
         if (d[3] === 3) return [bulk(c, 3, unit.voice.subarray(0, VCED4))];
         if (d[3] === 4) return [bulk(c, 4, unit.bank)];
         const hdr = d[3] === 0x7e ? String.fromCharCode(...d.slice(4, 14)) : '';
-        if (M.aced && hdr === 'LM  8976AE') return [bulkHeader(c, hdr, unit.voice.subarray(VCED4, SIZE))];
+        if (M.aced && hdr === 'LM  8976AE') return [bulkHeader(c, hdr, unit.voice.subarray(ACED_AT, ACED_AT + ACED4))];
+        if (M.at && hdr === AT_HDR) return [bulkHeader(c, hdr, [...unit.voice.subarray(AT_AT, AT_AT + AT4), 0, 0, 0, 0, 0, 0])];
         return M.simulateRequest?.(unit, hdr, c) ?? [];
       }
       const b = parseBulk(d);
-      if (b?.ok && b.format === 3 && b.data.length === VCED4) unit.voice.set(b.data);
-      else if (M.aced && b?.ok && b.header === 'LM  8976AE') unit.voice.set(b.body, VCED4);
+      if (b?.ok && b.format === 3 && b.data.length === VCED4) { unit.voice.set(b.data); unit.voice[OPON4] = 0x0f; }
+      else if (M.aced && b?.ok && b.header === 'LM  8976AE') unit.voice.set(b.body, ACED_AT);
+      else if (M.at && b?.ok && b.header === AT_HDR) unit.voice.set(b.body.subarray(0, AT4), AT_AT);
       else if (b?.ok && b.format === 4 && b.data.length === 32 * VMEM4) unit.bank = Uint8Array.from(b.data);
       else M.simulateBulk?.(unit, b);
       return [];
@@ -482,7 +559,7 @@ export function dx4Translator(P) {
       model: COMMON_MODEL, kind: 'patch',
       voice: { mode: d[63] ? 'mono' : 'poly', portamento: { on: d[66] > 0, time: u(d[66], 99) }, bendUp: d[64], bendDown: d[64], octave: Math.max(-2, Math.min(2, Math.round((d[62] - 24) / 12))) },
       osc: carriers.map((c) => {
-        const ac = VCED4 + acedBase4(c);
+        const ac = ACED_AT + acedBase4(c);
         const ratio = P.aced && !d[ac] ? ratio4(op(c, 11), d[ac + 2]) / 100 : RATIOS[op(c, 11)] / 100;
         const semis = 12 * Math.log2(ratio);
         const m = mods(c).filter((x) => op(x, 10) > 0);
@@ -492,7 +569,7 @@ export function dx4Translator(P) {
       amp: { level: u(op(loud, 10), 99), env: env(loud), lfo1: u(d[57], 99) * (d[61] / 3) },
       lfo: [{ wave: LFO4[d[59]] || 'triangle', rate: u(d[54], 99), fade: u(d[55], 99) }],
       pitch: { lfo1: u(d[56], 99) * (d[60] / 7) },
-      extra: { family: 'yamaha-dx', model: P.model, ops: 4, algorithm: (d[52] & 7) + 1, vced4: toBase64(Uint8Array.from(d.subarray(0, VCED4))), ...(P.aced ? { aced4: toBase64(Uint8Array.from(d.subarray(VCED4, VCED4 + ACED4))) } : {}), match: toBase64(Uint8Array.from([...d.subarray(0, NAME4), ...d.subarray(NAME4 + 10, VCED4)])) },
+      extra: { family: 'yamaha-dx', model: P.model, ops: 4, algorithm: (d[52] & 7) + 1, vced4: toBase64(Uint8Array.from(d.subarray(0, VCED4))), ...(P.aced ? { aced4: toBase64(Uint8Array.from(d.subarray(ACED_AT, ACED_AT + ACED4))) } : {}), ...(P.at ? { at4: toBase64(Uint8Array.from(d.subarray(AT_AT, AT_AT + AT4))) } : {}), match: toBase64(Uint8Array.from([...d.subarray(0, NAME4), ...d.subarray(NAME4 + 10, VCED4)])) },
     };
   }
   function fromCommon(c, _base) {
@@ -500,9 +577,10 @@ export function dx4Translator(P) {
     const d = P.init();
     const x = c?.extra;
     if (x?.family === 'yamaha-dx' && x.ops === 4 && x.vced4) {
-      d.set(fromBase64(x.vced4).subarray(0, VCED4));
+      d.set(fromBase64(x.vced4).subarray(0, VCED4)); P.keep?.(d);
       report.mapped.push(`every voice parameter (${x.model} 4-operator voice)`);
-      if (P.aced && x.aced4) { d.set(fromBase64(x.aced4).subarray(0, ACED4), VCED4); report.mapped.push('the additional voice data'); } else if (x.aced4) report.dropped.push(`the ${x.model} additional data (FIX, FINE, waves, EG shift, reverb)`);
+      if (P.aced && x.aced4) { d.set(fromBase64(x.aced4).subarray(0, ACED4), ACED_AT); report.mapped.push('the additional voice data'); } else if (x.aced4) report.dropped.push(`the ${x.model} additional data (FIX, FINE, waves, EG shift, reverb)`);
+      if (P.at && x.at4) { d.set(fromBase64(x.at4).subarray(0, AT4), AT_AT); report.mapped.push('the after touch settings'); } else if (x.at4) report.dropped.push(`the ${x.model} after touch settings`);
       return { data: d, report: tidy(report) };
     }
     if (x?.family === 'yamaha-dx' && x.ops === 6 && x.vced) return from6(fromBase64(x.vced), d, report);

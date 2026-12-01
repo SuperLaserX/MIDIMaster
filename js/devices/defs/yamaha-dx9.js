@@ -6,7 +6,7 @@
 // (EG, R SCALE DEPTH, RATE SCALING, A MOD SENS., OUTPUT LEVEL, F COARSE, F FINE, OSC DETUNE) and
 // ALGORITHM, FEEDBACK, OSC KEY SYNC, the LFO (no LFO KEY SYNC), P MOD SENS. and MIDDLE C. Everything
 // else in the DX7 voice is kept but not used by the DX9. Built on the DX7 definition (yamaha-dx.js).
-// Not yet checked on a DX9 (docs/devices/yamaha-dx9.md).
+// Checked in an emulator of its OS (tools/yamaha/check_editor.mjs), not on a DX9 (docs/devices/yamaha-dx9.md).
 
 import { buildDX } from './yamaha-dx.js';
 import { DX7_FW, DX7_LABELS, DX7_HELP } from './yamaha-dx7.js';
@@ -18,6 +18,28 @@ export const DX9_PARAMS = new Set([
   134, 135, 136, 137, 138, 139, 140, 142, 143, 144,
 ]);
 
+// The function settings: parameter changes group 3 (F0 43 1n 0C pp vv F7), numbers 41h-4Dh into RAM
+// 15CAh-15D6h (receiver F59C, with SYS INFO AVAIL; the DX9 sends its own panel changes the same way, F088).
+// Labels and value texts are the FUNCTION CONTROL screens of the DX9 itself (read from its LCD in the
+// emulated OS: number buttons 1-5 and 11-18; ranges by stepping each to its ends).
+const OFFON = [[0, 'OFF'], [1, 'ON']];
+export const DX9_FUNCTIONS = [
+  { num: 0x41, label: 'MASTER TUNE ADJ', max: 127, help: 'Number button 1. Set with the data entry slider on the DX9, which shows no number: 64 is the middle.' },
+  { num: 0x42, label: 'POLY/MONO', max: 1, options: [[0, 'POLY MODE'], [1, 'MONO MODE']], help: 'Number button 2.' },
+  { num: 0x43, label: 'P BEND RANGE', max: 12, help: 'Number button 3: pitch bend range in semitones.' },
+  { num: 0x44, label: 'PORTA mode', max: 1, options: [[0, 'FULL TIME PORTA'], [1, 'FINGERED PORTA']], help: 'Number button 4. FINGERED PORTA only in MONO MODE (in POLY MODE the DX9 shows FULL TIME PORTA).' },
+  { num: 0x45, label: 'PORTA TIME', max: 99, help: 'Number button 5.' },
+  { num: 0x46, label: 'WHEEL RANGE', max: 99, group: 'Modulation wheel', help: 'Number button 11.' },
+  { num: 0x47, label: 'WHEEL PITCH', max: 1, options: OFFON, group: 'Modulation wheel', help: 'Number button 12.' },
+  { num: 0x48, label: 'WHEEL AMP', max: 1, options: OFFON, group: 'Modulation wheel', help: 'Number button 13.' },
+  { num: 0x49, label: 'WHEEL EG B.', max: 1, options: OFFON, group: 'Modulation wheel', help: 'Number button 14: EG bias.' },
+  { num: 0x4a, label: 'BREATH RANGE', max: 99, group: 'Breath controller', help: 'Number button 15.' },
+  { num: 0x4b, label: 'BREATH PITCH', max: 1, options: OFFON, group: 'Breath controller', help: 'Number button 16.' },
+  { num: 0x4c, label: 'BREATH AMP', max: 1, options: OFFON, group: 'Breath controller', help: 'Number button 17.' },
+  { num: 0x4d, label: 'BREATH EG B.', max: 1, options: OFFON, group: 'Breath controller', help: 'Number button 18: EG bias.' },
+];
+const FN_INIT = new Uint8Array(16); FN_INIT[0x41 - 64] = 64;
+
 const def = buildDX({
   id: 'yamaha-dx9',
   name: 'DX9',
@@ -25,13 +47,46 @@ const def = buildDX({
   labels: DX7_LABELS,
   help: DX7_HELP,
   requests: false,
-  functionParams: null,
+  functionParams: DX9_FUNCTIONS,
+  functionGroup: 3,
+  functionInit: FN_INIT,
   deviceIds: ['yamaha-dx7', 'yamaha-tx7'],
   prefer: () => 0.7,
   bankNote: 'The DX9 uses voices 1-20 of the 32.',
-  coverage: 'Edits the DX9\'s voices and its 32-voice bank. The voices are in the DX7 voice format it uses over MIDI (single voices and the 32-voice bank, on MIDI channel 1), with the settings the DX9 has marked (DX7 operators 6-3, algorithm, feedback, LFO, sensitivities, transpose); the other DX7 settings are kept. Names and displays are the DX7\'s (the DX9 uses the same words); its ALGORITHM 1-8 are shown as the DX7 algorithms they are. The DX9 takes voices, banks and single changes on its MIDI CH with SYS INFO AVAIL on; it cannot be asked for its data. Not yet checked on a DX9.',
-  notes: { voice: 'The DX9 keeps its four operators in the DX7 voice\'s OP6-OP3 and leaves the rest unused; parameters it does not use are marked in their help. It sends and receives voices on MIDI channel 1.' },
+  coverage: 'Edits the DX9\'s voices and its 32-voice bank. The voices are in the DX7 voice format it uses over MIDI (single voices and the 32-voice bank, on MIDI channel 1), with the settings the DX9 has marked (DX7 operators 6-3, algorithm, feedback, LFO, sensitivities, transpose); the other DX7 settings are kept. Names and displays are the DX7\'s (the DX9 uses the same words); its ALGORITHM 1-8 are shown as the DX7 algorithms they are. The function settings (master tune, poly/mono, pitch bend, portamento, wheel and breath) are on the Function page. The DX9 takes voices, banks and single changes on its MIDI CH with SYS INFO AVAIL on; it cannot be asked for its data. Checked against the DX9\'s own software running in an emulator, not yet on a real DX9.',
+  notes: {
+    voice: 'The DX9 keeps its four operators in the DX7 voice\'s OP6-OP3 and leaves the rest unused; parameters it does not use are marked in their help. It sends and receives voices on MIDI channel 1.',
+    function: 'The DX9 cannot report its function settings, so these are the editor\'s own values, sent one by one as you change them. Changes made on the DX9\'s panel show up here while SYS INFO AVAIL is on.',
+  },
 });
+
+// Program changes select a voice only in MEMORY SELECT mode (C4E2: as number buttons 1-20, 20 and up = 20),
+// so Play first presses MEMORY SELECT over MIDI (group 3 number 7, value 7Fh: the panel buttons 0-1Bh, F5C7).
+{
+  const v = def.objects[0];
+  v.slots.recall = (_b, i, ctx) => { const c = (ctx?.channel ?? 0) & 15; return [[0xf0, 0x43, 0x10 | c, 0x0c, 0x07, 0x7f, 0xf7], [0xc0 | c, Math.min(i, 19)]]; };
+  // The DX9 sends no F7 at all: its voice and 32-voice dumps end with the checksum (F231 / F299), its
+  // parameter changes with the value (F040); if such a message arrives, the editor completes it.
+  for (const o of def.objects) {
+    const recv = o.receive;
+    o.receive = (raw, d, ctx) => recv(unterminated(raw) ? Uint8Array.from([...raw, 0xf7]) : raw, d, ctx);
+  }
+  // MIDDLE C: the DX9's range is C2-C4 (its receiver F727 takes value - 12, meant to clamp it to 0-24).
+  // Its clamp (F72C-F730) loads the wrong register: a whole voice with MIDDLE C C4 or higher arrives with
+  // LFO WAVE TRIANGLE and P MOD SENS. 3. After such a voice the editor sends those two again.
+  const mc = v.params.find((p) => p.offset === 144);
+  Object.assign(mc, {
+    min: 12, max: 36, options: mc.options.filter(([x]) => x >= 12 && x <= 36),
+    help: `${mc.help || ''} The DX9's range is C2-C4. A voice with MIDDLE C at C4 loses its LFO WAVE and P MOD SENS. when the DX9 receives it whole (a DX9 fault): the editor sends those two again after it; in a 32-voice bank the DX9 changes them.`.trim(),
+  });
+  const build = v.sendAll.build;
+  v.sendAll = { ...v.sendAll, build: (d, ctx) => [...build(d, ctx), ...(d[144] >= 36 ? [142, 143].map((n) => [0xf0, 0x43, 0x10 | ((ctx?.channel ?? 0) & 15), 0x01, n - 128, d[n], 0xf7]) : [])] };
+}
+function unterminated(raw) {
+  if (!raw || raw[0] !== 0xf0 || raw[1] !== 0x43 || raw.at(-1) === 0xf7) return false;
+  if ((raw[2] & 0xf0) === 0x10) return raw.length === 6;
+  return (raw[3] === 0 && raw.length === 6 + 155 + 1) || (raw[3] === 9 && raw.length === 6 + 4096 + 1);
+}
 
 for (const p of def.objects[0].params) {
   if (p.vced !== undefined && p.vced < 145 && !DX9_PARAMS.has(p.vced)) p.help = `Not used by the DX9 (kept as it is). ${p.help || ''}`.trim();

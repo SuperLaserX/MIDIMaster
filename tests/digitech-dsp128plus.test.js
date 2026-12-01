@@ -120,18 +120,31 @@ test('DSP-128 Plus: program editor pages, configuration switch and live sends', 
   writeParam(d, D.paramOf('config'), 9);
   assert.deepEqual(d, D.start(9));
   assert.equal(textOf(prog, 'c9p7', d), D.TABLES[D.findPage(9, 'd').ts[d[6]]][d[7]]);
-  // each change: programs 1..n through a cut 41h message, then a program change; program 1 needs no read
+  // each change: programs 1..n through a cut 41h message, then a program change, in one message (so that a queued edit
+  // is replaced by the next); program 1 needs no read
   const u = D._test.unit;
   u.target = 0;
   u.dump = null;
   let out = prog.sendParam(D.paramOf('c9p1'), 3, d, { channel: 2 });
-  assert.deepEqual(out, [D.writeMessage(d, 0, 2, null), [0xc2, 0]]);
+  assert.deepEqual(out.map((m) => Array.from(m)), [[...D.writeMessage(d, 0, 2, null), 0xc2, 0]]);
+  assert.equal(D.parse(out[0]).load, 0);
+  assert.match(dsp.describe(out[0]), /programs 1-1 \(memory message cut there\), then program change 1/);
   u.target = 4;
   assert.deepEqual(prog.sendParam(D.paramOf('c9p1'), 3, d, { channel: 2 }), [], 'programs 1-4 unknown: nothing sent');
   u.dump = Uint8Array.from(D.FIRST);
   out = prog.sendParam(D.paramOf('c9p1'), 3, d, { channel: 2 });
-  assert.equal(out[0].length, 8 + 2 * 12 * 5);
-  assert.deepEqual(out[1], [0xc2, 4]);
+  assert.equal(out[0].length, 8 + 2 * 12 * 5 + 2);
+  assert.deepEqual(Array.from(out[0].slice(-2)), [0xc2, 4]);
+  // the pause the unit needs: the message's time and a quarter more for its main loop, plus 0.1 s (measured in the
+  // emulator: a whole memory message is taken in 0.17 s after its last byte)
+  assert.ok(Math.abs(dsp.gapAfter(out[0]) - (out[0].length * 0.32 * 1.25 + 100)) < 1);
+  assert.equal(dsp.gapAfter(Uint8Array.from([0xc2, 4])), 0);
+  const sim = dsp.simulate();
+  sim.state.dump[D.AT.channel] = 2;
+  sim.handle(out[0]);
+  assert.deepEqual([D.programFromDump(sim.state.dump, 4), sim.current], [d, 4]);
+  assert.deepEqual(dsp.requests.map((r) => r.bytes({ channel: 2 })), [D.requestAll(2)]);
+  assert.equal(dsp.fullDump.length, 1);
   assert.deepEqual(D.programFromDump(u.dump, 4), d, 'the editor\'s copy of the memory follows');
   u.target = 0;
   u.dump = null;

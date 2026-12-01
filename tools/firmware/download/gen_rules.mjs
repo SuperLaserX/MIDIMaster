@@ -36,12 +36,17 @@ for (const [dir, f] of [...folders].sort((a, b) => a[0].localeCompare(b[0]))) {
     // also.json may name another maker's device as "Maker:Model" (retrofit-kit firmware folders serve the host device)
     const cut = model.indexOf(':'); // only when the part before ':' is a maker in the JSON (models such as "Model:Cycles" keep their colon)
     const [mk, md] = cut > 0 && db.makers[model.slice(0, cut)] ? [model.slice(0, cut), model.slice(cut + 1)] : [f.maker, model];
-    const dev = db.devices.find((d) => d.maker === mk && norm(d.model) === norm(md));
+    // removedControllers / removedInterfaces: devices taken off the list (controllers, MIDI interfaces); their folders
+    // still need a rule (the checklist leaves them out through its CONTROLLERS and INTERFACES tables)
+    const dev = [...db.devices, ...(db.removedControllers || []), ...(db.removedInterfaces || [])].find((d) => d.maker === mk && norm(d.model) === norm(md));
     if (!dev) { problems.push(`${dir}: no JSON device "${mk} ${md}"`); continue; }
-    const cat = registry.DEVICES.find((d) => norm(d.title) === norm(dev.maker + ' ' + dev.model));
+    // the catalog's entry: same title, or the same id with the title's first name equal ("Korg MS2000/MS2000R" for the
+    // JSON's MS2000; not "Korg Triton (EXB-PCM)", a sound card under the id korg-triton)
+    const key = norm(dev.maker + ' ' + dev.model);
+    const cat = registry.DEVICES.find((d) => norm(d.title) === key) || registry.DEVICES.find((d) => d.id === dev.id && norm(d.title.split('/')[0]) === key);
     if (cat) { ids.push(cat.id); continue; }
     const id = registry.DEVICES.some((d) => d.id === dev.id) ? dev.id + '-os' : dev.id; // catalog id taken by another entry
-    newDevices.set(id, { maker: dev.maker, model: dev.model, type: CAT[dev.category.split(' ')[0]] || 'oth', midi: dev.midi.retrofit ? 'N' : 'Y',
+    newDevices.set(id, { maker: dev.maker, model: dev.model, type: CAT[dev.category.split(/[ ,]/)[0]] || 'oth', midi: dev.midi.retrofit ? 'N' : 'Y',
       upgrades: (dev.midiUpgrades || []).map((u) => ({ maker: u.maker, product: u.product, url: u.url })) });
     ids.push(id);
   }

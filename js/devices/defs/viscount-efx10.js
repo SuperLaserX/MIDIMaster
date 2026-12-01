@@ -15,10 +15,12 @@
 //   45 F7: end of a dump (the receiving display goes to DATA RECEIVED and the program is recalled again)
 //   03 xx pp <section index parameter value> F7: MIDI EDIT EXC., one parameter of the program shown (pp = its
 //      number - 1; parser 1FEE, per algorithm table 2039)
-// The unit takes them with MIDI EDIT EXC. ON, or while MIDI BULK LOAD shows WAITING (1CB1). Nothing can be
+// The unit takes them with MIDI EDIT EXC. ON (1CB1); MIDI BULK LOAD lets only the first message in (WAITING turns to
+// DATA RECEIVING, which the gate does not accept: found in the emulated v1.02). Nothing can be
 // requested: MIDI BULK DUMP sends FROM..TO (SYSTEM = map and settings, No.028-No.128) and 45 (14B3).
 // Identity request F0 7E 0F 06 01 F7 (device 0F only) is answered with IDENTITY (0B7A).
 
+import { blockChain } from './fx-blocks.js';
 import { FIRMWARE, ALGOS, ROM_PRESETS, USER_PRESETS, SETTINGS, SIGNATURE, IDENTITY, MENUS } from './viscount-efx10-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
@@ -101,14 +103,31 @@ export function withChecksum(d) {
   x[CS_AT] = checksum(x);
   return x;
 }
-/** ROM preset a (001-027) as the edit buffer holds it after a recall (0DDD): LCD line 1, then the 48 data bytes. */
+/**
+ * What the unit writes into a preset itself whenever it sets an algorithm up (a recall, any edit of its pages), found
+ * by running the firmware (docs "What the unit computes itself"): EARLY REF. (algorithm 5) keeps E.R. DELAY (bytes
+ * 21-22) + ACC. DELAY (23-24) + 40 x ROOM SIZE (18) in bytes 28-29, big-endian (FFFFh in the ROM preset). No page
+ * shows it. Byte 62 is set again to match.
+ */
+export const EARLY_REF = 5;
+export function unitDerived(d) {
+  if (algOf(d) === EARLY_REF) {
+    const v = ((d[21] << 8) | d[22]) + ((d[23] << 8) | d[24]) + 40 * d[18];
+    d[28] = (v >> 8) & 0xff;
+    d[29] = v & 0xff;
+    d[CS_AT] = checksum(d);
+  }
+  return d;
+}
+/** ROM preset a (001-027) as the edit buffer holds it after a recall (0DDD): LCD line 1, then the 48 data bytes,
+ *  with what the recall computes (unitDerived). */
 export function romPreset(a) {
   const r = ROM_PRESETS[a];
   const d = new Uint8Array(SIZE);
   for (let i = 0; i < 16; i++) d[i] = r.line1.charCodeAt(i);
   d.set(hex(r.data), 16);
   d[CS_AT] = checksum(d);
-  return d;
+  return unitDerived(d);
 }
 /** User preset 028 + n as the first power-up (032B) fills it from ROM (10000 + 40h n). */
 export const factoryUser = (n) => withChecksum(hex(USER_PRESETS[n]));
@@ -222,6 +241,8 @@ function pageParam(a, pg) {
     efx: { a, n: pg.n },
     help: `${pg.block} / ${pg.label}: edit page ${pg.n}${pg.when ? `; the unit hides this page with some values of the others (it shows it, for one, while ${describeWhen(a, pg.when)})` : ''}${pg.msg?.[3] === 4 ? '; MIDI EDIT EXC. reaches only some of these values (the nearest is sent)' : ''}${!pg.msg && !pg.kind ? '; not sent as you change it (the unit would store it in the wrong place): use Write and recall instead' : ''}`,
     dynamic: (d) => ({ hidden: algOf(d) !== a }),
+    // the unit sets EARLY REF. up again after any change and writes its bytes 28-29 (unitDerived)
+    ...(a === EARLY_REF ? { after: (d) => { unitDerived(d); return null; } } : {}),
   };
   if (pg.kind === 'ctrl') {
     return { ...base, options: info.raws.map((r, i) => [r, info.texts[i]]), help: `${base.help}. The parameter ${pg.block} moves (one of the algorithm's pages)` };
@@ -236,15 +257,16 @@ function describeWhen(a, [n, v]) {
 export const presetParams = [
   { key: 'alg', group: 'Preset', label: 'Algorithm', offset: ALG_AT, options: ALG_NAMES.map((t, i) => [i, `${pad3(i + 1)} ${t}`]), relayout: true,
     help: 'On the unit you change algorithm by recalling its ROM preset (001-027, one per algorithm) and storing it; choosing one here sets the other values from that preset the same way.',
-    after: (d) => { const a = algOf(d); d.set(hex(ROM_PRESETS[a].data), ALG_AT); d[CS_AT] = checksum(d); return `Parameters set from ROM preset ${pad3(a + 1)} (${ROM_PRESETS[a].line1.slice(4).trim()}), as recalling it on the unit does.`; } },
+    after: (d) => { const a = algOf(d); d.set(hex(ROM_PRESETS[a].data), ALG_AT); d[CS_AT] = checksum(d); unitDerived(d); return `Parameters set from ROM preset ${pad3(a + 1)} (${ROM_PRESETS[a].line1.slice(4).trim()}), as recalling it on the unit does.`; } },
   ...ALGOS.flatMap((x, a) => x.pages.map((pg) => pageParam(a, pg))),
   ...Array.from({ length: TITLE_LEN }, (_, i) => ({ key: `title${i}`, group: 'Preset', label: `Title ${i + 1}`, offset: TITLE_AT + i, min: 0x20, max: 0x7f, kind: 'char', hidden: true })),
 ];
 const PARAMS_BY_KEY = new Map(presetParams.map((p) => [p.key, p]));
 export const paramOf = (a, n) => PARAMS_BY_KEY.get(`a${a}p${n}`);
 
-/** A preset into user preset `index` (27-127), the end message, and the program change that recalls it. */
-export const writeAndRecall = (d, index, ch = 0) => [blockMessage(index, withChecksum(d), ch), endMessage(ch), [0xc0 | (ch & 15), index]];
+/** A preset into user preset `index` (27-127), the end message, and the program changes that recall it: the unit ignores
+ *  a program change to the program it already shows (07D1), so the one before goes first. */
+export const writeAndRecall = (d, index, ch = 0) => [blockMessage(index, withChecksum(d), ch), endMessage(ch), [0xc0 | (ch & 15), index - 1], [0xc0 | (ch & 15), index]];
 
 function sendParam(p, v, d, ctx) {
   if (!p.efx) return null;
@@ -263,7 +285,7 @@ export const systemParams = [
     help: 'Program changes, controllers and SysEx on this channel' },
   { key: 'omni', group: 'MIDI', label: 'MIDI OMNI MODE', offset: SET_AT + S.channel, bits: 1, shift: 7, options: [[0, 'OMNI : OFF'], [1, 'OMNI : ON']],
     help: 'ON takes program changes, controllers and SysEx on any channel (the channel page is skipped)' },
-  flag('editExc', 'MIDI EDIT EXC.', 1, ['SELECT : OFF', 'SELECT : ON'], 'ON takes SysEx at any time (presets, settings and the MIDI EDIT EXC. parameter changes); OFF only while MIDI BULK LOAD waits'),
+  flag('editExc', 'MIDI EDIT EXC.', 1, ['SELECT : OFF', 'SELECT : ON'], 'ON takes SysEx at any time (presets, settings, parameter changes, the identity request). OFF: one message only, on MIDI BULK LOAD; sending OFF from here cuts the editor off until it is set ON on the unit again'),
   flag('thru', 'MIDI OUT / THRU', 6, ['SELECT : OUT', 'SELECT : THRU'], 'The MIDI OUT socket sends the unit\'s messages or passes MIDI IN through'),
   flag('effOff', 'EFFECT OFF MODE', 0, ['SELECT : DIRECT', 'SELECT : MUTE'], 'What the outputs carry while the effect is switched off', 'PEDALS'),
   { key: 'pedPrg', group: 'PEDALS', label: 'PED.PRG. INC/DEC', offset: SET_AT + S.flags, bits: 2, shift: 2, options: [[0, 'SHIFT XXX TO XXX'], [1, 'PROGRAM MAP'], [2, 'SEL: XXX XXX XXX']], relayout: true,
@@ -379,15 +401,17 @@ function simulate() {
     },
     handle(d) {
       if ((d[0] & 0xf0) === 0xc0) {
-        if (omni() || (d[0] & 15) === channel()) recall(st.system[MAP_AT + d[1]] & 0x7f);
+        // a program change to the program shown recalls nothing (07D1)
+        if ((omni() || (d[0] & 15) === channel()) && (st.system[MAP_AT + d[1]] & 0x7f) !== st.current) recall(st.system[MAP_AT + d[1]] & 0x7f);
         return [];
       }
       if (d[0] !== 0xf0) return null;
+      // the gate (1CB1): SysEx with MIDI EDIT EXC. ON, or the first message on BULK LOAD (WAITING turns to RECEIVING)
+      const waiting = st.mode === 'bulkload';
+      if (!editExc() && !waiting) return [];
       if (d[1] === 0x7e && d[2] === 0x0f && d[3] === 0x06 && d[4] === 0x01) return [Uint8Array.from(IDENTITY)];
       if (!isEfx10(d)) return [];
       if (!omni() && (d[2] & 15) !== channel()) return [];
-      const waiting = st.mode === 'bulkload' || st.mode === 'receiving';
-      if (!editExc() && !waiting) return [];
       if (waiting) st.mode = 'receiving';
       if (op(d) === OP.end) {
         if (st.mode === 'receiving') { st.mode = 'play'; st.display = 'DATA RECEIVED'; recall(st.current); }
@@ -592,34 +616,23 @@ function fromCommon(c, base) {
 }
 
 // ------------------------------------------------------------------ algorithm gallery
-const SVG = 'http://www.w3.org/2000/svg';
 const OUTPUT_BLOCKS = new Set(['DIRECT', 'EFFECT', 'MASTER', 'ASSIGN', 'MIDI CTRL 1', 'MIDI CTRL 2', 'EFF. ON/OFF']);
 /** The blocks algorithm a's edit pages go through, in page order. */
 export const blocksOf = (a) => [...new Set(ALGOS[a].pages.filter((p) => !p.kind && !OUTPUT_BLOCKS.has(p.block) && !/^(PRE-DIST|POST-DIST|LINE DRIVER)$/.test(p.block)).map((p) => p.block.replace(/\s+\d+$/, '')))];
-function drawBlocks({ value }) {
-  const blocks = blocksOf(value);
-  const w = 64;
-  const gap = 10;
-  const W = Math.max(1, blocks.length) * (w + gap) + gap;
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} 40`);
-  svg.setAttribute('width', String(Math.min(260, W)));
-  const el = (tag, attrs, text) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text) e.textContent = text; svg.append(e); return e; };
-  blocks.forEach((b, i) => {
-    const x = gap + i * (w + gap);
-    el('rect', { x, y: 8, width: w, height: 24, rx: 3, fill: 'none', stroke: 'currentColor' });
-    el('text', { x: x + w / 2, y: 24, 'text-anchor': 'middle', 'font-size': b.length > 10 ? 7 : 8, fill: 'currentColor' }, b);
-    if (i) el('line', { x1: x - gap, y1: 20, x2: x, y2: 20, stroke: 'currentColor' });
-  });
-  return svg;
-}
+/** The gallery picture: the chain of blocks, wrapped two to a row so the text keeps one size in every tile
+ *  (KEYBOARD MULTI 1 has 5 blocks, GUITAR MULTI 7): fx-blocks.js blockChain, the rule for every effects gallery. */
+const drawBlocks = ({ value }) => blockChain(blocksOf(value));
 
 // ------------------------------------------------------------------ definition
 const ROM_NAMES = ROM_PRESETS.map((r) => r.line1.slice(4).trim());
 export default {
-  coverage: 'Edits the EFX-10\'s presets (all 27 algorithms: every edit page with its label and value texts, including pages the unit shows only for some values of the others; the MIDI CTRL assignments; the title), shows the 27 ROM presets and the 101 user presets of the first power-up, and edits the settings and the program map. Changes are sent as you make them, for the program the unit shows. The unit cannot be asked for its data: start each dump on the unit (MIDI BULK DUMP) and the editor picks it up; the unit takes what the editor sends with MIDI EDIT EXC. ON or on MIDI BULK LOAD. Not checked on hardware.',
+  coverage: 'Edits the EFX-10\'s presets (all 27 algorithms: every edit page with its label and value texts, including pages the unit shows only for some values of the others; the MIDI CTRL assignments; the title), shows the 27 ROM presets and the 101 user presets of the first power-up, and edits the settings and the program map. Changes are sent as you make them, for the program the unit shows. The unit cannot be asked for its data: start each dump on the unit (MIDI BULK DUMP) and the editor picks it up; the unit takes what the editor sends with MIDI EDIT EXC. ON. Checked against the EFX-10\'s own software running in an emulator, not on hardware.',
   sysex: { manufacturer: [0x31], model: 0x02 },
   minGap: 100,
+  // a program change recalls a preset; its DSP set-up runs up to about 0.5 s and uses the byte the block receiver
+  // keeps its checksum in (IRAM 54h): a block arriving then fails (** DATA ERROR **, 1DC6). Found in the emulated
+  // firmware (worst case 500 ms over all 27 algorithms); 1 s keeps the next block safe.
+  gapAfter: (bytes) => ((bytes[0] & 0xf0) === 0xc0 ? 1000 : 0),
   describe,
   recognise: (raw) => isEfx10(raw) || isIdentityReply(raw),
   isOwn: isEfx10,
@@ -676,7 +689,7 @@ export default {
         count: (bank) => (bank ? ROM_COUNT : USER_COUNT),
         slotLabel: (bank, i) => pad3(bank ? 1 + i : USER_FIRST + 1 + i),
         note: (bank) => (bank ? 'ROM presets, one per algorithm: Edit loads one as a recall does. '
-          : 'Edit waits for MIDI BULK DUMP of that preset; Read names waits for SYSTEM To No.128. Store sends the preset into that number (MIDI EDIT EXC. ON, or MIDI BULK LOAD waiting). ')
+          : 'Edit waits for MIDI BULK DUMP of that preset; Read names waits for SYSTEM To No.128. Store sends the preset into that number (MIDI EDIT EXC. ON). ')
           + 'Play sends a program change (program = preset - 1: the program map as the first power-up sets it).',
         names: (bank) => (bank === 1 ? ROM_NAMES : null),
         writable: (bank) => bank === 0,
@@ -706,10 +719,10 @@ export default {
       params: systemParams,
       cols: 3,
       layout: [{ group: 'MIDI' }, { group: 'PEDALS' }, { group: 'MIDI CTRL' }, { group: 'MIDI BULK DUMP' }, { group: 'Unit' }, { group: 'MIDI PROGRAM MAP', wide: true }],
-      note: 'The MIDI menu settings and the program map, as MIDI BULK DUMP sends them with FROM SYSTEM. The unit takes them with MIDI EDIT EXC. ON or on MIDI BULK LOAD.',
+      note: 'The MIDI menu settings and the program map, as MIDI BULK DUMP sends them with FROM SYSTEM. The unit takes them with MIDI EDIT EXC. ON.',
       actions: [
         { label: 'Send to the EFX-10', title: 'Send the program map and settings', run: async (api) => {
-          const ok = await api.confirm('Send settings', 'Put the EFX-10 on MIDI BULK LOAD (WAITING) first, or set MIDI EDIT EXC. ON. This replaces its program map and MIDI menu settings.', 'Send');
+          const ok = await api.confirm('Send settings', 'Set MIDI EDIT EXC. ON on the EFX-10 first (MIDI BULK LOAD takes only the first of these messages). This replaces its program map and MIDI menu settings.', 'Send');
           if (ok) api.send([...systemBlocks(api.data, api.ctx?.channel ?? 0), endMessage(api.ctx?.channel ?? 0)]);
         } },
         { label: 'First power-up contents', title: 'The program map 1:1 and the settings the unit starts with; not sent until you press Send to the EFX-10', run: (api) => api.setData(initialSystem()) },
@@ -720,10 +733,11 @@ export default {
   ],
   midiNotes: [
     'Dumps are started on the unit: MIDI menu, MIDI BULK DUMP, FROM SYSTEM or a preset To SYSTEM or a preset (SYSTEM = program map and settings). The blocks come about 0.45 s apart and end with F0 31 1n 02 45 F7.',
-    'The unit takes SysEx with MIDI EDIT EXC. ON, or while MIDI BULK LOAD shows WAITING. A preset block stores into its number (028-128); while the unit is in EDIT it goes to the edit buffer instead.',
+    'The unit takes SysEx with MIDI EDIT EXC. ON. MIDI BULK LOAD (WAITING) takes only the first message (it then shows DATA RECEIVING and refuses the rest). A preset block stores into its number (028-128); while the unit is in EDIT it goes to the edit buffer instead.',
     'MIDI EDIT EXC. messages (03) change one parameter of the program shown: the message names that program, and the parameter numbers belong to its algorithm.',
     'Program change: the program map turns program 1-128 into a preset (1:1 after the first power-up). MIDI CTRL 1 / 2 of each preset choose the controller (or pitch bend) and the parameter it moves; RANGE MIN / MAX in the MIDI menu limit the controller values.',
-    'Identity request F0 7E 0F 06 01 F7 (device number 0F only) answers F0 7E 0F 06 02 31 00 1C 12 00 00 00 00 00 F7.',
+    'Identity request F0 7E 0F 06 01 F7 (device number 0F only, with MIDI EDIT EXC. ON) answers F0 7E 0F 06 02 31 00 1C 12 00 00 00 00 00 F7; the unit also sends it once at power-up.',
+    'After a program change the unit needs about half a second before it takes a preset block (the editor waits 1 s); a program change to the program shown recalls nothing.',
   ],
 };
 

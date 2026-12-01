@@ -116,3 +116,26 @@ test('Quadraverb GT programs through the shared model; Quadraverb programs conve
   assert.equal(qv.recognise(G.msg.edit(d)), false);
   assert.equal(gt.recognise(Q.msg.edit(q)), false);
 });
+
+test('Quadraverb GT: what the v1.03 unit rewrites (checked in its emulator): delay limits, tap total, EQ PRESET back to USER', () => {
+  assert.deepEqual([G.DELAY_LIMITS[0], G.DELAY_LIMITS[3]], [[775, 375, 375], [1470, 705, 705]]);
+  const d = G.presetData(0);
+  d[0x44] = 0; d[0x27] = 1; d[0x2a] = 0x01; d[0x2b] = 0x90; d[0x2d] = 0x01; d[0x2e] = 0x90;
+  G.unitLoad(d);
+  assert.deepEqual([(d[0x2a] << 8) | d[0x2b], (d[0x2d] << 8) | d[0x2e]], [375, 375]);
+  // an EQ page edit sets EQ PRESET back to USER (the unit, found in the emulator)
+  const e = G.presetData(0);
+  G.fitProgram(e);
+  const pre = param('EQ PRESET', e);
+  writeParam(e, pre, 3);
+  const low = param('LOW EQ FREQUENCY', e);
+  writeParam(e, low, 555);
+  low.after(e, 555, {});
+  assert.equal(readParam(e, pre), 0);
+  // the multi-tap delay holds 1470 ms in all
+  const m = G.presetData(0); m[0x44] = 3; m[0x27] = 0; G.unitLoad(m);
+  writeParam(m, eff.params.find((p) => p.key === 'b27'), 3);
+  const tap1 = eff.params.find((p) => p.key === 'tap1_0');
+  writeParam(m, tap1, 1500); tap1.after(m, 1500, {});
+  assert.equal(readParam(m, tap1), 1470 - 7 * 125);
+});

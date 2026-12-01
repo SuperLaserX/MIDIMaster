@@ -1,13 +1,14 @@
 # Yamaha TX816 (TF1 modules)
 
-Definition: `js/devices/defs/yamaha-tx816.js`. **Not yet checked on a TX816.**
+Definition: `js/devices/defs/yamaha-tx816.js`. **Not yet checked on a TX816**: checked against the TF1's
+own software run in an emulator (2026-11-30; section "Emulator check").
 
 The TX816 is a rack of eight TF1 modules; each is a DX7 tone generator with its own MIDI IN / OUT /
 THRU, its receive channel (panel MIDI CH, or omni) and 32 voices. The editor reaches a module by
 its channel: the Voice and Function data pages work on the channel in the top bar, the Modules page
 and its MIDI channels page send each module's settings on that module's channel.
 
-Source (read only, never run): TF1 firmware `z:/firmwares/Yamaha_TF1_iN0104-2.zip` (HD6303, 16 KB
+Source: TF1 firmware `z:/firmwares/Yamaha_TF1_iN0104-2.zip` (HD6303, 16 KB
 at C000h); listing `re/dx/tf1.lst` (`python -I tools/yamaha/hd6303_dis.py ROM C000 OUT --auto`),
 strings `re/dx/tf1_strings.txt`. (The other archive, `Yamaha TF1 TX816 (MBM27128-25) CA00H.rar`, is
 not unpacked.) The TF1 has only a two-digit LED display (F9B7 drives it), so the voice labels are the
@@ -21,7 +22,7 @@ DX7's (`yamaha-dx7.md`) and the function data's the DX5's (`yamaha-dx5.md`).
 | Function data | format 1 (94 bytes) at 538F; request answered | D0DE, sender D280 |
 | Function memories | format 2 (4096 bytes; 32 x 16 packed at 5080) | D0F7, sender D347 |
 | 32 voices | format 9 (4096 bytes) at 4000; refused while memory protect is on | D0FF, sender D2F0 |
-| Status | request `F0 43 2n 7D F7` answers `F0 43 00 7D 00 10 "LM  8950  " 01 01 ff cc xx 00 cs F7`: ff = 0Ah + 10h omni + 20h memory protect, cc = channel | D49F |
+| Status | request `F0 43 2n 7D F7` answers `F0 43 00 7D 00 10 "LM  8950  " 01 01 ff cc bb 00 cs F7`: ff = 0Ah + 10h omni (5401h) + 20h memory protect (53FFh) + 40h while the panel shows its voice select page (11h), cc = channel (5400h), bb = the battery (5407h, tenths of a volt) | D49F |
 | Group 1 | 1 = MIDI channel (1-16, the module moves to it), 2-16 and 26 the function data bytes (maxima EB69), 64 = master tune (53FB, 64 = 0; the DX7 function number) | EA8E |
 | Group 4 (+128) | 5 / 6 key limit low / high, 7 memory protect (0 off, 7Fh on), 8 = 7Fh initialise ("TF1 INITIALIZED") | ED7C |
 | Program change | voice 1-32, which also recalls the voice's function memory | CD9A |
@@ -34,14 +35,21 @@ channel A's bytes 2-16 and 26 (group 1 numbers; maxima EB69), takes channel B in
 `"NN VOICENAME  Lo:C -2 Hi:G 8 "` (D826: voice number, the voice's name, the limits as note and
 octave texts D8BD / D8D5) and reads the limits back from those characters (D980; no text: 0 and 127).
 The rest it sends as constants and never reads (D7F0: byte 1 = 0, 8 = 1, 17-25 = 0 ... 99 99,
-27-29 = 0 1 24, 60-63 = 0 0 0 39; channel B = channel A): those show read-only. The key limit fields
+27-29 = 0 1 24, 60-63 = 0 0 0 39; channel B = channel A): those show read-only. Byte 8 (Por P&K) it
+takes as group 1 number 8 but never uses (the controller code EF8C stops before it) and sets to 1
+before sending: read only too. The key limit fields
 edit the name text and send group 4 numbers 5-6.
 
 ## Modules page
 
 One section per module: MIDI channel (a change is sent on the module's old channel as group 1
 number 1), voice (program change), key limits (group 4, 5-6), master tune (group 1, 64),
-attenuation (group 1, 26) and memory protect (group 4, 7; the user keeps it off). **Find modules**
+attenuation (group 1, 26), memory protect (group 4, 7; the user keeps it off; on after every
+power-on, C3FE), and from the status answer, read only: omni (set on the module's panel only: the
+key on its MIDI page sets 5401h, C607; no message changes it) and the battery (status byte 14, 5407h:
+CCEE steps the DAC on port 6 until the comparator on port 5 bit 0 drops, volts x 10 = steps x 5Ch /
+256; measured at power-on and on the panel's battery page; below 22 = 2.2 V the module shows a
+warning, C3F3). **Find modules**
 asks channels 1-16 for the 7Dh status and fills the modules' channels in the order they answer (only
 modules whose MIDI OUT reaches the computer can answer). The MIDI channels page shows the eight
 modules with voice, channel, key limits, attenuation and master tune.
@@ -66,7 +74,32 @@ The Function data page's slot list (Function memories 1-32, one copy per module)
 voice bits set to the slot) and sending all 64 records (taken by D151 into 5080h + 16 x memory). Play
 sends program change n, which recalls voice n with its function memory (CD9A).
 
-Open: the module's omni switch (panel only) and its status byte 14 (5407h) are not named.
+## Emulator check
+
+`node tools/yamaha/check_editor.mjs tf1` (test: `tests/yamaha-dx-emu.test.js`, skipped without the
+firmware) runs the TF1 OS (`re/dx/fw/tf1/`) in `tools/yamaha/dx_emu.mjs`: an HD6303X-type CPU (RAM
+40h-FFh on chip, as the TX7), RAM 4000h-5FFFh, the two-digit LED at 77FFh / 7800h, port 5 with the
+three panel keys (bits 5-7, 0 = pressed), the battery comparator (bit 0, against the DAC on port 6)
+and bit 1 low. Bit 1 is a line that, when high, stops every answer and transmission (requests D021,
+the voice select page's dump C746, the dump page CA18). 25 checks, all equal:
+
+- the 7Dh answer after power-on (channel 1, memory protect on, battery 3.0 V) as the Modules page
+  shows it; memory protect turned off from the Modules page; the battery at three levels;
+- the voice: sent whole, every voice parameter as a live edit (161 changes, twice), the name, both
+  range ends: the TF1's voice answer equal (operator switches in RAM 538Eh) and the edit buffer 52F3h;
+- the 32 voices: Store into 4000h, the 32-voice answer taken by the editor equal, all 32 played (program
+  change) and read back equal;
+- function data: every value the TF1 reads changed as the editor sends it (46 messages, twice), channel
+  A checked in 538Fh at once, the answer equal; sent whole with Single channel B (taken as A, D1A8); key
+  limits 36-96, 0-127, 60-61 in 53F9h / 53FAh and in the answer's name text;
+- function memories: the format 2 answer; Store into 03, read back; Play 03 recalls voice 3 with its
+  function data equal;
+- the Modules page: master tune (53FBh) and attenuation (53A9h); the channel moved to 5 (sent on 1: the
+  TF1 then answers on 5 only) and back; omni on (5401h, panel only): the TF1 answers any channel and its
+  status says so; a parameter change on another channel is ignored.
+
+Fixed by the check (2026-11-30): Por P&K (byte 8) was editable (now read only); omni and the battery
+named and shown on the Modules page (status byte 12 bit 4, byte 14).
 
 ## Firmware references from the editor's former page texts
 

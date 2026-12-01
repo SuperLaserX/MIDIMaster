@@ -7,8 +7,9 @@ in `re/fx/art-alpha2se/fw/`, string lists and Z80 listings (`re/fx/tools/z80dis.
 0000-9FFF) in `re/fx/art-alpha2se/work/`. No manual for the SE was found; the Alpha 2 manual
 (`re/fx/art-alpha2/doc/`) covers the common part.
 
-**Not checked on hardware** (no Alpha 2 SE is connected); the tests use the definition's simulator and the
-results of the firmware's own routines run in a Z80 emulator.
+**Not checked on hardware** (no Alpha 2 SE is connected). Validated in an emulator of its OS instead: the v1.03
+and v1.04 images run from reset in a Z80 emulator of the board (`tools/art/emu`) and take every message the
+editor makes through their own MIDI receiver; see "Emulator check" below.
 
 The SE runs the Alpha 2's software (`docs/devices/art-multiverb-alpha2.md`): the same effect types,
 configurations, 98-byte edit buffer, PERFORMANCE MIDI, X-15 switches and settings. The editor is shared
@@ -65,7 +66,10 @@ reference to it (7175 searches banks A-D, each from its last preset, 713C); othe
 
 **Recalling** (7062) unpacks the preset into the edit buffer and then settles it (1B76 / 1B88): every
 parameter of an effect not in use takes its record's "unused" value (the value the DSP gets), the others
-are limited to their ranges, the bytes after the chain become 0. The editor's unpack does the same.
+are limited to their ranges, the bytes after the chain become 0. The editor's unpack does the same. A received
+edit buffer (05, task 6035) is settled the same way, and the X-15 switches no effect in use names are turned off
+(with their FX ON/OFF controllers sent), as on the Alpha 2 (`art-multiverb-alpha2.md`, "Presets"); the editor's
+`prepare()` does both.
 
 ### Packed form (bit fields)
 
@@ -105,9 +109,9 @@ As on the Alpha 2, plus:
 
 | s | RAM | Page | Values |
 |---|---|---|---|
-| 04 | C160 | (read only) | 1 = the edit buffer equals the recalled preset (704E) |
+| 04 | C160 | (read only) | 1 after a recall (704E) until the edit buffer changes, also by a received 05; not worked out again as on the Alpha 2; 03 04 is ignored |
 | 09 | C0DA | BANK | 0-3 = A "CLASSIC" .. D "PRODUCTION" (the receiver takes 4 and up as 3); v1.03 resets to A, v1.04 to B |
-| 22 | C0B6 | MIDI PROG= (program table page) | 0-199 |
+| 22 | C0B6 | MIDI PROG= (program table page) | 0-199 on the panel; 03 22 stores the 7-bit data byte (5FEF) and 43 22 answers the value AND 7Fh (634C), so MIDI reaches 0-127 (the editor offers 0-127) |
 
 The MIDI program table has 200 entries (C567): a program change recalls entry `program + 128 x (bit 0
 of the last CC 32, bank select LSB)`, so CC 32 = 1 reaches entries 128-199. Factory: entry c = preset c + 1.
@@ -140,7 +144,8 @@ PRESETS = 12.
 ## Editor
 
 - **Preset**: the Alpha 2's editor (chain, MIX, EQ, A.E.S., the effect cards with the LCD's texts, X-15
-  status, PERFORMANCE MIDI). Every change sends the whole edit buffer (05). Actions: Store as preset
+  status, PERFORMANCE MIDI), settled before sending as the unit settles it, and the Configurations gallery.
+  Every change sends the whole edit buffer (05). Actions: Store as preset
   (05 + 0A), Rename, Recall factory preset (09 with 40h: the editor asks for the BANK first to show the same
   preset).
 - **Slots**: Presets 1-200 on the unit, then the four ROM banks from the firmware. Edit and Read names
@@ -166,10 +171,56 @@ could no longer choose REGEN-DDL-S > REVERB-1 > FLANGER > PANNER. Both bytes are
 bit 0 set, so this looks like a read error in this dump rather than a change; the generator reports
 configuration 16 as broken for this image, and the editor uses the v1.03 tables for both versions.
 
+The emulator agrees: run with this dump, the v1.04 unit changes a configuration 16 edit buffer the editor builds
+in 7 bytes (MIX DRY / EFX become FFh, the chain's values move), while every other configuration behaves as on
+v1.03. The v1.04 check therefore leaves configuration 16 (and PRODUCTION 27 / 28) out; everything else passes.
+
+## Emulator check
+
+The check that stands in for a hardware check (editor queue row 16, 2026-12-01): validated in an emulator of its
+OS, not on hardware. The v1.03 image (catalog `art-multiverb-alpha2-se`) and the v1.04 image (catalog
+`art-multiverb-alpha-se`) run from reset in the Z80 emulator described in `art-multiverb-alpha2.md` ("Emulator
+check": CPU, board, clock, start); the SE runs the Alpha 2's interrupt and serial code at moved addresses (ACIA
+interrupt 65BB / 65BC, rings and flags one byte later, edit buffer C0E9), found by code pattern
+(`tools/art/emu/emu.mjs` layout()).
+
+    node tools/art/emu/check_alpha.mjs alpha2se alphase    (about 85 s each; --quick for the test's plan)
+
+Checked on v1.03 (full run, 20 checks, all equal; v1.04 the same with 21, configuration 16 left out):
+
+- factory reset on the emulated panel: every setting equals the editor's factory values (v1.04: BANK = B, as
+  documented), program c recalls preset c + 1; the settings read (43, 40, 41, 4D, 53) equal RAM; every request of
+  the editor answered as it reads it; 45 equals the RAM edit buffer;
+- all 404 ROM bank presets (v1.04: 402) recalled by the unit (BANK set with 03 09, then 09 n 40h) equal
+  `bankEdit()`; Read names (52 and the BANK) gives the selected bank's titles; all 200 slots fetched by the editor
+  (52) equal the unit's own recall of them, every byte;
+- the edit buffer sent whole for all 54 configurations (v1.04: 53) with everything in use; 7127 live edits (v1.04:
+  6984: every editable parameter of every configuration at both ends of its range) and every configuration change:
+  the unit's edit buffer equals the editor's;
+- slot stores (05 + 0A) into presets 1, 2, 112, 113, 199, 200 fetched back and recalled; Store as preset; an empty
+  preset left empty (OPEN FFh) and a ROM preset stored as a reference to it, each as the editor's `storeEntrySE()`
+  predicts; the expanded presets (4F) equal the editor's fetch;
+- all presets in the Alpha 2's form (0B, as an Alpha 2 dump holds them): the unit's conversion of each equals the
+  editor's, "in ROM" entries OPEN with their own number;
+- program changes (entry set with 11, channel, OMNI, MIDI ENABLE PROG, CC 32 = 1 for entries 128-199);
+- Rename and Recall factory preset (which reads the BANK first) through the editor's actions;
+- memory full: the store status (4D) turns No, the slot stays empty, emptying a slot makes room again (the SE gives
+  the memory back);
+- 450 settings changes (every setting and FX ON/OFF controller at both ends, MIDI CHANNEL 16 and back, all 200
+  program table entries at both ends), Send all settings read back;
+- the complete dump (31 messages, 202 library items) sent back after changes, paced as the librarian sends it: a
+  second dump equals the first byte for byte (but the read-only status 04);
+- 30 live edits 120 ms apart and the whole plan: no overrun, no MIDI INPUT ERROR (the receive ring peaks at 16-19
+  of 256 bytes during an all-presets load at 6 MHz, 31-40 at 4 MHz).
+
+Found and fixed: the settling of a received edit buffer and the X-15 switch rule (as on the Alpha 2, `prepare()`);
+MIDI PROG= page values above 127 cannot travel over MIDI (the editor offers 0-127); the status 04 meaning (help
+text); the simulator settles what it takes. The v1.04 dump's configuration 16 confirmed as broken (above).
+
 ## Open
 
 - A hardware check: the messages, STORE's ROM references and empty slots, 12 / 13 timing, the pacing of
-  05 for live edits (`minGap` 120 ms).
+  05 for live edits (`minGap` 120 ms), the CPU clock (6 MHz assumed).
 - Another v1.04 dump to settle the two configuration bytes.
 - The SGE Mach II (1990, same software family, in the collection) is not covered.
 

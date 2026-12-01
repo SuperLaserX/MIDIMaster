@@ -19,7 +19,10 @@
 // [14-37] the configuration's 24 parameters. Bytes 0-13 are sent as they are, 14-37 as two nibbles each
 // (encoder 1C6E). The decoder (1FFE) refuses the whole message unless position < DAh, configuration < 28,
 // every name character >= 20h and every parameter <= its configuration's maximum.
-// Identity reply (1A55): F0 7E dd 06 02 00 00 0E 00 00 15 00 01 00 02 00 F7 (version 1.02).
+// Identity reply (1A55): F0 7E dd 06 02 00 00 0E 00 00 15 00 01 00 02 00 F7 (version 1.02), but only to a request with
+// one byte more before F7 (F0 7E dd 06 01 xx F7: the receiver reads one at 19A0); the standard request gets nothing.
+// Byte 0 of the edit buffer is the page / slider the EDIT mode opens on: a parameter change sets it, a recall sets 0.
+// Checked against the W1 v1.02 firmware itself run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
 import { readText } from '../../core/model/memmap.js';
 import { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, MOD_SOURCES, MOD_AMOUNTS, FIRMWARE } from './alesis-wedge-fw.js';
@@ -99,7 +102,7 @@ const sendEdit = (_v, ctx, data) => msg.edit(ctx, fitted(data));
 const programParams = [
   {
     key: 'position', group: 'Program', label: 'Edit position', offset: 0, sendKey: 'edit', send: sendEdit,
-    help: 'The page and slider the Wedge shows when the program is recalled; changing a parameter moves it there',
+    help: "The page and slider the Wedge's EDIT mode opens on; changing a parameter moves it there, recalling a program sets page 1 A",
     dynamic: (d) => {
       const a = alg(d);
       const options = [];
@@ -163,7 +166,7 @@ const systemParams = [
 
 export function initSystem() {
   const s = new Uint8Array(SYSTEM_SIZE);
-  s.set([90, 90, 90, 90, 5, 99, 11, 99, 0]); // levels 90 (reset, 3DF1); Mod#X CC 001 (mod wheel), Mod#Y CC 007 (volume), amplitudes 00
+  s.set([90, 90, 90, 90, 5, 99, 11, 99, 2]); // as a reset leaves them: levels 90 (3DF1); Mod#X CC 001 (mod wheel), Mod#Y CC 007 (volume), amplitudes 00; Omni on
   for (let n = 0; n < 128; n++) s[TABLE_AT + n] = 0x80 | n;
   return s;
 }
@@ -182,10 +185,12 @@ function simulate() {
   return {
     state: st,
     handle(d) {
+      // identity: answered only with one byte more before F7 (19A0), as the W1 v1.02 does
       if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) {
-        return [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x15, 0x00, 0x01, 0x00, 0x02, 0x00, 0xf7]];
+        return d.length === 7 ? [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x15, 0x00, 0x01, 0x00, 0x02, 0x00, 0xf7]] : [];
       }
-      if ((d[0] & 0xf0) === 0xc0) { const n = d[1]; st.edit = Uint8Array.from(st.user[n] || st.edit); return []; }
+      // program change (PChg tbL after a reset: the table maps n to User n); a recall sets the edit position to 0 (392D)
+      if ((d[0] & 0xf0) === 0xc0) { const n = d[1]; st.edit = Uint8Array.from(st.user[n] || st.edit); st.edit[0] = 0; return []; }
       if (!isWedge(d)) return null;
       if (!st.omni && !(st.system[8] & 2) && d[5] !== st.channel) return [];
       const c = op(d);
@@ -195,6 +200,8 @@ function simulate() {
         return reply[k] ? reply[k]() : [];
       }
       const valid = (p) => p[1] < 28 && p[0] < 0xda && p.slice(2, 14).every((b) => b >= 32) && ALGORITHMS[p[1]].max.every((m, i) => p[14 + i] <= m);
+      // a refused program keeps its old bytes 1-37 but takes the new byte 0 (the restore loop 2105 stops before it)
+      const put = (old, p) => { if (valid(p)) return p; const x = Uint8Array.from(old); x[0] = p[0]; return x; };
       switch (c) {
         case 0x00: {
           const v = [d[7], d[8], d[9], d[10], d[11], (d[12] << 4) | d[13], d[14], (d[15] << 4) | d[16], d[17]];
@@ -203,9 +210,9 @@ function simulate() {
           return [];
         }
         case 0x01: for (let n = 0; n < 128; n++) st.system[TABLE_AT + n] = (d[7 + 2 * n] << 4) | d[8 + 2 * n]; return [];
-        case 0x02: { const p = decodeProgram(d, 7); if (valid(p)) st.edit = p; return []; }
+        case 0x02: st.edit = put(st.edit, decodeProgram(d, 7)); return [];
         case 0x03: { const ps = Array.from({ length: 128 }, (_, n) => decodeProgram(d, 7 + n * PROG_LEN)); if (ps.every(valid)) st.user = ps; return []; }
-        case 0x04: { const p = decodeProgram(d, 8); if (valid(p)) st.user[d[7]] = p; return []; }
+        case 0x04: st.user[d[7]] = put(st.user[d[7]], decodeProgram(d, 8)); return [];
         case 0x05: st.user[d[7]] = Uint8Array.from(st.edit); return [];
         case 0x06: {
           const [cfg, i, v] = [d[7], d[8], (d[9] << 4) | d[10]];
@@ -287,7 +294,7 @@ const BANKS = [[0, 'User'], [1, 'Preset']];
 const PRESET_NAMES = PRESETS.map((h) => nameOf(hex(h)));
 
 export default {
-  coverage: 'Edits the Wedge\'s programs (all 28 configurations, each value shown as the Wedge\'s display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs, stores them into user slots, and sends each change as you make it. Not checked on hardware.',
+  coverage: 'Edits the Wedge\'s programs (all 28 configurations, each value shown as the Wedge\'s display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs, stores them into user slots, and sends each change as you make it. Checked against the Wedge\'s own software running in an emulator, not yet on a real Wedge.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x15 },
   minGap: 20,
   describe,

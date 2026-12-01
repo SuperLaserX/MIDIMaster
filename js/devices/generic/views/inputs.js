@@ -6,19 +6,25 @@ import { mappingTable, editMapping } from '../../../core/ui/mappings.js';
 import { targetText } from '../../../core/midi/functions.js';
 import { slotsOf } from '../../../core/midi/inputs.js';
 
-export function inputsView(root, g) {
-  const shell = g.host.shell;
-  const dev = g.host.device;
-  const own = () => dev.value.inputMappings || [];
-  const saveOwn = (list) => dev.update({ inputMappings: list });
-  // every parameter a controller can set, by object
-  const params = g.mappableObjects().flatMap((obj) => {
+/** Every parameter of device module g a controller can set, by object: [{object, objectLabel, key, label, full}]
+ *  (the mapping dialog's list; also shell.mapControl's). */
+export function mappableParams(g) {
+  return g.mappableObjects().flatMap((obj) => {
     const sections = new Map((obj.sections || []).map((s) => [s.key, s.label]));
     return obj.params.filter((p) => !p.readOnly && !p.hidden && p.kind !== 'char').map((p) => {
       const where = [sections.size > 1 ? sections.get(p.section) : null, p.group].filter(Boolean).join(' / ');
       return { object: obj.key, objectLabel: obj.page || obj.label, key: p.key, label: `${where ? `${where}: ` : ''}${p.label}`, full: `${obj.page || obj.label}: ${where ? `${where}: ` : ''}${p.label}` };
     });
   });
+}
+
+export function inputsView(root, g) {
+  const shell = g.host.shell;
+  const dev = g.host.device;
+  const own = () => dev.value.inputMappings || [];
+  const saveOwn = (list) => dev.update({ inputMappings: list });
+  // every parameter a controller can set, by object
+  const params = mappableParams(g);
   const onDevice = (t) => {
     if (t.type === 'function') {
       const r = g.resolveMapped(t.fn);
@@ -60,7 +66,7 @@ export function inputsView(root, g) {
     h('div.sub', `Controller mappings for the ${g.entry.model}. They override the global ones (Settings) for the same controller.`),
     h('div.card.col',
       h('div.card-head.row', h('h2.grow', 'MIDI inputs'), h('a.btn.small', { href: '#/settings' }, 'Settings...')),
-      h('div.small', slots.map((s, i) => h('div', `Input ${i + 1}: ${s.port || '-'}${s.port ? ` (${status[shell.inputs.status(i)]}${s.thru ? `, plays the open device${s.toChannel ? ` on its channel (${g.channel + 1})` : ''}` : ''})` : ''}`)))),
+      h('div.small', slots.map((s, i) => h('div', `Input ${i + 1}: ${s.port || '-'}${s.port ? ` (${status[shell.inputs.status(i)]}${s.thru ? `, plays the open device ${s.channel === 'keep' ? 'on the controller\'s channel' : `on channel ${(s.channel === 'device' ? g.channel : s.channel) + 1}`}` : ''})` : ''}`)))),
     h('div.card.col', h('h2', `${g.entry.model} mappings`), ownTable.el),
     h('div.card.col', h('h2', 'Global mappings'), globalBox));
   const off = shell.inputs.on('status', () => drawGlobal());

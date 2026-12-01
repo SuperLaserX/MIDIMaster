@@ -10,7 +10,8 @@ the zip's `_usemapped` file is the same CPU image). Work copies: `re/fx/alesis-q
 
     python -I tools/alesis/quadraverb_fw.py "<v1.03 dump .bin>" > js/devices/defs/alesis-quadraverb-gt-fw.js
 
-**Not checked on hardware** (no Quadraverb GT is connected); the tests use the definition's simulator.
+**Validated in an emulator of its OS, not on hardware** (no Quadraverb GT is connected): the v1.03 firmware run
+from reset in an 8031 emulator against every message of the editor (see "Emulator check" below).
 The GT runs the Quadraverb Plus software (eight configurations, multi-tap delay, ring modulator,
 resonator, sampling; `alesis-quadraverb-plus.md`) with a guitar preamp in front. Everything in
 `alesis-quadraverb.md` about the page engine, descriptors and value texts holds; this file lists what
@@ -77,6 +78,48 @@ The program is the Quadraverb's 128 bytes sent as one MSB-first bit stream in 7-
   (the receiver stores dumps unchecked): 5 and 72 MODULATION SPEED 99 (page 0-98), 62 LOW EQ FREQUENCY
   12488 (bytes 30 C8), 68 MOD 1 SOURCE 132 (page 0-125).
 
+## What the unit rewrites itself
+
+As the Plus (`alesis-quadraverb-plus.md`), with the GT's own table 80E3 (`DELAY_LIMITS`): EQ→PCH→DL→REVERB 775 / 375
+/ 375 ms and 5BAND EQ→PCH→DLY 1470 / 705 / 705, below the pages' 800 / 400 and 1500 / 750 (applied to a whole program,
+the DELAY TYPE page and every other page edit); the multi-tap delay holds 1470 ms in all. Also:
+
+- A whole program (edit buffer, recall) with EQ PRESET 1-6 takes that preset's EQ (the EQ PRESET routine's writes,
+  EFFECTS); EQ MODE does not load its defaults then.
+- An EQ page edit (LOW / MID / HI EQ, the graphic bands, LOW MID / HIGH MID EQ; not the resonator pages) sets EQ
+  PRESET back to USER.
+- EQ MODE loads its defaults only when it changes (choosing the same mode again changes nothing); EQ PRESET 1-6
+  copies its EQ. The editor sends the whole program for both, so the unit holds what the editor shows (USER: the
+  editor keeps the values it has).
+- A Quadraverb program sent with the Quadraverb header (02 02 n) into an odd memory: B946 converts DIRECT SIGNAL
+  (45-46) at DPH:45h, which is right for an even memory (starting on a 256-byte page) but for an odd one changes bytes
+  45-46 of the memory before it and leaves its own as sent (preamp bytes 7C-7F are right). The editor never sends
+  this header to the GT (it converts Quadraverb programs itself and sends them with the GT header).
+
+## Emulator check
+
+`node tools/alesis/emu/check_editor.mjs quadraverbGT` (about 35 s; quick plan in `tests/alesis-emu.test.js`): the
+CPU-order image `re/fx/alesis-quadraverb/cpu/qvgtv103_cpu.bin` from reset (RECALL ALL 6CCC, SYSEX ENABLE ON through
+7B62), the Quadraverb plan (`alesis-quadraverb.md`) with the dumps compared through the pack routine 1476 (the edit
+buffer RAM holds the work bytes 83A8-83C9): requests, the 90 Alesis programs, 44 programs with every selector incl.
+EQ MODE and EQ PRESET sent whole, 5746 live edits at both ends of every range (preamp, resonators, taps), 428 type
+switches,
+configurations, Rename, Write, slot stores, names, Play, 270 MIDI page settings incl. CAB SIMULATOR PROGRAM / GLOBAL
+and the global cabinet (8590 / 8591), SYSEX ENABLE, the template, the complete dump sent back and equal, pacing, no
+overflow; and the GT's own: six Quadraverb / Plus programs with the 02 header into memories 40-45 and the edit buffer
+(converted as `fromQuadraverb`, with the odd-memory behaviour above), 26 EQ MODE / EQ PRESET values set by the unit's
+own routines (01) equal to the editor's EFFECTS writes, 98 EQ page edits with EQ PRESET 02 (back to USER), the CAB
+SIMULATOR page editing the global cabinet while the source is GLOBAL. 30 checks, all equal.
+
+Found and fixed: the rewrites above, the GT tap total, the graphic EQ labels (they carried the bar characters of the
+page's second line: "GRAPH 16Hz uw?uvc???"; the generator now takes the band word only), the configuration change and the
+MIDI page (as the Quadraverb).
+
+v1.00 (`quadraverbGTv100`, the same plan; compared at last): the same pages, pack map and messages, but its 90 Alesis
+programs differ, it has no CAB SIMULATOR PROGRAM / GLOBAL page (8590 / 8591 not used), and it does not keep EFFECT LOOP
+IN (7D bit 5) or the top NOISE GATE values (7E bit 4) the editor sends: the editor follows v1.03 (the plan reports
+these as its 3 differences).
+
 ## Head Library
 
 Family `alesis-quadraverb-gt` (exact). Effects as the Quadraverb's (reverb, delay, modulation, chorus)
@@ -86,7 +129,7 @@ effects.
 
 ## Open
 
-- A hardware check (preamp packing, global cab simulator, EQ MODE / PRESET writes, the 02-header load).
-- v1.00 not compared.
+- A hardware check (validated in an emulator of its OS only).
+- v1.00: compared, it differs (above); a v1.00 editor would need its own tables.
 - With EQ MODE 5 RESONATOR/3 EQ and the multi-tap delay in the same program, RESONATOR 1 AMP (4A) is also a
   tap storage byte (TAP_MAP): the firmware's own overlap, not handled.

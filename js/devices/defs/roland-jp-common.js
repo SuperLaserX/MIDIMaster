@@ -8,12 +8,11 @@
 
 import { COMMON_MODEL, unit, fromUnit, bipolar, fromBipolar, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
+import { optionFeatures, featureChoice, placeFeatureReported } from './translate-helpers.js';
 
 const FAMILY = 'roland-jp';
-const LFO1_WAVES = ['triangle', 'saw', 'square', 'sample-hold'];
-const OSC1_WAVES = ['supersaw', 'triangle-mod', 'noise', 'feedback', 'square', 'saw', 'triangle'];
-const OSC2_WAVES = ['square', 'triangle', 'saw', 'noise'];
-const FILTERS = ['hpf', 'bpf', 'lpf'];
+// OSC1 / OSC2 / LFO1 waves and filter types: the definition's own option labels through the Head
+// Library alias table (core/mainlib/aliases.js), see jpTranslator.
 const PANS = ['off', 'auto', 'manual'];
 const DELAYS = ['panning-lr', 'panning-rl', 'panning-short', 'mono-short', 'mono-long', 'space-echo'];
 const TARGETS = ['osc1+2', 'osc2', 'xmod'];
@@ -41,6 +40,21 @@ export function jpMatch(extra) {
 const jpExtra = (x) => ({ ...x, match: jpMatch(x) });
 
 export function jpTranslator(M) {
+  // features by the alias table, from the patch's own lists (OSC2 NOISE only on the JP-8080)
+  const P = (o) => M.patchParams.find((p) => p.offset === o);
+  const FEAT = (o, kind) => { const feats = optionFeatures(kind, P(o).options, M.deviceId); return { param: P(o), feats, ids: feats.map((f) => f.id), kind }; };
+  const OSC1 = FEAT(0x1e, 'osc-wave');
+  const OSC2 = FEAT(0x21, 'osc-wave');
+  const FILT = FEAT(0x27, 'filter-type');
+  const LFO1 = FEAT(0x10, 'lfo-wave');
+  const OSC1_WAVES = OSC1.ids;
+  const OSC2_WAVES = OSC2.ids;
+  const FILTERS = FILT.ids;
+  const LFO1_WAVES = LFO1.ids;
+  /** Write feature `id` into its byte; without an exact match the nearest (or `fallback`) and an open choice. */
+  const putFeature = (d, r, choices, f, id, fallback, what) => {
+    d[f.param.offset] = placeFeatureReported(r, choices, what, f.kind, id, f.feats, fallback, { param: f.param.key });
+  };
   const depthLabel = new Map(M.patchParams.filter((p) => p.two && p.offset >= 0x4a && p.offset <= 0xeb).map((p) => [p.offset, p.label]));
   const label = (o) => M.patchParams.find((p) => p.offset === o)?.label || `byte ${o.toString(16)}h`;
 
@@ -90,7 +104,7 @@ export function jpTranslator(M) {
   }
 
   /** Semantic fields onto a patch (used when the patch did not come from a JP). */
-  function semanticToPatch(c, d, r) {
+  function semanticToPatch(c, d, r, choices) {
     const v = c.voice || {};
     const set = (o, val, what) => { if (val === undefined || val === null || Number.isNaN(val)) return; d[o] = val; r.mapped.push(what); };
     if (v.mode) { set(0x47, v.mode === 'mono' || v.mode === 'legato' ? 1 : 0, 'Mono'); set(0x48, v.legato ?? v.mode === 'legato' ? 1 : 0, 'Legato'); if (M.patchSize > 0xf3) set(0xf3, v.mode === 'unison' ? 1 : 0, 'Unison'); else if (v.mode === 'unison') r.dropped.push('Unison (no unison switch)'); }
@@ -100,13 +114,11 @@ export function jpTranslator(M) {
     if (v.octave !== undefined) set(0x49, Math.max(0, Math.min(4, v.octave + 2)), 'Oscillator shift');
     const [o1, o2] = c.osc || [];
     if (o1) {
-      const w = OSC1_WAVES.indexOf(o1.wave);
-      if (w >= 0) set(0x1e, w, 'OSC1 waveform'); else { d[0x1e] = 5; r.approximated.push(`OSC1 wave ${o1.wave} → SAW`); }
+      if (o1.wave !== undefined) putFeature(d, r, choices, OSC1, o1.wave, 'saw', 'OSC1 wave');
       set(0x1f, fromUnit(o1.control1), 'OSC1 control 1'); set(0x20, fromUnit(o1.control2), 'OSC1 control 2');
     }
     if (o2) {
-      const w = OSC2_WAVES.indexOf(o2.wave);
-      if (w >= 0) set(0x21, w, 'OSC2 waveform'); else { d[0x21] = 2; r.approximated.push(`OSC2 wave ${o2.wave} → SAW`); }
+      if (o2.wave !== undefined) putFeature(d, r, choices, OSC2, o2.wave, 'saw', 'OSC2 wave');
       if (o2.coarse !== undefined) set(0x23, o2.coarse === 'wide-' ? 0 : o2.coarse === 'wide+' ? 50 : Math.max(1, Math.min(49, Math.round(o2.coarse) + 25)), 'OSC2 range');
       if (o2.fine !== undefined) set(0x24, Math.max(0, Math.min(100, Math.round(o2.fine) + 50)), 'OSC2 fine');
       set(0x25, fromUnit(o2.pulseWidth ?? o2.control1), 'OSC2 control 1 / pulse width');
@@ -124,7 +136,7 @@ export function jpTranslator(M) {
     if (p.env) { set(0x1c, fromUnit(p.env.attack), 'Pitch env attack'); set(0x1d, fromUnit(p.env.decay), 'Pitch env decay'); }
     if (p.target) set(0x18, idx(TARGETS, p.target), 'LFO1 & env destination');
     const f = c.filter || {};
-    if (f.type) { const t = FILTERS.indexOf(f.type); if (t >= 0) set(0x27, t, 'Filter type'); else { d[0x27] = 2; r.approximated.push(`Filter ${f.type} → LPF`); } }
+    if (f.type) putFeature(d, r, choices, FILT, f.type, 'lpf', 'Filter type');
     if (f.slope) set(0x28, f.slope >= 18 ? 1 : 0, 'Cutoff slope');
     for (const [k, o, bi] of [['cutoff', 0x29], ['resonance', 0x2a], ['keyTrack', 0x2b, 1], ['lfo1', 0x2c, 1], ['lfo2', 0x2d, 1], ['envDepth', 0x2e, 1]]) if (f[k] !== undefined) set(o, bi ? fromBipolar(f[k]) : fromUnit(f[k]), `Filter ${k}`);
     if (f.env) { put4(d, 0x2f, f.env); r.mapped.push('Filter envelope'); }
@@ -135,7 +147,7 @@ export function jpTranslator(M) {
     if (a.env) { put4(d, 0x36, a.env); r.mapped.push('Amp envelope'); }
     if (a.pan) set(0x3a, idx(PANS, a.pan), 'Pan mode');
     const [l1, l2] = c.lfo || [];
-    if (l1) { set(0x10, idx(LFO1_WAVES, l1.wave === 'sine' ? 'triangle' : l1.wave), 'LFO1 waveform'); set(0x11, fromUnit(l1.rate), 'LFO1 rate'); set(0x12, fromUnit(l1.fade), 'LFO1 fade'); }
+    if (l1) { if (l1.wave !== undefined) putFeature(d, r, choices, LFO1, l1.wave, 'triangle', 'LFO1 wave'); set(0x11, fromUnit(l1.rate), 'LFO1 rate'); set(0x12, fromUnit(l1.fade), 'LFO1 fade'); }
     if (l2) { set(0x13, fromUnit(l2.rate), 'LFO2 rate'); if (l2.target) set(0x14, idx(LFO2_TARGETS, l2.target), 'LFO2 depth select'); }
     if (c.tone) { set(0x3b, fromBipolar(c.tone.bass ?? 0), 'Tone bass'); set(0x3c, fromBipolar(c.tone.treble ?? 0), 'Tone treble'); }
     const fx = c.effects || {};
@@ -165,6 +177,7 @@ export function jpTranslator(M) {
   function patchFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
+    const choices = [];
     if (c.extra?.family === FAMILY && c.extra.patch) {
       const src = fromBase64(c.extra.patch);
       const n = Math.min(src.length, d.length);
@@ -179,13 +192,18 @@ export function jpTranslator(M) {
         if (lost.length) r.dropped.push(...lost.map((o) => `${names[o] || `byte ${o.toString(16)}h`} (${M.name} has no such setting)`));
       } else if (src.length < d.length) r.approximated.push(`${M.name}-only settings (bytes ${src.length.toString(16)}h-${(d.length - 1).toString(16)}h) left at their defaults`);
       // values this model cannot hold
-      if (d[0x21] >= 3 && !OSC2_HAS_NOISE(M)) { r.approximated.push('OSC2 NOISE → SQUARE (no noise on this OSC2)'); d[0x21] = 0; }
+      if (d[0x21] >= OSC2_WAVES.length) { // the JP-8080's OSC2 NOISE on the JP-8000
+        const v = OSC2.param.options[OSC2_WAVES.indexOf('square')][0];
+        d[0x21] = v;
+        r.approximated.push('OSC2 NOISE → SQUARE (no noise on this OSC2)');
+        choices.push(featureChoice('OSC2 wave', 'osc-wave', 'noise', OSC2.param.options, v, { param: OSC2.param.key }));
+      }
       if (d[0x3d] >= M.mfxNames.length) { r.dropped.push(`Multi-FX ${c.effects?.modulation?.type || 'type'} (no such type here): effect level set to 0`); d[0x3d] = 0; d[0x3e] = 0; }
       if (c.extra.model !== M.deviceId) r.approximated.push('Controller depths kept on the same knobs (the Control knob on the JP-8080, the ribbon on the JP-8000), as are Morph/Pitch Bend assign and the solo/mono envelope type');
-      return { data: d, report: r };
+      return { data: d, report: r, choices };
     }
-    semanticToPatch(c, d, r);
-    return { data: d, report: r };
+    semanticToPatch(c, d, r, choices);
+    return { data: d, report: r, choices };
   }
 
   // ------------------------------------------------------------ performance
@@ -227,7 +245,6 @@ export function jpTranslator(M) {
   return { patchToCommon, patchFromCommon, perfToCommon, perfFromCommon };
 }
 
-const OSC2_HAS_NOISE = (M) => M.osc2Waves > 3;
 
 /** Which JP model a set of DT1 messages was made for: 'roland-jp8080', 'roland-jp8000' or null. */
 export function jpModelOf(parsed) {
@@ -254,14 +271,49 @@ export function jpModelOf(parsed) {
 //   .pfm  528 bytes per performance: common 24h, upper part 7, lower part 7, then the upper and
 //         lower patches (239 bytes each), as at 03 nn 00 00 / 10 00 / 11 00 / 40 00 / 42 00.
 // Checked byte for byte against the same sets as SysEx (Alan M .mid, AZS Eternal .j8k).
+//   .ptn  RPS patterns ("JP-8000 PATTERN         0001"): 48 blocks, keys C#2-C6, each
+//         [loop length 1-4 measures, a WinJPLib flag (1), data length (32-bit little-endian), data]
+//         where the data is the pattern's 7-in-8 packed events exactly as DT1 08 nn 00 00 carries
+//         them, and the loop length the key's system byte 00 00 10 nn (WinJPLib's reader and
+//         writer, 4153A4 / 4152FB; the flag is the record's field +18h, 1 by default, never sent).
+//         GRAB_BAG.PTN's patterns D#3-C6 equal the JP-8000's factory patterns and loop lengths,
+//         except G#3, which lost 14 bytes in WinJPLib's transfer (see `damaged`).
 const WJ_HEAD = 128;
 const WJ_PATCH = 239;
 const WJ_PERF = 0x24 + 7 + 7 + 2 * WJ_PATCH;
+const WJ_PATTERNS = 48;
 
-/** {kind: 'patch'|'performance', records: [{patch} | {perf, upper, lower}]} or null. */
+/**
+ * A .ptn block's events checked: whole 7-byte groups whose flag byte holds only the six data bits,
+ * adding up to whole measures (96 ticks; every pattern the unit makes is 384 ticks). {ticks, damaged}.
+ */
+export function checkPatternData(data) {
+  let ticks = 0;
+  let damaged = data.length % 7 !== 0;
+  for (let i = 0; i + 7 <= data.length; i += 7) {
+    if (data[i] & 0xc0) damaged = true;
+    ticks += data[i + 1] | (data[i] & 1 ? 0x80 : 0);
+  }
+  if (ticks % 96) damaged = true;
+  return { ticks, damaged };
+}
+
+/** {kind: 'patch'|'performance'|'pattern', records: [{patch} | {perf, upper, lower} | {loop, flag, data, ticks, damaged}]} or null. */
 export function readWinJpLib(bytes) {
   if (bytes.length < WJ_HEAD) return null;
   const head = String.fromCharCode(...bytes.subarray(0, 28));
+  if (head.startsWith('JP-8000 PATTERN')) {
+    const records = [];
+    let p = WJ_HEAD;
+    for (let k = 0; k < WJ_PATTERNS && p + 6 <= bytes.length; k++) {
+      const len = (bytes[p + 2] | (bytes[p + 3] << 8) | (bytes[p + 4] << 16) | (bytes[p + 5] << 24)) >>> 0;
+      if (p + 6 + len > bytes.length) return null;
+      const data = bytes.subarray(p + 6, p + 6 + len);
+      records.push({ loop: bytes[p], flag: bytes[p + 1], data, ...checkPatternData(data) });
+      p += 6 + len;
+    }
+    return records.length ? { kind: 'pattern', records } : null;
+  }
   if (head.startsWith('JP-8000 USER PATCH')) {
     const n = Math.floor((bytes.length - WJ_HEAD) / WJ_PATCH);
     return { kind: 'patch', records: Array.from({ length: n }, (_, k) => ({ patch: bytes.subarray(WJ_HEAD + k * WJ_PATCH, WJ_HEAD + (k + 1) * WJ_PATCH) })) };

@@ -18,7 +18,9 @@ firmware in the Z80 emulator (`tools/art/z80.py`, board model `tools/lexicon/lxp
 The test vectors (`tests/lexicon-lxp15.vectors.json`: the firmware's replies to every request, and what its
 receiver did with dumps) come from the same tool with the stage `vectors` and the vectors file as output.
 
-**Not checked on hardware** (no LXP-15 is connected); the tests use the definition's simulator and the vectors.
+**Not checked on hardware** (no LXP-15 is connected): validated in an emulator of its OS, not on hardware. The
+v2.00 firmware runs from reset in a JS Z80 board (`tools/lexicon/emu`) against the editor's own messages: see
+"Emulator check". The unit tests also use the definition's simulator and the vectors.
 
 ## Hardware as the firmware uses it
 
@@ -53,6 +55,10 @@ dump uses the same numbers. Every value is 7 bits; 14-bit values take two parame
 | 67-124 | the unit's settings (PAGE 0, 11-13, 15) and working values: the active setup dump carries them |
 | 125-128 | working values the dump leaves out |
 
+Of 67-124: 71-72, 77-78, 89-90 are working values the settings set (see "What the unit does itself"), 98-124
+the global patch Source of each Dest; 83, 92 and 93 are read by no code by address and shown on no page (the
+SysEx Transmit page has no name for them): the editor shows them as stored.
+
 A register (and a ROM preset) is parameters 0-66. The 128 ROM presets are at 42DCh in bank A (67 bytes each).
 Changing the algorithm changes parameter 0 only.
 
@@ -74,8 +80,10 @@ against the panel's own screens for the values it stepped through. The 7-bit tab
 values the ROM presets keep outside a panel range have their text too.
 
 The patch Scale and Offset are shown by the unit in the units of the patch's destination (2155 / 2352 call
-the destination's display routine with a scaled value, parameter number 5Ch). The tables hold the texts the
-unit shows with no destination (percent of full scale, as in the ROM presets, whose patches are unused).
+the destination's display routine with a scaled value, parameter number 5Ch). The tables below hold the texts
+the unit shows with no destination (percent of full scale); the editor shows the texts of the patch's Dest,
+from `js/devices/defs/lexicon-lxp15-patch.js` (every Scale and Offset value for every Dest of every algorithm,
+made by running 2155 / 2352 in the emulator: `tools/lexicon/emu/lxp15_patch_texts.mjs`).
 
 ## SysEx
 
@@ -111,23 +119,103 @@ edits it: PgmChg on Map n, MapVal Reg 1-128, Pre 1-128, OFF.
 ## The editor
 
 - Active setup (the register part): every parameter of the five algorithms with the unit's text for every
-  value, the four patches, the name; live parameter messages; Get requests the active setup (3n 60); Send to
-  the active setup as parameter messages; Store into register (6n 70); registers 1-128 (request 3n 61, store
-  as a register dump, play with 6n 71) and the ROM presets 1-128 (from the firmware; play sets Setup #,
-  2n 4D).
+  value (the patch Scale and Offset in the units of the Dest), the four patches, the name; live parameter
+  messages (the algorithm and Rename too; the patch Offset read back after Src, Thresh, Dest and Scale);
+  parameter messages from the unit (panel changes) are taken; Get requests the active setup (3n 60); Send to
+  the active setup as parameter messages; Store into register (6n 70); registers 1-128 (request 3n 61, store as
+  Store + a register dump, play with 6n 71) and the ROM presets 1-128 (from the firmware; play sends Preset,
+  2n 4C, another number first).
 - Settings: PAGE 0, 11-13 and 15 items (MIDI channel, display contrast and brightness, Memory Protect, Disp
-  Update, PgmChg, global patch Dest / Source / Mode, setup numbers), live; the other setup bytes read only.
+  Update, PgmChg, global patch Dest (its list follows the algorithm) / Source / Mode, setup numbers), live, with
+  the unit's side effects; the global patch Source of each Dest (98-124); the other setup bytes read only,
+  named by what sets them.
 - Program map: the 128 entries, sent as a 7n dump.
+- Complete dump: all registers, the map, the active setup with the settings (sent back as parameter messages).
 - Simulator and translator (algorithm and the reverb / delay / modulation values as fractions; exact bytes
   within the family).
+
+## What the unit does itself
+
+Found by running the v2.00 firmware in the emulator; the editor models each one (or reads the value back):
+
+- **Loads wait.** Preset (76), Registr (75) and Setup # (77) load a setup 1024 timer interrupts (297 ms) after
+  the change (6BF0, the pending time at A6A7h), then set up the DSP (about 0.55 s); a parameter sent before the
+  load is overwritten. They load only when the number changes: Play sends another preset number first (within
+  the 297 ms only the last one loads). Setup # loads from the kind loaded last (78: 1 preset, 0 register), so a
+  ROM preset is played with Preset, not Setup #. Register loads (6n 71) and program changes load at once.
+- **Side effects of the settings** (modelled by the Settings page): Preset / Registr also set 77 and 78; Setup #
+  sets Reg # (91); PreScan / RegScan set 71 (number) and 72 (1 presets, 0 registers); the SysEx Transmit Param /
+  Registr set 89 (number) and 90 (0 parameter, 1 register, 2 All Registers / Midi Map Table); PgmChg on map
+  entry n shows the entry in MapVal, and MapVal then writes the entry into the map; the global patch keeps one
+  Source for each Dest at 98 + Dest (98-125; 125, for Setup -, is outside the dump): Dest shows that source in
+  Source, and Source writes it.
+- **The patch Offset is the patch output.** While a patch has a Src and a Dest, the unit writes
+  (source value - Thresh) x (Scale - 256) / 4 into its Offset whenever that changes (3174: the source moves,
+  or Src, Thresh, Scale or Dest is set); Src Off sets it to 0. With the LFO as source it changes all the time.
+  The editor reads the Offset back after Src, Thresh, Dest and Scale edits (3n 65).
+- **The global patch** (PAGE 13 Mode Delayed or Immed) sets each destination parameter from its source (a MIDI
+  controller) when the controller moves; Immed also sets them again from the controllers received so far when
+  a setup loads. The Setup page shows such changes after Get; the simulator does the same.
+- **The Mix is muted** while the DSP is set up for an algorithm or a Room Size (0, then the value again): nothing
+  is kept.
+- **Register number bug.** The receiver keeps a register dump's number as a 16-bit word whose high byte is left
+  from the last 14-bit parameter message (5n pp lo hi); after one with hi > 0 a register dump is copied to
+  8000h + 67 x (n + 256 hi): across two other registers, into the work RAM or nowhere. Store (6n 70) and 5n with
+  hi 0 clear it. The editor sends Store into the same register before each register dump (the dump replaces
+  what Store wrote).
+- **Pacing.** The receiver (the 8251 read once per timer interrupt, 290 us for 320 us bytes) loses no byte, and
+  parameter messages wait in a 128-event queue, but register, map and setup dumps share one buffer the main loop
+  empties (about 12 ms after the last byte), and the main loop stops for up to 0.7 s while the DSP is set up
+  (algorithm 0.5 s, Room Size 0.4 s, register load 0.55 s, program change 0.67 s). def.gapAfter: 1 s after
+  Preset / Registr / Setup #, 0.65 s after a register load, 0.6 s after an algorithm, 0.45 s after Room Size, a
+  dump's wire time + 20 ms. The all-registers request is answered after about 1 s (the unit sums the 8576 bytes
+  first), about 4 s in all.
+
+## Emulator check
+
+`tools/lexicon/emu/` runs the v2.00 image from reset in the JS Z80 core of `tools/art/emu/z80.mjs` (no unit is
+connected; this stands in for the hardware check):
+
+- `board.mjs`: the board as the firmware addresses it: the two EPROM banks (OUT 80h / 40h), RAM, the LCD with
+  reads (the Display Test reads it back), an 8251 model (reset sequence, mode, commands, TxRDY / RxRDY, overrun)
+  at 31250 baud, the timer interrupt latched until taken at 3449 Hz (from the firmware: the LFO Rate display
+  shows the phase increment / 76 as hundredths of a hertz with 800 x 256 phase steps every 128th interrupt; the
+  1024-interrupt load delay is then 297 ms), key rows and gray encoders, a 4 MHz CPU (assumed; the debounce loop
+  24AF is then 10 ms; every check also passes at 3, 6 and 8 MHz). The power-up runs as it is (Display Test, bank
+  check, ROM checksums, RAM test and the Interrupt Test pass); the slave processor's tests are answered as
+  passed (the slave and the DSP are not emulated). The empty RAM makes the first power-up.
+- `check_editor.mjs lxp15` (19 s; `--quick` in `tests/lexicon-emu.test.js`; `--mhz=n`): the editor's own
+  functions (param writeParam + send / sendParam and after(), actions, slots, Get through request / match /
+  decode, receive, def.requests / fullDump / libraryItems / fromSyx / rewriteOnSend, gapAfter) against the
+  unit. 17 checks, all equal:
+  - power-up and first power-up: the 128 registers equal the editor's ROM presets, the active setup equals its
+    first power-up setup, the map is empty;
+  - texts that follow other values: the global Dest list of each algorithm through the unit's destination
+    routine; the patch Scale and Offset texts for every Dest of every algorithm (sampled values) through the
+    unit's 2155 / 2352 equal the editor's;
+  - every request (setup, registers, parameters in both forms, all registers, map) answered with the RAM; Get on
+    every page;
+  - Play: all 128 ROM presets (after a register load) and registers;
+  - 517 live edits (every parameter of all five algorithms at both ends and the middle, each algorithm first)
+    with 236 patch Offsets read back, Rename;
+  - Send to the active setup and Store into register for each algorithm, register stores into 1, 2, 127, 128
+    read back and played, all 128 names;
+  - the register number bug reproduced and avoided; Memory Protect; every setting at both ends with its side
+    effects; MIDI channel and Omni; the program map and program changes in every PgmChg mode; the setup dump
+    refused; the global patch in Delayed and Immed;
+  - the complete dump sent back after changes, a second dump equal (the Offset of an LFO-driven patch is not
+    compared: it moves);
+  - pacing: 128 register dumps at the librarian's pace, 300 live edits 20 ms apart, Play followed at once by an
+    edit, a dump and Store: no overrun, no receive error, no timer interrupt lost.
+- `lxp15_patch_texts.mjs` generates `js/devices/defs/lexicon-lxp15-patch.js` (about 3 minutes): the patch
+  Scale and Offset texts in the units of each Dest of each algorithm (44 distinct tables), from the unit's
+  display routines.
 
 ## Open
 
 - A hardware check.
-- The patch Scale and Offset texts in the destination's units (the editor shows the no-destination percent).
 - v1.31 (1991): a different program (its texts ask to "Press LOAD"); same SysEx framework, no program map
   message, 0n 7D both ways. Not compared parameter by parameter.
-- The names the global patch Dest list shows are the Dly/Rvb parameter names (the list follows the algorithm).
 
 ## Tables
 

@@ -15,7 +15,11 @@
 // [10-25] the configuration's 16 parameters. Bytes 0-9 go out as they are, 10-25 as two nibbles each
 // (encoder BCEB). The decoder (BFF1) refuses the whole message unless position < E6h, configuration < 32,
 // every name character >= 20h and every parameter <= its configuration's maximum.
-// Identity reply (BB14): F0 7E dd 06 02 00 00 0E 00 00 11 00 01 00 04 00 F7 (version 1.04).
+// Identity reply (BB14): F0 7E dd 06 02 00 00 0E 00 00 11 00 01 00 04 00 F7 (version 1.04), but only to a request with
+// one byte more before F7 (F0 7E dd 06 01 xx F7: the receiver reads one at BA37); the standard request gets nothing.
+// Byte 0 of the edit buffer is the page / slider the EDIT mode opens on; a recall sets it to 0. A refused program keeps
+// its old bytes 1-25 but takes the new byte 0 (the restore loop C0F8 stops before it).
+// Checked against the v1.04 and v1.03 firmware run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
 import { readText } from '../../core/model/memmap.js';
 import { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, MOD_SOURCES, MOD_AMOUNTS, FOOTSWITCH, LEVELS, FIRMWARE } from './alesis-midiverb4-fw.js';
@@ -92,7 +96,7 @@ const sendEdit = (_v, ctx, data) => msg.edit(ctx, fitted(data));
 const programParams = [
   {
     key: 'position', group: 'Program', label: 'Edit position', offset: 0, sendKey: 'edit', send: sendEdit,
-    help: 'The page and slider shown when the program is recalled (page x 4 + slider)',
+    help: 'The page and slider the EDIT mode opens on (page x 4 + slider); recalling a program sets page 1 A',
     dynamic: (d) => {
       const a = alg(d);
       const options = [];
@@ -164,10 +168,15 @@ function simulate() {
   const c = () => ({ channel: st.channel });
   const reply = { 0: () => [msg.global(c(), st.system)], 1: () => [msg.table(c(), st.system)], 2: () => [msg.edit(c(), st.edit)], 3: () => [msg.bank(c(), st.user)] };
   const valid = (p) => p[1] < 32 && p[0] < 0xe6 && p.slice(2, RAW).every((b) => b >= 32) && ALGORITHMS[p[1]].max.every((m, i) => p[RAW + i] <= m);
+  // a refused program keeps its old bytes 1-25 but takes the new byte 0 (the restore loop C0F8 stops before it)
+  const put = (old, p) => { if (valid(p)) return p; const x = Uint8Array.from(old); x[0] = p[0]; return x; };
   return {
     state: st,
     handle(d) {
-      if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0, 0, 0x0e, 0, 0, 0x11, 0, 0x01, 0, 0x04, 0, 0xf7]];
+      // identity: answered only with one byte more before F7 (BA37), as v1.04 does
+      if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return d.length === 7 ? [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0, 0, 0x0e, 0, 0, 0x11, 0, 0x01, 0, 0x04, 0, 0xf7]] : [];
+      // program change (PChg tbL after a reset: the table maps n to User n); a recall sets the edit position to 0
+      if ((d[0] & 0xf0) === 0xc0) { st.edit = Uint8Array.from(st.user[d[1]] || st.edit); st.edit[0] = 0; return []; }
       if (!isMidiverb4(d)) return null;
       if (!(st.system[11] & 2) && d[5] !== st.channel) return [];
       const k = op(d);
@@ -179,9 +188,9 @@ function simulate() {
       switch (k) {
         case 0: { const g = globalFrom(d); if (g.slice(0, 6).every((x) => x <= 100) && g[6] <= 122 && g[8] <= 122 && g[7] <= 197 && g[9] <= 197 && g[10] < 2) st.system.set(g, 0); return []; }
         case 1: for (let n = 0; n < 128; n++) st.system[TABLE_AT + n] = (d[7 + 2 * n] << 4) | d[8 + 2 * n]; return [];
-        case 2: { const p = decodeProgram(d, 7); if (valid(p)) st.edit = p; return []; }
+        case 2: st.edit = put(st.edit, decodeProgram(d, 7)); return [];
         case 3: { const ps = Array.from({ length: 128 }, (_, n) => decodeProgram(d, 7 + n * PROG_LEN)); if (ps.every(valid)) st.user = ps; return []; }
-        case 4: { const p = decodeProgram(d, 8); if (valid(p)) st.user[d[7]] = p; return []; }
+        case 4: st.user[d[7]] = put(st.user[d[7]], decodeProgram(d, 8)); return [];
         case 5: st.user[d[7]] = Uint8Array.from(st.edit); return [];
         default: return [];
       }
@@ -245,7 +254,7 @@ const TR = wedgeTranslator({ ALGORITHMS, paramInfo, presetData, fitProgram, setN
 const PRESET_NAMES = PRESETS.map((h) => nameOf(hex(h)));
 
 export default {
-  coverage: 'Edits the MIDIVerb 4\'s programs (32 configurations, each value shown as its display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs and stores them into user slots. Not checked on hardware.',
+  coverage: 'Edits the MIDIVerb 4\'s programs (32 configurations, each value shown as its display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs and stores them into user slots. Checked against the MIDIVerb 4\'s own software (v1.04 and v1.03) running in an emulator, not yet on a real MIDIVerb 4.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x11 },
   minGap: 20,
   describe,
