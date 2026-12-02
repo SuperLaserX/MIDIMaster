@@ -145,6 +145,7 @@ a.btn.small { padding-inline: 0.85em; }
 }
 .icon-btn:not(:disabled):hover { color: var(--text); background: var(--wa-color-neutral-fill-quiet); border-color: var(--wa-color-neutral-border-normal); }
 .icon-btn.square { padding: 0; width: 2.3em; min-height: 2.3em; }
+a.icon-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; } /* a link drawn as an icon button (GitHub) */
 .icon-btn.small { font-size: var(--fs-xs); }
 .icon-btn.toggle.on { color: var(--accent-text); border-color: var(--wa-color-brand-border-normal); background: var(--wa-color-brand-fill-quiet); }
 .icon-btn.playing, .icon-btn.playing:not(:disabled):hover { color: var(--wa-color-brand-on-loud); background: var(--wa-color-brand-fill-loud); border-color: transparent; }

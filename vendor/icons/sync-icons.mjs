@@ -25,8 +25,10 @@ export const ICONS = {
     'screwdriver-wrench', 'bullseye', 'arrow-up-right-from-square', 'circle-question', 'lightbulb', 'gauge-high', 'headphones',
     'microphone', 'volume-high', 'shuffle', 'repeat', 'sliders', 'puzzle-piece', 'radio', 'bell', 'arrow-down', 'arrow-up',
     'clone', 'pen-to-square', 'scissors', 'paste', 'eraser', 'folder', 'file', 'file-audio', 'code', 'robot', 'flask',
+    'mug-hot', // the Ko-fi link in the top bar
   ],
   regular: ['circle', 'circle-dot', 'folder-open', 'star', 'bookmark', 'file', 'copy', 'clock', 'square', 'circle-question'],
+  brands: ['github'], // the project page link in the top bar (<wa-icon family="brands">)
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
