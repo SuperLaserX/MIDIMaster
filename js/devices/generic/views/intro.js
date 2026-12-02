@@ -6,7 +6,7 @@ import { icon } from '../../../core/ui/icons.js';
 import { portPicker } from '../../../core/ui/ports.js';
 import { describeUniversal, manufacturerName } from '../../../core/midi/describe.js';
 import { deviceLogo, MIDI_LABEL } from '../../registry.js';
-import { isFullEditor } from '../../levels.js';
+import { isFullEditor, firmwareHold } from '../../levels.js';
 import { measureSpeed, speedObject, SPEED_GAPS } from '../speedtest.js';
 import { selfTestCard } from './selftest.js';
 
@@ -43,8 +43,12 @@ export function introView(root, g) {
 
   const sysexName = entry.sysex ? `${manufacturerName(entry.sysex)} (${entry.sysex})` : 'unknown';
   // what this editor is: a badge and one line, the details behind "More"
+  const hold = firmwareHold(entry.id);
   const status = h('div.intro-status',
-    def ? badge(isFullEditor(entry) ? 'Full editor' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI'),
+    def ? badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI'),
+    // an editor on hold until the device's own firmware can be used (levels.js FIRMWARE_NEEDED)
+    hold ? badge(hold.tag, 'warn') : null,
+    hold ? h('div.small', hold.line) : null,
     def ? shortNote(def.coverage || 'Its SysEx parameters and dumps are on their own pages.', 'small')
       : h('div.small', `Programs, controllers, a SysEx Branch Library${entry.type === 'smp' ? ', Sample Dump transfers' : ''} and a SysEx console. Its own SysEx messages are not mapped yet.`));
   const facts = [

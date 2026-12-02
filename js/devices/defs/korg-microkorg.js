@@ -323,8 +323,8 @@ const INIT_SYNTH = Uint8Array.from([
 // program goes to Vocoder. The vocoder data ends at 179, not at 141 as Table 1 of the MIDI implementation has it:
 // its own Table 3 puts the 16 E.F. hold levels at +78-141 (116-179), and the OS 1.03 reads 116-179 for the DSP
 // (18ED6, registers 40h-4Fh) when it takes a vocoder program; 180-253 are unused (tools/korg/microkorg_unused.mjs).
-const VOC_END = 180;
-const VOC_INIT = Uint8Array.from([
+export const VOC_END = 180;
+export const VOC_INIT = Uint8Array.from([
   255, 96, 10, 64, 66, 64, 69, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 0, 100, 0, 0, 64, 20, 2, 64, 30, 127, 0, 0, 64, 64, 0, 0, 127, 0, 0, 64, 127, 0,
   2, 10, 3, 2, 70, 12, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -569,8 +569,8 @@ function simulate() {
 const ccOpts = [[-1, 'off'], ...Array.from({ length: 96 }, (_, i) => [i, cc(i)])];
 const midiSrc = [[0, 'P.Bend'], [1, 'A.Touch'], ...Array.from({ length: 96 }, (_, i) => [i + 2, `CC#${i}`])];
 // Knob & Switch control change map (T-9): which control change each panel control sends and receives
-const NO_CC = [18, 36]; // EG2/Gate Sw, SEQ Off/On Sw
-const CC_MAP = ['Portamento', 'OSC1 Wave', 'OSC1 Ctrl1', 'OSC1 Ctrl2', 'OSC2 Wave', 'OSC2 Mod', 'OSC2 Semitone', 'OSC2 Tune', 'OSC1 Level',
+export const NO_CC = [18, 36]; // EG2/Gate Sw, SEQ Off/On Sw
+export const CC_MAP = ['Portamento', 'OSC1 Wave', 'OSC1 Ctrl1', 'OSC1 Ctrl2', 'OSC2 Wave', 'OSC2 Mod', 'OSC2 Semitone', 'OSC2 Tune', 'OSC1 Level',
   'OSC2 Level', 'Noise Level', 'Filter Type', 'Cutoff', 'Resonance', 'EG1 Int', 'FLT KbdTrack', 'AMP Level', 'Panpot', 'EG2/Gate Sw', 'Distortion',
   'EG1 Attack', 'EG1 Decay', 'EG1 Sustain', 'EG1 Release', 'EG2 Attack', 'EG2 Decay', 'EG2 Sustain', 'EG2 Release', 'LFO1 Wave', 'LFO1 Freq',
   'LFO2 Wave', 'LFO2 Freq', 'PATCH1 Int', 'PATCH2 Int', 'PATCH3 Int', 'PATCH4 Int', 'SEQ Off/On Sw', 'Mod Speed', 'Mod Depth', 'Delay Time',

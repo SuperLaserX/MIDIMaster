@@ -3,7 +3,7 @@
 import { h, clear, badge } from '../core/ui/dom.js';
 import { icon } from '../core/ui/icons.js';
 import { DEVICES, MIDI_LABEL } from '../devices/registry.js';
-import { isFullEditor } from '../devices/levels.js';
+import { isFullEditor, firmwareHold } from '../devices/levels.js';
 import { FAMILIES, deviceFamily } from '../devices/families.js';
 import { RESEARCHED, LEFT_OUT } from '../devices/researched.js';
 import { recentDevices, connectedDevices } from '../core/settings.js';
@@ -20,18 +20,13 @@ const HOW = {
  * editors: app devices with an editor. planned: every other device MIDIMaster means to support: the researched MIDI
  * devices without an editor (those whose firmware is still wanted too) and the app's MIDI devices without an editor
  * that no researched device stands for; never the devices kept out of the list (no MIDI, only controllers, audio and
- * MIDI interfaces, mixers, sequencers, recorders, music computers) nor the catalog's unidentified firmware entries. wanted: planned devices whose firmware is still
- * wanted. midi / total: the app catalog (devices with MIDI, all).
+ * MIDI interfaces, mixers, sequencers, recorders, music computers) nor the catalog's unidentified firmware entries.
+ * wanted: planned devices whose firmware is still wanted. midi / total: the app catalog (devices with MIDI, all).
+ * The README (tools/readme_devices.mjs) lists the same planned devices through plannedDevices.
  */
 export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
   const hasEditor = (d) => !!d && !!(d.hasModule || d.hasDef);
-  const byId = new Map(list.map((d) => [d.id, d]));
-  const covered = new Set(researched.flatMap((r) => r[4] || []));
-  const skip = new Set(leftOut);
-  // a researched row: [id, maker, model, firmware in the collection (1/0), app catalog ids]
-  const fromList = researched.filter((r) => !(r[4] || []).some((id) => hasEditor(byId.get(id))));
-  const fromApp = list.filter((d) => d.openable && !hasEditor(d) && !covered.has(d.id) && !skip.has(d.id)
-    && d.maker !== 'Unknown' && !/unidentified/i.test(d.model));
+  const { fromList, fromApp } = plannedDevices(list, researched, leftOut);
   return {
     editors: list.filter(hasEditor).length,
     planned: fromList.length + fromApp.length,
@@ -40,6 +35,22 @@ export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = 
     midi: list.filter((d) => d.openable).length,
     total: list.length,
   };
+}
+
+/**
+ * The planned devices behind deviceCounts: fromList, the researched rows ([id, maker, model, firmware in the
+ * collection (1/0), app catalog ids]) without an editor; fromApp, the app's MIDI devices without an editor that no
+ * researched row stands for.
+ */
+export function plannedDevices(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
+  const hasEditor = (d) => !!d && !!(d.hasModule || d.hasDef);
+  const byId = new Map(list.map((d) => [d.id, d]));
+  const covered = new Set(researched.flatMap((r) => r[4] || []));
+  const skip = new Set(leftOut);
+  const fromList = researched.filter((r) => !(r[4] || []).some((id) => hasEditor(byId.get(id))));
+  const fromApp = list.filter((d) => d.openable && !hasEditor(d) && !covered.has(d.id) && !skip.has(d.id)
+    && d.maker !== 'Unknown' && !/unidentified/i.test(d.model));
+  return { fromList, fromApp };
 }
 
 /** "x devices with an editor. y devices planned." */
@@ -79,10 +90,14 @@ export function homeView(root, shell) {
   const count = h('span.small.muted');
   const grid = h('div.dev-sections');
 
+  // an editor on hold until its firmware can be used (levels.js FIRMWARE_NEEDED): "Firmware Needed" / "Firmware Encrypted"
+  const holdBadge = (d) => { const hold = firmwareHold(d.id); return hold ? badge(hold.tag, 'warn', { title: hold.line }) : null; };
+
   function card(d) {
     const badges = [
       isFullEditor(d) ? badge('Full editor', 'live') : d.hasModule || d.hasDef ? badge('Mapped', 'ram') : d.openable ? badge('Generic MIDI') : null,
       !['Y', 'R'].includes(d.midi) ? badge(MIDI_LABEL[d.midi] || d.midi, d.openable ? 'warn' : '') : d.midi === 'R' ? badge(MIDI_LABEL.R, 'warn') : null,
+      holdBadge(d),
     ];
     return h('button.dev-card' + (d.openable ? '' : '.off'), {
       title: `${d.title}\n${TYPE_NAMES[d.type] || d.type}${d.cpu?.length ? `, CPU ${d.cpu[0]}` : ''}\n${d.archives.length} firmware file(s)`,
@@ -105,7 +120,8 @@ export function homeView(root, shell) {
 ${TYPE_NAMES[d.type] || d.type}${d.cpu?.length ? `, CPU ${d.cpu[0]}` : ''}
 ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openable && !available(d) ? '\nNo editor yet: opens the generic MIDI tools.' : ''}`,
       onclick: () => { if (d.openable) shell.go(`#/d/${d.id}`); },
-    }, h('span.dev-model', d.model), h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag);
+    }, h('span.dev-model', d.model), h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag,
+    holdBadge(d));
   }
 
   /** Devices grouped by maker, one card per maker. */
