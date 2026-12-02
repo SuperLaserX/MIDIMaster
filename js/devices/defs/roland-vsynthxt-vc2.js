@@ -13,6 +13,7 @@
 // effect type through the framework tables (roland-vsynthxt-vc2-fw.js).
 
 import { readParam, readText } from '../../core/model/memmap.js';
+import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { dt1, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/roland.js';
 import { E, FX, FX_BLOCKS, P } from './roland-vsynthxt-vc2-fw.js';
 import { LISTS } from './roland-vsynthxt-vc2-lists.js';
@@ -666,6 +667,13 @@ export default {
       cols: 3,
       name: nameOf,
       setName,
+      // the name as one text box (generic/namefield.js): 12 characters, printable ASCII (Patch Name 1-12 take 32-127,
+      // firmware 120h-12Bh; 127 has no glyph), each changed one sent as its Patch Name parameter (a DT1)
+      nameField: {
+        ...byteName({ at: 1, length: 12 }), chars: charRange(32, 126), group: 'Name',
+        help: 'Printable ASCII',
+        send: (d, ctx, before) => paramChanges(patchBuilt, patchBuilt.params.filter((p) => p.group === 'Name').map((p) => p.key), d, ctx, before),
+      },
       toCommon: (d) => TR.patchToCommon(d),
       fromCommon: (c, base) => TR.patchFromCommon(c, base),
       actions: [waveNamesAction, ...p02Actions],

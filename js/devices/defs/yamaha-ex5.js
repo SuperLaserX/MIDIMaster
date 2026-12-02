@@ -11,7 +11,7 @@
 
 import { exRequest, exParam, exBulk, exRemoteKey, parseExBulk, parseExParam, isExRequest, unpack7, pack7, EX_ID, VL_ID, YAMAHA } from './yamaha-ex-sysex.js';
 import { COMMON, ELEMENT, ELEMENTS, VOICE_SIZE, initVoice, voiceFromBulk, voiceToBulk, voiceName, setVoiceName, voiceType, isDrum, VOICE_TYPES } from './yamaha-ex-voice.js';
-import { commonParams, CATEGORY_IDS } from './yamaha-ex-common.js';
+import { commonParams, CATEGORY_IDS, commonLayout, commonGroupInfo } from './yamaha-ex-common.js';
 import { elementParams } from './yamaha-ex-awm.js';
 import { toCommon, fromCommon } from './yamaha-ex-translate.js';
 import { vlObj, isVlBulk, decodeVl } from './yamaha-ex-vl.js';
@@ -49,6 +49,18 @@ async function requestLong(api, bytes, match, decode, timeout = 9000) {
   const reply = await api.g.client.request(Uint8Array.from(bytes), { match: (_m, r) => match(r), timeout });
   return decode(reply.raw ?? reply, api.ctx);
 }
+/**
+ * The name as one text box (generic/namefield.js): characters 32-126, as the EX5 keeps them (its receiver clamps names
+ * to 20h-7Eh), each changed character sent as a parameter change to the edit buffer address `addr(i)` (what Rename
+ * used to send for every character). It replaces the Name card's character parameters.
+ */
+function exNameField(length, get, set, addr, id = EX_ID, bytes = 2) {
+  return {
+    length, get, set, group: 'Name', help: 'Printable ASCII',
+    send: (d, ctx, before) => Array.from({ length }, (_, i) => i).filter((i) => d[i] !== before?.[i]).map((i) => exParam(dev(ctx), id, addr(i), d[i], bytes)),
+  };
+}
+
 /** Bank select MSB 63 / LSB + program change: selects voice i of a bank in Voice mode. */
 const voiceRecall = (bank, i, ctx) => [[0xb0 | (ctx?.channel ?? 0), 0, 63], [0xb0 | (ctx?.channel ?? 0), 32, bank], [0xc0 | (ctx?.channel ?? 0), i]];
 
@@ -96,6 +108,9 @@ const voiceObj = {
   key: 'voice', page: 'Voice', icon: '◆', label: 'Voice', size: VOICE_SIZE,
   init: initVoice,
   params,
+  // the control sets (VC1-16) and knob scenes in labelled rows, with a summary of what each does (yamaha-ex-common.js)
+  layout: commonLayout(params),
+  groupInfo: commonGroupInfo(params),
   sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: ELEMENTS }, (_, e) => ({ key: `el${e + 1}`, label: `Element ${e + 1}` }))],
   warning: (ctx) => {
     const d = ctx?.data?.voice;
@@ -146,16 +161,8 @@ const voiceObj = {
   fromSyx: (msgs) => { const m = msgs.find((r) => isVoiceBulk(r)); return m ? decodeVoice(m) : null; },
   actions: [
     { label: 'Init', title: 'INIT VOICE of the EX5 (from its firmware)', run: (api) => api.setData(initVoice()) },
-    {
-      label: 'Rename', run: async (api) => {
-        const r = await api.form('Voice name', [{ key: 'name', label: 'Name (12 characters)', value: voiceName(api.data), maxlength: 12 }]);
-        if (!r) return;
-        const d = setVoiceName(Uint8Array.from(api.data), r.name);
-        api.send(Array.from({ length: 12 }, (_, i) => exParam(dev(api.ctx), EX_ID, [0x40, 0, i], d[i], 2)));
-        api.setData(d);
-      },
-    },
   ],
+  nameField: exNameField(12, voiceName, setVoiceName, (i) => [0x40, 0, i]),
   slots: {
     label: 'Voices', banks: BANKS.map(([l, label]) => [l, label]), count: 128,
     slotLabel: (bank, i) => `${BANKS.find(([l]) => l === bank)[1].replace('Internal ', 'I').replace('Preset ', 'P')}-${String(i + 1).padStart(3, '0')}`,
@@ -280,17 +287,7 @@ const perfObj = {
     for (const r of msgs) { const n = perfObj.receive(r, d, { deviceId: parseExBulk(r)?.dev ?? 0 }); if (n) { d.set(n); any = true; } }
     return any ? d : null;
   },
-  actions: [
-    {
-      label: 'Rename', run: async (api) => {
-        const r = await api.form('Performance name', [{ key: 'name', label: 'Name (12 characters)', value: perfName(api.data), maxlength: 12 }]);
-        if (!r) return;
-        const d = setPerfName(Uint8Array.from(api.data), r.name);
-        api.send(Array.from({ length: 12 }, (_, i) => exParam(dev(api.ctx), EX_ID, [0x10, 0, i], d[i], 2)));
-        api.setData(d);
-      },
-    },
-  ],
+  nameField: exNameField(12, perfName, setPerfName, (i) => [0x10, 0, i]),
   slots: {
     label: 'Performances', banks: [[0, 'Performance']], count: 128,
     slotLabel: (bank, i) => `PF-${String(i + 1).padStart(3, '0')}`,
@@ -364,6 +361,8 @@ const drumObj = {
   key: 'drum', page: 'Drum voice', icon: '◉', label: 'Drum voice', size: DRUM_SIZE,
   init: initDrum,
   params: drumParams,
+  layout: commonLayout(drumParams),
+  groupInfo: commonGroupInfo(drumParams),
   sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: KEYS }, (_, k) => ({ key: `k${k + 1}`, label: `Key ${k + 1}` }))],
   sectionLabel: 'Key',
   emptySection: (section, d) => (section === 'common' ? null : `This drum voice has ${d?.[KEY_COUNT] ?? 0} keys: ${section.replace('k', 'key ')} is not in use (raise Keys on the Common page to add keys).`),
@@ -395,16 +394,8 @@ const drumObj = {
   fromSyx: (msgs) => { const m = msgs.find((r) => isDrumBulk(r)); return m ? decodeDrum(m) : null; },
   actions: [
     { label: 'Init', title: 'INIT VOICE as a drum voice: one key with the drum key initial values of the firmware', run: (api) => api.setData(initDrum()) },
-    {
-      label: 'Rename', run: async (api) => {
-        const r = await api.form('Drum voice name', [{ key: 'name', label: 'Name (12 characters)', value: voiceName(api.data), maxlength: 12 }]);
-        if (!r) return;
-        const d = setVoiceName(Uint8Array.from(api.data), r.name);
-        api.send(Array.from({ length: 12 }, (_, i) => exParam(dev(api.ctx), EX_ID, [0x40, 0, i], d[i], 2)));
-        api.setData(d);
-      },
-    },
   ],
+  nameField: exNameField(12, voiceName, setVoiceName, (i) => [0x40, 0, i]),
   slots: {
     label: 'Voices', banks: BANKS.map(([l, label]) => [l, label]), count: 128,
     slotLabel: (bank, i) => `${BANKS.find(([l]) => l === bank)[1].replace('Internal ', 'I').replace('Preset ', 'P')}-${String(i + 1).padStart(3, '0')}`,

@@ -17,6 +17,7 @@
 import { named, readText } from '../../core/model/memmap.js';
 import { pack, unpack } from './korg-ms2000.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
+import { byteName, charRange } from '../generic/namefield.js';
 import {
   PROGRAM as MK_PROGRAM, LISTS as MK_LISTS, GENRES, PROGRAM_SIZE, GLOBAL_SIZE, initProgram, unitLoad, VOC_INIT, VOC_END,
   CC_MAP, NO_CC, initGlobal as mkInitGlobal,
@@ -365,17 +366,14 @@ export default {
       toCommon: (d) => TR.programToCommon(d),
       fromCommon: (c, base) => TR.programFromCommon(c, base),
       setName: setMs2000Name,
+      // the name as one text box (generic/namefield.js): 12 characters, printable ASCII (the program keeps them; the
+      // LED display cannot show a name); sent with the whole program, as Rename sent it
+      nameField: {
+        ...byteName({ at: 0, length: 12 }), chars: charRange(32, 126),
+        help: 'Printable ASCII (the microKORG S keeps the name; its display cannot show it); sent with the whole program',
+        send: (d, ctx) => msg.program(ctx, unitLoad(Uint8Array.from(d))),
+      },
       actions: [
-        {
-          label: 'Rename', run: async (api) => {
-            const r = await api.form('Program name', [{ key: 'name', label: 'Name (12 characters)', value: nameOf(api.data).trimEnd(), maxlength: 12 }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            setMs2000Name(d, r.name);
-            api.send(msg.program(api.ctx, unitLoad(Uint8Array.from(d))));
-            api.setData(d);
-          },
-        },
         { label: 'Init', title: 'INIT PROGRAM (a vocoder program becomes the INIT vocoder), into the editor and the edit buffer', run: async (api) => { const d = initProgram(VMODE(api.data) === 3); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],
       slots: {

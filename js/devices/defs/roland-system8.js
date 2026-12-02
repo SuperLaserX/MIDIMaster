@@ -17,6 +17,7 @@
 // performance and the system block come from the OS catalog alone. See the doc's "Value sources" table.
 
 import { readParam, writeParam } from '../../core/model/memmap.js';
+import { charRange } from '../generic/namefield.js';
 import { PATCH as ROWS, PATCH2 as ROWS2, PATCH3_COM as ROWS3, LISTS, TABLES, OS_GROUPS } from './roland-system8-fw.js';
 import { osParams, osDescribe, osRowsByAddr, osStore, osText, TAGS } from './roland-system8-os.js';
 import * as M from './roland-system8-mem.js';
@@ -365,6 +366,26 @@ export const NAME_CHARS = [32, 125];
 const putChars = (d, at, n, text) => { const s = String(text).padEnd(n).slice(0, n); for (let i = 0; i < n; i++) { const c = s.charCodeAt(i) >= NAME_CHARS[0] && s.charCodeAt(i) <= NAME_CHARS[1] ? s.charCodeAt(i) : 32; d[at + 2 * i] = c >> 4; d[at + 2 * i + 1] = c & 15; } };
 export const nameOf = (d) => charsAt(d, NAME_AT, 16);
 export const setName = (d, name) => putChars(d, NAME_AT, 16, name);
+/**
+ * A name as one text box (generic/namefield.js): 16 characters 32-125 (NAME_CHARS, the OS's name entry list), two
+ * nibbles each from `at`. The changed span goes as one parameter change through sendP (DT1s widened to whole OS
+ * parameters: the 4-character words, as a DT1 into the middle of a word hung the unit); none without sendP (the name
+ * travels with the whole patch).
+ */
+export function s8NameField(at, keys, sendP) {
+  return {
+    length: 16, keys, chars: charRange(NAME_CHARS[0], NAME_CHARS[1]),
+    get: (d) => charsAt(d, at, 16), set: (d, t) => { putChars(d, at, 16, t); return d; },
+    help: sendP ? 'Letters, digits, space and ASCII punctuation except ~' : 'Letters, digits, space and ASCII punctuation except ~; stored with the patch',
+    send: sendP && ((d, ctx, before) => {
+      const ch = Array.from({ length: 16 }, (_, i) => i).filter((i) => !before || d[at + 2 * i] !== before[at + 2 * i] || d[at + 2 * i + 1] !== before[at + 2 * i + 1]);
+      if (!ch.length) return [];
+      const m = sendP({ offset: at + 2 * ch[0], nibbles: 2 * (ch[ch.length - 1] - ch[0] + 1) }, null, d, ctx);
+      return !m ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m];
+    }),
+  };
+}
+const NAME_KEYS = Array.from({ length: 16 }, (_, i) => `name${i}`);
 export const commentOf = (d) => charsAt(d, COMMENT_AT, 40);
 
 // ------------------------------------------------------------------ cards drawn from several values
@@ -846,6 +867,7 @@ export default {
       sendParam,
       name: nameOf,
       setName,
+      nameField: s8NameField(NAME_AT, NAME_KEYS, sendParam),
       layout: PANEL_LAYOUT,
       groupInfo: SOUND_GROUP_INFO,
       cols: 4,
@@ -877,6 +899,7 @@ export default {
       params: [],
       name: nameOf,
       setName,
+      nameField: s8NameField(NAME_AT, undefined, null),
       note: 'The patch memory of PLUG-OUT slots 1-3: each patch read and stored whole (its three structs) as raw data. Each PLUG-OUT has its own editor in the device list (SYSTEM-8 PLUG-OUT JUPITER-8, SH-101, JUNO-106 ...). Names use the same 16 characters at 0x80. PLUG-OUT containers (Code8_<slot>.Dat) are kept and installed on the Branch Library page.',
       actions: [
         { label: 'Install a PLUG-OUT from the Head Library...', needs: 'sysex', title: 'Choose a PLUG-OUT file kept in the Head Library and install it into the slot it is made for (the same install as on the Branch Library page)', run: (api) => INST.installFromHeadLibraryAction(api) },
@@ -928,6 +951,7 @@ export default {
       sendParam: (p, _v, data, ctx) => alignedDT1(S_PERF, 4, M.TEMP_PERF, p.offset, p.nibbles || p.size || 1, data, dev(ctx)),
       name: perfNameOf,
       setName: setPerfName,
+      nameField: s8NameField(PL(10, 0), Array.from({ length: 16 }, (_, i) => `pname${i}`), (p, _v, data, ctx) => alignedDT1(S_PERF, 4, M.TEMP_PERF, p.offset, p.nibbles, data, dev(ctx))),
       note: 'Changes go to the temporary performance (04 00 00 00). The two patches it plays are referenced by model button and number.',
       actions: [{ label: 'Save to SD card...', title: SD_TITLE, run: (api) => saveToCard(api, 'performance') }],
       sendAll: { label: 'Send to temporary performance', needs: 'sysex', build: (data, ctx) => perfMessages(-1, data, ctx) },

@@ -59,6 +59,10 @@ export class DeviceClient extends Emitter {
    * opts.resolveOnQuiet  -> resolve with what was collected when the quiet time passes
    * opts.complete(list)  -> true once the collected messages are complete (resolves at once)
    * opts.key             -> coalescing key; an unsent item with the same key is replaced
+   * opts.group, opts.first -> a change sent as several messages (e.g. a 16-bit value as two parameter changes):
+   *                         its messages share the group; the first one removes the group's older messages still
+   *                         queued, so a knob turned fast sends its latest value, not every step (the user,
+   *                         2026-12-02: "it spams hundreds of entries in the queue")
    * opts.timeout         -> ms to wait for the reply
    * opts.front           -> jump the queue
    * opts.noReply         -> resolve as soon as the message is sent (scheduled: it may go out up to
@@ -73,6 +77,13 @@ export class DeviceClient extends Emitter {
     if (this.hold && !opts.noReply) return Promise.reject(this.makeError(this.hold));
     return new Promise((resolve, reject) => {
       const item = { bytes, opts, resolve, reject, collected: [] };
+      if (opts.group && opts.first) {
+        const old = this.queue.filter((q) => q.opts.group === opts.group);
+        if (old.length) {
+          this.queue = this.queue.filter((q) => q.opts.group !== opts.group);
+          for (const q of old) q.resolve({ superseded: true });
+        }
+      }
       if (opts.key) {
         const idx = this.queue.findIndex((q) => q.opts.key === opts.key);
         if (idx >= 0) {
@@ -129,7 +140,7 @@ export class DeviceClient extends Emitter {
         // timestamp (see schedule.js: page timers are throttled in background tabs).
         const head = this.queue[0];
         const due = this.lastSend + this.s.minGap;
-        if (head.opts.key) { const wait = due - performance.now(); if (wait > 0) await sleep(wait); }
+        if (head.opts.key || head.opts.group) { const wait = due - performance.now(); if (wait > 0) await sleep(wait); }
         else await waitForSlot(due);
         const item = this.queue.shift();
         if (!item) continue;

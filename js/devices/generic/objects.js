@@ -60,10 +60,14 @@ export function sendOut(g, out, key) {
     }
   }
   const ordered = list.some((b) => b[0] === 0xf0) && list.length > 1;
-  for (const b of list) {
+  // a keyed change of one message replaces its older queued one (opts.key); a keyed change of several messages is one
+  // group whose older messages still queued go when the new first one arrives (opts.group), so a knob turned fast is
+  // sent at its latest value and in order, never as every step (device-client.js)
+  for (const [i, b] of list.entries()) {
     if (b[0] === 0xf0) g.recentSent.set(hex(b), now);
     if (b[0] === 0xf0 || ordered || g.client.pending) {
-      g.client.send(b, key && !ordered ? { key } : {}).catch((err) => g.error(err, 'Send'));
+      const opts = !key ? {} : ordered ? { group: key, first: i === 0 } : { key };
+      g.client.send(b, opts).catch((err) => g.error(err, 'Send'));
     } else g.client.sendNow(b);
   }
   if (g.recentSent.size > 200) for (const [k, t] of g.recentSent) if (now - t > 3000) g.recentSent.delete(k);

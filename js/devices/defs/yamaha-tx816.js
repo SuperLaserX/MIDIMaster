@@ -12,6 +12,7 @@
 // Each module listens on its own channel (unless omni), so the editor reaches a module by its channel.
 
 import { buildDX } from './yamaha-dx.js';
+import { charRange } from '../generic/namefield.js';
 import { bulk, parseBulk, paramChange, dumpRequest } from './yamaha-dx-sysex.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
@@ -198,6 +199,8 @@ const def = buildDX({
   bankNote: 'The module\'s memory protect must be off (Modules page).',
   coverage: 'Edits each of the TX816\'s TF1 modules: voices, function data and module settings. Each module is reached on its own MIDI channel: the DX7 voice (with the DX7\'s names, as the TF1 has no display), its 32 voices, the function data (with the DX5\'s names; the settings the TF1 uses are editable, key limits kept in the name as the TF1 does) and the Modules page (channel, voice, key limits, master tune, attenuation, memory protect per module) with a MIDI channels page; Find modules looks for a module on each channel and shows its omni switch and battery. The function memories are read and written back per module from the Function data page\'s slot list (and the Branch Library). Checked against the TF1\'s own software running in an emulator, not yet on a real TX816.',
   notes: { voice: 'Each TF1 module answers on its own channel: set the channel (top bar) to the module you edit, or use the Modules page.' },
+  // the TF1 has a two-digit LED display and no name entry: it keeps the name's bytes as sent (a DX7 shows them)
+  voiceName: { map: {}, chars: charRange(32, 126), help: 'Printable ASCII: the TF1 has no display and keeps the name as sent' },
   moreRequests: [
     { label: 'Function data', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 1) },
     { label: 'Function memories', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 2), timeout: 5000 },

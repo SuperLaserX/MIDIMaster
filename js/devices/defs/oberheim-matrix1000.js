@@ -14,6 +14,7 @@
 
 import { named, readText } from '../../core/model/memmap.js';
 import { matrixTranslator, setMatrixName } from './oberheim-matrix1000-translate.js';
+import { charRange } from '../generic/namefield.js';
 
 const HDR = [0xf0, 0x10, 0x06];
 const PATCH_SIZE = 134;
@@ -381,6 +382,14 @@ export default {
       toCommon: (d) => TR.patchToCommon(d),
       fromCommon: (c, base) => TR.patchFromCommon(c, base),
       setName: setMatrixName,
+      // the name as one text box (generic/namefield.js): 8 characters of the Matrix-6's 6-bit set (space to _: capitals,
+      // digits, punctuation). The 1000 keeps no names (it writes "BNKb: nn" into every patch it sends), so the name
+      // stays with the editor's copy and its files (a Matrix-6 shows it)
+      nameField: {
+        length: 8, get: (d) => patchName(d).trimEnd(), set: (d, t) => { setMatrixName(d, t); return d; },
+        upper: true, chars: charRange(32, 95),
+        help: 'Capitals, digits and punctuation (the Matrix-6 set); the Matrix-1000 keeps no names: the name stays with the editor',
+      },
       cols: 3,
       layout: [
         { group: 'DCO 1' }, { group: 'DCO 2' }, { group: 'Mix / VCF / VCA' }, { group: 'FM / tracking' },

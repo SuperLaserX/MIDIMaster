@@ -79,16 +79,13 @@ export const vlObj = {
   fromSyx: (msgs) => { const m = msgs.find((r) => isVlBulk(r)); return m ? decodeVl(m) : null; },
   actions: [
     { label: 'Init', title: 'InitVL (the EX5 user VL voices as initialised)', run: (api) => api.setData(initVl()) },
-    {
-      label: 'Rename', run: async (api) => {
-        const r = await api.form('VL name', [{ key: 'name', label: 'Name (10 characters)', value: vlName(api.data), maxlength: 10 }]);
-        if (!r) return;
-        const d = setVlName(Uint8Array.from(api.data), r.name);
-        api.send(Array.from({ length: 10 }, (_, i) => exParam(dev(api.ctx), VL_ID, addrOf(i), d[i], 1)));
-        api.setData(d);
-      },
-    },
   ],
+  // the name as one text box (generic/namefield.js): 10 characters 32-126 (the unit stores 7Fh as 7Eh), each changed
+  // character sent as a parameter change (what Rename used to send for all ten); it replaces the Name card
+  nameField: {
+    length: 10, get: vlName, set: setVlName, group: 'Name', help: 'Printable ASCII',
+    send: (d, ctx, before) => Array.from({ length: 10 }, (_, i) => i).filter((i) => d[i] !== before?.[i]).map((i) => exParam(dev(ctx), VL_ID, addrOf(i), d[i], 1)),
+  },
   slots: {
     label: 'User VL voices', banks: [[0, 'User VL']], count: 16,
     slotLabel: (bank, i) => `VL${257 + i}`,

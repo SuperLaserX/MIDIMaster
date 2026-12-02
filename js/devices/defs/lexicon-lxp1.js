@@ -24,6 +24,7 @@ import { FIRMWARE, ALGS, TABLES, SRC, SCALE, PRESETS } from './lexicon-lxp1-fw.j
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { charRange, changedAt } from '../generic/namefield.js';
 
 export { FIRMWARE, ALGS, TABLES, SRC, SCALE, PRESETS };
 
@@ -578,6 +579,14 @@ export default {
       sendParam,
       name: nameOf,
       setName,
+      // the name as one text box (generic/namefield.js): 16 characters, printable ASCII (the unit keeps 16, the MRC's
+      // name pages write and show 8); each changed character sent as its parameter message, as the MRC sends them
+      nameField: {
+        length: NAME_LEN, get: nameOf, set: (d, t) => { setName(d, t, NAME_LEN); return d; },
+        chars: charRange(32, 126), group: 'Name',
+        help: 'Printable ASCII; the MRC shows the first 8',
+        send: (d, ctx, before) => changedAt(d, before, NAME_AT, NAME_LEN).map((i) => paramMessage(PP.name + i, d[NAME_AT + i], chOf(ctx))),
+      },
       category: () => 'none',
       patchKinds: ['effect'],
       toCommon,
@@ -594,17 +603,6 @@ export default {
           const n = Math.max(1, Math.min(128, Number(r.n) || 1)) - 1;
           const ch = chOf(api.ctx);
           api.send([...loadMessages(api.data, ch), storeMessage(n, ch), requestMessage(REQ.setup, null, ch)]);
-        } },
-        { label: 'Rename', run: async (api) => {
-          const r = await api.form('Name', [{ key: 'name', label: 'Name (the MRC shows 8 characters; the unit keeps 16)', value: nameOf(api.data), maxlength: NAME_LEN }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          setName(d, r.name, NAME_LEN);
-          const ch = chOf(api.ctx);
-          const out = [];
-          for (let i = 0; i < NAME_LEN; i++) if (d[NAME_AT + i] !== api.data[NAME_AT + i]) out.push(paramMessage(PP.name + i, d[NAME_AT + i], ch));
-          api.setData(d);
-          if (out.length) api.send(out); // the name characters, as the MRC sends them
         } },
         { label: 'Find the MIDI channel', title: 'Ask the LXP-1 on each channel and use the one it answers on', run: async (api) => {
           for (let ch = 0; ch < 16; ch++) {

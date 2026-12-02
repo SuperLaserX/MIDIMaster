@@ -15,6 +15,7 @@
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import { pack, unpack, msg, LISTS as MS } from './korg-ms2000.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
+import { byteName, charRange } from '../generic/namefield.js';
 
 const MODEL = 0x58;
 export const PROGRAM_SIZE = 254;
@@ -648,18 +649,13 @@ const TR = ms2000Translator({
   vocEnd: VOC_END,
 });
 
-function renameAction() {
-  return {
-    label: 'Rename', run: async (api) => {
-      const r = await api.form('Program name', [{ key: 'name', label: 'Name (12 characters)', value: nameOf(api.data).trimEnd(), maxlength: 12 }]);
-      if (!r) return;
-      const d = Uint8Array.from(api.data);
-      setMs2000Name(d, r.name);
-      api.send(msg.program(api.ctx, d));
-      api.setData(d);
-    },
-  };
-}
+// The name as one text box (generic/namefield.js): 12 characters, printable ASCII (the program keeps them; the
+// three-character LED display cannot show a name). Sent with the whole program, as every change is.
+const nameField = {
+  ...byteName({ at: 0, length: 12 }), chars: charRange(32, 126),
+  help: 'Printable ASCII (the microKorg keeps the name; its display cannot show it); sent with the whole program',
+  send: (d, ctx) => msg.program(ctx, unitLoad(Uint8Array.from(d))),
+};
 
 const SECTIONS = [
   { key: 'common', label: 'Common' }, { key: 't1', label: 'Timbre 1' }, { key: 't2', label: 'Timbre 2' }, { key: 'voc', label: 'Vocoder' },
@@ -710,8 +706,8 @@ export default {
       toCommon: (d) => TR.programToCommon(d),
       fromCommon: (c, base) => TR.programFromCommon(c, base),
       setName: setMs2000Name,
+      nameField,
       actions: [
-        renameAction(),
         { label: 'Init', title: 'INIT PROGRAM as the microKorg makes it (a vocoder program becomes the INIT vocoder), into the editor and the edit buffer', run: async (api) => { const d = initProgram(VMODE(api.data) === 3); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],
       slots: {

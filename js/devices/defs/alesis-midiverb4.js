@@ -22,6 +22,7 @@
 // Checked against the v1.04 and v1.03 firmware run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
 import { readText } from '../../core/model/memmap.js';
+import { byteName, charRange } from '../generic/namefield.js';
 import { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, MOD_SOURCES, MOD_AMOUNTS, FOOTSWITCH, LEVELS, FIRMWARE } from './alesis-midiverb4-fw.js';
 import { wedgeTranslator } from './alesis-wedge-translate.js';
 
@@ -273,6 +274,14 @@ export default {
       params: programParams,
       name: nameOf,
       setName,
+      // the name as one text box (generic/namefield.js): 8 characters, printable ASCII (the receiver refuses a code
+      // below 20h); the MIDIVerb 4 takes a name only with the whole program, as Rename sent it
+      nameField: {
+        ...byteName({ at: 2, length: 8 }), chars: charRange(32, 126),
+        keys: Array.from({ length: 8 }, (_, i) => `name${i}`),
+        help: 'Printable ASCII; sent with the whole program',
+        send: (d, ctx) => msg.edit(ctx, fitted(d)),
+      },
       category: () => 'none',
       patchKinds: ['effect'],
       toCommon: (d) => TR.toCommon(d),
@@ -284,14 +293,6 @@ export default {
       toSyx: (data, ctx) => msg.edit(ctx, fitted(data)),
       fromSyx: programFromSyx,
       actions: [
-        { label: 'Rename', run: async (api) => {
-          const r = await api.form('Program name', [{ key: 'name', label: 'Name (8 characters)', value: nameOf(api.data), maxlength: 8 }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          setName(d, r.name);
-          api.send(msg.edit(api.ctx, fitted(d)));
-          api.setData(d);
-        } },
         { label: 'Store via MIDIVerb', title: 'Send the program to the MIDIVerb 4, then have it store the program into a user slot', run: async (api) => {
           const r = await api.form('Store into user program', [{ key: 'n', label: 'User program (0-127)', value: '0', type: 'number', min: 0, max: 127 }]);
           if (!r) return;

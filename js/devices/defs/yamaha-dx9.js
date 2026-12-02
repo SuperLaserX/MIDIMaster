@@ -58,6 +58,9 @@ const def = buildDX({
     voice: 'The DX9 keeps its four operators in the DX7 voice\'s OP6-OP3 and leaves the rest unused; parameters it does not use are marked in their help. It sends and receives voices on MIDI channel 1.',
     function: 'The DX9 cannot report its function settings, so these are the editor\'s own values, sent one by one as you change them. Changes made on the DX9\'s panel show up here while SYS INFO AVAIL is on.',
   },
+  // the DX9 keeps no voice names: it sends each voice named "DX9." with its number and spaces (F36B); the name
+  // stays with the editor's copy and its files
+  voiceName: { send: false, help: 'The DX9 keeps no names (it sends "DX9." and the voice number): the name stays with the editor and its files' },
 });
 
 // Program changes select a voice only in MEMORY SELECT mode (C4E2: as number buttons 1-20, 20 and up = 20),

@@ -337,9 +337,10 @@ export async function tx81z(t, H) {
       }
     }
     ok(`system: every setting sent as the editor sends it (${n} changes, 10h 7Bh pp vv), the answer equal`, bad);
-    const ex = { data: readSys(), form: { m: 'EMULATOR CHECK!!' } };
-    await run(sys, 'Message', ex);
-    ok(`system: the Message action ("${String.fromCharCode(...u.ram(0x7740, 16))}" at 7740h), the answer equal`, H.diffs(ex.got || [], readSys()));
+    const ex = { data: readSys() };
+    ex.got = sys.nameField.set(Uint8Array.from(ex.data), 'EMULATOR CHECK!!');
+    await api.send(sys.nameField.send(ex.got, ctx, ex.data));
+    ok(`system: the Message box ("${String.fromCharCode(...u.ram(0x7740, 16))}" at 7740h), the answer equal`, H.diffs(ex.got || [], readSys()));
     exchange(sys.sendAll.build(sys.init(), ctx), { quiet: 400_000 });
     ok('system: the editor\'s Init (Mem Protect off) sent whole, the answer equal', H.diffs(sys.init(), readSys()));
   }
@@ -633,9 +634,10 @@ export async function dx11(t, H) {
   {
     const sys = obj('system');
     const read = check(sys, () => [...u.ram(0x3ae3, 11), ...u.ram(0x3aee, 16)], 'RAM 3AE3h-3AEDh and 3AEEh', (p, d0) => (p.offset === 1 ? [0, 16] : p.offset === 7 ? [1] : ends(p, d0)));
-    const ex = { data: read(), form: { m: 'EMULATOR CHECK!!' } };
-    await run(sys, 'Message', ex);
-    ok(`system: the Message action ("${String.fromCharCode(...u.ram(0x3aee, 16))}" at 3AEEh), the answer equal`, H.diffs(ex.got || [], read()));
+    const ex = { data: read() };
+    ex.got = sys.nameField.set(Uint8Array.from(ex.data), 'EMULATOR CHECK!!');
+    await api.send(sys.nameField.send(ex.got, ctx, ex.data));
+    ok(`system: the Message box ("${String.fromCharCode(...u.ram(0x3aee, 16))}" at 3AEEh), the answer equal`, H.diffs(ex.got || [], read()));
     exchange(TX._test.longChange(0, 0x7b, 10, 1), { quiet: 100_000 });
     ok(`system: byte 10 (the TX81Z's A.Touch -> BC) not used: its change ignored (3AEDh = ${u.mem[0x3aed]}), hidden in the editor`, u.mem[0x3aed] === 0 && sys.params.find((p) => p.offset === 10).hidden ? [] : ['taken']);
     exchange(sys.sendAll.build(sys.init(), ctx), { quiet: 400_000 });

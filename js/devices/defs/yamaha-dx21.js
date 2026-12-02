@@ -140,8 +140,9 @@ const def = buildDX4({
     // mode), and the switches always after it (the DX21's voice bulk leaves them as they were)
     const build0 = voice.sendAll.build;
     voice.sendAll.build = (d, ctx) => [...toEdit(ctx), ...build0(d, ctx)];
-    const withEdit = (api) => Object.assign(Object.create(api), { send: (m, key) => api.send([...toEdit(api.ctx), ...asList(m)], key) });
-    for (const a of voice.actions.filter((x) => x.label === 'Rename')) { const run0 = a.run; a.run = (api) => run0(withEdit(api)); }
+    // the name box: EDIT first too (once, before the changed characters)
+    const nameSend0 = voice.nameField.send;
+    voice.nameField = { ...voice.nameField, send: (d, ctx, before) => { const m = nameSend0(d, ctx, before); return m.length ? [...toEdit(ctx), ...m] : m; } };
     const params = FN_PARAMS.map((p) => ({ ...p, min: 0 }));
     def2.objects.push({
       key: 'system', page: 'Function', icon: '⚙', label: 'Function', size: FN_SIZE, cols: 3,

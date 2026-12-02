@@ -19,6 +19,7 @@
 import { readText } from '../../core/model/memmap.js';
 import { addrToInt, intToAddr, rq1, dt1, dt1Chunks, parseDt1, readBlock } from '../../core/midi/roland.js';
 import { jpTranslator, jpModelOf, readWinJpLib } from './roland-jp-common.js';
+import { byteName, charRange, changedAt } from '../generic/namefield.js';
 
 export const MODEL = [0x00, 0x06];
 export const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
@@ -452,6 +453,17 @@ export function buildJP(M) {
   }
 
   const nameOf = (data, offset = 0) => readText(data, offset, 16);
+  // The name as one text box (generic/namefield.js): 16 characters 20h-7Dh, the name entry's list in the firmware
+  // (JP-8000 v1.05 at 7569D, JP-8080 v1.04 at D30FC: space, A-Z, a-z, 0-9, ! to / , : to @, [ to ` and { | }; no ~),
+  // the changed span sent as one DT1 to the temporary patch or performance (Rename sent all 16)
+  const jpNameField = (base) => ({
+    ...byteName({ at: 0, length: 16 }), chars: charRange(32, 125), group: 'Name',
+    help: 'Letters, digits, space and ASCII punctuation except ~',
+    send: (d, ctx, before) => {
+      const at = changedAt(d, before, 0, 16);
+      return at.length ? [dt1(MODEL, ctx.deviceId, intToAddr(base() + at[0]), Array.from(d.slice(at[0], at[at.length - 1] + 1)))] : [];
+    },
+  });
 
   // ------------------------------------------------------------------ memories
   const userPatch = (n) => A('02 00 00 00') + n * 256;
@@ -676,16 +688,7 @@ export function buildJP(M) {
           'Stored state': { note: `Values the ${M.name} stores with a patch that no screen or panel control edits; kept so a backup restores exactly.`, table: true },
         },
         note: () => `Edits the patch the ${patchTarget.key} part is playing (its temporary patch); changes are heard at once. Store keeps it in user memory.`,
-        actions: [
-          { label: 'Rename', run: async (api) => {
-            const r = await api.form('Patch name', [{ key: 'name', label: 'Name (16 characters)', value: nameOf(api.data), maxlength: 16 }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            for (let i = 0; i < 16; i++) d[i] = Math.max(32, Math.min(125, r.name.charCodeAt(i) || 32));
-            api.send(dt1(MODEL, api.ctx.deviceId, intToAddr(patchTarget.base), Array.from(d.slice(0, 16))));
-            api.setData(d);
-          } },
-        ],
+        nameField: jpNameField(() => patchTarget.base),
         sendAll: { label: `Send to ${M.name}`, title: 'Send the whole patch to the unit\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, A('01 00 40 00')).flat(),
         fromSyx: fromSyxInto({ parts: [{ address: 0, offset: 0, size: PATCH_SIZE }] }, PATCH_SIZE, patchDefaults, (a) => {
@@ -737,14 +740,7 @@ export function buildJP(M) {
           note: 'Each part plays its patch on its MIDI channel (OFF: the part receives nothing). Key mode (Common) decides whether one or both parts sound. Changes go to the temporary performance; store it to keep them.',
         },
         note: 'Edits the performance being played (the temporary performance): common settings, the voice modulator and both parts. Each part\'s patch is on the Patch page.',
-        actions: [{ label: 'Rename', run: async (api) => {
-          const r = await api.form('Performance name', [{ key: 'name', label: 'Name (16 characters)', value: nameOf(api.data), maxlength: 16 }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          for (let i = 0; i < 16; i++) d[i] = Math.max(32, Math.min(125, r.name.charCodeAt(i) || 32));
-          api.send(dt1(MODEL, api.ctx.deviceId, intToAddr(A('01 00 00 00')), Array.from(d.slice(0, 16))));
-          api.setData(d);
-        } }],
+        nameField: jpNameField(() => A('01 00 00 00')),
         sendAll: { label: `Send to ${M.name}`, build: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId).flat(),
         fromSyx: fromSyxInto(perfBuilt, PERF_SIZE, perfDefaults, (a) => (a >> 21 === 1 ? [A('01 00 00 00')] : a >> 21 === 3 ? [a & ~A('00 00 7f 7f')] : [])),

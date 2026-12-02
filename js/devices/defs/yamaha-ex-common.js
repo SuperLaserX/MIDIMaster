@@ -9,6 +9,8 @@
 // firmware's own screens (yamaha-ex-texts.js; docs/devices/yamaha-ex5.md "Value texts").
 
 import { COMMON, CATEGORIES as FW_CATEGORIES, fwFields, effectParam, effectTypeOptions, EFFECTS, vcDestText, arpText } from './yamaha-ex-texts.js';
+import { h } from '../../core/ui/dom.js';
+import { readParam, formatParam } from '../../core/model/memmap.js';
 
 export const CATEGORIES = FW_CATEGORIES.slice(0, 23).map(([c]) => c);
 export const CATEGORY_NAMES = FW_CATEGORIES.slice(0, 23).map(([, l]) => l);
@@ -23,6 +25,8 @@ export const commonNo = (o) => (o < 60 ? o : o <= 76 ? o + 1 : o <= 135 ? o + 2 
 const ARP_TEMPO_CTRL = ['off', 'Knob1', 'Knob2', 'Knob3', 'Knob4', 'Knob5', 'Knob6'];
 const SRC = ['PB', 'MW1', 'AT', 'MW2', 'FC', 'BC', 'RB', 'KN1', 'KN2', 'KN3', 'KN4', 'KN5', 'KN6'];
 const CONTROLLERS = ['Bend Wheel', 'Modulation Wheel', 'CH After', 'Modulation Wheel 2', 'Foot Controller', 'Breath Controller', 'Ribbon Controller', 'Knob1', 'Knob2', 'Knob3', 'Knob4', 'Knob5', 'Knob6'];
+// the control set sources as the editor names them, with the EX5's own abbreviation (its VC pages: PB MW1 AT ...)
+export const SOURCE_NAMES = ['Pitch Bend', 'Mod Wheel 1', 'Aftertouch', 'Mod Wheel 2', 'Foot Controller', 'Breath Controller', 'Ribbon', 'Knob 1', 'Knob 2', 'Knob 3', 'Knob 4', 'Knob 5', 'Knob 6'];
 
 /** Common parameter (section 'common'): byte `offset`, parameter change [ah, am, al]. */
 function cp(key, label, group, offset, extra = {}) {
@@ -71,7 +75,7 @@ const fxType = (cls, key, label, group, offset, extra = {}) => cp(key, label, gr
 export function commonParams() {
   const P = [];
   for (let i = 0; i < 12; i++) {
-    P.push(cp(`name${i + 1}`, `Name character ${i + 1}`, 'Name', i, { min: 32, max: 126, bits: 7, control: 'number', format: (v) => `${String.fromCharCode(v)} (${v})`, help: 'Rename (above) sets the whole name.' }));
+    P.push(cp(`name${i + 1}`, `Name character ${i + 1}`, 'Name', i, { min: 32, max: 126, bits: 7, control: 'number', format: (v) => `${String.fromCharCode(v)} (${v})`, help: 'The Name box at the top of the page sets the whole name.' }));
   }
   P.push(cp('category', 'Category', 'Voice', 12, { max: 22, options: CATEGORIES.map((c, i) => [i, `${c} ${CATEGORY_NAMES[i]}`]) }));
   P.push(cp('volume', 'Voice Volume', 'Voice', 13));
@@ -134,9 +138,9 @@ export function commonParams() {
   CONTROLLERS.forEach((c, i) => {
     for (let b = 0; b < 16; b++) {
       const offset = b < 8 ? 139 + 2 * i : 138 + 2 * i;
-      P.push({ key: `asw${i}_${b + 1}`, label: `${SRC[i]} to VC${b + 1}`, group: `VC${b + 1}`, section: 'common', offset, size: 1, shift: b & 7, bits: 1, min: 0, max: 1,
+      P.push({ key: `asw${i}_${b + 1}`, label: `VC${b + 1} ${SOURCE_NAMES[i]} (${SRC[i]})`, group: `VC${b + 1}`, section: 'common', offset, size: 1, shift: b & 7, bits: 1, min: 0, max: 1,
         options: opts(['off', 'on']), pc: { addr: [0x50, 0x00, offset - 138], bytes: 2 }, byteSend: true,
-        help: `Src Sw ${SRC[i]} on the VC${b + 1} page: whether the ${c} drives this control set.` });
+        help: `Src Sw ${SRC[i]} on the VC${b + 1} page: on, ${SOURCE_NAMES[i]} moves this control set's destination.` });
     }
   });
   for (let i = 0; i < 16; i++) {
@@ -146,7 +150,7 @@ export function commonParams() {
     // Elem Sw 1-4 (bits 0-3; page item ids 10CC-13DB). Factory voices also set bits 4-7, which no page shows and
     // which the parameter change (0-15) clears: a change sends the whole voice
     for (let e = 0; e < 4; e++) {
-      P.push({ key: `vc${i + 1}Elem${e + 1}`, label: `VC${i + 1} Elem Sw ${e + 1}`, group: `VC${i + 1}`, section: 'common', offset: 196 + i, size: 1, shift: e, bits: 1, min: 0, max: 1,
+      P.push({ key: `vc${i + 1}Elem${e + 1}`, label: `VC${i + 1} Element ${e + 1}`, group: `VC${i + 1}`, section: 'common', offset: 196 + i, size: 1, shift: e, bits: 1, min: 0, max: 1,
         options: opts(['off', 'on']), whole: true, help: 'Whether the control set acts on this element. The whole voice is sent.' });
     }
     P.push({ key: `vc${i + 1}ElemHigh`, label: `VC${i + 1} element byte bits 4-7`, group: `VC${i + 1}`, section: 'common', offset: 196 + i, size: 1, shift: 4, bits: 4, min: 0, max: 15,
@@ -155,9 +159,11 @@ export function commonParams() {
   P.push(cp('pbUp', 'Pitch Bend Upper Depth', 'Play mode', 212, { min: 0x10, max: 0x58, format: (v) => `${v - 64 > 0 ? '+' : ''}${v - 64}` }));
   P.push(cp('pbDown', 'Pitch Bend Lower Depth', 'Play mode', 213, { min: 0x10, max: 0x58, format: (v) => `${v - 64 > 0 ? '+' : ''}${v - 64}` }));
   for (let k = 0; k < 6; k++) {
-    // 0-127, and 128 in factory voices (not set by a knob)
-    const kn = { max: 128, control: 'number' };
-    P.push(cp(`knob${k + 1}s1`, `Knob${k + 1} Scene1`, 'Knobs', 214 + 3 * k, kn), cp(`knob${k + 1}s2`, `Knob${k + 1} Scene2`, 'Knobs', 215 + 3 * k, kn), cp(`knob${k + 1}init`, `Knob${k + 1} Initial`, 'Knobs', 216 + 3 * k, kn));
+    // the knob's position (0-127) stored with the voice; 128 in factory voices: none stored (the firmware page draws
+    // the position as a graphic and nothing for 128). Not a controller number: what the knob changes is set in the
+    // control sets whose sources include it
+    const kn = { max: 128, format: (v) => (v >= 128 ? 'none' : String(v)), help: 'The knob position stored with the voice (none: not stored). What the knob changes is set in the control sets (VC1-16) that have it as a source.' };
+    P.push(cp(`knob${k + 1}s1`, `Knob ${k + 1} Scene 1`, 'Knobs', 214 + 3 * k, kn), cp(`knob${k + 1}s2`, `Knob ${k + 1} Scene 2`, 'Knobs', 215 + 3 * k, kn), cp(`knob${k + 1}init`, `Knob ${k + 1} Initial`, 'Knobs', 216 + 3 * k, kn));
   }
   // byte 232: 50 00 5E (bit 7) and 5F (bits 0-6); 233-235: 50 00 60-62
   const arp = (al) => ({ addr: [0x50, 0x00, al], bytes: 2 });
@@ -197,4 +203,63 @@ export function coverBytes(P, base, length, section, where) {
     }
   }
   return P;
+}
+
+// ---------------------------------------------------------------- control sets and knobs, as the editor shows them
+// The user, 2026-12-02: "add some labelling to VC1-VC16 ... It's unclear what they do. Same with the Knobs section".
+// Each VC card: a summary line (what moves what), then rows Sources / Destination / Elements; the Knobs card: one row per
+// knob (Initial, Scene 1, Scene 2) and which control sets each knob drives.
+
+/** The sources (indexes of SOURCE_NAMES) switched on in control set n (0-15). */
+export const vcSources = (d, n) => SRC.map((_, i) => i).filter((i) => (d[n < 8 ? 139 + 2 * i : 138 + 2 * i] >> (n & 7)) & 1);
+/** The elements (1-4) control set n (0-15) acts on. */
+export const vcElements = (d, n) => [0, 1, 2, 3].filter((e) => (d[196 + n] >> e) & 1).map((e) => e + 1);
+
+/** "Mod Wheel 1, Knob 1 -> Cutoff, depth +32, on elements 1 2", or why the set does nothing. */
+export function vcSummary(d, n, byKey) {
+  const src = vcSources(d, n).map((i) => SOURCE_NAMES[i]);
+  if (!src.length) return 'Not used: no source is switched on.';
+  const depthP = byKey.get(`vc${n + 1}Depth`);
+  const depth = depthP ? formatParam(depthP, readParam(d, depthP)) : String(d[164 + n]);
+  const els = vcElements(d, n);
+  return `${src.join(', ')} → ${vcDestText(d, d[180 + n])}, depth ${depth}${els.length ? `, on element${els.length > 1 ? 's' : ''} ${els.join(' ')}` : ', on no element'}`;
+}
+
+/** obj.layout for a voice: every group in order, the VC and Knobs cards in labelled rows. */
+export function commonLayout(params) {
+  return [...new Set(params.map((p) => p.group))].map((group) => {
+    const m = /^VC(\d+)$/.exec(group);
+    if (m) {
+      const n = Number(m[1]);
+      return {
+        group, rows: [
+          { label: 'Sources', keys: SRC.map((_, i) => `asw${i}_${n}`) },
+          { label: 'Destination', keys: [`vc${n}Dest`, `vc${n}Depth`] },
+          { label: 'Elements', keys: [1, 2, 3, 4].map((e) => `vc${n}Elem${e}`).concat(`vc${n}ElemHigh`) },
+        ],
+      };
+    }
+    if (group === 'Knobs') return { group, rows: [1, 2, 3, 4, 5, 6].map((k) => ({ label: `Knob ${k}`, keys: [`knob${k}init`, `knob${k}s1`, `knob${k}s2`] })) };
+    return { group };
+  });
+}
+
+/** obj.groupInfo for a voice: the VC cards and the Knobs card explained, with a summary that follows every change. */
+export function commonGroupInfo(params) {
+  const byKey = new Map(params.map((p) => [p.key, p]));
+  const info = {};
+  for (let n = 0; n < 16; n++) {
+    info[`VC${n + 1}`] = {
+      note: `Control set ${n + 1} (the EX5 VC${n + 1} page): the sources switched on move the destination by the depth, on the elements switched on.`,
+      draw: ({ data }) => h('div.small.vc-summary', vcSummary(data, n, byKey)),
+    };
+  }
+  info.Knobs = {
+    note: 'The position of each panel knob stored with the voice: Initial when the voice is selected, Scene 1 and 2 with the SCENE buttons (none: not stored). These are positions, not controller numbers: what a knob changes is set in the control sets (VC1-16) that have it as a source.',
+    draw: ({ data }) => h('div.small.vc-summary', [0, 1, 2, 3, 4, 5].map((k) => {
+      const sets = Array.from({ length: 16 }, (_, n) => n).filter((n) => vcSources(data, n).includes(7 + k));
+      return h('div', `Knob ${k + 1}: ${sets.length ? sets.map((n) => `VC${n + 1} ${vcDestText(data, data[180 + n])}`).join(', ') : 'drives no control set'}`);
+    })),
+  };
+  return info;
 }

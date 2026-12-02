@@ -23,11 +23,17 @@ export function speedObject(def) {
   return (def?.objects || []).find((o) => canFetch(o) && o.sendAll && o.sendParam && !o.notLive && testParams(o, o.init()).length >= 4) || null;
 }
 
-/** Up to n parameters that can each be moved by one step and sent alone. */
-function testParams(obj, data, n = 16) {
+const SHORT = 32; // a parameter change: a message this long at most (a longer one is the whole object sent again)
+
+/** Up to n parameters that can each be moved by one step and sent alone, as a short parameter change. */
+function testParams(obj, data, n = 16, ctx = { deviceId: 0, channel: 0 }) {
   // plain parameters only: none that changes others (after, relayout), depends on others (dynamic) or
-  // has its own message (send)
-  const ok = obj.params.filter((p) => !p.readOnly && !p.hidden && !p.dynamic && !p.after && !p.relayout && !p.send && p.kind !== 'char');
+  // has its own message (send); and none sent as the whole object (whole, or a long message: an EX5 element switch
+  // sends the whole voice, which the unit then needs half a second to take: the user, 2026-12-02, the test failed)
+  const short = (p) => {
+    try { const out = asList(obj.sendParam(p, readParam(data, p), data, ctx)); return out.length > 0 && out.every((m) => m.length <= SHORT); } catch { return false; }
+  };
+  const ok = obj.params.filter((p) => !p.readOnly && !p.hidden && !p.dynamic && !p.after && !p.relayout && !p.send && !p.whole && p.kind !== 'char' && short(p));
   const usable = ok.filter((p) => { const r = paramRange(p); return r.max > r.min; });
   // spread over the object, one per byte
   const seen = new Set();
@@ -64,6 +70,24 @@ export async function measureSpeed(g, { onProgress = () => {}, gaps = SPEED_GAPS
   await g.client.drain();
   const ctx = g.ctx;
   const send = (bytes, at) => (at === undefined ? g.transport.send(bytes) : g.transport.send(bytes, at));
+  // The time a device needs for messages it was sent: their bytes at DIN speed and its own pause after each (the
+  // definition's gapAfter: an EX5 takes 0.3 s for a voice and answers no request meanwhile). Reads wait for it.
+  const pauseAfter = (m) => { try { return Number(g.client.gapAfterFn?.(m)) || 0; } catch { return 0; } };
+  const busyFor = (msgs, gap = 0) => msgs.reduce((t, m) => t + Math.max(gap, (m.length / 3125) * 1000 * 1.05 + pauseAfter(m)), 0);
+  // a read-back the device does not answer (still busy, or a burst it choked on): asked once more after a pause;
+  // still no answer counts as nothing taken (null) instead of ending the test
+  const readBack = async () => {
+    try { return await loadObject(g, obj); } catch (err) {
+      if (!/no reply|within|timed? ?out/i.test(String(err?.message))) throw err;
+      await sleep(1500);
+      try { return await loadObject(g, obj); } catch { return null; }
+    }
+  };
+  const restore = async () => {
+    const msgs = asList(obj.sendAll.build(original, ctx)).map((m) => Uint8Array.from(m));
+    for (const m of msgs) send(m);
+    await sleep(Math.max(300, busyFor(msgs) + 100));
+  };
 
   // 1. reply speed: time the bytes of a read
   onProgress(`Reading the ${obj.label}...`);
@@ -75,7 +99,27 @@ export async function measureSpeed(g, { onProgress = () => {}, gaps = SPEED_GAPS
   const seconds = (performance.now() - t0) / 1000;
   const receiveBps = Math.round(bytes / Math.max(0.001, seconds));
 
-  const params = testParams(obj, original);
+  let params = testParams(obj, original, 16, ctx);
+  // Which of them the device takes at all as it stands (an EX5 ignores changes to the elements its voice does not
+  // have: 8 of 16 were never taken, at any pace): sent once, slowly, and read back; only those are timed.
+  {
+    onProgress('Checking which changes it takes...');
+    const view = Uint8Array.from(original);
+    const want = params.map((p) => { const v = nextValue(p, readParam(original, p)); writeParam(view, p, v); return [p, readParam(view, p)]; });
+    for (const [p] of want) {
+      const one = Uint8Array.from(original);
+      writeParam(one, p, readParam(view, p));
+      const msgs = asList(obj.sendParam(p, readParam(one, p), one, ctx)).map((m) => Uint8Array.from(m));
+      for (const m of msgs) send(m);
+      await sleep(Math.max(60, busyFor(msgs, 60)));
+    }
+    await sleep(300);
+    const back = await readBack();
+    await restore();
+    const taken = back ? want.filter(([p, v]) => readParam(back, p) === v).map(([p]) => p) : [];
+    if (taken.length < 2) throw new Error(`The ${g.entry.model} took ${taken.length ? 'only one' : 'none'} of the test changes to its ${obj.label.toLowerCase()} (sent slowly): check the mode it is in, then measure again.`);
+    params = taken;
+  }
   const runs = [];
   let sendGap = null;
   let bulkGap = null; // ms a whole buffer needs before the next message
@@ -93,13 +137,12 @@ export async function measureSpeed(g, { onProgress = () => {}, gaps = SPEED_GAPS
       }
       const start = performance.now() + 20;
       msgs.forEach((m, i) => send(m, start + i * gap));
-      await sleep(20 + msgs.length * gap + 300);
-      const back = await loadObject(g, obj);
-      const ok = [...expected].filter(([p, v]) => readParam(back, p) === v).length;
-      runs.push({ gap, ok, total: expected.size });
+      await sleep(20 + Math.max(msgs.length * gap, busyFor(msgs, gap)) + 300);
+      const back = await readBack();
+      const ok = back ? [...expected].filter(([p, v]) => readParam(back, p) === v).length : 0;
+      runs.push({ gap, ok, total: expected.size, ...(back ? {} : { noAnswer: true }) });
       // put it back before the next burst
-      for (const m of asList(obj.sendAll.build(original, ctx))) send(Uint8Array.from(m));
-      await sleep(300);
+      await restore();
       if (ok === expected.size) { sendGap = gap; break; }
     }
     // long messages: the whole buffer three times back to back (each with one more change), then a
@@ -123,21 +166,23 @@ export async function measureSpeed(g, { onProgress = () => {}, gaps = SPEED_GAPS
       writeParam(view, last, nextValue(last, readParam(original, last)));
       want.push([last, readParam(view, last)]);
       for (const m of asList(obj.sendParam(last, readParam(view, last), view, ctx))) send(Uint8Array.from(m), at);
-      await sleep(at - performance.now() + 600);
-      const back = await loadObject(g, obj);
-      const ok = want.filter(([p, v]) => readParam(back, p) === v).length;
-      runs.push({ gap, ok, total: want.length, bulk: true });
-      for (const m of asList(obj.sendAll.build(original, ctx))) send(Uint8Array.from(m));
-      await sleep(Math.max(300, gap));
+      // the device takes the whole buffers one after the other: wait for that (each one's bytes and its own pause)
+      const bulk = asList(obj.sendAll.build(Uint8Array.from(d), ctx)).map((m) => Uint8Array.from(m));
+      await sleep(Math.max(at - performance.now(), busyFor([...bulk, ...bulk, ...bulk])) + 600);
+      const back = await readBack();
+      const ok = back ? want.filter(([p, v]) => readParam(back, p) === v).length : 0;
+      runs.push({ gap, ok, total: want.length, bulk: true, ...(back ? {} : { noAnswer: true }) });
+      await restore();
+      await sleep(Math.max(0, gap - 300));
       if (ok === want.length) { bulkGap = gap; break; }
     }
   } finally {
     // restore and confirm
     onProgress(`Restoring the ${obj.label}...`);
-    for (const m of asList(obj.sendAll.build(original, ctx))) send(Uint8Array.from(m));
-    await sleep(400);
+    await restore();
   }
-  const after = await loadObject(g, obj);
+  const after = await readBack();
+  if (!after) throw new Error(`The ${g.entry.model} did not answer after the test: its ${obj.label.toLowerCase()} was sent back as it was; read it again on its page.`);
   const restored = params.every((p) => readParam(after, p) === readParam(original, p));
   // every byte compared too (a device may keep status bytes of its own, e.g. an "edited" flag)
   const diff = [];

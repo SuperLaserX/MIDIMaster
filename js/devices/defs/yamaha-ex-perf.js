@@ -80,7 +80,7 @@ export function perfCommonParams() {
     const label = pick(PERF_LABELS[n]) ?? undefined;
     const p = field(n, row, PERF_COMMON, label, 'common', 0, pc);
     p.group = groupIn(CGROUPS, n);
-    if (n < 12) Object.assign(p, { min: 32, max: 126, control: 'number', format: (v) => `${String.fromCharCode(v)} (${v})`, help: 'Rename (above) sets the whole name.' });
+    if (n < 12) Object.assign(p, { min: 32, max: 126, control: 'number', format: (v) => `${String.fromCharCode(v)} (${v})`, help: 'The Name box at the top of the page sets the whole name.' });
     if (n === 0x0f) Object.assign(p, { options: effectTypeOptions('perfReverb'), max: EFFECTS.reverb.length - 1, format: undefined, help: 'The parameters below follow the type.' });
     if (n === 0x23) Object.assign(p, { options: effectTypeOptions('perfChorus'), max: EFFECTS.chorus.length - 1, format: undefined, help: 'The parameters below follow the type.' });
     if (!p.options && !p.format && p.max > 127) p.control = 'number';

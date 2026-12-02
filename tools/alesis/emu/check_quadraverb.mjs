@@ -9,6 +9,7 @@ import { exchange } from './emu.mjs';
 import { readParam, writeParam } from '../../../js/core/model/memmap.js';
 import { fullDumpSteps } from '../../../js/devices/generic/fulldump.js';
 import { harness, edit, ends, view, diffs, hex } from './check_editor.mjs';
+import { cleanName } from '../../../js/devices/generic/namefield.js';
 
 const EDIT_RAM = 0x8300, PROGS = 0xce00, MIDI = 0x8500, TABLE = 0x850a;
 
@@ -241,14 +242,15 @@ export const quadraverbPlan = (U) => async (b, def, ok, { quick }) => {
     ok(`program: Configuration set to each of the ${ncfg} configurations in turn (the whole program), read back`, dd);
   }
   {
-    // Rename, Write to program (actions)
+    // the name box (nameField: the LCD's yen sign and arrow at 5Ch / 7Fh), Write to program (actions)
     const d0 = fetchEdit();
-    api.data = d0;
-    forms.push({ name: 'Renamed ~!x' });
-    await eff.actions.find((a) => a.label === 'Rename').run(api);
+    const nf = eff.nameField;
+    const want = cleanName('Renamed ¥!x←', nf);
+    const x = nf.set(Uint8Array.from(d0), want);
+    api.data = x;
+    send(nf.send(x, ctx, d0));
     const r = fetchEdit();
-    const x = Uint8Array.from(d0); Q.setName(x, 'Renamed ~!x');
-    ok(`program: Rename sends the program whole ("${Q.nameOf(r)}" read back)`, diffs(x, r));
+    ok(`program: the name box sends the program whole ("${nf.get(r)}" read back)`, [...diffs(x, r), ...(nf.get(r) === want ? [] : [`name "${nf.get(r)}"`])]);
     const ds = [];
     for (const n of [0, 99]) {
       api.data = edit(eff, baseFor(n % ncfg), ctx, n + 2, (p) => !isProgParam(p));

@@ -32,6 +32,7 @@ import { named, readParam, writeParam } from '../../core/model/memmap.js';
 import { pack, unpack } from './korg-ms2000.js';
 import { COMMON_MODEL, emptyReport, unit, fromUnit, bipolar } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
+import { charRange } from '../generic/namefield.js';
 
 export { pack, unpack };
 export const PROGRAM_SIZE = 1412; // OS 2.x (Sound Librarian 1.1.0)
@@ -749,17 +750,10 @@ export default {
       toCommon: (d) => programToCommon(d),
       fromCommon: (c, base) => programFromCommon(c, base),
       setName,
+      // the name as one text box (generic/namefield.js): 19 characters, printable ASCII (Table 1: ASCII, ended by a 0
+      // byte); sent with the whole program, as Rename sent it
+      nameField: { length: NAME_LEN, get: nameOf, set: setName, chars: charRange(32, 126), help: 'Printable ASCII; sent with the whole program', send: (d, ctx) => msg.program(ctx, d) },
       actions: [
-        {
-          label: 'Rename', run: async (api) => {
-            const r = await api.form('Program name', [{ key: 'name', label: `Name (${NAME_LEN} characters)`, value: nameOf(api.data), maxlength: NAME_LEN }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            setName(d, r.name);
-            api.send(msg.program(api.ctx, d));
-            api.setData(d);
-          },
-        },
         { label: 'Init', title: 'The factory Init Program (USER bank), into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],
       slots: {

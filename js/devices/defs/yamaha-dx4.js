@@ -32,6 +32,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
 import { textAt, freqValue, ALGORITHMS } from './yamaha-dx-voice.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 
 export const VCED4 = 93;
 export const ACED4 = 23;
@@ -368,6 +369,15 @@ export function buildDX4(M) {
     })],
     name: voiceName4,
     setName: (d, n) => { for (let i = 0; i < 10; i++) d[NAME4 + i] = Math.max(32, Math.min(126, String(n ?? '').charCodeAt(i) || 32)); return d; },
+    // the name as one text box (generic/namefield.js): 10 characters 20h-7Fh as the unit's HD44780 LCD shows them
+    // (A00 ROM: 5Ch the yen sign, 7Eh / 7Fh arrows), each changed character sent as a group 4 parameter change
+    // 100h + 77-86 (what Rename sent)
+    nameField: {
+      ...byteName({ at: NAME4, length: 10, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+      keys: Array.from({ length: 10 }, (_, i) => `name${i + 1}`),
+      help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+      send: (d, ctx, before) => changedAt(d, before, NAME4, 10).map((i) => paramChange(ch(ctx), 4, 0x100 + NAME4 + i, d[NAME4 + i])),
+    },
     note: M.notes?.voice || null,
     sendParam: (p, _v, d, ctx) => {
       if (M.wholeOnly?.includes(p.offset)) return withSwitches(ch(ctx), d);
@@ -403,15 +413,6 @@ export function buildDX4(M) {
     actions: [
       { label: 'Init', title: `The ${M.name}'s INIT VOICE`, run: (api) => api.setData(init()) },
       ...(M.voiceActions || []),
-      {
-        label: 'Rename', run: async (api) => {
-          const r = await api.form('Voice name', [{ key: 'name', label: 'Name (10 characters)', value: voiceName4(api.data), maxlength: 10 }]);
-          if (!r) return;
-          const d = voiceObj.setName(Uint8Array.from(api.data), r.name);
-          api.send(Array.from({ length: 10 }, (_, i) => paramChange(ch(api.ctx), 4, 0x100 + NAME4 + i, d[NAME4 + i])));
-          api.setData(d);
-        },
-      },
       ...(M.requests ? [{ label: `Get ${VOICES} voices`, title: `Read the ${VOICES} internal voices from the unit`, run: async (api) => { await readBank(api); api.toast(`${VOICES} voices received`, 'good', 2000); api.setData(Uint8Array.from(api.data)); } }] : []),
       {
         label: 'Send bank', title: `Send the editor's ${VOICES} voices to the unit: replaces every internal voice`, run: async (api) => {

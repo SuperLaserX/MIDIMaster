@@ -11,6 +11,7 @@
 import { unit, exchange, present, UNITS } from './emu.mjs';
 import { readParam, writeParam, paramRange } from '../../../js/core/model/memmap.js';
 import { fullDumpSteps } from '../../../js/devices/generic/fulldump.js';
+import { cleanName } from '../../../js/devices/generic/namefield.js';
 import { quadraverbPlan, gtExtra } from './check_quadraverb.mjs';
 import { quadraverb2Plan } from './check_quadraverb2.mjs';
 import { intellifexPlan } from '../../rocktron/check_intellifex.mjs';
@@ -242,15 +243,16 @@ function familyPlan(U, defPath) {
     ok(`program: Configuration changes (0, ${U.NCFG - 1}, 20) and the Edit position at both ends of its list, sent whole, read back`, dd);
   }
   {
-    // Rename and Store via Wedge (actions)
+    // the name box (nameField) and Store via Wedge (actions)
     const d0 = fetchEdit();
-    api.data = d0;
-    forms.push({ name: 'Renamed ~!' });
-    await eff.actions.find((a) => a.label === 'Rename').run(api);
+    const nf = eff.nameField;
+    const want = cleanName('Renamed ~!', nf);
+    api.data = nf.set(Uint8Array.from(d0), want);
+    send(nf.send(api.data, ctx, d0));
     const r = fetchEdit();
     const dd = diffs(api.data, r);
-    { const x = Uint8Array.from(d0); eff.setName(x, 'Renamed ~!'); if (eff.name(r) !== eff.name(x)) dd.push(`name "${eff.name(r)}"`); }
-    ok(`program: Rename sends the program whole ("${eff.name(r)}" read back)`, dd);
+    if (nf.get(r) !== want) dd.push(`name "${nf.get(r)}"`);
+    ok(`program: the name box sends the program whole ("${eff.name(r)}" read back)`, dd);
     const ds = [];
     for (const n of [0, 127]) {
       api.data = edit(eff, r, ctx, n + 2, (p) => p.key === 'config');

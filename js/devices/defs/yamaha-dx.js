@@ -17,6 +17,8 @@
 //   amem                          {format, size, pack(aced), unpack(bytes), fromVoice(vced)}: the additional data
 //                                 of the 32 voices (DX7II AMEM, sent before the VMEM); the editor keeps it with
 //                                 its bank, sends it first, and makes it the model's way when a bank has none
+//   voiceName                     {chars, map, help, send: false}: the voice name box's rule where it is not the
+//                                 HD44780 LCD's 20h-7Fh (the DX9 keeps no names, the TX816's TF1 has no display)
 
 import { h, toast, downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
 import { sysexMessages } from '../../core/midi/smf.js';
@@ -28,6 +30,7 @@ import { bulk, parseBulk, paramChange, parseParamChange, dumpRequest, isYamaha, 
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { algorithmCard, algorithmGallery, egGraph, scalingGraph } from './yamaha-dx-draw.js';
 import { dxTranslator } from './yamaha-dx-translate.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 
 export const BANK_KEY = 'voice-bank'; // g.objectData key of the 32-voice bank the editor holds
 export const AMEM_KEY = 'voice-amem'; // ... and its additional data (models with M.amem)
@@ -285,6 +288,16 @@ export function buildDX(M) {
     cols: 2,
     name: voiceName,
     setName: (d, name) => setVoiceName(d, name),
+    // the name as one text box (generic/namefield.js): 10 characters 20h-7Fh as the unit's HD44780 LCD shows them
+    // (A00 ROM: 5Ch the yen sign, 7Eh / 7Fh arrows; the panel types only 0-9, A-Z, space, - and ., table D306 of the
+    // DX7 v1.8), each changed character sent as a voice parameter change 145-154 (what Rename sent)
+    nameField: {
+      ...byteName({ at: NAME, length: 10, map: M.voiceName?.map ?? LCD_A00 }),
+      chars: M.voiceName?.chars ?? charRange(32, 127, LCD_A00),
+      keys: Array.from({ length: 10 }, (_, i) => `name${i + 1}`),
+      help: M.voiceName?.help ?? 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+      send: M.voiceName?.send === false ? undefined : (d, ctx, before) => changedAt(d, before, NAME, 10).map((i) => msg.voiceParam(ch(ctx), NAME + i, d[NAME + i])),
+    },
     note: M.notes?.voice || null,
     sendParam: (p, _v, d, ctx) => {
       if (p.aced !== undefined) return paramChange(ch(ctx), A.group, p.aced, d[p.offset]);
@@ -336,15 +349,6 @@ export function buildDX(M) {
     },
     actions: [
       { label: 'Init', title: `The ${M.name}'s VOICE INIT (not sent until you change something or press Send)`, run: (api) => api.setData(init()) },
-      {
-        label: 'Rename', title: 'Change the voice name; the new name is sent to the unit', run: async (api) => {
-          const r = await api.form('Voice name', [{ key: 'name', label: 'Name (10 characters)', value: voiceName(api.data), maxlength: 10 }]);
-          if (!r) return;
-          const d = setVoiceName(Uint8Array.from(api.data), r.name);
-          api.send(Array.from({ length: 10 }, (_, i) => msg.voiceParam(ch(api.ctx), NAME + i, d[NAME + i])));
-          api.setData(d);
-        },
-      },
       {
         label: `Get ${INTERNAL.length * 32} voices`, title: M.requests ? `Read the ${INTERNAL.length * 32} internal voices${AM ? ' with their additional settings' : ''} from the unit` : `Wait for the ${M.name} to send its 32 voices (start it on the unit: FUNCTION, MIDI TRANSMIT)`,
         run: async (api) => {

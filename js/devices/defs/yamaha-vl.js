@@ -65,7 +65,7 @@ export function vlParams({ base = 0, prefix = 'vl', sectionPrefix = '' } = {}) {
       case 'ctl': p.options = Array.from({ length: max + 1 }, (_, v) => [v, ctlName(v)]); p.format = ctlName; break;
       case 'list': p.options = list.map((t, v) => [v, t]); p.format = (v) => list[v] ?? `${v} (beyond the range)`; break;
       case 'char': p.control = 'number'; p.max = 126; // the unit stores 7Fh as 7Eh (measured)
-        p.format = (v) => `${String.fromCharCode(v)} (${v})`; p.help = 'Rename sets the whole name.'; break;
+        p.format = (v) => `${String.fromCharCode(v)} (${v})`; p.help = 'The Name box at the top of the page sets the whole name.'; break;
       case 'res': p.control = 'number'; p.readOnly = true; p.label = label; p.help = 'A reserve byte of the data list: shown as stored.'; break;
       default: break;
     }

@@ -25,6 +25,7 @@ import { named, readText, readParam, writeParam } from '../../core/model/memmap.
 import * as FW from './novation-supernova2-fw.js';
 import * as TR from './novation-supernova2-translate.js';
 import { MONO_NAMES, POLY_NAMES, MONO_RECORDS, POLY_RECORDS } from './novation-supernova2-arp.js';
+import { byteName, charRange } from '../generic/namefield.js';
 
 export const PROGRAM_SIZE = 286;
 export const PROGRAM_EXT_SIZE = 88;
@@ -479,6 +480,14 @@ function scanBank(kind) {
 }
 
 export const nameOf = (d) => readText(d, 0, 16, (b) => (b < 32 || b > 126 ? 32 : b));
+/**
+ * The name as one text box (generic/namefield.js): 16 characters, printable ASCII (the name bytes as programs and
+ * performances keep them); sent with the whole object, as every change is (send).
+ */
+export const novationNameField = (what, send) => ({
+  ...byteName({ at: 0, length: 16 }), chars: charRange(32, 126), group: 'Name',
+  help: `Printable ASCII; sent with the whole ${what}`, send,
+});
 const ch = (ctx) => (ctx?.channel ?? 0) & 15;
 /** Bank select LSB + program change on the global channel (CC 0 is sent as 0, as the manual recommends). */
 const select = (ctx, bank, slot) => [[0xb0 | ch(ctx), 0, 0], [0xb0 | ch(ctx), 32, bank], [0xc0 | ch(ctx), slot]];
@@ -1136,6 +1145,7 @@ export default {
       category: (d) => TR.programCategory(d),
       setCategory: (d, id) => TR.programSetCategory(d, id),
       setName: (d, name) => { for (let i = 0; i < 16; i++) d[i] = Math.max(32, Math.min(126, name.charCodeAt(i) || 32)); },
+      nameField: novationNameField('program', (d, ctx) => msg.program(ctx, d)),
       slots: {
         label: 'Programs', banks: [...PROG_BANKS, ...DRUM_BANKS], count: (bank) => bankSize(bank),
         slotLabel: (bank, i) => `${bankName(bank).slice(-1)}${slotNumber(i)}`, name: nameOf,
@@ -1165,6 +1175,7 @@ export default {
       toCommon: (d) => PTR.perfToCommon(d),
       fromCommon: (c, base) => PTR.perfFromCommon(c, base),
       setName: (d, name) => { for (let i = 0; i < 16; i++) d[i] = Math.max(32, Math.min(126, name.charCodeAt(i) || 32)); },
+      nameField: novationNameField('performance', (d, ctx) => msg.performance(ctx, d)),
       multi: {
         page: 'MIDI channels', label: 'Parts', count: 8, section: (i) => `part${i}`, partLabel: (i) => `Part ${i + 1}`,
         columns: [

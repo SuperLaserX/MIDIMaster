@@ -32,6 +32,7 @@
 // Data bytes are plain 7-bit values.
 
 import { readParam, writeParam, readText } from '../../core/model/memmap.js';
+import { byteName, charRange } from '../generic/namefield.js';
 import { pickFiles } from '../../core/ui/dom.js';
 import { sysexMessages } from '../../core/midi/smf.js';
 import * as FW from './access-virus-ti2-fw.js';
@@ -310,6 +311,15 @@ const byOffset = new Map(singleParams_.map((p) => [p.offset, p]));
 export const nameOf = (d) => readText(d, 240, 10, (b) => (b < 32 || b > 126 ? 32 : b)).trimEnd();
 export const multiNameOf = (d) => readText(d, 4, 10, (b) => (b < 32 || b > 126 ? 32 : b)).trimEnd();
 export const setName = (d, at, name) => { for (let i = 0; i < 10; i++) d[at + i] = Math.max(32, Math.min(126, name.charCodeAt(i) || 32)); };
+/**
+ * A Virus name as one text box (generic/namefield.js): `length` characters, printable ASCII (the name bytes the editor
+ * keeps, 20h-7Eh). send: how it reaches the unit (the whole single or multi, as Send to Virus sends it: the editor has
+ * no checked message for a name character); none for a template (written with Write to the Virus).
+ */
+export const virusNameField = (at, length, what, send) => ({
+  ...byteName({ at, length }), chars: charRange(32, 126), send,
+  help: send ? `Printable ASCII; sent with the whole ${what}` : `Printable ASCII; written with the ${what}`,
+});
 
 /** A single with Virus Control's default values (its "Init" sound). */
 export function initSingle() {
@@ -549,7 +559,7 @@ function templateParams() {
   const out = [];
   const nameAt = 32 * TEMPLATE_NAME_RECORD;
   out.push({ key: 't_name', offset: nameAt, label: 'Name', group: 'Template', section: 'template', min: 0, max: 127, readOnly: true,
-    help: 'The template name (16 characters). Change it with "Rename template..."', dynamic: (d) => ({ options: [[d[nameAt], templateNameOf(d) || '(empty)']] }) });
+    help: 'The template name (16 characters): the Name box at the top', dynamic: (d) => ({ options: [[d[nameAt], templateNameOf(d) || '(empty)']] }) });
   out.push({ key: 't_channel', offset: nameAt + 16, label: 'MIDI channel', group: 'Template', section: 'template', min: 0, max: 1,
     options: [[0, 'As in the MIDI strings'], [1, 'Remote Channel (global)']],
     help: 'Remote Channel: the knobs send their channel messages on the global Remote Channel instead of the channel in their strings (Virus Control\'s "MIDI Channel Behaviour").' });
@@ -639,14 +649,6 @@ async function editTemplateKnob(api) {
   if (!r) return;
   d.set(parseMidiString(r.midi), at + 12);
   putText(d, at, 10, r.name, 32);
-  api.setData(d);
-  api.refresh();
-}
-async function renameTemplate(api) {
-  const d = Uint8Array.from(api.data);
-  const r = await api.form('Rename template', [{ key: 'name', label: 'Name (16 characters)', value: templateNameOf(d), maxlength: 16 }]);
-  if (!r) return;
-  putText(d, 32 * TEMPLATE_NAME_RECORD, 16, r.name, 32);
   api.setData(d);
   api.refresh();
 }
@@ -928,6 +930,7 @@ const DEF = {
       category: (d) => TR.singleCategory(d),
       setCategory: (d, id) => TR.singleSetCategory(d, id),
       setName: (d, name) => setName(d, 240, name),
+      nameField: virusNameField(240, 10, 'single', (d, ctx) => msg.single(ctx, 0, unit.part, d)),
       slots: {
         label: 'Singles', banks: [...RAM_BANKS, ...ROM_BANKS], count: 128, needs: READ, recallNeeds: READ, storeNeeds: 'sysex',
         slotLabel: (bank, i) => `${bankName(bank).slice(-1)}${slotNumber(i)}`, name: nameOf,
@@ -954,6 +957,7 @@ const DEF = {
       toCommon: (d) => TR.multiToCommon(d),
       fromCommon: (c, base) => TR.multiFromCommon(c, base),
       setName: (d, name) => setName(d, 4, name),
+      nameField: virusNameField(4, 10, 'multi', (d, ctx) => msg.multi(ctx, 0, 0x7f, d)),
       multi: {
         page: 'MIDI channels', label: 'Parts', count: 16, section: (i) => `part${i}`, partLabel: (i) => `Part ${i + 1}`,
         columns: [
@@ -991,6 +995,7 @@ const DEF = {
       // key 'setup': the remote templates are device settings, not sounds (no Head Library translator)
       key: 'setup', page: 'Remote templates', icon: '◎', label: 'Remote template', size: TEMPLATE_SIZE, autoLoad: false, notLive: true, needs: READ, // sent with Write to the Virus
       init: () => initTemplate(unit.template), params: templateParams_, name: templateNameOf, cols: 4,
+      nameField: { ...virusNameField(32 * TEMPLATE_NAME_RECORD, 16, 'template'), keys: ['t_name'] },
       fetch: (api) => fetchTemplate(api, unit.template),
       target: {
         label: 'Template', title: 'Which of the 32 remote templates to read (the global Remote Patch chooses the one Remote mode uses)',
@@ -1002,7 +1007,6 @@ const DEF = {
       fromSyx: (msgs) => templateFromFile(msgs, unit.template),
       actions: [
         { label: 'Edit knob...', title: 'Change a knob\'s name and MIDI string (the value range and byte 11 are changed in the cards)', run: (api) => editTemplateKnob(api) },
-        { label: 'Rename template...', title: 'Change the template name (16 characters)', run: (api) => renameTemplate(api) },
         { label: 'Import .vrt...', title: 'Load a Virus Control remote template file (*.vrt); its knob behaviours are converted to the Virus\'s own range types', run: (api) => importVrt(api) },
         { label: 'Write to the Virus', title: 'Send the 32 knob records into the chosen template on the Virus', needs: 'sysex', run: (api) => writeTemplate(api) },
       ],

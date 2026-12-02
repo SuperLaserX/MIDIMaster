@@ -18,6 +18,7 @@
 // requests.
 
 import { readText } from '../../core/model/memmap.js';
+import { byteName, charRange, changedAt } from '../generic/namefield.js';
 import { pack, unpack } from './korg-ms2000.js';
 import { COMMON_MODEL, emptyReport, unit, fromUnit, bipolar, fromBipolar } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
@@ -652,17 +653,15 @@ export function xlDevice(cfg) {
         toCommon: (d) => programToCommon(d, deviceId),
         fromCommon: (c, base) => programFromCommon(c, base, deviceId),
         setName,
+        // the name as one text box (generic/namefield.js): 8 characters, printable ASCII (the OS font 0C00749C has a
+        // glyph for each; a '.' or '!' lights the dot of the cell before it); each changed character sent as its 41
+        // (ID 0, sub ID 0-7), which the OS takes (checked in its emulator)
+        nameField: {
+          ...byteName({ at: 0, length: 8 }), chars: charRange(32, 126),
+          help: 'Printable ASCII',
+          send: (d, ctx, before) => changedAt(d, before, 0, 8).map((i) => m.param(ctx, 0, i, d[i])),
+        },
         actions: [
-          {
-            label: 'Rename', run: async (api) => {
-              const r = await api.form('Program name', [{ key: 'name', label: 'Name (8 characters)', value: nameOf(api.data).trimEnd(), maxlength: 8 }]);
-              if (!r) return;
-              const d = Uint8Array.from(api.data);
-              setName(d, r.name);
-              api.send(m.program(api.ctx, d));
-              api.setData(d);
-            },
-          },
           { label: 'Init', title: 'INIT PROGRAM of the OS, into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(m.program(api.ctx, d)); api.setData(d); } },
         ],
         slots: {

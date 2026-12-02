@@ -26,6 +26,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
 import { textAt, VCED_SIZE, vcedToVmem } from './yamaha-dx-voice.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 import * as FW from './yamaha-dx7ii-fw.js';
 
 const V = Object.fromEntries(FW.VALUES.items.map((x) => [x.addr, x.text.trim()]));
@@ -406,6 +407,17 @@ export function buildDX7II(variant) {
         decode: (raw) => Uint8Array.from(parseBulk(raw).body),
         name: (d) => textAt(d, 31, 20),
         setName: (d, name) => { for (let i = 0; i < 20; i++) d[31 + i] = Math.max(32, Math.min(126, String(name ?? '').charCodeAt(i) || 32)); return d; },
+        // the name as one text box (generic/namefield.js): 20 characters 20h-7Fh as the HD44780 LCD shows them, each
+        // changed character sent as a parameter change 31-50 (as the name parameters are; U E6AF takes 0-32h)
+        nameField: {
+          ...byteName({ at: 31, length: 20, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00), group: 'Name',
+          help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+          send: (d, c2, before) => {
+            const at = changedAt(d, before, 31, 20);
+            if (at.length && c2?.data && !variant.single) PERF_EDIT.add(c2.data);
+            return at.map((i) => paramChange(ch(c2), 6, 128 + 31 + i, d[31 + i]));
+          },
+        },
         note: variant.single ? `The ${variant.name} plays one voice per performance: voice B, dual and split are kept but not used.` : 'Voice A and B play on the receive channels A and B of the system setup.',
         // F0 43 1n 19 pp vv F7: group 6, bit 7 of the number set (U E6AF takes pp 0-32h)
         sendParam: (p, _v, d, c2) => { if (c2?.data && !variant.single) PERF_EDIT.add(c2.data); return paramChange(ch(c2), 6, 128 + p.offset, d[p.offset]); },
@@ -429,16 +441,6 @@ export function buildDX7II(variant) {
         },
         toSyx: (d, c2) => bulkHeader(ch(c2), PE, d),
         fromSyx: (msgs) => { const m = msgs.find(isPced); return m ? Uint8Array.from(parseBulk(m).body) : null; },
-        actions: [{
-          label: 'Rename', run: async (api) => {
-            const r = await api.form('Performance name', [{ key: 'name', label: 'Name (20 characters)', value: textAt(api.data, 31, 20), maxlength: 20 }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            for (let i = 0; i < 20; i++) d[31 + i] = Math.max(32, Math.min(126, r.name.charCodeAt(i) || 32));
-            api.send(bulkHeader(ch(api.ctx), PE, d));
-            api.setData(d);
-          },
-        }],
         toCommon: (d) => pcedToCommon(d, variant.name),
         fromCommon: (c) => pcedFromCommon(c, initPerf, variant),
       });

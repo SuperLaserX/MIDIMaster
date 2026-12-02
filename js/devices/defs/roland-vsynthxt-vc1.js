@@ -19,6 +19,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { dt1, dt1Chunks, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/roland.js';
 import { RANGES, LISTS, CHARSET, NAMES, LABELS, INIT, PRESET_NAMES } from './roland-vsynthxt-vc1-fw.js';
 import { vc1Translator } from './roland-vsynthxt-vc1-translate.js';
+import { changedAt } from '../generic/namefield.js';
 
 export const MODEL = [0x14];
 const ALEN = 3;
@@ -359,15 +360,19 @@ function receive(raw, data) {
 for (const p of params) p.send = (_v, ctx, data) => dt1(MODEL, ctx.deviceId, intToAddr(TEMP + p.at, ALEN), [data[p.offset]]);
 
 const TR = vc1Translator({ params, pOf, defaults: patchDefaults, nameOf, toneName, writeName, LISTS });
-const renameAction = (label, at, n, title) => ({
-  label, title,
-  run: async (api) => {
-    const r = await api.form(title, [{ key: 'name', label: `Name (${n} characters: A-Z a-z 0-9 - and space)`, value: decodeText(api.data, at, n), maxlength: n }]);
-    if (!r) return;
-    const d = Uint8Array.from(api.data);
-    writeName(d, at, n, r.name);
-    api.send(dt1(MODEL, api.ctx.deviceId, intToAddr(TEMP + at, ALEN), Array.from(d.slice(at, at + n))));
-    api.setData(d);
+/**
+ * A name as one text box (generic/namefield.js): n characters of the D-50 character set the VC-1 keeps (CHARSET:
+ * space, A-Z, a-z, 1-9, 0 and -, one index per byte), the changed span sent as one DT1 to the temporary patch (Rename
+ * sent all n).
+ */
+const vc1NameField = (label, at, n) => ({
+  label, length: n, chars: CHARSET,
+  get: (d) => decodeText(d, at, n),
+  set: (d, text) => { writeName(d, at, n, text); return d; },
+  help: 'Letters, digits, - and space (the D-50 character set)',
+  send: (d, ctx, before) => {
+    const i = changedAt(d, before, at, n);
+    return i.length ? [dt1(MODEL, ctx.deviceId, intToAddr(TEMP + at + i[0], ALEN), Array.from(d.slice(at + i[0], at + i[i.length - 1] + 1)))] : [];
   },
 });
 const channelOf = (ctx) => (ctx.channel ?? ctx.deviceId ?? 0) & 15;
@@ -536,12 +541,9 @@ export default {
       setName: (d, name) => writeName(d, 0x180, 18, name),
       toCommon: (d) => TR.patchToCommon(d),
       fromCommon: (c, base) => TR.patchFromCommon(c, base),
-      actions: [
-        renameAction('Rename', 0x180, 18, 'Patch name'),
-        renameAction('Rename upper tone', 0x80, 10, 'Upper tone name'),
-        renameAction('Rename lower tone', 0x140, 10, 'Lower tone name'),
-        saveP10Action,
-      ],
+      // the patch name and the two tone names (the D-50's), each a box in the page head
+      nameField: [vc1NameField('Name', 0x180, 18), vc1NameField('Upper tone', 0x80, 10), vc1NameField('Lower tone', 0x140, 10)],
+      actions: [saveP10Action],
       note: 'Edits the patch the VC-1 is playing; changes are heard at once. The XT must be in VC-1 mode; its device ID is its MIDI basic channel minus 1 (set the editor\'s ID to match). Store writes into patch memory of the current bank.',
       sendAll: { label: 'Send to VC-1', title: 'Send the whole patch to the VC-1\'s temporary patch, to hear it', build: (data, ctx) => dt1s(ctx.deviceId, TEMP, data) },
       toSyx: (data, ctx) => dt1s(ctx.deviceId, TEMP, data).flat(),

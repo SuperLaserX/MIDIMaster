@@ -25,6 +25,7 @@ import { FIRMWARE, ALGOS, ROM_PRESETS, USER_PRESETS, SETTINGS, SIGNATURE, IDENTI
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { charRange } from '../generic/namefield.js';
 
 export { FIRMWARE, ALGOS, ROM_PRESETS, USER_PRESETS, SETTINGS, SIGNATURE, IDENTITY, MENUS };
 
@@ -652,6 +653,13 @@ export default {
       sendParam,
       name: nameOf,
       setName: (d, n) => { setName(d, n); d[CS_AT] = checksum(d); },
+      // the title as one text box (generic/namefield.js): 12 characters, printable ASCII (NAME EDIT 11DD offers
+      // 20h-7Fh); MIDI EDIT EXC. carries no title, so it goes with Write and recall (Rename sent nothing either)
+      nameField: {
+        length: TITLE_LEN, get: nameOf, set: (d, n) => { setName(d, n); d[CS_AT] = checksum(d); return d; },
+        chars: charRange(32, 126),
+        help: 'Printable ASCII; sent with Write and recall',
+      },
       category: () => 'none',
       patchKinds: ['effect'],
       toCommon,
@@ -668,14 +676,6 @@ export default {
         { label: 'Write and recall', title: 'Send the preset into the user preset chosen as the program on the unit, then recall it with a program change (program map 1:1)', run: (api) => {
           if (unit.program < USER_FIRST) { api.toast('Choose a user preset (028-128) as the program on the unit: 001-027 are in ROM.', 'warn'); return; }
           api.send(writeAndRecall(api.data, unit.program, api.ctx?.channel ?? 0));
-        } },
-        { label: 'Rename', run: async (api) => {
-          const r = await api.form('Preset title', [{ key: 'name', label: 'Title (12 characters)', value: titleOf(api.data), maxlength: TITLE_LEN }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          setName(d, r.name);
-          d[CS_AT] = checksum(d);
-          api.setData(d);
         } },
       ],
       galleries: [{

@@ -16,6 +16,11 @@
 //   emptySection(section, data) -> text  shown when every parameter of a section is hidden
 //   warning: text | (ctx) -> text        shown as a warning at the top of the page (e.g. a screen the
 //                                        device must show for the page's messages to be taken)
+//   nameField: {length, get, set, send, chars | allow, upper, keys | group}   the object's name as one text
+//                                        box in the page head, with the device's length and characters
+//                                        (generic/namefield.js); it replaces the per-character parameters.
+//                                        An array gives more boxes (each with its label; the first is the
+//                                        object's name), for an object holding several names
 //   needs: 'sysex' | [...]               what reading, sending and storing the object need from the
 //                                        connection (def.link, see module.js); also on sendAll, actions[],
 //                                        slots (needs, recallNeeds, storeNeeds): disabled, with the reason,
@@ -101,6 +106,7 @@ import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, r
 import { importFromMainLibrary } from './mainlib-pick.js';
 import { openChoicesNotice } from './choices.js';
 import { galleryGrid, galleryNote } from './gallery.js';
+import { cleanName, nameHint } from '../namefield.js';
 
 export function editorView(root, g, params = {}, obj) {
   const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, scanning: false, patternView: {} };
@@ -193,7 +199,7 @@ export function editorView(root, g, params = {}, obj) {
       const v = readParam(d, p);
       if (sigOf(p, v) !== was.sig) {
         if (was.table) return false;
-        el.replaceWith(control(p0, was.group));
+        el.replaceWith(control(p0, was.group, was.row));
       } else if (v !== was.v) { el.setValue?.(v); was.v = v; }
     }
     return true;
@@ -228,10 +234,11 @@ export function editorView(root, g, params = {}, obj) {
 
   // The control a parameter gets (core/model/memmap.js controlKind): a list, a list of controller names, a
   // knob (typed values in the shown units), or a typed stored value.
-  function control(p0, group) {
+  // row: the label of the layout row it is drawn in ("Knob 1": "Knob 1 Scene 1" reads "Scene 1" there)
+  function control(p0, group, row) {
     const p = view(p0);
     const value = readParam(data(), p);
-    const label = shortLabel(p.label, group);
+    const label = shortLabel(shortLabel(p.label, group), row);
     const kind = controlKind(p);
     let el;
     if (kind === 'select' || kind === 'cc') {
@@ -251,7 +258,7 @@ export function editorView(root, g, params = {}, obj) {
       });
     }
     shownControls.set(p0.key, el);
-    shownAs.set(p0.key, { sig: sigOf(p, value), v: value, group });
+    shownAs.set(p0.key, { sig: sigOf(p, value), v: value, group, row });
     return p.readOnly ? el : mappable(el, p0);
   }
 
@@ -358,8 +365,10 @@ export function editorView(root, g, params = {}, obj) {
       });
     }
     else if (rows) {
-      content = h('div.col.rows', rows.map((r) => h('div.row.param-row', h('div.row-label', r.label),
-        h('div.params', r.keys.map((k) => byKey.get(k)).filter(Boolean).map((p) => control(p, name))))));
+      // row labels longer than a number ("Sources", "Knob 1") get a column of their own width
+      const words = rows.some((r) => String(r.label ?? '').length > 3);
+      content = h('div.col.rows' + (words ? '.word-labels' : ''), rows.map((r) => h('div.row.param-row', h('div.row-label', r.label),
+        h('div.params', r.keys.map((k) => byKey.get(k)).filter(Boolean).map((p) => control(p, name, typeof r.label === 'string' ? r.label : undefined))))));
     } else content = h('div.params', ps.map((p) => control(p, name)));
     return h('div.card' + (wide || info?.wide ? '.wide' : ''), h('div.card-head', h('h2', name)),
       info?.note ? shortNote(info.note) : null,
@@ -377,10 +386,46 @@ export function editorView(root, g, params = {}, obj) {
     return h('label.row.target', h('span.muted', t.label), sel);
   }
 
+  // The name as one text box (obj.nameField, generic/namefield.js): characters the device cannot use are left out as
+  // they are typed, the length is the box's limit; Enter or leaving the box sets it and sends it.
+  const nfs = [].concat(obj.nameField || []);
+  const nf = nfs[0];
+  const inNameField = (p) => nfs.some((f) => f.keys?.includes(p.key) || (!!f.group && p.group === f.group));
+  function nameBox(nf, i) {
+    const shown = nf.get(data());
+    const inp = h('input.name-input', {
+      type: 'text', value: shown, maxLength: nf.length, spellcheck: false, autocomplete: 'off',
+      'aria-label': `${obj.label} ${(nf.label || 'name').toLowerCase()}`, title: nameHint(nf), style: { width: `${nf.length + 3}ch` },
+    });
+    inp.addEventListener('input', () => {
+      const clean = cleanName(inp.value, nf);
+      if (clean === inp.value) return;
+      const at = Math.max(0, (inp.selectionStart ?? clean.length) - (inp.value.length - clean.length));
+      inp.value = clean;
+      try { inp.setSelectionRange(at, at); } catch { /* not focused */ }
+    });
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') inp.blur();
+      else if (ev.key === 'Escape') { inp.value = shown; inp.blur(); }
+    });
+    inp.addEventListener('change', () => {
+      const text = cleanName(inp.value, nf);
+      if (text === shown) return;
+      const before = data();
+      const d = nf.set(Uint8Array.from(before), text);
+      g.setObjectData(obj.key, d);
+      const out = obj.notLive ? null : nf.send?.(d, g.ctx, before);
+      if (out) send(out, `${obj.key}:name${i || ''}`);
+      renderHead();
+    });
+    return h('label.name-field', h('span.muted', nf.label || 'Name'), inp);
+  }
+
   function renderHead() {
-    const name = obj.name?.(data());
+    const name = nf ? null : obj.name?.(data());
     clear(head).append(h('div.row.obj-head',
       h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null),
+      ...nfs.map(nameBox),
       h('div.obj-actions',
       targetSelect(),
       canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }), icon('download'), 'Get from device') : null,
@@ -441,6 +486,7 @@ export function editorView(root, g, params = {}, obj) {
     for (const p of obj.params) {
       if (p.hidden || (p.dynamic && p.dynamic(d, g.ctx).hidden)) continue;
       if (sections && p.section !== undefined && p.section !== st.section) continue;
+      if (inNameField(p)) continue; // the name's characters are the text box in the page head
       if (!groups.has(p.group)) groups.set(p.group, []);
       groups.get(p.group).push(p);
     }

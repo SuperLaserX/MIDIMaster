@@ -23,6 +23,7 @@ import { TABLES as PATCH_TABLES, DEST as PATCH_DEST } from './lexicon-lxp15-patc
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 
 export { FIRMWARE, ALGS, SYS, PRESETS, MAPVALS, SETUP0, PARAM_NAMES };
 const SETUP_NAMES = PARAM_NAMES;
@@ -697,6 +698,14 @@ export default {
       sendParam,
       name: nameOf,
       setName,
+      // the name as one text box (generic/namefield.js): 12 characters 20h-7Eh (Name Edit, PAGE 14) as the HD44780
+      // LCD shows them (5Ch the yen sign, 7Eh an arrow); each changed character sent as its parameter message, as
+      // Name Edit sends them
+      nameField: {
+        ...byteName({ at: NAME_AT, length: NAME_LEN, map: LCD_A00 }), chars: charRange(32, 126, LCD_A00), group: 'Name',
+        help: 'ASCII as the LCD shows it (¥ for \\, → for ~)',
+        send: (d, ctx, before) => changedAt(d, before, NAME_AT, NAME_LEN).map((i) => paramMessage(NAME_AT + i, d[NAME_AT + i], 1, chOf(ctx))),
+      },
       category: () => 'none',
       patchKinds: ['effect'],
       toCommon,
@@ -712,14 +721,6 @@ export default {
           if (!r) return;
           const n = Math.max(1, Math.min(128, Number(r.n) || 1)) - 1;
           api.send([...editMessages(api.data, chOf(api.ctx)), storeMessage(n, chOf(api.ctx))]);
-        } },
-        { label: 'Rename', title: 'Rename the active setup (sent as the name characters, as Name Edit on PAGE 14 sends them)', run: async (api) => {
-          const r = await api.form('Name', [{ key: 'name', label: 'Name (12 characters)', value: nameOf(api.data), maxlength: NAME_LEN }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          setName(d, r.name);
-          api.setData(d);
-          api.send(nameMessages(d, chOf(api.ctx)));
         } },
       ],
       slots: {
