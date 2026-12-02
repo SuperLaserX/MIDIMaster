@@ -12,6 +12,7 @@ import { DEVICES } from '../js/devices/registry.js';
 import { FAMILIES, deviceFamily } from '../js/devices/families.js';
 import { FULL, MISSING, firmwareHold, isFullEditor } from '../js/devices/levels.js';
 import { deviceCounts, countsText, plannedDevices } from '../js/shell/home.js';
+import { checkedOnHardware } from '../js/devices/identify.js';
 
 const README = new URL('../README.md', import.meta.url);
 const list = JSON.parse(readFileSync(new URL('./firmware/midi_devices.json', import.meta.url), 'utf8'));
@@ -20,7 +21,8 @@ const editors = DEVICES.filter((d) => d.hasModule || d.hasDef);
 const counts = deviceCounts();
 
 function state(d) {
-  if (FULL[d.id]) return /checked on/i.test(FULL[d.id]) ? 'complete, checked on hardware' : 'complete';
+  // the app's own rule (the self-test and the port scan use it): emulator-only evidence says 'not on hardware'
+  if (FULL[d.id]) return checkedOnHardware(d) ? 'complete, checked on hardware' : 'complete';
   const hold = firmwareHold(d.id);
   if (hold) return `${hold.tag.toLowerCase()} – ${hold.line.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())}`;
   const miss = MISSING[d.id] || [];

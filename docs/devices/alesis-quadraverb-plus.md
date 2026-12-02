@@ -36,8 +36,12 @@ what v2 changes. Addresses are in the v2.03 CPU image; the generator finds them 
   stored there; a change sends TAP NUMBER (opcode 01) and then the field.
 - MOD TARGET groups 5 and up take the delay function's variant (16C2).
 - SysEx: the same header (F0 00 00 0E 02) and opcodes 01-04 (receiver BC2F). New: F0 7E <ch> 01 (Sample
-  Dump Standard header) resets a packet count and up to three 02 data packets are stored at 8700h
-  (BC70); what uses that buffer is not traced yet, and the editor does not send it.
+  Dump Standard header) resets a packet count; the first three 02 data packets (40, 40 and 12 words, each word
+  from three MIDI bytes) are stored at 8700h (BC70). After the third, B86A writes the 92 words into the DSP
+  registers at 0000h (header 01 01 00 01, then index, 00 and a 12-bit value for each, then a 12-byte trailer from
+  ROM B8E8), the same register space opcode 04 writes. A factory loader like opcode 04, not a sample transfer and
+  not user data (the unit never sends Sample Dump Standard messages); the editor does not send it (traced
+  2026-12-01).
 - A Quadraverb program is a Plus program (configurations 0-4 are the same pages); the definitions share
   the Head Library family `alesis-quadraverb`, and a dump in RING / RESONATOR / SAMPLING goes to the Plus
   when both are mapped (`prefer`).
@@ -81,5 +85,5 @@ total), the configuration change sent before fitting, the MIDI page bytes and re
 ## Open
 
 - A hardware check (validated in an emulator of its OS only).
-- The 7E 01 / 02 packets (BC70) and the sampler's own memory (not part of programs).
+- The sampler's own memory (the sampled audio in the DSP delay memory): no MIDI message carries it.
 - The Quadraverb GT (model byte 07) is done on the same code: `alesis-quadraverb-gt.md`.

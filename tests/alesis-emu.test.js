@@ -22,6 +22,7 @@ const UNITS = [
   ['quadraverbv103', 'Quadraverb v1.03', 26],
   ['quadraverbPlus', 'Quadraverb Plus v2.03', 26],
   ['quadraverbPlusv202', 'Quadraverb Plus v2.02', 26],
+  ['quadraverbPlusv201', 'Quadraverb Plus v2.01', 26],
   ['quadraverbGT', 'Quadraverb GT v1.03', 30],
   ['quadraverb2', 'Quadraverb 2 v2.01e', 29],
 ];
