@@ -1,7 +1,7 @@
-// Generated 2026-12-01 by `node tools/firmware/midi_devices_report.mjs` from tools/firmware/midi_devices.json. Do not edit.
+// Generated 2026-12-02 by `node tools/firmware/midi_devices_report.mjs` from tools/firmware/midi_devices.json. Do not edit.
 // Every MIDI device researched for MIDIMaster (intdocs/MIDI_DEVICE_LIST.md), for the front page counts (js/shell/home.js).
 
-export const RESEARCHED_DATE = '2026-12-01';
+export const RESEARCHED_DATE = '2026-12-02';
 
 /** [id, maker, model, firmware in the collection (1) or still wanted (0), app catalog ids it stands for] */
 export const RESEARCHED = [
@@ -621,9 +621,10 @@ export const RESEARCHED = [
   ["korg-m50","Korg","M50",1,[]],
   ["korg-mex-8000","Korg","MEX-8000",1,["korg-mex8000"]],
   ["korg-microkorg","Korg","microKORG",1,["korg-microkorg"]],
-  ["korg-microkorg-2","Korg","microKORG 2",1,[]],
-  ["korg-microkorg-s","Korg","microKORG S",0,[]],
-  ["korg-microkorg-xl","Korg","microKORG XL",1,[]],
+  ["korg-microkorg-2","Korg","microKORG 2",1,["korg-microkorg-2"]],
+  ["korg-microkorg-s","Korg","microKORG S",0,["korg-microkorg-s"]],
+  ["korg-microkorg-xl","Korg","microKORG XL",1,["korg-microkorg-xl","korg-microkorg-xl-plus"]],
+  ["korg-microkorg-xl-plus","Korg","microKORG XL+",0,["korg-microkorg-xl","korg-microkorg-xl-plus"]],
   ["korg-microx","Korg","MicroX",1,[]],
   ["korg-minilogue","Korg","minilogue",1,[]],
   ["korg-modwave","Korg","modwave",1,[]],

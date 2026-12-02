@@ -2,8 +2,8 @@
 
 Virtual analog synthesizer and vocoder (2002), 37 mini keys, a 3-digit LED display, two EDIT SELECT knobs, five
 edit knobs, 128 programs in 8 genre banks (A / b sides). Inside it is an MS2000: the same H8S board, the same
-SysEx (Korg 42h, the MS2000 series model byte 58h) and the same 254-byte program. Not the microKORG S, XL / XL+
-or microKORG 2 (other instruments).
+SysEx (Korg 42h, the MS2000 series model byte 58h) and the same 254-byte program. Not the XL / XL+ or microKORG 2
+(other instruments). The microKORG S has the same program under its own SysEx header: `docs/devices/korg-microkorg-s.md`.
 
 Editor: `js/devices/defs/korg-microkorg.js` (reuses `korg-ms2000.js`: packing, messages, lists; the translator
 `korg-ms2000-translate.js` with model options); tests `tests/korg-microkorg.test.js`. No microKorg is connected:
