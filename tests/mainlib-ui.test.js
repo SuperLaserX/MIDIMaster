@@ -403,6 +403,50 @@ test('Head Library page: search the sub-libraries for patches, and sort them', a
   view.destroy();
 });
 
+test('Head Library page: Select all ticks the sub-libraries the search lists (the user, 2026-12-02)', async () => {
+  const { lib } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  const jp00 = (await import('../js/devices/defs/roland-jp8000.js')).default;
+  const o00 = jp00.objects.find((o) => o.key === 'patch');
+  const mk = (name) => { const d = o00.init(); d.set([...name.padEnd(16)].map((c) => c.charCodeAt(0))); return patchFromObject(getDevice('roland-jp8000'), jp00, o00, d); };
+  for (const n of ['Internal 1 voice 1', 'Internal 1 voice 2', 'Internal 1 voice 3']) await lib.addPatches(await lib.createSub(n), [mk('Voice')]);
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
+  await settle();
+  const subsCard = () => root.findAll((e) => e.classList.contains('card') && e.textContent.startsWith('Sub-libraries'))[0];
+  const tickedNames = () => subsCard().findAll((e) => e.tagName === 'TBODY')[0].findAll((e) => e.tagName === 'TR')
+    .filter((tr) => tr.findAll((e) => e.tagName === 'INPUT')[0].checked).map((tr) => tr.findAll((e) => e.tagName === 'A')[0].textContent);
+  // the sub-library search is remembered between visits: start from none
+  const saved = subsCard().findAll((e) => e.tagName === 'A' && e.textContent === 'Clear search')[0];
+  if (saved) { saved.click(); await settle(); }
+  // a search for the sub-library names lists the three of them, not "Test sounds"
+  const q = subsCard().findAll((e) => e.tagName === 'INPUT' && e.getAttribute('type') === 'search')[0];
+  q.value = 'internal 1 voice';
+  q.dispatchEvent(new Event('input'));
+  await settle();
+  button(subsCard(), 'Select all 3 found').click();
+  await settle();
+  assert.deepEqual(tickedNames().sort(), ['Internal 1 voice 1', 'Internal 1 voice 2', 'Internal 1 voice 3']);
+  assert.ok(button(subsCard(), 'Merge 3 sub-libraries...'), 'the ticked ones can be merged');
+  assert.ok(button(subsCard(), 'Select none'), 'with all shown ticked the button unticks them');
+  // without the search all four are listed: the three stay ticked, Select all offers the rest too
+  byText(subsCard(), 'a', 'Clear search').click();
+  await settle();
+  assert.deepEqual(tickedNames().sort(), ['Internal 1 voice 1', 'Internal 1 voice 2', 'Internal 1 voice 3']);
+  assert.ok(button(subsCard(), 'Select all (4)'));
+  button(subsCard(), 'Clear selection (3)').click();
+  await settle();
+  assert.deepEqual(tickedNames(), []);
+  assert.equal(button(subsCard(), 'Merge 3 sub-libraries...'), null);
+  // the header checkbox does the same as the button
+  change(subsCard().findAll((e) => e.tagName === 'THEAD')[0].findAll((e) => e.tagName === 'INPUT')[0], true);
+  await settle();
+  assert.equal(tickedNames().length, 4);
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
 test('Head Library page: Equivalents, the user\'s groups of names saved with the library', async () => {
   const { lib } = await setup();
   const { mainLibraryView } = await import('../js/shell/mainlibrary.js');

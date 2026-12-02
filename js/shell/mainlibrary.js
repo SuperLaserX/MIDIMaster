@@ -204,14 +204,21 @@ export function mainLibraryView(root, shell) {
         h('span', `${total} matching patch(es) in ${subs.length} of ${all.length} sub-libraries.`),
         total ? h('a.link', { href: '#', onclick: (ev) => { ev.preventDefault(); showMatches(''); } }, 'Show them all') : null,
         h('a.link', { href: '#', onclick: (ev) => { ev.preventDefault(); st.sf = { q: '', device: '', type: '', category: '', kind: '' }; saveSubSearch(); renderSubs(); } }, 'Clear search')) : null) : null;
+    // Select all: the sub-libraries the search lists (all of them without a search); ticks hidden by a search stay
+    const allShown = !!subs.length && subs.every((s) => st.subChecked.has(s.id));
+    const tickShown = (on) => { for (const s of subs) { if (on) st.subChecked.add(s.id); else st.subChecked.delete(s.id); } keepScroll(subsBox, renderSubs); };
+    const allBox = h('input', { type: 'checkbox', checked: allShown, title: searching() ? 'Select all found' : 'Select all', onchange: () => tickShown(allBox.checked) });
     clear(subsBox).append(
       h('div.card-head.row', h('h2.grow', 'Sub-libraries', h('span.small.muted', ` ${all.length}`)),
+        subs.length ? h('button.btn', { title: searching() ? 'Tick every sub-library the search found' : 'Tick every sub-library', onclick: () => tickShown(!allShown) },
+          allShown ? 'Select none' : searching() ? `Select all ${subs.length} found` : `Select all (${subs.length})`) : null,
+        ticked.length ? h('button.btn', { title: `Untick all ${ticked.length}, also those the search hides`, onclick: () => { st.subChecked.clear(); keepScroll(subsBox, renderSubs); } }, `Clear selection (${ticked.length})`) : null,
         ticked.length >= 2 ? h('button.btn.primary', { title: 'Put the ticked sub-libraries together into one', onclick: guard(() => mergeSubs(ticked), 'Merge') }, `Merge ${ticked.length} sub-libraries...`) : null,
         h('button.btn', { onclick: guard(newSub, 'New sub-library') }, 'New sub-library'),
         canPickFolders ? h('button.btn', { title: 'Add a sub-library folder from somewhere else (it stays where it is)', onclick: guard(registerFolder, 'Register') }, 'Register a folder...') : null),
       search,
       subs.length ? h('div.table-wrap', h('table.list',
-        h('thead', h('tr', h('th', { title: 'Tick two or more to merge them' }, ''), h('th', 'Name'), h('th', 'Device'), h('th', 'Patches'), searching() ? h('th', 'Matches') : null, h('th', 'Patches from'), h('th', 'Where'), h('th', ''))),
+        h('thead', h('tr', h('th', { title: 'Tick two or more to merge them' }, allBox), h('th', 'Name'), h('th', 'Device'), h('th', 'Patches'), searching() ? h('th', 'Matches') : null, h('th', 'Patches from'), h('th', 'Where'), h('th', ''))),
         h('tbody', subs.map((s) => {
           const info = st.subInfo.get(s.id) || {};
           const box = h('input', { type: 'checkbox', checked: st.subChecked.has(s.id), title: 'Tick two or more to merge them', onchange: () => { if (box.checked) st.subChecked.add(s.id); else st.subChecked.delete(s.id); keepScroll(subsBox, renderSubs); } });
