@@ -787,7 +787,8 @@ export default {
   ],
   fullDump: [
     { request: 'Current program', expect: 1, accept: (raw) => fn(raw) === 0x40 },
-    ...Array.from({ length: PROGRAMS }, (_, n) => ({ label: `Program ${progLabel(n)}`, group: 'Programs', bytes: (ctx) => msg.oneProgramRequest(ctx, n), expect: 1, seconds: 0.6, accept: (raw) => fn(raw) === 0x4c && progNo(raw) === n })),
+    // one Branch Library entry per bank of 64 (entry: CLASSIC, MODERN, FUTURE, USER programs), not one per program
+    ...Array.from({ length: PROGRAMS }, (_, n) => ({ label: `Program ${progLabel(n)}`, group: 'Programs', entry: `${BANKS[n >> 6]} programs`, bytes: (ctx) => msg.oneProgramRequest(ctx, n), expect: 1, seconds: 0.6, accept: (raw) => fn(raw) === 0x4c && progNo(raw) === n })),
     { request: 'Global', expect: 1, accept: (raw) => fn(raw) === 0x51 },
   ],
   requests: [

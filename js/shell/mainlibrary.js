@@ -3,7 +3,7 @@
 // disk images .iso .bin/.cue .img), or registered from another folder; any device's Branch Library can
 // open them, and a patch loads into another model when a translator exists.
 
-import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName } from '../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, keepScroll } from '../core/ui/dom.js';
 import { importFiles, importSysex, IMPORTABLE } from '../core/mainlib/importers.js';
 import { fromBase64, niceName, deviceRef } from '../core/mainlib/format.js';
 import { findDuplicates, applyDedup } from '../core/mainlib/dedup.js';
@@ -214,7 +214,7 @@ export function mainLibraryView(root, shell) {
         h('thead', h('tr', h('th', { title: 'Tick two or more to merge them' }, ''), h('th', 'Name'), h('th', 'Device'), h('th', 'Patches'), searching() ? h('th', 'Matches') : null, h('th', 'Patches from'), h('th', 'Where'), h('th', ''))),
         h('tbody', subs.map((s) => {
           const info = st.subInfo.get(s.id) || {};
-          const box = h('input', { type: 'checkbox', checked: st.subChecked.has(s.id), title: 'Tick two or more to merge them', onchange: () => { if (box.checked) st.subChecked.add(s.id); else st.subChecked.delete(s.id); renderSubs(); } });
+          const box = h('input', { type: 'checkbox', checked: st.subChecked.has(s.id), title: 'Tick two or more to merge them', onchange: () => { if (box.checked) st.subChecked.add(s.id); else st.subChecked.delete(s.id); keepScroll(subsBox, renderSubs); } });
           return h('tr' + (st.f.sub === s.id ? '.sel' : ''),
             h('td', box),
             h('td', h('a.link', { href: '#', title: searching() ? 'Show its matching patches' : 'Show its patches', onclick: (ev) => { ev.preventDefault(); if (searching()) showMatches(s.id); else { st.f.sub = st.f.sub === s.id ? '' : s.id; saveFilter(); renderSubs(); renderBrowse(); } } }, s.name),
@@ -418,7 +418,7 @@ export function mainLibraryView(root, shell) {
     const checkedShown = shown.filter((r) => st.checked.has(keyOf(r)));
     const all = h('input', {
       type: 'checkbox', checked: !!page.length && page.every((r) => st.checked.has(keyOf(r))), title: 'Select all shown',
-      onchange: () => { for (const r of page) { if (all.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); } renderBrowse(); },
+      onchange: () => { for (const r of page) { if (all.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); } keepScroll(browseBox, renderBrowse); },
     });
     const bulk = checkedShown.length ? h('div.row.ml-bulk',
       h('b', `${checkedShown.length} selected`),
@@ -430,7 +430,7 @@ export function mainLibraryView(root, shell) {
       h('button.btn.small', { onclick: guard(() => bulkExport(checkedShown), 'Export') }, 'Export JSON'),
       checkedShown.some((r) => r.kind === 'data') ? h('button.btn.small', { title: 'Read the stored SysEx again with the current editors (e.g. after an update, or entries from a MIDI file read as raw SysEx)', onclick: guard(() => rereadData(checkedShown), 'Re-read') }, 'Re-read SysEx') : null,
       h('button.btn.small.danger', { onclick: guard(() => bulkDelete(checkedShown), 'Delete') }, 'Delete'),
-      h('button.btn.small', { onclick: () => { st.checked.clear(); renderBrowse(); } }, 'Clear selection')) : null;
+      h('button.btn.small', { onclick: () => { st.checked.clear(); keepScroll(browseBox, renderBrowse); } }, 'Clear selection')) : null;
     clear(browseBox).append(
       h('div.card-head.row', h('h2.grow', 'Patches', h('span.small.muted', ` ${shown.length} of ${st.rows.length}`)),
         h('button.btn', { title: 'Your own names for the same feature (Union Saw = Super saw), used when patches are translated', onclick: () => { st.equiv = true; equiv = null; renderEquiv(); equivBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Equivalents...'),
@@ -440,7 +440,7 @@ export function mainLibraryView(root, shell) {
       st.rows.length ? h('div.table-wrap.ml-table', h('table.list',
         h('thead', h('tr', h('th', all), h('th', 'Name'), h('th', 'Category'), h('th', 'Device'), h('th', 'Kind'), h('th', 'Sub-library'))),
         h('tbody', page.map((r) => {
-          const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); renderBrowse(); } });
+          const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); keepScroll(browseBox, renderBrowse); } });
           return h('tr' + (st.open && keyOf(st.open.row) === keyOf(r) ? '.sel' : ''), { onclick: guard(() => openPatch(r), 'Open') },
             h('td', box),
             h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r))),
@@ -630,7 +630,7 @@ export function mainLibraryView(root, shell) {
     const patch = await st.lib.getPatch(row.sub, row.id);
     if (!patch) { toast('That patch file is not reachable. Reconnect the folder.', 'warn'); return; }
     st.open = { row, patch, targets: null };
-    renderBrowse();
+    keepScroll(browseBox, renderBrowse); // the opened row stays where it was clicked
     renderDetail();
     const targets = await targetsFor(patch);
     if (st.open?.patch === patch) { st.open.targets = targets; renderDetail(); }

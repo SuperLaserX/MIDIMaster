@@ -454,8 +454,9 @@ function libraryItems(msgs) {
 // Every memory the EX5 answers, one request a step (a step ends as soon as its reply is in): the 128 performances,
 // Internal 1 / 2 (normal and drum voices), the 16 user VL voices; the preset banks and the edit buffers optional.
 // Measured reply times: a performance 0.8 s, a voice 0.1-0.3 s (a drum kit up to 5 s), a VL voice 0.45 s.
-const dumpStep = (label, id, addr, group, seconds, timeout, optional) => ({
-  label, group, seconds, timeout, quiet: 1500, expect: 1, ...(optional ? { optional: true } : {}),
+// entry: the Branch Library entry (one per bank: the 128 voices of Internal 1 together, not one entry per voice)
+const dumpStep = (label, id, addr, group, seconds, timeout, optional, entry = group) => ({
+  label, group, entry, seconds, timeout, quiet: 1500, expect: 1, ...(optional ? { optional: true } : {}),
   bytes: (ctx) => exRequest(dev(ctx), id, addr),
   accept: (raw) => { const b = parseExBulk(raw); return !!b && b.id === id && b.addr.every((x, i) => x === addr[i]); },
 });
@@ -463,7 +464,7 @@ const fullDump = [
   ...Array.from({ length: 128 }, (_, i) => dumpStep(`Performance ${i + 1}`, EX_ID, [0x11, 0, i], 'Performances', 0.9, 4000)),
   ...[[3, 'Internal 1'], [4, 'Internal 2']].flatMap(([b, name]) => Array.from({ length: 128 }, (_, i) => dumpStep(`${name} voice ${i + 1}`, EX_ID, [0x50 + b, 0, i], `${name} voices`, 0.4, 9000))),
   ...Array.from({ length: 16 }, (_, i) => dumpStep(`VL${257 + i}`, VL_ID, [0x31, 0, i], 'User VL voices', 0.5, 3000)),
-  ...[[1, 'Preset 1'], [2, 'Preset 2']].flatMap(([b, name]) => Array.from({ length: 128 }, (_, i) => dumpStep(`${name} voice ${i + 1}`, EX_ID, [0x50 + b, 0, i], 'Preset voices (read only)', 0.4, 9000, true))),
+  ...[[1, 'Preset 1'], [2, 'Preset 2']].flatMap(([b, name]) => Array.from({ length: 128 }, (_, i) => dumpStep(`${name} voice ${i + 1}`, EX_ID, [0x50 + b, 0, i], 'Preset voices (read only)', 0.4, 9000, true, `${name} voices`))),
   dumpStep('Voice edit buffer', EX_ID, [0x40, 0, 0], 'Edit buffers', 0.4, 9000, true),
   dumpStep('VL edit buffer', VL_ID, [0x20, 0, 0], 'Edit buffers', 0.5, 3000, true),
   dumpStep('Performance edit buffer, common', EX_ID, [0x10, 0, 0], 'Edit buffers', 0.1, 3000, true),

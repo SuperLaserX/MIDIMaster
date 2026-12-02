@@ -119,3 +119,45 @@ test('complete dump: step.record keeps the step\'s own messages first (a bank se
   const got = await requestAndRecord({ transport, client, ctx: {} }, step);
   assert.deepEqual(got.map((m) => Array.from(m)), [[0xf0, 0x10, 0x0a, 0x03, 0xf7], [0xf0, 0x10, 0x01, 0xf7]]);
 });
+
+test('complete dump: a bank fetched one sound per request is one entry (step.entry), a whole-bank step its own', async () => {
+  const { entryName } = await import('../js/devices/generic/dumpjob.js');
+  const byOne = (def) => fullDumpSteps(def).map((step, i) => ({ label: step.label, count: 1, messages: [Uint8Array.of(0xf0, i & 0x7f, 0xf7)], step }));
+  // the EX5 asks for every voice and performance on its own (the user, 2026-12-02: one sub-library per voice in the
+  // Head Library): the Branch Library keeps one entry per bank
+  const ex5 = dumpEntries(byOne((await import('../js/devices/defs/yamaha-ex5.js')).default), () => true);
+  assert.deepEqual(ex5.map((e) => entryName(e.label)), ['Performances', 'Internal 1', 'Internal 2', 'User VL voices', 'Preset 1', 'Preset 2', 'Edit buffers']);
+  const int1 = ex5.find((e) => entryName(e.label) === 'Internal 1');
+  assert.equal(int1.messages.length, 128, 'the 128 voices of Internal 1 in one entry');
+  assert.equal(int1.merged[0], 'Internal 1 voice 1');
+  const xl = dumpEntries(byOne((await import('../js/devices/defs/korg-microkorg-xl.js')).default), () => true);
+  assert.equal(xl.find((e) => e.label === 'Programs')?.messages.length, 128);
+  const mk2 = dumpEntries(byOne((await import('../js/devices/defs/korg-microkorg-2.js')).default), () => true);
+  assert.deepEqual(mk2.filter((e) => /programs$/.test(e.label)).map((e) => [e.label, e.messages.length]),
+    [['CLASSIC programs', 64], ['MODERN programs', 64], ['FUTURE programs', 64], ['USER programs', 64]]);
+  // steps that each fetch a whole bank (the Virus ROM banks, one group in the start dialog) stay one entry each
+  const banks = dumpEntries(['ROM A singles', 'ROM B singles'].map((label) => ({ label, count: 2, messages: [Uint8Array.of(0xf0, 1, 0xf7), Uint8Array.of(0xf0, 2, 0xf7)], step: { label, group: 'ROM banks' } })), () => true);
+  assert.deepEqual(banks.map((e) => e.label), ['ROM A singles', 'ROM B singles']);
+});
+
+test('complete dump: entries saved one per sound before step.entry go to the Head Library one sub-library per bank', async () => {
+  const { bankNamer } = await import('../js/devices/generic/views/mainlib-panel.js');
+  const bankOf = bankNamer((await import('../js/devices/defs/yamaha-ex5.js')).default);
+  assert.equal(bankOf('Internal 1 voice 5'), 'Internal 1');
+  assert.equal(bankOf('Preset 2 voice 128'), 'Preset 2');
+  assert.equal(bankOf('VL257'), 'User VL voices');
+  assert.equal(bankOf('Performance 12'), 'Performances');
+  assert.equal(bankOf('Internal 1'), 'Internal 1', 'an entry saved per bank stays itself');
+  assert.equal(bankOf('My own dump'), 'My own dump');
+});
+
+test('keepScroll: a list drawn again keeps its scroll areas and the page where they were', async () => {
+  const { keepScroll } = await import('../js/core/ui/dom.js');
+  const page = { scrollTop: 300 };
+  let areas = [{ scrollTop: 0 }, { scrollTop: 1200 }];
+  const box = { querySelectorAll: () => areas, closest: () => page };
+  keepScroll(box, () => { areas = [{ scrollTop: 0 }, { scrollTop: 0 }]; page.scrollTop = 0; });
+  assert.deepEqual(areas.map((a) => a.scrollTop), [0, 1200]);
+  assert.equal(page.scrollTop, 300);
+  keepScroll({}, () => {}); // an element without querySelectorAll (the fake DOM) is left alone
+});

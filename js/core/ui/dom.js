@@ -49,6 +49,21 @@ function append(el, children) {
 
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
+/**
+ * Re-render a list (render() rebuilds `box`) where it stands: the scroll areas inside it (.table-wrap, by order) and
+ * the page keep their scroll positions. For selection changes (a ticked checkbox, a clicked row), which otherwise
+ * jump a long list back to its top.
+ */
+export function keepScroll(box, render) {
+  const areas = () => (box?.querySelectorAll ? [...box.querySelectorAll('.table-wrap')] : []);
+  const tops = areas().map((el) => el.scrollTop);
+  const page = box?.closest?.('main');
+  const pageTop = page?.scrollTop;
+  render();
+  areas().forEach((el, i) => { if (tops[i]) el.scrollTop = tops[i]; });
+  if (page && pageTop != null) page.scrollTop = pageTop;
+}
+
 export function svg(tag, attrs = {}, ...children) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) el.setAttribute(k, v);

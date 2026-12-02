@@ -14,6 +14,19 @@ import { deviceRef } from '../../../core/mainlib/format.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { fitFor, sendToDevice } from '../sendto.js';
 import { choicesForm, settleChoices, rememberOpen, openBadge } from './choices.js';
+import { fullDumpSteps } from '../fulldump.js';
+import { entryName } from '../dumpjob.js';
+
+/**
+ * The bank of a Branch Library entry, for "each bank its own sub-library": a complete dump saved before its steps
+ * named their bank (step.entry) kept one entry per request, e.g. 128 EX5 entries "Internal 1 voice 1"...; those
+ * go to the bank of the step that made them ("Internal 1"). Any other entry is a bank of its own.
+ */
+export function bankNamer(def) {
+  const byName = new Map();
+  for (const s of fullDumpSteps(def) || []) if (s.entry && s.label) byName.set(entryName(s.label), entryName(s.entry));
+  return (name) => byName.get(name) || name;
+}
 
 const PAGE = 200;
 // performances (and combinations, multis) are not listed here: the panel offers sounds (2026-11-30)
@@ -254,18 +267,22 @@ export function mainLibraryPanel(g, { sendMessages }) {
 
   /**
    * Add several Branch Library entries (e.g. the banks of a complete dump) in one go, asked with one dialog:
-   * each entry becomes its own sub-library (named after the entry, with this device), or all go into one.
+   * each bank becomes its own sub-library (named after the bank, with this device), or all go into one. A bank is
+   * an entry, or the entries a complete dump kept one per sound (bankNamer).
    */
   async function addEntries(entries) {
     if (!st.lib) { toast('The Head Library is still opening.', 'warn'); return; }
     if (!entries.length) return;
     const lib = st.lib;
+    const bankOf = bankNamer(def);
+    const banks = new Map(); // bank name -> entries, in order
+    for (const e of entries) { const b = bankOf(e.name); if (!banks.has(b)) banks.set(b, []); banks.get(b).push(e); }
     const subs = lib.subs().sort((a, b) => (b.device?.id === g.entry.id) - (a.device?.id === g.entry.id));
-    const modeSel = h('wa-radio-group', { value: entries.length > 1 ? 'each' : 'one', orientation: 'vertical', 'aria-label': 'Sub-libraries' },
-      h('wa-radio', { value: 'each' }, entries.length > 1 ? `Each its own sub-library (${entries.length})` : 'Its own sub-library'),
+    const modeSel = h('wa-radio-group', { value: banks.size > 1 ? 'each' : 'one', orientation: 'vertical', 'aria-label': 'Sub-libraries' },
+      h('wa-radio', { value: 'each' }, banks.size > 1 ? `Each bank its own sub-library (${banks.size})` : 'Its own sub-library'),
       h('wa-radio', { value: 'one' }, 'All into one sub-library'));
     const subSel = h('select', [...subs.map((x) => h('option', { value: x.id }, subLabel(x))), h('option', { value: '', selected: !subs.length }, 'New sub-library...')]);
-    const nameInp = h('input', { type: 'text', value: entries.length === 1 ? entries[0].name : `${g.entry.model} dumps` });
+    const nameInp = h('input', { type: 'text', value: banks.size === 1 ? [...banks.keys()][0] : `${g.entry.model} dumps` });
     const nameRow = h('label.field', 'Name of the new sub-library', nameInp);
     const oneBox = h('div.col', h('label.field', 'Sub-library', subSel), nameRow);
     const sync = () => { const one = (modeSel.value || 'each') === 'one'; oneBox.hidden = !one; nameRow.hidden = subSel.value !== ''; };
@@ -281,14 +298,19 @@ export function mainLibraryPanel(g, { sendMessages }) {
     let target = r.mode === 'one' ? r.sub || null : null;
     let n = 0;
     let subsMade = 0;
+    let done = 0;
     try {
-      for (const [i, e] of entries.entries()) {
-        g.setBusy(1, `Adding to the Head Library ${i + 1}/${entries.length}: ${e.name}`);
-        const patches = await patchesOf(e.name, sysexMessages(e.bytes));
+      for (const [bank, list] of banks) {
+        // one bank: its entries' patches together, added in one go
+        const patches = [];
+        for (const e of list) {
+          g.setBusy(1, `Adding to the Head Library ${++done}/${entries.length}: ${e.name}`);
+          patches.push(...await patchesOf(e.name, sysexMessages(e.bytes)));
+        }
         if (!patches.length) continue;
         let sub = target;
         if (!sub) {
-          sub = await lib.createSub(r.mode === 'one' ? r.name || `${g.entry.model} dumps` : e.name, { device: deviceRef(g.entry) });
+          sub = await lib.createSub(r.mode === 'one' ? r.name || `${g.entry.model} dumps` : bank, { device: deviceRef(g.entry) });
           subsMade++;
           if (r.mode === 'one') target = sub;
         }
