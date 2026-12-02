@@ -16,6 +16,7 @@
 // reuses the effect tables of this framework, so fxSlot takes the table set as an argument.
 
 import { readText, readParam } from '../../core/model/memmap.js';
+import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { dt1, dt1Chunks, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/roland.js';
 import { P, E, FX, FX_BLOCKS, CATEGORIES } from './roland-vsynthxt-fw.js';
 import { vsTranslator } from './roland-vsynthxt-translate.js';
@@ -575,6 +576,13 @@ export default {
       category: (d) => CATEGORY_IDS[readParam(d, categoryParam)] || 'none',
       setCategory: (d, id) => { if (FROM_CATEGORY[id] !== undefined) d[categoryParam.offset] = FROM_CATEGORY[id]; },
       setName: (d, name) => { for (let i = 0; i < 12; i++) d[i] = Math.max(32, Math.min(125, String(name ?? '').charCodeAt(i) || 32)); },
+      // the name as one text box (generic/namefield.js): 12 characters 20h-7Dh (Roland's name characters, no ~), each
+      // changed one sent as its Patch Name parameter (a DT1 to the temporary patch)
+      nameField: {
+        ...byteName({ at: 0, length: 12 }), chars: charRange(32, 125), group: 'Name',
+        help: 'Letters, digits, space and ASCII punctuation except ~',
+        send: (d, ctx, before) => paramChanges(patchBuilt, patchBuilt.params.filter((p) => p.group === 'Name').map((p) => p.key), d, ctx, before),
+      },
       toCommon: (d) => TR.patchToCommon(d),
       fromCommon: (c, base) => TR.patchFromCommon(c, base),
       actions: [waveNamesAction, ...p00Actions],

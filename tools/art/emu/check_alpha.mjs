@@ -353,17 +353,19 @@ export async function alphaPlan(b, key, ok, { quick = false } = {}) {
     const d = [];
     api.data = full(configs[4], 2, 'BEFORE RENAME');
     send(eff.sendAll.build(api.data, ctx)); settle();
-    forms.push({ name: 'Renamed ~ title!' });
-    await eff.actions.find((a) => a.label === 'Rename').run(api);
+    // the title box (nameField: the LCD's arrow at 7Eh), sent with the whole preset
+    const before = api.data;
+    api.data = eff.nameField.set(Uint8Array.from(before), 'Renamed → title!');
+    send(eff.nameField.send(api.data, ctx, before));
     settle();
-    if (A.titleOf(editRam()) !== 'Renamed ~ title!') d.push(`title "${A.titleOf(editRam())}"`);
+    if (eff.nameField.get(editRam()) !== 'Renamed → title!') d.push(`title "${A.titleOf(editRam())}"`);
     const bank = SE ? r(0xc0da) : 0;
     forms.push({ n: '9' });
     await eff.actions.find((a) => a.label === 'Recall factory preset').run(api);
     settle();
     d.push(...cmpMeaning(editRam(), api.data).map((x) => `factory 9:${x}`));
     d.push(...diffs(editRam(), A.prepare(SE ? A.bankEdit(bank, 8) : A.factoryEdit(8))).map((x) => `factory 9 whole:${x}`));
-    ok(`actions: Rename (05 with the new title) and Recall factory preset 9 (${SE ? 'reads the BANK, ' : ''}09 n 40h; the editor's data then equals the unit's edit buffer)`, d);
+    ok(`actions: the title box (05 with the new title) and Recall factory preset 9 (${SE ? 'reads the BANK, ' : ''}09 n 40h; the editor's data then equals the unit's edit buffer)`, d);
   }
   if (SE) {
     // all presets in the Alpha 2's form (0B, as an Alpha 2 dump holds them): the SE converts each (6CEE)

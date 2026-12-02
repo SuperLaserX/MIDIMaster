@@ -11,6 +11,7 @@ import { exchange, messages } from './emu.mjs';
 import { readParam, writeParam } from '../../../js/core/model/memmap.js';
 import { fullDumpSteps } from '../../../js/devices/generic/fulldump.js';
 import { harness, ends, view, diffs, hex } from './check_editor.mjs';
+import { cleanName } from '../../../js/devices/generic/namefield.js';
 import { press, enter, turnTo, goPage, ui, QV2 } from './qv2_units.mjs';
 
 const DEF = '../../../js/devices/defs/alesis-quadraverb2.js';
@@ -356,13 +357,13 @@ export async function quadraverb2Plan(b, def, ok, { quick }) { // eslint-disable
     }
     ok(`program: slot Store into User 0 / User 1 ${slots.map((u) => `${Math.floor(u / 100)}-${String(u % 100).padStart(2, '0')}`).join(' ')} (02 n / 0C n), read back (03 n / 0D n), in RAM (both banks, as sent) and played (to the edit buffer, as loaded)`, ds);
     const d0 = fetchEdit();
-    api.data = d0;
-    forms.push({ name: 'Renamed ~!x}' });
-    await eff.actions.find((a) => a.label === 'Rename').run(api);
-    send(eff.sendAll.build(api.data, ctx));
+    const nf = eff.nameField;
+    const want = cleanName('Renamed ¥!x}←', nf);
+    const x = nf.set(Uint8Array.from(d0), want);
+    api.data = x;
+    send(nf.send(x, ctx, d0));
     const r = fetchEdit();
-    const x = Uint8Array.from(d0); Q.setName(x, 'Renamed ~!x}');
-    ok(`program: Rename, sent ("${Q.nameOf(r)}" read back)`, diffs(x, r));
+    ok(`program: the name box, sent ("${nf.get(r)}" read back)`, [...diffs(x, r), ...(nf.get(r) === want ? [] : [`name "${nf.get(r)}"`])]);
     const names = [];
     const idx = quick ? [0, 1, 2, 50, 99] : Array.from({ length: 100 }, (_, i) => i);
     const nd = [];

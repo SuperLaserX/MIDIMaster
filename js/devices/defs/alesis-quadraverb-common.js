@@ -3,6 +3,7 @@
 // described in alesis-quadraverb.js and docs/devices/alesis-quadraverb.md.
 
 import { readText } from '../../core/model/memmap.js';
+import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 import { quadraverbTranslator } from './alesis-quadraverb-translate.js';
 
 export const SIZE = 128;
@@ -655,6 +656,14 @@ export function makeQuadraverb(FW, opt) {
         params: programParams,
         name: nameOf,
         setName,
+        // the name as one text box (generic/namefield.js): 14 characters 20h-7Fh (EDIT NAME), shown as the LCD (an
+        // HD44780: 7Eh / 7Fh the arrows, so 5Ch the yen sign) shows them; sent with the whole program, as Rename did
+        nameField: {
+          ...byteName({ at: NAME_AT, length: NAME_LEN, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+          keys: Array.from({ length: NAME_LEN }, (_, i) => `name${i}`),
+          help: 'ASCII as the LCD shows it (¥ for \\, → and ← for ~ and DEL); sent with the whole program',
+          send: (d) => msg.edit(fitted(d)),
+        },
         category: () => 'none',
         patchKinds: ['effect'],
         toCommon: (d) => TR.toCommon(d),
@@ -667,14 +676,6 @@ export function makeQuadraverb(FW, opt) {
         toSyx: (data) => msg.edit(fitted(data)),
         fromSyx: programFromSyx,
         actions: [
-          { label: 'Rename', run: async (api) => {
-            const r = await api.form('Program name', [{ key: 'name', label: 'Name (14 characters)', value: nameOf(api.data), maxlength: NAME_LEN }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            setName(d, r.name);
-            api.send(msg.edit(fitted(d)));
-            api.setData(d);
-          } },
           { label: 'Write to program', title: 'Write the program into a memory location (00-99)', run: async (api) => {
             const r = await api.form('Write into program', [{ key: 'n', label: 'Program (0-99)', value: '0', type: 'number', min: 0, max: 99 }]);
             if (!r) return;

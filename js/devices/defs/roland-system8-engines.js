@@ -15,7 +15,7 @@ import * as M from './roland-system8-mem.js';
 import { ENGINES } from './roland-system8-plugouts.js';
 import { OS_GROUPS } from './roland-system8-fw.js';
 import { osDescribe, osText } from './roland-system8-os.js';
-import { SHARED, NAME_CHARS } from './roland-system8.js';
+import { SHARED, NAME_CHARS, s8NameField } from './roland-system8.js';
 import { saveAction } from './roland-system8-sd.js';
 import { tidy } from './translate-helpers.js';
 
@@ -229,6 +229,7 @@ export function engineDef(name) {
       sendParam: SHARED.sendParam,
       name: nameOf,
       setName,
+      nameField: s8NameField(0x80, Array.from({ length: 16 }, (_, i) => `name${i}`), SHARED.sendParam),
       layout: [...groups, ...SHARED.SOUND_GROUPS].map((group) => ({ group })),
       groupInfo: { ...SHARED.SOUND_GROUP_INFO, 'Off the panel': { wide: true, envelope: false, note: 'Values of the patch that this engine shows on no page of the unit, kept as the plugin and the unit store them.' } },
       cols: 4,

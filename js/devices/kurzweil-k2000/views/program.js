@@ -18,7 +18,8 @@ import { fwCard, fwControl } from './fwpage.js';
 import { T } from '../model/types.js';
 import { fmt, noteName } from '../model/tables.js';
 import { PG, layerName, outputName, effectName, envName, blockName } from '../model/programpages.js';
-import { build } from '../protocol.js';
+import { build, NAME_RULE } from '../protocol.js';
+import { cleanName, nameHint } from '../../generic/namefield.js';
 import { K2Error } from '../client.js';
 
 const MAX_LAYERS = 3;
@@ -211,11 +212,13 @@ export function programView(root, app, params = {}) {
   function renderHeader() {
     const p = st.prog;
     if (!p) return;
+    // the name as one text box with the K2000's rule (protocol.js NAME_RULE: 16 printable ASCII characters)
     const nameInput = h('input.pname', {
-      value: p.name, maxlength: 16, title: 'Rename (sent to the K2000 when you press Enter)',
+      value: p.name, maxlength: NAME_RULE.length, spellcheck: false, title: nameHint(NAME_RULE),
+      oninput: () => { const c = cleanName(nameInput.value, NAME_RULE); if (c !== nameInput.value) nameInput.value = c; },
       onkeydown: (e) => { if (e.key === 'Enter') nameInput.blur(); },
       onchange: async () => {
-        const name = nameInput.value.slice(0, 16);
+        const name = cleanName(nameInput.value, NAME_RULE);
         p.name = name;
         if (!p.inRam) { st.dirty = true; renderHeader(); return; }
         try { await app.client.rename(T.PROGRAM, p.id, name); toast('Renamed', 'good', 1500); loadList(); } catch (err) { app.error(err, 'Rename'); }

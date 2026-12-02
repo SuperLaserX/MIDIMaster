@@ -358,6 +358,7 @@ export function buildOS4(V) {
         category: (d) => TR.sn1ProgramCategory(d),
         setCategory: (d, id) => TR.sn1ProgramSetCategory(d, id),
         setName,
+        nameField: SN2.novationNameField('program', (d, ctx) => msg.program(ctx, d)),
         slots: {
           ...progSlots,
           recall: (bank, i, ctx) => select(ctx, bank, i),
@@ -382,6 +383,7 @@ export function buildOS4(V) {
           const pad = new Uint8Array(SN2.PERF_DATA); pad.set(base.slice(0, PERF)); const r = PTR.perfFromCommon(c, pad); const d = Uint8Array.from(base); d.set(r.data.slice(0, PERF)); return { data: d, report: r.report };
         },
         setName,
+        nameField: SN2.novationNameField('performance', (d, ctx) => msg.performance(ctx, d)),
         multi: {
           page: 'MIDI channels', label: 'Parts', count: V.parts, section: (i) => `part${i}`, partLabel: (i) => `Part ${i + 1}`,
           columns: [

@@ -6,6 +6,7 @@
 import {
   enc7, dec7, encodeData, decodeData, encodedLength, checksum, asciiBytes, readCString,
 } from '../../core/bits.js';
+import { cleanName } from '../generic/namefield.js';
 
 export const KURZWEIL_ID = 0x07;
 export const PRODUCT_ID = 0x78;
@@ -37,7 +38,9 @@ export const FORM = Object.freeze({ NIBBLE: 0, BITSTREAM: 1 });
 
 function header(dev, type) { return [0xf0, KURZWEIL_ID, dev & 0x7f, PRODUCT_ID, type]; }
 function finish(arr) { arr.push(0xf7); return Uint8Array.from(arr); }
-function nameField(name) { return [...asciiBytes(name || ''), 0]; }
+/** An object name as the K2000 keeps it (generic/namefield.js): up to 16 printable ASCII characters, ended by a 0. */
+export const NAME_RULE = { length: 16, help: 'Printable ASCII' };
+function nameField(name) { return [...asciiBytes(cleanName(name, NAME_RULE)), 0]; }
 
 // ---------------------------------------------------------------- builders
 export const build = {

@@ -21,7 +21,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
 import { DX7_FW, DX7_LABELS, DX7_HELP } from './yamaha-dx7.js';
 import { fn94Params, FN_SIZE, fmemItems, fmemSlots, simulateFmem } from './yamaha-dx-fn94.js';
-import { voiceName, setVoiceName } from './yamaha-dx-voice.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 
 // The DX5's voice edit labels (records 8234: "RD", "RC", "BP", "LC", "LD", "RS", "AM", "KV", "OPL",
 // "Freq", "Detune", "ALG", "FBL", "Wave", "Spd", "Dly", "PMD", "PMS", "AMD", "Sync", "Os K Sync",
@@ -236,16 +236,9 @@ const def = buildDX({
     v.sendParam = (p, val, d, c) => (p.offset >= 145 && p.offset < 155 ? [sp0(p, val, d, c), leaveName(ch(c), d)] : sp0(p, val, d, c));
     const build0 = v.sendAll.build;
     v.sendAll.build = (d, c) => { const m = build0(d, c); return d[155] === 0x3f ? [...m, paramChange(ch(c), 0, 155, 0x3f)] : m; };
-    const rn = v.actions?.find((a) => a.label === 'Rename');
-    if (rn) {
-      rn.run = async (api) => {
-        const r = await api.form('Voice name', [{ key: 'name', label: 'Name (10 characters)', value: voiceName(api.data), maxlength: 10 }]);
-        if (!r) return;
-        const d = setVoiceName(Uint8Array.from(api.data), r.name);
-        api.send([...Array.from({ length: 10 }, (_, i) => paramChange(ch(api.ctx), 0, 145 + i, d[145 + i])), leaveName(ch(api.ctx), d)]);
-        api.setData(d);
-      };
-    }
+    // the name box: the changed characters, then the algorithm once (to leave the name page)
+    const nameSend0 = v.nameField.send;
+    v.nameField = { ...v.nameField, send: (d, c, before) => { const m = nameSend0(d, c, before); return m.length ? [...m, leaveName(ch(c), d)] : m; } };
     def2.objects.push({
       key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: FN_SIZE,
       init: initPerf, params: perfParams(), cols: 3,
@@ -255,21 +248,19 @@ const def = buildDX({
       decode: (raw) => Uint8Array.from(parseBulk(raw).data),
       name: perfName,
       setName: (d, n) => { for (let i = 0; i < 30; i++) d[64 + i] = Math.max(32, Math.min(126, String(n ?? '').charCodeAt(i) || 32)); return d; },
+      // the name as one text box (generic/namefield.js): 30 characters 20h-7Fh as the HD44780 LCD shows them, the
+      // changed ones sent as group 1 numbers 34-63, then Detune once to leave the name page (what Rename sent)
+      nameField: {
+        ...byteName({ at: 64, length: 30, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+        keys: Array.from({ length: 30 }, (_, i) => `p${64 + i}`),
+        help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+        send: (d, c2, before) => { const at = changedAt(d, before, 64, 30); return at.length ? [...at.map((i) => paramChange(ch(c2), 1, 34 + i, d[64 + i])), leavePerfName(ch(c2), d)] : []; },
+      },
       note: 'Channels A and B, the key assign mode and the name. A change to the current channel (Single channel) is sent on its own as you make it; a change to the other channel sends the whole performance.',
       sendParam: (p, _v, d, c2) => sendPerf(p, d, ch(c2)),
       sendAll: { label: 'Send', title: 'Send the performance to the DX5', build: (d, c2) => bulk(ch(c2), 1, d) },
       toSyx: (d, c2) => bulk(ch(c2), 1, d),
       fromSyx: (msgs) => { const m = msgs.find(isPerf); return m ? Uint8Array.from(parseBulk(m).data) : null; },
-      actions: [{
-        label: 'Rename', run: async (api) => {
-          const r = await api.form('Performance name', [{ key: 'name', label: 'Name (30 characters)', value: perfName(api.data), maxlength: 30 }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          for (let i = 0; i < 30; i++) d[64 + i] = Math.max(32, Math.min(126, r.name.charCodeAt(i) || 32));
-          api.send([...Array.from({ length: 30 }, (_, i) => paramChange(ch(api.ctx), 1, 34 + i, d[64 + i])), leavePerfName(ch(api.ctx), d)]);
-          api.setData(d);
-        },
-      }],
       multi: {
         page: 'MIDI channels', label: 'Channels', count: 2, section: (i) => (i ? 'B' : 'A'), partLabel: (i) => (i ? 'Channel B' : 'Channel A'),
         columns: [

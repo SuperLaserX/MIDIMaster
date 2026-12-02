@@ -36,6 +36,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
 import { textAt } from './yamaha-dx-voice.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 
 // TX81Z texts (2849.., 2C09.., 2EB5..)
 export const TX81Z_TEXTS = {
@@ -474,6 +475,14 @@ export function buildTX81Z(V) {
         decode: (raw) => pcedFromTx(parseBulk(raw).body),
         name: (d) => textAt(d, 100),
         setName: (d, n) => { for (let i = 0; i < 10; i++) d[100 + i] = Math.max(32, Math.min(126, String(n ?? '').charCodeAt(i) || 32)); return d; },
+        // the name as one text box (generic/namefield.js): 10 characters 20h-7Fh as the HD44780 LCD shows them, each
+        // changed character sent as a group 4 parameter change 100-109 (as the name parameters are)
+        nameField: {
+          ...byteName({ at: 100, length: 10, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+          keys: Array.from({ length: 10 }, (_, i) => `c${100 + i}`),
+          help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+          send: (d, ctx, before) => changedAt(d, before, 100, 10).map((i) => paramChange(ch(ctx), 4, 100 + i, d[100 + i])),
+        },
         note: 'Eight instruments, each with its voice, receive channel, key limits and share of the eight notes. Each change is sent as you make it.',
         sendParam: (p, _v, d, ctx) => (p.size === 2 ? [paramChange(ch(ctx), 4, p.offset, d[p.offset]), paramChange(ch(ctx), 4, p.offset + 1, d[p.offset + 1])] : paramChange(ch(ctx), 4, p.offset, d[p.offset])),
         sendAll: { label: 'Send', title: 'Send the performance to the unit\'s edit buffer', build: (d, ctx) => bulkHeader(ch(ctx), PE, d) },
@@ -560,19 +569,16 @@ export function buildTX81Z(V) {
         def.objects.push(simple(ks0, {
           page: 'System', icon: '⚙', init: sysInit, params: sysParams(V), cols: 3,
           name: (d) => textAt(d, 11, 16),
+          // the power-on message as one text box (generic/namefield.js): 16 characters 20h-7Fh as the HD44780 LCD shows
+          // them, each changed one sent as a 7Bh change of its byte (what the Message action sent for all 16)
+          nameField: {
+            ...byteName({ at: 11, length: 16, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00), label: 'Message', group: 'Message',
+            help: 'Shown at power-on. ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+            send: (d, ctx, before) => changedAt(d, before, 11, 16).map((i) => longChange(ch(ctx), 0x7b, 11 + i, d[11 + i])),
+          },
           note: `The UTILITY pages (master tune, memory protect, combine) and MIDI control; each change is sent as you make it. The 16-character message is shown at power-on (as delivered: "${V.message || '<Good morning!!>'}") and under UTILITY MODE.`,
           sendParam: (p, _v, d, ctx) => longChange(ch(ctx), 0x7b, p.offset, d[p.offset]),
           actions: [
-            {
-              label: 'Message', title: 'The 16-character power-on message', run: async (api) => {
-                const r = await api.form('Power-on message', [{ key: 'm', label: 'Message (16 characters)', value: textAt(api.data, 11, 16), maxlength: 16 }]);
-                if (!r) return;
-                const d = Uint8Array.from(api.data);
-                for (let i = 0; i < 16; i++) d[11 + i] = Math.max(32, Math.min(126, String(r.m ?? '').charCodeAt(i) || 32));
-                api.send(Array.from({ length: 16 }, (_, i) => longChange(ch(api.ctx), 0x7b, 11 + i, d[11 + i])));
-                api.setData(d);
-              },
-            },
             { label: 'Init', title: 'The initial setup (with Mem Protect off), not sent until you press Send', run: (api) => api.setData(sysInit()) },
           ],
         }));

@@ -25,7 +25,7 @@ import { sysexMessages } from '../../core/midi/smf.js';
 import TI, {
   msg, SINGLE_PART, OMNI, MULTI_STORE_LOW, isVirus, cmdOf, singleFrom, multiFrom, upgradeSingle, initSingle, nameOf, multiNameOf,
   setName, slotNumber, collect, singleReceiver, makeTables, multiParams, initMulti, globalParams, initGlobal, tiSigns, snowSigns, longSingles,
-  TI_CONNECTION, READ, withDinWarning,
+  TI_CONNECTION, READ, withDinWarning, virusNameField,
 } from './access-virus-ti2.js';
 import * as FW from './access-virus-snow-fw.js';
 import * as OS from './access-virus-snow-os.js';
@@ -187,7 +187,7 @@ const TEMPLATE_SECTIONS = [['value', 'VALUE knobs', [1, 2, 4]], ['other', 'Other
 function templateParams() {
   const out = [];
   out.push({ key: 't_name', offset: 0, label: 'Name', group: 'Template', section: 'template', min: 0, max: 127, readOnly: true,
-    help: 'The template name (16 characters; the Snow keeps it in record 0). Change it with "Rename template..."', dynamic: (d) => ({ options: [[d[0], templateNameOf(d) || '(empty)']] }) });
+    help: 'The template name (16 characters; the Snow keeps it in record 0). the Name box at the top', dynamic: (d) => ({ options: [[d[0], templateNameOf(d) || '(empty)']] }) });
   out.push({ key: 't_channel', offset: 16, label: 'MIDI channel', group: 'Template', section: 'template', min: 0, max: 127,
     options: [[0, 'As in the MIDI strings'], [1, 'Remote Channel (global)'], ...Array.from({ length: 126 }, (_, i) => [i + 2, `${i + 2} (as in the strings)`])],
     help: 'The channel switch (byte 16 of record 0, read at 5FB5): 1 = channel messages of the strings go out on the global Remote Channel, anything else = on the channel in the string (Virus Control\'s "MIDI Channel Behaviour" writes 0 or 1).' });
@@ -236,14 +236,6 @@ async function editRecord(api) {
   if (!r) return;
   d.set(parseMidiString(r.midi), at + 12);
   putText(d, at, 10, r.name, 32);
-  api.setData(d);
-  api.refresh();
-}
-async function renameTemplate(api) {
-  const d = Uint8Array.from(api.data);
-  const r = await api.form('Rename template', [{ key: 'name', label: 'Name (16 characters)', value: templateNameOf(d), maxlength: 16 }]);
-  if (!r) return;
-  putText(d, 0, 16, r.name, 32);
   api.setData(d);
   api.refresh();
 }
@@ -447,6 +439,7 @@ const DEF = {
       receive: singleReceiver(() => unit.part),
       note: 'Each change is sent at once to the edit buffer chosen above (single mode or one of the 4 parts). Store writes the single into a RAM slot.',
       sendAll: { label: 'Send to Virus', title: 'Send the whole single into the chosen edit buffer', needs: 'sysex', build: (data, ctx) => msg.single(ctx, 0, unit.part, data) },
+      nameField: virusNameField(240, 10, 'single', (d, ctx) => msg.single(ctx, 0, unit.part, d)),
       toCommon: (d) => TR.singleToCommon(d),
       fromCommon: (c, base) => TR.singleFromCommon(c, base),
       slots: {
@@ -474,6 +467,7 @@ const DEF = {
       toCommon: (d) => TR.multiToCommon(d),
       fromCommon: (c, base) => TR.multiFromCommon(c, base),
       setName: (d, name) => setName(d, 4, name),
+      nameField: virusNameField(4, 10, 'multi and its parts', (d, ctx) => snowMsg.editBuffers(ctx, d)),
       multi: {
         page: 'MIDI channels', label: 'Parts', count: PARTS, section: (i) => `part${i}`, partLabel: (i) => `Part ${i + 1}`,
         columns: [
@@ -508,6 +502,7 @@ const DEF = {
       // key 'setup': the remote templates are device settings, not sounds (no Head Library translator)
       key: 'setup', page: 'Remote templates', icon: '◎', label: 'Remote template', size: TEMPLATE_SIZE, autoLoad: false, notLive: true, needs: READ,
       init: () => initTemplate(), params: templateParams_, name: templateNameOf, cols: 4,
+      nameField: { ...virusNameField(0, 16, 'template'), keys: ['t_name'] },
       fetch: (api) => fetchTemplate(api, unit.template),
       target: {
         label: 'Template', title: 'Which of the 32 remote templates to read (the global Remote Patch chooses the one Remote mode uses)',
@@ -519,7 +514,6 @@ const DEF = {
       fromSyx: (msgs) => templateFromFile(msgs, unit.template),
       actions: [
         { label: 'Edit record...', title: 'Change a record\'s name and MIDI string (the value range and byte 11 are changed in the cards)', run: (api) => editRecord(api) },
-        { label: 'Rename template...', title: 'Change the template name (16 characters)', run: (api) => renameTemplate(api) },
         { label: 'Import .vrt...', title: 'Load a Virus Control remote template file (*.vrt): its name and records 1-31; knob behaviours converted to the Virus\'s own range types', run: (api) => importVrt(api) },
         { label: 'Write to the Virus', title: 'Send the name and the 31 records into the chosen template on the Snow', needs: 'sysex', run: (api) => writeTemplate(api) },
       ],

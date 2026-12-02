@@ -1490,10 +1490,10 @@ async function tx802(t) {
       }
       ok(`performance: every byte changed as a live edit (${n} parameter changes, step ${step}; links as the TX802 groups them), the answer equal`, diffs(x, readPerf()));
     }
-    const ex = { form: { name: 'EMULATOR CHECK 802' } };
     const x = readPerf();
-    await perf.actions.find((a) => a.label === 'Rename').run({ ...api, data: x, setData: (d) => { ex.got = d; }, form: async () => ex.form });
-    ok(`performance: Rename "${perf.name(readPerf())}" (parameter changes 60h-73h), the answer equal`, diffs(ex.got || [], readPerf()));
+    const named = perf.nameField.set(Uint8Array.from(x), 'EMULATOR CHECK 802');
+    await api.send(perf.nameField.send(named, ctx, x));
+    ok(`performance: the name box "${perf.name(readPerf())}" (parameter changes 60h-73h of the changed characters), the answer equal`, diffs(named, readPerf()));
     ok('performance: the answer equals RAM 3800h', diffs(readPerf(), u.ram(0x3800, 116)));
     // alternate assign (8B39): kept only for a TG that starts a group on the channel of the group before it
     const a = perf.init(); a.set([0, 1, 2, 3, 4, 5, 6, 7], 0); a.fill(1, 80, 88);

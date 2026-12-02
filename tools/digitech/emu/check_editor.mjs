@@ -223,19 +223,19 @@ function dsp256Plan(o) {
         const x = await sl.fetch(api, 0, t);
         const name = String.fromCharCode(...chars.slice(k, k + 16).map((c) => ({ 1: 0x2460, 2: 0x2461, 3: 0x2462, 0x7e: 0x2192, 0x7f: 0x2190 }[c] ?? c)));
         api.data = x;
-        // Rename (the editor's action) with the title from the form
-        const { forms } = harness(b, def, ctx);
-        const r = eff.actions.find((a) => a.label === 'Rename');
-        await r.run({ ...api, form: async () => ({ name }) });
-        const y = api.data;
-        send(eff.sendAll.build(y, ctx));
+        // the title box (nameField): every character typed is one the box keeps, written with the program
+        const nf = eff.nameField;
+        if ([...name].some((ch) => !nf.chars.includes(ch))) d.push(`title box refuses some of "${name}"`);
+        const y = nf.set(Uint8Array.from(x), name);
+        api.data = y;
+        send(nf.send(y, ctx, x));
         const want = chars.slice(k, k + 16);
         while (want.length < 16) want.push(0x20);
         d.push(...diffs(want, progRam(t).slice(P)).map((s) => `title ${t + 1} ${s}`));
         if (eff.name(y) !== name.trimEnd()) d.push(`name "${eff.name(y)}"`);
         if (b.lcd.line(0) !== String.fromCharCode(...want).replace(/[^\x20-\x7d]/g, '~')) d.push(`LCD "${b.lcd.line(0)}"`);
       }
-      ok(`rename: every character of the unit's title list (space, A-Z, its characters 1-3, a-z, 0-9, punctuation, 7Eh / 7Fh) through Rename and Write and load: stored, loaded and shown on the LCD`, d);
+      ok(`rename: every character of the unit's title list (space, A-Z, its characters 1-3, a-z, 0-9, punctuation, 7Eh / 7Fh) through the title box (written and loaded): stored, loaded and shown on the LCD`, d);
     }
     {
       const d = [];

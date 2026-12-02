@@ -211,7 +211,7 @@ test('LXP-1: words the unit sets from others, loads, Dest FFh, receive', () => {
   assert.equal(eff.receive(Uint8Array.from(L.setupMessage(L.presetData(2))), r, {})[0], L.presetData(2)[0]);
 });
 
-test('LXP-1: complete dump, pacing, MIDI channel, Rename', async () => {
+test('LXP-1: complete dump, pacing, MIDI channel, name', async () => {
   assert.deepEqual(lxp.requests.map((r) => r.bytes({ channel: 3 })), [[0xf0, 6, 2, 0x33, 0x64, 0xf7], [0xf0, 6, 2, 0x33, 0x60, 0xf7]]);
   assert.equal(lxp.fullDump.length, 2);
   const back = lxp.rewriteOnSend(Uint8Array.from(L.setupMessage(L.presetData(13))), { channel: 0 });
@@ -232,9 +232,10 @@ test('LXP-1: complete dump, pacing, MIDI channel, Rename', async () => {
   };
   await eff.actions.find((a) => a.label === 'Find the MIDI channel').run(api);
   assert.equal(ctx.channel, 6);
-  // Rename sends the changed characters
-  api.next = { name: 'EMU' };
-  await eff.actions.find((a) => a.label === 'Rename').run(api);
-  assert.equal(L.nameOf(api.data), 'EMU');
-  assert.ok(api.sent.length >= 3 && api.sent.every((m) => L.parse(m).kind === 'param' && L.parse(m).p >= 0x20 && L.parse(m).p < 0x30));
+  // the name box sends the changed characters
+  const before = api.data;
+  const named = eff.nameField.set(Uint8Array.from(before), 'EMU');
+  assert.equal(L.nameOf(named), 'EMU');
+  const sent = eff.nameField.send(named, ctx, before);
+  assert.ok(sent.length >= 3 && sent.every((m) => L.parse(m).kind === 'param' && L.parse(m).p >= 0x20 && L.parse(m).p < 0x30));
 });

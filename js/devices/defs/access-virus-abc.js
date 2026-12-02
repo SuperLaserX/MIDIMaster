@@ -21,7 +21,7 @@
 // a unit (none connected).
 
 import { readParam, writeParam } from '../../core/model/memmap.js';
-import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber } from './access-virus-ti2.js';
+import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber, virusNameField } from './access-virus-ti2.js';
 import * as TR from './access-virus-abc-translate.js';
 
 export const SINGLE_SIZE = 256;
@@ -583,6 +583,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         category: (d) => TR.singleCategory(d),
         setCategory: (d, cat) => TR.singleSetCategory(d, cat, catMax),
         setName: (d, name) => setName(d, 240, name),
+        nameField: virusNameField(240, 10, 'single', (d, ctx) => abcMsg.single(ctx, 0, unit.part, d)),
         slots: {
           label: 'Singles', banks: singleBanks, count: 128,
           slotLabel: (bank, i) => slotText(bank, i), name: nameOf,
@@ -613,6 +614,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         toCommon: (d) => TR.multiToCommon(d, id),
         fromCommon: (c, base) => TR.multiFromCommon(c, base),
         setName: (d, name) => setName(d, 4, name),
+        nameField: virusNameField(4, 10, 'multi', (d, ctx) => abcMsg.multi(ctx, 0, 0x7f, d)),
         multi: {
           page: 'MIDI channels', label: 'Parts', count: parts, section: (i) => `part${i}`, partLabel: (i) => `Part ${i + 1}`,
           columns: [

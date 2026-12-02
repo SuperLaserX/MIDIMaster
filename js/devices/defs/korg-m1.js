@@ -21,6 +21,7 @@
 // byte's label and range. Oscillator 2's pitch EG, VDF and VDA follow oscillator 1's at +40.
 
 import { named, readText } from '../../core/model/memmap.js';
+import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 import { m1Translator, setM1Name } from './korg-m1-translate.js';
 
 export const MULTISOUNDS = ["Piano", "E.Piano 1", "E.Piano 2", "Clav", "Harpsicord", "Organ  1", "Organ  2", "MagicOrgan", "Guitar  1", "Guitar  2", "E.Guitar", "Sitar  1", "Sitar  2", "A.Bass", "Pick Bass", "E.Bass", "Fretless", "SynthBass1", "SynthBass2", "Vibes", "Bell", "Tubular", "BellRing", "Karimba", "KarimbaNT", "SynMallet", "Flute", "Pan Flute", "Bottles", "Voices", "Choir", "Strings", "Brass  1", "Brass  2", "Tenor Sax", "Mute TP", "Trumpet", "TubaFlugel", "DoubleReed", "Koto Trem", "BambooTrem", "Rhythm", "Lore", "Lore NT", "FlexaTone", "WindBells", "Pole", "Pole NT", "Block", "Block NT", "FingerSnap", "Pop", "Drop", "Drop  NT", "Breath", "Breath NT", "Pluck", "Pluck NT", "Vibe Hit", "VibeHit NT", "Hammer", "Metal Hit", "MetalHitNT", "Pick", "Distortion", "Dist  NT", "Bass Thumb", "BasThumNT1", "BasThumNT2", "Wire", "PanWave", "PingWave", "Fv Wave", "Mv Wave", "Voice Wave", "VoiceWvNT1", "VoiceWvNT2", "DWGS E.P.1", "DWGS E.P.2", "DWGS E.P.3", "DWGS Piano", "DWGS Clav", "DWGS Vibe", "DWGS Bass1", "DWGS Bass2", "DWGS Bell", "DWGS Orgn1", "DWGS Orgn2", "DWGS Voice", "SquareWave", "Digital 1", "Saw Wave", "Digital 2", "25% Pulse", "10% Pulse", "Digital 3", "Digital 4", "Digital 5", "DWGS TRI", "DWGS Sine"];
@@ -659,18 +660,16 @@ function initCombi() {
   return d;
 }
 
-function renameAction(label, build) {
-  return {
-    label: 'Rename', run: async (api) => {
-      const r = await api.form(`${label} name`, [{ key: 'name', label: 'Name (10 characters)', value: nameOf(api.data), maxlength: 10 }]);
-      if (!r) return;
-      const d = Uint8Array.from(api.data);
-      for (let i = 0; i < 10; i++) d[i] = Math.max(32, Math.min(127, r.name.charCodeAt(i) || 32));
-      api.send(build(api.ctx, d));
-      api.setData(d);
-    },
-  };
-}
+/**
+ * The name as one text box (generic/namefield.js): 10 characters 20h-7Fh (what the name pages and Rename took), as the
+ * LCD (HD44780 type, A00 ROM: 5Ch the yen sign, 7Eh / 7Fh arrows) shows them; sent with the whole object, as every
+ * change of a program or combination is.
+ */
+const m1NameField = (build) => ({
+  ...byteName({ at: 0, length: 10, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00), group: 'Name',
+  help: 'ASCII as the LCD shows it (¥ for \\, → and ← for ~ and DEL); sent with the whole program',
+  send: (d, ctx) => build(ctx, d),
+});
 
 export default {
   coverage: 'Edits the M1\'s programs, combinations, global settings and drum kits. Every setting is named and shown as the M1 shows it (including the effect pages of each effect type and the M1 keyboard\'s damper polarity). Read from and sent to the M1, and checked on an M1R. The program and combination memories with their names, Store, card banks, and a MIDI channel page for MULTI combinations.',
@@ -697,7 +696,7 @@ export default {
       toCommon: (d) => TR.programToCommon(d),
       fromCommon: (c, base) => TR.programFromCommon(c, base),
       setName: setM1Name,
-      actions: [renameAction('Program', (ctx, d) => [...needMode(ctx, 'program'), msg.program(ctx, d)])],
+      nameField: m1NameField((ctx, d) => [...needMode(ctx, 'program'), msg.program(ctx, d)]),
       slots: {
         label: 'Programs', banks: BANKS, count: 100, slotLabel, name: nameOf,
         recall: (bank, i, ctx) => { unit.mode = 2; return [msg.mode(ctx, 2, bank), pc(ctx, i)]; },
@@ -739,7 +738,7 @@ export default {
       toCommon: (d) => TR.combiToCommon(d),
       fromCommon: (c, base) => TR.combiFromCommon(c, base),
       setName: setM1Name,
-      actions: [renameAction('Combination', (ctx, d) => [...needMode(ctx, 'combination'), msg.combi(ctx, d)])],
+      nameField: { ...m1NameField((ctx, d) => [...needMode(ctx, 'combination'), msg.combi(ctx, d)]), help: 'ASCII as the LCD shows it (¥ for \\, → and ← for ~ and DEL); sent with the whole combination' },
       slots: {
         label: 'Combinations', banks: BANKS, count: 100, slotLabel, name: nameOf,
         recall: (bank, i, ctx) => { unit.mode = 0; return [msg.mode(ctx, 0, bank), pc(ctx, i)]; },

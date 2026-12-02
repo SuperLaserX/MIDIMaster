@@ -19,6 +19,7 @@
 import { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE } from './rocktron-intellifex-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { charRange } from '../generic/namefield.js';
 
 export { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE };
 
@@ -476,6 +477,14 @@ export default {
       params: presetParams,
       name: nameOf,
       setName,
+      // the title as one text box (generic/namefield.js): 13 capitals, digits and punctuation from space to '['
+      // (TITLE EDIT 1698) without '.', ';' and '[', which have no segments in the font (1834); kept with the preset
+      // until Write (the unit takes a preset only with PRESET LOAD)
+      nameField: {
+        length: TITLE_LEN, get: nameOf, set: (d, t) => { setName(d, t); return d; }, upper: true,
+        chars: [...charRange(0x20, 0x5b)].filter((c) => !'.;['.includes(c)).join(''),
+        help: 'Capitals, digits, space and ASCII punctuation up to Z (not . ; [, which the display cannot show); sent with Write',
+      },
       category: () => 'none',
       patchKinds: ['effect'],
       toCommon,
@@ -485,15 +494,6 @@ export default {
       sendAll: { label: 'Send to PRESET LOAD', title: 'Send the preset; the unit stores it into the preset chosen on its PRESET LOAD page', build: (data) => presetMessage(data) },
       toSyx: (data) => presetMessage(data),
       fromSyx: (msgs) => { const m = msgs.find((r) => isIntellifex(r) && unpack(r).data.length === P_SIZE); return m ? unpack(m).data : null; },
-      actions: [
-        { label: 'Rename', run: async (api) => {
-          const r = await api.form('Preset title', [{ key: 'name', label: 'Title (13 characters: A-Z, 0-9, space and punctuation up to [; the unit shows . ; [ as blanks)', value: titleOf(api.data), maxlength: TITLE_LEN }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          setName(d, r.name);
-          api.setData(d);
-        } },
-      ],
       slots: {
         label: 'Presets', banks: [[0, 'User 1-80'], [1, 'Factory 81-160']], count: USER_COUNT,
         slotLabel: (bank, i) => pad3(bank ? 81 + i : 1 + i),

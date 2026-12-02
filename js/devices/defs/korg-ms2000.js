@@ -17,6 +17,7 @@
 
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
+import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
 const MODEL = 0x58;
 export const PROGRAM_SIZE = 254;
@@ -635,18 +636,15 @@ function simulate() {
 // ------------------------------------------------------------------ objects
 const TR = ms2000Translator({ params: PROGRAM, LISTS: L, initProgram, vocInit: VOC_INIT });
 
-function renameAction() {
-  return {
-    label: 'Rename', run: async (api) => {
-      const r = await api.form('Program name', [{ key: 'name', label: 'Name (12 characters)', value: nameOf(api.data).trimEnd(), maxlength: 12 }]);
-      if (!r) return;
-      const d = Uint8Array.from(api.data);
-      setMs2000Name(d, r.name);
-      api.send(msg.program(api.ctx, d));
-      api.setData(d);
-    },
-  };
-}
+// The name as one text box (generic/namefield.js): 12 characters 20h-7Fh (the name page offers A-Z, a-z, 0-9 and the
+// OS's symbol list at 02FE4A: space to /, : to @, [ to ` and { to 7Fh), as the LCD (HD44780, A00 character ROM in the
+// full firmware dump) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows. Sent with the whole program, as Rename sent it
+// (the name has no parameter ID).
+const nameField = {
+  ...byteName({ at: 0, length: 12, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+  help: 'ASCII as the LCD shows it (¥ for \\, → and ← for ~ and DEL); sent with the whole program',
+  send: (d, ctx) => msg.program(ctx, d),
+};
 
 // ------------------------------------------------------------------ global (200 bytes, Table 6)
 // No parameter IDs: read with 0E (-> 51), written whole with 51. The OS stores a 51 at once in its user flash
@@ -810,8 +808,8 @@ export default {
       toCommon: (d) => TR.programToCommon(d),
       fromCommon: (c, base) => TR.programFromCommon(c, base),
       setName: setMs2000Name,
+      nameField,
       actions: [
-        renameAction(),
         { label: 'Init', title: 'Load INIT Program (the MS2000 factory H16) into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],
       slots: {

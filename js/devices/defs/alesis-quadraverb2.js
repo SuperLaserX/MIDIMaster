@@ -32,6 +32,7 @@ import {
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { blockChain } from './fx-blocks.js';
+import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
 export { FIRMWARE, TYPES, MOD_SOURCES, MOD_BLOCKS, MOD_AMOUNT, MIX_TARGETS, GENS, ROUTE_LEVELS, MIX_PAGES, GLOBAL_PAGES, MIDI_PAGES, PRESETS, CHECKS };
 
@@ -1000,6 +1001,14 @@ export default {
       params: programParams,
       name: nameOf,
       setName,
+      // the name as one text box (generic/namefield.js): 14 characters 20h-7Fh (EDIT NAME), as the LCD (HD44780 with
+      // custom characters) shows them; sent with the whole program, as the name characters are
+      nameField: {
+        ...byteName({ at: P.name, length: NAME_LEN, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+        keys: Array.from({ length: NAME_LEN }, (_, i) => `name${i}`),
+        help: 'ASCII as the LCD shows it (¥ for \\, → and ← for ~ and DEL); sent with the whole program',
+        send: (d) => programMessage(EDIT_BUFFER, d),
+      },
       category: () => 'none',
       patchKinds: ['effect'],
       toCommon,
@@ -1011,13 +1020,6 @@ export default {
       toSyx: (data) => programMessage(EDIT_BUFFER, data),
       fromSyx: (msgs) => { const p = msgs.map(parseProgram).find(Boolean); return p ? p.data : null; },
       actions: [
-        { label: 'Rename', run: async (api) => {
-          const r = await api.form('Program name', [{ key: 'name', label: 'Name (14 characters)', value: nameOf(api.data), maxlength: NAME_LEN }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          setName(d, r.name);
-          api.setData(d);
-        } },
         { label: 'Init program', title: 'The program a user memory holds after the unit is initialised: no blocks, INPUT -> OUT', run: (api) => api.setData(initProgram()) },
       ],
       galleries: [{

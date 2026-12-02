@@ -473,6 +473,15 @@ export function makeDsp256(FW, opt) {
         sendParam,
         name: titleOf,
         setName: setTitle,
+        // the title as one text box (generic/namefield.js): 16 characters of the title editor's list (table 4D76h: space,
+        // A-Z, LCD characters 1-3, a-z, 0-9, ! to @, [, ] to ` and { to 7Fh; no 5Ch), 7Eh / 7Fh shown as the HD44780's
+        // arrows; written with the program into the user program, as every change is
+        nameField: {
+          length: TITLE_LEN, get: titleOf, set: (d, t) => { setTitle(d, t); return d; },
+          chars: ' ' + [...Array(0x80 - 0x21).keys()].map((i) => i + 0x21).filter((c) => isTitleChar(c)).map((c) => SHOW[c] ?? String.fromCharCode(c)).join('') + SHOW[1] + SHOW[2] + SHOW[3],
+          help: 'Letters, digits, ASCII symbols except \\, the arrows → ← and the LCD symbols ① ② ③; written into the user program',
+          send: (d, ctx) => writeAndLoad(d, unit.target, chOf(ctx)),
+        },
         category: () => 'none',
         patchKinds: ['effect'],
         toCommon,
@@ -489,15 +498,6 @@ export function makeDsp256(FW, opt) {
         toSyx: (data, ctx) => programMessage(unit.target, data, chOf(ctx)),
         fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'program') return m.data; if (m?.kind === 'all') return programFromDump(m.data, unit.target); } return null; },
         sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
-        actions: [
-          { label: 'Rename', run: async (api) => {
-            const r = await api.form('Title', [{ key: 'name', label: 'Title (16 characters)', value: titleOf(api.data), maxlength: TITLE_LEN }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            setTitle(d, r.name);
-            api.setData(d);
-          } },
-        ],
         galleries: [{
           key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
           note: 'The blocks of each configuration, in the order of its name. Choosing one switches the program to it as the panel does: the configuration\'s memory gives the other values.',

@@ -23,6 +23,7 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { blockChain } from './fx-blocks.js';
+import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
 export const SIZE = 98;
 export const E = { status: 0, blocks: 1, config: 2, present: 3, mix: 4, eq: 7, aes: 14, fx: 15, title: 33, pmUsed: 49, pm: 50 };
@@ -1067,6 +1068,14 @@ export function makeAlpha(FW, M) {
         params: presetParams,
         name: nameOf,
         setName,
+        // the title as one text box (generic/namefield.js): 16 characters 20h-7Eh (the title characters' range), as
+        // the LCD (HD44780, A00 ROM: 5Ch the yen sign, 7Eh an arrow) shows them; sent with the whole preset, as Rename did
+        nameField: {
+          ...byteName({ at: E.title, length: TITLE_LEN, map: LCD_A00 }), chars: charRange(32, 126, LCD_A00),
+          keys: Array.from({ length: TITLE_LEN }, (_, i) => `title${i}`),
+          help: 'ASCII as the LCD shows it (¥ for \\, → for ~); sent with the whole preset',
+          send: (d, ctx) => msg.edit(prepare(d), ctx),
+        },
         category: () => 'none',
         patchKinds: ['effect'],
         toCommon,
@@ -1085,14 +1094,6 @@ export function makeAlpha(FW, M) {
             if (!f) return;
             const n = Math.max(1, Math.min(200, Math.round(Number(f.n) || N_FACTORY + 1))) - 1;
             api.send([msg.edit(prepare(api.data), api.ctx), msg.store(n, api.ctx)]);
-          } },
-          { label: 'Rename', run: async (api) => {
-            const r = await api.form('Preset title', [{ key: 'name', label: 'Title (16 characters)', value: titleOf(api.data).trimEnd(), maxlength: TITLE_LEN }]);
-            if (!r) return;
-            const d = Uint8Array.from(api.data);
-            setName(d, r.name);
-            api.setData(d);
-            api.send(msg.edit(prepare(d), api.ctx));
           } },
           { label: 'Recall factory preset', title: `HIT RECALL FOR A.R.T. PRESET: the unit loads a factory preset${SE ? ' of the selected BANK' : ''} to play, without changing any stored preset`, run: async (api) => {
             const f = await api.form('Recall factory preset', [{ key: 'n', label: `Factory preset (1-${N_FACTORY})`, value: '1', type: 'number', min: 1, max: N_FACTORY }]);

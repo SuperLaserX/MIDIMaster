@@ -19,6 +19,7 @@ import { SRJV80_BOARDS } from './roland-srjv80.js';
 import { INT_A_WAVES, INT_B_WAVES } from './roland-jv2080-waves.js';
 import { PRESET_RHYTHM_SETS, FACTORY_USER_RHYTHM_SETS, BOARD_RHYTHM_SETS } from './roland-jv2080-rhythm.js';
 import { jvTranslator, setJvName } from './roland-jv2080-translate.js';
+import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 
 const MODEL = [0x6a];
 const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
@@ -457,6 +458,19 @@ function defaults(built) {
 }
 
 const nameOf = (data, offset = 0) => readText(data, offset, 12);
+/**
+ * The name as one text box (generic/namefield.js): 12 characters 20h-7Dh, the name entry's list in the v1.02 firmware
+ * (089C43: space, A-Z, a-z, 0-9, ! to / , : to @, [ to ` and { | }; no ~). Each changed character goes as its name
+ * parameter does (a DT1 to the object being edited: the temporary patch, a part's patch, a user rhythm set ...).
+ */
+const jvNameField = (built) => {
+  const keys = built.params.filter((p) => p.group === 'Name').map((p) => p.key);
+  return {
+    ...byteName({ at: 0, length: 12 }), chars: charRange(32, 125), group: 'Name',
+    help: 'Letters, digits, space and ASCII punctuation except ~',
+    send: (d, ctx, before) => paramChanges(built, keys, d, ctx, before),
+  };
+};
 
 /** Read every block of an object; `base` relocates it (default: the object's current copy). */
 async function fetchParts(api, built, base) {
@@ -1077,6 +1091,7 @@ export default {
       sections: TONE_SECTIONS, cols: 3,
       groupInfo: ENVELOPES,
       name: (d) => nameOf(d),
+      nameField: jvNameField(patchBuilt),
       target: {
         label: 'Edit', title: 'The patch-mode patch, or the patch a performance part plays',
         options: () => PATCH_TARGETS,
@@ -1085,14 +1100,6 @@ export default {
       },
       note: () => `Edits the patch being played (the temporary patch); changes are heard at once and kept until another patch is selected. Store saves it into a user memory.`,
       actions: [
-        { label: 'Rename', run: async (api) => {
-          const r = await api.form('Patch name', [{ key: 'name', label: 'Name (12 characters)', value: nameOf(api.data), maxlength: 12 }]);
-          if (!r) return;
-          const d = Uint8Array.from(api.data);
-          for (let i = 0; i < 12; i++) d[i] = Math.max(32, Math.min(127, r.name.charCodeAt(i) || 32));
-          api.send(dt1(MODEL, api.ctx.deviceId, intToAddr(patchTarget.base), Array.from(d.slice(0, 12))));
-          api.setData(d);
-        } },
         { label: 'Find boards', title: 'Find the expansion boards installed in slots A-H', run: detectBoards },
       ],
       sendAll: { label: 'Send to JV-2080', title: 'Send the whole patch to the JV-2080\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId) },
@@ -1163,6 +1170,7 @@ export default {
       },
       groupInfo: { [XP_GROUP]: { note: `${XP_PART_NOTE} Keyboard mode is stored but likewise unused.`, wide: true } },
       name: (d) => nameOf(d),
+      nameField: jvNameField(perfBuilt),
       note: 'Edits the performance being played (the temporary performance). To edit the patch a part plays, choose that part under Edit on the Patch page.',
       sendAll: { label: 'Send to JV-2080', build: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId) },
       toSyx: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId).flat(),
@@ -1197,6 +1205,7 @@ export default {
       sectionLabel: 'Key', cols: 3,
       groupInfo: ENVELOPES,
       name: (d) => nameOf(d),
+      nameField: jvNameField(rhythmBuilt),
       target: {
         label: 'Edit', title: 'The rhythm set of the performance (part 10), or a user rhythm set in memory',
         options: () => [['temp', 'Performance part 10'], ['u0', 'User rhythm set 1 (memory)'], ['u1', 'User rhythm set 2 (memory)']],

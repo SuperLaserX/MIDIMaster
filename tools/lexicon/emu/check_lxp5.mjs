@@ -248,12 +248,10 @@ export async function lxp5Plan(b, def, ok, { quick, helpers }) {
         }
       }
     }
-    // Rename: the name characters as parameter messages
+    // the name box: the changed characters as parameter messages
     sync();
-    api.data = Uint8Array.from(objData.effect);
-    forms.push({ name: 'Emu Check~' });
-    await eff.actions.find((x) => x.label === 'Rename').run(api);
-    d.push(...diffs(api.data, setup(), moving(setup())).slice(0, 3).map((x) => `Rename ${x}`));
+    { const before = Uint8Array.from(objData.effect); api.data = eff.nameField.set(Uint8Array.from(before), 'Emu Check~'); api.send(eff.nameField.send(api.data, ctx, before)); }
+    d.push(...diffs(api.data, setup(), moving(setup())).slice(0, 3).map((x) => `name ${x}`));
     if (L.nameOf(setup()) !== 'Emu Check~') d.push(`name ${L.nameOf(setup())}`);
     // the settings: footswitch, memory protect, MIDI sources (off), the source of each parameter
     sync();

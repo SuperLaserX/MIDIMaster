@@ -226,12 +226,11 @@ async function lxp15Plan(b, def, ok, { quick }) {
         }
       }
     }
-    // Rename (the name characters, as Name Edit sends them)
-    api.data = data;
-    forms.push({ name: 'Emu Check ~!' });
-    await eff.actions.find((x) => x.label === 'Rename').run(api);
-    d.push(...diffs(api.data, setup(L.SIZE)).slice(0, 3).map((x) => `Rename ${x}`));
-    if (L.nameOf(setup(L.SIZE)) !== 'Emu Check ~!') d.push(`name ${L.nameOf(setup(L.SIZE))}`);
+    // the name box (nameField: the changed characters, as Name Edit sends them; the LCD's yen sign at 5Ch)
+    api.data = eff.nameField.set(Uint8Array.from(data), 'Emu Check ¥!');
+    api.send(eff.nameField.send(api.data, ctx, data));
+    d.push(...diffs(api.data, setup(L.SIZE)).slice(0, 3).map((x) => `name ${x}`));
+    if (eff.nameField.get(setup(L.SIZE)) !== 'Emu Check ¥!') d.push(`name ${L.nameOf(setup(L.SIZE))}`);
     d.push(...errors());
     ok(`live edits: ${n} parameter messages (every parameter of all five algorithms at both ends${quick ? '' : ' and the middle'}, each algorithm change first) with ${reads} patch Offsets read back (3n 65, the unit writes the patch output there) and Rename: the active setup equals the editor data after each (the unit mutes the Mix while it sets up the DSP for a new algorithm or Room Size and puts it back: nothing kept)`, d);
   }
@@ -651,11 +650,9 @@ async function lxp1Plan(b, def, ok, { quick }) {
         }
       }
     }
-    // Rename: the name characters as parameter messages
-    api.data = Uint8Array.from(setup());
-    forms.push({ name: 'Emu Check ~!' });
-    await eff.actions.find((x) => x.label === 'Rename').run(api);
-    d.push(...diffs(api.data, setup()).slice(0, 3).map((x) => `Rename ${x}`));
+    // the name box: the changed characters as parameter messages
+    { const before = Uint8Array.from(setup()); api.data = eff.nameField.set(Uint8Array.from(before), 'Emu Check ~!'); api.send(eff.nameField.send(api.data, ctx, before)); }
+    d.push(...diffs(api.data, setup()).slice(0, 3).map((x) => `name ${x}`));
     if (L.nameOf(setup()) !== 'Emu Check ~!') d.push(`name ${L.nameOf(setup())}`);
     d.push(...errors());
     ok(`live edits: ${n} parameter messages (every page fader of all eight algorithms, the ten words, the patches at both ends${quick ? '' : ' and the middle'}, each algorithm change first) with ${reads} linked words read back (3n 65): the active setup equals the editor data after each; Rename sends the characters (5n 20h-2Fh) and the unit keeps them`, d);

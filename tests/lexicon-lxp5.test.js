@@ -111,13 +111,11 @@ test('LXP-5: editor parameters and live messages', () => {
   const y = L.romPreset(57); // Echo Room: patch 3 KNOB -> RLVL, output 23
   y[0] = 3; byKey('alg').after(y, 3);
   assert.equal(y[19], Math.min(127, L.romPreset(57)[19] + L.patchOffset(setupOf(L.romPreset(57)), 18)));
-  // Rename sends the characters that change
-  const sent = [];
-  const api = { data: L.romPreset(56), ctx: {}, form: async () => ({ name: 'Slap Rooms' }), setData: (z) => { api.data = z; }, send: (o) => sent.push(...o) };
-  return eff.actions.find((a) => a.label === 'Rename').run(api).then(() => {
-    assert.equal(L.nameOf(api.data), 'Slap Rooms');
-    assert.deepEqual(sent, [L.paramMessage(0x1f + 9, 0x73)]);
-  });
+  // the name box sends the characters that change
+  const before = L.romPreset(56);
+  const named = eff.nameField.set(Uint8Array.from(before), 'Slap Rooms');
+  assert.equal(L.nameOf(named), 'Slap Rooms');
+  assert.deepEqual(eff.nameField.send(named, {}, before), [L.paramMessage(0x1f + 9, 0x73)]);
 });
 
 test('LXP-5: settings (footswitch, memory protect, MIDI sources, the panel delay steps)', () => {

@@ -27,6 +27,7 @@
 import { buildDX7II } from './yamaha-dx7ii.js';
 import { parseBulk, bulkHeader, dumpRequest, dumpRequestHeader, checksum, YAMAHA } from './yamaha-dx-sysex.js';
 import { textAt, VCED_SIZE } from './yamaha-dx-voice.js';
+import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
@@ -617,6 +618,14 @@ const def = buildDX7II({
       decode: (raw) => Uint8Array.from(parseTx802(raw).body),
       name: perfName,
       setName: setPerfName,
+      // the name as one text box (generic/namefield.js): 20 characters 20h-7Fh as the HD44780 LCD shows them, each
+      // changed character sent as a performance parameter change 96-115 (what Rename sent for all twenty)
+      nameField: {
+        ...byteName({ at: 96, length: 20, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00),
+        keys: Array.from({ length: 20 }, (_, i) => `name${i}`),
+        help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL',
+        send: (d, ctx, before) => changedAt(d, before, 96, 20).map((i) => perfParam(ch(ctx), 96 + i, d[96 + i])),
+      },
       note: 'Eight tone generators of two notes each. A TG that starts a group plays its voice on its receive channel; the TGs that join it add notes. Each change is sent as you make it; changing Link starts or ends a group.',
       sendParam: (p, _v, d, c2) => perfParam(ch(c2), p.offset, p.offset < 8 ? 0 : d[p.offset]),
       sendAll: { label: 'Send', title: 'Send the performance to the TX802\'s edit buffer', build: (d, c2) => tx802Bulk(ch(c2), PE, d) },
@@ -635,15 +644,6 @@ const def = buildDX7II({
       },
       actions: [
         { label: 'Init', title: 'The TX802\'s Initialize perf. edit buffer (not sent until you change something or press Send)', run: (api) => api.setData(initPerf()) },
-        {
-          label: 'Rename', run: async (api) => {
-            const r = await api.form('Performance name', [{ key: 'name', label: 'Name (20 characters)', value: perfName(api.data), maxlength: 20 }]);
-            if (!r) return;
-            const d = setPerfName(Uint8Array.from(api.data), r.name);
-            api.send(Array.from({ length: 20 }, (_, i) => perfParam(ch(api.ctx), 96 + i, d[96 + i])));
-            api.setData(d);
-          },
-        },
       ],
       multi: {
         page: 'MIDI channels', label: 'Tone generators', count: 8, section: (t) => `tg${t}`, partLabel: (t) => `TG${t + 1}`,
