@@ -10,7 +10,10 @@
 //            accept(raw) (the replies that belong to this step; others, e.g. a knob the user turns or
 //            the answer to another page's request, are not recorded and do not count),
 //            record(msg) -> true for the step's own request messages that belong in the dump: kept first,
-//            so sending the dump back repeats them (e.g. a Matrix-1000 bank select before the bank's patches)
+//            so sending the dump back repeats them (e.g. a Matrix-1000 bank select before the bank's patches),
+//            entry (the Branch Library entry the step's sounds go into: steps of one bank that each fetch one
+//            sound, e.g. the EX5's 128 voice requests of Internal 1, name the bank; without it a step is an
+//            entry of its own, as a step that fetches a whole bank is)
 // Without fullDump, a definition's requests are all used. Each request is sent and every SysEx
 // reply recorded until the expected replies are in, or `quiet` ms pass without one (the first reply
 // may take `timeout` ms); a request with no reply (e.g. an empty memory) is noted and skipped.
@@ -67,8 +70,9 @@ export function requestAndRecord({ transport, client, ctx }, step, { cancelled =
 
 /**
  * How a complete dump is kept in the Branch Library: each step that brought sounds (patches,
- * performances, banks of them) is an entry of its own, named after the step; the rest (settings,
- * templates, system data) goes into one entry together. step.separate: true / false overrides.
+ * performances, banks of them) is an entry of its own, named after the step, or after its step.entry
+ * (the bank) when the steps of a bank each fetch one sound; the rest (settings, templates, system data)
+ * goes into one entry together. step.separate: true / false overrides.
  * isSound(messages) -> bool. Returns [{label, messages, merged: [labels]}].
  */
 export function dumpEntries(results, isSound) {
@@ -77,7 +81,10 @@ export function dumpEntries(results, isSound) {
   for (const r of results) {
     if (!r.count) continue;
     const separate = r.step?.separate ?? isSound(r.messages);
-    if (separate) own.push({ label: r.label, messages: r.messages, merged: [r.label] });
+    const bank = r.step?.entry;
+    const same = bank ? own.find((e) => e.label === bank) : null;
+    if (separate && same) { same.messages.push(...r.messages); same.merged.push(r.label); }
+    else if (separate) own.push({ label: bank || r.label, messages: [...r.messages], merged: [r.label] });
     else {
       rest.messages.push(...r.messages);
       const name = r.step?.group || r.label;

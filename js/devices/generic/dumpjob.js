@@ -78,7 +78,9 @@ async function saveDump(g, results, { base, notes, when }) {
   }
   const created = Date.now(); // one time for the whole dump: the Branch Library lists its entries together, in order
   for (const e of entries) {
-    await lib.put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${e.merged.join('; ')}` });
+    // a bank fetched one sound per request (step.entry) lists its first and last request, not all 128
+    const what = e.merged.length > 3 ? `${e.merged[0]} to ${e.merged[e.merged.length - 1]} (${e.merged.length} requests)` : e.merged.join('; ');
+    await lib.put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}` });
   }
   return entries.length;
 }

@@ -6,7 +6,7 @@
 // keeps files that are not SysEx (e.g. SYSTEM-8 PLUG-OUT containers) as entries of their own kind,
 // with the definition's actions on them (install into a slot...).
 
-import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, badge } from '../../../core/ui/dom.js';
+import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, badge, keepScroll } from '../../../core/ui/dom.js';
 import { niceName } from '../../../core/mainlib/format.js';
 import { splitSysex, manufacturerName, manufacturerId, describeMessage } from '../../../core/midi/describe.js';
 import { hex } from '../../../core/bits.js';
@@ -249,7 +249,7 @@ export function librarianView(root, g) {
     const count = h('span.small.muted', `${selected.size} of ${items.length} selected, ${chosenMsgs().reduce((a, m) => a + m.length, 0)} bytes`);
     const objects = new Map((g.def?.objects || []).map((x) => [x.key, x]));
     const rows = items.map((it, i) => {
-      const box = h('input', { type: 'checkbox', checked: selected.has(i), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) selected.add(i); else selected.delete(i); renderOpen(); } });
+      const box = h('input', { type: 'checkbox', checked: selected.has(i), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) selected.add(i); else selected.delete(i); keepScroll(openBox, renderOpen); } });
       const obj = it.object ? objects.get(it.object) : null;
       return h('tr' + (selected.has(i) ? '.sel' : ''), { onclick: () => { box.checked = !box.checked; box.dispatchEvent(new Event('change')); } },
         h('td', box),
@@ -264,7 +264,7 @@ export function librarianView(root, g) {
       h('div.card-head', h('h2.grow', entry.name, entry.id ? null : h('span.small.muted', '  (file, not in the library)')),
         h('button.btn.small', { onclick: () => { st.open = null; renderOpen(); renderList(); } }, 'Close')),
       h('div.row',
-        h('button.btn.small', { onclick: () => { if (all) selected.clear(); else items.forEach((_, i) => selected.add(i)); renderOpen(); } }, all ? 'Select none' : 'Select all'),
+        h('button.btn.small', { onclick: () => { if (all) selected.clear(); else items.forEach((_, i) => selected.add(i)); keepScroll(openBox, renderOpen); } }, all ? 'Select none' : 'Select all'),
         count,
         h('span.grow'),
         h('button.btn.primary', { disabled: !selected.size || st.sending, onclick: () => sendMessages(selected.size === items.length ? `"${entry.name}"` : `${selected.size} of ${items.length} items from "${entry.name}"`, chosenMsgs()) }, `Send selected (${selected.size})`),
@@ -351,10 +351,10 @@ export function librarianView(root, g) {
     const checked = sysexItems.filter((e) => st.checked.has(e.id));
     const all = h('input', {
       type: 'checkbox', title: 'Select every dump', checked: !!sysexItems.length && checked.length === sysexItems.length,
-      onchange: () => { for (const e of sysexItems) { if (all.checked) st.checked.add(e.id); else st.checked.delete(e.id); } renderList(); },
+      onchange: () => { for (const e of sysexItems) { if (all.checked) st.checked.add(e.id); else st.checked.delete(e.id); } keepScroll(list, renderList); },
     });
     const pick = (e) => {
-      const box = h('input', { type: 'checkbox', checked: st.checked.has(e.id), title: 'Select for Add to Head Library', onchange: () => { if (box.checked) st.checked.add(e.id); else st.checked.delete(e.id); renderList(); } });
+      const box = h('input', { type: 'checkbox', checked: st.checked.has(e.id), title: 'Select for Add to Head Library', onchange: () => { if (box.checked) st.checked.add(e.id); else st.checked.delete(e.id); keepScroll(list, renderList); } });
       return h('td', box);
     };
     // the device of every entry here: a tag, so a name can be just the bank ("ROM M")
@@ -362,7 +362,7 @@ export function librarianView(root, g) {
     const bulk = checked.length ? h('div.row.ml-bulk',
       h('b', `${checked.length} selected`),
       h('button.btn.small.primary', { title: 'Turn the selected dumps into Head Library patches: each its own sub-library, or all in one', onclick: () => ml.addEntries(checked) }, 'Add to Head Library...'),
-      h('button.btn.small', { onclick: () => { st.checked.clear(); renderList(); } }, 'Clear selection')) : null;
+      h('button.btn.small', { onclick: () => { st.checked.clear(); keepScroll(list, renderList); } }, 'Clear selection')) : null;
     clear(list).append(bulk, h('div.table-wrap', h('table.list',
       h('thead', h('tr', h('th', sysexItems.length ? all : ''), h('th', 'Name'), h('th', 'Items'), h('th', 'Messages'), h('th', 'Size'), h('th', 'From'), h('th', 'Saved'), h('th', ''))),
       h('tbody', st.items.map((e) => {
