@@ -124,6 +124,8 @@ export const QV_UNITS = {
   quadraverbv103: unitOf('Quadraverb v1.03', `${QV}/cpu/qv_v103.bin`, '1.03'),
   quadraverbPlus: unitOf('Quadraverb Plus v2.03', `${QV}/cpu/qv+v203_cpu.bin`, '2.03'),
   quadraverbPlusv202: unitOf('Quadraverb Plus v2.02', `${QV}/cpu/Qvpv202.bin`, '2.02'),
+  // v2.01: the collection files it as Alesis_QuadraVerb+_Firmware_v2.00.zip (and an identical v2.01 copy); the image says 2.01
+  quadraverbPlusv201: unitOf('Quadraverb Plus v2.01', `${QV}/cpu/qv+v201_cpu.bin`, '2.01'),
   quadraverbGT: unitOf('Quadraverb GT v1.03', `${QV}/cpu/qvgtv103_cpu.bin`, '1.03'),
   quadraverbGTv100: unitOf('Quadraverb GT v1.00', `${QV}/fw/gt/alesis_quadraverb_plus_gt_alesis_quadraverb-gt_v100_usemapped.bin`, '1.00'),
 };

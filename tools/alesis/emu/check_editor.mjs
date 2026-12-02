@@ -28,6 +28,7 @@ export const DEFS = {
   quadraverbv103: '../../../js/devices/defs/alesis-quadraverb.js',
   quadraverbPlus: '../../../js/devices/defs/alesis-quadraverb-plus.js',
   quadraverbPlusv202: '../../../js/devices/defs/alesis-quadraverb-plus.js',
+  quadraverbPlusv201: '../../../js/devices/defs/alesis-quadraverb-plus.js',
   quadraverbGT: '../../../js/devices/defs/alesis-quadraverb-gt.js',
   quadraverbGTv100: '../../../js/devices/defs/alesis-quadraverb-gt.js',
   quadraverb2: '../../../js/devices/defs/alesis-quadraverb2.js',
@@ -830,6 +831,7 @@ const PLANS = { midiverb3: midiverb3Plan(), midiverb3v100: midiverb3Plan({ panel
   microverb4c4: microverb4Plan({ ERROR: 0xb9fd, ring: '52h-67h', cur: 0x25, identity: 'f0 7e 00 06 02 00 00 0e 00 00 12 00 01 00 01 00 f7' }),
   quadraverb: quadraverbPlan({ def: DEFS.quadraverb, model: 2 }), quadraverbv103: quadraverbPlan({ def: DEFS.quadraverb, model: 2, older: 'v1.07', prevDelayType: true }),
   quadraverbPlus: quadraverbPlan({ def: DEFS.quadraverbPlus, model: 2 }), quadraverbPlusv202: quadraverbPlan({ def: DEFS.quadraverbPlus, model: 2 }),
+  quadraverbPlusv201: quadraverbPlan({ def: DEFS.quadraverbPlus, model: 2 }),
   quadraverbGT: quadraverbPlan({ def: DEFS.quadraverbGT, model: 7, gt: true, extra: gtExtra }), quadraverbGTv100: quadraverbPlan({ def: DEFS.quadraverbGT, model: 7, gt: true, extra: gtExtra, older: 'v1.03' }),
   quadraverb2: quadraverb2Plan, intellifex: intellifexPlan, efx10: efx10Plan };
 

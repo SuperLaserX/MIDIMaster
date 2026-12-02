@@ -112,7 +112,7 @@ On macOS, open the app with right-click, Open, the first time.
 - Yamaha DX100/DX27: complete
 - Yamaha DX11: complete
 - Yamaha DX21: complete
-- Yamaha DX5: complete, checked on hardware
+- Yamaha DX5: complete
 - Yamaha DX7: complete
 - Yamaha DX7II: complete
 - Yamaha DX7s: complete
@@ -143,8 +143,8 @@ On macOS, open the app with right-click, Open, the first time.
 - Access Virus TI Polar: complete
 - Access Virus TI Snow: complete
 - Access Virus TI2: complete, checked on hardware
-- Access Virus TI2 Keyboard: complete, checked on hardware
-- Access Virus TI2 Polar: complete, checked on hardware
+- Access Virus TI2 Keyboard: complete
+- Access Virus TI2 Polar: complete
 - Korg microKorg: complete
 - Korg microKORG 2: firmware encrypted – built from the Korg documents and Sound Librarian, but not validated against the microKORG 2 firmware (it is encrypted)
 - Korg microKORG S: firmware needed – based on the microKORG editor, but not validated against the microKORG S firmware
