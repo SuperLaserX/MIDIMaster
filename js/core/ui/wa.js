@@ -14,6 +14,7 @@ import '../../../vendor/webawesome/components/badge/badge.js';
 import '../../../vendor/webawesome/components/callout/callout.js';
 import '../../../vendor/webawesome/components/popup/popup.js';
 import '../../../vendor/webawesome/components/spinner/spinner.js';
+import '../../../vendor/webawesome/components/progress-bar/progress-bar.js';
 import '../../../vendor/webawesome/components/divider/divider.js';
 import '../../../vendor/webawesome/components/switch/switch.js';
 import '../../../vendor/webawesome/components/radio-group/radio-group.js';

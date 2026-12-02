@@ -447,6 +447,28 @@ test('Head Library page: Select all ticks the sub-libraries the search lists (th
   view.destroy();
 });
 
+test('Head Library page: a status line while it loads and while a job runs, no empty cards (the user, 2026-12-02)', async () => {
+  const { lib } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  let open;
+  const opening = new Promise((resolve) => { open = resolve; });
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: () => opening, error: (e) => errors.push(e), go() {} });
+  const line = () => root.findAll((e) => e.classList.contains('ml-status'))[0];
+  const cards = () => root.findAll((e) => e.classList.contains('card') && !e.classList.contains('ml-detail'));
+  // still opening: the line says so, the cards are not shown as empty boxes
+  assert.equal(line().hidden, false);
+  assert.ok(line().textContent.includes('Opening the Head Library'), line().textContent);
+  assert.ok(cards().filter((c) => !c.hidden).length === 0, 'no empty cards while it opens');
+  open(lib);
+  await settle();
+  assert.equal(line().hidden, true, 'read: the line goes away');
+  assert.ok(cards().some((c) => !c.hidden && c.textContent.startsWith('Sub-libraries')), 'the cards are shown');
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
 test('Head Library page: Equivalents, the user\'s groups of names saved with the library', async () => {
   const { lib } = await setup();
   const { mainLibraryView } = await import('../js/shell/mainlibrary.js');

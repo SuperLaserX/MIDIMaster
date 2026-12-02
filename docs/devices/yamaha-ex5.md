@@ -157,6 +157,18 @@ All writes after the complete backup, with main's OK; the unit was left as it wa
   read back identical to the backup; the performance and VL edit buffers were never written and read back identical.
   Mode: Voice mode throughout (never changed).
 
+### Play (2026-12-02, EX5 on "KS4")
+
+The user: Play on a voice did nothing while "Send to edit buffer" worked. Measured: Play's bank select MSB 63 / LSB 2 +
+program change for Internal 1 #5 was taken on **none of the 16 channels** (the voice edit buffer read back unchanged
+each time; it was then restored byte for byte), while voice bulks to 40 00 00 were taken. So the unit was in Performance
+mode or had UTILITY > MIDI receive program change off; neither can be read over MIDI (no utility dump). Play
+(`playVoice`, `playPerf`) now sends the program change, reads the edit buffer back, and when its name is not the slot's
+sends the voice (or performance) to the edit buffer by SysEx, as Send to edit buffer does, with a note once a session
+saying what the unit needs for Play to select the slot itself. The fallback message for Internal 1 #5 (587 bytes, built
+by the editor) was taken by the unit ("Pulse Smack" in the edit buffer). A VL voice sent this way keeps the VL wave of
+the voice last selected (see VL).
+
 ## Value texts (stage 2, from the firmware)
 
 Every value the editor shows comes from the EX5's own edit pages: `tools/yamaha/ex5_texts.mjs` runs the main ROM's

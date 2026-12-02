@@ -61,31 +61,60 @@ export function mainLibraryView(root, shell) {
   let equiv = null; // the Equivalents card (equivalents.js), made when the library is open
   const detailBox = h('div.ml-detail', { hidden: true });
 
+  // ------------------------------------------------------------ status: what the page is doing
+  // One line under the title, kept in view while the page scrolls: opening and reading the library, and every job
+  // with progress (merge, move, import, duplicates...). The user, 2026-12-02: "it looks like nothing is happening".
+  const statusText = h('span.grow');
+  const statusBar = h('wa-progress-bar', { label: 'Progress' });
+  const statusLine = h('div.ml-status', { hidden: true, role: 'status', 'aria-live': 'polite' }, h('wa-spinner'), statusText, statusBar);
+  /** Show what is going on (frac 0-1, or null for no measure); status(null) hides the line. */
+  function status(text, frac = null) {
+    statusLine.hidden = !text;
+    if (!text) return;
+    statusText.textContent = text;
+    if (frac === null) statusBar.setAttribute('indeterminate', '');
+    else { statusBar.removeAttribute('indeterminate'); statusBar.value = Math.round(frac * 100); }
+  }
+
   root.append(
     h('h1', 'Head Library'),
     h('div.sub', 'Patches from every device in one place. A patch can be sent to its own device, or to another model through its translator.'),
+    statusLine,
     folderBox, subsBox, importBox, equivBox, dedupBox,
     h('div.row.editor-split', h('div.grow', browseBox), detailBox));
 
   // ------------------------------------------------------------ loading
+  // the cards stay hidden (not empty squares) until the library has been read once; the status line says why
+  const cards = [folderBox, subsBox, importBox, browseBox];
+  for (const c of cards) c.hidden = true;
+  status('Opening the Head Library...');
   let off = null;
   shell.mainLibrary().then((lib) => {
     if (st.destroyed) return;
     st.lib = lib;
     off = lib.on(() => refresh());
     refresh();
-  }).catch((err) => { clear(folderBox).append(h('div.notice.bad', `The Head Library could not be opened: ${err.message}`)); });
+  }).catch((err) => {
+    status(null);
+    folderBox.hidden = false;
+    clear(folderBox).append(h('div.notice.bad', `The Head Library could not be opened: ${err.message}`));
+  });
 
   let refreshing = null;
   async function refresh() {
     if (refreshing) { refreshing.again = true; return; }
     refreshing = { again: false };
+    // the first read always shows its progress; a later one (after a change) only when it takes a while
+    const first = !st.loaded;
+    const t0 = Date.now();
     try {
       const lib = st.lib;
       st.pending = await lib.pendingCount();
       st.rows = [];
       st.subInfo = new Map();
-      for (const s of lib.subs()) {
+      const all = lib.subs();
+      for (const [i, s] of all.entries()) {
+        if (!st.busy && (first || Date.now() - t0 > 400)) status(`${first ? 'Loading the Head Library' : 'Updating the list'}: sub-library ${i + 1} of ${all.length}`, all.length ? i / all.length : null);
         let sub = null;
         try { sub = await lib.getSub(s.id); } catch { /* not reachable */ }
         const rows = (sub?.patches || []).map((r) => ({ sub: s.id, subName: s.name, ...r }));
@@ -96,7 +125,9 @@ export function mainLibraryView(root, shell) {
       for (const k of [...st.checked]) if (!st.rows.some((r) => keyOf(r) === k)) st.checked.delete(k);
       for (const k of [...st.subChecked]) if (!st.subInfo.has(k)) st.subChecked.delete(k);
       if (st.open && !st.rows.some((r) => keyOf(r) === keyOf(st.open.row))) st.open = null;
+      if (first) { st.loaded = true; for (const c of cards) c.hidden = false; }
       renderFolder(); renderSubs(); renderImport(); renderEquiv(); renderDedup(); renderBrowse(); renderDetail();
+      if (!st.busy) status(null);
       st.refreshErrors = 0;
     } catch (err) {
       // the library changed while it was being read (e.g. a merge removing a sub-library): read it again
@@ -106,6 +137,7 @@ export function mainLibraryView(root, shell) {
       const again = refreshing.again;
       refreshing = null;
       if (again && !st.destroyed) refresh();
+      else if (!st.busy && !st.destroyed) status(null);
     }
   }
 
@@ -213,7 +245,7 @@ export function mainLibraryView(root, shell) {
         subs.length ? h('button.btn', { title: searching() ? 'Tick every sub-library the search found' : 'Tick every sub-library', onclick: () => tickShown(!allShown) },
           allShown ? 'Select none' : searching() ? `Select all ${subs.length} found` : `Select all (${subs.length})`) : null,
         ticked.length ? h('button.btn', { title: `Untick all ${ticked.length}, also those the search hides`, onclick: () => { st.subChecked.clear(); keepScroll(subsBox, renderSubs); } }, `Clear selection (${ticked.length})`) : null,
-        ticked.length >= 2 ? h('button.btn.primary', { title: 'Put the ticked sub-libraries together into one', onclick: guard(() => mergeSubs(ticked), 'Merge') }, `Merge ${ticked.length} sub-libraries...`) : null,
+        ticked.length >= 2 ? h('button.btn.primary', { disabled: st.busy, title: 'Put the ticked sub-libraries together into one', onclick: guard(() => mergeSubs(ticked), 'Merge') }, `Merge ${ticked.length} sub-libraries...`) : null,
         h('button.btn', { onclick: guard(newSub, 'New sub-library') }, 'New sub-library'),
         canPickFolders ? h('button.btn', { title: 'Add a sub-library folder from somewhere else (it stays where it is)', onclick: guard(registerFolder, 'Register') }, 'Register a folder...') : null),
       search,
@@ -298,9 +330,16 @@ export function mainLibraryView(root, shell) {
   }
 
   async function exportSub(s) {
-    const sub = await st.lib.getSub(s.id);
+    setBusy(`Exporting "${s.name}"...`, 0, 'subs');
     const patches = [];
-    for (const r of sub.patches) { const p = await st.lib.getPatch(s.id, r.id); if (p) patches.push(p); }
+    try {
+      const sub = await st.lib.getSub(s.id);
+      for (const [i, r] of sub.patches.entries()) {
+        setBusy(`Exporting "${s.name}": patch ${i + 1} of ${sub.patches.length}`, i / sub.patches.length, 'subs');
+        const p = await st.lib.getPatch(s.id, r.id);
+        if (p) patches.push(p);
+      }
+    } finally { setBusy(null); }
     downloadBlob(JSON.stringify(patches, null, 1), `${safeFileName(s.name)}.json`, 'application/json');
   }
 
@@ -323,6 +362,7 @@ export function mainLibraryView(root, shell) {
     if (text) st.busyWhere = where;
     progress.text.textContent = text || '';
     progress.bar.style.width = frac === null ? '0' : `${Math.round(frac * 100)}%`;
+    status(text || null, frac); // the page's status line too, in view wherever the page is scrolled
     if (was !== st.busy) { renderImport(); renderDedup(); renderSubs(); }
   }
   const progressBox = (where) => (st.busy && st.busyWhere === where ? h('div.col', h('div.progress', progress.bar), progress.text) : null);
@@ -488,7 +528,13 @@ export function mainLibraryView(root, shell) {
 
   async function bulkExport(rows) {
     const out = [];
-    for (const r of rows) { const p = await st.lib.getPatch(r.sub, r.id); if (p) out.push(p); }
+    try {
+      for (const [i, r] of rows.entries()) {
+        setBusy(`Exporting patch ${i + 1} of ${rows.length}`, i / rows.length);
+        const p = await st.lib.getPatch(r.sub, r.id);
+        if (p) out.push(p);
+      }
+    } finally { setBusy(null); }
     downloadBlob(JSON.stringify(out, null, 1), `main-library-${out.length}-items.json`, 'application/json');
   }
 

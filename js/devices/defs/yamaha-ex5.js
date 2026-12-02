@@ -49,6 +49,32 @@ async function requestLong(api, bytes, match, decode, timeout = 9000) {
   const reply = await api.g.client.request(Uint8Array.from(bytes), { match: (_m, r) => match(r), timeout });
   return decode(reply.raw ?? reply, api.ctx);
 }
+/** Bank select MSB 63 / LSB + program change: selects voice i of a bank in Voice mode. */
+const voiceRecall = (bank, i, ctx) => [[0xb0 | (ctx?.channel ?? 0), 0, 63], [0xb0 | (ctx?.channel ?? 0), 32, bank], [0xc0 | (ctx?.channel ?? 0), i]];
+
+/**
+ * Play on the voice and drum voice slots. The program change selects the slot, but only in Voice mode with
+ * UTILITY > MIDI receive program change on; otherwise the EX5 ignores it without a word (the user, 2026-12-02: no
+ * channel took one, measured). So the voice edit buffer is read back after it: when it is not the slot's voice, the
+ * voice goes to the edit buffer by SysEx instead, as Send to edit buffer does, and a note says why (once a session).
+ */
+let playNoted = false;
+async function playVoice(api, bank, i) {
+  const ctx = api.ctx;
+  const read = (addr) => requestLong(api, exRequest(dev(ctx), EX_ID, addr), (raw) => isVoiceBulk(raw, addr), (raw) => unpack7(parseExBulk(raw).raw));
+  api.send(voiceRecall(bank, i, ctx)); // the program change gets PACE.program before the next message (gapAfter)
+  const now = await read([0x40, 0, 0]);
+  const slot = await read([0x50 + bankNo(bank), 0, i]);
+  if (voiceName(now) === voiceName(slot)) return; // the program change was taken
+  const drum = isDrumData(slot);
+  const msgs = drum ? drumSendMsgs(ctx, drumFromBulk(slot)) : [voiceMsgFor(ctx, voiceFromBulk(slot))];
+  await api.send(msgs);
+  if (!playNoted) {
+    playNoted = true;
+    api.toast(`The EX5 ignored the program change, so "${voiceName(slot)}" was sent to its edit buffer instead. For Play to select the slot itself, put the EX5 in Voice mode with UTILITY > MIDI receive program change on (channel ${(ctx?.channel ?? 0) + 1}).`, 'warn', 12000);
+  }
+}
+
 /** The name of any voice of a bank (normal or drum), for the slot lists. */
 const fetchVoiceName = (api, bank, i) => {
   const addr = [0x50 + bankNo(bank), 0, i];
@@ -140,12 +166,13 @@ const voiceObj = {
       return requestLong(api, exRequest(dev(api.ctx), EX_ID, addr), (raw) => isVoiceBulk(raw, addr), (raw) => decodeVoice(raw));
     },
     fetchName: fetchVoiceName,
-    recall: (bank, i, ctx) => [[0xb0 | (ctx?.channel ?? 0), 0, 63], [0xb0 | (ctx?.channel ?? 0), 32, bank], [0xc0 | (ctx?.channel ?? 0), i]],
+    recall: voiceRecall,
+    play: playVoice, // the program change, checked; the voice by SysEx when the EX5 ignores it
     writable: (bank) => bank === 2 || bank === 3,
     // through the EX5's own STORE (panelStore), which allocates the voice's elements: a bulk to 5b 00 nn keeps the
     // slot's old element count (stage 6: a 4-element voice over a 3-element one lost its 4th element)
     store: (bank, i, ctx, d) => panelStore(ctx, bank, i, [voiceMsgFor(ctx, d)]),
-    note: () => 'Play selects the voice (bank select MSB 63, LSB, program change on the voice channel). Store writes Internal 1 / 2 only (the presets are read only): it selects the slot on the EX5 by a program change (the EX5 must receive them on the voice channel), sends the voice and presses STORE and YES there. Drum voices (marked drum) open on the Drum voice page.',
+    note: () => 'Play selects the voice (bank select MSB 63, LSB, program change on the voice channel; Voice mode, UTILITY MIDI receive program change on). If the EX5 ignores it, Play sends the voice to the edit buffer instead. Store writes Internal 1 / 2 only (the presets are read only): it selects the slot on the EX5 by a program change (the EX5 must receive them on the voice channel), sends the voice and presses STORE and YES there. Drum voices (marked drum) open on the Drum voice page.',
   },
   toCommon: (d) => toCommon(d),
   fromCommon: (c, base) => fromCommon(c, base),
@@ -167,6 +194,25 @@ function decodePerfMem(raw) {
   if (u.length < PERF_SIZE) throw new Error('The performance arrived short.');
   return Uint8Array.from(u.subarray(0, PERF_SIZE));
 }
+/**
+ * Play on the performance slots: bank select 63 / 64 and the program change (Performance mode, receive program change
+ * on), checked by the name in the performance edit buffer; when the EX5 ignored it, the performance goes to the edit
+ * buffer by SysEx (its 17 blocks, as Send to edit buffer), with a note once a session (as playVoice).
+ */
+let perfPlayNoted = false;
+async function playPerf(api, bank, i) {
+  const ctx = api.ctx;
+  api.send([[0xb0 | (ctx?.channel ?? 0), 0, 63], [0xb0 | (ctx?.channel ?? 0), 32, 64], [0xc0 | (ctx?.channel ?? 0), i]]);
+  const common = await api.request(exRequest(dev(ctx), EX_ID, [0x10, 0, 0]), (raw) => isPerfBulk(raw, [0x10, 0, 0]), (raw) => unpack7(parseExBulk(raw).raw));
+  const d = await api.request(exRequest(dev(ctx), EX_ID, [0x11, 0, i]), (raw) => isPerfBulk(raw, [0x11, 0, i]), (raw) => decodePerfMem(raw));
+  if (perfName(Uint8Array.from(common)) === perfName(d)) return; // the program change was taken
+  await api.send(perfEditMsgs(ctx, d));
+  if (!perfPlayNoted) {
+    perfPlayNoted = true;
+    api.toast(`The EX5 ignored the program change, so "${perfName(d)}" was sent to its performance edit buffer instead. For Play to select the memory itself, put the EX5 in Performance mode with UTILITY > MIDI receive program change on (channel ${(ctx?.channel ?? 0) + 1}).`, 'warn', 12000);
+  }
+}
+
 /** Read the performance edit buffer: the common block and the 16 parts (17 requests). */
 async function fetchPerfEdit(api) {
   const d = new Uint8Array(PERF_SIZE);
@@ -254,9 +300,10 @@ const perfObj = {
     // measured: bank select MSB 63 / LSB 64 and the program change select performance i + 1 in Performance mode (the
     // EX5 sends the same on entering Performance mode)
     recall: (bank, i, ctx) => [[0xb0 | (ctx?.channel ?? 0), 0, 63], [0xb0 | (ctx?.channel ?? 0), 32, 64], [0xc0 | (ctx?.channel ?? 0), i]],
+    play: playPerf, // the program change, checked; the performance by SysEx when the EX5 ignores it
     writable: () => true,
     store: (bank, i, ctx, d) => [perfMemMsg(ctx, d, i)],
-    note: () => 'Play selects the performance (bank select 63 / 64 and a program change; the EX5 must be in Performance mode). Store writes the performance memory.',
+    note: () => 'Play selects the performance (bank select 63 / 64 and a program change; Performance mode, receive program change on). If the EX5 ignores it, Play sends the performance to the edit buffer instead. Store writes the performance memory.',
   },
   multi: {
     page: 'MIDI channels', label: 'Parts', count: PARTS, section: (i) => `p${i}`,
@@ -367,7 +414,8 @@ const drumObj = {
       const addr = [0x50 + bankNo(bank), 0, i];
       return requestLong(api, exRequest(dev(api.ctx), EX_ID, addr), (raw) => isVoiceBulk(raw, addr), (raw) => decodeDrum(raw));
     },
-    recall: (bank, i, ctx) => [[0xb0 | (ctx?.channel ?? 0), 0, 63], [0xb0 | (ctx?.channel ?? 0), 32, bank], [0xc0 | (ctx?.channel ?? 0), i]],
+    recall: voiceRecall,
+    play: playVoice, // the program change, checked; the voice by SysEx when the EX5 ignores it
     // stored through the EX5's own STORE (panelStore: the slot selected, the kit into the edit buffer, STORE, ENTER,
     // INC/YES by remote keys), which allocates the kit's elements; checked on Internal 1 voice 128 (stage 6). A bulk
     // to 5b 00 nn (what a normal voice used to use) broke the slot and hung the unit in stage 4.
