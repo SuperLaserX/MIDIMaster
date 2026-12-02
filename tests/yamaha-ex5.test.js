@@ -629,3 +629,82 @@ test('EX voice send: bit 7 of AWM element byte 124 is not sent (the EX5 STORE wo
   const e = withoutB124(initVoice());
   assert.deepEqual(Array.from(e), Array.from(initVoice()), 'nothing to clear: the same data');
 });
+
+test('EX5 Play: the program change is checked; when the EX5 ignores it the voice goes to the edit buffer (the user, 2026-12-02)', async () => {
+  // a unit that takes program changes (Voice mode, receive program change on) or ignores them (as the user's did)
+  const bulk = (name, addr) => { const d = initVoice(); for (let i = 0; i < 12; i++) d[i] = (name.padEnd(12).charCodeAt(i)); return exBulk(0, EX_ID, addr, pack7(voiceToBulk(d))); };
+  const run = async (takesPc) => {
+    const unit = { edit: bulk('Matrix', [0x40, 0, 0]) };
+    const slot = bulk('Pulse Smack', [0x53, 0, 4]);
+    const sent = [];
+    const toasts = [];
+    const api = {
+      ctx: { deviceId: 0, channel: 0 },
+      g: { client: { request: async (bytes) => {
+        const addr = [bytes[4], bytes[5], bytes[6]];
+        const raw = addr[0] === 0x40 ? unit.edit : addr[0] === 0x53 && addr[2] === 4 ? slot : null;
+        if (!raw) throw new Error('no answer');
+        return { raw: Uint8Array.from(raw) };
+      } } },
+      send: async (msgs) => {
+        for (const m of msgs) {
+          sent.push(Array.from(m));
+          if (takesPc && (m[0] & 0xf0) === 0xc0) unit.edit = bulk('Pulse Smack', [0x40, 0, 0]);
+          if (m[0] === 0xf0 && m[6] === 0x40) unit.edit = Uint8Array.from(m); // a voice bulk to the edit buffer
+        }
+      },
+      toast: (t) => toasts.push(t),
+    };
+    await voiceObj.slots.play(api, 2, 4);
+    return { sent, toasts, editName: voiceName(unpack7(parseExBulk(unit.edit).raw)) };
+  };
+  const taken = await run(true);
+  assert.deepEqual(taken.sent, [[0xb0, 0, 63], [0xb0, 32, 2], [0xc0, 4]], 'the program change only');
+  assert.equal(taken.editName, 'Pulse Smack');
+  assert.deepEqual(taken.toasts, []);
+  const ignored = await run(false);
+  assert.equal(ignored.sent.length, 4, 'the program change, then the voice to the edit buffer');
+  assert.deepEqual(ignored.sent[3].slice(0, 2), [0xf0, 0x43]);
+  assert.deepEqual(ignored.sent[3].slice(6, 9), [0x40, 0, 0]);
+  assert.equal(ignored.editName, 'Pulse Smack', 'the slot plays all the same');
+  assert.equal(ignored.toasts.length, 1);
+  assert.match(ignored.toasts[0], /Voice mode/);
+  assert.equal(drumObj.slots.play, voiceObj.slots.play, 'the drum voice slots play the same way');
+});
+
+test('EX5 Play on a performance: checked the same way; ignored, the performance goes to its edit buffer', async () => {
+  const named = (name) => { const d = initPerf(); for (let i = 0; i < 12; i++) d[i] = name.padEnd(12).charCodeAt(i); return d; };
+  const run = async (takesPc) => {
+    let edit = named('Init Perfrom');
+    const sent = [];
+    const toasts = [];
+    const api = {
+      ctx: { deviceId: 0, channel: 0 },
+      request: async (bytes, match, decode) => {
+        const addr = [bytes[4], bytes[5], bytes[6]];
+        const d = addr[0] === 0x10 ? edit.subarray(0, 64) : addr[0] === 0x11 && addr[2] === 7 ? named('Epic') : null;
+        if (!d) throw new Error('no answer');
+        const raw = exBulk(0, EX_ID, addr, pack7(d));
+        assert.ok(match(raw));
+        return decode(raw);
+      },
+      send: async (msgs) => {
+        for (const m of msgs) {
+          sent.push(Array.from(m));
+          if (takesPc && (m[0] & 0xf0) === 0xc0) edit = named('Epic');
+        }
+      },
+      toast: (t) => toasts.push(t),
+    };
+    await perfObj.slots.play(api, 0, 7);
+    return { sent, toasts };
+  };
+  const taken = await run(true);
+  assert.deepEqual(taken.sent, [[0xb0, 0, 63], [0xb0, 32, 64], [0xc0, 7]]);
+  assert.deepEqual(taken.toasts, []);
+  const ignored = await run(false);
+  assert.equal(ignored.sent.length, 3 + 17, 'the program change, then the common block and the 16 parts');
+  assert.deepEqual(ignored.sent[3].slice(6, 9), [0x10, 0, 0]);
+  assert.equal(ignored.toasts.length, 1);
+  assert.match(ignored.toasts[0], /Performance mode/);
+});

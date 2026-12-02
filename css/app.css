@@ -678,6 +678,11 @@ label.check input { margin-top: 2px; }
 .c-info { color: var(--info); }
 .c-bad { color: var(--bad); }
 .c-good { color: var(--good); }
+/* Head Library status line: what the page is doing (loading, a merge...), kept in view while the page scrolls */
+.ml-status { position: sticky; top: -16px; z-index: 6; display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 9px 14px; background: var(--panel); border: 1px solid var(--wa-color-brand-border-normal); border-radius: var(--radius); font-size: var(--fs-s); box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
+.ml-status[hidden] { display: none; }
+.ml-status wa-spinner { font-size: 16px; flex: none; }
+.ml-status wa-progress-bar { flex: 0 1 260px; min-width: 120px; --track-height: 6px; }
 .ml-filters { flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .ml-filters input[type="search"] { min-width: 220px; flex: 1; }
 .row > .ml-filters { margin-bottom: 0; }

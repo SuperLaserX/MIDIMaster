@@ -64,6 +64,7 @@ class FElement extends FNode {
   append(...n) { for (const x of n.flat()) if (x !== null && x !== undefined && x !== false) this.appendChild(typeof x === 'object' ? x : new FText(String(x))); }
   prepend(...n) { const first = this.firstChild; for (const x of n.flat()) if (x !== null && x !== undefined && x !== false) this.insertBefore(typeof x === 'object' ? x : new FText(String(x)), first); }
   setAttribute(k, v) { this.attributes[k] = String(v); }
+  removeAttribute(k) { delete this.attributes[k]; }
   getAttribute(k) { return this.attributes[k] ?? null; }
   addEventListener(t, fn) { (this.listeners[t] ??= []).push(fn); }
   removeEventListener(t, fn) { this.listeners[t] = (this.listeners[t] || []).filter((f) => f !== fn); }
