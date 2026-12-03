@@ -345,6 +345,19 @@ export function librarianView(root, g) {
     openEntry({ name: niceName(f.name.replace(/\.(syx|mid|midi|bin)$/i, '')), bytes: joinMsgs(msgs), notes: `Imported from ${f.name}` });
   }
 
+  /** Delete the ticked entries at once (the user, 2026-12-02: select several and remove them in bulk). */
+  async function deleteEntries(entries) {
+    const n = entries.length;
+    const names = entries.slice(0, 5).map((e) => `"${e.name}"`).join(', ') + (n > 5 ? ` and ${n - 5} more` : '');
+    if (!(await confirmDialog(`Delete ${n} entr${n === 1 ? 'y' : 'ies'}`, `Delete ${names} from the ${g.entry.model} Branch Library? This cannot be undone (what was added to the Head Library stays there).`, 'Delete', true))) return;
+    g.setBusy(1, `Deleting ${n} entries`);
+    try { for (const e of entries) await lib.remove(e.id); } finally { g.setBusy(0); }
+    for (const e of entries) st.checked.delete(e.id);
+    if (st.open && entries.some((e) => e.id === st.open.entry.id)) { st.open = null; renderOpen(); }
+    await refresh();
+    toast(`${n} entr${n === 1 ? 'y' : 'ies'} deleted.`, 'good');
+  }
+
   function renderList() {
     if (!st.items.length) { clear(list).append(h('div.empty', 'The library is empty. Record a dump from the device or import .syx files.')); return; }
     const sysexItems = st.items.filter((e) => !fileKind(e));
@@ -362,7 +375,8 @@ export function librarianView(root, g) {
     const bulk = checked.length ? h('div.row.ml-bulk',
       h('b', `${checked.length} selected`),
       h('button.btn.small.primary', { title: 'Turn the selected dumps into Head Library patches: each its own sub-library, or all in one', onclick: () => ml.addEntries(checked) }, 'Add to Head Library...'),
-      h('button.btn.small', { onclick: () => { st.checked.clear(); keepScroll(list, renderList); } }, 'Clear selection')) : null;
+      h('button.btn.small', { onclick: () => { st.checked.clear(); keepScroll(list, renderList); } }, 'Clear selection'),
+      h('button.btn.small.danger', { title: 'Delete the selected dumps from this Branch Library', onclick: () => deleteEntries(checked).catch((err) => g.error(err, 'Delete')) }, `Delete ${checked.length}...`)) : null;
     clear(list).append(bulk, h('div.table-wrap', h('table.list',
       h('thead', h('tr', h('th', sysexItems.length ? all : ''), h('th', 'Name'), h('th', 'Items'), h('th', 'Messages'), h('th', 'Size'), h('th', 'From'), h('th', 'Saved'), h('th', ''))),
       h('tbody', st.items.map((e) => {

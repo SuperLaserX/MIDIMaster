@@ -330,6 +330,32 @@ test('Branch Library: dumps ticked and added to the Head Library at once, each i
   view.destroy();
 });
 
+test('Branch Library: dumps ticked and deleted at once (the user, 2026-12-02)', async () => {
+  const { librarianView } = await import('../js/devices/generic/views/librarian.js');
+  const jp00 = (await import('../js/devices/defs/roland-jp8000.js')).default;
+  let entries = ['Internal 1 voice 1', 'Internal 1 voice 2', 'Keep me'].map((name, i) => ({ id: i + 1, device: 'roland-jp8000', name, bytes: Uint8Array.of(0xf0, 0x41, 0x10, 0xf7), created: 10 - i, notes: '' }));
+  const { lib } = await setup();
+  const g = {
+    entry: getDevice('roland-jp8000'), def: jp00, ctx: { deviceId: 0x10 }, connected: false,
+    host: { library: { list: async () => entries, remove: async (id) => { entries = entries.filter((e) => e.id !== id); } }, shell: { mainLibrary: async () => lib }, settings: { value: { midi: { bytesPerSecond: 3000 } } } },
+    transport: { on: () => () => {} }, client: {}, loadedKeys: new Set(), objectData: {}, slotNames: {},
+    error: (e) => { throw e; }, setObjectData() {}, nav() {}, job: null, on: () => () => {}, setBusy() {},
+  };
+  const root = document.createElement('div');
+  const view = librarianView(root, g);
+  await settle();
+  for (const name of ['Internal 1 voice 1', 'Internal 1 voice 2']) change(byText(root, 'tr', name).findAll((e) => e.tagName === 'INPUT')[0], true);
+  await settle();
+  byText(root, 'button', 'Delete 2...').click();
+  await settle();
+  await answer('Delete');
+  await settle(3);
+  assert.deepEqual(entries.map((e) => e.name), ['Keep me']);
+  assert.ok(!root.textContent.includes('Internal 1 voice 1'), 'the list shows what is left');
+  assert.ok(!root.findAll((e) => e.tagName === 'BUTTON').some((b) => /^Delete \d/.test(b.textContent)), 'nothing selected any more');
+  view.destroy?.();
+});
+
 test('Branch Library panel: Send to device (edit buffer), one patch defaults to the edit buffer, no performances', async () => {
   const { lib, sub, jp00, e00 } = await setup();
   const { mainLibraryPanel } = await import('../js/devices/generic/views/mainlib-panel.js');
