@@ -8,6 +8,7 @@ import { ALL_TYPES } from '../mainlib/devicetypes.js';
 import { DEF_IDS, DEVICES, loadDef, getDevice } from '../../devices/registry.js';
 import { niceName, deviceRef } from '../mainlib/format.js';
 import { loadMode } from '../../devices/patches.js';
+import { sameDevice, compatibleIds } from '../mainlib/compatible.js';
 
 const KIND_LABELS = { patch: 'Patch', performance: 'Performance', program: 'Program', system: 'System', data: 'Data', sample: 'Sample', rhythm: 'Rhythm', motion: 'Motion', combination: 'Combination', global: 'Global', keymap: 'Keymap', setup: 'Setup' };
 export const kindLabel = (k) => KIND_LABELS[k] || (k ? k[0].toUpperCase() + k.slice(1) : '');
@@ -106,7 +107,7 @@ export function filterRows(rows, f) {
   const words = (f.q || '').toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((r) => {
     if (f.sub && r.sub !== f.sub) return false;
-    if (f.device && r.device !== f.device) return false;
+    if (f.device && !sameDevice(f.device, r.device)) return false; // compatible devices count too (JP-8000 / JP-8080)
     if (f.type && !(r.types || []).includes(f.type)) return false;
     if (f.category && r.category !== f.category) return false;
     if (f.kind && r.kind !== f.kind) return false;
@@ -114,6 +115,18 @@ export function filterRows(rows, f) {
     const hay = `${r.name} ${r.model} ${CATEGORY_LABEL[r.category] || ''} ${(r.tags || []).join(' ')} ${r.subName || ''}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+/** The device choices of a filter: the devices of `rows` and the devices compatible with them (a search for
+ *  either finds both), as [id, model] by model. */
+function deviceChoices(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    if (!r.device || out.has(r.device)) continue;
+    out.set(r.device, r.model || r.device);
+    for (const id of compatibleIds(r.device)) if (!out.has(id)) out.set(id, getDevice(id)?.model || id);
+  }
+  return [...out].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
 }
 
 /** Filter controls over `rows` (which decide the choices); onChange() after every change. */
@@ -128,7 +141,7 @@ export function filterBar(rows, f, onChange, { subs = null } = {}) {
   const types = ALL_TYPES.filter((t) => rows.some((r) => (r.types || []).includes(t)));
   return h('div.row.ml-filters', q,
     subs ? sel('sub', 'All sub-libraries', subs.map((s) => [s.id, subLabel(s)])) : null,
-    sel('device', 'All devices', uniq((r) => [r.device, r.model])),
+    sel('device', 'All devices', deviceChoices(rows)),
     sel('type', 'All device types', types.map((t) => [t, t])),
     sel('category', 'All categories', CATEGORIES.filter(([id]) => rows.some((r) => r.category === id)).map(([id, l]) => [id, l])),
     sel('kind', 'All kinds', uniq((r) => [r.kind, kindLabel(r.kind)])));

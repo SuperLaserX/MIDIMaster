@@ -165,7 +165,6 @@ export function settingsView(root, shell) {
             num('keyboard.patternBpm', { label: 'Test pattern BPM', min: 30, max: 300 }))),
         h('div.card.col',
           cardTitle('grip', 'Devices'),
-          toggle('showNonMidi', 'List devices without MIDI', 'They can be browsed but there is nothing to edit over MIDI.'),
           h('div.small.muted', { title: countsTitle() }, countsText()),
           num('monitor.maxEntries', { label: 'Monitor lines kept', min: 50, max: 5000 })),
         h('div.card.col',

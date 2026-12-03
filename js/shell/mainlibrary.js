@@ -6,7 +6,8 @@
 import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, keepScroll } from '../core/ui/dom.js';
 import { importFiles, importSysex, IMPORTABLE } from '../core/mainlib/importers.js';
 import { fromBase64, niceName, deviceRef } from '../core/mainlib/format.js';
-import { findDuplicates, applyDedup } from '../core/mainlib/dedup.js';
+import { findDuplicates, applyDedup, addKnown, skipKnown } from '../core/mainlib/dedup.js';
+import { sameDevice } from '../core/mainlib/compatible.js';
 import { splitSysex } from '../core/midi/describe.js';
 import { dataMessages } from '../devices/patches.js';
 import { CATEGORY_LABEL } from '../core/mainlib/categories.js';
@@ -27,6 +28,15 @@ const SUB_SORTS = [
   ['newest', 'Newest first'], ['oldest', 'Oldest first'],
 ];
 const PAGE = 300;
+const SPLIT_STORE = 'midimaster.importSplit';
+/** How a folder import is split into sub-libraries (the user, 2026-12-03: "everything just gets dumped together"). */
+const SPLITS = [
+  ['one', 'as one sub-library', 'Everything in the folder goes into one sub-library'],
+  ['top', 'one per top folder', 'A sub-library for each folder inside the chosen one, with its own sub-folders (files beside them go into one named after the chosen folder)'],
+  ['folder', 'one per folder', 'A sub-library for each folder that holds files, named by its path'],
+];
+/** The folders (names from the imported folder down) each imported file was found in. */
+const DIRS = new WeakMap();
 const canPickFolders = typeof window !== 'undefined' && !!window.showDirectoryPicker;
 
 export function mainLibraryView(root, shell) {
@@ -45,6 +55,8 @@ export function mainLibraryView(root, shell) {
     limit: PAGE, busy: false, report: null, destroyed: false,
     subChecked: new Set(), // sub-libraries ticked for merging
     importDevice: '', // device the imported files are from ('' = detect)
+    importInto: '', // the sub-library imports go into ('' = a new one each time)
+    importSplit: (() => { try { return localStorage.getItem(SPLIT_STORE) || 'one'; } catch { return 'one'; } })(), // SPLITS
     dedup: null, // {sub, mode, sameDevice, prefer, groups, running}
     equiv: false, // the Equivalents card is open
   };
@@ -198,7 +210,11 @@ export function mainLibraryView(root, shell) {
     const matches = new Map();
     if (searching()) for (const r of filterRows(st.rows, st.sf)) matches.set(r.sub, (matches.get(r.sub) || 0) + 1);
     let list = st.lib.subs();
-    if (searching()) list = list.filter((s) => matches.get(s.id));
+    // a sub-library is listed when it holds matching patches; a search by device alone also lists the sub-libraries
+    // made for that device, even with none (an emptied one shows 0: the user, 2026-12-02, looked for "Altitude 3
+    // Trance" under JP-8080; its patches had been merged into another sub-library)
+    const byDeviceOnly = !!st.sf.device && !st.sf.q && !st.sf.type && !st.sf.category && !st.sf.kind;
+    if (searching()) list = list.filter((s) => matches.get(s.id) || (byDeviceOnly && sameDevice(st.sf.device, s.device?.id)));
     const by = {
       name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
       device: (a, b) => (a.device?.model || '\uffff').localeCompare(b.device?.model || '\uffff') || by.name(a, b),
@@ -233,7 +249,7 @@ export function mainLibraryView(root, shell) {
         filterBar(st.rows, st.sf, () => { saveSubSearch(); renderSubs(); }),
         sortSel),
       searching() ? h('div.row.small',
-        h('span', `${total} matching patch(es) in ${subs.length} of ${all.length} sub-libraries.`),
+        h('span', `${total} matching patch(es) in ${subs.filter((s) => matches.get(s.id)).length} of ${all.length} sub-libraries${subs.some((s) => !matches.get(s.id)) ? `; ${subs.filter((s) => !matches.get(s.id)).length} more made for this device hold none` : ''}.`),
         total ? h('a.link', { href: '#', onclick: (ev) => { ev.preventDefault(); showMatches(''); } }, 'Show them all') : null,
         h('a.link', { href: '#', onclick: (ev) => { ev.preventDefault(); st.sf = { q: '', device: '', type: '', category: '', kind: '' }; saveSubSearch(); renderSubs(); } }, 'Clear search')) : null) : null;
     // Select all: the sub-libraries the search lists (all of them without a search); ticks hidden by a search stay
@@ -415,13 +431,22 @@ export function mainLibraryView(root, shell) {
   const controls = h('div.row');
   function renderImportControls() {
     const subs = st.lib?.subs() || [];
-    const into = h('select.ml-into', [h('option', { value: '' }, 'into a new sub-library'), ...subs.map((s) => h('option', { value: s.id, selected: s.id === st.f.sub }, `into "${subLabel(s)}"`))]);
+    // the import target is its own choice, "into a new sub-library" unless picked here (it used to follow the
+    // sub-library shown, so after an import the next one went into the one just made: the user, 2026-12-03)
+    if (st.importInto && !subs.some((s) => s.id === st.importInto)) st.importInto = '';
+    const into = h('select.ml-into', { onchange: () => { st.importInto = into.value; split.disabled = !!into.value; } },
+      [h('option', { value: '', selected: !st.importInto }, 'into a new sub-library'), ...subs.map((s) => h('option', { value: s.id, selected: s.id === st.importInto }, `into "${subLabel(s)}"`))]);
+    const split = h('select.ml-split', {
+      disabled: !!st.importInto,
+      title: 'Folders: one sub-library for everything, or one per folder. Imports into a chosen sub-library put everything there.',
+      onchange: () => { st.importSplit = split.value; try { localStorage.setItem(SPLIT_STORE, split.value); } catch { /* ignore */ } },
+    }, SPLITS.map(([v, l, t]) => h('option', { value: v, title: t, selected: v === st.importSplit }, l)));
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data; choosing one also keeps its SysEx that no editor reads as its data, and gives a new sub-library that device.';
     clear(controls).append(
       h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.json,.j8k,.pat,.pfm,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Choose a folder...') : null,
-      into, dev,
+      into, split, dev,
       h('span.grow'));
     controls.into = into;
   }
@@ -445,14 +470,61 @@ export function mainLibraryView(root, shell) {
       h('div.small.muted', 'Each patch, performance, program or sample becomes one entry with all its settings; anything no editor reads is kept as data.'));
   }
 
+  /** The parts of an import: everything, or one per top folder or per folder (st.importSplit), as [{label, files}]. */
+  function importGroups(files, label, split) {
+    if (split !== 'top' && split !== 'folder') return [{ label, files }];
+    const by = new Map();
+    for (const f of files) {
+      const dirs = DIRS.get(f) || [];
+      const key = (split === 'top' ? dirs.slice(0, 1) : dirs).join(' / ');
+      if (!by.has(key)) by.set(key, []);
+      by.get(key).push(f);
+    }
+    return [...by].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: 'base' }))
+      .map(([key, fs]) => ({ label: key || label, files: fs }));
+  }
+
   async function runImport(files, into, label = '') {
     if (st.busy) return;
     const usable = files.filter((f) => IMPORTABLE.test(f.name));
     const skipped = files.filter((f) => !IMPORTABLE.test(f.name));
     if (!usable.length) { toast('None of these files is a format the Head Library reads.', 'warn'); return; }
+    // into a chosen sub-library everything goes there; else one new sub-library, or one per folder
+    const groups = into ? [{ label, files: usable }] : importGroups(usable, label, st.importSplit);
+    const rows = [];
+    const made = []; // {subId, name, count, dupes, samples}
+    let dupes = 0;
     setBusy(`Reading ${usable.length} file(s)...`);
-    let r;
-    const name = niceName(label || (usable.length === 1 ? usable[0].name.replace(/\.[^.]+$/, '') : `Import ${new Date().toLocaleDateString()}`));
+    try {
+      for (const [i, g] of groups.entries()) {
+        const r = await importGroup(g, into, groups.length > 1 ? `${i + 1}/${groups.length} ${g.label}: ` : '');
+        rows.push(...r.rows);
+        dupes += r.dupes;
+        if (r.subId) made.push(r);
+      }
+    } finally {
+      rows.push(...skipped.slice(0, 50).map((f) => ({ file: f.name, note: 'not a patch file: skipped' })));
+      if (skipped.length > 50) rows.push({ file: `${skipped.length - 50} more`, note: 'skipped' });
+      const count = made.reduce((n, r) => n + r.count, 0);
+      const samples = made.reduce((n, r) => n + r.samples, 0);
+      const already = dupes ? `${dupes} already in the sub-library: skipped` : '';
+      if (!made.length) st.report = { title: already ? `Nothing new to import (${already})` : 'Nothing to import', rows };
+      else {
+        st.f.sub = made.length === 1 ? made[0].subId : ''; // show what came in
+        saveFilter();
+        const where = made.length === 1 ? `"${made[0].name}"` : `${made.length} sub-libraries`;
+        st.report = { title: `Imported ${count} item(s)${samples ? ` with ${samples} sample(s)` : ''} into ${where}${already ? ` (${already})` : ''}`, rows };
+        toast(`${count} item(s) imported${made.length > 1 ? ` into ${made.length} sub-libraries` : ''}.`, 'good');
+      }
+      if (!into) st.importInto = ''; // new sub-libraries were made: the next import makes its own again
+      setBusy(null);
+      await refresh();
+    }
+  }
+
+  /** Import `files` into sub-library `into`, or a new one named after `label`: {rows, subId, name, count, dupes, samples}. */
+  async function importGroup({ label, files }, into, step) {
+    const name = niceName(label || (files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : `Import ${new Date().toLocaleDateString()}`));
     // samples are written to the sub-library as they are read (a big disk image holds hundreds of WAVs): the
     // sub-library is made with the first one, its device set when the import is over
     let made = null;
@@ -462,40 +534,47 @@ export function mainLibraryView(root, shell) {
       await st.lib.addSamples(into || made, [s]);
       saved++;
     };
+    let r;
     try {
       const device = st.importDevice || undefined;
-      r = await importFiles(usable, { onProgress: (t) => setBusy(`Reading ${t}${saved ? ` (${saved} sample(s) saved)` : ''}`), hint: device, device, onSample });
+      r = await importFiles(files, { onProgress: (t) => setBusy(`${step}Reading ${t}${saved ? ` (${saved} sample(s) saved)` : ''}`), hint: device, device, onSample });
     } catch (err) {
-      setBusy(null);
       if (made) await st.lib.removeSub(made).catch(() => {});
       throw err;
     }
+    const rows = [...r.report];
+    // what the sub-library holds already, or another file of this import held, is left out (the same bank
+    // as .mid and .syx: the user, 2026-12-03)
+    const known = new Map();
+    if (into) {
+      const there = (await st.lib.getSub(into))?.patches || [];
+      for (const [i, row] of there.entries()) {
+        if (row.kind === 'sample') continue;
+        setBusy(`${step}Comparing with the sub-library (${i + 1}/${there.length})...`, (i + 1) / there.length);
+        const p = await st.lib.getPatch(into, row.id);
+        if (p) await addKnown(known, p);
+      }
+    }
+    const { keep, dupes } = await skipKnown(r.patches, known);
+    for (const d of dupes.slice(0, 50)) rows.push({ file: d.patch.source?.file || '', note: `"${d.patch.name}" is already in the sub-library: skipped` });
+    if (dupes.length > 50) rows.push({ file: `${dupes.length - 50} more`, note: 'already in the sub-library: skipped' });
     const sampleCount = r.samples.length + (r.streamed || 0);
-    const rows = [...r.report, ...skipped.slice(0, 50).map((f) => ({ file: f.name, note: 'not a patch file: skipped' }))];
-    if (skipped.length > 50) rows.push({ file: `${skipped.length - 50} more`, note: 'skipped' });
-    if (!r.patches.length) {
-      setBusy(null);
+    if (!keep.length) {
       if (made) await st.lib.removeSub(made).catch(() => {});
-      st.report = { title: 'Nothing to import', rows };
-      renderImport();
-      return;
+      return { rows, subId: null, name, count: 0, dupes: dupes.length, samples: 0 };
     }
-    try {
-      // a new sub-library's device: the one chosen, else the only device the files held
-      const found = [...new Set(r.patches.map((p) => p.device.id).filter((id) => getDevice(id)))];
-      const device = deviceRef(getDevice(st.importDevice || (found.length === 1 ? found[0] : '')));
-      const subId = into || made || (await st.lib.createSub(name, { device }));
-      if (made && device && !st.importDevice) await st.lib.editSub(made, { device });
-      setBusy(`Saving ${r.patches.length} item(s)${r.samples.length ? ` and ${r.samples.length} sample(s)` : ''}...`, 0);
-      await st.lib.addPatches(subId, r.patches, r.samples, { onProgress: (d, n) => setBusy(`Saving ${d}/${n}`, d / n) });
-      st.f.sub = subId;
-      saveFilter();
-      st.report = { title: `Imported ${r.patches.length} item(s)${sampleCount ? ` with ${sampleCount} sample(s)` : ''} into "${st.lib.subs().find((s) => s.id === subId)?.name}"`, rows };
-      toast(`${r.patches.length} item(s) imported.`, 'good');
-    } finally {
-      setBusy(null);
-      await refresh();
-    }
+    // samples only the left-out patches used stay out too
+    const used = new Set(keep.flatMap((p) => (p.samples || []).map((x) => x.id ?? x)));
+    const dropped = new Set(dupes.flatMap((d) => (d.patch.samples || []).map((x) => x.id ?? x)).filter((id) => !used.has(id)));
+    const samples = r.samples.filter((x) => !dropped.has(x.id));
+    // a new sub-library's device: the one chosen, else the only device the files held
+    const found = [...new Set(keep.map((p) => p.device.id).filter((id) => getDevice(id)))];
+    const device = deviceRef(getDevice(st.importDevice || (found.length === 1 ? found[0] : '')));
+    const subId = into || made || (await st.lib.createSub(name, { device }));
+    if (made && device && !st.importDevice) await st.lib.editSub(made, { device });
+    setBusy(`${step}Saving ${keep.length} item(s)${samples.length ? ` and ${samples.length} sample(s)` : ''}...`, 0);
+    await st.lib.addPatches(subId, keep, samples, { onProgress: (d, n) => setBusy(`${step}Saving ${d}/${n}`, d / n) });
+    return { rows, subId, name: st.lib.subs().find((x) => x.id === subId)?.name || name, count: keep.length, dupes: dupes.length, samples: sampleCount };
   }
 
   // ------------------------------------------------------------ browsing
@@ -857,13 +936,12 @@ async function pickFolderFiles() {
   let dir;
   try { dir = await window.showDirectoryPicker({ mode: 'read', id: 'midimaster-import' }); } catch { return null; }
   const files = [];
-  async function walk(d, depth) {
+  async function walk(d, depth, dirs) {
     for await (const [, hd] of d.entries()) {
-      if (hd.kind === 'file') files.push(await hd.getFile());
-      else if (depth < 8) await walk(hd, depth + 1);
+      if (hd.kind === 'file') { const f = await hd.getFile(); DIRS.set(f, dirs); files.push(f); } else if (depth < 8) await walk(hd, depth + 1, [...dirs, hd.name]);
     }
   }
-  await walk(dir, 0);
+  await walk(dir, 0, []);
   return { name: dir.name, files };
 }
 
@@ -874,10 +952,15 @@ async function filesFromDrop(dt) {
   const files = [];
   const fileOf = (e) => new Promise((res) => e.file(res, () => res(null)));
   const readAll = (r) => new Promise((res) => { const out = []; const next = () => r.readEntries((b) => { if (!b.length) res(out); else { out.push(...b); next(); } }, () => res(out)); next(); });
-  async function walk(e, depth) {
-    if (e.isFile) { const f = await fileOf(e); if (f) files.push(f); } else if (e.isDirectory && depth < 8) for (const c of await readAll(e.createReader())) await walk(c, depth + 1);
+  // folders are named from the dropped one down (from the drop itself when several things were dropped)
+  const single = entries.length === 1 && entries[0].isDirectory;
+  async function walk(e, depth, dirs) {
+    if (e.isFile) { const f = await fileOf(e); if (f) { DIRS.set(f, dirs); files.push(f); } } else if (e.isDirectory && depth < 8) {
+      const next = single && depth === 0 ? dirs : [...dirs, e.name];
+      for (const c of await readAll(e.createReader())) await walk(c, depth + 1, next);
+    }
   }
-  for (const e of entries) await walk(e, 0);
-  const folder = entries.length === 1 && entries[0].isDirectory ? entries[0].name : '';
+  for (const e of entries) await walk(e, 0, []);
+  const folder = single ? entries[0].name : '';
   return { name: folder, files };
 }

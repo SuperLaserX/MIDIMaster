@@ -10,7 +10,6 @@ export const SETTING_DEFAULTS = {
   accent: '#f2b544',
   fontScale: 1,
   density: 'comfortable', // comfortable | compact
-  showNonMidi: false,
   midi: {
     autoConnect: true,
     defaultInput: '',
