@@ -483,7 +483,7 @@ export default {
       nameField: {
         length: TITLE_LEN, get: nameOf, set: (d, t) => { setName(d, t); return d; }, upper: true,
         chars: [...charRange(0x20, 0x5b)].filter((c) => !'.;['.includes(c)).join(''),
-        help: 'Capitals, digits, space and ASCII punctuation up to Z (not . ; [, which the display cannot show); sent with Write',
+        help: 'Sent with Write. Letters, digits, space and ASCII punctuation up to Z, except . ; [ (no segments on the display)',
       },
       category: () => 'none',
       patchKinds: ['effect'],

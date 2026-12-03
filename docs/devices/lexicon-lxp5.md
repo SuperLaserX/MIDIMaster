@@ -220,3 +220,7 @@ stands in for the hardware check), and the MRC v4.00 firmware beside it for the 
 - Patch outputs driven by the LFO (directly or through another patch), patches that move their own Scale (they change on every
   pass), and TEMPO patches on a delay, are not modelled in the simulator (they keep moving with the
   LFO and the MIDI clock): the editor reads them back.
+
+## Name box
+
+Name: 11 characters, printable ASCII (the unit keeps 11; the MRC writes 8); each changed character sent as its parameter message, as the MRC sends them (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

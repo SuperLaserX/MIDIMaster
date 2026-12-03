@@ -262,3 +262,7 @@ manual) should confirm them.
   to its own bank.
 - The translator's three sound assumptions above (Mix, Waveshape, Detune scale) are not traced in the
   firmware (they are DAC values; the emulator does not model the analogue side).
+
+## Name box
+
+Patch name: 8 characters of the Matrix-6 6-bit set (space to _: capitals, digits, punctuation); the Matrix-1000 keeps no names (it writes "BNKb: nn"), so the box sends nothing and the name stays with the editor and its files. (generic/namefield.js; queue row 28, 2026-12-02.)

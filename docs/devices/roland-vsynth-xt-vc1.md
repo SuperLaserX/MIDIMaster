@@ -63,3 +63,7 @@ data 17-32 and 64 records of 35 bytes. The Head Library imports them (64 patches
 for the same bank. **Save bank .P10** (Patch page) reads the current bank and its reverb data from
 the VC-1 and writes `VC1_In.P10` (the 35-byte records as in every factory file, today's date in the
 stamp); all eight factory files rewrite byte for byte.
+
+## Name box
+
+Names: three boxes, the patch name (18) and the upper and lower tone names (10), in the D-50 character set (space, A-Z, a-z, 1-9, 0, -; CHARSET); the changed span of each sent as one DT1 to the temporary patch (the three Rename actions removed). (generic/namefield.js; queue row 28, 2026-12-02.)

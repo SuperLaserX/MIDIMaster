@@ -107,3 +107,7 @@ SYS INFO AVAIL on and MEM. PROTECT off are set as on its panel. 13 checks, all e
 
 - Not checked on a DX9 (validated in the emulated OS).
 - Whether a computer's MIDI input passes the DX9's unterminated SysEx on.
+
+## Name box
+
+Voice name: kept by the editor only. The DX9 keeps no names: it sends every voice named "DX9." with its number (F36B), so the box sends nothing (10 characters 20h-7Fh, as a DX7 shows them). (generic/namefield.js; queue row 28, 2026-12-02.)

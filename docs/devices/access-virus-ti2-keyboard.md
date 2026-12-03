@@ -11,3 +11,7 @@ has no model check (it never reads the device information block that holds the m
 messages were checked on the same host OS code, on the TI2 Desktop (edit buffers, banks, stores, a remote template
 write, each restored byte for byte). Keyboard and Polar add keys, wheels and pedals; their global settings are in the
 shared description. Not checked on a Virus TI2 Keyboard (only a TI2 Desktop was connected).
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). Remote template name: 16 characters, printable ASCII, written with Write to the Virus (Rename template... removed). (generic/namefield.js; queue row 28, 2026-12-02.)

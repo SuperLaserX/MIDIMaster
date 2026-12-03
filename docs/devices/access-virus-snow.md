@@ -192,3 +192,7 @@ as "Record n", and says that the Snow's own knobs do not send the strings (Virus
 - Patch numbers within a bank are shown 01-64 (not seen on the Snow's screen).
 - What the Snow's MIDI REMOTE mode does with the template records beyond showing three names (the firmware has no knob
   entry that sends them).
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single, or the multi with its 4 part singles as Send to Virus sends it (the editor has no checked message for one name character). Remote template name: 16 characters, printable ASCII, written with Write to the Virus (Rename template... removed). (generic/namefield.js; queue row 28, 2026-12-02.)

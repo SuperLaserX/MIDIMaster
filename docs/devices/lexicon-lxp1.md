@@ -209,3 +209,7 @@ connected; this stands in for the hardware check), and the MRC v4.00 firmware be
   held. The unit has no Omni mode (doc corrected: 2264 is the receiver for while the button is held).
 - The MRC's own ten LXP-1 setups (Big Hall, SmalHall, ...; U102 0526h, 29 bytes: name, algorithm index, eight
   fader steps, the patches) are not offered: they are MRC memories, not the unit's.
+
+## Name box
+
+Name: 16 characters, printable ASCII (the unit keeps 16; the MRC writes and shows 8); each changed character sent as its parameter message 20h-2Fh, as the MRC sends them (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

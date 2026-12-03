@@ -81,10 +81,13 @@ function voiceSuite(t, voice, read, what, { skip = () => false, name, allOn = [O
     ok(`voice: every parameter changed as a live edit (${n} parameter changes, step ${step}), ${what} equal`, diffs(x, read()));
   }
   {
-    const x = read();
+    // the name box (nameField) where it sends: the changed characters as the model takes them; else each character
+    const x0 = read();
+    const x = Uint8Array.from(x0);
     voice.setName(x, 'EMU CHECK!');
-    for (let i = n0; i < n1; i++) exchange(nameMsg(i, x[i]), { quiet: 30_000 });
-    ok(`voice: renamed "${voice.name(read())}" by ${name ? name[3] : 'parameter changes 145-154'}`, diffs(x, read()));
+    if (voice.nameField?.send) exchange(voice.nameField.send(x, ctx, x0), { quiet: 30_000 });
+    else for (let i = n0; i < n1; i++) exchange(nameMsg(i, x[i]), { quiet: 30_000 });
+    ok(`voice: renamed "${voice.name(read())}" by ${voice.nameField?.send ? 'the name box: ' : ''}${name ? name[3] : 'parameter changes 145-154'}`, diffs(x, read()));
   }
   for (const end of ['max', 'min']) {
     const x = voice.init();
@@ -783,9 +786,10 @@ async function dx5(t) {
       ok(`Play after a voice edit (EDIT ${edit ? 'on' : 'off'}): a bare program change is ignored (voice ${bare + 1} stays); the editor's Play selects voice 7, every operator on`, (edit && bare !== 6 ? [] : ['bare program change taken']).concat(diffs(want, readVoice())));
       // a voice renamed by the editor: it leaves the name page (A461), so Play works after a rename too
       const e = readVoice();
+      const e0 = Uint8Array.from(e);
       voice.setName(e, 'NAME PAGE');
-      exchange(voice.sendAll.build(e, ctx).slice(0, 1));
-      for (let i = 145; i < 155; i++) exchange(voice.sendParam(voice.params.find((p) => p.offset === i), e[i], e, ctx), { quiet: 30_000 });
+      exchange(voice.sendAll.build(e0, ctx).slice(0, 1));
+      exchange(voice.nameField.send(e, ctx, e0), { quiet: 30_000 }); // the name box: the characters, then the algorithm once
       const page = u.mem[0x76f5];
       exchange(voice.slots.recall(0, 8, ctx));
       ok(`Play after the editor renamed the voice ("${voiceName(e)}", DX5 page ${page.toString(16)}h): voice 9 selected`, u.mem[0x73a2] === 8 ? [] : [`voice ${u.mem[0x73a2] + 1}, page ${u.mem[0x76f5].toString(16)}`]);
@@ -1177,6 +1181,13 @@ async function dx7iiFamily(t, M) {
     perf.setName(x, `EMULATOR CHECK ${M.short}`);
     exchange(perf.sendAll.build(x, ctx), { quiet: 400_000 });
     ok(`performance: renamed "${perf.name(readPerf())}" and sent whole, the answer equal`, diffs(x, readPerf()));
+    {
+      // the name box: the changed characters as parameter changes 1Fh-32h
+      const before = readPerf();
+      const named = perf.nameField.set(Uint8Array.from(before), `NAME BOX ${M.short}`);
+      exchange(perf.nameField.send(named, ctx, before), { quiet: 100_000 });
+      ok(`performance: the name box "${perf.name(readPerf())}" (parameter changes of the changed characters), the answer equal`, diffs(named, readPerf()));
+    }
     ok(`performance: the answer equals RAM ${h4(M.perf)}`, diffs(readPerf(), M.rd(u, M.perf, 51)));
   }
 

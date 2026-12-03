@@ -120,3 +120,7 @@ names, global with Auto Power Off and the keep rule); Branch Library items; the 
   complete dump and its send-back.
 - The XL+ OS (1.00 / 1.01, not published): with it the emulator (tools/korg/mkxl_machine.mjs) could run the XL+
   receiver as it runs the XL one.
+
+## Name box
+
+Program name: 8 characters, printable ASCII, each changed character sent as its 41 (ID 0, sub ID 0-7), as on the XL. (generic/namefield.js; queue row 28, 2026-12-02.)

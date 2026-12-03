@@ -126,3 +126,7 @@ Open: a hardware check (none of this was tried on a DX21).
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Every change is a parameter change (12h); voices and the 32-voice bank are read by request (formats 3 and 4; the DX21 answers while Sys Info is on). Its performance memories (PMEM) have no MIDI format: they go to tape only.
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); each changed character sent as a group 4 parameter change 100h + 77-86 (checked in the emulator). SINGLE and EDIT are pressed once before the characters, as for every voice change. (generic/namefield.js; queue row 28, 2026-12-02.)

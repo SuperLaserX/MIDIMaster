@@ -80,3 +80,7 @@ drive in USB storage mode loads on the VC-2.
    wave number; checked on 0, 82 and 83), and the VC-2's screen lists the modulator waves by wave number
    from wave 1 ("LargeCho A S", then "LargeCho B S", seen on the unit by the user). The editor shows that
    list with the names of model 00 24 (factory waves 1-54, user waves after Read wave names).
+
+## Name box
+
+Patch name: 12 characters, printable ASCII (Patch Name 1-12 take 32-127, firmware 120h-12Bh); each changed character sent as its Patch Name parameter (DT1). The eight sampling template names of the system object have no box (eight names in one object; hidden, as before). (generic/namefield.js; queue row 28, 2026-12-02.)

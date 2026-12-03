@@ -161,3 +161,7 @@ values 59-69 differ from the SuperNova II's).
 Program category (byte 17), done 2026-11-30: the Head Library category reads this model's list (Organ = organ,
 User 1-5 = no category); translations to and from the SuperNova II keep the meaning (User 1-4 = its User 1-4, User 5
 becomes its User 4, its Brass becomes User 5). The SuperNova II's own conversion (1DE84) copies the byte unchanged.
+
+## Name box
+
+Program and performance names: 16 characters, printable ASCII; sent with the whole object, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)

@@ -410,3 +410,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - Format marker (2): Set by the SuperNova before it sends a program (1D3F2). Marks programs in the OS 4 value scale: the OS 4.1 converts a program without it (Nova 176D2), and 1DE84 here keeps the distortion drive of one with it
 - Expression pedal (Nova): Only the Nova OS 4.1 sets it (its Expression pedal, values 118/119, setter B492 there); no SuperNova II or Nova II OS sets or reads it. Kept so a backup restores exactly.
 - Global 15 24-25: The transmitter writes 40h; the receiver stores it in RAM 346AE-346AF, which nothing reads. It is the Nova's Trim${k - 23} (OS 4.1: 54-74 = -10..+10)
+
+## Name box
+
+Program and performance names: 16 characters, printable ASCII (the name bytes as the editor keeps them); sent with the whole program or performance, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)

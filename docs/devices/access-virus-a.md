@@ -68,3 +68,7 @@ are page B 16 and page A 114-118.
 ## Open
 
 - A hardware check.
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)

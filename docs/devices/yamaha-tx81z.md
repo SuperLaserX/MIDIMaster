@@ -214,3 +214,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - Delay Time: shown as (value + 1) / 100 seconds (A6D4).
 - The firmware's initial setup (96C4, 954A; Mem Protect off), not sent until you press Send
 - PGM n = voice n (the firmware's cold start, 99AB; UTILITY "Init P.Cng Tbl?"), not sent until you press Send
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); each changed character sent as a group 4 parameter change 100h + 77-86 (checked in the emulator). Performance name: 10 characters (A00), group 4 parameter changes 100-109. Power-on message: a box labelled Message, 16 characters (A00), each changed character a 7Bh change of bytes 11-26 (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

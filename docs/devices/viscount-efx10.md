@@ -266,3 +266,7 @@ it too).
 
 - A hardware check (the emulator covers the firmware, not the DSP or a real MIDI interface).
 - What "xx" (the byte after 03) means to a Viscount controller: the EFX-10 does not read it.
+
+## Name box
+
+Preset title: 12 characters, printable ASCII (NAME EDIT 11DD offers 20h-7Fh); MIDI EDIT EXC. carries no title, so it goes with Write and recall. (generic/namefield.js; queue row 28, 2026-12-02.)

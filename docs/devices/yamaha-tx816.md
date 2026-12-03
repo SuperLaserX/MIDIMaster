@@ -106,3 +106,7 @@ named and shown on the Modules page (status byte 12 bit 4, byte 14).
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - The channel the module listens on (its panel MIDI CH). A change is sent on the old channel as group 1 number 1 (EB44).
+
+## Name box
+
+Voice name: 10 characters, printable ASCII: the TF1 has a two-digit LED display and keeps the name as sent (parameter changes 145-154 of the changed characters). The function data name is not editable: the TF1 writes the voice and key limits into it (D826). (generic/namefield.js; queue row 28, 2026-12-02.)

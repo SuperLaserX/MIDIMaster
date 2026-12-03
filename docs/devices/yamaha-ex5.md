@@ -576,3 +576,7 @@ bank MSB / LSB / program, layer switch, volume, pan, note limits).
     001 different only in element 4 byte 124 (00h, the backup 80h, see above); all 128 performances and VL257-VL271
     identical. Logs `log_backup1*.json`, `log_swap.json`, `verify_after_swap.log`, `log_backup2.json`,
     `verify_end.log`.
+
+## Name box
+
+Voice, drum voice and performance names: 12 characters, printable ASCII (the receiver clamps names to 20h-7Eh), each changed character a parameter change to the edit buffer; VL element names 10 characters. (generic/namefield.js; queue row 28, 2026-12-02.)

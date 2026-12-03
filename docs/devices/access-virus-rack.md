@@ -132,3 +132,7 @@ be read with the tools here (refused), so no official file URL was found; the fa
 **Resolved 2026-12-01 (queue row 22):** the user added the Rack Classic OS 2.1 build 071 and 2.00 updates straight
 from Access; the editor is now built from 2.1 x071 and checked against its receiver in the emulator (above). The
 earlier text: a Virus Rack OS image was missing to replace the B 4.9 assumption.
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)

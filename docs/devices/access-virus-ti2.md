@@ -570,3 +570,7 @@ See `intdocs/FUTURE_WORK.md`, "Access Virus TI 2".
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Multi slot: The slot this multi was loaded from (internal parameter 346h), written by the Virus
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). Remote template name: 16 characters, printable ASCII, written with Write to the Virus (Rename template... removed). (generic/namefield.js; queue row 28, 2026-12-02.)

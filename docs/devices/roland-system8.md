@@ -669,3 +669,7 @@ of the unit). The editor keeps them with the patch in the libraries and files an
 3. **Phase 5** (2026-11-27): SD-card formats and "Save to SD card..."; the bank receive of the OS (read, not triggered
    on the unit: no MIDI save); PLUG-OUT install from the Head Library. Open: a RESTORE round trip (only with the user's
    OK).
+
+## Name box
+
+Patch, performance and PLUG-OUT patch names: 16 characters 32-125 (NAME_CHARS, the OS 1.32 list at 0x600976F4; ~ hung the unit); patch and performance send the changed 4-character words as one DT1 from a word's start; a PLUG-OUT slot patch (raw) keeps the name until it is stored. (generic/namefield.js; queue row 28, 2026-12-02.)

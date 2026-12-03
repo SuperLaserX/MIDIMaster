@@ -96,3 +96,7 @@ Validated in an emulator of its OS, not on hardware: the editor's requests, dump
 - A hardware check (C, KC, Indigo 2).
 - The edit-mode test page (table 17), the store page (table 15: name entry, store targets) and the
   link records of table 9 (page FFh: jumps to other pages) are not parameters and are left out.
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)

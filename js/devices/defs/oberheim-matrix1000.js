@@ -388,7 +388,7 @@ export default {
       nameField: {
         length: 8, get: (d) => patchName(d).trimEnd(), set: (d, t) => { setMatrixName(d, t); return d; },
         upper: true, chars: charRange(32, 95),
-        help: 'Capitals, digits and punctuation (the Matrix-6 set); the Matrix-1000 keeps no names: the name stays with the editor',
+        help: 'The Matrix-1000 keeps no names: the name stays with the editor. Letters, digits and punctuation of the Matrix-6 set',
       },
       cols: 3,
       layout: [

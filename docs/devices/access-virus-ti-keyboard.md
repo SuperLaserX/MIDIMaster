@@ -18,3 +18,7 @@ Virus TI Keyboard (only a TI2 Desktop was connected).
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - The model: its OS image (vti.bin, Software Suite 5.1.7) has the TI2 host code except one byte (000A: 07, in the TI2 image 05), the same DSP code and its own ROM banks (the first TI factory sounds, format 8, shown converted as the OS plays them). Not checked on this model: only a TI2 Desktop was connected.
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). Remote template name: 16 characters, printable ASCII, written with Write to the Virus (Rename template... removed). (generic/namefield.js; queue row 28, 2026-12-02.)

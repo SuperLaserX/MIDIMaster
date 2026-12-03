@@ -133,3 +133,7 @@ effects.
 - v1.00: compared, it differs (above); a v1.00 editor would need its own tables.
 - With EQ MODE 5 RESONATOR/3 EQ and the multi-tap delay in the same program, RESONATOR 1 AMP (4A) is also a
   tap storage byte (TAP_MAP): the firmware's own overlap, not handled.
+
+## Name box
+
+Program name: 14 characters 20h-7Fh (EDIT NAME) as the HD44780 LCD (A00) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)

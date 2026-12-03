@@ -209,3 +209,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - Micro tuning >Table select (names: table 859C; groups as the display at 98E2 shows them): Preset 1-11, the two internal user tables, the cartridge's.
 - System byte 19: maximum 3, initial 3 (tables ED39, 0CA4); not used (only the power-on check and the dump read it, seen in the emulator). Sent only with the whole setup.
 - The initial system setup: the DX7II's at lower bank 8CA4, the DX7s's at B186.
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows (the panel itself types only 0-9, A-Z, space, - and ., DX7 v1.8 table D306); each changed character sent as a voice parameter change 145-154. Performance name: 20 characters 20h-7Fh (A00), each changed character sent as a group 6 parameter change 1Fh-32h (U E6AF takes 0-32h; checked in the emulator: the answer equal). (generic/namefield.js; queue row 28, 2026-12-02.)

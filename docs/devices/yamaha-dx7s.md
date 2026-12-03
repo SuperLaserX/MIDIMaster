@@ -136,3 +136,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - Master tune = (E0FE): 64 = centre (sent as F0 43 1n 04 40 vv F7).
 - Set bank >VP >FS >MT (E1A7, E1C9): the cartridge bank
 - Program SW [ ] Trns # (E676, DA1D): the program number
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows (the panel itself types only 0-9, A-Z, space, - and ., DX7 v1.8 table D306); each changed character sent as a voice parameter change 145-154. Performance name: 20 characters 20h-7Fh (A00), each changed character sent as a group 6 parameter change 1Fh-32h (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

@@ -136,6 +136,7 @@ test('name fields: every editor that names its sounds has one, with the device\'
 test('name fields: the device rules (LCD symbols, capitals, words, the messages each device takes)', async () => {
   const obj = async (file, key) => (await import(`../js/devices/defs/${file}.js`)).default.objects.find((o) => o.key === key);
   const ctx = { channel: 0, deviceId: 0x10, data: {} };
+  const pnum = (m) => ((m[3] & 3) << 7) | m[4]; // a DX parameter change F0 43 1n gg pp vv F7
   // DX7: the HD44780's yen sign and arrows at 5Ch / 7Eh / 7Fh; ~ and \ are not typed; one parameter change per changed character
   const dx7 = await obj('yamaha-dx7', 'voice');
   const v0 = dx7.init();
@@ -143,17 +144,18 @@ test('name fields: the device rules (LCD symbols, capitals, words, the messages 
   assert.deepEqual(Array.from(v1.subarray(145, 150)), [0x41, 0x5c, 0x42, 0x7e, 0x7f]);
   assert.equal(dx7.nameField.get(v1), 'A¥B→←');
   assert.equal(cleanName('a\\b~c', dx7.nameField), 'abc');
-  assert.deepEqual(msgsOf(dx7.nameField.send(dx7.nameField.set(Uint8Array.from(v0), 'INIT VOICF'), ctx, v0)).map((m) => m[4]), [154], 'one parameter change: the 10th character');
+  assert.deepEqual(msgsOf(dx7.nameField.send(dx7.nameField.set(Uint8Array.from(v0), 'INIT VOICF'), ctx, v0)).map(pnum), [154], 'one parameter change: the 10th character');
   // DX5: the changed characters, then the algorithm once (to leave the name page); DX21: EDIT first, once
   const dx5 = await obj('yamaha-dx5', 'voice');
   const s5 = msgsOf(dx5.nameField.send(dx5.nameField.set(dx5.init(), 'INIT VOICF'), ctx, dx5.init()));
-  assert.deepEqual(s5.map((m) => m[4]), [154, 134], 'name character 10, then the algorithm');
+  assert.deepEqual(s5.map(pnum), [154, 134], 'name character 10, then the algorithm');
   const dx21 = await obj('yamaha-dx21', 'voice');
   const s21 = msgsOf(dx21.nameField.send(dx21.nameField.set(dx21.init(), 'INIT VOIC'), { ...ctx, data: {} }, dx21.init()));
-  assert.ok(s21.length >= 2 && s21.filter((m) => m[3] === 0x13 && m[4] >= 0x4d).length === 1, 'the panel presses, then the one changed character');
+  assert.ok(s21.length > 1, 'the panel presses (SINGLE, EDIT) first');
+  assert.deepEqual(s21.slice(-1).map(pnum), [0x100 + 77 + 9], 'then the one changed character (group 4, 100h + 77-86)');
   // Intellifex: capitals only, without the characters its font has no segments for
   const ifx = await obj('rocktron-intellifex', 'effect');
-  assert.equal(cleanName('big room.;[2]', ifx.nameField), 'BIG ROOM2]');
+  assert.equal(cleanName('big room.;[2]', ifx.nameField), 'BIG ROOM2', 'capitals; . ; [ have no segments; ] is past [');
   // JV-2080 / JP-8080: the firmware's list (no ~); the JP sends the changed span as one DT1
   const jp = await obj('roland-jp8080', 'patch');
   assert.equal(cleanName('a~b', jp.nameField), 'ab');

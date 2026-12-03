@@ -156,3 +156,7 @@ with FUNCTION 1 held; Owner's Manual p.123).
   says so for a non-microKORG2 port; nothing is disabled).
 - Translator `korg-microkorg-2`: timbre 1 to the shared model, timbre 2 as a layer in Dual, the whole 1412 bytes in
   `extra`.
+
+## Name box
+
+Program name: 19 characters, printable ASCII (Table 1: ASCII, ended by a 0); sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)

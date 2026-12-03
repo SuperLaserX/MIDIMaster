@@ -262,7 +262,8 @@ test('Virus TI2: remote templates (38 tt kk -> 13 tt kk): name record, knobs, ra
   // edits stay in the editor (no per-parameter send); "Write to the Virus" sends the records
   assert.ok(!tpl.sendParam && !tpl.sendAll && !tpl.slots);
   assert.deepEqual(tpl.params.filter((p) => !p.readOnly).map((p) => p.key.replace(/^k\d+_/, 'k_')).filter((k, i, a) => a.indexOf(k) === i), ['t_channel', 'k_range', 'k_vc']);
-  assert.deepEqual(tpl.actions.map((a) => a.label), ['Edit knob...', 'Rename template...', 'Import .vrt...', 'Write to the Virus']);
+  assert.deepEqual(tpl.actions.map((a) => a.label), ['Edit knob...', 'Import .vrt...', 'Write to the Virus']);
+  assert.equal(tpl.nameField.length, 16, 'the template name is the Name box');
   // the full dump reads every record of the 32 templates (16 is the name record and gets no answer)
   const steps = def.fullDump.filter((s) => /^Remote template/.test(s.label || ''));
   assert.equal(steps.length, 32 * 32);

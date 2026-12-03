@@ -276,3 +276,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - SYSTEM7 (E4AE): 64 = centre; sent as F0 43 1n 04 40 vv F7.
 - micro tuning (RAM 3000h + TG x 100h: the bulk sender AB04, receiver A039 and the 18h 7Eh key change A7AB all use the TG being edited)
 - Eight tone generators of two notes each. A TG that starts a group plays its voice on its receive channel; the TGs that join it add notes. Changes are parameter changes (1Ah, number = byte; a link change starts or ends a group).
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows (the panel itself types only 0-9, A-Z, space, - and ., DX7 v1.8 table D306); each changed character sent as a voice parameter change 145-154. Performance name: 20 characters 20h-7Fh (A00), each changed character sent as a performance parameter change 96-115 (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

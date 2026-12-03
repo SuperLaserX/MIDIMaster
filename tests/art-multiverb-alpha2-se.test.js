@@ -185,7 +185,7 @@ test('Alpha 2 SE against its simulator: edit buffer, all presets, store with ROM
   api.data = d;
   api.setData = (x) => { api.data = x; };
   api.form = async () => ({ n: '3' });
-  await eff.actions[2].run(api);
+  await eff.actions.find((a) => a.label === 'Recall factory preset').run(api);
   await c.drain();
   assert.deepEqual(Array.from(sim.edit), Array.from(A.bankEdit(1, 2)));
   assert.deepEqual(Array.from(api.data), Array.from(A.bankEdit(1, 2)));

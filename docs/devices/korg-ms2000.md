@@ -253,3 +253,7 @@ Send selected; then the current program, all data and the mode read back:
   counts, 313 s; all programs, the global and the A01 edit buffer read back equal.
 - **End state:** Program Play; the current program, all data, the global, all programs and the mode answers equal
   to the backup files byte for byte. Nothing holds "2- MS2000".
+
+## Name box
+
+Program name: 12 characters 20h-7Fh (letters, digits and the OS 1.05 symbol list at 02FE4A: space to /, : to @, [ to ` and { to 7Fh) as the HD44780 LCD (A00 ROM, hd44780_a00.bin in the full dump) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows; sent with the whole program (the name has no parameter ID). (generic/namefield.js; queue row 28, 2026-12-02.)
