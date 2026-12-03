@@ -64,7 +64,11 @@ test('Head Library page: lists, opens, edits and deletes patches', async () => {
   change(devSel, 'roland-jp8000');
   await settle();
   const table = root.findAll((e) => e.classList.contains('ml-table'))[0];
-  assert.ok(table.textContent.includes('PD Thousand') && !table.textContent.includes('BA Eighty'), 'filtered to the JP-8000');
+  assert.ok(table.textContent.includes('PD Thousand') && table.textContent.includes('BA Eighty'), 'the JP-8000 and the compatible JP-8080 (the user, 2026-12-03)');
+  change(root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All kinds')).pop(), 'patch');
+  await settle();
+  assert.ok(!root.findAll((e) => e.classList.contains('ml-table'))[0].textContent.includes('Motion A'), 'filtered by kind as well');
+  change(root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All kinds')).pop(), '');
   change(devSel, '');
   await settle();
 
@@ -545,6 +549,142 @@ test('Head Library page: Select all, then Unregister them all at once (the user,
   await settle();
   assert.deepEqual(lib.subs(), []);
   assert.equal(button(subsCard(), 'Unregister 3...'), null);
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
+test('Head Library page: a search by device also lists the device\'s own sub-libraries, empty ones with 0 (the user, 2026-12-02)', async () => {
+  const { lib, e00 } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  const { deviceRef } = await import('../js/core/mainlib/format.js');
+  await lib.createSub('Altitude 3 Trance', { device: deviceRef(e00) }); // its patches were merged elsewhere: empty
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
+  await settle();
+  const subsCard = () => root.findAll((e) => e.classList.contains('card') && e.textContent.startsWith('Sub-libraries'))[0];
+  const saved = subsCard().findAll((e) => e.tagName === 'A' && e.textContent === 'Clear search')[0];
+  if (saved) { saved.click(); await settle(); }
+  const listed = () => subsCard().findAll((e) => e.tagName === 'TBODY')[0].findAll((e) => e.tagName === 'TR').map((tr) => tr.findAll((e) => e.tagName === 'A')[0].textContent);
+  change(subsCard().findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All devices'))[0], e00.id);
+  await settle();
+  assert.deepEqual(listed().sort(), ['Altitude 3 Trance', 'Test sounds'], 'the JP-8000 patches of Test sounds, and the JP-8000 sub-library with none');
+  assert.ok(subsCard().textContent.includes('1 more made for this device hold none'), subsCard().textContent.slice(0, 300));
+  // with another criterion the empty one goes: nothing in it can match
+  const q = subsCard().findAll((e) => e.tagName === 'INPUT' && e.getAttribute('type') === 'search')[0];
+  q.value = 'thousand';
+  q.dispatchEvent(new Event('input'));
+  await settle();
+  assert.deepEqual(listed(), ['Test sounds']);
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
+test('Head Library page: each import goes into a new sub-library unless one is picked (the user, 2026-12-03)', async () => {
+  const { lib, jp00 } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  const o00 = jp00.objects.find((o) => o.key === 'patch');
+  const syx = (name, slot) => {
+    const d = o00.init(); d.set([...name.padEnd(16)].map((c) => c.charCodeAt(0)));
+    const msgs = o00.slots.store(0, slot, { deviceId: 0x10 }, d).map((m) => Uint8Array.from(m));
+    const bytes = Uint8Array.from(msgs.flatMap((m) => [...m]));
+    return { name: `${name}.syx`, size: bytes.length, bytes }; // importFiles reads {name, bytes} as a file
+  };
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
+  await settle();
+  const drop = root.findAll((e) => e.classList.contains('dropzone'))[0];
+  const dropFile = async (file) => { drop.dispatchEvent(Object.assign(new Event('drop'), { preventDefault() {}, dataTransfer: { files: [file], items: [] } })); await settle(6); };
+  const target = () => { const sel = root.findAll((e) => e.classList.contains('ml-into'))[0]; return sel.findAll((e) => e.tagName === 'OPTION').find((o) => o.selected)?.textContent; };
+  assert.equal(target(), 'into a new sub-library');
+  await dropFile(syx('First', 0));
+  assert.ok(lib.subs().some((x) => x.name === 'First'), lib.subs().map((x) => x.name).join());
+  assert.equal(target(), 'into a new sub-library', 'not into the sub-library just made');
+  await dropFile(syx('Second', 1));
+  const first = lib.subs().find((x) => x.name === 'First');
+  const second = lib.subs().find((x) => x.name === 'Second');
+  assert.ok(second, 'the second import made its own sub-library');
+  assert.equal((await lib.getSub(first.id)).patches.length, 1, 'the first one keeps only its own patch');
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
+// Folder imports (the user, 2026-12-03): one sub-library or one per folder, and the same patch in several files
+// (a bank as .mid and .syx) or already in the sub-library is left out.
+async function folderImportPage() {
+  const { lib, jp00 } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  const o00 = jp00.objects.find((o) => o.key === 'patch');
+  const syx = (file, name, slot) => {
+    const d = o00.init(); d.set([...name.padEnd(16)].map((c) => c.charCodeAt(0)));
+    const bytes = Uint8Array.from(o00.slots.store(0, slot, { deviceId: 0x10 }, d).flatMap((m) => [...m]));
+    return { name: file, bytes };
+  };
+  const fileE = (file) => ({ isFile: true, isDirectory: false, name: file.name, file: (ok) => ok(file) });
+  const dirE = (name, children) => ({ isFile: false, isDirectory: true, name, createReader: () => { let done = false; return { readEntries: (ok) => { const out = done ? [] : children; done = true; ok(out); } }; } });
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
+  await settle();
+  const importCard = () => root.findAll((e) => e.classList.contains('card') && e.textContent.startsWith('Import'))[0];
+  const report = () => importCard().findAll((e) => e.tagName === 'B')[0]?.textContent || '';
+  const drop = async (...entries) => {
+    const before = report();
+    const zone = root.findAll((e) => e.classList.contains('dropzone'))[0];
+    zone.dispatchEvent(Object.assign(new Event('drop'), { preventDefault() {}, dataTransfer: { files: [], items: entries.map((e) => ({ webkitGetAsEntry: () => e })) } }));
+    for (let i = 0; i < 400 && (report() === before || importCard().textContent.includes('Importing')); i++) await settle(1);
+    await settle();
+  };
+  const sub = (name) => lib.subs().find((x) => x.name === name);
+  const count = async (name) => (await lib.getSub(sub(name).id)).patches.length;
+  const pick = (cls, value) => change(root.findAll((e) => e.classList.contains(cls))[0], value);
+  return { lib, root, view, errors, syx, fileE, dirE, drop, report, sub, count, pick };
+}
+
+test('Head Library page: a folder import makes one sub-library, or one per top folder or per folder', async () => {
+  const { lib, view, errors, syx, fileE, dirE, drop, report, sub, count, pick } = await folderImportPage();
+  // as one sub-library (the default): everything in the folder
+  await drop(dirE('Whole', [dirE('A', [fileE(syx('a.syx', 'Whole A', 0))]), dirE('B', [fileE(syx('b.syx', 'Whole B', 1))])]));
+  assert.equal(await count('Whole'), 2, report());
+  assert.ok(!sub('A') && !sub('B'));
+  // one per top folder: each folder inside the dropped one, with its sub-folders; the files beside them under the dropped folder's name
+  pick('ml-split', 'top');
+  await drop(dirE('Banks', [
+    dirE('Alpha', [fileE(syx('alpha.syx', 'Lead One', 0)), dirE('MIDI', [fileE(syx('alpha-midi.syx', 'Lead Two', 1))])]),
+    dirE('Beta', [fileE(syx('beta.syx', 'Pad Three', 2))]),
+    fileE(syx('loose.syx', 'Bass Four', 3))]));
+  assert.equal(await count('Alpha'), 2, report());
+  assert.equal(await count('Beta'), 1);
+  assert.equal(await count('Banks'), 1, 'the loose file');
+  assert.ok(report().includes('into 3 sub-libraries'), report());
+  // one per folder: named by its path
+  pick('ml-split', 'folder');
+  await drop(dirE('More', [dirE('X', [fileE(syx('x.syx', 'Ex', 4)), dirE('Y', [fileE(syx('y.syx', 'Why', 5))])])]));
+  assert.equal(await count('X'), 1, report());
+  assert.equal(await count('X / Y'), 1);
+  // into a chosen sub-library everything goes there, whatever the split
+  pick('ml-into', sub('Beta').id);
+  await drop(dirE('Late', [dirE('P', [fileE(syx('p.syx', 'Late P', 6))]), dirE('Q', [fileE(syx('q.syx', 'Late Q', 7))])]));
+  assert.equal(await count('Beta'), 3, report());
+  assert.ok(!sub('P') && !sub('Q') && !sub('Late'));
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
+test('Head Library page: an import leaves out patches the sub-library holds or another file of the import held', async () => {
+  const { view, errors, syx, fileE, dirE, drop, report, sub, count, pick } = await folderImportPage();
+  // the same bank twice (as .syx and as another .syx, standing in for the .mid): each patch once
+  await drop(dirE('Bank', [fileE(syx('bank.syx', 'Same Lead', 0)), fileE(syx('bank-copy.syx', 'Same Lead', 0)), fileE(syx('other.syx', 'Other Pad', 1))]));
+  assert.equal(await count('Bank'), 2, report());
+  assert.ok(report().includes('1 already in the sub-library: skipped'), report());
+  // importing into the sub-library: what it holds already is skipped, the rest comes in
+  pick('ml-into', sub('Bank').id);
+  await drop(fileE(syx('again.syx', 'Same Lead', 0)));
+  assert.equal(await count('Bank'), 2);
+  assert.ok(report().startsWith('Nothing new to import (1 already in the sub-library'), report());
+  await drop(fileE(syx('new.syx', 'New Bass', 2)), fileE(syx('again2.syx', 'Other Pad', 1)));
+  assert.equal(await count('Bank'), 3, report());
   assert.deepEqual(errors, []);
   view.destroy();
 });

@@ -7,7 +7,8 @@
 //               else the shared synth model's semantic fields.
 //
 // findDuplicates() returns groups; applyDedup() deletes every member but the one kept, and points
-// performance links (patch.links) at the kept patch.
+// performance links (patch.links) at the kept patch. skipKnown() leaves out of an import what the
+// sub-library already holds (importKey, addKnown).
 
 import { DEF_IDS, loadDef } from '../../devices/registry.js';
 import { toBase64 } from './format.js';
@@ -149,6 +150,63 @@ export async function findDuplicates(lib, { sub = null, mode = 'name', sameDevic
     const differs = mode === 'name' && new Set(members.map((r) => prints.get(`${r.sub}:${r.id}`))).size > 1;
     return { key, label: members[0].name, members, keep: `${members[0].sub}:${members[0].id}`, differs };
   });
+}
+
+/**
+ * The key that makes a patch being imported the same as one the sub-library holds: the same kind, name and
+ * sound, on the same model or another of its family (the user, 2026-12-03: banks that hold the same patches
+ * as .mid and .syx, or as JP-8000 .pat and JP-8080 .mid). Samples are never left out: null.
+ */
+export async function importKey(patch) {
+  if (!patch?.kind || patch.kind === 'sample') return null;
+  const fm = familyMatch(patch.common);
+  const sound = fm ? `${patch.common.extra.family}|${hash(fm)}` : await fingerprint(patch);
+  return `${patch.kind}|${normName(patch.name)}|${sound}`;
+}
+
+/**
+ * Add `patch` to `known` (Map importKey -> [{id, name, device, print, file}]), the patches skipKnown compares
+ * with; `file` undefined for one the sub-library holds already.
+ */
+export async function addKnown(known, patch, file = undefined) {
+  const k = await importKey(patch);
+  if (!k) return null;
+  const e = { id: patch.id, name: patch.name, device: patch.device?.id, print: await fingerprint(patch), file };
+  if (!known.has(k)) known.set(k, []);
+  known.get(k).push(e);
+  return e;
+}
+
+/**
+ * Leave out of `patches` (one import into one sub-library) those already there: in `known` (addKnown: the
+ * sub-library's patches) or met in another file of the same import. The family match counts across models only
+ * (two JP-8080 patches that differ in a JP-8080-only setting stay two). Copies inside one file stay (a bank with
+ * two identical init patches keeps both). Links of the kept patches to a left-out one go to the one there
+ * instead. Returns {keep, dupes: [{patch, same: {id, name}}]}; `known` gets the kept ones.
+ */
+export async function skipKnown(patches, known = new Map()) {
+  const keep = [];
+  const dupes = [];
+  const remap = new Map();
+  for (const p of patches) {
+    const k = await importKey(p);
+    const list = (k && known.get(k)) || [];
+    const print = list.length ? await fingerprint(p) : null;
+    const file = p.source?.file ?? null;
+    const same = list.find((e) => (e.device !== p.device?.id || e.print === print) && (e.file === undefined || e.file !== file));
+    if (same) {
+      dupes.push({ patch: p, same: { id: same.id, name: same.name } });
+      remap.set(p.id, same);
+      continue;
+    }
+    if (k) await addKnown(known, p, file);
+    keep.push(p);
+  }
+  for (const p of keep) for (const l of p.links || []) {
+    const to = remap.get(l.id);
+    if (to) { l.id = to.id; l.name = to.name; }
+  }
+  return { keep, dupes };
 }
 
 /**

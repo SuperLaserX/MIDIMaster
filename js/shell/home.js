@@ -74,10 +74,9 @@ export function homeView(root, shell) {
   const st = { q: saved.q || '', maker: saved.maker || '', type: saved.type || '', status: saved.status || 'midi' };
   const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify(st)); } catch { /* ignore */ } };
 
-  // devices without MIDI are left out everywhere unless Settings lists them ("List devices without MIDI")
-  const nonMidi = !!shell.settings.get('showNonMidi');
-  const universe = nonMidi ? DEVICES : DEVICES.filter((d) => d.openable);
-  if (!nonMidi && st.status === 'all') st.status = 'midi';
+  // devices without MIDI are not listed: there is nothing to edit over MIDI (the user, 2026-12-02, removed the setting)
+  const universe = DEVICES.filter((d) => d.openable);
+  if (st.status === 'all') st.status = 'midi';
   const makers = [...new Set(universe.map((d) => d.maker))].sort((a, b) => a.localeCompare(b));
   const types = [...new Set(universe.map((d) => d.type))].sort();
   const q = h('input', { type: 'search', placeholder: 'Search devices (name, maker, CPU...)', 'aria-label': 'Search devices', value: st.q, oninput: () => { st.q = q.value; save(); render(); } });
@@ -86,7 +85,7 @@ export function homeView(root, shell) {
   const typeSel = h('select', { onchange: () => { st.type = typeSel.value; save(); render(); } },
     h('option', { value: '' }, 'All types'), ...types.map((t) => h('option', { value: t, selected: t === st.type }, TYPE_NAMES[t] || t)));
   const statusSel = h('select', { onchange: () => { st.status = statusSel.value; save(); render(); } },
-    [['midi', 'All devices'], ['editors', 'Devices with an editor'], ...(nonMidi ? [['all', 'Also devices without MIDI']] : [])].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
+    [['midi', 'All devices'], ['editors', 'Devices with an editor']].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
   const count = h('span.small.muted');
   const grid = h('div.dev-sections');
 
@@ -138,10 +137,8 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
 
   function render() {
     const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const showAll = nonMidi && st.status === 'all';
     const list = universe.filter((d) => {
       if (st.status === 'editors' && !available(d)) return false;
-      if (!showAll && !d.openable) return false;
       if (st.maker && d.maker !== st.maker) return false;
       if (st.type && d.type !== st.type) return false;
       const hay = `${d.maker} ${d.model} ${d.id} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''}`.toLowerCase();
@@ -228,7 +225,7 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
       h('div',
         h('h1', 'Devices'),
         h('div.sub', { title: countsTitle(stats) }, countsText(stats))),
-      h('div.hero-stats', stat(stats.editors, 'With an editor'), stat(stats.planned, 'Planned', countsTitle(stats)), nonMidi ? stat(stats.total - stats.midi, 'Without MIDI') : null)),
+      h('div.hero-stats', stat(stats.editors, 'With an editor'), stat(stats.planned, 'Planned', countsTitle(stats)))),
     h('div.home-top', recentBox, connBox),
     h('div.row.dev-filters', h('div.search', icon('magnifying-glass'), q), makerSel, typeSel, statusSel, count),
     grid));

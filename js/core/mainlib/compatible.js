@@ -1,0 +1,23 @@
+// Devices whose patches are compatible: a Head Library search by one device also finds the patches
+// and sub-libraries of the others in its group (the user, 2026-12-03: "a JP-8080 device search also
+// counts patches tagged JP-8000, and vice versa, since they are compatible").
+//
+// Static, because definitions load lazily and the search runs on every keystroke. Every
+// definition's deviceIds (the devices whose patches it loads natively) must fall inside its group:
+// tests/compatible.test.js checks that, so a new deviceIds entry needs its group here.
+
+export const COMPATIBLE = [
+  ['roland-jp8000', 'roland-jp8080'],
+  ['korg-m1', 'korg-m1r'],
+  ['yamaha-dx7', 'yamaha-tx7', 'yamaha-dx5', 'yamaha-dx9', 'yamaha-tx816'],
+  ['yamaha-dx7ii', 'yamaha-dx7s', 'yamaha-tx802'],
+  ['yamaha-dx100', 'yamaha-dx11', 'yamaha-dx21', 'yamaha-tx81z'],
+];
+
+const GROUP = new Map(COMPATIBLE.flatMap((g) => g.map((id) => [id, g])));
+
+/** The devices compatible with `id`, itself first. */
+export const compatibleIds = (id) => (id ? [id, ...(GROUP.get(id) || []).filter((x) => x !== id)] : []);
+
+/** True when a search for device `wanted` should count something tagged `id`. */
+export const sameDevice = (wanted, id) => !!wanted && (id === wanted || (GROUP.get(wanted) || []).includes(id));
