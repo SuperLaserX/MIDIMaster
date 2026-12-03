@@ -469,6 +469,30 @@ test('Head Library page: a status line while it loads and while a job runs, no e
   view.destroy();
 });
 
+test('Head Library page: Select all, then Unregister them all at once (the user, 2026-12-02)', async () => {
+  const { lib } = await setup();
+  const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
+  for (const n of ['Internal 1 voice 1', 'Internal 1 voice 2']) await lib.createSub(n);
+  const errors = [];
+  const root = document.createElement('div');
+  const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
+  await settle();
+  const subsCard = () => root.findAll((e) => e.classList.contains('card') && e.textContent.startsWith('Sub-libraries'))[0];
+  const saved = subsCard().findAll((e) => e.tagName === 'A' && e.textContent === 'Clear search')[0];
+  if (saved) { saved.click(); await settle(); }
+  assert.ok(button(subsCard(), 'Find detached files...'), 'the clean-up is offered');
+  button(subsCard(), 'Select all (3)').click();
+  await settle();
+  button(subsCard(), 'Unregister 3...').click();
+  await settle();
+  await answer('Delete'); // no library folder yet: unregistering deletes them, and the dialog says so
+  await settle();
+  assert.deepEqual(lib.subs(), []);
+  assert.equal(button(subsCard(), 'Unregister 3...'), null);
+  assert.deepEqual(errors, []);
+  view.destroy();
+});
+
 test('Head Library page: Equivalents, the user\'s groups of names saved with the library', async () => {
   const { lib } = await setup();
   const { mainLibraryView } = await import('../js/shell/mainlibrary.js');
