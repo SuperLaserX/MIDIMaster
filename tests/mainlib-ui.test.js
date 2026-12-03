@@ -232,6 +232,36 @@ test('Branch Library panel: a new sub-library made from a device is that device\
   panel.destroy();
 });
 
+test('Branch Library panel: the device\'s sub-libraries, ticked and unregistered in bulk (the user, 2026-12-02)', async () => {
+  const { lib, jp00, e00 } = await setup();
+  const { mainLibraryPanel } = await import('../js/devices/generic/views/mainlib-panel.js');
+  const { deviceRef } = await import('../js/core/mainlib/format.js');
+  for (const n of ['Internal 1 voice 1', 'Internal 1 voice 2', 'Internal 2 voice 1']) await lib.createSub(n, { device: deviceRef(e00) });
+  const g = {
+    def: jp00, entry: e00, host: { shell: { mainLibrary: async () => lib } },
+    loadedKeys: new Set(), objectData: {}, slotNames: {}, ctx: { deviceId: 0x10 }, connected: false,
+    setObjectData() {}, nav() {}, error: (e) => { throw e; }, setSlotName() {}, setBusy() {},
+  };
+  const panel = mainLibraryPanel(g, { sendMessages: async () => {} });
+  await settle(3);
+  const subs = () => panel.el.findAll((e) => e.classList.contains('ml-subs'))[0];
+  assert.ok(subs(), 'the sub-libraries are listed in the panel');
+  const names = () => subs().findAll((e) => e.tagName === 'TBODY')[0].findAll((e) => e.tagName === 'TR').map((tr) => tr.findAll((e) => e.tagName === 'TD')[1].textContent);
+  assert.deepEqual(names(), ['Internal 1 voice 1', 'Internal 1 voice 2', 'Internal 2 voice 1'], 'this device\'s own (Test sounds is mixed)');
+  // the name filter, then Select all of what it shows
+  const filter = subs().findAll((e) => e.tagName === 'INPUT' && e.getAttribute('type') === 'search')[0];
+  filter.value = 'internal 1';
+  filter.dispatchEvent(new Event('input'));
+  assert.deepEqual(names(), ['Internal 1 voice 1', 'Internal 1 voice 2']);
+  button(subs(), 'Select all shown (2)').click();
+  button(subs(), 'Unregister 2...').click();
+  await settle();
+  await answer('Delete'); // no library folder yet: they are deleted, and the dialog says so
+  await settle(3);
+  assert.deepEqual(lib.subs().map((s) => s.name).sort(), ['Internal 2 voice 1', 'Test sounds']);
+  panel.destroy();
+});
+
 test('Branch Library: an entry stored as a whole MIDI file shows its patches, not "Other messages"', async () => {
   const { librarianView } = await import('../js/devices/generic/views/librarian.js');
   const jp00 = (await import('../js/devices/defs/roland-jp8000.js')).default;

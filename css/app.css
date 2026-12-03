@@ -693,6 +693,13 @@ label.check input { margin-top: 2px; }
 .row > .ml-filters { margin-bottom: 0; }
 .ml-bulk { gap: 8px; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--wa-color-brand-border-normal); border-radius: var(--radius-m); background: var(--accent-soft); }
 .ml-table { max-height: 62vh; }
+/* the Branch Library panel: its sub-libraries, folded, to unregister in bulk */
+.ml-subs { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; }
+.ml-subs > summary { cursor: pointer; font-weight: 600; }
+.ml-subs-tools { gap: 12px; margin: 8px 0; flex-wrap: wrap; }
+.ml-subs-tools input[type="search"] { min-width: 220px; }
+.ml-subs-table { max-height: 40vh; }
+.ml-subs-table tr { cursor: pointer; }
 /* the map dialog of a translation (devices/generic/views/mapping.js) */
 .map-table { max-height: 58vh; }
 .map-table input.map-to { width: 100%; min-width: 14em; }

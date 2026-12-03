@@ -3,7 +3,7 @@
 // family with a translator), store it into a memory slot, send stored SysEx, and add the editor's
 // data or a recorded dump to the Head Library.
 
-import { h, clear, toast, dialog } from '../../../core/ui/dom.js';
+import { h, clear, toast, dialog, confirmDialog, keepScroll } from '../../../core/ui/dom.js';
 import { splitSysex } from '../../../core/midi/describe.js';
 import { importSysex } from '../../../core/mainlib/importers.js';
 import { CATEGORY_LABEL } from '../../../core/mainlib/categories.js';
@@ -38,7 +38,63 @@ const PERFORMANCE_KINDS = ['performance', 'combination', 'multi'];
  */
 export function mainLibraryPanel(g, { sendMessages }) {
   const el = h('div.card.col.ml-panel');
-  const st = { lib: null, rows: [], f: { q: '', sub: '', device: '', type: '', category: '', kind: '' }, onlyLoadable: true, limit: PAGE, open: null, destroyed: false, checked: new Set() };
+  const st = { lib: null, rows: [], f: { q: '', sub: '', device: '', type: '', category: '', kind: '' }, onlyLoadable: true, limit: PAGE, open: null, destroyed: false, checked: new Set(),
+    subTicked: new Set(), subQ: '', subMine: null }; // the sub-library list: ticked ids, name filter, this device's only
+
+  // ------------------------------------------------------------ the sub-libraries, to unregister in bulk
+  // The user, 2026-12-02: "I'm trying to bulk delete sub-libraries from my branch library ... select several and
+  // unregister them all in bulk". A folded list under the panel head: this device's sub-libraries (or all), a name
+  // filter, Select all, Unregister N. Made once, so the filter keeps its focus; only the list is drawn again.
+  const subsList = h('div');
+  const subFilter = h('input', { type: 'search', placeholder: 'Filter by name', 'aria-label': 'Filter the sub-libraries by name', oninput: () => { st.subQ = subFilter.value; renderSubs(); } });
+  const mineBox = h('input', { type: 'checkbox', onchange: () => { st.subMine = mineBox.checked; renderSubs(); } });
+  const subsCount = h('span.small.muted');
+  const subsEl = h('details.ml-subs', h('summary', 'Sub-libraries ', subsCount),
+    h('div.row.ml-subs-tools', subFilter, h('label.row.small', mineBox, `Only the ${g.entry.model}'s`)), subsList);
+  const mine = (s) => s.device?.id === g.entry.id;
+  function renderSubs() {
+    const lib = st.lib;
+    if (!lib) return;
+    const subs = lib.subs();
+    if (st.subMine === null) st.subMine = subs.some(mine); // this device's own first, when it has any
+    mineBox.checked = st.subMine;
+    for (const id of [...st.subTicked]) if (!subs.some((s) => s.id === id)) st.subTicked.delete(id);
+    const counts = new Map();
+    for (const r of st.rows) counts.set(r.sub, (counts.get(r.sub) || 0) + 1);
+    const q = st.subQ.trim().toLowerCase();
+    const listed = subs.filter((s) => (!st.subMine || mine(s)) && (!q || s.name.toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    const ticked = subs.filter((s) => st.subTicked.has(s.id));
+    const allShown = !!listed.length && listed.every((s) => st.subTicked.has(s.id));
+    const tick = (on, list) => { for (const s of list) { if (on) st.subTicked.add(s.id); else st.subTicked.delete(s.id); } keepScroll(subsEl, renderSubs); };
+    subsCount.textContent = `${subs.length}${ticked.length ? `, ${ticked.length} ticked` : ''}`;
+    clear(subsList).append(
+      h('div.row.ml-bulk',
+        h('button.btn.small', { disabled: !listed.length, onclick: () => tick(!allShown, listed) }, allShown ? 'Select none' : `Select all ${q || st.subMine ? 'shown ' : ''}(${listed.length})`),
+        ticked.length ? h('button.btn.small', { onclick: () => tick(false, ticked) }, `Clear selection (${ticked.length})`) : null,
+        h('button.btn.small.danger', { disabled: !ticked.length, title: 'Remove the ticked sub-libraries from the Head Library (their files stay in the library folder: Find detached files on the Head Library page deletes them)', onclick: guard(() => unregisterSubs(ticked), 'Unregister') }, ticked.length ? `Unregister ${ticked.length}...` : 'Unregister...')),
+      listed.length ? h('div.table-wrap.ml-subs-table', h('table.list',
+        h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Select all shown', checked: allShown, onchange: (e) => tick(e.target.checked, listed) })), h('th', 'Sub-library'), h('th', 'Device'), h('th', 'Patches'))),
+        h('tbody', listed.map((s) => {
+          const box = h('input', { type: 'checkbox', checked: st.subTicked.has(s.id), onclick: (ev) => ev.stopPropagation(), onchange: () => tick(box.checked, [s]) });
+          return h('tr', { onclick: () => tick(!st.subTicked.has(s.id), [s]) },
+            h('td', box), h('td', s.name), h('td.small', s.device?.model || h('span.muted', 'mixed')), h('td.mono', String(counts.get(s.id) ?? 0)));
+        })))) : h('div.small.muted', subs.length ? 'No sub-library matches.' : 'No sub-libraries yet.'));
+  }
+  async function unregisterSubs(subs) {
+    const lib = st.lib;
+    const local = lib.state === 'none';
+    const names = subs.slice(0, 5).map((s) => `"${s.name}"`).join(', ') + (subs.length > 5 ? ` and ${subs.length - 5} more` : '');
+    const msg = local
+      ? `${names} ${subs.length === 1 ? 'is' : 'are'} kept only in this browser (no library folder is chosen yet): unregistering deletes ${subs.length === 1 ? 'it' : 'them'}. Continue?`
+      : `Remove ${subs.length} sub-librar${subs.length === 1 ? 'y' : 'ies'} from the Head Library (${names})? Their files stay in the library folder; Find detached files on the Head Library page deletes them.`;
+    if (!(await confirmDialog(`Unregister ${subs.length} sub-librar${subs.length === 1 ? 'y' : 'ies'}`, msg, local ? 'Delete' : 'Unregister', true))) return;
+    g.setBusy(1, `Unregistering ${subs.length} sub-libraries`);
+    try { await lib.unregisterMany(subs.map((s) => s.id)); } finally { g.setBusy(0); }
+    for (const s of subs) st.subTicked.delete(s.id);
+    if (subs.some((s) => s.id === st.f.sub)) st.f.sub = '';
+    toast(`${subs.length} sub-librar${subs.length === 1 ? 'y' : 'ies'} unregistered.`, 'good');
+  }
   const keyOf = (r) => `${r.sub}/${r.id}`;
   const def = g.def;
   let off = null;
@@ -86,6 +142,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
         h('button.btn.small', { title: `Save what the editor pages hold (read from the ${g.entry.model} or loaded) as Head Library patches`, onclick: guard(addEditorData, 'Add to Head Library') }, 'Add editor data...'),
         h('a.btn.small', { href: '#/library', title: 'Import files, manage sub-libraries and the library folder' }, 'Open Head Library')),
       folderStatus(lib, 0),
+      subs.length ? (renderSubs(), subsEl) : null,
       subs.length ? null : h('div.small.muted', 'No sub-libraries yet. Import files on the Head Library page, or add this device\'s data with "Add editor data" or a dump\'s "Add to Head Library".'),
       subs.length ? h('div.row', only) : null,
       subs.length ? filterBar(base, st.f, () => { st.limit = PAGE; render(); }, { subs }) : null,
