@@ -451,6 +451,91 @@ export class MainLibrary {
     this.emit();
   }
 
+  /** Remove several sub-libraries at once (one write of the list, one change event). Their files stay where they are. */
+  async unregisterMany(ids) {
+    const gone = new Set(ids);
+    this.manifest.sublibraries = this.manifest.sublibraries.filter((s) => !gone.has(s.id));
+    for (const id of gone) {
+      for (const k of await this.kv.keys(`f:${id}/`)) await this.kv.delete(k);
+      await this.kv.delete(`h:${id}`);
+      this.externals.delete(id);
+    }
+    await this.saveManifest();
+    this.emit();
+  }
+
+  /**
+   * Files no sub-library uses (the user, 2026-12-02: "scan all entries in all sub-libraries and find any detached
+   * files ... and delete them"): in the library folder, the folders of sub-libraries no longer registered (Unregister
+   * keeps the files); in every registered sub-library, patch files its index does not list and samples none of its
+   * patches uses; in the browser's copy, files of sub-libraries no longer registered. Only what the library writes is
+   * looked at (a folder holding a sublibrary.json, patches/*.json, samples/*.wav and *.json): anything else in the
+   * folder stays. Returns [{kind: 'folder' | 'patch' | 'sample' | 'cache', path, sub?, name}]; nothing is deleted.
+   */
+  async findDetached({ onProgress = () => {} } = {}) {
+    const out = [];
+    const subs = this.subs();
+    if (this.state === 'connected' && this.root?.list) {
+      const registered = new Set(subs.filter((s) => !s.external).map((s) => s.path));
+      for (const name of await this.root.list('')) {
+        if (registered.has(name) || /\.json$/i.test(name)) continue;
+        const text = await this.root.readText(`${name}/sublibrary.json`);
+        if (!text) continue; // not a sub-library folder: not the library's to delete
+        let sub = null;
+        try { sub = JSON.parse(text); } catch { /* damaged, still a sub-library folder */ }
+        out.push({ kind: 'folder', path: name, name: sub?.name || name, patches: Array.isArray(sub?.patches) ? sub.patches.length : null });
+      }
+    }
+    for (const [i, s] of subs.entries()) {
+      onProgress(i, subs.length, s.name);
+      let sub;
+      try { sub = await this.getSub(s.id); } catch { continue; } // not reachable now: looked at another time
+      const f = this.folderOf(s.id);
+      const indexed = new Set(sub.patches.map((r) => r.id));
+      const usedSamples = new Set();
+      for (const r of sub.patches) if (r.samples) for (const x of (await this.getPatch(s.id, r.id))?.samples || []) usedSamples.add(x.id);
+      const files = new Set();
+      if (f.folder?.list) for (const dir of ['patches', 'samples']) for (const n of await f.folder.list(dir)) files.add(`${dir}/${n}`);
+      for (const k of await this.kv.keys(`f:${s.id}/`)) files.add(k.slice(`f:${s.id}/`.length));
+      for (const path of files) {
+        let m = /^patches\/(.+)\.json$/.exec(path);
+        if (m && !indexed.has(m[1])) { out.push({ kind: 'patch', path, sub: s.id, name: s.name }); continue; }
+        m = /^samples\/(.+)\.(wav|json)$/.exec(path);
+        if (m && !usedSamples.has(m[1])) out.push({ kind: 'sample', path, sub: s.id, name: s.name });
+      }
+    }
+    const ids = new Set(subs.map((s) => s.id));
+    for (const k of await this.kv.keys('f:')) {
+      const id = k.slice(2, k.indexOf('/'));
+      if (!ids.has(id)) out.push({ kind: 'cache', path: k, name: id });
+    }
+    return out;
+  }
+
+  /** Delete what findDetached found (anything a sub-library has taken back since is left). Returns the number deleted. */
+  async deleteDetached(items, { onProgress = () => {} } = {}) {
+    let n = 0;
+    for (const [i, it] of items.entries()) {
+      onProgress(i, items.length);
+      if (it.kind === 'folder') {
+        if (this.state !== 'connected' || this.subs().some((s) => !s.external && s.path === it.path)) continue;
+        await this.root.removeDir(it.path);
+      } else if (it.kind === 'cache') {
+        if (this.has(it.path.slice(2, it.path.indexOf('/')))) continue;
+        await this.kv.delete(it.path);
+      } else {
+        if (!this.has(it.sub)) continue;
+        const id = it.path.replace(/^(patches|samples)\//, '').replace(/\.(json|wav)$/, '');
+        const sub = await this.getSub(it.sub);
+        if (it.kind === 'patch' && sub.patches.some((r) => r.id === id)) continue;
+        await this.folderOf(it.sub).remove(it.path);
+      }
+      n++;
+    }
+    this.emit();
+    return n;
+  }
+
   async renameSub(id, name) { return this.editSub(id, { name }); }
 
   /** Change a sub-library's name and/or device ({id, maker, model} or null). */

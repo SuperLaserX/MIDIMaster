@@ -246,6 +246,8 @@ export function mainLibraryView(root, shell) {
           allShown ? 'Select none' : searching() ? `Select all ${subs.length} found` : `Select all (${subs.length})`) : null,
         ticked.length ? h('button.btn', { title: `Untick all ${ticked.length}, also those the search hides`, onclick: () => { st.subChecked.clear(); keepScroll(subsBox, renderSubs); } }, `Clear selection (${ticked.length})`) : null,
         ticked.length >= 2 ? h('button.btn.primary', { disabled: st.busy, title: 'Put the ticked sub-libraries together into one', onclick: guard(() => mergeSubs(ticked), 'Merge') }, `Merge ${ticked.length} sub-libraries...`) : null,
+        ticked.length ? h('button.btn.danger', { disabled: st.busy, title: 'Remove the ticked sub-libraries from the Head Library (their files stay; Find detached files deletes them)', onclick: guard(() => unregisterMany(ticked), 'Unregister') }, `Unregister ${ticked.length}...`) : null,
+        all.length ? h('button.btn', { disabled: st.busy, title: 'Look for files no sub-library uses (folders of unregistered sub-libraries, patch files no index lists, unused samples) and delete them', onclick: guard(cleanDetached, 'Find detached files') }, 'Find detached files...') : null,
         h('button.btn', { onclick: guard(newSub, 'New sub-library') }, 'New sub-library'),
         canPickFolders ? h('button.btn', { title: 'Add a sub-library folder from somewhere else (it stays where it is)', onclick: guard(registerFolder, 'Register') }, 'Register a folder...') : null),
       search,
@@ -351,6 +353,50 @@ export function mainLibraryView(root, shell) {
     if (!(await confirmDialog('Unregister sub-library', msg, local ? 'Delete' : 'Unregister', true))) return;
     await st.lib.unregister(s.id);
     toast(`"${s.name}" unregistered.`, 'good');
+  }
+
+  /** Unregister the ticked sub-libraries at once (the user, 2026-12-02: select all and unregister them). */
+  async function unregisterMany(subs) {
+    const local = st.lib.state === 'none';
+    const names = subs.slice(0, 5).map((s) => `"${s.name}"`).join(', ') + (subs.length > 5 ? ` and ${subs.length - 5} more` : '');
+    const msg = local
+      ? `${names} are kept only in this browser (no library folder is chosen yet): unregistering deletes them. Continue?`
+      : `Remove ${subs.length} sub-libraries from the Head Library (${names})? Their files stay in the library folder; Find detached files deletes them later.`;
+    if (!(await confirmDialog(`Unregister ${subs.length} sub-libraries`, msg, local ? 'Delete' : 'Unregister', true))) return;
+    setBusy(`Unregistering ${subs.length} sub-libraries...`, null, 'subs');
+    try { await st.lib.unregisterMany(subs.map((s) => s.id)); } finally { setBusy(null); }
+    for (const s of subs) st.subChecked.delete(s.id);
+    if (subs.some((s) => s.id === st.f.sub)) { st.f.sub = ''; saveFilter(); }
+    toast(`${subs.length} sub-libraries unregistered.`, 'good');
+  }
+
+  /** Find the files no sub-library uses, show them, and delete them when asked (store.js findDetached). */
+  async function cleanDetached() {
+    let found;
+    setBusy('Looking for detached files...', 0, 'subs');
+    try {
+      found = await st.lib.findDetached({ onProgress: (i, n, name) => setBusy(`Looking for detached files: sub-library ${i + 1} of ${n} (${name})`, n ? i / n : null, 'subs') });
+    } finally { setBusy(null); }
+    if (!found.length) { toast('No detached files: every file belongs to a sub-library.', 'good'); return; }
+    const of = (k) => found.filter((x) => x.kind === k);
+    const listed = (xs, line) => h('ul.small', xs.slice(0, 8).map((x) => h('li', line(x))), xs.length > 8 ? h('li.muted', `and ${xs.length - 8} more`) : null);
+    const subsOf = (xs) => new Set(xs.map((x) => x.name)).size;
+    const parts = [
+      of('folder').length ? h('div', h('b', `${of('folder').length} sub-library folder(s) no longer registered`), listed(of('folder'), (x) => `${x.name}${x.patches !== null ? ` (${x.patches} patches)` : ''}: ${x.path}`)) : null,
+      of('patch').length ? h('div', h('b', `${of('patch').length} patch file(s) no index lists`), h('div.small.muted', `in ${subsOf(of('patch'))} sub-library(ies)`)) : null,
+      of('sample').length ? h('div', h('b', `${of('sample').length} sample file(s) no patch uses`), h('div.small.muted', `in ${subsOf(of('sample'))} sub-library(ies)`)) : null,
+      of('cache').length ? h('div', h('b', `${of('cache').length} file(s) of removed sub-libraries kept in this browser`)) : null,
+    ];
+    const go = await dialog('Detached files', h('div.col', ...parts,
+      h('p.small.muted', 'Only files the Head Library writes are listed; anything else in the library folder stays. Deleting cannot be undone.')), [
+      { label: 'Cancel', value: false },
+      { label: `Delete ${found.length}`, value: true, danger: true },
+    ]);
+    if (!go) return;
+    let n = 0;
+    setBusy(`Deleting ${found.length} detached files...`, 0, 'subs');
+    try { n = await st.lib.deleteDetached(found, { onProgress: (i, total) => setBusy(`Deleting detached files: ${i + 1} of ${total}`, i / total, 'subs') }); } finally { setBusy(null); }
+    toast(`${n} detached file(s) deleted.`, 'good');
   }
 
   // ------------------------------------------------------------ import
