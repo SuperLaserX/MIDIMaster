@@ -120,3 +120,7 @@ B, b.11-b.88 -> C: all 128 names equal to the microKorg voice name list), side d
   select, the global with Speaker and Favorites, the complete dump and its send-back; what the S does to the reserved
   bytes and to a 41; whether a 50 reloads the current program; the gap a 40 needs before an 11.
 - The S OS version in the identity reply (the simulator answers 1.00).
+
+## Name box
+
+Program name: 12 characters, printable ASCII; kept with the program, not shown by the LED display; sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)

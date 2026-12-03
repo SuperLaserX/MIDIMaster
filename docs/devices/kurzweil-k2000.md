@@ -142,3 +142,7 @@ every RAM object as backed up (and, after step 4, the program the user selected 
 ## Left
 
 - Nothing for the full editor. K2vx and option-ROM keymap names come from a connected unit (DIR).
+
+## Name box
+
+Object names: 16 printable ASCII characters ended by a 0 (protocol.js NAME_RULE); the program page's name box leaves out other characters as they are typed, and every rename (programs, keymaps, samples, the library) is cut to the rule before it is sent. (generic/namefield.js; queue row 28, 2026-12-02.)

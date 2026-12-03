@@ -174,3 +174,7 @@ again it stays). Both shown by the plan (26 checks, all as expected).
 - A hardware check (validated in an emulator of its OS only).
 - Quadraverb GT (model byte 07): done on the same code, `alesis-quadraverb-gt.md` (it also loads
   Quadraverb programs sent with this header, converting them). The Quadraverb 2 is a different design.
+
+## Name box
+
+Program name: 14 characters 20h-7Fh (EDIT NAME) as the HD44780 LCD (A00) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows; sent with the whole program (checked in the emulator: stored as sent). (generic/namefield.js; queue row 28, 2026-12-02.)

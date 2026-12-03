@@ -151,3 +151,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - MASTER TUNE: shown -64..+63 (D38A); sent as group 1 number 40h (E004). Not in the 7Dh answer: the page shows what was sent.
 - Data entry (control change 6, and 60h / 61h increment / decrement) received; turning it on turns D.ENTRY VOL off (DF94).
 - Flag 7B6E: set when a program change selected an internal voice (0-31), clear for a cartridge voice (D9CE); the TX7 then loads the voice's function memory (D3B6).
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows (the panel itself types only 0-9, A-Z, space, - and ., DX7 v1.8 table D306); each changed character sent as a voice parameter change 145-154. The function data name is not editable: the TX7 always sends " YAMAHA  TX7  FUNCTION  DATA  " (C87C). (generic/namefield.js; queue row 28, 2026-12-02.)

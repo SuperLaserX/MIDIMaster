@@ -392,3 +392,7 @@ None for the JP-8080. (JP-8000: see its doc.)
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - OSC2 external input switch: ON: OSC2 plays the external input (OSC2 Control shows EXTERNAL INPUT, label table 5E140).
+
+## Name box
+
+Patch and performance names: 16 characters 20h-7Dh, the name entry list of the v1.04 image (D30FC; no ~); the changed span sent as one DT1 to the temporary patch or performance. (generic/namefield.js; queue row 28, 2026-12-02.)

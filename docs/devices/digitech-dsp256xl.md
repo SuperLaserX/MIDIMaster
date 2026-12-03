@@ -55,3 +55,7 @@ def.gapAfter waits 300 ms after each program change. With OMNI or NONE it answer
 - A hardware check (the emulator check stands in for it); which firmware version the archive really is (1.04 on the
   screen, 1.08 in the archive name).
 - The "Dump Program n as m" pages (a unit-side send) are not offered by the editor.
+
+## Name box
+
+Title: 16 characters of the title editor's list (as the DSP256: no 5Ch, LCD characters 1-3, 7Eh / 7Fh arrows), written with the program into the chosen user program (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

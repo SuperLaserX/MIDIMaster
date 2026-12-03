@@ -147,3 +147,6 @@ What it checked, on v1.04 and on v1.03 (26 checks each, all equal):
 Found and fixed with it: the identity request, the edit position after a recall (help text), the
 definition's simulator (identity, refusals, program changes).
 
+## Name box
+
+Program name: 8 characters, printable ASCII (the receiver refuses a code below 20h), sent with the whole program (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

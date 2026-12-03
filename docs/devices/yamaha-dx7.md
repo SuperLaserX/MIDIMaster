@@ -148,3 +148,7 @@ behind a fast stream but loses nothing (the editor's 60 ms gap is ample).
 - Panel-button remote (group 2, 0-41) is documented, not offered as controls.
 - Cartridge voices (program changes 32-63) are not covered by the emulator check (no cartridge
   emulated). The analog side (sound, battery, keyboard) is outside what MIDI reaches.
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows (the panel itself types only 0-9, A-Z, space, - and ., DX7 v1.8 table D306); each changed character sent as a voice parameter change 145-154. (generic/namefield.js; queue row 28, 2026-12-02.)

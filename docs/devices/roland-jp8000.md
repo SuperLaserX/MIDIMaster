@@ -256,3 +256,7 @@ for byte. Motion A[1]'s replies, read through the reworked motion reader, decode
 - `.ptn` import in the app: the definition reads the files (`readFile`), but the Head Library importer
   (`js/core/mainlib/importers.js`) must list `.ptn` as importable and keep entries without an object as
   data entries (asked of main, 2026-11-30).
+
+## Name box
+
+Patch and performance names: 16 characters 20h-7Dh, the name entry list of the v1.05 image (7569D: space, A-Z, a-z, 0-9, ! to /, : to @, [ to ` and { | }; no ~); the changed span sent as one DT1. (generic/namefield.js; queue row 28, 2026-12-02.)

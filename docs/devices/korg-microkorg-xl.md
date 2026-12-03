@@ -266,3 +266,7 @@ stored. The editor reads these the same way (`CLAMPED` and the effect parameter 
 values): the XL factory programs hold some (band pans of 0 in the programs without the vocoder, FX1 LFO SPRD of
 CHORUS 146 in 49 programs, FX2 DRY/WET 128 with type 0). `tests/korg-microkorg-xl.test.js` reads every value 0-255 of
 every program field and effect parameter (every type) with the OS getter and the editor: all equal.
+
+## Name box
+
+Program name: 8 characters, printable ASCII (the OS font 0C00749C has a glyph for each; a . or ! lights the dot of the cell before); each changed character sent as its 41 (ID 0, sub ID 0-7), which the OS takes (the name row above). (generic/namefield.js; queue row 28, 2026-12-02.)

@@ -103,3 +103,7 @@ Vocoder). The other SuperNova II Keyboard findings (External Parts, transpose zo
 1. A check on a Nova II unit (none available): the emulator check above stands in for it.
 2. (Done 2026-11-30) The MIDI stream bytes: the same as the SuperNova II Keyboard's (No of bytes in External Part byte 13, the 12 bytes in the part blocks with their top bits in bytes 14-15); checked in the emulated Nova II OS 2: No of bytes 3 and 90 3C 64 written by NRPN, the performance stored and selected, the unit sent 90 3C 64.
 3. Message 1D has length 0 here (not accepted).
+
+## Name box
+
+Program and performance names: 16 characters, printable ASCII; sent with the whole object, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)

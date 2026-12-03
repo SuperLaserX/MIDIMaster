@@ -330,3 +330,6 @@ set PR-A 1 to PR-E 2 put on part 10 and read back equal to the set decoded from 
 (HouseDrumSet, JazzDrumSet1) read back; board 05 answers with its rhythm set; part 13h-18h are not stored
 (defaults 3 0 0 0 8 0), part 19h, performance 40h and system 2Bh / 58h are stored. Everything restored byte for byte.
 
+## Name box
+
+Patch, performance and rhythm set names: 12 characters 20h-7Dh, the name entry list of the v1.02 image (089C43; no ~); each changed character sent as its name parameter (a DT1 to the object being edited). (generic/namefield.js; queue row 28, 2026-12-02.)

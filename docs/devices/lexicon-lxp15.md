@@ -449,3 +449,7 @@ Generated from the tables (value: first .. last text, and how many values the pa
 | 14 / 2 | Char>> | 56 | 32..126:  |
 | 15 / 1 | Reg # | 91 | 0..127: Register 1 .. Register 128 (128) |
 | 15 / 5 | Store | (action) | |
+
+## Name box
+
+Name: 12 characters 20h-7Eh (Name Edit, PAGE 14) as the HD44780 LCD (A00) shows them: 5Ch the yen sign, 7Eh an arrow; each changed character sent as its parameter message (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

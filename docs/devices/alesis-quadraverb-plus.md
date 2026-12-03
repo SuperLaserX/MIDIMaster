@@ -87,3 +87,7 @@ total), the configuration change sent before fitting, the MIDI page bytes and re
 - A hardware check (validated in an emulator of its OS only).
 - The sampler's own memory (the sampled audio in the DSP delay memory): no MIDI message carries it.
 - The Quadraverb GT (model byte 07) is done on the same code: `alesis-quadraverb-gt.md`.
+
+## Name box
+
+Program name: 14 characters 20h-7Fh (EDIT NAME) as the HD44780 LCD (A00) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)

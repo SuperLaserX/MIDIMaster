@@ -251,7 +251,7 @@ function familyPlan(U, defPath) {
     send(nf.send(api.data, ctx, d0));
     const r = fetchEdit();
     const dd = diffs(api.data, r);
-    if (nf.get(r) !== want) dd.push(`name "${nf.get(r)}"`);
+    if (nf.get(r) !== nf.get(api.data)) dd.push(`name "${nf.get(r)}"`);
     ok(`program: the name box sends the program whole ("${eff.name(r)}" read back)`, dd);
     const ds = [];
     for (const n of [0, 127]) {

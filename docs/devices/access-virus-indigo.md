@@ -8,3 +8,7 @@ Indigo 2 runs the C OS (not done yet).
 
 Emulator check (2026-11-30): the editor's messages run through the B 4.9 OS's own receiver in an emulator (validated in
 an emulator of its OS, not on hardware); see [access-virus-abc.md](access-virus-abc.md), "Emulator check".
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)

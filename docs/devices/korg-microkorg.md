@@ -276,3 +276,7 @@ the LED display (`digits()`, `text()` the characters the OS converted, `led()`, 
 OS font routine) and the RAM addresses above. The OS boots to "A.11" in about 24 M cycles (0.4 s); a program change
 or a 40 keeps it busy for about 8-10 M cycles (the panel waits). `MicrokorgOs` sends messages and runs to the
 answers (flash writes included).
+
+## Name box
+
+Program name: 12 characters, printable ASCII; the program keeps them but the three-character LED display cannot show a name; sent with the whole program, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)

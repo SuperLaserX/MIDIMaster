@@ -191,3 +191,6 @@ Found and fixed with it: the identity request (above; the definition's simulator
 firmware does), the edit position after a recall (the editor's help said it was the page shown when the
 program is recalled), the reset values of the System object (Omni on), the refusal details.
 
+## Name box
+
+Program name: 12 characters, printable ASCII (the program decoder 0x1FFE refuses a code below 20h), sent with the whole program (the Wedge has no message for one name character; checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

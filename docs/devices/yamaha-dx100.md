@@ -146,3 +146,7 @@ the Function page (the "Bend Mode" and "Key Shift" screens ADB0 / ADA6 are funct
 bytes), the Banks A-D page, the ROM voices by name (both sets).
 
 Open: a hardware check (none of this was tried on a DX100 or DX27).
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); each changed character sent as a group 4 parameter change 100h + 77-86 (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

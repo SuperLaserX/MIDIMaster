@@ -226,3 +226,7 @@ timbre layout, levels, transpose, detune, pans and windows are set; programs are
 since another model's program numbers do not apply, and part channels are used in MULTI only.
 
 The drum kits are part of the global dump (a settings object, not translated).
+
+## Name box
+
+Program and combination names: 10 characters 20h-7Fh (what Rename took), shown as an HD44780-type LCD (A00 ROM: 5Ch the yen sign, 7Eh / 7Fh arrows; the M1 image holds no font, so this is the usual module font, not read from it); sent with the whole program or combination, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)

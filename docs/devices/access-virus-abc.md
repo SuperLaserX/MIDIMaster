@@ -207,3 +207,7 @@ not on hardware:
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Filter select (page A 4 bits 0-1): the OS reads it at 15F0.
+
+## Name box
+
+Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)

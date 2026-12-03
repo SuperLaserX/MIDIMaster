@@ -114,3 +114,7 @@ texts; PC table to PF32; Play by the panel keys.
 ## Firmware references from the editor's former page texts
 
 - The after touch bytes 4-9 of "LM  8023AE": sent as 0 by the DX11 (EE5A), ignored when received (DE17).
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); each changed character sent as a group 4 parameter change 100h + 77-86 (checked in the emulator). Performance name: 10 characters (A00), group 4 parameter changes 100-109. Power-on message: a box labelled Message, 16 characters, 7Bh changes of bytes 11-26 (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)

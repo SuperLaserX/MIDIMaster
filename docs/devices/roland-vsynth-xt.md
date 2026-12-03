@@ -422,3 +422,7 @@ number 1-500, those without a name as user samples.
    (the Variphrase analysis), the `vpsc` words 3 and 6, the `rdmd` markers (SN1..SNn = events, FB,
    LB); needed only to write samples the XT plays as Variphrase without re-encoding.
 4. **V-Synth and V-Synth GT**: same family; check their firmware against these maps.
+
+## Name box
+
+Patch name: 12 characters 20h-7Dh (Roland's name characters, no ~, the editor's range); each changed character sent as its Patch Name parameter (DT1). (generic/namefield.js; queue row 28, 2026-12-02.)

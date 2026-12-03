@@ -178,3 +178,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 
 - Single, dual or split (the status line's SNGL / DUAL / SPLT, F1F7).
 - The panel mode bits EDIT, FNCT and STOR (08h, 10h and 20h of 76EA), sent and taken as group 0 numbers 9Dh, 9Eh and 9Fh.
+
+## Name box
+
+Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00) shows them, the changed characters as parameter changes 145-154, then the algorithm once to leave the name page (A461). Performance name: 30 characters the same way, group 1 numbers 34-63, then Detune once. (generic/namefield.js; queue row 28, 2026-12-02.)

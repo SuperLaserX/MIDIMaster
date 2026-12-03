@@ -184,3 +184,7 @@ show as blanks.
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Controller assignments: the preset byte holds PARA + 1.
+
+## Name box
+
+Preset title: 13 capitals, digits and punctuation from space to [ (TITLE EDIT 1698) without . ; and [, which have no segments in the font (1834); kept with the preset until Write (PRESET LOAD). (generic/namefield.js; queue row 28, 2026-12-02.)

@@ -176,3 +176,7 @@ fromSyx, rewriteOnSend, gapAfter; messages paced as the app's client sends them)
 - A hardware check (the emulator check stands in for it).
 - The 01h program request (jumps to 0042h): what a real unit does with it (never sent).
 - The E clock (1 MHz from the delay loops): the program load and restart times scale with it.
+
+## Name box
+
+Title: 16 characters of the title editor's list (table 4D76h: space, A-Z, LCD characters 1-3, a-z, 0-9, punctuation without 5Ch, 7Eh / 7Fh the arrows), written with the program into the chosen user program as every change is (checked in the emulator: stored, loaded and shown). (generic/namefield.js; queue row 28, 2026-12-02.)

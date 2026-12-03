@@ -241,3 +241,7 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 - Format marker (2): Set on programs in the OS 4 value scale; without it the OS converts the program (Nova 176D2 / 1763C)
 - Global Format: Always 21h: the OS 4.1 transmitter writes it (SuperNova 1591E)
 - SuperNova global 15 13: rs(13, 'The SuperNova transmitter always writes 5Fh (1593E)
+
+## Name box
+
+Program and performance names: 16 characters, printable ASCII; sent with the whole object, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)
