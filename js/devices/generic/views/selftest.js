@@ -27,16 +27,22 @@ const MARK = { pass: ['Pass', 'success'], warn: ['Check', 'warning'], fail: ['Fa
 export function selfTestCard(g) {
   if (!needsTests(g.entry, g.def)) return null;
   const btn = h('button.btn', { onclick: () => start(g) }, 'Run tests');
+  const warn = h('div.small.c-warn');
   const sync = () => {
-    const why = !g.connected ? 'Choose the MIDI ports first.' : g.job ? `${g.job.title} is running.` : '';
+    // an output alone is "connected" (sending works), but the tests read the replies (a Matrix-1000 report, 2026-12-03)
+    const noInput = g.connected && !g.transport.input;
+    const why = !g.connected ? 'Choose the MIDI ports first.' : noInput ? `Choose a MIDI input: the tests read the ${g.entry.model}'s replies.` : g.job ? `${g.job.title} is running.` : '';
     btn.disabled = !!why;
     btn.title = why || `Reads the ${g.entry.model}'s data and checks it. Writes nothing unless you allow it.`;
+    warn.hidden = !noInput;
+    warn.textContent = noInput ? `Choose a MIDI input first (the port the ${g.entry.model}'s MIDI OUT goes to).` : '';
   };
   sync();
   const offs = [g.transport.on?.('connection', sync), g.on('refresh', sync)];
   const card = h('div.card.col',
     h('div.card-title', icon('flask'), h('h2', 'Device tests')),
     h('div.small', { title: 'The report lists what was read and how long it took. MIDIMaster sends nothing over the internet: you save the report and send it yourself.' }, `This editor has not been checked on a ${g.entry.model} yet. Run the tests and send the report to the author.`),
+    warn,
     h('div.row', btn));
   card.destroy = () => offs.forEach((off) => off?.());
   return card;

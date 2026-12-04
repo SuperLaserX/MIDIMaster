@@ -23,6 +23,7 @@ import { readParam, paramRange } from '../../core/model/memmap.js';
 import { loadObject, canFetch, canScan, readBankNames, objectApi, asList } from './objects.js';
 import { checkedOnHardware } from '../identify.js';
 import { editorLevel } from '../levels.js';
+import { noInputText } from '../../core/midi/device-client.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const hexBytes = (b) => Array.from(b || [], (x) => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
@@ -142,6 +143,8 @@ export async function runSelfTests(g, { writes = false, confirm = async () => fa
   }
 
   async function runOne(t, r) {
+    // without an input port nothing can be read back: every test is skipped, saying why (not "no reply")
+    if (!g.transport.input) { r.status = 'skip'; r.detail = noInputText(g.entry.model); return; }
     const [kind, key] = t.key.split(/:(.*)/s);
     const obj = (g.def?.objects || []).find((o) => o.key === key);
     if (kind === 'identity') {
