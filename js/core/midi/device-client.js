@@ -14,6 +14,9 @@ export const CLIENT_DEFAULTS = {
   bytesPerSecond: 2900, // effective MIDI throughput used to scale timeouts for large messages
 };
 
+/** Why a read cannot work without a MIDI input port. */
+export const noInputText = (name = 'device') => `No MIDI input port is selected, so no reply from the ${name} can be heard. On the Connect page, choose the input its MIDI OUT is connected to.`;
+
 export class DeviceError extends Error {
   constructor(message, reply) { super(message); this.reply = reply; }
 }
@@ -44,6 +47,9 @@ export class DeviceClient extends Emitter {
   /** Error type thrown by this client; device modules may return a subclass. */
   makeError(message, reply) { return new DeviceError(message, reply); }
 
+  /** False when an output is open without an input port: no reply can be heard. */
+  get canHear() { return this.t?.input !== null; }
+
   /** Decode an incoming SysEx message. Override per device; null ignores the message. */
   parse(raw) {
     const name = raw[1] === 0x7e ? 'UNIVERSAL' : raw[1] === 0x7f ? 'REALTIME' : 'SYSEX';
@@ -72,9 +78,12 @@ export class DeviceClient extends Emitter {
    *                         generic module from def.gapAfter); the longer of the two applies
    * While `hold` is set (a text: why), requests that wait for a reply are refused with it; messages
    * sent without one still go out (a complete dump sets it: another request would cut it short).
+   * With an output but no input port (transport.input null), requests that wait for a reply are refused at once:
+   * nothing could hear the reply (a Matrix-1000 test report, 2026-12-03: every read "no reply", input "").
    */
   request(bytes, opts = {}) {
     if (this.hold && !opts.noReply) return Promise.reject(this.makeError(this.hold));
+    if (!opts.noReply && !this.canHear) return Promise.reject(this.makeError(noInputText(this.deviceName)));
     return new Promise((resolve, reject) => {
       const item = { bytes, opts, resolve, reject, collected: [] };
       if (opts.group && opts.first) {
