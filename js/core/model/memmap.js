@@ -15,7 +15,8 @@
 //   format(v) / unit            display text
 //   parse(text) -> value        typed text to the stored value (when the shown text is not enough: parseShown)
 //   get(data) / set(data, v)    custom access for anything else
-//   control: 'list' | 'knob' | 'fader' | 'number' | 'cc'   the control the editor shows (default: controlKind below)
+//   control: 'list' | 'knob' | 'fader' | 'switch' | 'number' | 'cc'   the control the editor shows (default: controlKind
+//                                                          below; 'switch': a lit button for two options)
 //   knobScale: 'shown' | 'raw'  a knob turns by the shown number or by the stored value (default: shownScale)
 
 import { ccName } from '../music.js';
@@ -363,7 +364,7 @@ export function isCcParam(p) {
  * not pick an item (EFFECT DEPTH OFF, 1..255 -> a knob); input: 'number' and readOnly give a typed value.
  */
 export function controlKind(p) {
-  if (p.control) return p.control === 'list' ? 'select' : p.control;
+  if (p.control) return p.control === 'list' ? 'select' : p.control === 'switch' && listOptions(p).length !== 2 ? 'select' : p.control;
   if (p.options) {
     if (p.readOnly) return 'select';
     if (isCcParam(p)) return 'cc';

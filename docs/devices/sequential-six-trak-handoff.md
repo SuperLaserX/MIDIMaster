@@ -102,26 +102,78 @@ Started 2026-12-08. No unit (the user has no Sequential gear). Plan for the whol
 - IM 1, RST 38h at 0x0038: a timer (OUT (2) 0 then 0x36: a counter / timer at port 2, re-armed each time).
 - Ports 0x00-0x0F: panel, keyboard and voice hardware (IN (1), IN (9), OUT (0xD) ...).
 
-## Done so far (2026-12-08)
+## Done (2026-12-08)
 
-- `js/devices/defs/sequential-six-trak.js` (registered as `sequential-sixtrak`, the catalog's id): the program as
-  16 packed bytes (getField / setField over the ROM's widths), the 36 parameters by the ROM's map, knobs and on/off
-  lists, 100 slots (fetch 00 pp, store 05 pp, recall = program change), complete dump (100 programs + the sequencer
-  memory), live CCs (n + 2, left-justified), translator, simulator. families.js already maps `sequential-` to
-  analog.
-- `tests/sequential-six-trak.test.js`: 5 tests (the ROM's tables asserted), all pass. Full suite before this:
-  791 / 791.
+- `js/devices/defs/sequential-six-trak.js` (catalog id `sequential-sixtrak`): the program (16 packed bytes, the ROM's
+  tables), 36 parameters (osc frequency clamped at 48 as the OS does), 100 slots, complete dump (100 programs +
+  the sequencer memory), live CCs (n + 2, left-justified) with `F0 01 7E F7` sent first (the enable: found in the
+  emulator; CCs are ignored before it), translator, simulator. Device doc `docs/devices/sequential-six-trak.md`.
+- `tools/sequential/sixtrak_board.mjs` (Z80 board: ACIA on NMI at E000 / E001 read, 6000 / 6001 write; the 8253
+  counter 2 on ports 2-3 for RST 38h, modelled at half the CPU clock: with a 2 ms timer the voice update starved the
+  main program) and `tools/sequential/check_sixtrak.mjs`: all stores, requests, the acknowledge and 72 / 72 CCs pass
+  (`re/sequential/six-trak/check.json`). The board answers idle ports with 0xFF, which reads as every key pressed:
+  the OS sends note-ons for all keys at boot (harmless; model the keyboard as released when it matters).
+- `tests/sequential-six-trak.test.js`: 6 tests (one runs the OS when the ROM is in re/). README / STATUS
+  regenerated (84 editors). levels.js MISSING lists what keeps it from FULL.
 
-## Next
+## Next (to make it FULL)
 
-1. A Z80 board model (`tools/sequential/sixtrak_board.mjs` on `tools/art/emu/z80.mjs`): ROM at 0, RAM 0x4000-0x5FFF,
-   the MIDI ACIA at 0x6000 / 0x6001 (find its status bits in the RST 38h handler 0x0038 -> 0x00BF ...), ports 0x00-0x0F
-   stubbed (panel, CV DACs). Run from reset to the main loop; feed the editor's request / program messages into the
-   MIDI in ring (or through the ACIA receive path), collect what it sends; check: every program the editor writes is
-   read back the same, the requests are answered as the editor expects, CCs land in the edit buffer 0x4200 + field
-   (and the chart's "CONTROL RECORD + 4" enable flag: find it).
-2. docs/devices/sequential-six-trak.md, levels.js FULL with the evidence, README / STATUS (node tools/readme_devices.mjs,
-   node tools/device_status.mjs), CRLF like the other defs, the plan's status table.
-3. Look at `Sixtrack- CFW - v14.zip` (in z:irmwares; the catalog lists it): a custom firmware; note what it changes.
-4. Multi-Trak (model 2) and MAX (model 3): the MAX ROM has the parameter map at 0x38BE with other widths; the
-   Multi-Trak 2.2 has neither table at the Six-Trak's form.
+1. The sequencer memory (`F0 01 05 7F`, RAM 0x4AC0-0x4AFB and 0x4B00-0x57FF): find the track / note layout in the
+   sequencer code (record / play routines), name its bytes (a sequence object, or at least a documented byte table),
+   check in the board model (record a sequence through the emulated MIDI in, dump it, compare). Known so far: the
+   clear routine at 0x24A0 (after a 0x4081 bit 6 check) sets 0x4AC0 = 0x4B00 (sequence 1 start), writes the empty
+   list `00 FF` there, 0x4AC2 = 0x4AEA = 0x4B02 (sequence 2 start), `00 FF` again, 0x4AEC = 0x4B04 (the free space),
+   then calls 0x3231 for tracks 0-5 twice (with 0x442F = 1, then 0); 0x4AFD / 0x4AFE are set by the sequencer menu
+   (0x24EE: 0x40B8 - 4 and + 4); 0x4AC4-0x4AE9 / 0x4AEE-0x4AFB hold per-track data (0x2F10 / 0x2F15 use 0x4AC4 /
+   0x4AEE; 0x0A74 0x4AD8; 0x0AA0 0x4ACC / 0x4AF6; 0x235A 0x4AD2; 0x23CD 0x4ADE). The memory moves at 0x31D8-0x3220
+   (pointer arithmetic on 0x4AC0 / 0x4AC2 / 0x4AEA / 0x4AEC) when a sequence grows. 0x314A-0x3230 validate the
+   pointers (inside 0x4B00 + 0xD00, in order) and clear the memory (0x24A0) if they are not. Per sequence: start /
+   end pointers and 6 + 6 track bytes (0x4AC6 + t set to FF and 0x4ACC + t to 0F by 0x3231; sequence 2 at
+   0x4AF0 / 0x4AF6; IY+0x13 bit 0 picks the sequence). Events are 2 bytes, written by 0x2825 at (0x4429)
+   (pointer wrap through 0x3464): a note (0x2941-0x295E: the time counter 0x4423 and the note / voice bits shifted
+   together), `7F FC` (0x2C01: a time overflow), `<time> FF` (0x2FF6: an end or rest). Read back at 0x303D. Decision
+   (2026-12-08): the Multi-Trak and MAX share this sequencer; name the sequence bytes for the three together after
+   their program formats.
+   Read further (2026-12-08, for the Sequences page the Prophet-600 has: `js/devices/defs/sequential-sequences-view.js`
+   takes a codec { model, tickMs, capacity, count, lowNote, highNote, request, isReply, memoryOf, frameOf, parse,
+   build, note }; the Prophet-600's in sequential-prophet-600.js is the example; tracks would need the page to show
+   several per sequence):
+   - Header blocks: sequence 1 at 0x4AC0-0x4AE9 (42 bytes: start 0x4AC0, end 0x4AC2, 0x4AC4 word, then six 6-byte
+     per-track arrays 0x4AC6 / 0x4ACC / 0x4AD2 / 0x4AD8 / 0x4ADE / 0x4AE4), sequence 2 at 0x4AEA-0x4AFB (18 bytes:
+     start 0x4AEA, end 0x4AEC, 0x4AEE word, arrays 0x4AF0 / 0x4AF6 only); 0x4AFD / 0x4AFE: values the sequencer menu
+     sets (0x40B8 - 4, + 4); 0x4AFC to name. 0x323F picks the block by IY+0x13 bit 0. The clear (0x3231) sets each
+     track's first array byte to FF and the second to 0F (both sequences).
+   - Events: a ring 0x4B00-0x57FF (0xD00 bytes; pointers wrap at 0x5800 by 0x3464 / 0x347E, which also jump from
+     (0x442B) to (0x442D): over the other sequence). The two sequences abut: 0x31F6 accepts seq 1 start == seq 2 end
+     or seq 2 start == seq 1 end, and both lengths (0x33F9: end - start mod 0xD00) within 0xD00; else it clears.
+   - An event is 2 bytes [b0, b1]: time = b0 & 0x7F, track = (b0 >> 7) | ((b1 & 3) << 1), note = b1 >> 2 (0x2911).
+     `7F FC` = 127 ticks with no event (0x2C01 / 0x286C), `<time> FF` = the end (0x2FF6). The recorder 0x2938 (b0 =
+     time | track bit 0 << 7, b1 = note << 2 | track bits 1-2) is called with the voice as the track (0x40CC + voice)
+     and the note for a key down, **note 0 for a key up** (0x1D80); the time counter is 0x4423.
+   - Per-track arrays: while recording (0x296D) each track whose voice is on (0x40D2 + t bit 6 clear) gets the current
+     program (0x4085) in the first array (0x4AC6 + t / 0x4AF0 + t; FF = no program: the clear) and 15 in the second
+     (0x4ACC + t / 0x4AF6 + t: a track volume or level, to confirm). The other four arrays of sequence 1's block look
+     like playback state (to confirm).
+   - Recording overdubs: the writer (0x2825 at (0x4429)) copies the old events read at (0x441C) (0x303D) and merges
+     the new ones; the write pointer is kept 0x78 bytes clear of the read pointer.
+   - Time: the 16-bit count (0x4422) gains (0x4424) per call of 0x2800 (its caller to find): 0x0100 when synced to
+     MIDI clock (0x34F0: one tick a clock, 24 a quarter), else a speed table at 0x38C0 indexed by the speed setting
+     (0x0AFE: 32 entries 64, 80, 96, 112, 128, 160 ... 992, 1024; 256 at index 8): so a tick is a MIDI clock at the
+     sequence's tempo. 0x2800 is reached from the RST 38h handler (0x0041 CALL 0x00BF: JP 0x2800 while (0x40A1) & 3,
+     i.e. a sequence plays or records), which reloads 8253 counter 2 with 0x3600 = 13824 counts (boot: 10000). At a
+     2 MHz 8253 clock (as the Prophet-600's) that is 6.9 ms, speed index 8 one tick each: 145 ticks a second, /24 = 362 BPM, too fast to be right: check the Six-Trak's 8253 clock (schematic) before turning ticks into
+     time; MIDI file export can use 24 ticks a quarter at a chosen tempo meanwhile. The word at +4 of each block
+     (0x4AC4, 0x4AEE) may be the sequence's speed (the Prophet-600 keeps one per sequence): to check.
+   - Playback (0x2FDB): a track whose program byte is FF does not play (its voice stays free for the keyboard: 0x2ED2
+     / 0x2EB7); 0x2F84 makes the mask of used tracks (0x4426). The end event `<time> FF` (0x2FF6) carries the tail
+     time before the loop, as on the Prophet-600. Note numbers 1-62 are keys (0 key up, 63 the marks); the MIDI note
+     of a key is the key + 35 (0x1D0F / 0x1EDF: OR 0x90, ADD A,0x23), as on the Prophet-600: key 1 = MIDI 36.
+   - The Six-Trak's NMI handler also re-arms through a port (OUT (0xD) with bit 5 off then on, 0x0090-0x0099), like
+     the Prophet-600's port E: the board model's `nmiGate` could be set for it (its checks pass without).
+   - Next: the tick (the RST 38h rate: 8253 counter 2, check the Six-Trak schematic or the count
+     its handler loads), the per-track arrays' meaning (program, volume?, state), then a codec and a playback check
+     in the board model like check_p600.mjs (the panel's sequencer buttons in its switch matrix).
+2. The multi (stack) mode: `F0 01 7B ch` (0x4387 = base channel, 0x40F7 = 4), `7D n` / `7C n` (voice n on / off:
+   0x40D2 + n bit 6): a MIDI channels page (obj.multi, see the memory note on multitimbral pages) if the mode gives
+   each voice its own channel and program.
+3. Then FULL in levels.js (move from MISSING), the plan's status table, then model 2 (Multi-Trak).

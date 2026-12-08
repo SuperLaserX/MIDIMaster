@@ -40,8 +40,10 @@
 //                                        which is a knob; input: 'number' as a typed stored value; the rest
 //                                        as knobs. A knob's value is typed as it is shown: "+90", "-3 dB",
 //                                        "8k", "0.5" (parse(text) -> value when the text is not enough).
-//                                        control: 'list' | 'knob' | 'fader' | 'number' | 'cc' overrides the choice
-//                                        ('fader': a vertical slide fader, for panels of sliders: the Nymphes;
+//                                        control: 'list' | 'knob' | 'fader' | 'switch' | 'number' | 'cc' overrides the choice
+//                                        ('switch': a panel button with a lamp for a two-option setting, lit
+//                                        for the second option: the panel buttons of the Prophet-600;
+//                                        'fader': a vertical slide fader, for panels of sliders: the Nymphes;
 //                                        it works as a knob does: typed values, wheel, envelope graphs)
 //                                        ('list' without options lists every value with its shown text).
 //                                        control: 'cc' (or a label such as "CC", "Control No.", "Ctrl #" on
@@ -100,7 +102,7 @@
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
-import { knob, fader, selectField, numberField } from '../../../core/ui/controls.js';
+import { knob, fader, selectField, numberField, switchField } from '../../../core/ui/controls.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
 import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
@@ -245,7 +247,9 @@ export function editorView(root, g, params = {}, obj) {
     const label = shortLabel(shortLabel(p.label, group), row);
     const kind = controlKind(p);
     let el;
-    if (kind === 'select' || kind === 'cc') {
+    if (kind === 'switch') {
+      el = switchField({ label, value, options: listOptions(p).slice(0, 2), readOnly: p.readOnly, title: p.help || p.label, onChange: (v) => change(p0, v, el) });
+    } else if (kind === 'select' || kind === 'cc') {
       const opts = (kind === 'cc' ? ccOptions(p) : listOptions(p)).map(([v, l]) => ({ value: v, label: l }));
       if (!opts.some((o) => o.value === value)) opts.push({ value, label: String(value) });
       el = selectField({ label, value, options: opts, readOnly: p.readOnly, onChange: (v) => change(p0, v, el) });
