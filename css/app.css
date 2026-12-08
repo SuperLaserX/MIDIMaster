@@ -781,6 +781,7 @@ label.check input { margin-top: 2px; }
 /* Yamaha TG33 Vector page (js/devices/defs/yamaha-tg33-vector.js) */
 .tg-vec-head { flex-wrap: wrap; gap: var(--wa-space-s); align-items: center; margin-bottom: var(--wa-space-s); }
 .tg-vec-head select { width: auto; flex: 0 0 auto; }
+.tg-vec-head select.tg-vec-voice { max-width: 220px; }
 .tg-vec-main { display: flex; gap: var(--wa-space-l); flex-wrap: wrap; align-items: flex-start; }
 .tg-vec-pad svg { width: 348px; max-width: 100%; height: auto; touch-action: none; user-select: none; }
 .tg-pad-bg { fill: var(--panel-2); stroke: var(--line-strong); }

@@ -88,6 +88,8 @@
 //                                        which copy on the device is edited (e.g. patch mode or a part)
 //   receive(raw, data, ctx) -> Uint8Array | null   apply a message the device sent on its own
 //   name(data) -> string                 display name
+//   namesFrom: [object key]              other objects whose slot names its parameter lists show (dynamic options
+//                                        built from ctx.names): the page redraws when those names arrive
 //   toSyx(data, ctx) / fromSyx(msgs)     .syx export and import
 //   slots: {label, banks: [[value, label]], count, slotLabel(bank, i),
 //           fetch(api, bank, slot) -> Promise<Uint8Array>, recall(bank, slot, ctx),
@@ -138,7 +140,7 @@ export function editorView(root, g, params = {}, obj) {
 
   const offs = [
     g.on('object', (key) => { if (key === obj.key) render(); }),
-    g.on('names', (key) => { if (key === obj.key && obj.slots) renderSlots(); }),
+    g.on('names', (key) => { if (key === obj.key && obj.slots) renderSlots(); if (obj.namesFrom?.includes(key)) render(); }),
     g.on('refresh', () => render()),
   ];
   if (obj.receive) {

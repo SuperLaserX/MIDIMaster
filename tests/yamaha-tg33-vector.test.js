@@ -132,7 +132,7 @@ function fakeEditor() {
   const sent = [];
   Object.assign(g, {
     def, sent,
-    objectData: { voice: initVoice() },
+    objectData: { voice: initVoice() }, slotNames: {},
     connected: true, channel: 0, host: { shell: null },
     get ctx() { return { channel: 0, deviceId: 0, data: this.objectData }; },
     client: { pending: 0, send: async (b) => { sent.push(Array.from(b)); }, sendNow: (b) => sent.push(Array.from(b)) },
