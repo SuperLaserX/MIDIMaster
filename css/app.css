@@ -853,3 +853,14 @@ label.check input { margin-top: 2px; }
 .tg-marker { stroke: var(--line-strong); stroke-width: 6; stroke-opacity: 0.35; cursor: ew-resize; }
 .tg-marker.sel { stroke: var(--accent); stroke-opacity: 0.6; }
 .tg-time-cursor { stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
+
+/* Prophet VS pages (sequential-prophet-vs-pages.js): user waves, bank, vary */
+.vs-wave-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; margin: 8px 0 12px; }
+.vs-wave-cell, .vs-bank-cell { display: flex; flex-direction: column; align-items: stretch; text-align: center; gap: 2px; padding: 4px; user-select: none; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-m); color: var(--text); cursor: pointer; font: inherit; }
+.vs-wave-cell.selected, .vs-bank-cell.selected { border-color: var(--accent); background: var(--accent-soft); }
+.vs-wave-thumb { width: 100%; height: 34px; display: block; }
+.vs-wave-thumb polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.vs-bank-grid { display: grid; grid-template-columns: repeat(10, minmax(84px, 1fr)); gap: 4px; margin: 8px 0 12px; overflow-x: auto; }
+.vs-bank-cell { flex-direction: row; justify-content: flex-start; white-space: nowrap; font-size: var(--fs-xs, 12px); }
+.vs-vary td { vertical-align: middle; }
+.vs-vary select { width: auto; }

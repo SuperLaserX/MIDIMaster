@@ -312,11 +312,12 @@ export class Shell extends Emitter {
       module = await loadModule(id);
       instance = await module.create(host);
     } catch (err) {
-      // files changed while this page was open (an update, or a page kept open across one): the page still holds
-      // older modules than the ones it fetches now, so an import names something the old file lacks
+      // a module the editor needs did not load: the page holds older files than the server now has (reload), or the
+      // server sends an older or missing file (a partial upload, a cache in front of it); the browser's own message
+      // says which file and which name
       if (/does not provide an export named|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(err?.message))) {
         console.error(err);
-        toast(`MIDIMaster's files changed since this page was loaded: reload it (Ctrl+Shift+R) to open the ${entry.title}.`, 'warn', 10000);
+        toast(`Opening ${entry.title}: ${err.message}. The files the server sends do not match each other: reload the page (Ctrl+Shift+R); if that does not help, the server has an older copy of that file.`, 'bad', 15000);
       } else this.error(err, `Opening ${entry.title}`);
       this.transport = this.real;
       this.go('#/');

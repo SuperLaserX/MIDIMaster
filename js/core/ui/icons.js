@@ -28,6 +28,7 @@ export const GLYPH_ICONS = {
   '☷': 'keyboard', // keymaps
   '⇪': 'file-import', // disk import
   '▣': 'display', // front panel
+  '⚄': 'shuffle', // variations (programs made from one)
   '⚙': 'gear', // settings, system, global
   '≡': 'heart-pulse', // MIDI monitor
   '‹': 'arrow-left', // back
