@@ -561,3 +561,24 @@ test('MS2000: translator round trip with another VA: a JP-8080 patch into a prog
   const back = objectFromPatch(getDevice('roland-jp8080'), jdef, jo, patchFromObject(ms, def, prog, r.data)).data;
   assert.deepEqual([0x1e, 0x21, 0x22, 0x23, 0x29, 0x2a, 0x2e, 0x47].map((o) => back[o]), [5, 0, 1, 37, 70, 90, 100, 1], 'the JP-8080 bytes come back');
 });
+
+test('OSC 1: Control 1 / 2 say what they change with each wave; DWGS only with Wave DWGS (the user, 2026-12-07)', async () => {
+  const mk = (await import('../js/devices/defs/korg-microkorg.js')).default;
+  for (const d0 of [def, mk]) {
+    const prog = d0.objects.find((o) => o.key === 'program');
+    const view = (d, sec, label) => { const p = prog.params.find((x) => x.section === sec && x.group === 'OSC 1' && x.label === label); return { ...p, ...p.dynamic(d, {}) }; };
+    for (const [sec, at, voc] of [['t1', 38 + 7, false], ['t2', 146 + 7, false], ['voc', 38 + 7, true]]) {
+      const d = prog.init();
+      if (voc) d[16] = (d[16] & ~0x30) | (3 << 4); // Voice Mode Vocoder: the vocoder is shown
+      else if (sec === 't2') d[16] = (d[16] & ~0x30) | (2 << 4); // Dual: timbre 2 is shown
+      const labels = (w) => { d[at] = w; return ['Control 1', 'Control 2', 'DWGS'].map((l) => { const v = view(d, sec, l); return `${v.label}${v.readOnly ? ' (fixed)' : ''}`; }); };
+      assert.deepEqual(labels(0), ['Waveform', 'LFO 1 Mod', 'DWGS (fixed)'], `${d0.id} ${sec} Saw`);
+      assert.deepEqual(labels(1), ['Pulse Width', 'LFO 1 PWM', 'DWGS (fixed)']);
+      assert.deepEqual(labels(3), voc ? ['Waveform', 'LFO 1 Mod', 'DWGS (fixed)'] : ['Cross Mod', 'LFO 1 X-Mod', 'DWGS (fixed)'], 'the vocoder\'s Sin has no cross modulation');
+      assert.deepEqual(labels(5), ['Control 1 (fixed)', 'Control 2 (fixed)', 'DWGS'], 'DWGS: the MS2000 shows no Control 1 / 2 page');
+      assert.deepEqual(labels(6), ['LPF Cutoff', 'Resonance', 'DWGS (fixed)']);
+      assert.deepEqual(labels(7), ['In 1/2 Balance', 'LFO 1 Mod', 'DWGS (fixed)']);
+      assert.equal(view(d, sec, 'Control 1').hidden, false, 'still shown in its voice mode');
+    }
+  }
+});

@@ -17,6 +17,9 @@ export const DEFAULTS = {
 
 export class K2Error extends DeviceError {}
 
+/** The gap the K2000 gets by default: it can stall below about 120 ms between messages. */
+export const K2_MIN_GAP = 120;
+
 export class K2Client extends DeviceClient {
   constructor(transport, settings = {}) {
     super(transport, settings, { deviceName: 'K2000', defaults: DEFAULTS });

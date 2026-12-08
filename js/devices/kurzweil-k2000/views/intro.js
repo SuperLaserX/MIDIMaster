@@ -1,6 +1,7 @@
 // K2000 connection page: logo, MIDI ports, SysEx ID and the rules for safe editing.
 
-import { h, toast } from '../../../core/ui/dom.js';
+import { h, clear, toast, badge } from '../../../core/ui/dom.js';
+import { K2_MIN_GAP } from '../client.js';
 import { portPicker } from '../../../core/ui/ports.js';
 import { hex } from '../../../core/bits.js';
 import { deviceLogo, getDevice } from '../../registry.js';
@@ -38,6 +39,28 @@ export function introView(root, app) {
     } catch (err) { app.error(err, 'Identity'); }
   }
 
+  // MIDI speed: the K2000's own gap and reply timeout (the other editors measure theirs; the K2000 can stall when
+  // messages come too fast, so it is set here rather than measured)
+  function speedCard() {
+    const box = h('div.col');
+    const draw = () => {
+      const t = app.timing;
+      const own = t.gap !== undefined || t.timeout !== undefined;
+      const gap = h('input', { type: 'number', min: 0, max: 2000, step: 10, value: app.client.s.minGap, disabled: app.demo, onchange: () => { const v = Math.max(0, Math.min(2000, Math.round(Number(gap.value) || 0))); app.saveSettings({ minGap: v }); draw(); } });
+      const tmo = h('input', { type: 'number', min: 200, max: 30000, step: 100, value: app.client.s.timeout, disabled: app.demo, onchange: () => { const v = Math.max(200, Math.min(30000, Math.round(Number(tmo.value) || 0))); app.saveSettings({ timeout: v }); draw(); } });
+      clear(box).append(
+        h('h2', 'MIDI speed'),
+        h('div.speed-line', h('b', `${app.client.s.minGap} ms`), h('span.small', 'between messages'), badge(own ? 'set for the K2000' : 'default', own ? 'live' : '')),
+        h('div.row',
+          h('label.field', { title: 'The pause after each message before the next one goes out' }, 'Gap between messages (ms)', gap),
+          h('label.field', { title: 'How long to wait for the K2000 to answer a request' }, 'Reply timeout (ms)', tmo)),
+        app.demo ? h('div.small.muted', 'Demo mode: the simulated K2000 runs at its own pace.') : app.client.s.minGap < K2_MIN_GAP ? h('div.small.c-warn', `Below ${K2_MIN_GAP} ms the K2000 can stall.`) : null,
+        own ? h('div.row', h('button.btn', { title: 'Use the MIDI timing of Settings (at least 120 ms between messages)', onclick: () => { app.saveSettings({ minGap: null, timeout: null }); draw(); } }, 'Use the defaults')) : null);
+    };
+    draw();
+    return h('div.card.col', box);
+  }
+
   const devId = h('input', { type: 'number', min: 0, max: 127, value: app.settings.deviceId, onchange: () => app.saveSettings({ deviceId: Number(devId.value) }) });
   const aud = h('select', { onchange: () => app.saveSettings({ auditionChannel: Number(aud.value) }) },
     Array.from({ length: 16 }, (_, i) => h('option', { value: i, selected: i === app.settings.auditionChannel }, `Channel ${i + 1}`)));
@@ -70,14 +93,15 @@ export function introView(root, app) {
       h('div.row',
         h('label.field', 'K2000 SysEx ID', devId),
         h('label.field', 'Audition channel', aud)),
-      h('p.small.muted', 'The K2000 only answers messages addressed to its own SysEx ID (0 by default) and ignores the broadcast ID 127. It needs at least 120 ms between messages; the gap and timeout are set under Settings > MIDI timing.')),
+      h('p.small.muted', 'The K2000 only answers messages addressed to its own SysEx ID (0 by default) and ignores the broadcast ID 127.')),
+    speedCard(),
     h('div.card.col',
       h('h2', 'Before you edit'),
       h('ul.small',
         h('li', 'Live editing writes straight into the program stored on the K2000. Edit RAM programs (IDs 200+), or make a RAM copy of a ROM program first.'),
         h('li', 'Leave the K2000 out of its own Program Editor while MIDIMaster edits that program. The K2000 refuses changes to an object that is open in its editor.'),
         h('li', 'Avoid sending MIDI while the K2000 loads from disk or deletes many objects. The K2000 can lock up under traffic while it is busy.'),
-        h('li', 'Back up your RAM objects from the Library page before experimenting.'))),
+        h('li', 'Back up your RAM objects first: a complete dump on the Branch Library page, or Back up all RAM on the Objects page.'))),
   );
   return { destroy() { ports.destroy?.(); } };
 }

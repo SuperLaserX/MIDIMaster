@@ -9,6 +9,8 @@
 //            start dialog), optional (with group: steps the user may leave out together, e.g. 'ROM banks'),
 //            accept(raw) (the replies that belong to this step; others, e.g. a knob the user turns or
 //            the answer to another page's request, are not recorded and do not count),
+//            end(raw) (a reply that ends the step without being recorded, e.g. the K2000's ENDOFBANK after
+//            the objects of a bank read: an empty bank then records nothing),
 //            record(msg) -> true for the step's own request messages that belong in the dump: kept first,
 //            so sending the dump back repeats them (e.g. a Matrix-1000 bank select before the bank's patches),
 //            entry (the Branch Library entry the step's sounds go into: steps of one bank that each fetch one
@@ -53,6 +55,7 @@ export function requestAndRecord({ transport, client, ctx }, step, { cancelled =
     if (step.record) for (const b of parts) if (step.record(b)) got.push(Uint8Array.from(b));
     const complete = typeof step.expect === 'function' ? step.expect : step.expect ? (list) => list.length >= step.expect : null;
     const off = transport.on('sysex', (d) => {
+      if (step.end?.(d)) { done(); return; }
       if (isHandshake(d) || sent.has(Array.from(d).join(',')) || (step.accept && !step.accept(d))) return;
       got.push(Uint8Array.from(d));
       bytes += d.length;

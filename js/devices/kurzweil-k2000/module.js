@@ -4,7 +4,7 @@
 
 import { Emitter } from '../../core/emitter.js';
 import { h } from '../../core/ui/dom.js';
-import { K2Client } from './client.js';
+import { K2Client, K2_MIN_GAP } from './client.js';
 import { DemoTransport } from './demo.js';
 import { mountFrontPanel } from './frontpanel.js';
 import { describeK2 } from './decode.js';
@@ -15,13 +15,18 @@ import { samplesView } from './views/samples.js';
 import { keymapView } from './views/keymaps.js';
 import { diskImportView } from './views/diskimport.js';
 import { masterView } from './views/master.js';
+import { librarianView } from '../generic/views/librarian.js';
+import { K2_BRANCH } from './branch.js';
 import { T } from './model/types.js';
 import { MASTER } from './model/fwmodel.js';
 
 const PAGES = [
   { key: 'intro', label: 'Connect', icon: '◉', view: introView },
   { key: 'program', label: 'Program Editor', icon: '◆', view: programView },
-  { key: 'library', label: 'Library', icon: '☰', view: libraryView },
+  // the objects on the K2000 itself (rename, copy, move, delete, back up); the Branch Library is the page every editor
+  // has (the user, 2026-12-07: "The branch library shows as 'Library' -- K2000 should function as all other editors")
+  { key: 'library', label: 'Objects', icon: '▤', view: libraryView },
+  { key: 'librarian', label: 'Branch Library', icon: '☰', view: librarianView },
   { key: 'samples', label: 'Samples', icon: '∿', view: samplesView },
   { key: 'keymaps', label: 'Keymaps', icon: '☷', view: keymapView },
   { key: 'import', label: 'Disk Import', icon: '⇪', view: diskImportView },
@@ -58,6 +63,15 @@ class K2Context extends Emitter {
     this.names = new Map(); // `${type}:${id}` -> {name, size, inRam}
     this.online = false;
     this.memory = null;
+    // what the generic Branch Library page (generic/views/librarian.js) reads from its device: the K2000's part of a
+    // definition (branch.js), the background dump job, the SysEx context
+    this.entry = host.entry;
+    this.def = K2_BRANCH;
+    this.job = null;
+    this.destroyed = false;
+    this.objectData = {};
+    this.loadedKeys = new Set();
+    this.slotNames = {};
     this.client = new K2Client(this.transport, this.clientSettings());
     this.offs = [
       host.settings.on('change', () => this.client.setSettings(this.clientSettings())),
@@ -70,9 +84,14 @@ class K2Context extends Emitter {
   clientSettings() {
     const m = this.host.settings.value.midi;
     if (this.demo) return { deviceId: 0, minGap: 20, timeout: m.replyTimeout, bytesPerSecond: m.bytesPerSecond };
-    // The K2000 can stall below about 120 ms between messages.
-    return { deviceId: this.host.device.value.deviceId ?? 0, minGap: Math.max(120, m.sysexGap), timeout: m.replyTimeout, bytesPerSecond: m.bytesPerSecond };
+    // The K2000 can stall below about 120 ms between messages. Its own timing (Connect page, MIDI speed) replaces the
+    // global MIDI timing, as the other editors' measured speed does (the user, 2026-12-07: no MIDI timing on Connect).
+    const t = this.timing;
+    return { deviceId: this.host.device.value.deviceId ?? 0, minGap: t.gap ?? Math.max(K2_MIN_GAP, m.sysexGap), timeout: t.timeout ?? m.replyTimeout, bytesPerSecond: m.bytesPerSecond };
   }
+
+  /** The K2000's own MIDI timing ({gap, timeout} in ms, each optional), set on the Connect page. */
+  get timing() { return this.host.device.value.timing || {}; }
 
   /** What the views read as app.settings. */
   get settings() {
@@ -81,10 +100,14 @@ class K2Context extends Emitter {
 
   saveSettings(patch = {}) {
     if ('deviceId' in patch) { this.host.device.update({ deviceId: patch.deviceId }); this.client.setSettings({ deviceId: patch.deviceId }); }
-    const midi = {};
-    if (patch.minGap !== undefined) midi.sysexGap = patch.minGap;
-    if (patch.timeout !== undefined) midi.replyTimeout = patch.timeout;
-    if (Object.keys(midi).length) this.host.settings.update({ midi });
+    // the gap and timeout are the K2000's own (null: back to the global MIDI timing)
+    if (patch.minGap !== undefined || patch.timeout !== undefined) {
+      const t = { ...this.timing };
+      if (patch.minGap !== undefined) t.gap = patch.minGap ?? undefined;
+      if (patch.timeout !== undefined) t.timeout = patch.timeout ?? undefined;
+      this.host.device.update({ timing: Object.keys(t).some((k) => t[k] !== undefined) ? JSON.parse(JSON.stringify(t)) : null });
+      this.client.setSettings(this.clientSettings());
+    }
     if ('auditionChannel' in patch) this.host.setChannel(patch.auditionChannel);
     this.renderStatus();
   }
@@ -191,7 +214,15 @@ class K2Context extends Emitter {
     return false;
   }
 
+  /** The SysEx context of the Branch Library's requests: the K2000's SysEx ID and the audition channel. */
+  get ctx() { return { deviceId: this.client.s.deviceId, channel: this.host.device.value.channel ?? 0 }; }
+  setBusy(n, text) { this.host.setBusy(n, text); }
+  setObjectData() {}
+  setSlotName() {}
+
   destroy() {
+    this.destroyed = true;
+    this.emit('destroyed');
     for (const off of this.offs) off?.();
     this.client.dispose();
   }

@@ -1,4 +1,5 @@
-// Branch Library: list, rename, copy, move, delete, export and import K2000 objects.
+// Objects: the objects on the K2000 itself: list, rename, copy, move, delete, export and import them. The recorded
+// dumps are on the Branch Library page (generic/views/librarian.js with branch.js), as on every editor.
 
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, splitSysex, concatBytes, safeFileName } from '../../../core/ui/dom.js';
 import { sleep } from '../../../core/bits.js';
@@ -29,7 +30,7 @@ export function libraryView(root, app) {
   const drop = h('div.dropzone', 'Drop .syx files here to send them to the K2000');
 
   root.append(
-    h('h1', 'Library'),
+    h('h1', 'Objects'),
     h('div.sub', 'Every object type on the K2000. RAM objects can be renamed, moved and deleted; any object can be copied to RAM or exported.'),
     tabs,
     h('div.row', { style: { marginBottom: '10px' } },
@@ -38,8 +39,8 @@ export function libraryView(root, app) {
       h('span.grow'),
       h('button.btn', { title: 'Send K2000 programs (with their keymaps and samples) from a Head Library sub-library, through the Disk Import page', onclick: loadFromMainLibrary }, 'Load from Head Library...'),
       h('button.btn', { onclick: importSyx }, 'Import .syx...'),
-      h('button.btn', { onclick: () => backup(st.type) }, 'Export this type (RAM)'),
-      h('button.btn.primary', { onclick: () => backup(0) }, 'Back up all RAM')),
+      h('button.btn', { title: 'Read the RAM objects of this type into the Branch Library', onclick: () => backup(st.type) }, 'Back up this type (RAM)'),
+      h('button.btn.primary', { title: 'Read every RAM object into the Branch Library', onclick: () => backup(0) }, 'Back up all RAM')),
     h('div.row', { style: { marginBottom: '8px' } }, info, h('span.grow'),
       h('button.btn.small', { title: 'Save the selected objects (programs with the RAM keymaps and samples they use) in the Head Library', onclick: addToMainLibrary }, 'Add to Head Library'),
       h('button.btn.small', { onclick: bulkExport }, 'Export selected'),
@@ -240,9 +241,11 @@ export function libraryView(root, app) {
       const res = await app.client.readBank(type, 127, true, () => { count++; t.textContent = `Received ${count} objects...`; });
       t.remove();
       if (!res.raws.length) { toast('No RAM objects to back up', 'warn'); return; }
-      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-      downloadBlob(concatBytes(res.raws), `K2000_${safeFileName(label)}_RAM_${stamp}.syx`);
-      toast(`Backed up ${res.raws.length} objects`, 'good');
+      // kept in the Branch Library, as every editor's dumps are (exported as .syx from there)
+      const name = type ? `RAM ${label.toLowerCase()} backup` : 'All RAM backup';
+      await app.host.library.put({ device: app.host.entry.id, name, bytes: concatBytes(res.raws), kind: 'sysex', notes: `K2000, ${new Date().toLocaleString()}: ${res.raws.length} RAM object(s)` });
+      app.emit('library', name);
+      toast(h('span', `Backed up ${res.raws.length} objects into the Branch Library. `, h('a', { href: '#', onclick: (e) => { e.preventDefault(); app.nav('librarian'); } }, 'Open it')), 'good', 8000);
     } catch (err) { t.remove(); app.error(err, 'Backup'); }
   }
 
