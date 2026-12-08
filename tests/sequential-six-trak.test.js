@@ -235,3 +235,37 @@ test('Six-Trak OS plays a sequence the editor built (voices at its ticks) when p
     const ticks = seen.map(([c]) => (c - seen[0][0]) / T);
     [0, 40, 60, 90].forEach((t, i) => assert.ok(Math.abs(ticks[i] - t) <= 2, `event ${i} at ${ticks[i].toFixed(1)} (want ${t})`));
   });
+
+test('MAX sequencer memory: the Six-Trak format in its RAM (0x45C0 blocks, the ring split at 0x4800 -> 0x8000)', async () => {
+  const { parseTrak, buildTrak, MAX_LAYOUT, memoryBytes, ringBytes } = await import('../js/devices/defs/sequential-trak-sequences.js');
+  const { MAX_SEQUENCES: C, MAX_SPEEDS } = await import('../js/devices/defs/sequential-six-trak.js');
+  const max = (await import('../js/devices/defs/sequential-max.js')).default;
+  assert.equal(memoryBytes(MAX_LAYOUT), 2624);
+  assert.equal(ringBytes(MAX_LAYOUT) / 2, 1294);
+  // 300 events on track 1: past 0x47FF the events go on at 0x8000
+  const ev = [];
+  for (let i = 0; i < 150; i++) ev.push({ tick: i * 4, track: 0, note: 60, down: true }, { tick: i * 4 + 2, track: 0, note: 60, down: false });
+  const mem = buildTrak({ sequences: [{ events: ev, length: 600, speed: 0x200 }, { events: [{ tick: 5, track: 4, note: 70, down: true }] }], stacks: [] }, MAX_LAYOUT);
+  const w = (o) => mem[o] | (mem[o + 1] << 8);
+  assert.equal(w(0), 0x45e4, 'sequence 1 from 0x45E4');
+  assert.ok(w(2) > 0x8000 && w(2) === w(0x12), 'sequence 1 ends past the split, sequence 2 starts there');
+  assert.deepEqual([mem[0x47fe - 0x45c0], mem[0x47ff - 0x45c0]], [2 | 0x00, 0], 'the last event of the first piece (0x47FE): a key up 2 ticks on');
+  const p = parseTrak(mem, MAX_LAYOUT);
+  assert.equal(p.sequences[0].events.length, 300);
+  assert.deepEqual(p.stacks, []);
+  assert.deepEqual(Array.from(buildTrak(p, MAX_LAYOUT)), Array.from(mem), 'parse and build agree');
+  assert.equal(C.isReply(C.frameOf(mem)), true);
+  assert.deepEqual([MAX_SPEEDS[0], MAX_SPEEDS.at(-1)], [64, 1024]);
+  assert.match(C.speedText(0x200), /^29 on the MAX/);
+  assert.ok(max.pages.some((pg) => pg.key === 'sequences'), 'the MAX has the Sequences page');
+  // the demo the MAX 5 ROM copies in at a cold start (0x0119: 0x30AA -> 0x45C0, then 0x8000)
+  const romPath = 're/sequential/max/max5.bin';
+  if (fs.existsSync(romPath)) {
+    const rom = fs.readFileSync(romPath);
+    const demo = new Uint8Array(2624);
+    demo.set(rom.subarray(0x30aa, 0x30aa + 0x3c0));
+    const d = C.parse(demo);
+    assert.deepEqual(d.sequences.map((s) => [s.valid, s.ended, s.events.length, s.length]), [[true, true, 385, 384], [true, true, 13, 490]]);
+    assert.equal(d.sequences[0].end, d.sequences[1].start);
+  }
+});

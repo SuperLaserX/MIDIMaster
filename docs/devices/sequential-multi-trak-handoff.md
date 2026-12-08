@@ -72,3 +72,20 @@ Not the Six-Trak's design (whose codec is `js/devices/defs/sequential-trak-seque
   0x11 with 0xFF: model the matrix (as check_sixtrak_seq.mjs does for the Six-Trak) before recording in the emulator.
 - Way forward: record notes in the emulated OS (panel record button + keys, or MIDI notes if it records MIDI in),
   dump 0x7F, read the bytes against the writer; then a codec, a playback check, and FULL.
+
+## Done (2026-12-08, FULL)
+
+- Stacks / splits named (doc table; `js/devices/defs/sequential-multi-trak-stacks.js`, the Stacks page) and checked in
+  the OS: STACK (row 50h bit 3) + a number key loads a record's programs and volumes; a split's key and voice mask.
+- Sequences named (doc table; codec `js/devices/defs/sequential-multi-trak-sequences.js`, `MULTITRAK_SEQUENCES` in the
+  definition, the shared Sequences page) and checked by `tools/sequential/check_multitrak_seq.mjs`: cold start,
+  recording, load, request, sequence select (the moved gap), playback note for note.
+- The panel in the board model: rows by the address of OUT (C) (D0, B0, 90, 70, 50, 30, 10), five switches on port 11h
+  (and bit 7 after the scan). Found: row 90h bit 1 = next sequence (0x29B8), bit 2 / 3 / 4 = sequencer modes 4 / 6 / 8
+  (8 = RECORD: MIDI Start then records, mode 19h), row 50h bit 1 / 3 = modes 1 / 2 (stack: 2), rows 30h / 10h = the
+  number keys (10h bits 0-4 = 0-4, 30h bits 0-4 = 5-9), row D0h bit 3 = mode 20h.
+- MIDI Start (FA) acts by mode (0x2FA4: 0 / 10h -> 0x2A31 play, 8 -> 0x2AEF record, 9 -> 0x2A95); MIDI clocks drive
+  the sequencer while 0x4CFD bit 7 is set; Stop (FC) 0x2FF3.
+
+Left: what the 80 mark does in a recording (the player takes it as its loop start); the unit's own clock rate;
+modes 4 / 6 (overdub?) not run; a hardware check.
