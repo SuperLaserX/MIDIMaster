@@ -2,7 +2,9 @@
 //
 //   .syx              SysEx: each mapped device's definition picks its messages (def.recognise) and
 //                     splits them into objects (def.libraryItems); every object becomes a patch with
-//                     all its settings. SysEx no definition reads is kept as a data entry.
+//                     all its settings. SysEx no definition reads is kept as a data entry. Kurzweil K2000
+//                     objects (WRITE messages: a RAM backup, a Branch Library recording) become programs
+//                     with their keymaps and soundblocks, as from a .krz file (the sample audio is not in SysEx).
 //   .mid .midi        the SysEx inside a Standard MIDI File, as above
 //   .krz .k25 .k26    Kurzweil object files: each program with its keymaps and soundblocks; the
 //                     sample audio becomes WAV files
@@ -67,6 +69,17 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
   const patches = [];
   const report = [];
   hint = hint || device;
+  // Kurzweil K2000 objects (its own module, no definition): programs with their keymaps and soundblocks
+  const k2 = msgs.filter(isK2Write);
+  if (k2.length) {
+    const r = await importK2Sysex(k2, file);
+    patches.push(...r.patches);
+    report.push(...r.report);
+    msgs = msgs.filter((m) => !isK2Write(m));
+  }
+  // the K2000's other messages in a recording (ENDOFBANK after a bank read, DACK...) are its protocol, not data
+  const k2Other = msgs.filter(isK2Reply);
+  if (k2Other.length) { msgs = msgs.filter((m) => !isK2Reply(m)); report.push({ file, note: `${k2Other.length} K2000 reply message(s) (end of bank, acknowledgements) left out` }); }
   const reads = (d, m) => { try { return !!d.def.recognise(m); } catch { return false; } };
   // messages cut out of a MIDI file as raw SysEx (older Branch Library entries): F0 <length> <data> F7
   const repaired = repairSmfLengths(msgs, (m) => defs.some((d) => reads(d, m)));
@@ -211,12 +224,66 @@ async function importByDefs(bytes, file) {
 }
 
 // ------------------------------------------------------------------ Kurzweil
+/**
+ * Head Library patches from K2000 objects (describeObjects items), pushed onto `patches`: each program with the
+ * keymaps and soundblocks it uses, then the objects no program uses (lone keymaps, samples, effects, setups...).
+ * samplesOf(item) -> sample refs of a soundblock. Returns {programs}.
+ */
+async function k2Patches(items, file, samplesOf, patches) {
+  const { closure } = await import('../../devices/kurzweil-k2000/disk/importer.js');
+  const { k2000Patch } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
+  const { T, typeName } = await import('../../devices/kurzweil-k2000/model/types.js');
+  const entry = getDevice('kurzweil-k2000');
+  const programs = items.filter((i) => i.type === T.PROGRAM);
+  const used = new Set();
+  for (const pg of programs) {
+    const keys = closure(items, [pg.key]);
+    const objs = [pg, ...items.filter((i) => keys.has(i.key) && i !== pg)];
+    const smp = [];
+    for (const o of objs.filter((i) => i.type === T.SOUNDBLOCK)) smp.push(...(await samplesOf(o)));
+    for (const k of keys) used.add(k);
+    patches.push(k2000Patch(entry, { name: pg.name, kind: 'program', file, slot: `Program ${pg.id}`, objs, samples: smp, note: pg.issue || '' }));
+  }
+  for (const o of items.filter((i) => !used.has(i.key))) {
+    const smp = o.type === T.SOUNDBLOCK ? await samplesOf(o) : [];
+    patches.push(k2000Patch(entry, {
+      name: o.name || `${typeName(o.type)} ${o.id}`, kind: o.type === T.SOUNDBLOCK ? 'sample' : typeName(o.type).toLowerCase(),
+      file, slot: `${typeName(o.type)} ${o.id}`, objs: [o], samples: smp, note: o.issue || '',
+    }));
+  }
+  return { programs };
+}
+
+/** A K2000 WRITE message (F0 07 dev 78 09 ...): one object, as in a RAM backup or a Branch Library recording. */
+const isK2Write = (m) => m.length > 8 && m[0] === 0xf0 && m[1] === 0x07 && m[3] === 0x78 && m[4] === 0x09;
+/** A K2000 message that is part of its protocol, not an object: DACK, DNAK, INFO, ENDOFBANK, MACRODONE, requests. */
+const isK2Reply = (m) => m.length >= 6 && m[0] === 0xf0 && m[1] === 0x07 && m[3] === 0x78 && m[4] !== 0x09 && m[4] !== 0x01;
+
+/** Head Library patches from K2000 WRITE messages: the objects as a .krz file holds them, without sample audio. */
+async function importK2Sysex(msgs, file) {
+  const { parse } = await import('../../devices/kurzweil-k2000/protocol.js');
+  const { describeObjects } = await import('../../devices/kurzweil-k2000/disk/importer.js');
+  const objects = [];
+  let bad = 0;
+  for (const m of msgs) {
+    const p = parse(Uint8Array.from(m));
+    if (!p?.data || !p.checksumOk) { bad++; continue; }
+    objects.push({ type: p.type, id: p.id, name: p.objName, data: p.data });
+  }
+  // no sample audio in SysEx (it goes by Sample Dump): every soundblock is kept as its header, never "missing"
+  const items = describeObjects({ objects, sampleOffset: 0, size: Infinity, warnings: [] });
+  const patches = [];
+  const { programs } = await k2Patches(items, file, async () => [], patches);
+  const entry = getDevice('kurzweil-k2000');
+  const note = [bad ? `${bad} damaged message(s) left out` : '', items.some((i) => i.audio && !i.audio.romOnly) ? 'RAM sample audio is not in SysEx: send it by Sample Dump' : ''].filter(Boolean).join('; ');
+  return { patches, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length }, ...(note ? { note } : {}) }] };
+}
+
 async function importKrz(src, file, opts = {}) {
   const { readKrz, readAudio } = await import('../../devices/kurzweil-k2000/disk/krz.js');
-  const { describeObjects, closure, soundblockRanges } = await import('../../devices/kurzweil-k2000/disk/importer.js');
-  const { k2000Patch, k2000Sample } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
+  const { describeObjects, soundblockRanges } = await import('../../devices/kurzweil-k2000/disk/importer.js');
+  const { k2000Sample } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
   const { Soundblock } = await import('../../devices/kurzweil-k2000/model/soundblock.js');
-  const { T, typeName } = await import('../../devices/kurzweil-k2000/model/types.js');
   const krz = await readKrz(src);
   const items = describeObjects(krz);
   const entry = getDevice('kurzweil-k2000');
@@ -239,24 +306,7 @@ async function importKrz(src, file, opts = {}) {
     sampleRefs.set(it.key, out);
     return out;
   }
-  const programs = items.filter((i) => i.type === T.PROGRAM);
-  const used = new Set();
-  for (const pg of programs) {
-    const keys = closure(items, [pg.key]);
-    const objs = [pg, ...items.filter((i) => keys.has(i.key) && i !== pg)];
-    const smp = [];
-    for (const o of objs.filter((i) => i.type === T.SOUNDBLOCK)) smp.push(...(await samplesOf(o)));
-    for (const k of keys) used.add(k);
-    patches.push(k2000Patch(entry, { name: pg.name, kind: 'program', file, slot: `Program ${pg.id}`, objs, samples: smp, note: pg.issue || '' }));
-  }
-  // objects no program uses (lone keymaps, samples, effects, setups...)
-  for (const o of items.filter((i) => !used.has(i.key))) {
-    const smp = o.type === T.SOUNDBLOCK ? await samplesOf(o) : [];
-    patches.push(k2000Patch(entry, {
-      name: o.name || `${typeName(o.type)} ${o.id}`, kind: o.type === T.SOUNDBLOCK ? 'sample' : typeName(o.type).toLowerCase(),
-      file, slot: `${typeName(o.type)} ${o.id}`, objs: [o], samples: smp, note: o.issue || '',
-    }));
-  }
+  const { programs } = await k2Patches(items, file, samplesOf, patches);
   return { patches, samples, streamed, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length, samples: samples.length + streamed }, note: krz.warnings.join(' ') || undefined }] };
 }
 

@@ -132,6 +132,42 @@ const L = {
 };
 export const LISTS = L;
 
+// ------------------------------------------------------------------ OSC 1 Control 1 / 2
+// What OSC 1 Control 1 and 2 do with each wave (the user, 2026-12-07: the knobs should say what they change). The
+// MS2000's pages say only "Control 1" / "Control 2"; the meanings are Korg's (microKORG owner's manual, the same
+// engine, pp. 18-21). With DWGS the OS 1.05 has no Control 1 / 2 page (the DWGS page takes Control 1's place:
+// found running it), so they are shown without being changeable, and the DWGS list only with DWGS.
+const OSC1_CONTROLS = [
+  [['Waveform', 'Control 1: the waveform, from a sawtooth (0) to a sawtooth an octave up (127).'],
+    ['LFO 1 Mod', 'Control 2: how deeply LFO 1 modulates the waveform set by Control 1.']],
+  [['Pulse Width', 'Control 1: the pulse width, from 50 % (a square wave, 0) to 0 % (silent, 127).'],
+    ['LFO 1 PWM', 'Control 2: how deeply LFO 1 modulates the pulse width (PWM).']],
+  [['Waveform', 'Control 1: the waveform, from a triangle (0) to a wave an octave and a fifth up (127).'],
+    ['LFO 1 Mod', 'Control 2: how deeply LFO 1 modulates the waveform set by Control 1.']],
+  [['Cross Mod', 'Control 1: the depth of the cross modulation by OSC 2.'],
+    ['LFO 1 X-Mod', 'Control 2: how deeply LFO 1 modulates the cross modulation depth.']],
+  [['Waveform', 'Control 1: the waveform.'],
+    ['LFO 1 Mod', 'Control 2: how deeply LFO 1 modulates the waveform set by Control 1.']],
+  [['Control 1', 'No effect with DWGS: the DWGS list chooses the wave.'],
+    ['Control 2', 'No effect with DWGS: the DWGS list chooses the wave.']],
+  [['LPF Cutoff', 'Control 1: the cutoff of the noise\'s own low-pass filter (24 tunes the resonance to the played pitch).'],
+    ['Resonance', 'Control 2: the resonance of the noise\'s low-pass filter.']],
+  [['In 1/2 Balance', 'Control 1: the balance of AUDIO IN 1 and 2 (127 only IN 1, 0 only IN 2).'],
+    ['LFO 1 Mod', 'Control 2: how deeply LFO 1 modulates the balance set by Control 1.']],
+];
+// the vocoder carrier's Sin has no OSC 2 to cross: Control 1 shapes the wave
+const VOC_SIN = [['Waveform', 'Control 1: the waveform.'], ['LFO 1 Mod', 'Control 2: how deeply LFO 1 modulates the waveform set by Control 1.']];
+export const DWGS_WAVE = 5;
+
+/** The dynamic view of OSC 1 Control `n` (1 or 2) for OSC 1 wave `wave`: {label, help, readOnly}. */
+export function osc1Control(n, wave, { vocoder = false } = {}) {
+  const [label, help] = (vocoder && wave === 3 ? VOC_SIN : OSC1_CONTROLS[wave] || OSC1_CONTROLS[0])[n - 1];
+  return { label, help, readOnly: wave === DWGS_WAVE };
+}
+
+/** The dynamic view of the DWGS wave list: changeable with Wave DWGS only. */
+export const osc1Dwgs = (wave) => (wave === DWGS_WAVE ? { readOnly: false } : { readOnly: true, help: 'Used with Wave DWGS only.' });
+
 // ------------------------------------------------------------------ program parameters
 // P(offset, label, extra): extra.id = the 41 parameter ID; values are the shown ones (bias 64 for the
 // "64 +/- n" bytes, signed for the -1 / +/-100 bytes), so a 41 message carries readParam's value.
@@ -236,9 +272,9 @@ function timbre(t) {
     T(6, 'Vibrato Int', 0x06, { ...C63, group: 'Pitch' }),
     T(15, 'Portamento', 0x07, { shift: 0, bits: 7, ...U7, group: 'Pitch' }),
     T(7, 'Wave', 0x09, { options: L.osc1Wave, group: 'OSC 1', relayout: true }),
-    T(8, 'Control 1', 0x0a, { ...U7, group: 'OSC 1' }),
-    T(9, 'Control 2', 0x0b, { ...U7, group: 'OSC 1' }),
-    T(10, 'DWGS', 0x0c, { options: L.dwgs, group: 'OSC 1' }),
+    T(8, 'Control 1', 0x0a, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(1, d[base + 7]) }),
+    T(9, 'Control 2', 0x0b, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(2, d[base + 7]) }),
+    T(10, 'DWGS', 0x0c, { options: L.dwgs, group: 'OSC 1', dynamic: (d) => osc1Dwgs(d[base + 7]) }),
     T(12, 'Wave', 0x0d, { shift: 0, bits: 2, options: L.osc2Wave, group: 'OSC 2' }),
     T(12, 'OSC Mod', 0x0e, { shift: 4, bits: 2, options: L.osc2Mod, group: 'OSC 2' }),
     T(13, 'Semitone', 0x0f, { bias: 64, min: -24, max: 24, format: plus, group: 'OSC 2' }),
@@ -306,10 +342,10 @@ function vocoder() {
     V(6, 'Vibrato Int', 0x0a, { ...C63, group: 'Pitch' }),
     V(14, 'Portamento', 0x0b, { shift: 0, bits: 7, ...U7, group: 'Pitch' }),
     V(4, 'Bend Range', 0x0c, { bias: 64, min: -12, max: 12, format: plus, group: 'Pitch' }),
-    V(7, 'Wave', 0x10, { options: L.vocWave, group: 'OSC 1' }),
-    V(8, 'Control 1', 0x11, { ...U7, group: 'OSC 1' }),
-    V(9, 'Control 2', 0x12, { ...U7, group: 'OSC 1' }),
-    V(10, 'DWGS', 0x13, { options: L.dwgs, group: 'OSC 1' }),
+    V(7, 'Wave', 0x10, { options: L.vocWave, group: 'OSC 1', relayout: true }),
+    V(8, 'Control 1', 0x11, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(1, d[38 + 7], { vocoder: true }) }),
+    V(9, 'Control 2', 0x12, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(2, d[38 + 7], { vocoder: true }) }),
+    V(10, 'DWGS', 0x13, { options: L.dwgs, group: 'OSC 1', dynamic: (d) => osc1Dwgs(d[38 + 7]) }),
     V(15, 'OSC 1 Level', 0x18, { ...U7, group: 'Mixer' }),
     V(16, 'Inst Level', 0x19, { ...U7, group: 'Mixer', help: 'The level of AUDIO IN 2 (the instrument input) as a carrier.' }),
     V(17, 'Noise Level', 0x1a, { ...U7, group: 'Mixer' }),
@@ -369,8 +405,9 @@ function finish(list) {
     const q = { key: p.key ?? (p.vocoder ? `v${(p.id - 0x160).toString(16)}` : p.timbre !== undefined ? `t${p.timbre + 1}_${(p.id - (p.timbre ? 0xd0 : 0x40)).toString(16)}` : `c${p.id.toString(16)}`), group: 'Other', ...p };
     const extra = q.seqStep !== undefined;
     if (q.section !== 'common') {
-      q.dynamic = (d) => {
-        const r = { hidden: !usedIn(q, VMODE(d)) };
+      const own = p.dynamic; // a parameter's own view (OSC 1 Control 1 / 2 and DWGS by wave)
+      q.dynamic = (d, ctx) => {
+        const r = { ...(own ? own(d, ctx) : {}), hidden: !usedIn(q, VMODE(d)) };
         if (extra) Object.assign(r, stepRange(q, d));
         // the MS2000 takes a Unison Detune change only while Assign is Unison (checked on the unit: 23, value kept)
         if (q.unisonOnly && (d[q.offset - 1] >> 6) !== 2) Object.assign(r, { readOnly: true, help: 'Set Assign to Unison to change it.' });

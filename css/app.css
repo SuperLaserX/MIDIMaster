@@ -755,8 +755,8 @@ label.check input { margin-top: 2px; }
 /* K2000 algorithm diagram (kurzweil-k2000/model/algorithms.js) */
 .alg-diagram { width: 100%; max-width: 640px; height: auto; display: block; margin: 6px 0 4px; }
 .alg-diagram .alg-box { fill: var(--panel-2); stroke: var(--accent); stroke-width: 1.5; }
-.alg-diagram .alg-title { fill: var(--accent); font-size: 10px; font-weight: 600; }
-.alg-diagram .alg-fn { fill: var(--text); font-size: 9.5px; }
+.alg-diagram .alg-title { fill: var(--text); font-size: 10px; font-weight: 700; } /* the text colour, not the accent: a dark accent vanished on a dark page (the user, 2026-12-07) */
+.alg-diagram .alg-fn { fill: var(--text); font-size: 10px; }
 .alg-diagram .alg-wire { stroke: var(--text); stroke-width: 1.5; fill: none; }
 .alg-diagram .alg-ctl { stroke: var(--muted); stroke-width: 1; fill: none; }
 .alg-diagram .alg-sync { stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; }
@@ -778,3 +778,46 @@ label.check input { margin-top: 2px; }
 .gallery-item svg { max-width: 100%; height: auto; }
 .gallery-label { font-weight: 600; align-self: flex-start; }
 .gallery-item.sel .gallery-label { color: var(--accent-text); }
+/* Yamaha TG33 Vector page (js/devices/defs/yamaha-tg33-vector.js) */
+.tg-vec-head { flex-wrap: wrap; gap: var(--wa-space-s); align-items: center; margin-bottom: var(--wa-space-s); }
+.tg-vec-head select { width: auto; flex: 0 0 auto; }
+.tg-vec-main { display: flex; gap: var(--wa-space-l); flex-wrap: wrap; align-items: flex-start; }
+.tg-vec-pad svg { width: 348px; max-width: 100%; height: auto; touch-action: none; user-select: none; }
+.tg-pad-bg { fill: var(--panel-2); stroke: var(--line-strong); }
+.tg-pad-axis { stroke: var(--line); stroke-dasharray: 3 4; }
+.tg-pad-label { font-size: 14px; font-weight: 700; }
+.tg-pad-path { stroke: var(--accent); stroke-width: 2.5; cursor: copy; }
+.tg-pad-loop { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.7; }
+.tg-pad-step { fill: var(--panel); stroke: var(--accent); stroke-width: 2; cursor: grab; }
+.tg-pad-step.first { fill: var(--accent); }
+.tg-pad-step.sel { stroke: var(--text); stroke-width: 3; }
+.tg-pad-num { font-size: 10px; fill: var(--muted); pointer-events: none; }
+.tg-pad-cursor { fill: var(--text); opacity: 0.85; pointer-events: none; }
+.tg-pad-trail { fill: none; stroke: var(--text); stroke-width: 1.5; opacity: 0.6; pointer-events: none; }
+.tg-vec-meters { margin-top: var(--wa-space-xs); }
+.tg-meter-row { gap: var(--wa-space-m); align-items: flex-end; }
+.tg-meter { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tg-meter-bar { width: 22px; height: 70px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: flex-end; }
+.tg-meter-bar > div { width: 100%; }
+.tg-vec-table { flex: 1; min-width: 320px; }
+.tg-vec-table .table-wrap { max-height: 420px; }
+.tg-steps td.tg-nowrap { white-space: nowrap; }
+.tg-steps td { padding: 3px 8px; }
+.tg-vec-rate { display: inline-flex; gap: 6px; align-items: center; }
+.tg-vec-status:empty { display: none; }
+.tg-pad.rec .tg-pad-bg { stroke: var(--wa-color-danger-border-normal, #d04040); stroke-width: 2; cursor: crosshair; }
+.tg-steps input.tg-xy { width: 4.2em; }
+.tg-steps tr.sel td { background: var(--accent-soft); }
+.tg-mini { display: flex; gap: 2px; align-items: flex-end; height: 18px; }
+.tg-mini > span { width: 5px; display: block; }
+.tg-vec-time { margin-top: var(--wa-space-m); }
+.tg-vec-time svg { width: 100%; height: auto; touch-action: none; user-select: none; }
+.tg-lane { fill: var(--panel-2); stroke: var(--line); }
+.tg-lane-label { font-size: 11px; fill: var(--muted); }
+.tg-lane-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.tg-lane-dot { fill: var(--panel); stroke: var(--accent); stroke-width: 2; cursor: ns-resize; }
+.tg-lane-dot.sel { stroke: var(--text); }
+.tg-mix-line { fill: none; stroke-width: 2; }
+.tg-marker { stroke: var(--line-strong); stroke-width: 6; stroke-opacity: 0.35; cursor: ew-resize; }
+.tg-marker.sel { stroke: var(--accent); stroke-opacity: 0.6; }
+.tg-time-cursor { stroke: var(--text); stroke-width: 1.5; pointer-events: none; }

@@ -13,7 +13,7 @@
 // the E.F. hold levels at 116-179). Voice Mode 0 Single, 2 Layer, 3 Vocoder (no Split).
 
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
-import { pack, unpack, msg, LISTS as MS } from './korg-ms2000.js';
+import { pack, unpack, msg, LISTS as MS, osc1Control, osc1Dwgs } from './korg-ms2000.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
 import { byteName, charRange } from '../generic/namefield.js';
 
@@ -181,9 +181,10 @@ function timbre(t) {
     T(4, 'Bend Range', 0x08, { bias: 64, min: -12, max: 12, format: num, group: 'Pitch' }),
     T(6, 'Vibrato Int', 0x06, { ...C63, group: 'Pitch' }),
     T(7, 'Wave', 0x09, { options: L.osc1Wave, group: 'OSC 1', relayout: true }),
-    T(8, 'Control 1', 0x0a, { ...U7, group: 'OSC 1' }),
-    T(9, 'Control 2', 0x0b, { ...U7, group: 'OSC 1', help: 'With Wave dig (DWGS) the DWGS wave below is chosen instead.' }),
-    T(10, 'DWGS', 0x0c, { options: L.dwgs, group: 'OSC 1', help: 'The DWGS wave (CONTROL 2 with Wave dig).' }),
+    // what Control 1 / 2 do with each wave, the DWGS list with dig only (as on the MS2000: korg-ms2000.js osc1Control)
+    T(8, 'Control 1', 0x0a, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(1, d[base + 7]) }),
+    T(9, 'Control 2', 0x0b, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(2, d[base + 7]) }),
+    T(10, 'DWGS', 0x0c, { options: L.dwgs, group: 'OSC 1', help: 'The DWGS wave (CONTROL 2 with Wave dig).', dynamic: (d) => osc1Dwgs(d[base + 7]) }),
     T(12, 'Wave', 0x0d, { shift: 0, bits: 2, options: L.osc2Wave, group: 'OSC 2' }),
     T(12, 'OSC Mod', 0x0e, { shift: 4, bits: 2, options: L.osc2Mod, group: 'OSC 2', help: 'oFF, rng (ring), Syc (sync), r-S (ring and sync).' }),
     T(13, 'Semitone', 0x0f, { bias: 64, min: -24, max: 24, format: num, group: 'OSC 2' }),
@@ -247,10 +248,10 @@ function vocoder() {
     V(14, 'Portamento', 0x0b, { shift: 0, bits: 7, ...U7, group: 'Pitch' }),
     V(4, 'Bend Range', 0x0c, { bias: 64, min: -12, max: 12, format: num, group: 'Pitch' }),
     V(6, 'Vibrato Int', 0x0a, { ...C63, group: 'Pitch' }),
-    V(7, 'Wave', 0x10, { options: L.osc1Wave, group: 'OSC 1' }),
-    V(8, 'Control 1', 0x11, { ...U7, group: 'OSC 1' }),
-    V(9, 'Control 2', 0x12, { ...U7, group: 'OSC 1', help: 'With Wave dig (DWGS) the DWGS wave below is chosen instead.' }),
-    V(10, 'DWGS', 0x13, { options: L.dwgs, group: 'OSC 1' }),
+    V(7, 'Wave', 0x10, { options: L.osc1Wave, group: 'OSC 1', relayout: true }),
+    V(8, 'Control 1', 0x11, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(1, d[38 + 7], { vocoder: true }) }),
+    V(9, 'Control 2', 0x12, { ...U7, group: 'OSC 1', dynamic: (d) => osc1Control(2, d[38 + 7], { vocoder: true }) }),
+    V(10, 'DWGS', 0x13, { options: L.dwgs, group: 'OSC 1', help: 'The DWGS wave (CONTROL 2 with Wave dig).', dynamic: (d) => osc1Dwgs(d[38 + 7]) }),
     V(12, 'HPF Gate', 0x1e, { shift: 0, bits: 1, options: named(['DiS', 'EnA']), group: 'Audio In 1' }),
     V(18, 'HPF Level', 0x1b, { ...U7, group: 'Audio In 1' }),
     V(19, 'Gate Sense', 0x1c, { ...U7, group: 'Audio In 1' }),
@@ -301,7 +302,7 @@ const usedIn = (p, mode) => (p.vocoder ? mode === 3 : p.timbre === 1 ? mode === 
 function finish(list) {
   return list.map((p) => {
     const q = { group: 'Other', sendKey: 'program', ...p };
-    if (q.section !== 'common') q.dynamic = (d) => ({ hidden: !usedIn(q, VMODE(d)) });
+    if (q.section !== 'common') { const own = p.dynamic; q.dynamic = (d, ctx) => ({ ...(own ? own(d, ctx) : {}), hidden: !usedIn(q, VMODE(d)) }); }
     return q;
   });
 }

@@ -54,13 +54,14 @@ const VIRUS = 'access-virus';
 const NOVA = 'novation';
 const MATRIX = 'oberheim-matrix';
 const K2 = 'kurzweil-k2000';
+const TG = 'yamaha-tg33';
 // names every maker uses alike (no device id starts with it)
 const ANY = 'any';
 
 /** Who uses a naming key's names (the Equivalents page's built-in table). */
 export const NAMING_LABEL = {
   [JP]: 'JP-8000 / JP-8080', [VS]: 'V-Synth XT', [VC1]: 'VC-1 (D-50)', [S8]: 'SYSTEM-8', [`${S8}-jupiter8`]: 'Jupiter-8 plug-out',
-  [`${S8}-jupiter4`]: 'Jupiter-4 plug-out', [JV]: 'JV-2080', [M1]: 'M1', [VIRUS]: 'Virus', [NOVA]: 'Nova family', [MATRIX]: 'Matrix-1000', [K2]: 'K2000',
+  [`${S8}-jupiter4`]: 'Jupiter-4 plug-out', [JV]: 'JV-2080', [M1]: 'M1', [VIRUS]: 'Virus', [NOVA]: 'Nova family', [MATRIX]: 'Matrix-1000', [K2]: 'K2000', [TG]: 'TG33',
   [ANY]: 'Any instrument',
 };
 
@@ -68,14 +69,14 @@ const f = (id, label, about, names, near) => ({ id, label, about, names, ...(nea
 
 export const FEATURES = {
   'osc-wave': [
-    f('saw', 'Saw', 'Sawtooth wave.', { [JP]: ['SAW'], [VS]: ['SAW'], [VC1]: ['SAW'], [S8]: ['SAW', 'Saw'], [JV]: ['JP-8 Saw A', 'Synth Saw 1'], [M1]: ['Saw Wave'], [VIRUS]: ['Saw'], [NOVA]: ['Saw'], [MATRIX]: ['Wave (Waveshape 0)'], [K2]: ['Sawtooth', 'SAW', 'SAW+'] }, ['ramp', 'juno', 'hq-saw', 'la-saw']),
+    f('saw', 'Saw', 'Sawtooth wave.', { [JP]: ['SAW'], [VS]: ['SAW'], [VC1]: ['SAW'], [S8]: ['SAW', 'Saw'], [JV]: ['JP-8 Saw A', 'Synth Saw 1'], [M1]: ['Saw Wave'], [VIRUS]: ['Saw'], [NOVA]: ['Saw'], [MATRIX]: ['Wave (Waveshape 0)'], [K2]: ['Sawtooth', 'SAW', 'SAW+'], [TG]: ['OSC:Saw 1', 'OSC 1:Saw 1'] }, ['ramp', 'juno', 'hq-saw', 'la-saw']),
     f('supersaw', 'Super saw', 'Several detuned saws in one oscillator.', { [JP]: ['SUPER SAW'], [VS]: ['SUPER-SAW'], [S8]: ['Super Saw', 'SAW2'], [VIRUS]: ['HyperSaw'] }, ['double-saw']),
     f('double-saw', 'Double saw', 'Two detuned saws in one oscillator.', { [NOVA]: ['Double saw'] }, ['supersaw']),
-    f('square', 'Square', 'Square wave (pulse width 50%).', { [JP]: ['SQUARE'], [VS]: ['SQUARE'], [VC1]: ['SQU'], [S8]: ['SQR', 'Square', 'Super Square', 'SQR2'], [JV]: ['JP-8 SquareA', 'Synth Square'], [M1]: ['SquareWave'], [VIRUS]: ['Pulse'], [NOVA]: ['Square'], [MATRIX]: ['Pulse'], [K2]: ['Square Wave', 'SQUARE'] }, ['pulse', 'hq-square', 'la-square']),
-    f('pulse', 'Pulse', 'A narrower or modulated pulse (PWM).', { [JV]: ['Synth Pulse1'], [M1]: ['25% Pulse', '10% Pulse'], [`${S8}-jupiter8`]: ['PWM'], [`${S8}-jupiter4`]: ['PWM'] }, ['square']),
-    f('triangle', 'Triangle', 'Triangle wave.', { [JP]: ['TRIANGLE'], [VS]: ['TRIANGLE'], [S8]: ['TRI', 'Triangle', 'Super Triangle', 'TRI2'], [JV]: ['Triangle'], [M1]: ['DWGS TRI'], [VIRUS]: ['Triangle', 'Tri'], [MATRIX]: ['Wave (Waveshape 63)'], [K2]: ['Triangle Wave'] }, ['triangle-mod']),
-    f('sine', 'Sine', 'Sine wave.', { [VS]: ['SINE'], [S8]: ['SIN', 'Sine'], [JV]: ['Sine'], [M1]: ['DWGS Sine'], [VIRUS]: ['Sine', 'Sin'], [K2]: ['Sine Wave', 'SINE', 'SINE+'] }),
-    f('noise', 'Noise', 'White noise.', { [JP]: ['NOISE'], [VS]: ['NOISE'], [S8]: ['NOISE'], [JV]: ['White Noise'], [MATRIX]: ['Noise'], [K2]: ['NOISE+'] }),
+    f('square', 'Square', 'Square wave (pulse width 50%).', { [JP]: ['SQUARE'], [VS]: ['SQUARE'], [VC1]: ['SQU'], [S8]: ['SQR', 'Square', 'Super Square', 'SQR2'], [JV]: ['JP-8 SquareA', 'Synth Square'], [M1]: ['SquareWave'], [VIRUS]: ['Pulse'], [NOVA]: ['Square'], [MATRIX]: ['Pulse'], [K2]: ['Square Wave', 'SQUARE'], [TG]: ['OSC:Square 1', 'OSC 1:Square'] }, ['pulse', 'hq-square', 'la-square']),
+    f('pulse', 'Pulse', 'A narrower or modulated pulse (PWM).', { [JV]: ['Synth Pulse1'], [M1]: ['25% Pulse', '10% Pulse'], [`${S8}-jupiter8`]: ['PWM'], [`${S8}-jupiter4`]: ['PWM'], [TG]: ['OSC:Pulse 1'] }, ['square']),
+    f('triangle', 'Triangle', 'Triangle wave.', { [JP]: ['TRIANGLE'], [VS]: ['TRIANGLE'], [S8]: ['TRI', 'Triangle', 'Super Triangle', 'TRI2'], [JV]: ['Triangle'], [M1]: ['DWGS TRI'], [VIRUS]: ['Triangle', 'Tri'], [MATRIX]: ['Wave (Waveshape 63)'], [K2]: ['Triangle Wave'], [TG]: ['OSC:Tri'] }, ['triangle-mod']),
+    f('sine', 'Sine', 'Sine wave.', { [VS]: ['SINE'], [S8]: ['SIN', 'Sine'], [JV]: ['Sine'], [M1]: ['DWGS Sine'], [VIRUS]: ['Sine', 'Sin'], [K2]: ['Sine Wave', 'SINE', 'SINE+'], [TG]: ["OSC:Sin8'", "OSC 1:Sin 8'"] }),
+    f('noise', 'Noise', 'White noise.', { [JP]: ['NOISE'], [VS]: ['NOISE'], [S8]: ['NOISE'], [JV]: ['White Noise'], [MATRIX]: ['Noise'], [K2]: ['NOISE+'], [TG]: ['Synth:Noise 1', 'OSC 1:Noise 1'] }),
     f('triangle-mod', 'Triangle mod', 'JP-8000 triangle with its own modulation.', { [JP]: ['TRIANGLE MOD'] }, ['triangle']),
     f('feedback', 'Feedback oscillator', 'An oscillator fed back into itself.', { [JP]: ['FEEDBACK OSC'], [VS]: ['FBACK-OSC'] }),
     f('xmod', 'Cross-mod oscillator', 'Two oscillators modulating each other.', { [VS]: ['X-MOD-OSC'] }),
@@ -94,12 +95,12 @@ export const FEATURES = {
     f('peak', 'Peak', 'Boosts a band around the cutoff.', { [JV]: ['PKG'], [VS]: ['PEAK24', 'PEAK12'] }, ['bpf']),
   ],
   'lfo-wave': [
-    f('triangle', 'Triangle', '', { [JP]: ['TRI'], [JV]: ['TRI'], [VS]: ['TRI'], [VC1]: ['TRI'], [S8]: ['TRI', 'Triangle'], [VIRUS]: ['Triangle'], [NOVA]: ['Triangle'], [M1]: ['TRIANGLE'], [MATRIX]: ['Triangle'], [K2]: ['Triangle', '+Triangle'] }),
+    f('triangle', 'Triangle', '', { [JP]: ['TRI'], [JV]: ['TRI'], [VS]: ['TRI'], [VC1]: ['TRI'], [S8]: ['TRI', 'Triangle'], [VIRUS]: ['Triangle'], [NOVA]: ['Triangle'], [M1]: ['TRIANGLE'], [MATRIX]: ['Triangle'], [K2]: ['Triangle', '+Triangle'], [TG]: ['Triangle'] }),
     f('sine', 'Sine', '', { [JV]: ['SIN'], [VS]: ['SIN'], [S8]: ['SIN', 'Sine'], [VIRUS]: ['Sine'], [K2]: ['Sine', '+Sine'] }, ['triangle']),
-    f('saw', 'Saw up', '', { [JP]: ['SAW'], [JV]: ['SAW'], [VS]: ['SAW'], [VC1]: ['SAW'], [S8]: ['SAW', 'Saw'], [VIRUS]: ['Sawtooth'], [NOVA]: ['Saw'], [M1]: ['SAW UP'], [MATRIX]: ['Up saw'], [K2]: ['Rise Saw', '+Rise Saw'] }, ['saw-down']),
-    f('saw-down', 'Saw down', '', { [M1]: ['SAW DOWN'], [MATRIX]: ['Down saw'], [S8]: ['SAW(INV)'], [K2]: ['Fall Saw', '+Fall Saw'] }, ['saw']),
-    f('square', 'Square', '', { [JP]: ['SQR'], [JV]: ['SQR'], [VS]: ['SQR'], [VC1]: ['SQU'], [S8]: ['SQR', 'Square'], [VIRUS]: ['Square'], [NOVA]: ['Square'], [M1]: ['SQUARE'], [MATRIX]: ['Square'], [K2]: ['Square', '+Square'] }),
-    f('sample-hold', 'Sample and hold', 'A random step on each cycle.', { [JP]: ['S/H'], [JV]: ['S&H'], [VS]: ['S&H'], [S8]: ['S&H', 'RND S&H', 'Sample & Hold'], [VIRUS]: ['S&H'], [NOVA]: ['S/H'], [MATRIX]: ['Random'] }, ['random', 'sample-glide']),
+    f('saw', 'Saw up', '', { [JP]: ['SAW'], [JV]: ['SAW'], [VS]: ['SAW'], [VC1]: ['SAW'], [S8]: ['SAW', 'Saw'], [VIRUS]: ['Sawtooth'], [NOVA]: ['Saw'], [M1]: ['SAW UP'], [MATRIX]: ['Up saw'], [K2]: ['Rise Saw', '+Rise Saw'], [TG]: ['Saw up'] }, ['saw-down']),
+    f('saw-down', 'Saw down', '', { [M1]: ['SAW DOWN'], [MATRIX]: ['Down saw'], [S8]: ['SAW(INV)'], [K2]: ['Fall Saw', '+Fall Saw'], [TG]: ['Saw down'] }, ['saw']),
+    f('square', 'Square', '', { [JP]: ['SQR'], [JV]: ['SQR'], [VS]: ['SQR'], [VC1]: ['SQU'], [S8]: ['SQR', 'Square'], [VIRUS]: ['Square'], [NOVA]: ['Square'], [M1]: ['SQUARE'], [MATRIX]: ['Square'], [K2]: ['Square', '+Square'], [TG]: ['Square'] }),
+    f('sample-hold', 'Sample and hold', 'A random step on each cycle.', { [JP]: ['S/H'], [JV]: ['S&H'], [VS]: ['S&H'], [S8]: ['S&H', 'RND S&H', 'Sample & Hold'], [VIRUS]: ['S&H'], [NOVA]: ['S/H'], [MATRIX]: ['Random'], [TG]: ['S/H'] }, ['random', 'sample-glide']),
     f('sample-glide', 'Sample and glide', 'Random steps with glides between them.', { [VIRUS]: ['S&G'] }, ['sample-hold']),
     f('random', 'Random', 'A smooth random wave.', { [JV]: ['RND'], [VS]: ['RND'], [VC1]: ['RND'], [S8]: ['RND', 'Random'] }, ['sample-hold']),
     f('trapezoid', 'Trapezoid', '', { [JV]: ['TRP'], [VS]: ['TRP'] }, ['triangle']),

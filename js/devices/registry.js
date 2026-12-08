@@ -72,6 +72,7 @@ const DEFS = {
   'yamaha-dx100': () => import('./defs/yamaha-dx100.js'),
   'yamaha-tx816': () => import('./defs/yamaha-tx816.js'),
   'yamaha-dx5': () => import('./defs/yamaha-dx5.js'),
+  'yamaha-tg33': () => import('./defs/yamaha-tg33.js'),
   'alesis-wedge': () => import('./defs/alesis-wedge.js'),
   'alesis-midiverb4': () => import('./defs/alesis-midiverb4.js'),
   'alesis-microverb4': () => import('./defs/alesis-microverb4.js'),
