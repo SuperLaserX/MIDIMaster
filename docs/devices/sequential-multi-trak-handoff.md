@@ -56,3 +56,19 @@ default program is at 0x37C0. The parameter map at **0x3BC6** (40 bytes, paramet
    common mapping as the Six-Trak with the velocity parameters), tests, docs, levels.
 3. Check in the board model: stores, requests, the program format (unpack 0x0C2C into the edit buffer after a program
    change), the modes and voices.
+
+## The sequences and stacks (started 2026-12-08, for the Sequences page)
+
+Not the Six-Trak's design (whose codec is `js/devices/defs/sequential-trak-sequences.js`; the page
+`sequential-sequences-view.js` takes a codec, see its header):
+- 0x4E1A is the selected sequence (1-4?); 0x4E22 + 2 * n a pointer per sequence; 0x4E2A / 0x4E2C / 0x4E2E pointers
+  of a moving gap: selecting another sequence (0x29B8) moves memory with LDIR / LDDR so the selected one sits at the
+  working position. 0x4E30 - 0x4E3A: the play / record state (0x4E32, 0x4E34 pointers; 0x4E36-0x4E39 flags / counts).
+  The clear (0x2AE4-0x2B40) zeroes 0x4E00-0x4E17 and sets 0x4E18 / 0x4E19 to FF. Events look variable-length (0x2B16:
+  a byte with bit 7 set ends a length field early) and probably carry velocity.
+- 0x4C6C: 120 bytes, ten sets of 12 (as the Six-Trak's stacks: a program and a volume per voice?) to confirm.
+- The panel: switches read on port 0x11 (5 bits, and bit 7), the row selected by the I/O address of an `OUT (C)`
+  (C = 0xD0, 0xB0, ... 0x10, 0x1087); the velocity keyboard on ports 0x0A-0x0C (0x0E60). The board model answers port
+  0x11 with 0xFF: model the matrix (as check_sixtrak_seq.mjs does for the Six-Trak) before recording in the emulator.
+- Way forward: record notes in the emulated OS (panel record button + keys, or MIDI notes if it records MIDI in),
+  dump 0x7F, read the bytes against the writer; then a codec, a playback check, and FULL.

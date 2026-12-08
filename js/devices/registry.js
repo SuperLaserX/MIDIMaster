@@ -79,6 +79,7 @@ const DEFS = {
   'sequential-max': () => import('./defs/sequential-max.js'),
   'sequential-multitrak': () => import('./defs/sequential-multi-trak.js'),
   'sequential-prophet600': () => import('./defs/sequential-prophet-600.js'),
+  'sequential-prophetvs': () => import('./defs/sequential-prophet-vs.js'),
   'alesis-wedge': () => import('./defs/alesis-wedge.js'),
   'alesis-midiverb4': () => import('./defs/alesis-midiverb4.js'),
   'alesis-microverb4': () => import('./defs/alesis-microverb4.js'),

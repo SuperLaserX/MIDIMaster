@@ -70,6 +70,15 @@ export function readParam(data, p) {
 /** Set parameter p to v. Returns {offset, length} of the changed bytes, or null when nothing changed. */
 export function writeParam(data, p, v) {
   v = clampParam(p, v);
+  // a parameter with its own get / set (bit-packed fields: the Sequential programs) may live anywhere in the data,
+  // not at p.offset: changed when the value read back differs
+  if (p.set && p.get) {
+    const was = p.get(data);
+    p.set(data, v);
+    const now = p.get(data);
+    if (now === was || (typeof now === 'object' && JSON.stringify(now) === JSON.stringify(was))) return null;
+    return { offset: p.offset || 0, length: byteLength(p) };
+  }
   const before = Array.from(data.slice(p.offset, p.offset + byteLength(p)));
   if (p.set) p.set(data, v);
   else {

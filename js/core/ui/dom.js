@@ -65,9 +65,11 @@ export function keepScroll(box, render) {
 }
 
 export function svg(tag, attrs = {}, ...children) {
+  // text or a node in place of the attributes (svg('title', 'text')), as h() takes it
+  if (attrs === null || typeof attrs !== 'object' || attrs instanceof Node) { children.unshift(attrs); attrs = {}; }
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) el.setAttribute(k, v);
-  for (const c of children) if (c) el.appendChild(c);
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false && c !== '') el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
   return el;
 }
 

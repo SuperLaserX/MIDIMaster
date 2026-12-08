@@ -122,3 +122,52 @@ export function resampleLinear(f32, fromRate, toRate) {
   }
   return out;
 }
+
+/**
+ * AIFF / AIFF-C parsing (PCM 8/16/24/32-bit big-endian; AIFF-C 'NONE', 'sowt' little-endian, 'fl32'), the
+ * same shape as parseWav: {sampleRate, channels: [Float32Array], frames, loop: null}.
+ */
+export function parseAiff(buffer) {
+  const v = new DataView(buffer);
+  const tag = (o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  if (tag(0) !== 'FORM' || !['AIFF', 'AIFC'].includes(tag(8))) throw new Error('Not an AIFF file');
+  let comm = null;
+  let data = null;
+  let p = 12;
+  while (p + 8 <= v.byteLength) {
+    const id = tag(p);
+    const size = v.getUint32(p + 4);
+    const body = p + 8;
+    if (id === 'COMM') {
+      // the rate: an 80-bit extended float (sign + 15-bit exponent, 64-bit mantissa)
+      const exp = (v.getUint16(body + 8) & 0x7fff) - 16383;
+      const mant = v.getUint32(body + 10) * 2 ** 32 + v.getUint32(body + 14);
+      comm = { channels: v.getUint16(body), frames: v.getUint32(body + 2), bits: v.getUint16(body + 6), rate: Math.round(mant * 2 ** (exp - 63)), kind: size >= 22 ? tag(body + 18) : 'NONE' };
+    } else if (id === 'SSND') {
+      data = { offset: body + 8 + v.getUint32(body), size: Math.min(size - 8, v.byteLength - body - 8) };
+    }
+    p = body + size + (size & 1);
+  }
+  if (!comm || !data) throw new Error('AIFF file has no COMM or SSND chunk');
+  const { channels, bits, kind } = comm;
+  const little = kind === 'sowt';
+  const float = kind === 'fl32' || kind === 'FL32';
+  if (!['NONE', 'sowt', 'twos', 'fl32', 'FL32'].includes(kind)) throw new Error(`Compressed AIFF-C (${kind}) is not supported`);
+  const bytes = Math.ceil(bits / 8);
+  const frames = Math.min(comm.frames, Math.floor(data.size / (bytes * channels)));
+  const chans = Array.from({ length: channels }, () => new Float32Array(frames));
+  for (let f = 0; f < frames; f++) {
+    for (let c = 0; c < channels; c++) {
+      const o = data.offset + (f * channels + c) * bytes;
+      let s;
+      if (float) s = v.getFloat32(o, little);
+      else if (bytes === 1) s = v.getInt8(o) / 128;
+      else if (bytes === 2) s = v.getInt16(o, little) / 32768;
+      else if (bytes === 3) s = little ? ((v.getUint8(o + 2) << 24) | (v.getUint8(o + 1) << 16) | (v.getUint8(o) << 8)) / 2147483648 : ((v.getUint8(o) << 24) | (v.getUint8(o + 1) << 16) | (v.getUint8(o + 2) << 8)) / 2147483648;
+      else if (bytes === 4) s = v.getInt32(o, little) / 2147483648;
+      else throw new Error(`Unsupported AIFF bit depth ${bits}`);
+      chans[c][f] = s;
+    }
+  }
+  return { sampleRate: comm.rate, channels: chans, frames, loop: null };
+}
