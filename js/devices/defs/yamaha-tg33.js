@@ -18,6 +18,7 @@ import * as B from './yamaha-tg33-bulk.js';
 import { tg33Translator } from './yamaha-tg33-translate.js';
 import { AWM_WAVES, FM_WAVES, EFFECTS, PRESET_VOICES, STORED, TEXTS, INIT_VOICE, INIT_MULTI, WAVE_AWM, WAVE_FM, EG_AWM, EG_FM, PRESET_AWM, PRESET_FM } from './yamaha-tg33-fw.js';
 import { charRange } from '../generic/namefield.js';
+import { SHAPES, vectorWrites } from './yamaha-tg33-vector-data.js';
 
 const hex = (s) => Uint8Array.from(s.match(/../g), (x) => parseInt(x, 16));
 const dev = (ctx) => (ctx?.deviceId ?? 0) & 15;
@@ -204,26 +205,46 @@ function finish(list) {
 
 // ------------------------------------------------------------------ multi and system
 const MP = (offset, label, st, extra = {}) => P(offset, label, { section: 'common', pc: { group: 4, st, tone: 0, addr: offset }, ...extra });
+// the two groups of parts (ASSIGN MODE, byte 15h: G1/G2 = 32/0, 24/8, 16/16): with 32/0 every part is in group 1 and
+// the TG33 shows the group and G2 settings as * (found drawing its pages with each mode); a group sent to out2 skips
+// the effect, and its send shows *** (OUTPUT SELECT byte 7: bit 0 G1, bit 1 G2)
+const ONE_GROUP = (d) => (d[0x15] === 0 ? { readOnly: true, help: 'Not used while Assign is 32/0 (every part is in group 1): the TG33 shows *.' } : {});
+const NO_EFFECT = (bit) => (d) => (bit && d[0x15] === 0 ? ONE_GROUP(d) : d[7] & (1 << bit) ? { readOnly: true, help: `Group ${bit + 1} goes to out2, which has no effect: the TG33 shows ***.` } : {});
+const voiceNo = (i) => `${(i >> 3) + 1}${(i & 7) + 1}`;
+/** The 64 voices of a bank as options: number and name (Internal: the names read from the TG33; Preset: its ROM). */
+export function voiceOptions(preset, names) {
+  return Array.from({ length: 64 }, (_, i) => {
+    const name = preset ? PRESET_VOICES[i] : names?.get?.(`0:${i}`);
+    return [i, `${preset ? 'P' : 'I'}${voiceNo(i)}${name ? ` ${name.trim()}` : ''}`];
+  });
+}
+// bytes no multi page reads (every stored multi of the unit holds 0 there, part byte 7 holds 2): kept as they are
+const MRES = (offset, label) => P(offset, label, { section: offset < 0x20 ? 'common' : `p${(offset - 0x20) / 9 | 0}`, group: 'Reserved', readOnly: true, hidden: true });
 function part(n) {
   const b = 0x20 + 9 * n;
   const R = (rel, label, st, extra = {}) => P(b + rel, label, { section: `p${n}`, part: n, pc: { group: 4, st, tone: n, addr: rel }, group: `Part ${n + 1}`, ...extra });
   return [
     R(0, 'On', 0, { shift: 3, bits: 1, options: ON_OFF }),
+    R(0, 'Group', 6, { shift: 2, bits: 1, options: [[0, '1'], [1, '2']], dynamic: ONE_GROUP, help: 'The group this part plays in (SEND page): the notes, output and effect send of group 1 or 2.' }),
     // choosing Preset also clears bit 0 of the byte (no page shows it; the TG33 does it, found running its OS)
     R(1, 'Bank', 0, { shift: 1, bits: 1, options: [[0, 'Internal'], [1, 'Preset']], after: (d, v) => { if (v) d[b + 1] &= 0xfe; } }),
-    R(2, 'Voice', 0, { min: 0, max: 63, format: (v) => `${(v >> 3) + 1}${(v & 7) + 1}`, help: 'Voice number 11-88 (bank 1-8, number 1-8).' }),
+    R(2, 'Voice', 0, { options: voiceOptions(false), dynamic: (d, ctx) => ({ options: voiceOptions((d[b + 1] >> 1) & 1, ctx?.names?.voice) }), help: 'Voice 11-88 of the bank (Internal names come from the TG33 once its voices are read).' }),
     R(3, 'Level', 1, { options: opts(TEXTS.partLevel).slice(0, 128) }),
     R(4, 'Detune', 2, { options: signedOpts(TEXTS.partDetune, -16, 16) }),
     R(5, 'Note Shift', 3, { options: signedOpts(TEXTS.partShift, -24, 24) }),
     R(6, 'Pan', 4, { options: opts(TEXTS.partPan.slice(0, 6)), help: 'The PAN page\'s marker position (0-5).' }),
+    MRES(b + 7, 'Reserved 7'), MRES(b + 8, 'Reserved 8'),
   ];
 }
 export const MULTI = finish([
   MP(0x00, 'Effect Type', 8, { options: opts(EFFECTS), group: 'Effect' }),
   MP(0x01, 'Balance', 9, { min: 0, max: 127, group: 'Effect' }),
-  MP(0x05, 'Send G1', 10, { min: 0, max: 127, group: 'Effect' }),
-  MP(0x07, 'Output G1', 7, { bits: 1, options: [[0, 'out1'], [1, 'out2']], group: 'Output' }),
-  MP(0x15, 'Assign Mode', 5, { options: [[0, '32/0'], [1, '24/8'], [2, '16/16']], group: 'Assign', help: 'G1/G2: the voices of group 1 and group 2.' }),
+  MP(0x05, 'Send G1', 10, { min: 0, max: 127, group: 'Effect', dynamic: NO_EFFECT(0), help: 'How much of group 1 goes to the effect.' }),
+  MP(0x06, 'Send G2', 10, { min: 0, max: 127, group: 'Effect', dynamic: NO_EFFECT(1), help: 'How much of group 2 goes to the effect.' }),
+  MP(0x07, 'Output G1', 7, { bits: 1, options: [[0, 'out1'], [1, 'out2']], group: 'Output', help: 'The output group 1 plays from (out2 has no effect).' }),
+  MP(0x07, 'Output G2', 7, { shift: 1, bits: 1, options: [[0, 'out1'], [1, 'out2']], group: 'Output', dynamic: ONE_GROUP, help: 'The output group 2 plays from (out2 has no effect).' }),
+  MP(0x15, 'Assign Mode', 5, { options: [[0, '32/0'], [1, '24/8'], [2, '16/16']], group: 'Assign', help: 'G1/G2: how many of the 32 notes group 1 and group 2 get.' }),
+  ...[2, 3, 4, 8, 9, 10, 11, 12, ...Array.from({ length: 10 }, (_, i) => 0x16 + i)].map((o) => MRES(o, `Reserved ${o.toString(16).toUpperCase().padStart(2, '0')}h`)),
   ...Array.from({ length: 16 }, (_, n) => part(n)).flat(),
 ]);
 
@@ -274,7 +295,100 @@ function sendVoiceParam(p, v, data, ctx) {
   return paramChange(p, v, ctx);
 }
 
+// ------------------------------------------------------------------ the voices of the TG33's memory
+// Internal I11-I88 come in one VC bank message (37 631 bytes, about 12 s): read once for the names, kept for the
+// session (a name read refreshes it); Edit puts a voice into the editor and the TG33's edit buffer (a VE bulk: no
+// program change needed, the user's TG33 has Program Change off). Preset P11-P88: names from the OS; a program
+// change reaches only the internal voices (0-63 = I11-I88, 64-127 select nothing; checked on the unit), so a preset
+// is chosen on the panel and read from the edit buffer.
+const VC_TIMEOUT = 20000;
+/** The 64 internal voices from the TG33 (kept on the editor context as g.tg33Voices). */
+export async function readVoices(api) {
+  const g = api.g;
+  const reply = await g.client.request(Uint8Array.from(B.request('VC', dev(api.ctx))), { match: (_m, r) => typeOf(r) === 'VC', timeout: VC_TIMEOUT });
+  const voices = B.decode(reply.raw ?? reply)?.voices;
+  if (!voices || voices.length !== 64) throw new Error('The TG33 sent no voice bank.');
+  g.tg33Voices = voices.map((v) => Uint8Array.from(v));
+  return g.tg33Voices;
+}
+export const voiceSlot = (bank, i) => `${bank ? 'P' : 'I'}${voiceNo(i)}`;
+const VOICE_SLOTS = {
+  label: 'Voices',
+  banks: [[0, 'Internal'], [1, 'Preset']],
+  count: 64,
+  slotLabel: voiceSlot,
+  names: (bank) => (bank === 1 ? PRESET_VOICES : null),
+  autoNames: [0],
+  name: voiceName,
+  scanBank: async (api, bank, onName) => { if (bank === 0) (await readVoices(api)).forEach((v, i) => onName(i, voiceName(v))); },
+  fetch: async (api, bank, i) => {
+    if (bank === 1) throw new Error('Choose a preset voice on the TG33 itself (its program changes reach the internal voices only), then Get from device.');
+    const d = Uint8Array.from((api.g.tg33Voices || (await readVoices(api)))[i]);
+    api.send(B.bulk('VE', B.pack(d, B.VOICE_TWO), dev(api.ctx)));
+    return d;
+  },
+  note: (bank) => (bank ? 'Choose presets on the TG33 itself, then Get from device: its program changes reach the internal voices only.'
+    : 'Edit loads the voice into the editor and the TG33\'s edit buffer. The 64 voices are read in one go (about 12 s).'),
+};
+
+// ------------------------------------------------------------------ demo mode: a TG33 in memory
+// answers the requests, takes bulks, parameter changes and program changes; 64 demo voices, a few with vector shapes
+function simulate() {
+  const shaped = (i) => {
+    const d = initVoice();
+    nameBox(0x0c).set(d, `Demo ${voiceSlot(0, i)}`);
+    const s = SHAPES[i % SHAPES.length].vec();
+    for (const [o, v] of vectorWrites(d, 'level', s.steps, s.loop)) d[o] = v;
+    return d;
+  };
+  const st = { voices: Array.from({ length: 64 }, (_, i) => shaped(i)), multis: Array.from({ length: 16 }, () => initMulti()), multi: initMulti(), system: Uint8Array.from([0x10, 0xfc, 0x00, 0x01, 0x00, 0x00]) };
+  st.edit = Uint8Array.from(st.voices[0]);
+  // a parameter change: the parameter it names (group, element / part, address, the bits it keeps)
+  const byMsg = new Map();
+  for (const [list, area] of [[VOICE, 'edit'], [MULTI, 'multi'], [SYSTEM, 'system']]) {
+    for (const p of list) {
+      if (!p.pc) continue;
+      const keep = ~(((1 << (p.bits || 8)) - 1) << (p.shift || 0)) & 0xff;
+      byMsg.set(`${p.pc.group}:${p.pc.tone}:${p.pc.addr}:${keep}`, [area, p]);
+    }
+  }
+  return {
+    handle(b) {
+      if ((b[0] & 0xf0) === 0xc0) { if (b[1] < 64) st.edit = Uint8Array.from(st.voices[b[1]]); return null; }
+      if (b[0] !== 0xf0 || b[1] !== 0x43) return null;
+      if ((b[2] & 0xf0) === 0x20 && b[3] === 0x7e) {
+        const t = String.fromCharCode(b[12], b[13]);
+        if (t === 'VE') return [B.bulk('VE', B.pack(st.edit, B.VOICE_TWO))];
+        if (t === 'VC') return [B.bankMessage(st.voices)];
+        if (t === 'ME') return [B.bulk('ME', B.pack(st.multi, B.MULTI_TWO))];
+        if (t === 'MU') return [B.bulk('MU', st.multis.flatMap((m) => B.pack(m, B.MULTI_TWO)))];
+        if (t === 'SY') return [B.bulk('SY', B.pack(st.system, B.SYSTEM_TWO))];
+        return null;
+      }
+      if ((b[2] & 0xf0) === 0x10 && b[3] === 0x26) {
+        const [group, , tone, a1, a2, k1, k2, v1, v2] = b.slice(4, 13);
+        const addr = (a1 << 7) | a2, keep = (k1 << 7) | k2, val = (v1 << 7) | v2;
+        const hit = byMsg.get(`${group}:${tone}:${addr}:${keep}`);
+        if (hit) {
+          const [area, p] = hit;
+          writeParam(st[area], p, val >> (p.shift || 0));
+          p.after?.(st[area], readParam(st[area], p), {});
+        } else if (group === 0 || group === 4) { const d = group ? st.multi : st.edit; d[addr] = (d[addr] & keep) | val; }
+        return null;
+      }
+      const d = B.decode(b);
+      if (d?.voice) st.edit = Uint8Array.from(d.voice);
+      if (d?.voices) st.voices = d.voices.map((v) => Uint8Array.from(v));
+      if (d?.multi) st.multi = Uint8Array.from(d.multi);
+      if (d?.multis) st.multis = d.multis.map((m) => Uint8Array.from(m));
+      if (d?.system) st.system = Uint8Array.from(d.system);
+      return null;
+    },
+  };
+}
+
 export default {
+  simulate,
   coverage: 'Edits the TG33 voices (both AWM and both FM elements with their envelopes and LFOs, the common settings and the vector data), the multis and the system settings, read from and sent to the TG33 (each change at once). Every value as the TG33 OS 1.05 draws it; the 64 internal voices and 16 multis in the Branch Library. Checked on a TG33.',
   sysex: { manufacturer: [0x43], deviceIdDefault: 0 },
   minGap: 30,
@@ -330,6 +444,7 @@ export default {
       toSyx: (data, ctx) => B.bulk('VE', B.pack(data, B.VOICE_TWO), dev(ctx)),
       fromSyx: (msgs) => { for (const m of msgs) { const d = B.decode(m); if (d?.voice) return d.voice; } return null; },
       nameField: nameBox(0x0c),
+      slots: VOICE_SLOTS,
       // Head Library: the shared model (yamaha-tg33-translate.js)
       toCommon: (d) => TR.voiceToCommon(d),
       fromCommon: (c, base) => TR.voiceFromCommon(c, base),
@@ -342,11 +457,22 @@ export default {
       key: 'multi', page: 'Multi', icon: '▤', label: 'Multi', size: B.MULTI_SIZE,
       init: initMulti, params: MULTI, name: multiName, cols: 3,
       sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: 16 }, (_, n) => ({ key: `p${n}`, label: `Part ${n + 1}` }))],
+      namesFrom: ['voice'], // the parts' voice lists show the voice names (redrawn when they arrive)
+      groupInfo: {
+        Assign: {
+          note: 'Splits the 32 notes between two groups of parts. 32/0: every part is in group 1 and shares all 32 notes. ' +
+            '24/8: group 1 gets 24 notes, group 2 gets 8; 16/16: 16 each. A part\'s Group (its own page) says which group it ' +
+            'plays in, so a part in group 2 (a bass line, say) keeps its notes however many the group 1 parts play. Each group has its ' +
+            'own output (out1 or out2) and effect send; a group on out2 skips the effect. With 32/0 the group and G2 settings ' +
+            'do nothing (the TG33 shows *). Four-element voices use more of the notes than two-element ones.',
+        },
+      },
       // the MIDI channels page: part n plays MIDI channel n (no setting: the TG33's multi mode is fixed so)
       multi: {
         page: 'MIDI channels', label: 'Parts', count: 16, section: (n) => `p${n}`, partLabel: (n) => `Part ${n + 1} (ch ${n + 1})`,
         columns: [
           { label: 'On', params: ['On'], role: 'on' },
+          { label: 'Group', params: ['Group'] },
           { label: 'Voice', params: ['Bank', 'Voice'], role: 'patch' },
           { label: 'Level', params: ['Level'] },
           { label: 'Detune', params: ['Detune'] },

@@ -11,11 +11,15 @@
 //      sampled once per time unit and thinned to 50 steps
 //   6. tools: shapes to start from, reverse, mirror, rotate, shrink / grow, even or change the times, copy the vector
 // Every change goes to the TG33 at once: a few steps as parameter changes, more (a tool, a recording) as the voice.
+// The voice list (the user, 2026-12-07: "add a dropdown to select the patch we're editing, and also load its
+// Vectors"): an internal voice goes into the editor and the TG33's edit buffer (the voice slots of yamaha-tg33.js);
+// a preset is chosen on the TG33, then read from its edit buffer.
 // Drags listen on the window: the drawings are made again on every change, which would end a pointer capture.
 
 import { h, clear, svg, toast } from '../../core/ui/dom.js';
 import { readParam } from '../../core/model/memmap.js';
-import { sendOut } from '../generic/objects.js';
+import { sendOut, objectApi, loadObject, readBankNames, bankNames } from '../generic/objects.js';
+import { voiceSlot } from './yamaha-tg33.js';
 import { KINDS, readVector, vectorWrites, mixAt, timing, positionAt, tools, SHAPES, stepsFromRecording, maxSteps, RANGE, MAX_TIME } from './yamaha-tg33-vector-data.js';
 
 const ELEMENTS = ['A', 'B', 'C', 'D'];
@@ -48,7 +52,7 @@ function dragWith(e, move, end) {
 
 export function vectorView(root, g) {
   const obj = g.def.objects.find((o) => o.key === 'voice');
-  const st = { kind: 'level', sel: 0, play: null, rec: null, drag: false, quiet: false, ccPos: { x: 0, y: 0 } };
+  const st = { kind: 'level', sel: 0, play: null, rec: null, drag: false, quiet: false, ccPos: { x: 0, y: 0 }, slot: null, loading: false };
   const els = {}; // live parts of the page: pad (the joystick drawing), table, padCursor, trail, timeCursor
   // the voice as the other pages see it (its defaults until it is read)
   const data = () => g.objectData.voice || (g.objectData.voice = obj.init());
@@ -94,6 +98,52 @@ export function vectorView(root, g) {
     timeBox,
   );
 
+  // ---------------------------------------------------------------- the voice being edited
+  function voicePicker() {
+    const names = bankNames(g, obj, 0);
+    const known = names.get(63) != null;
+    const current = obj.name(data()).trim() || '(no name)';
+    const sel = h('select.tg-vec-voice', {
+      title: 'The voice to edit: an internal voice is loaded into the editor and the TG33\'s edit buffer',
+      disabled: st.loading,
+      onchange: () => { const k = sel.value; sel.value = 'edit'; pickVoice(k); },
+    },
+    h('option', { value: 'edit', selected: true }, st.loading ? 'Loading...' : `${st.slot != null ? `${voiceSlot(0, st.slot)} ` : ''}${current}`),
+    h('optgroup', { label: known ? 'Internal voices' : 'Internal voices (names not read yet)' },
+      Array.from({ length: 64 }, (_, i) => h('option', { value: String(i) }, `${voiceSlot(0, i)}${names.get(i) ? ` ${names.get(i).trim()}` : ''}`))),
+    h('optgroup', { label: 'From the TG33' },
+      h('option', { value: 'read', title: 'For a preset voice: choose it on the TG33, then read it here' }, 'Read its edit buffer (a preset chosen on the TG33)'),
+      known ? null : h('option', { value: 'names' }, 'Read the voice names (about 12 s)')));
+    return sel;
+  }
+  async function pickVoice(k) {
+    if (k === 'edit' || st.loading) return;
+    if (st.play) stopPlay();
+    if (st.rec) stopRecord();
+    st.loading = true;
+    toolbar();
+    try {
+      if (k === 'names') {
+        g.setBusy(1, 'Reading the 64 voices');
+        await readBankNames(g, obj, 0, { shouldStop: () => !g.connected });
+      } else if (k === 'read') {
+        g.setBusy(1, 'Reading the edit buffer');
+        st.slot = null;
+        await loadObject(g, obj);
+      } else {
+        const i = Number(k);
+        g.setBusy(1, g.tg33Voices ? `Loading ${voiceSlot(0, i)}` : 'Reading the 64 voices (about 12 s)');
+        const d = await obj.slots.fetch(objectApi(g, obj), 0, i);
+        g.setSlotName(obj.key, 0, i, obj.name(d));
+        st.sel = 0;
+        st.picking = true;
+        g.setObjectData(obj.key, d);
+        st.picking = false;
+        st.slot = i;
+      }
+    } catch (err) { g.error(err, 'Voice'); } finally { st.loading = false; g.setBusy(0); render(); }
+  }
+
   function toolbar() {
     const v = vec();
     const kindSel = h('select', { onchange: () => { st.kind = kindSel.value; st.sel = 0; render(); } },
@@ -121,7 +171,7 @@ export function vectorView(root, g) {
         h('option', { value: 'mouse' }, 'With the mouse (draw on the joystick)'),
         h('option', { value: 'cc' }, 'From two controllers (MIDI input)'),
       ]);
-    clear(head).append(kindSel, h('label.tg-vec-rate', 'Rate ', rate), ending,
+    clear(head).append(h('label.tg-vec-rate', 'Voice ', voicePicker()), kindSel, h('label.tg-vec-rate', 'Rate ', rate), ending,
       h('span.small.muted', `${v.steps.length} of ${maxSteps(v.loop)} steps, ${(timing(v).total / 1000).toFixed(2)} s`),
       h('span.grow'), playBtn, recSel, toolSel);
   }
@@ -498,7 +548,11 @@ export function vectorView(root, g) {
     if (table) drawTable();
     drawTimeline();
   }
-  const offs = [g.on('object', (key) => { if (key === 'voice' && !st.drag && !st.quiet) render(); })];
+  const offs = [
+    // a voice from elsewhere (the Voice page, a read) is no longer the slot picked here
+    g.on('object', (key) => { if (key !== 'voice') return; if (!st.picking && !st.quiet) st.slot = null; if (!st.drag && !st.quiet) render(); }),
+    g.on('names', (key) => { if (key === 'voice' && !st.drag) toolbar(); }),
+  ];
   render();
   return { destroy() { stopPlay(); if (st.rec) stopRecord(); offs.forEach((o) => o?.()); } };
 }

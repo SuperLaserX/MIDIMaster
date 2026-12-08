@@ -17,6 +17,9 @@ Live work without asking (back up first, restore and verify). Memory Protect sta
   equal; the backup VC, MU and VE sent back and read back equal (`stage3_restore.json`); 14 vector step parameter
   changes read back equal to the editor's copy (`stage3_vector.json`), then the VE backup restored and verified.
   End state: edit buffer, 64 voices, 16 multis and system equal to the 2026-12-07 backup; nothing holds the port.
+- Later 2026-12-07: Program Change switched on, program changes 5, 64, 127, 63 sent (I16, nothing, nothing, I88),
+  then Program Change off and the VE backup sent back: system and edit buffer equal to the backup
+  (`re/tg33/live/pc_check.json`, `pc_restore.json`).
 
 ## Stages
 
@@ -32,6 +35,10 @@ Live work without asking (back up first, restore and verify). Memory Protect sta
   is best"; see the device doc), its data module and tests (meters against the emulated pages); translators for voice
   and multi with tests; the multi's MIDI channels page (parts per section p0-p15); registered; the bank writes,
   the complete dump requests and the vector messages checked on the unit; levels.js FULL.
+- **Follow-up (2026-12-07, the user):** the multi parts' voice as a list with names; what Assign does (explained on
+  the Multi page; the missing part Group, G2 output and G2 send added from the pages drawn with 24/8 and 16/16); a
+  voice list on the Vector page. Voice slots (internal from one bank read, presets named), a demo simulator, the
+  editor page's `namesFrom` hook (generic/views/editor.js). Tests: tests/yamaha-tg33-voices.test.js.
 - **Open:** which Vector view works best is the user's call after trying them; the play cursor assumes straight
   moves between steps (the TG33's vector playback is in the internal ROM); the multi edit buffer (ME) answers in
   Multi mode only and was checked in the emulated OS, not on the unit (it stayed in voice mode).

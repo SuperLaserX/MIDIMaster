@@ -52,6 +52,33 @@ level rate 8Eh, detune rate 8Fh, 50 level steps from 90h and 50 detune steps fro
 The editor does the same to its copy (the parameters' `after` hooks); tests/yamaha-tg33.test.js runs every
 parameter change through the OS's parser in the emulator and compares.
 
+## Voice memory and program changes (checked on the unit, 2026-12-07)
+
+- Program changes 0-63 select the internal voices I11-I88; 64-127 select nothing (voice mode, Program Change on).
+  Presets P11-P88 are chosen on the panel only. The unit of the user keeps Program Change off.
+- The editor's voice slots (Voice page, the multi parts, the Vector page): one VC read (about 12 s) gives the 64
+  internal voices and their names, kept for the session; Edit sends the voice to the edit buffer as a VE bulk (no
+  program change needed). Preset names come from the OS (PRESET_VOICES); a preset is read from the edit buffer
+  after choosing it on the TG33.
+- Demo mode runs the definition's simulator (`simulate`): 64 demo voices (some with vector shapes), the requests
+  answered, bulks, parameter changes and program changes taken.
+
+## Multi: the two groups
+
+Found drawing the multi pages with each ASSIGN MODE (the first sweep ran at 32/0, where these show `*`):
+
+| Page | Byte | Meaning |
+|---|---|---|
+| ASSIGN MODE `G1/G2=` | 15h: 0 32/0, 1 24/8, 2 16/16 | how many of the 32 notes each group of parts gets (3 and up draw 16/16) |
+| SEND `CH n Group=` | part byte 0, bit 2: group 1 / 2 | the group a part plays in; `*` with 32/0 |
+| OUTPUT SELECT `G1= G2=` | 07h bit 0 G1, bit 1 G2: out1 / out2 | each group's output; G2 `***` with 32/0 |
+| EFFECT SEND `G1= G2=` | 05h G1, 06h G2 (0-127) | each group's effect send; `***` when the group goes to out2 (no effect there) or, for G2, with 32/0 |
+
+Two reviews describe it the same way: a maximum polyphony per output group, 32 notes in all, fewer with four-element
+voices (the manual's "Multi Play Polyphony and Dynamic Voice Allocation", p. 41, was not readable online). The
+editor shows the group and G2 settings read only where the TG33 shows `*`. Bytes no multi page reads (common 02-04h,
+08-0Ch, 16-1Fh; part bytes 7-8, 7 holds 2 in every stored multi) are kept read only and hidden.
+
 ## Vector page
 
 The user (2026-12-07) asked for every idea at once, to see which works best; changes go to the TG33 as they are made;
