@@ -706,6 +706,12 @@ const SWITCH_OPTS = ['Off', 'Sustain', 'Arp latch', 'Arp mute', 'Part mute', 'Su
 const SUS_OPTS = ['Enable', 'Arp latch', 'Arp mute', 'Part mute', 'Enable(I)', 'Arp latch(I)', 'Arp mute(I)', 'Part mute(I)', 'Program + 1', 'Program - 1', 'Pattern + 1', 'Pattern - 1', 'Voc freeze', 'Off'];
 const VEL_CURVES = ['Normal', 'Inverse', 'Cross fade - High', 'Cross fade - Low', 'To value 60', 'From value 61', 'To value 70', 'From value 71', 'To value 80', 'From value 81', 'To value 90', 'From value 91', 'To value 100', 'From value 101', 'To value 110', 'From value 111'];
 
+/** The programs a program change map entry can pick in its bank (named where the editor has read them). */
+function mapChoices(bank, ctx) {
+  if (bank >= 5 && bank <= 12) return programOptions(bank, ctx);
+  if (bank >= 1 && bank <= 4) return slotChoices(ctx, 'performance', bank, 128);
+  return slotChoices(null, 'program', 0, bank >= 18 ? 50 : 128);
+}
 function programOptions(bank, ctx) {
   const names = ctx?.names?.program;
   return Array.from({ length: bankSize(bank) }, (_, i) => {
@@ -934,7 +940,8 @@ const GLOBAL = [
   U(9, 'Map location being edited', 'Program change map', G), // NRPN 120 MSB 0
   ...Array.from({ length: 128 }, (_, i) => [
     P(G2 + 32 + 2 * i, `Map ${slotNumber(i)} bank`, 'Program change map', 'map', { options: named(MAP_BANKS) }), // packed NRPN 1: 107-119, NRPN 110 37-39, NRPN 122 MSB 13/14
-    U(G2 + 33 + 2 * i, `Map ${slotNumber(i)} program`, 'Program change map', 'map'), // NRPN 121
+    // the program of the map's bank, by name where read (map banks 1-4 = performance banks A-D, 5-12 = program banks A-H)
+    U(G2 + 33 + 2 * i, `Map ${slotNumber(i)} program`, 'Program change map', 'map', { options: slotChoices(null, 'program', 0, 128), dynamic: (d, ctx) => ({ options: mapChoices(d[G2 + 32 + 2 * i], ctx) }) }), // NRPN 121
   ]).flat(),
   // What OS 2.0 never sets or reads (docs/devices/novation-supernova2.md, "Global"): kept for exact backups.
   RESERVED(10, 0x7c, '0F 10: bits 2-6', 'Reserved', G, 'Always 0; the rest of this setting travels in message 15 byte 1'),

@@ -23,6 +23,7 @@
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber, virusNameField } from './access-virus-ti2.js';
 import * as TR from './access-virus-abc-translate.js';
+import { programList } from '../generic/program-list.js';
 
 export const SINGLE_SIZE = 256;
 export const MULTI_SIZE = 256;
@@ -308,7 +309,9 @@ function multiParams(T, names = () => []) {
   for (let part = 0; part < 16; part++) {
     const g = `Part ${part + 1}`;
     for (const [ci, label, title, min, max, list] of partRows) {
-      const base = { key: `p${part}_${ci}`, label: PART_LABEL[ci] || label, group: g, section: `part${part}`, min, max, page: ci, part, help: `page C ${ci} (menu ${title})`, ...display(T, min, max, list) };
+      let base = { key: `p${part}_${ci}`, label: PART_LABEL[ci] || label, group: g, section: `part${part}`, min, max, page: ci, part, help: `page C ${ci} (menu ${title})`, ...display(T, min, max, list) };
+      // the part's patch: a list of the singles of its bank (multi bank 0 = A = single bank 1), named once read
+      if (ci === 33) { const bankAt = partAt(32, part), fmt = base.format ?? String; base = { ...base, ...programList({ object: 'single', count: max + 1, label: fmt, bankOf: (d) => d[bankAt] + 1 }) }; delete base.min; delete base.max; }
       if (ci >= 72) out.push({ ...base, offset: 240 + part, shift: ci - 72, bits: 1 });
       else out.push({ ...base, offset: partAt(ci, part) });
     }
@@ -596,7 +599,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         },
       },
       {
-        key: 'multi', page: 'Multi', icon: '▦', label: 'Multi', size: MULTI_SIZE, autoLoad: false,
+        key: 'multi', page: 'Multi', icon: '▦', label: 'Multi', size: MULTI_SIZE, autoLoad: false, namesFrom: ['single'],
         init: initMulti, params: mParams, name: multiNameOf, cols: 3,
         fetch: (api) => fetchArrangement(api),
         sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: 16 }, (_, i) => ({ key: `part${i}`, label: `Part ${i + 1}` })), { key: 'reserved', label: 'Reserved bytes' }],

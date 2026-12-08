@@ -106,6 +106,10 @@ export const FULL = {
 
 /** What each editor that is not full still lacks. */
 export const MISSING = {
+  'sequential-prophett8': [
+    'the temperament (F0 01 07 nn: a word of the table the Final processor reads at C5A0) is documented, not edited: its size and units are in the Z8002\'s code, which no available disassembler reads (every bit of the 32-byte program, its 128 slots and the program change are complete and checked by running the 3.6 MAIN OS in a Z80 board model: tools/sequential/check_t8.mjs: stores, requests, and each of the 67 controls alone changing only its own place in the table the Z80 expands for the Final processor, the bipolar centres included)',
+    'a hardware check (no Prophet-T8 was connected)',
+  ],
   'korg-microkorg-2': [
     'its own OS: the microKORG 2 system updates (2.0.2 and 1.02) are encrypted from the first byte and no key is public, so no byte or value text is traced to the OS and its receiver was not run; the editor follows the MIDI implementation rev 1.0 (OS 1.x), the Owner Manual, the Update 2.0 guide and Korg microKORG2 Sound Librarian 1.1.0 (OS 2.0) and 1.0.2 (OS 1.x) read in Ghidra: OS 2.x programs of 1412 bytes, the OS 2.0 effect type numbers with User types, a 96-byte global over 0E and 51 with the favorites at bytes 64-71; every Table 1-7 field checked against the 256 factory programs (MOD parameters by panel knob, synced DELAY time and TREMOLO speed at +32, Vocoder Resonance +24 and E.F.Sens +26, Patch Connect 1 On, LFO Key Trigger 1 and 2)',
     'the OS 2.0 data: bytes 1324-1411 and the OS 2.0 parameters (OSC 1 USER and logue SDK units with their parameters, User effects, OSC 3 Ratio Low and Fixed Low, patch source Osc3, the Vocoder Level and Pan Scale destinations, the keyboard split point, the pitch bend down range, the vocoder scales) have no published layout and are kept as read; how OS 2.x tells OS 1.x program data from its own is not documented (the editor counts a program as OS 2.x when its first word is 2 or more or its last 88 bytes are not all zero)',

@@ -37,6 +37,7 @@ import { pickFiles } from '../../core/ui/dom.js';
 import { sysexMessages } from '../../core/midi/smf.js';
 import * as FW from './access-virus-ti2-fw.js';
 import * as TR from './access-virus-ti2-translate.js';
+import { programList } from '../generic/program-list.js';
 import * as OS from './access-virus-ti2-os.js';
 
 export const SINGLE_SIZE = 512;
@@ -152,7 +153,14 @@ export function screenEntries(key, T = TABLES) {
   return out;
 }
 /** Options (a selection) or a display format (a continuous amount) for a parameter, with the range the screen allows. */
+// patch numbers as lists (tests/program-lists.test.js): the slot a sound came from (its bank is not kept), the remote patch
+const PATCH_FIELDS = {
+  'Single Patchmanagement/Original Patch': () => programList({ object: 'single', count: 128, label: slotNumber, slot: () => null }),
+  'Multi Patchmanagement/Original Patch': () => programList({ object: 'multi', count: 128, label: slotNumber, slot: () => null }),
+  'Global Patch Select/Remote Patch': () => programList({ object: 'remote', count: 32, label: (v) => String(v + 1).padStart(2, '0'), slot: () => null }),
+};
 function display(key, list, min, max, T = TABLES) {
+  if (PATCH_FIELDS[key]) return PATCH_FIELDS[key]();
   const entries = screenEntries(key, T);
   if (!entries) {
     if (!T.FW.LISTS[list]) return {};
@@ -397,7 +405,8 @@ export function multiParams({ parts = 16, T = TABLES, names = () => unit.partNam
     const g = `Part ${part + 1}`;
     for (const [ci, key, label, min, max, , list] of T.FW.MPART) {
       const p = { key: `p${part}_${ci}`, offset: partAt(ci, part), label: MPART_LABEL[key] || label, group: g, section: `part${part}`, min, max, help: `${key} (multi page ${ci})`, page: ci, part, ...display(key, list, min, max, T) };
-      if (ci === 33) Object.assign(p, { input: 'number', options: undefined, format: (v) => slotNumber(v) });
+      // the part's patch: a list of the singles of its bank (multi bank 0 = RAM A = single bank 1), named once read
+      if (ci === 33) { const bankAt = partAt(32, part); Object.assign(p, { input: undefined, format: undefined, ...programList({ object: 'single', count: 128, label: slotNumber, bankOf: (d) => d[bankAt] + 1 }) }); delete p.min; delete p.max; }
       out.push(p);
     }
     for (const [bit, key, label, list] of T.FW.MBITS) {
@@ -944,7 +953,7 @@ const DEF = {
       },
     }),
     withDinWarning({
-      key: 'multi', page: 'Multi', icon: '▦', label: 'Multi', size: MULTI_SIZE, autoLoad: false, needs: READ,
+      key: 'multi', page: 'Multi', icon: '▦', label: 'Multi', size: MULTI_SIZE, autoLoad: false, needs: READ, namesFrom: ['single'],
       init: () => initMulti(), params: multiParams_, name: multiNameOf, cols: 3,
       fetch: (api) => fetchArrangement(api),
       sections: [{ key: 'common', label: 'Common' }, ...partSections, { key: 'reserved', label: 'Reserved bytes' }],

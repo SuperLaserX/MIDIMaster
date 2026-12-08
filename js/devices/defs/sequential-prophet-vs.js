@@ -7,6 +7,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { mixEnvelopeDraw } from './sequential-prophet-vs-ui.js';
+import { programList } from '../generic/program-list.js';
 import {
   PROGRAM_SIZE, NAME_CHARS, WIDTHS, SIGNED, getField, setField, SOURCES, getRoute, setRoute, ENABLE, requestFrame, BANK, WAVES,
   programFrame, isProgram, isBank, isWaves, decodeProgram, bankPrograms, nrpnValue, nrpn,
@@ -70,7 +71,7 @@ for (let i = 0; i < 5; i++) P.push([52 + i, `mixY${i}`, `Y Level ${i}`, 'Mix Env
 P.push([57, 'mixLoop', 'Loop', 'Mix Envelope', { n: 7, options: LOOPS }], [58, 'mixRepeat', 'Repeat', 'Mix Envelope', { n: 8, options: REPEATS }]);
 P.push([59, 'keyMode', 'Keyboard Mode', 'Keyboard', { n: 4, options: KEY_MODES }]);
 P.push([60, 'splitPoint', 'Split Point', 'Keyboard', { live: false, max: 127, format: noteName, help: 'The key the split starts at (set on the unit by pressing it; the display shows C1 for anything below C1).' }]);
-P.push([61, 'linkProgram', 'Link Program', 'Keyboard', { n: 100, max: 99, linked: true, format: (v) => String(v).padStart(2, '0'), help: 'The second program of a split or double.' }]);
+P.push([61, 'linkProgram', 'Link Program', 'Keyboard', { n: 100, max: 99, linked: true, program: true, help: 'The second program of a split or double.' }]);
 P.push([62, 'doubleDetune', 'Double Detune', 'Keyboard', { n: 32, linked: true }], [63, 'doubleDelay', 'Double Delay', 'Keyboard', { n: 128, linked: true, format: (v) => `${String(v * 4).padStart(3, '0')} ms` }]);
 P.push([64, 'unisonDetune', 'Unison', 'Keyboard', { n: 8, options: [[0, 'OFF'], ...Array.from({ length: 7 }, (_, i) => [i + 1, `ON, detune ${i + 1}`])] }]);
 P.push([65, 'glide', 'Glide', 'Keyboard', { n: 100 }]);
@@ -101,7 +102,7 @@ export const PARAMS = P.map(([f, key, label, group, o]) => {
   const panelNote = panel && !o.options && (panel[0] !== min || panel[1] !== max) ? ` The panel sets ${panel[0]} to ${panel[1]}.` : '';
   return {
     key, label, group, number: f, offset: 0, size: 1, nrpn: o.live === false ? null : { n: o.n, off: o.off ?? 0 }, linked: !!o.linked,
-    ...(o.options ? { options: o.options } : { min, max: o.max ?? max, control: 'knob' }), ...(o.format ? { format: o.format } : {}),
+    ...(o.program ? programList({ object: 'program', count: 100 }) : o.options ? { options: o.options } : { min, max: o.max ?? max, control: 'knob' }), ...(o.format ? { format: o.format } : {}),
     ...(o.help || panelNote ? { help: `${o.help ?? ''}${panelNote}`.trim() } : {}),
     get: (d) => getField(d, f), set: (d, v) => setField(d, f, v),
   };
@@ -350,6 +351,7 @@ export default {
   objects: [
     {
       key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, init: initProgram, params: ALL, cols: 3, layout: LAYOUT,
+      namesFrom: ['program'], // the link program list shows the names read
       name: (d) => nameOf(d).trim(),
       nameField: {
         length: 8, chars: NAME_CHARS, upper: true, group: 'Name', get: (d) => nameOf(d).trimEnd(), set: (d, t) => setName(Uint8Array.from(d), t),

@@ -18,6 +18,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
+import { programList } from '../generic/program-list.js';
 import { parseTrak, buildTrak, assignTracks, SPEEDS, bpmOf, tickMsOf, MEMORY_BYTES, TICKS_A_BEAT, MAX_LAYOUT, memoryBytes, ringBytes } from './sequential-trak-sequences.js';
 
 export const PROGRAM_SIZE = 16;
@@ -259,18 +260,21 @@ const LAYOUT = ['Oscillator', 'Waves', 'Mixer', 'Osc Envelope', 'Filter', 'Filte
 // program into voice n only. The unit has no message that reports the mode: this object is the editor's.
 export const MULTI_SIZE = 8; // [0] mode, [1] basic channel 0-10, [2..7] the program of voice 1-6
 const modeOptions = (omni) => [[omni, 'Omni (mode 1)'], [3, 'Poly (mode 3)'], [4, 'Multi: a voice per channel (mode 4)']];
-function multiParams(omni) {
+/** firstWritable: the MAX's user programs start at 80 (slot bank 1), the ROM presets 00-79 are bank 0. */
+function multiParams(omni, firstWritable = 0) {
   const ps = [
     { key: 'mode', label: 'MIDI Mode', group: 'MIDI', section: 'common', offset: 0, size: 1, options: modeOptions(omni),
       help: 'Omni: every channel plays all six voices; Poly: the basic channel only; Multi: voice 1 on the basic channel, voice 2 on the next, and so on, each with its own program.' },
-    { key: 'base', label: 'Basic Channel', group: 'MIDI', section: 'common', offset: 1, size: 1, min: 0, max: 10, format: (v) => String(v + 1),
-      parse: (t) => Number(t) - 1, help: 'The channel of voice 1 in Multi mode (voices 2-6 follow on the next channels).' },
+    { key: 'base', label: 'Basic Channel', group: 'MIDI', section: 'common', offset: 1, size: 1, options: Array.from({ length: 11 }, (_, c) => [c, String(c + 1)]),
+      help: 'The channel of voice 1 in Multi mode (voices 2-6 follow on the next channels).' },
   ];
   for (let i = 0; i < 6; i++) {
-    ps.push({ key: `prog${i}`, label: 'Program', group: `Voice ${i + 1}`, section: `v${i + 1}`, offset: 2 + i, size: 1, min: 0, max: 99,
-      format: (v) => String(v).padStart(2, '0'), help: `The program voice ${i + 1} plays in Multi mode (a program change on its channel).` });
-    ps.push({ key: `ch${i}`, label: 'Channel', group: `Voice ${i + 1}`, section: `v${i + 1}`, offset: 1, size: 1, min: i, max: 15, sendKey: 'base',
-      get: (d) => d[1] + i, set: (d, v) => { d[1] = Math.max(0, Math.min(10, v - i)); }, format: (v) => String(v + 1), parse: (t) => Number(t) - 1,
+    ps.push({ key: `prog${i}`, label: 'Program', group: `Voice ${i + 1}`, section: `v${i + 1}`, offset: 2 + i, size: 1,
+      ...programList({ object: 'program', count: 100, slot: (v) => (firstWritable && v >= firstWritable ? [1, v - firstWritable] : [0, v]) }),
+      help: `The program voice ${i + 1} plays in Multi mode (a program change on its channel).` });
+    ps.push({ key: `ch${i}`, label: 'Channel', group: `Voice ${i + 1}`, section: `v${i + 1}`, offset: 1, size: 1, sendKey: 'base',
+      options: Array.from({ length: 11 }, (_, c) => [c + i, String(c + i + 1)]), // voice i follows the basic channel (1-11)
+      get: (d) => d[1] + i, set: (d, v) => { d[1] = Math.max(0, Math.min(10, v - i)); },
       help: 'Voices follow on consecutive channels: setting one moves the basic channel.' });
   }
   return ps;
@@ -311,10 +315,11 @@ function voicesFromCommon(c, base) {
 
 /** The Voices object (the MIDI channels page) of a Six-Trak, MAX or Multi-Trak: `omni` is the mode CC 125 sets
  *  (0 on the Six-Trak and MAX, 1 on the Multi-Trak, whose mode 0 is MIDI off). */
-export function voicesObject(N, omni) {
+export function voicesObject(N, omni, firstWritable = 0) {
   return {
     key: 'voices', page: 'Voices', icon: '▦', label: 'Voices', size: MULTI_SIZE,
-    init: () => Uint8Array.of(omni, 0, 0, 1, 2, 3, 4, 5), params: multiParams(omni), cols: 3,
+    init: () => Uint8Array.of(omni, 0, 0, 1, 2, 3, 4, 5), params: multiParams(omni, firstWritable), cols: 3,
+    namesFrom: ['program'], // the voices' program lists show the program names, where the unit has them
     sections: [{ key: 'common', label: 'MIDI' }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ key: `v${n}`, label: `Voice ${n}` }))],
     name: () => '',
     sendParam: (p, v, data, ctx) => multiMessage(p, v, data, ctx),
@@ -383,7 +388,7 @@ export function trakDefinition(model) {
         },
         toCommon, fromCommon,
       },
-      voicesObject(N, 0),
+      voicesObject(N, 0, model.firstWritable),
     ],
     requests: [{ label: 'Sequencer memory', bytes: () => requestFrame(0x7f), needs: 'reply' }],
     fullDump: [

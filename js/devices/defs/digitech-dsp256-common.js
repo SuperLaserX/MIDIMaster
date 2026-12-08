@@ -250,7 +250,7 @@ export function makeDsp256(FW, opt) {
       help: `The program Patch Select loads for switch code ${k + 1}`,
     })),
     ...[['fn0', AT.functions, 'Switch 0 function', 'The function entry for switch code 0, which no switch has'], ['pa0', AT.patches, 'Switch 0 patch', 'The patch entry for switch code 0, which no switch has'], ...AT.spare.map((o, n) => [`x${o}`, o, `Spare byte ${n + 1}`, 'A spare value between the tables'])].map(([key, off, label, what]) => ({
-      key, section: 'foot', group: 'Bytes (exact)', label, offset: off, min: 0, max: 255, input: 'number',
+      key, section: 'foot', group: 'Bytes (exact)', label, offset: off, ...(key === 'pa0' ? { options: PROGRAM_OPTIONS } : { min: 0, max: 255, input: 'number' }),
       help: `${what}: kept in the unit's memory, but no page shows it`,
     })),
     ...CONFIGS.flatMap((c) => Array.from({ length: PROG }, (_, i) => {
