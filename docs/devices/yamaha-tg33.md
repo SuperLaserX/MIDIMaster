@@ -55,13 +55,33 @@ parameter change through the OS's parser in the emulator and compares.
 ## Voice memory and program changes (checked on the unit, 2026-12-07)
 
 - Program changes 0-63 select the internal voices I11-I88; 64-127 select nothing (voice mode, Program Change on).
-  Presets P11-P88 are chosen on the panel only. The unit of the user keeps Program Change off.
-- The editor's voice slots (Voice page, the multi parts, the Vector page): one VC read (about 12 s) gives the 64
-  internal voices and their names, kept for the session; Edit sends the voice to the edit buffer as a VE bulk (no
-  program change needed). Preset names come from the OS (PRESET_VOICES); a preset is read from the edit buffer
-  after choosing it on the TG33.
+  Presets P11-P88 are chosen on the panel only. The user keeps Program Change **on** (switched on 2026-12-07: system
+  byte 1 bit 0, the SY dump reads `fd`).
+- In Multi mode a program change on channel n sets part n's voice in the multi edit buffer (PC 4 on channel 1: part 1
+  voice 1 -> 4; the voice edit buffer unchanged). The multi edit buffer request (ME) is answered in Multi mode only
+  (no answer in voice mode, answered in Multi mode: both on the unit).
+- The editor's voice slots (Voice page, the multi parts, the Vector page): one VC read (14.8 s) gives the 64 internal
+  voices and their names, kept for the session. Edit: with Program Change on (the System page as read) and the TG33
+  in voice mode (no answer to ME within 0.8 s), a program change selects the voice and the edit buffer is read back;
+  otherwise the voice from the bank read goes to the edit buffer as a VE bulk. Preset names come from the OS
+  (PRESET_VOICES); a preset is read from the edit buffer after choosing it on the TG33.
 - Demo mode runs the definition's simulator (`simulate`): 64 demo voices (some with vector shapes), the requests
-  answered, bulks, parameter changes and program changes taken.
+  answered (ME in Multi mode only), bulks, parameter changes and program changes taken (Multi mode: the part's voice).
+
+## Complete dump (checked on the unit, 2026-12-07)
+
+The user's complete dumps came back without the voices or without the multis (and the System). On the unit
+(`re/tg33/live/dump_timing*.json`, `dump_gap_*.json`):
+- The 64 voices are one message that ends 14.8 s after the request; the step waited 15 s, and the browser hands a
+  SysEx message over only once it is whole.
+- The TG33 drops a request that comes while it is sending (the multis request during the voice bank) and one that
+  comes the moment its multis end (every time with no gap; every request answered with 50 ms and more).
+
+The dump now asks for VE, ME, VC, MU, SY, each 100 ms after the last reply (`gap`), once more when nothing came
+(`retry`), with a 30 s wait for the voices, and each step takes only its own bulk type (`accept`): a late bank is
+kept with its step and the next request goes again (generic/fulldump.js). Run with the app's code against the unit
+(through a Python MIDI bridge): all five in 16.8 s (`re/tg33/live/fulldump_live1.json`); the old steps on the same
+path lost the multis in one run and the voices and System in the next (`fulldump_old1/2.json`).
 
 ## Multi: the two groups
 

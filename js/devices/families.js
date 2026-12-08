@@ -88,7 +88,7 @@ const BY_SYNTHESIS = [
   [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
   [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars)/, 'analog'],
   [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident)/, 'analog'], // the MS-20, not the MS2000
-  [/^(akai-(ax|vx)|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-pulse|novation-(super-?)?bass-?station)/, 'analog'],
+  [/^(akai-(ax|vx)|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-pulse|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
   // virtual analog
   [/^access-virus/, 'va'],
   [/^novation-(supernova|nova|k-?station|a-?station|ks-?\d|x-?station|ultranova|mininova|peak|summit)/, 'va'],

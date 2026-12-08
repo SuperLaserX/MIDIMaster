@@ -15,10 +15,18 @@
 //            so sending the dump back repeats them (e.g. a Matrix-1000 bank select before the bank's patches),
 //            entry (the Branch Library entry the step's sounds go into: steps of one bank that each fetch one
 //            sound, e.g. the EX5's 128 voice requests of Internal 1, name the bank; without it a step is an
-//            entry of its own, as a step that fetches a whole bank is)
+//            entry of its own, as a step that fetches a whole bank is),
+//            gap (ms after the device's last reply before the request goes out: a device that drops a request
+//            coming the moment it finished sending), retry (times the request is sent again when nothing came
+//            within `timeout`: for a device that may drop one; not for requests an empty memory leaves unanswered),
+//            silentOk (a request the device answers in some modes only: no reply is not reported as missing)
 // Without fullDump, a definition's requests are all used. Each request is sent and every SysEx
 // reply recorded until the expected replies are in, or `quiet` ms pass without one (the first reply
 // may take `timeout` ms); a request with no reply (e.g. an empty memory) is noted and skipped.
+// The browser hands over a SysEx message only once it is whole, so `timeout` must cover a long one's whole
+// transfer (the TG33's 64 voices: one 37 631-byte message, 14.8 s). A reply that comes after its step gave
+// up is kept with that step when its accept takes it (and the current step's does not), and the current
+// step's request goes out again: a device busy sending may drop a request (the TG33 does).
 
 import { splitSysex } from '../../core/midi/describe.js';
 
@@ -36,13 +44,23 @@ export function fullDumpSteps(def) {
 
 const isHandshake = (d) => d[1] === 0x7e && (d[3] === 0x06 || d[3] >= 0x7c); // identity, ACK/NAK/WAIT
 
-/** Send one step's request(s) and collect every SysEx reply until the device goes quiet. */
-export function requestAndRecord({ transport, client, ctx }, step, { cancelled = () => false, progress = () => {}, signal = null } = {}) {
+/** True when `got` holds every reply `step` expects (any reply, for a step without `expect`). */
+export function stepComplete(step, got) {
+  if (typeof step.expect === 'function') return !!step.expect(got);
+  return got.length >= (step.expect || 1);
+}
+
+/** Send one step's request(s) and collect every SysEx reply until the device goes quiet.
+ *  late: the results of earlier steps still missing replies ({step, ...}); onLate(result, raw) takes a
+ *  reply that belongs to one of them. */
+export function requestAndRecord({ transport, client, ctx }, step, { cancelled = () => false, progress = () => {}, signal = null, late = [], onLate = () => {} } = {}) {
   return new Promise((resolve) => {
     const got = [];
     let bytes = 0;
     let timer = null;
     let over = false;
+    let replies = 0;
+    let resends = 0;
     const done = () => { if (over) return; over = true; clearTimeout(timer); clearInterval(poll); off(); signal?.removeEventListener('abort', done); resolve(got); };
     // stopping ends the step at once (the poll below is slowed in a background tab)
     signal?.addEventListener('abort', done);
@@ -54,9 +72,48 @@ export function requestAndRecord({ transport, client, ctx }, step, { cancelled =
     // the step's own messages that belong in the dump (step.record), kept before the replies
     if (step.record) for (const b of parts) if (step.record(b)) got.push(Uint8Array.from(b));
     const complete = typeof step.expect === 'function' ? step.expect : step.expect ? (list) => list.length >= step.expect : null;
+    // step.gap: ms between the device's last reply and this request (the TG33 drops a request that comes the
+    // moment its multis end); a Web MIDI timestamp, not a page timer (throttled in a background tab)
+    const sendRequest = (gap = step.gap) => {
+      if (gap && client.sendAt) {
+        const at = performance.now() + gap;
+        for (const part of parts) { try { client.sendAt(part, at); } catch { /* no output: the step times out */ } }
+      } else for (const part of parts) client.send(part).catch(() => {});
+    };
+    // the wait for the first reply starts when the request goes out (after its gap)
+    const waitAfter = (gap = step.gap) => (step.timeout ?? 5000) + (gap && client.sendAt ? gap : 0);
+    const wait = waitAfter();
+    // nothing within `timeout`: the request again (step.retry times), else the step ends empty
+    let retries = 0;
+    const noReply = () => {
+      if (!replies && retries < (step.retry || 0) && !cancelled() && !signal?.aborted) {
+        retries++;
+        timer = setTimeout(noReply, wait);
+        sendRequest();
+        return;
+      }
+      done();
+    };
     const off = transport.on('sysex', (d) => {
       if (step.end?.(d)) { done(); return; }
-      if (isHandshake(d) || sent.has(Array.from(d).join(',')) || (step.accept && !step.accept(d))) return;
+      if (isHandshake(d) || sent.has(Array.from(d).join(','))) return;
+      if (step.accept && !step.accept(d)) {
+        // an earlier step's reply, late: kept with it; the device was busy sending it, so this step's request
+        // may have been dropped: sent again (twice at most) 100 ms on at least (the moment a dump ends is too
+        // soon for the TG33), with the full wait
+        const owner = late.find((r) => r.step.accept?.(d));
+        if (!owner) return;
+        onLate(owner, Uint8Array.from(d));
+        if (!replies && resends < 2) {
+          resends++;
+          clearTimeout(timer);
+          const gap = Math.max(step.gap || 0, 100);
+          timer = setTimeout(noReply, waitAfter(gap));
+          sendRequest(gap);
+        }
+        return;
+      }
+      replies++;
       got.push(Uint8Array.from(d));
       bytes += d.length;
       progress(got.length, bytes);
@@ -66,8 +123,8 @@ export function requestAndRecord({ transport, client, ctx }, step, { cancelled =
       timer = setTimeout(done, complete ? Math.max(step.quiet ?? 2000, step.timeout ?? 5000) : step.quiet ?? 2000);
     });
     const poll = setInterval(() => { if (cancelled() || signal?.aborted) done(); }, 200);
-    timer = setTimeout(done, step.timeout ?? 5000);
-    for (const part of parts) client.send(part).catch(() => {});
+    timer = setTimeout(noReply, wait);
+    sendRequest();
   });
 }
 
@@ -131,13 +188,26 @@ export async function runFullDump(io, steps, { onStep = () => {}, onProgress = (
   const results = [];
   let total = 0;
   const stop = () => cancelled() || !!signal?.aborted;
+  // steps (with accept) whose replies are not all in: a late one is still theirs
+  const waiting = [];
+  const onLate = (r, d) => {
+    r.messages.push(d);
+    r.count++;
+    r.bytes += d.length;
+    r.late = (r.late || 0) + 1;
+    messages.push(d);
+    total += d.length;
+    if (stepComplete(r.step, r.messages)) waiting.splice(waiting.indexOf(r), 1);
+  };
   for (let i = 0; i < steps.length && !stop(); i++) {
     onStep(i, steps[i]);
-    const got = await requestAndRecord(io, steps[i], { cancelled, signal, progress: (n, b) => onProgress(messages.length + n, total + b) });
+    const got = await requestAndRecord(io, steps[i], { cancelled, signal, late: waiting, onLate, progress: (n, b) => onProgress(messages.length + n, total + b) });
     const bytes = got.reduce((a, m) => a + m.length, 0);
     messages.push(...got);
     total += bytes;
-    results.push({ label: steps[i].label, count: got.length, bytes, messages: got, step: steps[i] });
+    const r = { label: steps[i].label, count: got.length, bytes, messages: got, step: steps[i] };
+    results.push(r);
+    if (steps[i].accept && !stepComplete(steps[i], got)) waiting.push(r);
   }
   return { messages, results, cancelled: stop() };
 }

@@ -15,7 +15,7 @@
 //   format(v) / unit            display text
 //   parse(text) -> value        typed text to the stored value (when the shown text is not enough: parseShown)
 //   get(data) / set(data, v)    custom access for anything else
-//   control: 'list' | 'knob' | 'number' | 'cc'   the control the editor shows (default: controlKind below)
+//   control: 'list' | 'knob' | 'fader' | 'number' | 'cc'   the control the editor shows (default: controlKind below)
 //   knobScale: 'shown' | 'raw'  a knob turns by the shown number or by the stored value (default: shownScale)
 
 import { ccName } from '../music.js';

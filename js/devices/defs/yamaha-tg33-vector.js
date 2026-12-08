@@ -113,7 +113,7 @@ export function vectorView(root, g) {
       Array.from({ length: 64 }, (_, i) => h('option', { value: String(i) }, `${voiceSlot(0, i)}${names.get(i) ? ` ${names.get(i).trim()}` : ''}`))),
     h('optgroup', { label: 'From the TG33' },
       h('option', { value: 'read', title: 'For a preset voice: choose it on the TG33, then read it here' }, 'Read its edit buffer (a preset chosen on the TG33)'),
-      known ? null : h('option', { value: 'names' }, 'Read the voice names (about 12 s)')));
+      known ? null : h('option', { value: 'names' }, 'Read the voice names (about 15 s)')));
     return sel;
   }
   async function pickVoice(k) {
@@ -132,7 +132,7 @@ export function vectorView(root, g) {
         await loadObject(g, obj);
       } else {
         const i = Number(k);
-        g.setBusy(1, g.tg33Voices ? `Loading ${voiceSlot(0, i)}` : 'Reading the 64 voices (about 12 s)');
+        g.setBusy(1, g.tg33Voices ? `Loading ${voiceSlot(0, i)}` : 'Reading the 64 voices (about 15 s)');
         const d = await obj.slots.fetch(objectApi(g, obj), 0, i);
         g.setSlotName(obj.key, 0, i, obj.name(d));
         st.sel = 0;

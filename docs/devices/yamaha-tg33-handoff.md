@@ -41,7 +41,10 @@ Live work without asking (back up first, restore and verify). Memory Protect sta
   editor page's `namesFrom` hook (generic/views/editor.js). Tests: tests/yamaha-tg33-voices.test.js.
 - **Open:** which Vector view works best is the user's call after trying them; the play cursor assumes straight
   moves between steps (the TG33's vector playback is in the internal ROM); the multi edit buffer (ME) answers in
-  Multi mode only and was checked in the emulated OS, not on the unit (it stayed in voice mode).
+  Multi mode only (emulated OS; on the unit: no answer in voice mode, answered in Multi mode).
+- **Follow-up 2 (2026-12-07, the user):** Program Change switched on and left on; the complete dump lost sections
+  (fixed: gap, retry, accept, late replies kept with their step, the ME step; checked live with the app's code);
+  Edit selects voices by program change in voice mode. Tests: tests/yamaha-tg33-dump.test.js, tests/fulldump.test.js.
 
 ## Protocol found so far (live, 2026-12-07)
 
@@ -56,7 +59,9 @@ Requests `F0 43 2n 7E <10 ASCII bytes> F7`, n = device number - 1. Every reply i
 | `LM  0012SY`   | the system settings                    | 27     | 00 13       |
 
 - The unit needs time between requests: answers were missed with 0.2 s between them; with 1 s all came. The voice
-  bank takes about 12 s to arrive (`tools/yamaha/tg33_live.py req:VC:25` waits for it).
+  bank takes 14.8 s to arrive (`tools/yamaha/tg33_live.py req:VC:25` waits for it). Measured later (2026-12-07): it
+  drops a request while it sends and one the moment its multis end; 50 ms after the last reply is enough (yamaha-tg33.md
+  "Complete dump").
 - VC's count field does not match the message length: the bank is 16 blocks of 4 voices inside one F0..F7, blocks
   2-16 without the header (yamaha-tg33-bulk.js `bankMessage`).
 - No answer: `VM MC MM MV SC SE SS AL ME`, and the `PK  2203` header with `VE`.
@@ -73,5 +78,4 @@ sit in a table at ic2 0x569E. The CPU is not identified yet (the reset area of i
 
 ## Next
 
-Hardware-free follow-ups only: the user's choice among the Vector views; the multi edit buffer on the unit when it
-is in Multi mode.
+Hardware-free follow-ups only: the user's choice among the Vector views.
