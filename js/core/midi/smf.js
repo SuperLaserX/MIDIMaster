@@ -101,3 +101,80 @@ export function repairSmfLengths(msgs, accept = null) {
   if (accept) return fixed.filter(accept).length > msgs.filter(accept).length ? fixed : msgs;
   return msgs.length >= 3 ? fixed : msgs;
 }
+
+/**
+ * The note events of a Standard MIDI File, in time order: [{ time (seconds), channel, note, on, velocity }] (a note-on
+ * with velocity 0 is an off). Tempo changes in any track apply to all (format 1); SMPTE divisions count frames.
+ */
+export function smfNotes(bytes) {
+  if (!isSmf(bytes)) return [];
+  const tracks = u16(bytes, 10);
+  const division = u16(bytes, 12);
+  const smpte = division & 0x8000;
+  const tickSeconds = smpte ? 1 / ((256 - (division >> 8)) * (division & 0xff)) : null;
+  let p = 8 + u32(bytes, 4);
+  const raw = []; // [tick, order, kind, a, b, c]
+  const tempos = [];
+  let order = 0;
+  for (let t = 0; t < tracks && p + 8 <= bytes.length; t++) {
+    const len = u32(bytes, p + 4);
+    const isTrack = bytes[p] === 0x4d && bytes[p + 1] === 0x54 && bytes[p + 2] === 0x72 && bytes[p + 3] === 0x6b;
+    const end = Math.min(bytes.length, p + 8 + len);
+    if (isTrack) {
+      let q = p + 8;
+      let status = 0;
+      let tick = 0;
+      while (q < end) {
+        let dt;
+        [dt, q] = varLen(bytes, q);
+        tick += dt;
+        let s = bytes[q];
+        if (s & 0x80) q++; else s = status;
+        if (s === 0xf0 || s === 0xf7) { let n; [n, q] = varLen(bytes, q); q += n; continue; }
+        if (s === 0xff) {
+          const type = bytes[q++];
+          let n;
+          [n, q] = varLen(bytes, q);
+          if (type === 0x51 && n === 3) tempos.push([tick, (bytes[q] << 16) | (bytes[q + 1] << 8) | bytes[q + 2]]);
+          q += n;
+          continue;
+        }
+        status = s;
+        const hi = s & 0xf0;
+        const a = bytes[q], b = bytes[q + 1];
+        q += hi === 0xc0 || hi === 0xd0 ? 1 : 2;
+        if (hi === 0x90 || hi === 0x80) raw.push({ tick, order: order++, channel: s & 15, note: a, on: hi === 0x90 && b > 0, velocity: b });
+      }
+    }
+    p = end;
+  }
+  tempos.sort((x, y) => x[0] - y[0]);
+  const seconds = (tick) => {
+    if (tickSeconds) return tick * tickSeconds;
+    let at = 0, us = 500000, s = 0;
+    for (const [t, v] of tempos) { if (t >= tick) break; s += ((t - at) * us) / division / 1e6; at = t; us = v; }
+    return s + ((tick - at) * us) / division / 1e6;
+  };
+  return raw.sort((x, y) => x.tick - y.tick || x.order - y.order).map((e) => ({ time: seconds(e.tick), channel: e.channel, note: e.note, on: e.on, velocity: e.velocity }));
+}
+
+const vlq = (v) => { const out = [v & 0x7f]; while ((v >>= 7)) out.unshift((v & 0x7f) | 0x80); return out; };
+/**
+ * A Standard MIDI File from tracks of timed events: { ppq, tempo (microseconds a quarter), tracks: [{ name, events:
+ * [{ tick, bytes }], end (the End of Track tick, optional) }] }. One track gives format 0, more format 1 (the tempo in
+ * the first track).
+ */
+export function writeSmf({ ppq = 96, tempo = 500000, tracks }) {
+  const chunk = (id, body) => [...id.split('').map((c) => c.charCodeAt(0)), (body.length >>> 24) & 255, (body.length >> 16) & 255, (body.length >> 8) & 255, body.length & 255, ...body];
+  const out = chunk('MThd', [0, tracks.length > 1 ? 1 : 0, 0, tracks.length, (ppq >> 8) & 255, ppq & 255]);
+  tracks.forEach((tr, k) => {
+    const body = [];
+    if (tr.name) { const n = [...tr.name].map((c) => c.charCodeAt(0) & 0x7f); body.push(0, 0xff, 0x03, ...vlq(n.length), ...n); }
+    if (k === 0) body.push(0, 0xff, 0x51, 0x03, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255);
+    let at = 0;
+    for (const e of [...tr.events].sort((a, b) => a.tick - b.tick)) { body.push(...vlq(e.tick - at), ...e.bytes); at = e.tick; }
+    body.push(...vlq(Math.max(0, (tr.end ?? at) - at)), 0xff, 0x2f, 0x00); // End of Track (at tr.end when given)
+    out.push(...chunk('MTrk', body));
+  });
+  return Uint8Array.from(out);
+}

@@ -3,6 +3,7 @@
 // (0x1686) and sender (0x187E), the CCs of the parameter chart, the simulator, the dump and the translator.
 
 import { test } from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
 import def, { WIDTHS, PARAMS, PROGRAM_SIZE, programFrame, decodeProgram, requestFrame, liveMessage, initProgram, getField, setField, _test } from '../js/devices/defs/sequential-six-trak.js';
@@ -32,7 +33,7 @@ test('Six-Trak program: 27 fields of the ROM\'s widths, 126 bits in 16 bytes; ev
     const d = new Uint8Array(16);
     writeParam(d, P(n), P(n).max ?? 1);
     const fields = WIDTHS.map((_, f) => getField(d, f));
-    if (code < 0x80) assert.deepEqual(fields.map((v, f) => (f === code ? 0 : v)), Array(27).fill(0), `parameter ${n} only in field ${code}`) || assert.equal(fields[code], (1 << WIDTHS[code]) - 1);
+    if (code < 0x80) { assert.deepEqual(fields.map((v, f) => (f === code ? 0 : v)), Array(27).fill(0), `parameter ${n} only in field ${code}`); assert.equal(fields[code], P(n).max); }
     else if (code === 0xf0) assert.equal(fields[26], 0x20, 'keyboard amount 2 in field 26 bits 4-5');
     else assert.equal(fields[code & 0x40 ? 26 : 25], code & 0x3f, `parameter ${n} flag`);
   }
@@ -53,11 +54,14 @@ test('Six-Trak messages: request F0 01 00 pp F7; program F0 01 05 pp + 32 nibble
   assert.match(def.describe(f), /program 42/);
 });
 
-test('Six-Trak CCs: parameter n is CC n + 2, the value left-justified in 7 bits', () => {
-  assert.deepEqual(liveMessage(P(19), 127, { channel: 3 }), [0xb3, 21, 127], 'cutoff, 7 bits');
-  assert.deepEqual(liveMessage(P(2), 15, { channel: 0 }), [0xb0, 4, 120], 'glide, 4 bits: 15 * 8');
-  assert.deepEqual(liveMessage(P(35), 1, { channel: 0 }), [0xb0, 37, 64], 'unison: 64');
-  assert.deepEqual(liveMessage(P(28), 2, { channel: 0 }), [0xb0, 30, 64], 'keyboard amount, 2 bits');
+test('Six-Trak CCs: parameter n is CC n + 2, the value left-justified in 7 bits; F0 01 7E F7 first (the enable)', () => {
+  const t = 5e12;
+  assert.deepEqual(liveMessage(P(19), 127, { channel: 3 }, t), [[0xf0, 0x01, 0x7e, 0xf7], [0xb3, 21, 127]], 'the enable before the first CC');
+  assert.deepEqual(liveMessage(P(2), 15, { channel: 0 }, t + 1), [0xb0, 4, 120], 'glide, 4 bits: 15 * 8');
+  assert.deepEqual(liveMessage(P(35), 1, { channel: 0 }, t + 2), [0xb0, 37, 64], 'unison: 64');
+  assert.deepEqual(liveMessage(P(28), 2, { channel: 0 }, t + 3), [0xb0, 30, 64], 'keyboard amount, 2 bits');
+  assert.equal(liveMessage(P(0), 1, { channel: 0 }, t + 60000).length, 2, 'again after 30 s without edits');
+  assert.equal(P(0).max, 48, 'the OS stops the oscillator frequency at 48');
 });
 
 test('Six-Trak memory: Edit reads a program, Store writes it; the complete dump is 100 programs and the sequencer', async () => {
@@ -94,3 +98,81 @@ test('Six-Trak translator: exact within the family; waves, filter and envelopes 
   assert.equal(readParam(r.data, P(35)), 1);
   assert.ok(r.report.dropped.some((x) => /effects/.test(x)));
 });
+
+test('Six-Trak OS (v1.1 ROM in the Z80 board model): stores, answers and takes CCs as the editor expects, when present',
+  { skip: !fs.existsSync('re/sequential/six-trak/fw/sixtrak_v11.bin') }, async () => {
+    const { SixTrak } = await import('../tools/sequential/sixtrak_board.mjs');
+    const b = new SixTrak(fs.readFileSync('re/sequential/six-trak/fw/sixtrak_v11.bin'));
+    b.run(8_000_000); b.settle(); b.takeSent();
+    const d = initProgram();
+    writeParam(d, P(19), 99); writeParam(d, P(35), 1); writeParam(d, P(28), 1);
+    b.send(programFrame(d, 61)); b.settle({ quiet: 200000 });
+    assert.deepEqual(Array.from(b.ramAt(0x4480 + 16 * 61, 16)), Array.from(d), 'stored in slot 61');
+    b.send(requestFrame(61)); b.settle({ quiet: 300000 });
+    assert.deepEqual(b.takeSent(), programFrame(d, 61), 'answered with the editor\'s message');
+    b.send([0xb0, 21, 5]); b.settle({ quiet: 100000 });
+    assert.notEqual(b.ramAt(0x4200 + 12, 1)[0], 5, 'a CC before the enable is ignored');
+    b.send([...[0xf0, 0x01, 0x7e, 0xf7], 0xb0, 21, 5]); b.settle({ quiet: 100000 });
+    assert.equal(b.ramAt(0x4200 + 12, 1)[0], 5, 'after F0 01 7E F7 the CC sets the cutoff');
+  });
+
+test('MAX: the Six-Trak\'s program with product 08; ROM presets 00-79 read only, user programs 80-99', async () => {
+  const max = (await import('../js/devices/defs/sequential-max.js')).default;
+  const o = max.objects[0], s = o.slots;
+  assert.deepEqual(max.deviceIds, ['sequential-max']);
+  assert.deepEqual(s.banks, [[0, 'ROM presets'], [1, 'User']]);
+  assert.deepEqual([s.count(0), s.count(1), s.slotLabel(1, 0), s.writable(0), s.writable(1)], [80, 20, '80', false, true]);
+  const d = initProgram();
+  const f = s.store(1, 5, {}, d);
+  assert.deepEqual(f.slice(0, 4), [0xf0, 0x01, 0x08, 85], 'user program 85 with the MAX\'s product byte');
+  assert.deepEqual(Array.from(decodeProgram(f).data), Array.from(d));
+  assert.deepEqual(o.sendParam(P(19), 100, d, { channel: 1 }), [0xb1, 21, 100], 'the MAX takes CCs without the enable');
+  const sim = max.simulate();
+  sim.handle(Uint8Array.from(programFrame(Uint8Array.from(d).fill(9), 3, 8)));
+  assert.notDeepEqual(Array.from(sim.state.slots[3]), Array(16).fill(9), 'a ROM preset is not written');
+  const steps = fullDumpSteps(max);
+  assert.deepEqual([steps.length, steps[0].entry, steps[80].entry], [101, 'ROM presets', 'User programs']);
+});
+
+test('Six-Trak / MAX voices: MIDI mode, basic channel, a program per voice (the MIDI channels page)', () => {
+  const v = def.objects[1];
+  const Q = (k) => v.params.find((p) => p.key === k);
+  const d = v.init();
+  assert.deepEqual(v.sendParam(Q('mode'), 4, d, { channel: 0 }), [0xf0, 0x01, 0x7b, 0, 0xf7], 'Multi: 7B with the basic channel');
+  assert.deepEqual(v.sendParam(Q('mode'), 0, d, { channel: 2 }), [0xb2, 125, 0], 'Omni: CC 125');
+  assert.deepEqual(v.sendParam(Q('mode'), 3, d, { channel: 2 }), [0xb2, 127, 0], 'Poly: CC 127 (poly on: mode 3 on all three)');
+  d[0] = 4;
+  writeParam(d, Q('ch2'), 7);
+  assert.equal(d[1], 5, 'voice 3 on channel 8: the basic channel is 6');
+  assert.deepEqual(v.sendParam(Q('ch2'), 7, d, {}), [0xf0, 0x01, 0x7b, 5, 0xf7]);
+  writeParam(d, Q('prog2'), 42);
+  assert.deepEqual(v.sendParam(Q('prog2'), 42, d, {}), [0xc7, 42], 'a program change on voice 3\'s channel');
+  assert.deepEqual(v.multi.columns.map((c) => c.role), ['patch', 'channel']);
+  assert.ok(v.multi.columns.every((c) => c.params.every((l) => v.params.some((p) => p.section === 'v1' && p.label === l))));
+  // in the Head Library: a performance of six parts, exact within the family, programs and channels from another
+  const c = v.toCommon(d);
+  assert.equal(c.kind, 'performance');
+  assert.equal(c.keyMode, 'multi');
+  assert.deepEqual(c.parts.map((p) => p.channel), [5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(Array.from(v.fromCommon(c, v.init()).data), Array.from(d));
+  const r = v.fromCommon({ model: 1, kind: 'performance', keyMode: 'multi', parts: [{ channel: 2, program: 7 }, { channel: 3, program: 120 }] }, v.init());
+  assert.deepEqual(Array.from(r.data.subarray(0, 4)), [4, 2, 7, 99], 'Multi mode, basic channel 3, programs clamped to 99');
+});
+
+test('MAX OS (MAX 5 ROM in the board model): stores 80-99, keeps the ROM presets, plays each voice\'s program, when present',
+  { skip: !fs.existsSync('re/sequential/max/max5.bin') }, async () => {
+    const { Max } = await import('../tools/sequential/sixtrak_board.mjs');
+    const rom = fs.readFileSync('re/sequential/max/max5.bin');
+    const b = new Max(rom);
+    for (let k = 0; k < 400 && b.cr !== 0x95; k++) b.run(1_000_000);
+    b.settle(); b.takeSent();
+    const d = initProgram();
+    writeParam(d, P(19), 77);
+    b.send(programFrame(d, 93, 8)); b.settle({ quiet: 200000 });
+    assert.deepEqual(Array.from(b.ramAt(0x4480 + 16 * 13, 16)), Array.from(d), 'program 93 at 0x4480 + 16 * 13');
+    b.send(programFrame(d, 12, 8)); b.settle({ quiet: 200000 }); b.takeSent();
+    b.send(requestFrame(12)); b.settle({ quiet: 300000 });
+    assert.deepEqual(Array.from(decodeProgram(b.takeSent()).data), Array.from(rom.subarray(0x2baa + 16 * 12, 0x2baa + 16 * 13)), 'ROM preset 12 unchanged');
+    b.send([0xf0, 0x01, 0x7b, 0x00, 0xf7, 0xc4, 93]); b.settle({ quiet: 200000 });
+    assert.equal(b.ramAt(0x4200 + 0x20 * 4 + 12, 1)[0], 77, 'Multi mode: program 93 in voice 5 (channel 5)');
+  });

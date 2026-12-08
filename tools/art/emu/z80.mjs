@@ -36,13 +36,14 @@ export class Z80 {
     this.iff1 = 0; this.iff2 = 0; this.im = 0;
     this.halted = false; this.eiDelay = false; this.nmiPending = false;
     this.cycles = 0;
-    this.ints = 0; // interrupts accepted
+    this.ints = 0; // interrupts accepted (NMI and maskable)
+    this.irqs = 0; // maskable interrupts accepted
   }
 
   /** Save / restore every register (for snapshots). */
   save() {
     const o = {};
-    for (const k of ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'a2', 'f2', 'b2', 'c2', 'd2', 'e2', 'h2', 'l2', 'ix', 'iy', 'sp', 'pc', 'i', 'r', 'r7', 'iff1', 'iff2', 'im', 'halted', 'eiDelay', 'nmiPending', 'cycles', 'ints']) o[k] = this[k];
+    for (const k of ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'a2', 'f2', 'b2', 'c2', 'd2', 'e2', 'h2', 'l2', 'ix', 'iy', 'sp', 'pc', 'i', 'r', 'r7', 'iff1', 'iff2', 'im', 'halted', 'eiDelay', 'nmiPending', 'cycles', 'ints', 'irqs']) o[k] = this[k];
     return o;
   }
   load(o) { Object.assign(this, o); }
@@ -180,7 +181,7 @@ export class Z80 {
     if (this.iff1 && !this.eiDelay && this.bus.irq()) {
       this.halted = false; this.iff1 = 0; this.iff2 = 0;
       this.r = (this.r + 1) & 0x7f;
-      this.ints++;
+      this.ints++; this.irqs++;
       if (this.im === 2) {
         const v = this.bus.vector ? this.bus.vector() : 0xff;
         this.push(this.pc); this.pc = this.read16(((this.i << 8) | v) & 0xffff); t = 19;

@@ -1,4 +1,4 @@
-// Parameter controls: rotary knob, select, note field, toggle, raw hex row.
+// Parameter controls: rotary knob, select, note field, toggle, panel switch, raw hex row.
 // Every control calls onChange(value) continuously while dragging; the caller
 // coalesces the resulting LOAD messages so only the latest value is sent.
 
@@ -307,6 +307,24 @@ export function toggleField(opts) {
   }, onOff(opts.value));
   const el = h('div.pfield', labelRow(opts.label, opts.conf), btn);
   el.setValue = (v) => { opts.value = v; btn.classList.toggle('on', !!v); btn.textContent = onOff(v); };
+  return el;
+}
+
+/**
+ * A panel button with a lamp for a two-way setting: opts.options [[off, label], [on, label]]; the button shows the
+ * current choice's label and lights for the second one ("On", "Triangle"). Click toggles.
+ */
+export function switchField(opts) {
+  const [[v0, l0], [v1, l1]] = opts.options;
+  const text = (v) => (v === v1 ? l1 : v === v0 ? l0 : String(v));
+  const lamp = h('span.lamp');
+  const caption = h('span', text(opts.value));
+  const btn = h('button.btn.small.toggle.switch' + (opts.value === v1 ? '.on' : ''), {
+    disabled: opts.readOnly, title: opts.title || '',
+    onclick: () => { el.setValue(opts.value === v1 ? v0 : v1); opts.onChange?.(opts.value); },
+  }, lamp, caption);
+  const el = h('div.pfield', labelRow(opts.label, opts.conf), btn);
+  el.setValue = (v) => { opts.value = v; btn.classList.toggle('on', v === v1); caption.textContent = text(v); };
   return el;
 }
 

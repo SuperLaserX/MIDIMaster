@@ -133,6 +133,9 @@ button { --wa-color-fill-loud: var(--wa-color-neutral-fill-normal); --wa-color-o
 .btn.danger:not(:disabled):hover { color: var(--bad); background: var(--wa-color-danger-fill-quiet); border-color: color-mix(in oklab, var(--bad) 60%, transparent); }
 .btn.small { font-size: var(--fs-xs); padding-inline: 0.85em; gap: 5px; }
 .btn.toggle.on, .btn.toggle.on:not(:disabled):hover { background: var(--wa-color-brand-fill-quiet); border-color: var(--wa-color-brand-border-normal); color: var(--accent-text); }
+.btn.toggle.switch { gap: 7px; min-width: 6.5em; justify-content: flex-start; }
+.btn.toggle.switch .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--line); box-shadow: inset 0 0 0 1px var(--muted); flex: none; }
+.btn.toggle.switch.on .lamp { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
 .btn > wa-icon, .icon-btn > wa-icon { margin: 0 !important; }
 
 a.btn { display: inline-flex; align-items: center; height: var(--wa-form-control-height); padding: 0 var(--wa-form-control-padding-inline); text-decoration: none; font-weight: var(--wa-font-weight-action); }
@@ -698,6 +701,8 @@ label.check input { margin-top: 2px; }
 .motion-draw .curve-dot { fill: var(--accent); }
 .motion-draw .curve-live { fill: none; stroke: var(--good); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .motion-draw .curve-band { fill: var(--accent); fill-opacity: .15; }
+.seq-roll { height: 160px; cursor: default; }
+.seq-roll .seq-note { fill: var(--accent); fill-opacity: .85; }
 
 /* Head Library (js/shell/mainlibrary.js, js/core/ui/mainlib.js) */
 .c-warn { color: var(--warn); }

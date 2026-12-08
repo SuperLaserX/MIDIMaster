@@ -12,8 +12,8 @@
 //   the unit).
 // - A program is 16 bytes: 27 fields in one bit stream, LSB first (the width table at 0x38A2), the 36 parameters
 //   placed by the table at 0x387E (25 fields, the ten switches and the keyboard amount in two flag fields).
-// - Live edits: parameter n is CC n + 2, the value left-justified in 7 bits (the chart; the unit takes them once
-//   CONTROL RECORD + 4 is pressed after power-up).
+// - Live edits: parameter n is CC n + 2, the value left-justified in 7 bits (the chart). The unit takes them after
+//   CONTROL RECORD + 4, or after `F0 01 7E F7`, which the editor sends first.
 
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
@@ -39,14 +39,14 @@ export function setField(d, f, v) {
 // the 36 parameters in the unit's numbering: [number, place (field number, or [flag field, mask]), panel text, help]
 // (the table at 0x387E: < 0x80 a field, 0x8x / 0xCx a flag in field 25 / 26, 0xF0 the keyboard amount)
 const P = [
-  [0, 0, 'OSC Frequency', 'Oscillator coarse frequency (semitones).'], [1, 1, 'OSC Fine', 'Oscillator fine tune.'],
+  [0, 0, 'OSC Frequency', 'Oscillator coarse frequency, 0-48 semitones (the unit stops at 48).'], [1, 1, 'OSC Fine', 'Oscillator fine tune.'],
   [2, 2, 'Glide Rate', 'Glide (portamento) rate.'], [3, [26, 0x02], 'OSC LFO Mod', 'The LFO moves the pitch.'],
   [4, 3, 'OSC Env Amount', 'How much the oscillator envelope moves the pitch.'], [5, [25, 0x08], 'OSC Env Invert', 'Inverts the oscillator envelope.'],
   [6, 4, 'OSC Env Attack', ''], [7, 5, 'OSC Env Decay', ''], [8, 6, 'OSC Env Sustain', ''], [9, 7, 'OSC Env Release', ''],
   [10, [25, 0x01], 'Sawtooth', 'Sawtooth wave on.'], [11, [25, 0x02], 'Triangle', 'Triangle wave on.'], [12, [25, 0x04], 'Pulse', 'Pulse wave on.'],
   [13, 8, 'Pulse Width', ''], [14, [26, 0x04], 'Pulse LFO Mod', 'The LFO moves the pulse width.'],
   [15, 9, 'LFO Frequency', ''], [16, 10, 'LFO Amount', 'The LFO amount of the program (the mod wheel adds to it).'],
-  [17, [26, 0x01], 'LFO Square', 'Off: triangle; on: square.'], [18, 11, 'OSC / Noise Mix', 'Oscillator against noise.'],
+  [17, [26, 0x01], 'LFO Square', 'Off: triangle; on: square.'], [18, 11, 'OSC / Noise Mix', 'Noise mixed into the oscillator (0: none).'],
   [19, 12, 'Cutoff', 'Filter cutoff.'], [20, 13, 'Resonance', ''], [21, 14, 'Filter Env Amount', ''],
   [22, [25, 0x10], 'Filter Env Invert', 'Inverts the filter envelope.'], [23, 15, 'Filter Attack', ''], [24, 16, 'Filter Decay', ''],
   [25, 17, 'Filter Sustain', ''], [26, 18, 'Filter Release', ''], [27, [26, 0x08], 'Filter LFO Mod', 'The LFO moves the cutoff.'],
@@ -69,22 +69,25 @@ export const PARAMS = P.map(([n, place, label, help]) => {
     return { ...base, options: [[0, 'Off'], [1, 'On']], bits: 1, get: (d) => (getField(d, f) & mask ? 1 : 0), set: (d, v) => setField(d, f, v ? getField(d, f) | mask : getField(d, f) & ~mask) };
   }
   const w = WIDTHS[place];
-  return { ...base, min: 0, max: (1 << w) - 1, bits: w, control: 'knob', get: (d) => getField(d, place), set: (d, v) => setField(d, place, v) };
+  // the OS clamps the oscillator frequency to 48 (four octaves: the parameter code at 0x15F8 compares with 0x30)
+  const max = n === 0 ? 48 : (1 << w) - 1;
+  return { ...base, min: 0, max, bits: w, control: 'knob', get: (d) => getField(d, place), set: (d, v) => setField(d, place, v) };
 });
 const BY_KEY = new Map(PARAMS.map((p) => [p.key, p]));
 
 // ------------------------------------------------------------------ messages
 export const HEADER = [0xf0, 0x01];
 export const requestFrame = (pp) => [0xf0, 0x01, 0x00, pp & 0x7f, 0xf7];
-/** A program message: `F0 01 05 pp <16 bytes as nibbles, low first> F7` (what the unit sends, and stores). */
-export function programFrame(d, pp) {
-  const out = [0xf0, 0x01, 0x05, pp & 0x7f];
+/** A program message: `F0 01 05 pp <16 bytes as nibbles, low first> F7` (what the unit sends, and stores); the MAX
+ *  sends 08 where the Six-Trak sends 05 (each takes both). */
+export function programFrame(d, pp, product = 0x05) {
+  const out = [0xf0, 0x01, product, pp & 0x7f];
   for (let k = 0; k < PROGRAM_SIZE; k++) out.push(d[k] & 15, d[k] >> 4);
   out.push(0xf7);
   return out;
 }
 export const isProgram = (raw) => raw?.length === 37 && raw[0] === 0xf0 && raw[1] === 0x01 && (raw[2] === 0x05 || raw[2] === 0x08) && raw[3] < 100 && raw[36] === 0xf7;
-export const isSequence = (raw) => raw?.length > 37 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x05 && raw[3] === 0x7f;
+export const isSequence = (raw) => raw?.length > 37 && raw[0] === 0xf0 && raw[1] === 0x01 && (raw[2] === 0x05 || raw[2] === 0x08) && raw[3] === 0x7f;
 /** {pp, data} of a program message. */
 export function decodeProgram(raw) {
   if (!isProgram(raw)) throw new Error('Not a Six-Trak program message.');
@@ -92,31 +95,49 @@ export function decodeProgram(raw) {
   for (let k = 0; k < PROGRAM_SIZE; k++) d[k] = (raw[4 + 2 * k] & 15) | ((raw[5 + 2 * k] & 15) << 4);
   return { pp: raw[3], data: d };
 }
-/** The live CC for a parameter change: CC n + 2, the value left-justified in 7 bits. */
-export function liveMessage(p, v, ctx) {
-  return [0xb0 | ((ctx?.channel ?? 0) & 15), p.cc, (v << (7 - p.bits)) & 0x7f];
+/** `F0 01 7E F7`: the unit takes parameter changes from now on (what CONTROL RECORD + 4 does; the receiver at 0x1742
+ *  sets 0x40F3 / 0x40F4 and clears 0x40FA-0x40FC). Checked in the emulator: CCs are ignored before it. */
+export const ENABLE_PARAMS = [0xf0, 0x01, 0x7e, 0xf7];
+let enabledAt = -Infinity;
+/** The live CC for a parameter change: CC n + 2, the value left-justified in 7 bits; the enable first when it has not
+ *  been sent in the last 30 s (the unit forgets it at power-up). */
+export function liveMessage(p, v, ctx, now = Date.now(), needsEnable = true) {
+  const cc = [0xb0 | ((ctx?.channel ?? 0) & 15), p.cc, (v << (7 - p.bits)) & 0x7f];
+  if (!needsEnable) return cc;
+  if (now - enabledAt < 30000) { enabledAt = now; return cc; }
+  enabledAt = now;
+  return [ENABLE_PARAMS, cc];
 }
 
 /** A plain sawtooth program, every switch off but the saw, the filter half open, the envelopes simple. */
 export function initProgram() {
   const d = new Uint8Array(PROGRAM_SIZE);
   const set = (n, v) => BY_KEY.get(`p${n}`).set(d, v);
-  for (const [n, v] of [[0, 24], [1, 15], [10, 1], [13, 32], [15, 8], [18, 31], [19, 64], [21, 0], [25, 15], [32, 15], [33, 4], [34, 15], [28, 2]]) set(n, v);
+  for (const [n, v] of [[0, 24], [1, 15], [10, 1], [13, 32], [15, 8], [18, 0], [19, 64], [21, 0], [25, 15], [32, 15], [33, 4], [34, 15], [28, 2]]) set(n, v);
   return d;
 }
 
+// ------------------------------------------------------------------ the models
+// Six-Trak: 100 programs in RAM, the sequencer memory 0x4AC0-0x4AFB + 0x4B00-0x57FF (3388 bytes).
+// MAX: programs 0-79 are ROM presets (0x2BAA + 16 * pp; its receiver writes only 80-99, at 0x4480 + 16 * (pp - 80)),
+// the memory dump 0x45C0-0x47FF + 0x8000-0x87FF (2624 bytes); product 08 (receiver 0x0ED6, sender 0x10B4).
+export const MODELS = {
+  sixtrak: { id: 'sequential-sixtrak', name: 'Six-Trak', product: 0x05, firstWritable: 0, sequenceBytes: 3388, needsEnable: true },
+  max: { id: 'sequential-max', name: 'MAX', product: 0x08, firstWritable: 80, sequenceBytes: 2624, needsEnable: false },
+};
+
 // ------------------------------------------------------------------ demo mode
-function simulate() {
-  const st = { slots: Array.from({ length: 100 }, (_, i) => { const d = initProgram(); setField(d, 12, (i * 9) % 128); setField(d, 0, (i * 5) % 64); return d; }), sequence: new Uint8Array(3388) };
+function simulate(model = MODELS.sixtrak) {
+  const st = { slots: Array.from({ length: 100 }, (_, i) => { const d = initProgram(); setField(d, 12, (i * 9) % 128); setField(d, 0, (i * 5) % 49); return d; }), sequence: new Uint8Array(model.sequenceBytes) };
   return {
     state: st,
     handle(b) {
       if (b[0] !== 0xf0 || b[1] !== 0x01) return null;
       if (b.length === 5 && b[2] === 0x00) {
-        if (b[3] === 0x7f) return [[0xf0, 0x01, 0x05, 0x7f, ...Array.from(st.sequence).flatMap((x) => [x & 15, x >> 4]), 0xf7]];
-        return b[3] < 100 ? [programFrame(st.slots[b[3]], b[3])] : null;
+        if (b[3] === 0x7f) return [[0xf0, 0x01, model.product, 0x7f, ...Array.from(st.sequence).flatMap((x) => [x & 15, x >> 4]), 0xf7]];
+        return b[3] < 100 ? [programFrame(st.slots[b[3]], b[3], model.product)] : null;
       }
-      if (isProgram(b)) { const { pp, data } = decodeProgram(b); st.slots[pp] = data; return null; }
+      if (isProgram(b)) { const { pp, data } = decodeProgram(b); if (pp >= model.firstWritable) st.slots[pp] = data; return null; }
       if (b.length === 4 && b[2] === 0x7f) return [[0xf0, 0x01, 0x7f, 0xf7]];
       return null;
     },
@@ -133,7 +154,7 @@ function toCommon(d) {
   if (g(10)) osc.push({ wave: 'saw', level: 1 });
   if (g(11)) osc.push({ wave: 'triangle', level: 1 });
   if (g(12)) osc.push({ wave: 'pulse', pulseWidth: u(g(13), 63), level: 1 });
-  if (g(18) < 31) osc.push({ wave: 'noise', level: u(31 - g(18), 31) });
+  if (g(18) > 0) osc.push({ wave: 'noise', level: u(g(18), 31) }); // 0 is no noise (the Multi-Trak's A9, the same parameter: its basic patch has 0)
   return {
     model: COMMON_MODEL, kind: 'patch',
     voice: { mode: g(35) ? 'unison' : 'poly', portamento: { on: g(2) > 0, time: u(g(2), 15) } },
@@ -159,7 +180,7 @@ function fromCommon(c, base) {
   const pulse = oscs.find((o) => o.wave === 'pulse' || o.wave === 'square');
   if (pulse?.pulseWidth != null) set(13, pulse.pulseWidth, 'pulse width');
   const noise = oscs.find((o) => o.wave === 'noise');
-  set(18, noise ? 1 - (noise.level ?? 1) : 1, noise ? 'noise' : null);
+  set(18, noise ? noise.level ?? 1 : 0, noise ? 'noise' : null);
   if (oscs.filter((o) => o.wave !== 'noise').some((o) => o.coarse)) r.dropped.push('oscillator transpose per oscillator (one oscillator)');
   const f = c.filter || {};
   if (f.type && f.type !== 'lpf') r.approximated.push(`${f.type} filter -> the low-pass`);
@@ -183,54 +204,148 @@ function fromCommon(c, base) {
 
 const LAYOUT = ['Oscillator', 'Waves', 'Mixer', 'Osc Envelope', 'Filter', 'Filter Envelope', 'Amp Envelope', 'LFO', 'Voice'].map((group) => ({ group }));
 
-export default {
-  simulate,
-  coverage: 'Edits the Six-Trak programs (all 36 parameters), reads and stores the 100 programs, reads the sequencer memory, and keeps them in the Branch Library.',
-  sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
-  minGap: 20,
-  recognise: (raw) => isProgram(raw) || isSequence(raw),
-  isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x05, 0x08, 0x7f].includes(raw[2]),
-  isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,
-  deviceIds: ['sequential-sixtrak'],
-  describe: (raw) => {
-    if (raw?.[0] !== 0xf0 || raw[1] !== 0x01) return null;
-    if (raw.length === 5 && raw[2] === 0x00) return raw[3] === 0x7f ? 'Six-Trak request: sequencer memory' : `Six-Trak request: program ${String(raw[3]).padStart(2, '0')}`;
-    if (isProgram(raw)) return `Six-Trak program ${String(raw[3]).padStart(2, '0')}`;
-    if (isSequence(raw)) return 'Six-Trak sequencer memory (sending it restarts the unit)';
-    if (raw.length === 4 && raw[2] === 0x7f) return 'Six-Trak acknowledge';
-    return null;
-  },
-  libraryItems: (msgs) => msgs.flatMap((m, i) => {
-    if (isProgram(m)) { const { pp, data } = decodeProgram(m); return [{ key: String(i), label: `Program ${String(pp).padStart(2, '0')}`, name: '', object: 'program', data, msgs: [m] }]; }
-    if (isSequence(m)) return [{ key: String(i), label: 'Sequencer memory', name: '', msgs: [m] }];
-    return [];
-  }),
-  objects: [
-    {
-      key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, init: initProgram, params: PARAMS, cols: 3, layout: LAYOUT,
-      name: () => '',
-      groupInfo: { Waves: { note: 'One oscillator: saw, triangle and pulse can sound together.' } },
-      warning: () => 'The Six-Trak takes parameter changes only after CONTROL RECORD + 4 (once after power-up).',
-      sendParam: (p, v, data, ctx) => liveMessage(BY_KEY.get(p.key) || p, v, ctx),
-      toSyx: (data) => programFrame(data, 0),
-      fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m)) return decodeProgram(m).data; return null; },
-      slots: {
-        label: 'Programs', banks: [[0, 'Programs']], count: 100, slotLabel: (b, i) => String(i).padStart(2, '0'), needs: 'reply',
-        fetch: (api, b, i) => api.request(requestFrame(i), (raw) => isProgram(raw) && raw[3] === i, (raw) => decodeProgram(raw).data),
-        store: (b, i, ctx, data) => programFrame(data, i),
-        recall: (b, i, ctx) => [0xc0 | ((ctx?.channel ?? 0) & 15), i],
-        writable: () => true,
-        note: () => 'Edit reads a program; Store writes the editor\'s program into the slot (the unit stores what it receives). Programs have no names.',
-      },
-      toCommon, fromCommon,
+// ------------------------------------------------------------------ the MIDI modes and the six voices
+// Checked in the board model for both OSes: the MIDI mode messages set the mode byte (0x40F7 Six-Trak, 0x408D MAX):
+// CC 125 omni on -> 0 (Multi-Trak: 1), CC 127 poly -> 3, CC 126 mono -> 4 (CC 124 omni off keeps poly / mono); `F0 01 7B ch F7` sets mode 4 with basic
+// channel ch (0x4387). In mode 4 voice n (1-6) plays on channel ch + n - 1 and a program change there loads that
+// program into voice n only. The unit has no message that reports the mode: this object is the editor's.
+export const MULTI_SIZE = 8; // [0] mode, [1] basic channel 0-10, [2..7] the program of voice 1-6
+const modeOptions = (omni) => [[omni, 'Omni (mode 1)'], [3, 'Poly (mode 3)'], [4, 'Multi: a voice per channel (mode 4)']];
+function multiParams(omni) {
+  const ps = [
+    { key: 'mode', label: 'MIDI Mode', group: 'MIDI', section: 'common', offset: 0, size: 1, options: modeOptions(omni),
+      help: 'Omni: every channel plays all six voices; Poly: the basic channel only; Multi: voice 1 on the basic channel, voice 2 on the next, and so on, each with its own program.' },
+    { key: 'base', label: 'Basic Channel', group: 'MIDI', section: 'common', offset: 1, size: 1, min: 0, max: 10, format: (v) => String(v + 1),
+      parse: (t) => Number(t) - 1, help: 'The channel of voice 1 in Multi mode (voices 2-6 follow on the next channels).' },
+  ];
+  for (let i = 0; i < 6; i++) {
+    ps.push({ key: `prog${i}`, label: 'Program', group: `Voice ${i + 1}`, section: `v${i + 1}`, offset: 2 + i, size: 1, min: 0, max: 99,
+      format: (v) => String(v).padStart(2, '0'), help: `The program voice ${i + 1} plays in Multi mode (a program change on its channel).` });
+    ps.push({ key: `ch${i}`, label: 'Channel', group: `Voice ${i + 1}`, section: `v${i + 1}`, offset: 1, size: 1, min: i, max: 15, sendKey: 'base',
+      get: (d) => d[1] + i, set: (d, v) => { d[1] = Math.max(0, Math.min(10, v - i)); }, format: (v) => String(v + 1), parse: (t) => Number(t) - 1,
+      help: 'Voices follow on consecutive channels: setting one moves the basic channel.' });
+  }
+  return ps;
+}
+function multiMessage(p, v, d, ctx) {
+  const ch = (ctx?.channel ?? 0) & 15;
+  if (p.key === 'mode') return v === 4 ? [0xf0, 0x01, 0x7b, d[1] & 15, 0xf7] : [0xb0 | ch, v === 3 ? 127 : 125, 0];
+  if (p.key === 'base' || p.sendKey === 'base') return d[0] === 4 ? [0xf0, 0x01, 0x7b, d[1] & 15, 0xf7] : null;
+  const i = Number(p.key.slice(4));
+  return [0xc0 | ((d[1] + i) & 15), d[2 + i]];
+}
+
+// the Voices object in the Head Library: a performance of six parts (a voice each), kept whole within the family
+const VFAMILY = 'sequential-trak-voices';
+function voicesToCommon(d) {
+  return {
+    model: COMMON_MODEL, kind: 'performance', keyMode: d[0] === 4 ? 'multi' : 'single',
+    parts: Array.from({ length: 6 }, (_, i) => ({ on: true, channel: (d[1] + i) & 15, program: d[2 + i] })),
+    extra: { family: VFAMILY, model: VFAMILY, voices: toBase64(d), match: hashBytes(d) },
+  };
+}
+function voicesFromCommon(c, base) {
+  const d = Uint8Array.from(base);
+  const r = emptyReport();
+  if (c.extra?.family === VFAMILY && c.extra.voices) {
+    d.set(fromBase64(c.extra.voices).subarray(0, MULTI_SIZE));
+    r.mapped.push('the MIDI mode, the basic channel and the six programs (same family)');
+    return { data: d, report: r };
+  }
+  if (c.keyMode === 'multi') { d[0] = 4; r.mapped.push('Multi mode (mode 4)'); }
+  const parts = (c.parts || []).slice(0, 6);
+  if (typeof parts[0]?.channel === 'number') { d[1] = Math.max(0, Math.min(10, parts[0].channel)); r.mapped.push('basic channel (part 1)'); }
+  parts.forEach((p, i) => { if (typeof p?.program === 'number') { d[2 + i] = Math.max(0, Math.min(99, p.program)); r.mapped.push(`voice ${i + 1} program`); } });
+  if (parts.some((p, i) => i && typeof p?.channel === 'number' && p.channel !== ((d[1] + i) & 15))) r.approximated.push('channels: voices 2-6 follow voice 1 on the next channels');
+  if ((c.parts || []).length > 6) r.dropped.push(`parts 7-${c.parts.length} (six voices)`);
+  return { data: d, report: tidy(r) };
+}
+
+/** The Voices object (the MIDI channels page) of a Six-Trak, MAX or Multi-Trak: `omni` is the mode CC 125 sets
+ *  (0 on the Six-Trak and MAX, 1 on the Multi-Trak, whose mode 0 is MIDI off). */
+export function voicesObject(N, omni) {
+  return {
+    key: 'voices', page: 'Voices', icon: '▦', label: 'Voices', size: MULTI_SIZE,
+    init: () => Uint8Array.of(omni, 0, 0, 1, 2, 3, 4, 5), params: multiParams(omni), cols: 3,
+    sections: [{ key: 'common', label: 'MIDI' }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ key: `v${n}`, label: `Voice ${n}` }))],
+    name: () => '',
+    sendParam: (p, v, data, ctx) => multiMessage(p, v, data, ctx),
+    toCommon: voicesToCommon, fromCommon: voicesFromCommon,
+    note: `The ${N} reports none of this: the editor keeps it and sends each change (MIDI mode messages, F0 01 7B ch F7, program changes).`,
+    multi: {
+      page: 'MIDI channels', label: 'Voices', count: 6, section: (i) => `v${i + 1}`, partLabel: (i) => `Voice ${i + 1}`,
+      columns: [{ label: 'Program', params: ['Program'], role: 'patch' }, { label: 'MIDI channel', params: ['Channel'], role: 'channel' }],
+      mode: { param: 'MIDI Mode', value: 4, note: 'Each voice plays its own program on its own channel only in Multi mode (MIDI mode 4).', button: 'Multi mode' },
+      note: 'Voice 1 plays on the basic channel, voices 2-6 on the next five; a program change on a voice\'s channel loads its program.',
     },
-  ],
-  requests: [{ label: 'Sequencer memory', bytes: () => requestFrame(0x7f), needs: 'reply' }],
-  fullDump: [
-    ...Array.from({ length: 100 }, (_, i) => ({ label: `Program ${String(i).padStart(2, '0')}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
-      accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: 'Programs' } : {}) })),
-    { label: 'Sequencer memory', bytes: () => requestFrame(0x7f), expect: 1, timeout: 8000, seconds: 3, accept: isSequence },
-  ],
-};
+  };
+}
+
+/** The editor of one model (MODELS.sixtrak, MODELS.max): the same program, its own product byte and memory. */
+export function trakDefinition(model) {
+  const N = model.name;
+  const pp2 = (i) => String(i).padStart(2, '0');
+  const rom = (i) => i < model.firstWritable;
+  const slotOf = (b, i) => (b ? model.firstWritable + i : i);
+  return {
+    simulate: () => simulate(model),
+    coverage: `Edits the ${N} programs (all 36 parameters), reads ${model.firstWritable ? `the 100 programs (80 ROM presets, 20 user programs) and stores the user programs` : 'and stores the 100 programs'}, reads the sequencer memory, and keeps them in the Branch Library.`,
+    sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
+    minGap: 20,
+    recognise: (raw) => isProgram(raw) || isSequence(raw),
+    isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x05, 0x08, 0x7f].includes(raw[2]),
+    isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,
+    deviceIds: [model.id],
+    describe: (raw) => {
+      if (raw?.[0] !== 0xf0 || raw[1] !== 0x01) return null;
+      if (raw.length === 5 && raw[2] === 0x00) return raw[3] === 0x7f ? `${N} request: sequencer memory` : `${N} request: program ${pp2(raw[3])}`;
+      if (isProgram(raw)) return `${raw[2] === 0x08 ? 'MAX' : 'Six-Trak'} program ${pp2(raw[3])}`;
+      if (isSequence(raw)) return `${raw[2] === 0x08 ? 'MAX' : 'Six-Trak'} sequencer memory (sending it restarts the unit)`;
+      if (raw.length === 4 && raw[2] === 0x7f) return `${N} acknowledge`;
+      return null;
+    },
+    libraryItems: (msgs) => msgs.flatMap((m, i) => {
+      if (isProgram(m)) { const { pp, data } = decodeProgram(m); return [{ key: String(i), label: `Program ${pp2(pp)}`, name: '', object: 'program', data, msgs: [m] }]; }
+      if (isSequence(m)) return [{ key: String(i), label: 'Sequencer memory', name: '', msgs: [m] }];
+      return [];
+    }),
+    objects: [
+      {
+        key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, init: initProgram, params: PARAMS, cols: 3, layout: LAYOUT,
+        name: () => '',
+        groupInfo: { Waves: { note: 'One oscillator: saw, triangle and pulse can sound together.' } },
+        // the Six-Trak needs F0 01 7E F7 before it takes CCs; the MAX (no panel) takes them at once (both checked in the board model)
+        sendParam: (p, v, data, ctx) => liveMessage(BY_KEY.get(p.key) || p, v, ctx, Date.now(), model.needsEnable),
+        toSyx: (data) => programFrame(data, Math.max(0, model.firstWritable), model.product),
+        fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m)) return decodeProgram(m).data; return null; },
+        // the MAX: bank 0 = the ROM presets 00-79 (read only), bank 1 = the user programs 80-99; the Six-Trak: one bank
+        slots: {
+          label: 'Programs',
+          banks: model.firstWritable ? [[0, 'ROM presets'], [1, 'User']] : [[0, 'Programs']],
+          count: (b) => (model.firstWritable ? (b ? 100 - model.firstWritable : model.firstWritable) : 100),
+          slotLabel: (b, i) => pp2(slotOf(b, i)), needs: 'reply',
+          fetch: (api, b, i) => { const pp = slotOf(b, i); return api.request(requestFrame(pp), (raw) => isProgram(raw) && raw[3] === pp, (raw) => decodeProgram(raw).data); },
+          store: (b, i, ctx, data) => programFrame(data, slotOf(b, i), model.product),
+          recall: (b, i, ctx) => [0xc0 | ((ctx?.channel ?? 0) & 15), slotOf(b, i)],
+          writable: (b) => !rom(slotOf(b, 0)),
+          scannable: () => false, // programs have no names: no Read names
+          note: () => (model.firstWritable
+            ? `Edit reads a program; programs 00-${pp2(model.firstWritable - 1)} are ROM presets (read only): Store writes ${pp2(model.firstWritable)}-99. Programs have no names.`
+            : 'Edit reads a program; Store writes the editor\'s program into the slot (the unit stores what it receives). Programs have no names.'),
+        },
+        toCommon, fromCommon,
+      },
+      voicesObject(N, 0),
+    ],
+    requests: [{ label: 'Sequencer memory', bytes: () => requestFrame(0x7f), needs: 'reply' }],
+    fullDump: [
+      ...Array.from({ length: 100 }, (_, i) => ({ label: `Program ${pp2(i)}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
+        accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: model.firstWritable ? 'ROM presets' : 'Programs' } : i === model.firstWritable ? { entry: 'User programs' } : {}) })),
+      { label: 'Sequencer memory', bytes: () => requestFrame(0x7f), expect: 1, timeout: 8000, seconds: 3, accept: isSequence },
+    ],
+  };
+}
+
+export default trakDefinition(MODELS.sixtrak);
 
 export const _test = { P, BY_KEY, START, simulate };
