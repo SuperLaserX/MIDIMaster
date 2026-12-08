@@ -703,6 +703,11 @@ label.check input { margin-top: 2px; }
 .motion-draw .curve-band { fill: var(--accent); fill-opacity: .15; }
 .seq-roll { height: 160px; cursor: default; }
 .seq-roll .seq-note { fill: var(--accent); fill-opacity: .85; }
+.seq-roll .seq-note.t1 { fill: var(--good); }
+.seq-roll .seq-note.t2 { fill: var(--bad); }
+.seq-roll .seq-note.t3 { fill: #5aa9e6; }
+.seq-roll .seq-note.t4 { fill: #b28ae6; }
+.seq-roll .seq-note.t5 { fill: #e6c35a; }
 
 /* Head Library (js/shell/mainlibrary.js, js/core/ui/mainlib.js) */
 .c-warn { color: var(--warn); }

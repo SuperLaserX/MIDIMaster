@@ -9,7 +9,7 @@ value texts read as they do on the device's display.
 |---|---|
 | Version | 1.0.0 |
 | Devices | 87 devices with an editor. 1573 devices planned. (1660 in all, as on the front page) |
-| Device editors | 87 (81 complete, 6 in progress) |
+| Device editors | 87 (82 complete, 5 in progress) |
 | Devices in the app | 731, of which 688 with MIDI (every MIDI device opens at least the generic MIDI tools) |
 | Firmware files behind them | 1257 |
 | MIDI devices researched | 1639: firmware found for 1051, still wanted for 588 |
@@ -130,7 +130,7 @@ On macOS, open the app with right-click, Open, the first time.
 - Sequential MAX: in progress
 - Sequential Multi-Trak: in progress
 - Sequential Prophet-600: complete
-- Sequential Six-Trak: in progress
+- Sequential Six-Trak: complete
 
 **Virtual analog synthesizers**
 

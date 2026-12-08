@@ -116,7 +116,13 @@ Started 2026-12-08. No unit (the user has no Sequential gear). Plan for the whol
 - `tests/sequential-six-trak.test.js`: 6 tests (one runs the OS when the ROM is in re/). README / STATUS
   regenerated (84 editors). levels.js MISSING lists what keeps it from FULL.
 
-## Next (to make it FULL)
+## Done (2026-12-08): FULL
+
+The sequencer memory is named (`js/devices/defs/sequential-trak-sequences.js`, the device doc's table) and shown on the
+Sequences page; `tools/sequential/check_sixtrak_seq.mjs` plays editor-built sequences in the emulated OS. The notes
+below are the working notes that led there.
+
+## Working notes (were: Next, to make it FULL)
 
 1. The sequencer memory (`F0 01 05 7F`, RAM 0x4AC0-0x4AFB and 0x4B00-0x57FF): find the track / note layout in the
    sequencer code (record / play routines), name its bytes (a sequence object, or at least a documented byte table),
