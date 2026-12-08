@@ -18,7 +18,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { parseTrak, buildTrak, assignTracks, SPEEDS, bpmOf, tickMsOf, MEMORY_BYTES, TICKS_A_BEAT } from './sequential-trak-sequences.js';
+import { parseTrak, buildTrak, assignTracks, SPEEDS, bpmOf, tickMsOf, MEMORY_BYTES, TICKS_A_BEAT, MAX_LAYOUT, memoryBytes, ringBytes } from './sequential-trak-sequences.js';
 
 export const PROGRAM_SIZE = 16;
 // [field widths] in the order of the bit stream (0x38A2 after its count byte)
@@ -145,6 +145,25 @@ export const SIXTRAK_SEQUENCES = {
   empty: () => buildTrak({ sequences: [{ events: [] }, { events: [] }], stacks: [] }),
   used: (p) => p.sequences.reduce((a, s) => a + (s.valid ? s.events.length + s.fillers + 1 : 0), 0),
   note: 'Two sequences of six one-voice tracks share 1664 events (a key down and a key up are one each); a tick is about a 96th of a beat at the sequence\'s speed (6.9 ms at speed 256), which the unit saves when it stops. Each track plays its program at its volume (Off: the track is not used). The two stacks are kept in the same memory. After a load the unit restarts, so the page reads it back a few seconds later.',
+};
+
+// ------------------------------------------------------------------ the MAX's sequencer memory (Sequences page)
+// The Six-Trak's sequencer (the same 2-byte events, sequence blocks and playback) in other RAM: blocks 0x45C0 /
+// 0x45D2, no stacks, the events from 0x45E4 to 0x47FF and on from 0x8000 to 0x87FF (MAX_LAYOUT; checked against the
+// demo the ROM copies in at a cold start, 0x0119, and by playback in the board model: tools/sequential/check_max_seq.mjs).
+// The speed control steps by 16 from 64 to 1024 and shows speed / 16 - 3 (1-61: 0x1237-0x1263). The MAX's timer is
+// fixed hardware, its period not in the ROM: times are shown at the Six-Trak's rate (an estimate).
+export const MAX_SPEEDS = Array.from({ length: 61 }, (_, k) => 64 + 16 * k);
+export const MAX_SEQUENCES = {
+  model: 'MAX', count: 2, capacity: ringBytes(MAX_LAYOUT) / 2, lowNote: 36, highNote: 97, ppq: TICKS_A_BEAT, beatTicks: TICKS_A_BEAT, tracks: 6, stacks: 0, settleMs: 8000,
+  request: () => requestFrame(0x7f), isReply: (raw) => isSequence(raw) && raw[2] === 0x08 && raw.length === 5 + 2 * memoryBytes(MAX_LAYOUT),
+  memoryOf, frameOf: (mem) => memoryFrame(0x08, mem),
+  parse: (mem) => parseTrak(mem, MAX_LAYOUT), build: (spec) => buildTrak(spec, MAX_LAYOUT), assign: assignTracks, tickMsOf,
+  importSpeed: (bpm) => MAX_SPEEDS.reduce((a, s) => (Math.abs(bpmOf(s) - bpm) < Math.abs(bpmOf(a) - bpm) ? s : a)),
+  speedText: (s) => `${s / 16 - 3} on the MAX (${s}; about ${Math.round(bpmOf(s))} BPM at the Six-Trak's rate)`,
+  empty: () => buildTrak({ sequences: [{ events: [] }, { events: [] }], stacks: [] }, MAX_LAYOUT),
+  used: (p) => p.sequences.reduce((a, s) => a + (s.valid ? s.events.length + s.fillers + 1 : 0), 0),
+  note: 'Two sequences of six one-voice tracks share 1294 events (a key down and a key up are one each), stored as the Six-Trak stores them. Each track plays its program at its volume (Off: the track is not used). The MAX\'s timer is not in its ROM, so times and tempos are estimates at the Six-Trak\'s rate. After a load the unit restarts, so the page reads it back a few seconds later.',
 };
 
 // ------------------------------------------------------------------ demo mode
@@ -388,6 +407,7 @@ export function trakDefinition(model) {
 }
 
 MODELS.sixtrak.sequences = SIXTRAK_SEQUENCES;
+MODELS.max.sequences = MAX_SEQUENCES;
 export default trakDefinition(MODELS.sixtrak);
 
 export const _test = { P, BY_KEY, START, simulate };

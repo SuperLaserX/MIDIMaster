@@ -15,6 +15,9 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { voicesObject } from './sequential-six-trak.js';
+import { assignTracks } from './sequential-trak-sequences.js';
+import { parseMultiTrak, buildMultiTrak, usedBytes, tickMsOf as clockMs, DATA, END, DEFAULT_SPEED } from './sequential-multi-trak-sequences.js';
+import { stacksObject } from './sequential-multi-trak-stacks.js';
 
 export const PROGRAM_SIZE = 19;
 export const WIDTHS = [6, 5, 4, 4, 5, 5, 4, 5, 6, 4, 4, 5, 5, 7, 6, 4, 4, 5, 5, 4, 5, 6, 4, 4, 5, 5, 4, 5, 7, 6];
@@ -157,9 +160,22 @@ function fromCommon(c, base) {
   return { data: d, report: tidy(r) };
 }
 
+// ------------------------------------------------------------------ the sequences (Sequences page)
+/** What the Sequences page uses (sequential-multi-trak-sequences.js holds the format). */
+export const MULTITRAK_SEQUENCES = {
+  model: 'Multi-Trak', count: 4, capacity: END - DATA, usedLabel: 'Bytes used', lowNote: 35, highNote: 98, ppq: 24, beatTicks: 24, tracks: 6, stacks: 0, settleMs: 1500,
+  request: () => requestFrame(0x7f), isReply: (raw) => isBlock(raw, 0x7f), memoryOf: (raw) => decodeData(raw), frameOf: (mem) => dataFrame(0x7f, mem),
+  parse: parseMultiTrak, build: buildMultiTrak, assign: assignTracks, tickMsOf: clockMs,
+  importTickMs: (bpm) => 60000 / (bpm * 24), importSpeed: () => DEFAULT_SPEED,
+  speedText: (s) => `setting ${s} (as the unit saved it)`,
+  empty: () => buildMultiTrak({ sequences: [] }),
+  used: usedBytes,
+  note: 'Four sequences share 6560 bytes (a note takes 4 to 6). Each note keeps its voice, velocity (16 levels) and length; times are clock ticks, 24 a beat, shown at 120 BPM (the unit plays them at its own clock or MIDI clock). Each voice plays its program at its volume (Off: the voice is not used). Sequence 1 is sent selected.',
+};
+
 // ------------------------------------------------------------------ demo mode
 function simulate() {
-  const st = { slots: Array.from({ length: 100 }, (_, i) => { const d = initProgram(); setField(d, 13, (i * 9) % 128); return d; }), stacks: new Uint8Array(120), sequences: new Uint8Array(6630) };
+  const st = { slots: Array.from({ length: 100 }, (_, i) => { const d = initProgram(); setField(d, 13, (i * 9) % 128); return d; }), stacks: new Uint8Array(120), sequences: buildMultiTrak({ sequences: [] }) };
   return {
     state: st,
     handle(b) {
@@ -173,6 +189,8 @@ function simulate() {
         return null;
       }
       if (isProgram(b)) { const { pp, data } = decodeProgram(b); st.slots[pp] = data; }
+      if (isBlock(b, 0x78)) st.stacks = decodeData(b);
+      if (isBlock(b, 0x7f)) st.sequences = decodeData(b);
       return null;
     },
   };
@@ -183,13 +201,23 @@ const pp2 = (i) => String(i).padStart(2, '0');
 
 export default {
   simulate,
-  coverage: 'Edits the Multi-Trak programs (all 40 parameters A0-D9), reads and stores the 100 programs, reads the stacks and the sequences, sets the MIDI mode and a program per voice, and keeps them in the Branch Library.',
+  coverage: 'Edits the Multi-Trak programs (all 40 parameters A0-D9), the ten stacks and splits and the four sequences (notes with voice, velocity and length; MIDI files in and out), reads and stores the 100 programs, sets the MIDI mode and a program per voice, and keeps them in the Branch Library. Checked by running the 2.2 OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   recognise: (raw) => isOurs(raw) && (raw[3] < 100 || raw[3] in BLOCKS),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x09, 0x7b, 0x7e].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,
   deviceIds: ['sequential-multitrak'],
+  sequences: MULTITRAK_SEQUENCES,
+  // the Sequences page (sequential-sequences-view.js, loaded when opened)
+  pages: [{
+    key: 'sequences', label: 'Sequences', icon: '♫',
+    view: (root, g) => {
+      let v = null;
+      import('./sequential-sequences-view.js').then((m) => { v = m.sequencesView(root, g, MULTITRAK_SEQUENCES); }).catch((err) => g.error(err, 'Sequences page'));
+      return { destroy: () => v?.destroy?.() };
+    },
+  }],
   describe: (raw) => {
     if (raw?.[0] !== 0xf0 || raw[1] !== 0x01) return null;
     if (raw.length === 5 && raw[2] === 0x00) return `Multi-Trak request: ${raw[3] < 100 ? `program ${pp2(raw[3])}` : BLOCKS[raw[3]]?.[0] ?? raw[3]}`;
@@ -199,6 +227,7 @@ export default {
   },
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m)) { const { pp, data } = decodeProgram(m); return [{ key: String(i), label: `Program ${pp2(pp)}`, name: '', object: 'program', data, msgs: [m] }]; }
+    if (isBlock(m, 0x78)) return [{ key: String(i), label: 'Stacks and splits', name: '', object: 'stacks', data: decodeData(m), msgs: [m] }];
     if (isOurs(m) && BLOCKS[m[3]]) return [{ key: String(i), label: BLOCKS[m[3]][0], name: '', msgs: [m] }];
     return [];
   }),
@@ -224,6 +253,7 @@ export default {
       toCommon, fromCommon,
     },
     voicesObject('Multi-Trak', 1),
+    stacksObject({ requestFrame, dataFrame, isBlock, decodeData }),
   ],
   requests: [
     { label: 'All programs and stacks', bytes: () => requestFrame(0x64), needs: 'reply' },

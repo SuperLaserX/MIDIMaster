@@ -32,11 +32,11 @@ export function notesOf(events, length) {
 }
 
 /** A sequence as a Standard MIDI File: the unit's ticks as MIDI ticks at its speed; a MIDI track and channel per
- *  unit track where it has tracks, else channel 1; velocity 64. */
+ *  unit track where it has tracks, else channel 1; the event's velocity where the unit keeps one, else 64. */
 export function sequenceToSmf(seq, codec) {
   const ppq = codec.ppq || 96;
   const tempo = Math.round(ppq * seq.tickMs * 1000);
-  const msg = (e, ch) => ({ tick: e.tick, bytes: e.down ? [0x90 | ch, e.note, 64] : [0x80 | ch, e.note, 64] });
+  const msg = (e, ch) => ({ tick: e.tick, bytes: e.down ? [0x90 | ch, e.note, Math.max(1, e.velocity ?? 64)] : [0x80 | ch, e.note, 64] });
   if (!codec.tracks) return writeSmf({ ppq, tempo, tracks: [{ name: `${codec.model} ${seq.label}`, events: seq.events.map((e) => msg(e, 0)), end: seq.length }] });
   const used = [...new Set(seq.events.map((e) => e.track))].sort((a, b) => a - b);
   return writeSmf({ ppq, tempo, tracks: [{ name: `${codec.model} ${seq.label}`, events: [], end: seq.length },
@@ -52,12 +52,13 @@ export function smfToEvents(bytes, codec) {
   if (!notes.length) return { events: [], length: 0, folded: 0, speed: 0x100 };
   const bpm = 60e6 / (smfTempo(bytes) || 500000);
   const speed = codec.importSpeed ? codec.importSpeed(bpm) : 0x100;
-  const tickMs = codec.tickMsOf(speed);
+  // a unit whose ticks are clocks (codec.importTickMs) takes the file's beats; the others its time at their speed
+  const tickMs = codec.importTickMs ? codec.importTickMs(bpm) : codec.tickMsOf(speed);
   const t0 = notes[0].time;
-  let events = notes.map((n) => ({ tick: Math.round(((n.time - t0) * 1000) / tickMs), note: n.note, down: n.on, channel: n.channel, on: n.on }));
+  let events = notes.map((n) => ({ tick: Math.round(((n.time - t0) * 1000) / tickMs), note: n.note, down: n.on, channel: n.channel, on: n.on, ...(n.on && n.velocity ? { velocity: n.velocity } : {}) }));
   let byChannel = false;
   if (codec.tracks && codec.assign) ({ events, byChannel } = codec.assign(events));
-  events = events.map(({ tick, note, down, track }) => ({ tick, note, down, ...(track != null ? { track } : {}) }));
+  events = events.map(({ tick, note, down, track, velocity }) => ({ tick, note, down, ...(track != null ? { track } : {}), ...(velocity ? { velocity } : {}) }));
   const folded = new Set(notes.filter((n) => n.note < codec.lowNote || n.note > codec.highNote).map((n) => n.note)).size;
   const length = Math.max(0, ...events.map((e) => e.tick));
   return { events, length, folded, speed, byChannel };
@@ -110,7 +111,7 @@ export function sequencesView(root, g, codec) {
   /** Rebuild the memory after `change(parsed copy)`; the unit's own layout is rewritten (sequence 1 first). */
   function rebuild(change) {
     const p = {
-      sequences: S.parsed.sequences.map((s) => ({ events: s.events, length: s.length, speed: s.speed, tracks: s.tracks?.map((t) => ({ ...t })) })),
+      sequences: S.parsed.sequences.map((s) => ({ events: s.events, length: s.length, speed: s.speed, tracks: s.tracks?.map((t) => ({ ...t })), ...(s.marks ? { marks: s.marks } : {}) })),
       stacks: S.parsed.stacks?.map((st) => st.map((v) => ({ ...v }))),
     };
     change(p);
@@ -126,7 +127,7 @@ export function sequencesView(root, g, codec) {
     rebuild((p) => {
       const old = p.sequences[n];
       const used = new Set(r.events.map((e) => e.track));
-      const tracks = old.tracks?.map((t, i) => ({ program: used.has(i) ? (t.program === 0xff ? 0 : t.program) : 0xff, volume: t.volume ?? 15 }));
+      const tracks = old.tracks?.map((t, i) => ({ ...t, program: used.has(i) ? (t.program === 0xff ? 0 : t.program) : 0xff, volume: used.has(i) && !t.volume ? 15 : t.volume ?? 15 })); // a voice put to use plays (volume 0 would be silent)
       p.sequences[n] = { events: r.events, length: r.length, speed: r.speed, ...(tracks ? { tracks } : {}) };
     });
     const notes = [];
@@ -206,7 +207,7 @@ export function sequencesView(root, g, codec) {
       return;
     }
     const used = codec.used(S.parsed);
-    root.append(h('p.small', `Events used: ${used} of ${codec.capacity}.`), ...S.parsed.sequences.map(card), S.parsed.stacks ? stacksCard() : null);
+    root.append(h('p.small', `${codec.usedLabel || 'Events used'}: ${used} of ${codec.capacity}.`), ...S.parsed.sequences.map(card), S.parsed.stacks?.length ? stacksCard() : null);
   }
 
   render();

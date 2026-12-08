@@ -9,7 +9,7 @@ value texts read as they do on the device's display.
 |---|---|
 | Version | 1.0.0 |
 | Devices | 88 devices with an editor. 1572 devices planned. (1660 in all, as on the front page) |
-| Device editors | 88 (83 complete, 5 in progress) |
+| Device editors | 88 (85 complete, 3 in progress) |
 | Devices in the app | 731, of which 688 with MIDI (every MIDI device opens at least the generic MIDI tools) |
 | Firmware files behind them | 1257 |
 | MIDI devices researched | 1639: firmware found for 1051, still wanted for 588 |
@@ -127,8 +127,8 @@ On macOS, open the app with right-click, Open, the first time.
 - Dreadbox Nymphes: complete
 - Dreadbox Typhon: complete
 - Oberheim Matrix-1000: complete
-- Sequential MAX: in progress
-- Sequential Multi-Trak: in progress
+- Sequential MAX: complete
+- Sequential Multi-Trak: complete
 - Sequential Prophet-600: complete
 - Sequential Six-Trak: complete
 

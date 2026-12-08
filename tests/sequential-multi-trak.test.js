@@ -87,3 +87,54 @@ test('Multi-Trak OS (2.2 ROM in the board model): stores, answers and plays the 
     b.send([0xc0, 61]); b.settle({ quiet: 150000 });
     assert.deepEqual(Array.from(b.ramAt(0x4200, 30)), WIDTHS.map((_, f) => getField(d, f)), 'the program in voice 1 as the editor\'s fields');
   });
+
+test('Multi-Trak sequences: four in one block with a moving gap; [0xC0 | key, voice | level << 3 | long, duration] events and 1-2 byte times', async () => {
+  const S = await import('../js/devices/defs/sequential-multi-trak-sequences.js');
+  const { MULTITRAK_SEQUENCES: C } = await import('../js/devices/defs/sequential-multi-trak.js');
+  const hx = (s) => Uint8Array.from(s.split(' '), (x) => parseInt(x, 16));
+  // recordings made in the emulated OS (tools/sequential/check_multitrak_seq.mjs): four notes 24 clocks apart; a note
+  // held 300 clocks (a long duration); two notes 288 clocks apart (a two-byte time)
+  for (const [bytes, notes, length] of [
+    ['00 00 80 00 80 00 80 00 80 00 80 00 00 d9 50 0c 18 dd 50 0c 18 e0 50 0c 18 e5 50 0c 30 8f', '0:60/12 24:64/12 48:67/12 72:72/12', 120],
+    ['00 00 80 00 80 00 80 00 80 00 80 00 00 cd d0 2c 01 50 01 8f', '0:48/300', 336],
+    ['00 00 80 00 80 00 80 00 80 00 80 00 00 cf 50 02 20 01 d1 50 02 18 8f', '0:50/2 288:52/2', 312],
+  ]) {
+    const d = S.decodeSequence(hx(bytes));
+    assert.equal(d.notes.map((n) => `${n.start}:${n.note}/${n.dur}`).join(' '), notes);
+    assert.equal(d.length, length);
+    assert.deepEqual(S.encodeSequence({ tracks: d.tracks, notes: d.notes, length: d.length }), Array.from(hx(bytes)), 'encoded back byte for byte');
+  }
+  const v = S.decodeSequence(hx('00 00 80 00 80 00 80 00 80 00 80 00 00 d9 20 05 0c da 78 05 24 8f'));
+  assert.deepEqual(v.notes.map((n) => [n.level, n.voice]), [[4, 0], [15, 0]], 'velocity 20 and 127 as the table at 0x3880 keeps them');
+  assert.deepEqual([S.LEVEL_OF[20], S.LEVEL_OF[127], S.VELOCITY_OF[15]], [4, 15, 127]);
+  // the empty memory as a cold start leaves it: four empty sequences, the gap after the first
+  const empty = C.empty();
+  const w = (a) => empty[a - S.BASE] | (empty[a - S.BASE + 1] << 8);
+  assert.deepEqual([0x4e20, 0x4e22, 0x4e24, 0x4e26, 0x4e28, 0x4e2a, 0x4e2c, 0x4e2e].map(w), [0x4e60, 0x67d6, 0x67e4, 0x67f2, 0x6800, 0x4e6e, 0x67d6, 0x1968]);
+  assert.deepEqual(Array.from(empty.subarray(0x4e60 - S.BASE, 0x4e6e - S.BASE)), [0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0, 0x90]);
+  // a built memory reads back; a selected sequence in the middle (the gap after it) reads the same
+  const ev = (tick, track, note, dur, velocity) => [{ tick, track, note, down: true, velocity }, { tick: tick + dur, track, note, down: false }];
+  const seqs = [{ events: [...ev(0, 0, 48, 20, 100), ...ev(24, 2, 64, 400, 30)], length: 720, tracks: [{ program: 5, volume: 15 }, { program: 0xff }, { program: 7, volume: 9 }] },
+    { events: ev(6, 5, 84, 3, 127), length: 48 }, { events: [] }, { events: ev(0, 1, 40, 96, 64), length: 96 }];
+  const mem = C.build({ sequences: seqs });
+  const p = C.parse(mem);
+  assert.deepEqual(p.sequences.map((s) => s.notes.length), [2, 1, 0, 1]);
+  assert.deepEqual(p.sequences[0].notes.map((n) => [n.note, n.voice, n.dur, n.level]), [[48, 0, 20, 10], [64, 2, 400, 4]]);
+  assert.deepEqual(p.sequences[0].tracks.slice(0, 3).map((t) => [t.program, t.volume]), [[5, 15], [0xff, 0], [7, 9]]);
+  assert.deepEqual(Array.from(C.build(p)), Array.from(mem), 'parse and build agree');
+  assert.equal(C.isReply(C.frameOf(mem)), true);
+  assert.ok(def.pages.some((pg) => pg.key === 'sequences'));
+});
+
+test('Multi-Trak stacks and splits: ten records of six [volume, program]; a split\'s lower voices and key in the high nibbles', async () => {
+  const { STACK_PARAMS } = await import('../js/devices/defs/sequential-multi-trak-stacks.js');
+  const P = (k) => STACK_PARAMS.find((p) => p.key === k);
+  const d = new Uint8Array(120);
+  P('s3v0vol').set(d, 15); P('s3v0prog').set(d, 5); P('s3v1vol').set(d, 9); P('s3v1prog').set(d, 5); P('s3v2vol').set(d, 12); P('s3v2prog').set(d, 7);
+  P('s3lower').set(d, 2); P('s3key').set(d, 25);
+  // the record the emulated OS took as a split with voices 1-2 below C3 (tools/sequential/check_multitrak_seq.mjs notes)
+  assert.deepEqual(Array.from(d.subarray(36, 42)), [0x20 | 15, 5, (9 << 4) | 9, 5, (1 << 4) | 12, 7]);
+  assert.deepEqual(['s3v1vol', 's3v2vol', 's3lower', 's3key'].map((k) => P(k).get(d)), [9, 12, 2, 25]);
+  assert.equal(STACK_PARAMS.length, 140);
+  assert.ok(def.objects.some((o) => o.key === 'stacks'));
+});
