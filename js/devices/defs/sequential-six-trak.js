@@ -18,6 +18,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
+import { parseTrak, buildTrak, assignTracks, SPEEDS, bpmOf, tickMsOf, MEMORY_BYTES, TICKS_A_BEAT } from './sequential-trak-sequences.js';
 
 export const PROGRAM_SIZE = 16;
 // [field widths] in the order of the bit stream (0x38A2 after its count byte)
@@ -126,9 +127,36 @@ export const MODELS = {
   max: { id: 'sequential-max', name: 'MAX', product: 0x08, firstWritable: 80, sequenceBytes: 2624, needsEnable: false },
 };
 
+// ------------------------------------------------------------------ the Six-Trak's sequencer memory (Sequences page)
+const memoryFrame = (product, mem) => [0xf0, 0x01, product, 0x7f, ...Array.from(mem).flatMap((x) => [x & 15, x >> 4]), 0xf7];
+function memoryOf(raw) {
+  const out = new Uint8Array((raw.length - 5) / 2);
+  for (let k = 0; k < out.length; k++) out[k] = (raw[4 + 2 * k] & 15) | ((raw[5 + 2 * k] & 15) << 4);
+  return out;
+}
+/** What the Sequences page uses (js/devices/defs/sequential-trak-sequences.js holds the format). */
+export const SIXTRAK_SEQUENCES = {
+  model: 'Six-Trak', count: 2, capacity: (0x5800 - 0x4b00) / 2, lowNote: 36, highNote: 97, ppq: TICKS_A_BEAT, beatTicks: TICKS_A_BEAT, tracks: 6, stacks: 2, settleMs: 8000,
+  request: () => requestFrame(0x7f), isReply: (raw) => isSequence(raw) && raw[2] === 0x05 && raw.length === 5 + 2 * MEMORY_BYTES,
+  memoryOf, frameOf: (mem) => memoryFrame(0x05, mem),
+  parse: parseTrak, build: buildTrak, assign: assignTracks, tickMsOf,
+  importSpeed: (bpm) => SPEEDS.reduce((a, s) => (Math.abs(bpmOf(s) - bpm) < Math.abs(bpmOf(a) - bpm) ? s : a)),
+  speedText: (s) => `about ${Math.round(bpmOf(s))} BPM (speed ${s})`,
+  empty: () => buildTrak({ sequences: [{ events: [] }, { events: [] }], stacks: [] }),
+  used: (p) => p.sequences.reduce((a, s) => a + (s.valid ? s.events.length + s.fillers + 1 : 0), 0),
+  note: 'Two sequences of six one-voice tracks share 1664 events (a key down and a key up are one each); a tick is about a 96th of a beat at the sequence\'s speed (6.9 ms at speed 256), which the unit saves when it stops. Each track plays its program at its volume (Off: the track is not used). The two stacks are kept in the same memory. After a load the unit restarts, so the page reads it back a few seconds later.',
+};
+
 // ------------------------------------------------------------------ demo mode
 function simulate(model = MODELS.sixtrak) {
-  const st = { slots: Array.from({ length: 100 }, (_, i) => { const d = initProgram(); setField(d, 12, (i * 9) % 128); setField(d, 0, (i * 5) % 49); return d; }), sequence: new Uint8Array(model.sequenceBytes) };
+  // the Six-Trak's demo memory: a bass line on track 1 and a chord on tracks 2-4 at about 124 BPM
+  const demo = () => {
+    const ev = [];
+    [36, 36, 43, 41].forEach((note, i) => { ev.push({ tick: i * 24, track: 0, note, down: true }, { tick: i * 24 + 18, track: 0, note, down: false }); });
+    [60, 64, 67].forEach((note, t) => { ev.push({ tick: 0, track: t + 1, note, down: true }, { tick: 84, track: t + 1, note, down: false }); });
+    return buildTrak({ sequences: [{ events: ev.map((e) => ({ ...e, tick: e.tick * 4 })), length: 384, speed: 352 }, { events: [] }], stacks: [] });
+  };
+  const st = { slots: Array.from({ length: 100 }, (_, i) => { const d = initProgram(); setField(d, 12, (i * 9) % 128); setField(d, 0, (i * 5) % 49); return d; }), sequence: model === MODELS.sixtrak ? demo() : new Uint8Array(model.sequenceBytes) };
   return {
     state: st,
     handle(b) {
@@ -138,6 +166,7 @@ function simulate(model = MODELS.sixtrak) {
         return b[3] < 100 ? [programFrame(st.slots[b[3]], b[3], model.product)] : null;
       }
       if (isProgram(b)) { const { pp, data } = decodeProgram(b); if (pp >= model.firstWritable) st.slots[pp] = data; return null; }
+      if (isSequence(b) && b.length === 5 + 2 * model.sequenceBytes) { st.sequence = memoryOf(b); return null; }
       if (b.length === 4 && b[2] === 0x7f) return [[0xf0, 0x01, 0x7f, 0xf7]];
       return null;
     },
@@ -343,9 +372,22 @@ export function trakDefinition(model) {
         accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: model.firstWritable ? 'ROM presets' : 'Programs' } : i === model.firstWritable ? { entry: 'User programs' } : {}) })),
       { label: 'Sequencer memory', bytes: () => requestFrame(0x7f), expect: 1, timeout: 8000, seconds: 3, accept: isSequence },
     ],
+    ...(model.sequences ? {
+      sequences: model.sequences,
+      // the Sequences page (loaded when opened so the definition needs no UI code)
+      pages: [{
+        key: 'sequences', label: 'Sequences', icon: '♫',
+        view: (root, g) => {
+          let v = null;
+          import('./sequential-sequences-view.js').then((m) => { v = m.sequencesView(root, g, model.sequences); }).catch((err) => g.error(err, 'Sequences page'));
+          return { destroy: () => v?.destroy?.() };
+        },
+      }],
+    } : {}),
   };
 }
 
+MODELS.sixtrak.sequences = SIXTRAK_SEQUENCES;
 export default trakDefinition(MODELS.sixtrak);
 
 export const _test = { P, BY_KEY, START, simulate };

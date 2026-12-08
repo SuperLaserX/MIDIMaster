@@ -178,3 +178,15 @@ export function writeSmf({ ppq = 96, tempo = 500000, tracks }) {
   });
   return Uint8Array.from(out);
 }
+
+/** The first tempo of a Standard MIDI File (microseconds a quarter), or null. */
+export function smfTempo(bytes) {
+  if (!isSmf(bytes)) return null;
+  let p = 8 + u32(bytes, 4);
+  for (let t = 0; t < u16(bytes, 10) && p + 8 <= bytes.length; t++) {
+    const end = Math.min(bytes.length, p + 8 + u32(bytes, p + 4));
+    for (let q = p + 8; q + 5 < end; q++) if (bytes[q] === 0xff && bytes[q + 1] === 0x51 && bytes[q + 2] === 0x03) return (bytes[q + 3] << 16) | (bytes[q + 4] << 8) | bytes[q + 5];
+    p = end;
+  }
+  return null;
+}

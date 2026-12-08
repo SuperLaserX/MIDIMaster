@@ -176,3 +176,62 @@ test('MAX OS (MAX 5 ROM in the board model): stores 80-99, keeps the ROM presets
     b.send([0xf0, 0x01, 0x7b, 0x00, 0xf7, 0xc4, 93]); b.settle({ quiet: 200000 });
     assert.equal(b.ramAt(0x4200 + 0x20 * 4 + 12, 1)[0], 77, 'Multi mode: program 93 in voice 5 (channel 5)');
   });
+
+test('Six-Trak sequencer memory: two sequences of tracks and two stacks, [time | track, key << 2 | track] events', async () => {
+  const { parseTrak, buildTrak, trakEvents, keyOf, tickMsOf, bpmOf, MEMORY_BYTES, assignTracks } = await import('../js/devices/defs/sequential-trak-sequences.js');
+  const { SIXTRAK_SEQUENCES: C } = await import('../js/devices/defs/sequential-six-trak.js');
+  assert.equal(MEMORY_BYTES, 3388);
+  // track 3 (bit 0 in b0's top bit, bits 1-2 in b1's low bits), key 25 (MIDI 60); a key up is key 0; 7F FC = 127
+  // ticks; <time> FF ends
+  assert.deepEqual(trakEvents([{ tick: 5, track: 3, note: 60, down: true }, { tick: 300, track: 3, note: 60, down: false }], 320),
+    [5 | 0x80, (25 << 2) | 1, 0x7f, 0xfc, 0x7f, 0xfc, 41 | 0x80, 1, 20, 0xff]);
+  const ev = [{ tick: 0, track: 0, note: 36, down: true }, { tick: 30, track: 0, note: 36, down: false }, { tick: 0, track: 5, note: 72, down: true }, { tick: 200, track: 5, note: 72, down: false }];
+  const stack = [{ program: 7, volume: 15 }, { program: 0xff, volume: 15 }, { program: 8, volume: 12 }, { program: 9, volume: 9 }, { program: 0xff, volume: 15 }, { program: 0xff, volume: 3 }];
+  const mem = buildTrak({ sequences: [{ events: ev, length: 240, speed: 352 }, { events: [{ tick: 10, track: 2, note: 50, down: true }] }], stacks: [[], stack] });
+  // the header: sequence 1 from 0x4B00, sequence 2 where it ends; speeds; tracks with events get program 0, the rest FF
+  const w = (o) => mem[o] | (mem[o + 1] << 8);
+  assert.deepEqual([w(0), w(4), w(0x2a), w(0x2e)], [0x4b00, 352, w(2), 0x200]);
+  assert.deepEqual(Array.from(mem.subarray(6, 12)), [0, 0xff, 0xff, 0xff, 0xff, 0]);
+  assert.deepEqual(Array.from(mem.subarray(0x1e, 0x2a)), [7, 0xff, 8, 9, 0xff, 0xff, 15, 15, 12, 9, 15, 3], 'stack 2 at 0x4ADE');
+  const p = parseTrak(mem);
+  assert.deepEqual(p.sequences[0].events.map((e) => [e.tick, e.track, e.note, e.down]), [[0, 0, 36, true], [0, 5, 72, true], [30, 0, 36, false], [200, 5, 72, false]]);
+  assert.equal(p.sequences[0].length, 240);
+  assert.deepEqual(p.stacks[1], stack);
+  assert.deepEqual(Array.from(buildTrak(p)), Array.from(mem), 'parse and build agree');
+  assert.equal(keyOf(98), 51, 'folded into keys 1-62');
+  assert.equal(tickMsOf(256).toFixed(3), '6.912', 'one tick a 6.912 ms interrupt at speed 256');
+  assert.equal(Math.round(bpmOf(80)), 28);
+  assert.equal(Math.round(bpmOf(1024)), 362);
+  assert.equal(C.importSpeed(120), 352);
+  // a MIDI file's chord on one channel spreads over the one-voice tracks
+  const a = assignTracks([{ tick: 0, note: 60, on: true, channel: 0 }, { tick: 0, note: 64, on: true, channel: 0 }, { tick: 10, note: 60, on: false, channel: 0 }, { tick: 10, note: 64, on: false, channel: 0 }]);
+  assert.deepEqual(a.events.map((e) => e.track), [0, 1, 0, 1]);
+  assert.equal(def.pages[0].key, 'sequences');
+  assert.equal(C.isReply(C.frameOf(mem)), true);
+});
+
+test('Six-Trak OS plays a sequence the editor built (voices at its ticks) when present',
+  { skip: !fs.existsSync('re/sequential/six-trak/fw/sixtrak_v11.bin') }, async () => {
+    const { SixTrak } = await import('../tools/sequential/sixtrak_board.mjs');
+    const { buildTrak, tickMsOf } = await import('../js/devices/defs/sequential-trak-sequences.js');
+    const { SIXTRAK_SEQUENCES: C } = await import('../js/devices/defs/sequential-six-trak.js');
+    let press = null;
+    const b = new SixTrak(fs.readFileSync('re/sequential/six-trak/fw/sixtrak_v11.bin'), { byteT: 2000, ports: { 0x0a: (x) => (press && ((x.outs.get(0x0f) ?? 0) >> 4) === press[0] ? 1 << press[1] : 0) } });
+    for (let k = 0; k < 400 && b.cr !== 0x95 && b.cr !== 0xb5; k++) b.run(1_000_000);
+    b.settle({ quiet: 400000 });
+    const ev = [{ tick: 0, track: 2, note: 60, down: true }, { tick: 40, track: 2, note: 60, down: false }, { tick: 60, track: 2, note: 67, down: true }, { tick: 90, track: 2, note: 67, down: false }];
+    const mem = buildTrak({ sequences: [{ events: ev, length: 120, speed: 512 }, { events: [] }], stacks: [] });
+    b.send(C.frameOf(mem)); b.settle({ quiet: 400000 });
+    for (let k = 0; k < 60; k++) b.run(1_000_000);
+    b.settle({ quiet: 400000 });
+    assert.ok(Array.from(mem).every((x, i) => b.mem[i < 60 ? 0x4ac0 + i : 0x4b00 + i - 60] === x), 'kept after the restart');
+    const seen = [];
+    const write = b.write.bind(b);
+    b.write = (a, v) => { if (a === 0x40c2 && b.mem[a] !== v) seen.push([b.cpu.cycles, v]); write(a, v); };
+    press = [3, 0]; b.run(400000); press = null;
+    const T = 4000 * tickMsOf(512);
+    b.run(Math.round(110 * T));
+    assert.deepEqual(seen.slice(0, 4).map(([, v]) => v), [0x80 | 25, 25, 0x80 | 32, 32], 'voice 3: key 25 down, up, key 32 down, up (then the loop)');
+    const ticks = seen.map(([c]) => (c - seen[0][0]) / T);
+    [0, 40, 60, 90].forEach((t, i) => assert.ok(Math.abs(ticks[i] - t) <= 2, `event ${i} at ${ticks[i].toFixed(1)} (want ${t})`));
+  });

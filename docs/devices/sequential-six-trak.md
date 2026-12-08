@@ -57,6 +57,30 @@ CC 125 omni on -> mode 0, CC 124 omni off / CC 127 poly -> mode 3, CC 126 mono -
 `F0 01 7B ch F7` sets mode 4 with basic channel ch (0x4387). In mode 4 voice n plays on channel ch + n - 1 and a
 program change there loads that program into voice n only (checked in the board model; the MAX does the same).
 
+## The sequencer memory (3388 bytes: 0x4AC0-0x4AFB, then 0x4B00-0x57FF)
+
+| Address | Bytes | Meaning |
+|---|---|---|
+| 0x4AC0 | 2, 2, 2 | sequence 1: start, end (addresses in the event ring), speed |
+| 0x4AC6 | 6, 6 | sequence 1: the program of each track (FF = the track is not used: its voice stays free), each track's volume (0-15) |
+| 0x4AD2 | 6, 6 | stack 1: a program per voice (FF = the voice is not in the stack), a volume per voice |
+| 0x4ADE | 6, 6 | stack 2 |
+| 0x4AEA | 2, 2, 2, 6, 6 | sequence 2, as sequence 1 |
+| 0x4B00 | 3328 | the events of both sequences in a ring; each recording starts where the other sequence ends |
+
+The OS checks at power-on that the two sequences abut and fit in the ring (0x31D8) and clears both otherwise.
+An event is 2 bytes [b0, b1]: time = b0 & 0x7F (ticks since the previous event), track = (b0 >> 7) | ((b1 & 3) << 1)
+(0-5: a track is a voice), key = b1 >> 2 (the MIDI note - 35; **0 = the track's key up**, 0x1D80). `7F FC` adds 127
+ticks; `<time> FF` ends the sequence (playback loops; the time is the tail). Recording overdubs: the writer (0x2825)
+copies the old events past the new ones.
+
+Time: the sequencer's 16-bit count (its high byte the tick) gains the sequence's speed at every RST 38h interrupt:
+13824 counts of the 8253 at 2 MHz (an 8 MHz crystal divided), 6.912 ms. The OS saves the speed on stop (0x2F05) and
+plays with it. The speed control sets 80-1024 (the table at 0x38C0); the arpeggiator's rates for the same settings
+(0x385E: 165-10 interrupts a step) come to about 50 ticks a step, so a tick is about a 96th of a beat: 28-362 BPM.
+Synced to MIDI clock the OS adds one tick a clock instead (0x351D -> 0x2806). The two stacks are the row-3 panel
+buttons' modes 0x10 / 0x20 (0x40A1): one key sounds on every voice with a program.
+
 ## Editor
 
 - A second object, Voices: the MIDI mode, the basic channel and a program per voice, sent as the mode messages,
@@ -65,6 +89,11 @@ program change there loads that program into voice n only (checked in the board 
   displayed numbers as the ranges). No names (the unit has none).
 - 100 slots: Edit reads one, Store writes one, Play sends a program change.
 - Branch Library: the complete dump is the 100 programs (one entry) and the sequencer memory.
+- Sequences page (`js/devices/defs/sequential-sequences-view.js`, the format in `sequential-trak-sequences.js`): both
+  sequences as a piano roll by track and their events, each track's program and volume, the two stacks; MIDI files
+  out (a MIDI track and channel per track, 96 ticks a quarter at the sequence's speed) and in (2-6 channels become
+  tracks, else the notes are spread over the six one-voice tracks; the speed nearest the file's tempo); Send reads the
+  memory back after the unit's restart.
 - Translator (family `sequential-six-trak`): waves, noise, pulse width, filter and its envelope, amp envelope, LFO,
   glide, unison; the whole program in `extra`.
 - Demo mode: `simulate()`.
@@ -81,10 +110,16 @@ and the Voices object's messages (Multi mode on basic channel 3, a program per v
 Results: `re/sequential/six-trak/check.json`; a short version runs in `tests/sequential-six-trak.test.js` when the
 ROM is in `re/`.
 
+`tools/sequential/check_sixtrak_seq.mjs` (the panel's switch matrix modelled: row in port F's high nibble, read on port
+A; rows 8-15 are the keyboard): a sequencer memory built by the editor (two sequences, tracks, a 127-tick gap, a
+stack) is loaded, survives the restart and the OS's own check, and is answered byte for byte; the Sequence 1 / 2
+buttons (row 3, bits 0 / 1) play it: every voice change (the note / gate bytes 0x40C0 + voice) comes at the editor's
+tick and the loop at its length; Stack 1 (row 3 bit 4) sounds one key on exactly the voices the loaded stack gives a
+program. A load at the full MIDI rate arrives whole. Results: `re/sequential/six-trak/check_seq.json`.
+
 ## Open
 
-- A hardware check when a Six-Trak is connected.
-- The sequencer memory is kept as one message (its tracks are not named yet).
+- A hardware check when a Six-Trak is connected (the tick: the 8253's 2 MHz clock and the 96th of a beat are inferred).
 - The MAX shares this editor (`sequential-max.js`, `docs/devices/sequential-max.md`).
 - The omni-off and "(9)" builds were not run (same tables; the v1.1 build was).
 - `Sixtrack- CFW - v14.zip` (a custom firmware in the collection): not looked at yet.

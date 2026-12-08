@@ -203,7 +203,7 @@ export const validPointer = (a) => a >= RING && a < RING_END && !(a & 1);
 export function parseSequences(mem) {
   return [0, 1].map((n) => {
     const start = word(mem, SEQ_BASE + 2 * n), end = word(mem, SEQ_BASE + 4 + 2 * n), speed = word(mem, SEQ_BASE + 8 + 2 * n);
-    const seq = { label: `Sequence ${n + 1}`, start, end, speed, valid: validPointer(start), events: [], length: 0, fillers: 0, ended: false };
+    const seq = { label: `Sequence ${n + 1}`, start, end, speed, valid: validPointer(start), events: [], length: 0, fillers: 0, ended: false, tickMs: (TICK_MS * 0x100) / (speed || 0x100) };
     if (!seq.valid) return seq;
     let a = start, tick = 0;
     for (let k = 0; k < SEQ_EVENTS; k++) {
@@ -265,7 +265,10 @@ export function buildSequences(seqs) {
 }
 /** What the Sequences page uses. */
 export const SEQUENCES = {
-  model: 'Prophet-600', tickMs: TICK_MS, capacity: SEQ_EVENTS, count: 2, lowNote: 35, highNote: 98,
+  model: 'Prophet-600', tickMs: TICK_MS, capacity: SEQ_EVENTS, count: 2, lowNote: 35, highNote: 98, ppq: 96, tracks: 0,
+  tickMsOf: (speed) => (TICK_MS * 0x100) / (speed || 0x100), importSpeed: () => 0x100,
+  empty: () => buildSequences([{ events: [] }, { events: [] }]),
+  used: (p) => p.sequences.reduce((a, s) => a + (s.valid ? s.events.length + s.fillers + 1 : 0), 0),
   request: () => requestFrame(0x7f), isReply: (raw) => isSequence(raw),
   memoryOf: (raw) => decodeData(raw), frameOf: (mem) => dataFrame(0x7f, mem),
   parse: parseSequences, build: buildSequences,
