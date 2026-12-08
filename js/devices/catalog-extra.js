@@ -16,6 +16,14 @@ for (const c of GENERATED) if (CATALOG_FIXES[c.id]) Object.assign(c, CATALOG_FIX
 
 export const CATALOG_EXTRA = [
   {
+    id: 'dreadbox-nymphes', maker: 'Dreadbox', model: 'Nymphes', type: 'syn', midi: 'Y', sysex: '00 21 35',
+    cpu: ['STM32 (ARM Cortex-M4)'], archives: ['Dreadbox/Nymphes/Nymphes-Firmware-Update-V2.1.zip'], evidence: { added: 'by hand, 2026-12-07' }, strings: [],
+  },
+  {
+    id: 'dreadbox-typhon', maker: 'Dreadbox', model: 'Typhon', type: 'syn', midi: 'Y', sysex: '00 21 35',
+    cpu: ['STM32 (ARM Cortex-M7)'], archives: ['Dreadbox/Typhon/Typhon-Updater-4.2.1-windows.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  {
     id: 'roland-vsynth-xt', maker: 'Roland', model: 'V-Synth XT', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-4'], archives: ['Roland V-Synth XT v2.02.zip'], evidence: { added: 'by hand, 2026-11-23' }, strings: [],
   },

@@ -40,7 +40,9 @@
 //                                        which is a knob; input: 'number' as a typed stored value; the rest
 //                                        as knobs. A knob's value is typed as it is shown: "+90", "-3 dB",
 //                                        "8k", "0.5" (parse(text) -> value when the text is not enough).
-//                                        control: 'list' | 'knob' | 'number' | 'cc' overrides the choice
+//                                        control: 'list' | 'knob' | 'fader' | 'number' | 'cc' overrides the choice
+//                                        ('fader': a vertical slide fader, for panels of sliders: the Nymphes;
+//                                        it works as a knob does: typed values, wheel, envelope graphs)
 //                                        ('list' without options lists every value with its shown text).
 //                                        control: 'cc' (or a label such as "CC", "Control No.", "Ctrl #" on
 //                                        0-127, or values shown as "CC 7"): a list "Modulation (1)",
@@ -98,7 +100,7 @@
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
-import { knob, selectField, numberField } from '../../../core/ui/controls.js';
+import { knob, fader, selectField, numberField } from '../../../core/ui/controls.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
 import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
@@ -254,7 +256,7 @@ export function editorView(root, g, params = {}, obj) {
       el.title = p.help || `${p.label}: ${min}-${max}`;
     } else {
       const { min, max } = paramRange(p);
-      el = knob({
+      el = (kind === 'fader' ? fader : knob)({
         label, value, min, max, readOnly: p.readOnly, format: (v) => formatParam(p, v), onChange: (v) => change(p0, v, el), title: p.help || p.label,
         parse: (text, cur) => parseParam(p, text, cur), scale: scaleOf(p0, p),
       });
@@ -323,7 +325,7 @@ export function editorView(root, g, params = {}, obj) {
   // Decay or Release, with Delay, Hold, Sustain, Sustain Time)
   const autoEnvelopes = (group, ps) => findEnvelopes(group, ps.map((p0) => {
     const p = view(p0);
-    return { key: p.key, label: shortLabel(p.label, group), knob: !p.readOnly && controlKind(p) === 'knob' };
+    return { key: p.key, label: shortLabel(p.label, group), knob: !p.readOnly && ['knob', 'fader'].includes(controlKind(p)) };
   }));
 
   // groupInfo.envelope / groupInfo.eq (or the envelopes found in the card): one draw function for them all
@@ -369,7 +371,9 @@ export function editorView(root, g, params = {}, obj) {
     else if (rows) {
       // row labels longer than a number ("Sources", "Knob 1") get a column of their own width
       const words = rows.some((r) => String(r.label ?? '').length > 3);
-      content = h('div.col.rows' + (words ? '.word-labels' : ''), rows.map((r) => h('div.row.param-row', h('div.row-label', r.label),
+      // rows of faders read as a panel: the row's name above it (the SHIFT row of a Nymphes), the faders in one line
+      const faders = ps.some((p) => controlKind(view(p)) === 'fader');
+      content = h('div.col.rows' + (faders ? '.fader-rows' : words ? '.word-labels' : ''), rows.map((r) => h('div.row.param-row', h('div.row-label', r.label),
         h('div.params', r.keys.map((k) => byKey.get(k)).filter(Boolean).map((p) => control(p, name, typeof r.label === 'string' ? r.label : undefined))))));
     } else content = h('div.params', ps.map((p) => control(p, name)));
     return h('div.card' + (wide || info?.wide ? '.wide' : ''), h('div.card-head', h('h2', name)),

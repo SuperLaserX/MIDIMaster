@@ -108,6 +108,12 @@ export function startCompleteDump(g, steps) {
   return (async () => {
     let run = { messages: [], results: [] };
     try {
+      // a read still in progress (the names read at connect: the TG33's 64 voices take 15 s) would take the
+      // device's attention: its requests would be dropped while it sends; new reads wait (client.hold)
+      if (g.client?.pending && g.client.drain) {
+        update(g, job, { last: 'Waiting for a read in progress' });
+        await Promise.race([g.client.drain(), new Promise((r) => abort.signal.addEventListener('abort', r))]);
+      }
       run = await runFullDump({ transport: g.transport, client: g.client, ctx: g.ctx }, steps, {
         cancelled: () => cancel || g.destroyed,
         signal: abort.signal,
@@ -127,7 +133,8 @@ export function startCompleteDump(g, steps) {
     if (cancel && !keep) { toast(`${model}: complete dump cancelled.`, 'warn'); return; }
     const results = run.results.filter((r) => r.count);
     if (!results.length) { toast(`${model}: the complete dump got no reply. Check the MIDI ports and the device ID on the Connect page.`, 'bad', 8000); return; }
-    const empty = run.results.filter((r) => !r.count).map((r) => r.label);
+    // step.silentOk: answered in some modes only (the TG33's multi edit buffer): its silence is not a gap
+    const empty = run.results.filter((r) => !r.count && !r.step?.silentOk).map((r) => r.label);
     const when = new Date().toLocaleString();
     const base = cancel ? 'Partial dump' : 'Complete dump';
     try {

@@ -331,6 +331,22 @@ table:not(.list) tbody tr { border-block-start-color: var(--line); }
 .knob input { width: 70px; font-size: var(--fs-2xs); padding: 0 4px; height: 1.9em; text-align: center; }
 .knob.pending .k-value { color: var(--accent-text); }
 .knob.error .k-value { color: var(--bad); }
+/* vertical slide fader (core/ui/controls.js fader): panels of sliders, the Nymphes */
+.fader { width: 50px; display: flex; flex-direction: column; align-items: center; gap: 4px; user-select: none; position: relative; }
+.fader .f-track { position: relative; width: 28px; height: 132px; cursor: ns-resize; touch-action: none; outline: none; }
+.fader .f-slot { position: absolute; left: 12px; width: 4px; top: 0; bottom: 0; border-radius: 2px; background: var(--wa-color-neutral-fill-normal); }
+.fader .f-fill { position: absolute; left: 12px; width: 4px; border-radius: 2px; background: var(--accent); }
+.fader .f-cap { position: absolute; left: 1px; width: 26px; height: 12px; border-radius: 3px; background: var(--raised); border: 1px solid var(--wa-color-neutral-border-loud); box-sizing: border-box; cursor: grab; }
+.fader .f-cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 4px; height: 2px; border-radius: 1px; background: var(--text); pointer-events: none; }
+.fader .f-track:hover .f-cap { border-color: var(--accent); }
+.fader .f-track:focus-visible .f-cap { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fader.readonly .f-track { cursor: default; opacity: 0.6; }
+.fader .f-label { font-size: var(--fs-2xs); color: var(--muted); max-width: 58px; text-align: center; line-height: 1.25; overflow-wrap: anywhere; font-weight: 500; }
+.fader .f-value { font-size: var(--fs-2xs); font-family: var(--mono); max-width: 58px; text-align: center; overflow-wrap: anywhere; cursor: text; color: var(--text); padding: 1px 4px; border-radius: 4px; }
+.fader .f-value:hover { background: var(--wa-color-neutral-fill-quiet); }
+.fader input { width: 52px; font-size: var(--fs-2xs); padding: 0 3px; height: 1.9em; text-align: center; }
+.fader.pending .f-value { color: var(--accent-text); }
+.fader.error .f-value { color: var(--bad); }
 
 .pfield { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
 .pfield .p-label { font-size: var(--fs-2xs); color: var(--muted); display: flex; gap: 5px; align-items: center; max-width: 220px; overflow-wrap: anywhere; font-weight: 500; line-height: 1.25; }
@@ -636,6 +652,11 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .param-row .params { gap: 6px 12px; }
 @media (max-width: 1100px) { .editor-split { flex-wrap: wrap; } .slots { width: 100%; flex-basis: 100%; position: static; } }
 .grid > .card.wide { grid-column: 1 / -1; }
+/* rows of faders (a panel of sliders): the row name above, the faders in one line */
+.rows.fader-rows .param-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+.rows.fader-rows .row-label { width: auto; flex: none; text-align: left; font-size: var(--fs-2xs); letter-spacing: 0.08em; color: var(--accent-text); }
+.rows.fader-rows .row-label:empty { display: none; }
+.rows.fader-rows .params { flex-wrap: nowrap; gap: 0 2px; }
 .card.wide .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 0 18px; }
 .section-bar { gap: 6px; flex-wrap: wrap; margin: 6px 0 16px; align-items: center; }
 .section-tabs { margin: 2px 0 18px; --indicator-color: var(--accent); --track-color: var(--line); }

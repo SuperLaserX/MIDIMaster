@@ -161,3 +161,50 @@ test('keepScroll: a list drawn again keeps its scroll areas and the page where t
   assert.equal(page.scrollTop, 300);
   keepScroll({}, () => {}); // an element without querySelectorAll (the fake DOM) is left alone
 });
+
+// A device that takes time to send and drops a request that comes while it is sending (the TG33, checked on the
+// unit 2026-12-07): `replies(bytes)` -> [{msg, ms}] (each reply and how long it takes to arrive whole).
+function busyDevice(replies) {
+  const transport = new Emitter();
+  const log = [];
+  let busyUntil = 0;
+  const take = (b) => {
+    const now = performance.now();
+    if (now < busyUntil) { log.push(['dropped', b[1]]); return; }
+    log.push(['taken', b[1]]);
+    let t = 0;
+    for (const { msg, ms } of replies(b)) { t += ms; setTimeout(() => transport.emit('sysex', Uint8Array.from(msg)), t); }
+    busyUntil = now + t;
+  };
+  const client = {
+    send: async (b) => take(b),
+    sendAt: (b, at) => { log.push(['at', Math.round(at - performance.now())]); setTimeout(() => take(b), Math.max(0, at - performance.now())); },
+  };
+  return { transport, client, log };
+}
+
+test('complete dump: a reply after its step gave up is kept with that step, and the next request goes again', async () => {
+  const { runFullDump } = await import('../js/devices/generic/fulldump.js');
+  // request 1: a bank that takes 120 ms to arrive; requests 2 and 3: quick
+  const dev = busyDevice((b) => [{ msg: [0xf0, 0x40 + b[1], 0xf7], ms: b[1] === 1 ? 120 : 5 }]);
+  const step = (n, extra = {}) => ({ label: `Step ${n}`, bytes: () => [0xf0, n, 0xf7], expect: 1, timeout: 60, accept: (r) => r[1] === 0x40 + n, ...extra });
+  const run = await runFullDump({ transport: dev.transport, client: dev.client, ctx: {} }, [step(1), step(2), step(3)]);
+  assert.deepEqual(run.results.map((r) => [r.label, r.count]), [['Step 1', 1], ['Step 2', 1], ['Step 3', 1]], 'every step has its own reply');
+  assert.equal(run.results[0].messages[0][1], 0x41, 'the bank is kept with its own step');
+  assert.equal(run.results[0].late, 1);
+  assert.deepEqual(dev.log.filter(([k]) => k !== 'at').map(([k, n]) => `${k} ${n}`), ['taken 1', 'dropped 2', 'taken 2', 'taken 3'], 'request 2 came while the bank was arriving: sent again');
+});
+
+test('complete dump: step.retry sends a request again when nothing came; step.gap waits after the last reply', async () => {
+  let first = true;
+  const dev = busyDevice((b) => { if (first) { first = false; return []; } return [{ msg: [0xf0, 0x50, 0xf7], ms: 2 }]; });
+  const t0 = performance.now();
+  const got = await requestAndRecord({ transport: dev.transport, client: dev.client, ctx: {} }, { bytes: () => [0xf0, 1, 0xf7], expect: 1, timeout: 40, retry: 1, gap: 20 });
+  assert.equal(got.length, 1, 'the second request was answered');
+  assert.deepEqual(dev.log.filter(([k]) => k === 'at').map(([, ms]) => ms >= 19), [true, true], 'each request goes `gap` ms later, by a Web MIDI timestamp');
+  assert.ok(performance.now() - t0 >= 60);
+  // without retry an unanswered request ends the step empty (an empty memory slot stays quick)
+  const silent = busyDevice(() => []);
+  assert.equal((await requestAndRecord({ transport: silent.transport, client: silent.client, ctx: {} }, { bytes: () => [0xf0, 1, 0xf7], expect: 1, timeout: 20 })).length, 0);
+  assert.equal(silent.log.length, 1);
+});

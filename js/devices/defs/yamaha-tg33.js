@@ -296,16 +296,35 @@ function sendVoiceParam(p, v, data, ctx) {
 }
 
 // ------------------------------------------------------------------ the voices of the TG33's memory
-// Internal I11-I88 come in one VC bank message (37 631 bytes, about 12 s): read once for the names, kept for the
-// session (a name read refreshes it); Edit puts a voice into the editor and the TG33's edit buffer (a VE bulk: no
-// program change needed, the user's TG33 has Program Change off). Preset P11-P88: names from the OS; a program
-// change reaches only the internal voices (0-63 = I11-I88, 64-127 select nothing; checked on the unit), so a preset
-// is chosen on the panel and read from the edit buffer.
-const VC_TIMEOUT = 20000;
+// Internal I11-I88 come in one VC bank message (37 631 bytes, 14.8 s on the unit): read once for the names, kept for
+// the session (a name read refreshes it). Edit: with Program Change on (the System page; the user keeps it on) and
+// the TG33 in voice mode, a program change selects the voice and its edit buffer is read back; otherwise (Program
+// Change off, or Multi mode, where a program change would set a part's voice) the voice from the bank read goes to
+// the edit buffer as a VE bulk. Preset P11-P88: names from the OS; a program change reaches only the
+// internal voices (0-63 = I11-I88, 64-127 select nothing; checked on the unit), so a preset is chosen on the panel
+// and read from the edit buffer.
+const VC_TIMEOUT = 30000;
+const VC_ACCEPT = (raw) => typeOf(raw) === 'VC';
+/** The TG33's own Program Change switch and receive channel, once the System page is read (else null). */
+function programChange(g) {
+  const sys = g.loadedKeys?.has('system') ? g.objectData?.system : null;
+  return sys && sys[1] & 1 ? { channel: sys[2] < 16 ? sys[2] : 0 } : null;
+}
+/** True when the TG33 is in Multi mode: only then does it answer the multi edit buffer request (checked on the
+ *  unit both ways). There a program change on channel n sets part n's voice instead (checked on the unit). */
+async function inMultiMode(g, ctx) {
+  try {
+    await g.client.request(Uint8Array.from(B.request('ME', dev(ctx))), { match: (_m, r) => typeOf(r) === 'ME', timeout: 800 });
+    return true;
+  } catch (err) {
+    if (err.cancelled || g.client.hold) throw err;
+    return false;
+  }
+}
 /** The 64 internal voices from the TG33 (kept on the editor context as g.tg33Voices). */
 export async function readVoices(api) {
   const g = api.g;
-  const reply = await g.client.request(Uint8Array.from(B.request('VC', dev(api.ctx))), { match: (_m, r) => typeOf(r) === 'VC', timeout: VC_TIMEOUT });
+  const reply = await g.client.request(Uint8Array.from(B.request('VC', dev(api.ctx))), { match: (_m, r) => VC_ACCEPT(r), timeout: VC_TIMEOUT });
   const voices = B.decode(reply.raw ?? reply)?.voices;
   if (!voices || voices.length !== 64) throw new Error('The TG33 sent no voice bank.');
   g.tg33Voices = voices.map((v) => Uint8Array.from(v));
@@ -323,12 +342,21 @@ const VOICE_SLOTS = {
   scanBank: async (api, bank, onName) => { if (bank === 0) (await readVoices(api)).forEach((v, i) => onName(i, voiceName(v))); },
   fetch: async (api, bank, i) => {
     if (bank === 1) throw new Error('Choose a preset voice on the TG33 itself (its program changes reach the internal voices only), then Get from device.');
+    const pc = programChange(api.g);
+    if (pc && !(await inMultiMode(api.g, api.ctx))) {
+      // voice mode: the TG33 selects the voice (its display shows the number), then its edit buffer is read
+      api.send([0xc0 | pc.channel, i]);
+      await new Promise((r) => setTimeout(r, 300));
+      const d = await api.request(B.request('VE', dev(api.ctx)), (raw) => typeOf(raw) === 'VE', (raw) => B.decode(raw).voice);
+      if (api.g.tg33Voices) api.g.tg33Voices[i] = Uint8Array.from(d);
+      return Uint8Array.from(d);
+    }
     const d = Uint8Array.from((api.g.tg33Voices || (await readVoices(api)))[i]);
     api.send(B.bulk('VE', B.pack(d, B.VOICE_TWO), dev(api.ctx)));
     return d;
   },
   note: (bank) => (bank ? 'Choose presets on the TG33 itself, then Get from device: its program changes reach the internal voices only.'
-    : 'Edit loads the voice into the editor and the TG33\'s edit buffer. The 64 voices are read in one go (about 12 s).'),
+    : 'Edit selects the voice on the TG33 (Program Change on, System page) or sends it to the edit buffer. The names come in one read of the 64 voices (about 15 s).'),
 };
 
 // ------------------------------------------------------------------ demo mode: a TG33 in memory
@@ -341,7 +369,7 @@ function simulate() {
     for (const [o, v] of vectorWrites(d, 'level', s.steps, s.loop)) d[o] = v;
     return d;
   };
-  const st = { voices: Array.from({ length: 64 }, (_, i) => shaped(i)), multis: Array.from({ length: 16 }, () => initMulti()), multi: initMulti(), system: Uint8Array.from([0x10, 0xfc, 0x00, 0x01, 0x00, 0x00]) };
+  const st = { voices: Array.from({ length: 64 }, (_, i) => shaped(i)), multis: Array.from({ length: 16 }, () => initMulti()), multi: initMulti(), system: Uint8Array.from([0x10, 0xfd, 0x00, 0x01, 0x00, 0x00]), multiMode: false };
   st.edit = Uint8Array.from(st.voices[0]);
   // a parameter change: the parameter it names (group, element / part, address, the bits it keeps)
   const byMsg = new Map();
@@ -353,14 +381,21 @@ function simulate() {
     }
   }
   return {
+    state: st, // tests: multiMode (the TG33's mode), the memory
     handle(b) {
-      if ((b[0] & 0xf0) === 0xc0) { if (b[1] < 64) st.edit = Uint8Array.from(st.voices[b[1]]); return null; }
+      // a program change (Program Change on): voice mode selects I11-I88; Multi mode sets the voice of the channel's part
+      if ((b[0] & 0xf0) === 0xc0) {
+        if (!(st.system[1] & 1) || b[1] >= 64) return null;
+        if (st.multiMode) st.multi[0x20 + 9 * (b[0] & 15) + 2] = b[1];
+        else st.edit = Uint8Array.from(st.voices[b[1]]);
+        return null;
+      }
       if (b[0] !== 0xf0 || b[1] !== 0x43) return null;
       if ((b[2] & 0xf0) === 0x20 && b[3] === 0x7e) {
         const t = String.fromCharCode(b[12], b[13]);
         if (t === 'VE') return [B.bulk('VE', B.pack(st.edit, B.VOICE_TWO))];
         if (t === 'VC') return [B.bankMessage(st.voices)];
-        if (t === 'ME') return [B.bulk('ME', B.pack(st.multi, B.MULTI_TWO))];
+        if (t === 'ME') return st.multiMode ? [B.bulk('ME', B.pack(st.multi, B.MULTI_TWO))] : null; // Multi mode only
         if (t === 'MU') return [B.bulk('MU', st.multis.flatMap((m) => B.pack(m, B.MULTI_TWO)))];
         if (t === 'SY') return [B.bulk('SY', B.pack(st.system, B.SYSTEM_TWO))];
         return null;
@@ -506,12 +541,18 @@ export default {
       fromSyx: (msgs) => { for (const m of msgs) { const d = B.decode(m); if (d?.system) return d.system; } return null; },
     },
   ],
+  // Branch Library "Complete dump": both edit buffers and the whole memory (checked on the unit, 2026-12-07). The
+  // 64 voices are one 37 631-byte message (14.8 s; the browser hands it over whole, so the wait covers all of it).
+  // The TG33 drops a request that comes while it is sending, or the moment its multis end: each request goes 100 ms
+  // after the last reply (gap) and once more if nothing came (retry), and each step takes only its own bulk type
+  // (accept), so a late bank is kept with its step (fulldump.js). The multi edit buffer answers in Multi mode only.
   fullDump: [
-    { request: 'Voice edit buffer', expect: 1 },
-    { request: '64 internal voices', expect: 1, timeout: 15000, seconds: 15 },
-    { request: '16 multis', expect: 1, timeout: 8000, seconds: 2 },
-    { request: 'System', expect: 1 },
-  ],
+    { request: 'Voice edit buffer', type: 'VE' },
+    { request: 'Multi edit buffer (Multi mode)', type: 'ME', timeout: 1500, silentOk: true },
+    { request: '64 internal voices', type: 'VC', timeout: VC_TIMEOUT, seconds: 15 },
+    { request: '16 multis', type: 'MU', timeout: 10000, seconds: 2 },
+    { request: 'System', type: 'SY' },
+  ].map(({ type, ...s }) => ({ expect: 1, gap: 100, retry: 1, accept: (raw) => typeOf(raw) === type, ...s })),
   requests: [
     { label: 'Voice edit buffer', bytes: (ctx) => B.request('VE', dev(ctx)) },
     { label: '64 internal voices', bytes: (ctx) => B.request('VC', dev(ctx)) },

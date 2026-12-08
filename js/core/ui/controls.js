@@ -133,6 +133,116 @@ export function knob(opts) {
   return el;
 }
 
+/**
+ * Vertical slide fader, for units whose panel has slide potentiometers (the Nymphes; the user, 2026-12-07: "I'd
+ * like to match that in its editor"). The same options and methods as knob(): drag the cap (or click the track to
+ * jump there), the wheel steps, click the value (or double-click the fader) to type one as it is shown.
+ */
+export function fader(opts) {
+  const { min, max } = opts;
+  let value = opts.value;
+  const scale = opts.scale || null;
+  const shown = (v) => (opts.format ? opts.format(v) : String(v));
+  const parse = opts.parse || ((text, cur) => parseShown(text, { min, max, format: shown, current: cur }));
+  const pos = (v) => (scale ? scale.pos(v) : (v - min) / (max - min || 1));
+  const at = (t) => (scale ? scale.value(Math.max(0, Math.min(1, t))) : min + Math.max(0, Math.min(1, t)) * (max - min));
+  const fill = h('div.f-fill');
+  const cap = h('div.f-cap');
+  const track = h('div.f-track', { tabIndex: opts.readOnly ? -1 : 0 }, h('div.f-slot'), fill, cap);
+  const valueEl = h('div.f-value');
+  const el = h('div.fader' + (opts.readOnly ? '.readonly' : ''), { title: opts.title || opts.label }, valueEl, track, h('div.f-label', opts.label));
+
+  const zero = min < 0 && max > 0 ? 0 : min;
+  function draw() {
+    const t = Math.max(0, Math.min(1, pos(value)));
+    const tz = Math.max(0, Math.min(1, pos(zero)));
+    cap.style.bottom = `calc(${(t * 100).toFixed(2)}% - 6px)`;
+    fill.style.bottom = `${(Math.min(t, tz) * 100).toFixed(2)}%`;
+    fill.style.height = `${(Math.abs(t - tz) * 100).toFixed(2)}%`;
+    valueEl.textContent = shown(value);
+  }
+  function set(v, notify = true) {
+    v = Math.max(min, Math.min(max, Math.round(v)));
+    if (v === value) return;
+    value = v;
+    draw();
+    if (notify) opts.onChange?.(v);
+  }
+  // the pointer's height on the track (0 at the bottom, 1 at the top)
+  const tOf = (e) => { const r = track.getBoundingClientRect(); return r.height ? (r.bottom - e.clientY) / r.height : pos(value); };
+  // dragging the cap keeps its offset (no jump); a click on the track jumps there; Shift: fine
+  let drag = null;
+  track.addEventListener('pointerdown', (e) => {
+    if (opts.readOnly) return;
+    track.setPointerCapture?.(e.pointerId);
+    const onCap = e.target === cap;
+    drag = { y: e.clientY, t: onCap ? pos(value) : tOf(e) };
+    if (!onCap) set(at(drag.t));
+    e.preventDefault();
+  });
+  track.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const h0 = track.getBoundingClientRect().height || 120;
+    set(at(drag.t + ((drag.y - e.clientY) / h0) * (e.shiftKey ? 0.1 : 1)));
+  });
+  const stop = () => { drag = null; };
+  track.addEventListener('pointerup', stop);
+  track.addEventListener('pointercancel', stop);
+  // the wheel and the arrow keys: one step (Shift / Page keys: ten) on ranges up to 255; wider ranges 1/200
+  const step = (dir, big) => {
+    if (scale) {
+      let next = value;
+      for (let k = 1; k <= 64 && next === value; k *= 2) next = scale.value(pos(value) + dir * k * (big ? 0.02 : 0.005));
+      set(next);
+      return;
+    }
+    const range = max - min;
+    set(value + dir * (range > 255 ? Math.max(1, Math.round(range / (big ? 20 : 200))) : big ? 10 : 1));
+  };
+  track.addEventListener('wheel', (e) => {
+    if (opts.readOnly) return;
+    e.preventDefault();
+    step(e.deltaY < 0 ? 1 : -1, e.shiftKey);
+  }, { passive: false });
+  track.addEventListener('keydown', (e) => {
+    if (opts.readOnly) return;
+    const dir = { ArrowUp: 1, ArrowRight: 1, PageUp: 1, ArrowDown: -1, ArrowLeft: -1, PageDown: -1 }[e.key];
+    if (dir) { e.preventDefault(); step(dir, e.shiftKey || e.key.startsWith('Page')); }
+    else if (e.key === 'Home') set(min);
+    else if (e.key === 'End') set(max);
+  });
+  track.addEventListener('dblclick', () => edit());
+  valueEl.addEventListener('click', () => edit());
+
+  function edit() {
+    if (opts.readOnly) return;
+    const inp = h('input', { type: 'text', value: shown(value), spellcheck: false, title: `Type a value as shown (${shown(min)} to ${shown(max)}); Enter sets it, Esc cancels` });
+    valueEl.replaceWith(inp);
+    inp.focus(); inp.select();
+    let finished = false;
+    const done = (commit) => {
+      if (finished) return;
+      finished = true;
+      if (commit && inp.value.trim() !== '' && inp.value.trim() !== shown(value)) {
+        const v = parse(inp.value, value);
+        if (v == null) {
+          el.classList.add('error');
+          setTimeout(() => el.classList.remove('error'), 1200);
+        } else set(v);
+      }
+      inp.replaceWith(valueEl);
+      draw();
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  }
+
+  draw();
+  el.setValue = (v) => { value = v; draw(); };
+  el.setState = (state) => { el.classList.toggle('pending', state === 'pending'); el.classList.toggle('error', state === 'error'); };
+  return el;
+}
+
 function labelRow(label, conf) {
   return h('span.p-label', h('span.conf-dot.' + (conf || 'confirmed'), { title: CONF_TITLE[conf || 'confirmed'] }), label);
 }
