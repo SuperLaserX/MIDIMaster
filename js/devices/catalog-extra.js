@@ -11,6 +11,8 @@ export const CATALOG_FIXES = {
   // the scan found MIDI strings only ("Y?"); the v1.02 firmware's MIDI receiver and dumps are mapped
   // (docs/devices/viscount-efx10.md)
   'viscount-efx10': { midi: 'Y' },
+  // the scan guessed a 6800 / 6502: the MAIN ROM is Z80 code, the Final processor a Z8002 (docs/devices/sequential-prophet-t8.md)
+  'sequential-prophett8': { cpu: ['Z80', 'Z8002'] },
 };
 for (const c of GENERATED) if (CATALOG_FIXES[c.id]) Object.assign(c, CATALOG_FIXES[c.id]);
 
@@ -122,4 +124,24 @@ export const CATALOG_EXTRA = [
     id, maker: 'Access', model, type: 'syn', midi: 'Y', sysex: '00 20 33',
     cpu: ['8051', 'DSP56300'], archives: [archive], evidence: { added: 'by hand, 2026-11-26' }, strings: [],
   })),
+  // Dave Smith Instruments (Sequential) Mopho, Tetra and Prophet '08: OS updates packed in 1024-byte blocks; the
+  // Tetra Main OS is a readable PIC32 image, the others are encrypted (docs/devices/dsi-*.md).
+  {
+    id: 'sequential-mopho', maker: 'Sequential', model: 'Mopho', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['encrypted OS'], archives: ['Sequential/Mopho/Mopho_OS+ReadMe.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  {
+    id: 'sequential-tetra', maker: 'Sequential', model: 'Tetra', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32 (MIPS32)'], archives: ['Sequential/Tetra/Tetra_OS_M1.5_V1.2.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  {
+    id: 'sequential-prophet-08', maker: 'Sequential', model: "Prophet '08", type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['encrypted OS'], archives: ["Sequential/Prophet '08/Prophet08_KEY_OS+ReadMe-M2.3-V1.5.zip"], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  // The Evolver: the update holds only the DSP OS (the Main PIC, which handles MIDI, is replaced as a chip) and the
+  // factory programs (docs/devices/dsi-evolver.md).
+  {
+    id: 'sequential-evolver', maker: 'Sequential', model: 'Evolver', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC (Main, not in the update)', 'DSP'], archives: ['Sequential/Evolver/Evolver_OS+ReadMes.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
 ];

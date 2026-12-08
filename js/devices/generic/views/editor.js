@@ -433,9 +433,11 @@ export function editorView(root, g, params = {}, obj) {
 
   function renderHead() {
     const name = nf ? null : obj.name?.(data());
+    // more than two name boxes (a combo and its parts) get a row of their own under the title and the buttons
+    const ownRow = nfs.length > 2;
     clear(head).append(h('div.row.obj-head',
       h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null),
-      ...nfs.map(nameBox),
+      ...(ownRow ? [] : nfs.map(nameBox)),
       h('div.obj-actions',
       targetSelect(),
       canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }), icon('download'), 'Get from device') : null,
@@ -444,6 +446,7 @@ export function editorView(root, g, params = {}, obj) {
       obj.toSyx ? h('button.btn', { onclick: exportSyx }, 'Export .syx') : null,
       obj.fromSyx ? h('button.btn', { onclick: importSyx }, 'Import .syx') : null,
       obj.init && obj.params?.length && g.host?.shell?.mainLibrary ? h('button.btn', { title: `Load a Head Library patch into this page (another model's through its translator), send it to the edit buffer or store it`, onclick: () => importFromMainLibrary(g, obj).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null)),
+    ownRow ? h('div.row.obj-names', nfs.map(nameBox)) : null,
     !loaded() && canFetch(obj)
       ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
         : `Default values shown. Get from device reads the ${obj.label.toLowerCase()}${obj.notLive ? '' : '; changes are sent as you make them'}.`)
