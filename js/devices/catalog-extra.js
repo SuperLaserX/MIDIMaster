@@ -164,4 +164,21 @@ export const CATALOG_EXTRA = [
     id: 'sequential-prophet-6', maker: 'Sequential', model: 'Prophet-6', type: 'syn', midi: 'Y', sysex: '01',
     cpu: ['PIC32MZ (MIPS32)'], archives: ['Sequential/Prophet-6/Prophet-6_OS-1.7.5ReadMe.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
   },
+  // The OB-6 (built by Sequential on the Prophet-6 platform): its Main OS 1.8.0 is a readable PIC32MZ image
+  // (docs/devices/oberheim-ob6.md).
+  {
+    id: 'oberheim-ob-6', maker: 'Oberheim', model: 'OB-6', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32MZ (MIPS32)'], archives: ['Oberheim/OB-6/OB-6_OS-1.8.0.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
+  // The Prophet Rev2: its Main OS 1.2.5 is a readable PIC32MZ image (docs/devices/dsi-rev2.md).
+  {
+    id: 'sequential-prophet-rev2', maker: 'Sequential', model: 'Prophet Rev2', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32MZ (MIPS32)'], archives: ['Sequential/Prophet Rev2/Rev2_OS_1.2.5.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
+  // The Trigon-6 (2023, the Prophet-6 / OB-6 platform): its Main OS 1.1.2 is a readable PIC32MZ image
+  // (docs/devices/dsi-trigon6.md).
+  {
+    id: 'sequential-trigon-6', maker: 'Sequential', model: 'Trigon-6', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32MZ (MIPS32)'], archives: ['Sequential/Trigon-6/Trigon6_OS_Main_1.1.2-1.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
 ];

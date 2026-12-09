@@ -106,7 +106,8 @@ export function dataPatch(entry, label, msgs, meta = {}) {
 
 /** Kinds that name the same thing on different makers' instruments (a Korg "program", a Yamaha
  *  "voice" and an Access "single" are a Roland "patch"; a "combination" or a "multi" is a "performance"). */
-const SAME_KIND = [['patch', 'program', 'voice', 'single'], ['performance', 'combination', 'multi']];
+// micro tunings (shared as kind 'tuning': each key's pitch in cents): the DX7II's, the TX81Z's two, the Prophet-T8's
+const SAME_KIND = [['patch', 'program', 'voice', 'single'], ['performance', 'combination', 'multi'], ['microtuning', 'microtune-oct', 'microtune-full', 'temperament']];
 /** Patch kinds an object takes: its own (obj.patchKinds or obj.key) and their equivalents. */
 export const kindsOf = (obj) => [...new Set((obj.patchKinds || [obj.key]).flatMap((k) => SAME_KIND.find((g) => g.includes(k)) || [k]))];
 

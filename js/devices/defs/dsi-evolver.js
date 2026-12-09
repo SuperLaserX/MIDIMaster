@@ -12,6 +12,10 @@
 // request, 0B nn waveshape request; 02 bank program <220 packed> (192 bytes: 128 parameters, 64 steps), 03 <220> the
 // edit buffer, 11 bank program <16> a name, 0A nn <293 packed> a waveshape (128 16-bit words, LS first), 0F <32
 // nibbles> the main parameters. No NRPN.
+//
+// The Poly Evolver (Keyboard and Rack: four of these voices, the same programs) adds combos and its own 28 globals:
+// dsi-evolver-poly.js, traced in the Poly Evolver Keyboard's Main OS 2.2, which also holds the program format: every
+// one of the 192 program and step maxima here equals its tables (tools/sequential/check_pek.mjs).
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
@@ -21,6 +25,10 @@ import {
   DSI, packMS, unpackMS, named, cents, nameAt, setNameAt, OFF_ON, CLOCK_DIVIDE, LFO_SHAPES, KEY_MODES, CHANNELS, globalsFromNibbles, globalsToNibbles,
   dsiIdentity, isIdentityRequest,
 } from './dsi-common.js';
+import {
+  POLY_ID, COMBO_OBJECT, SYSTEM_OBJECT, POLY_DESCRIBE, isCombo, isComboEdit, isPolyGlobals, decodeCombo, comboNameOf, comboLabel, requestCombo, simulatePoly,
+  polyGlobalsFrame,
+} from './dsi-evolver-poly.js';
 
 export const ID = 0x20;
 const FILE_VERSION = 0x01;
@@ -148,7 +156,14 @@ export const MAIN = MAIN_ROWS.map(([i, key, label, group, spec]) => {
 const MAIN_COUNT = 16;
 
 // ------------------------------------------------------------------ messages
-const IDENT = dsiIdentity([ID], 'Evolver');
+/** The identity reply: family 20 the Evolver, 21 the Poly Evolver (its OS 2.2: F0 7E cc 06 02 01 21 01 00 00 <main
+ *  0jjj nnnn> <voice> <DSP low nibble> <DSP high nibble> F7, family MS 01 where the manual has 00). */
+const IDENT = dsiIdentity([ID, POLY_ID], (id) => (id === POLY_ID ? 'Poly Evolver' : 'Evolver'));
+const ver = (b) => `${(b >> 4) & 7}.${b & 15}`;
+export function describeIdentity(raw) {
+  if (!IDENT.identity(raw)) return null;
+  return raw[6] === POLY_ID ? `Poly Evolver (main OS ${ver(raw[10])}, voice OS ${ver(raw[11])}, DSP ${raw[13] & 15}.${raw[12] & 15})` : `Evolver (main OS ${raw[10]}, DSP ${raw[12]})`;
+}
 const nib = (v) => [v & 15, (v >> 4) & 15];
 export const paramMsg = (n, v) => [...H, 0x01, n & 0x7f, ...nib(v), 0xf7];
 export const stepMsg = (s, v) => [...H, 0x08, s & 0x3f, ...nib(v), 0xf7];
@@ -270,13 +285,17 @@ function simulate() {
   return {
     state: st,
     handle(b) {
-      if (isIdentityRequest(b)) return [IDENT.reply(0x7f, ID, 3, 0)];
+      // the demo is a Poly Evolver Keyboard (OS 2.2) so that every page has data; it answers the globals request with
+      // both formats (a unit sends one: the Evolver's 16 main parameters or the Poly Evolver's 28 globals)
+      if (isIdentityRequest(b)) return [[0xf0, 0x7e, 0x7f, 0x06, 0x02, DSI, POLY_ID, 0x01, 0, 0, 0x22, 0x22, 5, 3, 0xf7]];
       if (!ours(b)) return null;
       const cmd = b[4];
+      const poly = simulatePoly(st, b);
+      if (poly) return poly;
+      if (cmd === 0x0e) return [[...H, 0x0f, ...globalsToNibbles(st.main), 0xf7], polyGlobalsFrame(st.poly)];
       if (cmd === 0x05) return [programFrame(slot(b[5], b[6]), b[5], b[6])];
       if (cmd === 0x10) { const d = slot(b[5], b[6]); if (st.names.has(`${b[5]}:${b[6]}`)) setName(d, st.names.get(`${b[5]}:${b[6]}`)); return [nameFrame(d, b[5], b[6])]; }
       if (cmd === 0x06) return [editFrame(st.edit)];
-      if (cmd === 0x0e) return [[...H, 0x0f, ...globalsToNibbles(st.main), 0xf7]];
       if (cmd === 0x0b) return [waveFrame(b[5], st.waves.get(b[5]) || Int16Array.from({ length: 128 }, (_, i) => Math.round(Math.sin((i / 128) * 2 * Math.PI) * 2047 * 16)))];
       if (cmd === 0x01) st.edit[b[5]] = b[6] | (b[7] << 4);
       if (cmd === 0x08) st.edit[128 + b[5]] = b[6] | (b[7] << 4);
@@ -314,14 +333,14 @@ async function fetchSlot(api, b, i) {
 
 export default {
   simulate,
-  coverage: 'Edits the Evolver programs (all 128 parameters with the manual\'s value lists, the 4 x 16-step sequencer as a step grid, the name), live by its SysEx parameter messages; reads and stores the 512 programs with their names; the main parameters; the 32 user waveshapes (Waveshapes page); keeps them in the Branch Library. From the Evolver manual 3.2a and the 1024 factory programs (the Main OS is not in the update).',
+  coverage: 'Edits the Evolver programs (all 128 parameters with the manual\'s value lists, the 4 x 16-step sequencer as a step grid, the name), live by its SysEx parameter messages; reads and stores the 512 programs with their names; the main parameters; the 32 user waveshapes (Waveshapes page); the Poly Evolver\'s 384 combos (four parts, the name) and its 28 globals; keeps them in the Branch Library. From the Evolver manual 3.2a and the 1024 factory programs (the Evolver\'s Main OS is not in its update); the Poly Evolver parts traced in the Poly Evolver Keyboard Main OS 2.2.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
-  describeIdentity: (raw) => (IDENT.identity(raw) ? `Evolver (main OS ${raw[10]}, DSP ${raw[12]})` : null),
+  describeIdentity,
   minGap: 15,
-  recognise: (raw) => isProgram(raw) || isEdit(raw),
+  recognise: (raw) => isProgram(raw) || isEdit(raw) || isCombo(raw) || isComboEdit(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID,
-  isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e, 0x10, 0x0b].includes(raw[4]),
+  isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e, 0x10, 0x0b, 0x21, 0x38].includes(raw[4]),
   pages: [{
     key: 'waves', label: 'Waveshapes', icon: '∿',
     view: (root, g) => {
@@ -336,12 +355,19 @@ export default {
     if (isEdit(raw)) return 'Evolver edit buffer';
     if (isName(raw)) return `Evolver name ${progLabel(raw[5], raw[6])} ${nameOfMsg(raw)}`;
     if (isWave(raw)) return `Evolver waveshape ${raw[5] + 1}`;
+    if (isCombo(raw)) return `Poly Evolver combo ${comboLabel(raw[5], raw[6])} ${comboNameOf(decodeCombo(raw).data)}`;
+    if (isComboEdit(raw)) return `Poly Evolver combo edit buffer ${comboNameOf(decodeCombo(raw).data)}`;
+    if (isPolyGlobals(raw)) return 'Poly Evolver globals';
     return { 0x01: 'Evolver program parameter', 0x08: 'Evolver sequencer step', 0x09: 'Evolver main parameter', 0x05: 'Evolver program request', 0x06: 'Evolver edit buffer request',
-      0x0e: 'Evolver main parameters request', 0x0f: 'Evolver main parameters', 0x10: 'Evolver name request', 0x0b: 'Evolver waveshape request' }[raw[4]] ?? null;
+      0x0e: 'Evolver main parameters request', 0x0f: 'Evolver main parameters', 0x10: 'Evolver name request', 0x0b: 'Evolver waveshape request', ...POLY_DESCRIBE }[raw[4]] ?? null;
   },
   libraryItems: (msgs) => {
     const names = new Map(msgs.filter(isName).map((m) => [`${m[5]}:${m[6]}`, nameOfMsg(m)]));
     return msgs.flatMap((m, i) => {
+      if (isCombo(m) || isComboEdit(m)) {
+        const r = decodeCombo(m);
+        return [{ key: String(i), label: r.bank != null ? `Combo ${comboLabel(r.bank, r.combo)}` : 'Combo edit buffer', name: comboNameOf(r.data), object: 'combo', data: r.data, msgs: [m] }];
+      }
       if (!isProgram(m) && !isEdit(m)) return [];
       const r = decodeProgram(m);
       const name = r.bank != null ? names.get(`${r.bank}:${r.prog}`) : null;
@@ -376,8 +402,11 @@ export default {
       name: () => '',
       request: () => requestMain(), match: isMain, decode: decodeMain,
       sendParam: (p, v) => mainMsg(p.offset, v),
+      warning: () => 'The Evolver\'s (desktop and Mono Evolver Keyboard). A Poly Evolver has its own globals: see Poly Global.',
       groupInfo: { Current: { note: 'The program playing: changing it selects another program.' } },
     },
+    COMBO_OBJECT,
+    SYSTEM_OBJECT,
   ],
   requests: [
     { label: 'Edit buffer', bytes: () => requestEdit(), needs: 'reply' },
@@ -389,7 +418,12 @@ export default {
       { label: `Name ${progLabel(b, i)}`, bytes: () => requestName(b, i), expect: 1, timeout: 3000, seconds: 0.05, accept: (raw) => isName(raw) && raw[5] === b && raw[6] === i },
     ]).flat()),
     ...Array.from({ length: 32 }, (_, k) => ({ label: `Waveshape ${97 + k}`, bytes: () => requestWave(96 + k), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isWave(raw) && raw[5] === 96 + k, ...(k === 0 ? { entry: 'Waveshapes' } : {}) })),
-    { label: 'Main parameters', bytes: () => requestMain(), expect: 1, timeout: 3000, seconds: 0.1, accept: isMain },
+    // Poly Evolver only: its combos (the OS loads each into its combo edit buffer to send it)
+    ...[0, 1, 2].flatMap((b) => Array.from({ length: 128 }, (_, i) => ({
+      label: `Combo ${comboLabel(b, i)}`, bytes: () => requestCombo(b, i), expect: 1, timeout: 3000, seconds: 0.1, group: 'Combos (Poly Evolver)', optional: true,
+      accept: (raw) => isCombo(raw) && raw[5] === b && raw[6] === i, ...(i === 0 ? { entry: `Combo bank ${b + 1}` } : {}),
+    }))),
+    { label: 'Main parameters / Poly Evolver globals', bytes: () => requestMain(), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isMain(raw) || isPolyGlobals(raw) },
   ],
 };
 
