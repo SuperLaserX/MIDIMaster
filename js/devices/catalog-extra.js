@@ -181,4 +181,16 @@ export const CATALOG_EXTRA = [
     id: 'sequential-trigon-6', maker: 'Sequential', model: 'Trigon-6', type: 'syn', midi: 'Y', sysex: '01',
     cpu: ['PIC32MZ (MIPS32)'], archives: ['Sequential/Trigon-6/Trigon6_OS_Main_1.1.2-1.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
   },
+  // The Take 5 (2021): its Main OS 2.1.0.2 is an Analog Devices loader stream for an ADSP-SC57x whose ARM program is
+  // readable (docs/devices/seq-take5.md).
+  {
+    id: 'sequential-take-5', maker: 'Sequential', model: 'Take 5', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['ADSP-SC57x (ARM Cortex-A5 + 2 SHARC+)'], archives: ['Sequential/Take 5/Take-5-Main-OS-2.1.0.2-and-Panel-OS-1.1.2.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
+  // The Prophet-5 / Prophet-10 Rev4 (2020): its Main OS 2.1.0 is an Analog Devices loader stream for an ADSP-SC57x whose
+  // ARM program is readable (docs/devices/seq-prophet5rev4.md). One editor for both: the identity reply tells them apart.
+  {
+    id: 'sequential-prophet-5-rev4', maker: 'Sequential', model: 'Prophet-5 Rev4', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['ADSP-SC57x (ARM Cortex-A5 + SHARC+)'], archives: ['Sequential/Prophet-5 Rev4/Prophet-5-10-Main-OS-2.1.0-and-Panel-OS-1.1.3.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
 ];
