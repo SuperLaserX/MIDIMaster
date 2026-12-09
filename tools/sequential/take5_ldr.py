@@ -83,6 +83,44 @@ def main():
                     img[o:o + n] = u[b['data']:b['data'] + n]
             open(os.path.join(out, name + '.bin'), 'wb').write(img)
             print('wrote', name, hex(base), hex(size))
+        write_sharc(u, blocks, firsts, out)
+
+
+# The SHARC+ executables: the third and fourth in the stream. The ARM sees SHARC core 1's L1 at 0x28000000 + the
+# SHARC byte address and core 2's at 0x28800000 + it; L1 blocks 0-3 are at SHARC byte addresses 0x240000, 0x2C0000,
+# 0x300000 and 0x380000. sharcN.bin is the L1 from byte address 0x240000 to 0x3A0000 (fills as zeros);
+# sharcN_blocks.txt lists every block with its SHARC address (byte, normal word, short word); sharcN_ext.bin holds the
+# blocks outside L1 (L2 / DDR) as <u32 addr><u32 count><bytes>, fills with no bytes.
+L1_LO, L1_HI = 0x240000, 0x3A0000
+
+
+def write_sharc(u, blocks, firsts, out):
+    for n, (fi, window) in enumerate(((2, 0x28000000), (3, 0x28800000)), start=1):
+        stop = firsts[fi + 1] if fi + 1 < len(firsts) else len(blocks)
+        entry = blocks[firsts[fi]]['addr']
+        img = bytearray(L1_HI - L1_LO)
+        ext = bytearray()
+        lines = [f'SHARC core {n}: entry (VISA short-word address) {entry:#x} = byte {entry * 2:#x}']
+        for b in blocks[firsts[fi] + 1:stop]:
+            if b.get('bad') or 'FINAL' in b['names'] and b['count'] == 0:
+                continue
+            a = b['addr']
+            fill = 'FILL' in b['names']
+            if window + L1_LO <= a < window + L1_HI:
+                sa = a - window
+                o = sa - L1_LO
+                if not fill and b['data'] is not None:
+                    img[o:o + b['count']] = u[b['data']:b['data'] + b['count']]
+                lines.append(f'L1  {sa:#08x} nw {sa // 4:#07x} sw {sa // 2:#08x} count {b["count"]:#07x} {"fill" if fill else "data"}')
+            else:
+                ext += struct.pack('<II', a, b['count'])
+                if not fill:
+                    ext += u[b['data']:b['data'] + b['count']]
+                lines.append(f'EXT {a:#010x} count {b["count"]:#07x} {"fill" if fill else "data"}')
+        open(os.path.join(out, f'sharc{n}.bin'), 'wb').write(img)
+        open(os.path.join(out, f'sharc{n}_ext.bin'), 'wb').write(ext)
+        open(os.path.join(out, f'sharc{n}_blocks.txt'), 'w').write('\n'.join(lines) + '\n')
+        print(f'wrote sharc{n}.bin (L1 bytes {L1_LO:#x}-{L1_HI:#x}), sharc{n}_ext.bin, sharc{n}_blocks.txt')
 
 
 if __name__ == '__main__':
