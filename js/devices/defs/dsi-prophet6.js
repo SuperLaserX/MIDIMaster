@@ -38,6 +38,11 @@ const BIT7 = 0x80;
 const BANKS = Array.from({ length: 10 }, (_, b) => [b, b < 5 ? `User ${b}` : `Factory ${b - 5}`]);
 const progLabel = (b, i) => `${b}${String(i).padStart(2, '0')}`;
 const ch = (ctx) => ctx?.channel ?? 0;
+/** A global by NRPN with the value's LSB (CC 38) before its MSB (CC 6): the OS takes a value at CC 6 with the last LSB
+ *  it saw, so MSB first briefly sets the previous NRPN's LSB: for MIDI Channel that moves the channel the Prophet-6
+ *  listens on before the right value arrives, for Param Rcv it can turn NRPN reception off (found on the OB-6, which
+ *  runs the same parser: tools/sequential/check_ob6.mjs). Globals are under 128. */
+export const globalNrpn = (c, number, v) => [[0xb0 | (c & 15), 0x63, number >> 7], [0xb0 | (c & 15), 0x62, number & 0x7f], [0xb0 | (c & 15), 0x26, v & 0x7f], [0xb0 | (c & 15), 0x06, v >> 7]];
 const RANGE = new Map([...PROGRAM.map(([p, , , , def, max]) => [p, { def, max }]), ...KEPT.map(([p, , max, def]) => [p, { def, max }])]);
 for (let i = 0; i < NAME_LENGTH; i++) RANGE.set(NAME_AT + i, { def: NAME_DEFAULT.padEnd(NAME_LENGTH).charCodeAt(i), max: 127 });
 SEQ_DEFAULTS.forEach((def, i) => RANGE.set(SEQ_AT + i, { def, max: 255 }));
@@ -408,7 +413,7 @@ export default {
       layout: ['Tuning', 'MIDI', 'Keyboard', 'Pedals', 'Global', 'MPE'].map((group) => ({ group })),
       name: () => '',
       request: () => requestGlobals(), match: isGlobals, decode: decodeGlobals,
-      sendParam: (p, v, data, ctx) => (p.nrpn != null && !p.readOnly ? nrpn(ch(ctx), p.nrpn, v) : null),
+      sendParam: (p, v, data, ctx) => (p.nrpn != null && !p.readOnly ? globalNrpn(ch(ctx), p.nrpn, v) : null),
       warning: () => 'The Prophet-6 sends its globals on request and takes them as NRPN changes: each change here is sent as one.',
     },
   ],

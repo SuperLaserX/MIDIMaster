@@ -42,6 +42,7 @@ __pycache__/
 
 # Documentation
 intdocs/
-*handoff*
+**/*-handoff.md
+
 # desktop builds (electron-builder)
 dist/

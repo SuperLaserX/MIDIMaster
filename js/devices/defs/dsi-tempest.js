@@ -17,93 +17,11 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { toast } from '../../core/ui/dom.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, isIdentityRequest } from './dsi-common.js';
-import { LISTS, SOUND, NAME_DEFAULT, SAMPLES } from './dsi-tempest-data.js';
+import { LISTS, SOUND, SAMPLES } from './dsi-tempest-data.js';
+import { ID, NAME_LENGTH, SOUND_SIZE, STREAM_SIZE, ours, isSound, soundFrame, decodeSound, KINDS, nameOf, setName, initSound } from './dsi-tempest-sound.js';
+import * as BEATS from './dsi-tempest-beat.js';
 
-export const ID = 0x28;
-const STORED = SOUND.length; // parameters 0-126
-const NAME_AT = STORED;
-const NAME_LENGTH = 20;
-export const SOUND_SIZE = NAME_AT + NAME_LENGTH; // 147: the editor's sound, one byte per parameter
-const STREAM_SIZE = 133; // the message's unpacked bytes
-const NAME_BIT = 8 * 110;
-const SOUND_CMD = 0x60;
-
-// ------------------------------------------------------------------ the sound bit-stream
-/** The 133 bytes the Tempest packs: parameters 0-126 at their widths (LSB first), the name from byte 110. */
-export function encodeStream(d) {
-  const out = new Uint8Array(STREAM_SIZE);
-  let bit = 0;
-  const put = (v, n) => { for (let k = 0; k < n; k++, bit++) if ((v >> k) & 1) out[bit >> 3] |= 1 << (bit & 7); };
-  for (const [p, n] of SOUND) put(d[p], n);
-  bit = NAME_BIT;
-  for (let i = 0; i < NAME_LENGTH; i++) put(d[NAME_AT + i], 7);
-  return out;
-}
-/** The editor's sound from the 133 bytes, as the Tempest's import reads them (values kept as sent). */
-export function decodeStream(b) {
-  const d = new Uint8Array(SOUND_SIZE);
-  let bit = 0;
-  const get = (n) => { let v = 0; for (let k = 0; k < n; k++, bit++) v |= ((b[bit >> 3] >> (bit & 7)) & 1) << k; return v; };
-  for (const [p, n] of SOUND) d[p] = get(n);
-  bit = NAME_BIT;
-  for (let i = 0; i < NAME_LENGTH; i++) d[NAME_AT + i] = get(7);
-  return d;
-}
-/** 19 groups: a byte of the 7 bytes' top bits (bit k = byte k), then the 7 bytes' low 7 bits. */
-export function packStream(s) {
-  const out = [];
-  for (let g = 0; g < STREAM_SIZE; g += 7) {
-    let ms = 0;
-    for (let k = 0; k < 7; k++) ms |= ((s[g + k] >> 7) & 1) << k;
-    out.push(ms, ...Array.from({ length: 7 }, (_, k) => s[g + k] & 0x7f));
-  }
-  return out;
-}
-/**
- * The 133 bytes from the 152 sent. The Tempest's own export pads its last group oddly (0x9D0434F0 counts a byte it
- * does not write, then shifts the top-bit byte three more times): there bytes 126 and 127's top bits come as bits 2
- * and 3, not 0 and 1. Both places are read, so a sound exported by the unit keeps its 20th name character (the
- * Tempest's own import loses it when its bit 2 is set).
- */
-export function unpackStream(body) {
-  const s = new Uint8Array(STREAM_SIZE);
-  for (let g = 0, i = 0; g < STREAM_SIZE; g += 7, i += 8) {
-    const ms = body[i] ?? 0;
-    for (let k = 0; k < 7; k++) s[g + k] = ((body[i + 1 + k] ?? 0) & 0x7f) | (((ms >> k) & 1) << 7);
-  }
-  const last = body[8 * 18] ?? 0;
-  s[126] |= ((last >> 2) & 1) << 7;
-  s[127] |= ((last >> 3) & 1) << 7;
-  return s;
-}
-
-// ------------------------------------------------------------------ messages
-const ours = (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID && raw[raw.length - 1] === 0xf7;
-export const isSound = (raw) => ours(raw) && raw[3] === SOUND_CMD && raw.length === 4 + 152 + 1;
-export const soundFrame = (d) => [0xf0, DSI, ID, SOUND_CMD, ...packStream(encodeStream(d)), 0xf7];
-export function decodeSound(raw) {
-  if (!isSound(raw)) throw new Error('Not a Tempest sound message.');
-  return decodeStream(unpackStream(raw.slice(4, -1)));
-}
-const KINDS = { 0x5c: 'beat (to a pad)', 0x5e: 'project (to RAM)', 0x5f: 'beat (to RAM)', 0x60: 'sound (to RAM)', 0x61: 'project file', 0x62: 'beat file', 0x63: 'sound file',
-  0x70: 'sample bank', 0x71: 'Main OS', 0x72: 'Voice OS', 0x73: 'Panel OS', 0x74: 'SAM OS' };
-
-// ------------------------------------------------------------------ names
-const char = (c) => (c >= 32 && c < 127 ? c : 32);
-export const nameOf = (d) => String.fromCharCode(...Array.from(d.subarray(NAME_AT, NAME_AT + NAME_LENGTH), char)).trimEnd();
-export function setName(d, text) {
-  const t = String(text).padEnd(NAME_LENGTH).slice(0, NAME_LENGTH);
-  for (let i = 0; i < NAME_LENGTH; i++) d[NAME_AT + i] = char(t.charCodeAt(i));
-  return d;
-}
-
-/** The OS's init sound ("Basic"): every parameter's default from its table. */
-export function initSound() {
-  const d = new Uint8Array(SOUND_SIZE);
-  for (const [p, , , , def] of SOUND) d[p] = def;
-  setName(d, NAME_DEFAULT);
-  return d;
-}
+export { ID, SOUND_SIZE, encodeStream, decodeStream, packStream, unpackStream, isSound, soundFrame, decodeSound, nameOf, setName, initSound } from './dsi-tempest-sound.js';
 
 // ------------------------------------------------------------------ parameters
 const SECTION_OF = (group) => (/^Oscillator/.test(group) ? 'osc' : /^(Lowpass|Highpass|Amp|Filter Envelope)/.test(group) ? 'filter'
@@ -211,38 +129,50 @@ function fromCommon(c, base) {
   return { data: d, report: tidy(r) };
 }
 
-// ------------------------------------------------------------------ demo mode: a Tempest that loads the sounds it is sent
+// ------------------------------------------------------------------ demo mode: a Tempest that loads what it is sent
 function simulate() {
-  const st = { sound: initSound() };
+  const st = { sound: initSound(), beat: BEATS.initBeat(), pads: new Map(), project: null };
   return {
     state: st,
     handle(b) {
       if (isIdentityRequest(b)) return [[0xf0, 0x7e, 0x7f, 0x06, 0x02, DSI, ID, 0x01, 0x00, 0x00, 0x15, 0x00, 0x15, 0xf7]];
       if (isSound(b)) st.sound = decodeSound(b);
+      else if (BEATS.isBeat(b)) { if (b[3] === BEATS.PAD_CMD) st.pads.set(b[4], BEATS.decodeBeat(b)); else st.beat = BEATS.decodeBeat(b); }
+      else if (BEATS.isProject(b)) st.project = BEATS.decodeProject([b]);
       return null;
     },
   };
 }
 
 const identity = (raw) => raw?.[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === DSI && raw[6] === ID;
+const soundItem = (m, i) => ({ key: String(i), label: 'Sound', name: nameOf(decodeSound(m)), object: 'sound', data: decodeSound(m), msgs: [m] });
 
 export default {
   simulate,
-  coverage: 'Edits the Tempest\'s sounds: all 127 stored parameters (four oscillators with the 464 samples by name, both filters, five envelopes with peak hold, two LFOs, the eight mod paths) and the 20-character name, with the ranges, defaults and texts of its own OS 1.5; takes the sounds the Tempest exports and sends each change as a whole sound to the one selected on the unit; keeps them in the Branch Library. Beats and projects are described, not edited.',
+  coverage: 'Edits the Tempest\'s sounds, beats and projects with the ranges, defaults and texts of its own OS 1.5. Sounds: all 127 parameters (four oscillators with the 464 samples by name, both filters, five envelopes with peak hold, two LFOs, the eight mod paths) and the name, sent as a whole sound with each change. Beats: tempo, swing, quantize, time signature, length, scale, compressor and its envelope, delay, beat roll, the 8 Beat FX, the 32-sound mixer with voice assign, chokes, sound types and Note FX, the Beat Events rows, the notes (a step grid like the Tempest\'s Beat Events screen, every note value, MIDI files in and out) and the 32 sounds. Projects: their settings (BPM, swing, quantize, the BPM / Swing / Compression / Distortion sources), the 4 play lists and the 16 beats. The Tempest answers no request: Get waits for its exports; beats and projects are sent whole with a button. Saved files (its Export saved file over MIDI, one file or all of them) are read, and any sound, beat or project can be written into a file in its flash. Keeps them in the Branch Library and the Head Library (a beat\'s sounds and a project\'s beats listed with it).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity,
   describeIdentity: (raw) => (identity(raw) ? 'Tempest' : null),
   minGap: 15,
-  recognise: (raw) => isSound(raw),
+  recognise: (raw) => isSound(raw) || BEATS.isBeat(raw) || BEATS.isProject(raw) || BEATS.isFile(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID,
   isRequest: () => false,
   describe: (raw) => {
     if (!ours(raw)) return null;
     if (isSound(raw)) return `Tempest sound ${nameOf(decodeSound(raw))}`;
+    try {
+      if (BEATS.isBeat(raw)) return `Tempest beat${raw[3] === BEATS.PAD_CMD ? ` ${raw[4] + 1}` : ''} ${BEATS.beatName(BEATS.decodeBeat(raw))}`;
+      if (BEATS.isProject(raw)) return `Tempest project ${BEATS.projectName(BEATS.decodeProject([raw]))}`;
+      if (BEATS.isFile(raw)) { const f = BEATS.decodeFile(raw); return `Tempest ${f.kind} file ${f.path}`; }
+    } catch { /* below */ }
     const k = KINDS[raw[3]];
     return k ? `Tempest ${k}, ${raw.length} bytes` : null;
   },
-  libraryItems: (msgs) => msgs.flatMap((m, i) => (isSound(m) ? [{ key: String(i), label: 'Sound', name: nameOf(decodeSound(m)), object: 'sound', data: decodeSound(m), msgs: [m] }] : [])),
+  libraryItems: (msgs) => {
+    const sounds = msgs.flatMap((m, i) => (isSound(m) ? [soundItem(m, i)] : []));
+    return [...BEATS.beatLibraryItems(msgs), ...sounds];
+  },
+  libraryParts: (it) => BEATS.beatLibraryParts(it),
   objects: [
     {
       key: 'sound', page: 'Sound', icon: '◆', label: 'Sound', size: SOUND_SIZE, init: initSound, params: PARAMS, cols: 3, layout: LAYOUT, sections: SECTIONS, groupInfo: GROUP_INFO,
@@ -255,14 +185,26 @@ export default {
         api.g.setBusy?.(1, 'Waiting for the Tempest\'s sound export');
         try { return decodeSound(await waitForSound(api.g)); } finally { api.g.setBusy?.(0); }
       },
-      receive: (raw) => (isSound(raw) ? decodeSound(raw) : null),
+      receive: (raw) => (isSound(raw) ? decodeSound(raw) : BEATS.isFile(raw) && raw[3] === BEATS.FILE_CMD.sound ? BEATS.decodeFile(raw).data : null),
       sendParam: (p, v, data) => soundFrame(data),
       sendAll: { label: 'Send to the selected sound', build: (data) => soundFrame(data) },
+      actions: [BEATS.saveFileAction('sound', nameOf)],
       toSyx: (data) => soundFrame(data),
-      fromSyx: (msgs) => { for (const m of msgs) if (isSound(m)) return decodeSound(m); return null; },
+      fromSyx: (msgs) => { for (const m of msgs) { if (isSound(m)) return decodeSound(m); if (BEATS.isFile(m) && m[3] === BEATS.FILE_CMD.sound) return BEATS.decodeFile(m).data; } return null; },
       toCommon, fromCommon,
     },
+    BEATS.BEAT_OBJECT,
+    BEATS.PROJECT_OBJECT,
   ],
+  // the beat's notes: a page of their own (loaded when opened, so the definition needs no UI code)
+  pages: [{
+    key: 'events', label: 'Beat Events', icon: '♫',
+    view: (root, g) => {
+      let v = null;
+      import('./dsi-tempest-events-view.js').then((m) => { v = m.eventsView(root, g); }).catch((err) => g.error(err, 'Beat Events page'));
+      return { destroy: () => v?.destroy?.() };
+    },
+  }],
   requests: [],
 };
 

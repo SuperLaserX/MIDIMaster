@@ -40,7 +40,11 @@ function place(b) {
     256: ['Arpeggiator', 'BPM'], 257: ['Unison', 'Unison'], 258: ['Unison', 'Detune'], 259: ['Unison', 'Voices'], 260: ['Unison', 'Key Assign'],
     294: ['Arpeggiator', 'Mode'], 295: ['Arpeggiator', 'Octave Range'], 296: ['Arpeggiator', 'Arpeggiator'], 297: ['Arpeggiator', 'Auto Latch'],
     298: ['Arpeggiator', 'Clock Divide'], 299: ['Arpeggiator', 'Repeats'], 300: ['Arpeggiator', 'Lock Notes'],
-    424: ['Program', 'Split Point'], 425: ['Program', 'A / B Mode'], 441: ['Panel Modulation', 'Source'], 442: ['Panel Modulation', 'Destination'] };
+    424: ['Program', 'Split Point'], 425: ['Program', 'A / B Mode'], 441: ['Panel Modulation', 'Source'], 442: ['Panel Modulation', 'Destination'],
+    // named from what the OS does with them (no descriptor name): the format the load upgrades from (0x9D002FDC writes
+    // 3), and the number of locked notes the arpeggiator plays (0x9D033348: the last step with a note; the lock page
+    // 0x9D01F858 shows that many steps)
+    293: ['Program', 'Format Version'], 301: ['Arpeggiator', 'Locked Notes'] };
   if (named[b]) return named[b];
   if (b < 64) {
     const r = in4(0, [[0, 'Pitch'], [1, 'Fine Tune'], [2, 'Level'], [3, 'Shape'], [4, 'Wave Left'], [5, 'Wave Center'], [6, 'Wave Right'], [7, 'Shape Mod'], [8, 'FM'], [9, 'AM'],
@@ -75,27 +79,70 @@ function kindOf(texts) {
   if (!listKey.has(key)) { listKey.set(key, LISTS.length); LISTS.push(texts); }
   return ['L', listKey.get(key)];
 }
+// ------------------------------------------------------------------ what OS 1.4.2.3 does with the bytes it keeps without a name
+// re/sequential/prophet12/ghscripts/EditArgs.java (after DecompAll.java) lists every load and store in the whole OS that
+// falls in the edit buffer (0xA0001FB4, layer B 0xA00023B4), its compare copy (0xA0003080) or the descriptor table, and
+// every call of the getter 0x9D005F4C, the setters 0x9D0067C8 / 0x9D006B2C, the setter's limit 0x9D0062B0, the change
+// handler 0x9D006C80, the MIDI send 0x9D0064C4 and the display routine 0x9D01AFAC, with the parameter numbers each can
+// take; tools/sequential/p12_refs.mjs reads it. The numbers come from constants, a group's first parameter plus a
+// selection (oscillator, envelope, LFO, delay 0-3, mod slot 0-15, locked step 0-31: 0x9D007930 / 0x9D007954 /
+// 0x9D007A58 / 0x9D007AD8 / 0x9D007BF8 / 0x9D007C70), the panel knob table 0x9D06A468 (+ the selection), the soft
+// knobs' parameters (0xA0000A9C-0xA0000AA2, constants) and the NRPN / CC tables (0x9D071840 / 0x9D071C48): none is a
+// byte below but 293, 301, 443 (named above or the "no parameter" entry). Beyond those only the bulk loops reach them.
+const BULK = 'the bulk loops only (receive clamp 0x9D00631C, program load 0x9D0034D4, the revert loop 0x9D00C554, the dump packer 0x9D030220 / unpacker 0x9D0304FC, the compare copies 0x9D003654)';
+const VOICE = 'sent with words 0-292 to the six voice processors at every program load (0x9D02AE7C / 0x9D02AEEC), whose program (0x9D03F000-0x9D068000, 7.9 bits a byte) is compressed or encrypted: what they do with it is not readable';
+// words 435-511 of a layer: the program store 0x9D0041FC writes words 0-434 of each layer and 77 zeros, the program
+// load 0x9D0034D4 reads words 0-434 back, the receive clamp checks 0-434
+const NOT_STORED = 'never stored with a program: the program store (0x9D0041FC) writes words 0-434 of each layer and zeros after them, the program load (0x9D0034D4) reads 0-434 back; only an edit buffer dump puts a value there, which the edit buffer keeps until the next dump';
+const NONE = 'no name in the descriptor table (0x9D068AC0), no NRPN, CC or panel knob; nothing in the Main OS shows or reads it: ' + BULK;
+const why = (b, n) => {
+  if (b === 255) return `NRPN ${n} (not in the manual): the setter stores it and sends it to the voice processors; never shown or read by the Main OS (no descriptor name, no display, CC or knob): ${BULK}; ${VOICE}`;
+  if (b < 293) return `${NONE}; ${VOICE}`;
+  if (b >= 302 && b <= 305) return `${NONE}; not sent to the voice processors at a program load (words 293 and up are not)`;
+  if (b >= 370 && b <= 401) return `next to the locked notes (306-337) and their velocities (338-369): the format 0-1 upgrade (0x9D002FDC) sets it to 0 with them; ${NONE}; not sent to the voice processors at a program load`;
+  if (b === 422 || b === 423 || (b >= 426 && b <= 434)) return `${NONE}; not taken by Copy A->B / B->A or Swap A<->B (0x9D006220 / 0x9D006264: words 0-421); not sent to the voice processors at a program load`;
+  if (b === 435) return `maximum 0; ${NOT_STORED}; nothing in the Main OS shows or reads it (EditArgs.java)`;
+  if (b >= 436 && b <= 439) return `maximum 1; ${NOT_STORED}; nothing in the Main OS shows or reads it (EditArgs.java)`;
+  if (b === 443) return 'the descriptor table\'s "no parameter" entry (443): where the NRPN, CC and knob tables point for none';
+  return `beyond the descriptor table (444 records): no name or maximum; ${NOT_STORED} (zero after power-on: the Basic Program 0x9D005F7C writes 0-434 and 511); nothing in the Main OS shows or reads it (EditArgs.java)`;
+};
+
 const rows = [];
-const skipped = [];
-for (let b = 0; b < COUNT; b++) {
+const kept = [];
+for (let b = 0; b < 512; b++) {
   if (b >= 402 && b < 422) continue; // the name
-  const d = descriptor(b);
-  const at = place(b);
-  if (!at) { skipped.push([b, NRPN.get(b) ?? null, d.max, d.name]); continue; }
+  const d = b < 444 ? descriptor(b) : { max: 0, def: 0 };
+  const at = b < COUNT ? place(b) : null;
+  if (!at) { kept.push([b, NRPN.get(b) ?? null, d.max, d.def, why(b, NRPN.get(b))]); continue; }
   rows.push([b, NRPN.has(b) ? NRPN.get(b) : null, at[1], at[0], d.def, d.max, ...kindOf(named(DISPLAY[b], NRPN.get(b)))]);
 }
 const NAME_DEFAULT = String.fromCharCode(...Array.from({ length: 20 }, (_, i) => descriptor(402 + i).def));
+// every parameter's maximum and default (the receive clamp 0x9D00631C: words 0-434, over the maximum -> the default)
+const DESCRIPTOR = { max: Array.from({ length: 512 }, (_, p) => (p < 444 ? descriptor(p).max : 0)), def: Array.from({ length: 512 }, (_, p) => (p < 444 ? descriptor(p).def : 0)) };
+// what the setter's limit 0x9D0062B0 allows besides the maximum (NRPN changes): BPM 30 and up, a locked velocity 1 and up
+const LIMITS = { 256: { min: 30, why: 'the setter makes 0-29 30 (0x9D0062B0)' },
+  ...Object.fromEntries(Array.from({ length: 32 }, (_, k) => [338 + k, { min: 1, why: 'the setter makes a locked velocity of 0 1 (0x9D0062B0)' }])) };
+// NRPNs the play state 0x9D013648 takes before its NRPN table: 500 / 501 (layer B 1012 / 1013) load a program's layer
+// into layer A (B): the name characters 18-19 (402 + 17, 18) have these NRPNs and cannot be set by NRPN
+const LAYER_LOAD_NRPNS = [500, 501];
 const out = `// Generated by tools/sequential/p12_extract.mjs from the Prophet 12 Main OS 1.4.2.3 and the Operation Manual 1.0: do
 // not edit by hand. PROGRAM rows (layer A's parameter = byte; layer B at byte + 512, NRPN + 512): [byte, NRPN or null,
 // label, group, default, max, kind, ...] with kind 'n' (0..max), 'o' (minus an offset, +sign if shown) or 'L' (an index
-// into LISTS: the Prophet 12's own texts for 0..max).
+// into LISTS: the Prophet 12's own texts for 0..max). DESCRIPTOR: each word's maximum and default (0-511 of a layer);
+// LIMITS: what the setter allows besides the maximum; LAYER_LOAD_NRPNS: NRPNs the OS takes as a layer load.
 export const LISTS = ${JSON.stringify(LISTS)};
 export const PROGRAM = [
 ${rows.map((r) => `  ${JSON.stringify(r)},`).join('\n')}
 ];
 export const NAME_DEFAULT = ${JSON.stringify(NAME_DEFAULT)};
-/** Bytes of each layer the OS keeps without a name: kept as read. [byte, NRPN, max, OS name] */
-export const UNNAMED = ${JSON.stringify(skipped)};
+export const DESCRIPTOR = ${JSON.stringify(DESCRIPTOR)};
+export const LIMITS = ${JSON.stringify(LIMITS)};
+export const LAYER_LOAD_NRPNS = ${JSON.stringify(LAYER_LOAD_NRPNS)};
+/** Bytes of each layer OS 1.4.2.3 keeps without a name, with what it does with them (none is shown or has an effect
+ * the Main OS shows): kept as read. [byte, NRPN or null, max, default, what the OS does] */
+export const KEPT = [
+${kept.map((r) => `  ${JSON.stringify(r)},`).join('\n')}
+];
 `;
 fs.writeFileSync(path.join(ROOT, 'js/devices/defs/dsi-prophet12-data.js'), out.replace(/\r?\n/g, '\r\n'));
-console.log(rows.length, 'parameters per layer,', LISTS.length, 'lists,', skipped.length, 'unnamed:', skipped.map((s) => s[0]).join(' '));
+console.log(rows.length, 'parameters per layer,', LISTS.length, 'lists,', kept.length, 'kept:', kept.map((s) => s[0]).join(' '));

@@ -7,8 +7,11 @@
 //
 // - SysEx (the Z80's parser 0x1525, sender 0x15A0): `F0 01 00 pp F7` asks for program pp (0-127), the T8 answers
 //   `F0 01 03 pp <32 bytes, each as its low nibble then its high nibble> F7`; the same message stores program pp
-//   (32 bytes at 0x2000 + 32 pp, 0x4000 for 64-127: 0x1615). `F0 01 07 nn <4 nibbles> F7` writes a word of a table
-//   the Final processor reads (0xE5A0 + 2 nn: the temperament); `F0 01 7F F7` clears two flags (0x6133 bits 6 / 7).
+//   (32 bytes at 0x2000 + 32 pp, 0x4000 for 64-127: 0x1615). `F0 01 07 nn <4 nibbles> F7` sets entry nn of the
+//   temperament (below); `F0 01 7F F7` clears two flags (0x6133 bits 6 / 7).
+// - The temperament: 12 signed words, one per pitch class (C = 0 ... B = 11), in 1/128 semitone; the Z80 (0x153B)
+//   stores the nibbles, least significant first, at 0xE5A0 + 2 nn, the Final processor (Z8002) reads them at C5A0
+//   when a key starts a voice and adds them to the oscillator CVs (tools/sequential/z8000_dis.mjs, check_t8.mjs).
 // - A program: 32 bytes; bit 7 of each a switch, bits 0-4 / 0-5 / 0-6 a knob; the split key, program volume and link
 //   program are spread over bit 6 of several bytes (MIDI-9).
 // - No parameter changes over MIDI: a program is heard after it is stored and selected. Program changes are taken
@@ -181,15 +184,89 @@ function fromCommon(c, base) {
   return { data: d, report: tidy(r) };
 }
 
+// ------------------------------------------------------------------ temperament (F0 01 07 nn + 4 nibbles)
+// From the 3.6 ROMs, run in the board model (tools/sequential/t8_board.mjs, check_t8.mjs "temperament"):
+// - The Z80 (SysEx 0x153B) takes nn and four nibbles, least significant first, and stores the two bytes at
+//   0xE5A0 + 2 nn (low byte first; only the address's low byte is added to, so nn 48-127 wrap to 0xE500-0xE59F).
+// - The Final processor (Z8002; its code at 0x0182-0x01AC and 0x01D4-0x01EA) reads the word at C5A0 + 2 s (its side
+//   of the common RAM; EXB puts the Z80's byte order right) when a key starts a voice, s = (key + 9) mod 12 with key
+//   0 = A (MIDI note 33): s is the pitch class, C = 0 ... B = 11. It adds the word to the voice's oscillator A CV
+//   and, when Osc B's Keyboard switch is on, to oscillator B's. Those CVs rise 128 a semitone (key << 7, the
+//   frequency knobs << 7; the 14-bit DAC), so the unit is 1/128 semitone (0.78 cents); the sum is held to the
+//   DAC's 0-3FFF, so beyond +-16383 every note is at a limit. The filter's keyboard tracking does not use it.
+// - Entries 0-11 only: 12-47 land in RAM neither processor reads (0xE5B8-0xE5FF), 48-127 in the oscillator tuning
+//   tables of voices 6-8 (0xE500-0xE59F) until the next TUNE. The editor sends 0-11.
+// - The Final processor clears it at power-on (C000-C7FF): equal temperament. The T8 has no request or dump of it.
+export const TEMPERAMENT_SIZE = 24;
+export const PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export const TEMP_LIMIT = 16383;
+export const STEPS_PER_CENT = 128 / 100;
+/** `F0 01 07 nn <the 16-bit value as 4 nibbles, least significant first> F7`. */
+export const temperamentFrame = (n, v) => [0xf0, 0x01, 0x07, n & 0x7f, v & 15, (v >> 4) & 15, (v >> 8) & 15, (v >> 12) & 15, 0xf7];
+export const isTemperament = (raw) => raw?.length === 9 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x07 && raw[3] < 12 && raw[8] === 0xf7;
+export function decodeTemperament(raw) {
+  const w = (raw[4] & 15) | ((raw[5] & 15) << 4) | ((raw[6] & 15) << 8) | ((raw[7] & 15) << 12);
+  return { n: raw[3], value: w & 0x8000 ? w - 0x10000 : w };
+}
+const tempGet = (d, n) => { const w = d[2 * n] | (d[2 * n + 1] << 8); return w & 0x8000 ? w - 0x10000 : w; };
+const tempSet = (d, n, v) => { d[2 * n] = v & 0xff; d[2 * n + 1] = (v >> 8) & 0xff; };
+const centsText = (v) => `${v > 0 ? '+' : ''}${((v * 100) / 128).toFixed(1)} cents`;
+export const TEMP_PARAMS = PITCH_CLASSES.map((name, n) => ({
+  key: `t${n}`, label: name, group: 'Temperament', number: 0x300 + n, offset: 2 * n, size: 2, littleEndian: true, signed: true,
+  min: -TEMP_LIMIT, max: TEMP_LIMIT, control: 'number', format: centsText, send: (v) => temperamentFrame(n, v),
+  help: `Every ${name} on the keyboard, in 1/128 of a semitone (128 = one semitone up, -64 = a quarter tone down).`,
+}));
+/** Temperaments as cents from equal temperament, C to B (editor presets, not in the T8). */
+const PRESETS = [
+  ['Equal', 'Equal temperament: all 0, as the T8 starts', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
+  ['Just (C)', '5-limit just intonation on C', [0, 11.73, 3.91, 15.64, -13.69, -1.96, -9.78, 1.96, 13.69, -15.64, 17.6, -11.73]],
+  ['Pythagorean (C)', 'Pure fifths from E flat to G sharp', [0, 13.69, 3.91, -5.87, 7.82, -1.96, 11.73, 1.96, 15.64, 5.87, -3.91, 9.78]],
+  ['Meantone (C)', 'Quarter-comma meantone, E flat to G sharp', [0, -23.95, -6.84, 10.26, -13.69, 3.42, -20.53, -3.42, -27.37, -10.26, 6.84, -17.11]],
+  ['Werckmeister III', 'Werckmeister III (1691)', [0, -9.78, -7.82, -5.87, -9.78, -1.96, -11.73, -3.91, -7.82, -11.73, -3.91, -7.82]],
+];
+export function temperamentFromCents(cents) {
+  const d = new Uint8Array(TEMPERAMENT_SIZE);
+  cents.forEach((c, n) => tempSet(d, n, Math.max(-TEMP_LIMIT, Math.min(TEMP_LIMIT, Math.round(c * STEPS_PER_CENT)))));
+  return d;
+}
+const temperamentFrames = (d) => PITCH_CLASSES.map((_, n) => temperamentFrame(n, tempGet(d, n)));
+function temperamentFromMsgs(msgs) {
+  const own = msgs.filter(isTemperament);
+  if (!own.length) return null;
+  const d = new Uint8Array(TEMPERAMENT_SIZE);
+  for (const m of own) { const { n, value } = decodeTemperament(m); tempSet(d, n, value); }
+  return d;
+}
+// Head Library: a temperament is shared as each key's pitch in cents above C-2 (kind 'tuning', as the Yamaha micro
+// tunings): MIDI note n at 100 n + its pitch class's cents.
+const TFAMILY = 'sequential-prophet-t8';
+function temperamentToCommon(d) {
+  const cents = Array.from({ length: 128 }, (_, n) => Math.round((n * 100 + (tempGet(d, n % 12) * 100) / 128) * 100) / 100);
+  return { model: COMMON_MODEL, kind: 'tuning', cents, extra: { family: TFAMILY, model: TFAMILY, temperament: toBase64(d), match: hashBytes(d) } };
+}
+function temperamentFromCommon(c) {
+  const r = emptyReport();
+  if (c?.extra?.family === TFAMILY && c.extra.temperament) { r.mapped.push('the whole temperament (same family)'); return { data: fromBase64(c.extra.temperament).slice(0, TEMPERAMENT_SIZE), report: r }; }
+  if (Array.isArray(c?.cents) && c.cents.length >= 72) {
+    // the T8 repeats one octave: the source's octave from C3 (MIDI notes 60-71)
+    const d = temperamentFromCents(PITCH_CLASSES.map((_, k) => (Number.isFinite(c.cents[60 + k]) ? c.cents[60 + k] - (60 + k) * 100 : 0)));
+    r.approximated.push('each note of the octave from C3, repeated over the keyboard, to the nearest 1/128 semitone');
+    return { data: d, report: tidy(r) };
+  }
+  r.dropped.push('no tuning in the source: equal temperament');
+  return { data: new Uint8Array(TEMPERAMENT_SIZE), report: r };
+}
+
 // ------------------------------------------------------------------ demo mode
 function simulate() {
-  const st = { slots: Array.from({ length: 128 }, (_, i) => { const d = initProgram(); BY_KEY.get('cutoff').set(d, (i * 9) % 128); return d; }) };
+  const st = { slots: Array.from({ length: 128 }, (_, i) => { const d = initProgram(); BY_KEY.get('cutoff').set(d, (i * 9) % 128); return d; }), temperament: new Uint8Array(TEMPERAMENT_SIZE) };
   return {
     state: st,
     handle(b) {
       if (b[0] !== 0xf0 || b[1] !== 0x01) return null;
       if (b.length === 5 && b[2] === 0x00) return [programFrame(st.slots[b[3] & 127], b[3] & 127)];
-      if (isProgram(b)) { const { pp, data } = decodeProgram(b); st.slots[pp] = data; }
+      if (isProgram(b)) { const { pp, data } = decodeProgram(b); st.slots[pp] = data; return []; } // taken, no answer
+      if (isTemperament(b)) { const { n, value } = decodeTemperament(b); tempSet(st.temperament, n, value); return []; }
       return null;
     },
   };
@@ -199,10 +276,10 @@ const LAYOUT = ['Oscillator A', 'Oscillator B', 'Mixer', 'Filter', 'Filter Envel
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet-T8 programs (every knob and switch of the 32-byte program, the bipolar knobs around the centres its OS uses, the split key as a note, program volume and link), reads and stores the 128 programs (L11-R88) and keeps them in the Branch Library. Checked by running its 3.6 Main OS in an emulator.',
+  coverage: 'Edits the Prophet-T8 programs (every knob and switch of the 32-byte program, the bipolar knobs around the centres its OS uses, the split key as a note, program volume and link), reads and stores the 128 programs (L11-R88) and keeps them in the Branch Library; edits and sends the temperament (the tuning of each of the 12 notes of the octave). Checked by running its 3.6 Main and Final processor code in emulators.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
-  recognise: isProgram,
+  recognise: (raw) => isProgram(raw) || isTemperament(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x03, 0x07, 0x7f].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,
   deviceIds: ['sequential-prophett8'],
@@ -210,13 +287,19 @@ export default {
     if (raw?.[0] !== 0xf0 || raw[1] !== 0x01) return null;
     if (raw.length === 5 && raw[2] === 0x00) return `Prophet-T8 request: program ${progName(raw[3])}`;
     if (isProgram(raw)) return `Prophet-T8 program ${progName(raw[3])}`;
-    if (raw[2] === 0x07) return `Prophet-T8 temperament entry ${raw[3]}`;
+    if (isTemperament(raw)) { const { n, value } = decodeTemperament(raw); return `Prophet-T8 temperament ${PITCH_CLASSES[n]} ${value} (${centsText(value)})`; }
+    if (raw[2] === 0x07) return `Prophet-T8 temperament entry ${raw[3]} (outside C-B)`;
     return null;
   },
-  libraryItems: (msgs) => msgs.flatMap((m, i) => {
-    if (isProgram(m)) { const { pp, data } = decodeProgram(m); return [{ key: String(i), label: `Program ${progName(pp)}`, name: '', object: 'program', data, msgs: [m] }]; }
-    return [];
-  }),
+  libraryItems: (msgs) => {
+    const items = msgs.flatMap((m, i) => {
+      if (isProgram(m)) { const { pp, data } = decodeProgram(m); return [{ key: String(i), label: `Program ${progName(pp)}`, name: '', object: 'program', data, msgs: [m] }]; }
+      return [];
+    });
+    const t = temperamentFromMsgs(msgs); // the temperament's messages (one per note of the octave) as one item
+    if (t) items.push({ key: 'temperament', label: 'Temperament', name: '', object: 'temperament', data: t, msgs: msgs.filter(isTemperament) });
+    return items;
+  },
   objects: [
     {
       key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, init: initProgram, params: PARAMS, cols: 3, layout: LAYOUT,
@@ -241,10 +324,23 @@ export default {
       },
       toCommon, fromCommon,
     },
+    {
+      key: 'temperament', page: 'Temperament', icon: '♯', label: 'Temperament', size: TEMPERAMENT_SIZE, init: () => new Uint8Array(TEMPERAMENT_SIZE), params: TEMP_PARAMS, cols: 4,
+      layout: [{ group: 'Temperament', wide: true, rows: [0, 3, 6, 9].map((k) => ({ label: '', keys: TEMP_PARAMS.slice(k, k + 3).map((p) => p.key) })) }],
+      name: () => '',
+      warning: () => 'The T8 cannot send its temperament back and forgets it when switched off (it starts in equal temperament). Each change is sent as you make it and applies from the next note played.',
+      groupInfo: { Temperament: { note: 'The tuning of each note of the octave, in 1/128 of a semitone (about 0.8 cents), the same in every octave. It moves both oscillators (Oscillator B only with its Keyboard switch on).' } },
+      sendAll: { label: 'Send all 12', title: 'Send every note of the temperament to the T8', build: (d) => temperamentFrames(d) },
+      actions: PRESETS.map(([label, title, cents]) => ({ label, title: `${title} (not sent until you press Send all 12)`, run: (api) => api.setData(temperamentFromCents(cents)) })),
+      toSyx: (d) => temperamentFrames(d).flat(),
+      fromSyx: (msgs) => temperamentFromMsgs(msgs),
+      patchKinds: ['temperament', 'microtuning', 'microtune-oct', 'microtune-full'], // the Yamaha micro tunings (kind 'tuning') load into it
+      toCommon: temperamentToCommon, fromCommon: temperamentFromCommon,
+    },
   ],
   requests: [{ label: 'Program L11', bytes: () => requestFrame(0), needs: 'reply' }],
   fullDump: Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progName(i)}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
     accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: 'Left programs' } : i === 64 ? { entry: 'Right programs' } : {}) })),
 };
 
-export const _test = { BY_KEY, KNOBS, SWITCHES, simulate, toCommon, fromCommon };
+export const _test = { BY_KEY, KNOBS, SWITCHES, PRESETS, simulate, toCommon, fromCommon, temperamentToCommon, temperamentFromCommon, temperamentFromMsgs };
