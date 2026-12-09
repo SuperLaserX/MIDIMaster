@@ -117,6 +117,31 @@ export const MISSING = {
     'whether the Mopho, like the Tetra, switches the arpeggiator off when the sequencer is switched on (and back)',
     'a hardware check (no Mopho was connected)',
   ],
+  'sequential-tempest': [
+    'Beats and Projects: the Tempest exports them (5C / 5F a beat: its parameters as words from the file-format table 0x9D072E90, the sequence in chunks of up to 2000 events, then its 32 sounds; 5E a project; 61-63 files from flash) and loads them back; the editor names them in the SysEx views but does not edit or store them yet (every one of the 127 sound parameters and the name is complete and checked by running the OS: tools/sequential/check_tempest.mjs, the OS\'s export read back exactly and the editor\'s messages loaded exactly by the OS\'s import, its deliberate changes aside)',
+    'the per-sound mixer settings (volume, pan, mute, solo, delay send, choke, voice assign) and the system settings live in the beat and project, which have no message of their own',
+    'a hardware check (no Tempest was connected)',
+  ],
+  'sequential-prophet-6': [
+    'the 10 bytes its OS 1.7.5 keeps that nothing names (32-34, 47, 60 (NRPN 99), 94 (the record switch, NRPN 172), 103-104, 106, 127) are kept as read; Seq Mode and Seq Play Mode (NRPN 170 / 171) have no value names anywhere; global 18 (NRPN 1045) has no display',
+    'the sequence steps (a note, 188 a tie, 255 a rest; velocity 128 + v, 0 = none / the end) are read from the OS\'s default sequence and the 500 factory programs: the sequencer code is outside the disassembled part of the OS and was not run',
+    'its MIDI receive path was run for program dumps only (the clamp 0x9D080CB4 and the load 0x9D076050 in unicorn: tools/sequential/check_p6.mjs); NRPN changes follow the NRPN table 0x9D08CA14',
+    'the globals reply (OS 1.7.5: 25 bytes, read from its 0E handler) has not been seen from a unit',
+    'a hardware check (no Prophet-6 was connected)',
+  ],
+  'sequential-prophet-12': [
+    'the 101 bytes per layer its OS 1.4.2.3 keeps without a name (65-71, 81-83, 202-205, 255 (NRPN 102), 261-293, 301-305, 370-401, 422-423, 426-439: no name in the descriptor table 0x9D068AC0) are kept as read; every other byte of both layers is named, with its NRPN (0x9D071840; layer B + 512), range, default and the text the Prophet 12 shows for each value (its display routine 0x9D01AFAC run in unicorn: tools/sequential/p12_extract.mjs, pro2_emu.py profile p12), the layer layout from the dump packer 0x9D030224',
+    'its MIDI receive path was not run: NRPN changes and dumps follow the tables and the packer, not a run of the parser',
+    'the globals reply (OS 1.4: globals 0-20 and 30-34 one byte each, read from its 0E handler 0x9D017620) has not been seen from a unit',
+    'a hardware check (no Prophet 12 was connected)',
+  ],
+  'sequential-pro-2': [
+    'the 119 bytes its OS 1.4.0.1 keeps without a name (65-71, 81-82, 87-89, 140-141, 221-225, 275 (NRPN 110), 280, 287-372, 375-377, 423-429, 510-511: no name in the descriptor table 0x9D045C54, no NRPN except 275) are kept as read; every other byte is named, with its NRPN (0x9D044A94), range, default and the text the Pro 2 shows for each value (its display routine 0x9D001E4C run in unicorn: tools/sequential/pro2_extract.mjs, pro2_emu.py), the step on / rest bits read as 0x9D038860 does',
+    'its MIDI receive path is an RTOS queue that was not run: NRPN changes and dumps follow the tables and the dump packer 0x9D02D214 (the 1024 parameter words in order), not a run of the parser',
+    'the globals reply: OS 1.4 sends globals 0-171 one byte each (the 0E handler 0x9D013BF4), not the manual\'s 25 as 50 nibbles; values over 127 (calibration) cannot travel and are not shown',
+    'Track Reset: the OS shows 0-32 where the manual gives NRPN values 1-33',
+    'a hardware check (no Pro 2 was connected)',
+  ],
   'sequential-evolver': [
     'its own MIDI firmware: the OS package holds only the DSP OS (3.4 / 3.5) and the factory programs; the Main PIC OS that parses MIDI is changed as a chip and not published, so no byte, range or value text is traced to it. The editor follows the Operation Manual 3.2a\'s MIDI chapter (every program parameter, the destinations 0-75 and sources 0-24, the main parameters) with Key Mode\'s 24 values from the Poly Evolver manual, and holds every byte of the 1024 factory programs in the package (Evolver 3.0 and keyboard 1.01 sets) inside its value lists and ranges (tests/dsi-evolver.test.js)',
     'the main parameters\' index 15 (the manual: "not available") is kept as read; whether the desktop plays Key Mode\'s Mono / Unison groups (the Poly Evolver\'s) differently from 0-5',

@@ -144,4 +144,24 @@ export const CATALOG_EXTRA = [
     id: 'sequential-evolver', maker: 'Sequential', model: 'Evolver', type: 'syn', midi: 'Y', sysex: '01',
     cpu: ['PIC (Main, not in the update)', 'DSP'], archives: ['Sequential/Evolver/Evolver_OS+ReadMes.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
   },
+  // The Pro 2: its Main OS 1.4.0.1 is a readable PIC32 image (docs/devices/dsi-pro2.md).
+  {
+    id: 'sequential-pro-2', maker: 'Sequential', model: 'Pro 2', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32 (MIPS32)'], archives: ['Sequential/Pro 2/Pro2_OS1.4ReadMe.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  // The Prophet 12: its Main OS 1.4.2.3 is a readable PIC32 image (docs/devices/dsi-prophet12.md).
+  {
+    id: 'sequential-prophet-12', maker: 'Sequential', model: 'Prophet 12', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32 (MIPS32)'], archives: ['Sequential/Prophet 12/Prophet12_Keyboard_OS1.4.2.3-ReadMe.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  // The Tempest: its Main OS 1.5.0.2 is a readable PIC32 image (docs/devices/dsi-tempest.md); a drum machine.
+  {
+    id: 'sequential-tempest', maker: 'Sequential', model: 'Tempest', type: 'drm', midi: 'Y', sysex: '01',
+    cpu: ['PIC32 (MIPS32, Main)', 'Voice, Panel and SAM processors'], archives: ['Sequential/Tempest/Tempest_OS_1.5.0.2.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
+  // The Prophet-6: its Main OS 1.7.5 is a readable PIC32MZ image (docs/devices/dsi-prophet6.md).
+  {
+    id: 'sequential-prophet-6', maker: 'Sequential', model: 'Prophet-6', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32MZ (MIPS32)'], archives: ['Sequential/Prophet-6/Prophet-6_OS-1.7.5ReadMe.zip'], evidence: { added: 'by hand, 2026-12-08' }, strings: [],
+  },
 ];

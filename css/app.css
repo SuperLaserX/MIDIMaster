@@ -756,6 +756,7 @@ label.check input { margin-top: 2px; }
 /* Pattern editor (step grid / tracker): js/core/ui/stepgrid.js */
 .pattern-editor { display: flex; flex-direction: column; gap: 10px; }
 .pattern-tabs { gap: 6px; align-items: center; flex-wrap: wrap; }
+.pattern-body { overflow-x: auto; max-width: 100%; } /* long patterns (the Prophet-6's 64 steps) scroll inside their card */
 .pattern-grid { display: grid; grid-template-columns: minmax(150px, max-content) 1fr; gap: 4px 10px; align-items: stretch; }
 .pg-head { display: flex; flex-direction: column; gap: 4px; justify-content: center; }
 .pg-head .pg-label { font-size: var(--fs-xs); font-weight: 600; }

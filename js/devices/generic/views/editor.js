@@ -10,6 +10,8 @@
 //   fetch(api) -> Promise<Uint8Array>      instead of request/match/decode, for multi-message reads
 //   autoLoad: true                       read when the device connects (see GenericContext.loadStandard);
 //                                        otherwise read when its page is first shown (after the connect reads)
+//   fetchOnOpen: false                   only Get from device reads it (a fetch that waits for the unit to send,
+//                                        e.g. the Tempest's export: never started by opening the page)
 //   slots.namesOnOpen: true              a bank's names are read the first time the bank is shown
 //                                        (slots.autoNames: read when the device connects instead)
 //   sections: [{key, label}]             params with `section` are shown one section at a time;
@@ -617,7 +619,7 @@ export function editorView(root, g, params = {}, obj) {
   const openReads = () => {
     if (!alive || g.job) return; // a dump in the background: no reads until it is done
     if (g.can && !g.can(obj.needs)) return; // the connection cannot read it (def.link)
-    if (!loaded() && canFetch(obj) && g.connected && !g.loading.has(obj.key) && params.autoFetch !== false) fetchObject().then(() => alive && autoNames());
+    if (!loaded() && canFetch(obj) && g.connected && !g.loading.has(obj.key) && params.autoFetch !== false && obj.fetchOnOpen !== false) fetchObject().then(() => alive && autoNames());
     else autoNames();
   };
   render();
