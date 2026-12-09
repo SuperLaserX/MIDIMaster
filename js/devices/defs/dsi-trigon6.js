@@ -363,7 +363,7 @@ function fromCommon(c, base) {
     const semis = Number.isFinite(s.coarse) ? s.coarse : Number.isFinite(s.semitone) ? s.semitone : 0;
     const fineC = Number.isFinite(s.fine) ? s.fine : Number.isFinite(s.cents) ? s.cents : 0;
     const oct = Math.max(-2, Math.min(2, Math.round(semis / 12)));
-    set(o.oct, i === 2 ? oct + 3 : oct + 2);
+    set(o.oct, i === 2 ? (s.lfo ? 0 : oct + 3) : oct + 2); // Osc 3's Lo: an oscillator at LFO rates
     if (o.pitch != null) setPitch(d, o.pitch, Math.max(0, Math.min(1400, 700 + Math.round((semis - oct * 12) * 100 + fineC))));
     else if (semis - oct * 12 || fineC) r.approximated.push('Osc 1: tuned in octaves only');
   });
