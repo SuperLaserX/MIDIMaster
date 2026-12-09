@@ -9,7 +9,7 @@ value texts read as they do on the device's display.
 |---|---|
 | Version | 1.0.0 |
 | Devices | 97 devices with an editor. 1571 devices planned. (1668 in all, as on the front page) |
-| Device editors | 97 (86 complete, 11 in progress) |
+| Device editors | 97 (87 complete, 10 in progress) |
 | Devices in the app | 739, of which 696 with MIDI (every MIDI device opens at least the generic MIDI tools) |
 | Firmware files behind them | 1265 |
 | MIDI devices researched | 1639: firmware found for 1051, still wanted for 588 |
@@ -135,7 +135,7 @@ On macOS, open the app with right-click, Open, the first time.
 - Sequential Prophet '08: firmware encrypted – built from the Prophet '08 manuals and checked against the Tetra's OS, which reads Prophet '08 programs; its own OS is encrypted
 - Sequential Prophet 12: in progress
 - Sequential Prophet T8: in progress
-- Sequential Prophet-6: in progress
+- Sequential Prophet-6: complete
 - Sequential Prophet-600: complete
 - Sequential Six-Trak: complete
 - Sequential Tetra: complete

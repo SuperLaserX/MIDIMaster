@@ -55,8 +55,14 @@ const LIST = {
   lfoShape: ['Triangle', 'Sawtooth', 'Reverse Sawtooth', 'Square', 'Random'],
   arpMode: ['Up', 'Down', 'Up + Down', 'Random', 'Assign'],
   octaves: ['1 Octave', '2 Octaves', '3 Octaves'],
-  value: ['Half', 'Qtr', '8th', '8th D', '8th S', '8th T', '16th', '16th S', '16th T', '32nd'],
+  // the manual's names in the order of the OS's step lengths (0x9D095798: 48, 24, 18, 12, 12, 8, 6, 6, 4, 3 clock ticks
+  // at 24 a quarter note; 0x9D0957AC the gate, half of it; the swing steps of 4 and 7 in 0x9D0889D4): value 2 is the
+  // dotted eighth (18 ticks, the only one whose tick counter wraps at 396 instead of 384) and 3 the eighth, the
+  // manual's table lists them the other way round
+  value: ['Half', 'Qtr', '8th D', '8th', '8th S', '8th T', '16th', '16th S', '16th T', '32nd'],
 };
+const ticks = Array.from({ length: 10 }, (_, i) => u.readUInt16LE(0x95798 + 2 * i));
+if (ticks.join() !== '48,24,18,12,12,8,6,6,4,3') throw new Error('the step lengths moved');
 const LISTS = [];
 const listIndex = new Map();
 const L = (name) => { if (!listIndex.has(name)) { listIndex.set(name, LISTS.length); LISTS.push(LIST[name]); } return ['L', listIndex.get(name)]; };
@@ -95,13 +101,22 @@ const P = {
   100: ['Chord Memory', 'Note 4', ['c'], null], 101: ['Chord Memory', 'Note 5', ['c'], null], 102: ['Chord Memory', 'Note 6', ['c'], null],
   87: ['Clock', 'BPM', N, 167], 92: ['Clock', 'Value', L('value'), 163],
   91: ['Arpeggiator', 'Arpeggiator', S(), 160], 89: ['Arpeggiator', 'Mode', L('arpMode'), 161], 90: ['Arpeggiator', 'Octaves', L('octaves'), 162], 88: ['Arpeggiator', 'Hold', S(), null],
-  93: ['Sequencer', 'Play', S(), 168], 95: ['Sequencer', 'Seq Mode', N, 170], 96: ['Sequencer', 'Seq Play Mode', N, 171],
+  93: ['Sequencer', 'Seq On/Off', S(), 168], 95: ['Sequencer', 'Seq Mode', N, 170], 96: ['Sequencer', 'Seq Play Mode', N, 171],
+  // the RECORD button: NRPN 172 (not in the manual) sets it and the action 0x9D080F08 starts / stops step recording
+  // with it (0x9D06E238); the button itself sends NRPN 172 without writing the byte
+  94: ['Sequencer', 'Record', S(), null],
   105: ['Program', 'Format Version', N, null],
 };
-// bytes the OS keeps that no panel control, display or manual names: kept as read
+// bytes the OS keeps that no panel control or display shows: kept as read, with what the OS does with them
+// (docs/devices/dsi-prophet6.md "Bytes kept as read"). [name, note]
+const FWD = 'not shown, no NRPN, CC or knob, never read by the Main OS; forwarded by number to the voice processor at boot (0x9D07FFFC, 0-103) and at every program load (0x9D0922E0, 0-92), whose own program (0x9D0546FC, 97 KB sent over SPI1 by 0x9D093E40) is compressed or encrypted (7.9 bits a byte from 0x9D05A6FC): what it does with them is not readable';
+const UNUSED = 'not shown, no NRPN, CC or knob, never read by the Main OS and never forwarded to the voice processor (boot 0-103 only: its default; loads 0-92): unused by OS 1.7.5';
 const KEPT_NOTE = {
-  32: 'no NRPN', 33: 'no NRPN', 34: 'no NRPN', 47: 'no NRPN', 60: 'NRPN 99: cleared again after each change (0x9D081118)', 94: 'Sequencer Record (NRPN 172): the record switch\'s state',
-  103: 'maximum 0', 104: 'maximum 0', 106: 'no NRPN', 127: 'no NRPN, default 100',
+  32: ['Unnamed 32', FWD], 33: ['Unnamed 33', FWD], 34: ['Unnamed 34', FWD], 47: ['Unnamed 47', FWD],
+  60: ['LFO Sync Restart', 'not a setting: a Prophet-6 whose MIDI Out is Poly Chain sends NRPN 99 = 1 to the next one when its LFO Sync changes or its clock restarts (0x9D080300); any value received sends the voice processor 0x041C0000 (what LFO Sync sends locally) and is cleared to 0 at once (0x9D081118)'],
+  103: ['Unused 103', 'maximum 0: every value is taken as 0 (the clamp 0x9D080CB4, the parameter set 0x9D081178); nothing reads it (the boot only forwards its default, 0)'],
+  104: ['None', 'maximum 0: the OS\'s "no parameter" entry, where its NRPN (0x9D08CA14), CC (0x9D08D218) and knob (0x9D09528C) tables point for none'],
+  106: ['Unused 106', UNUSED], 127: ['Unused 127', UNUSED + '; the factory programs hold old values here (26-100)'],
 };
 const NAME_AT = 107, NAME_LENGTH = 20, SEQ_AT = 128;
 
@@ -119,7 +134,7 @@ for (let p = 0; p < SEQ_AT; p++) {
     }
     if (kind[0] === 'L' && LISTS[kind[1]].length !== max + 1) throw new Error(`parameter ${p} (${label}): ${LISTS[kind[1]].length} texts for 0..${max}`);
     rows.push([p, n, label, group, def, max, ...kind]);
-  } else if (KEPT_NOTE[p]) kept.push([p, n, max, def, KEPT_NOTE[p]]);
+  } else if (KEPT_NOTE[p]) kept.push([p, n, max, def, ...KEPT_NOTE[p]]);
   else throw new Error(`parameter ${p} has no place`);
 }
 for (let i = 0; i < NAME_LENGTH; i++) if (NRPN.get(NAME_AT + i) !== 236 + i || range(NAME_AT + i).max !== 127) throw new Error('the name moved');
@@ -143,17 +158,26 @@ const G = {
   11: ['Pedals', 'Seq Jack', ['Normal', 'Trigger', 'Gate', 'Trigger + Gate']], 12: ['Keyboard', 'Pot Mode', ['Relative', 'Passthru', 'Jump']],
   13: ['Pedals', 'Sustain +/-', ['Normally Open', 'Normally Closed', 'Sustain Open / Seq Closed', 'Sustain Closed / Seq Open']],
   14: ['Tuning', 'Alt Tuning', ['Normal']], 15: ['Keyboard', 'Vel Response'], 16: ['Keyboard', 'AT Response'], 17: ['Global', 'Stereo / Mono', ['Stereo', 'Mono']],
-  18: ['Global', 'Global 18'], 19: ['Global', 'Arp Beat Sync', ['Off', 'On']],
+  18: ['MIDI', 'Poly Chain Slave'], 19: ['Global', 'Arp Beat Sync', ['Off', 'On']],
   20: ['MPE', 'Master Pitch Bend Range'], 21: ['MPE', 'Per-Voice Pitch Bend Range'], 22: ['MPE', 'Y-Axis Destination', ['Low-pass Filter', 'Pulse Width 1', 'Pulse Width 2', 'Pulse Width 1+2']],
   23: ['MPE', 'Y-Axis Mode', ['Unipolar', 'Bipolar']], 24: ['Global', 'Vintage', ['Off', 'On']],
 };
+// global 18 is not displayed (0x9D0870DC draws nothing for it) and not kept over power-off (the globals load
+// 0x9D077308 skips it): a Prophet-6 whose MIDI Out turns to Poly Chain sends it as NRPN 1045 = 1 to the next one
+// (0x9D080380 case 9, again with each program change 0x9D079284 and edit buffer it passes on), 0 when it leaves Poly
+// Chain. On the receiving unit: notes, controllers, bend, pressure and program changes are taken even with MIDI Control
+// off (0x9D078588-0x9D0793F8), its arpeggiator does not step (0x9D082248), its LFO restart waits for the master's NRPN
+// 99 (0x9D080300, 0x9D0821DC), and a Poly Chain MIDI Out of its own turns to Both (0x9D080380 case 18)
+const HIDDEN = { 18: ['Off', 'On'] };
+if (globalRange(18).max !== 1) throw new Error('global 18 moved');
 const globals = [];
 for (let g = 0; g < GLOBAL_COUNT; g++) {
   const { max, def } = globalRange(g);
   const shown = SHOWN[String(g)].map((t) => t.replace(/\s+/g, ' ').trim().replace(/^- /, '-'));
   if (shown.length !== max + 1 || shown.some((t) => t.startsWith('!'))) throw new Error(`global ${g} did not display`);
   const [group, label, names = []] = G[g];
-  const texts = shown.every((t) => t === '') ? null : withName(shown, names);
+  const texts = shown.every((t) => t === '') ? HIDDEN[g] : withName(shown, names);
+  if (!texts) throw new Error(`global ${g} shows nothing and has no texts`);
   globals.push([g, GLOBAL_NRPN.get(g) ?? null, label, group, def, max, texts]);
 }
 
@@ -161,12 +185,13 @@ const out = `// Generated by tools/sequential/p6_extract.mjs from the Prophet-6 
 // edit by hand. PROGRAM rows: [parameter (= the dump's byte), NRPN or null, label, group, default, max, kind, ...] with kind
 // 'n' (the number 0..max), 'L' (an index into LISTS: the Prophet-6's own LED texts, named from the manual, or the
 // manual's names where the panel shows the value by LEDs) or 'c' (a chord memory note: semitones above the chord's
-// lowest, 127 = none). GLOBALS rows: [global, NRPN or null, label, group, default, max, texts shown for 0..max or null].
+// lowest, 127 = none). GLOBALS rows: [global, NRPN or null, label, group, default, max, texts for 0..max: shown by the OS,
+// or for global 18 (not displayed) from what the OS does with it].
 export const LISTS = ${JSON.stringify(LISTS)};
 export const PROGRAM = [
 ${rows.map((r) => `  ${JSON.stringify(r)},`).join('\n')}
 ];
-/** Bytes the OS keeps that nothing names: kept as read. [parameter, NRPN, max, default, note] */
+/** Bytes the OS keeps that no control or display shows: kept as read. [parameter, NRPN, max, default, name, what the OS does with it] */
 export const KEPT = ${JSON.stringify(kept)};
 export const NAME_DEFAULT = ${JSON.stringify(NAME_DEFAULT)};
 /** The LED texts for the LFO frequency when LFO Sync is on (the display shows text frequency / 14, 0x9D07FEE0). */
