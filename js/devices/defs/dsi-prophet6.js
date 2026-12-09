@@ -15,6 +15,10 @@
 // written to its slot and loaded, and loading upgrades an older format (parameter 105 below 6: the LFO's synced
 // rates, the effects' sync times and types, the high-pass envelope amount and resonance) and turns Hold off
 // (0x9D076050). The editor does both when it reads a program, and always sends format 6.
+//
+// The sequence is read as the OS's own step sequencer reads it (0x9D0883C8 length, 0x9D088750 step, 0x9D0889D4 clock
+// and gate, 0x9D088570 next step; the recorder in the panel handler 0x9D06EFF0 writes the same bits), checked by running
+// that sequencer in unicorn: a note byte's bit 7 is lane 1's tie, a velocity byte's bit 7 marks lane 1's steps in use.
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
@@ -30,7 +34,7 @@ const NAME_LENGTH = 20;
 const SEQ_AT = 128;
 const STEPS = 64;
 const LANES = 6;
-const TIE = 188, REST = 255;
+const BIT7 = 0x80;
 const BANKS = Array.from({ length: 10 }, (_, b) => [b, b < 5 ? `User ${b}` : `Factory ${b - 5}`]);
 const progLabel = (b, i) => `${b}${String(i).padStart(2, '0')}`;
 const ch = (ctx) => ctx?.channel ?? 0;
@@ -73,16 +77,20 @@ const HELP = {
   'LFO/Frequency': 'With LFO Sync on, the rate follows the clock: the Prophet-6 shows the note value (frequency / 14).',
   'Effect A/Sync Time': 'The delay time when Clock Sync is on and the type is a delay (BBD, DDL).', 'Effect B/Sync Time': 'The delay time when Clock Sync is on and the type is a delay (BBD, DDL).',
   'Unison/Voices': 'Voices stacked in unison; CHD plays the chord in memory.',
-  'Chord Memory/Note 1': 'The chord memorized with Unison (hold a chord, press Unison): semitones above its lowest note, - = none. Set by playing it.',
+  'Chord Memory/Note 1': 'The chord memorized with Unison (hold a chord, press Unison): semitones above its lowest note, - = none. Set by playing it; it has no NRPN, so a change here goes with the whole program (Send to the edit buffer).',
   'Arpeggiator/Hold': 'The Hold switch: the Prophet-6 turns it off when it loads a program.',
-  'Sequencer/Play': 'Starts and stops the sequence.', 'Sequencer/Seq Mode': 'Named in the manual\'s NRPN table; the Prophet-6 shows no value for it.',
-  'Sequencer/Seq Play Mode': 'Named in the manual\'s NRPN table; the Prophet-6 shows no value for it.',
+  'Sequencer/Record': 'The RECORD button: On starts step recording on the Prophet-6, Off stops it. Not a sound setting.',
+  'Sequencer/Seq On/Off': 'Named in the manual\'s NRPN table (168). Stored, but the Prophet-6 does not act on it: the sequence starts with PLAY (Play sequence above).',
+  'Sequencer/Seq Mode': 'Named in the manual\'s NRPN table (170). Stored, but the Prophet-6 does not act on it and shows no value.',
+  'Sequencer/Seq Play Mode': 'Named in the manual\'s NRPN table (171). Stored, but the Prophet-6 does not act on it and shows no value.',
   'Program/Format Version': 'The program format: the Prophet-6 upgrades older ones (below 6) when it loads them; the editor does the same.',
   'Misc/Program Volume': 'The prgm vol knob.',
 };
 const FX_PARAMS = [null, ['Delay Time', 'Feedback'], ['Delay Time', 'Feedback'], ['Rate', 'Depth'], ['Rate', 'Depth'], ['Rate', 'Depth'], ['Rate', 'Depth'],
   ['Frequency', 'Pitch Tracking'], ['Rate', 'Depth'], ['Rate', 'Depth'], ['Time', 'Early Reflections'], ['Time', 'Early Reflections'], ['Time', 'Early Reflections'], ['Decay', 'Tone']];
 const RING_MOD = 7;
+// stored with an NRPN, but nothing in OS 1.7.5 reads them (no display, no action in 0x9D080F08, no reader): shown, not edited
+const NOT_ACTED_ON = new Set([93, 95, 96]);
 const chordNote = (v) => (v === 127 ? '-' : v === 0 ? '0' : `+${v}`);
 const sectionOf = (group) => (/^(Oscillator|Mixer|Glide)/.test(group) ? 'osc' : /(Filter|Envelope)/.test(group) ? 'filter'
   : /^(LFO|Poly Mod|Aftertouch)/.test(group) ? 'mod' : /^Effect/.test(group) ? 'fx' : 'perf');
@@ -107,33 +115,98 @@ export const MAIN_PARAMS = PROGRAM.map(([byte, n, label, group, def, max, kind, 
     if (LISTS[a].length === 2 && LISTS[a][0] === 'Off') p.control = 'switch'; // the panel's lit buttons
   }
   else Object.assign(p, { min: byte === 87 ? 30 : 0, max, control: 'knob', ...(kind === 'c' ? { format: chordNote } : {}) });
-  if (byte === 105) p.readOnly = true;
+  if (byte === 105 || NOT_ACTED_ON.has(byte)) p.readOnly = true;
   const dyn = dynamicOf(p, group, label);
   if (dyn) p.dynamic = dyn;
   return { ...p, get: (d) => d[byte], set: (d, v) => { d[byte] = v; } };
 });
 
 // ------------------------------------------------------------------ the sequence: 64 steps of up to 6 notes
-// note lane k: parameter 128 + 128k + step (a note 0-127, 188 a tie, 255 a rest); its velocity 64 further: 0 = no
-// note (lane 1: the sequence ends here), 128 + velocity = a note. NRPN = parameter + 128.
-const noteName = (v) => `${['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'][v % 12]}${Math.floor(v / 12) - 1}`;
+// Note lane k: parameter 128 + 128k + step; its velocity 64 further (NRPN = parameter + 128). As the OS's sequencer
+// reads them: a note byte's low 7 bits are the note, a velocity byte's low 7 bits the velocity (0 = no note in that
+// lane: lane 1's 0 is a rest). Lane 1's note bit 7 is a tie (from step 2 on: the step starts nothing and the notes of
+// the step before are not released at its gate time, 0x9D0889D4); lane 1's velocity bit 7 marks a step in use: the
+// sequence ends at the first step without it (0x9D0883C8), and a length of 63 is stepped as 64 (0x9D088570: the 64th
+// step plays nothing; its tie still holds). The recorder writes 128 + velocity for each note it records, lane 1's
+// velocity 128 for a rest, and bit 7 on lane 1's note for each step a held chord is tied over; the bits 7 of lanes 2-6
+// are not read. Unison plays lane 1 only; notes are moved by the key held with RECORD (60 = none, 0x9D089050) and
+// kept within 0-120 (0x9D0955D8).
+const noteName = (v) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][v % 12]}${Math.floor(v / 12) - 1}`;
+const parseNote = (t) => {
+  const m = /^\s*([A-Ga-g])\s*([#b]?)\s*(-?\d+)\s*$/.exec(String(t));
+  if (!m) return /^\s*\d+\s*$/.test(String(t)) ? Number(t) : null;
+  const n = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12 * (Number(m[3]) + 1);
+  return n >= 0 && n <= 127 ? n : null;
+};
 export const noteAt = (k, s) => SEQ_AT + 128 * k + s;
 export const velocityAt = (k, s) => SEQ_AT + 128 * k + 64 + s;
-export const sequenceLength = (d) => { for (let s = 0; s < STEPS; s++) if (!d[velocityAt(0, s)]) return s; return STEPS; };
-const NOTE_OPTIONS = [...Array.from({ length: 128 }, (_, v) => [v, `${v} ${noteName(v)}`]), [TIE, 'Tie'], [REST, 'Rest']];
+/** Steps in use: up to lane 1's first velocity without bit 7 (0x9D0883C8). */
+export const sequenceLength = (d) => { for (let s = 0; s < STEPS; s++) if (!(d[velocityAt(0, s)] & BIT7)) return s; return STEPS; };
+/** Steps the sequencer goes through before it starts over: 63 and 64 both go through 64 (0x9D088570). */
+export const sequenceCycle = (length) => (length >= 63 ? STEPS : length);
+/** Sets the steps in use: lane 1's velocity bit 7 on before the end, off from it. */
+export function setSequenceLength(d, length) {
+  for (let s = 0; s < STEPS; s++) d[velocityAt(0, s)] = s < length ? d[velocityAt(0, s)] | BIT7 : d[velocityAt(0, s)] & ~BIT7;
+  return d;
+}
+/** The sequence as the OS plays it: {length, cycle, steps: [{used, tie, notes: [[note, velocity]]}]} (notes untransposed). */
+export function readSequence(d) {
+  const length = sequenceLength(d), cycle = sequenceCycle(length);
+  const lanes = d[84] ? 1 : LANES; // Unison: lane 1 only (0x9D088750)
+  const steps = Array.from({ length: cycle }, (_, s) => {
+    const used = !!(d[velocityAt(0, s)] & BIT7), tie = s > 0 && !!(d[noteAt(0, s)] & BIT7);
+    const notes = [];
+    if (used && !tie) for (let k = 0; k < lanes; k++) { const v = d[velocityAt(k, s)] & 0x7f; if (v) notes.push([d[noteAt(k, s)] & 0x7f, v]); }
+    return { used, tie, notes };
+  });
+  return { length, cycle, steps };
+}
+/** What the sequencer plays over `cycles` passes: ['on', note, velocity] as each step starts, ['off'] at each gate time
+ *  that releases (the next step is not tied, or the sequence starts over); notes moved by key - 60, within 0-120. */
+export function playback(d, { key = 60, cycles = 2 } = {}) {
+  const { cycle, steps } = readSequence(d);
+  const out = [];
+  for (let c = 0; c < cycles; c++) {
+    for (let s = 0; s < cycle; s++) {
+      for (const [n, v] of steps[s].notes) out.push(['on', Math.max(0, Math.min(120, n + key - 60)), v]);
+      const next = (s + 1) % cycle;
+      if (!(next !== 0 && d[noteAt(0, next)] & BIT7)) out.push(['off']);
+    }
+  }
+  return out;
+}
 export const STEP_PARAMS = [];
 for (let s = 0; s < STEPS; s++) {
+  const tb = noteAt(0, s);
+  STEP_PARAMS.push({ key: `s${s + 1}tie`, label: `Step ${s + 1} Tie`, group: 'Step Notes', offset: tb, size: 1, number: tb, nrpn: tb + 128, section: 'seq',
+    options: [[0, '-'], [1, 'Tie']], help: 'Holds the notes of the step before: this step starts nothing.',
+    get: (d) => d[tb] >> 7, set: (d, v) => { d[tb] = (d[tb] & 0x7f) | (v ? BIT7 : 0); } });
   for (let k = 0; k < LANES; k++) {
     const nb = noteAt(k, s), vb = velocityAt(k, s);
     STEP_PARAMS.push({ key: `s${s + 1}n${k + 1}`, label: `Step ${s + 1} Note ${k + 1}`, group: 'Step Notes', offset: nb, size: 1, number: nb, nrpn: nb + 128, section: 'seq',
-      options: NOTE_OPTIONS, get: (d) => d[nb], set: (d, v) => { d[nb] = v; } });
+      min: 0, max: 127, control: 'knob', format: (v) => `${noteName(v)} (${v})`, parse: parseNote,
+      get: (d) => d[nb] & 0x7f, set: (d, v) => { d[nb] = (d[nb] & BIT7) | (v & 0x7f); } });
     STEP_PARAMS.push({ key: `s${s + 1}v${k + 1}`, label: `Step ${s + 1} Velocity ${k + 1}`, group: 'Step Velocities', offset: vb, size: 1, number: vb, nrpn: vb + 128, section: 'seq',
-      min: 0, max: 128, control: 'knob', format: (v) => (v ? String(v - 1) : 'Off'),
-      help: k === 0 ? 'Off ends the sequence here.' : 'Off: no note in this lane.',
-      get: (d) => (d[vb] >= 128 ? d[vb] - 127 : 0), set: (d, v) => { d[vb] = v ? 127 + Math.min(128, v) : 0; } });
+      min: 0, max: 127, control: 'knob', format: (v) => (v ? String(v) : k === 0 ? 'Rest' : 'Off'),
+      help: k === 0 ? 'Rest: the step plays nothing. Length sets where the sequence ends.' : 'Off: no note in this lane.',
+      get: (d) => d[vb] & 0x7f,
+      // lane 1 keeps its step-in-use bit; lanes 2-6 as the recorder writes them (128 + velocity, 0 for none)
+      set: k === 0 ? (d, v) => { d[vb] = (d[vb] & BIT7) | (v & 0x7f); } : (d, v) => { d[vb] = v ? BIT7 | (v & 0x7f) : 0; } });
   }
 }
-export const PARAMS = [...MAIN_PARAMS, ...STEP_PARAMS];
+const LENGTH = velocityAt(0, 0);
+export const LENGTH_PARAM = {
+  key: 'seqLength', label: 'Length', group: 'Sequencer', offset: LENGTH, size: 1, number: LENGTH, section: 'perf', min: 0, max: STEPS, control: 'knob', relayout: true,
+  help: 'Steps in use. A length of 63 also steps through a silent 64th step (the Prophet-6 counts 63 like 64).',
+  get: sequenceLength, set: (d, v) => { setSequenceLength(d, v); },
+  // lane 1's 64 velocity bytes, each by its NRPN
+  send: (v, ctx, d) => Array.from({ length: STEPS }, (_, s) => nrpn(ch(ctx), velocityAt(0, s) + 128, d[velocityAt(0, s)])).flat(),
+};
+// the Sequencer card: the length and the record switch first, then the bytes the OS stores without acting on them
+const SEQ_CARD = [94, 93, 95, 96].map((b) => MAIN_PARAMS.find((p) => p.offset === b));
+export const PARAMS = [...MAIN_PARAMS.filter((p) => !SEQ_CARD.includes(p)), LENGTH_PARAM, ...SEQ_CARD, ...STEP_PARAMS];
+// Seq Play/Stop: the manual's control NRPN 1088, not stored (0x9D06EFF0: 1 starts, 0 stops, with the Seq Jack on Normal)
+export const seqPlay = (on, ctx) => nrpn(ch(ctx), 1088, on ? 1 : 0);
 const SECTIONS = [{ key: 'osc', label: 'Oscillators' }, { key: 'filter', label: 'Filters & Envelopes' }, { key: 'mod', label: 'Modulation' }, { key: 'fx', label: 'Effects' },
   { key: 'perf', label: 'Unison, Arp & Clock' }, { key: 'seq', label: 'Sequencer' }];
 const LAYOUT = ['Oscillator 1', 'Oscillator 2', 'Mixer', 'Glide', 'Low-pass Filter', 'High-pass Filter', 'Filter Envelope', 'Amp Envelope', 'LFO', 'Poly Mod', 'Aftertouch',
@@ -141,29 +214,33 @@ const LAYOUT = ['Oscillator 1', 'Oscillator 2', 'Mixer', 'Glide', 'Low-pass Filt
   .concat(['Step Notes', 'Step Velocities'].map((group) => ({ group, wide: true })));
 const KEY = (group, label) => MAIN_PARAMS.find((p) => p.group === group && p.label === label)?.key;
 const envelope = (group) => ({ envelope: { keys: { attack: KEY(group, 'Attack'), decay: KEY(group, 'Decay'), sustain: KEY(group, 'Sustain'), release: KEY(group, 'Release') } } });
+const stepKey = (s, kind, k = '') => `s${s + 1}${kind}${k}`;
 const stepLanes = (kind) => ({
   wide: true,
-  pattern: ({ data, params }) => ({
-    length: STEPS, end: sequenceLength(data), stepLabel: (i) => String(i + 1),
-    lanes: Array.from({ length: LANES }, (_, k) => {
-      const steps = Array.from({ length: STEPS }, (__, s) => params.find((p) => p.key === `s${s + 1}${kind}${k + 1}`));
-      return kind === 'n' ? { label: `Note ${k + 1}`, kind: 'bar', min: 0, max: 127, zero: 0, names: { [TIE]: 'Tie', [REST]: 'Rest' }, steps }
-        : { label: `Velocity ${k + 1}`, kind: 'bar', min: 0, max: 128, zero: 0, names: { 0: 'Off' }, steps };
-    }),
-  }),
+  pattern: ({ data, params }) => {
+    const byKey = new Map(params.map((p) => [p.key, p]));
+    const lane = (kd, k) => Array.from({ length: STEPS }, (__, s) => byKey.get(stepKey(s, kd, k)));
+    const lanes = Array.from({ length: LANES }, (_, k) => (kind === 'n'
+      ? { label: `Note ${k + 1}`, kind: 'bar', min: 0, max: 127, zero: 0, steps: lane('n', k + 1) }
+      : { label: `Velocity ${k + 1}`, kind: 'bar', min: 0, max: 127, zero: 0, ...(k === 0 ? { names: { 0: 'Rest' } } : {}), steps: lane('v', k + 1) }));
+    if (kind === 'n') lanes.unshift({ label: 'Tie', kind: 'bar', min: 0, max: 1, zero: 0, names: { 1: 'Tie' }, steps: lane('tie') });
+    return { length: STEPS, end: sequenceLength(data), stepLabel: (i) => String(i + 1), lanes };
+  },
 });
 const GROUP_INFO = {
   'Filter Envelope': envelope('Filter Envelope'), 'Amp Envelope': envelope('Amp Envelope'),
-  'Step Notes': { ...stepLanes('n'), note: 'Lane 1 is the first note of each step; Tie holds the previous step, Rest is silent. The sequence ends at lane 1\'s first Off velocity.' },
-  'Step Velocities': stepLanes('v'),
+  'Step Notes': { ...stepLanes('n'), note: 'Up to six notes a step (Unison plays Note 1 only). Tie holds the notes of the step before. Steps after Length are dimmed.' },
+  'Step Velocities': { ...stepLanes('v'), note: 'Off: no note in that lane; Velocity 1 Rest: the step plays nothing.' },
   'Chord Memory': { note: 'The chord Unison plays when Voices is CHD.' },
 };
 
 // ------------------------------------------------------------------ globals: the reply's 25
-export const GLOBALS = GLOBAL_ROWS.map(([i, n, label, group, , max, texts]) => {
+const POLY_CHAIN_SLAVE = 18;
+export const GLOBALS =GLOBAL_ROWS.map(([i, n, label, group, , max, texts]) => {
   const p = { key: `g${i}`, label, group, offset: i, size: 1, number: i, nrpn: n };
-  if (texts) p.options = texts.map((t, v) => [v, t]);
-  else Object.assign(p, { min: 0, max, control: 'knob', readOnly: true, help: 'Kept by the Prophet-6 without a display (NRPN 1045).' });
+  p.options = texts.map((t, v) => [v, t]);
+  // not displayed, not kept over power-off: set by another Prophet-6 whose MIDI Out is Poly Chain (NRPN 1045)
+  if (i === POLY_CHAIN_SLAVE) Object.assign(p, { readOnly: true, help: 'On while another Prophet-6 plays this one over Poly Chain: it switches this on with its MIDI Out (NRPN 1045). Not shown on the Prophet-6 and Off after power-on.' });
   return { ...p, get: (d) => d[i], set: (d, v) => { d[i] = v; } };
 });
 export const GLOBAL_COUNT = GLOBAL_ROWS.length;
@@ -287,7 +364,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet-6 programs: all 98 named parameters with the ranges, defaults and LED texts of its own OS 1.7.5 (oscillators, mixer, glide, both filters, envelopes, LFO, poly mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator), the 64-step sequence of six note lanes with ties, rests and velocities as step grids, and the 20-character name, live by NRPN; reads and stores the 1000 programs (writes to the user banks), taking older program formats as the OS upgrades them; the 25 globals including MPE and Vintage; keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet-6 programs: all 99 named parameters with the ranges, defaults and LED texts of its own OS 1.7.5 (oscillators, mixer, glide, both filters, envelopes, LFO, poly mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks), taking older program formats as the OS upgrades them; the 25 globals including MPE, Vintage and the poly chain state; keeps them in the Branch Library.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Prophet-6 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -309,6 +386,10 @@ export default {
       request: () => requestEdit(), match: isEdit, decode: (raw) => decodeProgram(raw).data,
       sendParam: (p, v, data, ctx) => (p.nrpn == null ? null : nrpn(ch(ctx), p.nrpn, data[p.offset])),
       sendAll: { label: 'Send to the edit buffer', build: (data) => editFrame(data) },
+      actions: [
+        { label: 'Play sequence', title: 'Starts the sequence (Seq Play/Stop, NRPN 1088; the Seq Jack must be Normal)', run: (api) => api.send(seqPlay(true, api.ctx)) },
+        { label: 'Stop sequence', title: 'Stops the sequence (NRPN 1088)', run: (api) => api.send(seqPlay(false, api.ctx)) },
+      ],
       toSyx: (data) => editFrame(data),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m) || isEdit(m)) return decodeProgram(m).data; return null; },
       slots: {
