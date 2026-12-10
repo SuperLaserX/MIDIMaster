@@ -4,7 +4,7 @@ Editor: `js/devices/defs/seq-pro3.js`, data `js/devices/defs/seq-pro3-data.js` (
 `tools/sequential/pro3_extract.mjs`: do not edit by hand), tunings through `js/devices/defs/oberheim-ob6-tuning.js`
 (the OB-6's MIDI Tuning Standard helpers, slots 1-64 here). Tests: `tests/seq-pro3.test.js`. Check against the OS:
 `node tools/sequential/check_pro3.mjs` ("all as the OS", about a minute); the SHARC+ voice program:
-`node tools/sequential/pro3_sharc.mjs check` / `params`. Queue rows 46, 46a, 47c and 47d (2026-12-09).
+`node tools/sequential/pro3_sharc.mjs check` / `params`. Queue rows 46, 46a, 47c, 47d and 52a (the Sequencer page, 2026-12-10).
 
 **No unit was connected.** Everything here comes from the Pro 3's own Main OS 1.2.1.0 and the published documents, and
 every message the editor sends or reads was run through the OS itself in an emulator. It is validated in an emulator of
@@ -108,7 +108,7 @@ to the CC / NRPN parser 0x88408060, which posts events to the UI state machine (
   velocity + 127, the setter makes a value under 128 one, the player plays v - 127, at least 1: 0x88426FD8), +656 the
   durations (note length = held ticks x duration / 255) or the high bytes (the 16-bit tracks). The step screen
   0x88410748 shows "Note:", "Vel:", "Dur:", "Rcht:", "+" for a tie and "*" for a rest from these; for a parameter
-  track it shows the value only.
+  track it shows the value only ("The Sequencer page" below has its texts).
 - The velocity block on parameter tracks (a destination that is not a note: Off, a sound parameter, a CV out, a gate /
   trigger, a MIDI CC): never read by the player (0x884292F4 reads velocities through 0x884284DE only on its note-track
   branch; check_pro3.mjs part 8 watches every edit buffer word it reads: velocities of note tracks only), not shown on
@@ -121,7 +121,8 @@ to the CC / NRPN parser 0x88408060, which posts events to the UI state machine (
 Shown read only, kept as they are (the User's Guide's names where it has them: the unit shows none):
 30-38 (the guide's Osc Unused 1-3), 61-62, 78-79, 88-89, 117-125, 158-165 (the OS names them "Curve"), 309-319, 341-346
 (the guide's EditorByte, EditorUnused, DummyModSource / Dest, Slider1Mode), 353-357, 406-421, 425, 440-443 (75 bytes);
-444 (the "no parameter" entry); and in each sequence the bit bytes at +80 / +96. The evidence:
+444 (the "no parameter" entry); and in each sequence the bit bytes at +80 / +96 (on the Sequencer page, last: 128 bytes,
+shown as their eight bits). The evidence:
 
 - **The ARM Main OS** never shows them (no display case, no menu) and reaches them by no constant (`param_args.txt`). A
   program load sends the SHARC+ its parameter words but none of these (check_pro3.mjs part 10: the load's words skip
@@ -193,6 +194,87 @@ check_pro3.mjs part 8 runs the OS's player on 10 random programs (all destinatio
 lengths 1-16, clock divides 16th-64th, the played sequence A-D) for 34 steps: 3878 scheduled steps (430 notes), every
 one as `sequencerSteps()` says. The Extended mode, chains, the other directions and swing use the same step bytes in
 another order and timing; they are not modelled step by step.
+
+## The Sequencer page (queue row 52a)
+
+The user (2026-12-09) asked for the "Kept as read" box at the bottom of the Sequencer page, one control per sequence
+instead of seven cards (Lengths, Values, Velocities, Durations, Rests, Ties, Ratchets), a tracker with a note column, a
+velocity column and a duration column, notes typed as numbers (60 = middle C) or hex, rest / tie / ratchet in the note
+column below 0, and Length vs Duration made plain.
+
+**The step screen, read in the OS.** The step screen 0x88410748 (a state handler of the graphics object; event 0x12
+draws it; the UI's track at UI + 0x80, step position at UI + 0x86, page at UI + 0x82: soft buttons Velocity / Duration
+/ Ratchet) prints its lines through 0x88415484 and the values through the value display 0x8841415C. `pro3_emu.py steps`
+draws it in the emulator for any [track, step, page] after an 03 dump and returns each line's text. What it shows:
+
+| Track kind (trackKind) | Value line | Page line |
+|---|---|---|
+| note: track 1; 2-3 with Para Seq and Paraphonic on; a MIDI note destination 108-139 / 172-187 | `Note: ` + `+` when the step before holds into it (its tie bit), else `*` on a rest, else the note (value - 127; under 127 note 0) named **C0-G10: note 0 is C0, so middle C (60) is C5** (the guide's screens show "Note C5"; the name wraps at 128: raw 255 reads C0) | Velocity: `Vel: ` + `+` / `*` / v - 127 (under 128: 1; 128, raw 255, reads `Rest`); Duration: `Dur: ` + `*` / floor((v + 1) x 10000 / 256) hundredths of a percent (0.39-100.00; the OS's text is "50.00%%", a printf escape never applied: the editor shows one %); Ratchet (tracks 1-3 only; page 2 elsewhere reads as page 1): `Rcht: ` + `*` / count + 1 (1-8; the player reads track 4's nibble for tracks 5-16) |
+| wide: Off, a sound parameter 1-99 (16-bit) | `Val: ` value - 511 (-511..511) | empty |
+| wide: a CV out 100-103 | `CV: ` value - 511 | empty |
+| cc: a MIDI CC 140-171 / 188-203 | `Val: ` max(value - 127, 0) | empty |
+| gate: 104-107 | empty (the value display has value - 127 for it) | empty |
+| low: tracks 2-3 off the note tracks (8-bit) | `Val: ` value - 511 (-511..-256) | empty |
+
+A track's length per sequence (445 + 912 s + t) is "Seq Length" in the OS's range table (short name "Length"),
+shown "16 Steps" (also "1 Steps"); the Extended mode's track length (390-405) has the same name, shown "1 Step" /
+"2 Steps". So **Seq Length** = how many steps the track plays in that sequence before it starts again (1-16; in the
+Extended mode the Tracks card's Seq Length, 1-64, counts), and **Duration** = how long a note sounds within its step
+and the steps tied to it (the player: held ticks x duration / 255).
+
+**The editor.**
+
+- One wide card per sequence (`Seq A`-`Seq D`, groupInfo `pattern`), then **Kept as read** last and wide (the layout
+  is shared with the Arpeggiator page, where the sound's kept bytes are: also last and wide there). The sequence's spare
+  bits (+80 / +96, a bit a step, never used) are now 128 read-only bytes ("Seq A Track 1 Steps 1-8", shown as eight
+  bits, the first step first) instead of 1024 read-only bit lists.
+- The card's 16 tracks are **groups** of the shared step grid (stepgrid.js `model.groups`): a header row with the
+  fold button, the destination (and "Mute") and the track's **Seq Length** knob ("16 Steps"; its tooltip says what it
+  does); steps past the length are dimmed and follow the knob (the editor calls the pattern's `refresh()` after a
+  change). Tracks 2-3 off the note tracks and tracks 4-16 with no destination start folded; the folds are kept while
+  the page is open.
+- **Step grid**: a lane per stored field, every state the Pro 3 keeps editable: Note / Value / CV (bars; notes named
+  as the Pro 3 does), Velocity, Duration (none on a 16-bit track: that byte is the value's high part), Rest, Tie to
+  next (the step's own tie bit: it holds into the next step), Ratchet (tracks 1-4, 1-8). Lanes the player never reads
+  (velocity and duration off the note tracks; a ratchet off the note tracks) are drawn faint and small.
+- **Tracker**: the step screen's columns. A note track has **Note**, **Vel**, **Dur**; another track one column,
+  **Val** or **CV**. The Note and Val cells are one parameter each (`stepCell`, not in PARAMS) over the step's value,
+  its rest bit, the tie bit of the step before and (tracks 1-4) its ratchet, sent as the NRPNs of those bytes.
+  - Note column, typed (words in any order): the note as a MIDI note number (`60`), in hex (`3C`, `0x3C`, `$3C`,
+    `3Ch`: digits only are decimal) or by name as the Pro 3 names it (`C5`, `C#5`, `Db5`); **below 0**: `-1` a rest,
+    `-2` a tie (the step holds the note before: the tie bit of the step before, as the Pro 3's "+"; refused on step
+    1), `-3` .. `-9` a ratchet (the note 2-8 times in its step; also `x2` .. `x8`; tracks 1-4 only), with the note:
+    `62 -4`; `*` / `rest` and `+` / `tie` work too. What is not typed goes back to plain (no rest, no tie, ratchet 1),
+    except the note, which every step has and keeps.
+  - Shown: the note number, or the codes when the step rests or is held (`-1`, `-2`, `-2 -1`), and a ratchet's code
+    after the note (`61 -4`); beside it the Pro 3's name and what the codes keep: `C5`, `C#5 ×3`, `Rest · C5`,
+    `Tie · F6`, `Tie · Rest · D#5 ×6`. So a rest keeps its note (`62 -1` changes it), a ratcheted step keeps its note,
+    and a tie shows on the step it holds, as on the Pro 3. A note track 5-16 plays track 4's ratchet: shown beside its
+    note as "×3 (track 4's)", set on track 4.
+  - Every state reads back: the shown text typed again gives the same bytes (tests); the tie bit of step 16 (it holds
+    into nothing) and the stored note under raw values 0-126 (the Pro 3 shows them as C0) are in the step grid.
+  - Vel: 1-128 typed, stored + 127 (raw values under 128 show 1, as on the Pro 3). Dur: the percent as shown, typed
+    with or without "%" (every one of the 256 texts types back to its value). Val / CV: the number as shown
+    (-511..511, the CC's 0-128...), `*` a rest and `+` a tie (these values go below 0 themselves).
+  - Column titles have tooltips saying what each takes; the length is in the track's header (the dial and its value).
+- Para Seq (428) and Paraphonic (64) redraw the page (they make tracks 2-3 note tracks).
+- Texts: the value parameters show the step screen's texts (note names C0-G10, value - 511 ...), Velocity "Rest" for
+  raw 255, Duration the percent, Ratchet 1-8, Seq Length "16 Steps"; help texts on Seq Length (both), Duration and
+  Ratchet; the Tracks card's "Length" is now "Seq Length" as the OS names it.
+- Shared step grid (js/core/ui/stepgrid.js; every option opt-in, the other editors' patterns unchanged, tests in
+  tests/stepgrid.test.js): `model.groups` (headers, folding kept in the caller's `state`), `lane.view` (grid or
+  tracker only), `lane.height`, `lane.input: 'note'` with `octave` (typed numbers, hex and names, the name beside),
+  `lane.parse(text, value, step)` / `lane.show(value, step)`, `lane.hint`, `lane.width`, `end` as a function and
+  `refresh()`, `parseNote` / `noteName`; editor.js passes the state, calls `refresh()` after a change and gives a
+  group's header controls without the group's name ("Seq Length" under "Track 1").
+
+**Checked** (check_pro3.mjs parts 11-12, in the emulator): the value display for every value the step screen hands it
+(notes 0-128, velocities, the 256 durations, ratchets, the values of each track kind, the lengths: 3359 texts) =
+the editor's texts; the step screen itself drawn for every track and step of sequence A on each page in 6 programs
+with every track kind, Para Seq / Paraphonic, random rests, ties, ratchet nibbles 0-15, velocities and durations (2496
+screens) = `stepScreen()`; 118 edits typed into the tracker's cells on all four sequences and every track kind sent
+as the cells' NRPNs: each byte reaches the setter as meant and the 06 reply = the editor's program. The page was
+checked in a browser in demo mode (grid, tracker, typing, folding, the Kept as read box).
 
 ## Wavetables (queue row 46a)
 
@@ -299,7 +381,7 @@ Named from the global menu's tabs (MIDI 0x884551D4, General 0x8845578C, CV 0x884
 numbers); texts from the global display 0x8840DEA8; 20 Seq Pedal Mode (the guide; not in the menu); 45-52 the wheel
 calibration values (no NRPN; set by Calibrate Wheels; read only here).
 
-## What is checked (`node tools/sequential/check_pro3.mjs`, 2026-12-09)
+## What is checked (`node tools/sequential/check_pro3.mjs`, 2026-12-10)
 
 The dump cases run with a flash as a unit has it (a program in every slot: the factory programs in all eight banks);
 with an empty slot as morph target the OS builds a "Basic P<n>" program for it and it lands in the edit buffer.
@@ -343,7 +425,12 @@ with an empty slot as morph target the OS builds a "Basic P<n>" program for it a
   after it does; the complete dump's two 5D get two replies; the stored lists come back after a restart (the flash
   read by 0x8840CF48);
 - the SHARC+: two program loads send none of the 75 kept bytes; 75/75 sent by NRPN reach its mailbox and are only
-  stored by its handler (`pro3_sharc.mjs params`: never read).
+  stored by its handler (`pro3_sharc.mjs params`: never read);
+- the step screen (row 52a; `pro3_emu.py steps`): 3359/3359 texts of the value display for the step parameters =
+  the editor's; 2496/2496 step screens (6 programs, every track kind, every step of sequence A on each page) =
+  `stepScreen()`;
+- the tracker's cells (row 52a): 118/118 typed edits (notes as numbers, hex and names with rests, ties and ratchets;
+  values with `*` and `+`) sent as their NRPNs reach the setter as meant (384 NRPNs); the 06 reply = the editor's program.
 
 ## Left
 

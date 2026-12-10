@@ -97,8 +97,9 @@ whole. Unchecked on a unit.
 
 ## Open
 
-- GliGli's firmware 2.0 (the Teensy board many units carry): it stores the program messages above (its importer)
-  but answers only its own requests and dumps (`F0 00 61 16 02 pp F7` asks, `F0 00 61 16 01 pp ...` holds a preset:
-  4 bytes, then a byte of their top bits, in each chunk; `synth.h`, `midi.c`); a separate editor for its preset format
-  is not written yet (a separate editor: it is another OS).
+- GliGli's firmware: 2.0 (the Teensy board many units carry) has its own editor, `sequential-prophet600-gligli`
+  (`docs/devices/sequential-prophet600-gligli.md`, queue row 54): it imports the program messages above but stores
+  and dumps its own presets (`F0 00 61 16 01 pp ...`, storage version 3) and answers no request. The later community
+  firmware (v2022 forks: storage version 8, `F0 00 61 16 02 pp F7` requests, names) is a future editor
+  (intdocs/FUTURE_WORK.md, Sequential).
 - A hardware check when a Prophet-600 is connected (the sequencer load rate above in particular).

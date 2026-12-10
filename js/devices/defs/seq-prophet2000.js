@@ -14,6 +14,7 @@ import {
   requestSound, requestPreset, requestMap, soundFrame, presetFrame, mapFrame,
   isSound, isPreset, isMap, isRequest, soundOf, presetOf, mapOf, dumpNumber, encodeBytes,
   isSdsHeader, isSdsPacket, sdsPacketOk, sdsPacketWords, sdsHeader, sdsPacket, parseSdsHeader, handshake, WORDS_PER_PACKET,
+  copySound, copySettings, copyMap, parseP2s, parseP2p, parseP2m, writeP2p, writeP2m,
 } from './seq-prophet2000-format.js';
 
 export * from './seq-prophet2000-format.js';
@@ -34,6 +35,8 @@ const OFF_ON = [[0, 'OF'], [1, 'On']];
 const LFO_DEST = named(['OF (off)', 'LF (LFO)', 'in (inverted LFO)']);
 const KEY_MODES = named(['ME (merge)', 'SP (split)', 'rO (right only)', 'LO (left only)', 'LA (layer)', 'PC (positional crossfade)', 'VS (velocity switch)', 'VC (velocity crossfade)', 'MC (mod wheel crossfade)']);
 const MIDI_MODES = named(['0 (off)', '1 (omni)', '3A (base channel)', '3b (left / right channels)', '4 (channel = sound)', '1. (1, voice expansion)', '3.A (3A, voice expansion)', '3.b (3B, voice expansion)', '4. (4, voice expansion)']);
+// Prophet2012's description of the modes (its MIDI Mode tooltip), with the manual's terms
+const MIDI_MODE_HELP = 'MIDI mode 0: SysEx only. 1: omni. 3A: the base channel. 3B: the left map on the left channel, the right map on the right channel. 4: notes only, the channel picks the sound (sound n = channel n). The point (1. 3.A 3.b 4.) adds voice expansion (MIDI overflow): 1. omni without voice stealing, 3.A no MIDI sent outside the channel, 3.b no modulation on the right channel, 4. mode 4 with local off.';
 const MAP_NAMES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'b', 'C', 'd', 'E', 'F', 'G']; // D8D0
 const CHANNELS = Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]);
 const MIDI_OPTIONS = ['Transmit Mod Wheel', 'Transmit Pitch Wheel', 'Transmit Program Changes', 'Transmit Mod Wheel as Pressure', 'Receive Mod Wheel', 'Receive Pitch Wheel', 'Receive Program Changes', 'Receive Pressure'];
@@ -102,13 +105,13 @@ export const PRESET_PARAMS = [
   mapPick('leftMap', 'Left Map', 0), mapPick('rightMap', 'Right Map', 2),
   u8('kbMode', 'Keyboard Mode', 'Keyboard', 10, { max: 8, options: KEY_MODES }),
   u8('split', 'Split Point', 'Keyboard', 11, { min: 21, max: 108, options: NOTES }),
-  u8('velThreshold', 'Velocity Threshold', 'Keyboard', 14, { max: 127, format: String }),
+  u8('velThreshold', 'Velocity Threshold', 'Keyboard', 14, { max: 127, format: String, help: 'The velocity that switches between the maps in the VS and VC keyboard modes.' }),
   { key: 'transpose', label: 'Transpose', group: 'Keyboard', offset: 12, size: 1, min: -12, max: 12, signed: true, format: (v) => (v > 0 ? `+${v}` : String(v)) },
   u8('dynAlloc', 'Dynamic Allocation', 'Keyboard', 13, { max: 2, options: [[0, 'OF (off)'], [1, 'On'], [2, 'FO (the selected sound)']], help: 'FO (OS 4.x only; A04C in 4.3B): notes play the sound selected with SOUND NUMBER instead of the maps.' }),
   u8('pwRange', 'Pitch Wheel Range', 'Keyboard', 26, { max: 4, format: String, help: 'In +/- semitones (the panel sets 1-4).' }),
   u8('lfoRate', 'Rate', 'LFO', 4, { format: (v) => (v === 0 ? 'dC (the MOD wheel directly)' : half(v)), help: 'dC: the MOD wheel sets the destinations directly.' }),
-  u8('lfoAmount', 'Initial Amount', 'LFO', 5, { format: half }),
-  u8('lfoVel', 'Velocity Amount', 'LFO', 6, { format: bip }),
+  u8('lfoAmount', 'Initial Amount', 'LFO', 5, { format: half, help: 'Modulation present whatever the MOD wheel position.' }),
+  u8('lfoVel', 'Velocity Amount', 'LFO', 6, { format: bip, help: 'How much key velocity adds to the modulation.' }),
   u8('lfoVibrato', 'Vibrato', 'LFO', 7, { max: 2, options: LFO_DEST }),
   u8('lfoFilter', 'Filter', 'LFO', 8, { max: 2, options: LFO_DEST }),
   u8('lfoAmp', 'Amp', 'LFO', 9, { max: 2, options: LFO_DEST }),
@@ -123,8 +126,8 @@ export const PRESET_PARAMS = [
   u8('arpRate', 'Rate', 'Arpeggiator', 21, { format: (v) => (v === 0 ? 'MI (MIDI clock)' : v >= 200 ? `${v} (shown +${v - 200})` : String(v)), help: 'MI: clocked by MIDI. The display shows 200-255 as +00 to +55.' }),
   u8('arpLatch', 'Transpose', 'Arpeggiator', 22, { max: 2, options: named(['nL (normal)', 'AL (auto-latch)', 'ET (extend)']), help: 'The arpeggiator\'s TRANSPOSE (latch mode).' }),
   u8('arpSplit', 'Split Point', 'Arpeggiator', 24, { min: 21, max: 108, options: NOTES }),
-  u8('arpSplitType', 'Split', 'Arpeggiator', 25, { max: 2, options: named(['OF (off)', '+ (above the split point)', '- (below the split point)']) }),
-  u8('midiMode', 'Mode', 'MIDI', 27, { max: 8, options: MIDI_MODES }),
+  u8('arpSplitType', 'Split', 'Arpeggiator', 25, { max: 2, options: named(['OF (off)', '+ (above the split point)', '- (below the split point)']), help: 'Above / below: the arpeggiator plays only the keys above or below its split point; the others play normally.' }),
+  u8('midiMode', 'Mode', 'MIDI', 27, { max: 8, options: MIDI_MODES, help: MIDI_MODE_HELP }),
   u8('midiLeft', 'Base / Left Channel', 'MIDI', 30, { max: 15, options: CHANNELS, help: 'CHANNEL "-n".' }),
   u8('midiRight', 'Right Channel', 'MIDI', 29, { max: 15, options: CHANNELS, help: 'CHANNEL "+n" (mode 3B).' }),
   ...MIDI_OPTIONS.map((label, k) => ({ key: `midiOpt${k + 1}`, label: `${k + 1} ${label}`, group: 'MIDI Options', offset: 28, size: 1, shift: k, bits: 1, options: OFF_ON, control: 'switch', help: `OPTIONS ${k + 1} (bit ${k}; "+" on the display when on).` })),
@@ -145,7 +148,7 @@ const MAP_LABELS = [
 export const MAP_PARAMS = MAP_LABELS.map(([key, label, group], o) => (group === 'Unused'
   ? u8(key, label, group, o, { control: 'number', help: '"Not used - always set to 80H" (the System Exclusive document); the OS never reads it.' })
   : key === 'mDirection'
-    ? u8(key, label, group, o, { format: (v) => `${bip(v)} (${v & 0x80 ? 'as the sounds' : 'reversed'})`, help: 'REVERSE SAMPLE in the map: a negative value (bit 7 clear) plays every sound of the map the other way round. The voice start (A75F) tests only bit 7 (the System Exclusive document says bit 3). 128 = as the sounds.' })
+    ? u8(key, label, group, o, { format: (v) => `${bip(v)} (${v & 0x80 ? 'not reversed' : 'reversed'})`, help: 'REVERSE SAMPLE in the map: a negative value (bit 7 clear) plays every sound of the map the other way round. The Prophet tests only bit 7 (A75F); the System Exclusive document, and Prophet2012, use bit 3, which the Prophet ignores.' })
     : u8(key, label, group, o, { format: pct, help: 'A scaling of the sounds\' own value: 128 = 100 % (unchanged), 0-255 = 0-200 %. The display shows the value - 128 with a point.' })));
 
 // ------------------------------------------------------------------ initial data (the OS's SIZE defaults, B960)
@@ -258,7 +261,11 @@ function mapFromCommon(c, base) {
 // ------------------------------------------------------------------ demo mode (answers as the OS does)
 function simulate() {
   const st = {
-    sounds: Array.from({ length: SOUNDS }, (_, n) => { const d = initSound(); setAddr(d, 20, n * 0x4000 + (n >= 8 ? 0x20000 : 0)); for (const o of [23, 26, 32]) setAddr(d, o, getAddr(d, 20)); for (const o of [29, 35, 38]) setAddr(d, o, getAddr(d, 20) + 0x0fff); setAddr(d, 41, getAddr(d, 20) + 0x3fff); d[44] = 0x31; return d; }),
+    // each half's eight sounds side by side in its first map (map 1, map 9): a sixth to a ninth apart
+    sounds: Array.from({ length: SOUNDS }, (_, n) => {
+      const d = initSound(); setAddr(d, 20, n * 0x4000 + (n >= 8 ? 0x20000 : 0)); for (const o of [23, 26, 32]) setAddr(d, o, getAddr(d, 20)); for (const o of [29, 35, 38]) setAddr(d, o, getAddr(d, 20) + 0x0fff); setAddr(d, 41, getAddr(d, 20) + 0x3fff); d[44] = 0x31;
+      const k = n & 7; d[56] = 36 + 9 * (k + 1); d[46] = d[56] - 5; d[48] = 0; return d;
+    }),
     presets: Array.from({ length: PRESETS }, () => initPreset()), maps: Array.from({ length: MAPS }, () => initMap()),
     cur: { s: 0, p: 0, m: 0 }, rx: null,
     word: (n, i) => (2048 + Math.round(1500 * Math.sin((i * (n + 1) * Math.PI) / 64))) & 0xfff,
@@ -298,12 +305,16 @@ function simulate() {
       if (b[2] === 0x00 && b.length >= 4) {
         const pp = b[3];
         if (pp < 0x10) { st.cur.s = pp; return [soundFrame(st.sounds[pp], pp)]; }
-        if (pp >= 0x40 && pp < 0x4c) { st.cur.p = pp - 0x40; return [presetFrame(st.presets[pp - 0x40], pp - 0x40)]; }
+        // the OS answers with the preset that is current and selects the new one after (FBE7 / F4C1)
+        if (pp >= 0x40 && pp < 0x4c) { const was = st.cur.p; st.cur.p = pp - 0x40; return [presetFrame(st.presets[was], pp - 0x40)]; }
         if (pp >= 0x60 && pp < 0x70) { st.cur.m = pp - 0x60; return [mapFrame(st.maps[pp - 0x60], pp - 0x60)]; }
         return [];
       }
       if (b[2] === 0x11 && b.length >= 6) {
-        if (b[3] === 0x7e || b[3] === 0x7f) { if (b[3] === 0x7e && b[4] < 16) st.sounds[b[4]][44] = 0; return [ack()]; }
+        if (b[3] === 0x7e || b[3] === 0x7f) {
+          if (b[3] === 0x7e) st.sounds.forEach((d, k) => { if (b[4] === k || (b[4] === 0x10 && k < 8) || (b[4] === 0x11 && k >= 8) || b[4] === 0x12) d[44] = 0; });
+          return [ack()];
+        }
         if (isSound(b)) { const nd = soundOf(b); const s = st.sounds[st.cur.s]; if (b[3] < 0x30) { nd.set(s.subarray(20, 44), 20); nd[46] = s[46]; nd.set(s.subarray(48, 72), 48); } st.sounds[st.cur.s] = nd; }
         else if (isPreset(b)) st.presets[st.cur.p] = presetOf(b);
         else if (isMap(b)) st.maps[st.cur.m] = mapOf(b);
@@ -328,9 +339,54 @@ const reqOf = { sound: requestSound, preset: requestPreset, map: requestMap };
 const SOUND_LAYOUT = ['Amplifier', 'Filter', 'Filter Envelope', 'Velocity', 'Sample', 'Memory', ...Array.from({ length: 8 }, (_, k) => `Map Slot ${k + 1}`), 'Unused'].map((group) => ({ group }));
 const GAP_REQUEST = 120; // ms: the OS answers a request with up to 157 bytes before it takes the next message
 
+// ------------------------------------------------------------------ live sending (Prophet2012's online mode)
+// The Prophet takes no single values: with Live on, each change sends the whole sound / preset / map into the slot
+// chosen above, selected by its request first when the slot changed or nothing was sent for a while (the panel may
+// have selected another). A sound goes as 00-2F (the unit keeps its memory positions, root key and map slots), or as
+// 30h + n for a root key or map slot change when the page's positions are those last read from that slot.
+const LIVE_SELECT_MS = 5000;
+const live = { on: false, last: { sound: [-1, 0], preset: [-1, 0], map: [-1, 0] } };
+const readFrom = new Map(); // sound slot -> the record last read from the unit (its positions)
+const KEYS_NEED_POSITIONS = new Set(['rootKey', ...Array.from({ length: 8 }, (_, k) => [`mapKey${k + 1}`, `mapHigh${k + 1}`, `mapMix${k + 1}`]).flat()]);
+const samePositions = (a, b) => !!a && !!b && a.subarray(20, 44).every((x, i) => x === b[20 + i]);
+function liveOut(kind, data, p) {
+  if (!live.on) return null;
+  const n = cur[kind];
+  let frame;
+  if (kind === 'sound') {
+    if (p.group === 'Memory') return null; // positions go only with "Send with memory positions"
+    const force = KEYS_NEED_POSITIONS.has(p.key) && samePositions(data, readFrom.get(n));
+    if (KEYS_NEED_POSITIONS.has(p.key) && !force) return null;
+    frame = soundFrame(data, n, force);
+  } else frame = kind === 'preset' ? presetFrame(data, n) : mapFrame(data, n);
+  const [was, at] = live.last[kind];
+  const now = Date.now();
+  live.last[kind] = [n, now];
+  return was === n && now - at < LIVE_SELECT_MS ? [frame] : [reqOf[kind](n), frame];
+}
+const liveAction = () => ({
+  get label() { return live.on ? 'Live: on' : 'Live: off'; },
+  title: 'Live on (for every page of this Prophet): each change is sent at once (the whole record, into the slot chosen above), as Prophet2012\'s online mode does. Off: the buttons send.',
+  run: (api) => { live.on = !live.on; live.last = { sound: [-1, 0], preset: [-1, 0], map: [-1, 0] }; api.refresh(); },
+});
+const liveNote = (kind, what) => (live.on ? ` Live: each change is sent at once as the whole ${what}${kind === 'sound' ? ' (memory positions only with the button; the root key and map slots only after the sound was read with Edit)' : ''}.` : '');
+
+/** A transfer through the Samples page's job runner (the port to itself, its progress in the busy bar). */
+const job = async (api, title, fn) => (await import('./seq-prophet2000-samples.js')).runJob(api.g, title, fn);
+const slotOptions = (count, name) => Array.from({ length: count }, (_, i) => ({ value: String(i), label: name(i) }));
+async function openFile(accept) {
+  const { pickFiles } = await import('../../core/ui/dom.js');
+  const [file] = await pickFiles(accept);
+  return file ? { file, bytes: new Uint8Array(await file.arrayBuffer()) } : null;
+}
+async function saveFile(bytes, name) {
+  const { downloadBlob, safeFileName } = await import('../../core/ui/dom.js');
+  downloadBlob(bytes, safeFileName(name));
+}
+
 export default {
   simulate,
-  coverage: 'Edits the Prophet 2000 / 2002 / 2002+ sounds (the analog settings, loops, root key, tuning, rate and every map slot\'s key range and mix), presets (maps, keyboard mode, LFO, stack, arpeggiator, MIDI) and maps (the global scalings); sends samples (WAV / AIFF at 16, 31 or 42 kHz, 12 bits, with their loop) and reads them by Sample Dump, making room in the sample memory as the unit does; keeps everything in the Branch Library. Checked by running its v3.0, v4.x and v4.3B OS in an emulator.',
+  coverage: 'Edits the Prophet 2000 / 2002 / 2002+ sounds (the analog settings, loops, root key, tuning, rate and every map slot\'s key range and mix), presets (maps, keyboard mode, LFO, stack, arpeggiator, MIDI) and maps (the global scalings), live or by Send; shows what each map plays (its keys and scaled settings); copies sounds, settings and maps on the unit; sends samples (WAV / AIFF / .p2s at 16, 31 or 42 kHz, 12 bits, with their loop and root key) and reads them by Sample Dump, making room in the sample memory as the unit does; backs up and restores the whole unit with its samples (Prophet2012\'s .p2k files) and opens its .p2s / .p2p / .p2m files; keeps everything in the Branch Library. Checked by running its v3.0, v4.x and v4.3B OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   gapAfter: (bytes) => (isRequest(bytes) ? GAP_REQUEST : bytes?.[2] === 0x11 && (bytes[3] === 0x7e || bytes[3] === 0x7f) ? 6000 : isSound(bytes) ? 80 : 0),
@@ -366,12 +422,20 @@ export default {
       import('./seq-prophet2000-samples.js').then((m) => { v = m.samplesPage(root, g); }).catch((err) => g.error(err, 'Samples page'));
       return { destroy: () => v?.destroy?.() };
     },
+  }, {
+    key: 'p2k-keymaps', label: 'Key Maps', icon: '▤',
+    view: (root, g) => {
+      let v = null;
+      import('./seq-prophet2000-keymaps.js').then((m) => { v = m.keyMapsPage(root, g); }).catch((err) => g.error(err, 'Key Maps page'));
+      return { destroy: () => v?.destroy?.() };
+    },
   }],
   objects: [
     {
       key: 'sound', page: 'Sounds', icon: '∿', label: 'Sound', size: SOUND_SIZE, init: initSound, params: SOUND_PARAMS, cols: 3, layout: SOUND_LAYOUT, notLive: true,
       name: () => '',
-      warning: () => 'The Prophet takes no single-value changes: Send writes the whole sound into the slot chosen above (its sample, memory positions and map slots stay as they are on the unit).',
+      warning: () => `The Prophet takes no single-value changes: Send writes the whole sound into the slot chosen above (its sample, memory positions and map slots stay as they are on the unit).${liveNote('sound', 'sound')}`,
+      sendParam: (p, v, data) => liveOut('sound', data, p),
       groupInfo: {
         Amplifier: { envelope: { keys: { attack: 'ampAttack', decay: 'ampDecay', sustain: 'ampSustain', release: 'ampRelease' } } },
         'Filter Envelope': { envelope: { keys: { attack: 'filAttack', decay: 'filDecay', sustain: 'filSustain', release: 'filRelease' } } },
@@ -380,19 +444,50 @@ export default {
       },
       target: target('sound', SOUNDS, soundName),
       sendAll: { label: 'Send to the slot', build: (data) => selectThen(requestSound(cur.sound), soundFrame(data, cur.sound)) },
-      actions: [{
+      actions: [liveAction(), {
         label: 'Send with memory positions', title: 'Sends the sound as 30h + n: the Prophet takes its memory positions and map slots as they are here (only for positions read from this unit)',
         run: async (api) => {
           const n = cur.sound;
           if (!(await api.confirm(`Send ${soundName(n)} with its memory positions and map slots? Wrong positions make the sound play other memory.`))) return;
           api.send([requestSound(n), soundFrame(api.data, n, true)]);
         },
+      }, {
+        label: 'Copy to…', title: 'Copy a sound on the Prophet into another sound: its settings, with its key mapping, or with its sample too (Prophet2012\'s Copy Sound)',
+        run: async (api) => {
+          const r = await api.form('Copy a sound', [
+            { key: 'from', label: 'From', type: 'select', value: String(cur.sound), options: slotOptions(SOUNDS, soundName) },
+            { key: 'to', label: 'To', type: 'select', value: String((cur.sound + 1) % SOUNDS), options: slotOptions(SOUNDS, soundName) },
+            { key: 'what', label: 'Copy', type: 'select', value: 'settings', options: [
+              { value: 'settings', label: 'The settings (envelopes, filter, velocity)' },
+              { value: 'mapping', label: 'The settings and the key mapping (loop modes, root key, tuning, rate, map slots)' },
+              { value: 'sample', label: 'Everything, with the sample (by Sample Dump: slow)' }] },
+          ], 'Copy', 'Works on the Prophet\'s own sounds (each read first). The destination keeps its memory positions; with the sample it gets new memory when its own is too small.');
+          if (!r || r.from === r.to) return;
+          const from = Number(r.from), to = Number(r.to);
+          const d = await job(api, `Copying ${soundName(from)} to ${soundName(to)}`, (io, prog) => copySound(io, from, to, { mapping: r.what !== 'settings', sample: r.what === 'sample', ch: api.g.channel ?? 0, status: (t) => prog(0, t) }));
+          if (d) { readFrom.set(to, d); if (cur.sound === to) api.setData(d); api.toast(`${soundName(from)} copied to ${soundName(to)}`, 'good'); }
+        },
+      }, {
+        label: 'Settings to all', title: 'Copy this slot\'s sound settings (envelopes, filter, velocity) on the Prophet to all 16 sounds (Prophet2012\'s Copy Parameters to all)',
+        run: async (api) => {
+          const n = cur.sound;
+          if (!(await api.confirm(`Copy the settings of ${soundName(n)} (as it is on the Prophet: send your changes first) to all 16 sounds? Their samples, loops and map slots stay.`))) return;
+          const ok = await job(api, 'Copying the settings to all sounds', async (io, prog) => { await copySettings(io, n, Array.from({ length: SOUNDS }, (_, k) => k), { status: (t) => prog(0, t) }); return true; });
+          if (ok) api.toast('Settings copied to all 16 sounds', 'good');
+        },
+      }, {
+        label: 'Open .p2s', title: 'Load the settings of a Prophet2012 sound file (.p2s) into this page (its sample goes in on the Samples page)',
+        run: async (api) => {
+          const f = await openFile('.p2s');
+          if (!f) return;
+          try { api.setData(parseP2s(f.bytes).sound); api.toast(`${f.file.name}: loaded (Send writes it)`, 'good'); } catch (err) { api.toast(err.message, 'bad'); }
+        },
       }],
       toSyx: (data) => soundFrame(data, 0),
       fromSyx: (msgs) => { for (const m of msgs) if (isSound(m)) return soundOf(m); return null; },
       slots: {
         label: 'Sounds', banks: [[0, 'Memory']], count: SOUNDS, slotLabel: (b, i) => soundName(i), needs: 'reply',
-        fetch: (api, b, i) => { cur.sound = i; return api.request(requestSound(i), (raw) => isSound(raw), (raw) => soundOf(raw)); },
+        fetch: async (api, b, i) => { cur.sound = i; const d = await api.request(requestSound(i), (raw) => isSound(raw), (raw) => soundOf(raw)); readFrom.set(i, Uint8Array.from(d)); return d; },
         store: (b, i, ctx, data) => selectThen(requestSound(i), soundFrame(data, i)),
         recall: (b, i) => [requestSound(i)],
         writable: () => true,
@@ -404,7 +499,16 @@ export default {
       key: 'preset', page: 'Presets', icon: '◆', label: 'Preset', size: PRESET_SIZE, init: initPreset, params: PRESET_PARAMS, cols: 3, notLive: true,
       layout: ['Maps', 'Keyboard', 'LFO', 'Stack', 'Arpeggiator', 'MIDI', 'MIDI Options', 'Unused'].map((group) => ({ group })),
       name: () => '',
-      warning: () => 'Send writes the whole preset into the slot chosen above and selects it.',
+      warning: () => `Send writes the whole preset into the slot chosen above and selects it.${liveNote('preset', 'preset')}`,
+      sendParam: (p, v, data) => liveOut('preset', data, p),
+      actions: [liveAction(), {
+        label: 'Open .p2p', title: 'Load a Prophet2012 preset file (.p2p) into this page',
+        run: async (api) => {
+          const f = await openFile('.p2p');
+          if (!f) return;
+          try { api.setData(parseP2p(f.bytes)); api.toast(`${f.file.name}: loaded (Send writes it)`, 'good'); } catch (err) { api.toast(err.message, 'bad'); }
+        },
+      }, { label: 'Save .p2p', title: 'Save this page\'s preset as a Prophet2012 preset file (.p2p)', run: (api) => saveFile(writeP2p(api.data), `${presetName(cur.preset)}.p2p`) }],
       groupInfo: { Unused: { table: true, note: 'Bytes the OS keeps but never uses (docs/devices/seq-prophet2000.md).' } },
       target: target('preset', PRESETS, presetName),
       sendAll: { label: 'Send to the slot', build: (data) => selectThen(requestPreset(cur.preset), presetFrame(data, cur.preset)) },
@@ -412,11 +516,12 @@ export default {
       fromSyx: (msgs) => { for (const m of msgs) if (isPreset(m)) return presetOf(m); return null; },
       slots: {
         label: 'Presets', banks: [[0, 'Memory']], count: PRESETS, slotLabel: (b, i) => presetName(i), needs: 'reply',
-        fetch: (api, b, i) => { cur.preset = i; return api.request(requestPreset(i), (raw) => isPreset(raw), (raw) => presetOf(raw)); },
+        // a preset request answers with the preset that was current, then selects it (FBE7): asked twice
+        fetch: async (api, b, i) => { cur.preset = i; await api.request(requestPreset(i), (raw) => isPreset(raw), (raw) => presetOf(raw)); return api.request(requestPreset(i), (raw) => isPreset(raw), (raw) => presetOf(raw)); },
         store: (b, i, ctx, data) => selectThen(requestPreset(i), presetFrame(data, i)),
         recall: (b, i) => [requestPreset(i)],
         writable: () => true,
-        note: () => 'Edit reads a preset; Store writes it; Play selects it (by its request, which needs no MIDI option).',
+        note: () => 'Edit reads a preset (asked twice: the Prophet answers a request with the preset that was selected, then selects the new one); Store writes it; Play selects it (by its request, which needs no MIDI option).',
       },
       toCommon: presetToCommon, fromCommon: presetFromCommon,
     },
@@ -424,7 +529,29 @@ export default {
       key: 'map', page: 'Maps', icon: '▦', label: 'Map', size: MAP_SIZE, init: initMap, params: MAP_PARAMS, cols: 3, notLive: true,
       layout: ['Amplifier', 'Filter', 'Velocity', 'Sample', 'Unused'].map((group) => ({ group })),
       name: () => '',
-      warning: () => 'A map\'s global patch scaling: each value scales the same setting of every sound in the map. Its keyboard layout is in the sounds (their map slots).',
+      warning: () => `A map's global patch scaling: each value scales the same setting of every sound in the map. Its keyboard layout is in the sounds (their map slots); the Key Maps page shows both.${liveNote('map', 'map')}`,
+      sendParam: (p, v, data) => liveOut('map', data, p),
+      actions: [liveAction(), {
+        label: 'Copy to…', title: 'Copy a map on the Prophet to another map, with its sounds\' key mapping when both are in the same half (Prophet2012\'s map copy with Copy Sound Mappings)',
+        run: async (api) => {
+          const r = await api.form('Copy a map', [
+            { key: 'from', label: 'From', type: 'select', value: String(cur.map), options: slotOptions(MAPS, mapName) },
+            { key: 'to', label: 'To', type: 'select', value: String((cur.map + 1) % MAPS), options: slotOptions(MAPS, mapName) },
+            { key: 'mapping', label: 'Also the key mapping', type: 'select', value: 'yes', options: [{ value: 'yes', label: 'Yes: each sound\'s high key, transposition and mix in that map (same half only)' }, { value: 'no', label: 'No: the scalings only' }] },
+          ], 'Copy', 'Maps 1-8 belong to sounds 1-8, maps 9-G to sounds 9-16: the key mapping copies only within one half.');
+          if (!r || r.from === r.to) return;
+          const from = Number(r.from), to = Number(r.to);
+          const ok = await job(api, `Copying ${mapName(from)} to ${mapName(to)}`, async (io, prog) => { await copyMap(io, from, to, { mapping: r.mapping === 'yes', status: (t) => prog(0, t) }); return true; });
+          if (ok) api.toast(`${mapName(from)} copied to ${mapName(to)}${r.mapping === 'yes' && from >> 3 !== to >> 3 ? ' (scalings only: the maps are in different halves)' : ''}`, 'good');
+        },
+      }, {
+        label: 'Open .p2m', title: 'Load a Prophet2012 map file (.p2m) into this page',
+        run: async (api) => {
+          const f = await openFile('.p2m');
+          if (!f) return;
+          try { api.setData(parseP2m(f.bytes)); api.toast(`${f.file.name}: loaded (Send writes it)`, 'good'); } catch (err) { api.toast(err.message, 'bad'); }
+        },
+      }, { label: 'Save .p2m', title: 'Save this page\'s map as a Prophet2012 map file (.p2m)', run: (api) => saveFile(writeP2m(api.data), `${mapName(cur.map)}.p2m`) }],
       groupInfo: { Unused: { table: true, note: 'Bytes the OS keeps but never uses (docs/devices/seq-prophet2000.md).' } },
       target: target('map', MAPS, mapName),
       sendAll: { label: 'Send to the slot', build: (data) => selectThen(requestMap(cur.map), mapFrame(data, cur.map)) },
@@ -448,7 +575,12 @@ export default {
   // the control data: every sound, preset and map (the samples go by Sample Dump: the Samples page saves them as WAV)
   fullDump: [
     ...Array.from({ length: SOUNDS }, (_, n) => ({ label: soundName(n), bytes: () => requestSound(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isSound(raw), ...(n === 0 ? { entry: 'Sounds' } : {}) })),
-    ...Array.from({ length: PRESETS }, (_, n) => ({ label: presetName(n), bytes: () => requestPreset(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isPreset(raw), ...(n === 0 ? { entry: 'Presets' } : {}) })),
+    // a preset request answers with the preset that was current and then selects the one asked for (FBE7): each preset
+    // is selected by a request whose answer is not kept, then asked for
+    ...Array.from({ length: PRESETS }, (_, n) => [
+      { label: `Select ${presetName(n)}`, group: 'Presets', bytes: () => requestPreset(n), end: (raw) => isPreset(raw), silentOk: true, timeout: 3000, seconds: 0.2 },
+      { label: presetName(n), group: 'Presets', bytes: () => requestPreset(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isPreset(raw), ...(n === 0 ? { entry: 'Presets' } : {}) },
+    ]).flat(),
     ...Array.from({ length: MAPS }, (_, n) => ({ label: mapName(n), bytes: () => requestMap(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isMap(raw), ...(n === 0 ? { entry: 'Maps' } : {}) })),
   ],
   // a dump sent back goes into the unit's current sound / preset / map: its request goes first, and the dump waits for

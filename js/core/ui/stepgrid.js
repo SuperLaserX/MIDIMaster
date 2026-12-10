@@ -3,11 +3,20 @@
 // the pattern and supplies read/write/format for its step values.
 //
 //   patternEditor({ model, read(step) -> value, write(step, value), format(step, value) -> text,
-//                   header(lane) -> Element | null, view: 'grid' | 'tracker', onView(view) })
+//                   header(lane | group, 'lane' | 'group') -> Element | null, view: 'grid' | 'tracker', onView(view), state })
+//   state: an object the caller keeps across redraws (the folded groups are kept in it; without it they
+//          are kept until the editor is drawn again)
 //   model: {
 //     length,                      steps per lane
 //     end,                         steps in use (1-based count); later ones are dimmed
 //     stepLabel(i) -> text,        column / row label (default i + 1)
+//     groups: [{                   optional: the lanes in blocks (a sequencer's tracks), each block under
+//                                  a header row in the grid and a header cell over its columns in the tracker
+//       key, label,                lane.group = key
+//       title,                     secondary text in the header (e.g. the track's destination)
+//       header: [step],            handles shown as controls in the header (opts.header(group)), e.g. its length
+//       folded,                    folded at first; a click on its header opens / folds it (kept in opts.state)
+//     }],
 //     lanes: [{
 //       label,                     lane name (row in the grid, column in the tracker)
 //       kind: 'bar' | 'note',      bar: a value drawn from `zero` up or down; note: a cell that is
@@ -16,23 +25,68 @@
 //       min, max, zero,            value range; zero = the bar's base line (bar lanes)
 //       rest, tie, on,             note lanes: the values for rest and tie, and the level a click sets
 //       muted,                     the lane is switched off (drawn faint)
-//       end,                       steps in use in this lane (else model.end)
+//       end,                       steps in use in this lane (else model.end); a number, or () -> number,
+//                                  read again by refresh()
 //       offset,                    the tracker shows and takes value + offset (e.g. -64: 1-127 as -63..+63)
 //       names,                     bar lanes: short text per value (array indexed by value - min, or
 //                                  { value: text }), e.g. step kinds Norm/Tie/Rest/Glide: shown in the
 //                                  grid cell and the tracker, and typed in the tracker; patterns of
 //                                  more than 32 steps show the first letter in the grid
 //       shortNames,                bar lanes: the same, for the grid cells only (overrides the cut)
+//       group,                     the group (key) the lane is drawn in (model.groups)
+//       view: 'grid' | 'tracker',  the lane shows in that view only (e.g. raw lanes in the grid and
+//                                  merged columns in the tracker)
+//       height,                    grid: the cells' height in px (bar lanes 72 by default; ~24 suits an
+//                                  on / off lane)
+//       input: 'note', octave,     tracker: value + offset is a MIDI note number, typed as a number (60), in
+//                                  hex (3C, 0x3C, $3C, 3Ch) or as a name (C4, C#4, Db4); octave: the octave
+//                                  number of note 0 (default -1: middle C is C4; 0 names it C5); the name is
+//                                  shown beside the number
+//       parse(text, value, i) -> value | null, show(value, i) -> text
+//                                  tracker: the lane's own reading and writing of its text (value: the
+//                                  step's value now; i: the step), e.g. a column that merges several stored
+//                                  states
+//       hint,                      tracker: the column title's tooltip (what to type)
+//       width,                     tracker: the input's width in characters
 //     }],
 //   }
 // Grid: click or drag on a bar lane to set values (vertical position); on a note lane a click
 // toggles rest/on, Shift+click sets a tie, a vertical drag changes the level, right-click rests.
 // Tracker: type a number, or a lane name (bar lanes with names), or "-" / "." for a rest, "=" for a
 // tie on note lanes; Enter or the arrow keys move between cells.
+// The element returned has refresh(): the dimmed steps follow the lanes' `end` again (the editor
+// calls it after a change, e.g. of a length shown in a header).
+//
+// parseNote(text, {octave, max}) / noteName(n, {octave}): the note helpers the tracker uses, for
+// callers that read notes in their own parse().
 
 import { h, clear } from './dom.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+
+/** A note's name: octave = the octave number of note 0 (-1: 60 is C4; 0: 60 is C5). */
+export function noteName(n, { octave = -1 } = {}) {
+  return `${NOTES[((n % 12) + 12) % 12]}${Math.floor(n / 12) + octave}`;
+}
+
+/**
+ * A note typed as text: a number (60), hex (3C, 0x3C, $3C, 3Ch: digits only are read as decimal) or a
+ * name (C4, C#4, Db4, c-1; octave as in noteName). Returns the note number (0..max) or null.
+ */
+export function parseNote(text, { octave = -1, max = 127 } = {}) {
+  const t = String(text).trim();
+  let n = null, m;
+  if ((m = /^(?:0x|\$)([0-9a-f]+)$/i.exec(t)) || (m = /^([0-9][0-9a-f]*)h$/i.exec(t))) n = parseInt(m[1], 16);
+  else if (/^[0-9][0-9a-f]*$/i.test(t)) n = /[a-f]/i.test(t) ? parseInt(t, 16) : Number(t);
+  else if ((m = /^([a-g])([#♯]|b|♭)?(-?\d+)$/i.exec(t))) {
+    const acc = m[2] ? (m[2] === '#' || m[2] === '♯' ? 1 : -1) : 0;
+    n = STEP[m[1].toLowerCase()] + acc + 12 * (Number(m[3]) - octave);
+  }
+  return n != null && Number.isInteger(n) && n >= 0 && n <= max ? n : null;
+}
+
 /** A bar lane's name for value v (lane.names), or null. */
 const nameOf = (lane, v) => {
   if (!lane.names) return null;
@@ -54,36 +108,71 @@ export function patternEditor(opts) {
       : ''));
   el.append(tabs, body);
 
-  const inUse = (i, lane) => i < (lane?.end ?? model.end ?? model.length);
+  const endOf = (x) => (typeof x === 'function' ? x() : x);
+  const inUse = (i, lane) => i < (endOf(lane?.end) ?? endOf(model.end) ?? model.length);
   const stepLabel = (i) => (model.stepLabel ? model.stepLabel(i) : String(i + 1));
+  // groups: the folded ones (opts.state.folded keeps them across redraws)
+  const groups = model.groups || null;
+  const fold = opts.state ? (opts.state.folded ??= {}) : {};
+  const folded = (g) => (g.key in fold ? fold[g.key] : !!g.folded);
+  const toggle = (g) => { fold[g.key] = !folded(g); draw(); };
+  const lanesIn = (v, g) => model.lanes.filter((l) => (!l.view || l.view === v) && (!groups || (g ? l.group === g.key : !groups.some((x) => x.key === l.group))));
+  // refresh(): what reads `end` again (cells and rows dimmed past it)
+  let dims = [];
+  el.refresh = () => { for (const f of dims) f(); };
 
   function draw() {
     for (const b of tabs.querySelectorAll('button')) b.classList.toggle('primary', b.dataset.view === view);
-    const notes = model.lanes.some((l) => l.kind === 'note');
-    const bars = model.lanes.some((l) => l.kind === 'bar');
+    const shown = model.lanes.filter((l) => !l.view || l.view === view);
+    const notes = shown.some((l) => l.kind === 'note');
+    const bars = shown.some((l) => l.kind === 'bar');
     tabs.lastChild.textContent = view === 'grid'
       ? [bars ? 'Click or drag to draw step values.' : '', notes ? 'Click a step for on/rest, Shift+click for a tie, drag up/down for the level, right-click to rest.' : ''].filter(Boolean).join(' ')
-      : `Type a value and press Enter${notes ? '; "-" is a rest and "=" a tie' : ''}. Arrow keys move between cells.`;
+      : `Type a value and press Enter${notes ? '; "-" is a rest and "=" a tie' : ''}. Arrow keys move between cells.${shown.some((l) => l.hint) ? ' Point at a column title for what it takes.' : ''}`;
+    dims = [];
     clear(body).append(view === 'grid' ? grid() : tracker());
+  }
+
+  /** A group's header: the fold button, its label and title, its controls (a folded one in the tracker: the button). */
+  function groupHead(g, cls, compact = false) {
+    const open = !folded(g);
+    const title = `${open ? 'Fold' : 'Open'} ${g.label}${compact && g.title ? ` (${g.title})` : ''}`;
+    return h(cls,
+      h('button.btn.small.pg-fold', { type: 'button', title, 'aria-expanded': String(open), onclick: () => toggle(g) }, `${open ? '▾' : '▸'} ${g.label}`),
+      g.title && !compact ? h('span.pg-title', g.title) : null,
+      g.header?.length && !compact ? opts.header?.(g, 'group') || null : null);
   }
 
   // ------------------------------------------------------------------ grid
   function grid() {
     const wrap = h('div.pattern-grid', { style: `--steps: ${model.length}` });
-    wrap.append(h('div.pg-head'), h('div.pg-steps.pg-numbers', Array.from({ length: model.length }, (_, i) => h('div.pg-num' + (inUse(i) ? '' : '.off'), stepLabel(i)))));
+    const nums = Array.from({ length: model.length }, (_, i) => h('div.pg-num' + (inUse(i) ? '' : '.off'), stepLabel(i)));
+    dims.push(() => nums.forEach((n, i) => n.classList.toggle('off', !inUse(i))));
+    wrap.append(h('div.pg-head'), h('div.pg-steps.pg-numbers', nums));
     // a write to one lane can change another (a step kind that rests also clears the velocity):
     // every lane of the step is repainted
     const painters = [];
     const paintStep = (i) => { for (const p of painters) p(i); };
-    for (const lane of model.lanes) {
-      const head = h('div.pg-head', h('div.pg-label', lane.label), opts.header?.(lane) || null);
-      const cells = lane.steps.map((s, i) => h('div.pg-cell' + (inUse(i, lane) ? '' : '.off'), { title: `${lane.label}, step ${stepLabel(i)}` }));
-      const row = h('div.pg-steps.lane-' + lane.kind + (lane.muted ? '.muted' : ''), cells);
-      const paint = (i) => { if (i < cells.length) paintCell(lane, i, cells[i]); };
-      painters.push(paint);
-      lane.steps.forEach((_, i) => paint(i));
-      attachPointer(row, lane, cells, paintStep);
-      wrap.append(head, row);
+    const laneRows = (lanes) => {
+      for (const lane of lanes) {
+        const head = h('div.pg-head', h('div.pg-label', lane.label), opts.header?.(lane, 'lane') || null);
+        const cells = lane.steps.map((s, i) => h('div.pg-cell' + (inUse(i, lane) ? '' : '.off'), { title: `${lane.label}, step ${stepLabel(i)}` }));
+        if (lane.end != null) dims.push(() => cells.forEach((c, i) => c.classList.toggle('off', !inUse(i, lane))));
+        const row = h('div.pg-steps.lane-' + lane.kind + (lane.muted ? '.muted' : ''), lane.height ? { style: `--cell-h: ${lane.height}px` } : null, cells);
+        const paint = (i) => { if (i < cells.length) paintCell(lane, i, cells[i]); };
+        painters.push(paint);
+        lane.steps.forEach((_, i) => paint(i));
+        attachPointer(row, lane, cells, paintStep);
+        wrap.append(head, row);
+      }
+    };
+    if (!groups) laneRows(lanesIn('grid'));
+    else {
+      for (const g of groups) {
+        wrap.append(groupHead(g, 'div.pg-group'));
+        if (!folded(g)) laneRows(lanesIn('grid', g));
+      }
+      laneRows(lanesIn('grid', null));
     }
     return wrap;
   }
@@ -182,42 +271,67 @@ export function patternEditor(opts) {
 
   // ------------------------------------------------------------------ tracker
   function tracker() {
-    const inputs = [];
-    const parse = (lane, text) => {
+    const parse = (lane, text, cur, i) => {
+      if (lane.parse) return lane.parse(text, cur, i);
       const t = text.trim();
       if (lane.kind === 'note' && (t === '' || t === '-' || t === '.' || /^rest$/i.test(t))) return lane.rest;
       if (lane.kind === 'note' && (t === '=' || /^tie$/i.test(t))) return lane.tie;
       const hit = namesOf(lane).find(([, x]) => x.toLowerCase() === t.toLowerCase());
       if (hit) return hit[0];
+      if (lane.input === 'note') {
+        const n = parseNote(t, { octave: lane.octave ?? -1, max: lane.max + (lane.offset || 0) });
+        return n == null ? null : clamp(n - (lane.offset || 0), lane.min, lane.max);
+      }
       const n = Number(t.replace(/^\+/, ''));
       return Number.isFinite(n) ? clamp(Math.round(n) - (lane.offset || 0), lane.min, lane.max) : null;
     };
-    const shown = (lane, s) => {
+    const shown = (lane, s, i) => {
       const v = opts.read(s);
+      if (lane.show) return lane.show(v, i);
       if (lane.kind === 'note' && (v === lane.rest || v === lane.tie)) return v === lane.rest ? '-' : '=';
       const nm = nameOf(lane, v);
       if (nm != null) return nm;
       const n = v + (lane.offset || 0);
       return lane.offset < 0 && n > 0 ? `+${n}` : String(n);
     };
+    // the text beside a cell: the format when it says more (a note lane: the note's name)
+    const side = (lane, s, v) => (lane.input === 'note' && v !== lane.rest && v !== lane.tie ? noteName(v + (lane.offset || 0), { octave: lane.octave ?? -1 }) : opts.format(s, v));
+    // the columns: the tracker's lanes in group order; a folded group is one empty column
+    const cols = [];
+    const layout = []; // [{lane} | {folded: group}] in the order drawn
+    const add = (lanes, g) => { lanes.forEach((lane, k) => { layout.push({ lane, first: k === 0 && !!g }); cols.push(lane); }); };
+    if (!groups) add(lanesIn('tracker'));
+    else {
+      for (const g of groups) {
+        const lanes = lanesIn('tracker', g);
+        if (!lanes.length) continue;
+        if (folded(g)) layout.push({ folded: g });
+        else add(lanes, g);
+      }
+      add(lanesIn('tracker', null));
+    }
+    const inputs = [];
     const rows = [];
     const shows = []; // per row: each lane's redraw (a write to one lane can change another)
     for (let i = 0; i < model.length; i++) {
       inputs[i] = [];
       shows[i] = [];
-      const tds = model.lanes.map((lane, c) => {
+      const tds = layout.map((x) => {
+        if (x.folded) return h('td.tr-gstart.tr-folded', '');
+        const lane = x.lane;
+        const c = cols.indexOf(lane);
         const s = lane.steps[i];
         const out = h('span.small.muted', '');
-        const inp = h('input.tr-cell', { value: shown(lane, s), spellcheck: false, 'data-r': i, 'data-c': c });
+        const inp = h('input.tr-cell', { value: shown(lane, s, i), spellcheck: false, 'data-r': i, 'data-c': c, style: lane.width ? `width: ${lane.width + 1}ch` : null });
         const show = () => {
-          inp.value = shown(lane, s);
-          const text = opts.format(s, opts.read(s));
+          inp.value = shown(lane, s, i);
+          const text = side(lane, s, opts.read(s));
           out.textContent = text.replace(/\s+/g, '') === inp.value ? '' : text; // only when it says more
         };
         show();
         shows[i].push(show);
         const commit = () => {
-          const v = parse(lane, inp.value);
+          const v = parse(lane, inp.value, opts.read(s), i);
           if (v === null) { show(); return; }
           if (v !== opts.read(s)) opts.write(s, v);
           for (const f of shows[i]) f();
@@ -230,17 +344,34 @@ export function patternEditor(opts) {
           if (!move) return;
           e.preventDefault();
           commit();
-          const r = clamp(i + move[0], 0, model.length - 1), cc = clamp(c + move[1], 0, model.lanes.length - 1);
+          const r = clamp(i + move[0], 0, model.length - 1), cc = clamp(c + move[1], 0, cols.length - 1);
           inputs[r][cc]?.focus();
         });
         inputs[i][c] = inp;
-        return h('td', h('div.row.tr-wrap', inp, out));
+        const td = h('td' + (x.first ? '.tr-gstart' : '') + (inUse(i, lane) ? '' : '.off'), h('div.row.tr-wrap', inp, out));
+        if (lane.end != null) dims.push(() => td.classList.toggle('off', !inUse(i, lane)));
+        return td;
       });
-      rows.push(h('tr' + (inUse(i) ? '' : '.off'), h('td.mono.muted', stepLabel(i)), tds));
+      const tr = h('tr' + (inUse(i) ? '' : '.off'), h('td.mono.muted', stepLabel(i)), tds);
+      dims.push(() => tr.classList.toggle('off', !inUse(i)));
+      rows.push(tr);
     }
-    return h('div.table-wrap.tracker-wrap', h('table.list.tracker',
-      h('thead', h('tr', h('th', 'Step'), model.lanes.map((l) => h('th' + (l.muted ? '.muted' : ''), l.label)))),
-      h('tbody', rows)));
+    const th = (lane, first) => h('th' + (lane.muted ? '.muted' : '') + (first ? '.tr-gstart' : ''), lane.hint ? { title: lane.hint } : null, lane.label);
+    let head;
+    if (!groups) head = h('thead', h('tr', h('th', 'Step'), layout.map((x) => th(x.lane))));
+    else {
+      // two header rows: each group over its columns (a folded one over its empty column), then the lanes
+      const groupCells = groups.filter((g) => lanesIn('tracker', g).length).map((g) => {
+        const cell = groupHead(g, 'th.tr-group.tr-gstart', folded(g));
+        if (folded(g)) cell.rowSpan = 2; else cell.colSpan = lanesIn('tracker', g).length;
+        return cell;
+      });
+      const loose = lanesIn('tracker', null).length;
+      head = h('thead',
+        h('tr', h('th', { rowSpan: 2 }, 'Step'), groupCells, loose ? h('th', { colSpan: loose }, '') : null),
+        h('tr', layout.filter((x) => x.lane).map((x) => th(x.lane, x.first))));
+    }
+    return h('div.table-wrap.tracker-wrap', h('table.list.tracker' + (groups ? '.grouped' : ''), head, h('tbody', rows)));
   }
 
   draw();

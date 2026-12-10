@@ -37,8 +37,11 @@ writers 0x88406EB8 / 0x88407AA0). A call returns to STOP (an address the code ne
             tick; what it schedules for each step (0x88427814 notes, 0x884278CC values) and, with `watch`, the edit
             buffer words it reads
             in:  [{frame, ticks, watch}]     out: [{events: [['note'|'value', tick, args...]], reads, error}]
+    steps   the sequencer's step screen 0x88410748 (run_steps): an 03 dump in, then for each [track, step position,
+            page] the screen drawn; the text of its lines 0-7 (0x88415484) and the texts drawn (0x8840DBE8)
+            in:  [{frame, show: [[track, position, page], ...]}]     out: [[{lines, drawn, error}, ...], ...]
 
-    python -I tools/sequential/pro3_emu.py <Pro3_Main_1.2.1.0.syx> texts|gtexts|midi|seq <in.json> <out.json>
+    python -I tools/sequential/pro3_emu.py <Pro3_Main_1.2.1.0.syx> texts|gtexts|midi|seq|steps <in.json> <out.json>
     python -I tools/sequential/pro3_emu.py <Pro3_Main_1.2.1.0.syx> boot [count] [hex address to dump ...]
 """
 import json
@@ -427,6 +430,42 @@ def run_seq(blocks, c):
     return {'error': None, 'events': ev, 'reads': sorted(reads)}
 
 
+STEP_SCREEN = 0x88410748  # the sequencer's step screen (a state handler of the graphics object: me, event 0x12 draws it)
+SCREEN_LINE = 0x88415484  # (line 0-7, alignment, text): a line of the soft-knob screen (centred, or the fallback text when wider than 63 px)
+TEXT_AT = 0x8840DBE8  # (x, y, text): the text drawn, character by character (0x8840DBBC)
+
+
+def run_steps(blocks, c):
+    """The step screen 0x88410748 for each [track, step position, page]: the program in through an 03 dump on USB, the
+    UI's track (UI + 0x80), step position (UI + 0x86) and page (UI + 0x82: 0 Velocity, 1 Duration, 2 Ratchet) set as the
+    track select / step knob / soft buttons leave them, then the screen drawn (event 0x12 with a frame number after the
+    graphics object's: GFX + 0xD4); the text of each line (0x88415484's) and the texts drawn (0x8840DBE8's)."""
+    t = Os(blocks)
+    t.boot()
+    t.midi_setup({})
+    t.midi_in([0xFE], 1)
+    t.midi_in(c['frame'], 1)
+    uc = t.uc
+    lines, drawn = {}, []
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, s, d: lines.__setitem__(u.reg_read(UC_ARM_REG_R0), t.cstr(u.reg_read(UC_ARM_REG_R2))), begin=SCREEN_LINE, end=SCREEN_LINE)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, s, d: drawn.append(t.cstr(u.reg_read(UC_ARM_REG_R2))), begin=TEXT_AT, end=TEXT_AT)
+    out = []
+    for track, pos, page in c['show']:
+        t.poke(UI + 0x80, track)
+        t.poke(UI + 0x86, pos)
+        t.poke(UI + 0x82, page)
+        lines.clear()
+        drawn.clear()
+        ev = STACK + 0x800
+        uc.mem_write(ev, struct.pack('<HBBI', 0x12, 0, 0, (t.peek(GFX + 0xD4, 4) + 1) & 0xFFFFFFFF))
+        try:
+            t.call(STEP_SCREEN, GFX, ev)
+            out.append({'lines': [lines.get(i) for i in range(8)], 'drawn': drawn[:]})
+        except UcError as e:
+            out.append({'error': f'{e} at {t.reg(UC_ARM_REG_PC):x}', 'lines': [lines.get(i) for i in range(8)]})
+    return out
+
+
 def main():
     syx, mode = sys.argv[1:3]
     blocks = load_app(open(syx, 'rb').read())
@@ -474,6 +513,8 @@ def main():
         out = [run_case(blocks, c) for c in items]
     elif mode == 'seq':
         out = [run_seq(blocks, c) for c in items]
+    elif mode == 'steps':
+        out = [run_steps(blocks, c) for c in items]
     json.dump(out, open(dst, 'w'))
 
 
