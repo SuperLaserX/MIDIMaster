@@ -1,6 +1,6 @@
 // Sequential Circuits Studio 440 (1986-1987): a 12-bit sampling drum machine and sequencer (32 sounds in 512K words,
-// 8 pads in 4 user kits and 4 preset banks, a pattern / song sequencer with SMPTE, a 3.5" disk; SCSI in the PointSource
-// PLUS update). OS 2.30 (PointSource, 1992), 2.20 and 2.10 (Sequential, 1988).
+// 8 pads in 4 user kits and 4 preset banks, a pattern / song sequencer with SMPTE, a 3.5" disk and SCSI).
+// OS 2.30 (PointSource, 1992), 2.20 (PointSource, with Sample Dump) and 2.10 (Sequential, 1988).
 //
 // The 440 has no System Exclusive of its own: over MIDI it sends and takes its samples by the Sample Dump Standard
 // (OS 2.13 and later; 2.10 has none), plays its pads and sounds from notes (pad keys, pitch keys, mapped mode), takes
@@ -80,7 +80,7 @@ function simulate() {
     handle(b) {
       if ((b[0] & 0xf0) === 0xc0) return [];
       if (b[0] !== 0xf0) return [];
-      if (b[1] !== 0x7e || b[2] !== st.ch) return b[1] === 0x7e ? [] : null;
+      if (b[1] !== 0x7e || b[2] !== st.ch) return []; // no SysEx of its own, no identity reply; Sample Dump on its channel only
       if (S.isSdsRequest(b)) { // header and every packet (the 440 goes open loop when nobody answers)
         const n = b[4] | (b[5] << 7);
         const s = n < 32 ? st.sounds[n] : null;

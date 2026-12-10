@@ -191,12 +191,14 @@ export async function receiveSample(io, n, { ch = 0, onProgress, cancelled = () 
 }
 
 /** Only the header of sound n (its length, rate and loop): the request, the header, then CANCEL (the 440 shows "MIDI
- *  dump halted by the receiver" and goes on). null when the sound is empty. */
+ *  dump halted by the receiver" and goes on). null when the sound is empty. After its header the 440 reads no MIDI for
+ *  about 40 ms (SCAN_SWITCHES waits for 1000 scans with every switch up), then its handshake parser takes everything
+ *  waiting, so a request sent before it has left the transfer is lost: the next one waits 150 ms. */
 export async function readHeader(io, n, { ch = 0, ms = 600 } = {}) {
   io.send(sdsRequest(n, ch));
   const h = await io.wait(isSdsHeader, ms);
   if (!h) return null;
   io.send(handshake('cancel', 0, ch));
-  await io.sleep?.(30);
+  await io.sleep?.(150);
   return parseSdsHeader(h);
 }

@@ -79,6 +79,9 @@ const BY_SYNTHESIS = [
   [/^ensoniq-fizmo/, 'wave'], // transwaves
   [/^korg-(wavestation|wavestate|dw-?[68]000|ex-?8000)/, 'digital'], // wave sequencing and vector; DW: digital waves, analog filters
   [/^sequential-prophet-?vs/, 'digital'], // vector synthesis, analog filters
+  // the user, 2026-12-09: "Please move the Prophet X to sampler": its main sound sources are its two sample
+  // instruments (a 150 GB library, user samples from its own tools), the oscillators digital, the filters analog
+  [/^sequential-prophet-?xl?$/, 'sampler'],
   [/^casio-(cz|vz)/, 'digital'], // phase distortion
   [/^roland-(d-?(5|10|50|110|550)(?!\d)|mt-?32|cm-?(32|64))/, 'digital'], // LA synthesis
   [/^yamaha-(sy-?35|tg-?33)/, 'digital'], // vector synthesis
