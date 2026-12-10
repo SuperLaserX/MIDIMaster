@@ -25,6 +25,7 @@ const DEFS = {
   'korg-microkorg-xl-plus': () => import('./defs/korg-microkorg-xl-plus.js'),
   'roland-jp8080': () => import('./defs/roland-jp8080.js'),
   'roland-jp8000': () => import('./defs/roland-jp8000.js'),
+  'roland-mc303': () => import('./defs/roland-mc303.js'),
   'roland-vsynth-xt': () => import('./defs/roland-vsynthxt.js'),
   'roland-vsynth-xt-vc1': () => import('./defs/roland-vsynthxt-vc1.js'),
   'roland-vsynth-xt-vc2': () => import('./defs/roland-vsynthxt-vc2.js'),

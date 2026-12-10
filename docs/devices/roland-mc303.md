@@ -1,8 +1,9 @@
-# Roland MC-303 Groovebox: MIDI implementation (research draft, stage 1)
+# Roland MC-303 Groovebox: MIDI implementation
 
-Queue row 56. A research draft: what the MC-303 sends and takes, read from Roland's own documents,
-its OS and the unit on "MIDI (OCTA-CAPTURE)". No editor yet (stage 2). The generic groovebox
-controls the editor will use are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
+Queue row 56. What the MC-303 sends and takes, read from Roland's own documents, its OS and the unit on
+"MIDI (OCTA-CAPTURE)". The editor (`js/devices/defs/roland-mc303.js`) has the sound module so far (system and
+effects, the 16 parts, the drum maps, a MIDI channels page and a Mixer); the sequencer section is next. The generic
+groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
 
 Sources, each marked where it is used: **[M]** the owner's manual (1996 scan; its MIDI implementation
 "Version 1.00, Mar. 25 1996" pp. 101-116, the two implementation charts, and the v1.03 insert "New
@@ -38,6 +39,8 @@ Features Have Been added"), **[S]** the service notes (May 1996), **[F]** the fi
 | `tools/roland/mc303/ocr_pages.py` | OCR of the manual's scanned MIDI pages (a reading aid; every value used here was read from the page images). |
 | `tools/roland/mc303/mc303live.py` | Live: identity, RQ1 reads, the full backup, restore, one DT1, listen. |
 | `tools/roland/mc303/syx_info.py` | List the DT1 messages of a .syx file. |
+| `tools/roland/mc303/mc303probe.py` | Live: one RQ1 per address (`scan`), the 48 / 49 bulks decoded, `bulkdiff` / `drumdiff` (one parameter changed, the bulk bytes that move, put back). |
+| `tools/roland/mc303/check_bulk.mjs` | The editor's 48 bulk decoding against the unit's single answers. |
 
 Python packages installed for this row: pypdf, pymupdf (render the scanned PDFs), rapidocr_onnxruntime
 (OCR).
@@ -189,6 +192,46 @@ First readings (stage 2 confirms each from the OS and by changing it on the unit
   end state: `re/roland/mc303/backup/2026-12-10_check/*_final.syx`.
 - Memory Protect: the MC-303 has none (not in the manual's system settings). No system setting was
   changed.
+
+## Stage 2 findings (2026-12-10, on the unit) [U]
+
+Tools: `tools/roland/mc303/mc303probe.py` (`scan`: one RQ1 per address; `bulk48`; `bulkdiff`: one part parameter
+changed by DT1, the 48 bulk read, the changed bulk bytes printed, the value put back; `drumdiff`: the same for the
+drum setup and the 49 bulk), `tools/roland/mc303/check_bulk.mjs` (the editor's bulk decoding against the single
+answers). Results in `re/roland/mc303/probe/`.
+
+- **Single parameters**: a scan of 40 19 00-7F, 40 29 00-7F, 40 18 00-7F, 40 01 00-7F answered exactly the manual's
+  addresses, each with its own size (tone and pitch offset fine 2, master tune 4, voice reserve 16, any scale tuning
+  address 12 bytes from that address), plus two the manual does not list: **40 01 00** (16 bytes "MC Sound Source ",
+  the GS patch name place; the editor shows it as the System page's name) and **40 01 20** (1 byte, 00), **40 1x 50**
+  (12 bytes of 20h; in no bulk). What 40 01 20 and 40 1x 50 are is for the OS (open).
+- **Blocks 8 and 9**: block 9 (40 19) is **Pattern part R** (USE FOR RHYTHM PART = MAP1, Rx. channel 10, ASSIGN MODE
+  SINGLE), block 8 (40 18) Pattern part 1 (channel 9). The manual's table prints x=8 for part R and x=9 for part 1, and
+  its notes give r=8; the unit has them the other way round. In the 48 bulk the part images are in part order with
+  index 8 = block 9 and index 9 = block 8.
+- **The 48 bulk's part image** (112 bytes as nibble pairs at 48 01 10 + n x 01 60), every byte placed by changing one
+  parameter at a time (and 180 values cross-checked with check_bulk.mjs): 00-01 tone (CC#0, P.C.); 02 bits 0-7 Rx.
+  RPN, modulation, volume, panpot, expression, hold 1, portamento, sostenuto; 03 bits 0-7 Rx. soft, note message,
+  poly pressure, control change, program change, channel pressure, pitch bend, NRPN; 04 Rx. channel; 05 bit 7 poly,
+  bits 0-1 assign mode, bit 4 rhythm part on with bit 5 MAP1 / bit 6 MAP2 (bit 6 stays set after MAP2 is left: bit 4
+  decides); 06 key shift; 07 pitch offset fine (one byte); 08 level; 09 pan; 0A-0B velocity sense depth / offset;
+  0C-0D key range; 0E chorus send; 0F reverb send; 10-17 tone modify 1-8; 18 Rx. bank select (1 = OFF); 19 LFO wave
+  form (codes 0 1 2 4 5 6 for SINE ... TRIANGLE); 1A-25 scale tuning C-B; 26-27 CC1 / CC2 controller numbers; 28-6F
+  the six controllers (MOD, BEND, CAf, PAf, CC1, CC2) in groups of 12: pitch, TVF, amplitude, **one byte without an
+  address** (00 for MOD, BEND, CC1, CC2; 40 for CAf, PAf), LFO1 rate, pitch, TVF, TVA, LFO2 rate, pitch, TVF, TVA.
+  A DT1 of the part images is taken as sent (stage 1 restored with it; the simulator writes the same).
+- **System 1 / 2 of the 48 bulk**: sys2 00-1F is 40 01 00-1F one to one (name, voice reserve); the effects lie at sys2
+  22-28 (reverb 40 01 30-36) and 2A-31 (chorus 40 01 38-3F); sys2 40-7F repeats part block 0's first 64 bytes; sys1
+  is `00 04 7F 54 7F 40 40 00` (master tune 0400h, volume 7F, then 54 7F to name). The editor reads the system and
+  effects by single RQ1s (24 requests) and does not use sys1 / sys2.
+- **The 49 bulk (drum setup) as OS 1.03 sends it**: from 49 m0 00, five arrays of 256 nibbles: PLAY NOTE NUMBER,
+  ASSIGN GROUP NUMBER, PANPOT, REVERB SEND, CHORUS SEND, then one byte a note of Rx. bits (bit 0 note off, bit 1 note
+  on). **The LEVEL array is not sent** (the manual places it second); after the Rx. bits come 140 bytes of the memory
+  that follows (the name "MC Sound Source", the voice reserve...), some changing from read to read (49 mC 42-49). This
+  is why stage 1 found the bulk "not taken back as sent": a DT1 of what was read lands one array off. A partial DT1
+  at 49 12 48 changed nothing. The editor reads the five arrays and the bits from the bulk and each note's level by
+  RQ1 (128 a map), and writes the drum setup by single DT1s (41 m1-m8 rr).
+- Writing a part's tone: 40 1x 00 with both bytes (40 1x 01 is not a starting address).
 
 ## What needs more than the unit
 
