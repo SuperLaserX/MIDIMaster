@@ -100,6 +100,7 @@ const DEFS = {
   'sequential-prophet2000': () => import('./defs/seq-prophet2000.js'),
   'sequential-prophet2002': () => import('./defs/seq-prophet2000.js'),
   'sequential-studio440': () => import('./defs/seq-studio440.js'),
+  'sequential-prophet3000': () => import('./defs/seq-prophet3000.js'),
   'alesis-wedge': () => import('./defs/alesis-wedge.js'),
   'alesis-midiverb4': () => import('./defs/alesis-midiverb4.js'),
   'alesis-microverb4': () => import('./defs/alesis-microverb4.js'),

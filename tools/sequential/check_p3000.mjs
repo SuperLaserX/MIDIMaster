@@ -41,13 +41,14 @@ export function emuIo(emu) {
   const pull = (tx) => {
     for (const b of tx) {
       if (b === 0xf0) { cur = [b]; continue; }
+      if (b >= 0xf8) { log.push({ t: now, m: Uint8Array.of(b) }); continue; } // real-time: apart, as Web MIDI hands it over
       if (cur) {
-        if (b >= 0x80 && b !== 0xf7 && b < 0xf8) { log.push({ t: now, broken: Uint8Array.from(cur) }); cur = null; log.push({ t: now, m: Uint8Array.of(b) }); continue; }
+        if (b >= 0x80 && b !== 0xf7) { log.push({ t: now, broken: Uint8Array.from(cur) }); cur = null; log.push({ t: now, m: Uint8Array.of(b) }); continue; }
         cur.push(b);
         if (b === 0xf7) { const m = Uint8Array.from(cur); inbox.push(m); log.push({ t: now, m }); cur = null; }
         continue;
       }
-      if (b < 0xf8) log.push({ t: now, m: Uint8Array.of(b) });
+      log.push({ t: now, m: Uint8Array.of(b) });
     }
   };
   const io = {
@@ -71,6 +72,19 @@ export function emuIo(emu) {
 }
 
 const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** A request until a whole header comes (the OS's header is broken when its unset byte is 80h or more): CANCEL and
+ *  ask again, as the editor's readHeader does. */
+async function askHeader(io) {
+  for (let t = 0; t < 6; t++) {
+    io.send(S.sdsRequest(0));
+    const h = await io.wait(S.isSdsHeader, 500);
+    if (h) return h;
+    io.send(S.handshake('cancel', 0, 0));
+    await io.run(S.AFTER_CANCEL_MS);
+    io.drain();
+  }
+  return null;
+}
 const pattern = (n, seed = 1) => Uint16Array.from({ length: n }, (_, i) => (32768 + Math.round(24000 * Math.sin((i * (seed + 2) * Math.PI) / 97)) + seed * 7) & 0xffff);
 const twos = (w) => (w + 0x8000) & 0xffff; // the OS keeps two's complement; the dump carries offset binary
 
@@ -106,23 +120,27 @@ export async function check({ quick = false, log = console.log } = {}) {
 
     // ------------------------------------------------------------ ranges, made on the panel
     const rec = [];
-    const plan = quick ? [[2, false], [0, false], [3, false], [1, false], [2, true]] : [[2, false], [0, false], [3, false], [1, false], [2, true]];
+    // the ranges (numbered as EDIT SOUND numbers them) and what each is used for
+    const R = quick
+      ? { plan: [[0, false], [3, false], [2, true]], small: 1, cut: 2, ins: [[2, '48.0 kHz'], [3, 'stereo 44.1 kHz']], stereo: 3, text: 'three recordings (mono 16 / 48 kHz, stereo 44.1 kHz) make preset 1 with three ranges' }
+      : { plan: [[2, false], [0, false], [3, false], [1, false], [2, true]], small: 2, cut: 4, ins: [[3, '48.0 kHz'], [5, 'stereo 44.1 kHz']], stereo: 5, text: 'five recordings (mono 44.1 / 16 / 48 / 32 kHz, stereo 44.1 kHz) make preset 1 with five ranges' };
+    const plan = R.plan;
     for (const [rate, stereo] of plan) {
       const r = await emu.cmd({ cmd: 'record', rate, stereo });
       io.feed(r.tx);
       rec.push(r.screen?.[0] || r.error);
     }
     const done = await press([0x8d], 400);
-    ok('five recordings (mono 44.1 / 16 / 48 / 32 kHz, stereo 44.1 kHz) make preset 1 with five ranges', rec.every((t) => /RECORDING DONE/.test(t)) && /1 UNNAMED/.test(done[8] || ''), `${rec.join(' | ')} -> ${done[8]}`);
+    ok(R.text, rec.every((t) => /RECORDING DONE/.test(t)) && /1 UNNAMED/.test(done[8] || ''), `${rec.join(' | ')} -> ${done[8]}`);
     await emu.cmd({ cmd: 'snap', name: 'p1' });
 
     const ranges = [];
-    for (let n = 1; n <= 5; n++) {
+    for (let n = 1; n <= plan.length; n++) {
       const r = await select(n);
       ranges.push({ n, ...r.range, line: r.line });
     }
-    ok('each range made current on EDIT SOUND (Range/Root) as a user does', ranges.every((r, i) => new RegExp(`Range/Root:\\s+${i + 1}/`).test(r.line)) && eq(ranges.map((r) => r.rate), [2, 0, 3, 1, 2]), ranges.map((r) => r.line.trim()).join(' | '));
-    const stereo = ranges[4];
+    ok('each range made current on EDIT SOUND (Range/Root) as a user does', ranges.every((r, i) => new RegExp(`Range/Root:\\s+${i + 1}/`).test(r.line)) && eq(ranges.map((r) => r.rate), plan.map((x) => x[0])), ranges.map((r) => r.line.trim()).join(' | '));
+    const stereo = ranges[R.stereo - 1];
     const right = (await emu.cmd({ cmd: 'range', addr: 0x70000 + stereo.partner })).range;
     ok('a stereo recording is two blocks one after the other, each its own range block; the preset lists only the left one', stereo.partner !== 0xffff && right.first === stereo.last + 1 && right.last - right.first === stereo.last - stereo.first, `left ${stereo.first}-${stereo.last}, right ${right.first}-${right.last}`);
 
@@ -131,7 +149,7 @@ export async function check({ quick = false, log = console.log } = {}) {
       await emu.cmd({ cmd: 'restore', name: 'p1' });
       await select(r.n);
       await emu.cmd({ cmd: 'fill', first: r.first, last: r.last, seed: r.n });
-      if (r.n === 5) await emu.cmd({ cmd: 'fill', first: right.first, last: right.last, seed: 9 });
+      if (r.n === R.stereo) await emu.cmd({ cmd: 'fill', first: right.first, last: right.last, seed: 9 });
       io.drain(); io.log.length = 0;
       const hd = await S.readHeader(io, { ch: 0 });
       const want = { period: S.rateOf(r.rate).period, length: r.last - r.first, loopStart: r.relStart - r.first, loopEnd: r.relEnd - r.first, loopType: r.relFlags & 0x40 ? 0 : 1 };
@@ -140,7 +158,7 @@ export async function check({ quick = false, log = console.log } = {}) {
       const got = await S.receiveSample(io, { ch: 0 });
       const mem = await memWords(r.first, got.words.length);
       ok(`range ${r.n}: every word read back as the memory holds it (offset binary of its two's complement)`, eq([...got.words], mem.map(twos)), `${got.words.length} words`);
-      if (r.n === 5) {
+      if (r.n === R.stereo) {
         const rmem = await memWords(right.first, 64);
         ok('stereo range: the dump is its left block only (the right channel never goes out)', got.words.length === stereo.last - stereo.first && !eq([...got.words.slice(0, 64)], rmem.map(twos)));
       }
@@ -167,11 +185,10 @@ export async function check({ quick = false, log = console.log } = {}) {
 
     // ------------------------------------------------------------ handshakes when the unit sends
     await emu.cmd({ cmd: 'restore', name: 'p1' });
-    await select(2);
+    await select(R.small);
     const r2 = (await range());
     io.drain(); io.log.length = 0;
-    io.send(S.sdsRequest(0));
-    const h0 = await io.wait(S.isSdsHeader, 500);
+    const h0 = await askHeader(io);
     const t0 = io.now;
     const p0 = await io.wait(S.isSdsPacket, 6000);
     const t1 = io.now;
@@ -181,8 +198,7 @@ export async function check({ quick = false, log = console.log } = {}) {
     io.send(S.handshake('cancel', 0, 0));
     await io.run(400); io.drain(); io.log.length = 0;
     // WAIT after the header holds the unit; ACK then starts the packets
-    io.send(S.sdsRequest(0));
-    await io.wait(S.isSdsHeader, 500);
+    await askHeader(io);
     io.send(S.handshake('wait', 0, 0));
     const held = await io.wait(S.isSdsPacket, 6000);
     io.send(S.handshake('ack', 0, 0));
@@ -191,21 +207,25 @@ export async function check({ quick = false, log = console.log } = {}) {
     io.send(S.handshake('cancel', 0, 0));
     await io.run(400); io.drain(); io.log.length = 0;
     // CANCEL after the header: nothing more
-    io.send(S.sdsRequest(0));
-    await io.wait(S.isSdsHeader, 500);
+    const hc = await askHeader(io);
     io.send(S.handshake('cancel', 0, 0));
     const after = await io.wait(S.isSdsPacket, 5000);
-    ok('CANCEL after the header ends the dump (no packet)', !after);
+    ok('CANCEL after the header ends the dump (no packet)', !!hc && !after);
     // NAK of the packet just sent: sent again
     io.drain(); io.log.length = 0;
-    io.send(S.sdsRequest(0));
-    await io.wait(S.isSdsHeader, 500);
+    await askHeader(io);
     io.send(S.handshake('ack', 0, 0));
     const q0 = await io.wait(S.isSdsPacket, 1500);
     io.send(S.handshake('nak', 0, 0));
     const q1 = await io.wait(S.isSdsPacket, 1500);
     const q2 = await io.wait(S.isSdsPacket, 1500);
-    ok('NAK: the packet the unit is waiting on is sent again (NAK of an older one: it goes on)', !!q0 && !!q1 && !!q2 && (q1[4] === 0 || q2[4] === q1[4]) , `after NAK 0: ${q1?.[4]}, ${q2?.[4]}`);
+    ok('NAK of the packet just received: the unit has already sent the next one and goes on (it runs ahead of the wire)', !!q0 && q0[4] === 0 && q1?.[4] === 1 && q2?.[4] === 2, `after NAK 0: ${q1?.[4]}, ${q2?.[4]}`);
+    // the unit is two packets ahead of the cable here (its 256-byte ring holds two): NAK that one
+    io.send(S.handshake('nak', (q2[4] + 2) & 0x7f, 0));
+    const seq = [];
+    for (let i = 0; i < 5; i++) seq.push((await io.wait(S.isSdsPacket, 1500))?.[4]);
+    const dup = seq.findIndex((x, i) => i > 0 && x === seq[i - 1]);
+    ok('NAK with the number of the packet it has just sent (two ahead of the cable): that packet again', dup >= 0 && seq[dup] === ((q2[4] + 2) & 0x7f), `after NAK ${q2[4] + 2}: ${seq.join(' ')}`);
     io.send(S.handshake('cancel', 0, 0));
     await io.run(400); io.drain(); io.log.length = 0;
     // closed loop: an ACK a packet
@@ -213,12 +233,12 @@ export async function check({ quick = false, log = console.log } = {}) {
     ok('closed loop: the editor\'s ACK after each packet, the whole range in', r2got.words.length === r2.last - r2.first);
 
     // ------------------------------------------------------------ samples in
-    for (const [n, label] of [[3, '48.0 kHz'], [5, 'stereo 44.1 kHz']]) {
+    for (const [n, label] of R.ins) {
       await emu.cmd({ cmd: 'restore', name: 'p1' });
       await select(n);
       const before = await range();
-      if (n === 5) await emu.cmd({ cmd: 'fill', first: right.first, last: right.last, seed: 9 });
-      const rightBefore = n === 5 ? await memWords(right.first, right.last - right.first + 1) : null;
+      if (n === R.stereo) await emu.cmd({ cmd: 'fill', first: right.first, last: right.last, seed: 9 });
+      const rightBefore = n === R.stereo ? await memWords(right.first, right.last - right.first + 1) : null;
       const nextFirst = before.last + 1;
       const nextBefore = await memWords(nextFirst, 4);
       io.drain(); io.log.length = 0;
@@ -240,9 +260,8 @@ export async function check({ quick = false, log = console.log } = {}) {
         aft.end - aft.first === exp.end && aft.start === aft.first && aft.relStart - aft.first === exp.relStart && aft.relEnd - aft.first === exp.relEnd && (aft.relFlags & 0xc0) === 0xc0 && !(aft.susFlags & 0x80) && aft.rate === before.rate && aft.first === before.first && aft.last === before.last,
         JSON.stringify(aft));
       const mem = await memWords(before.first, L + 4);
-      const old = n === 5 ? null : null;
       ok(`range ${n}: every word in its memory (two's complement), the rest of the range as it was`, eq(mem.slice(0, L), [...words].map(twos)) && eq(await memWords(nextFirst, 4), nextBefore));
-      if (n === 5) ok('stereo range: a received sample goes into the left block only (the right one untouched)', eq(await memWords(right.first, right.last - right.first + 1), rightBefore));
+      if (n === R.stereo) ok('stereo range: a received sample goes into the left block only (the right one untouched)', eq(await memWords(right.first, right.last - right.first + 1), rightBefore));
       // read back
       io.drain();
       const back = await S.receiveSample(io, { ch: 0 });
@@ -251,7 +270,7 @@ export async function check({ quick = false, log = console.log } = {}) {
 
     // a sample longer than the range: cut, the loop clamped; BACK/FORWARD; 14-bit
     await emu.cmd({ cmd: 'restore', name: 'p1' });
-    await select(4);
+    await select(R.cut);
     const r4 = await range();
     const next4 = await memWords(r4.last + 1, 8);
     io.drain(); io.log.length = 0;
@@ -282,7 +301,7 @@ export async function check({ quick = false, log = console.log } = {}) {
 
     // a bad checksum: NAK, the same packet again
     await emu.cmd({ cmd: 'restore', name: 'p1' });
-    await select(2);
+    await select(R.small);
     const r2b = await range();
     io.drain(); io.log.length = 0;
     const w2 = pattern(200, 5);
@@ -298,16 +317,32 @@ export async function check({ quick = false, log = console.log } = {}) {
 
     // ------------------------------------------------------------ the complete dump and its send back
     await emu.cmd({ cmd: 'restore', name: 'p1' });
-    await select(4);
+    await select(R.cut);
     const r4b = await range();
     await emu.cmd({ cmd: 'fill', first: r4b.first, last: r4b.last, seed: 4 });
     io.drain(); io.log.length = 0;
+    // as js/devices/generic/fulldump.js runs a step: the request, `retry` more after `timeout` with nothing taken,
+    // then every reply `accept` takes until `expect` (or `quiet`)
     const step = def.fullDump[0];
-    io.send(step.bytes({ channel: 0 }));
+    const reqMsgs = step.bytes({ channel: 0 });
+    const sendReq = () => { for (const m of reqMsgs) io.send(m); };
     const got = [];
-    for (let t = 0; t < 20000 && !step.expect(got); t += 50) { await io.run(50); while (io.inbox.length) { const m = io.inbox.shift(); if (step.accept(m)) got.push(m); } }
+    let sends = 0;
+    let since = 0;
+    sendReq(); sends++;
+    // (the emulator is exact to the microsecond: a request every 1200 ms would meet the OS's idle loop at the same
+    // point each time; a cable's timing does not, so each wait here is a few ms longer than the last)
+    for (let t = 0; t < 60000 && !step.expect(got); t += 50) {
+      await io.run(50);
+      since += 50;
+      while (io.inbox.length) { const m = io.inbox.shift(); if (!S.isHandshake(m) && step.accept(m)) { got.push(m); since = 0; } }
+      if (!got.length && since >= step.timeout && sends <= step.retry) { await io.run(sends * 7); sendReq(); sends++; since = 0; }
+      if (got.length && since >= step.quiet) break;
+    }
     const items = def.libraryItems(got);
-    ok('complete-dump step: the current range, open loop, one Branch Library item', step.expect(got) && items.length === 1 && items[0].msgs.length === got.length, items[0]?.label || `${got.length} messages`);
+    const brokenSeen = io.log.filter((e) => e.broken).length;
+    ok('complete-dump step: the current range, open loop (CANCEL and the request again after a broken header), one Branch Library item', step.expect(got) && items.length === 1 && items[0].msgs.length === got.length, `${items[0]?.label || `${got.length} messages`}, ${sends} request(s), ${brokenSeen} broken header(s)`);
+    if (!items.length) throw new Error('no dump to send back');
     // sent back as the Branch Library does it (each message after its answer)
     await emu.cmd({ cmd: 'fill', first: r4b.first, last: r4b.last, seed: 11 });
     io.drain(); io.log.length = 0;
@@ -350,18 +385,24 @@ export async function check({ quick = false, log = console.log } = {}) {
     const pcOut = io.log.filter((e) => e.m && e.m.length === 1).map((e) => e.m[0]);
     ok('a preset chosen on the panel (the dial) goes out as a program change on the base channel', pcOut.includes(0xc0), pcOut.map((b) => b.toString(16)).join(' '));
     // the mode controllers
+    await emu.cmd({ cmd: 'snap', name: 'p2' });
     const modes = [];
-    for (const m of [MODES[1], MODES[2], MODES[0]]) { io.send(modeMessage(m, 0)); await io.run(100); modes.push((await peek(0x5f45e))[0]); }
-    ok('CC 127 / 126 / 125 select Mode 3 / 4 / 1 (5F45E 1 / 2 / 0)', eq(modes, [1, 2, 0]), modes.join(' '));
+    for (const m of [MODES[1], MODES[0], MODES[2]]) { io.send(modeMessage(m, 0)); await io.run(100); modes.push((await peek(0x5f45e))[0]); }
+    ok('CC 127 / 125 / 126 select Mode 3 / 1 / 4 (5F45E 1 / 0 / 2; any value)', eq(modes, [1, 0, 2]), modes.join(' '));
+    const table = await peek(0x5f49c, 16);
+    for (let c = 0; c < 16; c++) io.send(modeMessage(MODES[0], c));
+    await io.run(300);
+    ok('Mode 4 takes channel messages only on the channels its MULTI ROUTING table uses (empty at power-up): then no CC 125 brings it back (the panel does)', table.every((b) => !b) && (await peek(0x5f45e))[0] === 2, `table ${table.join(' ')}`);
+    await emu.cmd({ cmd: 'restore', name: 'p2' });
     // F0 01 7E: the four receive options on (turned off first in memory: the MIDI MESSAGE ENABLE/DISABLE page's values)
     await emu.cmd({ cmd: 'poke', addr: 0x5f460, bytes: [0, 0, 0, 0] });
-    io.send([0xc0, 0x00]); await io.run(300);
+    io.send([0xc0, 0x01]); await io.run(300);
     const offPc = await pr();
     io.send(S.OPTIONS_ON); await io.run(100);
     const opts = await peek(0x5f460, 4);
-    io.send([0xc0, 0x00]); await io.run(300);
+    io.send([0xc0, 0x01]); await io.run(300);
     const onPc = await pr();
-    ok('F0 01 7E turns Preset Select, Pitch Wheel, Pressure and Midi Cntrlrs on (a program change is taken again)', opts.every((b) => b === 1) && !/1 UNNAMED/.test(offPc) && /1 UNNAMED/.test(onPc), `${opts.join(' ')} | ${offPc.trim()} -> ${onPc.trim()}`);
+    ok('F0 01 7E turns Pitch Wheel, Preset Select, Pressure and Midi Cntrlrs on (5F460-5F463: a program change is taken again)', opts.every((b) => b === 1) && /1 UNNAMED/.test(offPc) && /2 UNNAMED/.test(onPc), `${opts.join(' ')} | ${offPc.trim()} -> ${onPc.trim()}`);
     // CC 64 and 123
     io.send(releaseSwitch(true, 0)); await io.run(50);
     const rel = (await peek(0x5f46f))[0];
@@ -369,10 +410,10 @@ export async function check({ quick = false, log = console.log } = {}) {
     const rel0 = (await peek(0x5f46f))[0];
     ok('CC 64 switches the release (value bit 6: 5F46F 2 / 0)', rel === 2 && rel0 === 0, `${rel} ${rel0}`);
     io.send([0x90, 24, 100]); await io.run(100);
-    const voices = u16(await peek(0x61936, 2));
+    const v1 = await peek(0x5f632, 2);
     io.send(ALL_NOTES_OFF(0)); await io.run(100);
-    const voices0 = u16(await peek(0x61936, 2));
-    ok('a note plays a voice; CC 123 turns the notes off', voices !== 0 && voices0 !== voices, `${voices.toString(16)} -> ${voices0.toString(16)}`);
+    const v0 = await peek(0x5f632, 2);
+    ok('a note plays a voice (its block: gate FFh, the key); CC 123 turns it off', v1[0] === 0xff && v1[1] === 24 && v0[0] === 0, `${v1.join(' ')} -> ${v0.join(' ')}`);
   } catch (err) {
     ok('the check ran to its end', false, err.stack || String(err));
   } finally {

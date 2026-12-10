@@ -666,7 +666,7 @@ class P3K:
         if p != 'p5' and 'RECORDING DONE' not in self.screen()[0]:
             raise RuntimeError('not on the main page or a recording result: ' + ' / '.join(self.screen()))
         self.press([self.F[4] if p == 'p5' else self.F[2]], 300)
-        self.press([self.FAST_DOWN] * 8 + [self.DIAL_UP] * seconds_up, 150)
+        self.press([self.FAST_DOWN] * 12 + [self.DIAL_UP] * seconds_up, 150)
         self.press([self.UP] + [self.DIAL_DOWN] * 4 + [self.DIAL_UP] * rate, 150)
         self.press([self.UP, self.DIAL_UP if stereo else self.DIAL_DOWN, self.UP, self.DIAL_DOWN], 150)
         self.press([self.DOWN, self.DOWN, self.DOWN], 150)
