@@ -64,7 +64,13 @@
 //                                        parameter with a typed value (for raw or undocumented bytes);
 //                                        pattern({data, params, ctx}) -> a pattern model (core/ui/stepgrid.js)
 //                                        whose lanes hold step parameters and header parameters: the
-//                                        card shows a step grid / tracker instead of controls;
+//                                        card shows a step grid / tracker instead of controls (the editor
+//                                        keeps its view and folded lane groups across redraws, and after
+//                                        every change it calls the pattern editor's refresh(): the steps in use
+//                                        follow a lane's end given as a function; a step handle may be a
+//                                        parameter of its own, not in params, e.g. a tracker column that
+//                                        merges several stored states: read with get, written with set,
+//                                        sent with send);
 //                                        draw({data, params, ctx, set(key, value), prev}) -> Element: a
 //                                        graphic (algorithm diagram, envelope...) above the card's
 //                                        controls, redrawn after every change; prev is the element it
@@ -117,7 +123,7 @@ import { galleryGrid, galleryNote } from './gallery.js';
 import { cleanName, nameHint } from '../namefield.js';
 
 export function editorView(root, g, params = {}, obj) {
-  const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, scanning: false, patternView: {} };
+  const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, scanning: false, patternView: {}, patternState: {} };
   g.activeObject = obj.key; // mapped controllers (MIDI inputs) change the page shown last first
   const data = () => g.objectData[obj.key] || (g.objectData[obj.key] = obj.init());
   const loaded = () => !!g.loadedKeys?.has(obj.key);
@@ -169,7 +175,7 @@ export function editorView(root, g, params = {}, obj) {
     const said = p.after?.(d, value, g.ctx);
     if (said) toast(said, 'info');
     if (p.relayout || p.after || shownSetChanged() || !follow(p.key)) render();
-    else { renderHead(); for (const name of drawn.keys()) paint(name); }
+    else { renderHead(); for (const name of drawn.keys()) paint(name); for (const el of patterns.values()) el.refresh?.(); }
   }
 
   // ------------------------------------------------------------ controls
@@ -302,6 +308,7 @@ export function editorView(root, g, params = {}, obj) {
 
   // Graphics a card draws from the data (groupInfo.draw, envelope, eq), redrawn after every change.
   const drawn = new Map(); // group -> {el, draw, holder}
+  const patterns = new Map(); // group -> its pattern editor (refresh() after a change: the steps in use follow a length)
   function paint(name) {
     const d = drawn.get(name);
     if (!d) return;
@@ -368,11 +375,14 @@ export function editorView(root, g, params = {}, obj) {
         model,
         view: st.patternView[name],
         onView: (v) => { st.patternView[name] = v; },
+        state: (st.patternState[name] ??= {}),
         read: (p) => readParam(data(), view(p)),
         write: (p, v) => change(p, v),
         format: (p, v) => formatParam(view(p), v),
-        header: (lane) => (lane.header?.length ? h('div.params', lane.header.map((p) => control(p))) : null),
+        // a group's header controls read without the group's name ("Track 1 Seq Length" under Track 1: "Seq Length")
+        header: (x, kind) => (x.header?.length ? h('div.params', x.header.map((p) => control(p, undefined, kind === 'group' ? x.label : undefined))) : null),
       });
+      patterns.set(name, content);
     }
     else if (rows) {
       // row labels longer than a number ("Sources", "Knob 1") get a column of their own width
@@ -484,6 +494,7 @@ export function editorView(root, g, params = {}, obj) {
   function render() {
     renderHead();
     drawn.clear();
+    patterns.clear();
     shownControls.clear();
     shownAs.clear();
     hiddenSig = hiddenNow();

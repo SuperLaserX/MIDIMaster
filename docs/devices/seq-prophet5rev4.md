@@ -121,9 +121,12 @@ the SHARC+ emulator: 93 and 94 only store their word. Kept as read with a typed 
   Local Control 0 / ALL; 121, 123-127 notes off / controllers. Sent (Param Xmit CC): values over 120 are sent as 120.
 - SysEx: 05 group program -> the 02 dump from the flash (0x20031FC0); 06 -> the 03 dump of the panel's layer (0x20034518);
   0E -> 0F with the 29 globals, one byte each (the low byte; 5 packed groups, 45 bytes: 0x20034594); 4E group program
-  writes the panel's edit buffer into the slot and plays it (0x20036F7C); 02 / 03 as above; 04 imports an original
-  Prophet-5 program (0x2003464C: a program number 0-79 and 24 bytes as nibble pairs, mapped onto the Rev4 parameters,
-  written to user group 1 / 2 and played; not used by the editor); 7C / 7D / 79 the OS updates.
+  writes the panel's edit buffer into the slot and plays it (0x20036F7C); 02 / 03 as above; 7C / 7D / 79 the OS
+  updates. OS 2.1.0 also holds an importer for original Prophet-5 programs (0x2003464C: a program number 0-79 and 24
+  bytes as nibble pairs, mapped onto the Rev4 parameters, written to user group 1 / 2 and played), but it is dead
+  code: the first pass of the SysEx dispatcher (0x20034C1C) rejects command 04, so the importer never runs (found by
+  queue row 53). Its mapping table can serve a direct original-to-Rev4 converter (the original's 24-byte format:
+  `docs/devices/sequential-prophet-5.md`).
 - Identity (7E ch 06 01): `F0 7E <ch or 7F> 06 02 01 32 01 00 00 02 01 00 F7`, 33 for a Prophet-10 (the panel's
   report: 0x20057545).
 - MIDI Tuning Standard bulk dumps (7E dev 08 01 tt): tt 1-64 stored at (tt - 1 + 0x2848) * 0x200 in the flash and
@@ -230,7 +233,8 @@ The texts the editor shows were read by running the OS's display routines (`p5r4
 ## Left open
 
 - A hardware check (no unit).
-- The 04 import of original Prophet-5 programs is documented, not offered (it may help queue row 53).
+- The importer of original Prophet-5 programs (command 04) never runs in OS 2.1.0 (the dispatcher rejects 04); a
+  converter from original programs, using its mapping table, is a later convenience (FUTURE_WORK.md).
 - The Branch Library sends an entry with every item selected as stored: a file holding each tuning once goes out once
   per tuning (see "Alternative tunings"; a generic change, not in this editor).
 

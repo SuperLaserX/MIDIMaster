@@ -26,7 +26,12 @@
 //     DIN) set all 320 bytes in RAM, the flash and the 5D reply; the received screen; the complete dump's two 5D; the
 //     stored lists read back at start-up;
 // 10. the kept bytes and the SHARC+ voice program: not sent by a program load, sent by a live NRPN and only stored by
-//     the SHARC+ handler (pro3_sharc.mjs).
+//     the SHARC+ handler (pro3_sharc.mjs);
+// 11. the step screen (queue row 52a): the value display 0x8841415C for every value the step screen hands it = the
+//     editor's texts; the step screen 0x88410748 drawn (pro3_emu.py steps) for every track and step on each page in
+//     programs with every track kind = stepScreen();
+// 12. the tracker's merged cells (stepCell): typed edits sent as their NRPNs reach the setter as meant, and the 06
+//     reply = the editor's program.
 //
 //   node tools/sequential/check_pro3.mjs [Pro3_Main_1.2.1.0.syx]
 
@@ -525,6 +530,118 @@ const edits = [...factory, ...addOn, ...randoms];
     if (e !== 'store') fail(`kept byte ${p}: the SHARC+ handler does ${e}`); else stored++;
   }
   res.sharc = `${loads}/2 program loads send the SHARC+ none of the ${S3.KEPT.length} kept bytes; ${carried}/${live.length} sent by NRPN reach its mailbox, ${stored} only stored by its handler 0x124A59 (pro3_sharc.mjs params: never read)`;
+}
+
+// ------------------------------------------------------------------ 11: the step screen (queue row 52a)
+{
+  // the value display 0x8841415C for the step parameters, every value the step screen hands it: notes 0-128 (the
+  // note's name), velocities (v - 127, at least 1), durations, ratchets, the values of each track kind (a sound
+  // parameter, a CV out, a MIDI CC, a gate, track 2 off the note tracks), the sequence's track lengths
+  const runTexts = (items) => {
+    fs.writeFileSync(path.join(tmp, 't.json'), JSON.stringify(items));
+    execFileSync('python', ['-I', path.join(ROOT, 'tools/sequential/pro3_emu.py'), SYX, 'texts', path.join(tmp, 't.json'), path.join(tmp, 'to.json')], { maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
+    return JSON.parse(fs.readFileSync(path.join(tmp, 'to.json'), 'utf8'));
+  };
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const T = [ // [what, parameter, program words, the values shown, the editor's text of each]
+    ['notes', P3.valueAt(0, 0, 0), {}, range(0, 128), (n) => P3.noteText(n)],
+    ['velocities', P3.velocityAt(0, 0, 0), {}, range(1, 128), (x) => P3.velocityText(x + 127)],
+    ['durations', P3.durationAt(0, 0, 0), {}, range(0, 255), (v) => P3.durationText(v)],
+    ['ratchets 1-2', P3.ratchetAt(0, 0, 0), {}, range(0, 7), (r) => prog.params.find((p) => p.key === 'sAa1_1').format(r)],
+    ['ratchets 3-4', P3.ratchetAt(0, 2, 0), {}, range(0, 7), (r) => prog.params.find((p) => p.key === 'sAa3_1').format(r)],
+    ['sound parameter values', P3.valueAt(0, 3, 0), { 361: 24 }, range(0, 1022), (v) => String(P3.valueShown('wide', v))],
+    ['CV values', P3.valueAt(0, 3, 0), { 361: 101 }, range(0, 1022), (v) => String(P3.valueShown('wide', v))],
+    ['MIDI CC values', P3.valueAt(0, 3, 0), { 361: 150 }, range(0, 255), (v) => String(P3.valueShown('cc', v))],
+    ['gate values', P3.valueAt(0, 3, 0), { 361: 105 }, range(0, 255), (v) => String(P3.valueShown('gate', v))],
+    ['track 2 values', P3.valueAt(0, 1, 0), { 359: 205, 428: 0, 64: 0 }, range(0, 255), (v) => String(P3.valueShown('low', v))],
+    ['seq lengths', P3.lengthAt(0, 0), {}, range(1, 16), (v) => prog.params.find((p) => p.key === 'sAl1').format(v)],
+  ];
+  const out = runTexts(T.map(([, param, program, vals]) => ({ param, max: Math.max(...vals), program })));
+  let shown = 0;
+  T.forEach(([what, , , vals, text], i) => {
+    for (const v of vals) {
+      const os = out[i][v].replace('%%', '%');
+      if (os !== text(v)) fail(`${what} ${v}: OS "${out[i][v]}", editor "${text(v)}"`); else shown++;
+    }
+  });
+  // the step screen itself (pro3_emu.py steps): programs with every track kind, Para Seq / Paraphonic, rests, ties,
+  // ratchet nibbles 0-15, velocities and durations over their ranges; for each track and step of sequence A (the lit
+  // one) its value line and the line of each page = stepScreen()
+  const progs = [];
+  for (let c = 0; c < 6; c++) {
+    let d = Uint8Array.from(factory[rnd(512)]);
+    const kinds = [() => 1 + rnd(99), () => 100 + rnd(4), () => 104 + rnd(4), () => 108 + rnd(32), () => 140 + rnd(32), () => 172 + rnd(16), () => 188 + rnd(15), () => 0];
+    for (let t = 3; t < 16; t++) d[358 + t] = kinds[(t + c) % kinds.length]();
+    d[428] = c & 1; d[64] = (c >> 1) & 1 || c & 1; d[430] = 0; d[431] = 1; d[432] = d[433] = d[434] = 0;
+    for (let t = 0; t < 16; t++) {
+      d[P3.lengthAt(0, t)] = 1 + rnd(16);
+      for (let st = 0; st < 16; st++) {
+        d[P3.valueAt(0, t, st)] = rnd(256); d[P3.velocityAt(0, t, st)] = rnd(256); d[P3.durationAt(0, t, st)] = rnd(256);
+      }
+      for (const o of [16, 32, 48, 64]) d[445 + o + t] = rnd(256);
+    }
+    for (let k = 0; k < 32; k++) d[445 + 112 + k] = rnd(256);
+    d = P3.loadProgram(d);
+    progs.push(d);
+  }
+  const shows = progs.map((d) => { const out = []; for (let t = 0; t < 16; t++) for (let st = 0; st < 16; st++) for (const page of P3.isNoteTrack(d, t) ? [0, 1, 2] : [0]) out.push([t, st, page]); return out; });
+  fs.writeFileSync(path.join(tmp, 'st.json'), JSON.stringify(progs.map((d, i) => ({ frame: P3.editFrame(d), show: shows[i] }))));
+  execFileSync('python', ['-I', path.join(ROOT, 'tools/sequential/pro3_emu.py'), SYX, 'steps', path.join(tmp, 'st.json'), path.join(tmp, 'sto.json')], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] });
+  const screens = JSON.parse(fs.readFileSync(path.join(tmp, 'sto.json'), 'utf8'));
+  let ok = 0, n = 0;
+  const kindsSeen = new Set();
+  screens.forEach((list, i) => list.forEach((r, k) => {
+    const [t, st, page] = shows[i][k];
+    n++;
+    kindsSeen.add(P3.trackKind(progs[i], t));
+    if (r.error) { fail(`step screen ${i} ${t + 1}.${st + 1}: ${r.error}`); return; }
+    const os = [r.lines[2] ?? '', (r.lines[3] ?? '').replace('%%', '%')];
+    const want = P3.stepScreen(progs[i], 0, t, st, page);
+    if (os[0] !== want[0] || os[1] !== want[1]) fail(`step screen ${i}, track ${t + 1} step ${st + 1} page ${page}: OS ${JSON.stringify(os)}, editor ${JSON.stringify(want)}`); else ok++;
+  }));
+  res.stepScreen = `${shown}/${T.reduce((s, x) => s + x[3].length, 0)} step texts of the value display (notes C0-G10, velocities, durations, ratchets, the values of every track kind, lengths) as the editor's; ` +
+    `${ok}/${n} step screens (6 programs, track kinds ${[...kindsSeen].join(' ')}, every step of sequence A on each page) as stepScreen() says`;
+}
+
+// ------------------------------------------------------------------ 12: the tracker's merged cells (queue row 52a)
+{
+  // edits typed into the tracker's note / value cells (a note with a rest, a tie from the step before, a ratchet; a
+  // value with * and +) on every track kind of the four sequences, each sent as the cell's NRPNs: the setter gets each
+  // byte the editor means, and the 06 reply = the editor's program
+  const base = P3.loadProgram((() => { const d = Uint8Array.from(factory[rnd(512)]); d[361] = 24; d[362] = 101; d[363] = 150; d[364] = 105; d[365] = 120; d[366] = 0; d[428] = 1; d[64] = 1; return d; })());
+  const d = Uint8Array.from(base);
+  const steps = [], wants = [];
+  const noteTexts = ['60', '3C', 'C#6', '0x40 -1', '62 -2', '-1', '-2', '64 -4', 'x8', '-1 -9', '127', '0', '128', 'G10 -3'];
+  const valueTexts = ['0', '-12', '511', '-511', '*', '+', '5 *', '+ *', '100', '128'];
+  for (let k = 0; k < 120; k++) {
+    const s = rnd(4), t = rnd(10), st = rnd(16);
+    const kind = P3.trackKind(d, t);
+    const cell = P3.stepCell(s, t, st);
+    const texts = kind === 'note' ? noteTexts : valueTexts;
+    const code = P3.cellParse(kind, texts[rnd(texts.length)], cell.get(d), { first: st === 0, ratchets: t < 4 });
+    if (code == null) continue;
+    cell.set(d, code);
+    const out = cell.send(code, { channel: 0 }, d);
+    steps.push(out);
+    const nums = [];
+    for (let i = 0; i < out.length; i += 4) nums.push([(out[i][2] << 7) | out[i + 1][2], (out[i + 2][2] << 7) | out[i + 3][2]]);
+    wants.push(nums);
+  }
+  const r = emu([{ name: 'cells', port: USB, flashFiles: FLASH_FILES, steps: [[P3.editFrame(base)], ...steps, [P3.requestEdit()]] }])[0];
+  r.sets.shift(); r.sent.shift();
+  let ok = 0, bytes = 0;
+  wants.forEach((nums, i) => {
+    let good = true;
+    for (const [num, v] of nums) {
+      bytes++;
+      const s = (r.sets[i] || []).filter((x) => x[0] === num);
+      if (!s.length || s[s.length - 1][1] !== v) { good = false; fail(`cell edit ${i}: NRPN ${num} = ${v}: setter ${JSON.stringify(r.sets[i])}`); }
+    }
+    if (good) ok++;
+  });
+  const reply = split(r.sent[r.sent.length - 1].usb).find(P3.isEdit);
+  if (!reply || !same(Array.from(dumpOf(reply, 4)), Array.from(d))) fail(`after the cell edits: ${reply ? diff(dumpOf(reply, 4), d, 60) : 'no reply'}`);
+  res.trackerCells = `${ok}/${wants.length} tracker cell edits (notes typed as numbers, hex and names with rests, ties and ratchets; values with * and +; ${bytes} NRPNs) reach the setter as meant; the 06 reply = the editor's program`;
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

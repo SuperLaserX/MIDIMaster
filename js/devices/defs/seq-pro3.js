@@ -28,6 +28,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
+import { noteName, parseNote } from '../../core/ui/stepgrid.js';
 import { LISTS, PROGRAM, TRACKS, TRACK_DEST, GLOBALS as GLOBAL_ROWS, TUNING_NAMES, NAME_DEFAULT, SOUND_DEFAULTS, SOUND_MAX, SEQ_DEFAULTS, SEQ_MAX } from './seq-pro3-data.js';
 import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, takeTuning, tuningItem, tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
@@ -262,6 +263,8 @@ export const MAIN_PARAMS = PROGRAM.filter((r) => r[6] !== 'k').map((row) => {
     // the morph source / bank / program / mode: the setter also sets the morph amount (308) to 0 (0x884260F4)
     return { ...p, relayout: true, get: (d) => d[byte], set: (d, v) => { d[byte] = v; d[308] = 0; } };
   }
+  // Para Seq and Paraphonic make tracks 2-3 note tracks: the sequences' cards follow
+  if (byte === 428 || byte === 64) p.relayout = true;
   return { ...p, get: (d) => d[byte], set: (d, v) => { d[byte] = v; } };
 });
 // the bytes the Main OS never shows: read only, kept as they are (the OS passes those under 444 to the voice processor)
@@ -284,86 +287,279 @@ export const TRACK_PARAMS = TRACKS.flatMap(([d, f, l, , dmax], t) => [
     get: (x) => (x[f] >> 1) & 1, set: (x, v) => { x[f] = (x[f] & ~2) | (v ? 2 : 0); }, send: (v, ctx, x) => nrpn(ch(ctx), f, x[f]) },
   { key: `tk${t + 1}`, label: `${t + 1} Key Transpose`, group: 'Tracks', offset: f, size: 1, number: f, nrpn: f, section: 'seq', options: [[0, 'Off'], [1, 'On']], control: 'switch',
     get: (x) => (x[f] >> 2) & 1, set: (x, v) => { x[f] = (x[f] & ~4) | (v ? 4 : 0); }, send: (v, ctx, x) => nrpn(ch(ctx), f, x[f]) },
-  { key: `tl${t + 1}`, label: `${t + 1} Length`, group: 'Tracks', offset: l, size: 1, number: l, nrpn: l, section: 'seq', min: 1, max: 64, control: 'knob',
-    format: (v) => `${v} Step${v === 1 ? '' : 's'}`, help: 'The steps the track plays when the sequences are chained (Seq Mode Extended).', get: (x) => x[l], set: (x, v) => { x[l] = v; } },
+  { key: `tl${t + 1}`, label: `${t + 1} Seq Length`, group: 'Tracks', offset: l, size: 1, number: l, nrpn: l, section: 'seq', min: 1, max: 64, control: 'knob',
+    // the OS's name and texts (range table, display 0x8841415C: "1 Step", "2 Steps")
+    format: (v) => `${v} Step${v === 1 ? '' : 's'}`, help: 'How many steps the track plays when the sequences are chained (Seq Mode Extended), up to 64. In the Single mode each sequence\'s own Seq Length counts.', get: (x) => x[l], set: (x, v) => { x[l] = v; } },
 ]);
 
 // ------------------------------------------------------------------ the four sequences: 16 tracks of 16 steps
-const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const noteName = (n) => `${NOTE[n % 12]}${Math.floor(n / 12) - 1}`;
+// What the step screen 0x88410748 shows of a step (run in the emulator: check_pro3.mjs part 11): a note track (track 1;
+// 2-3 with Para Seq and Paraphonic on; a MIDI note destination) "Note:" the note (value - 127; under 127 note 0), named
+// C0-G10 by the value display 0x8841415C (C0 = note 0, so middle C, 60, is C5), "+" when the step before holds into it
+// (its tie bit), "*" on a rest; "Vel:" the velocity (v - 127; under 128 one; 128 reads "Rest"), "Dur:" the duration in
+// hundredths of a percent, floor((v + 1) x 10000 / 256) (the OS's text keeps a "%%"), "Rcht:" the ratchet + 1 (its page
+// on tracks 1-3 only), "*" on a rest and "+" (velocity) after a tie. Other tracks: "Val:" the value - 511 (Off, a sound
+// parameter, tracks 2-3 off the note tracks), "CV:" the same (a CV out), "Val:" max(value - 127, 0) (a MIDI CC), nothing
+// (a gate / trigger: the value display has value - 127 for it). The editor shows the same texts.
 // the track kinds read bytes 64, 358-373 and 428 only: the same in the dump bytes and the words
 const words = (d) => d;
+export const noteText = (n) => noteName(n & 127, { octave: 0 }); // the display wraps at 128 (raw 255 reads "C0")
+export const noteOf = (v) => (v > 126 ? v - 127 : 0);
+/** A track's kind for the step screen: 'note', 'wide' (16-bit: Off, a sound parameter, a CV out), 'cc', 'gate', or
+ *  'low' (tracks 2-3 off the note tracks: 8-bit, shown as value - 511). */
+export function trackKind(w, t) {
+  if (isNoteTrack(w, t)) return 'note';
+  if (t < 3) return 'low';
+  const d = dest(w, t);
+  return isTrigDest(d) ? 'gate' : isCcDest(d) ? 'cc' : 'wide';
+}
+/** A step value as the step screen shows it: the note number, or the value's number. */
+export const valueShown = (kind, v) => (kind === 'note' ? noteOf(v) : kind === 'cc' ? Math.max(v - 127, 0) : kind === 'gate' ? v - 127 : v - 511);
+const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+/** The stored value for a shown number (the inverse of valueShown, within the kind's range). */
+export const valueStored = (kind, n) => (kind === 'note' || kind === 'cc' ? clampTo(n + 127, 127, 255) : kind === 'gate' ? clampTo(n + 127, 0, 255) : clampTo(n + 511, 0, kind === 'wide' ? 1022 : 255));
+export const velocityText = (v) => (v === 255 ? 'Rest' : String(v > 127 ? v - 127 : 1));
+export function durationText(v) { const x = Math.floor(((v + 1) * 10000) / 256); return `${Math.floor(x / 100)}.${String(x % 100).padStart(2, '0')}%`; }
+/** A duration typed in percent (as shown: 0.39-100) -> the stored value whose text it is. */
+export function durationStored(text) {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*%?\s*$/.exec(String(text));
+  return m ? clampTo(Math.ceil((Math.round(Number(m[1]) * 100) * 256) / 10000) - 1, 0, 255) : null;
+}
+const stepsText = (v) => `${v} Steps`; // the OS's text for a sequence's track length (445 ...; "1 Steps" too)
+
+// the tracker's note column: rest, tie and ratchet as values below 0 (the user's request, queue row 52a); the note a
+// rest or tie keeps, and the ratchet, are written with it ("62 -1": note 62, a rest)
+export const REST_CODE = -1;
+export const TIE_CODE = -2;
+const ratchetCode = (r) => -(r + 2); // Rcht 2-8 (stored 1-7) -> -3 .. -9
+/** A step cell's value (stepCell): the stored value (11 bits), the rest bit, the tie bit of the step before, the ratchet. */
+export const cellCode = (v, rest, tie, r) => (v & 2047) | (rest ? 1 << 11 : 0) | (tie ? 1 << 12 : 0) | ((r & 7) << 13);
+export const cellParts = (code) => ({ v: code & 2047, rest: (code >> 11) & 1, tie: (code >> 12) & 1, r: (code >> 13) & 7 });
+/** What the tracker's note / value cell shows: a note track's note number (60), or -2 (held from the step before), -1
+ *  (rest), and the ratchet's code; another track's value as the step screen shows it, or "+" / "*" (its values go below 0). */
+export function cellShow(kind, code) {
+  const { v, rest, tie, r } = cellParts(code);
+  const out = [];
+  if (!rest && !tie) out.push(String(valueShown(kind, v)));
+  if (kind === 'note') { if (tie) out.push(String(TIE_CODE)); if (rest) out.push(String(REST_CODE)); if (r) out.push(String(ratchetCode(r))); }
+  else { if (tie) out.push('+'); if (rest) out.push('*'); }
+  return out.join(' ');
+}
+/** The text beside it: the note's name as the Pro 3 shows it ("C5", "C5 x3"), with "Tie" / "Rest" and the note they keep. */
+export function cellSide(kind, code, shared = 0) {
+  const { v, rest, tie, r } = cellParts(code);
+  const main = kind === 'note' ? `${noteText(noteOf(v))}${r ? ` ×${r + 1}` : shared ? ` ×${shared + 1} (track 4's)` : ''}` : String(valueShown(kind, v));
+  return [tie && 'Tie', rest && 'Rest', main].filter(Boolean).join(' · ');
+}
+/**
+ * A typed note / value cell -> its value, or null (the cell goes back): words in any order; a note track's note as a
+ * number (60), in hex (3C, 0x3C) or a name (C5: the Pro 3's names), -1 / * / rest a rest, -2 / + / tie held from the
+ * step before (not on step 1), -3 .. -9 or x2 .. x8 a ratchet (tracks 1-4: `ratchets`); another track's value as
+ * shown, * and +. What is not typed goes back to plain, but the value, which every step has, is kept.
+ */
+export function cellParse(kind, text, code, { first = false, ratchets = false } = {}) {
+  const toks = String(text).trim().split(/[\s,]+/).filter(Boolean);
+  if (!toks.length) return null;
+  let { v, r } = cellParts(code);
+  let rest = 0, tie = 0, value = false;
+  if (kind === 'note') r = 0;
+  for (const w of toks) {
+    const lw = w.toLowerCase();
+    if (w === '*' || lw === 'rest') { rest = 1; continue; }
+    if (w === '+' || lw === 'tie') { tie = 1; continue; }
+    if (kind === 'note') {
+      let m = /^[x×](\d)$/i.exec(w);
+      if (m) { const n = Number(m[1]); if (n < 1 || n > 8) return null; r = n - 1; continue; }
+      if ((m = /^-(\d+)$/.exec(w))) {
+        const n = Number(m[1]);
+        if (n === 1) rest = 1; else if (n === 2) tie = 1; else if (n >= 3 && n <= 9) r = n - 2; else return null;
+        continue;
+      }
+      const n = parseNote(w, { octave: 0, max: 128 });
+      if (n == null || value) return null;
+      v = n + 127; value = true;
+    } else {
+      if (!/^[+-]?\d+$/.test(w) || value) return null;
+      v = valueStored(kind, Number(w)); value = true;
+    }
+  }
+  if ((tie && first) || (kind === 'note' && r && !ratchets)) return null;
+  return cellCode(v, rest, tie, r);
+}
+
+/**
+ * What the step screen 0x88410748 shows of a step on its page (0 Velocity, 1 Duration, 2 Ratchet, as soft buttons 1-3
+ * leave it): its value line and its page line (check_pro3.mjs part 11 draws the screen in the OS and compares; the OS's
+ * duration text keeps a "%%", read here as "%").
+ */
+export function stepScreen(d, s, t, st, page = 0) {
+  const k = trackKind(d, t), v = d[valueAt(s, t, st)];
+  const rest = restOf(d, s, t, st), held = st > 0 && tieOf(d, s, t, st - 1);
+  if (k === 'note') {
+    // the Ratchet page on tracks 1-3 only (0x88416290: page 2 elsewhere reads as page 1)
+    const pg = page === 2 && t < 3 ? 2 : page ? 1 : 0;
+    return [`Note: ${held ? '+' : rest ? '*' : noteText(noteOf(v))}`,
+      pg === 0 ? `Vel: ${held ? '+' : rest ? '*' : velocityText(d[velocityAt(s, t, st)])}`
+        : pg === 1 ? `Dur: ${rest ? '*' : durationText(d[durationAt(s, t, st)])}` : `Rcht: ${rest ? '*' : ratchetOf(d, s, t, st) + 1}`];
+  }
+  if (k === 'gate') return ['', ''];
+  const word = k === 'wide' ? v | (d[durationAt(s, t, st)] << 8) : v;
+  return [`${k === 'wide' && dest(d, t) >= 100 ? 'CV' : 'Val'}: ${valueShown(k, word)}`, ''];
+}
+
 export const STEP_PARAMS = [];
-const stepParam = (o) => STEP_PARAMS.push({ size: 1, section: 'seq', ...o, number: o.offset, nrpn: o.offset < 4092 ? o.offset : null });
+const stepParam =(o) => STEP_PARAMS.push({ size: 1, section: 'seq', ...o, number: o.offset, nrpn: o.offset < 4092 ? o.offset : null });
+const NOT_PLAYED = 'Not used while this track plays no notes (kept for a note destination).';
 for (let s = 0; s < SEQS; s++) {
   const S = SEQ_NAMES[s];
   for (let t = 0; t < TRACK_COUNT; t++) {
     const lp = lengthAt(s, t);
-    stepParam({ key: `s${S}l${t + 1}`, label: `Track ${t + 1} Length`, group: `Seq ${S} Lengths`, offset: lp, min: 1, max: 16, control: 'knob', get: (d) => d[lp], set: (d, v) => { d[lp] = v; } });
+    stepParam({ key: `s${S}l${t + 1}`, label: `Track ${t + 1} Seq Length`, group: `Seq ${S}`, offset: lp, min: 1, max: 16, control: 'knob', format: stepsText,
+      help: `How many steps track ${t + 1} plays in sequence ${S} before it starts again. In the Extended seq mode the Tracks card's Seq Length counts instead.`,
+      get: (d) => d[lp], set: (d, v) => { d[lp] = v; } });
     for (let st = 0; st < STEPS; st++) {
-      const vp = valueAt(s, t, st), kp = velocityAt(s, t, st), dp = durationAt(s, t, st), rp = restAt(s, t, st), tp = tieAt(s, t, st), xp = spareBitsAt(s, t, st);
+      const vp = valueAt(s, t, st), kp = velocityAt(s, t, st), dp = durationAt(s, t, st), rp = restAt(s, t, st), tp = tieAt(s, t, st);
       const lbl = (k) => `Track ${t + 1} Step ${st + 1} ${k}`;
-      stepParam({ key: `s${S}v${t + 1}_${st + 1}`, label: lbl('Value'), group: `Seq ${S} Values`, offset: vp, min: 0, max: MAX[vp], control: 'knob',
-        dynamic: (d) => { const w = words(d); return isNoteTrack(w, t) ? { format: (v) => (v >= 127 ? noteName(v - 127) : 'Off'), max: 254 } : isWideTrack(w, t) ? { max: 1022 } : { max: 255 }; },
+      stepParam({ key: `s${S}v${t + 1}_${st + 1}`, label: lbl('Value'), group: `Seq ${S}`, offset: vp, min: 0, max: MAX[vp], control: 'knob',
+        dynamic: (d) => {
+          const k = trackKind(d, t);
+          return { format: k === 'note' ? (v) => noteText(noteOf(v)) : (v) => String(valueShown(k, v)), max: k === 'wide' ? 1022 : 255,
+            ...(k === 'gate' ? { help: 'The Pro 3 does not show a gate / trigger track\'s value.' } : {}) };
+        },
         get: (d) => (isWideTrack(words(d), t) ? d[vp] | (d[dp] << 8) : d[vp]),
         set: (d, v) => { d[vp] = v & 0xff; if (isWideTrack(words(d), t)) d[dp] = (v >> 8) & 0xff; } });
       // velocities: note tracks the velocity + 127 (the setter makes a value under 128 one: 0x884260F4; the player
       // plays v - 127, at least 1: 0x88426FD8); other tracks: never read by the player (0x884292F4) or shown
-      stepParam({ key: `s${S}k${t + 1}_${st + 1}`, label: lbl('Velocity'), group: `Seq ${S} Velocities`, offset: kp, min: 0, max: 255, control: 'knob',
-        dynamic: (d) => (isNoteTrack(words(d), t) ? { format: (v) => (v > 127 ? String(v - 127) : '1') } : { help: 'Not used while this track plays no notes (kept for a note destination).' }),
+      stepParam({ key: `s${S}k${t + 1}_${st + 1}`, label: lbl('Velocity'), group: `Seq ${S}`, offset: kp, min: 0, max: 255, control: 'knob',
+        dynamic: (d) => (isNoteTrack(words(d), t) ? { format: velocityText } : { help: NOT_PLAYED }),
         get: (d) => d[kp], set: (d, v) => { d[kp] = isNoteTrack(words(d), t) && v < 128 ? 1 : v; } });
-      stepParam({ key: `s${S}d${t + 1}_${st + 1}`, label: lbl('Duration'), group: `Seq ${S} Durations`, offset: dp, min: 0, max: 255, control: 'knob',
-        dynamic: (d) => (isWideTrack(words(d), t) ? { readOnly: true, help: 'The high byte of this step\'s value (set with the value).' } : {}), get: (d) => d[dp], set: (d, v) => { d[dp] = v; } });
-      stepParam({ key: `s${S}r${t + 1}_${st + 1}`, label: lbl('Rest'), group: `Seq ${S} Rests`, offset: rp, options: [[0, '-'], [1, 'Rest']],
+      stepParam({ key: `s${S}d${t + 1}_${st + 1}`, label: lbl('Duration'), group: `Seq ${S}`, offset: dp, min: 0, max: 255, control: 'knob', format: durationText,
+        help: 'How long the note sounds within its step (and the steps tied to it): low values are short, 100% holds it to the next step.',
+        dynamic: (d) => (isWideTrack(words(d), t) ? { readOnly: true, format: String, help: 'The high byte of this step\'s value (set with the value).' }
+          : isNoteTrack(words(d), t) ? {} : { help: NOT_PLAYED }), get: (d) => d[dp], set: (d, v) => { d[dp] = v; } });
+      stepParam({ key: `s${S}r${t + 1}_${st + 1}`, label: lbl('Rest'), group: `Seq ${S}`, offset: rp, options: [[0, '-'], [1, 'Rest']],
         get: (d) => (d[rp] & bit(st) ? 1 : 0), set: (d, v) => { d[rp] = v ? d[rp] | bit(st) : d[rp] & ~bit(st); }, send: (v, ctx, d) => nrpn(ch(ctx), rp, d[rp]) });
-      stepParam({ key: `s${S}t${t + 1}_${st + 1}`, label: lbl('Tie'), group: `Seq ${S} Ties`, offset: tp, options: [[0, '-'], [1, 'Tie']],
+      stepParam({ key: `s${S}t${t + 1}_${st + 1}`, label: lbl('Tie'), group: `Seq ${S}`, offset: tp, options: [[0, '-'], [1, 'Tie']],
         get: (d) => (d[tp] & bit(st) ? 1 : 0), set: (d, v) => { d[tp] = v ? d[tp] | bit(st) : d[tp] & ~bit(st); }, send: (v, ctx, d) => nrpn(ch(ctx), tp, d[tp]) });
-      stepParam({ key: `s${S}x${t + 1}_${st + 1}`, label: lbl('Spare Bit'), group: 'Kept as read', offset: xp, options: [[0, '0'], [1, '1']], readOnly: true,
-        help: 'Not used by the Pro 3: kept as read.', get: (d) => (d[xp] & bit(st) ? 1 : 0), set: (d, v) => { d[xp] = v ? d[xp] | bit(st) : d[xp] & ~bit(st); } });
       if (t < 4) {
         const ap = ratchetAt(s, t, st), shift = t & 1 ? 4 : 0;
-        stepParam({ key: `s${S}a${t + 1}_${st + 1}`, label: lbl('Ratchet'), group: `Seq ${S} Ratchets`, offset: ap, min: 0, max: 7, control: 'knob',
+        stepParam({ key: `s${S}a${t + 1}_${st + 1}`, label: lbl('Ratchet'), group: `Seq ${S}`, offset: ap, min: 0, max: 7, control: 'knob', format: (v) => String(v + 1),
+          help: t === 3 ? 'Plays the note 1-8 times within its step. Tracks 5-16 with a MIDI note destination play track 4\'s.' : 'Plays the note 1-8 times within its step.',
           get: (d) => { const v = (d[ap] >> shift) & 15; return v > 7 ? 0 : v; }, set: (d, v) => { d[ap] = (d[ap] & ~(15 << shift)) | ((v & 7) << shift); }, send: (v, ctx, d) => nrpn(ch(ctx), ap, d[ap]) });
       }
     }
+    // the spare bit bytes (+80 / +96: a bit a step, never used): kept as read, a byte each
+    for (const half of [0, 1]) {
+      const xp = seqP(s, (half ? 96 : 80) + t);
+      stepParam({ key: `s${S}x${t + 1}${half ? 'b' : 'a'}`, label: `Seq ${S} Track ${t + 1} Steps ${half ? '9-16' : '1-8'}`, group: 'Kept as read', offset: xp, min: 0, max: 255,
+        control: 'knob', readOnly: true, format: (v) => Array.from({ length: 8 }, (_, k) => (v >> k) & 1).join(''),
+        help: 'A spare bit for each of these steps (the first step first). The Pro 3 never uses them: kept as read.', get: (d) => d[xp], set: (d, v) => { d[xp] = v; } });
+    }
   }
 }
+const STEP_BY_KEY = new Map(STEP_PARAMS.map((p) => [p.key, p]));
+const stepOf = (S, k, t, st) => STEP_BY_KEY.get(`s${S}${k}${t + 1}_${st + 1}`);
+
+const CELLS = new Map();
+/**
+ * The tracker's note / value cell of a step: one parameter (not in PARAMS) over the step's value, its rest bit, the
+ * tie bit of the step before (the Pro 3 shows a step held from the one before as "+") and, on tracks 1-4, its ratchet
+ * (cellCode). Sent as the NRPNs of the bytes it covers.
+ */
+export function stepCell(s, t, st) {
+  const S = SEQ_NAMES[s], key = `s${S}n${t + 1}_${st + 1}`;
+  if (CELLS.has(key)) return CELLS.get(key);
+  const val = stepOf(S, 'v', t, st), rp = restAt(s, t, st), tp = st > 0 ? tieAt(s, t, st - 1) : null, ra = t < 4 ? stepOf(S, 'a', t, st) : null;
+  const p = {
+    key, label: `Track ${t + 1} Step ${st + 1}`, group: `Seq ${S}`, section: 'seq', offset: val.offset, size: 1, number: val.offset, nrpn: val.nrpn, min: 0, max: 65535,
+    dynamic: (d) => { const k = trackKind(d, t); return { format: (code) => cellSide(k, code, k === 'note' && t > 3 ? ratchetOf(d, s, t, st) : 0) }; },
+    get: (d) => cellCode(val.get(d), restOf(d, s, t, st), st > 0 && tieOf(d, s, t, st - 1), ra ? ra.get(d) : 0),
+    set: (d, code) => {
+      const c = cellParts(code);
+      val.set(d, Math.min(c.v, isWideTrack(d, t) ? 1022 : 255));
+      d[rp] = c.rest ? d[rp] | bit(st) : d[rp] & ~bit(st);
+      if (tp != null) d[tp] = c.tie ? d[tp] | bit(st - 1) : d[tp] & ~bit(st - 1);
+      if (ra) ra.set(d, c.r);
+    },
+    send: (code, ctx, d) => [nrpn(ch(ctx), val.offset, val.get(d)), nrpn(ch(ctx), rp, d[rp]), ...(tp != null ? [nrpn(ch(ctx), tp, d[tp])] : []),
+      ...(ra && isNoteTrack(d, t) ? [nrpn(ch(ctx), ra.offset, d[ra.offset])] : [])].flat(),
+  };
+  CELLS.set(key, p);
+  return p;
+}
+
 export const PARAMS = [...MAIN_PARAMS, ...TRACK_PARAMS, ...STEP_PARAMS, ...KEPT_PARAMS];
 
 const SECTIONS = [{ key: 'osc', label: 'Oscillators & Mixer' }, { key: 'filter', label: 'Filters & Envelopes' }, { key: 'mod', label: 'LFOs & Mod Matrix' },
   { key: 'fx', label: 'Effects, Misc & Morph' }, { key: 'perf', label: 'Arpeggiator' }, { key: 'seq', label: 'Sequencer' }];
-const STEP_KINDS = ['Values', 'Velocities', 'Durations', 'Rests', 'Ties', 'Ratchets'];
+// the Sequencer page: its settings, the tracks, one card per sequence, then the bytes kept as read (also last, and wide,
+// on the Arpeggiator page, where the sound's kept bytes are)
 const LAYOUT = ['Osc 1', 'Osc 2', 'Osc 3', 'Mixer', 'Glide', 'Pitch Bend', 'Paraphonic', 'Ext In', 'Filter', 'Feedback', 'Distortion', 'Filter Env', 'VCA Env',
-  'Aux Env 1', 'Aux Env 2', 'LFO 1', 'LFO 2', 'LFO 3', 'Mod Matrix', 'FX 1', 'FX 2', 'Misc', 'Morph', 'Arpeggiator', 'Sequencer', 'Tracks', 'Format', 'Kept as read']
-  .map((group) => ({ group })).concat(SEQ_NAMES.flatMap((S) => [{ group: `Seq ${S} Lengths` }, ...STEP_KINDS.map((k) => ({ group: `Seq ${S} ${k}`, wide: true }))]));
+  'Aux Env 1', 'Aux Env 2', 'LFO 1', 'LFO 2', 'LFO 3', 'Mod Matrix', 'FX 1', 'FX 2', 'Misc', 'Morph', 'Arpeggiator', 'Sequencer', 'Tracks', 'Format']
+  .map((group) => ({ group })).concat(SEQ_NAMES.map((S) => ({ group: `Seq ${S}`, wide: true })), [{ group: 'Kept as read', wide: true }]);
 const KEY = (group, label) => MAIN_PARAMS.find((p) => p.group === group && p.label === label)?.key;
 const envelope = (group) => ({ envelope: { keys: { attack: KEY(group, 'Attack'), decay: KEY(group, 'Decay'), sustain: KEY(group, 'Sustain'), release: KEY(group, 'Release') } } });
-const stepLanes = (S, kind) => ({
-  wide: true,
-  pattern: ({ data, params }) => {
-    const byKey = new Map(params.map((p) => [p.key, p]));
-    const tracks = kind === 'a' ? 4 : TRACK_COUNT;
-    const valueMax = (t) => (data && isNoteTrack(data, t) ? 254 : data && isWideTrack(data, t) ? 1022 : 255);
-    const lanes = Array.from({ length: tracks }, (_, t) => {
-      const steps = Array.from({ length: STEPS }, (__, st) => byKey.get(`s${S}${kind}${t + 1}_${st + 1}`));
-      return kind === 'r' || kind === 't' ? { label: `Track ${t + 1}`, kind: 'bar', min: 0, max: 1, zero: 0, names: { 1: kind === 'r' ? 'Rest' : 'Tie' }, steps }
-        : { label: `Track ${t + 1}`, kind: 'bar', min: 0, max: kind === 'a' ? 7 : kind === 'v' ? valueMax(t) : 255, zero: 0, steps };
-    });
-    return { length: STEPS, end: STEPS, stepLabel: (i) => String(i + 1), lanes };
-  },
-});
+
+// the tracker's column tooltips (what to type)
+const HINT = {
+  note: 'The note: a MIDI note number (60 is middle C, which the Pro 3 calls C5), in hex (3C, 0x3C) or by name (C5, C#5). ' +
+    'Below 0: -1 a rest, -2 a tie (the step holds the note before), -3 to -9 a ratchet (the note 2 to 8 times in its step), with the note: "62 -4". ' +
+    'A rest or tie keeps its note (beside it).',
+  noteNoRatchet: 'The note: a MIDI note number (60 is middle C, which the Pro 3 calls C5), in hex (3C, 0x3C) or by name (C5, C#5). ' +
+    'Below 0: -1 a rest, -2 a tie (the step holds the note before). A rest or tie keeps its note (beside it).',
+  vel: 'Velocity, 1-127.',
+  dur: 'Duration: how long the note sounds within its step (and the steps tied to it), 0.39-100%. Low values are short, 100% holds it to the next step.',
+  wide: 'The value as the Pro 3 shows it, -511 to 511 (0 is the middle). * a rest, + a tie (the step holds the value before).',
+  low: 'The value as the Pro 3 shows it (-511 to -256: this track is not a note track now). * a rest, + a tie.',
+  cc: 'The controller value, 0-128. * a rest, + a tie (the step holds the value before).',
+  gate: 'The Pro 3 does not show a gate / trigger track\'s value (-127 to 128 here). * a rest, + a tie.',
+};
+/**
+ * A sequence's card (queue row 52a): its 16 tracks as groups, each with its Seq Length in the header. The step grid has
+ * a lane per stored field (the value, velocity, duration, rest, tie into the next step, ratchet); the tracker a note /
+ * value column (stepCell: the value with the rest, the tie from the step before and the ratchet), and on note tracks
+ * velocity and duration columns, all as the Pro 3's step screen shows them.
+ */
+const seqPattern = (s) => ({ data }) => {
+  const S = SEQ_NAMES[s];
+  const d = data || initProgram();
+  const groups = [], lanes = [];
+  for (let t = 0; t < TRACK_COUNT; t++) {
+    const kind = trackKind(d, t), note = kind === 'note', group = `t${t + 1}`;
+    const len = STEP_BY_KEY.get(`s${S}l${t + 1}`);
+    const end = () => d[lengthAt(s, t)] || 1;
+    const steps = (k) => Array.from({ length: STEPS }, (_, st) => stepOf(S, k, t, st));
+    const muted = !!(d[374 + t] & 2);
+    groups.push({ key: group, label: `Track ${t + 1}`, title: `${TRACK_DEST[dest(d, t)] ?? ''}${muted ? ' · Mute' : ''}`, header: [len], folded: kind === 'low' || (t > 2 && dest(d, t) === 0) });
+    // the step grid: the stored fields
+    const value = note ? { min: 127, max: 255, zero: 127, names: Object.fromEntries(Array.from({ length: 256 }, (_, v) => [v, noteText(noteOf(v))])) }
+      : kind === 'wide' ? { min: 0, max: 1022, zero: 511 } : kind === 'cc' ? { min: 127, max: 255, zero: 127 } : kind === 'gate' ? { min: 0, max: 255, zero: 127 } : { min: 0, max: 255, zero: 0 };
+    lanes.push({ group, view: 'grid', label: note ? 'Note' : kind === 'wide' && dest(d, t) >= 100 ? 'CV' : 'Value', kind: 'bar', steps: steps('v'), end, ...value });
+    lanes.push({ group, view: 'grid', label: 'Velocity', kind: 'bar', steps: steps('k'), end, min: note ? 127 : 0, max: 255, zero: note ? 127 : 0, height: note ? 48 : 24, muted: !note });
+    if (kind !== 'wide') lanes.push({ group, view: 'grid', label: 'Duration', kind: 'bar', steps: steps('d'), end, min: 0, max: 255, zero: 0, height: note ? 48 : 24, muted: !note });
+    lanes.push({ group, view: 'grid', label: 'Rest', kind: 'bar', steps: steps('r'), end, min: 0, max: 1, zero: 0, names: { 1: 'Rest' }, height: 24 });
+    lanes.push({ group, view: 'grid', label: 'Tie to next', kind: 'bar', steps: steps('t'), end, min: 0, max: 1, zero: 0, names: { 1: 'Tie' }, height: 24 });
+    if (t < 4) lanes.push({ group, view: 'grid', label: 'Ratchet', kind: 'bar', steps: steps('a'), end, min: 0, max: 7, zero: 0, names: ['1', '2', '3', '4', '5', '6', '7', '8'], height: 32, muted: !note });
+    // the tracker: the step screen's columns
+    const cells = Array.from({ length: STEPS }, (_, st) => stepCell(s, t, st));
+    const ratchets = note && t < 4;
+    lanes.push({ group, view: 'tracker', label: note ? 'Note' : kind === 'wide' && dest(d, t) >= 100 ? 'CV' : 'Val', kind: 'bar', steps: cells, end, min: 0, max: 65535,
+      hint: note ? (ratchets ? HINT.note : HINT.noteNoRatchet) : HINT[kind], width: note ? 8 : 6,
+      show: (code) => cellShow(kind, code), parse: (text, code, st) => cellParse(kind, text, code, { first: st === 0, ratchets }) });
+    if (note) {
+      lanes.push({ group, view: 'tracker', label: 'Vel', kind: 'bar', steps: steps('k'), end, min: 0, max: 255, hint: HINT.vel, width: 3,
+        show: (v) => String(v > 127 ? v - 127 : 1), parse: (text) => (/^\s*\d+\s*$/.test(text) ? clampTo(Number(text), 1, 128) + 127 : null) });
+      lanes.push({ group, view: 'tracker', label: 'Dur', kind: 'bar', steps: steps('d'), end, min: 0, max: 255, hint: HINT.dur, width: 7, show: durationText, parse: durationStored });
+    }
+  }
+  return { length: STEPS, end: STEPS, stepLabel: (i) => String(i + 1), groups, lanes };
+};
 const GROUP_INFO = {
   'Filter Env': envelope('Filter Env'), 'VCA Env': envelope('VCA Env'), 'Aux Env 1': envelope('Aux Env 1'), 'Aux Env 2': envelope('Aux Env 2'),
   'Kept as read': { note: 'Bytes the Pro 3 keeps but never shows: kept as they are.' },
   Tracks: { note: 'Track 1 plays notes; tracks 2 and 3 too with Para Seq and Paraphonic on; tracks 4-16 drive their destinations.' },
-  ...Object.fromEntries(SEQ_NAMES.flatMap((S) => [
-    [`Seq ${S} Values`, { ...stepLanes(S, 'v'), note: 'Note tracks: the note (Off below C-1); other tracks: the value.' }],
-    [`Seq ${S} Velocities`, { ...stepLanes(S, 'k'), note: 'Note tracks: the velocity (+127).' }],
-    [`Seq ${S} Durations`, { ...stepLanes(S, 'd'), note: 'Note tracks: the note length; tracks with 16-bit values: their high byte.' }],
-    [`Seq ${S} Rests`, { ...stepLanes(S, 'r'), note: 'Rest: the track plays nothing on that step.' }],
-    [`Seq ${S} Ties`, { ...stepLanes(S, 't'), note: 'Tie: the note of this step holds on into the next step.' }],
-    [`Seq ${S} Ratchets`, { ...stepLanes(S, 'a'), note: 'Tracks 1-4: repeats within the step.' }],
-  ])),
+  ...Object.fromEntries(SEQ_NAMES.map((S, s) => [`Seq ${S}`, { wide: true, pattern: seqPattern(s),
+    note: `Sequence ${S}'s 16 tracks, each with its Seq Length. Click a track's name to fold it; in the tracker, point at a column title for what to type.` }])),
 };
 
 // ------------------------------------------------------------------ globals: the dump's 53
@@ -669,7 +865,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Pro 3 programs: the sound\'s parameters with the ranges, defaults and screen texts of its own OS 1.2.1.0 (three oscillators with octave, fine tune, shape, shape mod, slop, glide, key follow, wave reset and sync, Osc 3\'s 64 wavetables and LFO mode, the mixer and external input, the three filters with drive and key amount, feedback, distortion and grunge, paraphonic mode, four envelopes with delay, velocity and loop, three LFOs, the 32-slot mod matrix, two effects with their types and sync, panning, volume, BPM, key mode, swing, scale, patch morphing, the arpeggiator), the sequencer (16 tracks with destinations, mute, key transpose and length; four 16-step sequences with values, velocities, durations, rests, ties and ratchets; play mode, direction, chain) and the 20-character name, live by NRPN (chain places and track destinations as the whole edit buffer); reads and stores the 1024 programs (writes to the user banks); the 53 globals; writes the 64 alternative tunings (MIDI Tuning Standard) and user wavetables 33-64 (from Wavetable Generator files); reads and writes the play lists (10 sets of 4 lists); keeps them in the Branch Library.',
+  coverage: 'Edits the Pro 3 programs: the sound\'s parameters with the ranges, defaults and screen texts of its own OS 1.2.1.0 (three oscillators with octave, fine tune, shape, shape mod, slop, glide, key follow, wave reset and sync, Osc 3\'s 64 wavetables and LFO mode, the mixer and external input, the three filters with drive and key amount, feedback, distortion and grunge, paraphonic mode, four envelopes with delay, velocity and loop, three LFOs, the 32-slot mod matrix, two effects with their types and sync, panning, volume, BPM, key mode, swing, scale, patch morphing, the arpeggiator), the sequencer (16 tracks with destinations, mute, key transpose and length; four 16-step sequences with values, velocities, durations, rests, ties and ratchets, one card each as a step grid and a tracker with the step screen\'s texts, notes typed as numbers, hex or names; play mode, direction, chain) and the 20-character name, live by NRPN (chain places and track destinations as the whole edit buffer); reads and stores the 1024 programs (writes to the user banks); the 53 globals; writes the 64 alternative tunings (MIDI Tuning Standard) and user wavetables 33-64 (from Wavetable Generator files); reads and writes the play lists (10 sets of 4 lists); keeps them in the Branch Library.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Pro 3 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),

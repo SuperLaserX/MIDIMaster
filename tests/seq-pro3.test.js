@@ -125,8 +125,9 @@ test('Pro 3 sequencer: steps, rests, ties and ratchets by their bits and nibbles
   k('sDa2_5').set(d, 5);
   k('sDa1_5').set(d, 3);
   assert.equal(d[P3.ratchetAt(3, 0, 4)], 0x53);
-  assert.equal(k('sAv1_1').dynamic(d).format(199), 'C5');
-  assert.equal(k('sAv1_1').dynamic(d).format(100), 'Off');
+  assert.equal(k('sAv1_1').dynamic(d).format(199), 'C6', 'note 72: the Pro 3 names note 0 C0, so middle C (60) is C5');
+  assert.equal(k('sAv1_1').dynamic(d).format(187), 'C5');
+  assert.equal(k('sAv1_1').dynamic(d).format(100), 'C0', 'under 127: note 0, which the step screen shows as C0');
   assert.equal(k('sDd16_16').nrpn, null, 'the last byte has no NRPN');
   const msg = prog.sendParam(k('sBr1_9'), 1, d, { channel: 0 });
   assert.equal((msg[0][2] << 7) | msg[1][2], P3.restAt(1, 0, 8));
@@ -361,4 +362,190 @@ test('Pro 3 SHARC+ voice program: decoder consistent; the kept bytes only stored
   const S = await import('../tools/sequential/pro3_sharc.mjs');
   assert.equal(S.check(() => {}), 0);
   assert.equal(await S.params(() => {}), 0);
+});
+
+// ------------------------------------------------------------------ the Sequencer page (queue row 52a)
+test('Pro 3 step texts as the step screen shows them (held to the OS by check_pro3.mjs part 11)', () => {
+  assert.equal(P3.noteText(60), 'C5', 'middle C: the Pro 3 names note 0 C0');
+  assert.deepEqual([P3.noteText(0), P3.noteText(127), P3.noteText(128)], ['C0', 'G10', 'C0'], 'C0-G10; the display wraps at 128');
+  assert.deepEqual([0, 1, 60, 127, 128, 253, 255].map(P3.durationText), ['0.39%', '0.78%', '23.82%', '50.00%', '50.39%', '99.21%', '100.00%'], 'hundredths cut, not rounded');
+  for (let v = 0; v < 256; v++) assert.equal(P3.durationStored(P3.durationText(v)), v, `duration ${v} typed back`);
+  assert.equal(P3.durationStored('50'), 127);
+  assert.equal(P3.durationStored('abc'), null);
+  assert.deepEqual([1, 127, 128, 200, 254, 255].map(P3.velocityText), ['1', '1', '1', '73', '127', 'Rest']);
+  assert.deepEqual([P3.valueShown('wide', 511), P3.valueShown('wide', 0), P3.valueShown('wide', 1022), P3.valueShown('cc', 100), P3.valueShown('cc', 200), P3.valueShown('gate', 0), P3.valueShown('low', 127)],
+    [0, -511, 511, 0, 73, -127, -384]);
+  const d = prog.init();
+  assert.deepEqual(Array.from({ length: 16 }, (_, t) => P3.trackKind(d, t)), ['note', 'low', 'low', 'wide', ...Array(8).fill('wide'), 'wide', 'wide', 'wide', 'wide']);
+  d[361] = 105; d[362] = 150; d[363] = 120;
+  assert.deepEqual([3, 4, 5].map((t) => P3.trackKind(d, t)), ['gate', 'cc', 'note']);
+  d[428] = 1; d[64] = 1;
+  assert.equal(P3.trackKind(d, 1), 'note', 'Para Seq and Paraphonic: track 2 plays notes');
+  assert.equal(k('sAk1_1').dynamic(d).format(255), 'Rest');
+  assert.equal(k('sAd1_1').format(127), '50.00%');
+  assert.equal(k('sAa1_1').format(2), '3', 'Rcht: the count of notes, 1-8');
+  assert.equal(k('sAl1').format(1), '1 Steps', 'the OS\'s text');
+  assert.equal(k('sAl1').label, 'Track 1 Seq Length');
+  assert.equal(k('tl1').label, '1 Seq Length');
+  for (const key of ['sAl1', 'tl1', 'sAd1_1']) assert.match(k(key).help, /steps|step/, key);
+});
+
+test('Pro 3 tracker note column: notes typed as numbers, hex or names; rest, tie and ratchet below 0', () => {
+  const code = P3.cellCode(127 + 60, 0, 0, 0);
+  const parse = (text, c = code, o = { ratchets: true }) => P3.cellParse('note', text, c, o);
+  for (const t of ['60', '3C', '0x3C', '$3C', '3Ch', 'C5', 'c5', 'B#4', 'Dbb5']) {
+    const r = parse(t);
+    if (t === 'Dbb5') { assert.equal(r, null, 'not a name'); continue; }
+    assert.equal(P3.cellParts(r).v, 187, t);
+  }
+  assert.equal(P3.cellParts(parse('C#5')).v, 188);
+  assert.equal(P3.cellParts(parse('Db5')).v, 188);
+  assert.equal(P3.cellParts(parse('128')).v, 255, 'note 128: the highest stored value');
+  assert.equal(parse('129'), null);
+  // a rest keeps its note; a note typed with it changes the note under the rest
+  assert.deepEqual(P3.cellParts(parse('-1')), { v: 187, rest: 1, tie: 0, r: 0 });
+  assert.deepEqual(P3.cellParts(parse('62 -1')), { v: 189, rest: 1, tie: 0, r: 0 });
+  assert.deepEqual(P3.cellParts(parse('* 62')), { v: 189, rest: 1, tie: 0, r: 0 });
+  // a tie is the bit of the step before: not on step 1
+  assert.deepEqual(P3.cellParts(parse('-2')), { v: 187, rest: 0, tie: 1, r: 0 });
+  assert.equal(parse('-2', code, { first: true, ratchets: true }), null);
+  // a ratchet keeps its note: -3 .. -9 (Rcht 2-8), or x2 .. x8
+  assert.deepEqual(P3.cellParts(parse('60 -4')), { v: 187, rest: 0, tie: 0, r: 2 });
+  assert.deepEqual(P3.cellParts(parse('x8')), { v: 187, rest: 0, tie: 0, r: 7 });
+  assert.equal(parse('-10'), null);
+  assert.equal(parse('-4', code, { ratchets: false }), null, 'tracks 5-16 have no ratchet of their own');
+  // what is not typed goes back to plain (but the note stays)
+  const busy = P3.cellCode(190, 1, 1, 5);
+  assert.deepEqual(P3.cellParts(parse('60', busy)), { v: 187, rest: 0, tie: 0, r: 0 });
+  // shown: the note number, the codes; beside it the Pro 3's name, Rest / Tie and the note they keep
+  assert.equal(P3.cellShow('note', code), '60');
+  assert.equal(P3.cellSide('note', code), 'C5');
+  assert.equal(P3.cellShow('note', busy), '-2 -1 -7');
+  assert.equal(P3.cellSide('note', busy), 'Tie · Rest · D#5 ×6');
+  assert.equal(P3.cellSide('note', code, 2), 'C5 ×3 (track 4\'s)');
+  // every state the Pro 3 keeps reads back from what is shown
+  for (let v = 127; v < 256; v += 7) for (const rest of [0, 1]) for (const tie of [0, 1]) for (let r = 0; r < 8; r += 3) {
+    const c = P3.cellCode(v, rest, tie, r);
+    assert.equal(parse(P3.cellShow('note', c), c), c, P3.cellShow('note', c));
+  }
+  // other tracks: values as shown (below 0 too), * and +
+  const w = P3.cellCode(511, 0, 0, 0);
+  assert.equal(P3.cellShow('wide', w), '0');
+  assert.equal(P3.cellParts(P3.cellParse('wide', '-12', w)).v, 499);
+  assert.equal(P3.cellParts(P3.cellParse('wide', '600', w)).v, 1022, 'up to 511');
+  assert.deepEqual(P3.cellParts(P3.cellParse('wide', '*', w)), { v: 511, rest: 1, tie: 0, r: 0 });
+  assert.equal(P3.cellShow('wide', P3.cellCode(499, 1, 1, 0)), '+ *');
+  assert.equal(P3.cellSide('wide', P3.cellCode(499, 1, 0, 0)), 'Rest · -12');
+  assert.equal(P3.cellParts(P3.cellParse('cc', '64', P3.cellCode(127, 0, 0, 0))).v, 191);
+  assert.equal(P3.cellParts(P3.cellParse('low', '0', P3.cellCode(127, 0, 0, 3))).v, 255, 'an 8-bit track');
+  assert.equal(P3.cellParts(P3.cellParse('low', '0', P3.cellCode(127, 0, 0, 3))).r, 3, 'a parameter cell leaves the ratchet alone');
+  assert.equal(P3.cellParse('wide', 'C5', w), null);
+});
+
+test('Pro 3 tracker cell parameter: one value over the value, the rest, the tie before and the ratchet, sent as their NRPNs', () => {
+  const d = prog.init();
+  const c = P3.stepCell(1, 0, 8); // sequence B, track 1, step 9
+  assert.equal(c, P3.stepCell(1, 0, 8), 'made once');
+  assert.ok(!prog.params.includes(c), 'not one of the program\'s parameters');
+  c.set(d, P3.cellCode(127 + 64, 1, 1, 4));
+  assert.equal(d[P3.valueAt(1, 0, 8)], 191);
+  assert.equal(d[P3.restAt(1, 0, 8)] & 1, 1);
+  assert.equal(d[P3.tieAt(1, 0, 7)] & 0x80, 0x80, 'the tie bit of step 8');
+  assert.equal(d[P3.ratchetAt(1, 0, 8)] & 15, 4);
+  assert.deepEqual(P3.cellParts(c.get(d)), { v: 191, rest: 1, tie: 1, r: 4 });
+  const msgs = c.send(c.get(d), { channel: 0 }, d);
+  const numbers = [];
+  for (let i = 0; i < msgs.length; i += 4) numbers.push([(msgs[i][2] << 7) | msgs[i + 1][2], (msgs[i + 2][2] << 7) | msgs[i + 3][2]]);
+  assert.deepEqual(numbers, [[P3.valueAt(1, 0, 8), 191], [P3.restAt(1, 0, 8), d[P3.restAt(1, 0, 8)]], [P3.tieAt(1, 0, 7), d[P3.tieAt(1, 0, 7)]], [P3.ratchetAt(1, 0, 8), d[P3.ratchetAt(1, 0, 8)]]]);
+  // a wide track: the 16-bit value (its high byte in the duration byte); no ratchet sent off the note tracks
+  const wc = P3.stepCell(0, 3, 0);
+  wc.set(d, P3.cellCode(1000, 0, 0, 0));
+  assert.deepEqual([d[P3.valueAt(0, 3, 0)], d[P3.durationAt(0, 3, 0)]], [1000 & 255, 3]);
+  assert.equal(wc.send(wc.get(d), { channel: 0 }, d).length, 8, 'the value and the rest byte (step 1: no tie before)');
+  assert.equal(wc.dynamic(d).format(wc.get(d)), '489');
+});
+
+test('Pro 3 Sequencer page: one card per sequence, its tracks as groups; Kept as read last and wide', () => {
+  const layout = prog.layout.map((l) => l.group);
+  assert.deepEqual(layout.slice(-5), ['Seq A', 'Seq B', 'Seq C', 'Seq D', 'Kept as read']);
+  assert.ok(prog.layout.slice(-5).every((l) => l.wide));
+  for (const g of ['Seq A Values', 'Seq A Lengths', 'Seq B Ratchets']) assert.ok(!prog.params.some((p) => p.group === g), g);
+  const seqKept = prog.params.filter((p) => p.group === 'Kept as read' && p.section === 'seq');
+  assert.equal(seqKept.length, 128, 'the spare bit bytes: two a track and sequence');
+  assert.ok(seqKept.every((p) => p.readOnly));
+  assert.equal(k('sAx1a').format(0b00000101), '10100000', 'steps 1 and 3 first');
+  const d = prog.init();
+  d[363] = 120; // track 6: a MIDI note destination
+  const m = prog.groupInfo['Seq B'].pattern({ data: d });
+  assert.equal(m.groups.length, 16);
+  assert.deepEqual(m.groups[0].header.map((p) => p.key), ['sBl1']);
+  assert.equal(m.groups[0].title, 'IntNote');
+  assert.equal(m.groups[4].folded, true, 'track 5 with no destination starts folded');
+  const of = (g, view) => m.lanes.filter((l) => l.group === g && l.view === view).map((l) => l.label);
+  assert.deepEqual(of('t1', 'grid'), ['Note', 'Velocity', 'Duration', 'Rest', 'Tie to next', 'Ratchet']);
+  assert.deepEqual(of('t1', 'tracker'), ['Note', 'Vel', 'Dur']);
+  assert.deepEqual(of('t4', 'grid'), ['Value', 'Velocity', 'Rest', 'Tie to next', 'Ratchet'], 'a 16-bit track: no duration (the value\'s high byte)');
+  assert.deepEqual(of('t4', 'tracker'), ['Val']);
+  assert.deepEqual(of('t13', 'tracker'), ['CV']);
+  assert.deepEqual(of('t6', 'tracker'), ['Note', 'Vel', 'Dur']);
+  d[P3.lengthAt(1, 0)] = 5;
+  assert.equal(m.lanes[0].end(), 5, 'the steps in use follow the Seq Length');
+  // the tracker columns read and write through their parameters
+  const note = m.lanes.find((l) => l.group === 't1' && l.view === 'tracker' && l.label === 'Note');
+  const c = note.steps[2];
+  assert.equal(note.show(c.get(d), 2), String(P3.cellShow('note', c.get(d))));
+  assert.equal(note.parse('-2', c.get(d), 0), null, 'no tie on step 1');
+  assert.equal(P3.cellParts(note.parse('62 x3', c.get(d), 2)).r, 2);
+  const vel = m.lanes.find((l) => l.group === 't1' && l.label === 'Vel');
+  assert.deepEqual([vel.show(200), vel.parse('64'), vel.parse('0'), vel.parse('x')], ['73', 191, 128, null]);
+  const dur = m.lanes.find((l) => l.group === 't1' && l.label === 'Dur');
+  assert.deepEqual([dur.show(127), dur.parse('100%')], ['50.00%', 255]);
+  assert.ok(k('p428').relayout && k('p64').relayout, 'Para Seq / Paraphonic redraw the cards');
+});
+
+test('Pro 3 Sequencer card drawn: groups, folding, the tracker\'s merged columns', async () => {
+  const { installFakeDom } = await import('./helpers/fakedom.js');
+  const restore = installFakeDom();
+  try {
+    Element.prototype.querySelectorAll ??= function (sel) { return this.findAll((e) => e.tagName === sel.toUpperCase()); };
+    Element.prototype.select ??= function () {};
+    if (!('lastChild' in Node.prototype)) Object.defineProperty(Node.prototype, 'lastChild', { get() { return this.childNodes[this.childNodes.length - 1] || null; } });
+    const { patternEditor } = await import('../js/core/ui/stepgrid.js');
+    const d = prog.init();
+    const model = prog.groupInfo['Seq A'].pattern({ data: d });
+    const view = (p) => (p.dynamic ? { ...p, ...p.dynamic(d) } : p);
+    const state = {};
+    const writes = [];
+    const open = (v) => patternEditor({ model, view: v, state, read: (p) => view(p).get(d), write: (p, x) => { writes.push(p.key); p.set(d, x); },
+      format: (p, x) => (view(p).format ? view(p).format(x) : String(x)), header: (g) => document.createElement('span') });
+    const grid = open('grid');
+    const heads = grid.findAll((e) => e.classList.contains('pg-group'));
+    assert.equal(heads.length, 16);
+    const labels = () => grid.findAll((e) => e.classList.contains('pg-label')).map((e) => e.textContent);
+    const n = labels().length;
+    assert.equal(labels().slice(0, 6).join(), 'Note,Velocity,Duration,Rest,Tie to next,Ratchet');
+    heads[0].findAll((e) => e.tagName === 'BUTTON')[0].click();
+    assert.equal(labels().length, n - 6, 'track 1 folded');
+    assert.equal(state.folded.t1, true, 'kept for the next drawing');
+    const tr = open('tracker');
+    const ths = tr.findAll((e) => e.tagName === 'TH').map((e) => e.textContent);
+    assert.ok(ths.some((x) => x.startsWith('▸ Track 1')), 'folded: one empty column');
+    grid.findAll((e) => e.classList.contains('pg-group'))[0].findAll((e) => e.tagName === 'BUTTON')[0].click(); // open it again (shared state)
+    const tr2 = open('tracker');
+    const cols = tr2.findAll((e) => e.tagName === 'TR')[1].findAll((e) => e.tagName === 'TH');
+    assert.deepEqual(cols.slice(0, 3).map((e) => e.textContent), ['Note', 'Vel', 'Dur']);
+    assert.match(cols[0].getAttribute('title'), /60 is middle C/);
+    // type into step 2's note: a rest that keeps D5
+    const inp = tr2.findAll((e) => e.tagName === 'INPUT' && e.attributes['data-r'] === '1' && e.attributes['data-c'] === '0')[0];
+    inp.value = '62 -1';
+    inp.dispatchEvent(new Event('change'));
+    assert.deepEqual(writes, ['sAn1_2']);
+    assert.equal(d[P3.valueAt(0, 0, 1)], 189);
+    assert.ok(d[P3.restAt(0, 0, 1)] & 2);
+    assert.equal(inp.value, '-1');
+    assert.equal(inp.parentNode.childNodes[1].textContent, 'Rest · D5');
+    inp.value = 'nonsense';
+    inp.dispatchEvent(new Event('change'));
+    assert.equal(inp.value, '-1', 'refused: the cell goes back');
+  } finally { restore(); }
 });

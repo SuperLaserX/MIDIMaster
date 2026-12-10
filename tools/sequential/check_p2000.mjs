@@ -62,6 +62,24 @@ export async function checkRom(file, { quick = false, words = 0x80000, texts = /
   for (let n = 0; n < 16; n++) maps.push(await ask(F.requestMap(n), F.isMap));
   ok('requests: 16 sounds, 12 presets, 16 maps answered', sounds.every(Boolean) && presets.every(Boolean) && maps.every(Boolean),
     `numbers ${sounds.map((m) => m?.[3]).join(',')} | ${presets.map((m) => m?.[3]).join(',')} | ${maps.map((m) => m?.[3]).join(',')}`);
+  if (texts) { // (v4.3B RAM) what each answer holds: a preset request answers with the preset that was current
+    const presetAt = (k) => (k < 6 ? 0x580a + 47 * k : 0x59d4 + 47 * (k - 6));
+    const ram = (k) => p.ram.slice(presetAt(k), presetAt(k) + 47);
+    let firstOld = 0, secondOk = 0;
+    for (let k = 0; k < 12; k++) {
+      const before = F.presetOf(await ask(F.requestPreset((k + 11) % 12), F.isPreset)); // select the one before
+      void before;
+      const first = F.presetOf(await ask(F.requestPreset(k), F.isPreset));
+      if (eq(first, ram((k + 11) % 12))) firstOld++;
+      const second = F.presetOf(await ask(F.requestPreset(k), F.isPreset));
+      if (eq(second, ram(k))) secondOk++;
+    }
+    let soundsOk = 0, mapsOk = 0;
+    for (let k = 0; k < 16; k++) if (eq(F.soundOf(await ask(F.requestSound(k), F.isSound)), p.ram.slice(0x534a + 76 * k, 0x534a + 76 * k + 76))) soundsOk++;
+    for (let k = 0; k < 16; k++) { const at = k < 8 ? 0x5924 + 22 * k : 0x5aee + 22 * (k - 8); if (eq(F.mapOf(await ask(F.requestMap(k), F.isMap)), p.ram.slice(at, at + 22))) mapsOk++; }
+    ok('a preset request answers with the preset that was current and selects the new one after (asked twice: the preset asked for); sound and map requests answer with their own',
+      firstOld === 12 && secondOk === 12 && soundsOk === 16 && mapsOk === 16, `first answers = the current one ${firstOld}/12, second = the one asked ${secondOk}/12, sounds ${soundsOk}/16, maps ${mapsOk}/16`);
+  }
 
   // 2. dumps into the current one: select by request, send changed data, read back
   const rnd = (n, seed) => { let s = seed; return Uint8Array.from({ length: n }, () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s >> 16 & 0xff; }); };
@@ -217,6 +235,216 @@ export async function checkRom(file, { quick = false, words = 0x80000, texts = /
     ok('unused bytes: only the dump senders read sound bytes 73-75, preset bytes 23 and 31-46, map bytes 13 and 15 (the notes read the used ones)', !others.length && usedReads > 0,
       `${watched.length} bytes watched, ${usedReads} reads of the used control bytes; readers ${[...readers].map(([pc, c]) => `${pc} (${c})`).join(', ') || 'none'}`);
   }
+
+  // ---------------------------------------------------------------- the features from Prophet2012 (queue row 52b)
+  // 8. a damaged Sample Dump: packet 4 arrives with a flipped bit (the OS ignores the NAK: not its last packet), so the
+  //    editor stops the dump and asks again; the second time the header lost its channel byte and packet 6 lost
+  //    "7E cc" (Prophet2012's DUMP_HEADER and data packet repairs): repaired, every word equal
+  {
+    const n = 3;
+    const s = F.soundOf(await ask(F.requestSound(n), F.isSound));
+    const sbeg = F.getAddr(s, 20), sfin = F.getAddr(s, 41);
+    const seen = new WeakMap();
+    let headers = 0;
+    const bend = (raw) => {
+      if (seen.has(raw)) return seen.get(raw);
+      let out = raw;
+      if (raw[1] === 0x7e && raw[3] === 0x01 && raw.length === 21 && ++headers === 2) out = Uint8Array.from([0xf0, 0x7e, ...raw.subarray(3)]);
+      else if (raw[1] === 0x7e && raw[3] === 0x02 && raw.length === 127) {
+        if (headers === 1 && raw[4] === 4) { out = Uint8Array.from(raw); out[10] ^= 0x10; }
+        if (headers === 2 && raw[4] === 6) out = Uint8Array.from([0xf0, ...raw.subarray(3)]);
+      }
+      seen.set(raw, out);
+      return out;
+    };
+    const bent = { ...io, send: (b) => io.send(b), sleep: (ms) => io.sleep(ms), wait: async (pred, ms) => { const r = await io.wait((raw) => pred(bend(raw)), ms); return r && bend(r); } };
+    io.drain();
+    let got = null, err = '';
+    try { got = await F.sdsReceive(bent, n, {}); } catch (e) { err = e.message; }
+    const mem = Array.from(p.smem.subarray(sbeg, sfin + 1));
+    ok('a damaged Sample Dump is asked for again; a header without its channel byte and a packet without "7E cc" are repaired; every word equal',
+      got && got.tries === 2 && headers === 2 && eq(Array.from(got.words), mem), got ? `${got.words.length} words, ${got.tries} tries` : err);
+  }
+
+  // 9. live sending (Prophet2012's online mode): the sound selected once by its request, then each change as a dump
+  //    00-2F alone: the unit takes every one into the current sound
+  {
+    const n = 6;
+    const s = F.soundOf(await ask(F.requestSound(n), F.isSound));
+    const a = Uint8Array.from(s); a[4] = 11; a[16] = 0x90;
+    const b = Uint8Array.from(a); b[4] = 22; b[17] = 0x44;
+    io.send(F.soundFrame(a, n)); await io.sleep(80);
+    io.send(F.soundFrame(b, n)); await io.sleep(80);
+    const back = F.soundOf(await ask(F.requestSound(n), F.isSound));
+    ok('live sending: after one request, each change sent as a dump alone goes into that sound', eq(back, b), eq(back, b) ? '' : `${hex(back)} vs ${hex(b)}`);
+    // a preset sent live to a preset that is not selected: its request, then the dump 120 ms later (the editor's
+    // gapAfter a request). The selection the request asks for is made by the main loop once the receiver is idle: a
+    // dump right behind the request (no gap) still goes into the preset selected before
+    await ask(F.requestPreset(2), F.isPreset);
+    const pr = await F.readPreset(io, 9);
+    const np = Uint8Array.from(pr); np[4] = 0x5a; np[13] = 1;
+    await ask(F.requestPreset(4), F.isPreset); await io.sleep(50);
+    io.send(F.requestPreset(9)); await io.sleep(120); io.send(F.presetFrame(np, 9)); await io.sleep(150);
+    io.drain();
+    const bp = await F.readPreset(io, 9), b4 = await F.readPreset(io, 4);
+    const pr6 = await F.readPreset(io, 6);
+    await ask(F.requestPreset(7), F.isPreset); await io.sleep(50);
+    const nq = Uint8Array.from(pr6); nq[4] = 0x33;
+    io.send([...F.requestPreset(6), ...F.presetFrame(nq, 6)]); await io.sleep(250);
+    io.drain();
+    const b6 = await F.readPreset(io, 6), b7 = await F.readPreset(io, 7);
+    ok('live sending: a preset\'s request, then its dump after the 120 ms gap, writes the preset asked for (with no gap: the one selected before)',
+      eq(bp, np) && !eq(b4, np) && !eq(b6, nq) && eq(b7, nq), eq(bp, np) ? `no gap: ${eq(b7, nq) ? 'into the preset selected before' : '?'}` : `${hex(bp)} vs ${hex(np)}`);
+  }
+
+  // 10. copies through the unit (Prophet2012's "Copy Parameters to all", Copy Sound, the map copy with its mappings)
+  {
+    const before = [];
+    for (let k = 0; k < 16; k++) before[k] = F.soundOf(await ask(F.requestSound(k), F.isSound));
+    const src = Uint8Array.from(before[2]);
+    for (const o of F.SETTING_BYTES) src[o] = (o * 29 + 7) & 0xff;
+    src[4] = 30; src[0] = 40; // rates in range
+    await ask(F.requestSound(2), F.isSound); io.send(F.soundFrame(src, 2)); await io.sleep(120);
+    await F.copySettings(io, 2, Array.from({ length: 16 }, (_, k) => k));
+    let bad = 0;
+    for (let k = 0; k < 16; k++) {
+      const d = F.soundOf(await ask(F.requestSound(k), F.isSound));
+      const want = Uint8Array.from(before[k]); for (const o of F.SETTING_BYTES) want[o] = src[o];
+      if (!eq(d, want)) bad++;
+    }
+    ok('copy the settings to all sounds: bytes 0-19 and 45 of every sound as sound 3\'s, the rest unchanged', bad === 0, `${bad} differ`);
+    const s5 = F.soundOf(await ask(F.requestSound(4), F.isSound));
+    s5.fill(0x2a, 48, 56); s5.fill(0x50, 56, 64); s5.fill(0x77, 64, 72); s5[46] = 0x41; s5[47] = 5;
+    await ask(F.requestSound(4), F.isSound); io.send(F.soundFrame(s5, 4, true)); await io.sleep(150);
+    const d9 = F.soundOf(await ask(F.requestSound(9), F.isSound));
+    const got = await F.copySound(io, 4, 9, { mapping: true });
+    const want = Uint8Array.from(d9);
+    for (const o of F.SETTING_BYTES) want[o] = s5[o];
+    want[44] = (d9[44] & ~0x0f) | (s5[44] & 0x0f); want[46] = s5[46]; want[47] = s5[47]; want[72] = s5[72]; want.set(s5.subarray(48, 72), 48);
+    ok('copy a sound with its key mapping: settings, loop modes, root key, tuning, rate and the 8 map slots; its own memory positions kept', eq(got, want), eq(got, want) ? '' : `${hex(got)}\n vs ${hex(want)}`);
+    const m1 = rnd(22, 99);
+    await ask(F.requestMap(1), F.isMap); io.send(F.mapFrame(m1, 1)); await io.sleep(80);
+    const pre = [];
+    for (let k = 0; k < 8; k++) pre[k] = F.soundOf(await ask(F.requestSound(k), F.isSound));
+    await F.copyMap(io, 1, 5, { mapping: true });
+    const m5 = F.mapOf(await ask(F.requestMap(5), F.isMap));
+    let mb = 0;
+    for (let k = 0; k < 8; k++) {
+      const d = F.soundOf(await ask(F.requestSound(k), F.isSound));
+      const w = Uint8Array.from(pre[k]); for (const o of [48, 56, 64]) w[o + 5] = pre[k][o + 1];
+      if (!eq(d, w)) mb++;
+    }
+    ok('copy a map with its sound mappings: map 6 = map 2, and each of sounds 1-8 has slot 2\'s key mapping in slot 6', eq(m5, m1) && mb === 0, `${mb} sounds differ`);
+    if (!quick) {
+      const sb = F.soundOf(await ask(F.requestSound(1), F.isSound));
+      const r = await F.copySound(io, 1, 12, { sample: true });
+      const a0 = F.getAddr(sb, 23), a1 = F.getAddr(r, 23), len = F.getAddr(sb, 38) - a0 + 1;
+      const same = eq(Array.from(p.smem.subarray(a1, a1 + len)), Array.from(p.smem.subarray(a0, a0 + len)));
+      ok('copy a sound with its sample: START..END word for word, the loops at the same places', same && F.getAddr(r, 38) - a1 === len - 1 && F.getAddr(r, 26) - a1 === F.getAddr(sb, 26) - a0,
+        `${len} words, START ${a1.toString(16)} END ${F.getAddr(r, 38).toString(16)}`);
+    }
+  }
+
+  // 11. (v4.3B) what a map plays: the editor's key layout and scaled settings against the OS's own tables (left map:
+  //     keys 5086, scaled sounds 5B9E; right map: 50DE, 5C4E), for random maps, sounds and presets
+  if (texts) {
+    let keys = 0, scaled = 0;
+    const bad = [];
+    let seed = 1234;
+    const r8 = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 16) & 0xff; };
+    for (let trial = 0; trial < 6; trial++) {
+      const L = r8() & 15, R = (L + 1 + (r8() % 15)) & 15;
+      for (const m of [L, R]) {
+        const half = m >> 3, slot = m & 7;
+        for (let k = 0; k < 8; k++) {
+          const n = half * 8 + k;
+          const d = F.soundOf(await ask(F.requestSound(n), F.isSound));
+          for (let o = 0; o < 20; o++) d[o] = r8();
+          d[0] = 1 + (d[0] % 63); d[2] = 1 + (d[2] % 63); d[4] %= 63; d[6] = 1 + (d[6] % 63); d[8] = 1 + (d[8] % 63); d[10] %= 63;
+          d[45] = r8(); d[46] = 36 + (r8() % 48); d[72] = [0xff, 0x00, 0x01][r8() % 3];
+          d[44] = (d[44] & ~0x08) | (r8() & 0x08);
+          d[48 + slot] = r8() % 5 === 0 ? 0x58 : ((r8() % 25) - 12) & 0xff;
+          d[56 + slot] = 36 + (r8() % 61); d[64 + slot] = r8();
+          await ask(F.requestSound(n), F.isSound); io.send(F.soundFrame(d, n, true)); await io.sleep(120);
+        }
+        const mp = rnd(22, 500 + trial * 7 + m); mp[20] = r8() & 0x80 ? 0x80 : r8() & 0x7f;
+        await ask(F.requestMap(m), F.isMap); io.send(F.mapFrame(mp, m)); await io.sleep(80);
+      }
+      const pr = F.presetOf(await ask(F.requestPreset(0), F.isPreset));
+      pr[0] = L & 7; pr[1] = L >> 3; pr[2] = R & 7; pr[3] = R >> 3; pr[10] = 1;
+      io.send(F.presetFrame(pr, 0)); await io.sleep(80);
+      await ask(F.requestPreset(0), F.isPreset); await io.sleep(100);
+      const sounds = [];
+      for (let k = 0; k < 16; k++) sounds[k] = F.soundOf(await ask(F.requestSound(k), F.isSound));
+      await ask(F.requestPreset(0), F.isPreset); await io.sleep(100);
+      for (const [m, kt, st] of [[L, 0x5086, 0x5b9e], [R, 0x50de, 0x5c4e]]) {
+        const mp = F.mapOf(await ask(F.requestMap(m), F.isMap));
+        const ed = F.keyMap(sounds, m);
+        const os = Array.from(p.ram.subarray(kt, kt + 88), (x) => (x === 0xff ? -1 : x));
+        keys += 88;
+        if (!eq(ed, os)) bad.push(`map ${m + 1} keys: ${ed.join(',')} vs OS ${os.join(',')}`);
+        for (let k = 0; k < 8; k++) {
+          const e = F.scaledSound(mp, sounds[(m >> 3) * 8 + k]);
+          const o = p.ram.subarray(st + 22 * k, st + 22 * k + 22);
+          scaled += 22;
+          if (!eq(e, o)) bad.push(`map ${m + 1} sound ${(m >> 3) * 8 + k + 1} scaled: ${hex(e)} vs OS ${hex(o)}`);
+        }
+        await ask(F.requestPreset(0), F.isPreset); await io.sleep(50);
+      }
+    }
+    ok('key maps: the keys each sound plays in a map and the scaled settings it plays with, as the OS\'s own tables', !bad.length, `${keys} keys, ${scaled} scaled bytes${bad.length ? `; ${bad.slice(0, 3).join('; ')}` : ''}`);
+  }
+
+  // 12. the whole unit: backup (16 sounds, 12 presets, 16 maps, every sample), written as a Prophet2012 .p2k file,
+  //     read back, restored into a second unit with other contents, read again: everything equal; the OS's used count
+  //     of each half right (4.3B: 525B / 525D). And Prophet2012's own restore order (delete all, 30h + n, Sample Dump,
+  //     no recover) leaves the count at 0.
+  if (!quick) {
+    const half = words / 2;
+    const backup = await F.backupAll(io, {});
+    const file = F.writeP2k(backup);
+    const parsed = F.parseP2k(file);
+    const q = new Prophet2000(rom, { words });
+    q.powerOn();
+    const io2 = emuIo(q);
+    await F.sendSample(io2, 2, Uint16Array.from({ length: 30000 }, (_, i) => (i * 7) & 0xfff), { rate: 0x01 });
+    const pq = F.presetOf((io2.send(F.requestPreset(3)), await io2.wait(F.isPreset, 1500))); pq[4] = 0x11; io2.send(F.presetFrame(pq, 3)); await io2.sleep(80);
+    const t0 = q.cpu.cycles;
+    await F.restoreAll(io2, parsed, { half });
+    const secs = (q.cpu.cycles - t0) / CPU_HZ;
+    const back = await F.backupAll(io2, {});
+    const diffs = [];
+    for (let k = 0; k < 12; k++) if (!eq(back.presets[k], backup.presets[k])) diffs.push(`preset ${k + 1} (${[...backup.presets[k]].map((x, i) => (x !== back.presets[k][i] ? `${i}: ${x.toString(16)} -> ${back.presets[k][i].toString(16)}` : '')).filter(Boolean).join(' ')})`);
+    for (let k = 0; k < 16; k++) if (!eq(back.maps[k], backup.maps[k])) diffs.push(`map ${k + 1}`);
+    for (let k = 0; k < 16; k++) {
+      const a = backup.sounds[k], b = back.sounds[k];
+      const rel = (d) => F.ADDRESSES.map(([o]) => F.getAddr(d, o) - F.getAddr(d, 20));
+      const same = eq([...a.subarray(0, 20), ...a.subarray(44)], [...b.subarray(0, 20), ...b.subarray(44)]) && (!(a[44] & F.STAT.SAMPLED) || eq(rel(a), rel(b)));
+      if (!same) diffs.push(`sound ${k + 1} record`);
+      if (a[44] & F.STAT.SAMPLED) {
+        const n = parsed.words[k].length; // a .p2k keeps SFIN - SBEG words: the last word comes back as silence
+        if (!eq(Array.from(back.words[k].subarray(0, n)), Array.from(parsed.words[k])) || !eq(Array.from(parsed.words[k]), Array.from(backup.words[k].subarray(0, n)))) diffs.push(`sound ${k + 1} words`);
+      }
+    }
+    ok('the whole unit backed up, kept as a Prophet2012 .p2k file, restored into another unit: every sound, preset, map and sample word equal',
+      !diffs.length, `${file.length} bytes, restore ${secs.toFixed(0)} s emulated${diffs.length ? `; differ: ${diffs.slice(0, 6).join(', ')}` : ''}`);
+    if (texts) {
+      const tops = [0, 1].map((hf) => Math.max(hf * half, ...back.sounds.map((d, k) => (F.halfOf(k) === hf && d[44] & F.STAT.NOT_DELETED ? F.getAddr(d, 41) + 1 : 0))));
+      const counts = [q.peek16(0x525b), q.peek16(0x525d)];
+      const okCount = counts[0] * 256 === tops[0] && counts[1] * 256 === tops[1] - half;
+      // Prophet2012's order on a third unit: delete all, sound 1 as 30h + n at 0 with 4096 words, Sample Dump, the record
+      const r = new Prophet2000(rom, { words });
+      r.powerOn();
+      const io3 = emuIo(r);
+      io3.send(F.deleteFrame(0x12)); await io3.wait((raw) => raw[1] === 0x7e && raw[3] === 0x7f, 30000);
+      const s0 = F.soundOf((io3.send(F.requestSound(0)), await io3.wait(F.isSound, 1500)));
+      io3.send(F.soundFrame(F.allocate(s0, 0, 4096), 0, true)); await io3.sleep(200);
+      await F.sdsSend(io3, new Uint16Array(4096).fill(0x900), {});
+      const p12 = r.peek16(0x525b);
+      ok('the used count of each half after the restore is the memory the sounds hold (Prophet2012\'s order leaves it at 0)',
+        okCount && p12 === 0, `counts ${counts.map((c) => c.toString(16)).join(' / ')} (256-word units) for tops ${tops.map((t) => t.toString(16)).join(' / ')}; Prophet2012's order: ${p12}`);
+    }
+  }
   return { file, results };
 }
 
@@ -242,6 +470,6 @@ if (process.argv[1]?.endsWith('check_p2000.mjs')) {
   for (const f of list) { console.log(`== ${f}`); all.push(await checkRom(f, { quick })); }
   if (out) writeFileSync(out, JSON.stringify(all, null, 1));
   const bad = all.flatMap((r) => r.results.filter((x) => !x.pass).map((x) => `${r.file}: ${x.name}`));
-  console.log(bad.length ? `${bad.length} failed` : 'all OK');
+  console.log(bad.length ? `${bad.length} failed` : 'all as the OS');
   process.exitCode = bad.length ? 1 : 0;
 }

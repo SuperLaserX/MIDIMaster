@@ -211,4 +211,10 @@ export const CATALOG_EXTRA = [
     id: 'sequential-fourm', maker: 'Sequential', model: 'Fourm', type: 'syn', midi: 'Y', sysex: '01',
     cpu: ['STM32G0 (Cortex-M0+, keybed controller; the main CPU unknown)'], archives: ['Sequential/Fourm/Fourm-Key-OS-1.0.0.2.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
   },
+  // GliGli's replacement OS for the Prophet-600 (2.0, 2014): a Teensy++ 2.0 (AT90USB1286) in the Z80 socket, open source
+  // (github.com/gligli/p600fw); its own presets and messages, so an editor beside the original's (docs/devices/sequential-prophet600-gligli.md).
+  {
+    id: 'sequential-prophet600-gligli', maker: 'Sequential', model: 'Prophet-600 (GliGli 2.0)', type: 'syn', midi: 'Y', sysex: '00 61 16',
+    cpu: ['AT90USB1286 (AVR, Teensy++ 2.0)'], archives: ['Sequential Circuits_Prophet_600 (gligli V 2.0).zip'], evidence: { added: 'by hand, 2026-12-10' }, strings: ['GliGli\'s P600 upgrade Ver 2.00'],
+  },
 ];

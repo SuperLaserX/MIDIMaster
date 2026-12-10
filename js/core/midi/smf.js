@@ -66,12 +66,16 @@ export function sysexMessages(bytes) {
   return isSmf(b) ? smfSysex(b) : splitRaw(b);
 }
 
+// A message without its F7 (some units send none, e.g. the Prophet-5 MIDI kit's OS 10.5) ends at the next F0, as a
+// status byte ends SysEx on the cable: it is kept with an F7 added. One cut off by the end of the file is dropped.
 function splitRaw(b) {
   const out = [];
   let start = -1;
   for (let i = 0; i < b.length; i++) {
-    if (b[i] === 0xf0) start = i;
-    else if (b[i] === 0xf7 && start >= 0) { out.push(b.slice(start, i + 1)); start = -1; }
+    if (b[i] === 0xf0) {
+      if (start >= 0 && i - start > 1) { const m = new Uint8Array(i - start + 1); m.set(b.subarray(start, i)); m[i - start] = 0xf7; out.push(m); }
+      start = i;
+    } else if (b[i] === 0xf7 && start >= 0) { out.push(b.slice(start, i + 1)); start = -1; }
   }
   return out;
 }

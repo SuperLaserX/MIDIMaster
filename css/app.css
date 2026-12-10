@@ -768,9 +768,20 @@ label.check input { margin-top: 2px; }
 .pg-numbers { touch-action: auto; }
 .pg-num { font-size: 10px; font-family: var(--mono); color: var(--muted); text-align: center; }
 .pg-num.off { opacity: .4; }
-.pg-cell { position: relative; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; min-height: 22px; cursor: pointer; overflow: hidden; }
+.pg-cell { position: relative; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; min-height: var(--cell-h, 22px); cursor: pointer; overflow: hidden; }
 .pg-cell.off { opacity: .45; }
-.lane-bar .pg-cell { min-height: 72px; cursor: ns-resize; }
+.lane-bar .pg-cell { min-height: var(--cell-h, 72px); cursor: ns-resize; } /* --cell-h: lane.height */
+/* groups of lanes (a sequencer's tracks): a header row over each block */
+.pg-group { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 2px; }
+.pg-numbers + .pg-group { border-top: 0; margin-top: 0; }
+.pg-fold { font-weight: 600; }
+.pg-title { font-size: var(--fs-xs); color: var(--muted); }
+.pg-group .params, .tr-group .params { gap: 4px; flex-wrap: nowrap; }
+.pg-group .pfield .p-label, .tr-group .pfield .p-label { display: none; }
+/* a group header's knob (a track's length) in one line: small dial, name, value */
+.pg-group .knob, .tr-group .knob { width: auto; flex-direction: row; gap: 6px; }
+.pg-group .knob svg, .tr-group .knob svg { width: 28px; height: 28px; }
+.pg-group .knob .k-label, .tr-group .knob .k-label { max-width: none; white-space: nowrap; }
 .pg-cell .pg-zero { position: absolute; left: 0; right: 0; height: 1px; background: var(--muted); opacity: .5; }
 .pg-cell .pg-bar { position: absolute; left: 2px; right: 2px; background: var(--accent); border-radius: 2px; }
 .pg-cell .pg-bar.neg { background: var(--info); }
@@ -781,7 +792,14 @@ label.check input { margin-top: 2px; }
 .pg-steps.muted .pg-cell { opacity: .35; }
 .tracker-wrap { max-height: 520px; overflow: auto; }
 .tracker th.muted { opacity: .5; }
-.tracker tr.off td { opacity: .45; }
+.tracker tr.off td, .tracker td.off { opacity: .45; }
+.tracker th.tr-group { text-align: left; vertical-align: top; }
+.tracker th.tr-group > * + * { margin-left: 6px; }
+.tracker th.tr-group .params { display: flex; margin: 4px 0 0; } /* the header controls on a line of their own */
+.tracker th.tr-group .knob .k-label { display: none; } /* narrow columns: the dial and its value (the name in its tooltip) */
+.tracker.grouped .tr-wrap > span { white-space: nowrap; }
+.tracker .tr-gstart { border-left: 1px solid var(--line); }
+.tracker td.tr-folded { min-width: 12px; }
 .tracker .tr-cell { width: 52px; font-family: var(--mono); font-size: var(--fs-xs); padding: 0 4px; text-align: right; }
 .tracker .tr-wrap { gap: 4px; align-items: center; flex-wrap: nowrap; }
 .tracker td { padding: 2px 6px; }
