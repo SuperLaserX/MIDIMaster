@@ -66,6 +66,30 @@ export function decodeTuning(raw) {
   return { slot: data[0], data };
 }
 
+// Sent twice: the ADSP-SC57x OSes (the Pro 3, the Prophet-5 / 10 Rev4, the Take 5; run in their emulators) collect every
+// SysEx data byte into a 32 KB input ring and run their MTS receiver when a countdown set to 400 after the sub-ID runs out,
+// but the receiver reads 401 (tt, the name, the 384 key bytes): the last one, key 127's fraction LSB, is what the ring held
+// there (0 after start-up, else that byte of an earlier message). The rest of the dump still goes into the ring, and the
+// next message only resets the ring's indices, so a second identical dump finds the first one's byte there and is stored
+// whole. The OB-6, the Trigon-6 and the Prophet X take all 401 bytes: their editors send a tuning once.
+/** The messages that write tuning d: its dump, twice with `twice` (for the OSes above). */
+export const tuningMessages = (d, { twice = false } = {}) => (twice ? [tuningFrame(d), tuningFrame(d)] : [tuningFrame(d)]);
+/** What one dump leaves on those OSes: the payload as sent, but key 127's last byte `held` (what the input ring held there). */
+export function takeTuning(d, held = 0) {
+  const s = Uint8Array.from(d.subarray(0, TUNING_SIZE), (x) => x & 0x7f);
+  s[TUNING_SIZE - 1] = held & 0x7f;
+  return s;
+}
+const sameMessage = (a, b) => !!a && !!b && a.length === b.length && a.every((x, k) => x === b[k]);
+/** The tuning dump msgs[i] as a Branch Library item. With `twice` it sends the dump twice, and a dump right after an
+ *  identical one (the editors' .syx files hold each tuning twice) is part of the item before: null. */
+export function tuningItem(msgs, i, { twice = false } = {}) {
+  const m = msgs[i];
+  if (twice && i > 0 && sameMessage(msgs[i - 1], m)) return null;
+  const t = decodeTuning(m);
+  return { key: String(i), label: `Alt tuning ${t.slot}`, name: tuningName(t.data), object: 'tuning', data: t.data, msgs: twice ? [m, m] : [m] };
+}
+
 export const TUNING_PARAMS = [
   { key: 'slot', label: 'Slot', group: 'Slot', offset: 0, size: 1, number: 0, options: Array.from({ length: 16 }, (_, i) => [i + 1, `Tuning ${i + 1}`]),
     help: 'The alternative tuning (1-16) this one replaces on the OB-6. Sending it also selects it as Alt Tuning.', get: (d) => d[0], set: (d, v) => { d[0] = v; } },

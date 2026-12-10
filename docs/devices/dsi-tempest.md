@@ -171,6 +171,12 @@ in a folder the OS names: its strings 0x9D077554-0x9D077678).
   Quantize value), each note's nine values with the Tempest's texts, all notes as a list, MIDI files out and in (pad A1
   = note 36 ... B16 = 67, channel 10; time shift and the 32nd grid applied; imported notes keep the panel's time shift
   range -4..+3).
+- **Pad labels:** the Beat Events rows, the selected note, the note list and the tooltips, and the Beat page's "Open
+  a sound..." / "Put a sound..." lists name a pad as the Tempest's Beat Events rows do: the pad, "/", the Sound Type
+  the Mixer gives it ("A1/Kick": 0x9D002CAC, called by the screen's drawing 0x9D00BFAC for its 4 rows; the header for
+  the selected sound shows the pad and the sound's name instead, "Snd: A1/Basic", 0x9D002BFC), the sound's own name
+  after it, muted (shared helper `drum-pads.js` padLabel, `tests/drum-pads.test.js`); they follow a Sound Type change.
+  The Note FX grid shows the Sound Type lane above its slots.
 - **Project page:** the project settings, the 4 play lists (a grid of 100 steps each, End), their names; Send sends the
   5E message and the 16 beats.
 - Value texts all from the OS (`tools/sequential/tempest_beat_extract.mjs` -> `dsi-tempest-beat-data.js`, by running
@@ -190,9 +196,11 @@ in a folder the OS names: its strings 0x9D077554-0x9D077678).
   ways; the OS's own project export through its own import (the shifted play lists); 12 saved files (beats, projects,
   sounds) through the OS's file export and file import, path included.
 - `tests/dsi-tempest.test.js`: the OS's own Basic Beat and a 5E project and a sound file from its export, round trips,
-  chunking, event rules, controls, the library hooks and translators.
+  chunking, event rules, controls, the library hooks and translators; `tests/drum-pads.test.js`: the pad labels on
+  the Beat Events page (rendered with the test DOM) and the Beat page's lists, before and after a Sound Type change.
 - The pages were opened in demo mode in a scratch Chrome (Beat tabs, the mixer grid, Beat Events with notes added,
-  Project and a play list).
+  Project and a play list; 2026-12-09 the pad labels: A4's Sound Type changed on the Mixer, the Beat Events rows,
+  notes and list read A4/Clap).
 
 ## Open
 

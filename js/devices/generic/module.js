@@ -365,7 +365,8 @@ export function createGenericModule(entry, def = null) {
     title: entry.title,
     async create(host) {
       const g = new GenericContext(host, entry, def);
-      const sampler = entry.type === 'smp' || def?.sds;
+      // the generic Sample Dump page: samplers and def.sds; def.sds === false when the editor has its own
+      const sampler = (entry.type === 'smp' || def?.sds) && def?.sds !== false;
       // each object's page, then its gallery pages (obj.galleries, views/gallery.js; one with `after`
       // is a tab of the object's page instead)
       const objectPages = (def?.objects || []).flatMap((obj) => [{

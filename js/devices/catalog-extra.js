@@ -193,4 +193,22 @@ export const CATALOG_EXTRA = [
     id: 'sequential-prophet-5-rev4', maker: 'Sequential', model: 'Prophet-5 Rev4', type: 'syn', midi: 'Y', sysex: '01',
     cpu: ['ADSP-SC57x (ARM Cortex-A5 + SHARC+)'], archives: ['Sequential/Prophet-5 Rev4/Prophet-5-10-Main-OS-2.1.0-and-Panel-OS-1.1.3.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
   },
+  // The Pro 3 (2020): its Main OS 1.2.1.0 is an Analog Devices loader stream for an ADSP-SC57x whose ARM program is
+  // readable (docs/devices/seq-pro3.md).
+  {
+    id: 'sequential-pro-3', maker: 'Sequential', model: 'Pro 3', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['ADSP-SC57x (ARM Cortex-A5 + SHARC+)'], archives: ['Sequential/Pro 3/Pro-3-OS-1.2.1.0.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
+  // The Prophet X / XL (2018): its OS update holds the PIC32MZ main OS (readable), an x86-64 QNX program (the sample and
+  // voice engine, readable) and a Xilinx bitstream (docs/devices/seq-prophetx.md).
+  {
+    id: 'sequential-prophet-x', maker: 'Sequential', model: 'Prophet X', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['PIC32MZ', 'x86-64 (QNX)'], archives: ['Sequential/Prophet X/Prophet_X_OS_2.2.2.0.0README.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
+  // The Fourm (2025): only its keybed controller's OS is published (Keys 1.0.0.2: an STM32G0 Cortex-M0+ image, readable);
+  // the main OS that handles programs and MIDI is not, so the editor follows Sequential's documents (docs/devices/seq-fourm.md).
+  {
+    id: 'sequential-fourm', maker: 'Sequential', model: 'Fourm', type: 'syn', midi: 'Y', sysex: '01',
+    cpu: ['STM32G0 (Cortex-M0+, keybed controller; the main CPU unknown)'], archives: ['Sequential/Fourm/Fourm-Key-OS-1.0.0.2.zip'], evidence: { added: 'by hand, 2026-12-09' }, strings: [],
+  },
 ];

@@ -5,11 +5,13 @@
 //
 // A note sits on a step of 8 ticks (96 ticks a quarter note: 384 steps = 8 bars of 4/4); its 32nd-grid flag moves it 4
 // ticks so straight 32nds fall between the steps (0x9D04AD2C, 0x9D04B9B4), its Time Shift moves it -7..+8 ticks.
+// Pads are named as the Tempest's Beat Events rows name them: the pad and the Sound Type the Mixer gives it ("A1/Kick",
+// 0x9D002CAC), the sound's own name after it, muted (B.padLabelOf); every render reads them from the beat.
 import { h, svg, clear, toast, downloadBlob, pickFiles, shortNote, confirmDialog } from '../../core/ui/dom.js';
 import { sendOut, objectApi } from '../generic/objects.js';
 import { writeSmf, smfNotes, smfTempo, isSmf } from '../../core/midi/smf.js';
 import * as B from './dsi-tempest-beat.js';
-import { nameOf } from './dsi-tempest-sound.js';
+import { padLabelEl } from './drum-pads.js';
 import { NOTE, BEAT } from './dsi-tempest-beat-data.js';
 
 const SPB = [48, 24, 12, 6, 3]; // steps a beat for the Beat Value 1, 2, 4, 8, 16 (0x9D076930)
@@ -25,6 +27,7 @@ function colStep(c, r) {
   return { step: c % 4 === 1 ? (3 * c - 1) / 2 : (3 * c + 1) / 2, grid32: 1 };
 }
 const colOf = (step, r) => (r === 1.5 ? Math.round(step / 1.5) : Math.floor(step / r));
+const withText = (el, t) => { el.append(t); return el; };
 /** The tick of a note: its step x 8, the 32nd-grid flag's 4 ticks (0x9D04B9B4), its Time Shift. */
 function tickOf(step, f, withShift = true) {
   let t = step * 8;
@@ -149,6 +152,7 @@ export function eventsView(root, g) {
   // ---------------------------------------------------------------- drawing
   function grid(d) {
     const r = resolution(d), { steps, spb, beats } = geometry(d);
+    const pads = Array.from({ length: 32 }, (_, s) => B.padLabelOf(d, s));
     const cols = Math.ceil(r === 1.5 ? steps / 1.5 : steps / r);
     const W = cols * CW, H = 32 * RH;
     const parts = [];
@@ -164,14 +168,14 @@ export function eventsView(root, g) {
       const hgt = Math.max(3, Math.round(((RH - 4) * f.velocity) / 127));
       const sel = state.sel && state.sel.step === e.step && state.sel.sound === f.sound;
       parts.push(svg('rect', { x: c * CW + 2, y: f.sound * RH + (RH - 2 - hgt), width: CW - 4, height: hgt, rx: 2, style: `fill: ${sel ? 'var(--good)' : 'var(--accent)'}; fill-opacity: ${f.velocity ? 0.9 : 0.35}` },
-        svg('title', `${B.padName(f.sound)}, ${location(d, tickOf(e.step, f, false))}, velocity ${f.velocity}`)));
+        svg('title', `${pads[f.sound].text}, ${location(d, tickOf(e.step, f, false))}, velocity ${f.velocity}`)));
     }
     const el = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'tev-grid', style: 'display:block; cursor:pointer', role: 'grid', 'aria-label': 'Notes: a row per sound, a column per step' }, ...parts);
     const cell = (ev) => { const b = el.getBoundingClientRect(); return { col: Math.floor((ev.clientX - b.left) / CW), row: Math.floor((ev.clientY - b.top) / RH) }; };
     el.addEventListener('click', (ev) => { const { col, row } = cell(ev); if (row >= 0 && row < 32 && col >= 0 && col < cols) toggle(row, col); });
     el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); const { col, row } = cell(ev); if (row >= 0 && row < 32 && col >= 0 && col < cols) remove(row, col); });
-    const labels = h('div.tev-labels', { style: `width:${LABEL_W}px; flex:none` }, Array.from({ length: 32 }, (_, s) => h('div.tev-label.small', { style: `height:${RH}px; line-height:${RH}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis`, title: nameOf(B.beatSound(d, s)) },
-      `${B.padName(s)} ${nameOf(B.beatSound(d, s))}`)));
+    const labels = h('div.tev-labels', { style: `width:${LABEL_W}px; flex:none` }, pads.map((lbl) => padLabelEl(lbl, 'div.tev-label.small',
+      { style: `height:${RH}px; line-height:${RH}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis` })));
     return h('div.row.tev-wrap', { style: 'align-items:flex-start; gap:8px; flex-wrap:nowrap' }, labels, h('div.tev-scroll', { style: 'overflow-x:auto; flex:1; min-width:0' }, el));
   }
   const fieldSelect = (label, field, value, opts, help) => h('label.field', { title: help || '' }, label,
@@ -183,7 +187,7 @@ export function eventsView(root, g) {
     const texts = (i, from, to) => Array.from({ length: to - from + 1 }, (_, k) => [from + k, NOTE[i].texts[from + k]]);
     const signed = (i) => Array.from({ length: 128 }, (_, k) => (k + 64) & 127).map((v) => [v, NOTE[i].texts[v]]);
     return h('div.card',
-      h('div.card-head', h('h2.grow', `${B.padName(f.sound)} ${nameOf(B.beatSound(d, f.sound))} at ${location(d, tickOf(e.step, f, false))}`),
+      h('div.card-head', withText(padLabelEl(B.padLabelOf(d, f.sound), 'h2.grow'), ` at ${location(d, tickOf(e.step, f, false))}`),
         h('span.small.muted', `step ${e.step + 1}`), h('button.btn.small', { onclick: () => { state.sel = null; set(B.withEvents(d, B.eventsOf(d).filter((x) => x !== e && !(x.step === e.step && (x.w[0] & 31) === f.sound)))); } }, 'Delete note')),
       h('div.params.tev-fields',
         fieldSelect(NOTE[0].name, 'velocity', f.velocity, texts(0, 0, 127), '0 does not play.'),
@@ -197,6 +201,7 @@ export function eventsView(root, g) {
   }
   function list(d) {
     const evs = B.eventsOf(d);
+    const pads = Array.from({ length: 32 }, (_, s) => B.padLabelOf(d, s));
     const hd = ['Location', 'Sound', NOTE[0].short, NOTE[1].short, NOTE[2].short, 'FX1', 'FX2', 'FX3', 'FX4', 'Shift', 'Rev', '32nd'];
     return h('details', h('summary.small', `All notes (${evs.length})`),
       h('div.table-wrap', h('table.list',
@@ -204,7 +209,7 @@ export function eventsView(root, g) {
         h('tbody', evs.map((e) => {
           const f = B.eventFields(e.w);
           return h('tr', { onclick: () => { state.sel = { step: e.step, sound: f.sound }; render(); } },
-            h('td.mono', location(d, tickOf(e.step, f, false))), h('td', `${B.padName(f.sound)} ${nameOf(B.beatSound(d, f.sound))}`),
+            h('td.mono', location(d, tickOf(e.step, f, false))), padLabelEl(pads[f.sound], 'td'),
             ...[[0, f.velocity], [1, f.duration], [2, f.tuning], [3, f.fx1], [4, f.fx2], [5, f.fx3], [6, f.fx4], [7, f.timeShift], [8, f.reverse], [9, f.grid32]].map(([i, v]) => h('td', NOTE[i].texts[v] ?? String(v))));
         })))));
   }

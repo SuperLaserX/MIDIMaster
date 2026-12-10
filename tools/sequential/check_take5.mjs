@@ -10,7 +10,9 @@
 //     parameter setter gets the parameter and value the editor means, and the 06 reply = the editor's program;
 //  5. every global by its NRPN: the OS's global setter gets it, the 0E reply = the editor's globals (decodeGlobals);
 //  6. the identity reply; the requests the editor sends; bank select + program change reach the slot recall() means;
-//  7. alternative tunings (MIDI Tuning Standard) into slots 1-64: stored and selected as the global Scale;
+//  7. alternative tunings (MIDI Tuning Standard) into slots 1-64: stored and selected as the global Scale; one dump keeps
+//     key 127's last byte from the input ring (takeTuning); the editor's two dumps (Send, .syx, the Head Library items,
+//     a preset; after a dump, an identity request between, on DIN) store all 401 bytes; requests answered right after;
 //  8. the sequence: the OS's own rest / tie getters (0x8941C404 / 0x8941C470) and its next-untied-step function
 //     (0x8941C568) on random sequences agree with the editor's step parameters and laneNotes();
 //  9. the sequencer playing: the OS's player (0x8941C598) run tick by tick on the default and 15 random sequences (rests,
@@ -34,7 +36,7 @@ const SYX = process.argv[2] || path.join(ROOT, 're/sequential/take5/fw/Take 5 Ma
 const SOUNDS = path.join(ROOT, 're/sequential/take5/sounds');
 const T5 = await import('../../js/devices/defs/seq-take5.js');
 const { unpackMS } = await import('../../js/devices/defs/dsi-common.js');
-const { tuningInit, tuningFrame, setKeyPitch, setTuningName } = await import('../../js/devices/defs/oberheim-ob6-tuning.js');
+const { tuningInit, tuningFrame, setKeyPitch, setTuningName, takeTuning } = await import('../../js/devices/defs/oberheim-ob6-tuning.js');
 const def = T5.default;
 const prog = def.objects[0];
 const fails = [];
@@ -183,7 +185,7 @@ let out = emu(cases);
   const cases3 = [
     { name: 'globals', port: USB, globals: { 7: 2 }, steps: [...msgs.map((m) => m), [T5.requestGlobals()]] },
     { name: 'identity', port: USB, steps: [[[0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7]], [def.requests[0].bytes()], [def.requests[1].bytes()]] },
-    { name: 'tunings', port: USB, steps: tun.map((t) => [tuningFrame(t)]), gtexts: [] },
+    { name: 'tunings', port: USB, steps: tun.map((t) => [tuningFrame(t)]), gtexts: [], flashRead: tun.map((t) => [(t[0] - 1 + 0x1790) * 0x200, 16 + 384]) },
   ];
   const [g, id, tu] = emu(cases3);
   let k = 0;
@@ -202,7 +204,60 @@ let out = emu(cases);
   if (!replies(id.sent[1]).some(T5.isEdit) || !replies(id.sent[2]).some(T5.isGlobals)) fail('the requests list');
   tun.forEach((t, i) => { if (!tu.gsets[i].some(([q, x]) => q === 21 && x === t[0])) fail(`tuning ${t[0]}: not selected (${JSON.stringify(tu.gsets[i])})`); });
   if (tu.globals[21] !== 64) fail(`tunings: Scale ${tu.globals[21]}`);
+  // one dump: the receiver (0x89409604, state 0x67) runs when the countdown 0x895F82DE, set to 400 after the sub-ID
+  // (0x89409956), runs out, and reads 401 bytes from the input ring 0x896078FC: key 127's last byte is the ring's byte 404
+  // from the dump's 7E (0 after start-up, then the dump before's): takeTuning; stored at (tt - 1 + 0x1790) * 0x200
+  // (0x8940EC20: the name, then the keys)
+  tun.forEach((t, i) => {
+    const kept = Array.from(takeTuning(t, i ? tun[i - 1][400] : 0).subarray(1));
+    if (!same(tu.flash[i], kept)) fail(`tuning ${t[0]}: flash ${diff(tu.flash[i], kept)}`);
+  });
   res.tunings = tun.length;
+}
+
+// ------------------------------------------------------------------ 7: the editor's tunings, sent twice
+{
+  // each tuning twice (Send, the .syx export, the Head Library items, a preset): whole in the flash and selected as the
+  // global Scale; one dump after an edit buffer dump takes that dump's data byte 404 (its data land from ring[0]); the
+  // Take 5 answers requests right after the two copies (its UI stays in its main state)
+  let tseed = 0x75e1;
+  const trnd = (n) => { tseed = (tseed * 1103515245 + 12345) >>> 0; return (tseed >>> 8) % n; };
+  const mkT = (slot, name) => { const t = tuningInit(); t[0] = slot; setTuningName(t, name); for (let k = 0; k < 128; k++) setKeyPitch(t, k, (k << 14) + trnd(16384)); t[400] |= 1; return t; };
+  const tune = def.objects.find((o) => o.key === 'tuning');
+  const ID_REQ = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
+  const viaSend = (t) => tune.sendAll.build(t);
+  const viaSyx = (t) => split(tune.toSyx(t));
+  const preset = (t, label) => { let d = Uint8Array.from(t); tune.actions.find((a) => a.label === label).run({ data: d, setData: (x) => { d = x; } }); return d; };
+  const dump = T5.initProgram();
+  for (let p = 231; p < 953; p++) dump[p] = 1 + trnd(120);
+  const dumpFrame = T5.editFrame(dump);
+  const cases = [
+    { what: 'one dump after an edit buffer dump', once: true, held: dumpFrame[4 + 404], steps: (t) => [[dumpFrame], [tuningFrame(t)]] },
+    { what: 'Send', steps: (t) => [viaSend(t)] },
+    { what: 'Send with an identity request between the two copies', steps: (t) => { const [a, b] = viaSend(t); return [[a], [ID_REQ], [b]]; } },
+    { what: 'Send after an edit buffer dump', steps: (t) => [[dumpFrame], viaSend(t)] },
+    { what: 'the .syx export on the MIDI DIN port', port: 0, globals: { 10: 0 }, steps: (t) => [viaSyx(t)] },
+    { what: 'the Head Library item of the .syx export', steps: (t) => { const items = def.libraryItems(viaSyx(t)); return items.length === 1 ? [items[0].msgs] : [[ID_REQ]]; } },
+    { what: 'the Head Library item of a file holding the tuning once', steps: (t) => [def.libraryItems([tuningFrame(t)])[0].msgs] },
+    { what: 'the Just (C) preset, sent', make: (t) => preset(t, 'Just (C)'), steps: (t) => [viaSend(t)] },
+  ].map((c, i) => ({ ...c, t: (c.make || ((x) => x))(mkT(3 + 7 * i, `Editor ${i}`)) }));
+  const after = mkT(60, 'Requests');
+  const out = emu([
+    ...cases.map((c) => ({ name: `tuning: ${c.what}`, port: c.port ?? USB, globals: c.globals, steps: c.steps(c.t), flashRead: [[(c.t[0] - 1 + 0x1790) * 0x200, 16 + 384]] })),
+    { name: 'tuning: requests right after it', port: USB, steps: [[...viaSend(after), T5.requestGlobals()]] },
+  ]);
+  let whole = 0;
+  cases.forEach((c, i) => {
+    const o = out[i], keep = c.once ? takeTuning(c.t, c.held) : c.t;
+    if (c.once && same(Array.from(keep), Array.from(c.t))) fail(`${o.name}: the held byte is the sent one`);
+    if (!same(o.flash[0], Array.from(keep.subarray(1))) || o.globals[21] !== c.t[0]) fail(`${o.name}: flash ${diff(o.flash[0], Array.from(keep.subarray(1)))}, Scale ${o.globals[21]}`);
+    else if (!c.once) whole++;
+  });
+  const gr = replies(out[cases.length].sent[0]).find(T5.isGlobals);
+  const answered = !!gr && T5.decodeGlobals(gr)[21] === after[0];
+  if (!answered) fail('tuning: a 0E right after the two copies not answered with the tuning as the Scale');
+  res.tuningsSentTwice = `${whole}/${cases.length - 1} (${cases.filter((c) => !c.once).map((c) => c.what).join('; ')}); one dump after an edit buffer dump takes that dump's byte 404` +
+    `${answered ? '; a 0E right after the two copies answered' : ''}`;
 }
 
 // ------------------------------------------------------------------ 8: the sequence through the OS's own accessors

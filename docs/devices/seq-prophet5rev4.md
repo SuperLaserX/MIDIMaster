@@ -4,7 +4,7 @@ Editor: `js/devices/defs/seq-prophet5rev4.js`, data `js/devices/defs/seq-prophet
 `tools/sequential/p5r4_extract.mjs`: do not edit by hand), tunings `js/devices/defs/seq-prophet5rev4-tuning.js` (the
 OB-6's MIDI Tuning Standard helpers with 63 slots). Tests: `tests/seq-prophet5rev4.test.js`. Check against the OS:
 `node tools/sequential/check_p5r4.mjs` ("all as the OS"); the voice code: `node tools/sequential/p5r4_sharc.mjs params`.
-Queue row 45 (2026-12-09).
+Queue rows 45 and 47d (2026-12-09).
 
 One editor for both models: the Prophet-10 Rev4 runs the same Main OS and uses the same messages (SysEx ID 32); only its
 identity reply differs (family 33). A Prophet-5 with the voice expansion card has ten voices and answers as a Prophet-5.
@@ -129,8 +129,45 @@ the SHARC+ emulator: 93 and 94 only store their word. Kept as read with a typed 
 - MIDI Tuning Standard bulk dumps (7E dev 08 01 tt): tt 1-64 stored at (tt - 1 + 0x2848) * 0x200 in the flash and
   selected as Alt Tuning (whose maximum is 63: tuning 64 is stored but selecting it puts Alt Tuning back to Normal);
   tt 0 ignored; the tuning request (08 00) is read and not answered. The OS reads the dump's 401 data bytes after 400 have
-  arrived, so key 127's last byte (the low 7 bits of its fraction) is not the one sent.
+  arrived, so one dump's key 127's last byte (the low 7 bits of its fraction) is not the one sent; a second identical
+  dump is stored whole (see "Alternative tunings").
 - Bank select / program change from the panel: CC 0 = 0, CC 32 = group, program change.
+
+## Alternative tunings (queue row 47d)
+
+- **One dump**: the input step (0x200342EE) writes every SysEx data byte into a 32 KB ring 0x200717BC (0x20034604: write
+  index 0x200797BE) and counts down 0x200542E8 (0x20034CE4); at 0 it runs the dispatcher 0x20034C1C, which reads through
+  the read index 0x200797BC (0x20034628). For 7E / 7F ... 08 its first pass sets the state 'g' (0x200542E5) and a count of
+  1; after the sub-ID 01 it sets the count to 400 (0x20034B3A `mov.w r2,#0x190`, stored at 0x20034B44), and when that
+  runs out its second pass (0x20034B4C on) reads 401 bytes: tt, the 16 name bytes (0x2003D9C8), the 128 x 3 key bytes
+  (0x2003D9EC), then writes the flash (0x200376BC) and sets Alt Tuning (0x20037B74, global 11). The dump's bytes land
+  from its 7E on (F0 resets both indices: 0x20033D08), so key 127's last byte is ring[404], which has not arrived yet:
+  the OS stores what the ring held there, 0 after start-up, else that byte of an earlier message (another tuning dump's
+  last key byte; a Prophet-5 message's data also land from ring[0] after its command byte, but its 02 / 03 dumps hold
+  only 154 / 152 bytes). The difference is at most 127 / 16384 of a semitone (0.8 cent) on key 127 (G9).
+- **Two identical dumps**: the rest of the dump still goes into the ring after the dispatcher has run (the count is 0,
+  so nothing parses it), and F7 / F0 reset only the ring's indices (the ring itself is cleared only by 0x20034970: by the
+  MIDI start-up 0x20033D50, and by the input step when its abort flag 0x200542E0 is set while a port is in a SysEx
+  message), so a second identical dump finds the first one's byte at ring[404] and is
+  stored whole; also with an identity request between them, after another tuning, on DIN.
+- **After a dump**: its "done" event (0x2003BDAC: type 6, command 0x67) takes the UI from its main state 0x20039800 to
+  0x200387B8, which counts the SysEx messages that follow (UI + 0x164), sets a countdown to 84 on entry and on each of
+  them (0x2003C934 into 0x2005754C) and takes the requests the input passes it (06, 0E: type-1 events) without an answer;
+  the Panel Timer (xTimerCreate at 0x2003D58A: every 6 ticks, callback 0x2003C4C8) counts it down and at 0 posts the idle
+  event, which takes the UI back: about half a second. The identity request is answered by the input itself. The second
+  copy is taken in that state (the dispatcher stores it, not the UI): the count is 2, and a 0E / 06 right after gets no
+  answer, after the countdown it does (`p5r4_emu.py` runs the countdown out as a step, `{"wait": true}`).
+- **The editor** sends each tuning twice (`tuningMessages(d, { twice: true })` in `oberheim-ob6-tuning.js`, re-exported by
+  `seq-prophet5rev4-tuning.js`): Send to the slot (also the Head Library's Send to device), the presets (they set the
+  page; Send sends), the .syx export (both copies), the Head Library item (`tuningItem`: the pair of a .syx export is one
+  item, a file that holds a tuning once gives one too, and each sends the dump twice). The page says why in one line
+  ("Sent twice: the Prophet-5 reads the end of a tuning from the first copy"); the button's tooltip says more. Timing on
+  the unit (the flash written in the middle of the first copy, the bytes after it waiting in the driver) not checked on
+  hardware.
+- **The Branch Library** (2026-12-09): the definition sets `sendItems`, so "Send selected" sends the items' messages
+  even when every item of an entry is selected (js/devices/generic/views/librarian.js; any stored message no item
+  holds follows them): a file that holds each tuning once (Sequential's `Prophet-5-10-Alternate_Tunings_1-64.syx`) goes out with each
+  tuning twice (tests/branch-send-items.test.js). The demo keeps a tuning whole (it does not model the ring).
 
 ## The editor
 
@@ -140,7 +177,8 @@ the SHARC+ emulator: 93 and 94 only store their word. Kept as read with a typed 
   user groups (02, then the Prophet-5 plays it); Play sends CC 0, CC 32 group and the program change.
 - **Global** page: 29 globals with the OS's texts; Voice Limit, Voice Allocation and the calibration values (wheel and CV
   calibration: the dump carries the low byte of the 16-bit ones) read only, as they have no NRPN.
-- **Alt Tunings** page: 63 slots, written as MTS bulk dumps (the Prophet-5 cannot send its tunings).
+- **Alt Tunings** page: 63 slots, written as MTS bulk dumps (the Prophet-5 cannot send its tunings), each sent twice
+  (see "Alternative tunings").
 - Head Library: programs (02 / 03) and tunings recognised; translators for programs (family `seq-prophet5rev4`) and
   tunings; the complete dump reads the 400 programs and the globals.
 - No MIDI channels page: the Prophet-10's two layers play on one MIDI channel, so it is not multitimbral over MIDI
@@ -166,7 +204,12 @@ SysEx out is caught at the UART / USB writers. `tools/sequential/check_p5r4.mjs`
    buffer; Send / Get on layer B through CC 80;
 5. 17 globals by NRPN (MIDI Channel last, then a global on the new channel) and the 0E reply;
 6. the identity (Prophet-5 and Prophet-10), the requests, recall of a factory slot;
-7. tunings 1, 2, 63, 64 stored and selected (64 not selectable; key 127's last byte as above);
+7. tunings 1, 2, 63, 64 stored and selected (64 not selectable), one dump at a time: key 127's last byte from the input
+   ring (0 after start-up, then the dump before's: `takeTuning`); the editor's two dumps store all 401 bytes and select
+   the tuning, 8/8: Send, Send with an identity request between the two copies, Send after another tuning, Send with the
+   state after a dump over between, the .syx export on the MIDI DIN port, the Head Library item of a .syx export and of a
+   file holding the tuning once, the Just (C) preset sent; the second copy is taken in the state an MTS dump leaves the
+   UI in (count 2), a 0E / 06 then gets no answer, after it does;
 8. a five-voice unit: Stack / Split received as Normal.
 
 The texts the editor shows were read by running the OS's display routines (`p5r4_extract.mjs`).
@@ -188,6 +231,8 @@ The texts the editor shows were read by running the OS's display routines (`p5r4
 
 - A hardware check (no unit).
 - The 04 import of original Prophet-5 programs is documented, not offered (it may help queue row 53).
+- The Branch Library sends an entry with every item selected as stored: a file holding each tuning once goes out once
+  per tuning (see "Alternative tunings"; a generic change, not in this editor).
 
 ## Sources
 

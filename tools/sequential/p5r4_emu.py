@@ -16,6 +16,9 @@ and the channel senders' UART / USB writers). A call returns to STOP (an address
 
     boot    (internal) the entry 0x2002E001 (modes, .bss cleared, the C runtime) and main 0x2003D340 up to its call of
             the scheduler start 0x200313D8: every module initialised, the UI active object started.
+    midi    each case on a freshly booted OS: `flash` written first, then MIDI set up (`globals`), `edit` and `poke`,
+            then each step's messages in through the OS's own input on `port` (0 = MIDI DIN, 1 = USB); a step's element
+            is a MIDI message or {"wait": true}: time passes on the state an MTS dump leaves the UI in (wait_received)
 
     python -I tools/sequential/p5r4_emu.py <prophet5_main_2.1.0.syx> <mode> <in.json> <out.json>
 """
@@ -58,6 +61,9 @@ AO, AO_GET, QF_GC = 0x20057390, 0x200318A4, 0x200319EC
 MIDI_START, MIDI_STEP, MIDI_READ, MIDI_OVF = 0x2003D6E8, 0x200342EE, 0x200342A8, 0x200342D0
 MSG_SEND, CC_PARSE = 0x2003011C, 0x20033D88
 UART_WRITE, USB_WRITE = 0x20032C88, 0x200337D0  # (handle, length, data), (length, data): 0 = sent
+# the SysEx input's event to the UI (0x2003BDAC: type, command, ...: 0 idle, 1 a request, 6 done) and the countdown of the
+# state an MTS dump leaves the UI in (Os.wait_received)
+SYSEX_EVENT, RECEIVED_COUNT = 0x2003BDAC, 0x2005754C
 
 
 def load_app(syx):
@@ -240,6 +246,18 @@ class Os:
         self.sent = []
         return out
 
+    def wait_received(self):
+        """Time passing after an MTS dump: its "done" event (type 6, command 0x67) takes the UI from its main state
+        0x20039800 to 0x200387B8, which counts the SysEx messages that follow (UI + 0x164), sets a countdown to 84 on
+        entry and on each of them (0x2003C934 into 0x2005754C) and takes requests (05, 06, 0E: type-1 events) without an
+        answer; the Panel Timer (xTimerCreate at 0x2003D58A: every 6 ticks, callback 0x2003C4C8) counts it down and at 0
+        posts the SysEx idle event (0x2003BDAC with type 0), which takes the UI back. Here the countdown is run out at
+        once."""
+        if self.peek(RECEIVED_COUNT, 4):
+            self.poke(RECEIVED_COUNT, 0, 4)
+            self.call(SYSEX_EVENT, 0, 0, 0, 0, 0)
+            self.drain()
+
     def edit(self, layer=0):
         return self.words(EDIT + 0xC6 * layer, PARAMS)
 
@@ -309,7 +327,10 @@ def run_case(blocks, c, booted=None):
             sets.clear()
             gsets.clear()
             for m in step:
-                t.midi_in(m, c.get('port', 0))
+                if isinstance(m, dict) and m.get('wait'):
+                    t.wait_received()
+                else:
+                    t.midi_in(m, c.get('port', 0))
             res['sent'].append(t.midi_out())
             res['sets'].append(sets[:])
             res['gsets'].append(gsets[:])

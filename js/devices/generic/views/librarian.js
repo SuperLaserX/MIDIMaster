@@ -153,6 +153,8 @@ export function librarianView(root, g) {
   //                                                    keeps the slot's old size); paced by def.gapAfter
   //   def.skipOnSend(bytes, ctx) -> reason | null      a message that must not be sent back as it is; left out,
   //                                                    and the toast says so
+  //   def.sendItems: true                              a whole entry goes out as its items' messages, not its
+  //                                                    stored bytes (items that send a message twice: renderOpen)
   // and while sending:
   //   def.awaitOnSend(bytes, ctx) -> {answer(raw) -> bool, ok(raw) -> bool, timeout} | null
   //                                                    wait for the unit's answer to this message before the next
@@ -244,7 +246,16 @@ export function librarianView(root, g) {
     const chosen = () => items.filter((_, i) => selected.has(i));
     // Everything selected: the dump exactly as stored. A selection: the items' messages, which a
     // definition may rebuild (e.g. single-program writes taken out of an all-programs dump).
-    const chosenMsgs = () => (selected.size === items.length ? sysexMessages(entry.bytes) : chosen().flatMap((it) => it.msgs));
+    // def.sendItems: the items' messages even when everything is selected (a unit that must get a message twice:
+    // the Sequential Pro 3 / Take 5 / Prophet-5 Rev4 tunings), then any stored message no item holds.
+    const chosenMsgs = () => {
+      if (selected.size !== items.length) return chosen().flatMap((it) => it.msgs);
+      const stored = sysexMessages(entry.bytes);
+      if (!g.def?.sendItems) return stored;
+      const out = items.flatMap((it) => it.msgs);
+      const held = new Set(out.map((m) => Array.from(m).join(',')));
+      return [...out, ...stored.filter((m) => !held.has(Array.from(m).join(',')))];
+    };
     const all = selected.size === items.length;
     const count = h('span.small.muted', `${selected.size} of ${items.length} selected, ${chosenMsgs().reduce((a, m) => a + m.length, 0)} bytes`);
     const objects = new Map((g.def?.objects || []).map((x) => [x.key, x]));

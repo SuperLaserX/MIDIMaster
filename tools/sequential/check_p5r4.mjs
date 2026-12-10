@@ -17,7 +17,10 @@
 //  6. the identity reply (Prophet-5, Prophet-10); the requests the editor sends; recall (CC 0, CC 32, program change)
 //     selects the slot the editor means;
 //  7. alternative tunings (MIDI Tuning Standard) into slots 1, 2, 63 and 64: stored in the flash and selected as Alt
-//     Tuning (64 stored, not selectable);
+//     Tuning (64 stored, not selectable); one dump keeps key 127's last byte from the input ring (takeTuning); the
+//     editor's two dumps (Send, .syx, the Head Library items, a preset; after another tuning, an identity request
+//     between, on DIN) store all 401 bytes; the state an MTS dump leaves the UI in (requests not answered) takes the
+//     second copy;
 //  8. a five-voice unit (no voice expansion): Stack / Split received as Normal, as takeProgram({voices: 5}).
 //
 //   node tools/sequential/check_p5r4.mjs [prophet5_main_2.1.0.syx]
@@ -33,7 +36,7 @@ const SYX = process.argv[2] || path.join(ROOT, 're/sequential/prophet5rev4/fw/ma
 const SOUNDS = path.join(ROOT, 're/sequential/prophet5rev4/sounds');
 const P5 = await import('../../js/devices/defs/seq-prophet5rev4.js');
 const { unpackMS, packMS } = await import('../../js/devices/defs/dsi-common.js');
-const { tuningInit, tuningFrame, setKeyPitch, setTuningName } = await import('../../js/devices/defs/seq-prophet5rev4-tuning.js');
+const { tuningInit, tuningFrame, setKeyPitch, setTuningName, takeTuning } = await import('../../js/devices/defs/seq-prophet5rev4-tuning.js');
 const def = P5.default;
 const prog = def.objects.find((o) => o.key === 'program');
 const glob = def.objects.find((o) => o.key === 'global');
@@ -288,15 +291,58 @@ function rawEdit(d) {
     const want = slot <= 63 ? slot : 0;
     if (!r.gsets[k].some(([g, v]) => g === 11 && v === slot)) fail(`tuning ${slot}: not selected`);
     // the name and keys 0-126 and key 127's note and fraction MSB as sent; key 127's fraction LSB is not: the
-    // dispatcher runs after 400 of the 401 bytes it reads (counter 400, 0x20034C1C), so the last one comes from the
-    // SysEx buffer before it arrives (an earlier message's byte, or 0)
+    // dispatcher runs after 400 of the 401 bytes it reads (counter 400, 0x20034B3A), so the last one comes from the
+    // SysEx input ring before it arrives (an earlier message's byte, or 0): takeTuning
     const f = r.flash[k];
-    const sent = [...d.subarray(1, 17), ...d.subarray(17, 17 + 384)];
-    if (!same(f.slice(0, 399), sent.slice(0, 399))) fail(`tuning ${slot}: flash ${diff(f, sent)}`);
-    if (f[399] !== (k ? tunings[k - 1][17 + 383] : 0)) fail(`tuning ${slot}: key 127's last byte ${f[399]}`);
+    const kept = Array.from(takeTuning(d, k ? tunings[k - 1][400] : 0).subarray(1));
+    if (!same(f, kept)) fail(`tuning ${slot}: flash ${diff(f, kept)}`);
     if (k === tunings.length - 1 && r.globals[11] !== want) fail(`tuning 64: Alt Tuning ${r.globals[11]}`);
   });
+
+  // the editor's messages: each tuning twice (Send, the .syx export, the Head Library items, a preset), whole in the flash
+  // ((tt - 1 + 0x2848) * 0x200) and selected as Alt Tuning; the state an MTS dump leaves the UI in (0x200387B8: requests
+  // not answered until the Panel Timer has counted 84 down) takes the second copy
+  const tun = def.objects.find((o) => o.key === 'tuning');
+  const ID_REQ = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
+  const WAIT = { wait: true }; // that state over (p5r4_emu.py wait_received)
+  const COUNT = AO + 0x164; // the messages it counts
+  const mkT = (slot, name) => { const t = tuningInit(); t[0] = slot; setTuningName(t, name); for (let k = 0; k < 128; k++) setKeyPitch(t, k, (k << 14) + rnd(16384)); t[400] |= 1; return t; };
+  const viaSend = (t) => tun.sendAll.build(t);
+  const viaSyx = (t) => { const b = tun.toSyx(t), out = []; for (let i = 0; i < b.length;) { const e = b.indexOf(0xf7, i); out.push(b.slice(i, e + 1)); i = e + 1; } return out; };
+  const preset = (t, label) => { let d = Uint8Array.from(t); tun.actions.find((a) => a.label === label).run({ data: d, setData: (x) => { d = x; } }); return d; };
+  const other = mkT(40, 'Other');
+  const cases = [
+    { what: 'Send', steps: (t) => [viaSend(t)] },
+    { what: 'Send with an identity request between the two copies', steps: (t) => { const [a, b] = viaSend(t); return [[a], [ID_REQ], [b]]; } },
+    { what: 'Send after another tuning', steps: (t) => [[tuningFrame(other)], viaSend(t)] },
+    { what: 'Send with that state over between the two copies', steps: (t) => { const [a, b] = viaSend(t); return [[a], [WAIT], [b]]; } },
+    { what: 'the .syx export on the MIDI DIN port', port: 0, globals: { 5: 0 }, steps: (t) => [viaSyx(t)] },
+    { what: 'the Head Library item of the .syx export', steps: (t) => { const items = def.libraryItems(viaSyx(t)); return items.length === 1 ? [items[0].msgs] : [[ID_REQ]]; } },
+    { what: 'the Head Library item of a file holding the tuning once', steps: (t) => [def.libraryItems([tuningFrame(t)])[0].msgs] },
+    { what: 'the Just (C) preset, sent', make: (t) => preset(t, 'Just (C)'), steps: (t) => [viaSend(t)] },
+  ].map((c, i) => ({ ...c, t: (c.make || ((x) => x))(mkT(3 + 7 * i, `Editor ${i}`)) }));
+  const screen = mkT(62, 'State');
+  const out = emu([
+    ...cases.map((c) => ({ name: `tuning: ${c.what}`, port: c.port ?? USB, globals: c.globals, steps: c.steps(c.t), flashRead: [[(c.t[0] - 1 + 0x2848) * 0x200, 16 + 384]] })),
+    { name: 'tuning: requests after it', port: USB, steps: [[...viaSend(screen), P5.requestGlobals(), P5.requestEdit()]], read: [[COUNT, 4, 'b']] },
+    { name: 'tuning: requests after that state', port: USB, steps: [[...viaSend(screen)], [WAIT, P5.requestGlobals()]] },
+  ]);
+  let whole = 0;
+  cases.forEach((c, i) => {
+    const o = out[i];
+    if (!same(o.flash[0], Array.from(c.t.subarray(1))) || o.globals[11] !== c.t[0]) fail(`${o.name}: flash ${diff(o.flash[0], Array.from(c.t.subarray(1)))}, Alt Tuning ${o.globals[11]}`);
+    else whole++;
+  });
+  const st = out[cases.length], after = out[cases.length + 1];
+  const count = st.read[0].reduce((a, x, k) => a + (x << (8 * k)), 0);
+  const anyReply = (s) => [...s.usb, ...s.din].includes(0xf0);
+  const stOk = !anyReply(st.sent[0]) && count === 2;
+  const g = firstSysex(after.sent[1].usb, 0x0f);
+  const afterOk = !!g && glob.decode(g)[11] === screen[0];
+  if (!stOk) fail(`tuning: right after the two copies (count ${count}) a request was answered`);
+  if (!afterOk) fail('tuning: after that state no 0E answer with the tuning as Alt Tuning');
   res.tunings = tunings.length;
+  res.tuningsSentTwice = `${whole}/${cases.length} (${cases.map((c) => c.what).join('; ')})${stOk ? '; the second copy taken in the state 0x200387B8 (count 2), 0E / 06 then not answered' : ''}${afterOk ? ', after it answered' : ''}`;
 }
 
 // ------------------------------------------------------------------ 8. a five-voice unit

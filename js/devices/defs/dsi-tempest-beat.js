@@ -26,6 +26,7 @@ import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI } from './dsi-common.js';
 import { BEAT, NOTE, PROJECT, PLAYLIST, BASIC_BEAT } from './dsi-tempest-beat-data.js';
 import { ID, SOUND_SIZE, BEAT_SOUND_BYTES, pack7, unpack7, fixLastGroup, encodeStream, decodeStream, nameOf as soundNameOf, initSound, ours } from './dsi-tempest-sound.js';
+import { padLabel } from './drum-pads.js';
 
 export const BEAT_CMD = 0x5f, PAD_CMD = 0x5c, PROJECT_CMD = 0x5e;
 export const BEAT_FORMAT = 10, PROJECT_FORMAT = 5, PLAYLIST_FORMAT = 2;
@@ -64,6 +65,15 @@ export const eventCount = (d) => (d.length >= BEAT_FIXED ? u16(d, EVENTS_AT) : 0
 
 /** The pad names the OS shows for 0-31 (its choke display 0x9D002078: A1-A16, B1-B16). */
 export const padName = (s) => (s < 16 ? `A${s + 1}` : `B${s - 15}`);
+/** The Sound Type the Mixer gives pad s (0-30, Kick ... Noise: the OS's texts, dsi-tempest-beat-data.js BEAT[0x26]). */
+export const padType = (d, s) => d[padAt(s, 'type')];
+/**
+ * Pad s as the Tempest's Beat Events rows name it: the pad, "/", its Sound Type ("A1/Kick": 0x9D002CAC, called by the
+ * screen's drawing 0x9D00BFAC for its 4 rows), with the sound's own name as secondary text (drum-pads.js padLabel).
+ */
+export const padLabelOf = (d, s) => padLabel(padName(s), BEAT[0x26].texts[padType(d, s)] ?? '', soundNameOf(beatSound(d, s)), { sep: '/' });
+/** The 32 pads as form choices ("A1/Kick (Basic)"). */
+export const padChoices = (d) => Array.from({ length: 32 }, (_, s) => ({ value: String(s), label: padLabelOf(d, s).text }));
 
 // ------------------------------------------------------------------ names
 const char = (c) => (c >= 32 && c < 127 ? c : 32);
@@ -577,7 +587,7 @@ const BEAT_GROUP_INFO = {
   'Comp Env': { note: 'The compressor\'s envelope (Shift + Compression on the Tempest).' },
   Mixer: {
     wide: true,
-    note: 'The 32 sounds\' mixer, voice assign, chokes and sound type (the label after the pad name on the Tempest\'s screens).',
+    note: 'The 32 sounds\' mixer, voice assign, chokes and sound type (shown after the pad name, as in "A1/Kick", on the Tempest\'s screens and the Beat Events page).',
     pattern: () => ({
       length: 32, stepLabel: padName,
       lanes: [
@@ -599,12 +609,13 @@ const BEAT_GROUP_INFO = {
     note: 'What the four Note FX of each sound do: each note\'s FX1-FX4 values (Beat Events page) and the touch sliders move these destinations.',
     pattern: () => ({
       length: 32, stepLabel: padName,
-      lanes: [0, 1, 2, 3].flatMap((slot) => [
+      // the pad's Sound Type (the Mixer's lane) on top, so each column shows its drum sound as the Tempest names it
+      lanes: [{ label: 'Sound Type', kind: 'bar', min: 0, max: 30, zero: 0, names: namesOf(0x26), steps: lanePad('type') }].concat([0, 1, 2, 3].flatMap((slot) => [
         { label: `FX${slot + 1} Mode`, kind: 'bar', min: 0, max: 3, zero: 0, names: namesOf(0x17), steps: lanePad(`fx${slot + 1}_mode`) },
         { label: `FX${slot + 1} Source`, kind: 'bar', min: 0, max: 15, zero: 0, names: namesOf(0x18), steps: lanePad(`fx${slot + 1}_source`) },
         { label: `FX${slot + 1} Amount`, kind: 'bar', min: 0, max: 254, zero: 127, offset: -127, steps: lanePad(`fx${slot + 1}_amount`) },
         { label: `FX${slot + 1} Destination`, kind: 'bar', min: 0, max: 57, zero: 0, names: namesOf(0x1a), steps: lanePad(`fx${slot + 1}_dest`) },
-      ]),
+      ])),
     }),
   },
   'Beat Events Rows': {
@@ -822,10 +833,10 @@ export const BEAT_OBJECT = {
       title: 'Copy one of the beat\'s 32 sounds to the Sound page to edit it there',
       run: async (api) => {
         const d = api.data;
-        const r = await api.form('Open a sound of the beat', [{ key: 's', label: 'Sound', type: 'select', value: '0', options: Array.from({ length: 32 }, (_, s) => ({ value: String(s), label: `${padName(s)}: ${soundNameOf(beatSound(d, s))}` })) }], 'Open');
+        const r = await api.form('Open a sound of the beat', [{ key: 's', label: 'Sound', type: 'select', value: '0', options: padChoices(d) }], 'Open');
         if (!r) return;
         api.g.setObjectData('sound', beatSound(d, Number(r.s)));
-        api.toast(`Sound ${padName(Number(r.s))} is on the Sound page. Use Put a sound... here to bring it back after editing.`, 'good', 6000);
+        api.toast(`${padLabelOf(d, Number(r.s)).text} is on the Sound page. Use Put a sound... here to bring it back after editing.`, 'good', 6000);
       },
     },
     {
@@ -835,7 +846,7 @@ export const BEAT_OBJECT = {
         const snd = api.g.objectData?.sound;
         if (!snd) { api.toast('The Sound page has no sound yet.', 'warn', 4000); return; }
         const d = api.data;
-        const r = await api.form(`Put "${soundNameOf(snd)}" on a pad`, [{ key: 's', label: 'Pad', type: 'select', value: '0', options: Array.from({ length: 32 }, (_, s) => ({ value: String(s), label: `${padName(s)}: ${soundNameOf(beatSound(d, s))}` })) }], 'Put');
+        const r = await api.form(`Put "${soundNameOf(snd)}" on a pad`, [{ key: 's', label: 'Pad', type: 'select', value: '0', options: padChoices(d) }], 'Put');
         if (!r) return;
         api.setData(setBeatSound(d, Number(r.s), snd));
         api.refresh();
