@@ -107,6 +107,31 @@
 //           fetch(api, bank, slot) -> Promise<Uint8Array>, recall(bank, slot, ctx),
 //           store(bank, slot, ctx, data), writable(bank), name(data),
 //           play(api, bank, slot) (async Play, instead of sending recall())}  (more in ../objects.js)
+//   generator: true | {...}              opt in to the sound generator: a Generator page (views/generator.js, logic in
+//                                        ../generator.js) with Genetics (children of two sounds: mix, morph, mutate,
+//                                        random; parts kept from the mother), the Morpher (A to B, a pad over two
+//                                        settings or four sounds, played as it moves) and the Patch Maker (each part
+//                                        from another sound). It works from params: lists pick one of their values,
+//                                        knobs take a number in their range (dynamic() on the result, so a list follows
+//                                        the type chosen first); hidden, readOnly, input: 'number' (raw values),
+//                                        generator: false, the name box's characters and groupInfo table cards are
+//                                        left alone; writes go through writeParam (get / set, bits, signed, bias);
+//                                        relayout / after() parameters go first, their after() runs; the result goes
+//                                        through toSyx / fromSyx (the object's load fix-ups). Settings, all optional:
+//     parts: [{key, label, keys | groups | sections | offsets | test(p)}]   what can be kept or taken from another
+//                                        sound (default: the sections, else the groups; a name box adds "Name")
+//     exclude: [key | group] | (p) => bool   more parameters left alone
+//     range(p, data) -> {min, max} | null   a narrower range to generate in (e.g. a step's note 0-128 of a byte)
+//     fix(data, ctx) -> data             the definition's own clean-up of a result
+//     normalise: false                   skip the toSyx / fromSyx pass
+//     send: 'auto' | 'all' | 'params' | 'none'   how results go to the unit (default: 'auto' = sendAll once, then
+//                                        each changed parameter's own message, for a live object with sendAll; 'all'
+//                                        = sendAll each time (notLive); 'params' = changed parameters (no sendAll))
+//     morph: false | {keep: [part keys]}  no Morpher, or parts it leaves as A
+//     file: {accept, label, read(bytes, name) -> [{data, name, label}], save(data) -> {bytes, name}, saveLabel}
+//                                        the device's own files for File… and Save (default: .syx through
+//                                        def.libraryItems / fromSyx and toSyx)
+//     page                               the page's label (default "Generator")
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';

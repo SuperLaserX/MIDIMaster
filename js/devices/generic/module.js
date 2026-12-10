@@ -19,6 +19,9 @@ import { multiView } from './views/multi.js';
 import { loadObject, readBankNames, canFetch, objectApi, sendOut } from './objects.js';
 import { inputsView } from './views/inputs.js';
 import { galleryView } from './views/gallery.js';
+import { generatorView } from './views/generator.js';
+import { generatorOf } from './generator.js';
+import { groovePages } from './groove/views.js';
 import { resolveFunction, scaleToParam } from '../../core/midi/functions.js';
 import { readParam, writeParam, paramRange } from '../../core/model/memmap.js';
 
@@ -383,11 +386,21 @@ export function createGenericModule(entry, def = null) {
       }));
       // Pages a definition adds itself: def.pages = [{key, label, icon, view(root, g, params)}].
       const defPages = (def?.pages || []).map((p) => ({ ...p, icon: p.icon || '◇' }));
+      // Objects that opt in to the sound generator (obj.generator, generator.js) get a Generator page.
+      const genObjs = (def?.objects || []).filter((obj) => obj.generator && obj.params?.length && obj.init);
+      const generatorPages = genObjs.map((obj) => ({
+        key: `${obj.key}-generator`, label: generatorOf(obj).page || (genObjs.length > 1 ? `${obj.page || obj.label} Generator` : 'Generator'), icon: '✦',
+        view: (root, ctx, params) => generatorView(root, ctx, params, obj),
+      }));
+      // A groovebox (def.groove, groove/views.js) gets its groove pages (Pattern, Song, Pads, Mixer...) first.
+      const groove = groovePages(def);
       const pages = [
         { key: 'intro', label: 'Connect', icon: '◉', view: introView },
+        ...groove,
         ...objectPages,
         ...multiPages,
         ...defPages,
+        ...generatorPages,
         def?.params?.length ? { key: 'params', label: def.paramsPage || 'Parameters', icon: '◇', view: paramsView } : null,
         { key: 'play', label: 'Controllers', icon: '♪', view: playView },
         { key: 'inputs', label: 'Input mappings', icon: '⇆', view: inputsView },

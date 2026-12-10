@@ -139,10 +139,10 @@ export const MISSING = {
     'a hardware check (no Evolver or Poly Evolver was connected): parameter, step, main / global and combo messages, names, waveshapes, combo slots, the identity reply',
   ],
   'sequential-fourm': [
-    'its own OS: the only Fourm update published (Keys 1.0.0.2) is the keybed controller\'s program (one F0 01 3B message in 7-bit groups: an STM32G0 Cortex-M0+ image, readable; keys, pressure and wheels to the main board over USART1; tools/sequential/fourm_key.py, Ghidra re/sequential/fourm); the Main OS 1.0.0.1 that handles programs and MIDI is not published, so the editor follows the MIDI Implementation V1.1 (byte n = NRPN n) with the User Guide 1.2\'s names and value texts, and holds the 296 factory programs (every parameter in range, re-sent byte for byte, 256/256 names as the presets list) and the 64 factory tunings (tools/sequential/check_fourm.mjs)',
-    'what only the OS can settle: the format byte 0, the bytes 22 / 32 / 39 / 55 and Amp Env Amt (54) that no control shows (kept / shown as read), the clamp of received values, whether CC 6 or CC 38 completes an NRPN, receivers that read past the bytes they have, the globals reply\'s form (the document\'s 50 nibbles or the siblings\' packed groups: both read), CC 32 = 0-3, the MTS device byte',
-    'value orders the documents leave open: Osc B Lo 1 / Lo 2, LFO shape bits 1 / 2 (Saw / Square; bit 0 Triangle and bit 3 S/H follow from the factory programs), the aftertouch LFO pair, Category 0 (Favorites)',
-    'the globals: the MIDI Implementation\'s table (4096-4122) is mostly the Take 5\'s (Mono/Stereo, its pedal and curve lists, Param Send\'s order); the page shows the Global menu\'s names and lists on those NRPNs; Foot Control, Preset Mode, Category and Seq Review have no documented NRPN',
+    'its own OS: the only Fourm update published (Keys 1.0.0.2) is the keybed controller\'s program (an STM32G0 image, readable; tools/sequential/fourm_key.py); the Main OS 1.0.0.1 that handles programs and MIDI is not published (none found elsewhere either, row 55). The editor follows the MIDI Implementation V1.1 (byte n = NRPN n) with the User Guide 1.2\'s names, the Fourm\'s globals 4096-4124, NRPN order and value orders (docs/devices/seq-fourm.md), and holds the 296 factory programs and 64 tunings (tools/sequential/check_fourm.mjs)',
+    'what only the OS can settle: the format byte 0 (1 in the factory programs, 0 in a Basic Program file), the bytes 22 / 32 / 39 / 55 and Amp Env Amt (54) that no document or control shows, the clamp of received values, receivers that read past the bytes they have, CC 32 = 0-3, the MTS device byte',
+    'to confirm on a unit: CC 38 completes an NRPN; the globals at 4096-4124 (Pot Mode 4112, Preset Mode 4113, Category 4122, Foot Control 4123, Seq Review 4124) and the packed globals reply; the curve orders (Medium in the middle, the Guide lists Medium first); Osc B Lo 2 = 0; Category 0 = Favorites; the aftertouch LFO pair Freq / Amt',
+    'LFO shape bits 1 / 2 (Saw / Square): nothing settles them (bit 0 Triangle and bit 3 S/H follow from the factory programs)',
     'a hardware check (no Fourm was connected)',
   ],
   'sequential-prophet5': [
@@ -186,7 +186,7 @@ export const FIRMWARE_NEEDED = {
   'korg-microkorg-2': ['Firmware Encrypted', 'Built from the Korg documents and Sound Librarian, but not validated against the microKORG 2 firmware (it is encrypted).'],
   'sequential-mopho': ['Firmware Encrypted', 'Built from the Mopho manual and checked against the Tetra\'s OS, which reads Mopho programs; the Mopho\'s own OS is encrypted.'],
   'sequential-evolver': ['Firmware Needed', 'Checked against its factory programs and the Poly Evolver\'s OS; the Evolver\'s own MIDI OS is not published.'],
-  'sequential-fourm': ['Firmware Needed', 'Built from Sequential\'s MIDI document and checked against its factory programs; the Fourm\'s main OS is not published.'],
+  'sequential-fourm': ['Firmware Needed', 'Built from Sequential\'s MIDI document, checked on its factory programs; its main OS is not published.'],
   'sequential-prophet5': ['Firmware Needed', 'Programs and tapes checked against the Rev 3.0 OS; the MIDI kit\'s OS 10.5 is not published.'],
   'sequential-prophet-08': ['Firmware Encrypted', 'Built from the Prophet \'08 manuals and checked against the Tetra\'s OS, which reads Prophet \'08 programs; its own OS is encrypted.'],
 };
