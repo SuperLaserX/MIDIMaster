@@ -11,7 +11,7 @@
 // SysEx (F0 01 35 ...): 05 bank program request (bank 0-31: 0-15 user, 16-31 factory; program 0-15), 06 edit buffer
 // request, 0E globals request; 02 bank program <4688 packed> a program (written to the flash as it comes), 03 <4688> the
 // edit buffer, 0F the globals (27 packed, sent only); F0 7E <id> 08 01 a MIDI Tuning Standard bulk dump into alternative
-// tuning 1-64 (taken, never sent). Parameter changes: NRPN, program 0-893 (the OS's table), globals 4096-4122; the value
+// tuning 1-64 (taken, never sent; taken whole only from a second identical dump: below). Parameter changes: NRPN, program 0-893 (the OS's table), globals 4096-4122; the value
 // is taken at CC 38 with the MSB of the last CC 6 (send CC 6 first: the usual order).
 //
 // What the OS does with a program (run in unicorn: tools/sequential/take5_emu.py, check_take5.mjs): the dump bytes go into
@@ -25,8 +25,8 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, SEQ_DEFAULTS, SEQ_MAX, TUNING_NAMES, GLOBALS as GLOBAL_ROWS } from './seq-take5-data.js';
-import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName,
-  tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
+import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
+  tuningMessages, tuningItem, tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
 
 export const ID = 0x35;
 /** The parameters a program holds (the edit buffer's 954 words; the flash and the dumps carry them one byte each). */
@@ -373,7 +373,12 @@ function fromCommon(c, base) {
 }
 
 // tunings: 64 alternative tunings written by MIDI Tuning Standard bulk dumps (the OB-6's format: 0x89409604 stores tuning
-// tt (1-64, 0 ignored) and sets global Scale to it)
+// tt (1-64, 0 ignored) and sets global Scale to it). Its first pass sets the countdown 0x895F82DE to 400 after the sub-ID
+// (0x89409956), and its second reads 401 bytes from the input ring 0x896078FC: key 127's last byte is what the ring held at
+// the dump's byte 404 from its 7E (0 after start-up). The rest of the dump still lands in the ring and the next message
+// only resets its indices (0x894086D4), so a second identical dump is stored whole: the editor sends each tuning twice
+// (oberheim-ob6-tuning.js tuningMessages; checked in the emulator, check_take5.mjs part 7).
+const TWICE = { twice: true };
 const TFAMILY = 'sequential-take5-tuning';
 const tuningToCommon = (dd) => { const c = ob6TuningToCommon(dd); return { ...c, extra: { ...c.extra, family: TFAMILY, model: TFAMILY } }; };
 const tuningFromCommon = (c, base) => {
@@ -420,13 +425,15 @@ export default {
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Take 5 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
   minGap: 15,
+  sendItems: true, // the Branch Library sends each tuning item twice even when a whole entry is selected (librarian.js)
   recognise: (raw) => isProgram(raw) || isEdit(raw) || isTuning(raw),
   isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || isTuning(raw),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e].includes(raw[3]),
   describe,
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.bank != null ? `Program ${progLabel(r.bank, r.prog)}` : 'Edit buffer', name: nameOf(r.data), object: 'program', data: r.data, msgs: [m] }]; }
-    if (isTuning(m)) { const t = decodeTuning(m); return [{ key: String(i), label: `Alt tuning ${t.slot}`, name: tuningName(t.data), object: 'tuning', data: t.data, msgs: [m] }]; }
+    // a tuning goes twice to be taken whole (the editor's .syx holds it twice: one item)
+    if (isTuning(m)) { const it = tuningItem(msgs, i, TWICE); return it ? [it] : []; }
     return [];
   }),
   objects: [
@@ -461,10 +468,14 @@ export default {
       nameField: { length: 16, help: '16 characters, ASCII 32-126 (the Take 5 shows it in the Scale menus)', get: tuningName, set: (d, t) => setTuningName(Uint8Array.from(d), t) },
       notLive: true,
       warning: () => 'The Take 5 cannot send its alternative tunings back. Send writes this tuning into the chosen slot (1-64) and selects it as the global Scale.',
-      groupInfo: { 'Alt Tuning': { note: 'Each key\'s pitch as a note and cents above it (MIDI Tuning Standard: 1/16384 of a semitone). Middle C is note 60.' } },
-      sendAll: { label: 'Send to the slot', title: 'Writes this tuning into its slot (1-64) on the Take 5 and selects it', build: (data) => tuningFrame(data) },
+      groupInfo: {
+        Slot: { note: 'Sent twice: the Take 5 reads the end of a tuning from the first copy.' },
+        'Alt Tuning': { note: 'Each key\'s pitch as a note and cents above it (MIDI Tuning Standard: 1/16384 of a semitone). Middle C is note 60.' },
+      },
+      sendAll: { label: 'Send to the slot', title: 'Writes this tuning into its slot (1-64) on the Take 5 and selects it. The tuning goes out twice: from the first copy the Take 5 keeps all but the very end (a tiny part of the top key\'s pitch), and the second copy completes it.',
+        build: (data) => tuningMessages(data, TWICE) },
       actions: TUNING_PRESETS.map(([label, title, make]) => ({ label, title: `${title} (not sent until you press Send to the slot)`, run: (api) => api.setData(make(api.data)) })),
-      toSyx: (data) => tuningFrame(data),
+      toSyx: (data) => tuningMessages(data, TWICE).flat(),
       fromSyx: (msgs) => { for (const m of msgs) if (isTuning(m)) return decodeTuning(m).data; return null; },
       patchKinds: ['tuning', 'microtuning', 'microtune-oct', 'microtune-full', 'temperament'],
       toCommon: tuningToCommon, fromCommon: tuningFromCommon,

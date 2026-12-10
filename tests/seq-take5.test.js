@@ -151,10 +151,17 @@ test('Take 5 name: 20 characters by NRPN 139-158; the program menu and globals',
 test('Take 5 tunings: 64 slots of MIDI Tuning Standard bulk dumps', () => {
   assert.equal(tune.params[0].options.length, 64);
   const t = T.tuningInit(); t[0] = 40;
-  const f = tune.toSyx(t);
+  const f = T.tuningFrame(t);
   assert.ok(T.isTuning(f) && def.recognise(f) && def.isOwn(f));
   const items = def.libraryItems([f, T5.programFrame(T5.initProgram(), 0, 0)]);
   assert.deepEqual(items.map((i) => i.object), ['tuning', 'program']);
+  // sent twice: the OS takes the last byte of a dump from the one before (check_take5.mjs part 7)
+  assert.deepEqual(tune.sendAll.build(t), [f, f]);
+  assert.deepEqual(tune.toSyx(t), [...f, ...f]);
+  assert.match(tune.groupInfo.Slot.note, /^Sent twice/);
+  assert.deepEqual(items[0].msgs, [f, f], 'a single dump in a file sends twice');
+  assert.deepEqual(def.libraryItems([f, f]).map((i) => i.msgs.length), [2], 'the .syx pair is one item');
+  assert.deepEqual(Array.from(tune.fromSyx([f, f])), Array.from(t));
   const c = tune.toCommon(t);
   assert.equal(c.extra.family, 'sequential-take5-tuning');
   assert.equal(tune.fromCommon(c, T.tuningInit()).data[0], 40, 'the slot comes back');

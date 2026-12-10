@@ -29,8 +29,11 @@ import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
 import { LISTS, NOTES, PROGRAM, KEPT, NAME_DEFAULT_BYTES, GLOBALS as GLOBAL_ROWS } from './seq-prophet5rev4-data.js';
-import { TUNING_SIZE, TUNING_SLOTS, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName,
-  tuningToCommon, tuningFromCommon } from './seq-prophet5rev4-tuning.js';
+import { TUNING_SIZE, TUNING_SLOTS, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
+  tuningMessages, tuningItem, tuningToCommon, tuningFromCommon } from './seq-prophet5rev4-tuning.js';
+
+// a tuning is sent twice: the OS reads its last byte from the copy before (seq-prophet5rev4-tuning.js)
+const TWICE = { twice: true };
 
 export const ID = 0x32;
 export const ID_P10 = 0x33;
@@ -298,13 +301,15 @@ export default {
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `${raw[6] === ID_P10 ? 'Prophet-10' : 'Prophet-5'} Rev4 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
   minGap: 15,
+  sendItems: true, // the Branch Library sends each tuning item twice even when a whole entry is selected (librarian.js)
   recognise: (raw) => isProgram(raw) || isEdit(raw) || isTuning(raw),
   isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || isTuning(raw),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e].includes(raw[3]),
   describe,
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.group != null ? `Program ${progLabel(r.group, r.prog)}` : 'Edit buffer', name: nameOf(r.data), object: 'program', data: r.data, msgs: [m] }]; }
-    if (isTuning(m)) { const t = decodeTuning(m); return [{ key: String(i), label: `Alt tuning ${t.slot}`, name: tuningName(t.data), object: 'tuning', data: t.data, msgs: [m] }]; }
+    // a tuning goes twice to be taken whole (the editor's .syx holds it twice: one item)
+    if (isTuning(m)) { const it = tuningItem(msgs, i, TWICE); return it ? [it] : []; }
     return [];
   }),
   objects: [
@@ -352,10 +357,14 @@ export default {
       name: tuningName, notLive: true,
       nameField: { length: 16, help: '16 characters, ASCII 32-126 (the Prophet-5 shows only the tuning\'s number)', get: tuningName, set: (d, t) => setTuningName(Uint8Array.from(d), t) },
       warning: () => 'The Prophet-5 cannot send its alternative tunings back. Send writes this tuning into the chosen slot (1-63) and selects it as Alt Tuning; set Alt Tuning to Normal on the Global page to play in equal temperament again.',
-      groupInfo: { 'Alt Tuning': { note: 'Each key\'s pitch as a note and cents above it (MIDI Tuning Standard: 1/16384 of a semitone). Middle C is note 60.' } },
-      sendAll: { label: 'Send to the slot', title: 'Writes this tuning into its slot (1-63) on the Prophet-5 and selects it', build: (data) => tuningFrame(data) },
+      groupInfo: {
+        Slot: { note: 'Sent twice: the Prophet-5 reads the end of a tuning from the first copy.' },
+        'Alt Tuning': { note: 'Each key\'s pitch as a note and cents above it (MIDI Tuning Standard: 1/16384 of a semitone). Middle C is note 60.' },
+      },
+      sendAll: { label: 'Send to the slot', title: 'Writes this tuning into its slot (1-63) on the Prophet-5 and selects it. The tuning goes out twice: from the first copy the Prophet-5 keeps all but the very end (a tiny part of the top key\'s pitch), and the second copy completes it.',
+        build: (data) => tuningMessages(data, TWICE) },
       actions: TUNING_PRESETS.map(([label, title, make]) => ({ label, title: `${title} (not sent until you press Send to the slot)`, run: (api) => api.setData(make(api.data)) })),
-      toSyx: (data) => tuningFrame(data),
+      toSyx: (data) => tuningMessages(data, TWICE).flat(),
       fromSyx: (msgs) => { for (const m of msgs) if (isTuning(m)) return decodeTuning(m).data; return null; },
       patchKinds: ['tuning', 'microtuning', 'microtune-oct', 'microtune-full', 'temperament'],
       toCommon: tuningToCommon, fromCommon: tuningFromCommon,

@@ -7,13 +7,19 @@
 // which loads it; the global's maximum is 63, so a tuning 64 is stored but cannot be selected (the setter puts Alt
 // Tuning back to Normal). A tuning dump request (08 00) is read and ignored: the Prophet-5 never sends its tunings. The
 // editor's data is the dump's payload: tt, the name, the 384 bytes (401 bytes).
+// Its first pass sets the countdown 0x200542E8 to 400 after the sub-ID (0x20034B3A), and its second (0x20034B4C on) reads
+// 401 bytes from the SysEx input ring 0x200717BC: key 127's last byte is what the ring held at the dump's byte 404 from
+// its 7E (0 after start-up). The rest of the dump still lands in the ring and the next message only resets its indices
+// (0x20033D08), so a second identical dump is stored whole: the editor sends each tuning twice (tuningMessages with
+// `twice`; checked in the emulator, check_p5r4.mjs part 7).
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { TUNING_SIZE, TUNING_PARAMS as MTS_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName,
-  keyPitch, setKeyPitch } from './oberheim-ob6-tuning.js';
+  keyPitch, setKeyPitch, tuningMessages, takeTuning, tuningItem } from './oberheim-ob6-tuning.js';
 
-export { TUNING_SIZE, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName, keyPitch, setKeyPitch };
+export { TUNING_SIZE, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName, keyPitch, setKeyPitch,
+  tuningMessages, takeTuning, tuningItem };
 export const TUNING_SLOTS = 63;
 
 export const TUNING_PARAMS = [

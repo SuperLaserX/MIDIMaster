@@ -171,6 +171,14 @@ test('Prophet-5 Rev4 alternative tunings: slots 1-63, MTS bulk dumps, translator
   const f = T.tuningFrame(t);
   assert.deepEqual(f.slice(0, 6), [0xf0, 0x7e, 0x00, 0x08, 0x01, 12]);
   assert.ok(def.recognise(f) && def.isOwn(f));
+  // sent twice: the OS takes the last byte of a dump from the one before (check_p5r4.mjs part 7)
+  assert.deepEqual(tune.sendAll.build(t), [f, f]);
+  assert.deepEqual(tune.toSyx(t), [...f, ...f]);
+  assert.match(tune.groupInfo.Slot.note, /^Sent twice/);
+  assert.deepEqual(def.libraryItems([f, f]).map((i) => [i.label, i.msgs.length]), [['Alt tuning 12', 2]]);
+  assert.deepEqual(def.libraryItems([f])[0].msgs, [f, f]);
+  assert.deepEqual(Array.from(T.takeTuning(t, 5).subarray(0, 400)), Array.from(t.subarray(0, 400)));
+  assert.equal(T.takeTuning(t, 5)[400], 5);
   const c = tune.toCommon(t);
   assert.equal(c.kind, 'tuning');
   assert.equal(c.cents[60], 6000);
