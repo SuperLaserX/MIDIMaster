@@ -13,7 +13,7 @@
 //     list prints them, and the editor's program message for the same slot is the factory message byte for byte;
 //  4. the 64 factory tunings: decoded into their slots with the names the editor lists, and the editor's tuning messages
 //     carry the same payload;
-//  5. the globals: the 27 NRPNs of the MIDI Implementation's table; the demo unit's request / store round trip.
+//  5. the globals: 29 NRPNs 4096-4124 in the reply's order; the demo unit's request / store round trip;
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -167,7 +167,7 @@ if (fs.existsSync(TF)) {
 // ------------------------------------------------------------------ 5. globals and the demo unit
 console.log('5. Globals and the demo unit');
 const glob = def.objects.find((o) => o.key === 'global');
-if (glob.params.length !== 27 || glob.params.some((p, i) => p.nrpn !== 4096 + i)) fail('globals: not NRPN 4096-4122');
+if (glob.params.length !== 29 || glob.params.some((p, i) => p.nrpn !== 4096 + i)) fail('globals: not NRPN 4096-4124');
 const sim = def.simulate();
 const d = prog.init();
 F.setName(d, 'Check Fourm');
@@ -175,8 +175,7 @@ sim.handle(F.programFrame(d, 1, 5));
 const reply = sim.handle(F.requestProgram(1, 5))[0];
 if (F.nameOf(F.decodeProgram(reply).data) !== 'Check Fourm') fail('demo: store / request');
 const g = F.decodeGlobals(sim.handle(F.requestGlobals())[0]);
-if (g.length !== 27) fail('demo: globals');
-console.log('  27 globals at NRPN 4096-4122; the demo unit stores, returns and answers the globals request');
-
+if (g.length !== 29) fail('demo: globals');
+console.log('  29 globals at NRPN 4096-4124 (Pot Mode 4112, Preset Mode 4113, Category 4122, Foot Control 4123, Seq Review 4124); the demo unit stores, returns and answers the globals request');
 console.log(bad ? `${bad} FAILED` : 'all as the documents and the factory programs (the Fourm\'s main OS is not published: no emulator run)');
 process.exitCode = bad ? 1 : 0;

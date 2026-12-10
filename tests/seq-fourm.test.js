@@ -126,22 +126,28 @@ test('Fourm messages: requests, program / edit buffer dumps, globals in either f
   assert.ok(F.isEdit(e));
   assert.deepEqual(Array.from(prog.decode(e)), Array.from(d));
   assert.deepEqual(Array.from(prog.fromSyx([e])), Array.from(d));
-  // globals: 50 nibbles (the MIDI Implementation) or packed groups (the sibling OSes)
+  // globals: packed groups in NRPN order (global n at message byte 5 + n + floor(n / 7)); the MIDI
+  // Implementation's 50 nibbles also read
   const g = F._test.initGlobals();
-  g[2] = 5; g[21] = 33; g[26] = 1;
-  const nib = F.globalsFrame(g);
-  assert.equal(nib.length, 4 + 50 + 1);
+  g[2] = 5; g[21] = 33; g[26] = 1; g[28] = 1;
+  const packed = F.globalsFrame(g);
+  assert.equal(packed.length, 4 + 34 + 1);
+  for (let n = 0; n < 29; n++) assert.equal(packed[5 + n + Math.floor(n / 7)], g[n], `global ${n} at its place in the reply`);
+  assert.deepEqual(Array.from(F.decodeGlobals(packed)), Array.from(g));
+  const nib = [0xf0, 1, 0x3b, 0x0f, ...Array.from(g).slice(0, 25).flatMap((x) => [x & 15, (x >> 4) & 15]), 0xf7];
   const back = F.decodeGlobals(nib);
   assert.deepEqual(Array.from(back.slice(0, 25)), Array.from(g.slice(0, 25)));
-  assert.equal(back[26], F._test.initGlobals()[26], 'a nibble reply holds 25: the last two stay');
-  const packed = [0xf0, 1, 0x3b, 0x0f, ...[...Array(4)].flatMap((_, i) => { const grp = Array.from(g.slice(7 * i, 7 * i + 7)); while (grp.length < 7) grp.push(0); return [0, ...grp]; }), 0xf7];
-  assert.equal(packed.length, 37);
-  assert.deepEqual(Array.from(F.decodeGlobals(packed)), Array.from(g));
+  assert.equal(back[28], F._test.initGlobals()[28], 'a nibble reply holds 25: the rest stay');
   assert.ok(glob.match(nib) && glob.match(packed));
-  assert.equal(glob.params.length, 27);
+  assert.equal(glob.params.length, 29);
   glob.params.forEach((q, i) => assert.equal(q.nrpn, 4096 + i));
-  assert.deepEqual(glob.params[6].options.map((o) => o[1]), ['Off', 'CC', 'NRPN'], 'Param Out: the Global menu\'s order (the sibling OSes\' too)');
-  assert.deepEqual(F.nrpnReceive({ channel: 0 }), [[0xb0, 0x63, 32], [0xb0, 0x62, 7], [0xb0, 0x06, 0], [0xb0, 0x26, 2]]);
+  // the Fourm's table: Pot Mode 4112, Preset Mode 4113, Category 4122, Foot Control 4123, Seq Review 4124
+  assert.deepEqual([16, 17, 26, 27, 28].map((i) => glob.params[i].label), ['Pot Mode', 'Preset Mode', 'Category', 'Foot Control', 'Seq Review']);
+  assert.deepEqual(glob.params[6].options.map((o) => o[1]), ['Off', 'CC', 'NRPN'], 'Param Out: the Global menu order (the sibling OSes too)');
+  assert.deepEqual(glob.params[23].options.map((o) => o[1]), ['Hard 2', 'Hard 1', 'Medium', 'Soft 1', 'Soft 2'], 'Medium in the middle');
+  assert.deepEqual(glob.params[24].options.map((o) => o[1]), ['Hard+', 'Hard', 'Medium', 'Soft', 'Soft+'], 'Medium in the middle');
+  assert.deepEqual(glob.params[27].options.map((o) => o[1]), ['Exp Pedal', 'Foot Switch']);
+  assert.deepEqual(F.nrpnReceive({ channel: 0 }), [[0xb0, 0x63, 32], [0xb0, 0x62, 7], [0xb0, 0x06, 0], [0xb0, 0x26, 2]], 'CC 99, 98, 6, 38');
   assert.deepEqual(glob.params[22].options.map((o) => o[1]), ['Off', 'Mono', 'Poly']);
   assert.equal(glob.params[21].options[64][1], '65. Young-T WellTmp');
   for (const q of glob.params) assert.ok(inRange(q, F._test.initGlobals()[q.offset]), q.label);
@@ -225,7 +231,7 @@ test('Fourm definition: Head Library hooks, slots, complete dump, identity, demo
   F.setName(d, 'Demo Store');
   sim.handle(F.programFrame(d, 0, 7));
   assert.equal(F.nameOf(F.decodeProgram(sim.handle(F.requestProgram(0, 7))[0]).data), 'Demo Store');
-  assert.equal(F.decodeGlobals(sim.handle(F.requestGlobals())[0]).length, 27);
+  assert.equal(F.decodeGlobals(sim.handle(F.requestGlobals())[0]).length, 29);
   for (const q of prog.params) assert.ok(inRange(q, readParam(prog.init(), q)), `init ${q.key} ${q.label}`);
 });
 

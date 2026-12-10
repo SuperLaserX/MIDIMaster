@@ -18,8 +18,12 @@
 // SysEx (F0 01 3B ...): 05 bank program request (bank 0-3: U1, U2, F1, F2; program 0-127), 06 edit buffer request, 0E
 // globals request; 02 bank program <4688 packed> a program, 03 <4688> the edit buffer (4102 bytes in packed MS-bit
 // format: the program's 727 bytes, then zeros), 0F the globals (sent on request only); F0 7E <id> 08 01 <tt> a MIDI
-// Tuning Standard bulk dump into alternative tuning 1-64. Parameter changes: NRPN (99, 98, 6, 38), program 0-726 and
-// globals 4096-4122. Program change with bank select CC 32 = 0-3.
+// Tuning Standard bulk dump into alternative tuning 1-64. Parameter changes: NRPN sent as CC 99, 98, 6, 38 (a received
+// NRPN completes at CC 38), program 0-726 and globals 4096-4124. Program change with bank select CC 32 = 0-3.
+//
+// The Fourm's program files (.fourm_prog, .fourm, .fourm_lib, .fourm_bank, templates), the Bank Loader, copy / paste,
+// templates, Initialize and snapshots are in seq-fourm-files.js / seq-fourm-pages.js; the Generator page is the generic
+// one (generic/generator.js) over this program's parameters, with the parts in GROUPS below.
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
@@ -79,7 +83,7 @@ const ROWS = [
   [9, 'Saw', 'Osc A', 'S'],
   [11, 'Pulse', 'Osc A', 'S'],
   [13, 'Pulse Width', 'Osc A', 'p', null, 'Pulse Width A: 0 is a square (50 %); towards -63 or +64 the pulse narrows to silence, negative values with the phase reversed.'],
-  [2, 'Octave', 'Osc B', 'L', OCT_B, 'Lo 1 and Lo 2 drop Osc B to LFO range for modulation: Lo 1 still follows the keyboard, Lo 2 does not.'],
+  [2, 'Octave', 'Osc B', 'L', OCT_B, 'Lo 1 and Lo 2 drop Osc B to LFO range for modulation: Lo 1 still follows the keyboard, Lo 2 does not. Lo 2 is the lowest setting (value 0), then Lo 1, then -2 ... +2.'],
   [5, 'Frequency', 'Osc B', 'w', 1400, 'Fine pitch in cents, a fifth down or up (100 = one semitone, 0 = in tune).'],
   [8, 'Tri', 'Osc B', 'S'],
   [10, 'Saw', 'Osc B', 'S'],
@@ -137,7 +141,7 @@ const ROWS = [
   [71, 'Amount', 'Aftertouch', 'b', 254, 'How much key pressure modulates the chosen destinations (one amount for all).'],
   [80, 'Dest Freq', 'Aftertouch', 'L', L(['Off', 'Freq A', 'Freq B', 'Freq A + B'])],
   [81, 'Dest Filt / Amp', 'Aftertouch', 'L', L(['Off', 'Filt', 'Amp', 'Filt + Amp'])],
-  [82, 'Dest LFO', 'Aftertouch', 'L', L(['Off', 'LFO Freq', 'LFO Amt', 'LFO Freq + Amt']), 'The LFO destinations are monophonic: the key pressed hardest sets them.'],
+  [82, 'Dest LFO', 'Aftertouch', 'L', L(['Off', 'LFO Freq', 'LFO Amt', 'LFO Freq + Amt']), 'The LFO destinations are monophonic: the key pressed hardest sets them. Freq is the first choice, Amt the second.'],
   [58, 'Unison', 'Unison', 'S'],
   [59, 'Unison Vox', 'Unison', 'L', L(['1 Voice', '2 Voices', '3 Voices', '4 Voices', 'Chord']), 'Voices stacked in unison; Chord plays the chord in memory.'],
   [60, 'Unison Detune', 'Unison', 'n', 127],
@@ -159,7 +163,7 @@ const ROWS = [
   [83, 'Key Priority', 'Misc', 'L', L(['Low', 'High', 'Last']), 'Which note sounds in unison when several keys are held.'],
   [84, 'Alt Tune', 'Misc', 'L', [[0, 'Use Global'], ...SCALES.map((t, i) => [i + 1, t])], 'An alternative tuning for this program, or the global one.'],
   [85, 'Transpose', 'Misc', 'L', L(['-2 Oct', '-1 Oct', '0', '+1 Oct', '+2 Oct']), 'The keyboard transpose (the TRANSPOSE buttons), saved with the program.'],
-  [86, 'Category', 'Misc', 'L', L(CATEGORIES), 'The category the Fourm lists the program under when the global Category is on.'],
+  [86, 'Category', 'Misc', 'L', L(CATEGORIES), 'The category the Fourm lists the program under when the global Category is on (0 = Favorites).'],
   [109, 'Editor Byte', 'Misc', 'i', 255, 'A byte for editor software (NRPN 109, as in other Sequential programs). 0-10 in the factory programs.'],
   [117, 'Seq Play Mode', 'Sequencer', 'L', L(['Retrig', 'Continue', 'One Shot', 'Step']), 'Retrig: each key restarts it; Continue: carries on from the next step; One Shot: plays it once; Step: one step per key press.'],
   [118, 'Seq Mod Dest', 'Sequencer', 'L', L(['Osc Freq A', 'Osc Freq B', 'Filter Cutoff', 'MOD 1 Amt', 'MOD 2 Amt', 'MOD 3 Amt', 'LFO Freq', 'Pulse Width A', 'Pulse Width B',
@@ -257,6 +261,43 @@ export const RESET_PARAM = {
   send: (v, ctx) => nrpn(ch(ctx), SEQ_RESET, v),
 };
 export const PARAMS = [...MAIN_PARAMS, ...SHAPE_PARAMS, RESET_PARAM, ...STEP_PARAMS];
+
+// ------------------------------------------------------------------ parts of a program: [key, label, bytes]. The generator
+// keeps them from the mother or takes them from another program; a template applies the filter, the arpeggiator or the
+// sequencer; copy / paste takes the arpeggiator or the sequencer (seq-fourm-files.js). Bytes 0, 22, 32, 39, 55 (kept as
+// read) and 109 (Editor Byte) are in no part.
+const span = (a, z) => Array.from({ length: z - a + 1 }, (_, i) => a + i);
+export const GROUPS = [
+  ['osc', 'Oscillators', span(1, 14)],
+  ['mixer', 'Mixer', span(15, 21)],
+  ['glide', 'Glide', [23, 24, 25]],
+  ['filter', 'Filter', [27, 28, 29, 30, 31, 53]],
+  ['filterEnv', 'Filter Envelope', [40, 42, 44, 46, 48, 50]],
+  ['ampEnv', 'Amp Envelope', [41, 43, 45, 47, 49, 51, 52, 54]],
+  ['lfo', 'LFO', span(33, 38)],
+  ['mod', 'Modulation', [65, 66, 67, 68, 69, 70, ...span(72, 79)]],
+  ['aftertouch', 'Aftertouch', [71, 80, 81, 82]],
+  ['unison', 'Unison & Chord', span(58, 64)],
+  ['arp', 'Arpeggiator & Clock', [...span(110, 115), 87, 88]],
+  ['misc', 'Misc', [26, 56, 57, 83, 84, 85, 86]],
+  ['seq', 'Sequencer', span(116, PROGRAM_SIZE - 1)],
+  ['name', 'Name', span(NAME_AT, NAME_AT + NAME_LENGTH - 1)],
+];
+/** The files the program actions, the Banks and the Generator pages open. */
+export const FILE_ACCEPT = '.fourm_prog,.fourm,.fourm_lib,.fourm_seq,.fourm_arp,.fourm_filter,.fourm_bank,.syx,.dat';
+/** The generic generator over the program (generic/generator.js): the parts above (the name is its own part there); a
+ *  step's note 0-128 (128: no note in that voice) and velocity 0-127 of their 0-255 bytes; Fourm files open and save. */
+const GENERATOR = {
+  parts: GROUPS.filter(([k]) => k !== 'name').map(([key, label, offsets]) => ({ key, label, offsets })),
+  range: (p) => (p.group === 'Step Notes' ? { min: 0, max: 128 } : p.group === 'Step Velocities' ? { min: 0, max: 127 } : null),
+  file: {
+    accept: FILE_ACCEPT, label: 'A Fourm program file (.fourm_prog, .fourm, .fourm_lib, .fourm_bank, templates) or a .syx',
+    saveLabel: 'Save as a .fourm_prog program file',
+    read: async (bytes, name) => (await import('./seq-fourm-files.js')).readFile(bytes, name).items
+      .map((it) => ({ data: it.data, name: it.name, label: it.bank != null ? progLabel(it.bank, it.prog) : undefined })),
+    save: async (d) => ({ bytes: (await import('./seq-fourm-files.js')).progFile(d), name: `${(nameOf(d) || 'Fourm program').replace(/[^\w.-]+/g, '_')}.fourm_prog` }),
+  },
+};
 const SECTIONS = [{ key: 'osc', label: 'Oscillators' }, { key: 'filter', label: 'Filter & Envelopes' }, { key: 'mod', label: 'LFO & Modulation' },
   { key: 'perf', label: 'Unison, Arp & Misc' }, { key: 'seq', label: 'Sequencer' }];
 const LAYOUT = ['Osc A', 'Osc B', 'Mixer', 'Glide', 'Filter', 'Filter Envelope', 'Amp Envelope', 'LFO', 'Modulation', 'Aftertouch', 'Unison', 'Chord Memory',
@@ -290,15 +331,18 @@ const GROUP_INFO = {
   'Kept as read': { note: 'Bytes the documents name no parameter for: kept as they are.' },
 };
 
-// ------------------------------------------------------------------ globals: NRPN 4096-4122 (the MIDI Implementation's table,
-// with the Global menu's names and value texts from the User Guide; docs/devices/seq-fourm.md lists where they differ)
+// ------------------------------------------------------------------ globals: NRPN 4096-4124, the order of the globals reply,
+// with the Global menu's names from the User Guide (docs/devices/seq-fourm.md "Globals"). The MIDI Implementation's table
+// (4096-4122) is the Take 5's: it has Mono/Stereo at 4112, Pot Mode at 4113 and Arp Beat Sync at 4122; the Fourm's are Pot
+// Mode 4112, Preset Mode 4113, Category 4122, Foot Control 4123 and Seq Review 4124, at those places of the reply too.
+// [index (= NRPN - 4096), label, group, options, default]
 const GLOBAL_ROWS = [
-  [0, 'Coarse Tune', 'Tuning', L(Array.from({ length: 25 }, (_, v) => signed(12)(v))), 12],
-  [1, 'Fine Tune', 'Tuning', L(Array.from({ length: 101 }, (_, v) => signed(50)(v))), 50],
+  [0, 'Coarse Tune', 'Master Tuning', L(Array.from({ length: 25 }, (_, v) => signed(12)(v))), 12],
+  [1, 'Fine Tune', 'Master Tuning', L(Array.from({ length: 101 }, (_, v) => signed(50)(v))), 50],
   [2, 'MIDI Channel', 'MIDI', L(['All', ...Array.from({ length: 16 }, (_, c) => String(c + 1))]), 1],
-  [3, 'Clock Mode', 'MIDI', L(['Off', 'Out', 'In', 'In/Thru']), 0],
-  [4, 'Clock Input', 'MIDI', L(['MIDI', 'USB']), 0],
-  [5, 'Clock Output', 'MIDI', L(['None', 'MIDI', 'USB', 'All']), 3],
+  [3, 'Clock Mode', 'Clock', L(['Off', 'Out', 'In', 'In/Thru']), 0],
+  [4, 'Clock Input', 'Clock', L(['MIDI', 'USB']), 0],
+  [5, 'Clock Output', 'Clock', L(['None', 'MIDI', 'USB', 'All']), 3],
   [6, 'MIDI Param Out', 'MIDI', L(['Off', 'CC', 'NRPN']), 2],
   [7, 'MIDI Param In', 'MIDI', L(['Off', 'CC', 'NRPN']), 2],
   [8, 'MIDI Control', 'MIDI', OFF_ON, 1],
@@ -307,29 +351,37 @@ const GLOBAL_ROWS = [
   [11, 'MIDI Out Port', 'MIDI', L(['Off', 'MIDI', 'USB', 'All']), 3],
   [12, 'MIDI Prog Send', 'MIDI', OFF_ON, 1],
   [13, 'MIDI Prog Rcv', 'MIDI', OFF_ON, 1],
-  [14, 'Arp Xmits MIDI', 'MIDI', OFF_ON, 0],
-  [15, 'Local Control', 'Keyboard', L(['All Off', 'Key/Wheels Off', 'On']), 2],
-  [16, 'Mono/Stereo', 'Global', L(['Mono', 'Stereo']), 0],
-  [17, 'Pot Mode', 'Keyboard', L(['Relative', 'Passthru', 'Jump']), 0],
-  [18, 'Exp Pedal Function', 'Pedals', L(['Filter Full', 'Filter Half', 'Mod Filter Env', 'Mod Osc B', 'Mod LFO', 'Volume']), 0],
-  [19, 'FtSw Polarity', 'Pedals', L(['Normal', 'Reverse']), 0],
-  [20, 'Ft Switch Function', 'Pedals', L(['Sustain', 'Arp Hold', 'Arp Hold Mom', 'Seq Start/Stop', 'Trigger', 'Gate', 'T+G']), 0],
-  [21, 'Alt Scale', 'Tuning', L(SCALES), 0],
-  [22, 'Aftertouch', 'Keyboard', L(['Off', 'Mono', 'Poly']), 2],
-  [23, 'Atouch Curve', 'Keyboard', L(['Medium', 'Hard 1', 'Hard 2', 'Soft 1', 'Soft 2']), 0],
-  [24, 'Velocity Curve', 'Keyboard', L(['Medium', 'Hard+', 'Hard', 'Soft+', 'Soft']), 0],
-  [25, 'Screen Saver', 'Global', OFF_ON, 1],
-  [26, 'Arp Beat Sync', 'Global', L(['Off', 'Quantize']), 0],
+  [14, 'Arp Xmits MIDI', 'Arp & Seq', OFF_ON, 0],
+  [15, 'Local Control', 'Control', L(['All Off', 'Key/Wheels Off', 'On']), 2],
+  [16, 'Pot Mode', 'Control', L(['Relative', 'Passthru', 'Jump']), 0],
+  [17, 'Preset Mode', 'Misc', OFF_ON, 1],
+  [18, 'Exp Pedal Function', 'Control', L(['Filter Full', 'Filter Half', 'Mod Filter Env', 'Mod Osc B', 'Mod LFO', 'Volume']), 0],
+  [19, 'FtSw Polarity', 'Control', L(['Normal', 'Reverse']), 0],
+  [20, 'Ft Switch Function', 'Control', L(['Sustain', 'Arp Hold', 'Arp Hold Mom', 'Seq Start/Stop', 'Trigger', 'Gate', 'T+G']), 0],
+  [21, 'Alt Scale', 'Alt Scale', L(SCALES), 0],
+  [22, 'Aftertouch', 'Control', L(['Off', 'Mono', 'Poly']), 2],
+  [23, 'Atouch Curve', 'Control', L(['Hard 2', 'Hard 1', 'Medium', 'Soft 1', 'Soft 2']), 2],
+  [24, 'Velocity Curve', 'Control', L(['Hard+', 'Hard', 'Medium', 'Soft', 'Soft+']), 2],
+  [25, 'Screen Saver', 'Misc', OFF_ON, 1],
+  [26, 'Category', 'Misc', OFF_ON, 0],
+  [27, 'Foot Control', 'Control', L(['Exp Pedal', 'Foot Switch']), 0],
+  [28, 'Seq Review', 'Arp & Seq', OFF_ON, 0],
 ];
 const GLOBAL_HELP = {
+  2: 'Changing it here can cut the editor off: set the editor\'s channel to match (or the Fourm to All).',
   6: 'NRPN lets other gear record the Fourm\'s knob moves in full resolution.', 7: 'NRPN lets the editor change sounds live.',
   10: 'The port the Fourm sends and takes SysEx on: dumps, tunings and OS updates go only through this one.',
-  16: 'In the MIDI Implementation\'s table only; the Fourm\'s Global menu shows no such setting.',
-  18: 'The Global menu\'s Exp Pedal Function (with Foot Control on Exp Pedal). The MIDI Implementation lists other values here (Breath CC2, Foot CC4, Exp CC11, LPF Full, LPF Half).',
-  20: 'The Global menu\'s Ft Switch Function (with Foot Control on Foot Switch). The MIDI Implementation lists only the first four.',
+  16: 'NRPN 4112 (the MIDI Implementation\'s table has Mono/Stereo here and Pot Mode at 4113; to confirm on a unit).',
+  17: 'Off: live panel mode (the knobs as they stand); On: the program banks. NRPN 4113 (to confirm on a unit).',
+  18: 'What the expression pedal does when Foot Control is Exp Pedal (the MIDI Implementation lists the Take 5\'s values here).',
+  20: 'What the foot switch does when Foot Control is Foot Switch.',
   21: 'The tuning for programs whose Alt Tune is Use Global.',
   22: 'The MIDI Implementation calls it Pressure Enable (Off / On); the Global menu offers Off, Mono and Poly.',
-  26: 'In the MIDI Implementation\'s table only; Arp Beat Sync is a program setting in the User Guide.',
+  23: 'Medium in the middle, as the keybed\'s five pressure settings; the User Guide lists Medium first (the order to confirm on a unit).',
+  24: 'Medium in the middle; the User Guide lists Medium first (the order to confirm on a unit).',
+  26: 'On: program selection goes by category (Favorites, Misc, Pad...) instead of by bank. NRPN 4122 (to confirm on a unit).',
+  27: 'Whether the pedal jack takes an expression pedal or a foot switch. NRPN 4123 (to confirm on a unit).',
+  28: 'On: turning the select knob through a recorded sequence plays each note. NRPN 4124 (to confirm on a unit).',
 };
 export const GLOBALS = GLOBAL_ROWS.map(([i, label, group, options]) => ({
   key: `g${i}`, label, group, offset: i, size: 1, number: i, nrpn: 4096 + i, options, ...(GLOBAL_HELP[i] ? { help: GLOBAL_HELP[i] } : {}),
@@ -350,25 +402,27 @@ export const editFrame = (d) => [0xf0, DSI, ID, 0x03, ...packMS(sendable(d)), 0x
 const ours = (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID && raw[raw.length - 1] === 0xf7;
 export const isProgram = (raw) => ours(raw) && raw[3] === 0x02 && raw.length === 6 + PACKED + 1;
 export const isEdit = (raw) => ours(raw) && raw[3] === 0x03 && raw.length === 4 + PACKED + 1;
-/** The globals reply: the MIDI Implementation says 50 nibbles (25 globals); the sibling OSes send their globals packed. */
+/** The globals reply: packed MS-bit groups in NRPN order (global n at message byte 5 + n + n / 7, after each group's
+ *  MS-bit byte); the MIDI Implementation's "50 nibbles" is also read. */
 export const isGlobals = (raw) => ours(raw) && raw[3] === 0x0f && raw.length > 5;
 export function decodeProgram(raw) {
   if (isProgram(raw)) return { bank: raw[4], prog: raw[5], data: unpackMS(raw.slice(6, -1), PROGRAM_SIZE) };
   if (isEdit(raw)) return { data: unpackMS(raw.slice(4, -1), PROGRAM_SIZE) };
   throw new Error('Not a Fourm program message.');
 }
-/** The globals reply in either form, in NRPN order: 50 nibbles (LS then MS) as the MIDI Implementation describes, or packed
- *  MS-bit groups (32 bytes, as the Take 5 and Pro 3 send theirs). Globals the reply does not hold stay as they were. */
+/** The globals reply in NRPN order: packed MS-bit groups (as the Take 5 and Pro 3 send theirs), or 50 / 58 nibbles (LS
+ *  then MS) as the MIDI Implementation describes. Globals the reply does not hold stay as they were. */
 export function decodeGlobals(raw, base = initGlobals()) {
   const body = raw.slice(4, -1);
   const g = Uint8Array.from(base);
-  const vals = body.length % 8 === 0 && body.length >= 32 && body.length !== 50 ? Array.from(unpackMS(body, GLOBAL_COUNT))
-    : Array.from({ length: body.length >> 1 }, (_, i) => (body[2 * i] & 15) | ((body[2 * i + 1] & 15) << 4));
+  const nibbles = (body.length === 50 || body.length === 58) && body.every((x) => x < 16);
+  const vals = nibbles ? Array.from({ length: body.length >> 1 }, (_, i) => (body[2 * i] & 15) | ((body[2 * i + 1] & 15) << 4))
+    : Array.from(unpackMS(body, Math.min(GLOBAL_COUNT, body.length - Math.ceil(body.length / 8))));
   vals.slice(0, GLOBAL_COUNT).forEach((v, i) => { g[i] = v; });
   return g;
 }
-/** The globals reply as the MIDI Implementation describes it (the demo unit's). */
-export const globalsFrame = (g) => [0xf0, DSI, ID, 0x0f, ...Array.from(g).slice(0, 25).flatMap((x) => [x & 15, (x >> 4) & 15]), 0xf7];
+/** The globals reply: packed MS-bit groups (the demo unit's). */
+export const globalsFrame = (g) => [0xf0, DSI, ID, 0x0f, ...packMS(Uint8Array.from(g).slice(0, GLOBAL_COUNT)), 0xf7];
 export const nameOf = (d) => String.fromCharCode(...Array.from(d.subarray(NAME_AT, NAME_AT + NAME_LENGTH), (c) => (c >= 32 && c < 127 ? c : 32))).trimEnd();
 export function setName(d, text) {
   const t = String(text).padEnd(NAME_LENGTH).slice(0, NAME_LENGTH);
@@ -520,7 +574,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Fourm programs: every parameter of the MIDI Implementation with the User Guide\'s names and value texts (both oscillators with octave, fine frequency, waves, sync and pulse width, the mixer with feedback and noise type, glide, the filter with key tracking, both envelopes with velocity, the LFO\'s combinable shapes, sync and S/H types, the modulation section\'s routes, amounts and eight destinations, the aftertouch destinations, unison with its chord memory, the arpeggiator, clock, key priority, alternative tuning, transpose, category), the 64-step sequence of up to four notes a step with rests, ties and glides, and the 20-character name, live by NRPN; reads and stores the 512 programs; the globals; writes the 64 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library. Built from Sequential\'s documents and checked against the 296 factory programs: the Fourm\'s main OS is not published.',
+  coverage: 'Edits the Fourm programs: every parameter of the MIDI Implementation with the User Guide\'s names and value texts (both oscillators with octave, fine frequency, waves, sync and pulse width, the mixer with feedback and noise type, glide, the filter with key tracking, both envelopes with velocity, the LFO\'s combinable shapes, sync and S/H types, the modulation section\'s routes, amounts and eight destinations, the aftertouch destinations, unison with its chord memory, the arpeggiator, clock, key priority, alternative tuning, transpose, category), the 64-step sequence of up to four notes a step with rests, ties and glides, and the 20-character name, live by NRPN; reads and stores the 512 programs; the globals; writes the 64 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library. Fourm program files open and save (.fourm, .fourm_bank, .fourm_lib, .fourm_prog, filter / arp / sequencer templates); a Bank Loader with search and categories, copy / paste of the sequence and the arpeggiator, Initialize, snapshots; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker). Built from Sequential\'s documents, checked against the 296 factory programs: the Fourm\'s main OS is not published.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Fourm (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -530,6 +584,15 @@ export default {
   isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || isTuning(raw),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e].includes(raw[3]),
   describe,
+  // the Bank Loader with search and categories (seq-fourm-pages.js); the Generator page is the generic one (program.generator)
+  pages: [{
+    key: 'fourm-banks', label: 'Banks', icon: '▤',
+    view: (root, g) => {
+      let v = null;
+      import('./seq-fourm-pages.js').then((m) => { v = m.banksPage(root, g); }).catch((err) => g.error(err, 'Banks page'));
+      return { destroy: () => v?.destroy?.() };
+    },
+  }],
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.bank != null ? `Program ${progLabel(r.bank, r.prog)}` : 'Edit buffer', name: nameOf(r.data), object: 'program', data: r.data, msgs: [m] }]; }
     // a tuning goes twice (the editor's .syx holds it twice: one item)
@@ -548,9 +611,19 @@ export default {
       warning: () => 'Live changes need MIDI Param In set to NRPN on the Fourm (Receive NRPN sets it) and MIDI Control on. Reading and storing need MIDI SysX on, with MIDI SysX Port set to the port this editor uses.',
       actions: [
         { label: 'Receive NRPN', title: "Sets the Fourm's MIDI Param In to NRPN (global NRPN 4103), so it takes the editor's live changes", run: (api) => api.send(nrpnReceive(api.ctx)) },
+        // file and program functions (seq-fourm-pages.js)
+        ...[
+          ['Open file…', 'Load a program from a Fourm file (.fourm_prog, .fourm, .fourm_lib, .fourm_bank, templates) or a .syx, and send it to the edit buffer', (a) => a.open],
+          ['Save .fourm_prog', 'Save this program as a .fourm_prog program file', (a) => a.save],
+          ['Copy / paste…', 'Copy or paste the sequence or the arpeggiator between programs', (a) => a.copyPaste],
+          ['Templates…', 'Save this program as a filter, arpeggiator or sequencer template (.fourm_filter, .fourm_arp, .fourm_seq), or apply one', (a) => a.templates],
+          ['Initialize…', 'An empty sequence, or the sound back to the Basic Program (the rest stays)', (a) => a.initialize],
+          ['Snapshots…', 'Keep the program as it is now, or go back to a kept one', (a) => a.snapshotMenu],
+        ].map(([label, title, pick]) => ({ label, title, run: async (api) => pick((await import('./seq-fourm-pages.js')).programActions)(api) })),
       ],
       toSyx: (data) => editFrame(data),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m) || isEdit(m)) return decodeProgram(m).data; return null; },
+      generator: GENERATOR,
       slots: {
         label: 'Programs', banks: BANKS, count: 128, slotLabel: progLabel, needs: 'reply',
         fetch: (api, b, i) => api.request(requestProgram(b, i), (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, (raw) => decodeProgram(raw).data),
@@ -582,11 +655,12 @@ export default {
     },
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT, init: initGlobals, params: GLOBALS, cols: 2,
-      layout: ['Tuning', 'MIDI', 'Keyboard', 'Pedals', 'Global'].map((group) => ({ group })),
+      layout: ['Master Tuning', 'Clock', 'Control', 'Alt Scale', 'MIDI', 'Arp & Seq', 'Misc'].map((group) => ({ group })),
       name: () => '',
       request: () => requestGlobals(), match: isGlobals, decode: (raw) => decodeGlobals(raw),
       sendParam: (p, v, data, ctx) => (p.nrpn != null ? nrpn(ch(ctx), p.nrpn, v) : null),
-      warning: () => 'The Fourm sends its globals on request and takes them as NRPN changes: each change here is sent as one. These settings follow Sequential\'s MIDI document, which is not complete for the Fourm: check a change on the Fourm\'s Global menu.',
+      warning: () => 'Each change is sent as an NRPN. The Fourm keeps a change only after you enter and leave its Global menu (press GLOBAL twice).',
+      groupInfo: { MIDI: { note: 'Channel, Param In, SysX and the ports carry the editor\'s link: change them on the Fourm if the editor loses it.' } },
     },
   ],
   requests: [

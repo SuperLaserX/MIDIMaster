@@ -316,6 +316,7 @@ const LAYOUT = ['Oscillator A', 'Oscillator B', 'Oscillator C', 'Oscillator D', 
 const pp2 = (i) => String(i).padStart(2, '0');
 
 export default {
+  credits: 'With ideas and concepts adopted from Vector Surgeon. Thanks to its maker, Jason Proctor.',
   simulate,
   coverage: 'Edits the Prophet VS programs (every parameter and routing switch, with live NRPN changes both ways, envelope graphs, the mix envelope on the joystick square, Vector Surgeon\'s tools), the 32 user waves (drawn, imported, sent whole or one at a time by sample dump), the bank (arranged, sent, the cartridge read) and Vary (100 programs made from one); keeps them in the Branch Library. Checked by running the v1.2 OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },

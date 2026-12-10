@@ -129,7 +129,7 @@ On macOS, open the app with right-click, Open, the first time.
 - Oberheim Matrix-1000: complete
 - Oberheim OB-6: complete
 - Sequential Evolver: firmware needed – checked against its factory programs and the Poly Evolver's OS; the Evolver's own MIDI OS is not published
-- Sequential Fourm: firmware needed – built from Sequential's MIDI document and checked against its factory programs; the Fourm's main OS is not published
+- Sequential Fourm: firmware needed – built from Sequential's MIDI document, checked on its factory programs; its main OS is not published
 - Sequential MAX: complete
 - Sequential Mopho: firmware encrypted – built from the Mopho manual and checked against the Tetra's OS, which reads Mopho programs; the Mopho's own OS is encrypted
 - Sequential Multi-Trak: complete

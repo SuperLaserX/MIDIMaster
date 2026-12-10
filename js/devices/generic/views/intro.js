@@ -1,5 +1,7 @@
 // Connection page of a generic device: logo, facts from the firmware catalog, ports,
 // MIDI channel, SysEx device ID and an identity request.
+// A definition's `credits` (a line or a list of lines) shows as a box under its status: thanks to the makers of
+// other editors whose ideas it adopted.
 
 import { h, clear, toast, shortNote, badge } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
@@ -115,6 +117,7 @@ export function introView(root, g) {
         h('div.eyebrow', entry.maker),
         h('h1', entry.title.startsWith(`${entry.maker} `) ? entry.title.slice(entry.maker.length + 1) : entry.title),
         status,
+        def?.credits ? h('div.notice.credits', [].concat(def.credits).map((t) => h('div', t))) : null,
         g.demo ? h('div.notice', 'Demo mode: a simulated device answers.') : null)),
     h('div.grid.cols-2',
       h('div.card.col',

@@ -385,6 +385,7 @@ async function saveFile(bytes, name) {
 }
 
 export default {
+  credits: 'With ideas and concepts adopted from Prophet2012. Thanks to its creator, Marius Goebel.',
   simulate,
   coverage: 'Edits the Prophet 2000 / 2002 / 2002+ sounds (the analog settings, loops, root key, tuning, rate and every map slot\'s key range and mix), presets (maps, keyboard mode, LFO, stack, arpeggiator, MIDI) and maps (the global scalings), live or by Send; shows what each map plays (its keys and scaled settings); copies sounds, settings and maps on the unit; sends samples (WAV / AIFF / .p2s at 16, 31 or 42 kHz, 12 bits, with their loop and root key) and reads them by Sample Dump, making room in the sample memory as the unit does; backs up and restores the whole unit with its samples (Prophet2012\'s .p2k files) and opens its .p2s / .p2p / .p2m files; keeps everything in the Branch Library. Checked by running its v3.0, v4.x and v4.3B OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
