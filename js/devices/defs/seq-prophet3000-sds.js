@@ -147,20 +147,22 @@ export const AFTER_CANCEL_MS = 250;
 /** Ask for the current range and return its header (raw) and the first messages after it, as they come: the header
  *  goes out at once; when the byte the OS leaves unset is 80h or more the header is broken on the way, so a request
  *  with no header within `ms` is cancelled and sent again (`tries` times). */
-async function requestHeader(io, { ch = 0, ms = 500, tries = 4 } = {}) {
+async function requestHeader(io, { ch = 0, ms = 500, tries = 10 } = {}) {
   for (let t = 0; t < tries; t++) {
     io.send(sdsRequest(ch));
     const h = await io.wait(isSdsHeader, ms);
     if (h) return h;
     io.send(handshake('cancel', 0, ch));
-    await io.sleep?.(AFTER_CANCEL_MS);
+    // a little longer each time, unevenly: the unset byte changes every few ms with the OS's idle loop (about half
+    // the time it is 80h or more)
+    await io.sleep?.(AFTER_CANCEL_MS + 37 * t + ((t * 13) % 7));
   }
   return null;
 }
 
 /** Only the header of the current range (its memory, rate and release loop): the request, the header, then CANCEL
  *  (the unit stops at once). null when nothing answers. */
-export async function readHeader(io, { ch = 0, ms = 500, tries = 4 } = {}) {
+export async function readHeader(io, { ch = 0, ms = 500, tries = 10 } = {}) {
   const h = await requestHeader(io, { ch, ms, tries });
   if (!h) return null;
   io.send(handshake('cancel', 0, ch));
@@ -182,6 +184,9 @@ export async function receiveSample(io, { ch = 0, onProgress, cancelled = () => 
     if (cancelled()) { io.send(handshake('cancel', 0, ch)); await io.sleep?.(AFTER_CANCEL_MS); throw new Error('Cancelled'); }
     const p = await io.wait(isSdsPacket, first ? 6000 : 3000);
     if (!p) throw new Error('The sample data stopped arriving.');
+    // a damaged packet cannot be asked for again: the unit runs a packet or two ahead of the cable and passes over
+    // a NAK of an older one
+    if (!sdsPacketOk(p)) { io.send(handshake('cancel', p[4], ch)); await io.sleep?.(AFTER_CANCEL_MS); throw new Error('A packet arrived damaged. Read the range again.'); }
     first = false;
     for (const w of packetWords(p, header.bits)) if (filled < want) words[filled++] = w;
     io.send(handshake('ack', p[4], ch));

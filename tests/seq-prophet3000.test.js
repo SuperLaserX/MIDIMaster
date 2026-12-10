@@ -12,12 +12,17 @@ import { getDevice } from '../js/devices/registry.js';
 
 const OS = 're/sequential/prophet3000/work/p3k_os204a.bin';
 
-/** The editor's io over the demo simulator (which answers as the OS does). */
+/** The editor's io over the demo simulator (which answers as the OS does; it hands over a whole dump at once, so a
+ *  CANCEL drops what the unit would not have sent after it). */
 function simIo(sim) {
   const inbox = [];
   return {
     inbox,
-    send: (b) => { const r = sim.handle(Uint8Array.from(b)); if (r) inbox.push(...r.map((x) => Uint8Array.from(x))); },
+    send: (b) => {
+      if (S.handshakeKind(b) === 'cancel') inbox.length = 0;
+      const r = sim.handle(Uint8Array.from(b));
+      if (r) inbox.push(...r.map((x) => Uint8Array.from(x)));
+    },
     wait: async (pred) => { const i = inbox.findIndex(pred); return i >= 0 ? inbox.splice(i, 1)[0] : null; },
     sleep: async () => {},
   };
@@ -108,9 +113,13 @@ test('Branch Library: the current range as one item, the complete dump step, a d
   assert.match(items[0].label, /^Current range: 90 words .*32\.0 kHz.*10-80 FORWARD/);
   assert.equal(def.fullDump.length, 1, 'the current range is all the unit can be asked for');
   const st = def.fullDump[0];
-  assert.deepEqual(st.bytes({ channel: 2 }), S.sdsRequest(2));
+  assert.deepEqual(st.bytes({ channel: 2 }), [S.handshake('cancel', 0, 2), S.sdsRequest(2)], 'each attempt ends a dump left waiting by a broken header first');
   assert.ok(!st.expect(msgs.slice(0, 3)) && st.expect(msgs));
-  assert.ok(st.quiet >= 4000 && st.timeout >= 4000, 'the unit waits about 3.8 s before it sends without handshakes');
+  assert.ok(st.quiet >= 4000, 'the unit waits about 3.8 s before it sends without handshakes');
+  assert.ok(st.retry >= 6 && st.timeout < 2000, 'a broken header (about half the time): the request again');
+  assert.ok(st.accept(msgs[0]) && st.accept(msgs[1]), 'packets count after a header');
+  st.bytes({ channel: 0 });
+  assert.ok(!st.accept(msgs[1]), 'packets without a header (a broken one) are not taken');
   const aw = def.awaitOnSend(msgs[0]);
   assert.ok(aw.answer(Uint8Array.from(S.handshake('ack'))) && aw.ok(Uint8Array.from(S.handshake('ack'))));
   const ap = def.awaitOnSend(msgs[3]);
@@ -147,7 +156,7 @@ test('Presets page: 128 presets as a list; choosing one sends its program change
     const root = document.createElement('div');
     presetsPage(root, g);
     const sel = root.findAll((e) => e.tagName === 'SELECT')[0];
-    assert.equal(sel.children.length, 128);
+    assert.equal(sel.findAll((e) => e.tagName === 'OPTION').length, 128);
     sel.value = '9';
     sel.dispatchEvent(new Event('change'));
     const btn = (t) => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === t)[0];

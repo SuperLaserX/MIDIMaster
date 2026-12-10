@@ -26,7 +26,7 @@ export function presetsPage(root, g) {
     h('div.card.col',
       h('h3', 'MIDI mode'),
       h('div.row', MODES.map((m) => h('button.btn', { title: `${m.help} (controller ${m.cc})`, onclick: () => send(modeMessage(m, ch())) }, m.text))),
-      h('div.small.muted', 'The unit takes these on the channel it listens to: in Mode 3 and 4 that is its base channel (MIDI MAIN / MASTER CONFIGURATION).')),
+      h('div.small.muted', 'Send them on the channel the unit listens to (Mode 3: its base channel). In Mode 4 it listens only on the channels of its MULTI ROUTING table: set that table on the unit before choosing Mode 4, or it will ignore MIDI until you change the mode on its panel.')),
     h('div.card.col',
       h('h3', 'Playing'),
       h('div.row',

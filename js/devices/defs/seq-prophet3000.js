@@ -19,7 +19,7 @@ export const presetLabel = (n) => `Preset ${n + 1}`;
 export const MODES = [
   { cc: 125, mode: 1, text: 'Mode 1 (Omni)', help: 'Plays the current preset from every MIDI channel.' },
   { cc: 127, mode: 3, text: 'Mode 3 (Poly)', help: 'Plays the current preset from the base channel only.' },
-  { cc: 126, mode: 4, text: 'Mode 4 (Multi)', help: 'Each MIDI channel plays the preset and voices set for it on the unit (MIDI MODE 4 - MULTI ROUTING).' },
+  { cc: 126, mode: 4, text: 'Mode 4 (Multi)', help: 'Each MIDI channel plays the preset and voices set for it on the unit (MIDI MODE 4 - MULTI ROUTING). The unit then listens only on the channels that table uses: with an empty table it ignores every note and controller, Mode messages included, until its mode is changed on its panel.' },
 ];
 export const modeMessage = (m, ch = 0) => [0xb0 | (ch & 15), m.cc, 0];
 export const ALL_NOTES_OFF = (ch = 0) => [0xb0 | (ch & 15), 123, 0];
@@ -94,6 +94,7 @@ function simulate() {
 }
 
 // ------------------------------------------------------------------ the definition
+const dumpSeen = { header: false }; // the complete dump's step: whether its header came (packets count only after it)
 export default {
   simulate,
   coverage: 'Reads and sends the Prophet 3000\'s current range (WAV / AIFF or Head Library samples fitted to the range\'s own rate and length, 16 bits, with a release loop) by Sample Dump as its OS does, selects presets 1-128 by program change, sets its MIDI mode and turns its MIDI receive options on; the range is kept in the Branch Library. Presets, maps, sample settings and names stay on the unit and its disks. Checked by running its OS 2.04A in an emulator.',
@@ -115,9 +116,12 @@ export default {
   libraryItems: (msgs) => sampleItems(msgs),
   // the complete dump: the current range is all the unit can be asked for. Nobody answers its packets here, so it
   // waits about 3.8 s and then sends them open loop (about 1000 words a second)
+  // A header the OS breaks (its unset byte at 80h or more: about half the time) leaves packets without a header:
+  // they are not taken, and the request goes out again after a CANCEL that ends the dump the OS is waiting to send
+  // (a CANCEL with nothing pending is ignored).
   fullDump: [{
-    label: 'Current range', bytes: (ctx) => S.sdsRequest(ctx.channel), timeout: 6000, quiet: 5000, seconds: 30, gap: 300,
-    accept: (raw) => S.isSdsHeader(raw) || S.isSdsPacket(raw),
+    label: 'Current range', bytes: (ctx) => { dumpSeen.header = false; return [S.handshake('cancel', 0, ctx.channel), S.sdsRequest(ctx.channel)]; }, timeout: 1200, retry: 9, quiet: 5000, seconds: 30, gap: 300,
+    accept: (raw) => { if (S.isSdsHeader(raw)) { dumpSeen.header = true; return true; } return dumpSeen.header && S.isSdsPacket(raw); },
     expect: (got) => { const h = got.find(S.isSdsHeader); return !!h && got.filter(S.isSdsPacket).length * S.WORDS_PER_PACKET >= S.parseSdsHeader(h).length; },
   }],
   fullDumpPace: 'Only the current range can be asked for (choose it on the unit: EDIT, SOUND, Range/Root); presets, other ranges and settings are on its disks only. It sends about 1000 words a second, after a wait of about 4 seconds.',
