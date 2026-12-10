@@ -1,0 +1,70 @@
+// Event list: one row per event of a pattern (bar : beat : tick, part, note or knob, velocity / value, length),
+// typed edits, filtered by part. Generic (intdocs/GROOVEBOX_CONTROLS.md 4.5).
+//
+//   eventList({ events, ppq, beats (per bar), parts: [{ key, label }], part (filter key | null), noteLabel(n),
+//               ctlLabel(ctl), onChange(events), maxTick })
+//
+// Typed values: position as "bar:beat:tick" (1-based bar and beat) or a tick number; a note as a name or number;
+// velocity, length (ticks) and knob values as numbers. A row's ✕ removes the event. Each event object is kept (its
+// other fields stay); onChange gets the new list.
+
+import { h, clear } from './dom.js';
+import { noteName, parseNote } from './stepgrid.js';
+
+/** "bar:beat:tick" (1-based bar and beat) for a tick. */
+export function posText(tick, ppq, beats = 4) {
+  const bar = Math.floor(tick / (ppq * beats)), beat = Math.floor((tick % (ppq * beats)) / ppq), t = tick % ppq;
+  return `${bar + 1}:${beat + 1}:${String(t).padStart(String(ppq - 1).length, '0')}`;
+}
+
+/** A position typed as "bar:beat:tick", "bar:beat" or a tick number; null when not readable. */
+export function parsePos(text, ppq, beats = 4) {
+  const s = String(text).trim();
+  if (/^\d+$/.test(s)) return Number(s);
+  const m = /^(\d+)[:.](\d+)(?:[:.](\d+))?$/.exec(s);
+  if (!m) return null;
+  const [bar, beat, t] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  if (bar < 1 || beat < 1 || beat > beats || t >= ppq) return null;
+  return (bar - 1) * ppq * beats + (beat - 1) * ppq + t;
+}
+
+export function eventList(opts) {
+  let events = opts.events.slice();
+  const ppq = opts.ppq, beats = opts.beats || 4;
+  const el = h('div.eventlist');
+  const nl = opts.noteLabel || ((n) => noteName(n));
+  const partLabel = (k) => opts.parts?.find((p) => p.key === k)?.label ?? String(k);
+  const emit = () => opts.onChange?.(events);
+  const replace = (i, patch) => { events = events.map((x, k) => (k === i ? { ...x, ...patch } : x)); };
+  const input = (value, width, commit) => {
+    const inp = h('input', { type: 'text', value, size: width });
+    inp.addEventListener('change', () => { if (commit(inp.value) === false) inp.value = value; });
+    return inp;
+  };
+
+  function render() {
+    clear(el);
+    const shown = events.map((e, i) => ({ e, i })).filter(({ e }) => opts.part == null || e.part === opts.part)
+      .sort((a, b) => a.e.tick - b.e.tick || a.i - b.i);
+    const rows = shown.map(({ e, i }) => {
+      const note = e.note !== undefined && e.ctl === undefined;
+      return h('tr',
+        h('td', input(posText(e.tick, ppq, beats), 9, (t) => { const v = parsePos(t, ppq, beats); if (v == null || (opts.maxTick != null && v >= opts.maxTick)) return false; replace(i, { tick: v }); emit(); render(); })),
+        opts.part == null ? h('td.muted', partLabel(e.part)) : null,
+        h('td', note
+          ? input(nl(e.note), 6, (t) => { const v = parseNote(t); if (v == null) return false; replace(i, { note: v }); emit(); render(); })
+          : h('span', opts.ctlLabel ? opts.ctlLabel(e.ctl) : `CC ${e.ctl}`)),
+        h('td', input(String(note ? e.vel : e.value), 4, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < (note ? 1 : 0) || v > 127) return false; replace(i, note ? { vel: v } : { value: v }); emit(); })),
+        h('td', note ? input(String(e.gate), 5, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < 1) return false; replace(i, { gate: v }); emit(); }) : ''),
+        h('td', h('button.btn.small.ghost', { title: 'Remove this event', onclick: () => { events = events.filter((_x, k) => k !== i); emit(); render(); } }, '✕')));
+    });
+    el.append(h('table.evtable',
+      h('thead', h('tr', h('th', 'Position'), opts.part == null ? h('th', 'Part') : null, h('th', 'Note / knob'), h('th', 'Velocity / value'), h('th', 'Length'), h('th', ''))),
+      h('tbody', rows)),
+    rows.length ? null : h('div.small.muted', 'No events.'));
+  }
+  el.setEvents = (list) => { events = list.slice(); render(); };
+  el.events = () => events;
+  render();
+  return el;
+}
