@@ -8,8 +8,13 @@
 #   20300, WR_SAM_RAM 20340) over 512K words of 12-bit sample memory (the word's bits 15-4); the LCD (HD44780 at 20481 /
 #   20483: two lines of 16 characters); the panel switch rows (SWITCH_INPUT 20540 + 2n: none down, footswitches and
 #   PLAY/STOP open, the timing chip ready); the timing chip (6803) port (TC_WRITE 200C0: bytes collected, nothing
-#   comes back); the SCSI chip, floppy controller, ADCs, DACs and LEDs answered idle.
-# Time: one instruction is taken as one microsecond (8 MHz 68000, about 8 cycles an instruction).
+#   comes back); the pads (PAD_CONTROL's selected pad against the comparator flag D11 and the ADC); the SCSI chip,
+#   floppy controller, other ADC channels, DACs and LEDs answered idle.
+# Time: one instruction is taken as one microsecond (8 MHz 68000, about 8 cycles an instruction), counted per translated
+# block (UC_HOOK_BLOCK), and the emulation stops only between blocks: Unicorn's SR read drops (and clobbers) the
+# condition codes it keeps aside and its instruction-count stop leaves them stale, so interrupts are entered by small
+# routines in a page of the emulator's own (TRAMP) that push the real SR, TRAP / RTE are done in an interrupt hook, and
+# an RTE takes a waiting interrupt at once as the 68000 does. Needs `pip install unicorn capstone`.
 #
 #   s = S440(rom); s.boot(); s.send([...]); s.run_ms(50); s.take() -> bytes sent on MIDI OUT A; s.screen() -> 2 lines
 #   python -I tools/sequential/s440_emu.py ROM [CODE.SYM] [--serve]   (--serve: JSON lines on stdin / stdout, below)

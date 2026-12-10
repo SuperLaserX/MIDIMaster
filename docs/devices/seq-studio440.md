@@ -3,8 +3,8 @@
 A 12-bit sampling drum machine and sequencer (1986-1987): 32 sounds in 512K words of sample memory (768 KB), each with
 two parameter sets (the second one under ALT PARAMS: "1" and "1a" on its screens), analog filters and amplifiers, 8
 velocity pads playing 4 user kits (KT:1-KT:4) and 4 preset banks (BK:A-BK:D), a pattern / song sequencer with MIDI
-tracks, SMPTE / MIDI Time Code on the SMPTE board (a 6803 "timing chip"), a 3.5" disk; SCSI and Sample Dump came with
-PointSource's "Studio 440 PLUS!" update. Catalog id `sequential-studio440` (families: groovebox).
+tracks, SMPTE / MIDI Time Code on the SMPTE board (a 6803 "timing chip"), a 3.5" disk and SCSI; Sample Dump came with
+PointSource's "Studio 440 PLUS!" update (OS 2.13 on). Catalog id `sequential-studio440` (families: groovebox).
 
 Editor: `js/devices/defs/seq-studio440.js` (definition, pads, the cue message, Branch Library hooks, demo unit),
 `seq-studio440-sds.js` (Sample Dump messages and flows as the OS does them), `seq-studio440-samples.js` (the Samples
@@ -99,7 +99,10 @@ The OS's own conventions, all checked in the emulator:
   the next packet (no packet is ever sent again), WAIT holds until another handshake, CANCEL stops ("MIDI dump halted by
   the receiver"), no answer for 2 s sends the next anyway. Packets always carry 120 data bytes (zeros after the last
   word); the checksum is right. After the last packet it waits for its handshake (or 60 ms open loop) and only then
-  leaves: a message arriving meanwhile is swallowed (the complete dump's steps wait 300 ms, `gap`).
+  leaves: a message arriving meanwhile is swallowed (the complete dump's steps wait 300 ms, `gap`). Right after its
+  header it reads no MIDI for about 40 ms (SCAN_SWITCHES with D0 = FFh waits for 1000 scans with every switch up);
+  then its handshake parser takes everything waiting before it acts on any of it, so a request queued behind a CANCEL
+  is lost (the header-only read waits 150 ms after its CANCEL; found by the emulator check).
 - **Header received** (SYSXI_DUMP_HDR): the number must be 0-31 ("Sample number is out of range" and CANCEL, unless
   the option "Rcv samp number: from current snd" is set, or it answers its own "Request sample" within 2 s); length 0
   -> CANCEL ("MIDI dump halted by inapprop data"); more than the free memory after deleting the target (POSTDEL_SAMSPC,
@@ -160,6 +163,9 @@ The OS's own conventions, all checked in the emulator:
   Dump is universal); isRequest = Sample Dump requests; describe names every Sample Dump message and the cue.
 - No editor objects (no translators): nothing parametric travels over MIDI. The generic "Samples (SDS)" page is
   replaced by the Samples page (`sds: false`).
+- No MIDI channels page: MAPPED mode makes the 440 multitimbral (each sound on its own channel and key range), but
+  those channels (S_MIDI_CHAN, S_ROOT_KEY, S_HIGH_KEY) are set on its panel and kept on disk only; the Pads page plays
+  POLY / OMNI, and the Controllers page plays any channel.
 - Demo mode answers as the OS does (headers, WAIT / ACK / CANCEL, packets, the open-loop dump).
 
 ## Emulator check
@@ -172,7 +178,7 @@ instruction-count stop leaves them stale: the emulator stops only between transl
 interrupt at once as the 68000 does. It boots from reset ("440 Version 2.30 08-Oct-92", "SCANNING FOR SCSI DEVICES",
 "NO SCSI DEVICES WERE DETECTED", "Studio 440 PLUS! from PointSource"). `tools/sequential/check_s440.mjs` drives it
 through JSON lines and runs the editor's own messages and flows (`seq-studio440-sds.js`) against it; results in
-`re/sequential/studio440/check.json`; **all 35 checks as the OS**:
+`re/sequential/studio440/check.json`; **all 36 checks as the OS**:
 
 1. a request for a deleted sound: no answer, "Sample not there";
 2. a sample in: WAIT, ACK, an ACK per packet, "Sample transfer is complete"; the sound block as `soundFromHeader`
@@ -185,7 +191,7 @@ through JSON lines and runs the editor's own messages and flows (`seq-studio440-
 7. refusals: number 33 ("out of range"), length 0 ("inapprop data"), too large ("Sample too large"); the whole free
    memory taken, one word more not;
 8. another MIDI channel ignored; on channel 6 the header comes back on channel 6; the header-only read ends with
-   CANCEL ("by the receiver");
+   CANCEL ("by the receiver"); header reads one after another (the Samples page's scan): each answered, empty ones not;
 9. open loop: the first packet 2 s after the header, then one every 60 ms, every word right;
 10. WAIT from the receiver holds the 440 (no packet in 3 s), ACK goes on;
 11. a complete-dump step (header and packets, one Branch Library item); a request right after the last packet is

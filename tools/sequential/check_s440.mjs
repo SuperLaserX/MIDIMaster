@@ -186,6 +186,11 @@ export async function check({ quick = false, log = console.log } = {}) {
   await emu.cmd({ cmd: 'poke', sym: 'MIDI_IN_CHANNEL', bytes: [0, 0] });
   ok('MIDI IN channel: another channel is ignored; on channel 6 the header comes back on 6', wrong === null && h5 && h5.ch === 5, `${wrong ? 'answered' : 'ignored'} ${h5?.ch}`);
   ok('a header read ends with CANCEL: "MIDI dump halted by the receiver"', /by the receiver/.test(await screen()), await screen());
+  // the Samples page's "Read the 32 sounds": header reads one after another (sounds 1-5 hold samples, 6-8 are empty)
+  const scan = [];
+  for (let n = 0; n < 8; n++) { io.drain(); const hd = await S.readHeader(io, n); scan.push(hd ? hd.length : 0); }
+  await io.run(200);
+  ok('header reads one after another: every sound answers right after the one before (empty ones do not)', eq(scan.map((x) => x > 0), [true, true, true, true, true, false, false, false]), scan.join(' '));
 
   // 9. open loop (no handshakes, as the Branch Library's complete dump): 2 s after the header, a packet every 60 ms
   io.drain(); io.log.length = 0;
