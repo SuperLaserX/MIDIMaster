@@ -161,6 +161,23 @@ page (26 globals with the OS's texts, and the playlist as four tabs of 10 sets w
 kept with the globals as the Pro 2 keeps its hotkeys; read by 0E then 5D, written by Send the playlist); translator
 (family `dsi-prophet12`, layer A).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in dsi-prophet12.js:
+- Parts, as the Program page's cards, for each layer: Oscillators, Character, Filters & Feedback, Amplifier, Envelopes,
+  LFOs, Mod Matrix, Delays, Unison, Arpeggiator (with the locked notes), and A / B Mode & Split; the name is its own
+  part. Genetics keeps ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: the format, Master Volume and Panel Modulation (never stored: read-only), the locked note count (worked
+  out from the notes), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): Wave Center and the sub octave of
+  oscillators 2-4 (no NRPN).
+- Sending: Play sends the edit buffer (03); the morpher sends that once, then each change as its NRPN, and the whole
+  program when Wave Center or a sub octave 2-4 changes (no NRPN), or when it is shorter than the changes (a morph
+  between two different sequences changes hundreds of steps).
+- Not run in the emulator for the generator (the Program page's NRPNs and edit buffer are checked there already).
+- Speed (Node, this PC): a child about 1 ms, a brood of 16 about 10 ms.
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_p12.mjs` runs the Prophet 12's own Main OS 1.4.2.3 in unicorn

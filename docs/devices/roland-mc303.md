@@ -292,7 +292,8 @@ manual p.19: a variation is a pattern's bank/number with its own Part Mute and R
 word B, sent inverted (the RAM holds ~B: the sender writes the complement). The OS's accessor F9137D / F9149C names the
 two words parameters 15 and 16. Which of A-high and B is the part mute (and its bit order) is open: the factory
 values (B = 00FF on "drums only" steps of demo song 1, 0002 on a full step) point at B = part mute by the pattern
-data's part code (bit 0-6 parts 1-7, bit 9 R, set = muted). **Factory contents**: the OS fills all 300 from a
+data's part code (bit 0-6 parts 1-7, bit 9 R, set = muted). (Settled in session 5 by a pattern made at the unit: word A is
+the part mute by part code, word B's low byte the rhythm mute, both as sent.) **Factory contents**: the OS fills all 300 from a
 69-entry ROM table "FVPT" (prog103.bin 0205E1h), from Q-50 downwards, repeating it (F95108): P-32..Q-50 (231-299)
 hold the table once, the variations below repeat it. P-32..Q-50 are the six demo songs' patterns (songs 1-6 use them).
 
@@ -363,7 +364,7 @@ simulator, which takes sequencer DT1s only in bulk receive and erases user patte
 
 **User patterns (40-71)**: still empty on the unit (read again at the start of this session: no reply). The editor
 takes them, until a pattern made on the unit shows otherwise, as the data ROM's event bytes in nibbles from
-(40 + n) 00 00 00 (`userPatternBytes`); this layout is the one thing the live Send test must settle.
+(40 + n) 00 00 00 (`userPatternBytes`). Settled in session 5 (U-50 made at the unit): a 7-bit bit stream of the events.
 
 ## Stage 2 session 5 (2026-12-10): preset patterns and the OS checks [F, M, U]
 
@@ -444,6 +445,37 @@ for MAP2 (clearing 5), and clears bit 4 only for OFF; the RQ1 handler (F886DB) a
 table A1:355C or 30DC) read bit 6 (MAP2, else MAP1) only while bit 4 is set; bit 5 is never read. The editor now
 decodes the map from bit 6, keeps bits 5-6 as read ("Last drum map (kept while OFF)", read only) and updates them as
 the setter does, so the 48 bulk goes back byte for byte.
+
+**A pattern made at the unit (the user, 2026-12-10, step A of the handoff)**: on U-50 one note on part R twice
+(note 71, ticks 70 and 86), part 1 notes 65, 65, 66, one note each on parts 2 and 3 (so they could be muted), parts 2
+and 3 and the rhythm group SD muted, CUTOFF turned while recording part R, part settings changed (the user: LFO WAVE,
+PORTA TIME, LFO MOD), Pattern Setup Write; Variation Write went to **L-02** (not L-01). Read with a full backup
+(`re/roland/mc303/backup/2026-12-10_userA/`, only reads) and compared with the reference (`tools/roland/mc303/seqdiff.mjs`):
+- **User pattern data (40-71)**: 13 packets from 71 00 00 00 (12 of 128 bytes, then 119). The 8-byte events as one bit
+  stream, 7 bits to a MIDI byte, highest first (`pack7` / `unpack7` in `roland-mc303-seq.js`): 1448 bytes = 181 events,
+  read back to the same messages byte for byte. Two 80h steps open it (byte 7 FFh, then 00h); no 8Fh end: the events'
+  ticks add up to 1536 (4 measures), then 80h steps with byte 7 00h or FFh fill the rest. What the unit records beyond
+  the ROM's events: byte 3 of a note = the part's track (R 1, part 1 2, part 2 3, part 3 4); knob events have bit 6 set
+  in the part byte (49h on part R) and a byte 5 (8Bh in 151 of 158, 41h, 26h, 00h); notes have velocity 7Fh (pads) and
+  note-off velocity 40h. The CUTOFF turn: 158 knob events (knob 3) on part R, 120 down to 0 and back. The codec keeps
+  these bytes (`pb`, `b3`, `b5`, `b6`). Not settled: how the unit marks a pattern's length and its framing (the opening
+  and closing 80h steps): an edited pattern is sent with the ROM's framing (8Fh end) until the live Send test shows what
+  the unit takes; an unedited one goes back exactly as read.
+- **The mutes** (pattern setup 14 31 00 00 and L-02 alike): bytes 05-08 = 0006, bytes 09-12 = 00FD. Word A is the part
+  mute, a bit a part by its pattern-data code (bit 1 part 2, bit 2 part 3; so bit 0-6 parts 1-7, bit 9 R), set = muted;
+  word B's low byte the rhythm mute, set = plays (FD: SD, bit 1, muted). Session 4's reading (A's low byte the rhythm
+  mute, B the part mute, sent inverted) was the wrong way round. Word B's high byte was FF and is 00 after the writes;
+  word A's bits of no part (7, 8, 10-15) are set in the factory variations (FD81 has bits 0 and 7-15 except 9). Both kept
+  as read, shown read only.
+- **Pattern setup header**: byte 0 still 00; the tempo 120.00; byte 20 became 01 (was 00; meaning not known).
+- **Part bytes**: part 1 (14 31 40) changed only at byte 9 (40h -> 60h) and byte 12 (40h -> 00h); bytes 3 (01), 13 (05)
+  and 17 (00) did not move, so the user's LFO WAVE / PORTA TIME / LFO MOD changes did not land where session 4 placed
+  them (or went to another part): part byte 03's wave codes and the names of bytes 9 and 12 stay open. Parts 2-7 and R
+  hold another pattern's settings (tones, levels...: the parts as they were when written).
+- **L-02** (10 00 01 00): was `00 00 00 06 01 0F 0D 08 01 00 00 0F 0F` (preset 98 = B-48 Jungle Pattern 6, A FD81,
+  B 00FF), now `04 00 00 03 01 00 00 00 06 00 00 0F 0D` (U-50, A 0006, B 00FD). L-01 and every other variation, the
+  RPS and pattern sets, song setups and songs unchanged; only U-50's pattern setup and data are new.
+- Unit afterwards: the 48 bulk sent back from `2026-12-10_before/sm_all.syx` and read back equal.
 
 **State at the end**: the 48 bulk sent back from `2026-12-10_before/sm_all.syx` and read back equal; the drum arrays of
 both maps equal to the session start (only the memory tail after them differs, as on every read); the sequencer

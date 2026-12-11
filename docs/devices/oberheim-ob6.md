@@ -192,6 +192,24 @@ Stop sequence (NRPN 1088). Name as a text box (NRPN 236-255). 1000 slots (writes
 25 globals by NRPN (Poly Chain Slave read-only), the Alt Tunings page. Translators: program (family `oberheim-ob6`:
 the shapes, the filter's mode as low-pass / notch / high-pass / band-pass) and tuning.
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in oberheim-ob6.js:
+- Parts, as the Program page's cards: Oscillators (VCO 1, VCO 2), Mixer, Portamento, Filter, Filter Envelope, Loudness
+  Envelope, LFO, X-Mod, Aftertouch, Effects, Unison & Chord, Arpeggiator & Clock, Output & Wheels, Sequencer; the name
+  is its own part. Genetics keeps ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: Hold (94: the OB-6 turns it off when it loads a program), Record (95: it would start step recording), the
+  format and Seq On/Off (read-only), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): the chord memory (no NRPN).
+- Steps: notes and velocities 0-127, ties, the length.
+- Sending: Play sends the edit buffer (03); the morpher sends that once, then each change as its NRPN, and the whole
+  program when the chord memory changes (no NRPN), or when it is shorter than the changes (a morph between two different
+  sequences changes hundreds of steps).
+- Checked against the OS in the emulator (its MIDI input, row 58): 15 generated programs sent the page's way are what
+  its edit buffer holds.
+- Speed (Node, this PC): a child about 1 ms, a brood of 16 about 10 ms.
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_ob6.mjs` runs the OB-6's own Main OS 1.8.0 in unicorn (`tools/sequential/ob6_emu.py`,

@@ -3,7 +3,13 @@
 //
 //   transportBar({ tempo, min, max, step, onTempo(bpm), start(), stop(), cont(), send(bytes) (the MIDI output, for
 //                  the clock), clock: 'send' | 'none', clockOn, onClock(on), clockNote, onPos(beat | null), beats,
-//                  disabled: text | null, now: () => ms (default performance.now), timer })
+//                  disabled: text | null, now: () => ms (default performance.now), timer,
+//                  local: { label, unitLabel, title, start() -> Promise, stop() -> Promise, beat() -> beat | null,
+//                           loop, onLoop(on), on, onSource(on) } })
+//
+// local (opt-in): the editor plays the pattern itself (groove/player.js): a choice "Plays: the editor / the unit";
+// with the editor, Play and Stop run local.start / local.stop (no Start, Stop or clock goes to the unit), a Loop box
+// shows, and the position comes from local.beat().
 //
 // clockScheduler({ now, send, bpm, lookahead }) sends Start / Continue / Stop and the clock with a look-ahead; pump()
 // sends what is due (called from a timer, or by tests with a fake clock). The bar's element has stop() (stops
@@ -53,23 +59,35 @@ export function transportBar(opts) {
   };
   tempoIn.addEventListener('change', () => setTempo(Number(tempoIn.value)));
   const beats = opts.beats || 4;
+  const local = opts.local || null;
+  let editorPlays = !!local?.on; // the editor plays the pattern itself (local), else the unit's own sequencer
+  let playingLocal = false;
   function showPos() {
     if (!playing) { posEl.textContent = '–'; opts.onPos?.(null); return; }
-    const beat = ((now() - startedAt) / 60000) * tempo;
+    const beat = playingLocal ? local.beat?.() : ((now() - startedAt) / 60000) * tempo;
+    if (beat == null) { if (playingLocal && !local.busy?.()) halt(); return; }
     posEl.textContent = `${Math.floor(beat / beats) + 1} : ${Math.floor(beat % beats) + 1}`;
     opts.onPos?.(beat);
   }
   function run(kind) {
     if (opts.disabled) return;
     playing = true; startedAt = now();
-    if (kind === 'cont') opts.cont?.(); else opts.start?.();
-    if (clockOn) sched.start(kind);
+    if (editorPlays && local) {
+      playingLocal = true;
+      Promise.resolve(local.start(kind)).catch(() => halt());
+    } else {
+      if (kind === 'cont') opts.cont?.(); else opts.start?.();
+      if (clockOn) sched.start(kind);
+    }
     tick ??= timer.set(() => { sched.pump(); showPos(); }, 10);
     sync();
   }
   function halt() {
-    if (clockOn) sched.stop();
-    if (playing) opts.stop?.();
+    if (playingLocal) { playingLocal = false; if (playing) Promise.resolve(local.stop()).catch(() => {}); }
+    else {
+      if (clockOn) sched.stop();
+      if (playing) opts.stop?.();
+    }
     playing = false;
     if (tick != null) { timer.clear(tick); tick = null; }
     showPos(); sync();
@@ -91,14 +109,25 @@ export function transportBar(opts) {
     ? h('label.small', { title: opts.clockNote || 'Send MIDI clock while playing, for a unit that follows it' },
       h('input', { type: 'checkbox', checked: clockOn, onchange: (ev) => { clockOn = !!ev.target.checked; opts.onClock?.(clockOn); if (!clockOn) sched.stop(); else if (playing) sched.start('cont'); } }), ' Clock from the editor')
     : null;
-  const el = h('div.transport.row', playBtn, stopBtn, contBtn, h('span.small.muted', 'Tempo'), tempoIn, tapBtn, posEl, clockBox);
+  // the editor plays (local) or the unit plays: a choice, and Loop for the editor's playback
+  const loopBox = local ? h('label.small', { title: 'Play the pattern over and over' }, h('input', { type: 'checkbox', checked: local.loop !== false, onchange: (ev) => local.onLoop?.(!!ev.target.checked) }), ' Loop') : null;
+  const sourceSel = local ? h('select.tr-source', {
+    title: local.title || 'Who plays: the editor plays the pattern as it is edited (nothing is sent to the memory), or the unit plays its own',
+    onchange: () => { if (playing) halt(); editorPlays = sourceSel.value === 'editor'; local.onSource?.(editorPlays); sync(); },
+  }, h('option', { value: 'editor' }, local.label || 'Editor plays'), h('option', { value: 'unit' }, local.unitLabel || 'Unit plays')) : null;
+  if (sourceSel) sourceSel.value = editorPlays ? 'editor' : 'unit';
+  const el = h('div.transport.row', sourceSel, playBtn, stopBtn, contBtn, loopBox, h('span.small.muted', 'Tempo'), tempoIn, tapBtn, posEl, clockBox);
   function sync() {
     playBtn.classList.toggle('on', playing);
     for (const b of [playBtn, contBtn].filter(Boolean)) { b.disabled = !!opts.disabled; if (opts.disabled) b.title = opts.disabled; }
+    if (contBtn) contBtn.hidden = editorPlays && !!local;
+    if (loopBox) loopBox.hidden = !editorPlays;
+    if (clockBox) clockBox.hidden = editorPlays && !!local;
   }
   el.setTempo = (b) => setTempo(b, false);
   el.stop = halt;
   el.playing = () => playing;
+  el.editorPlays = () => editorPlays && !!local;
   el.scheduler = sched;
   el.destroy = () => { if (playing) halt(); };
   sync();

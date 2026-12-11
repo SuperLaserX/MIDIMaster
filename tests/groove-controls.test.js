@@ -162,3 +162,62 @@ test('mixer strips from obj.multi columns with roles', async () => {
   const { strips } = _test.mixerStrips(def, new Uint8Array(4), {});
   assert.deepEqual(strips.map((s) => [s.label, s.cells.map((c) => c.role)]), [['P0', ['level', 'mute']], ['P1', ['level', 'mute']]]);
 });
+
+test('event list: a column for each of the device\'s note fields (the MC-303\'s note-off velocity)', async () => {
+  const restore = installFakeDom();
+  try {
+    const { eventList } = await import('../js/core/ui/eventlist.js');
+    let got = null;
+    const el = eventList({ events: [{ part: 'A', tick: 0, note: 60, vel: 100, gate: 24 }, { part: 'A', tick: 0, note: 62, vel: 90, gate: 24, offVel: 10 }], ppq: 96, part: 'A',
+      noteFields: [{ key: 'offVel', label: 'Off vel.', min: 0, max: 127, default: 64 }], onChange: (e) => { got = e; } });
+    assert.ok(el.findAll((e) => e.tagName === 'TH').some((e) => e.textContent === 'Off vel.'));
+    const inputs = el.findAll((e) => e.tagName === 'INPUT');
+    assert.deepEqual([inputs[4].value, inputs[9].value], ['64', '10'], 'a note without the field shows its default');
+    change(inputs[4], '33');
+    assert.equal(got[0].offVel, 33);
+    change(el.findAll((e) => e.tagName === 'INPUT')[9], '200');
+    assert.equal(got[1].offVel, 10, 'out of range refused');
+  } finally { restore(); }
+});
+
+test('the editor plays a pattern: messages by tick, a loop scheduled ahead, notes ended on stop', async () => {
+  const { patternMessages, createPlayer } = await import('../js/devices/generic/groove/player.js');
+  const p = { ppq: 96, length: 384, tempo: 120, parts: [{ key: 'R', channel: 9 }, { key: '1', channel: 0 }, { key: '2', channel: 1, mute: true }],
+    events: [{ part: 'R', tick: 0, note: 36, vel: 100, gate: 12 }, { part: '1', tick: 96, note: 60, vel: 80, gate: 400, offVel: 64 }, { part: '1', tick: 100, ctl: 'cutoff', value: 70 },
+      { part: '1', tick: 200, ctl: 74, value: 5 }, { part: '2', tick: 0, note: 70, vel: 90, gate: 10 }] };
+  const ev = patternMessages(p, { channel: (x) => x.channel, knob: (part, ctl, v, ch) => [[0xb0 | ch, 99, v]], start: (part) => (part.key === '1' ? [[0xb0, 121, 0]] : []) });
+  assert.deepEqual(ev.map((e) => [e.tick, ...e.msg]), [[0, 0xb0, 121, 0], [0, 0x99, 36, 100], [12, 0x89, 36, 0], [96, 0x90, 60, 80], [100, 0xb0, 99, 70], [200, 0xb0, 74, 5], [384, 0x80, 60, 64]],
+    'a muted part left out; in a loop a note ends by the pattern\'s end, with its note-off velocity');
+  // the player: 120 BPM, 96 ppq: 5.208 ms a tick; a 100 ms look-ahead
+  let t = 0;
+  const timers = [];
+  const out = [];
+  const pl = createPlayer({ now: () => t, send: (m, at) => out.push([Math.round(at), ...m]), timer: { set: (f) => { timers.push(f); return 1; }, clear: () => {} }, lookahead: 100 });
+  pl.play(ev, { ppq: 96, length: 384, tempo: 120, loop: true, delay: 0 });
+  assert.deepEqual(out.map((x) => x[0]), [0, 0, 63], 'what falls in the first 100 ms');
+  t = 2000; timers[0]();
+  assert.ok(out.some((x) => x[0] === 2000 && x[1] === 0x99), 'the second pass starts at 2 s');
+  assert.equal(Math.round(pl.beat() * 100) / 100, 4);
+  pl.setTempo(240);
+  t = 2200; timers[0]();
+  assert.ok(out.some((x) => x[1] === 0x90 && x[0] === 2250), 'at 240 BPM the next quarter comes in 250 ms');
+  const offs = pl.stop();
+  assert.deepEqual(offs, [[0x80, 60, 0]], 'the note still sounding ends');
+  assert.equal(pl.beat(), null);
+});
+
+test('transport bar: Editor plays runs the editor\'s player (no Start or clock to the unit); Unit plays sends Start', async () => {
+  const restore = installFakeDom();
+  try {
+    const { transportBar, START } = await import('../js/core/ui/transport.js');
+    const calls = [];
+    const local = { on: true, start: async () => calls.push('local start'), stop: async () => calls.push('local stop'), beat: () => 1, busy: () => false, onSource: (on) => calls.push(`source ${on}`) };
+    const bar = transportBar({ tempo: 120, start: () => calls.push('start'), stop: () => calls.push('stop'), send: (b) => calls.push(b[0]), clock: 'send', clockOn: true, now: () => 0, timer: { set: () => 1, clear: () => {} }, local });
+    const btn = (t) => bar.findAll((e) => e.tagName === 'BUTTON' && e.textContent.includes(t))[0];
+    btn('Play').click(); btn('Stop').click();
+    assert.deepEqual(calls, ['local start', 'local stop']);
+    change(bar.findAll((e) => e.tagName === 'SELECT')[0], 'unit');
+    btn('Play').click();
+    assert.ok(calls.includes('source false') && calls.includes('start') && calls.includes(START));
+  } finally { restore(); }
+});

@@ -164,6 +164,24 @@ Tie and Note 1-6, Velocity 1-6 with Rest; steps after the length dimmed). Play s
 Name as a text box (NRPN 236-255). 1000 slots (writes to banks 0-4), the complete dump, the 25 globals by NRPN
 (Poly Chain Slave read-only). Translator (family `dsi-prophet6`).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in dsi-prophet6.js:
+- Parts, as the Program page's cards: Oscillators, Mixer, Glide, Filters, Filter Envelope, Amp Envelope, LFO, Poly Mod,
+  Aftertouch, Effects, Unison & Chord, Arpeggiator & Clock, Misc, Sequencer; the name is its own part. Genetics keeps
+  ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: Hold (88: the Prophet-6 turns it off when it loads a program), Record (94: it would start step recording),
+  the format and the bytes the OS does not act on (read-only), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): the chord memory (no NRPN).
+- Steps: notes and velocities 0-127, ties, the length.
+- Sending: Play sends the edit buffer (03); the morpher sends that once, then each change as its NRPN, and the whole
+  program when the chord memory changes (no NRPN), or when it is shorter than the changes (a morph between two different
+  sequences changes hundreds of steps).
+- Checked against the OS in the emulator (its MIDI input, row 58): 15 generated programs (random, mix, mutate, patch
+  maker, two morphs), sent the page's way, are what its edit buffer holds.
+- Speed (Node, this PC): a child about 1 ms, a brood of 16 about 10 ms.
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_p6.mjs` runs the Prophet-6's own Main OS 1.7.5 in unicorn (`tools/sequential/p6_emu.py`)

@@ -124,6 +124,9 @@ const def = buildDX4({
   coverage: 'Edits the DX21\'s voices, its 32-voice bank and its function settings. Every voice parameter of the 4-operator voice (with the DX21\'s pitch EG and chorus), its 32 internal voices, the algorithm diagram and envelope graphs, with the DX21\'s own INIT VOICE, names and value texts; and its function settings (FUNCTION CONTROL pages, MIDI switches, Key Shift, Bend Mode, split point), which can be sent but not read back (the DX21 has no message for them); the editor puts the DX21 in EDIT before its changes and plays voices by its panel keys. Checked against the DX21\'s own software running in an emulator, not yet on a real DX21.',
   notes: { voice: 'Each change is sent as you make it; the DX21 takes changes only in EDIT, so the editor presses SINGLE and EDIT on it first (after you play it from its own panel, use Edit mode). The voice and the 32-voice bank can be read from the DX21 while Sys Info is on. Its performance memories cannot be sent over MIDI: they go to tape only.' },
   protectOff: protectOff21, switchesAlways: true,
+  // the Generator page sends the whole voice each time: the editor tracks the DX21's mode as it builds messages (EDIT
+  // pressed once), so it never works out changes it may not send; a whole voice is the quicker anyway once two change
+  generator: { send: 'all' },
   slotPlay: (api, i) => { setMode(api.ctx, 'play'); api.send(press(chOf(api.ctx), SW.SINGLE, i)); },
   slotNote: (bank) => `${bank ? 'Names and Edit come from the editor\'s copy of the 32 voices. ' : 'No bank yet: Get 32 voices (or Read names). '}Play presses SINGLE and the voice key on the DX21. Store puts the voice into the copy and sends all 32 (Mem Protect turned OFF first through FUNCTION).`,
   voiceActions: [{ label: 'Edit mode', title: 'Press SINGLE and EDIT on the DX21: it takes voice changes only in EDIT or FUNCTION', run: (api) => { setMode(api.ctx, undefined); api.send(toEdit(api.ctx)); } }],

@@ -917,6 +917,12 @@ label.check input { margin-top: 2px; }
 .transport .tr-tempo { width: 5em; }
 .transport .tr-pos { min-width: 4em; font-family: var(--mono); }
 .transport .btn.on { outline: 1px solid var(--accent); }
+.transport .tr-source { max-width: 12em; }
+/* row 56a: the editor's copy of a unit's memory (groove-common.js batchBar) */
+.groove-batch { gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); }
+.groove-batch .groove-pending summary { cursor: pointer; }
+.groove-batch .groove-pending ul { margin: 4px 0 0 16px; padding: 0; }
+.groove-batch .groove-pending li { margin: 2px 0; }
 .drumgrid { display: inline-block; user-select: none; font-size: var(--fs-xs); }
 .dg-row { display: flex; }
 .dg-label { width: 140px; flex: none; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; line-height: 22px; }

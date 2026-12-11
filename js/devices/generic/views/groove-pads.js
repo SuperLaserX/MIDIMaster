@@ -1,10 +1,11 @@
 // Pads page (intdocs/GROOVEBOX_CONTROLS.md 4.9): a pad set picker per kind of set (the MC-303's RPS sets and pattern
 // sets), Get / Send, the pads laid out as the unit has them, and the picked pad's target and options. Double-click (or
-// Play) plays a pad on the unit. def.groove.pads: groove-common.js.
+// Play) plays a pad on the unit. def.groove.pads: groove-common.js. A unit whose memory the editor keeps (pads[k].open /
+// keep, def.groove.batch): a set opens from the editor's copy and edits are kept there; one Send sends every change.
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { padGrid } from '../../../core/ui/padgrid.js';
-import { grooveApi, grooveRead, choice } from './groove-common.js';
+import { grooveApi, grooveRead, choice, batchBar } from './groove-common.js';
 import { sendOut } from '../objects.js';
 
 export function view(root, g, def) {
@@ -13,17 +14,22 @@ export function view(root, g, def) {
   const ps = (st.pads ??= { kind: 0, set: 0, data: {}, dirty: {}, pad: 0 });
   const top = h('div.obj-top');
   const body = h('div');
-  root.append(top, body);
+  const bar = def.groove.batch ? batchBar(g, def) : null;
+  root.append(top, ...(bar ? [bar] : []), body);
   const K = () => kinds[ps.kind];
   const key = () => `${K().key}:${ps.set}`;
-  const cur = () => ps.data[key()] ?? null;
+  const api = () => grooveApi(g, def);
+  // the set as the editor holds it (pads[k].open), else what Get read on this page
+  const cur = () => (K().open ? K().open(api(), ps.set) : null) ?? ps.data[key()] ?? null;
+  const pendingHere = () => (def.groove.batch && K().itemKey ? def.groove.batch.pending(api()).some((it) => it.key === K().itemKey(ps.set)) : !!ps.dirty[key()]);
   const setLabel = (i) => K().setLabel?.(i) ?? `${K().label} ${String(i + 1).padStart(2, '0')}`;
 
   async function get() {
-    if (ps.dirty[key()] && !(await confirmDialog('Get', 'Your edits to this set are not sent. Read it from the unit anyway?', 'Read'))) return;
+    if (pendingHere() && !(await confirmDialog('Get', 'Your edits to this set are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
     try {
       ps.data[key()] = await grooveRead(g, def, setLabel(ps.set), (a) => K().read(a, ps.set));
       ps.dirty[key()] = false;
+      if (def.groove.batch) g.emit('groove-batch');
       render();
     } catch (err) { g.error(err, `Read ${setLabel(ps.set)}`); }
   }
@@ -38,8 +44,9 @@ export function view(root, g, def) {
   const play = (i) => { const out = K().play?.(i, g.ctx, cur()); if (out && g.connected) sendOut(g, out); };
   function setPad(i, patch) {
     const d = cur();
-    ps.data[key()] = { ...d, pads: d.pads.map((p, k) => (k === i ? { ...p, ...patch } : p)) };
-    ps.dirty[key()] = true;
+    const next = { ...d, pads: d.pads.map((p, k) => (k === i ? { ...p, ...patch } : p)) };
+    // kept in the editor's copy (pads[k].keep), else marked not sent
+    if (K().keep) { K().keep(api(), ps.set, next); g.emit('groove-batch'); } else { ps.data[key()] = next; ps.dirty[key()] = true; }
     render();
   }
 
@@ -50,8 +57,9 @@ export function view(root, g, def) {
       kinds.length > 1 ? choice(kinds.map((x, i) => [i, x.label]), ps.kind, (v) => { ps.kind = v; ps.set = 0; render(); }) : h('h2', k.label),
       choice(Array.from({ length: k.count }, (_, i) => [i, setLabel(i)]), ps.set, (v) => { ps.set = v; render(); }),
       h('button.btn.small', { onclick: get, disabled: !g.connected }, 'Get'),
-      h(`button.btn.small${ps.dirty[key()] ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !cur() || !k.write }, 'Send'),
-      ps.dirty[key()] ? h('span.badge.warn', 'not sent') : null,
+      // a unit whose memory the editor keeps sends every change at once (the bar's Send)
+      def.groove.batch && k.keep ? null : h(`button.btn.small${ps.dirty[key()] ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !cur() || !k.write }, 'Send'),
+      pendingHere() ? h('span.badge.warn', 'not sent') : null,
       k.note ? h('span.small.muted', { title: k.note }, 'ⓘ') : null);
     const d = cur();
     if (!d) { body.append(h('p.muted', `Press Get to read ${setLabel(ps.set)} from the unit.`)); return; }
@@ -76,6 +84,8 @@ export function view(root, g, def) {
     }
     renderPad();
   }
+  // the editor's copy changed (read, restored, undone, sent): show the set from it again
+  const off = g.on('groove-batch', (what) => { if (what?.reload) render(); });
   render();
-  return { destroy() {} };
+  return { destroy() { bar?.destroy?.(); off?.(); } };
 }

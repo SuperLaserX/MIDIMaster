@@ -166,7 +166,9 @@ export function upgradeWords(w) {
   w[358] = 204; w[359] = 205; w[360] = 206; w[FORMAT] = 5;
   return w;
 }
-const minOne = (p) => (p >= 390 && p <= 405) || Array.from({ length: SEQS }, (_, s) => p >= seqP(s, 0) && p < seqP(s, 16)).some(Boolean);
+// the track lengths (390-405, each sequence's first 16): looked up in a set (clampWords asks for all 4093 parameters)
+const MIN_ONE = new Set([...Array.from({ length: 16 }, (_, i) => 390 + i), ...Array.from({ length: SEQS * 16 }, (_, i) => seqP(i >> 4, i & 15))]);
+const minOne = (p) => MIN_ONE.has(p);
 /** The setter's clamp 0x8842576C: over the maximum -> the maximum (FX 1 type 9 -> 8), a BPM under 30 -> 30, a length 0 -> 1. */
 export function clampValue(p, v) {
   if (v < MAX[p]) { if (p === BPM) return Math.max(30, v); }
@@ -554,6 +556,29 @@ const seqPattern = (s) => ({ data }) => {
   }
   return { length: STEPS, end: STEPS, stepLabel: (i) => String(i + 1), groups, lanes };
 };
+// the Generator page (generic/generator.js): parts as the Program page's cards (the bytes kept as read in none); the
+// morph amount (the morph controller's position, 0 after every load) is left alone; a note track's step values are
+// notes 0-127 (stored + 127) and its velocities 1-127 (stored + 127; 255 reads "Rest"), so generated steps stay notes;
+// a chain or track destination change goes as the whole program, as on the Program page. A program has 5973
+// parameters: the page makes a brood child by child, showing how far it is (progress).
+const GEN_STEP = /^s[A-D]([vk])(\d+)_/;
+export const GENERATOR = {
+  parts: [
+    ['osc', 'Oscillators', ['Osc 1', 'Osc 2', 'Osc 3', 'Paraphonic']], ['mixer', 'Mixer & Ext In', ['Mixer', 'Ext In']], ['glide', 'Glide & Bend', ['Glide', 'Pitch Bend']],
+    ['filter', 'Filter', ['Filter', 'Feedback', 'Distortion']], ['filterEnv', 'Filter Envelope', ['Filter Env']], ['ampEnv', 'Amp Envelope', ['VCA Env']],
+    ['auxEnv', 'Aux Envelopes', ['Aux Env 1', 'Aux Env 2']], ['lfo', 'LFOs', ['LFO 1', 'LFO 2', 'LFO 3']], ['mod', 'Mod Matrix', ['Mod Matrix']],
+    ['fx', 'Effects', ['FX 1', 'FX 2']], ['misc', 'Misc & Morph', ['Misc', 'Morph']], ['arp', 'Arpeggiator', ['Arpeggiator']],
+    ['seq', 'Sequencer', ['Sequencer', 'Tracks', ...SEQ_NAMES.map((S) => `Seq ${S}`)]],
+  ].map(([key, label, groups]) => ({ key, label, groups })),
+  exclude: ['p308'],
+  range: (p, d) => {
+    const m = GEN_STEP.exec(p.key);
+    if (!m || !isNoteTrack(d, Number(m[2]) - 1)) return null;
+    return m[1] === 'v' ? { min: 127, max: 254 } : { min: 128, max: 254 };
+  },
+  progress: true,
+  shorter: true,
+};
 const GROUP_INFO = {
   'Filter Env': envelope('Filter Env'), 'VCA Env': envelope('VCA Env'), 'Aux Env 1': envelope('Aux Env 1'), 'Aux Env 2': envelope('Aux Env 2'),
   'Kept as read': { note: 'Bytes the Pro 3 keeps but never shows: kept as they are.' },
@@ -865,7 +890,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Pro 3 programs: the sound\'s parameters with the ranges, defaults and screen texts of its own OS 1.2.1.0 (three oscillators with octave, fine tune, shape, shape mod, slop, glide, key follow, wave reset and sync, Osc 3\'s 64 wavetables and LFO mode, the mixer and external input, the three filters with drive and key amount, feedback, distortion and grunge, paraphonic mode, four envelopes with delay, velocity and loop, three LFOs, the 32-slot mod matrix, two effects with their types and sync, panning, volume, BPM, key mode, swing, scale, patch morphing, the arpeggiator), the sequencer (16 tracks with destinations, mute, key transpose and length; four 16-step sequences with values, velocities, durations, rests, ties and ratchets, one card each as a step grid and a tracker with the step screen\'s texts, notes typed as numbers, hex or names; play mode, direction, chain) and the 20-character name, live by NRPN (chain places and track destinations as the whole edit buffer); reads and stores the 1024 programs (writes to the user banks); the 53 globals; writes the 64 alternative tunings (MIDI Tuning Standard) and user wavetables 33-64 (from Wavetable Generator files); reads and writes the play lists (10 sets of 4 lists); keeps them in the Branch Library.',
+  coverage: 'Edits the Pro 3 programs: the sound\'s parameters with the ranges, defaults and screen texts of its own OS 1.2.1.0 (three oscillators with octave, fine tune, shape, shape mod, slop, glide, key follow, wave reset and sync, Osc 3\'s 64 wavetables and LFO mode, the mixer and external input, the three filters with drive and key amount, feedback, distortion and grunge, paraphonic mode, four envelopes with delay, velocity and loop, three LFOs, the 32-slot mod matrix, two effects with their types and sync, panning, volume, BPM, key mode, swing, scale, patch morphing, the arpeggiator), the sequencer (16 tracks with destinations, mute, key transpose and length; four 16-step sequences with values, velocities, durations, rests, ties and ratchets, one card each as a step grid and a tracker with the step screen\'s texts, notes typed as numbers, hex or names; play mode, direction, chain) and the 20-character name, live by NRPN (chain places and track destinations as the whole edit buffer); reads and stores the 1024 programs (writes to the user banks); the 53 globals; writes the 64 alternative tunings (MIDI Tuning Standard) and user wavetables 33-64 (from Wavetable Generator files); reads and writes the play lists (10 sets of 4 lists); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Pro 3 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -910,6 +935,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into a user bank; Play selects it (bank select CC 32, then the program change). The factory banks are read only.',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'tuning', page: 'Alt Tunings', icon: '♯', label: 'Alternative tuning', size: TUNING_SIZE, init: tuningInit, params: TUNING_PARAMS, cols: 4, layout: TUNING_LAYOUT,

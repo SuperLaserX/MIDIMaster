@@ -31,7 +31,7 @@ import { svg } from '../../core/ui/dom.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { tidy } from './translate-helpers.js';
-import { textAt, freqValue, ALGORITHMS } from './yamaha-dx-voice.js';
+import { textAt, freqValue, ALGORITHMS, voiceGenerator } from './yamaha-dx-voice.js';
 import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 
 export const VCED4 = 93;
@@ -295,7 +295,8 @@ export const BANK4_KEY = 'voice-bank';
  * notKept: {offset: the value the model always reports}, wholeOnly: [offsets whose single change the model ignores],
  * derive(d): bytes the model makes from others (the DX100's PO = not SU), protectOff(ch): the message that turns memory
  * protect off (sent before a bank store), voices: the internal voices the model keeps of the 32-voice bulk (the DX100:
- * 24), slotLabel(i), noAnswer: the hint shown when a request gets no answer, voiceActions, slotPlay(api, i), slotNote}
+ * 24), slotLabel(i), noAnswer: the hint shown when a request gets no answer, voiceActions, slotPlay(api, i), slotNote,
+ * generator: the model's own Generator page settings over the family's (yamaha-dx-voice.js voiceGenerator)}
  * The editor's voice: VCED (0-92), the operator switches (93), the additional data (94-116) when M.aced.
  */
 export function buildDX4(M) {
@@ -502,6 +503,9 @@ export function buildDX4(M) {
     midiNotes: M.midiNotes || [],
   };
   M.extend?.(def, { ch, init, full, TR, isV, isA, isT, voiceMsgs, toMem, SIZE, readBank, bankOf });
+  // the Generator page (generic/generator.js; settings in yamaha-dx-voice.js voiceGenerator), made once the model's
+  // extend() has its parameters final; the bytes the model does not keep are read only, so left alone
+  voiceObj.generator = voiceGenerator(voiceObj, { algKey: 'alg', algorithms: ALGORITHMS4, algAt: 52, mask: 7, ops: 4 }, M.generator || {});
   return def;
 }
 

@@ -355,6 +355,27 @@ minutes. Demo mode answers 68 with the factory lists (`namesFrame`, laid out as 
 The Prophet X takes no samples or waves over MIDI: its library is loaded from a USB drive by the audio processor itself
 (`LibraryCopy_*`, `/fs/usb0`), and the programs only point at instruments by bank, type and number (and keep the name).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in seq-prophetx.js:
+- Parts, as the Program page's cards, for each layer: Instruments, Oscillators & Glide, Filter & Amp, Envelopes, LFOs,
+  Mod Matrix, Effects, Unison & Keyboard, Arpeggiator & Clock, Sequencer, and A/B Mode & Split (with Voices); the name
+  is its own part. Genetics keeps ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: the edit layer (374: the panel's, not the sound), a tie on step 1 (the Prophet X clears it when it takes a
+  program), Stored On and the format (read-only), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): the chord notes (an interval between
+  two others means nothing).
+- Steps: notes and velocities 0-127, ties, the length.
+- Sending: Play sends the edit buffer and layer B's first parameter by NRPN, as Send does; the morpher sends that once,
+  then each change as its NRPN, and the whole program when an instrument changes (bank, type, number: the whole program,
+  as on the Program page), or when it is shorter than the changes (a morph between two different sequences changes
+  hundreds of steps).
+- Not run in the emulator for the generator (its emulator needs the audio processor's instrument list; the Rev2 run
+  covers the same sequencer).
+- Speed (Node, this PC): a child about 3 ms, a brood of 16 about 50 ms (was 1.3 s before the generator kept each list's
+  kind).
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_prophetx.mjs [--quick]` runs the Prophet X's own Main OS 2.2.2 in unicorn

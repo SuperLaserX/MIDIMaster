@@ -2,11 +2,14 @@
 // typed edits, filtered by part. Generic (intdocs/GROOVEBOX_CONTROLS.md 4.5).
 //
 //   eventList({ events, ppq, beats (per bar), parts: [{ key, label }], part (filter key | null), noteLabel(n),
-//               ctlLabel(ctl), onChange(events), maxTick })
+//               ctlLabel(ctl), onChange(events), maxTick, noteFields })
 //
 // Typed values: position as "bar:beat:tick" (1-based bar and beat) or a tick number; a note as a name or number;
 // velocity, length (ticks) and knob values as numbers. A row's ✕ removes the event. Each event object is kept (its
 // other fields stay); onChange gets the new list.
+// noteFields: [{ key, label, min, max, default, help }]: more numbers a device keeps with each note (def.groove.patterns
+// .noteFields, e.g. the MC-303's note-off velocity `offVel`): a column each, typed; a note without the field shows its
+// default.
 
 import { h, clear } from './dom.js';
 import { noteName, parseNote } from './stepgrid.js';
@@ -34,6 +37,7 @@ export function eventList(opts) {
   const el = h('div.eventlist');
   const nl = opts.noteLabel || ((n) => noteName(n));
   const partLabel = (k) => opts.parts?.find((p) => p.key === k)?.label ?? String(k);
+  const fields = opts.noteFields ?? [];
   const emit = () => opts.onChange?.(events);
   const replace = (i, patch) => { events = events.map((x, k) => (k === i ? { ...x, ...patch } : x)); };
   const input = (value, width, commit) => {
@@ -56,10 +60,11 @@ export function eventList(opts) {
           : h('span', opts.ctlLabel ? opts.ctlLabel(e.ctl) : `CC ${e.ctl}`)),
         h('td', input(String(note ? e.vel : e.value), 4, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < (note ? 1 : 0) || v > 127) return false; replace(i, note ? { vel: v } : { value: v }); emit(); })),
         h('td', note ? input(String(e.gate), 5, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < 1) return false; replace(i, { gate: v }); emit(); }) : ''),
+        ...fields.map((f) => h('td', note ? input(String(e[f.key] ?? f.default ?? ''), 4, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < (f.min ?? 0) || v > (f.max ?? 127)) return false; replace(i, { [f.key]: v }); emit(); }) : '')),
         h('td', h('button.btn.small.ghost', { title: 'Remove this event', onclick: () => { events = events.filter((_x, k) => k !== i); emit(); render(); } }, '✕')));
     });
     el.append(h('table.evtable',
-      h('thead', h('tr', h('th', 'Position'), opts.part == null ? h('th', 'Part') : null, h('th', 'Note / knob'), h('th', 'Velocity / value'), h('th', 'Length'), h('th', ''))),
+      h('thead', h('tr', h('th', 'Position'), opts.part == null ? h('th', 'Part') : null, h('th', 'Note / knob'), h('th', 'Velocity / value'), h('th', 'Length'), ...fields.map((f) => h('th', { title: f.help ?? '' }, f.label)), h('th', ''))),
       h('tbody', rows)),
     rows.length ? null : h('div.small.muted', 'No events.'));
   }

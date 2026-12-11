@@ -143,6 +143,21 @@ export const MUTE_PARAMS = Array.from({ length: 16 }, (_, k) => {
     options: MUTE.texts.map((t, v) => [v, t]), control: 'switch', help: NO_NRPN, get: (d) => (d[at] >> bit) & 1, set: (d, v) => { d[at] = v ? d[at] | (1 << bit) : d[at] & ~(1 << bit); } };
 });
 export const PARAMS = [...MAIN_PARAMS, ...MUTE_PARAMS, ...STEP_PARAMS];
+// the Generator page (generic/generator.js): parts as the Program page's cards; values no NRPN carries (Wave Center)
+// are generated as lists, so the morpher sends the whole program once, half way, not at every step
+const GEN_MODS = Array.from({ length: 16 }, (_, i) => `Mod ${i + 1}`);
+export const GENERATOR = {
+  parts: [
+    ['osc', 'Oscillators', ['Oscillator 1', 'Oscillator 2', 'Oscillator 3', 'Oscillator 4', 'Oscillators']], ['extIn', 'External Input', ['External Input']],
+    ['character', 'Character', ['Character']], ['filters', 'Filters', ['Filters', 'Filter 1', 'Filter 2']], ['amp', 'Amplifier & Feedback', ['Amplifier', 'Feedback']],
+    ['filterEnv', 'Filter Envelopes', ['Filter 1 Envelope', 'Filter 2 Envelope']], ['ampEnv', 'Amp Envelope', ['Amp Envelope']], ['env45', 'Envelopes 4 & 5', ['Envelope 4', 'Envelope 5']],
+    ['lfo', 'LFOs', ['LFO 1', 'LFO 2', 'LFO 3', 'LFO 4']], ['mod', 'Mod Matrix', [...GEN_MODS, 'Panel Modulation']], ['delays', 'Delays', ['Delay 1', 'Delay 2', 'Delay 3', 'Delay 4', 'Delays']],
+    ['keys', 'Keyboard & Clock', ['Keyboard', 'Clock']], ['arp', 'Arpeggiator', ['Arpeggiator']],
+    ['seq', 'Sequencer', ['Sequencer', 'Sequencer Tracks', 'Step Values', 'Step Slews / Velocities', 'Step Ties', 'Step Rests', 'Track 1 Slews']],
+  ].map(([key, label, groups]) => ({ key, label, groups })),
+  discrete: (p) => !p.send && p.nrpn == null,
+  shorter: true,
+};
 const SECTIONS = [{ key: 'osc', label: 'Oscillators' }, { key: 'filter', label: 'Filters & Envelopes' }, { key: 'mod', label: 'Modulation' }, { key: 'fx', label: 'Delays' },
   { key: 'seq', label: 'Keys, Arp & Sequencer' }, { key: 'steps', label: 'Steps' }];
 
@@ -324,7 +339,7 @@ const track1Slews = {
 
 export default {
   simulate,
-  coverage: 'Edits the Pro 2 programs: every byte of the 1024 with the values, ranges and texts of its own OS 1.4 (oscillators, filters, envelopes, LFOs, the 16 mod slots, delays, keyboard, arpeggiator, the 16-track sequencer with its values, rests, ties, slews and velocities as step grids, the track mutes, the 20-character name), live by NRPN; reads and stores the 792 programs; the globals of its global menu and the 64 hotkeys; keeps them in the Branch Library.',
+  coverage: 'Edits the Pro 2 programs: every byte of the 1024 with the values, ranges and texts of its own OS 1.4 (oscillators, filters, envelopes, LFOs, the 16 mod slots, delays, keyboard, arpeggiator, the 16-track sequencer with its values, rests, ties, slews and velocities as step grids, the track mutes, the 20-character name), live by NRPN; reads and stores the 792 programs; the globals of its global menu and the 64 hotkeys; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity: IDENT.describeIdentity,
@@ -365,6 +380,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into the slot; Play selects it (bank select CC 32, then the program change). Banks 1-4 are user, 5-8 factory on the unit.',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT, init: initGlobals, params: GLOBALS, cols: 2, layout: G_LAYOUT, namesFrom: 'program',

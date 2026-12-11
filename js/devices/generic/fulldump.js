@@ -23,7 +23,9 @@
 // def.afterFullDump({ g, ctx, client, results, messages, send }) (opt-in): called by dumpjob.js once a complete dump
 // is over (not when nothing came back), before it is saved: for a device whose dump requests change its current
 // state (the MC-303 loads each pattern's part settings while it sends its sequencer data: it sends its sound module
-// back as the dump read it). Awaited; `send` sends one message.
+// back as the dump read it). Awaited; `send` sends one message. It may rewrite a step's recorded messages
+// (results[i].messages and results[i].count) before they are saved: the MC-303 stores its drum maps in the order its
+// receiver takes them, so the saved dump can be sent back.
 // Without fullDump, a definition's requests are all used. Each request is sent and every SysEx
 // reply recorded until the expected replies are in, or `quiet` ms pass without one (the first reply
 // may take `timeout` ms); a request with no reply (e.g. an empty memory) is noted and skipped.

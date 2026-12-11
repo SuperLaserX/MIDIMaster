@@ -82,7 +82,7 @@ test('groove model: General MIDI drum notes from sound names', () => {
 
 test('groove model: a pattern to a MIDI file and back', () => {
   const p = { ...pat(), tempo: 135, events: [
-    { part: 'R', tick: 0, note: 36, vel: 120, gate: 12 }, { part: 'R', tick: 96, note: 38, vel: 100, gate: 12 },
+    { part: 'R', tick: 0, note: 36, vel: 120, gate: 12, offVel: 64 }, { part: 'R', tick: 96, note: 38, vel: 100, gate: 12 },
     { part: 'R', tick: 96, note: 30, vel: 100, gate: 12 },
     { part: '1', tick: 0, note: 48, vel: 90, gate: 90 }, { part: '1', tick: 90, note: 48, vel: 80, gate: 90 },
     { part: '1', tick: 10, ctl: 'cutoff', value: 70 }, { part: '1', tick: 20, ctl: 74, value: 30 },
@@ -99,11 +99,13 @@ test('groove model: a pattern to a MIDI file and back', () => {
   const mel = f.tracks[1].events;
   assert.deepEqual(mel.filter((e) => e.note !== undefined).map((e) => [e.tick, e.gate]), [[0, 90], [90, 90]], 'a repeated note is not cut by its own off');
   assert.deepEqual(mel.filter((e) => e.cc !== undefined).map((e) => [e.tick, e.cc, e.value]), [[10, 71, 70], [20, 74, 30]]);
+  assert.deepEqual(drums.map((e) => e.offVel), [64, 0, 0], 'the note-off velocity from offVel, else 0');
   // back into an empty pattern
   const back = G.smfToPattern(bytes, pat(), { ctlOf: (part, n) => (n === 71 ? 'cutoff' : n) });
   assert.deepEqual(back.report, []);
   const strip = (e) => ({ ...e });
-  assert.deepEqual(back.pattern.events.map(strip), G.sortEvents(p).events.map(strip));
+  // notes come back with their note-off velocity (offVel; 0 where the pattern had none)
+  assert.deepEqual(back.pattern.events.map(strip), G.sortEvents(p).events.map((e) => (e.note !== undefined ? { ...e, offVel: e.offVel ?? 0 } : e)));
   assert.equal(back.pattern.tempo, 135);
 });
 

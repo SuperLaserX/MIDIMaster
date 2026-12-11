@@ -210,6 +210,30 @@ function polyParams(layer) {
   return out;
 }
 export const PARAMS = [...layerParams(0), ...polyParams(0), ...layerParams(1), ...polyParams(1)];
+// the Generator page (generic/generator.js): parts as the Program page's cards, for each layer (a parameter's section
+// starts with its layer's letter), and A/B Mode with the split point; the edit layer (the panel's, not the sound) and
+// a tie on step 1 (the Rev2 clears it when it takes a program) are left alone; the unison notes (the chord memory: no
+// NRPN) are generated as lists, so the morpher sends the whole program once, half way, not at every step
+const GEN_MODS = Array.from({ length: 8 }, (_, i) => `Mod ${i + 1}`);
+const genLayerParts = (rows) => ['a', 'b'].flatMap((l) => rows.map(([key, label, groups]) => {
+  const set = new Set(groups);
+  return { key: `${l}${key}`, label: `${l.toUpperCase()} ${label}`, test: (p) => p.section?.[0] === l && set.has(p.group) };
+}));
+export const GENERATOR = {
+  parts: [
+    ...genLayerParts([
+      ['osc', 'Oscillators & Glide', ['Oscillator 1', 'Oscillator 2', 'Glide']], ['mixer', 'Mixer', ['Mixer']], ['filter', 'Filter', ['Low-Pass Filter']],
+      ['env', 'Envelopes', ['Filter Envelope', 'Amp Envelope', 'Aux Envelope']], ['lfo', 'LFOs', ['LFO 1', 'LFO 2', 'LFO 3', 'LFO 4']],
+      ['mod', 'Mod Matrix', [...GEN_MODS, 'Mod Wheel', 'Pressure', 'Breath', 'Velocity', 'MIDI Foot']], ['fx', 'Effects', ['Effects']],
+      ['unison', 'Unison & Misc', ['Unison', 'Misc Parameters']], ['arp', 'Arpeggiator', ['Arpeggiator']],
+      ['seq', 'Sequencer', ['Sequencer', 'Gated Sequencer', 'Gated Sequencer (B)', 'Poly Seq Notes', 'Poly Seq Notes (B)', 'Poly Seq Velocities', 'Poly Seq Velocities (B)']],
+    ]),
+    { key: 'layers', label: 'A/B Mode & Split', groups: ['Program'] },
+  ],
+  exclude: ['a230', 'as1tie', 'bs1tie'],
+  discrete: (p) => !p.send && p.nrpn == null,
+  shorter: true,
+};
 const SECTIONS = ['a', 'b'].flatMap((l) => [['osc', 'Oscillators & Filter'], ['mod', 'Modulation'], ['fx', 'Effects & Misc'], ['arp', 'Arp & Sequencer'], ['gseq', 'Gated Seq'], ['pseq', 'Poly Seq']]
   .map(([k, label]) => ({ key: `${l}${k}`, label: `${l.toUpperCase()} ${label}` })));
 
@@ -395,7 +419,7 @@ const KEPT_NOTE = KEPT.map(([p]) => p);
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet Rev2 programs: both layers, every named parameter of the 2048 bytes with the values, ranges and texts of its own OS 1.2.5 (oscillators, mixer, filter, three envelopes, four LFOs, eight mod slots and five fixed mods, effect, unison and chord memory, arpeggiator, the 4-track gated sequencer and the 64-step poly sequencer as step grids, A/B Mode and Split Point, the names), live by NRPN; programs read are clamped and upgraded as the Rev2 loads them; reads and stores the 1024 programs; the 34 globals; keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet Rev2 programs: both layers, every named parameter of the 2048 bytes with the values, ranges and texts of its own OS 1.2.5 (oscillators, mixer, filter, three envelopes, four LFOs, eight mod slots and five fixed mods, effect, unison and chord memory, arpeggiator, the 4-track gated sequencer and the 64-step poly sequencer as step grids, A/B Mode and Split Point, the names), live by NRPN; programs read are clamped and upgraded as the Rev2 loads them; reads and stores the 1024 programs; the 34 globals; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,
@@ -447,6 +471,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into the slot; Play selects it (bank select CC 32: U1-U4 0-3, F1-F4 4-7; then the program change).',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT, init: initGlobals, params: GLOBALS, cols: 2,

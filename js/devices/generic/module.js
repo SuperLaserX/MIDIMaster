@@ -408,6 +408,12 @@ export function createGenericModule(entry, def = null) {
         sampler ? { key: 'samples', label: 'Samples (SDS)', icon: '∿', view: samplesView } : null,
         { key: 'console', label: 'SysEx Console', icon: '⌨', view: consoleView },
       ].filter(Boolean);
+      // def.restore(g) (opt-in): state the definition kept from an earlier session (the MC-303's sequencer memory, kept
+      // as a Branch Library entry), put back as the device opens; editor pages wait for it before reading on open
+      if (def?.restore && !g.demo) {
+        g.restoring = Promise.resolve().then(() => def.restore(g)).catch((err) => g.error(err, 'Opening what was kept from last time'))
+          .finally(() => { g.restoring = null; g.emit('restored'); });
+      }
       g.start().catch(() => {});
       return {
         client: g.client,

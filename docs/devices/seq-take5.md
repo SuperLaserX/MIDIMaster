@@ -278,6 +278,22 @@ Translator family `sequential-take5` (oscillator shapes sine / saw / pulse, octa
 filter and the envelope that Env Routing sends to it, amp envelope, two LFOs, unison, glide, bend); tunings
 `sequential-take5-tuning`.
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in seq-take5.js:
+- Parts, as the Program page's cards: Oscillators, Mixer, Glide, Filter, Envelopes, LFOs, Mod Matrix, Effects (with the
+  reverb), Unison & Chord, Arpeggiator & Clock, Keyboard & Misc, Sequencer; the name is its own part. Genetics keeps
+  ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: Reverb Type (read-only), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): the chord memory (no NRPN).
+- Steps: notes and velocities 0-127, rests, ties, the length.
+- Sending: Play sends the edit buffer; the morpher sends that once, then each change as its NRPN, and the whole program
+  when the chord memory changes (no NRPN), or when it is shorter than the changes (a morph between two different
+  sequences changes hundreds of steps).
+- Not run in the emulator for the generator (the Program page's NRPNs and edit buffer are checked there already).
+- Speed (Node, this PC): a child about 1 ms, a brood of 16 about 15 ms.
+
 ## How it was checked: the OS in an emulator
 
 `tools/sequential/take5_emu.py` runs the ARM application in unicorn as a Cortex-A9 (the same ARMv7-A Thumb-2 / VFP set):

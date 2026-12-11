@@ -61,6 +61,11 @@ const def = buildDX({
   // the DX9 keeps no voice names: it sends each voice named "DX9." with its number and spaces (F36B); the name
   // stays with the editor's copy and its files
   voiceName: { send: false, help: 'The DX9 keeps no names (it sends "DX9." and the voice number): the name stays with the editor and its files' },
+  // the Generator page: the DX7 settings the DX9 does not use are left alone, algorithms only its eight
+  generator: {
+    exclude: (p) => p.vced !== undefined && p.vced < 145 && !DX9_PARAMS.has(p.vced),
+    range: (p) => (p.key === 'als' ? { values: DX9_ALGS } : null),
+  },
 });
 
 // Program changes select a voice only in MEMORY SELECT mode (C4E2: as number buttons 1-20, 20 and up = 20),

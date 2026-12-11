@@ -8,7 +8,7 @@ import * as SQ from '../js/devices/defs/roland-mc303-seq.js';
 import { mc303Simulator } from '../js/devices/defs/roland-mc303-sim.js';
 import { rq1, dt1, parseDt1 } from '../js/core/midi/roland.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
-import { encodeEvents } from '../js/devices/defs/roland-mc303-pattern.js';
+import { encodeEvents, decodeEvents } from '../js/devices/defs/roland-mc303-pattern.js';
 
 const obj = (k) => def.objects.find((o) => o.key === k);
 const P = (k, key) => obj(k).params.find((p) => p.key === key);
@@ -85,11 +85,22 @@ test('byte names: pattern setup parts, pattern set arpeggio, RPS pad part, song 
   assert.equal(P('songSetups', 's2_ct').options[5][1], 'Flanger');
   const ss = SQ.songSetupsInit();
   assert.equal(readParam(ss, P('songSetups', 's0_tempo')), 12000);
-  // variation: rhythm mute bits are the low byte of the word at 05-08
+  // a variation as Variation Write made it at the unit (U-50 with parts 2, 3 and SD muted; synthetic copy of the layout):
+  // word A (05-08) the part mute by part code, word B (09-12) the rhythm mute in its low byte
   const v = SQ.variationsInit();
-  v.set([0x0d, 0x0b], 7);
+  v.set([4, 0, 0, 3, 1, 0, 0, 0, 6, 0, 0, 0x0f, 0x0d], 0);
+  assert.deepEqual(['R', '1', '2', '3', '4'].map((p) => readParam(v, P('variations', `v0_pm${p}`))), [0, 0, 1, 1, 0], 'parts 2 and 3 muted');
   assert.equal(readParam(v, P('variations', 'v0_rm0')), 1, 'BD plays');
-  assert.equal(readParam(v, P('variations', 'v0_rm2')), 0, 'HH muted (DB = 1101 1011)');
+  assert.equal(readParam(v, P('variations', 'v0_rm1')), 0, 'SD muted (FD = 1111 1101)');
+  assert.equal(readParam(v, P('variations', 'v0_rmx')), 0, 'the high byte, kept');
+  const w = Uint8Array.from(v);
+  writeParam(w, P('variations', 'v0_pmR'), 1);
+  assert.deepEqual(Array.from(w.subarray(5, 9)), [0, 2, 0, 6], 'part R is bit 9');
+  // the pattern setup header has the same two words
+  const u = SQ.patternSetupsInit();
+  u.set([0, 0, 0, 6, 0, 0, 0x0f, 0x0d], 5);
+  assert.equal(readParam(u, P('patternSetups', 'u0_pm3')), 1);
+  assert.equal(readParam(u, P('patternSetups', 'u0_rm1')), 0);
 });
 
 test('songs: 16 steps a packet, back from the messages', () => {
@@ -138,25 +149,24 @@ test('user pattern U-01 from the simulator into the groove model (setup tempo an
 test('guided Send against the simulator: warns, waits for the unit, sends the whole memory, reads back equal', async () => {
   const sim = mc303Simulator();
   const { api, sent } = connect(sim);
-  // an edit on the Song page and a new pattern on U-02 (the editor's memory), then Send
+  // an edit on the Song page and a new pattern on U-02 (kept in the editor's copy), then Send
   await def.groove.songs.read(api, 0);
   const asked = [];
   const ui = {
     ask: async (title, lines, buttons) => {
       asked.push(title);
-      if (title === 'Send to the MC-303') return 'backup';
       if (title === 'Put the MC-303 in receive') { sim.bulkReceive(true); return 'send'; } // the user at the unit
       return buttons.at(-1)[0];
     },
-    save: async (bytes, name) => { asked.push(`save ${name} ${bytes.length}`); },
     progress: () => {},
   };
-  const st = (api.g.grooveState ??= {});
-  st.mc303 = { songs: { 2: [{ kind: SQ.KIND.USER, n: 1, rest: [0, 0, 0] }] }, patterns: { 1: encodeEvents([{ part: '2', tick: 0, note: 60, vel: 99, offVel: 99, gate: 48 }], 384) } };
+  def.groove.songs.keep(api, 2, { steps: [{ pattern: SQ.refValue(SQ.KIND.USER, 1), rest: [0, 0, 0] }] });
+  def.groove.patterns.keep(api, 'U', 1, { ...T.userPattern(SQ.patternSetupsInit(), null, 1), events: [{ part: '2', tick: 0, note: 60, vel: 99, offVel: 99, gate: 48 }] });
+  assert.deepEqual(def.groove.batch.pending(api).map((it) => it.label), ['U-02', 'Song 3']);
   const r = await T.sendSequencer(api, { ui, gap: 0 });
   assert.equal(r.differ, 0, 'read back equals what was sent');
-  assert.deepEqual(asked.slice(0, 2), ['Send to the MC-303', asked[1]]);
-  assert.ok(asked.some((a) => a.startsWith('save MC-303 sequencer backup.syx')), 'backup saved first');
+  assert.deepEqual(asked.slice(0, 2), ['Send to the MC-303', 'Put the MC-303 in receive'], 'no copy yet: the whole memory is read first, then the steps');
+  assert.deepEqual(def.groove.batch.pending(api), [], 'sent: nothing left to send');
   const mem = sim.sequencer();
   assert.deepEqual(mem.songs[2], [{ kind: 4, n: 1, rest: [0, 0, 0] }]);
   assert.equal(mem.songs[0].length, 4, 'the songs the unit had are sent back');
@@ -165,7 +175,7 @@ test('guided Send against the simulator: warns, waits for the unit, sends the wh
   // cancelled: nothing sent
   const sim2 = mc303Simulator();
   const c2 = connect(sim2);
-  const r2 = await T.sendSequencer(c2.api, { ui: { ask: async () => 'cancel', save: async () => {} }, gap: 0 });
+  const r2 = await T.sendSequencer(c2.api, { ui: { ask: async () => 'cancel' }, gap: 0 });
   assert.ok(r2.cancelled);
   assert.equal(c2.sent.length, 0);
 });
@@ -180,7 +190,7 @@ test('tables as editor objects: read from the unit; variations and pattern setup
   assert.ok(sent.some((m) => m[5] === 0x12 && m[6] === 0x00 && m[7] === 0x48), 'the 48 bulk sent back after the read');
   const ps = await obj('patternSets').fetch(api);
   assert.equal(ps.length, 30 * 16 * 11);
-  assert.ok(obj('variations').notLive && obj('variations').actions[0].label.includes('guided'));
+  assert.ok(obj('variations').notLive && obj('variations').actions.some((a) => a.label.includes('guided')));
   // .syx and the library split
   const syx = obj('songSetups').toSyx(SQ.songSetupsInit(), { deviceId: 0x10 });
   assert.equal(syx.filter((b) => b === 0xf0).length, 10);
@@ -225,17 +235,37 @@ test('Send of one pattern keeps the other patterns\' setups (the Pattern setup p
   sim.bulkReceive(false);
   const { api } = connect(sim);
   const p = await def.groove.patterns.read(api, 'U', 1);
-  const ui = { ask: async (title, _l, buttons) => { if (title === 'Put the MC-303 in receive') sim.bulkReceive(true); return title === 'Send to the MC-303' ? 'nobackup' : buttons.at(-1)[0]; }, save: async () => {}, progress: () => {} };
-  const mod = await import('../js/devices/defs/roland-mc303.js');
-  const orig = mod._test.sendSequencer;
-  // the page's Send runs the guided send with the browser's dialogs: run the same steps with the scripted ui
-  api.g.grooveState.mc303.patterns[1] = encodeEvents([{ part: 'R', tick: 0, note: 36, vel: 100, offVel: 100, gate: 10 }], 384);
-  api.g.grooveState.mc303.setups[1][1] = 0; // tempo 100.00: 2710h
-  api.g.grooveState.mc303.setups[1].set([2, 7, 1, 0], 1);
-  const r = await orig(api, { ui, gap: 0 });
+  const ui = { ask: async (title, _l, buttons) => { if (title === 'Put the MC-303 in receive') sim.bulkReceive(true); return buttons.at(-1)[0]; }, progress: () => {} };
+  // the page keeps the edit (events and tempo 100.00: 2710h) in the editor's copy; Send runs the guided send
+  def.groove.patterns.keep(api, 'U', 1, { ...p, tempo: 100, events: [{ part: 'R', tick: 0, note: 36, vel: 100, offVel: 100, gate: 10 }] });
+  const r = await T.sendSequencer(api, { ui, gap: 0 });
   assert.equal(r.differ, 0);
   const t = sim.sequencer().tables[SQ.PSU.aa];
   assert.deepEqual(Array.from(t.subarray(1, 5)), [3, 4, 11, 12], 'U-01 keeps 135.00 BPM');
   assert.deepEqual(Array.from(t.subarray(SQ.PSU.size + 1, SQ.PSU.size + 5)), [2, 7, 1, 0], 'U-02 at 100.00 BPM');
   assert.ok(p);
+});
+
+test('user patterns as the unit sends them: the events as a 7-bit stream; the bytes it records kept', () => {
+  // synthetic events in the shape the unit recorded (U-50, 2026-12-10): two opening 80h steps, a note on part 1 with
+  // its track in byte 3, a knob event on part R with bit 6 in the part byte and a byte 5, steps to the end, no 8Fh
+  const ev = [[0, 0x80, 0, 0, 0, 0, 0, 0xff], [0, 0x80, 0, 0, 0, 0, 0, 0], [19, 65, 0, 2, 127, 64, 10, 0], [77, 0xfa, 0x49, 0, 3, 0x8b, 0, 120],
+    [255, 0x80, 0, 0, 0, 0, 0, 0], [33, 0x80, 0, 0, 0, 0, 0, 0xff], [0, 0x80, 0, 0, 0, 0, 0, 0xff]].flat();
+  const bytes = Uint8Array.from(ev);
+  const midi = SQ.pack7(bytes);
+  assert.equal(midi.length, Math.ceil((bytes.length * 8) / 7));
+  assert.ok(midi.every((b) => b < 0x80));
+  assert.deepEqual(midi.slice(0, 3), [0, 0x20, 0], 'the stream, highest bits first (00 80: 0000000 0100000 ...)');
+  assert.deepEqual(SQ.unpack7(midi), bytes);
+  // to messages of 128 bytes at (40 + n) 00 pp 00 and back
+  const big = Uint8Array.from({ length: 1448 }, (_, i) => (i * 37) & 0xff);
+  const msgs = SQ.userPatternMsgs(big, 49);
+  assert.equal(msgs.length, 13);
+  assert.deepEqual(msgs[1].slice(6, 10), [0x71, 0, 1, 0]);
+  assert.deepEqual(SQ.userPatternBytes(msgs, 49), big);
+  // the groove model keeps the recorded bytes and the length the ticks add up to
+  const d = decodeEvents(bytes);
+  assert.deepEqual(d.events, [{ part: '1', tick: 0, note: 65, vel: 127, offVel: 64, gate: 10, b3: 2 }, { part: 'R', tick: 19, ctl: 'knob3', value: 120, pb: 0x40, b5: 0x8b }]);
+  assert.equal(d.length, 384);
+  assert.deepEqual(decodeEvents(encodeEvents(d.events, d.length)).events, d.events);
 });

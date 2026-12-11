@@ -224,6 +224,23 @@ banks 0-4), the complete dump (1000 programs and the globals, one Branch Library
 oscillators by position with their waves, octaves and fine pitch, noise, the ladder filter's slope, envelopes, glide,
 unison, the LFO) and tuning.
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in dsi-trigon6.js:
+- Parts, as the Program page's cards: Oscillators (Osc 1-3), Mixer, Glide, Filter, Filter Envelope, Amp Envelope, LFO,
+  Poly Mod, Aftertouch, Effects, Unison & Chord, Arpeggiator & Clock, Misc, Sequencer; the name is its own part.
+  Genetics keeps ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: Hold (104: a latch; held notes would keep playing while children are tried), Record (106: it would start
+  step recording), the format and Seq On/Off (read-only), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): the chord memory (an interval between
+  two others means nothing).
+- Steps: notes and velocities 0-127, ties, the length.
+- Sending: Play sends the edit buffer (03); the morpher sends that once, then each change as its NRPN, or when it is
+  shorter than the changes (a morph between two different sequences changes hundreds of steps).
+- Not run in the emulator for the generator (the Prophet-6 and OB-6 runs cover the same sequencer and NRPN parser).
+- Speed (Node, this PC): a child about 1 ms, a brood of 16 about 10 ms.
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_trigon6.mjs` runs the Trigon-6's own Main OS 1.1.2 in unicorn

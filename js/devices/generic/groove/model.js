@@ -196,7 +196,8 @@ function varLen(b, i) { let v = 0, c; do { c = b[i++]; v = (v << 7) | (c & 0x7f)
 
 /**
  * A Standard MIDI File read in ticks: { ppq, tempo (BPM, the first), timeSig, tracks: [{ name, events: [{ tick,
- * channel, note, vel, gate } | { tick, channel, cc, value }] }] } (a note's off found by note and channel).
+ * channel, note, vel, gate, offVel } | { tick, channel, cc, value }] }] } (a note's off found by note and channel;
+ * offVel: the velocity of its note-off message 8n, none when it ended with a note-on of velocity 0).
  */
 export function readSmfTicks(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
@@ -234,7 +235,7 @@ export function readSmfTicks(bytes) {
         open.get(k).push(e);
       } else if (hi === 0x80 || (hi === 0x90 && v === 0)) {
         const e = open.get(ch * 128 + a)?.shift();
-        if (e) e.gate = Math.max(1, tick - e.tick);
+        if (e) { e.gate = Math.max(1, tick - e.tick); if (hi === 0x80) e.offVel = v; }
       } else if (hi === 0xb0) track.events.push({ tick, channel: ch, cc: a, value: v });
     }
     for (const list of open.values()) for (const e of list) e.gate = Math.max(1, tick - e.tick);
@@ -245,8 +246,9 @@ export function readSmfTicks(bytes) {
 }
 
 /**
- * A pattern as a Standard MIDI File: one track per part with events, on the part's channel; knob events as control
- * changes where `cc(part, ctl)` gives a number (a numeric ctl is a CC already). opts.gm: drum parts' notes translated
+ * A pattern as a Standard MIDI File: one track per part with events, on the part's channel (a note's off with its
+ * offVel, else velocity 0); knob events as control changes where `cc(part, ctl)` gives a number (a numeric ctl is a
+ * CC already). opts.gm: drum parts' notes translated
  * to GM drum notes by `kits[part.kit]` (gmTable); notes that cannot be matched keep the device's note and are reported.
  * Returns { bytes, report: [text] }.
  */
@@ -273,7 +275,8 @@ export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = 
         if (table) { const g = table.toGm.get(n); if (g == null) missed.add(n); else n = g; }
         const vel = clamp(Math.round(e.vel ?? 100), 1, 127);
         events.push({ tick: e.tick, bytes: [0x90 | ch, n, vel] });
-        events.push({ tick: e.tick + Math.max(1, e.gate ?? 1), bytes: [0x80 | ch, n, 0], off: true });
+        // the note-off velocity a device keeps with the note (e.offVel, e.g. the MC-303's), else 0
+        events.push({ tick: e.tick + Math.max(1, e.gate ?? 1), bytes: [0x80 | ch, n, clamp(Math.round(e.offVel ?? 0), 0, 127)], off: true });
       } else if (isCtl(e)) {
         const num = typeof e.ctl === 'number' ? e.ctl : cc?.(part, e.ctl);
         if (num == null || num < 0 || num > 127) { ctlSkipped++; continue; }
@@ -304,7 +307,8 @@ const tempoMeta = (bpm) => { const us = Math.round(6e7 / bpm); return [0xff, 0x5
  * A Standard MIDI File into a pattern for a device: notes on a part's channel go to that part (channelMap: channel ->
  * part key, default by the parts' channels), times scaled to the pattern's ppq and moved to the device's `grid`
  * (limits.grid ticks; 1 = as is), notes past `limits.length` / outside a part's `range` / over `limits.maxEvents`
- * left out; control changes kept as knob events only where `ctlOf(part, cc)` names them. opts.gm: drum parts' GM notes
+ * left out; a note-off velocity kept as offVel; control changes kept as knob events only where `ctlOf(part, cc)` names
+ * them. opts.gm: drum parts' GM notes
  * become the kit's notes (gmTable), unmatched ones reported and kept. Returns { pattern, report: [text] }.
  */
 export function smfToPattern(bytes, base, { channelMap = null, limits = {}, kits = {}, gm = false, ctlOf = null } = {}) {
@@ -346,7 +350,7 @@ export function smfToPattern(bytes, base, { channelMap = null, limits = {}, kits
       const [vlo, vhi] = limits.velocity ?? [1, 127];
       if (vel < vlo || vel > vhi) { counts.vel++; vel = clamp(vel, vlo, vhi); }
       const gate = Math.max(1, Math.round((e.gate * scale) / Math.max(1, limits.gateGrid ?? 1)) * Math.max(1, limits.gateGrid ?? 1));
-      events.push({ part: part.key, tick, note, vel, gate: limits.maxGate ? Math.min(gate, limits.maxGate) : gate });
+      events.push({ part: part.key, tick, note, vel, gate: limits.maxGate ? Math.min(gate, limits.maxGate) : gate, ...(e.offVel != null ? { offVel: e.offVel } : {}) });
     }
   }
   let kept = events;

@@ -241,6 +241,21 @@ const stepLanes = (kind) => ({
     return { length: STEPS, end: sequenceLength(data), stepLabel: (i) => String(i + 1), lanes };
   },
 });
+// the Generator page (generic/generator.js): parts as the Program page's cards; Hold (a panel latch: held notes would
+// keep playing while children are tried) and Record (the RECORD button: it would start step recording) are left alone;
+// the chord memory's intervals are generated as a list (a value between two intervals means nothing)
+export const GENERATOR = {
+  parts: [
+    ['osc', 'Oscillators', ['Osc 1', 'Osc 2', 'Osc 3']], ['mixer', 'Mixer', ['Mixer']], ['glide', 'Glide', ['Glide']],
+    ['filter', 'Filter', ['Filter']], ['filterEnv', 'Filter Envelope', ['Filter Envelope']], ['ampEnv', 'Amp Envelope', ['Amp Envelope']],
+    ['lfo', 'LFO', ['LFO']], ['polyMod', 'Poly Mod', ['Poly Mod']], ['aftertouch', 'Aftertouch', ['Aftertouch']], ['fx', 'Effects', ['Effects', 'Effect A', 'Effect B']],
+    ['unison', 'Unison & Chord', ['Unison', 'Chord Memory']], ['arp', 'Arpeggiator & Clock', ['Arpeggiator', 'Clock']], ['misc', 'Misc', ['Misc']],
+    ['seq', 'Sequencer', ['Sequencer', 'Step Notes', 'Step Velocities']],
+  ].map(([key, label, groups]) => ({ key, label, groups })),
+  exclude: ['p104', 'p106'],
+  discrete: ['Chord Memory'],
+  shorter: true,
+};
 const GROUP_INFO = {
   'Filter Envelope': envelope('Filter Envelope'), 'Amp Envelope': envelope('Amp Envelope'),
   'Step Notes': { ...stepLanes('n'), note: 'Up to six notes a step (Unison plays Note 1 only). Tie holds the notes of the step before. Steps after Length are dimmed.' },
@@ -430,7 +445,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Trigon-6 programs: all 108 named parameters with the ranges, defaults and LED texts of its own OS 1.1.2 (three oscillators with their octaves, waves, fine pitch, pulse widths and volumes, sync, Osc 3\'s reverse sawtooth and keyboard switch, noise, feedback / drive, glide, the ladder filter with its 2-pole switch, both envelopes, LFO, Poly Mod, aftertouch, both effects with their sync times, distortion, vintage, unison and its chord memory, clock, arpeggiator and hold, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks); the 24 globals including MPE and the poly chain state; writes the 16 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library.',
+  coverage: 'Edits the Trigon-6 programs: all 108 named parameters with the ranges, defaults and LED texts of its own OS 1.1.2 (three oscillators with their octaves, waves, fine pitch, pulse widths and volumes, sync, Osc 3\'s reverse sawtooth and keyboard switch, noise, feedback / drive, glide, the ladder filter with its 2-pole switch, both envelopes, LFO, Poly Mod, aftertouch, both effects with their sync times, distortion, vintage, unison and its chord memory, clock, arpeggiator and hold, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks); the 24 globals including MPE and the poly chain state; writes the 16 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Trigon-6 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -469,6 +484,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into a user bank (0-4); Play selects it (bank select CC 32, then the program change). Banks 5-9 are the factory programs.',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'tuning', page: 'Alt Tunings', icon: '♯', label: 'Alternative tuning', size: TUNING_SIZE, init: tuningInit, params: TUNING_PARAMS, cols: 4, layout: TUNING_LAYOUT,

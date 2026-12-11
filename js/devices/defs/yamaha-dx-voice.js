@@ -219,6 +219,39 @@ export function initBank(packed) {
   return b;
 }
 
+// ------------------------------------------------------------------ the Generator page (generic/generator.js)
+/**
+ * The generator settings of a DX voice object (6- and 4-operator): parts = the Voice tab's cards in layout order,
+ * Algorithm first (the patch maker's base, its first part's sound, then holds the result's algorithm), and one part per
+ * operator tab (its additional data with it); the operator on/off switches left alone (edit buffer only, not in the
+ * voice dump); the algorithm made first, and with "Keep operator roles" on an operator's settings come only from a sound
+ * in which it is a carrier (or a modulator) as in the result's algorithm; the whole voice when that is quicker to send
+ * than the changes (each parameter change is a SysEx message, and the unit's pause comes before each).
+ * A: {algKey, algorithms, algAt, mask, ops}; extra: the model's own settings (exclude is added to the switches).
+ */
+export function voiceGenerator(obj, A, extra = {}) {
+  const voiceGroups = obj.layout.map((l) => l.group).filter((g, i, all) => all.indexOf(g) === i && obj.params.some((p) => p.group === g && p.section === 'voice'));
+  const groups = ['Algorithm', ...voiceGroups.filter((g) => g !== 'Algorithm')];
+  const carrier = (d, op) => A.algorithms[d[A.algAt] & A.mask].carriers.includes(op);
+  const opOf = (p) => Number(/^op(\d)$/.exec(p.section || '')?.[1] || 0);
+  const own = extra.exclude;
+  return {
+    parts: [
+      ...groups.map((g) => ({ key: g.toLowerCase().replace(/\W+/g, '-'), label: g, groups: [g] })),
+      ...Array.from({ length: A.ops }, (_, i) => ({ key: `op${i + 1}`, label: `OP${i + 1}`, sections: [`op${i + 1}`] })),
+    ],
+    first: [A.algKey],
+    options: [{
+      key: 'roles', label: 'Keep operator roles', on: true,
+      help: 'An operator\'s settings come only from a sound in which it is a carrier (or a modulator) as in the result\'s algorithm: in children, the morpher and the Patch Maker. Off: from any sound.',
+    }],
+    allow: (p, src, d, { options }) => { const op = opOf(p); return !options.roles || !op || carrier(d, op) === carrier(src, op); },
+    shorter: 'time',
+    ...extra,
+    exclude: (p) => /^op\d_on$/.test(p.key) || (typeof own === 'function' ? !!own(p) : !!own?.includes?.(p.key)),
+  };
+}
+
 // ------------------------------------------------------------------ EG times (for graphs and the shared model)
 // Approximate: the DX EG's time for a segment roughly halves every 6 rate steps (rate 99 is
 // immediate, rate 0 takes tens of seconds over the full level range). Only used to draw and to

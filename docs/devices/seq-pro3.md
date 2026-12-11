@@ -381,6 +381,29 @@ Named from the global menu's tabs (MIDI 0x884551D4, General 0x8845578C, CV 0x884
 numbers); texts from the global display 0x8840DEA8; 20 Seq Pedal Mode (the guide; not in the menu); 45-52 the wheel
 calibration values (no NRPN; set by Calibrate Wheels; read only here).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in seq-pro3.js:
+- Parts, as the Program page's cards: Oscillators (with Paraphonic), Mixer & Ext In, Glide & Bend, Filter (with feedback
+  and distortion), Filter Envelope, Amp Envelope, Aux Envelopes, LFOs, Mod Matrix, Effects, Misc & Morph, Arpeggiator,
+  Sequencer (the tracks and the four sequences); the name is its own part. Genetics keeps ticked parts from the mother;
+  the Patch Maker takes each from another program.
+- Left alone: the morph amount (308: the morph controller's position, 0 after every load), the format, tracks 1-3's
+  destinations (read-only), the bytes kept as read.
+- Steps: a note track's values are notes 0-127 (stored + 127) and its velocities 1-127 (stored + 127; 255 reads "Rest");
+  other tracks' values in their own ranges (16-bit where the destination takes one); durations, rests, ties, ratchets,
+  lengths.
+- Sending: Play sends the edit buffer (03); the morpher sends that once, then each change as its NRPN, and the whole
+  program when a chain place or a track destination changes (the Pro 3 takes those only with the whole program, as on
+  the Program page), or when it is shorter than the changes (a morph between two different sequences changes hundreds of
+  steps).
+- Checked against the OS in the emulator (row 58: each step followed by an edit buffer request, a flash with the factory
+  programs for the morph targets): 15 generated programs sent the page's way are what its 06 reply holds.
+- Speed (Node, this PC): a child about 10-35 ms, a brood of 16 about 0.15 s in Node and 0.26 s in Chrome (was 0.7 s: the
+  load's clamp now looks its track lengths up in a set). The page makes a brood child by child with "Making child n of
+  N" shown, and works the morpher's result out when the slider pauses (generator.progress).
+
 ## What is checked (`node tools/sequential/check_pro3.mjs`, 2026-12-10)
 
 The dump cases run with a flash as a unit has it (a program in every slot: the factory programs in all eight banks);
