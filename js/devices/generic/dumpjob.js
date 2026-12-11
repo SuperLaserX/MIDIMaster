@@ -126,6 +126,11 @@ export function startCompleteDump(g, steps) {
         },
         onProgress: (n, bytes) => update(g, job, { count: n, bytes }),
       });
+      // def.afterFullDump (opt-in): the device's own clean-up once the dump is over (see fulldump.js)
+      if (g.def?.afterFullDump && !g.destroyed && run.results.some((r) => r.count)) {
+        update(g, job, { last: 'Putting the device settings back' });
+        await g.def.afterFullDump({ g, ctx: g.ctx, client: g.client, results: run.results, messages: run.messages, send: (m) => g.client.send(Uint8Array.from(m))?.catch?.((err) => g.error(err, 'Complete dump')) });
+      }
     } catch (err) { g.error(err, 'Complete dump'); } finally { offClose?.(); end(g, job); }
     const took = elapsedText(performance.now() - t0);
     // leaving the device stops the dump; what arrived is kept (the shell asked first)

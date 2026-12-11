@@ -5,6 +5,7 @@ and watching what the unit sends. See docs/devices/roland-mc303.md.
   python -I tools/roland/mc303/mc303live.py read "40 00 00 00" "00 00 00 7F"   address, size (both as 4 raw bytes)
   python -I tools/roland/mc303/mc303live.py backup re/roland/mc303/backup/<name>
   python -I tools/roland/mc303/mc303live.py restore <file.syx> [more.syx ...]
+  python -I tools/roland/mc303/mc303live.py compare <file.syx> [addr size]   read again, compare with the file
   python -I tools/roland/mc303/mc303live.py write "00 40 01 33" 40          one DT1 (address, data bytes)
   python -I tools/roland/mc303/mc303live.py listen 20 [--clock]            print what arrives for 20 s
   python -I tools/roland/mc303/mc303live.py raw F0 41 10 00 03 11 ... F7
@@ -229,6 +230,15 @@ def main():
             cmd_backup(mi, mo, ARGS[1])
         elif cmd == 'restore':
             cmd_restore(mi, mo, ARGS[1:])
+        elif cmd == 'compare':
+            # compare <file.syx> [addr size]: read the block again and compare its DT1s with the file's
+            stored = [m for m in split_syx(open(ARGS[1], 'rb').read()) if check_dt1(m)]
+            addr, size = (ARGS[2], ARGS[3]) if len(ARGS) > 3 else (hexs(stored[0][6:10]), '00 00 1D 10')
+            drain(mi)
+            mo.send_message(rq1(hx(addr), hx(size)))
+            now = [m for m in sysex_only(collect(mi)) if check_dt1(m)]
+            diff = [i for i in range(max(len(now), len(stored))) if i >= len(now) or i >= len(stored) or now[i] != stored[i]]
+            print('%d messages read, %d stored, %s' % (len(now), len(stored), 'EQUAL' if not diff else '%d differ: %s' % (len(diff), diff[:20])))
         elif cmd == 'write':
             m = dt1(hx(ARGS[1]), hx(' '.join(ARGS[2:])))
             print('send', hexs(m))

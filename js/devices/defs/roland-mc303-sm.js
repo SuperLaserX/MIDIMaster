@@ -9,8 +9,18 @@
 //   drums:  2 maps x 8 parameters x 128 notes: map m, parameter k (41 m(k+1) rr) at (m * 8 + k) * 128 + note
 
 import { addrToInt, intToAddr } from '../../core/midi/roland.js';
+import { TONES, toneLabel, RHYTHM_SETS } from './roland-mc303-lists.js';
 
 export const MODEL = [0x00, 0x03];
+
+// ------------------------------------------------------------------ tones (the Tone List; roland-mc303-lists.js)
+const TONE_OPTIONS = TONES.map((t) => [t.cc0 * 256 + t.pc - 1, toneLabel(t)]);
+const RHYTHM_OPTIONS = RHYTHM_SETS.map((s) => [0x40 * 256 + s.pc - 1, `${String(s.n).padStart(2, '0')} ${s.name} (${s.text})`]);
+/** The tone list for a part (a rhythm part: the rhythm sets), with the value it holds when that is not in the list. */
+export function toneChoices(v, rhythm) {
+  const list = rhythm ? RHYTHM_OPTIONS.map(([x, l]) => [(v & 0xff00) | (x & 0xff), l]) : TONE_OPTIONS;
+  return list.some(([x]) => x === v) ? list : [...list, [v, `CC#0 ${v >> 8} / PC ${(v & 0xff) + 1}`]];
+}
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteText = (v) => `${NOTE_NAMES[v % 12]}${Math.floor(v / 12) - 1}`;
 const named = (list, from = 0) => list.map((l, i) => [i + from, l]);
@@ -55,6 +65,10 @@ const SYS_LAYOUT = [
   ['revTime', 'Reverb time', '40 01 34', 44, { min: 0, max: 127, group: 'Reverb' }],
   ['revFb', 'Reverb delay feedback', '40 01 35', 45, { min: 0, max: 127, group: 'Reverb' }],
   ['revToCho', 'Reverb send level to chorus', '40 01 36', 46, { min: 0, max: 127, group: 'Reverb' }],
+  // 40 01 20 (OS 1.03, address table FA6086): a byte of the system block (A1:30BC, the 48 bulk's system 2 byte 20h)
+  // between the voice reserve and the reverb; a DT1 there is dropped (F88F89 only steps on to 40 01 30), an RQ1 answers
+  // the byte (F885DA), no other code reads it. Kept at offset 47 (the place of 40 01 37, which has no parameter).
+  ['sys20', '40 01 20 (not used)', '40 01 20', 47, { min: 0, max: 127, input: 'number', readOnly: true, group: 'Not used by the MC-303', help: 'A byte the MC-303 answers at 40 01 20 but never uses: it drops what is sent there (OS 1.03). Shown as read.' }],
   ['choMacro', 'Chorus macro', '40 01 38', 48, { options: named(CHORUS_MACROS), group: 'Chorus', help: 'Sets every chorus parameter to suit the type.' }],
   ['choLpf', 'Chorus pre-LPF', '40 01 39', 49, { min: 0, max: 7, group: 'Chorus' }],
   ['choLevel', 'Chorus level', '40 01 3A', 50, { min: 0, max: 127, group: 'Chorus' }],
@@ -83,6 +97,7 @@ export const SYSTEM_READS = [
   [[0, 0x40, 0, 0], 4, 0], [[0, 0x40, 0, 4], 1, 4], [[0, 0x40, 0, 5], 1, 5], [[0, 0x40, 0, 6], 1, 6], [[0, 0x40, 0, 0x7f], 1, 7],
   [[0, 0x40, 1, 0], 16, 8], [[0, 0x40, 1, 0x10], 16, 24],
   ...[0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f].map((a) => [[0, 0x40, 1, a], 1, 40 + a - 0x30]),
+  [[0, 0x40, 1, 0x20], 1, 47],
 ];
 
 export function systemDefaults() {
@@ -119,20 +134,26 @@ const CTL_PARAMS = [
   ['LFO2 TVF depth', { min: 0, max: 127, format: (v) => `${Math.round((v * 2400) / 127)} cent` }],
   ['LFO2 TVA depth', { min: 0, max: 127, format: (v) => `${((v * 100) / 127).toFixed(1)}%` }],
 ];
-// where each controller parameter lies in the bulk's controller group of 12 bytes (byte 3 has no address)
+// where each controller parameter lies in the bulk's controller group of 12 bytes. Byte 3 has no address: the OS's
+// controller DT1 handler (F8975E) stores dd 0-2 at +0-2 and dd 3-A at +4-B, its RQ1 handler (F888B4) the same, and
+// the evaluator of a group (F87614) reads +0, 1, 2, 4-11, never +3; only the 48 bulk carries it (the OS's default part
+// image FECAF0 holds 00, 00, 40h, 40h, 00, 00 for MOD, BEND, CAf, PAf, CC1, CC2). The editor keeps it at the group's
+// offset 0Bh (40 2x 0B-0F have no parameter), read-only.
 const CTL_BULK = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11];
+export const CTL_SPARE = 0x0b; // the editor's place of a controller group's byte 3
+export const MAP_BITS = 0x24; // the editor's place of part byte 05's bits 5-6 (40 1x 24 has no parameter)
 
 /** The parameters of one block (b): [{ key, label, offset (in the block's 256 bytes), addr, ... }]. */
 function blockParams() {
   const ps = [];
   const p = (a, label, extra, ctl = false) => ps.push({ key: `${ctl ? 'c' : ''}${a.toString(16).padStart(2, '0')}`, label, offset: (ctl ? 128 : 0) + a, a, ctl, ...extra });
-  // TONE NUMBER (40 1x 00, two bytes sent together): the bank select (CC#0) value and the program change number
-  p(0x00, 'Tone bank (CC#0)', { min: 0, max: 127, input: 'number', group: 'Part', toneByte: 0, help: 'The bank select (CC#0) value of the tone, as the Tone List gives it.' });
-  p(0x01, 'Tone number (P.C.)', { min: 0, max: 127, format: (v) => String(v + 1), input: 'number', group: 'Part', toneByte: 1, help: 'The program change number (1-128) of the tone, as the Tone List gives it.' });
+  // TONE NUMBER (40 1x 00, two bytes sent together: 40 1x 01 is not a starting address): the bank select (CC#0) value
+  // and the program change number; one list of the Tone List's tones (a rhythm part: the rhythm sets)
+  p(0x00, 'Tone', { size: 2, options: TONE_OPTIONS, group: 'Part', tone: true, help: 'The tone the part plays (the Tone List: bank-number and name; the MC-303 shows the bank-number). On a rhythm part the program number picks the rhythm set.' });
   p(0x02, 'Rx. channel', { options: [...Array.from({ length: 16 }, (_, i) => [i, `${i + 1}`]), [16, 'OFF']], group: 'Part' });
   p(0x13, 'Mono/poly mode', { options: [[0, 'Mono'], [1, 'Poly']], group: 'Part', control: 'switch' });
   p(0x14, 'Assign mode', { options: named(['SINGLE', 'LIMITED-MULTI', 'FULL-MULTI']), group: 'Part', help: 'How notes repeated on one key are voiced. Set to suit each part.' });
-  p(0x15, 'Use for rhythm part', { options: named(['OFF', 'MAP1', 'MAP2']), group: 'Part', help: 'The drum map this part plays as a rhythm part.' });
+  p(0x15, 'Use for rhythm part', { options: named(['OFF', 'MAP1', 'MAP2']), group: 'Part', help: 'The drum map this part plays as a rhythm part.', mapBits: true });
   p(0x16, 'Pitch key shift', { min: 0x28, max: 0x58, format: signed(64, ' semitones'), group: 'Part' });
   p(0x17, 'Pitch offset fine', { nibbles: 2, min: 0x08, max: 0xf8, format: (v) => `${v - 128 > 0 ? '+' : ''}${((v - 128) / 10).toFixed(1)} Hz`, group: 'Part', help: 'Moves the pitch by a number of Hz, the same for every note (a celeste effect over parts playing one note).' });
   p(0x19, 'Part level', { min: 0, max: 127, group: 'Level and pan' });
@@ -151,6 +172,9 @@ function blockParams() {
   p(0x39, 'LFO wave form', { options: named(LFO_WAVES), group: 'Tone modify' });
   NOTE_NAMES.forEach((n, i) => p(0x40 + i, `Scale tuning ${n}`, { min: 0, max: 127, format: signed(64, ' cent'), group: 'Scale tuning' }));
   for (const [c, base] of CONTROLLERS) CTL_PARAMS.forEach(([label, extra], i) => p(base + i, `${c} ${label}`, { ...extra, group: `Controller ${c}` }, true));
+  // kept as read: bytes of the part the OS holds but never uses (see CTL_BULK and partFromBulk)
+  p(MAP_BITS, 'Last drum map (kept while OFF)', { options: [[0, 'none'], [1, 'MAP1'], [2, 'MAP2'], [3, 'MAP1 + MAP2']], readOnly: true, group: 'Not used by the MC-303', noAddr: true, help: 'Bits 5 and 6 of the part in the MC-303\'s bulk: set with MAP1 or MAP2, left as they were when the part is set to OFF. The MC-303 reads them only while the part is a rhythm part.' });
+  for (const [c, base] of CONTROLLERS) p(base + CTL_SPARE, `${c} byte without an address`, { min: 0, max: 127, input: 'number', readOnly: true, group: 'Not used by the MC-303', noAddr: true, help: `A byte of the ${c} controller group in the MC-303's bulk that no address reaches and the MC-303 never reads. Shown as read.` }, true);
   return ps;
 }
 
@@ -160,7 +184,12 @@ export function partParams() {
   const out = [];
   for (let b = 0; b < 16; b++) {
     for (const x of base) {
-      out.push({ ...x, key: `b${b.toString(16)}_${x.key}`, offset: b * 256 + x.offset, section: `b${b.toString(16)}`, block: b, addr: [0, 0x40, (x.ctl ? 0x20 : 0x10) | b, x.a] });
+      const q = { ...x, key: `b${b.toString(16)}_${x.key}`, offset: b * 256 + x.offset, section: `b${b.toString(16)}`, block: b, addr: [0, 0x40, (x.ctl ? 0x20 : 0x10) | b, x.a] };
+      if (x.tone) q.dynamic = (d) => ({ options: toneChoices(d[b * 256] * 256 + d[b * 256 + 1], d[b * 256 + 0x15] > 0) });
+      // the OS's setter (F809C6): MAP1 sets bit 5 and clears 6, MAP2 the reverse, OFF clears bit 4 only
+      if (x.mapBits) q.after = (d, v) => { if (v === 1 || v === 2) d[b * 256 + MAP_BITS] = v; };
+      if (x.noAddr) delete q.addr;
+      out.push(q);
     }
   }
   return out;
@@ -178,7 +207,9 @@ export function partsDefaults() {
     d.set([rhythm ? 0 : 1, rhythm ? 1 : 0, 0x40, 0x08, 0x00, 100, 0x40, 0x40, 0x40, 0, 127, 0x10, 0x11, 0, 0x28, 1], o + 0x14);
     for (let a = 0x30; a <= 0x37; a++) d[o + a] = 0x40;
     for (let a = 0x40; a <= 0x4b; a++) d[o + a] = 0x40;
+    d[o + MAP_BITS] = rhythm ? 1 : 0;
     for (const [c, base] of CONTROLLERS) {
+      d[o + 128 + base + CTL_SPARE] = c === 'CAf' || c === 'PAf' ? 0x40 : 0;
       d.set([0x40, 0x40, 0x40, 0x40, c === 'MOD' ? 0x0a : 0, 0, 0, 0x40, 0, 0, 0], o + 128 + base);
       if (c === 'BEND') d[o + 128 + base] = 0x42;
     }
@@ -194,8 +225,10 @@ export function partFromBulk(img) {
   d[0x02] = img[0x04];
   d[0x13] = (img[0x05] >> 7) & 1;
   d[0x14] = img[0x05] & 3;
-  // use for rhythm part: bit 4 on; bit 5 MAP1, bit 6 MAP2 (bit 6 can stay set after MAP2 is left: bit 4 decides)
-  d[0x15] = !(img[0x05] & 0x10) ? 0 : img[0x05] & 0x20 ? 1 : 2;
+  // use for rhythm part (OS 1.03: the RQ1 handler F886DB, the map choice F80BBB): bit 4 on, then bit 6 MAP2, else
+  // MAP1; bit 5 is set with MAP1 and never read; bits 5-6 stay as they were when the part is set OFF (setter F809C6)
+  d[0x15] = !(img[0x05] & 0x10) ? 0 : img[0x05] & 0x40 ? 2 : 1;
+  d[MAP_BITS] = (img[0x05] >> 5) & 3;
   d[0x16] = img[0x06];
   d[0x17] = img[0x07] >> 4; d[0x18] = img[0x07] & 15;
   d[0x19] = img[0x08]; d[0x1c] = img[0x09]; d[0x1a] = img[0x0a]; d[0x1b] = img[0x0b];
@@ -205,18 +238,21 @@ export function partFromBulk(img) {
   d[0x39] = Math.max(0, LFO_BULK.indexOf(img[0x19]));
   for (let i = 0; i < 12; i++) d[0x40 + i] = img[0x1a + i];
   d[0x1f] = img[0x26]; d[0x20] = img[0x27];
-  CONTROLLERS.forEach(([, base], g) => CTL_BULK.forEach((k, i) => { d[128 + base + i] = img[0x28 + g * 12 + k]; }));
+  CONTROLLERS.forEach(([, base], g) => {
+    CTL_BULK.forEach((k, i) => { d[128 + base + i] = img[0x28 + g * 12 + k]; });
+    d[128 + base + CTL_SPARE] = img[0x28 + g * 12 + 3];
+  });
   return d;
 }
 
-/** The 112-byte bulk part image of one block's data (the inverse of partFromBulk; the bytes without an address 00). */
+/** The 112-byte bulk part image of one block's data (the inverse of partFromBulk, every byte). */
 export function partToBulk(d, keep = null) {
   const img = keep ? Uint8Array.from(keep) : new Uint8Array(112);
   img[0x00] = d[0x00]; img[0x01] = d[0x01];
   img[0x02] = 0; img[0x03] = 0;
   for (const [a, , byte, bit] of RX) img[byte] |= (d[a] & 1) << bit;
   img[0x04] = d[0x02];
-  img[0x05] = ((d[0x13] & 1) << 7) | (d[0x14] & 3) | (d[0x15] === 1 ? 0x30 : d[0x15] === 2 ? 0x50 : (keep?.[0x05] ?? 0) & 0x60);
+  img[0x05] = ((d[0x13] & 1) << 7) | (d[0x14] & 3) | (d[0x15] === 1 ? 0x30 : d[0x15] === 2 ? 0x50 : (d[MAP_BITS] & 3) << 5);
   img[0x06] = d[0x16]; img[0x07] = ((d[0x17] & 15) << 4) | (d[0x18] & 15);
   img[0x08] = d[0x19]; img[0x09] = d[0x1c]; img[0x0a] = d[0x1a]; img[0x0b] = d[0x1b];
   img[0x0c] = d[0x1d]; img[0x0d] = d[0x1e]; img[0x0e] = d[0x21]; img[0x0f] = d[0x22];
@@ -225,7 +261,10 @@ export function partToBulk(d, keep = null) {
   img[0x19] = LFO_BULK[d[0x39]] ?? 0;
   for (let i = 0; i < 12; i++) img[0x1a + i] = d[0x40 + i];
   img[0x26] = d[0x1f]; img[0x27] = d[0x20];
-  CONTROLLERS.forEach(([, base], g) => CTL_BULK.forEach((k, i) => { img[0x28 + g * 12 + k] = d[128 + base + i]; }));
+  CONTROLLERS.forEach(([, base], g) => {
+    CTL_BULK.forEach((k, i) => { img[0x28 + g * 12 + k] = d[128 + base + i]; });
+    img[0x28 + g * 12 + 3] = d[128 + base + CTL_SPARE];
+  });
   return img;
 }
 
@@ -304,24 +343,57 @@ export function drumsDefaults() {
   return d;
 }
 
-// The 49 bulk as the unit sends it (OS 1.03; found on the unit by changing one parameter at a time): from 49 m0 00,
-// 256 nibbles each: PLAY NOTE NUMBER, ASSIGN GROUP NUMBER, PANPOT, REVERB SEND, CHORUS SEND, then one byte per note of
-// Rx. note bits (bit 0 note off, bit 1 note on); the LEVEL array (which the manual places second) is not sent, and the
-// packets after these (49 mC 00-mD 7F) carry the memory that follows the drum arrays (the sound module's name, its
-// voice reserve...: no drum data; some of it changes from read to read).
-export const BULK49_ORDER = [0, 2, 3, 4, 5]; // parameter index of each 256-nibble array
-/** The parameters a 49 bulk read (raw nibbles from 49 m0 00) holds, written into the drum data d. */
-export function drumsFromBulk49(raw, m, d) {
+// The 49 bulk (OS 1.03: the sender F88CD0, the receiver F89BAD; checked on the unit with mc303probe.py drum49). The OS
+// keeps each note of a map as a 9-byte record (MAP1 at A1:30DC, MAP2 at A1:355C): +2 LEVEL, +3 PLAY NOTE, +4 ASSIGN
+// GROUP, +5 PANPOT, +6 REVERB SEND, +7 CHORUS SEND, +8 the Rx bits (bit 0 note off, bit 1 note on).
+// - Receiving, it takes the manual's order from 49 m0 00: one array of 128 bytes (256 nibbles, two address pages) each
+//   for PLAY NOTE, LEVEL, GROUP, PANPOT, REVERB, CHORUS and the Rx bits, then the 12-character map name at 49 mE 00,
+//   which it takes and drops (as 41 m0 00 and 40 1x 50). A DT1 starts at 49 m(2k) 00 or goes on from the one before.
+// - Sending, it starts at the record field the address names (m0 PLAY NOTE = +3, m2 LEVEL = +2, m4 GROUP = +4 ...) and
+//   walks the record upward (+4, +5 ... +8), then the memory after the map tables (name buffers, the message buffer,
+//   the system block): from 49 m0 00 the LEVEL array (+2, below PLAY NOTE) never comes and every later array lands one
+//   place off for the receiver; from 49 m2 00 all seven come (LEVEL, PLAY NOTE, GROUP, PANPOT, REVERB, CHORUS, Rx).
+export const BULK49_FIELDS = [3, 2, 4, 5, 6, 7, 8]; // the record field of the manual's array k (49 m(2k) 00)
+const FIELD_PARAM = { 2: 1, 3: 0, 4: 2, 5: 3, 6: 4, 7: 5 }; // record field -> DRUM_PARAMS index (8: the Rx bits)
+export const BULK49_READ = { k: 1, size: 7 * 256 }; // the editor reads from 49 m2 00: every array, 1792 nibbles
+const fieldOf = (d, m, f, n) => (f === 8 ? (d[drumOffset(m, 6, n)] & 1) | ((d[drumOffset(m, 7, n)] & 1) << 1) : d[drumOffset(m, FIELD_PARAM[f], n)]);
+function setField(d, m, f, n, v) {
+  if (f === 8) { d[drumOffset(m, 6, n)] = v & 1; d[drumOffset(m, 7, n)] = (v >> 1) & 1; } else d[drumOffset(m, FIELD_PARAM[f], n)] = v;
+}
+const NAME49 = 0x20; // the map name the OS answers: 12 spaces (its name buffers at A1:3040 / 304D, from the start-up image)
+
+/** The nibbles the OS sends for a 49 bulk request at 49 m(2k) 00 of `size` nibbles (the memory past the arrays as
+ *  spaces, then zeros: what the unit sends there is not drum data). */
+export function bulk49Sent(d, m, k = 0, size = BULK49_READ.size) {
+  const raw = new Uint8Array(size);
+  let i = 0;
+  const put = (v) => { if (i + 1 < size) { raw[i] = v >> 4; raw[i + 1] = v & 15; } i += 2; };
+  if (k < 7) for (let f = BULK49_FIELDS[k]; f <= 8; f++) for (let n = 0; n < 128; n++) put(fieldOf(d, m, f, n));
+  for (let c = 0; c < 12; c++) put(NAME49);
+  return raw;
+}
+/** The drum data of map m from a 49 bulk read at 49 m(2k) 00 (raw nibbles, as bulk49Sent), into d. */
+export function drumsFromBulk49(raw, m, d, k = BULK49_READ.k) {
   const at = (i) => ((raw[2 * i] & 15) << 4) | (raw[2 * i + 1] & 15);
-  BULK49_ORDER.forEach((k, j) => { for (let n = 0; n < 128; n++) d[drumOffset(m, k, n)] = at(j * 128 + n); });
-  for (let n = 0; n < 128; n++) { const bits = at(5 * 128 + n); d[drumOffset(m, 6, n)] = bits & 1; d[drumOffset(m, 7, n)] = (bits >> 1) & 1; }
+  for (let f = BULK49_FIELDS[k], j = 0; f <= 8 && (j + 1) * 256 <= raw.length; f++, j++) for (let n = 0; n < 128; n++) setField(d, m, f, n, at(j * 128 + n));
   return d;
 }
-/** The 49 bulk image the unit would send for map m (the arrays it sends; the tail left as zeros). */
+/** The 49 bulk the OS takes for map m (nibbles from 49 m0 00): the seven arrays in the manual's order, then the name. */
 export function drumsToBulk49(d, m) {
-  const raw = new Uint8Array(14 * 128 + 24);
+  const raw = new Uint8Array(7 * 256 + 24);
   const put = (i, v) => { raw[2 * i] = v >> 4; raw[2 * i + 1] = v & 15; };
-  BULK49_ORDER.forEach((k, j) => { for (let n = 0; n < 128; n++) put(j * 128 + n, d[drumOffset(m, k, n)]); });
-  for (let n = 0; n < 128; n++) put(5 * 128 + n, (d[drumOffset(m, 6, n)] & 1) | ((d[drumOffset(m, 7, n)] & 1) << 1));
+  BULK49_FIELDS.forEach((f, k) => { for (let n = 0; n < 128; n++) put(k * 128 + n, fieldOf(d, m, f, n)); });
+  for (let c = 0; c < 12; c++) put(7 * 128 + c, NAME49);
   return raw;
+}
+/**
+ * The drum data from nibbles sent to 49 m.. in the order the OS takes (nib: Map of nibble index from 49 m0 00 ->
+ * value), into d. Returns false when the Rx bits hold anything over 3: a stream as the OS sends it from 49 m0 00 (its
+ * arrays one place off and memory where the Rx bits belong), which the editor does not read as drum data.
+ */
+export function drumsFromBulk49Taken(nib, m, d) {
+  const byte = (i) => (nib.has(2 * i) && nib.has(2 * i + 1) ? ((nib.get(2 * i) & 15) << 4) | (nib.get(2 * i + 1) & 15) : null);
+  for (let n = 0; n < 128; n++) { const v = byte(6 * 128 + n); if (v != null && v > 3) return false; }
+  BULK49_FIELDS.forEach((f, k) => { for (let n = 0; n < 128; n++) { const v = byte(k * 128 + n); if (v != null) setField(d, m, f, n, v); } });
+  return true;
 }

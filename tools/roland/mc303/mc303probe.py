@@ -16,6 +16,11 @@ compare them with the bulk dumps. See docs/devices/roland-mc303.md.
       MAP m (0 = MAP1, 1 = MAP2): for each "param:note=test" (param 1-8 as 41 m1-m8 rr): read the old value (RQ1), DT1
       the test value, read the 49 bulk, print which raw bulk bytes changed (address: old->new), DT1 the old value back
 
+  python -I tools/roland/mc303/mc303probe.py drum49 0|1 [--write] [--json out.json]
+      MAP m: the 49 bulk read from 49 m2 00 (the OS's sender walks the note record from LEVEL: LEVEL, PLAY NOTE, GROUP,
+      PAN, REVERB, CHORUS, Rx bits) against the read from 49 m0 00 and the 128 single LEVEL reads; --write: the
+      receiver's order (from 49 m0 00: PLAY NOTE, LEVEL, ...) sent with one level changed, checked, then sent as read
+
 Options: --port "MIDI (OCTA-CAPTURE)" --dev 10.
 """
 import json
@@ -229,6 +234,67 @@ def cmd_drumdiff(mi, mo, m, tests):
     return out
 
 
+def arrays49(buf, start, count):
+    """count arrays of 128 bytes (nibble pairs) from address 49 xx 00 = start in a bulk buffer"""
+    base = a2i(start)
+    out = []
+    for j in range(count):
+        a = base + j * 256  # 256 nibbles an array: two 128-address pages
+        out.append([(buf.get(a + 2 * n, 0) << 4) | buf.get(a + 2 * n + 1, 0) for n in range(128)])
+    return out
+
+
+def bulk49_packets(m, arrays):
+    """The 49 bulk in the receiver's order (OS F89BAD): from 49 m0 00 PLAY NOTE, LEVEL, GROUP, PAN, REVERB, CHORUS,
+    Rx bits, then the 12-character map name (taken and dropped); DT1 packets of 128 nibbles"""
+    nib = []
+    for arr in arrays:
+        for v in arr:
+            nib += [v >> 4, v & 15]
+    nib += [2, 0] * 12
+    base = a2i([0, 0x49, m << 4, 0])
+    return [dt1(i2a(base + k), nib[k:k + 128]) for k in range(0, len(nib), 128)]
+
+
+def cmd_drum49(mi, mo, m, write):
+    """the 49 bulk from 49 m2 00 (LEVEL first) against the one from 49 m0 00 and the single LEVEL reads; with --write
+    the receiver test: the bulk sent back in the receiver's order with one level changed, checked by RQ1, then sent
+    back as read"""
+    _, buf = bulk(mi, mo, '00 49 %X2 00' % m, '00 00 0E 00')
+    a = arrays49(buf, [0, 0x49, (m << 4) | 2, 0], 7)  # LEVEL, PLAY NOTE, GROUP, PAN, REVERB, CHORUS, Rx bits
+    _, buf0 = bulk(mi, mo, '00 49 %X0 00' % m, '00 00 0C 00')
+    b = arrays49(buf0, [0, 0x49, m << 4, 0], 6)  # PLAY NOTE, GROUP, PAN, REVERB, CHORUS, Rx bits
+    print('49 m2 00 arrays 1-6 == 49 m0 00 arrays 0-5:', a[1:] == b)
+    levels = []
+    for n in range(128):
+        got = request(mi, mo, [0, 0x41, (m << 4) | 2, n], [0, 0, 0, 1], first=1.0, quiet=0.15)
+        levels.append(got[0][1][0] if got else None)
+    print('LEVEL array == single reads (41 m2 rr):', a[0] == levels, '(%d missing)' % levels.count(None))
+    res = {'from_m2': a, 'from_m0': b, 'levels': levels}
+    if write:
+        note = 36
+        test = [list(x) for x in a]
+        test[0][note] = (a[0][note] + 1) & 0x7F
+        order = [test[1], test[0], test[2], test[3], test[4], test[5], test[6]]
+        for p in bulk49_packets(m, order):
+            mo.send_message(p)
+            time.sleep(0.06)
+        time.sleep(0.2)
+        got = request(mi, mo, [0, 0x41, (m << 4) | 2, note], [0, 0, 0, 1], first=1.0)
+        print('level of note %d after the bulk: %s (sent %d, was %d)' % (note, got[0][1][0] if got else None, test[0][note], a[0][note]))
+        _, buf2 = bulk(mi, mo, '00 49 %X2 00' % m, '00 00 0E 00')
+        a2 = arrays49(buf2, [0, 0x49, (m << 4) | 2, 0], 7)
+        print('every other array as sent:', [x == y for x, y in zip(a2, test)])
+        for p in bulk49_packets(m, [a[1], a[0], a[2], a[3], a[4], a[5], a[6]]):
+            mo.send_message(p)
+            time.sleep(0.06)
+        time.sleep(0.2)
+        _, buf3 = bulk(mi, mo, '00 49 %X2 00' % m, '00 00 0E 00')
+        print('put back, read again equal:', arrays49(buf3, [0, 0x49, (m << 4) | 2, 0], 7) == a)
+        res['after_test'] = a2
+    return res
+
+
 def main():
     if not ARGS:
         print(__doc__)
@@ -246,6 +312,8 @@ def main():
             res = cmd_drumdiff(mi, mo, int(ARGS[1]), ARGS[2:])
         elif cmd == 'bulk49':
             res = cmd_bulk49(mi, mo, int(ARGS[1]))
+        elif cmd == 'drum49':
+            res = cmd_drum49(mi, mo, int(ARGS[1]), '--write' in ARGS)
         else:
             print(__doc__)
             return

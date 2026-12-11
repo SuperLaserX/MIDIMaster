@@ -14,8 +14,11 @@
 //            pattern(api, value) -> pattern | Promise (for the song's length and its MIDI file), repeats: [min, max],
 //            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]] }, note }
 //   pads: [{ key, label, count, padCount, columns, read(api, set) -> { pads: [{ target, ... }] }, write(api, set, data),
-//            targets(ctx, pad) -> [[value, label]], options: [{ key, label, options: [[value, label]] }],
-//            play(pad, ctx) -> messages, padLabel(i), note }]
+//            targets(ctx, pad) -> [[value, label]], targetLabel, options: [{ key, label, options: [[value, label]] }],
+//            play(pad, ctx) -> messages, padLabel(i), setLabel(i), note }]
+//   A unit that takes its sequencer data only as one bulk dump (the MC-303) makes each write a guided whole-memory
+//   step: the write hands its edit to the device's memory and runs the device's own guided send (roland-mc303.js
+//   sendSequencer: warning, backup, the steps at the unit, send, read back).
 //   mixer: object key | { object, parts: [part index] }   an object with obj.multi; its columns' roles place them:
 //            'patch' / 'channel' / 'level' (a fader) / 'pan' / 'send' / 'keyShift' / 'mute' / 'on'
 //   transport: { tempo: { min, max, step }, start(ctx), stop(ctx), cont(ctx) -> messages, clock: 'send' | 'none',

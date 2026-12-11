@@ -1,10 +1,32 @@
-// A simulated MC-303 sound module (the demo and the tests): identity, an individual RQ1 answered with that one
-// parameter (as the unit does), the 48 bulk (system and part images, nibbles) and the 49 bulk (as OS 1.03 sends it:
-// without the LEVEL array), DT1 of individual parameters and of the 48 part images. The sequencer section does not
-// answer yet.
+// A simulated MC-303 (the demo and the tests): identity, an individual RQ1 answered with that one parameter (as the
+// unit does), the 48 bulk (system and part images, nibbles) and the 49 bulk (as OS 1.03 sends it: without the LEVEL
+// array), DT1 of individual parameters and of the 48 part images. The sequencer section answers its requests (10-15,
+// 40-71) from a memory like the unit's; it takes sequencer DT1s only while "waiting for a bulk dump"
+// (sim.bulkReceive(true), the panel's SHIFT + FUNC + pad 16, SELECT ▶), which first erases the user patterns and songs,
+// as the unit does.
 
 import { dt1, checksum, addrToInt, intToAddr } from '../../core/midi/roland.js';
 import * as SM from './roland-mc303-sm.js';
+import * as SQ from './roland-mc303-seq.js';
+import { encodeEvents } from './roland-mc303-pattern.js';
+
+/** A demo sequencer memory: the factory-like tables, two songs, U01 with a one-bar beat. */
+export function demoSequencer() {
+  const tables = {
+    [SQ.VAR.aa]: SQ.variationsInit(), [SQ.RPS.aa]: SQ.rpsInit(), [SQ.PSET.aa]: SQ.patternSetsInit(),
+    [SQ.SSET.aa]: SQ.songSetupsInit(), [SQ.PSU.aa]: SQ.patternSetupsInit(),
+  };
+  const songs = Array.from({ length: SQ.SONG.count }, () => []);
+  songs[0] = [0, 1, 1, 2].map((n) => ({ kind: SQ.KIND.PRESET, n, rest: [0, 0, 0] }));
+  songs[1] = [{ kind: SQ.KIND.USER, n: 0, rest: [0, 0, 0] }, { kind: SQ.KIND.VARIATION, n: 0, rest: [0, 0, 0] }];
+  const ev = [];
+  for (let b = 0; b < 4; b++) ev.push({ part: 'R', tick: b * 96, note: 36, vel: 110, offVel: 110, gate: 12 }, { part: 'R', tick: b * 96 + 48, note: 42, vel: 80, offVel: 80, gate: 12 });
+  ev.push({ part: 'R', tick: 96, note: 38, vel: 100, offVel: 100, gate: 12 }, { part: 'R', tick: 288, note: 38, vel: 100, offVel: 100, gate: 12 });
+  ev.push({ part: '1', tick: 0, note: 36, vel: 100, offVel: 100, gate: 40 }, { part: '1', tick: 144, note: 48, vel: 90, offVel: 90, gate: 20 }, { part: '1', tick: 240, note: 43, vel: 100, offVel: 100, gate: 40 });
+  const patterns = Array.from({ length: SQ.USER.count }, () => new Uint8Array(0));
+  patterns[0] = encodeEvents(ev, 384);
+  return { tables, songs, patterns };
+}
 
 const { MODEL } = SM;
 const A = (...b) => addrToInt(b);
@@ -13,15 +35,17 @@ const A = (...b) => addrToInt(b);
 export function paramSizeAt(a) {
   const [, aa, bb, cc] = intToAddr(a);
   if (aa === 0x40 && bb === 0x00) return cc === 0 ? 4 : [4, 5, 6, 0x7f].includes(cc) ? 1 : 0;
-  if (aa === 0x40 && bb === 0x01) return cc === 0 || cc === 0x10 ? 16 : (cc >= 0x30 && cc <= 0x3f && cc !== 0x37) ? 1 : 0;
+  if (aa === 0x40 && bb === 0x01) return cc === 0 || cc === 0x10 ? 16 : (cc === 0x20 || (cc >= 0x30 && cc <= 0x3f && cc !== 0x37)) ? 1 : 0;
   if (aa === 0x40 && (bb & 0xf0) === 0x10) {
     if (cc === 0x00 || cc === 0x17) return 2;
     if ((cc >= 0x02 && cc <= 0x16) || (cc >= 0x19 && cc <= 0x23) || (cc >= 0x30 && cc <= 0x37) || cc === 0x39) return 1;
     if (cc >= 0x40 && cc <= 0x4b) return 12;
+    if (cc === 0x50) return 12; // a part name the OS drops on receive and answers as 12 spaces
     return 0;
   }
   if (aa === 0x40 && (bb & 0xf0) === 0x20) return (cc & 15) <= 10 && cc < 0x60 ? 1 : 0;
   if (aa === 0x41 && (bb >> 4) <= 1 && (bb & 15) >= 1 && (bb & 15) <= 8) return 1;
+  if (aa === 0x41 && (bb >> 4) <= 1 && (bb & 15) === 0 && cc === 0) return 12; // the drum map name: 12 spaces, dropped
   return 0;
 }
 
@@ -51,8 +75,31 @@ export function mc303Simulator() {
     return out;
   };
 
+  // the sequencer memory, as its messages (one map: address -> data, the unit's own message boundaries)
+  let seqMsgs = new Map();
+  const loadSeq = (m) => { seqMsgs = new Map(); for (const raw of SQ.memoryMsgs(m)) { const body = raw.slice(6, -2); seqMsgs.set(addrToInt(body.slice(0, 4)), body.slice(4)); } };
+  loadSeq(demoSequencer());
+  let receiving = false;
+  const seqReply = (a, size) => {
+    const end = a + size;
+    const out = [];
+    for (const [addr, data] of [...seqMsgs.entries()].sort((x, y) => x[0] - y[0])) {
+      if (addr < a || addr > end) continue;
+      out.push(dt1(MODEL, 0x10, intToAddr(addr), data.slice(0, Math.min(data.length, end - addr + 1))));
+    }
+    return out;
+  };
+
   return {
     mem,
+    /** The sequencer memory as the unit holds it ({ tables, songs, patterns }). */
+    sequencer: () => SQ.memoryFromMsgs([...seqMsgs.entries()].map(([addr, data]) => dt1(MODEL, 0x10, intToAddr(addr), data))),
+    /** Waiting for a bulk dump (the panel's Bulk Dump receive): entering it erases the user patterns and songs. */
+    bulkReceive(on = true) {
+      receiving = on;
+      if (on) for (const a of [...seqMsgs.keys()]) { const aa = intToAddr(a)[0]; if (aa === SQ.SONG.aa || (aa >= 0x40 && aa <= 0x71)) seqMsgs.delete(a); }
+    },
+    get receiving() { return receiving; },
     handle(d) {
       if (d[0] !== 0xf0) return null;
       if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, d[2], 0x06, 0x02, 0x41, 0x03, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0xf7]];
@@ -60,12 +107,21 @@ export function mc303Simulator() {
       const body = Array.from(d.subarray(6, d.length - 2));
       if (checksum(body) !== d[d.length - 2]) return null;
       const a = addrToInt(body.slice(0, 4));
+      const seq = body[0] !== 0; // the sequencer section: 10-15, 40-71 (the sound module's addresses start 00)
+      if (seq && d[5] === 0x11) return seqReply(a, addrToInt(body.slice(4, 8)));
+      if (seq && d[5] === 0x12) {
+        if (receiving) seqMsgs.set(a, body.slice(4));
+        return [];
+      }
       if (d[5] === 0x11) {
         const [, aa, bb] = intToAddr(a);
         if (aa === 0x48 && a === A(0, 0x48, 0, 0)) return packets(a, bulk48());
-        if (aa === 0x49 && (bb & 15) === 0 && intToAddr(a)[3] === 0) return packets(a, SM.drumsToBulk49(drumData(), bb >> 4));
+        // the 49 bulk as the OS sends it: from the record field the address names, upward (roland-mc303-sm.js)
+        if (aa === 0x49 && bb >> 4 < 2 && !(bb & 1) && intToAddr(a)[3] === 0) return packets(a, SM.bulk49Sent(drumData(), bb >> 4, (bb & 15) >> 1, addrToInt(body.slice(4, 8))));
         const n = paramSizeAt(a);
         if (!n) return null;
+        // the names the OS keeps nowhere (40 1x 50, 41 m0 00): 12 spaces from its start-up image
+        if ((aa === 0x40 && intToAddr(a)[3] === 0x50) || aa === 0x41) if (n === 12) return [dt1(MODEL, 0x10, intToAddr(a), Array(12).fill(0x20))];
         return [dt1(MODEL, 0x10, intToAddr(a), Array.from({ length: n }, (_, i) => get(a + i)))];
       }
       if (d[5] === 0x12) {
@@ -83,7 +139,24 @@ export function mc303Simulator() {
           }
           return [];
         }
+        if (aa === 0x49) {
+          // the 49 bulk as the OS takes it: the manual's order from 49 m0 00 (the name at mE 00 dropped)
+          const m = intToAddr(a)[2] >> 4;
+          if (m > 1) return [];
+          const base = A(0, 0x49, m << 4, 0);
+          const nib = new Map(data.map((x, i) => [a - base + i, x]));
+          const d = drumData();
+          SM.drumsFromBulk49Taken(nib, m, d);
+          for (let k = 0; k < 8; k++) for (let n = 0; n < 128; n++) mem.set(addrToInt(SM.drumAddr(m, k, n)), d[SM.drumOffset(m, k, n)]);
+          return [];
+        }
+        // what the OS drops: 40 01 20 (F88F89), the part names 40 1x 50 (F89735), the drum map names 41 m0 00 (F89874)
+        const [, , bb, cc] = intToAddr(a);
+        if (aa === 0x40 && ((bb === 0x01 && cc === 0x20) || ((bb & 0xf0) === 0x10 && cc === 0x50))) return [];
+        if (aa === 0x41 && (bb & 15) === 0) return [];
         data.forEach((x, i) => mem.set(a + i, x));
+        // USE FOR RHYTHM PART (40 1x 15): the OS's setter keeps the map in part byte 05's bits 5-6 (F809C6)
+        if (aa === 0x40 && (bb & 0xf0) === 0x10 && cc <= 0x15 && cc + data.length > 0x15 && [1, 2].includes(data[0x15 - cc])) mem.set(A(0, 0x40, bb, SM.MAP_BITS), data[0x15 - cc]);
         return [];
       }
       return null;
