@@ -150,6 +150,12 @@ export const MISSING = {
     'Rev 1 / 2 programs: the Rev 2 OS 7.0c has the same cassette code with another program layout (its pot and switch wiring not read)',
     'a hardware check (no Prophet-5 was connected)',
   ],
+  'roland-mc303': [
+    'the user pattern data layout (40-71) seen on the unit (the editor assumes the 8-byte events in nibbles from (40 + n) 00 00 00): needs a pattern made on the unit (U-50), then the live guided Send test (the unit in bulk-receive mode, which erases all user patterns and songs)',
+    'bytes named only from factory values, to confirm with a pattern made on the unit and a Variation Write: the pattern setup header (byte 0, 05-08, the part-mute byte of 09-12, 13-20), the variation\'s part mute (word A\'s high byte, word B, the bit order), part byte 03 (which value is which LFO wave)',
+    'the preset patterns A-01..C-33 from the data ROM: stored in another order than their numbers (9 pairs matched, no linking table found); to rebuild from the manual\'s tempo and measures list',
+    'OS checks: 40 01 20 and 40 1x 50 (undocumented), the bulk byte with no address in each controller group, bit 6 of part byte 05, the 49 bulk receiver, a note\'s second velocity byte (differs from the first in 31 032 of the data ROM\'s 54 660 notes)',
+  ],
   'sequential-prophet-08': [
     'its own OS: the Prophet \'08 Main 2.3 and Voice 1.5 updates are encrypted; the program layout is the manuals\' (1.0 and 1.3), with Unison Mode at byte 95 and Key Mode at 96 as the Tetra\'s readable OS reads a Prophet \'08 program (its import 0x9D00DE90 takes each byte as the NRPN of that number: every other byte lands on the parameter the manual names; tools/sequential/check_dsi_tables.mjs) and as the Mopho numbers Key Assign; the manuals\' table has the two swapped',
     'the globals OS 2.x added (Audio Out, MIDIParamLCD, CntrolReset, BalanceTweak, PotMode, EncMode, MultiMode) have no documented NRPN or place in the globals reply (19 values in manual 1.3); the Sustain values (Norm +, Norm -, Arp +, Arp -) and the 2.x Poly Chain and Clock lists are taken in the Global menu\'s order',

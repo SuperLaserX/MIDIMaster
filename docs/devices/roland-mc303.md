@@ -1,8 +1,10 @@
 # Roland MC-303 Groovebox: MIDI implementation
 
 Queue row 56. What the MC-303 sends and takes, read from Roland's own documents, its OS and the unit on
-"MIDI (OCTA-CAPTURE)". The editor (`js/devices/defs/roland-mc303.js`) has the sound module so far (system and
-effects, the 16 parts, the drum maps, a MIDI channels page and a Mixer); the sequencer section is next. The generic
+"MIDI (OCTA-CAPTURE)". The editor (`js/devices/defs/roland-mc303.js`) has the sound module (system and effects,
+the 16 parts with the Tone List, the drum maps, a MIDI channels page and a Mixer), the sequencer (user patterns, songs,
+RPS and pattern sets, variations, song and pattern setups; the Pattern, Song and Pads pages; a guided Send of the whole
+sequencer memory) and the complete dump. The generic
 groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
 
 Sources, each marked where it is used: **[M]** the owner's manual (1996 scan; its MIDI implementation
@@ -20,7 +22,7 @@ Features Have Been added"), **[S]** the service notes (May 1996), **[F]** the fi
   pointers.
 - Data ROM (IC 8, 4 Mbit mask ROM, "RolandMC-303N 00-100-09"): a directory of blocks: PTBD (pattern
   bank data, 7B290h), RPBD (RPS bank, 7B4A4h), PTIF (pattern info, A062h), RPSU (RPS setup, 6F1D8h),
-  nPTN / nRPS (counts) [F]. The 300 preset patterns and the RPS phrases are here.
+  nPTN / nRPS (counts) [F]. The 133 preset patterns (A-C) and the 211 RPS phrases (E-i) are here (session 5).
 - Sound: PCM custom TC6116AF with a 32 Mbit wave ROM (µPD23C32000-364) and a 256K PSRAM; 28 voices
   [M]. 448 tones, rhythm sets [M].
 - RAM: two 1 Mbit SRAMs (KM681000), battery backed (CR2032) [S]. The OS keeps its work RAM at A0:xxxx
@@ -106,7 +108,7 @@ the manual, and the unit answers 10h and 7Fh only [U].
 | 00 40 2x 00-5A | Controllers: MOD, BEND, CAf, PAf, CC1, CC2 (00 / 10 / 20 / 30 / 40 / 50 + 0-A): pitch, TVF cutoff, amplitude, LFO1 rate / pitch / TVF / TVA depth, LFO2 the same |
 | 00 41 m1-m8 rr | Drum setup, map m (0 = MAP1, 1 = MAP2), note rr: PLAY NOTE NUMBER, LEVEL, ASSIGN GROUP NUMBER, PANPOT, REVERB SEND, CHORUS SEND, Rx NOTE OFF, Rx NOTE ON. A rhythm set change initialises them. |
 | 00 48 00 00 + 00 00 1D 10 | Bulk, nibbles: system 1 (48 00 00), system 2 (48 00 10, holds the name "MC Sound Source"), parts blocks 0-F (48 01 10 + n x 01 60): 34 packets [M, U] |
-| 00 49 m0 00-mE 17 | Bulk drum setup per map: the eight parameters (2 packets each) and DRUM MAP NAME (mE 00, 18h) [M]; our request `49 m0 00 / 00 00 0E 18` gave 15 packets per map [U] (the layout of the name packet is to check in stage 2) |
+| 00 49 m0 00-mE 17 | Bulk drum setup per map: the eight parameters (2 packets each) and DRUM MAP NAME (mE 00, 18h) [M]; the unit takes this order; it sends from the field the address names upward, so a read from 49 m2 00 gives all seven arrays, LEVEL first (session 5) [F, U] |
 
 ### Sequencer section [M p.106, 112, U]
 
@@ -229,9 +231,223 @@ answers). Results in `re/roland/mc303/probe/`.
   on). **The LEVEL array is not sent** (the manual places it second); after the Rx. bits come 140 bytes of the memory
   that follows (the name "MC Sound Source", the voice reserve...), some changing from read to read (49 mC 42-49). This
   is why stage 1 found the bulk "not taken back as sent": a DT1 of what was read lands one array off. A partial DT1
-  at 49 12 48 changed nothing. The editor reads the five arrays and the bits from the bulk and each note's level by
-  RQ1 (128 a map), and writes the drum setup by single DT1s (41 m1-m8 rr).
+  at 49 12 48 changed nothing. (Session 5 found why, from the OS, and reads all seven arrays from 49 m2 00 and writes
+  the bulk in the order the unit takes.)
 - Writing a part's tone: 40 1x 00 with both bytes (40 1x 01 is not a starting address).
+- Writing part R's tone (40 19 00), even with the value it holds, reloads MAP1 from the rhythm set (play note, group,
+  levels... all change): a tone change on the rhythm part is a rhythm set change.
+
+## Stage 2 session 3 (2026-12-10) [M, F, U]
+
+- **Tone List** (pp. 85-89) read from the page images into `js/devices/defs/roland-mc303-lists.js`: 448 tones in 29
+  banks (bank-number as the display shows it, PC#, CC#0, name, voices). Checked against the OS's tone table
+  (prog103.bin 064000h: 128 words, the first tone index of each program number, 0FFFFh = none; each tone's index =
+  first + CC#0 - 64): every tone in place after four corrections of the manual's misprints: Church Org.1 51/64 (printed
+  50/64), Lo Conga Mute 89/67 (printed "Hi Conga Mute"; the OS's record is named `LoCongaMute`, 05589Ah), 808 Conga
+  89/69 (printed 89/70), Open Cuica 92/65 (printed 91/65). The part's two tone bytes are now one list (`Tone`, size 2:
+  CC#0 * 256 + PC); a rhythm part lists the 12 rhythm sets; a value off the list is shown as CC#0 / PC.
+- **Rhythm Set List** (pp. 90-93): the 12 sets (TR909 Set PC 1, TR808&Elec. 9, CR78&TR606 17, Jazz 25, Brush 26,
+  Jungle 33, House 41, Techno 1-3 49 / 57 / 65, Abstract 73, HipHop 81; display texts 909 808 C78 JA2 br5 JGL HU5 tC1
+  tC2 tC3 Abt HiP), each with its instrument on notes 11-118 and the PART button that mutes it (SD, CLP, BD, TOM/PERC,
+  HH, CYM, HIT, OTHERS). `def.groove.kits` gives the drum grid the set part R plays (its tone's program number). Two
+  misprints kept as printed (not checkable): HipHop note 50 "Ac.Hi Tom 1" (note 48 has the same), Techno Set1 note 39
+  "707Å@Clap" read as "707 Clap".
+- **Preset patterns** (pp. 94-97): A-01..C-33 the 133 patterns (PTBD holds 133 pointers), E-01..i-11 the 211 RPS
+  phrases (RPBD 211); names as printed ("Goa Trance Pattern 1"; a phrase: category + type). Bank D is not printed.
+- **Pattern events** (the OS's event-to-MIDI routine FA965B and the data ROM's patterns, which end at 3072 ticks for an
+  8-measure pattern: 96 ticks a quarter note): 8 bytes an event, `js/devices/defs/roland-mc303-pattern.js` (header
+  comment; decode / encode tested byte for byte). Part codes 0-6 = parts 1-7, 9 = part R. Knob events (FAh) use knobs 3
+  and 4 only in the presets; which knobs those are is open.
+- **Sequencer data is taken only while the unit waits for a bulk dump** [M p.79, U]: SHIFT + FUNC + pad 16 (Bulk Dump
+  display), then SELECT ("waiting for bulk dump"); receiving **erases all user patterns and songs first**. On the unit
+  a DT1 of the pattern setup tempo (14 31 00 00) and a test pattern for U50 (71 00 00 00, the event format as nibbles)
+  were both ignored (read back unchanged, U50 still empty) outside that mode. So the U50 test, and any write of
+  patterns, songs or sets, needs someone at the unit, and the whole user memory goes in one bulk (send the backup back in
+  the same sitting).
+- **Complete dump**: the 48 bulk, both 49 bulks (since session 5 read from 49 m2 00 with the levels, no level steps),
+  then the seven sequencer requests (group "Sequencer"); afterwards
+  `def.afterFullDump` (generic, opt-in: `js/devices/generic/fulldump.js` header, called by `dumpjob.js`) sends the 48
+  bulk back as the dump read it, so the sound module is as before (MAP1 is reloaded from the rhythm set by part R's
+  tone, as any tone write on part R does).
+- Unit: after this session's reads (pattern setups of U01 / U50, which load U01's part settings) the 48 bulk was sent
+  back from `backup/2026-12-10_before/sm_all.syx` and read back equal byte for byte.
+
+## Stage 2 session 4 (2026-12-10): the sequencer section [M, F, U]
+
+Tools: `tools/roland/mc303/mc303seq.py` (one sequencer RQ1, then the 48 bulk: which sound-module settings the read
+loaded), `seqmap.mjs` / `seqfind.mjs` (those settings against the data ROM's PTIF records), `fnview.py` (one OS function
+of the listing, the compares and field accesses only), `crop_pages.py` (the manual's pages in quarters at 260 dpi:
+legible, unlike the 200 dpi OCR). Results in `re/roland/mc303/probe/s4/`. The editor: `js/devices/defs/roland-mc303-seq.js`.
+
+**Pattern references** (5 bytes, in variations, songs, pattern sets and RPS sets): a kind byte and the number in four
+nibbles, 0-based within the kind. Kinds (the OS's power-on check F96522: anything else is reset to 0/0): **0** preset
+pattern A-01..C-33 (number < nPTN 133), **1** RPS phrase E-01..I-11 (< nRPS 211), **3** variation L-01..Q-50 (< 300),
+**4** user pattern U-01..U-50 (< 50). The display shows A b C E F G H i L M N O P Q U and the number (manual p.14:
+"A01-C33, E01-I11, L01-Q50").
+
+**Variation setup** (10 vv vv 00, 13 bytes; RAM A1:A226, 8 bytes each: kind word, number word, word A, word B): the
+manual p.19: a variation is a pattern's bank/number with its own Part Mute and Rhythm Mute. Bytes 00-04 the pattern;
+05-08 word A in four nibbles (high byte first): its low byte the rhythm mute (bit 0 BD, 1 SD, 2 HH, 3 CLP, 4 CYM,
+5 TOM/PERC, 6 HIT, 7 OTHERS: the PART buttons R-7 in rhythm mute, p.16; set = plays), its high byte FF or FD; 09-12
+word B, sent inverted (the RAM holds ~B: the sender writes the complement). The OS's accessor F9137D / F9149C names the
+two words parameters 15 and 16. Which of A-high and B is the part mute (and its bit order) is open: the factory
+values (B = 00FF on "drums only" steps of demo song 1, 0002 on a full step) point at B = part mute by the pattern
+data's part code (bit 0-6 parts 1-7, bit 9 R, set = muted). **Factory contents**: the OS fills all 300 from a
+69-entry ROM table "FVPT" (prog103.bin 0205E1h), from Q-50 downwards, repeating it (F95108): P-32..Q-50 (231-299)
+hold the table once, the variations below repeat it. P-32..Q-50 are the six demo songs' patterns (songs 1-6 use them).
+
+**RPS sets** (11 ss pp 00, 6 bytes a pad): 00-04 the pattern the phrase comes from, 05 the part: 1 = R, 2-8 = parts 1-7
+(P-R, P-1..P-7 as the manual's picture p.36 prints them; the data ROM's phrases E-I have their notes on R or part 1 and
+their pads hold 1 or 2 accordingly).
+
+**Pattern sets** (12 ss pp 00, 11 bytes a pad): 00-04 the pattern; 05-10 the set's **arpeggio settings** (manual p.18,
+38-41), sent with every pad, the same on all 16: style (0-33: 1/4 ... LIMITLESS, the OS's texts 1-4 ... LtL), motif
+(0-33 = 1-34), beat pattern (0-72 = 1-73), shuffle rate (50-90 %), accent rate (0-100), octave range (3D-43 = -3..+3).
+The manual's size 00 1D 0F 06 cuts the last pad to 7 bytes; 00 1D 0F 0A returns all 11 [U] (the size is the last
+address, offset from the first).
+
+**Song setup** (13 nn 00 00, 10 bytes; RAM A1:CF76, 9 bytes, check F96401: types 0-7, tempo 2000-24000 else 12000):
+delay/reverb type, reverb level, reverb time, flanger/chorus type, chorus level, chorus rate, tempo x 100 in four
+nibbles (manual p.69: the song's tempo and effects; the patterns' tempos are ignored).
+
+**Songs** (15 nn pp 00): up to 999 steps of 8 bytes, 16 a packet (pp the packet); a step = a pattern reference and
+three bytes 00 (no other value seen; the manual: "they only contain the pattern numbers"). An empty song sends nothing.
+
+**Pattern setup** (14 nn 00 00 header 21 bytes, 14 nn 4p 00 part p 20 bytes; RAM A1:AB86 + nn x B8h, 184 bytes: the
+data ROM's PTIF format). **The parts are in the order 1-7, R** (p = 0-6 parts 1-7, 7 = R): the OS's check F95FF8 lets
+part 7's program change be only a rhythm set's (0, 8, 16, 24, 25, 32, 40, 48, 56, 64, 72, 80) and the others' CC#0
+40h-74h; reading a variation loads its pattern's parts in this order [U, 9 presets x 8 parts, all matching]. A part's
+20 bytes, named from the OS's routine F966A7 (it turns a setup into the pattern's opening events: knob events FAh with
+the knob numbers 13 14 15 16 3 4 5 6 7 0 for bytes 0-9, then RPN 0 and CC 6, 7, 10, 5, 65, 91, 93, 16 for bytes 10-17)
+and from what a variation read put in the sound module:
+
+| Byte | Parameter (manual p.21) | Goes to | Knob event |
+|---|---|---|---|
+| 00 | LFO PITCH | 40 2x 44 (CC1 LFO1 pitch depth) | 13 |
+| 01 | LFO FILTER | 40 2x 45 | 14 |
+| 02 | LFO AMP | 40 2x 46 | 15 |
+| 03 | LFO WAVE (1 in every pattern; the sound module part stays SINE: the code of each wave is to check) | | 16 |
+| 04-08 | CUTOFF, RESONANCE, ENV ATTACK, DECAY, RELEASE (0E-72) | 40 1x 32-36 | 3-7 |
+| 09 | LFO RATE (40h in nearly every preset) | 40 1x 30 | 0 |
+| 10 | BEND RANGE | RPN 0 (40 2x 10 = 40h + range) | |
+| 11, 12 | LEVEL, PANPOT | CC 7, CC 10 (40 1x 19, 1C) | |
+| 13, 14 | PORTA TIME, PORTAMENTO (CC 65: 64 and over on) | CC 5, CC 65 | |
+| 15, 16 | Delay/reverb and flanger/chorus part levels | CC 91, 93 (40 1x 22, 21) | |
+| 17 | LFO MOD | CC 16 (the part's CC1 controller, 40 1x 1F = 10h) | |
+| 18, 19 | Tone: CC#0, program change (part R: the rhythm set) | 40 1x 00-01 | |
+
+The header: 00 (00 on every empty pattern; the RAM header holds number, beat 2-4, measures, 0, tempo, a word, ...),
+01-04 the tempo x 100 (2000-24000, default 12000), 05-08 a word (0000), 09-12 a word (FFFF: its low byte the rhythm
+mute as in a variation, the high byte presumably the part mute), 13-20 zero. The header's bytes other than the tempo
+wait for a user pattern made on the unit (below).
+
+**Knob events in pattern data (FAh)**: byte 4 is the knob, numbered as above: in the data ROM's patterns knob 3
+(CUTOFF, 2035 events, values 0-127) and knob 4 (RESONANCE, 106); bytes 5-6 are 0 in all of them.
+**A note event's second velocity byte** differs from the first in 31 032 of the data ROM's 54 660 notes: the note-off velocity (session 5).
+
+**The data ROM's pattern order is not the preset numbers'**: a variation of preset n loads PTIF record r with
+(n, r) = (1, 7), (10, 16), (22, 0), (40, 110), (58, 56), (83, 29), (88, 57), (116, 67), (129, 121); the PTBD event lists
+are in the PTIF order (each record's part mask, header 06-07, matches its event list's parts). The table between the
+two was not found (no byte or word table holds these pairs); tempo and measures of the manual's Preset Pattern List
+with the part masks could rebuild it. Found in session 5: the OS's own table (prog103.bin 022216h, counted from 1).
+
+**Reading** (unchanged): any request works at any time; a variation or pattern-setup read loads that pattern's parts
+into the sound module (the editor sends its sound-module state back after: `def.groove.afterRead`, and each table
+object's read). **Writing**: only while the unit waits for a bulk dump, which erases all user patterns and songs
+[M p.79, session 3]. The editor's Send of any sequencer data (a pattern, a song, a set, a table object) is one guided
+step (`sendSequencer` in `roland-mc303.js`): a warning that everything is replaced, a backup (.syx) offered, the unit's
+whole sequencer memory read first when the editor has not read it, the steps on the unit (stop; SHIFT + FUNC + pad 16;
+SELECT ▶ until rEC ▶ iuE), every message 45 ms apart in the unit's own order (variations, RPS sets, pattern sets, song
+setups, pattern setups, songs, user patterns), then a read back compared message for message. Tested against the
+simulator, which takes sequencer DT1s only in bulk receive and erases user patterns and songs on entering it.
+
+**User patterns (40-71)**: still empty on the unit (read again at the start of this session: no reply). The editor
+takes them, until a pattern made on the unit shows otherwise, as the data ROM's event bytes in nibbles from
+(40 + n) 00 00 00 (`userPatternBytes`); this layout is the one thing the live Send test must settle.
+
+## Stage 2 session 5 (2026-12-10): preset patterns and the OS checks [F, M, U]
+
+Tools: `tools/roland/mc303/mc303probe.py drum49` (the 49 bulk read from 49 m2 00 against the read from 49 m0 00 and the
+single LEVEL reads; `--write`: the receiver test). Results in `re/roland/mc303/probe/s5/`. Backup at the start:
+`re/roland/mc303/backup/2026-12-10_s5_start/` (every sequencer block equal to `2026-12-10_before/`).
+
+**The preset patterns A-01..C-33** (`js/devices/defs/roland-mc303-rom.js`). The OS finds the data ROM's blocks by tag
+(FB761F: a word at F00020h counts 16-byte entries from F00022h: the tag, 4 bytes 0, the offset; FB7682 adds F00000h)
+and keeps PTBD / RPBD at D:919E / 91A2, nPTN / nRPS at D:91A6 / 91A8. A preset number goes through a table of its own:
+FB778B (and FB77D3, which fetches the event list) reads **D:4A36 + n - 1**, a 133-byte table the start-up copies from
+**prog103.bin 022216h** (the initialised data: D:4B8E "PTBD", 4B93 "RPBD", 4B98 "nPTN", 4B9D "nRPS" and 4BC2 "FVPT"
+are its strings at FA236E... in the same way), while D:91AA = 0; FB75F1 sets D:91AA from the data ROM's first two
+version digits ("00-100-09": 0), so another ROM version would read record n for preset n. The table maps preset n to
+record PRESET_RECORDS[n] (1-based): all nine pairs session 4 saw on the unit agree, and every preset's tempo (header
+bytes 4-5 x 100, little-endian, e.g. 3779h = 142.01 for 142.0) and measures (byte 2) equal the manual's Preset Pattern
+List (pp. 94-95, read from the page images), and each pattern's event list ends after its measures (tests). Session 4
+searched for a table of record numbers counted from 0; the OS counts from 1. The RPS phrases have one too (D:4ABB,
+211 bytes at 02229Bh): phrase n -> record n for 1-133, n + 2 after (RPBD records 134 and 135 are skipped; FB776B takes
+2 from nRPS 213). Their setups (RPSU, read by F911C2) are 6 bytes: +0 the part (0 R, 1 part 1: in all 211 phrases every
+event is on that part), +1-2 02 04 in every record (not named: no other value to tell them by), +3-4 the tone (CC#0,
+program: in all 211 a Tone List tone, or a rhythm set on part R), +5 0.
+The editor does not hold the ROM's patterns: the Pattern page has banks Preset A / B / C and Phrase E-I (a phrase: its
+one part, its tone, its events, at 120 BPM: phrases play at the current tempo); Get on one asks once for
+a copy of the unit's data ROM (IC 8, 512 KB, begins "RolandMC-303N"; a dump with the bytes of each word swapped is
+taken too), reads the preset from it (name from the list, tones, tempo, length, events) and does not send the sound
+module back (nothing was read from the unit). They are read only (Send is off); MIDI file ⇩ exports them. A song step
+with a preset or a phrase gets its length and events from the opened ROM.
+
+**A note's second velocity byte (event byte 5) is its note-off velocity.** Recording from MIDI IN, FA7C96 turns
+`8n kk vv` into an event with byte 4 = FFh and byte 5 = vv, `9n kk 00` into one with byte 5 = 40h, and a note on into
+one with byte 5 = FFh (open); FB4503 keeps the open notes; FB5968 finds the open note of the same note and part when
+its note off comes and writes the note off's byte 5 and the gate (elapsed ticks, 1-FFFFh) into it. FA965B, the event to
+MIDI message routine, sends an event whose byte 4 is over 7Fh as `8n kk (byte 5)`. The note offs the OS makes itself
+(the note pool D:94FC: FB1754, FB8161; all notes off FB4D44) carry 40h, and the sound module ignores note-off velocity
+[M p.101]. In the data ROM it is 40h (2931 notes) or the note-on velocity in most notes. The codec names it `offVel`
+(a new note gets 40h); `def.groove.patterns.noteFields` describes it for an event list column (the generic event list
+has no such column yet).
+
+**The 49 bulk (drum setup)**: each note of a map is a 9-byte record (MAP1 A1:30DC, MAP2 A1:355C): +2 LEVEL, +3 PLAY
+NOTE, +4 GROUP, +5 PANPOT, +6 REVERB, +7 CHORUS, +8 the Rx bits (the single handlers 41 m1-m8 write these fields).
+- The **receiver** (F89BAD, handlers from the table at A1:233B) takes the manual's order: a DT1 must start at
+  49 m(2k) 00 (or go on from the one before); from 49 m0 00 PLAY NOTE, LEVEL, GROUP, PANPOT, REVERB, CHORUS, the Rx
+  bits, 128 bytes each as nibbles, then the 12-character name at 49 mE 00, which it takes and drops (F8A063).
+- The **sender** (F88CD0) starts at the field the address names (m0 -> +3, m2 -> +2, m4 -> +4 ... mC -> +8, mE -> a
+  name buffer) and walks the record upward, then the memory after the tables (name buffers of spaces, the message
+  buffer A1:3068 that changes from read to read, the system block "MC Sound Source"...). From 49 m0 00 LEVEL (+2) is
+  below the start and never comes, and every later array is one place off for the receiver: why stage 1 found the
+  bulk "not taken back as sent". From **49 m2 00** all seven come, LEVEL first.
+- On the unit (both maps, `drum49 --write`): the read from 49 m2 00 holds arrays 1-6 equal to the read from 49 m0 00
+  and a LEVEL array equal to the 128 single reads; the bulk sent in the receiver's order with one level changed set
+  that level and every other array as sent; sent back as read, read again equal.
+- The editor now reads a map with one request at 49 m2 00 (size 00 00 0E 00: 14 packets; the 256 level requests are
+  gone, the complete dump too) and writes it as the bulk the receiver takes (15 packets a map instead of 1024 DT1s).
+  The complete dump stores the drum maps in the receiver's order (`afterFullDump`: the values read, the arrays at the
+  addresses the receiver reads them from), so the dump can be sent back. A .syx with a stream as the unit sends it from
+  49 m0 00 (dumps before this session) is not read as drum data (memory where the Rx bits belong).
+
+**40 01 20 and 40 1x 50** (the address tables FA631E: 40, 41, 48, 49; FA6086: 40 00 / 40 01; FA613E: 40 1x; FA6266:
+40 2x; FA62C6: 41 m; 8-byte entries: kind, the last address, the DT1 and RQ1 handlers).
+- 40 01 20: a byte of the system block (A1:30BC, the 48 bulk's system 2 byte 20h) between the voice reserve and the
+  reverb. Its DT1 handler (F88F89) stores nothing and steps on to 40 01 30 (the voice reserve handler F88F54 leads to
+  it after the 16th part); its RQ1 handler (F885DA) answers the byte; no code reads it; the OS's default system images
+  (FECA00 GS, FECA78 Normal mode) hold 00. On the unit a DT1 of 05 read back 00. The editor shows it read only (System,
+  "Not used by the MC-303"; kept at the system object's offset 47) and never sends it.
+- 40 1x 50: a 12-character part name nobody keeps: the DT1 handler (F89735) takes 12 characters (under 20h as 20h) and
+  stores none; the RQ1 handler (F888A8) answers 12 bytes from A1:3033 for every part, spaces from the start-up image
+  (F8FF58). 41 m0 00, the drum map name, is the same (F89874 / F88933, A1:3040). On the unit a DT1 of "ABCDEFGHIJKL" to
+  40 18 50 read back 12 spaces. Not shown (nothing is stored).
+
+**The controller groups' byte 3** (no address; the 48 bulk part image 28h + group x 12 + 3): the controller DT1 handler
+(F8975E) stores dd 0-2 at +0-2 and dd 3-A at +4-B, its RQ1 handler (F888B4) reads the same, and the group evaluator
+(F87614) reads +0, 1, 2, 4-11, never +3; the OS's default part image (FECAF0) holds 00 00 40h 40h 00 00 for MOD, BEND,
+CAf, PAf, CC1, CC2. Shown read only per part ("Not used by the MC-303"), kept, sent back in the bulk as read.
+
+**Part byte 05 bits 5-6**: the setter of USE FOR RHYTHM PART (F809C6) sets bits 4 + 5 for MAP1 (clearing 6), 4 + 6
+for MAP2 (clearing 5), and clears bit 4 only for OFF; the RQ1 handler (F886DB) and the map choice (F80BBB, the note
+table A1:355C or 30DC) read bit 6 (MAP2, else MAP1) only while bit 4 is set; bit 5 is never read. The editor now
+decodes the map from bit 6, keeps bits 5-6 as read ("Last drum map (kept while OFF)", read only) and updates them as
+the setter does, so the 48 bulk goes back byte for byte.
+
+**State at the end**: the 48 bulk sent back from `2026-12-10_before/sm_all.syx` and read back equal; the drum arrays of
+both maps equal to the session start (only the memory tail after them differs, as on every read); the sequencer
+unchanged (reads only, the start backup equal to the reference).
 
 ## What needs more than the unit
 
@@ -244,15 +460,17 @@ answers). Results in `re/roland/mc303/probe/`.
   to make patterns without the unit and to see each screen's text for each parameter.
 - Screen texts per parameter: the code that indexes each packed table (static reading; the emulator
   would show them directly).
-- The Variation Setup, RPS Set, Pattern Set, Song Setup and Pattern Setup bytes: named in stage 2 from
-  the OS's readers, each confirmed on the unit by changing a value from the panel (needs the user at
-  the unit) or by DT1 (restorable).
+- The sequencer tables are named (session 4, above) except the bytes whose factory values cannot tell: the pattern
+  setup header (byte 0, 05-08, the part-mute byte of 09-12, 13-20), the variation's part mute (word A's high byte,
+  word B, the bit order), part byte 03 (the LFO WAVE codes). One pattern made on the unit with a part and a rhythm
+  group muted and LFO WAVE changed, then a Variation Write of it, settles them (the handoff lists the steps). The
+  Variation Setup's sysex writes cannot be tried without the bulk receive (they are ignored, session 3).
 
 ## Open questions
 
 - Clock out: INT or SLAVE (the two manual pages differ)?
-- The drum setup bulk (49): its layout as sent and as taken, the name packet, the bytes that change
-  between reads.
+- (Answered in session 5: the drum setup bulk (49) as sent and as taken, the name packet, the bytes that change
+  between reads.)
 - Which pattern the unit shows after a sequencer read (the sound module keeps the last one's
   setup; whether the display's current pattern changes too needs someone at the unit).
 - The Out Assign setting's stored place and its effect on what the editor hears.

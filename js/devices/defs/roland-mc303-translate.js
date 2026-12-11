@@ -19,7 +19,7 @@ export function mc303Translators(partParams) {
     const parts = BLOCK_ORDER.map((b) => ({
       label: blockLabel(b),
       on: g(b, 0x02) < 16 && !!g(b, 0x08), channel: g(b, 0x02) < 16 ? g(b, 0x02) : null,
-      program: { bank: g(b, 0x00), number: g(b, 0x01) },
+      program: { bank: d[b * 256], number: d[b * 256 + 1] },
       level: g(b, 0x19) / 127, pan: g(b, 0x1c) === 0 ? null : (g(b, 0x1c) - 64) / 63,
       transpose: g(b, 0x16) - 64, fine: 0,
       low: g(b, 0x1d), high: g(b, 0x1e), rhythm: g(b, 0x15) > 0,
@@ -113,4 +113,24 @@ export function drumsFromCommon(c, base, map = 0) {
   r.mapped.push(`${count} drum notes: pitch, level, pan, group, sends`);
   if ((c.notes || []).some((x) => x?.wave || x?.filter)) r.dropped.push('Drum sounds, filters and envelopes (the MC-303 plays the rhythm set\'s own sounds)');
   return { data: d, report: tidy(r) };
+}
+
+// ------------------------------------------------------------------ the sequencer tables (roland-mc303-seq.js)
+// Variations, RPS and pattern sets, song and pattern setups are the MC-303's own memory, not sounds: they travel whole
+// between MC-303s (the same family) and are dropped for any other device.
+const SEQ_FAMILY = 'roland-mc303-seq';
+export function seqTableTranslators(key, label, init) {
+  return {
+    toCommon: (d) => ({ model: COMMON_MODEL, kind: 'sequence', name: label, extra: { family: SEQ_FAMILY, model: SEQ_FAMILY, table: key, memory: toBase64(Uint8Array.from(d)), match: hashBytes(Uint8Array.from(d)) } }),
+    fromCommon: (c, base) => {
+      const r = emptyReport();
+      const size = init().length;
+      if (c?.extra?.family === SEQ_FAMILY && c.extra.table === key && c.extra.memory) {
+        const d = fromBase64(c.extra.memory);
+        if (d.length === size) { r.mapped.push(`the whole ${label.toLowerCase()} table (MC-303)`); return { data: d, report: r }; }
+      }
+      r.dropped.push(`${label.toLowerCase()} of another device or table (they do not translate)`);
+      return { data: Uint8Array.from(base?.length === size ? base : init()), report: tidy(r) };
+    },
+  };
 }

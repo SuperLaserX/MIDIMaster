@@ -20,6 +20,10 @@
 //            coming the moment it finished sending), retry (times the request is sent again when nothing came
 //            within `timeout`: for a device that may drop one; not for requests an empty memory leaves unanswered),
 //            silentOk (a request the device answers in some modes only: no reply is not reported as missing)
+// def.afterFullDump({ g, ctx, client, results, messages, send }) (opt-in): called by dumpjob.js once a complete dump
+// is over (not when nothing came back), before it is saved: for a device whose dump requests change its current
+// state (the MC-303 loads each pattern's part settings while it sends its sequencer data: it sends its sound module
+// back as the dump read it). Awaited; `send` sends one message.
 // Without fullDump, a definition's requests are all used. Each request is sent and every SysEx
 // reply recorded until the expected replies are in, or `quiet` ms pass without one (the first reply
 // may take `timeout` ms); a request with no reply (e.g. an empty memory) is noted and skipped.
