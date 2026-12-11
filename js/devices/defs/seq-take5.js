@@ -230,6 +230,19 @@ const stepLanes = (kind) => ({
     return { length: STEPS, end: sequenceLength(data), stepLabel: (i) => String(i + 1), lanes };
   },
 });
+// the Generator page (generic/generator.js): parts as the Program page's cards (the bytes kept as read are in none);
+// the chord memory has no NRPN, so it is generated as a list (the morpher then sends the whole program once, half way,
+// not at every step)
+export const GENERATOR = {
+  parts: [
+    ['osc', 'Oscillators', ['Osc 1', 'Osc 2']], ['mixer', 'Mixer', ['Mixer']], ['glide', 'Glide', ['Glide']], ['filter', 'Filter', ['Filter']],
+    ['env', 'Envelopes', ['Envelope 1', 'Envelope 2', 'Envelopes']], ['lfo', 'LFOs', ['LFO 1', 'LFO 2']], ['mod', 'Mod Matrix', ['Mod Matrix']],
+    ['fx', 'Effects', ['Effects', 'Reverb']], ['unison', 'Unison & Chord', ['Unison', 'Chord Memory']], ['arp', 'Arpeggiator & Clock', ['Arpeggiator', 'Clock']],
+    ['misc', 'Keyboard & Misc', ['Keyboard', 'Misc']], ['seq', 'Sequencer', ['Sequencer', 'Step Notes', 'Step Velocities', 'Step Rests', 'Step Ties']],
+  ].map(([key, label, groups]) => ({ key, label, groups })),
+  discrete: ['Chord Memory'],
+  shorter: true,
+};
 const GROUP_INFO = {
   'Envelope 1': envelope('Envelope 1'), 'Envelope 2': envelope('Envelope 2'),
   'Step Notes': { ...stepLanes('n'), note: 'Five note lanes, one per voice. Steps after Length are dimmed.' },
@@ -420,7 +433,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Take 5 programs: all 145 named parameters with the ranges, defaults and screen texts of its own OS 2.1.0.2 (two oscillators with octave, fine pitch, shape, glide, key follow, sync, FM and Osc 2\'s filter bypass, the mixer with sub oscillator and noise, glide, the filter with drive and key tracking, both envelopes with delay, velocity, routing, aux destination and repeat, both LFOs with sync, destination, reset and slew, the 16-slot mod matrix, the effect with its 12 types and sync, the reverb (its type shown read only), vintage, distortion, overdrive mix, scale, unison with its chord memory, the arpeggiator, the keyboard transpose and split), the 64-step sequence of five note lanes with velocities, rests, ties and its length, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; reads and stores the 512 programs (writes to the user banks); the 27 globals; writes the 64 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library.',
+  coverage: 'Edits the Take 5 programs: all 145 named parameters with the ranges, defaults and screen texts of its own OS 2.1.0.2 (two oscillators with octave, fine pitch, shape, glide, key follow, sync, FM and Osc 2\'s filter bypass, the mixer with sub oscillator and noise, glide, the filter with drive and key tracking, both envelopes with delay, velocity, routing, aux destination and repeat, both LFOs with sync, destination, reset and slew, the 16-slot mod matrix, the effect with its 12 types and sync, the reverb (its type shown read only), vintage, distortion, overdrive mix, scale, unison with its chord memory, the arpeggiator, the keyboard transpose and split), the 64-step sequence of five note lanes with velocities, rests, ties and its length, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; reads and stores the 512 programs (writes to the user banks); the 27 globals; writes the 64 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Take 5 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -461,6 +474,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into a user bank; Play selects it (bank select CC 32, then the program change). The factory banks are read only.',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'tuning', page: 'Alt Tunings', icon: '♯', label: 'Alternative tuning', size: TUNING_SIZE, init: tuningInit, params: TUNING_PARAMS, cols: 4, layout: TUNING_LAYOUT,

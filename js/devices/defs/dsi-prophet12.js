@@ -136,6 +136,28 @@ function layerParams(layer) {
   return out;
 }
 export const PARAMS = [...layerParams(0), ...layerParams(1)];
+// the Generator page (generic/generator.js): parts as the Program page's cards, for each layer (a parameter's section
+// starts with its layer's letter), and Split Point / A / B Mode; values no NRPN carries (Wave Center, the sub octave
+// of oscillators 2-4) are generated as lists, so the morpher sends the whole program once, half way, not at every step
+const GEN_MODS = Array.from({ length: 16 }, (_, i) => `Mod ${i + 1}`);
+const genLayerParts = (rows) => ['a', 'b'].flatMap((l) => rows.map(([key, label, groups]) => {
+  const set = new Set(groups);
+  return { key: `${l}${key}`, label: `${l.toUpperCase()} ${label}`, test: (p) => p.section?.[0] === l && set.has(p.group) };
+}));
+export const GENERATOR = {
+  parts: [
+    ...genLayerParts([
+      ['osc', 'Oscillators', ['Oscillator 1', 'Oscillator 2', 'Oscillator 3', 'Oscillator 4', 'Oscillators']], ['character', 'Character', ['Character']],
+      ['filters', 'Filters & Feedback', ['Lowpass Filter', 'Highpass Filter', 'Feedback']], ['amp', 'Amplifier', ['Amplifier']],
+      ['env', 'Envelopes', ['Filter Envelope', 'Amp Envelope', 'Envelope 3', 'Envelope 4']], ['lfo', 'LFOs', ['LFO 1', 'LFO 2', 'LFO 3', 'LFO 4']],
+      ['mod', 'Mod Matrix', GEN_MODS], ['delays', 'Delays', ['Delay 1', 'Delay 2', 'Delay 3', 'Delay 4']], ['unison', 'Unison', ['Unison']],
+      ['arp', 'Arpeggiator', ['Arpeggiator', 'Arp Lock Notes', 'Arp Lock Notes (B)']],
+    ]),
+    { key: 'layers', label: 'A / B Mode & Split', groups: ['Program'] },
+  ],
+  discrete: (p) => !p.send && p.nrpn == null,
+  shorter: true,
+};
 const SECTIONS = ['a', 'b'].flatMap((l) => [['osc', 'Oscillators'], ['filter', 'Filters & Envelopes'], ['mod', 'Modulation'], ['fx', 'Delays'], ['arp', 'Unison & Arp']]
   .map(([k, label]) => ({ key: `${l}${k}`, label: `${l.toUpperCase()} ${label}` })));
 
@@ -346,7 +368,7 @@ const nameBox = (label, layer) => ({
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet 12 programs: both layers, every named byte of the 1024 with the values, ranges and texts of its own OS 1.4.2.3 (oscillators, filters, four envelopes, LFOs, the 16 mod slots, delays, unison, arpeggiator and its locked notes with rests as a step grid, the names), live by NRPN; programs read are upgraded and clamped as the Prophet 12 loads them; reads and stores the 792 programs; the globals; the playlist (4 x 10 sets of 4 programs); keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet 12 programs: both layers, every named byte of the 1024 with the values, ranges and texts of its own OS 1.4.2.3 (oscillators, filters, four envelopes, LFOs, the 16 mod slots, delays, unison, arpeggiator and its locked notes with rests as a step grid, the names), live by NRPN; programs read are upgraded and clamped as the Prophet 12 loads them; reads and stores the 792 programs; the globals; the playlist (4 x 10 sets of 4 programs); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,
@@ -391,6 +413,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into the slot; Play selects it (bank select CC 32, then the program change).',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT + PLAYLIST_SIZE, init: initGlobals, params: [...GLOBALS, ...PLAYLIST], cols: 2, namesFrom: 'program',

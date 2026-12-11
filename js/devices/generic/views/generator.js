@@ -2,12 +2,19 @@
 // morph, mutate, random, with parts kept from the mother), the Morpher (a slider from A to B, a pad over two parameters
 // or four sounds, played as it moves) and the Patch Maker (each part from another sound). The logic is
 // ../generator.js; this page picks the sounds (the object's page, a file, a memory slot, a child) and sends results the
-// way the object is sent (sendMode: the whole object, then only what changed).
+// way the object is sent (sendMode: the whole object, then only what changed; a change of several messages goes one
+// message at a time, each keyed, so a queue never drops part of an NRPN; generator.shorter: the whole object instead
+// when it is fewer bytes than the changes). generator.progress (a slow object: a program with thousands of parameters)
+// makes the brood child by child with "Making child n of N" shown, and works the morpher's result out when the slider
+// pauses instead of at every move. generator.options: a row of switches above the tools, their state given to every
+// child, morph and patch made (the definition's allow() reads it); the patch maker says which parts allow() kept as
+// the first part's sound. generator.shorter 'time': the whole object when it takes less time to send than the changes
+// (the client's bytes per second and its pause before each SysEx message).
 
 import { h, clear, toast, formDialog, downloadBlob, pickFiles, safeFileName } from '../../../core/ui/dom.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { sendOut, objectApi } from '../objects.js';
-import { generatorOf, genesOf, rng, brood, child, morph4, morphName, withName, patchMaker, padParams, withPad, sendMode, changeMessages } from '../generator.js';
+import { generatorOf, genesOf, rng, brood, child, morph4, morphName, withName, patchMaker, padParams, withPad, sendMode, changeMessages, optionsOf } from '../generator.js';
 
 const HOWS = [['mix', 'Mix'], ['morph', 'Morph'], ['mutate', 'Mutate'], ['random', 'Random']];
 const HOW_HELP = 'Mix: each setting from the mother or the father. Morph: in steps from A to B (the first child is A, the last B). Mutate: values between the parents, plus the spread. Random: anything in range (no parents needed).';
@@ -21,6 +28,7 @@ export function generatorView(root, g, params, obj) {
   const st = {
     a: null, b: null, c: null, d: null, how: 'mix', n: 16, spread: 0, keep: new Set(), kids: [], sent: null, pick: {},
     t: 0.5, pad: 'params', x: null, y: null, xy: [0.5, 0.5], choice: Object.fromEntries(parts.map((p) => [p.key, 'a'])),
+    options: optionsOf(obj),
   };
   const body = h('div.col.gen');
   root.append(body);
@@ -32,17 +40,32 @@ export function generatorView(root, g, params, obj) {
   const can = (needs) => !g.cannot || g.can(needs);
 
   // ------------------------------------------------------------ sending
+  // a change of several messages (an NRPN: four controllers) goes one message at a time, each with its own key: queued
+  // behind a whole object, one key for all of them would keep only the last (a newer change of the same parameter still
+  // replaces its older queued messages, in place and in order)
+  const sendChange = (c) => (c.out.length > 1 ? c.out.forEach((m, i) => sendOut(g, [m], `${obj.key}:${c.key}:${i}`)) : sendOut(g, c.out, `${obj.key}:${c.key}`));
   function sendWhole(d) {
-    if (!obj.sendAll) { for (const c of changeMessages(obj, st.sent || current(), d, g.ctx, { partial: true })) sendOut(g, c.out, `${obj.key}:${c.key}`); return true; }
+    if (!obj.sendAll) { for (const c of changeMessages(obj, st.sent || current(), d, g.ctx, { partial: true })) sendChange(c); return true; }
     const needs = obj.sendAll.needs ?? obj.needs;
     if (!can(needs)) { toast(g.cannot(needs), 'warn'); return false; }
     sendOut(g, obj.sendAll.build(d, g.ctx), `${obj.key}:generator`);
     return true;
   }
+  const msgsOf = (out) => (!out ? [] : Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
+  const bytes = (out) => msgsOf(out).reduce((n, m) => n + m.length, 0);
+  // shorter 'time': ms to send, at the client's pace (each SysEx message waits its pause; device-client.js)
+  const ms = (out) => {
+    const gap = g.client?.s?.minGap ?? g.def?.minGap ?? 0, bps = g.client?.s?.bytesPerSecond || 3125;
+    return msgsOf(out).reduce((t, m) => t + (m.length * 1000) / bps + (m[0] === 0xf0 ? gap : 0), 0);
+  };
+  const cost = cfg.shorter === 'time' ? ms : bytes;
   function sendChanges(from, d) {
     const list = changeMessages(obj, from, d, g.ctx, { partial: mode === 'params' });
     if (!list) return sendWhole(d);
-    for (const c of list) sendOut(g, c.out, `${obj.key}:${c.key}`);
+    // generator.shorter: the whole object when it is shorter than the changes (a morph between two sequences changes
+    // hundreds of steps: thousands of NRPN bytes against one edit buffer); 'time': when it is quicker to send
+    if (cfg.shorter && mode === 'auto' && obj.sendAll && list.reduce((n, c) => n + cost(c.out), 0) > cost(obj.sendAll.build(d, g.ctx))) return sendWhole(d);
+    for (const c of list) sendChange(c);
     return true;
   }
   /** d to the unit: the whole object (or, without one, the changed parameters). */
@@ -50,11 +73,14 @@ export function generatorView(root, g, params, obj) {
     if (mode === 'none') { toast(`This ${what} goes to the unit from its own page.`, 'info'); return; }
     if (mode === 'params' ? sendChanges(st.sent || current(), d) : sendWhole(d)) st.sent = Uint8Array.from(d);
   }
-  /** d to the unit as the morpher moves: the whole object once, then only what changed ('all': the whole each time). */
+  /** d to the unit as the morpher moves: the whole object once, then only what changed ('all': the whole each time).
+   *  d may be a function giving it (worked out when the pause comes, for a slow object: generator.progress). */
   function stream(d) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (mode === 'none') return;
+      if (typeof d === 'function') d = d();
+      if (!d) return;
       const ok = mode === 'all' || (mode === 'auto' && !st.sent) ? sendWhole(d) : sendChanges(st.sent || current(), d);
       if (ok) st.sent = Uint8Array.from(d);
     }, 120);
@@ -153,8 +179,8 @@ export function generatorView(root, g, params, obj) {
   // ------------------------------------------------------------ the morpher
   const pads = padParams(obj);
   const morphed = () => {
-    if (st.pad === 'four') return st.a && st.b ? morph4(obj, [st.a, st.b, st.c, st.d], st.xy[0], st.xy[1], { ctx: g.ctx }) : null;
-    return st.a && st.b ? child(obj, st.a, st.b, 'morph', { t: st.t, keep: ['name'], ctx: g.ctx }) : null;
+    if (st.pad === 'four') return st.a && st.b ? morph4(obj, [st.a, st.b, st.c, st.d], st.xy[0], st.xy[1], { ctx: g.ctx, options: st.options }) : null;
+    return st.a && st.b ? child(obj, st.a, st.b, 'morph', { t: st.t, keep: ['name'], ctx: g.ctx, options: st.options }) : null;
   };
   const result = () => {
     const m = morphed();
@@ -162,9 +188,11 @@ export function generatorView(root, g, params, obj) {
     return st.x || st.y ? withPad(obj, m || current(), [[st.x, st.xy[0]], [st.y, st.xy[1]]], { ctx: g.ctx }) : m;
   };
   function moved() {
+    // the pad alone moves the page's own sound: the unit holds it already
+    const padOnly = () => { if (!st.sent && mode === 'auto' && st.pad !== 'four' && !(st.a && st.b) && (st.x || st.y)) st.sent = Uint8Array.from(current()); };
+    if (cfg.progress) { padOnly(); stream(result); return; } // a slow object: worked out once the slider pauses
     const d = result();
     if (!d) return;
-    // the pad alone moves the page's own sound: the unit holds it already
     if (!st.sent && !morphed() && mode === 'auto') st.sent = Uint8Array.from(current());
     stream(d);
   }
@@ -178,11 +206,24 @@ export function generatorView(root, g, params, obj) {
     const spreadSel = h('select', { 'aria-label': 'Spread', title: 'Mutate only: how far values may go beyond the parents (a share of each range)', onchange: () => { st.spread = Number(spreadSel.value); } },
       [0, 0.05, 0.1, 0.25].map((s) => h('option', { value: String(s), selected: s === st.spread }, `Spread ${Math.round(s * 100)} %`)));
     const keepBoxes = parts.map((p) => h('label.small.gen-keep', h('input', { type: 'checkbox', checked: st.keep.has(p.key), onchange: (e) => { if (e.target.checked) st.keep.add(p.key); else st.keep.delete(p.key); } }), ` ${p.label}`));
-    const generate = () => {
+    const generate = async () => {
       if (st.how !== 'random' && (!st.a || !st.b)) { toast('Choose both parents (A and B) first.', 'warn'); return; }
       const a = st.a || current();
-      st.kids = brood(obj, a, st.b || a, st.how, st.n, { random: rng(Date.now()), keep: [...st.keep], spread: st.spread, ctx: g.ctx });
-      render();
+      const opts = { random: rng(Date.now()), keep: [...st.keep], spread: st.spread, ctx: g.ctx, options: st.options };
+      if (!cfg.progress) { st.kids = brood(obj, a, st.b || a, st.how, st.n, opts); render(); return; }
+      // a slow object: child by child, the page showing how far it is (the same children brood() makes)
+      if (st.making) return;
+      st.making = true;
+      const kids = [];
+      try {
+        for (let i = 0; i < st.n; i++) {
+          g.setBusy?.(1, `Making child ${i + 1} of ${st.n}`);
+          await new Promise((r) => setTimeout(r, 0));
+          kids.push(child(obj, a, st.b || a, st.how, { ...opts, t: st.n > 1 ? i / (st.n - 1) : 0.5 }));
+        }
+        st.kids = kids;
+        render();
+      } catch (err) { g.error(err, 'Generate'); } finally { st.making = false; g.setBusy?.(0); }
     };
     return h('div.card', h('div.card-head', h('h2', `${obj.label} Genetics`)),
       h('p.muted.small', { title: `${HOW_HELP} Ticked parts keep the mother's settings. Names are bred too.` }, 'Two parents make a brood of children. Play them, keep the good ones.'),
@@ -245,9 +286,15 @@ export function generatorView(root, g, params, obj) {
     const build = () => {
       const src = sources();
       const base = src[st.choice[parts[0]?.key]] || current();
-      const d = patchMaker(obj, base, src, st.choice, { ctx: g.ctx });
+      const skipped = new Set();
+      const d = patchMaker(obj, base, src, st.choice, { ctx: g.ctx, options: st.options, skipped });
       if (mode !== 'none') play(d);
       toEditor(d);
+      // parts the definition's rule kept as the first part's sound (e.g. an operator with another role there)
+      if (skipped.size) {
+        const why = (cfg.options || []).filter((o) => st.options[o.key]).map((o) => o.label).join(', ');
+        toast(`${parts.filter((p) => skipped.has(p.key)).map((p) => p.label).join(', ')}: kept as in ${choices.find(([v]) => v === st.choice[parts[0].key])?.[1] ?? 'the first part'}${why ? ` (${why})` : ''}`, 'info', 5000);
+      }
     };
     return h('div.card', h('div.card-head', h('h2', 'Patch Maker')),
       h('p.muted.small', { title: `A new ${what} put together part by part from others; a part whose sound is not chosen yet stays as the first part's sound.` }, 'Take each part from another sound.'),
@@ -255,8 +302,15 @@ export function generatorView(root, g, params, obj) {
       h('div.row', h('button.btn', { onclick: build }, mode === 'none' ? `Build and open` : 'Build, play and open')));
   }
 
+  /** The definition's switches (generator.options), for every tool on the page. */
+  function optionRow() {
+    if (!cfg.options?.length) return null;
+    return h('div.row.small.gen-options', cfg.options.map((o) => h('label.gen-option', { title: o.help || '' },
+      h('input', { type: 'checkbox', checked: !!st.options[o.key], onchange: (e) => { st.options[o.key] = e.target.checked; } }), ` ${o.label}`)));
+  }
+
   function render() {
-    clear(body).append(genetics(), cfg.morph === false ? null : morpher(), maker());
+    clear(body).append(optionRow(), genetics(), cfg.morph === false ? null : morpher(), maker());
   }
   render();
   return { destroy: () => clearTimeout(timer) };

@@ -183,7 +183,7 @@ export function patternSetupParams() {
   const out = [];
   for (let n = 0; n < PSU.count; n++) {
     const o = n * PSU.size, section = `u${n}`;
-    out.push({ key: `u${n}_h0`, label: 'Header byte 0', offset: o, input: 'number', min: 0, max: 127, section, group: 'Pattern', help: 'Sent before the tempo (00 on every empty pattern); its meaning waits for the check at the unit.' });
+    out.push({ key: `u${n}_h0`, label: 'Header byte 0', offset: o, input: 'number', min: 0, max: 127, section, group: 'Pattern', help: 'Sent before the tempo: 00 in every pattern, also after a Pattern Setup Write at the MC-303 (meaning not known).' });
     out.push({ key: `u${n}_tempo`, label: 'Tempo', offset: o + 1, nibbles: 4, min: 2000, max: 24000, format: tempoText, parse: (t) => Math.round(parseFloat(t) * 100), section, group: 'Pattern', help: 'The pattern\'s own tempo (20-240 BPM, 0.01 steps).' });
     out.push(...muteParams(`u${n}`, o, section));
     out.push({ key: `u${n}_tail`, label: 'Bytes 13-20', offset: o + 13, nibbles: 8, input: 'number', min: 0, max: 0xffffffff, format: (x) => x.toString(16).toUpperCase().padStart(8, '0'), section, group: 'Pattern', help: 'Zero on every empty pattern; byte 20 became 01 after a Pattern Setup Write at the MC-303 (meaning not known).' });
@@ -205,7 +205,7 @@ export function patternSetupParams() {
       P('lpitch', 'LFO pitch', 0, { min: 0, max: 127, knob: 13, help: 'How much the LFO moves the pitch (the sound module part\'s CC1 LFO1 pitch depth, 40 2x 44).' });
       P('lfilter', 'LFO filter', 1, { min: 0, max: 127, knob: 14, help: 'How much the LFO moves the filter (CC1 LFO1 TVF depth, 40 2x 45).' });
       P('lamp', 'LFO amp', 2, { min: 0, max: 127, knob: 15, help: 'How much the LFO moves the level (CC1 LFO1 TVA depth, 40 2x 46).' });
-      P('lwave', 'LFO wave', 3, { input: 'number', min: 0, max: 127, knob: 16, help: '1 in every pattern; which wave each value is waits for the check at the unit.' });
+      P('lwave', 'LFO wave', 3, { input: 'number', min: 0, max: 127, knob: 16, help: '1 in every pattern, also in U-50 after an LFO WAVE change at the MC-303 (which value is which wave is not known yet).' });
       P('bend', 'Bend range', 10, { min: 0, max: 24, format: (v) => `${v} semitones` });
       P('ptime', 'Portamento time', 13, { min: 0, max: 127 });
       P('porta', 'Portamento', 14, { min: 0, max: 127, format: (v) => (v >= 64 ? `ON (${v})` : `OFF (${v})`), help: 'Sent as CC 65: 64 and over is on.' });

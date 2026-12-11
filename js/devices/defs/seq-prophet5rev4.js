@@ -133,6 +133,18 @@ const LAYOUT = ['Oscillator A', 'Oscillator B', 'Mixer', 'Glide', 'Filter', 'Fil
   'Poly Mod', 'Aftertouch', 'Velocity', 'Vintage', 'Unison', 'Chord Memory', 'Keyboard', 'Stack / Split', 'Program'].map((group) => ({ group }));
 const KEY = (group, label) => MAIN_PARAMS.find((p) => p.group === group && p.label === label)?.key;
 const envelope = (group) => ({ envelope: { keys: { attack: KEY(group, 'Attack'), decay: KEY(group, 'Decay'), sustain: KEY(group, 'Sustain'), release: KEY(group, 'Release') } } });
+// the Generator page (generic/generator.js): parts as the Program page's cards (the release switch with the amp
+// envelope); the chord memory's intervals are generated as a list (a value between two intervals means nothing)
+export const GENERATOR = {
+  parts: [
+    ['osc', 'Oscillators', ['Oscillator A', 'Oscillator B']], ['mixer', 'Mixer', ['Mixer']], ['glide', 'Glide', ['Glide']], ['filter', 'Filter', ['Filter']],
+    ['filterEnv', 'Filter Envelope', ['Filter Envelope']], ['ampEnv', 'Amp Envelope & Release', ['Amplifier Envelope', 'Envelopes']],
+    ['lfo', 'LFO & Wheel-Mod', ['LFO', 'Wheel-Mod']], ['polyMod', 'Poly Mod', ['Poly Mod']], ['touch', 'Aftertouch & Velocity', ['Aftertouch', 'Velocity']],
+    ['unison', 'Unison & Chord', ['Unison', 'Chord Memory']], ['keys', 'Keyboard & Vintage', ['Keyboard', 'Vintage']], ['layers', 'Stack / Split', ['Stack / Split']],
+  ].map(([key, label, groups]) => ({ key, label, groups })),
+  discrete: ['Chord Memory'],
+  shorter: true,
+};
 const GROUP_INFO = {
   'Filter Envelope': envelope('Filter Envelope'), 'Amplifier Envelope': envelope('Amplifier Envelope'),
   'Chord Memory': { note: 'The chord Unison plays when Voices is Chord.' },
@@ -296,7 +308,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet-5 and Prophet-10 Rev4 programs: all 77 parameters with the ranges, defaults and LED texts of its own OS 2.1.0 (both oscillators with the notes the display shows, mixer, glide, the Rev 1/2 and Rev 3 filters with Q compensation, both envelopes and the release switch, LFO, wheel-mod, poly mod, vintage, aftertouch and velocity with their amounts, unison with its voices, detune and chord memory, key priority, pitch wheel range, stack / split with layer B, split point and layer volumes) and the 20-character name, live by NRPN to layer A or B; reads the 400 programs (user and factory groups) and stores the 200 user ones, taking older program formats as the OS updates them; layer B of stack and split programs; the 29 globals; writes the 63 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet-5 and Prophet-10 Rev4 programs: all 77 parameters with the ranges, defaults and LED texts of its own OS 2.1.0 (both oscillators with the notes the display shows, mixer, glide, the Rev 1/2 and Rev 3 filters with Q compensation, both envelopes and the release switch, LFO, wheel-mod, poly mod, vintage, aftertouch and velocity with their amounts, unison with its voices, detune and chord memory, key priority, pitch wheel range, stack / split with layer B, split point and layer volumes) and the 20-character name, live by NRPN to layer A or B; reads the 400 programs (user and factory groups) and stores the 200 user ones, taking older program formats as the OS updates them; layer B of stack and split programs; the 29 globals; writes the 63 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `${raw[6] === ID_P10 ? 'Prophet-10' : 'Prophet-5'} Rev4 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -343,6 +355,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into a user group (1-5) and the Prophet-5 then plays it; Play selects it (bank select CC 32 = group, then the program change). The factory groups are read only here.',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT, init: initGlobals, params: GLOBALS, cols: 2,

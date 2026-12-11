@@ -2,6 +2,9 @@
 // quantize and edit tools, MIDI files out and in, the part list, and the chosen part in a drum grid (rhythm parts) or a
 // piano roll (the others), with the step grid and the event list one click away and the knob motion lanes under it.
 // Edits stay in the editor until Send (a pattern is several messages on most units). def.groove: groove-common.js.
+// A unit whose memory the editor keeps (patterns.open / keep, def.groove.batch): a slot opens from the editor's copy,
+// edits are kept there as they are made, and one Send sends every change. With def.groove.preview the editor plays the
+// pattern itself (the transport's "Editor plays").
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { drumGrid } from '../../../core/ui/drumgrid.js';
@@ -11,7 +14,7 @@ import { automationLanes } from '../../../core/ui/automation.js';
 import { patternEditor, noteName } from '../../../core/ui/stepgrid.js';
 import { padLabel } from '../../defs/drum-pads.js';
 import * as M from '../groove/model.js';
-import { grooveApi, grooveRead, audition, grooveTransport, showReport, saveFile, openFile, choice } from './groove-common.js';
+import { grooveApi, grooveRead, audition, grooveTransport, showReport, saveFile, openFile, choice, batchBar, groovePreview } from './groove-common.js';
 
 const VIEWS = [['drum', 'Drum grid'], ['roll', 'Piano roll'], ['steps', 'Steps'], ['events', 'Event list']];
 
@@ -42,7 +45,9 @@ export function view(root, g, def) {
   const transportEl = h('div');
   const tools = h('div.row.groove-tools');
   const main = h('div.row.groove-main');
-  root.append(top, transportEl, tools, main);
+  // a unit whose memory the editor keeps: how old the copy is, the changes not sent, Send (groove-common.js)
+  const bar = gr.batch ? batchBar(g, def) : null;
+  root.append(top, ...(bar ? [bar] : []), transportEl, tools, main);
   const ppq = () => ps.pattern?.ppq ?? gr.ppq ?? 96;
   ps.grid ??= gridChoices(ppq()).find(([, l]) => l === '1/16')?.[0] ?? ppq() / 4;
   let editor = null; // the part editor element (destroy / setPos)
@@ -53,10 +58,25 @@ export function view(root, g, def) {
   const parts = () => ps.pattern?.parts ?? gr.parts ?? [];
   const curPart = () => parts().find((p) => p.key === ps.part) ?? parts()[0] ?? null;
   const kitOf = (part) => (part?.kind === 'drum' ? ps.kits[part.kit ?? '_'] ?? null : null);
-  const fresh = () => P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] });
+  const api = () => grooveApi(g, def);
+  // the slot as the editor holds it (patterns.open: a unit whose memory the editor keeps), else an empty pattern
+  const fresh = () => (P.open ? P.open(api(), ps.bank, ps.index) : null) ?? P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] });
+  // edits kept in the editor's copy as they are made (patterns.keep), else held on the page until Send
+  const keeps = () => !!P.keep && !!P.writable?.(ps.bank);
+  const itemPending = () => (gr.batch && P.itemKey ? gr.batch.pending(api()).some((it) => it.key === P.itemKey(ps.bank, ps.index)) : ps.dirty);
   if (!ps.pattern) ps.pattern = fresh();
+  // the editor plays the pattern itself (def.groove.preview)
+  const preview = groovePreview(g, def, () => ps.pattern);
 
-  function setPattern(p, dirty = true) { ps.pattern = p; ps.dirty = dirty; renderMain(); renderTop(); }
+  /** The pattern changed by an edit: kept in the editor's copy (keep), else marked not sent. */
+  function changed(p) {
+    ps.pattern = p;
+    if (keeps()) { P.keep(api(), ps.bank, ps.index, p); ps.dirty = false; g.emit('groove-batch'); } else ps.dirty = true;
+    preview?.update(p);
+  }
+  function setPattern(p, dirty = true) { if (dirty) changed(p); else { ps.pattern = p; ps.dirty = false; } renderMain(); renderTop(); }
+  /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops. */
+  function openSlot() { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; renderTop(); renderMain(); renderTransport(); }
   async function loadKits() {
     if (!gr.kits) return;
     for (const part of parts().filter((x) => x.kind === 'drum')) {
@@ -67,11 +87,13 @@ export function view(root, g, def) {
   }
 
   async function get() {
-    if (ps.dirty && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent. Read it from the unit anyway?', 'Read'))) return;
+    if (itemPending() && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
     try {
-      const p = await grooveRead(g, def, `${P.label || 'Pattern'} ${slotLabel(ps.bank, ps.index)}`, (api) => P.read(api, ps.bank, ps.index));
+      const p = await grooveRead(g, def, `${P.label || 'Pattern'} ${slotLabel(ps.bank, ps.index)}`, (a) => P.read(a, ps.bank, ps.index));
       ps.kits = {};
       setPattern(p, false);
+      renderTransport();
+      if (gr.batch) g.emit('groove-batch');
       await loadKits(); renderMain();
       toast(`${slotLabel(ps.bank, ps.index)} read`, 'good', 1500);
     } catch (err) { g.error(err, `Read ${slotLabel(ps.bank, ps.index)}`); }
@@ -107,25 +129,32 @@ export function view(root, g, def) {
   function renderTop() {
     clear(top);
     const n = count(ps.bank);
+    const pending = itemPending();
     top.append(
       h('h2', P.label || 'Pattern'),
-      P.banks.length > 1 ? choice(P.banks, ps.bank, (v) => { ps.bank = v; ps.index = Math.min(ps.index, count(v) - 1); ps.pattern = fresh(); ps.dirty = false; renderTop(); renderMain(); }) : null,
-      choice(Array.from({ length: n }, (_, i) => [i, slotLabel(ps.bank, i)]), ps.index, (v) => { ps.index = v; ps.pattern = fresh(); ps.dirty = false; renderTop(); renderMain(); }),
+      P.banks.length > 1 ? choice(P.banks, ps.bank, (v) => { ps.bank = v; ps.index = Math.min(ps.index, count(v) - 1); openSlot(); }) : null,
+      choice(Array.from({ length: n }, (_, i) => [i, slotLabel(ps.bank, i)]), ps.index, (v) => { ps.index = v; openSlot(); }),
       h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this pattern from the unit' }, 'Get'),
-      h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Write the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, 'Send'),
-      h('button.btn.small.ghost', { title: 'Start again from an empty pattern (in the editor)', onclick: async () => { if (await confirmDialog('New pattern', 'Clear the editor\'s pattern? The unit is not changed until Send.', 'Clear')) setPattern(fresh()); } }, 'New'),
+      // a unit whose memory the editor keeps sends every change at once (the bar's Send)
+      gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Write the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, 'Send'),
+      h('button.btn.small.ghost', { title: 'Start again from an empty pattern (in the editor)', onclick: async () => { if (await confirmDialog('New pattern', 'Clear the editor\'s pattern? The unit is not changed until Send.', 'Clear')) setPattern(P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] })); } }, 'New'),
       h('button.btn.small.ghost', { title: 'Save the pattern as a MIDI file: one track per part', onclick: exportMidi }, 'MIDI file ⇩'),
       h('button.btn.small.ghost', { title: 'Load a MIDI file into the pattern, fitted to the unit (a report says what did not fit)', onclick: importMidi }, 'MIDI file ⇧'),
       h('label.small', { title: 'Rhythm parts: write and read General MIDI drum notes in MIDI files (each sound matched by name; a report lists what could not be matched)' },
         h('input', { type: 'checkbox', checked: ps.gm, onchange: (e) => { ps.gm = !!e.target.checked; } }), ' GM drum notes'),
-      ps.dirty ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null,
+      pending ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null,
       P.note ? h('span.small.muted', { title: typeof P.note === 'function' ? P.note(ps.bank) : P.note }, 'ⓘ') : null);
+    tr?.setTempo?.(ps.pattern?.tempo ?? 120);
+  }
+  // the transport: made when the page opens and for another slot (an edit does not stop what plays)
+  function renderTransport() {
     clear(transportEl);
     tr?.destroy?.();
     tr = grooveTransport(g, def, {
       tempo: ps.pattern?.tempo,
-      onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { ps.pattern = { ...ps.pattern, tempo: v }; ps.dirty = true; renderTop(); } },
+      onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { changed({ ...ps.pattern, tempo: v }); preview?.setTempo(v); renderTop(); } },
       onPos: (beat) => editor?.setPos?.(beat == null ? null : (beat * ppq()) % ps.pattern.length),
+      local: preview?.local ?? null,
     });
     if (tr) transportEl.append(tr);
   }
@@ -167,8 +196,8 @@ export function view(root, g, def) {
       part.kind === 'drum' && kind === 'drum' ? h('label.small', h('input', { type: 'checkbox', checked: ps.all, onchange: (e) => { ps.all = !!e.target.checked; renderMain(); } }), ' Show every note') : null,
       part.kind === 'drum' && !kitOf(part) && gr.kits ? h('button.btn.small.ghost', { title: 'Read which note plays which sound from the unit', onclick: async () => { await loadKits(); renderMain(); } }, 'Read note map') : null));
     const grid = ps.grid, cols = Math.max(1, Math.ceil(p.length / grid));
-    const play = (note, vel) => { if (ps.audition) audition(g, def, part, note, vel); };
-    const edit = (next) => { ps.pattern = next; ps.dirty = true; renderTop(); };
+    const play = (note, vel) => { if (ps.audition && !preview?.playing) audition(g, def, part, note, vel); };
+    const edit = (next) => { changed(next); renderTop(); };
     if (kind === 'drum') {
       const rows = drumRows(p, part, kitOf(part), { all: ps.all });
       const cell = (row, c) => {
@@ -206,6 +235,7 @@ export function view(root, g, def) {
       editor = eventList({
         events: p.events, ppq: p.ppq, beats: p.timeSig?.[0] ?? 4, parts: p.parts, part: part.key, maxTick: p.length,
         ctlLabel: (k) => motion().find((c) => c.key === k)?.label ?? `CC ${k}`,
+        noteFields: P.noteFields,
         onChange: (list) => edit(M.sortEvents({ ...ps.pattern, events: list })),
       });
     }
@@ -257,8 +287,13 @@ export function view(root, g, def) {
     });
   }
 
-  const offs = [g.on('refresh', () => { renderTop(); renderMain(); })];
-  renderTop(); renderMain();
+  const offs = [
+    g.on('refresh', () => { renderTop(); renderMain(); }),
+    // the editor's copy changed (read, restored, undone, sent): show the slot from it again
+    g.on('groove-batch', (what) => { if (what?.reload && (keeps() || !ps.dirty)) openSlot(); else renderTop(); }),
+  ];
+  if (P.open && !ps.dirty) ps.pattern = fresh();
+  renderTop(); renderTransport(); renderMain();
   loadKits().then(() => renderMain()).catch(() => {});
-  return { destroy() { editor?.destroy?.(); tr?.destroy?.(); for (const off of offs) off?.(); } };
+  return { destroy() { editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); } };
 }

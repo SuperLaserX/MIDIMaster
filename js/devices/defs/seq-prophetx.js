@@ -364,6 +364,31 @@ function polyParams(layer) {
   return out;
 }
 export const PARAMS = [...layerParams(0), ...polyParams(0), ...layerParams(1), ...polyParams(1)];
+// the Generator page (generic/generator.js): parts as the Program page's cards, for each layer (a parameter's section
+// starts with its layer's letter), and A/B Mode, Voices and the split point; the edit layer (the panel's, not the sound)
+// and a tie on step 1 (the Prophet X clears it when it takes a program) are left alone; the chord notes' intervals are
+// generated as lists (a value between two intervals means nothing); an instrument change goes as the whole program, as
+// on the Program page
+const GEN_MODS = Array.from({ length: 16 }, (_, i) => `Mod ${i + 1}`);
+const genLayerParts = (rows) => ['a', 'b'].flatMap((l) => rows.map(([key, label, groups]) => {
+  const set = new Set(groups);
+  return { key: `${l}${key}`, label: `${l.toUpperCase()} ${label}`, test: (p) => p.section?.[0] === l && set.has(p.group) };
+}));
+export const GENERATOR = {
+  parts: [
+    ...genLayerParts([
+      ['inst', 'Instruments', ['Instrument 1', 'Instrument 2', 'Instruments']], ['osc', 'Oscillators & Glide', ['Oscillator 1', 'Oscillator 2', 'Oscillators', 'Glide']],
+      ['filter', 'Filter & Amp', ['Low-Pass Filter', 'Amplifier']], ['env', 'Envelopes', ['Filter Envelope', 'Amp Envelope', 'Envelope 3', 'Envelope 4']],
+      ['lfo', 'LFOs', ['LFO 1', 'LFO 2', 'LFO 3', 'LFO 4']], ['mod', 'Mod Matrix', [...GEN_MODS, 'Mod Wheel', 'Pressure', 'Breath', 'Velocity', 'Foot']],
+      ['fx', 'Effects', ['Effect 1', 'Effect 2']], ['unison', 'Unison & Keyboard', ['Unison', 'Keyboard']],
+      ['arp', 'Arpeggiator & Clock', ['Arpeggiator', 'Clock']], ['seq', 'Sequencer', ['Sequencer', 'Poly Seq Notes', 'Poly Seq Velocities']],
+    ]),
+    { key: 'layers', label: 'A/B Mode & Split', groups: ['Program'] },
+  ],
+  exclude: [`a${EDIT_LAYER_AT}`, 'as1tie', 'bs1tie'],
+  discrete: (p) => /^Chord Note/.test(p.label),
+  shorter: true,
+};
 const SECTIONS = ['a', 'b'].flatMap((l) => [['inst', 'Instruments'], ['osc', 'Oscillators & Filter'], ['mod', 'Modulation'], ['fx', 'Effects & Misc'], ['arp', 'Arp & Clock'], ['pseq', 'Poly Seq']]
   .map(([k, label]) => ({ key: `${l}${k}`, label: `${l.toUpperCase()} ${label}` })));
 
@@ -722,7 +747,7 @@ const nameBox = (label, layer) => ({
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet X / XL programs: both layers, every named parameter of the 4096 bytes with the values, ranges and texts of its own OS 2.2.2 (two sampled instruments with their bank, type and instrument, two oscillators, filter, four envelopes, four LFOs, sixteen mod slots and five fixed mods, two effects, unison and chord memory, arpeggiator, the 64-step poly sequencer as step grids, A/B Mode, Voices and Split Point, the names), live by NRPN; programs read are clamped and brought up to date as the Prophet X loads them; reads the instrument names of every bank; reads and stores the 1536 programs; the 35 globals; reads and writes the play lists (10 sets of 4 lists) and the 64 alternative tunings (MIDI Tuning Standard, read when the Prophet X sends them); keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet X / XL programs: both layers, every named parameter of the 4096 bytes with the values, ranges and texts of its own OS 2.2.2 (two sampled instruments with their bank, type and instrument, two oscillators, filter, four envelopes, four LFOs, sixteen mod slots and five fixed mods, two effects, unison and chord memory, arpeggiator, the 64-step poly sequencer as step grids, A/B Mode, Voices and Split Point, the names), live by NRPN; programs read are clamped and brought up to date as the Prophet X loads them; reads the instrument names of every bank; reads and stores the 1536 programs; the 35 globals; reads and writes the play lists (10 sets of 4 lists) and the 64 alternative tunings (MIDI Tuning Standard, read when the Prophet X sends them); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity,
@@ -794,6 +819,7 @@ export default {
         },
       }],
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'playlist', page: 'Play Lists', icon: '☰', label: 'Play lists', size: PL_SIZE, init: playlistsInit, params: PLAYLIST_PARAMS, cols: 4, namesFrom: ['program'],

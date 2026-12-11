@@ -184,6 +184,26 @@ the program dump; Play: CC 32 + program change); MIDI channels page (Multi Mode:
 Global page (34 globals, the unused ones read-only); translator (family `dsi-rev2`, layer A); the complete dump (1024
 programs and the globals).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in dsi-rev2.js:
+- Parts, as the Program page's cards, for each layer: Oscillators & Glide, Mixer, Filter, Envelopes, LFOs, Mod Matrix,
+  Effects, Unison & Misc, Arpeggiator, Sequencer (gated and poly), and A/B Mode & Split; the name is its own part.
+  Genetics keeps ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: the edit layer (230: the panel's, not the sound), a tie on step 1 (the Rev2 clears it when it takes a
+  program), the format (read-only), the parameters kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): the unison notes (the chord memory: no
+  NRPN).
+- Steps: notes and velocities 0-127, ties, the length; the gated tracks' values with Reset / Rest.
+- Sending: Play sends the edit buffer (03) and its last words by NRPN; the morpher sends that once, then each change as
+  its NRPN, and the whole program when the unison notes change (no NRPN), or when it is shorter than the changes (a
+  morph between two different sequences changes hundreds of steps).
+- Checked against the OS in the emulator (its MIDI input, row 58): 15 generated programs sent the page's way are what
+  its edit buffer holds (step 1's tie is why it is left alone).
+- Speed (Node, this PC): a child about 4 ms, a brood of 16 about 55 ms (was 1.4 s before the generator kept each list's
+  kind: a 128-note list read 2000 times a child).
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_rev2.mjs` runs the Rev2's own Main OS 1.2.5 in unicorn (`tools/sequential/rev2_emu.py`:

@@ -156,6 +156,24 @@ sends its whole byte); the arpeggiator and the sequencer turn each other off as 
 and upgraded as the Pro 2 loads them; 8 x 99 slots; Global page (the global menu, calibration, the hotkeys as bank +
 program lists with names); translator (family `dsi-pro2`).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in dsi-pro2.js:
+- Parts, as the Program page's cards: Oscillators, External Input, Character, Filters, Amplifier & Feedback, Filter
+  Envelopes, Amp Envelope, Envelopes 4 & 5, LFOs, Mod Matrix, Delays, Keyboard & Clock, Arpeggiator, Sequencer (tracks,
+  steps, rests, ties, slews); the name is its own part. Genetics keeps ticked parts from the mother; the Patch Maker
+  takes each from another program.
+- Left alone: the format (read-only), the bytes kept as read.
+- Generated as lists (a parent's value; the morpher changes them once, half way): Wave Center (no NRPN).
+- Steps: each track's values in their own ranges, rests, ties, slews / velocities 0-127.
+- Sending: Play sends the last two words (1022, 1023) by NRPN and the edit buffer (03), as Send does; the morpher sends
+  that once, then each change as its NRPN, and the whole program when a change has no NRPN (Wave Center, the delay
+  modes, Panel Modulation, Paraphonic, the track mutes), or when it is shorter than the changes (a morph between two
+  different sequences changes hundreds of steps).
+- Not run in the emulator for the generator (the Program page's NRPNs and edit buffer are checked there already).
+- Speed (Node, this PC): a child about 1 ms, a brood of 16 about 13 ms.
+
 ## Checks (no unit: the OS in unicorn)
 
 `node tools/sequential/check_pro2.mjs` runs the Pro 2's own Main OS 1.4.0.1 in unicorn (`tools/sequential/pro2_emu.py`:

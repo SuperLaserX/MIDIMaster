@@ -19,12 +19,14 @@
 //                                 its bank, sends it first, and makes it the model's way when a bank has none
 //   voiceName                     {chars, map, help, send: false}: the voice name box's rule where it is not the
 //                                 HD44780 LCD's 20h-7Fh (the DX9 keeps no names, the TX816's TF1 has no display)
+//   generator                     the model's own Generator page settings (generic/generator.js), over the family's
+//                                 (yamaha-dx-voice.js voiceGenerator): e.g. exclude, range (the DX9's algorithms)
 
 import { h, toast, downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
 import { sysexMessages } from '../../core/midi/smf.js';
 import {
   VCED_SIZE, VOICE_SIZE, VMEM_SIZE, OPON, NAME, ALGORITHMS, opBase, vcedToVmem, vmemToVced, bankVoices, voiceName, vmemName,
-  setVoiceName, voiceParams, voiceSections, initVoice, initBank, bpText,
+  setVoiceName, voiceParams, voiceSections, initVoice, initBank, bpText, voiceGenerator,
 } from './yamaha-dx-voice.js';
 import { bulk, parseBulk, paramChange, parseParamChange, dumpRequest, isYamaha, isRequest } from './yamaha-dx-sysex.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
@@ -519,6 +521,11 @@ export function buildDX(M) {
     midiNotes: M.midiNotes || [],
   };
   M.extend?.(def, { msg, ch, init, TR, full, isAced, voiceMsgs, SIZE });
+  // the Generator page (generic/generator.js; settings in yamaha-dx-voice.js voiceGenerator), made once the model's
+  // extend() has its layout and parameters final. A model with additional data: the DX7 voice's Ams follows the
+  // additional Ams as the unit makes it when it selects the voice from memory (AM.fixVoice).
+  voiceObj.generator = voiceGenerator(voiceObj, { algKey: 'als', algorithms: ALGORITHMS, algAt: 134, mask: 31, ops: 6 },
+    { ...(AM?.fixVoice ? { fix: (d) => AM.fixVoice(Uint8Array.from(d)) } : {}), ...(M.generator || {}) });
   return def;
 }
 

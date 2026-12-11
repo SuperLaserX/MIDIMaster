@@ -18,6 +18,7 @@
 //   emptySection(section, data) -> text  shown when every parameter of a section is hidden
 //   warning: text | (ctx) -> text        shown as a warning at the top of the page (e.g. a screen the
 //                                        device must show for the page's messages to be taken)
+//   note: text | (ctx, g) -> text        the page's short note (a function also gets the device's state g)
 //   nameField: {length, get, set, send, chars | allow, upper, keys | group}   the object's name as one text
 //                                        box in the page head, with the device's length and characters
 //                                        (generic/namefield.js); it replaces the per-character parameters.
@@ -132,6 +133,11 @@
 //                                        the device's own files for File… and Save (default: .syx through
 //                                        def.libraryItems / fromSyx and toSyx)
 //     page                               the page's label (default "Generator")
+//     discrete: [key | group] | (p) => bool   knobs generated as lists (mix: a parent's value; morph: A's up to half way,
+//                                        then B's; random: any value in range): intervals, values no message carries
+//     shorter: true                      the whole object instead of the changes when that is fewer bytes
+//     progress: true                     a slow object: the brood child by child with its progress shown, the morpher
+//                                        worked out when the slider pauses
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
@@ -491,7 +497,7 @@ export function editorView(root, g, params = {}, obj) {
     (() => { const w = typeof obj.warning === 'function' ? obj.warning(g.ctx) : obj.warning; return w ? h('div.notice.warn', h('b', 'Note: '), w) : null; })(),
     openChoicesNotice(g, obj), // a Head Library translation left choices for later (views/choices.js)
     obj.needs && g.cannot?.(obj.needs) ? h('div.notice.warn', `${g.cannot(obj.needs)} Changes made here are kept in the editor; what the connection carries is still sent.`) : null,
-    obj.note ? shortNote(typeof obj.note === 'function' ? obj.note(g.ctx) : obj.note) : null);
+    obj.note ? shortNote(typeof obj.note === 'function' ? obj.note(g.ctx, g) : obj.note) : null);
   }
 
   // Sections (tones, parts, keys...): params carry `section`; one section is shown at a time. A gallery
@@ -659,7 +665,9 @@ export function editorView(root, g, params = {}, obj) {
     else autoNames();
   };
   render();
-  if (g.loadingStandard) offs.push(g.on('standard-loaded', openReads));
+  // a definition's kept state is put back first (def.restore, module.js): it may hold what this page shows
+  if (g.restoring) offs.push(g.on('restored', () => (g.loadingStandard ? offs.push(g.on('standard-loaded', openReads)) : openReads())));
+  else if (g.loadingStandard) offs.push(g.on('standard-loaded', openReads));
   else openReads();
   return { destroy() { alive = false; for (const off of offs) off?.(); } };
 }

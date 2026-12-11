@@ -16,7 +16,29 @@
 // (and long lists of plain amounts shown as knobs) take a number. Values are written with writeParam, so a definition's
 // own get / set (16-bit values, bit fields, signed and biased formats) applies; parameters with relayout or an after()
 // hook go first and their after() runs as the editor runs it; then the definition's fix(data, ctx), then a last pass
-// brings every generated value into its range.
+// brings every generated value into its range. Knobs the definition lists as discrete are generated as lists (a chord
+// memory's intervals, values no message of their own carries: the morpher then changes them once, half way).
+//
+// Settings besides those in views/editor.js's header (all optional, opt-in):
+//   discrete: [key | group] | (p) => bool   knobs generated as lists (mix: a parent's value; morph: A's up to half way,
+//                                           then B's; random: any value in range)
+//   shorter: true                           the page sends the whole object instead of the changes when it is shorter
+//   progress: true                          the page makes a brood child by child, showing how far it is, and works the
+//                                           morpher's result out when the slider pauses (a slow object)
+//   shorter: 'time'                         as shorter, comparing the time to send instead of the bytes (the client's
+//                                           bytes per second, and its pause before each SysEx message: a unit taking
+//                                           parameter changes as SysEx gets the whole object once two or three change)
+//   first: [key | group]                    genes made (and taken) before all others: e.g. an FM voice's algorithm, which
+//                                           allow() below reads on the result
+//   allow(p, src, d, {options, ctx}) -> bool   may parameter p take its value from sound src (a parent, a patch maker
+//                                           source) for the result d made so far? In a child a parent not allowed gives
+//                                           way to the other (neither: the value stays the mother's); in the patch maker
+//                                           the base's value stays (the part is reported in opts.skipped). Not asked for
+//                                           random children.
+//   options: [{key, label, help, on}]       switches the page shows above its tools; their state ({key: bool}, each
+//                                           option's `on` by default) reaches allow() as options (opts.options of child,
+//                                           brood, morph4 and patchMaker)
+//   range(p, data) -> {values: [v]}         for a list: only these of its values (e.g. the algorithms a model has)
 
 import { readParam, writeParam, paramRange, controlKind, listOptions } from '../../core/model/memmap.js';
 import { sysexMessages } from '../../core/midi/smf.js';
@@ -89,8 +111,9 @@ export function genesOf(obj) {
   const parts = specs.filter((s) => used.has(s.key)).map(({ key, label }) => ({ key, label }));
   if (used.has('other')) parts.push({ key: 'other', label: 'Other' });
   if (names(obj).length) parts.push({ key: 'name', label: 'Name' });
-  const first = (p) => !!(p.relayout || p.after);
-  const out = { genes, order: [...genes.filter(first), ...genes.filter((p) => !first(p))], parts, partOf };
+  const early = (p) => !!cfg.first && (cfg.first.includes(p.key) || cfg.first.includes(p.group));
+  const first = (p) => !early(p) && !!(p.relayout || p.after);
+  const out = { genes, order: [...genes.filter(early), ...genes.filter(first), ...genes.filter((p) => !early(p) && !first(p))], parts, partOf };
   cache.set(obj, out);
   return out;
 }
@@ -103,13 +126,54 @@ function viewOf(p, d, ctx) {
 const sigOf = (v) => JSON.stringify([v.label, v.min, v.max, v.options?.map((o) => o[0]), !!v.hidden, !!v.readOnly]);
 const DISCRETE = new Set(['select', 'cc', 'switch']);
 
+// a parameter's control kind, values and range, once per parameter object: controlKind() reads every option's text
+// (a 128-note list: 128 texts), which made a child of a program with 2000 such lists take 90 ms. A dynamic view (a new
+// object each time) is kept by its option list and the fields the kind depends on; one with its own format is worked
+// out each time.
+const kinds = new WeakMap();
+const byOptions = new WeakMap();
+const work = (view) => (DISCRETE.has(controlKind(view)) ? { list: listOptions(view).map((o) => o[0]) }
+  : { range: paramRange(view), snap: view.options ? view.options.map((o) => o[0]) : null });
+function baseSpace(view) {
+  // kept with the option list it was worked out from: a definition that fills in or replaces a list later gets a new one
+  const kept = kinds.get(view);
+  if (kept && kept.options === view.options && kept.n === view.options?.length && kept.min === view.min && kept.max === view.max) return kept.s;
+  let s;
+  if (!view.dynamic || view.format || !view.options) {
+    s = work(view);
+    if (!view.dynamic) kinds.set(view, { s, options: view.options, n: view.options?.length, min: view.min, max: view.max });
+    return s;
+  }
+  const k = `${view.control}|${!!view.readOnly}|${view.label}|${view.input}|${view.options.length}|${view.min}|${view.max}`;
+  let m = byOptions.get(view.options);
+  if (!m) byOptions.set(view.options, (m = new Map()));
+  if (!m.has(k)) m.set(k, work(view));
+  return m.get(k);
+}
+
+/** True when the definition has knob p generated as a list (generator.discrete). */
+function discreteOf(cfg, p) {
+  const x = cfg.discrete;
+  if (!x) return false;
+  return typeof x === 'function' ? !!x(p) : x.includes(p.key) || x.includes(p.group);
+}
+
 /** What a parameter (its view) may hold: {list: [values]} or {min, max, snap: [values]} for a knob. */
 function spaceOf(view, d, cfg) {
-  const kind = controlKind(view);
-  if (DISCRETE.has(kind)) return { list: listOptions(view).map((o) => o[0]) };
-  const r = cfg.range?.(view, d) || paramRange(view);
+  const s = baseSpace(view);
+  if (s.list) {
+    // a list the definition narrows to some of its values (range -> {values}); a {min, max} range is for knobs only
+    const r = cfg.range?.(view, d);
+    return { list: r?.values ? s.list.filter((v) => r.values.includes(v)) : s.list };
+  }
+  const own = cfg.range?.(view, d);
+  const r = (own && !own.values ? own : null) || s.range;
+  // a knob the definition has generated as a list: its values in range
+  if (discreteOf(cfg, view) && r.max - r.min <= 4096) {
+    return { list: s.snap ? s.snap.filter((v) => v >= r.min && v <= r.max) : Array.from({ length: r.max - r.min + 1 }, (_, i) => r.min + i) };
+  }
   // a long list of plain amounts shown as a knob: a number, then the nearest of its values
-  return { min: r.min, max: r.max, snap: view.options ? view.options.map((o) => o[0]) : null };
+  return { min: r.min, max: r.max, snap: s.snap };
 }
 const nearest = (vals, v) => vals.reduce((a, x) => (Math.abs(x - v) < Math.abs(a - v) ? x : a), vals[0]);
 function fit(sp, v) {
@@ -175,6 +239,12 @@ function finish(obj, d, done, ctx, cfg) {
 
 const copy = (x) => Uint8Array.from(x);
 
+/** The state of the definition's options (generator.options): each option's `on`, then the caller's. */
+export function optionsOf(obj, given = {}) {
+  const cfg = generatorOf(obj) || {};
+  return { ...Object.fromEntries((cfg.options || []).map((o) => [o.key, !!o.on])), ...given };
+}
+
 // ------------------------------------------------------------------ names
 /** "A>B" from the start of each name (and " 25%" when there is room), within the name's length. */
 function morphLabel(nf, a, b, t = null) {
@@ -207,9 +277,9 @@ function setNameText(nf, d, text) {
  * One child of mother a and father b (Uint8Arrays of the object). how: 'mix' | 'morph' | 'mutate' | 'random'.
  * opts: t (morph, 0 = a, 1 = b), random (a 0..1 source, e.g. rng(seed)), keep (part keys left as the mother's,
  * 'name' for the name), spread (mutate: 0..1 of a knob's range added either way; a list's chance of any value),
- * ctx (the editor's ctx, for dynamic parameters).
+ * ctx (the editor's ctx, for dynamic parameters), options (the definition's options, generator.options).
  */
-export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = [], spread = 0, ctx = DEFAULT_CTX } = {}) {
+export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = [], spread = 0, ctx = DEFAULT_CTX, options } = {}) {
   const cfg = generatorOf(obj) || {};
   const { order, partOf } = genesOf(obj);
   const kept = new Set(keep);
@@ -217,6 +287,7 @@ export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = []
   let d = copy(a);
   b = b || a;
   const done = new Set();
+  const allowed = cfg.allow && how !== 'random' ? { options: optionsOf(obj, options), ctx } : null;
   for (const p of order) {
     if (kept.has(partOf.get(p.key))) continue;
     const vc = viewOf(p, d, ctx);
@@ -232,6 +303,12 @@ export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = []
       if (ma && !mb) vb = va;
       else if (mb && !ma) va = vb;
       else if (!ma && !mb) { const own = readParam(d, vc); va = vb = typeof own === 'number' ? fit(sp, own) : fit(sp, va); }
+    }
+    if (allowed) {
+      // the definition's own rule (generator.allow): a parent it does not allow here gives way to the other
+      const okA = cfg.allow(p, a, d, allowed), okB = cfg.allow(p, b, d, allowed);
+      if (!okA && !okB) continue;
+      if (!okA) va = vb; else if (!okB) vb = va;
     }
     put(d, vc, p, fit(sp, newValue(how, va, vb, sp, { t, random, spread })), ctx);
     done.add(p.key);
@@ -267,18 +344,21 @@ export function withName(obj, d, text) {
 // ------------------------------------------------------------------ the patch maker
 /**
  * A sound put together part by part: base gives everything no part takes; choice: {partKey: sourceKey}, sources:
- * {sourceKey: data}. A part whose source is missing keeps the base's values.
+ * {sourceKey: data}. A part whose source is missing keeps the base's values. options: the definition's options;
+ * skipped: a Set that gets the keys of the parts whose values the definition's allow() kept as the base's.
  */
-export function patchMaker(obj, base, sources, choice, { ctx = DEFAULT_CTX } = {}) {
+export function patchMaker(obj, base, sources, choice, { ctx = DEFAULT_CTX, options, skipped = null } = {}) {
   const cfg = generatorOf(obj) || {};
   const { order, partOf } = genesOf(obj);
   let d = copy(base);
   const done = new Set();
+  const allowed = cfg.allow ? { options: optionsOf(obj, options), ctx } : null;
   for (const p of order) {
     const src = sources[choice[partOf.get(p.key)]];
     if (!src || src === base) continue;
     const vc = viewOf(p, d, ctx);
     if (vc.hidden || vc.readOnly) continue;
+    if (allowed && !cfg.allow(p, src, d, allowed)) { skipped?.add(partOf.get(p.key)); continue; }
     const v = readParam(src, viewOf(p, src, ctx));
     if (typeof v !== 'number') continue;
     put(d, vc, p, fit(spaceOf(vc, d, cfg), v), ctx);
@@ -332,9 +412,14 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
   const scratch = copy(from);
   const out = [];
   const seen = new Set();
+  // a change whose messages are all another's (the whole object several parameters send) goes once; single messages
+  // are never dropped: each NRPN needs its own number and value bytes even when the last one sent the same CC 99 / 6
   const add = (key, msgs) => {
-    const list = asMsgs(msgs).map((m) => Array.from(m)).filter((m) => { const k = m.join(','); if (seen.has(k)) return false; seen.add(k); return true; });
-    if (list.length) out.push({ key, out: list });
+    const list = asMsgs(msgs).map((m) => Array.from(m));
+    const k = list.map((m) => m.join(',')).join(';');
+    if (!list.length || seen.has(k)) return;
+    seen.add(k);
+    out.push({ key, out: list });
   };
   for (const p of obj.params || []) {
     if (p.readOnly || p.hidden) continue;

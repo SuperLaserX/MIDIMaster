@@ -188,6 +188,22 @@ the SHARC+ emulator: 93 and 94 only store their word. Kept as read with a typed 
   (0x2003E7D4 picks the layers a note plays by Mode alone: Stack both, Split by the split point, Normal layer A; the
   MIDI input has one channel filter, the global MIDI Channel).
 
+## Generator (queue row 58)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`), switched on by
+`GENERATOR` in seq-prophet5rev4.js:
+- Parts, as the Program page's cards: Oscillators, Mixer, Glide, Filter, Filter Envelope, Amp Envelope & Release, LFO &
+  Wheel-Mod, Poly Mod, Aftertouch & Velocity, Unison & Chord, Keyboard & Vintage, Stack / Split; the name is its own
+  part. Genetics keeps ticked parts from the mother; the Patch Maker takes each from another program.
+- Left alone: the format and bytes 93 / 94 (read-only).
+- Generated as lists (a parent's value; the morpher changes them once, half way): the chord memory (an interval between
+  two others means nothing).
+- Sending: Play sends the panel's layer (CC 80) and the edit buffer, as Send does (NRPNs to layer A or B as the Layer
+  choice says); the morpher sends that once, then each change as its NRPN, or when it is shorter than the changes (a
+  morph between two different sequences changes hundreds of steps).
+- Not run in the emulator for the generator (the Program page's NRPNs and edit buffer are checked there already).
+- Speed (Node, this PC): a child under 1 ms.
+
 ## How it was checked: the OS in an emulator
 
 `tools/sequential/p5r4_emu.py` loads the ARM program as the boot ROM leaves it and runs it in unicorn (as a Cortex-A9):

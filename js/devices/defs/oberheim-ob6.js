@@ -151,6 +151,21 @@ const stepLanes = (kind) => ({
     return { length: STEPS, end: sequenceLength(data), stepLabel: (i) => String(i + 1), lanes };
   },
 });
+// the Generator page (generic/generator.js): parts as the Program page's cards; Hold (the OB-6 turns it off when it loads
+// a program) and Record (the RECORD button: it would start step recording) are left alone; the chord memory has no
+// NRPN, so it is generated as a list (the morpher then sends the whole program once, half way, not at every step)
+export const GENERATOR = {
+  parts: [
+    ['osc', 'Oscillators', ['VCO 1', 'VCO 2']], ['mixer', 'Mixer', ['Mixer']], ['portamento', 'Portamento', ['Portamento']],
+    ['filter', 'Filter', ['Filter']], ['filterEnv', 'Filter Envelope', ['Filter Envelope']], ['ampEnv', 'Loudness Envelope', ['Loudness Envelope']],
+    ['lfo', 'LFO', ['LFO']], ['xmod', 'X-Mod', ['X-Mod']], ['aftertouch', 'Aftertouch', ['Aftertouch']], ['fx', 'Effects', ['Effects', 'Effect A', 'Effect B']],
+    ['unison', 'Unison & Chord', ['Unison', 'Chord Memory']], ['arp', 'Arpeggiator & Clock', ['Arpeggiator', 'Clock']], ['misc', 'Output & Wheels', ['Output', 'Wheels']],
+    ['seq', 'Sequencer', ['Sequencer', 'Step Notes', 'Step Velocities']],
+  ].map(([key, label, groups]) => ({ key, label, groups })),
+  exclude: [`p${HOLD}`, 'p95'],
+  discrete: ['Chord Memory'],
+  shorter: true,
+};
 const GROUP_INFO = {
   'Filter Envelope': envelope('Filter Envelope'), 'Loudness Envelope': envelope('Loudness Envelope'),
   'Step Notes': { ...stepLanes('n'), note: 'Up to six notes a step (Unison plays Note 1 only). Tie holds the notes of the step before. Steps after Length are dimmed.' },
@@ -305,7 +320,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
-  coverage: 'Edits the OB-6 programs: all 95 named parameters with the ranges, defaults and LED texts of its own OS 1.8.0 (both VCOs, mixer, portamento, the state-variable filter with its mode knob and band-pass switch, both envelopes, LFO, X-Mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator and hold, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks); the 25 globals including MPE, Vintage and the poly chain state; writes the 16 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library.',
+  coverage: 'Edits the OB-6 programs: all 95 named parameters with the ranges, defaults and LED texts of its own OS 1.8.0 (both VCOs, mixer, portamento, the state-variable filter with its mode knob and band-pass switch, both envelopes, LFO, X-Mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator and hold, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks); the 25 globals including MPE, Vintage and the poly chain state; writes the 16 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `OB-6 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
@@ -344,6 +359,7 @@ export default {
         note: () => 'Edit reads a program; Store writes the editor\'s program into a user bank (0-4); Play selects it (bank select CC 32, then the program change). Banks 5-9 are the factory programs.',
       },
       toCommon, fromCommon,
+      generator: GENERATOR,
     },
     {
       key: 'tuning', page: 'Alt Tunings', icon: '♯', label: 'Alternative tuning', size: TUNING_SIZE, init: tuningInit, params: TUNING_PARAMS, cols: 4, layout: TUNING_LAYOUT,

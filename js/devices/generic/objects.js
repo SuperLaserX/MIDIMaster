@@ -59,7 +59,9 @@ export function sendOut(g, out, key) {
       if (!g._linkToast || now - g._linkToast > 8000) { g._linkToast = now; toast(`Not sent: ${g.cannot(capabilityOf(dropped[0]))}`, 'warn', 6000); }
     }
   }
-  const ordered = list.some((b) => b[0] === 0xf0) && list.length > 1;
+  // several messages make one ordered group when they hold SysEx, or when the queue is busy (else a keyed NRPN's CCs
+  // would replace each other in the queue and only its last CC would go)
+  const ordered = list.length > 1 && (list.some((b) => b[0] === 0xf0) || !!g.client.pending);
   // a keyed change of one message replaces its older queued one (opts.key); a keyed change of several messages is one
   // group whose older messages still queued go when the new first one arrives (opts.group), so a knob turned fast is
   // sent at its latest value and in order, never as every step (device-client.js)
