@@ -10,7 +10,9 @@ plays a pattern itself through the sound module. Since row 56b it keeps the data
 songs too, and says what to set on the unit for "MC-303 plays" (Sync Mode REMOTE). Since row 56d the Drum setup page
 is a Drum kit view: a row per instrument of the rhythm set loaded now, Kit defaults reloads the set. Since row 56e a kit
 is kept by name (Save kit / Apply kit), attached to a user pattern or a song (the editor sends it with them), and goes
-into MIDI files and .syx files. The generic groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
+into MIDI files and .syx files. Since row 56f the editor reads the unit's mode back instead of waiting a fixed time, never
+takes a read without a reply as an empty song or pattern, and says which songs are the factory demo songs (all ten are
+writable). The generic groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
 
 Sources, each marked where it is used: **[M]** the owner's manual (1996 scan; its MIDI implementation
 "Version 1.00, Mar. 25 1996" pp. 101-116, the two implementation charts, and the v1.03 insert "New
@@ -54,6 +56,7 @@ Features Have Been added"), **[S]** the service notes (May 1996), **[F]** the fi
 | `tools/roland/mc303/kit_live.py` | Row 56d: `maps` (both drum maps' seven arrays from 49 m2 00, levels included, and each part's tone and map: the reference the end state is compared with), `putmaps` (send them back as the 49 bulk), `diff`, `rhythm` (a part's USE FOR RHYTHM PART), `tone` (write a part's tone, read which map values and part bytes moved), `timing`. |
 | `tools/roland/mc303/kit_tables.mjs` | Row 56e: the twelve rhythm sets' own drum maps from the OS (prog103.bin 068180h) into `js/devices/defs/roland-mc303-kits-data.js`; `--check` compares. |
 | `tools/roland/mc303/kit_apply.py` | Row 56e: when a kit sent to the unit sticks: `apply` (part R's tone, then 48 values back to back), `start` (Start / Stop with a kit value set), `sm` (Sound Module mode: the setup's program change, then the kit), `after7f` (the kit 0.3-1.2 s after MODE SET 7F), `bulk` (does part R's 48 bulk image reload MAP1). |
+| `tools/roland/mc303/sync_probe.py` | Row 56f: `mode` (MODE SET 00 / 7F and one RQ1 after another: when the unit answers, and in which mode), `taken` (a part DT1 T ms after MODE SET 00, the mode confirmed by a read), `start` (Start / Continue with kit values and a part marker set, and the parameters a playing pattern moves, polled), `listen` (everything that arrives, clock included). Every message 40 ms after the unit's last reply. |
 
 Python packages installed for this row: pypdf, pymupdf (render the scanned PDFs), rapidocr_onnxruntime
 (OCR).
@@ -838,6 +841,74 @@ kind; the Pattern page's Kit list).
 Unit at the end of row 56e: the 48 bulk sent back and read back equal to the backup, both maps sent back (`kit_live.py
 putmaps`) and read back equal to `re/roland/mc303/s9/maps_start.json` in all seven arrays; the sequencer only read.
 
+## Row 56f (2026-12-14): Sync Mode REMOTE, the editor's Play, the Song page [U, F]
+
+The user: "I turned Sync mode to Remote, and on pattern mode, when I press play, it looks like it's not delaying long
+enough for the mc-303 to switch into sound module mode, timing out, then switching modes back. ... In song mode, it shows
+variations selected, I press play and it says there are no steps to play. I press get, and all the steps in the song
+disappear". The unit: Sync Mode REMOTE, master tune 40.0 (440.0 Hz). Tool: `tools/roland/mc303/sync_probe.py` (`mode`,
+`taken`, `start`, `listen`); work files `re/roland/mc303/s10/`.
+
+**The mode is read, not waited for.** The system name (40 01 00, 16 characters) reads "MC Sound Source " in Normal mode
+and "GS Sound Source " in Sound Module mode, a read that says which mode the unit is in. Measured in REMOTE (Sync Mode
+has no MIDI address, so INT could not be measured again; row 56c's INT times stand):
+- MODE SET 00: an RQ1 sent right after it is answered about 70 ms later with "GS"; a part DT1 sent 0-700 ms after it stays.
+- MODE SET 7F: no RQ1 is answered for about 1.65 s (those sent in its first 0.6 s are lost, those from about 1 s on
+  answered at about 1.65 s), then "MC". DT1s from 1.2 s on are taken (the put-back's parts at 1.2 s read back equal).
+- The unit drops a message that comes within about 10 ms after one of its replies (0-10 ms: none of 6 answered, 20 ms
+  and more: all). The client's queue keeps 45 ms.
+- After MODE SET 7F it sends CC 124 and CC 127 (omni off, poly on) on all 16 channels.
+
+**What went wrong at Play**, reproduced in the browser by pressing Play while the editor was still reading as it opens:
+the editor's copy of the memory arrived meanwhile, the Pattern page redrew and stopped the play, and the put-back's
+MODE SET 7F (sent at once by the put-back job) overtook the MODE SET 00 still waiting in the client's queue behind the
+reads; the reads then went out in the 1.65 s after MODE SET 7F and got no reply ("No reply from the MC-303"). Now:
+- Play waits for the editor's queued reads and its reads at opening (`g.loadingStandard`), sends MODE SET 00, reads the
+  mode until "GS" (about 0.15 s through the queue), then the setup at once: the first note about 0.9 s after Play (was
+  about 2.3 s with the fixed 1.2 s wait). No answer within 4 s: a plain error; Stop puts the unit back. Without an input
+  port the old 1.2 s wait.
+- Stop waits for a Play still preparing the unit (it sends nothing more), so the switch back always comes after the
+  switch in (generic, `groove-common.js`); the put-back waits for queued reads, sends MODE SET 7F, reads the mode from
+  1 s and sends the parts once the unit answers (about 1.65 s), not before 1.2 s: 2.5 s from Stop in REMOTE.
+- The Pattern page plays on when the copy is opened again with the same pattern; the transport's Play follows the
+  connection (it stayed off when the page opened before the ports).
+Checked on the unit: U-50 and Song 1 played by the editor and put back (the 48 bulk and both maps read back equal).
+
+**"MC-303 plays" (Start / Stop / Continue)**: the editor sends FAh at Play, FCh at Stop, FBh at Continue (seen going out).
+Whether the MC-303 then plays could not be seen from here: it sends no clock (Sync Out off) and no notes (Out Assign
+INT), MIDI thru is off now (no echo of notes or controllers; row 56e saw FAh / FCh echoed in INT), and nothing it would
+change while playing A-01 (part 2's cutoff and part 6's pan, which A-01's knob and CC events move; the effects) moved in
+16 s after Start; with clock sent too, the same. In Normal mode a controller from MIDI IN does not show in any part's
+parameters either, so a read cannot tell. A kit applied before Start (three MAP1 levels) and a part marker stayed for 16 s
+after Start (one pass of A-01 is 13 s): if the unit played, neither Start nor the next pass reloaded the rhythm set; this
+is not settled. The editor keeps sending the kit before Start and again 0.5 s after (row 56e). To see it: with Sync Out ON
+(5y2) the MC-303 may send its clock, which would show the editor when it plays and when a pass begins.
+
+**The Song page.**
+- **Songs 1-6 are the factory demo songs, in the user memory, and writable**: steps of the factory variations P-32..Q-50
+  (231-299: 14, 11, 8, 8, 20 and 8 steps). The OS keeps the ranges as words in its initialised data (the first steps at
+  prog103.bin 0223C3h: 0, 14, 25, 33, 41, 61; the last at 0223CFh: 13, 24, 32, 40, 60, 68; found by search, the code that
+  reads them not followed); the data ROM has no song block (its directory: PTBD, RPBD, PTIF, RPSU, nPTN, nRPS). All ten
+  songs are writable (the guided Send replaced and restored them in row 56a). The page says "Factory demo song
+  (writable)" beside such a song (generic `songs.slotNote`) and its ⓘ note says so for all ten
+  (`SQ.FACTORY_SONGS`).
+- **"No steps to play"**: every step of songs 1-6 is a variation of a preset pattern, whose notes come from the data ROM
+  copy. Without one in the Branch Library the editor asked for it once per step, and a "no" left every step out. Now it
+  asks once (a "no" is kept 20 s) and Play says why ("No data ROM opened: ...") instead of "no steps to play" (generic: the
+  first reason when no step can play). With the copy in the Branch Library the presets load by themselves.
+- **Get emptied the song**: an empty song sends nothing, so a song read that got no reply (the unit busy, e.g. in the 1.65 s
+  after MODE SET 7F) was taken as an empty song. Now the song setup is read first (it always answers): no reply, an error
+  and the editor's copy is kept; the same for a user pattern (its setup), RPS and pattern sets, and the check before a Send.
+- **A song setup read loads that song's effects** into the sound module (every one, after about 0.5 s; pattern setup reads
+  do not): the read's put-back (Get on the Song page, the Song setup page, Get all) now sends the editor's reverb and chorus
+  back too (15 messages after the parts).
+
+Tests: `tests/roland-mc303-sync.test.js`. Unit at the end of row 56f: backup `re/roland/mc303/backup/2026-12-14_56f_start/`
+first; the 48 bulk read back equal to it, both maps equal to its 49 files and, in all seven arrays (levels included), to
+their rhythm sets' own values (`re/roland/mc303/s10/maps_end.json`), Normal mode, stopped; the sequencer only read (songs,
+song setups and user patterns compared equal). After `mc303live.py restore` of the 48 bulk, part R's image once did not
+land (it reloads MAP1): sending its two packets alone fixed it; read the unit back after a restore.
+
 ## What needs more than the unit
 
 - **User pattern data (40-71)**: the unit's user patterns are empty, so no example came back. Ways in
@@ -864,4 +935,5 @@ putmaps`) and read back equal to `re/roland/mc303/s9/maps_start.json` in all sev
 - Whether a DT1 to the sequencer section is taken while a pattern plays (the manual's System Setting
   screens are closed during playback).
 - Whether Start in Sync Mode REMOTE, or each pass of a pattern the MC-303 plays, loads the rhythm set again (a kit sent
-  from the editor would then hold only until then; row 56e sends its values again 0.5 s after Start).
+  from the editor would then hold only until then; row 56e sends its values again 0.5 s after Start). Row 56f: a kit stayed
+  16 s after Start, but whether the unit played could not be seen (no clock, notes or thru); needs a look at the unit.

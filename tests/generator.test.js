@@ -84,7 +84,7 @@ test('generator: random children stay in range (dynamic, biased, signed, 16-bit)
   }
   assert.ok(log.length > 0);
   assert.deepEqual(Array.from(G.child(obj, a, a, 'random', { random: G.rng(9) })), Array.from(G.child(obj, a, a, 'random', { random: G.rng(9) })));
-  assert.match(obj.nameField.get(G.child(obj, a, a, 'random', { random: G.rng(9) })), /^Random/);
+  assert.match(obj.nameField.get(G.child(obj, a, a, 'random', { random: G.rng(9) })), /^(Random |Rnd |R)\d+$/); // the number kept within the name's length
   assert.equal(obj.nameField.get(G.child(obj, a, a, 'random', { random: G.rng(9), keep: ['name'] })), 'Init');
 });
 

@@ -20,6 +20,7 @@ import { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAU
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange } from '../generic/namefield.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE };
 
@@ -492,6 +493,12 @@ export default {
       cols: 4,
       note: 'The Intellifex takes no edits over MIDI: change the preset here, then on the unit recall a user preset, go to MIDI DUMP/LOAD > PRESET LOAD, choose the number with the preset knob and press Send. The unit stores the preset and plays it. A preset the unit sends with PRESET DUMP shows up here by itself.',
       sendAll: { label: 'Send to PRESET LOAD', title: 'Send the preset; the unit stores it into the preset chosen on its PRESET LOAD page', build: (data) => presetMessage(data) },
+      // the Generator page (queue row 62): the configuration first and its own part, then the cards; nothing is played
+      // from the page: the unit takes a preset only by storing it (PRESET LOAD)
+      generator: fxGenerator({
+        params: presetParams, alg: 'config', send: 'none',
+        note: 'The Intellifex takes a preset only by storing it (PRESET LOAD), so results are not played from here. Open one with Edit and send it from the Preset page, or Save it.',
+      }),
       toSyx: (data) => presetMessage(data),
       fromSyx: (msgs) => { const m = msgs.find((r) => isIntellifex(r) && unpack(r).data.length === P_SIZE); return m ? unpack(m).data : null; },
       slots: {

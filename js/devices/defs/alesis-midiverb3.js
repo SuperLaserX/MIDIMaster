@@ -24,6 +24,7 @@
 import { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY, FIRMWARE } from './alesis-midiverb3-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, nearestName, tidy } from './translate-helpers.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY, FIRMWARE };
 
@@ -385,6 +386,12 @@ export default {
       layout: [{ group: 'Configuration', wide: true }, { group: 'Reverb' }, { group: 'Delay' }, { group: 'Chorus' }, { group: 'EQ' }, { group: 'Modulation' }, { group: 'Spare' }],
       note: 'Each change is sent at once to the program the MIDIVerb III is playing. Reading asks the unit for all its data (about 3.5 KB); a unit with software 1.00 does not answer, so send the data from its MIDI page (Snd, then STORE) and the editor takes it. Programs have no names: the name shown is made from the configuration, reverb, chorus and delay time.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the MIDIVerb III to play; nothing is stored', build: (data) => msg.program(EDIT_ONLY, fitted(data)) },
+      // the Generator page (queue row 62): CONFIG first and its own part, then the cards; the delay time (a typed value)
+      // left alone; the unit waits 0.4 s after each message, so a result goes whole unless one change is quicker
+      generator: fxGenerator({
+        params: programParams, layout: [{ group: 'Configuration' }, { group: 'Reverb' }, { group: 'Delay' }, { group: 'Chorus' }, { group: 'EQ' }, { group: 'Modulation' }, { group: 'Spare' }],
+        alg: 'config', label: 'Configuration', shorter: 'time',
+      }),
       toSyx: (data) => msg.program(EDIT_ONLY, fitted(data)),
       fromSyx: programFromSyx,
       actions: [

@@ -76,7 +76,7 @@ joined to the protobuf fields through the loader; they match the manual's CC lis
 | 8 | filter LFO | 75-78 | reverb size, decay, filter, mix |
 | 9-11 | level, sub, noise | 79 / 80 / 82 / 83 | filter EG A / D / S / R |
 | 12-16 | PW, pitch LFO, pitch EG, detune, chord | 81 | HPF |
-| 17 | play mode (panel order) | 68 | legato |
+| 17 | play mode (panel order) | 68 | legato: 0 / 127, as the unit sends it on a preset load |
 | 18-21 | LFO 1 rate, wave, delay, fade | 22 / 23, 28 / 29 | LFO 1 / LFO 2 rate mode, key sync |
 | 24-27 | LFO 2 rate, wave, delay, fade (`lfo_2` slots 13, 14, 27, 28) | 30 | modulation source 0-3 |
 
@@ -114,8 +114,25 @@ reads them: LFO settings 0x240-0x243, legato 0x244, voice mode 0x245, chords fro
 
 Tests: `tests/dreadbox-nymphes.test.js`.
 
+## Generator (queue row 61)
+
+`GENERATOR` in the editor. Parts as the panel's cards and tabs: Oscillator, Filter, Envelopes, LFO 1, LFO 2 (each LFO
+with its rate range and key sync), Reverb, Play (play mode, legato, level), LFO 2 depths, Mod wheel, Velocity,
+Aftertouch. Left alone: the chords (their notes are typed values: a child keeps the mother's). Sent as the editor sends:
+the whole preset once (a load frame: heard at once, nothing saved), then each change as its CC (CC 30 before a depth)
+when that is quicker, else the whole preset (`shorter: 'time'`). A brood of 16 takes about 12 ms; a morph step between
+two unlike presets is 150-190 CCs (about 1 KB: 0.3 s at the DIN rate, a few ms over USB) against 2.1-2.3 KB whole.
+
+Checked: `node tools/dreadbox/gen_check.mjs nymphes [--seed=N]` (seeds 1, 7): 20 generated presets (random, mix,
+mutation, patch maker, morph steps there and back, a pad move, a four-corner morph, the init preset) sent as the page
+sends them to the demo unit (2 whole, 18 as CCs), which then holds each byte for byte; each state through the 2.1
+firmware in the emulator (receiver, pb_decode, pb_encode): accepted, encoded back equal. Found on the way: CC 68 went
+as 0 / 1; it now goes as 0 / 127, as the unit sends it (the demo unit takes the LFO mode, key sync and legato CCs
+too). No Nymphes was connected. Tests: `tests/generator-wave4.test.js`.
+
 ## Open
 
-- A hardware check when a Nymphes is connected by USB: the dump, a load and a store, and the CC receive path.
+- A hardware check when a Nymphes is connected by USB: the dump, a load and a store, the CC receive path (legato's
+  CC 68 value among them), and generated presets from the Generator page.
 - Global settings (pitch wheel range, fine tune, slider mode, load preview, CC and program change in/out, channel,
   MPE) are set on the panel only: no MIDI message reaches them.

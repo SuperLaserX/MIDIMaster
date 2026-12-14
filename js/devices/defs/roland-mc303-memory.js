@@ -239,6 +239,10 @@ export async function quickCheck(api) {
   const g = api.g, dev = api.ctx.deviceId;
   const t0 = Date.now();
   (api.setBusy ? api.setBusy.bind(api) : (n, t) => api.g?.setBusy?.(n, t))(1, 'Checking the MC-303\'s user patterns and songs');
+  // empty songs and patterns send nothing, so first make sure the unit answers at all (song setup 1 always does): a
+  // silent unit would look as if its songs and patterns were gone (row 56f)
+  const alive = await SQ.readAll(g.client, dev, SQ.SSET.aa, { addr: [SQ.SSET.aa, 0, 0, 0], size: [0, 0, 0, SQ.SSET.size], expect: 1 });
+  if (!alive.length) throw new Error('No reply from the MC-303: its user patterns and songs could not be checked. Nothing was sent.');
   const songs = await SQ.readAll(g.client, dev, SQ.SONG.aa, { quiet: 700, timeout: 2500 });
   const pats = await SQ.readAll(g.client, dev, SQ.USER.aa, { quiet: 1500, timeout: 3000 });
   const unit = { ...emptyMemory(), ...SQ.memoryFromMsgs([...songs, ...pats]) };

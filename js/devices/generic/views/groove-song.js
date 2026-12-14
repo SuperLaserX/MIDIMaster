@@ -73,10 +73,13 @@ export function view(root, g, def) {
   async function songToPlay() {
     const values = [...new Set(ss.song.steps.map((x) => x.pattern))];
     const got = new Map(), missing = [];
+    let why = null; // the first reason a step's pattern could not be had
     for (const v of values) {
-      try { const p = await S.pattern(api(), v); if (p) got.set(v, p); else missing.push(v); } catch (err) { missing.push(v); if (!got.size && values.length === 1) throw err; }
+      try { const p = await S.pattern(api(), v); if (p) got.set(v, p); else missing.push(v); } catch (err) { missing.push(v); why ??= err; }
     }
     for (const [v, p] of got) ss.patterns.set(v, p);
+    // no step can play: say why (e.g. the presets' notes need a file), not just that there is nothing to play
+    if (!got.size && why) throw why;
     if (missing.length) {
       const names = new Map(S.patternChoices?.(g.ctx) ?? []);
       toast(`Left out (not available): ${missing.slice(0, 4).map((v) => names.get(v) ?? v).join(', ')}${missing.length > 4 ? '…' : ''}`, 'warn', 6000);
@@ -169,11 +172,14 @@ export function view(root, g, def) {
     if (tr) { transportEl.append(tr); (tr.firstChild ?? tr).append(stepEl); }
     const len = songLength(ss.song, (v) => ss.patterns.get(v) ?? null);
     const choices = S.patternChoices?.(g.ctx) ?? [];
+    // songs.slotNote(api, i, song) -> { text, title } | text | null: a word on this song (e.g. a factory demo song)
+    const sn = S.slotNote?.(api(), ss.index, ss.song) ?? null;
     body.append(
       h('div.row',
         S.loop ? h('span.small.muted', 'Loop') : null,
         S.loop ? choice(S.loop.options, ss.song.loop ?? 0, (v) => { changed({ ...ss.song, loop: v }); render(); }) : null,
-        h('span.small.muted', `${ss.song.steps.length} steps${len.bars ? `, ${Math.round(len.bars)} bars, ${Math.floor(len.seconds / 60)}:${String(Math.round(len.seconds % 60)).padStart(2, '0')}` : ''}`)),
+        h('span.small.muted', `${ss.song.steps.length} steps${len.bars ? `, ${Math.round(len.bars)} bars, ${Math.floor(len.seconds / 60)}:${String(Math.round(len.seconds % 60)).padStart(2, '0')}` : ''}`),
+        sn ? h('span.small.muted.song-slot-note', { title: typeof sn === 'string' ? '' : sn.title ?? '' }, typeof sn === 'string' ? sn : sn.text) : null),
       list = songList({
         steps: ss.song.steps, patterns: choices, repeats: S.repeats ?? null, columns: S.columns, maxSteps: S.maxSteps,
         onChange: (steps) => { changed({ ...ss.song, steps }); dirtyEl.hidden = !pendingHere(); preview?.reload().catch(() => {}); },

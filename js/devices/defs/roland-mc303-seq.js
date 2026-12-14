@@ -306,6 +306,17 @@ export function songFromMsgs(msgs, n) {
   }
   return steps;
 }
+/**
+ * The six demo songs the MC-303 holds from the factory (row 56f): steps of the factory variations P-32..Q-50 (231-299, the
+ * OS's FVPT table, session 4), song k from variation 231 + first to 231 + last. The OS keeps the ranges as words in its
+ * initialised data: the first steps at prog103.bin 0223C3h (0, 14, 25, 33, 41, 61), the last at 0223CFh (13, 24, 32, 40,
+ * 60, 68); found by searching, the code that reads them not followed. On the unit songs 1-6 hold exactly these
+ * (2026-12-14). They are songs in the user memory like any other: not in the data ROM (its directory has no song block),
+ * and a Send (or a bulk receive) replaces them; all ten songs are writable.
+ */
+export const FACTORY_SONGS = [[0, 13], [14, 24], [25, 32], [33, 40], [41, 60], [61, 68]]
+  .map(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => ({ kind: KIND.VARIATION, n: 231 + a + i, rest: [0, 0, 0] })));
+
 /** A song's messages (packets of 16 steps). */
 export function songToMsgs(steps, n, dev = 0x10) {
   const bytes = steps.flatMap((s) => { const b = new Uint8Array(SONG.step); writeRef(b, 0, s); b.set((s.rest ?? [0, 0, 0]).slice(0, 3), 5); return Array.from(b); });

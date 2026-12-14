@@ -168,6 +168,9 @@ export function mc303Simulator() {
         if (aa === 0x40 && ((bb === 0x01 && cc === 0x20) || ((bb & 0xf0) === 0x10 && cc === 0x50))) return [];
         if (aa === 0x41 && (bb & 15) === 0) return [];
         data.forEach((x, i) => mem.set(a + i, x));
+        // MODE SET (40 00 7F): the system name reads "GS Sound Source " in Sound Module mode, "MC..." in Normal mode
+        // (on the unit 2026-12-14, row 56f: the editor reads it to know the switch is done)
+        if (a === A(0, 0x40, 0, 0x7f) && (data[0] === 0 || data[0] === 0x7f)) [...(data[0] ? 'MC' : 'GS')].forEach((ch, i) => mem.set(A(0, 0x40, 1, i), ch.charCodeAt(0)));
         // USE FOR RHYTHM PART (40 1x 15): the OS's setter keeps the map in part byte 05's bits 5-6 (F809C6)
         if (aa === 0x40 && (bb & 0xf0) === 0x10 && cc <= 0x15 && cc + data.length > 0x15 && [1, 2].includes(data[0x15 - cc])) mem.set(A(0, 0x40, bb, SM.MAP_BITS), data[0x15 - cc]);
         // a rhythm part's tone (40 1x 00), even the one it holds, or its USE FOR RHYTHM PART set to MAP1 / MAP2 reloads

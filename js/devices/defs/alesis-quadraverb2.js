@@ -32,6 +32,7 @@ import {
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { blockChain } from './fx-blocks.js';
+import { fxGenerator } from './fx-generator.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
 export { FIRMWARE, TYPES, MOD_SOURCES, MOD_BLOCKS, MOD_AMOUNT, MIX_TARGETS, GENS, ROUTE_LEVELS, MIX_PAGES, GLOBAL_PAGES, MIDI_PAGES, PRESETS, CHECKS };
@@ -1017,6 +1018,16 @@ export default {
       layout: [...blockLayout, { group: 'MIX' }, ...Array.from({ length: 8 }, (_, m) => ({ group: `MOD ${m + 1}` })), { group: 'GEN 1' }, { group: 'GEN 2' }, { group: 'ROUTES', wide: true }],
       note: 'The program the unit is playing. EDIT and MIX page changes and bypass are sent at once, as if made on the unit; other changes (blocks, MODs, generators, routes, name) send the whole program, which takes the unit about half a second. SYSTEM EXCLUSIVE RECEIVE must be ON (MIDI page). Press STORE on the unit to keep it, or use the slot list.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the unit to play; nothing is stored', build: (data) => programMessage(EDIT_BUFFER, data) },
+      // the Generator page (queue row 62): parts as the cards (each block with its type, MIX, MODs, GENs, ROUTES, the
+      // name); the block types made first, then their pages; "Same block types only": a block's pages only from a
+      // sound whose block has the same type, MODs and routes only from one with the same eight types; the whole
+      // program to the edit buffer, then EDIT / MIX page changes when quicker (a whole program takes the unit 0.5 s)
+      generator: fxGenerator({
+        params: programParams, layout: [...blockLayout, { group: 'MIX' }, ...Array.from({ length: 8 }, (_, m) => ({ group: `MOD ${m + 1}` })), { group: 'GEN 1' }, { group: 'GEN 2' }, { group: 'ROUTES' }],
+        alg: Array.from({ length: 8 }, (_, k) => `b${k}cfg`), label: 'Block types', algPart: false,
+        algOf: (d, p) => { const k = /^b(\d)p\d+$/.exec(p?.key || '')?.[1]; return k != null ? String(d[P.cfg + Number(k)]) : Array.from(d.subarray(P.cfg, P.cfg + 8)).join(','); },
+        shorter: 'time',
+      }),
       toSyx: (data) => programMessage(EDIT_BUFFER, data),
       fromSyx: (msgs) => { const p = msgs.map(parseProgram).find(Boolean); return p ? p.data : null; },
       actions: [

@@ -546,6 +546,10 @@ export default {
       actions: [saveP10Action],
       note: 'Edits the patch the VC-1 is playing; changes are heard at once. The XT must be in VC-1 mode; its device ID is its MIDI basic channel minus 1 (set the editor\'s ID to match). Store writes into patch memory of the current bank.',
       sendAll: { label: 'Send to VC-1', title: 'Send the whole patch to the VC-1\'s temporary patch, to hear it', build: (data, ctx) => dt1s(ctx.deviceId, TEMP, data) },
+      // the Generator page (queue row 62): parts as the sections (patch, the two tones and their partials, the name);
+      // the patch's MIDI settings and the edited tone / partial left alone, the tone names kept; the whole patch (two
+      // DT1) unless the changes are quicker
+      generator: { exclude: ['MIDI', 'Edit select'], shorter: 'time' },
       toSyx: (data, ctx) => dt1s(ctx.deviceId, TEMP, data).flat(),
       fromSyx: (msgs) => assemble(msgs)?.data ?? null,
       slots: {

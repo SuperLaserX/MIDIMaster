@@ -5,6 +5,7 @@
 import { readText } from '../../core/model/memmap.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 import { quadraverbTranslator } from './alesis-quadraverb-translate.js';
+import { fxGenerator } from './fx-generator.js';
 
 export const SIZE = 128;
 export const PACKED = 147;
@@ -673,6 +674,10 @@ export function makeQuadraverb(FW, opt) {
         groupInfo: { 'Spare bytes': { table: true, note: 'Values no page of the unit edits; kept as they are.' } },
         note: `Each change is sent at once, as if made on the ${NAME}'s own page; changing the configuration or the name sends the whole program. SYSEX ENABLE must be ON on the MIDI page.`,
         sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the unit to play; nothing is stored', build: (data) => msg.edit(fitted(data)) },
+        // the Generator page (queue row 62): the configuration first and its own part, then the page's cards (the modes
+        // made before their pages); TAP NUMBER / RESONATOR NUMB (which one the page edits) left alone; the whole
+        // program to the edit buffer, then page changes when quicker
+        generator: fxGenerator({ params: programParams, layout: ORDER.map((group) => ({ group })), alg: `b${CFG_AT.toString(16)}`, label: 'Configuration', exclude: ['b69'], shorter: 'time' }),
         toSyx: (data) => msg.edit(fitted(data)),
         fromSyx: programFromSyx,
         actions: [

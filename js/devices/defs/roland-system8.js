@@ -818,6 +818,32 @@ async function playSlot(api, slot, i) {
 let PLAY_SETTLE_MS = 400;
 const PLAY_POLL = { tries: 20, ms: 200 }; // up to 4 s for the switch
 const PANEL_LAYOUT = ['LFO', 'OSC1', 'OSC2', 'OSC3', 'Mixer', 'Pitch', 'Filter', 'Amp', 'Effects', 'Control', 'Bend / mod', 'Arpeggio / keyboard', 'Routing', ...SOUND_GROUPS].map((group) => ({ group }));
+
+/**
+ * The Generator page's settings (queue row 62) for a SYSTEM-8 or PLUG-OUT patch: parts as the page's cards in layout
+ * order (the step sequencer's settings and steps one part); left alone: the values the engine keeps off its panel and
+ * menus (an engine's "Off the panel" card, the SYSTEM-8's MOD ID / MOD PRM), the notes and rating (the unit keeps
+ * neither) and what the page shows only (recorded knob moves, step notes); the high-resolution LFO rate and cutoff made
+ * within the step of their panel value (the unit's own patches keep them at panel value / 255). Sent as the page sends:
+ * the whole sound to the temporary patch once, then each change as its DT1 (or the whole sound when quicker).
+ */
+export function s8Generator(params, layout) {
+  const byOffset = (o) => params.find((p) => p.offset === o && p.section === 'panel' && !p.hidden);
+  const FINE = { lfo_rate_h: byOffset(4), filter_cutoff_h: byOffset(58) };
+  const LEFT = new Set(['Off the panel', 'Notes and rating', 'Name', 'Name (unused)', 'Recorded knobs']);
+  const groups = layout.map((l) => l.group).filter((g) => !LEFT.has(g) && g !== 'Steps');
+  return {
+    parts: groups.map((g) => ({ key: g.toLowerCase().replace(/\W+/g, '-'), label: g, groups: g === 'Step sequencer' ? [g, 'Steps'] : [g] })),
+    exclude: (p) => LEFT.has(p.group) || /^x_mod_(id|prm)_\d$/.test(p.key),
+    range: (p, d) => {
+      const panel = FINE[p.key];
+      if (!panel) return null;
+      const v = readParam(d, panel) * 100;
+      return { min: v, max: Math.min(p.max ?? 25500, v + 99) };
+    },
+    shorter: 'time',
+  };
+}
 const SECTIONS = [{ key: 'panel', label: 'Panel' }, { key: 'effects', label: 'Effects / more' }, { key: 'chord', label: 'Chord memory' }, { key: 'seq', label: 'Step sequencer' }];
 // Checked on the unit 2026-11-27 with two power cycles (tools/system8/persist_test.py): DT1 writes into user memory,
 // plain or a whole bank between the patch-bank brackets with flag 1 or flag 0 (Roland's plugin), before or after the
@@ -876,6 +902,7 @@ export default {
         { label: 'Save to SD card...', title: SD_TITLE, run: (api) => saveToCard(api, 'patch') },
       ],
       sendAll: { label: 'Send to temporary patch', needs: 'sysex', title: 'Write the whole sound (all three structs) into the temporary area', build: (data, ctx) => M.fullMessages(M.tempBases(unit.target), data, dev(ctx)) },
+      generator: s8Generator(PARAMS, PANEL_LAYOUT),
       toSyx: (data, ctx) => M.fullMessages(M.tempBases(0), data, dev(ctx)),
       fromSyx: fromMsgs,
       toCommon: (d) => TR.toCommon(d),
@@ -986,4 +1013,4 @@ export default {
 
 export const _test = { simulate, LEAVES, PARAMS, PERF_PARAMS, initPatch, initPerf, libraryItems, link, unit, playSlot, setPlaySettle: (ms, poll) => { PLAY_SETTLE_MS = ms; Object.assign(PLAY_POLL, poll || {}); } };
 /** What the PLUG-OUT engine editors (roland-system8-engines.js) share with this definition. */
-export const SHARED = { unit, TARGETS, sendParam, readFullAt, readName, simulate, link, DATA, recall, playSlot, SECTIONS, STORE_NOTE, slotLabel, dev, initPatch, PARAMS, SOUND_GROUP_INFO, SOUND_GROUPS };
+export const SHARED = { unit, TARGETS, sendParam, readFullAt, readName, simulate, link, DATA, recall, playSlot, SECTIONS, STORE_NOTE, slotLabel, dev, initPatch, PARAMS, SOUND_GROUP_INFO, SOUND_GROUPS, s8Generator };

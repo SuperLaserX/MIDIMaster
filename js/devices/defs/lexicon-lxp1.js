@@ -25,6 +25,7 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange, changedAt } from '../generic/namefield.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { FIRMWARE, ALGS, TABLES, SRC, SCALE, PRESETS };
 
@@ -596,6 +597,9 @@ export default {
       toSyx: (data, ctx) => setupMessage(data, chOf(ctx)),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.ok && (m.kind === 'setup' || m.kind === 'register')) return m.data; } return null; },
       sendAll: { label: 'Send to the active setup', title: 'The unit changes to another algorithm first, so it keeps every value as sent', build: (data, ctx) => loadMessages(data, chOf(ctx), true) },
+      // the Generator page (queue row 62): the algorithm first and its own part, then the MRC pages and patches (the
+      // words as typed numbers left alone: the pages set them); the whole setup, then MRC changes when quicker
+      generator: fxGenerator({ params: effectParams, alg: 'alg', shorter: 'time' }),
       actions: [
         { label: 'Store into register', title: 'Send this setup, then store the active setup into a register', run: async (api) => {
           const r = await api.form('Store into register', [{ key: 'n', label: 'Register (1-128)', value: 1, type: 'number', min: 1, max: 128 }]);

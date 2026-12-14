@@ -39,6 +39,9 @@ export function drumRows(pattern, part, kit, { all = false } = {}) {
   });
 }
 
+/** Two patterns with the same notes, length, tempo, parts and setup (what the editor plays). */
+const samePattern = (a, b) => !!a && !!b && JSON.stringify([a.events, a.length, a.tempo, a.parts, a.setup && Array.from(a.setup)]) === JSON.stringify([b.events, b.length, b.tempo, b.parts, b.setup && Array.from(b.setup)]);
+
 export function view(root, g, def) {
   const gr = def.groove;
   const P = gr.patterns;
@@ -320,8 +323,13 @@ export function view(root, g, def) {
 
   const offs = [
     g.on('refresh', () => { renderTop(); renderMain(); }),
-    // the editor's copy changed (read, restored, undone, sent): show the slot from it again
-    g.on('groove-batch', (what) => { if (what?.reload && (keeps() || !ps.dirty)) openSlot(); else renderTop(); }),
+    // the editor's copy changed (read, restored, undone, sent): show the slot from it again; while the pattern plays in
+    // the editor and the copy holds it unchanged (e.g. the copy opened from the library as the editor opens), it plays on
+    g.on('groove-batch', (what) => {
+      if (!(what?.reload && (keeps() || !ps.dirty))) { renderTop(); return; }
+      if (preview?.playing && samePattern(fresh(), ps.pattern)) { renderTop(); return; }
+      openSlot();
+    }),
     // a kit saved, attached or removed elsewhere: the Kit list again
     g.on('drum-kits', () => { loadSlotKit(); renderTop(); }),
   ];

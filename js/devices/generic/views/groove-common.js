@@ -15,7 +15,9 @@
 //            pattern(api, value) -> pattern | Promise (for the song's length and its MIDI file), repeats: [min, max],
 //            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]] }, note,
 //            tempo(api, i, song) -> bpm | null (the song's own tempo), setTempo(api, i, bpm) (the transport's tempo
-//            kept), before(api, i, song) -> Promise (what the unit needs before the editor plays the song: its effects) }
+//            kept), before(api, i, song) -> Promise (what the unit needs before the editor plays the song: its effects),
+//            slotNote(api, i, song) -> { text, title } | text | null (a word on the song shown beside its steps, e.g.
+//            "Factory demo song (writable)") }
 //   pads: [{ key, label, count, padCount, columns, read(api, set) -> { pads: [{ target, ... }] }, write(api, set, data),
 //            targets(ctx, pad) -> [[value, label]], targetLabel, options: [{ key, label, options: [[value, label]] }],
 //            play(pad, ctx) -> messages, padLabel(i), setLabel(i), note }]
@@ -49,8 +51,10 @@
 //   the copy itself changed (read, restored, undone, sent): the pages show their slot from the copy again.
 //
 // The editor plays a pattern itself (opt-in, groove/player.js; a unit whose parts receive notes):
-//   preview: { label, unitLabel, note, prepare(api, pattern) -> Promise (the unit made ready: its sound set as the
-//              pattern's setup, its own sequencer kept still), finish(api) -> Promise (the unit put back), channel(part)
+//   preview: { label, unitLabel, note, prepare(api, pattern, { current }) -> Promise (the unit made ready: its sound set
+//              as the pattern's setup, its own sequencer kept still; current() turns false when the user stopped
+//              meanwhile: send nothing more; resolve false when nothing was changed, so nothing is put back; Stop waits
+//              for a prepare still running before the put-back), finish(api) -> Promise (the unit put back), channel(part)
 //              -> 0-15 | null, knob(part, ctl, value, ch) -> messages (a knob event as the unit takes it), start(part,
 //              pattern, ch) -> messages (sent at the top of each pass), setup(part, pattern, ch, prev) -> messages (a
 //              song step with another pattern: the part's sound for it; [] when it is the same as prev's), preparing }
@@ -192,8 +196,10 @@ export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, l
     onPos, disabled: why(), local, loopBeats, barBeats,
   });
   showNote(bar.editorPlays());
+  // the page may be drawn before the ports open (the editor opened on a groove page): Play follows the connection
+  const offConn = g.transport?.on?.('connection', () => bar.setDisabled?.(why()));
   const el = h('div.groove-transport', h('div.row', bar, t.note ? h('span.small.muted', { title: t.note }, 'ⓘ') : null), unitNote);
-  el.destroy = bar.destroy; el.stop = bar.stop; el.setTempo = bar.setTempo; el.bar = bar;
+  el.destroy = () => { offConn?.(); bar.destroy(); }; el.stop = bar.stop; el.setTempo = bar.setTempo; el.bar = bar;
   return el;
 }
 
@@ -238,6 +244,8 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
   const api = grooveApi(g, def);
   let player = null, busy = false, prepared = false, run = 0, now = null; // now: what plays (load())
   let playedSong = false; // a song's `before` ran (handed to putBack / finish)
+  let starting = null; // the Play in progress (a Promise): Stop waits for it, so the unit's switch back comes after
+  // its switch in (the MC-303's MODE SET 00 waits in the client's queue behind reads; its put-back is sent at once)
   const channel = (part) => (pv.channel ? pv.channel(part) : part.channel ?? null);
   const opts = () => ({
     channel, loop: ps.loop,
@@ -262,6 +270,9 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     if (busy || player?.playing) return;
     const mine = ++run;
     busy = true;
+    let started;
+    const mark = new Promise((r) => { started = r; });
+    starting = mark;
     try {
       // the unit still being put back (an earlier Stop, a read): Play waits for it; another job (a dump): not now
       if (g.job && g.job.tag !== PUT_BACK) { toast(`${g.job.title} is running: play when it is done.`, 'warn', 5000); return; }
@@ -275,19 +286,23 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
       if (!prepared) {
         g.setBusy?.(1, pv.preparing ?? 'Preparing the unit to play the pattern');
         prepared = true;
-        await pv.prepare?.(api, what.first);
+        // current(): false once stopped (or played again) meanwhile; prepare returns false when it changed nothing
+        if ((await pv.prepare?.(api, what.first, { current: () => mine === run })) === false) prepared = false;
       }
+      if (mine !== run) return; // stopped while it was being prepared
       if (what.before) { await what.before(api); playedSong = true; }
       if (mine !== run) return; // stopped while it was being prepared
       now = what;
       player ??= createPlayer({ send: sendAt });
       player.play(what.events, { ppq: what.ppq, length: what.length, tempo: what.tempo, loop: ps.loop });
-    } catch (err) { g.error?.(err, 'Play'); throw err; } finally { busy = false; g.setBusy?.(0); }
+    } catch (err) { g.error?.(err, 'Play'); throw err; } finally { busy = false; g.setBusy?.(0); started(); if (starting === mark) starting = null; }
   }
   async function stop() {
     run++;
     player?.stop();
     now = null;
+    // a Play still preparing the unit ends first (it sends nothing more): its switch in, then the put-back
+    if (starting) await starting;
     if (!prepared) return;
     prepared = false;
     const played = { song: playedSong };

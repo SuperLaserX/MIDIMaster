@@ -24,6 +24,7 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { FIRMWARE, ALGS, SYS, PRESETS, MAPVALS, SETUP0, PARAM_NAMES };
 const SETUP_NAMES = PARAM_NAMES;
@@ -714,6 +715,9 @@ export default {
       note: 'The part of the active setup a register keeps. Each change is sent at once, as the panel sends it. Get reads the active setup. To keep it, store it into a register from the slot list, or use Store into register for what the unit plays. Memory Protect must be Off for both.',
       toSyx: (data, ctx) => editMessages(data, chOf(ctx)).flat(),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.ok && (m.kind === 'setup' || m.kind === 'register')) return m.data.slice(0, SIZE); } return null; },
+      // the Generator page (queue row 62): the algorithm first and its own part, then the pages and patches (typed
+      // numbers left alone); each change as its panel message, the algorithm first (the unit then sets up its DSP)
+      generator: fxGenerator({ params: effectParams, alg: 'alg' }),
       actions: [
         { label: 'Send to the active setup', title: 'Send every value of the setup, the algorithm first', run: (api) => api.send(editMessages(api.data, chOf(api.ctx))) },
         { label: 'Store into register', title: 'Send this setup, then store the active setup of the unit into a register', run: async (api) => {

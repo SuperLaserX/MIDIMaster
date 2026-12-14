@@ -31,6 +31,7 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange, changedAt } from '../generic/namefield.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { FIRMWARE, ALGS, TABLES, PAIRS, PATCH, PRESETS };
 
@@ -802,6 +803,9 @@ export default {
       toSyx: (data, ctx) => editMessages(data, chOf(ctx)).flat(),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.ok && m.kind === 'setup') return registerOf(m.data); if (m?.ok && m.kind === 'register') return m.data; } return null; },
       sendAll: { label: 'Send to the active setup', title: 'Sends every value, then reads the setup back (the patch outputs are the unit\'s)', build: (data, ctx) => [...editMessages(data, chOf(ctx)), requestMessage(REQ.setup, null, chOf(ctx))] },
+      // the Generator page (queue row 62): the algorithm first and its own part, then the MRC pages, the value knob and
+      // the patches (the bytes as typed numbers left alone); the whole setup value by value, then the changes
+      generator: fxGenerator({ params: effectParams, alg: 'alg', shorter: 'time' }),
       actions: [
         { label: 'Store into register', title: 'Send this setup value by value, then store the active setup into a register', run: async (api) => {
           const r = await api.form('Store into register', [{ key: 'n', label: 'Register (1-128)', value: 1, type: 'number', min: 1, max: 128 }]);

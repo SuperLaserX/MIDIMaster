@@ -32,6 +32,7 @@
 // (tools/digitech/emu).
 
 import { blockChain } from './fx-blocks.js';
+import { fxGenerator } from './fx-generator.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 
@@ -498,6 +499,13 @@ export function makeDsp256(FW, opt) {
         toSyx: (data, ctx) => programMessage(unit.target, data, chOf(ctx)),
         fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'program') return m.data; if (m?.kind === 'all') return programFromDump(m.data, unit.target); } return null; },
         sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
+        // the Generator page (queue row 62): the configuration first and its own part, then the cards (the bytes as
+        // typed numbers left alone); nothing is played from the page: the unit has no edit buffer, every send writes a
+        // user program
+        generator: fxGenerator({
+          params: programParams, alg: 'config', send: 'none',
+          note: `The ${NAME} plays a program only after it is written into a user program, so results are not played from here. Open one with Edit: each change there writes it into the user program chosen on the Program page.`,
+        }),
         galleries: [{
           key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
           note: 'The blocks of each configuration, in the order of its name. Choosing one switches the program to it as the panel does: the configuration\'s memory gives the other values.',

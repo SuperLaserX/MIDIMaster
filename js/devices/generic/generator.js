@@ -52,6 +52,10 @@
 //   pause(m) -> ms                          (the page) a wait after message m before the next one: a unit that switches
 //                                           a mode a moment after its message while the next messages depend on it
 //   note: text                              (the page) a short line above its tools (e.g. what Play cannot send)
+//   leave(p, d, {options, ctx}) -> bool     a gene left as it is in the result made so far (the mother's, the Patch
+//                                           Maker's base), for every kind of child (random too), the morpher and the
+//                                           Patch Maker: e.g. a zone outside the result's key ranges, so results and
+//                                           morphs change (and send) only what is heard
 //
 // changeMessages() gives a parameter's send(v, ctx, to, from) and the object's sendParam(p, v, to, ctx, from) the sound
 // sent before as their last argument (the editor's own changes leave it out): a definition may answer null there for a
@@ -280,7 +284,12 @@ function morphLabel(nf, a, b, t = null) {
 /** A child's name: the parents' characters mixed (mix, mutate), the mother's or father's at the ends of a morph and
  *  "A>B 25%" between, "Random n" for a random one. */
 function nameText(nf, a, b, how, t, random) {
-  if (how === 'random') return `Random ${Math.floor(random() * 1000)}`;
+  if (how === 'random') {
+    // "Random n", or shorter where the name has less room (a 7-character name: "RND 123"), so the number survives
+    const n = Math.floor(random() * 1000);
+    const L = nf.length ?? 16;
+    return [`Random ${n}`, `Rnd ${n}`, `R${n}`].find((t) => t.length <= L) ?? `R${n}`.slice(0, L);
+  }
   if (how === 'morph') return t <= 0 ? nf.get(a) : t >= 1 ? nf.get(b) : morphLabel(nf, a, b, t);
   const L = nf.length;
   const na = String(nf.get(a) ?? '').padEnd(L).slice(0, L);
@@ -311,8 +320,10 @@ export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = []
   b = b || a;
   const done = new Set();
   const allowed = cfg.allow && how !== 'random' ? { options: optionsOf(obj, options), ctx } : null;
+  const left = cfg.leave ? { options: optionsOf(obj, options), ctx } : null;
   for (const p of order) {
     if (kept.has(partOf.get(p.key))) continue;
+    if (left && cfg.leave(p, d, left)) continue; // the definition leaves it as it is in the result (generator.leave)
     const vc = viewOf(p, d, ctx);
     if (vc.hidden || vc.readOnly) continue;
     const sp = spaceOf(vc, d, cfg);
@@ -376,9 +387,11 @@ export function patchMaker(obj, base, sources, choice, { ctx = DEFAULT_CTX, opti
   let d = copy(base);
   const done = new Set();
   const allowed = cfg.allow ? { options: optionsOf(obj, options), ctx } : null;
+  const left = cfg.leave ? { options: optionsOf(obj, options), ctx } : null;
   for (const p of order) {
     const src = sources[choice[partOf.get(p.key)]];
     if (!src || src === base) continue;
+    if (left && cfg.leave(p, d, left)) continue;
     const vc = viewOf(p, d, ctx);
     if (vc.hidden || vc.readOnly) continue;
     if (allowed && !cfg.allow(p, src, d, allowed)) { skipped?.add(partOf.get(p.key)); continue; }
@@ -431,8 +444,9 @@ export function sendMode(obj) {
 const asMsgs = (out) => (!out ? [] : Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
 /**
  * The changes that take the unit from `from` to `to`: [{key, out}] with each changed parameter's own message(s) (key:
- * its sendKey or key; the name box's as 'name'), or null when they do not account for every changed byte or a change
- * has no message (then send the whole object). partial: true gives the messages there are, without that check.
+ * the parameter's key, never a sendKey others share, so a queue keyed on it drops no change; the name box's as 'name'),
+ * or null when they do not account for every changed byte or a change has no message (then send the whole object).
+ * partial: true gives the messages there are, without that check.
  */
 export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = false } = {}) {
   const scratch = copy(from);
@@ -461,7 +475,9 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
     if (!msg) { if (partial) continue; return null; }
     if (Array.isArray(msg) && !msg.length) continue; // none: other parameters' messages carry these bytes
     store(scratch, v, p, x, ctx, cfg);
-    add(p.sendKey || p.key, msg);
+    // keyed by the parameter, not its sendKey: the page queues each change under its key, and a sendKey several
+    // parameters share (a block's pages) would let one change replace another's queued message
+    add(p.key, msg);
   }
   for (const nf of names(obj).slice(0, 1)) {
     if (nf.get(to) === nf.get(from)) continue;

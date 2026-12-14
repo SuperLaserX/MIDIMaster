@@ -25,6 +25,7 @@ import { readText } from '../../core/model/memmap.js';
 import { byteName, charRange } from '../generic/namefield.js';
 import { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, MOD_SOURCES, MOD_AMOUNTS, FOOTSWITCH, LEVELS, FIRMWARE } from './alesis-midiverb4-fw.js';
 import { wedgeTranslator } from './alesis-wedge-translate.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, FIRMWARE };
 const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x11];
@@ -290,6 +291,9 @@ export default {
       layout: [{ group: 'Program' }, ...Array.from({ length: 4 }, (_, p) => ({ group: `Page ${p + 1}` }))],
       note: 'The MIDIVerb 4 cannot take single values over MIDI, so each change sends the whole program to the program it is playing. Store writes the program into a user slot.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the MIDIVerb 4 (it plays it but does not store it)', build: (data, ctx) => msg.edit(ctx, fitted(data)) },
+      // the Generator page (queue row 62): the configuration first and its own part, the four pages, the name; the edit
+      // position (where EDIT opens) left alone; every change is the whole program, as on the Program page
+      generator: fxGenerator({ params: programParams, layout: [{ group: 'Program' }, ...Array.from({ length: 4 }, (_, p) => ({ group: `Page ${p + 1}` }))], alg: 'config', exclude: ['position'] }),
       toSyx: (data, ctx) => msg.edit(ctx, fitted(data)),
       fromSyx: programFromSyx,
       actions: [
