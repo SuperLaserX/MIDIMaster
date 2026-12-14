@@ -6,7 +6,8 @@
 // edits are kept there as they are made, and one Send sends every change. With def.groove.preview the editor plays the
 // pattern itself (the transport's "Editor plays"). With def.groove.drumKits (groove/kits.js) a user pattern can have a
 // named kit attached ("Kit"): it plays with it, it is sent when the pattern is chosen or the unit started from here,
-// and its MIDI file starts with it.
+// and its MIDI file starts with it. A slot the editor opens without the unit (patterns.offline: presets from a file)
+// opens by itself when chosen (row 56g: no Get needed; patterns.read(api, bank, i, { auto: true })).
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { drumGrid } from '../../../core/ui/drumgrid.js';
@@ -100,7 +101,24 @@ export function view(root, g, def) {
   function setPattern(p, dirty = true) { if (dirty) changed(p); else { ps.pattern = p; ps.dirty = false; } renderMain(); renderTop(); }
   /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops.
    *  chosen: picked by the user (its kit goes to the unit). */
-  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); }
+  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); if (chosen) autoOpen(); }
+  /**
+   * A slot the editor can open without the unit (patterns.offline, e.g. a preset from a data ROM file) but does not hold
+   * yet (patterns.open gave nothing): read at once, so it needs no Get. An error with `quiet` set (e.g. the file was
+   * declined earlier in this session) says nothing: the slot stays empty and Get asks again.
+   */
+  async function autoOpen() {
+    if (!P.offline?.(ps.bank) || (P.open && P.open(api(), ps.bank, ps.index))) return;
+    const bank = ps.bank, index = ps.index;
+    try {
+      const p = await P.read(api(), bank, index, { auto: true });
+      if (!p || ps.bank !== bank || ps.index !== index || ps.dirty) return;
+      ps.kits = {};
+      setPattern(p, false);
+      renderTransport();
+      await loadKits(); renderMain();
+    } catch (err) { if (!err?.quiet) g.error(err, `Open ${slotLabel(bank, index)}`); }
+  }
   async function loadKits() {
     if (!gr.kits) return;
     for (const part of parts().filter((x) => x.kind === 'drum')) {
@@ -336,6 +354,7 @@ export function view(root, g, def) {
   if (P.open && !ps.dirty) ps.pattern = fresh();
   loadSlotKit();
   renderTop(); renderTransport(); renderMain();
+  autoOpen();
   loadKits().then(() => renderMain()).catch(() => {});
   return { destroy() { editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); } };
 }

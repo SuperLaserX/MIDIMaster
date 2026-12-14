@@ -86,6 +86,45 @@ function setParam(obj, d, p, v, ctx) {
   return p.send ? p.send(x, ctx, d) : obj.sendParam?.(p, x, d, ctx);
 }
 
+/**
+ * The Generator's Play into a user program (queue row 62a, generator.playInto, views/generator.js) on the emulated unit:
+ * the program read first (the backup), generated programs written and loaded as the page sends them, the backup
+ * written back and read back. u: {send, api, progRam(n), loaded() (or null), cur(), dumpRam(), skip (dump offsets the
+ * unit changes itself: the program loaded)}. The differences, or [].
+ */
+async function playIntoCheck(eff, ctx, unitState, slot, u) {
+  const G = await import('../../../js/devices/generic/generator.js');
+  const P = eff.generator?.playInto;
+  if (!P) return ['no generator.playInto'];
+  const d = [];
+  unitState.target = slot;
+  if (P.slot(ctx) !== slot) d.push(`slot ${P.slot(ctx)}`);
+  const before = u.dumpRam();
+  const backup = await P.read(u.api, slot);
+  d.push(...diffs(u.progRam(slot), backup).map((s) => `backup ${s}`));
+  // a random program, another, a child of both and a morph step between them: each as Play writes it
+  const a = eff.init();
+  const r1 = G.child(eff, a, a, 'random', { random: G.rng(621), ctx });
+  const r2 = G.child(eff, a, a, 'random', { random: G.rng(622), ctx });
+  const results = [r1, r2, G.child(eff, r1, r2, 'mix', { random: G.rng(623), ctx }), G.child(eff, r1, r2, 'morph', { t: 0.6, keep: ['name'], ctx })];
+  for (const [k, x] of results.entries()) {
+    u.send(P.write(x, slot, ctx));
+    d.push(...diffs(x, u.progRam(slot)).map((s) => `result ${k + 1} stored ${s}`));
+    if (u.loaded) d.push(...diffs(x, u.loaded()).map((s) => `result ${k + 1} loaded ${s}`));
+    if (u.cur() !== slot) d.push(`result ${k + 1}: program ${u.cur() + 1} loaded`);
+  }
+  // the backup's Branch Library message (playInto.syx) reads back as the backup
+  const m = list(P.syx(backup, slot, ctx))[0];
+  const fromSyx = eff.fromSyx([Uint8Array.from(m)], ctx);
+  if (!fromSyx || diffs(backup, fromSyx).length) d.push('the backup entry does not read back as the backup');
+  // put back: written, read back equal; the whole memory as before (but the program loaded)
+  u.send(P.write(backup, slot, ctx));
+  const back = await P.read(u.api, slot);
+  d.push(...diffs(backup, back).map((s) => `read back ${s}`));
+  d.push(...diffs(before, u.dumpRam(), u.skip).map((s) => `memory ${s}`));
+  return d;
+}
+
 // ======================================================================== DSP-256 / DSP-256XL
 /**
  * The DSP-256 family: o.def the editor module path, o.ringBug (the DSP-256's 101-slot receive ring whose last slot is
@@ -257,6 +296,13 @@ function dsp256Plan(o) {
       // Play: a program change, the map 1:1
       for (const n of slots) { send(sl.recall(0, n, ctx)); if (cur() !== n) d.push(`play ${n + 1}: ${cur() + 1}`); d.push(...diffs(progRam(n), loaded()).map((s) => `play ${n + 1} ${s}`)); }
       ok(`stores into user programs ${slots.map((n) => n + 1).join(', ')} (slot Store), read back with Read names and slot Edit (the whole memory), and played (slot Play: a program change)`, d);
+    }
+
+    // ------------------------------------------------------------------ the Generator's Play into a user program
+    {
+      W0.dump = null; // as after a reload: Play reads the memory first
+      const d = await playIntoCheck(eff, ctx, W0, 33, { send, api, progRam, loaded, cur, dumpRam, skip: new Set([L.current]) });
+      ok(`the Generator's Play into user program 34 (queue row 62a): the program read first (the backup) equals the RAM; four generated programs written and loaded as the page sends them, each stored and loaded; the backup's library message reads back as it; the backup written back and read back equal, the whole memory as before`, d);
     }
 
     // ------------------------------------------------------------------ settings at both ends
@@ -504,6 +550,12 @@ async function dsp128pPlan(b, def, ok, { quick }) {
     }
     for (const n of slots) { send(sl.recall(0, n, ctx)); if (cur() !== n) d.push(`play ${n + 1}: ${cur() + 1}`); }
     ok(`stores into user programs ${slots.map((n) => n + 1).join(', ')} (slot Store: the memory up to the program), read back with Read names and slot Edit, played (a program change)`, [...d, ...errs()]);
+  }
+  // ------------------------------------------------------------------ the Generator's Play into a user program
+  {
+    W0.dump = null; // as after a reload: Play reads the memory first
+    const d = await playIntoCheck(eff, ctx, W0, 33, { send, api, progRam, loaded: null, cur, dumpRam, skip: new Set() });
+    ok(`the Generator's Play into user program 34 (queue row 62a): the program read first (the backup) equals the RAM; four generated programs written and loaded as the page sends them (programs 1-34), each stored and loaded; the backup's library message reads back as it; the backup written back and read back equal, the whole memory as before`, [...d, ...errs()]);
   }
   // ------------------------------------------------------------------ settings
   {

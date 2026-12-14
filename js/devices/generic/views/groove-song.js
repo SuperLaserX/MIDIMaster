@@ -152,7 +152,7 @@ export function view(root, g, def) {
     top.append(h('h2', S.label || 'Song'),
       choice(Array.from({ length: S.count }, (_, i) => [i, slotLabel(i)]), ss.index, (v) => { if (preview?.playing) tr?.stop?.(); ss.index = v; ss.song = fresh(); ss.dirty = false; ss.kit = null; loadKit(true); render(); }),
       // the named kit this song plays with (def.groove.drumKits)
-      kitSelect(g, def, kitKey(), { onChange: (k) => { ss.kit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
+      kitSelect(g, def, kitKey(), { what: 'song', onChange: (k) => { ss.kit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
       h('button.btn.small', { onclick: get, disabled: !g.connected }, 'Get'),
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
       def.groove.batch && S.keep ? null : h(`button.btn.small${ss.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !S.write }, 'Send'),

@@ -10,7 +10,9 @@
 //               write(api, bank, i, pattern), writable(bank), empty(bank, i) -> pattern, clear(api, bank, i),
 //               grids: [[ticks, label]], lengths: [[bars, label]], limits: { grid, length, maxEvents, velocity,
 //               range, maxGate }, toSyx(pattern, bank, i, ctx) -> bytes, note(bank),
-//               offline(bank) -> true when Get needs no unit (presets from a file), getTitle(bank) -> Get's tooltip }
+//               offline(bank) -> true when Get needs no unit (presets from a file: such a slot opens by itself when
+//               chosen, read(api, bank, i, { auto: true }); an error with `quiet` set says nothing), getTitle(bank) ->
+//               Get's tooltip }
 //   songs: { count, slotLabel(i), read(api, i) -> song, write(api, i, song), patternChoices(ctx) -> [[value, label]],
 //            pattern(api, value) -> pattern | Promise (for the song's length and its MIDI file), repeats: [min, max],
 //            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]] }, note,
@@ -27,7 +29,11 @@
 //   mixer: object key | { object, parts: [part index] }   an object with obj.multi; its columns' roles place them:
 //            'patch' / 'channel' / 'level' (a fader) / 'pan' / 'send' / 'keyShift' / 'mute' / 'on'
 //   transport: { tempo: { min, max, step }, start(ctx), stop(ctx), cont(ctx) -> messages, clock: 'send' | 'none',
-//                clockNote, note, needs, unitNote (a plain line shown while the unit plays: what to set on it) }
+//                clockNote, clockLabel (the clock box's words, default "Clock from the editor"), note, needs,
+//                unitNote (a plain line shown while the unit plays: what it plays and what to set on it),
+//                ready(api, kind) -> Promise<boolean> (opt-in, row 56g: run when Play / Continue starts the unit, before
+//                Start goes: e.g. the editor's put-back waited for and the unit's mode checked; false or a throw (shown):
+//                nothing is sent) }
 //   motion: { controls: [{ key, label, min, max, format, cc }] }   knobs a pattern records (lanes under the grid)
 //   afterRead(api)                                 run after a pattern / song / pad read (e.g. the MC-303 sends its
 //                                                 sound-module state back: reading its sequencer changes its sound);
@@ -51,7 +57,9 @@
 //   the copy itself changed (read, restored, undone, sent): the pages show their slot from the copy again.
 //
 // The editor plays a pattern itself (opt-in, groove/player.js; a unit whose parts receive notes):
-//   preview: { label, unitLabel, note, prepare(api, pattern, { current }) -> Promise (the unit made ready: its sound set
+//   preview: { label, unitLabel, labelTitle, unitTitle, note (each a text or ({ song }) -> text: the transport's two
+//              choices in the device's words, their tooltips; song: on the Song page),
+//              prepare(api, pattern, { current }) -> Promise (the unit made ready: its sound set
 //              as the pattern's setup, its own sequencer kept still; current() turns false when the user stopped
 //              meanwhile: send nothing more; resolve false when nothing was changed, so nothing is put back; Stop waits
 //              for a prepare still running before the put-back), finish(api) -> Promise (the unit put back), channel(part)
@@ -186,14 +194,23 @@ export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, l
   const showNote = (editorPlays) => { if (unitNote) unitNote.hidden = !!editorPlays; };
   const own = local;
   if (own) local = { ...own, onSource: (on) => { own.onSource?.(on); showNote(on); } };
+  // the unit started from here: transport.ready first (what the unit needs before Start), then beforeStart (a kit), then
+  // Start; an error stops it there (nothing more is sent) and is shown
+  const ready = t.ready || beforeStart ? async (kind) => {
+    try {
+      if (t.ready && (await t.ready(grooveApi(g, def), kind)) === false) return false;
+      if (kind === 'start' && beforeStart) await beforeStart();
+      return true;
+    } catch (err) { g.error?.(err, 'Start'); return false; }
+  } : null;
   const bar = transportBar({
     tempo: tempo ?? st.tempo ?? 120, min: t.tempo?.min, max: t.tempo?.max, step: t.tempo?.step,
     onTempo: (v) => { st.tempo = v; onTempo?.(v); },
-    start: () => { if (beforeStart) Promise.resolve().then(beforeStart).catch((err) => g.error?.(err, 'Start')); sendOut(g, t.start?.(g.ctx)); },
+    start: () => sendOut(g, t.start?.(g.ctx)),
     stop: () => sendOut(g, t.stop?.(g.ctx)), cont: t.cont ? () => sendOut(g, t.cont(g.ctx)) : null,
     send: (b) => g.connected && g.client.sendNow(Uint8Array.from(b)),
-    clock: t.clock || 'none', clockOn: !!st.clock, onClock: (on) => { st.clock = on; }, clockNote: t.clockNote,
-    onPos, disabled: why(), local, loopBeats, barBeats,
+    clock: t.clock || 'none', clockOn: !!st.clock, onClock: (on) => { st.clock = on; }, clockNote: t.clockNote, clockLabel: t.clockLabel,
+    onPos, disabled: why(), local, loopBeats, barBeats, ready,
   });
   showNote(bar.editorPlays());
   // the page may be drawn before the ports open (the editor opened on a groove page): Play follows the connection
@@ -247,6 +264,8 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
   let starting = null; // the Play in progress (a Promise): Stop waits for it, so the unit's switch back comes after
   // its switch in (the MC-303's MODE SET 00 waits in the client's queue behind reads; its put-back is sent at once)
   const channel = (part) => (pv.channel ? pv.channel(part) : part.channel ?? null);
+  // the device's words for the transport's choices: a text, or ({ song }) -> text
+  const words = (x) => (typeof x === 'function' ? x({ song: !!song }) : x);
   const opts = () => ({
     channel, loop: ps.loop,
     knob: pv.knob ? (part, ctl, value, ch) => pv.knob(part, ctl, value, ch) : null,
@@ -326,7 +345,8 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
   }
   return {
     local: {
-      label: pv.label ?? 'Editor plays', unitLabel: pv.unitLabel ?? 'Unit plays', title: pv.note, on: ps.on, loop: ps.loop,
+      label: words(pv.label) ?? 'Editor plays', unitLabel: words(pv.unitLabel) ?? 'Unit plays', title: words(pv.note), on: ps.on, loop: ps.loop,
+      labelTitle: words(pv.labelTitle), unitTitle: words(pv.unitTitle),
       onSource: (on) => { ps.on = on; },
       onLoop: (v) => { ps.loop = v; player?.setLoop(v); if (song) reload().catch(() => {}); else { const p = getPattern(); if (p) player?.update(build(p), p.length); } },
       start, stop, beat: () => player?.pos() ?? null, busy: () => busy,

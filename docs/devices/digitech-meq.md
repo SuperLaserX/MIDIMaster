@@ -172,3 +172,8 @@ all equal:
 - A hardware check (the emulator check stands in for it).
 - The MEQ 28's EEPROM programs (no MIDI message carries them).
 - The panel key names (the handlers say what each does; the panel's printing is not in the collection).
+
+## Generator (queue row 62)
+
+Not switched on: a MEQ program is the EQ curves of its channels (no sound to breed), and every send writes the unit's
+memory.

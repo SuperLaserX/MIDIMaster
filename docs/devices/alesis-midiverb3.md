@@ -174,3 +174,9 @@ suggests; the manual figure 5 row order (kinds of reverb) as read from the PDF t
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Spare bytes 14 / 15: factory programs 80 and 96 hold FF / D2 F0 there; SysEx opcode 03 parameters 13 / 14 write them (the v1.01 firmware never reads them).
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): CONFIG first and its own part, then the cards; "Same configuration only" (on). The
+delay time (a typed value) is left alone. The unit waits 0.4 s after each message, so a result goes as the whole
+program unless a single change is quicker. Checked on the simulator. Tests: `tests/generator-wave5.test.js`.

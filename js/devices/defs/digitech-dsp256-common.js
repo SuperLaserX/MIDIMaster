@@ -435,6 +435,13 @@ export function makeDsp256(FW, opt) {
     return d;
   }
   const sendParam = (_p, _v, d, ctx) => writeAndLoad(d, unit.target, chOf(ctx));
+  /** The name of user program n as the editor knows it (the memory read, else the names read), or null. */
+  const heldTitle = (n, ctx) => (unit.dump ? titleOf(programFromDump(unit.dump, n)) : ctx?.names?.effect?.get(`0:${n}`)) || null;
+  /** The question before a write into user program n (Store, Write and load): the program and what it replaces. */
+  const replaceQuestion = (verb, n, d, ctx, more = '') => {
+    const now = heldTitle(n, ctx);
+    return `${verb} "${titleOf(d)}" into user program ${n + 1}${more}? It replaces ${now ? `"${now}", which it holds now` : 'the program it holds'}.`;
+  };
   const ALL_LABEL = 'All memory (programs, configuration memories, settings)';
   const def = {
     coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations with every edit page and the value texts its display shows; the title), its 128 user programs, its configuration memories and its utility settings (MIDI channel, program map, the Linked to CC controller of each named parameter, transmit program change, LCD contrast, the foot controller switch functions and patches), and shows the 128 factory presets. Reads and writes the unit\'s whole memory, writes single programs ${RING_BUG ? '(as the memory up to that program: its single-program message is unsafe) ' : ''}and loads them with a program change. Validated in an emulator of its OS, not on hardware.`,
@@ -498,13 +505,26 @@ export function makeDsp256(FW, opt) {
           : 'The unit cannot take edits to the program it is playing: each change writes the whole program into the user program chosen above and loads it with a program change, so it is heard. Get reads the whole memory (about 4 s) and takes that program from it.',
         toSyx: (data, ctx) => programMessage(unit.target, data, chOf(ctx)),
         fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'program') return m.data; if (m?.kind === 'all') return programFromDump(m.data, unit.target); } return null; },
-        sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
-        // the Generator page (queue row 62): the configuration first and its own part, then the cards (the bytes as
-        // typed numbers left alone); nothing is played from the page: the unit has no edit buffer, every send writes a
-        // user program
+        sendAll: {
+          label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)),
+          question: (data, ctx) => replaceQuestion('Write', unit.target, data, ctx, ' and load it'),
+        },
+        // the Generator page (queue rows 62, 62a): the configuration first and its own part, then the cards (the bytes
+        // as typed numbers left alone). The unit has no edit buffer: Play writes the result into the user program
+        // chosen on the Program page and loads it (generator.playInto: that program is read first and kept, in the
+        // editor and as a Branch Library entry; leaving asks whether to keep the result or put the program back)
         generator: fxGenerator({
-          params: programParams, alg: 'config', send: 'none',
-          note: `The ${NAME} plays a program only after it is written into a user program, so results are not played from here. Open one with Edit: each change there writes it into the user program chosen on the Program page.`,
+          params: programParams, alg: 'config',
+          note: `The ${NAME} plays a program only from its memory: Play writes the result into the user program chosen on the Program page. That program is read and kept first (also in the Branch Library); leaving the page asks whether to keep the result or put it back.`,
+          playInto: {
+            slot: () => (unit.target < 128 ? unit.target : null),
+            bank: 0,
+            label: (n) => `user program ${n + 1}`,
+            held: heldTitle,
+            read: async (api, n) => programFromDump(await fetchAll(api), n),
+            write: (d, n, ctx) => writeAndLoad(d, n, chOf(ctx)),
+            syx: (d, n, ctx) => [programMessage(n, d, chOf(ctx))],
+          },
         }),
         galleries: [{
           key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
@@ -534,6 +554,7 @@ export function makeDsp256(FW, opt) {
             if (!s) throw new Error(NEED_READ);
             return [s];
           },
+          storeQuestion: (_bank, i, ctx, data) => replaceQuestion('Store', i, data, ctx),
         },
       },
       {
@@ -573,7 +594,7 @@ export function makeDsp256(FW, opt) {
     ],
   };
 
-  const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, setConfig, blocks, storeMessage, gapAfter };
+  const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, setConfig, blocks, storeMessage, gapAfter, replaceQuestion };
 
   return { def, _test, FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, FIRST, isDsp256, pairs, unpairs, requestAll, programMessage, allMessage, cutMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle, PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf, findPage, writeAndLoad, settingsParams, blocksOf };
 }

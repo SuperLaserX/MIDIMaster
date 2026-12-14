@@ -343,6 +343,14 @@ async function fetchAll(api) {
   return d;
 }
 const sendParam = (_p, _v, d, ctx) => writeAndLoad(d, unit.target, chOf(ctx));
+/** What user program n holds as the editor knows it (its configuration: the unit has no program names), or null. */
+const heldName = (n, ctx) => (unit.dump ? configName(programFromDump(unit.dump, n)) : ctx?.names?.effect?.get(`0:${n}`)) || null;
+/** The question before a write into user program n (Store, Write and load): the program and what it replaces. */
+export function replaceQuestion(verb, n, d, ctx, more = '') {
+  const now = heldName(n, ctx);
+  const cfg = (s) => String(s).replace(/ +/g, ' ');
+  return `${verb} this program (${cfg(configName(d))}) into user program ${n + 1} (${cfg(programText(n))})${more}? It replaces the program it holds${now ? ` now (${cfg(now)})` : ''}.`;
+}
 const def = {
   coverage: 'Edits the DSP-128 Plus\'s programs (all 15 configurations with every page and the value texts its display shows), its 128 user programs and its MIDI pages (channel, the controller of each of the 44 links), and shows the 128 factory programs and each configuration\'s start program. Reads and writes the unit\'s whole memory and loads programs with a program change. Validated in an emulator of its OS, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x10], model: MODEL },
@@ -379,12 +387,27 @@ const def = {
       note: 'The unit cannot take a single program over MIDI: each change rewrites programs 1 to n, ending with the chosen program n, then loads it with a program change. For a program after 1 the ones before it are sent as last read, so press Get (or Read names) first: until then changes to programs 2-128 are not sent.',
       toSyx: (data, ctx) => writeMessage(data, unit.target, chOf(ctx)) || [],
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'all' && unit.target < m.programs) return programFromDump(m.data, unit.target); } return null; },
-      sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
-      // the Generator page (queue row 62): the configuration first and its own part, then its pages (the bytes as typed
-      // numbers left alone); nothing is played from the page: the unit has no edit buffer, every send rewrites programs
+      sendAll: {
+        label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)),
+        question: (data, ctx) => replaceQuestion('Write', unit.target, data, ctx, ' and load it'),
+      },
+      // the Generator page (queue rows 62, 62a): the configuration first and its own part, then its pages (the bytes as
+      // typed numbers left alone). The unit has no edit buffer: Play writes the result into the program chosen on the
+      // Program page and loads it (generator.playInto: that program is read first and kept, in the editor and as a
+      // Branch Library entry; leaving asks whether to keep the result or put the program back)
       generator: fxGenerator({
-        params: programParams, alg: 'config', send: 'none',
-        note: 'The DSP-128 Plus plays a program only after it is written into its memory, so results are not played from here. Open one with Edit: each change there writes it into the program chosen on the Program page.',
+        params: programParams, alg: 'config',
+        note: 'The DSP-128 Plus plays a program only from its memory: Play writes the result into the user program chosen on the Program page. That program is read and kept first (also in the Branch Library); leaving the page asks whether to keep the result or put it back.',
+        playInto: {
+          slot: () => unit.target,
+          bank: 0,
+          label: (n) => `user program ${n + 1}`,
+          held: heldName,
+          read: async (api, n) => programFromDump(await fetchAll(api), n),
+          write: (d, n, ctx) => writeAndLoad(d, n, chOf(ctx)),
+          // the memory up to the program, as read: what the unit held
+          syx: (d, n, ctx) => [writeMessage(d, n, chOf(ctx))],
+        },
       }),
       galleries: [{
         key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
@@ -409,6 +432,7 @@ const def = {
           for (let i = 0; i < COUNT; i++) onName(i, configName(programFromDump(d, i)));
         },
         store: (_bank, i, ctx, data) => { const m = writeMessage(data, i, chOf(ctx)); if (!m) return []; programIntoDump(unit.dump, i, data); return [m]; },
+        storeQuestion: (_bank, i, ctx, data) => replaceQuestion('Store', i, data, ctx),
       },
     },
     {

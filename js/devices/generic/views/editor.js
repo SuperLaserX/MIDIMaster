@@ -100,6 +100,8 @@
 //                                        names it, a column per setting, Show all notes, a switch between the maps in
 //                                        use, the kit's own actions, a row's name playing its note
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
+//     question(data, ctx) -> text        (opt-in) asked first, with Cancel, for a send that writes into the unit's
+//                                        memory (a unit without an edit buffer: name the slot and what it holds)
 //   actions: [{label, title, run(api)}]  extra buttons (store, initialise...)
 //   target: {label, options(ctx) -> [[value, label]], value(), set(value)}
 //                                        which copy on the device is edited (e.g. patch mode or a part)
@@ -111,7 +113,9 @@
 //   slots: {label, banks: [[value, label]], count, slotLabel(bank, i),
 //           fetch(api, bank, slot) -> Promise<Uint8Array>, recall(bank, slot, ctx),
 //           store(bank, slot, ctx, data), writable(bank), name(data),
-//           play(api, bank, slot) (async Play, instead of sending recall())}  (more in ../objects.js)
+//           play(api, bank, slot) (async Play, instead of sending recall()),
+//           storeQuestion(bank, slot, ctx, data) -> text (opt-in: Store's question instead of the generic one, e.g.
+//           naming the slot and the program it holds now; the Generator page asks it too)}  (more in ../objects.js)
 //   generator: true | {...}              opt in to the sound generator: a Generator page (views/generator.js, logic in
 //                                        ../generator.js) with Genetics (children of two sounds: mix, morph, mutate,
 //                                        random; parts kept from the mother), the Morpher (A to B, a pad over two
@@ -159,9 +163,13 @@
 //     pause(m) -> ms                     the page waits this long after message m before the next, every send in
 //                                        order (a unit that switches a mode a moment after its message)
 //     note: text                         a short line above the page's tools (e.g. what Play cannot send)
+//     leave(p, d, {options, ctx}) -> bool   a gene left as it is in the result made so far (the mother's, the Patch
+//                                        Maker's base), for every kind of child and the morpher (e.g. a zone outside
+//                                        the result's key ranges)
 //   The page's changes give p.send(v, ctx, to, from) and sendParam(p, v, to, ctx, from) the sound sent before: null
 //   there = no message from that sound (the whole object); [] = nothing, other parameters' messages carry the bytes.
-//   shorter 'time' also counts def.gapAfter.
+//   shorter 'time' also counts def.gapAfter. A parameter hidden in the result sends nothing (another algorithm's page
+//   on the same bytes); each change is keyed by its parameter's key, not a sendKey others share.
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
@@ -509,7 +517,7 @@ export function editorView(root, g, params = {}, obj) {
       h('div.obj-actions',
       targetSelect(),
       canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }), icon('download'), 'Get from device') : null,
-      obj.sendAll ? h('button.btn', gate(obj.sendAll.needs ?? obj.needs, { onclick: () => send(obj.sendAll.build(data(), g.ctx)), title: obj.sendAll.title || '' }), obj.sendAll.label) : null,
+      obj.sendAll ? h('button.btn', gate(obj.sendAll.needs ?? obj.needs, { onclick: sendWhole, title: obj.sendAll.title || '' }), obj.sendAll.label) : null,
       ...(obj.actions || []).map((a) => h('button.btn', gate(a.needs, { title: a.title || '', onclick: () => Promise.resolve(a.run(api)).catch((err) => g.error(err, a.label)) }), a.label)),
       obj.toSyx ? h('button.btn', { onclick: exportSyx }, 'Export .syx') : null,
       obj.fromSyx ? h('button.btn', { onclick: importSyx }, 'Import .syx') : null,
@@ -584,6 +592,13 @@ export function editorView(root, g, params = {}, obj) {
     if (!cards.length && sections) body.append(h('div.notice', obj.emptySection?.(st.section, d) || 'Nothing in this section applies to the current settings.'));
     body.append(h('div.grid.cols-' + (obj.cols || 3), cards));
     if (obj.slots) renderSlots();
+  }
+
+  // sendAll.question (opt-in): a send that writes into the unit's memory asks first
+  async function sendWhole() {
+    const q = obj.sendAll.question?.(data(), g.ctx);
+    if (q && !(await confirmDialog(obj.sendAll.label, q, obj.sendAll.label, true))) return;
+    send(obj.sendAll.build(data(), g.ctx));
   }
 
   // ------------------------------------------------------------ files
@@ -666,7 +681,8 @@ export function editorView(root, g, params = {}, obj) {
 
   async function storeSlot(i) {
     const label = obj.slots.slotLabel?.(st.bank, i) ?? String(i + 1);
-    if (!(await confirmDialog('Store', `Store the editor contents into ${label}? This replaces what is there.`, 'Store', true))) return;
+    const q = obj.slots.storeQuestion?.(st.bank, i, g.ctx, data()) || `Store the editor contents into ${label}? This replaces what is there.`;
+    if (!(await confirmDialog('Store', q, 'Store', true))) return;
     send(obj.slots.store(st.bank, i, g.ctx, data()));
     if (!bankNames(g, obj, st.bank).fixed) g.setSlotName(obj.key, st.bank, i, obj.slots.name?.(data()) ?? '');
     toast(`Stored into ${label}`, 'good', 1500);

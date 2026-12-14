@@ -67,3 +67,11 @@ stamp); all eight factory files rewrite byte for byte.
 ## Name box
 
 Names: three boxes, the patch name (18) and the upper and lower tone names (10), in the D-50 character set (space, A-Z, a-z, 1-9, 0, -; CHARSET); the changed span of each sent as one DT1 to the temporary patch (the three Rename actions removed). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+The patch object's `generator`: parts as the sections (patch, upper tone, upper partials 1-2, lower tone, lower partials
+1-2, the name: 313 values). Left alone: the patch's MIDI settings (transmit channel, program change, bank select,
+separate switch and channel) and Edit select (the tone and partial the panel edits); the tone names stay the mother's.
+Play sends the whole patch (two DT1, 468 bytes); the morpher the changes, or the whole patch when quicker (`shorter:
+'time'`). Not checked on the unit (the XT was in V-Synth mode). Tests: `tests/generator-wave5.test.js`.

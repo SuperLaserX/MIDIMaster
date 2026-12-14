@@ -119,3 +119,7 @@ definition's simulator now answers as the firmware does).
 
 Everything on hardware; the EEPROM's real write time (the check covers 5 and 10 ms); whether the LED shows the
 preset and user values exactly as emulated (no unit marks are lit by these routines).
+
+## Generator (queue row 62)
+
+Not switched on: a program here is a preset number and two knob offsets (Edit A, Edit B); there is nothing to breed.

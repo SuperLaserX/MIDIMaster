@@ -39,7 +39,8 @@ import { openDataRom, presetRecord, phraseData } from './roland-mc303-rom.js';
 import * as SQ from './roland-mc303-seq.js';
 import { decodeEvents, encodeEvents, PPQ, PATTERN_PARTS, NOTE_OFF_VEL } from './roland-mc303-pattern.js';
 import * as MEM from './roland-mc303-memory.js';
-import { mc303Preview, sendBack, wireMs, BACK_TIMES } from './roland-mc303-preview.js';
+import { mc303Preview, sendBack, wireMs, BACK_TIMES, readMode, waitMode } from './roland-mc303-preview.js';
+import { grooveJob } from '../generic/views/groove-common.js';
 import * as KIT from './roland-mc303-kits.js';
 import { kitActions, kitFor, kitIdle, addKitToHead, KIT_KIND } from '../generic/groove/kits.js';
 import { splitSysex } from '../../core/midi/describe.js';
@@ -387,7 +388,7 @@ async function kitDefaults(api, m) {
   const g = api.g, dev = api.ctx.deviceId;
   const map = kitMaps(g).find((x) => x.key === m);
   if (!map) return;
-  const ok = await (api.confirm ?? confirmDialog)('Kit defaults', `Load ${map.set ? `the ${map.set.name}'s` : 'the rhythm set\'s'} own values into MAP${m + 1} again? Every change made to this kit is replaced: the editor writes ${map.part}'s tone again, which makes the MC-303 reload its rhythm set.`, 'Load defaults');
+  const ok = await (api.confirm ?? confirmDialog)('Reset to the rhythm set', `Put ${map.set ? `the ${map.set.name}'s` : 'the rhythm set\'s'} own values back into MAP${m + 1}? Every change made to this kit on the MC-303 is replaced (a kit you saved stays saved): the editor writes ${map.part}'s tone again, which makes the MC-303 reload its rhythm set.`, 'Reset');
   if (!ok) return;
   busy(api, 1, `MAP${m + 1}: loading the rhythm set's own values`);
   try {
@@ -446,13 +447,53 @@ async function applyKit(api, bytes, { map = null, why = 'apply' } = {}) {
   const n = KIT.kitChanges(kit).length;
   return `Kit "${kit.name || 'kit'}" sent to MAP${m + 1}: ${RHYTHM_SETS[kit.set - 1].name}${n ? `, ${n} value${n === 1 ? '' : 's'} of its own` : ''}`;
 }
+// ------------------------------------------------------------------ "MC-303 plays" (row 56g)
+/**
+ * What the MC-303 needs before Start goes (def.groove.transport.ready). On the unit (Sync Mode REMOTE, 2026-12-14,
+ * re/roland/mc303/s11): Start (FAh) and Continue (FBh) start its own sequencer and Stop (FCh) stops it, also right after
+ * one of its replies; in Sound Module mode they do nothing (its sequencer is off), and after a visit there in which Start
+ * and Stop were sent it took no Start any more. So: the editor's put-back first (MODE SET 7F, which restarts the MC-303's
+ * OS, and the parts: Start sent in that time is lost), the queued reads, then its mode read: Normal mode, go; Sound Module
+ * mode (the editor's playback not put back, or left so), put it back first; no answer, an error saying what to check.
+ */
+async function unitReady(api, { within = 3000, back = 5000 } = {}) {
+  const g = api.g, c = g.client, dev = api.ctx.deviceId;
+  await kitIdle(g);
+  if (!c?.request || c.canHear === false) return true; // no input port: nothing to read, Start goes as before
+  busy(api, 1, 'Starting the MC-303: checking its mode');
+  try {
+    for (let t = 0; (c.pending ?? 0) > 0 && t < 30000; t += 50) await sleep2(50);
+    let mode = await readMode(c, dev);
+    if (mode == null) mode = (await waitMode(c, dev, 'MC', { within })) != null ? 'MC' : await readMode(c, dev);
+    if (mode === 'GS') {
+      // Sound Module mode: back to its Normal mode with the editor's sound settings (as after Editor plays), then Start
+      const pv = api.def?.groove?.preview;
+      if (pv?.putBack) await grooveJob(g, api.def, pv.putBack(api, {}));
+      else api.send(dt1(MODEL, dev, [0x00, 0x40, 0x00, 0x7f], [0x7f]));
+      mode = (await waitMode(c, dev, 'MC', { within: back })) != null ? 'MC' : null;
+    }
+    if (mode !== 'MC') throw new Error('The MC-303 does not answer, so Start was not sent. Check that its MIDI OUT reaches the input chosen on the Connect page, and that it is not in the middle of a bulk dump (EXIT).');
+    return true;
+  } finally { busy(api, 0); }
+}
+
 /** The pattern the Pattern page shows, as an item key (Apply kit's first choice is its kit). */
 const shownPattern = (g) => { const ps = g.grooveState?.pattern; return ps && ps.bank === 'U' ? `pat:${ps.index}` : null; };
 // def.groove.drumKits (generic groove/kits.js): the MC-303's named kits
 const KITS = {
-  label: 'Kit', nameLength: KIT.KIT_NAME_LENGTH,
+  // row 56g: the list says what it does ("Kit sent with this pattern"), the toolbar what Apply does ("Send a saved kit")
+  label: (what) => `Kit sent with this ${what === 'song' ? 'song' : 'pattern'}`,
+  nameLength: KIT.KIT_NAME_LENGTH,
   nameHelp: 'Up to 12 characters, the length of the MC-303\'s drum map name. The MC-303 keeps no kit: the editor does (Branch Library) and its .syx file carries the name.',
-  note: 'The drum kit this plays with. The MC-303 loads its rhythm set\'s own values whenever a pattern is chosen, so the editor sends the kit when it plays this, when the MC-303 is started from here, and when you choose it here. After choosing a pattern on the MC-303 itself, use Apply kit on the Drum setup page. Kits are saved there (Save kit).',
+  note: (what) => `A saved kit (Drum setup page, Save kit) whose per-drum settings the editor sends into the MC-303's drum map with this ${what === 'song' ? 'song' : 'pattern'}: when you choose it here, when the editor plays it, and when the MC-303 is started from here. The MC-303 reloads its rhythm set's own map whenever a pattern is chosen, so the kit holds until then; nothing is stored on the MC-303. After choosing a pattern on the MC-303 itself, use "Send a saved kit" on the Drum setup page.`,
+  words: {
+    apply: 'Send a saved kit…',
+    applyTitle: 'Send a saved kit\'s per-drum settings (pitch, level, pan, sends, choke group, note on / off) into the MC-303\'s drum map now, so part R plays with them. Temporary: the MC-303 loads its rhythm set\'s own map again when a pattern or rhythm set is chosen. Nothing is stored on the MC-303 and its rhythm set is not changed.',
+    applyDialog: 'Send a saved kit',
+    applyButton: 'Send',
+    applyNote: 'The kit\'s per-drum settings go into the MC-303\'s drum map now. Temporary: it loads its rhythm set\'s own map again when a pattern or rhythm set is chosen. Nothing is stored on the MC-303.',
+    saveTitle: 'Keep this kit by name (Branch Library, and the Head Library if you like), or save it as a .syx file: the MC-303 forgets it when it loads its rhythm set again',
+  },
   /** The map shown as a kit (the editor's values: read the map first). */
   capture(api, m) {
     const g = api.g;
@@ -495,9 +536,9 @@ const DRUM_KIT = {
   param: (m, k, note) => drumParamByKey.get(`m${m}_${k}_${note}`),
   channel: (m, g) => { const b = kitMaps(g).find((x) => x.key === m)?.block; return b == null ? null : smChannel(b); },
   playTitle: 'Play an instrument when its name is clicked. In Normal mode the MC-303 plays what comes in at MIDI IN on the part PART SELECT shows: press PART SELECT, then PART R, to hear the kit.',
-  actions: [{ label: 'Kit defaults', title: 'Load the rhythm set\'s own values into this map again (the MC-303 reloads the set: every change to this kit is replaced)', run: kitDefaults }, ...kitActions(KITS)],
+  actions: [{ label: 'Reset to the rhythm set', title: 'Put the rhythm set\'s own per-drum settings back into this drum map on the MC-303 (it reloads the set): every change made here is replaced. A kit you saved stays saved.', run: kitDefaults }, ...kitActions(KITS)],
   status: kitStatus,
-  note: 'Temporary: the MC-303 loads this kit again from its rhythm set whenever a rhythm set or a pattern is chosen, and when its mode changes. Save kit keeps it by name; attach it to a pattern or song (Kit, on the Pattern and Song pages) and the editor sends it with them.',
+  note: 'Temporary: the MC-303 loads this kit again from its rhythm set whenever a rhythm set or a pattern is chosen, and when its mode changes. Save kit keeps it by name; choose it as "Kit sent with this pattern" (or song) on the Pattern and Song pages and the editor sends it with them. "Send a saved kit" sends one now, e.g. after a pattern was chosen on the MC-303.',
 };
 
 // ------------------------------------------------------------------ the sequencer (roland-mc303-seq.js)
@@ -678,18 +719,24 @@ async function keepRom(g, rom) {
 const NO_ROM = 'No data ROM opened: the notes of the preset patterns A-01..C-33 (also played by variations L-Q and the demo songs 1-6) and of the phrases E-I are in the MC-303\'s data ROM. Open a copy of it to play them.';
 // a "no" to the data ROM is kept a moment: a song's steps ask once, not once a step
 const ROM_DECLINED_MS = 20000;
-/** The data ROM: the one opened in this session, else the Branch Library's, else (ask) a file the user opens now. */
-async function dataRom(api, { ask = true } = {}) {
+/**
+ * The data ROM: the one opened in this session, else the Branch Library's, else (ask) a file the user opens now. auto:
+ * a preset slot chosen on the Pattern page opens by itself (row 56g): it asks once a session; after a "no" it says
+ * nothing (an error marked quiet) until Get asks again.
+ */
+async function dataRom(api, { ask = true, auto = false } = {}) {
   const st = seqState(api.g);
   if (st.dataRom) return st.dataRom;
   const kept = await romFromLibrary(api.g).catch(() => null);
   if (kept) { st.dataRom = kept; st.presets = new Map(); return kept; }
   if (!ask) return null;
+  if (auto && st.romDeclined) throw Object.assign(new Error(NO_ROM), { quiet: true });
   if (st.romDeclined && Date.now() - st.romDeclined < ROM_DECLINED_MS) throw new Error(NO_ROM);
   const ok = await (api.confirm ?? confirmDialog)('Preset patterns', 'The preset patterns are in the MC-303\'s data ROM (IC 8). Open a copy of it (512 KB, it begins with "RolandMC-303N"): the editor reads the presets from it and keeps it in the Branch Library, so it is asked for only once.', 'Open the data ROM');
-  if (!ok) { st.romDeclined = Date.now(); throw new Error(NO_ROM); }
+  // a "no" while a preset slot opens by itself (auto) is not an error to show
+  if (!ok) { st.romDeclined = Date.now(); throw Object.assign(new Error(NO_ROM), { quiet: auto }); }
   const [f] = await (api.pickFiles ?? pickFiles)('.bin,.rom,.ic8', false);
-  if (!f) { st.romDeclined = Date.now(); throw new Error(NO_ROM); }
+  if (!f) { st.romDeclined = Date.now(); throw Object.assign(new Error(NO_ROM), { quiet: auto }); }
   st.dataRom = openDataRom(new Uint8Array(await f.arrayBuffer()));
   st.presets = new Map();
   await keepRom(api.g, st.dataRom).catch((err) => api.g.error?.(err, 'Keeping the data ROM in the Branch Library'));
@@ -1018,7 +1065,7 @@ export default {
     identify: (bytes, fileName) => { const k = KIT.kitFromMessages(sysexMessages(bytes)); return k ? { name: k.name || String(fileName ?? 'Kit').replace(/\.[^.]+$/, ''), notes: KIT.kitInfo(k).title } : null; },
     rename: (bytes, name) => ({ bytes: KITS.rename(bytes, name), name: KIT.cleanName(name) || name }),
     actions: [
-      { label: 'Apply', title: 'Send this kit to the MC-303 (MAP1, the map part R plays; MAP2 when it was made there and a part uses MAP2)', run: async (api, e) => { const k = kitOfBytes(e.bytes); const m = k?.map === 1 && mapUser(api.g.objectData.parts ?? SM.partsDefaults(), 1) != null ? 1 : 0; api.toast(await applyKit(api, e.bytes, { map: m, why: 'apply' }), 'good', 2500); } },
+      { label: 'Send to MC-303', title: 'Send this kit\'s per-drum settings into the MC-303\'s drum map now (MAP1, the map part R plays; MAP2 when it was made there and a part uses MAP2). Temporary: the MC-303 loads its rhythm set\'s own map again when a pattern or rhythm set is chosen; nothing is stored on it.', run: async (api, e) => { const k = kitOfBytes(e.bytes); const m = k?.map === 1 && mapUser(api.g.objectData.parts ?? SM.partsDefaults(), 1) != null ? 1 : 0; api.toast(await applyKit(api, e.bytes, { map: m, why: 'apply' }), 'good', 2500); } },
       { label: 'To Head Library', title: 'Keep this kit in the Head Library too (sub-library "MC-303 drum kits")', run: async (api, e) => { const sub = await addKitToHead(api.g, { name: e.name, bytes: e.bytes }); api.toast(sub ? `Kept in the Head Library (${sub})` : 'The Head Library is not open.', sub ? 'good' : 'warn', 3000); } },
     ],
   }],
@@ -1054,10 +1101,10 @@ export default {
       count: (b) => (b === 'U' ? SQ.USER.count : romBank(b).n),
       slotLabel: (b, i) => (b === 'U' ? `U-${String(i + 1).padStart(2, '0')}` : romLabel(b, i)),
       empty: (b, i) => (b === 'U' ? { ...userPattern(SQ.patternSetupsInit(), null, i) } : { ...userPattern(SQ.patternSetupsInit(), null, 0), name: romLabel(b, i) }),
-      read: async (api, b, i) => {
+      read: async (api, b, i, { auto = false } = {}) => {
         if (b !== 'U') {
-          // a preset pattern or phrase: from the data ROM file (the unit sends none)
-          await dataRom(api);
+          // a preset pattern or phrase: from the data ROM file (the unit sends none); auto: the slot was just chosen
+          await dataRom(api, { auto });
           return presetSlot(api.g, b, i);
         }
         const bytes = await readUserPattern(api, i);
@@ -1068,7 +1115,7 @@ export default {
       // opens at once from the data ROM the editor holds (never from the unit)
       open: (api, b, i) => (b === 'U' ? openUserPattern(api.g, i) : presetSlot(api.g, b, i)),
       offline: (b) => b !== 'U',
-      getTitle: (b) => (b === 'U' ? 'Read this pattern from the MC-303' : 'Open this preset from the copy of the MC-303\'s data ROM (asked for once, then kept in the Branch Library): the MC-303 does not send presets'),
+      getTitle: (b) => (b === 'U' ? 'Read this pattern from the MC-303' : 'Open this preset again from the copy of the MC-303\'s data ROM. A preset opens by itself when chosen; the copy is asked for once, then kept in the Branch Library (the MC-303 does not send presets).'),
       keep: (api, b, i, p) => { if (b === 'U') keepUserPattern(api.g, i, p); },
       itemKey: (b, i) => (b === 'U' ? `pat:${i}` : null),
       // Send: the pattern kept in the editor's copy, then the guided Send of every change
@@ -1161,11 +1208,14 @@ export default {
     transport: {
       tempo: { min: 20, max: 240, step: 0.01 },
       start: () => [0xfa], stop: () => [0xfc], cont: () => [0xfb],
+      // before Start goes: the editor's put-back done, the MC-303 in its Normal mode (row 56g)
+      ready: (api) => unitReady(api),
       clock: 'send',
-      clockNote: 'Send MIDI clock while the MC-303 plays: it follows the clock (and the editor\'s tempo) only with Sync Mode SLAVE (5y1 5Lu), and then plays only while the clock comes. With REMOTE it keeps its own tempo.',
-      note: 'MC-303 plays: Start / Stop go to its own sequencer, which plays the pattern or song chosen on the MC-303; it takes them only with Sync Mode REMOTE or SLAVE (a system setting with no MIDI address: set it at the unit). Editor plays: the pattern as edited, through the MC-303\'s sound module (nothing is stored).',
-      // shown while the MC-303 plays: its Sync Mode is INT from the factory, where it ignores Start and Stop
-      unitNote: 'To start the MC-303 from here, set its Sync Mode to REMOTE: hold SHIFT, press pad 16, SELECT ▶ to 5y1, turn VALUE to rEt, EXIT. It then plays the pattern or song chosen on the MC-303 (PLAY MODE), at its own tempo. With Sync Mode INT (as it comes) it ignores Start and Stop. SLAVE (5Lu) follows Clock from the editor and its tempo instead.',
+      clockLabel: 'Send MIDI clock (the MC-303 follows the editor\'s tempo; needs Sync Mode SLAVE)',
+      clockNote: 'MIDI clock at the editor\'s tempo while the MC-303 plays. With Sync Mode SLAVE (5y1 5Lu) the MC-303 follows it and plays only while the clock comes. It still plays its own stored pattern or song, not the editor\'s. With REMOTE it ignores the clock and keeps its own tempo.',
+      note: 'Editor plays: your pattern or song as edited (not sent yet too), played by the editor through the MC-303\'s sounds (Sound Module mode). MC-303 plays: Start and Stop go to the MC-303\'s own sequencer, which plays the pattern or song selected on its panel, as stored in it. It takes them with Sync Mode REMOTE or SLAVE (a system setting with no MIDI address: set it at the unit).',
+      // shown while "MC-303 plays" is chosen (row 56g: what it plays, that the editor cannot choose it, what it needs)
+      unitNote: 'The MC-303 plays the pattern or song selected on its own panel, as stored in it: the editor cannot select it over MIDI, and edits not sent are not heard. It needs Sync Mode REMOTE: hold SHIFT, press pad 16, SELECT ▶ to 5y1, turn VALUE to rEt, press EXIT. With INT (as it comes) it ignores Start and Stop; with SLAVE (5Lu) it plays only while "Send MIDI clock" is on. If it stays silent although 5y1 shows rEt, set 5y1 to another value and back to rEt, then EXIT.',
     },
     // the editor plays a pattern itself through the sound module (roland-mc303-preview.js)
     // Stop puts the unit back (a background job): what differs from the editor's copy after MODE SET 7F; a read's
@@ -1227,7 +1277,7 @@ export default {
       kit: DRUM_KIT,
       toCommon: (d) => drumsToCommon(d, 0),
       fromCommon: (c, base) => drumsFromCommon(c, base, 0),
-      note: 'The drum kit the MC-303 plays now, a row per instrument of the rhythm set: pitch, level, pan, reverb and chorus sends, assign (choke) group, and whether it takes note on / off. MAP1 is the kit of part R; MAP2 the kit of a part set to Use for rhythm part MAP2 (in practice in Sound Module mode). Kit defaults loads the rhythm set\'s own values again.',
+      note: 'The drum kit the MC-303 plays now, a row per instrument of the rhythm set: pitch, level, pan, reverb and chorus sends, assign (choke) group, and whether it takes note on / off. MAP1 is the kit of part R; MAP2 the kit of a part set to Use for rhythm part MAP2 (in practice in Sound Module mode). Reset to the rhythm set loads the set\'s own values again.',
       sendAll: { label: 'Send to MC-303', build: (d, ctx) => drumMessages(d, ctx.deviceId) },
       toSyx: (d, ctx) => drumMessages(d, ctx.deviceId).flat(),
       fromSyx: fromSyxDrums,
@@ -1236,4 +1286,4 @@ export default {
   ],
 };
 
-export const _test = { KITS, applyKit, drumMapsBack, kitStatus, kitMaps, kitDefaults, mapUser, smChannel, DRUM_KIT, soundModuleBack, SYSTEM_AFTER_MODE, sendSoundModule, refPattern, withMutes, songEffects, romFromLibrary, presetSlot, ROM_KIND, restoreCopy, keepUserPattern, openUserPattern, BATCH, sendSequencer, userPattern, presetPattern, presetPhrase, dataRom, seqState, readUserPattern, readSong, readMemory, SEQ_OBJECTS, kitMap, SEQ_REQUESTS, afterFullDump, sysParams, partParams, partsMessages, systemMessages, drumMessages, libraryItems, readParts, readSystem, readDrums, fromSyxParts, fromSyxSystem, fromSyxDrums, checksum };
+export const _test = { unitReady, KITS, applyKit, drumMapsBack, kitStatus, kitMaps, kitDefaults, mapUser, smChannel, DRUM_KIT, soundModuleBack, SYSTEM_AFTER_MODE, sendSoundModule, refPattern, withMutes, songEffects, romFromLibrary, presetSlot, ROM_KIND, restoreCopy, keepUserPattern, openUserPattern, BATCH, sendSequencer, userPattern, presetPattern, presetPhrase, dataRom, seqState, readUserPattern, readSong, readMemory, SEQ_OBJECTS, kitMap, SEQ_REQUESTS, afterFullDump, sysParams, partParams, partsMessages, systemMessages, drumMessages, libraryItems, readParts, readSystem, readDrums, fromSyxParts, fromSyxSystem, fromSyxDrums, checksum };

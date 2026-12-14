@@ -178,3 +178,13 @@ again it stays). Both shown by the plan (26 checks, all as expected).
 ## Name box
 
 Program name: 14 characters 20h-7Fh (EDIT NAME) as the HD44780 LCD (A00) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows; sent with the whole program (checked in the emulator: stored as sent). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`) in the shared Quadraverb code (also the Plus and the GT): the configuration first and
+its own part, then the page's cards (the pitch, delay, reverb and mix modes before their pages); "Same configuration
+only" (on). Left alone: TAP NUMBER / RESONATOR NUMB (which tap or resonator the page edits). A result is what the unit
+holds once it takes the program (`unitLoad`: an EQ preset's bands on the GT, the PING PONG right channel, MOD targets
+moved into the configuration's lists). Play sends the whole program to the edit buffer; the morpher the page changes,
+or the whole program when quicker. Checked on the simulator (Quadraverb, Plus, GT). Tests:
+`tests/generator-wave5.test.js`.

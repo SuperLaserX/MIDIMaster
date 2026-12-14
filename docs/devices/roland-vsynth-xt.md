@@ -426,3 +426,25 @@ number 1-500, those without a name as user samples.
 ## Name box
 
 Patch name: 12 characters 20h-7Dh (Roland's name characters, no ~, the editor's range); each changed character sent as its Patch Name parameter (DT1). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`PATCH_GENERATOR` in `roland-vsynthxt.js`. Parts as the Patch page's sections, with the zones' key ranges and knob sets
+a part of their own: Common, Zone layout, Effects, Beam / pad / arpeggio, Step sequencer, Zone 1-16, Arpeggio pattern,
+Name (5761 values). Left alone: the patch category and Current Zone (the zone the panel edits). "Zones in use only"
+(an option, on): a zone outside the result's key ranges (zone z plays the keys above the highest upper limit of the
+zones before it) keeps the mother's settings, so a random child of a one-zone patch makes only the zones it plays, and
+a morph changes only what is heard (the generic setting `leave`). A random patch takes 40-80 ms to make, so the brood
+is made child by child with its progress (`progress`). Play sends the whole patch to the temporary patch (120 DT1, 10.5
+KB); the morpher sends the changes, each changed block's span (from its first changed value to its last) as one DT1
+when that is quicker than its values one by one (`blockChange`, through a parameter's send given the sound sent
+before), or the whole patch when quicker (`shorter: 'time'`). The key ranges are made first, so the zones in use are known
+before any zone's values. On the unit a morph step between two random patches was 26-38 changes, 27-41 DT1, 1.8-3.1 KB
+(0.5-0.8 s); between two one-zone factory patches about 12 DT1 (0.5 KB).
+
+Checked on the unit (2026-12-14, `node tools/roland/vsynth_gen_live.mjs`, seeds 1, 3, 7): identity 41 53 01
+(the XT in V-Synth mode), the temporary patch read and saved first (`re/vsynthxt/live/gen62/temp_before.syx`); two
+random children, a mix with the unit's patch, a mutation, a Patch Maker result and a morph's first move sent whole,
+three morph steps and a pad move as the page streams them (block spans into the middle of blocks included): each read
+back equal to the editor's patch byte for byte; the temporary patch put back and read back equal. Nothing stored. The
+VC-1 and VC-2 engines were not loaded (not checked on the unit). Tests: `tests/generator-wave5.test.js`.

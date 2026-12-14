@@ -569,8 +569,9 @@ const ZONE_SECTIONS = Array.from({ length: ZONES }, (_, z) => ({ key: `z${z}`, l
 // own ("Zone layout": Keep holds the mother's); the category and the zone the panel edits left alone; "Zones in use
 // only" (on): a zone outside the result's key ranges keeps the mother's settings (zone z plays the keys above the
 // highest upper limit of the zones before it), so results and morphs change only what is heard. A random patch takes
-// about 60 ms to make (the brood child by child, with its progress); the whole patch is 120 DT1 (10.5 KB, about 6 s at
-// MIDI speed), so Play takes that long and the morpher sends each changed block's span as one DT1 when quicker.
+// 40-80 ms to make (the brood child by child, with its progress); the whole patch is 120 DT1 (10.5 KB, a few seconds
+// at MIDI speed), so Play takes that long and the morpher sends each changed block's span as one DT1 when quicker:
+// 0.5-0.8 s a step between two random patches on the unit (27-41 DT1, 2-3 KB), less between two one-zone patches.
 const UPPERS = Array.from({ length: ZONES }, (_, z) => patchBuilt.params.find((p) => p.name === `Zone ${z + 1} Range Upper`));
 const zoneUsed = (d, z) => { if (!z) return true; let hi = -1; for (let k = 0; k < z; k++) hi = Math.max(hi, readParam(d, UPPERS[k])); return readParam(d, UPPERS[z]) > hi; };
 const ZONE_LAYOUT = new Set(['Zones', 'Zone knob sets']);
@@ -586,11 +587,14 @@ export const PATCH_GENERATOR = {
     { key: 'steps', label: 'Arpeggio pattern', sections: ['steps'] },
   ],
   exclude: (p) => p.name === 'Patch Category' || p.name === 'Current Zone',
+  // the key ranges before everything else, so the zones in use are known before any zone's values (the oscillator
+  // types, which other values follow, go early too)
+  first: UPPERS.map((p) => p.key),
   options: [{ key: 'used', label: 'Zones in use only', on: true, help: 'A zone outside the result\'s key ranges keeps the mother\'s settings, so results are quick to send and morphs change only what is heard. Off: all 16 zones are made.' }],
   leave: (p, d, { options }) => { const z = zoneOfParam(p); return !!options.used && z != null && !zoneUsed(d, z); },
   progress: true,
   shorter: 'time',
-  note: 'Play sends the whole patch to the temporary patch: about 6 s at MIDI speed. The morpher sends only the blocks that changed.',
+  note: 'Play sends the whole patch to the temporary patch, which takes a few seconds at MIDI speed. The morpher sends only the blocks that changed.',
 };
 
 export default {

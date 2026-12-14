@@ -673,3 +673,18 @@ of the unit). The editor keeps them with the patch in the libraries and files an
 ## Name box
 
 Patch, performance and PLUG-OUT patch names: 16 characters 32-125 (NAME_CHARS, the OS 1.32 list at 0x600976F4; ~ hung the unit); patch and performance send the changed 4-character words as one DT1 from a word's start; a PLUG-OUT slot patch (raw) keeps the name until it is stored. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`s8Generator` in `roland-system8.js`, used by the SYSTEM-8 patch and by every PLUG-OUT editor (`roland-system8-engines.js`).
+Parts as the Patch page's cards in their order (the engine's own cards, then Delay / chorus, Reverb, MFX, Velocity /
+tempo, High resolution, Chord memory, Step sequencer with its steps, Name). Left alone: what the engine keeps off its
+panel and menus (an engine's "Off the panel" card, the SYSTEM-8's MOD ID / MOD PRM), the notes and rating (the unit keeps
+neither: the rating has no message, so a change of it would have sent the whole sound every time), recorded knob moves
+and the step notes (shown only). The high-resolution LFO rate and cutoff are made within their panel value's step (the
+unit's patches keep them at panel value / 255). Sent as the page sends: the whole sound to the temporary area once,
+then each change as its DT1 (whole OS parameters), or the whole sound when quicker (`shorter: 'time'`). A random child
+takes 7-15 ms; a morph step between two random patches is about 115-160 DT1 (4 KB) against 96 DT1 (21 KB) whole.
+Checked on the simulator (the demo unit): generated sounds of the SYSTEM-8, JUPITER-8, SH-101 and JUNO-106 sent whole
+and as morph steps, read back equal. Not on the unit (SYSTEM-8 CTRL was not connected). Tests:
+`tests/generator-wave5.test.js`.

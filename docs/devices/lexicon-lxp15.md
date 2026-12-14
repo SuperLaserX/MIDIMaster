@@ -453,3 +453,9 @@ Generated from the tables (value: first .. last text, and how many values the pa
 ## Name box
 
 Name: 12 characters 20h-7Eh (Name Edit, PAGE 14) as the HD44780 LCD (A00) shows them: 5Ch the yen sign, 7Eh an arrow; each changed character sent as its parameter message (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): the algorithm first and its own part, then the pages and patches; "Same algorithm only"
+(on). Typed values are left alone. Each change goes as its panel message (the algorithm's first, with the pause the
+unit needs). Checked on the simulator. Tests: `tests/generator-wave5.test.js`.
