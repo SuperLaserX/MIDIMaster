@@ -274,3 +274,23 @@ test('generic: without playInto the page and sendMode are as before; a guard-fre
   assert.equal(await g.beforeLeave(), false);
   assert.equal(asked, 1);
 });
+
+test('DSP-256XL: the page left while the backup read is on its way: asked once the result is in the slot', async () => {
+  const M = await import('../js/devices/defs/digitech-dsp256xl.js');
+  const U = M._test.unit;
+  U.dump = null; U.target = 30;
+  const lib = memLibrary();
+  const { g, sim, obj, errors } = await device('digitech-dsp256xl', 'DSP-256XL', lib);
+  const original = Array.from(M.programFromDump(sim.state.dump, 30)).join();
+  const { root, view } = await page(g, obj);
+  await generate(root);
+  kidButton(root, 0, 'Play').click();
+  view.destroy(); // before the unit answered the read
+  await until(() => !!openDialog(), 'the question after the write');
+  assert.match(openDialog().textContent, /User program 31 holds a result/);
+  await answer('Keep the result');
+  assert.notEqual(Array.from(M.programFromDump(sim.state.dump, 30)).join(), original, 'the result stays');
+  assert.equal(g.leaveAsks(), false);
+  assert.deepEqual(errors.map((e) => e.message), []);
+  g.destroy();
+});

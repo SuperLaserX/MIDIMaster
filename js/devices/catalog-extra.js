@@ -217,4 +217,10 @@ export const CATALOG_EXTRA = [
     id: 'sequential-prophet600-gligli', maker: 'Sequential', model: 'Prophet-600 (GliGli 2.0)', type: 'syn', midi: 'Y', sysex: '00 61 16',
     cpu: ['AT90USB1286 (AVR, Teensy++ 2.0)'], archives: ['Sequential Circuits_Prophet_600 (gligli V 2.0).zip'], evidence: { added: 'by hand, 2026-12-10' }, strings: ['GliGli\'s P600 upgrade Ver 2.00'],
   },
+  // The TR-8S: its OS 3.00 update is encrypted (3-key 3DES, the SYSTEM-8's key slot); the editor follows the unit and
+  // Roland's TR Editor (docs/devices/roland-tr-8s.md). A drum machine with user samples.
+  {
+    id: 'roland-tr-8s', maker: 'Roland', model: 'TR-8S', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['Roland BMC (ARM)'], archives: ['Roland/TR-8S/tr8s_sys_v300.zip'], evidence: { added: 'by hand, 2026-12-14' }, strings: [],
+  },
 ];

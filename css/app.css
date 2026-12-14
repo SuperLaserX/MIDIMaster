@@ -996,3 +996,10 @@ button.kit-name:hover { color: var(--accent); text-decoration: underline; }
 .groove-mixer .strip.solo { outline: 2px solid var(--accent); }
 .strip-name { font-weight: 600; font-size: var(--fs-xs); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strip-buttons { gap: 4px; }
+/* Roland TR-8S Samples page (js/devices/defs/roland-tr-8s-ui.js): the sample memory bar and the waveform */
+.tr8s-mem { position: relative; height: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.tr8s-mem-used { position: absolute; top: 2px; bottom: 2px; background: color-mix(in oklab, var(--accent) 55%, var(--panel)); cursor: pointer; }
+.tr8s-mem-used.sel { background: var(--warn); }
+.tr8s-wave { width: 100%; height: 110px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.tr8s-list { max-height: 46vh; }
+.tr8s-table tr { cursor: pointer; }

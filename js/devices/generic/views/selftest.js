@@ -1,10 +1,14 @@
 // "Run tests" on the Connect page of an editor not checked on the hardware (generic/selftest.js): a card with the
 // button, the start dialog (which tests; write tests off unless ticked), a progress dialog, and the report to save
 // or copy for the author. Nothing is sent over the network.
+// The report is also a hardware confirmation (devices/verified.js withConfirmation): it names the device, the
+// firmware its identity reply gives, the editor version and commit, the date and the result; a passed report lets
+// the author add the editor to levels.js HARDWARE_VERIFIED (intdocs/HARDWARE_VERIFIED.md).
 
 import { h, clear, toast, dialog, confirmDialog, downloadBlob } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { needsTests, planTests, runSelfTests, reportText } from '../selftest.js';
+import { withConfirmation, confirmationText, VERIFIED_TAG } from '../../verified.js';
 
 let progressLoaded = null;
 /** Web Awesome's progress bar, loaded when first needed (the app's wa.js does not load it). */
@@ -19,6 +23,22 @@ async function version() {
   if (appVersion) return appVersion;
   try { appVersion = (await (await fetch(new URL('../../../../package.json', import.meta.url))).json()).version || 'unknown'; } catch { appVersion = 'unknown'; }
   return appVersion;
+}
+
+let appCommit;
+/** The commit of a git checkout served as it is (node serve.js), else null (the desktop app has no .git). */
+async function commit() {
+  if (appCommit !== undefined) return appCommit;
+  appCommit = null;
+  try {
+    const git = new URL('../../../../.git/', import.meta.url);
+    const read = async (p) => { const r = await fetch(new URL(p, git)); return r.ok ? (await r.text()).trim() : ''; };
+    const head = await read('HEAD');
+    const ref = head.match(/^ref:\s*(\S+)$/)?.[1];
+    const id = ref ? (await read(ref)) || (await read('packed-refs')).split('\n').find((l) => l.endsWith(` ${ref}`))?.slice(0, 40) : head;
+    if (/^[0-9a-f]{40}$/.test(id || '')) appCommit = id.slice(0, 12);
+  } catch { /* not a checkout */ }
+  return appCommit;
 }
 
 const MARK = { pass: ['Pass', 'success'], warn: ['Check', 'warning'], fail: ['Fail', 'danger'], none: ['No reply', 'neutral'], skip: ['Skipped', 'neutral'] };
@@ -41,7 +61,7 @@ export function selfTestCard(g) {
   const offs = [g.transport.on?.('connection', sync), g.on('refresh', sync)];
   const card = h('div.card.col',
     h('div.card-title', icon('flask'), h('h2', 'Device tests')),
-    h('div.small', { title: 'The report lists what was read and how long it took. MIDIMaster sends nothing over the internet: you save the report and send it yourself.' }, `This editor has not been checked on a ${g.entry.model} yet. Run the tests and send the report to the author.`),
+    h('div.small', { title: `The report lists what was read and how long it took. A passed report (write tests included) lets the author mark this editor "${VERIFIED_TAG}". MIDIMaster sends nothing over the internet: you save the report and send it yourself.` }, `This editor has not been checked on a ${g.entry.model} yet. Run the tests and send the report to the author.`),
     warn,
     h('div.row', btn));
   card.destroy = () => offs.forEach((off) => off?.());
@@ -55,14 +75,21 @@ async function start(g) {
   const go = await dialog('Device tests', h('div.col',
     h('ul.small', plan.map((t) => h('li', t.label, t.writes ? h('span.muted', ' (writes)') : null))),
     writes ? h('label.setting-row', { title: 'Only the edit buffer is changed, one setting at a time, and put back. You are asked before each one. Memory slots are never written.' },
-      h('div.grow', h('div', 'Also run the write tests'), h('div.small.muted', 'Asked before each one.')), sw) : null,
+      h('div.grow', h('div', 'Also run the write tests'), h('div.small.muted', 'Asked before each one. Needed to confirm the editor on hardware.')), sw) : null,
     h('div.small.muted', 'Do not play or edit on the device while the tests run.')),
   [{ label: 'Cancel', value: false }, { label: 'Run tests', value: true, primary: true }]);
   if (!go) return;
-  await run(g, { writes: !!sw?.checked });
+  await run(g, { writes: !!sw?.checked, writesOffered: writes });
 }
 
-async function run(g, { writes }) {
+// the result line of the finished dialog: whether the report confirms the editor on hardware (devices/verified.js)
+const CONFIRM = {
+  pass: () => `Passed: with this report the author can mark the editor "${VERIFIED_TAG}".`,
+  check: (why) => `Passed with notes (${why}): the author decides.`,
+  fail: (why) => `Not a hardware confirmation: ${why}.`,
+};
+
+async function run(g, { writes, writesOffered = false }) {
   await loadProgressBar();
   let stop = false;
   let running = true;
@@ -110,12 +137,15 @@ async function run(g, { writes }) {
   now.textContent = '';
   clear(footer);
   if (!report) { footer.append(h('button.btn.primary', { onclick: close }, 'Close')); return; }
-  const text = reportText(report);
   const t = report.totals;
   const stamp = report.created.slice(0, 19).replace(/[:T]/g, '-');
   const base = `${g.entry.id}-tests-${stamp}`;
+  withConfirmation(report, { model: g.entry.model, sysex: g.entry.sysex || '', commit: await commit(), writesOffered, file: `${base}.json` });
+  const text = `${confirmationText(report)}\n\n${reportText(report)}`;
+  const c = report.confirmation;
   clear(summary).append(
     h('div', `${t.pass} passed, ${t.warn} to check, ${t.fail} failed${t.none ? `, ${t.none} without reply` : ''}${t.skip ? `, ${t.skip} skipped` : ''}. ${(t.ms / 1000).toFixed(1)} s, ${t.bytesIn} bytes received.${report.stopped ? ' Stopped.' : ''}`),
+    h(`div.small${c.result === 'pass' ? '' : '.muted'}`, { title: 'The report names the device, the firmware its identity reply gives, the MIDIMaster version, the date and the result.' }, CONFIRM[c.result](c.reasons.join('; '))),
     h('div.small.muted', { title: 'MIDIMaster sends nothing itself: save the report (or copy it) and send it to the author.' }, 'Save the report and send the file to the author.'));
   footer.append(
     h('button.btn', { title: 'Copy the report as text', onclick: async () => { try { await navigator.clipboard.writeText(text); toast('Report copied', 'good'); } catch { toast('Copying is not allowed here: save the report instead.', 'warn'); } } }, 'Copy'),

@@ -143,7 +143,9 @@ export class Shell extends Emitter {
     this.real.on('port-busy', (name) => toast(`"${name}" is in use by another program (another MIDIMaster window or a browser tab with MIDIMaster?). Close it there, then choose the port again.`, 'bad', 10000));
     window.addEventListener('hashchange', () => this.route());
     // a background job (a complete dump) of the open device: closing the tab stops it
-    window.addEventListener('beforeunload', (ev) => { if (this.deviceJob()) { ev.preventDefault(); ev.returnValue = ''; } });
+    // a background job (a complete dump) of the open device, or something its pages left to settle (the Generator's
+    // result in a user program: generic/module.js leaveAsks): closing the tab asks
+    window.addEventListener('beforeunload', (ev) => { if (this.deviceJob() || this.device?.instance?.leaveAsks?.()) { ev.preventDefault(); ev.returnValue = ''; } });
     this.route();
     // Reconnect silently if MIDI permission was granted before.
     if (!this.demo && navigator.permissions && this.real.supported && this.settings.get('midi.autoConnect')) {
@@ -265,16 +267,23 @@ export class Shell extends Emitter {
     // stops a running dump: ask first (what arrived so far is kept)
     const keeps = ['settings', 'library', 'monitor'].includes(parts[0]) || (parts[0] === 'd' && parts[1] === this.device?.entry.id);
     const job = !keeps && this.deviceJob();
-    if (job && !this._leaving) {
-      const model = this.device.entry.title;
+    // the open device's own question before it closes (its module's leaveAsks() / beforeLeave(), generic/module.js:
+    // e.g. the Generator's result still in a user program: keep it there or put the backup back; false: stay)
+    const asks = !keeps && !!this.device?.instance?.leaveAsks?.();
+    if ((job || asks) && !this._leaving) {
       const back = this._lastHash ?? '#/';
       history.replaceState(null, '', back); // stay until the answer
-      // a job may give its own text (dumpjob.js job.leave); a transfer saves nothing in the Branch Library
-      const text = job.leave ?? (job.kind === 'transfer'
-        ? `${job.title} is running on the ${model}. Leaving the ${model} stops it.`
-        : `A ${job.title.toLowerCase()} of the ${model} is running (${job.count} messages so far). Leaving the ${model} stops it; what has arrived is saved in its Branch Library.`);
-      const ok = await confirmDialog('Leave the device?', text, 'Leave and stop it', true);
-      if (!ok) return;
+      if (asks && !(await this.device.instance.beforeLeave())) return;
+      const running = this.deviceJob(); // still running after the device's own question
+      if (running) {
+        const model = this.device.entry.title;
+        // a job may give its own text (dumpjob.js job.leave); a transfer saves nothing in the Branch Library
+        const text = running.leave ?? (running.kind === 'transfer'
+          ? `${running.title} is running on the ${model}. Leaving the ${model} stops it.`
+          : `A ${running.title.toLowerCase()} of the ${model} is running (${running.count} messages so far). Leaving the ${model} stops it; what has arrived is saved in its Branch Library.`);
+        const ok = await confirmDialog('Leave the device?', text, 'Leave and stop it', true);
+        if (!ok) return;
+      }
       const target = `#/${parts.map(encodeURIComponent).join('/')}`;
       this._leaving = true; // the next route goes through
       if (location.hash === target) this.route(); else location.hash = target;

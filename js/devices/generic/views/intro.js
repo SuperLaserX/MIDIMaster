@@ -9,6 +9,7 @@ import { portPicker } from '../../../core/ui/ports.js';
 import { describeUniversal, manufacturerName } from '../../../core/midi/describe.js';
 import { deviceLogo, MIDI_LABEL } from '../../registry.js';
 import { isFullEditor, firmwareHold } from '../../levels.js';
+import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../../verified.js';
 import { measureSpeed, speedObject, SPEED_GAPS } from '../speedtest.js';
 import { selfTestCard } from './selftest.js';
 
@@ -46,8 +47,11 @@ export function introView(root, g) {
   const sysexName = entry.sysex ? `${manufacturerName(entry.sysex)} (${entry.sysex})` : 'unknown';
   // what this editor is: a badge and one line, the details behind "More"
   const hold = firmwareHold(entry.id);
+  const level = def ? badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI');
+  // checked on a real unit (levels.js HARDWARE_VERIFIED): beside the editor status, who / when / how as its tooltip
+  const verified = def && hardwareVerified(entry.id) ? badge(VERIFIED_TAG, 'ram', { title: verifiedLine(entry.id), appearance: 'accent' }) : null;
   const status = h('div.intro-status',
-    def ? badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI'),
+    verified ? h('div.row.intro-badges', level, verified) : level,
     // an editor on hold until the device's own firmware can be used (levels.js FIRMWARE_NEEDED)
     hold ? badge(hold.tag, 'warn') : null,
     hold ? h('div.small', hold.line) : null,

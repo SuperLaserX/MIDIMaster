@@ -588,10 +588,12 @@ export function generatorView(root, g, params, obj) {
       for (const off of offs) off?.();
       if (!into) return;
       into.views--;
-      if (!into.pending) return;
-      // left while a result is in the slot: asked once the next page is shown (not when this page is only drawn again);
-      // the device closing asks before it closes (g.leaveGuards, the shell), so here it is already settled
-      setTimeout(() => {
+      if (!into.pending && !into.reading) return;
+      // left while a result is in the slot (or the backup read before one is on its way): asked once the next page is
+      // shown (not when this page is only drawn again); the device closing asks before it closes (g.leaveGuards, the
+      // shell), so here it is already settled
+      setTimeout(async () => {
+        if (into.reading) { await into.reading.catch(() => null); await new Promise((r) => setTimeout(r, 0)); }
         if (into.views > 0 || !into.pending || into.asking) return;
         if (g.destroyed) { toast(`${cap(into.pending.label)} keeps the Generator's result. Its backup is in the Branch Library ("${into.pending.entryName}"): the Generator page offers to put it back next time.`, 'warn', 10000); return; }
         askInto(g, obj, 'page').catch((err) => g.error?.(err, 'Generator'));

@@ -5,7 +5,7 @@
 // are asked in the dialog (views/choices.js); a performance carrying its own patches (links) puts them
 // into its parts too (obj.linkedParts, below).
 
-import { h, clear, toast, dialog } from '../../core/ui/dom.js';
+import { h, clear, toast, dialog, confirmDialog } from '../../core/ui/dom.js';
 import { objectFromPatch, kindsOf } from '../patches.js';
 import { asList } from './objects.js';
 import { translationView } from '../../core/ui/mainlib.js';
@@ -192,6 +192,9 @@ export async function sendToDevice(g, lib, rows) {
     const c = first || await convert(lib, g, jobs[0]);
     if (!c) return;
     if (mode === 'buffer' && !g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    // a unit whose "edit buffer" send writes into its memory asks first (sendAll.question, views/editor.js)
+    const q = mode === 'buffer' && obj.sendAll.question?.(c.data, g.ctx);
+    if (q && !(await confirmDialog(obj.sendAll.label || 'Send', q, obj.sendAll.label || 'Send', true))) return;
     g.setObjectData(obj.key, c.data);
     rememberOpen(g, obj, { sub: jobs[0].r.sub, id: jobs[0].r.id, name: c.patch.name, from: c.patch.device.model, choices: c.choices });
     if (mode === 'buffer') await sendPaced(g, asList(obj.sendAll.build(c.data, g.ctx)));

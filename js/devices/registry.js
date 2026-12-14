@@ -30,6 +30,7 @@ const DEFS = {
   'roland-vsynth-xt-vc1': () => import('./defs/roland-vsynthxt-vc1.js'),
   'roland-vsynth-xt-vc2': () => import('./defs/roland-vsynthxt-vc2.js'),
   'roland-system8': () => import('./defs/roland-system8.js'),
+  'roland-tr-8s': () => import('./defs/roland-tr-8s.js'),
   'roland-system8-jupiter8': () => import('./defs/roland-system8-jupiter8.js'),
   'roland-system8-sh101': () => import('./defs/roland-system8-sh101.js'),
   'roland-system8-juno106': () => import('./defs/roland-system8-juno106.js'),

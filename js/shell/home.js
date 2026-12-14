@@ -4,6 +4,7 @@ import { h, clear, badge } from '../core/ui/dom.js';
 import { icon } from '../core/ui/icons.js';
 import { DEVICES, MIDI_LABEL } from '../devices/registry.js';
 import { isFullEditor, firmwareHold } from '../devices/levels.js';
+import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../devices/verified.js';
 import { FAMILIES, deviceFamily } from '../devices/families.js';
 import { RESEARCHED, LEFT_OUT } from '../devices/researched.js';
 import { recentDevices, connectedDevices } from '../core/settings.js';
@@ -22,6 +23,7 @@ const HOW = {
  * that no researched device stands for; never the devices kept out of the list (no MIDI, only controllers, audio and
  * MIDI interfaces, mixers, sequencers, recorders, music computers) nor the catalog's unidentified firmware entries.
  * wanted: planned devices whose firmware is still wanted. midi / total: the app catalog (devices with MIDI, all).
+ * verified: editors checked on a real unit (levels.js HARDWARE_VERIFIED, the "Hardware verified" tag).
  * The README (tools/readme_devices.mjs) lists the same planned devices through plannedDevices.
  */
 export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
@@ -29,6 +31,7 @@ export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = 
   const { fromList, fromApp } = plannedDevices(list, researched, leftOut);
   return {
     editors: list.filter(hasEditor).length,
+    verified: list.filter((d) => hasEditor(d) && hardwareVerified(d.id)).length,
     planned: fromList.length + fromApp.length,
     wanted: fromList.filter((r) => !r[3]).length,
     researched: researched.length,
@@ -85,16 +88,19 @@ export function homeView(root, shell) {
   const typeSel = h('select', { onchange: () => { st.type = typeSel.value; save(); render(); } },
     h('option', { value: '' }, 'All types'), ...types.map((t) => h('option', { value: t, selected: t === st.type }, TYPE_NAMES[t] || t)));
   const statusSel = h('select', { onchange: () => { st.status = statusSel.value; save(); render(); } },
-    [['midi', 'All devices'], ['editors', 'Devices with an editor']].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
+    [['midi', 'All devices'], ['editors', 'Devices with an editor'], ['verified', VERIFIED_TAG]].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
   const count = h('span.small.muted');
   const grid = h('div.dev-sections');
 
   // an editor on hold until its firmware can be used (levels.js FIRMWARE_NEEDED): "Firmware Needed" / "Firmware Encrypted"
   const holdBadge = (d) => { const hold = firmwareHold(d.id); return hold ? badge(hold.tag, 'warn', { title: hold.line }) : null; };
+  // checked on a real unit, by the author or by a user's passed device tests (levels.js HARDWARE_VERIFIED, devices/verified.js)
+  const verifiedBadge = (d) => (hardwareVerified(d.id) ? badge(VERIFIED_TAG, 'ram', { title: verifiedLine(d.id), appearance: 'accent' }) : null);
 
   function card(d) {
     const badges = [
       isFullEditor(d) ? badge('Full editor', 'live') : d.hasModule || d.hasDef ? badge('Mapped', 'ram') : d.openable ? badge('Generic MIDI') : null,
+      verifiedBadge(d),
       !['Y', 'R'].includes(d.midi) ? badge(MIDI_LABEL[d.midi] || d.midi, d.openable ? 'warn' : '') : d.midi === 'R' ? badge(MIDI_LABEL.R, 'warn') : null,
       holdBadge(d),
     ];
@@ -120,7 +126,7 @@ ${TYPE_NAMES[d.type] || d.type}${d.cpu?.length ? `, CPU ${d.cpu[0]}` : ''}
 ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openable && !available(d) ? '\nNo editor yet: opens the generic MIDI tools.' : ''}`,
       onclick: () => { if (d.openable) shell.go(`#/d/${d.id}`); },
     }, h('span.dev-model', d.model), h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag,
-    holdBadge(d));
+    verifiedBadge(d), holdBadge(d));
   }
 
   /** Devices grouped by maker, one card per maker. */
@@ -139,6 +145,7 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
     const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = universe.filter((d) => {
       if (st.status === 'editors' && !available(d)) return false;
+      if (st.status === 'verified' && !hardwareVerified(d.id)) return false;
       if (st.maker && d.maker !== st.maker) return false;
       if (st.type && d.type !== st.type) return false;
       const hay = `${d.maker} ${d.model} ${d.id} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''}`.toLowerCase();

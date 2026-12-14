@@ -35,7 +35,7 @@ export function drumRows(pattern, part, kit, { all = false } = {}) {
   if (all) for (let n = part.range?.[0] ?? 0; n <= (part.range?.[1] ?? 127); n++) notes.add(n);
   return [...notes].sort((a, b) => b - a).map((note) => {
     const m = map.find((x) => x.note === note);
-    const name = m ? (m.label ?? padLabel(m.pad, m.type, m.sound)) : '';
+    const name = m ? (m.label ?? padLabel(m.pad, m.type, m.sound).label) : '';
     return { key: note, note, label: `${noteName(note)} ${name}`.trim(), title: `Note ${note} (${noteName(note)})${m?.sound ? `: ${m.sound}` : ''}`, unused: !m };
   });
 }
@@ -216,10 +216,12 @@ export function view(root, g, def) {
     const p = ps.pattern;
     const bar = M.barTicks(p);
     const bars = Math.max(1, Math.round(p.length / bar));
-    const lengths = P.lengths ?? Array.from({ length: Math.max(1, Math.floor((P.limits?.length ?? bar * 8) / bar)) }, (_, i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]);
+    // patterns.lengthTicks (opt-in): the length list's values are ticks (a unit whose patterns are steps of a bar or less)
+    const inTicks = !!P.lengthTicks;
+    const lengths = (typeof P.lengths === 'function' ? P.lengths(p) : P.lengths) ?? Array.from({ length: Math.max(1, Math.floor((P.limits?.length ?? bar * 8) / bar)) }, (_, i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]);
     const part = curPart();
     tools.append(
-      h('span.small.muted', 'Length'), choice(lengths, bars, (v) => setPattern({ ...p, length: v * bar, events: p.events.filter((e) => e.tick < v * bar) })),
+      h('span.small.muted', 'Length'), choice(lengths, inTicks ? p.length : bars, (v) => { const len = inTicks ? v : v * bar; setPattern({ ...p, length: len, events: p.events.filter((e) => e.tick < len) }); }),
       h('span.small.muted', 'Grid'), choice(P.grids ?? gridChoices(p.ppq), ps.grid, (v) => { ps.grid = v; renderMain(); }),
       h('button.btn.small.ghost', { title: `Move the notes of ${part?.label ?? 'the part'} to the grid`, onclick: () => setPattern(M.quantize(p, { grid: ps.grid, parts: part ? [part.key] : null })) }, 'Quantize'),
       h('button.btn.small.ghost', { title: 'Copy the part\'s events', onclick: () => { st.clip = M.copyRange(p, part.key, 0, p.length); toast(`${st.clip.length} events copied`, 'info', 1200); } }, 'Copy'),

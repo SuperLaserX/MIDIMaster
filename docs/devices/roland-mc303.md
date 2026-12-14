@@ -13,7 +13,9 @@ is kept by name (Save kit / Apply kit), attached to a user pattern or a song (th
 into MIDI files and .syx files. Since row 56f the editor reads the unit's mode back instead of waiting a fixed time, never
 takes a read without a reply as an empty song or pattern, and says which songs are the factory demo songs (all ten are
 writable). Since row 56g "MC-303 plays" checks the unit's mode before Start and says that the unit plays its own selected
-pattern (the editor cannot select one over MIDI), presets open without Get, and the kit buttons say what they do. The
+pattern (the editor cannot select one over MIDI), presets open without Get, and the kit buttons say what they do. Since
+row 56h the editor checks after Start whether the MC-303 started (it answers no sequencer read while it plays) and says
+what to set at the unit when it did not (a switch back from Sound Module mode stops it taking Start). The
 generic groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
 
 Sources, each marked where it is used: **[M]** the owner's manual (1996 scan; its MIDI implementation
@@ -987,6 +989,61 @@ Module mode, where the sequencer is off, Start changed nothing (the control). So
 Tests: `tests/roland-mc303-remote.test.js` (the transport's ready, MC-303 plays on the simulator: the mode read, the kit,
 then Start; Sound Module mode put back first; no answer; presets opening by themselves; the kit wording).
 
+## Row 56h (2026-12-14): a kit through the unit's own play; what turns Start off [U, F]
+
+The user: "5y1 showed rEt and tUn 40.0. "MC-303 plays" on A-01 played back A-01." Tool: `tools/roland/mc303/start_probe.py`
+(`test`, `send`, `visit`, `kit`, `seqread`); work files `re/roland/mc303/s12/` (`sequence.sh`: each step then the Start
+test, `read_restart.py`, `rps_pad.py`, `mapcheck.py`, the logs). Backup at the start:
+`re/roland/mc303/backup/2026-12-14_56h_start/` (the sequencer equal to row 56g's start, file for file).
+
+**Whether it plays: a sequencer read.** While the MC-303 plays it answers no sequencer read: RPS set 1 (16 messages)
+answered stopped after 40 ms, nothing 0.5 s after Start, all at once again after Stop (also a single pad, 11 00 00 00 size
+00 00 00 05: one message; the read changes nothing in the sound module or MAP1). Row 56g's sign, slower answers (p90 14.5 ms
+stopped, 23-40 ms playing A-01), shows only a busy pattern: after a read of the whole sequencer memory the unit played with
+p90 14.5 ms (its sequencer left on another, likely empty, pattern; MODE SET 7F loads A-01 again), the read refused. The
+Start test (`start_probe.py test`) uses the read.
+
+**A kit holds while the MC-303 plays** (row 56e's question). A-01 (part R tone 40 30), 5y1 rEt: the kit sent as the editor
+sends it (part R's tone, then the levels and pans of notes 36, 38, 42, 46 back to back) and part 1's level set to a marker,
+then Start: for 45 s (three and a half 13 s passes, the unit busy all along) the 8 values read back as sent every 0.6 s,
+MAP1 read whole while it played held them and the set's own values elsewhere (888 of 888), the same after Stop; the marker
+stayed. Start and each pass load neither the rhythm set nor the pattern's setup (`re/roland/mc303/s12/kit_play2.json`). So
+the editor sends the kit once, before Start (row 56e's second send 0.5 s after Start is gone), and needs no pass timing.
+Not measured: a song the MC-303 plays chooses a pattern at each step, which likely loads that pattern's rhythm set (the kit
+then holds until the first step change; with Sync Out ON the clock would let the editor count to a step).
+
+**What turns Start off.** At the start of the row the MC-303 took no Start; the user then found 5y1 at int (it had been set
+to rEt and had played). With 5y1 rEt again, each thing this row had done before was repeated with the Start test after it
+(`sequence.sh`, logs `sequence1.log`, `sequence2.log`): the identity request, the 48 and 49 reads, a read of the whole
+sequencer memory (the backup), the 48 bulk sent back, the drum maps sent back: Start taken after each. Then a Sound Module
+visit with nothing in it (MODE SET 00, 1 s, MODE SET 7F, nothing sent for 3 s): **no Start any more**. So the switch back
+(MODE SET 7F restarts the OS) is the cause; row 56g's Start and Stop in Sound Module mode were not (its visit had the
+switch back too). No sequencer read restarts the unit (no CC 124 / 127 after any of them: `read_restart.py`).
+- The OS [F]: only three places write Sync Mode (D:DF21): the 5y1 menu (FBB8EC; its handler FBB7A4 applies a change, from
+  the old value to the new, through FB654A / FB65D5), the start-up check (FB0A2B: a value out of 0-2 becomes INT) and the
+  factory defaults copy of the whole system block (FB0AB8 from FB1275 / FB12AF, reached only with panel keys held at
+  power-on: FFF075 / FFF08A). No MIDI message writes it; Start is taken only through the receive mask FB654A / FB65D5 set,
+  and the sequencer task applies the stored value at each start (FB6CFC, FB06FC). As read, the reset's RAM clear
+  (A0:0000-D5A0, A0:F209-FFFF, A1:0000-A1FA, A1:D006-FFFF) leaves the system block alone if the tasks' data bank is A0, as
+  most bank switches suggest; the manual says the system settings are kept at power-off. Why the switch back still leaves
+  Start off is not found in the listing.
+- Open, a look at the unit: after the switch, does 5y1 show int (the stored value changed) or still rEt (only not
+  applied)? The editor's words cover both (VALUE to rEt; if it shows rEt, to int and back). Also the user's idea that a
+  power cycle resets it to INT (the OS says the value is kept).
+- Nothing over MIDI brings Start back after the switch: Stop, Start, another Sound Module visit (with or without reads in
+  the restart) did not; only the 5y1 menu does.
+
+**The editor (row 56h).**
+- **The check after Start**: 0.7 s after a Start or Continue that "MC-303 plays" made ready, the editor reads RPS set 1's
+  first pad; an answer means the MC-303 did not start, and an error says so with what to set at the unit (hold SHIFT,
+  press pad 16, SELECT ▶ to 5y1, VALUE to rEt, EXIT). A Stop or another Start meanwhile: no read.
+- **Sound Module mode at Play**: the editor still puts the MC-303 back (MODE SET 7F and its sound settings), then sends
+  no Start (it would be ignored) and says what to set at the unit.
+- The kit goes once, before Start. The page line says that the editor checks after Play.
+
+Tests: `tests/roland-mc303-remote.test.js` (the check: the read, an answer said, none quiet, Stop meanwhile not checked,
+Continue checked, a Start not made ready not checked; Sound Module mode put back, then no Start and the words).
+
 ## What needs more than the unit
 
 - **User pattern data (40-71)**: the unit's user patterns are empty, so no example came back. Ways in
@@ -1012,10 +1069,9 @@ then Start; Sound Module mode put back first; no answer; presets opening by them
 - The Out Assign setting's stored place and its effect on what the editor hears.
 - Whether a DT1 to the sequencer section is taken while a pattern plays (the manual's System Setting
   screens are closed during playback).
-- Whether Start in Sync Mode REMOTE, or each pass of a pattern the MC-303 plays, loads the rhythm set again (a kit sent
-  from the editor would then hold only until then; row 56e sends its values again 0.5 s after Start). Row 56f: a kit stayed
-  16 s after Start, but whether the unit played could not be seen (no clock, notes or thru); needs a look at the unit.
-  Row 56g: playing can be seen as slower RQ1 answers (`re/roland/mc303/s11/rt_tests.py`); the kit test is to run with
-  `sync_probe.py start` once 5y1 is rEt again.
-- (Row 56g) What stopped the MC-303 taking Start after a Sound Module visit with Start and Stop sent in it: the stored
-  Sync Mode changed (5y1 shows int?) or something else; which visits do it (`re/roland/mc303/s11/sm_visit.py`).
+- (Answered in row 56h: Start and each pass of a pattern the MC-303 plays load neither the rhythm set nor the pattern's
+  setup: a kit sent before Start holds.)
+- (Answered in row 56h: the switch back from Sound Module mode, MODE SET 7F, stops the MC-303 taking Start until the 5y1
+  menu is used; Start and Stop sent in Sound Module mode were not the cause.)
+- Whether a song the MC-303 plays loads each step's rhythm set (a kit sent with the song would then hold until the first
+  step change).

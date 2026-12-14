@@ -402,8 +402,9 @@ export function createGenericModule(entry, def = null) {
         key: `${obj.key}-${gal.key}`, label: gal.page, icon: gal.icon || '▦',
         view: (root, ctx, params) => galleryView(root, ctx, params, obj, gal),
       }))]);
-      // Multitimbral objects also get a MIDI channels page (parts, patches and channels).
-      const multiPages = (def?.objects || []).filter((obj) => obj.multi).map((obj) => ({
+      // Multitimbral objects also get a MIDI channels page (parts, patches and channels); multi.page false: none (the
+      // parts only drive the groove Mixer, e.g. a drum machine's instruments on one channel)
+      const multiPages = (def?.objects || []).filter((obj) => obj.multi && obj.multi.page !== false).map((obj) => ({
         key: `${obj.key}-channels`, label: obj.multi.page || 'MIDI channels', icon: '⇶',
         view: (root, ctx, params) => multiView(root, ctx, params, obj),
       }));

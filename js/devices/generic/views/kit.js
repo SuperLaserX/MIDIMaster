@@ -23,6 +23,11 @@
 //                                        the page's objectApi (objects.js), its refresh() redraws the page
 //   note: text | (mapKey, ctx, g) -> text   a notice above the table (e.g. that the kit is temporary)
 //   status(mapKey, g) -> { text, title } | null   a line in the card's head: which named kit the map holds (row 56e)
+//   keepOrder: true                      (opt-in) the rows in the map's order (the unit's panel order: BD, SD, LT ...)
+//                                        instead of by note
+//   section: key                         (opt-in) the table is the tab of that section of the object (obj.sections);
+//                                        the other sections show their cards as usual (the TR-8S: Instruments, Kit,
+//                                        Effects, BD ... RC)
 // The page's state (the map shown, Show all notes, Play notes, the table's scroll) is kept across redraws in `st`.
 
 import { h } from '../../../core/ui/dom.js';
@@ -47,7 +52,7 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
 
   // the rows: the kit's instruments, or every note (Show all notes, or a kit not known)
   const named = new Map((cur.kit?.notes || []).map((x) => [x.note, x]));
-  const notes = s.all || !cur.kit ? Array.from({ length: 128 }, (_, n) => n) : [...named.keys()].sort((a, b) => a - b);
+  const notes = s.all || !cur.kit ? Array.from({ length: 128 }, (_, n) => n) : k.keepOrder ? [...named.keys()] : [...named.keys()].sort((a, b) => a - b);
 
   let ch = null;
   try { ch = k.channel?.(cur.key, g) ?? null; } catch { ch = null; }

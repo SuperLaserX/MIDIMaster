@@ -22,7 +22,7 @@
 //      'identity-unknown' (id null; alternatives: that maker's editors)
 
 import { DEVICES, loadDef, MODULE_IDS } from './registry.js';
-import { FULL } from './levels.js';
+import { hardwareVerified } from './verified.js';
 import { identityInfo, describeUniversal, manufacturerName } from '../core/midi/describe.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,10 +38,9 @@ const FORM = new Set(['desktop', 'keyboard', 'rack', 'module', 'tabletop', 'expa
 // catalog types whose port names say the box itself, not the device behind it
 const NOT_BY_NAME = new Set(['if', 'cpu']);
 
-/** True when an editor has been checked on the hardware (levels.js FULL, not "validated ... not on hardware"). */
+/** True when an editor has been checked on the hardware (levels.js HARDWARE_VERIFIED, js/devices/verified.js). */
 export function checkedOnHardware(entry) {
-  const t = FULL[entry?.id];
-  return !!t && !/not on hardware/i.test(t);
+  return !!hardwareVerified(entry?.id);
 }
 
 /** The editors with their definitions loaded: [{entry, def}] (definitions shared by models appear once per model). */

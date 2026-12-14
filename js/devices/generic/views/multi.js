@@ -4,7 +4,8 @@
 // change is sent the same way.
 //
 // Definition (obj.multi):
-//   page: 'MIDI channels'                page label
+//   page: 'MIDI channels'                page label; false: no page of its own (the parts drive the groove Mixer
+//                                        only: a drum machine's instruments on one channel, the TR-8S)
 //   label: 'Parts'                       what the parts are called
 //   count: n | (data, ctx) -> n
 //   section(i) -> key                    the obj.sections key holding part i's parameters
