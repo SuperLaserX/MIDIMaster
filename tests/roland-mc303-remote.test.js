@@ -162,17 +162,78 @@ test('MC-303 plays: its mode read first, then the pattern\'s kit, then Start; th
   page.destroy();
 });
 
-test('MC-303 plays: in Sound Module mode the MC-303 is put back first (MODE SET 7F, then Start); no answer, no Start', async () => {
+test('MC-303 plays: in Sound Module mode the MC-303 is put back (MODE SET 7F), then no Start: what to set at the unit; no answer, no Start', async () => {
   const d = device();
   d.sim.handle(Uint8Array.from(dt1([0, 3], 0x10, [0, 0x40, 0, 0x7f], [0])));
-  assert.equal(await T.unitReady(d.api, { within: 200, back: 6000 }), true);
+  // row 56h: after the switch back (an OS restart) the unit takes no Start until Sync Mode is set again in its menu
+  await assert.rejects(T.unitReady(d.api, { within: 200, back: 6000 }), (e) => e.message === T.BACK_FROM_SM);
+  assert.match(T.BACK_FROM_SM, /was in Sound Module mode.*takes no Start until its Sync Mode is set again.*5y1.*rEt.*EXIT/);
   const i7f = d.sent.findIndex((m) => isModeSet(m, 0x7f));
   assert.ok(i7f > 0 && d.sent.slice(0, i7f).some(isModeRead), 'read GS, then MODE SET 7F');
   assert.ok(d.sent.slice(i7f).some(isModeRead), 'then read again until Normal mode');
+  assert.ok(!d.sent.some((m) => m.length === 1 && m[0] === 0xfa), 'no Start');
   // the unit does not answer: an error, nothing more
   const deaf = device({ deaf: true });
   await assert.rejects(T.unitReady(deaf.api, { within: 150, back: 150 }), /does not answer, so Start was not sent/);
   assert.ok(deaf.sent.every(isModeRead));
+});
+
+// row 56h: while the MC-303 plays it answers no sequencer read (on the unit: RPS set 1, 16 messages stopped, none while
+// playing). 0.7 s after a Start made ready the editor reads RPS set 1's first pad: an answer says it did not start.
+test('MC-303 plays: a sequencer read 0.7 s after Start; an answer says the MC-303 did not start (Sync Mode), none says nothing', async () => {
+  const d = device();
+  let playing = false;
+  const errors = [];
+  d.g.error = (e, ctx) => errors.push([e.message, ctx]);
+  const isSeqRead = (m) => m[5] === 0x11 && m[6] === 0x11;
+  const request = d.g.client.request;
+  d.g.client.request = async (bytes, opts) => {
+    if (isSeqRead(Array.from(bytes))) {
+      d.sent.push(Array.from(bytes));
+      if (playing) throw new Error('timeout');
+      opts.collect?.(null, Uint8Array.from(dt1([0, 3], 0x10, [0x11, 0, 0, 0], [1, 0, 0, 0, 0, 1])));
+      return {};
+    }
+    return request(bytes, opts);
+  };
+  // the read: RPS set 1, pad 1 (6 bytes), nothing written
+  assert.equal(await T.checkStarted(d.api), true);
+  const rq = d.sent.filter(isSeqRead).at(-1);
+  assert.deepEqual(rq.slice(6, 14), [0x11, 0, 0, 0, 0, 0, 0, 5]);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][0], T.NOT_STARTED);
+  assert.match(errors[0][0], /did not start.*Sync Mode REMOTE.*hold SHIFT, press pad 16, press SELECT ▶ until 5y1 shows, turn VALUE to rEt.*press EXIT/);
+  playing = true;
+  assert.equal(await T.checkStarted(d.api), false, 'no answer: it plays');
+  assert.equal(errors.length, 1);
+  assert.ok(d.sent.every((m) => !(m[5] === 0x12 && m[6] === 0x11)), 'no DT1 to the sequencer');
+
+  // through the transport: unitReady, then Start; the check 0.7 s later
+  playing = false;
+  assert.equal(await T.unitReady(d.api), true);
+  assert.deepEqual(def.groove.transport.start(d.g.ctx), [0xfa]);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(errors.length, 2, 'not started: said');
+  // Stop within the 0.7 s: not checked
+  const reads = () => d.sent.filter(isSeqRead).length;
+  await T.unitReady(d.api);
+  def.groove.transport.start(d.g.ctx);
+  const before = reads();
+  assert.deepEqual(def.groove.transport.stop(d.g.ctx), [0xfc]);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(reads(), before, 'stopped meanwhile: no read');
+  assert.equal(errors.length, 2);
+  // Continue made ready and playing: read, nothing said
+  playing = true;
+  await T.unitReady(d.api);
+  assert.deepEqual(def.groove.transport.cont(d.g.ctx), [0xfb]);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(reads(), before + 1);
+  assert.equal(errors.length, 2);
+  // a Start that unitReady did not make ready (no input port, a test): no check
+  def.groove.transport.start(d.g.ctx);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(reads(), before + 1);
 });
 
 test('a preset chosen on the Pattern page opens by itself from the data ROM copy (no Get); without one, asked once', async () => {

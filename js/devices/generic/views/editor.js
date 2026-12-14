@@ -98,7 +98,8 @@
 //   kit: {...}                           a drum map as one table instead of the cards and the section tabs (views/kit.js,
 //                                        its header): a row per instrument of the kit loaded now, named as the unit
 //                                        names it, a column per setting, Show all notes, a switch between the maps in
-//                                        use, the kit's own actions, a row's name playing its note
+//                                        use, the kit's own actions, a row's name playing its note; kit.section: the
+//                                        table is that section's tab only (the other sections show their cards)
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
 //     question(data, ctx) -> text        (opt-in) asked first, with Cancel, for a send that writes into the unit's
 //                                        memory (a unit without an edit buffer: name the slot and what it holds)
@@ -166,6 +167,15 @@
 //     leave(p, d, {options, ctx}) -> bool   a gene left as it is in the result made so far (the mother's, the Patch
 //                                        Maker's base), for every kind of child and the morpher (e.g. a zone outside
 //                                        the result's key ranges)
+//     playInto: {slot(ctx), bank, label(slot), held(slot, ctx), read(api, slot), write(data, slot, ctx), syx(data, slot,
+//                                        ctx), none(ctx)}   a unit without an edit buffer (every send writes a program):
+//                                        Play, the morpher and the Patch Maker write results into that slot (e.g. the
+//                                        user program chosen on this page; sendMode 'into'), read and kept first (the
+//                                        device's state and a Branch Library entry "Backup of <slot> before the
+//                                        Generator", so a reload finds it); leaving the Generator page or the device while
+//                                        a result is there asks: keep it, or put the backup back (written, read back and
+//                                        compared). The device question goes through g.leaveGuards (module.js
+//                                        beforeLeave, the shell's route())
 //   The page's changes give p.send(v, ctx, to, from) and sendParam(p, v, to, ctx, from) the sound sent before: null
 //   there = no message from that sound (the whole object); [] = nothing, other parameters' messages carry the bytes.
 //   shorter 'time' also counts def.gapAfter. A parameter hidden in the result sends nothing (another algorithm's page
@@ -563,9 +573,10 @@ export function editorView(root, g, params = {}, obj) {
     shownAs.clear();
     hiddenSig = hiddenNow();
     clear(body);
-    // obj.kit: the drum map as one table (views/kit.js), its own map switch instead of the section tabs
-    if (obj.kit) {
-      clear(barEl);
+    // obj.kit: the drum map as one table (views/kit.js), its own map switch instead of the section tabs; with
+    // kit.section (opt-in) the table is that section's tab and the other sections keep their cards
+    if (obj.kit && (!obj.kit.section || st.section === obj.kit.section)) {
+      if (obj.kit.section) { const kb = sectionBar(); if (kb && kb.parentNode !== barEl) clear(barEl).append(kb); } else clear(barEl);
       body.append(kitView({ g, obj, st, data, view, change, api }));
       if (obj.slots) renderSlots();
       return;

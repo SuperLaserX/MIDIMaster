@@ -1,8 +1,12 @@
 # Roland TR-8S: MIDI, the parameter map and the sample memory (research draft)
 
-Status (2026-12-14): queue row 64, stage 1 (research and design; no editor code yet). The design of the sample
+Status (2026-12-14): queue row 64, stage 2 running (session 2 done). The **write commands are found and checked**
+("Writing" below): samples are imported, edited and deleted over USB. The editor (`js/devices/defs/roland-tr-8s.js`)
+has the Kit, Pattern settings, Pattern (steps), Mixer, System, Panel state and Samples pages, every byte of a kit,
+a pattern and the system named ("Stage 2, session 2" below); the WebMIDI check on the unit is still to do. The design of the sample
 manager is in `intdocs/TR8S_SAMPLES.md`. Work files (the maker's editor copy, the OS, manuals, backups, decompiles)
-are in the gitignored `re/roland/tr8s/`; scripts in `tools/roland/tr8s/`.
+are in the gitignored `re/roland/tr8s/`; scripts in `tools/roland/tr8s/` (`live.mjs` runs the editor's own sample
+code on the unit through `tools/system8/midi_bridge.py`).
 
 Checked on the unit (OS 3.00, USB) unless marked *static* (read from the maker's editor code or script only) or
 *to check*.
@@ -19,13 +23,23 @@ Checked on the unit (OS 3.00, USB) unless marked *static* (read from the maker's
 The OS itself cannot be read (encrypted). Everything below comes from the editor's script and code, the manuals and
 the unit.
 
+**The OS encryption** (stage 2): the TR-8S and the SYSTEM-8 updates use **the same key**: their headers name the
+same crypto mode and key slot (word 0x54: `01 00 02 B6`, 3-key 3DES, slot B6h of the BMC boot ROM key table at
+0x012023B0, per the PLUG-OUT SDK's `app1_crypto.py`), and they share 34 250 distinct ciphertext blocks (8 zero
+bytes are `6B 4C 9A 85 2C 73 28 31` in both). With the SYSTEM-8's dumped plaintext as an ECB codebook, 21 % of
+the TR-8S OS blocks decrypt (`re/roland/tr8s/work/codebook.py`, `tr8s_os_partial.bin`): mostly shared library code
+and scattered strings (e.g. "SAMPLE_EDIT", "IMPORT_SOURCE", "RXDT Not Ready!"), not enough to read the MIDI
+handler. The whole OS would decrypt with the 24-byte key of slot B6h: the SYSTEM-8's PLUG-OUT code path
+(`tools/system8/os_dump.py`, which dumped that OS) could read the boot ROM table if the running OS can see it
+(not tried: it needs the SYSTEM-8 and its PLUG-OUT slot, main's call).
+
 ## Ports and identity
 
 The TR-8S shows two USB MIDI ports and has MIDI IN / OUT DIN sockets.
 
 | Port | Carries | Checked |
 |---|---|---|
-| `TR-8S CTRL` (USB only) | Roland SysEx: RQ1 / DT1 on the parameter map, the block commands (50 00 xx xx); every DT1 reply of the unit comes out here | identity, RQ1, DT1, block reads |
+| `TR-8S CTRL` (USB only) | Roland SysEx: RQ1 / DT1 on the parameter map, the block commands (50 00 xx xx); every DT1 reply of the unit comes out here; notes play here too | identity, RQ1, DT1, block reads and writes, a note (stage 2) |
 | `TR-8S` (USB) | notes, CC, program change, clock / start / stop (the same messages as the DIN sockets) | identity answered here; a DT1 sent here is taken (a kit name changed); an RQ1 sent here is answered on `TR-8S CTRL`, not here |
 | MIDI IN / OUT (DIN) | notes, CC, program change, clock / start / stop (MIDI implementation chart); Soft Thru, USB MIDI Thru | *to check*: SysEx in over DIN (likely taken like the `TR-8S` port); replies would come out on `TR-8S CTRL` only, so reading needs USB |
 | USB audio | 12 channels (UTILITY USB Audio: MIX, ASGN, INDIV) | not MIDI |
@@ -179,14 +193,19 @@ holding one status byte (00 = OK), then the data as DT1s to `50 00 01 nn` carryi
 
 | cc | Data | What | Status |
 |---|---|---|---|
-| 01 | 2 bytes: pattern 0-127 (7F 7F = the current one?) | WRITE: save the pattern | *static* (the editor's WRITE button); to check |
-| 02 | 2 bytes: kit 0-127 (7F 7F?) | WRITE: save the kit | *static* (WRITE button); to check |
-| 03 | 2 bytes: tone 624-1023 (7F 7F?) | save a user sample's settings (name, category, start / end / gain: SAMPLE Edit's "save") | *static*, the editor has it but never sends it; to check on a scratch sample |
+| 01 | 2 bytes: pattern 0-127 (7F 7F = the current one?) | WRITE: save the pattern; no answer | checked: the pattern is saved with the current kit as its KIT REFFERENCE (byte 18 of the 41 block) |
+| 02 | 2 bytes: kit 0-127 (7F 7F?) | WRITE: save the kit; no answer; the kit becomes the current kit (KIT_NUM) | checked: a renamed kit 128 kept over a power cycle |
+| 03 | 2 bytes: tone 624-1023 (7F 7F?) | save a user sample's header and record (what 60 / 70 or DT1 changed); no answer | checked: a sample written with 60 / 70 and saved with 03 kept over a power cycle, one without 03 was gone |
 | 10, 11, 12, 13 | | system program update session (enter, end, file name, ...) | *static*; never send |
 | 14 | `00` | the unit's ID: reply on `50 00 00 14` with 24 nibbles (96 bits) | checked |
 | 15 | `00` | a 1-byte status (00 = ready), asked before the editor changes system settings | *static* |
-| 20-24 | | built, never sent | unknown |
-| 30, 40, 50, 60, 70, 72 | | built, never sent: likely the writes matching 31 ... 73 | unknown; not tried (they could write the sample memory) |
+| 20-24 | | built, never sent | unknown, not tried |
+| 30 | `00`, then 752 bytes | write the system block (the 31 layout) | checked (the unit's own block written back) |
+| 40 | pattern, count, then 24 504 bytes each | write patterns (the 41 layout; working memory, WRITE 01 saves) | checked (pattern 128 written back; pattern 1 restored) |
+| 50 | kit, count, then 1312 bytes each | write kits (the 51 layout; working memory, WRITE 02 saves) | checked (kit 128 written back from a backup) |
+| 60 | tone, count, then 36 bytes each | write tone headers (working copy; 03 saves) | checked (a name changed and put back; new samples) |
+| 70 | tone, count, then 64 bytes each | write sample records (working copy; 03 saves) | checked |
+| 72 | address, size (whole 128 KiB blocks, block aligned), then the audio | write the sample memory (flash: erased and written at once, kept without a save) | checked: any other size answers status 01; a block written twice reads back the second data |
 | 31 | `00` | read the system block: 752 bytes (0x2F0) | checked |
 | 41 | pattern, count | read patterns: 24 504 bytes (0x5FB8) each | *static* (the backup) |
 | 51 | kit, count | read kits: 1312 bytes (0x520) each | checked |
@@ -198,6 +217,37 @@ holding one status byte (00 = OK), then the data as DT1s to `50 00 01 nn` carryi
 The binary blocks are the unit's own structures (little-endian numbers, e.g. the sample record: seven 32-bit
 numbers, channel, gain, 2 reserved, the 16-byte ID). Uploads (74 / 75) go the other way: the command, then the
 chunks to `50 00 01 nn`, the unit answering each on `50 00 01 10` with a byte 0-100 (100 = done, more = error).
+
+### Writing (checked on the unit, 2026-12-14)
+
+The x0 commands are the writes: the command (DT1 to `50 00 00 cc` with its numbers), the unit's status on the same
+address (00 = OK, 01 = refused), then the host sends the data to `50 00 01 nn` (2^nn bytes, 7-in-8 packed as the
+reads, at most 1024 bytes a chunk, the largest power of two that fits) and the unit answers **every chunk** on
+`50 00 01 10` with its progress 0-100 (100 = all received). The maker's editor sends its system update the same way
+(74 / 75, read from its code: it waits 50 ms after each answer; the unit does not need the pause). Speeds over USB:
+the sample memory 128 KiB in 1.35 s (about 95 KB/s); a kit, a header or a record in a few ms.
+
+**A new user sample over USB** (checked: it plays at once on an instrument and, saved, survives a power cycle):
+
+1. 72: the audio into free memory, whole 128 KiB blocks from a block boundary (16-bit little-endian, the left
+   channel's samples then the right's, padded with zeros). Free = not covered by any user sample's record (the
+   memory map from the 400 records; the area after the last sample reads FF, erased flash; a hole left by a delete
+   still holds the old audio).
+2. 70: the record in a free user slot (size 0): address, address right (= address for mono, address + size for
+   stereo), size (bytes of one channel), start 0, end and end max = frames - 1, the rate (any: 44 100, 48 000 and
+   96 000 checked), channels 1 / 2, gain 18 (0 dB), the unit's 96-bit ID (command 14's 24 nibbles as three 32-bit
+   words, stored little-endian) and an import number (the largest + 1).
+3. 60: the header: name (16, NUL padded), category, type 2, loop.
+4. 03 with the tone: saves the header and record (without it they are gone at power off; the audio stays).
+
+**Delete**: the record and header cleared (60 / 70 with zeros) and 03; the audio stays until its blocks are written
+again, as after the unit's own delete. **Edit** (name, category, loop, gain, start / end): 60 / 70 with the changed
+bytes and 03.
+
+**Kits**: the 51 / 50 block (1312 bytes) starts with the name; each instrument's INST TONE is a 16-bit number at 388
++ 52 x instrument (BD ... RC; kit 125: BD 194, LT 486, RC 435, the same as RQ1 `10 7C 1i 00`). An instrument changed
+by DT1 (`10 kk 1i 00`, 4 nibbles) takes the new tone at once and the unit sends the instrument's share area back
+(reset for the new tone kind); WRITE kit (02) saves it and selects the kit.
 
 **The maker's backup** (made before a system update, file `tr8s_bak.bin`): system, 128 patterns, 128 kits, 1024 tone
 headers, 1024 sample records (0x33FEF0 bytes, the same as the factory image in the OS), then the user sample memory
@@ -235,14 +285,91 @@ BACKUP / RESTORE to the SD card include the samples; FACTORY RESET ALL erases th
   then "----", once over each USB port), user sample 625's name ("Cx", then "Cb").
 * Not sent: any WRITE (01-03), any x0 command, anything of the update session.
 
-## Open points for stage 2
+## Stage 2 work on the unit (2026-12-14)
 
-* WRITE pattern / kit / sample (01-03): confirm each, and that a sample's name survives a power cycle after 03.
-* The x0 commands: are 60 / 70 / 72 writes of tone headers, records and the sample memory (an import over USB)? Only
-  with the user's OK, on a scratch sample, after a backup of every sample (done once already).
+The user allowed any change on the unit. Backed up first (`re/roland/tr8s/backup/2026-12-14s2/`: system, 128
+patterns, 128 kits, 1024 headers and records as the block reads send them, in 30 s with `tr8s_blk.py backup`; the
+173 user samples unchanged since the stage-1 WAV export, checked record by record). Every step is logged in
+`re/roland/tr8s/work/wtest.log`. Done: the writes above tried with the unit's own data (system, pattern 128, kit
+128, a header and a record written back unchanged); test samples written into the free block at the end and into
+the hole; a power cycle by the user (what 03 / 02 keep); imports with the editor's code (`live.mjs`), played on
+kit 125's BD through the unit's USB audio and put back; kit 128 renamed, assigned and put back from the backup;
+pattern 1 written once by mistake with WRITE (its kit reference became 128 because WRITE kit had made kit 128
+current) and put back from the backup (byte for byte); the current kit set back to 125. A second power cycle:
+a sample deleted by the editor (records cleared + 03) stayed deleted; three test samples sent by the editor showed
+on the unit's UTILITY / SAMPLE screen like the others (the user), then were deleted. Also checked: notes sent on
+TR-8S CTRL play; an unsaved kit edit (DT1) survives switching the current kit away and back. **End state**: headers,
+records, kits, patterns and system equal to the backup byte for byte; only free memory holds test audio no
+record points at. No user sample was changed or deleted.
+
+## Stage 2, session 2 (2026-12-14): the whole map
+
+**The binary blocks are the unit's C structures.** The block commands 31 / 41 / 51 (and the writes 30 / 40 / 50) carry
+the same parameters as RQ1 / DT1, laid out as the firmware's structs: the struct instances in address order, each
+field at its natural size and alignment (int1x7 and int2x4 one byte, int4x4 two bytes, int8x4 four, little-endian;
+text as bytes), each struct padded to a multiple of 4. That gives exactly 752 (system), 1312 (kit) and 24 504
+(pattern) bytes; on the unit's backups every kit, pattern and the system read by block equals its RQ1 reply
+(`tools/roland/tr8s/check_bin.mjs`). One difference: a value outside its range in memory (kits made before OS 3 hold
+0 in PITCH COARSE / FINE, patterns 0 in MASTER PROBABILITY) is answered by RQ1 as a default (224 / 101 / 101; 224 is
+not the script's 226). The map with both layouts is generated from the script (`tools/roland/tr8s/gen_map.py` ->
+`js/devices/defs/roland-tr-8s-map.js`).
+
+**Share areas.** An instrument's PARAM00-23 hold its tone kind's parameters in the order of the script's overlay
+structs (`instPcm` ...; checked on the unit's kits and resets); which kind: the tone's Type and Category as the
+script's CTRL table says (ACB BD / SD / TOM; SAMPLE; FM; FM MODEL Kick / Snare / Tom / Clap / Cymbal / Perc; ACB MODEL
+BASS / CH-OH / CC-RC), plus FM tones of the CHORD category, which the table leaves out but the unit treats as FX/HIT ...
+OTHERS (Morph and FM Coarse: the unit resets FM Synth Chord's FM Coarse to 24). The MASTER FX share (Ctrl + PRM00-23)
+and the INST FX share follow the effect type the same way (FATTENER: Depth, Level; VINYL SIM: Compressor, Noise, Wow
+Flut, Level: from the Reference manual, the 2.00 script has no overlay for them). The bytes a kind does not use keep
+what was there; the editor lists them per instrument as "unused".
+
+**Checked on the unit** (log `re/roland/tr8s/work/wtest.log`, backup `re/roland/tr8s/backup/2026-12-14s3/`): a new
+tone by DT1 resets the new kind's parameters and sends them back (`10 kk 1i 35`) **only on the current kit**; on any
+other kit nothing changes, so the editor sends the kind's defaults with the tone (as the unit's panel would). 808
+Chromatic Bs resets Attack 128 and ACB Coarse 0 (the maker's table shows ACB Coarse -24 ... +24 around 24: to look at
+on the unit); CR78 Hi-Hat Metallic 0; CR78 Guiro 1/2 has no tone parameters. Changing a MASTER FX or INST FX type by DT1
+resets nothing. SEQ_START (state `01 00 00 08`) 1 / 0 starts and stops the sequencer. LFO DEST and CTRL User store
+the ids of the script's instLfo / instCtrl lists (the unit's kits: 11-25 on sample tones, 36 on FM), not positions.
+Every change was put back (kits 125 and 128 written back from what was read, compared equal); nothing was saved.
+
+**The edit buffer** (found in the WebMIDI check): the current kit and the current pattern live in an edit buffer.
+DT1 edits and the panel change the buffer; RQ1 reads it; the block reads and writes (51 / 50, 41 / 40) reach only the
+kit's or pattern's memory; selecting another kit (KIT_NUM) or pattern (PTN_NUM) puts the buffer back into memory and
+loads the new one. So the editor reads the current kit / pattern by RQ1 and everything else by block, and a tool that
+restores the current kit writes its block while another kit is current, then selects it. WRITE kit (02) also selects
+the kit, and with KitSel PTN the current pattern then takes that kit as its kit (in its working memory). Selecting a
+pattern by PTN_NUM loads it and its kit (checked).
+
+**WebMIDI check on the unit** (2026-12-14, scratch Chrome, TR-8S CTRL): Samples: Read (173 samples), Play here
+(audio read, waveform), Play on the TR-8S (kit 128's RC borrowed: put back by DT1 while kit 128 is current, since the
+edit buffer would otherwise go back into kit 128), import of two WAVs by drop onto kit 128 by category (0798 BD, 0799
+CH), edit and save (name, gain +3 dB, read back), delete (back to 173), category name USER32 changed and put back; Kit
+page: all kits read with names, kit 128 BD Level changed in the table and read back; Pattern page: 8-16 variation A
+read and sent back. Then everything was put back (kits 125 and 128, patterns 1 and 128 from backup s3, raw blocks,
+`re/roland/tr8s/work/s2/restore*.mjs`) and a full read (`backup/2026-12-14s3-end`) is equal to s3 byte for byte, the
+current kit 125 and pattern 1 as before. Sending a pattern writes an out-of-range byte as the value RQ1 shows for it
+(pattern 128's MASTER PROBABILITY 0 became 101: the same meaning).
+
+**The editor** (`roland-tr-8s.js` and `-mem`, `-params`, `-pattern`, `-sim`, `-translate`): Kit (the instruments as
+the shared Drum kit table, the kit's settings, the effects, each instrument's tone and INST FX; Send kit, Write kit,
+Select on the TR-8S), Pattern settings (Write pattern selects the pattern's own kit first: WRITE stores the current
+kit as the pattern's kit), the Pattern page (variations as banks; velocity, sub step, probability, sub probability,
+ALT; accent and motion lanes; 1-16 steps), Mixer, Play / Stop, System, Panel state, complete dump (system, 128 kits,
+128 patterns by RQ1; a WRITE after each kit and pattern, so sending the dump back saves them), Head Library items and
+translators (a kit as rhythm notes; patterns and the panel state between TR-8S units only).
+
+## Open points
+
 * SysEx over DIN, and which port the unit takes RQ1 on there.
-* Step bits 12-14, the motion word's flags, the OTH0 / OTH1 lanes.
-* OS 3.00 values the 2.00 script lacks (FATTENER, VINYL SIM; FM / ACB model parameters are in it).
+* The unit's Optimize and SD import after USB imports (expected to see them: it reads the same records).
+* Commands 20-24: unknown (never sent by the maker's editor; not tried).
+* Step bits 12-14 (0 in all 59 119 of the unit's steps), the motion word's flag bits, the OTH0 / OTH1 lanes.
+* System settings the OS 3.00 screens do not show: Auto Off, SEQ Mode, SCAT TRIG, HH Link, Trig Adjust, SliderLED,
+  and which of USB Mode / USB Audio is the GENERAL screen's "USB Audio" (ASGN, INDIV) (all 0 on the unit; shown as
+  typed values).
+* 808 Chromatic Bs: ACB Coarse after a tone change (0) on the unit's screen; whether the unit's panel loads an effect
+  type's defaults when the type changes.
+* Whether category names and system settings sent by DT1 survive a power cycle without a WRITE.
 * User samples with Type 0 / Category 1 (slots 648-796): what the unit shows.
 
 ## Appendix: every struct (from the script; offsets within the struct, Roland 7-bit)

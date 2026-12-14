@@ -245,6 +245,9 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const c = await convert(r);
     if (!c) return;
     if (!(await confirmTranslation(c, 'Send'))) return;
+    // a unit whose "edit buffer" send writes into its memory asks first (sendAll.question, views/editor.js)
+    const q = c.obj.sendAll.question?.(c.data, g.ctx);
+    if (q && !(await confirmDialog(c.obj.sendAll.label || 'Send', q, c.obj.sendAll.label || 'Send', true))) return;
     g.setObjectData(c.obj.key, c.data);
     remember(c, r);
     await sendMessages(`"${c.patch.name}" to the edit buffer`, asList(c.obj.sendAll.build(c.data, g.ctx)).map((m) => Uint8Array.from(m)));

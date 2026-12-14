@@ -6,11 +6,16 @@ import { writeFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
 import { DEVICES, MIDI_LABEL } from '../js/devices/registry.js';
 import { editorLevel as level, CRITERIA, FULL, MISSING } from '../js/devices/levels.js';
+import { hardwareVerified } from '../js/devices/verified.js';
 
 // The level of each editor comes from js/devices/levels.js (the single source of truth).
 const doc = (d) => (existsSync(new URL(`../docs/devices/${d.id}.md`, import.meta.url)) ? `docs/devices/${d.id}.md` : '');
 const counts = {};
 for (const d of DEVICES) counts[level(d)] = (counts[level(d)] || 0) + 1;
+// the front page's "Hardware verified" tag (levels.js HARDWARE_VERIFIED, js/devices/verified.js)
+const editors = DEVICES.filter((d) => d.hasModule || d.hasDef);
+const verified = editors.filter((d) => hardwareVerified(d.id)).length;
+const hardware = (d) => { const c = hardwareVerified(d.id); return c ? `verified (${c.by}, ${c.date})` : ''; };
 
 // Candidates for mapping next: MIDI devices with code-bearing firmware and SysEx evidence.
 const next = DEVICES.filter((d) => d.openable && !d.hasModule && !d.hasDef && d.cpu?.length && d.sysex)
@@ -25,17 +30,19 @@ const lines = [
   '|---|---|',
   ...Object.entries(counts).map(([k, v]) => `| ${k} | ${v} |`),
   '',
+  `**${verified} editors verified on hardware**: checked on the author's units or confirmed by a user's passed device tests (the Hardware column; js/devices/levels.js HARDWARE_VERIFIED, intdocs/HARDWARE_VERIFIED.md).`,
+  '',
   '## Full editors and firmware-mapped devices',
   '',
   'An editor is a **Full editor** when:',
   '',
   ...CRITERIA.map((c, i) => `${i + 1}. ${c}`),
   '',
-  '| Device | Level | Notes |',
-  '|---|---|---|',
-  ...DEVICES.filter((d) => d.hasModule || d.hasDef).map((d) => {
+  '| Device | Level | Hardware | Notes |',
+  '|---|---|---|---|',
+  ...editors.map((d) => {
     const note = FULL[d.id] || (MISSING[d.id] ? `missing: ${MISSING[d.id].join('; ')}` : 'not reviewed yet (add it to js/devices/levels.js)');
-    return `| ${d.title} | ${level(d)} | ${[note, doc(d)].filter(Boolean).join('. ')} |`;
+    return `| ${d.title} | ${level(d)} | ${hardware(d)} | ${[note, doc(d)].filter(Boolean).join('. ')} |`;
   }),
   '',
   `## Next candidates (${next.length}): MIDI, code in the firmware, SysEx ID known`,
@@ -46,4 +53,4 @@ const lines = [
   '',
 ];
 writeFileSync(new URL('../docs/devices/STATUS.md', import.meta.url), lines.join('\n'));
-console.log(counts, 'next candidates', next.length);
+console.log(counts, 'verified on hardware', verified, 'next candidates', next.length);

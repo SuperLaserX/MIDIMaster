@@ -8,7 +8,9 @@
 //                                                 sound, pad, label }] } (drum-pads.js padLabel names the rows)
 //   patterns: { label, banks: [[value, label]], count(bank) | n, slotLabel(bank, i), read(api, bank, i) -> pattern,
 //               write(api, bank, i, pattern), writable(bank), empty(bank, i) -> pattern, clear(api, bank, i),
-//               grids: [[ticks, label]], lengths: [[bars, label]], limits: { grid, length, maxEvents, velocity,
+//               grids: [[ticks, label]], lengths: [[bars, label]] | (pattern) -> [[value, label]], lengthTicks: true
+//               (opt-in: the length values are ticks, for patterns of steps of a bar or less: the TR-8S's 1-16
+//               steps), limits: { grid, length, maxEvents, velocity,
 //               range, maxGate }, toSyx(pattern, bank, i, ctx) -> bytes, note(bank),
 //               offline(bank) -> true when Get needs no unit (presets from a file: such a slot opens by itself when
 //               chosen, read(api, bank, i, { auto: true }); an error with `quiet` set says nothing), getTitle(bank) ->

@@ -412,18 +412,21 @@ async function kitDefaults(api, m) {
 }
 
 // ------------------------------------------------------------------ named kits (row 56e: roland-mc303-kits.js)
-/** How long after Start a kit's values go again (the MC-303 started from the editor): whether Start (Sync Mode REMOTE)
- *  loads the rhythm set again was not measured (the unit was in INT, which ignores Start); a second send costs ~20 ms. */
-const KIT_AGAIN_MS = 500;
+// A kit sent before Start holds while the MC-303 plays: on the unit (Sync Mode REMOTE, A-01, 2026-12-14,
+// tools/roland/mc303/start_probe.py kit) a kit sent as here, then Start: its 8 values read back as sent every 0.6 s for
+// 45 s (three and a half passes), MAP1 read whole while it played and after Stop held the kit and the set's own values
+// elsewhere; a part setting changed before Start stayed too. Start and each pass load neither the rhythm set nor the
+// pattern's setup, so the kit goes once, before Start (row 56e sent its values again 0.5 s after Start: not needed).
 const kitOfBytes = (bytes) => KIT.kitFromMessages(splitSysex(bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)));
 /**
  * Send a kit to the MC-303 (def.groove.drumKits.apply): the tone of the part playing the map (its rhythm set: the
  * MC-303 loads the set's own values, which also clears what the map held), then the values that differ, back to back
  * (on the unit 48 values after the tone all landed, also 0.3 s after MODE SET 7F; kit_apply.py). map: the map to send
- * to (null: MAP1, the map part R plays). The editor's copies follow (the part's tone, the map). why 'start': the values
- * go once more KIT_AGAIN_MS later. A put-back still running is waited for (it would reload the map after).
+ * to (null: MAP1, the map part R plays). The editor's copies follow (the part's tone, the map). The same when the MC-303
+ * is started from here (the groove pages pass why: 'start'): sent once before Start, it holds while it plays (above). A
+ * put-back still running is waited for (it would reload the map after).
  */
-async function applyKit(api, bytes, { map = null, why = 'apply' } = {}) {
+async function applyKit(api, bytes, { map = null } = {}) {
   const g = api.g, dev = api.ctx.deviceId;
   const k0 = kitOfBytes(bytes);
   if (!k0) throw new Error('This is not an MC-303 drum kit.');
@@ -443,7 +446,6 @@ async function applyKit(api, bytes, { map = null, why = 'apply' } = {}) {
   }
   g.setObjectData('drums', KIT.withMap(g.objectData.drums ?? drumsInit(), m, kit.values));
   (seqState(g).mapKits ??= {})[m] = { name: kit.name, values: Uint8Array.from(kit.values) };
-  if (why === 'start') setTimeout(() => { if (g.connected && !g.destroyed) sendTimed(api, KIT.kitMessages(kit, { dev, name: false, tone: false }), 1).catch(() => {}); }, KIT_AGAIN_MS);
   const n = KIT.kitChanges(kit).length;
   return `Kit "${kit.name || 'kit'}" sent to MAP${m + 1}: ${RHYTHM_SETS[kit.set - 1].name}${n ? `, ${n} value${n === 1 ? '' : 's'} of its own` : ''}`;
 }
@@ -451,10 +453,12 @@ async function applyKit(api, bytes, { map = null, why = 'apply' } = {}) {
 /**
  * What the MC-303 needs before Start goes (def.groove.transport.ready). On the unit (Sync Mode REMOTE, 2026-12-14,
  * re/roland/mc303/s11): Start (FAh) and Continue (FBh) start its own sequencer and Stop (FCh) stops it, also right after
- * one of its replies; in Sound Module mode they do nothing (its sequencer is off), and after a visit there in which Start
- * and Stop were sent it took no Start any more. So: the editor's put-back first (MODE SET 7F, which restarts the MC-303's
- * OS, and the parts: Start sent in that time is lost), the queued reads, then its mode read: Normal mode, go; Sound Module
- * mode (the editor's playback not put back, or left so), put it back first; no answer, an error saying what to check.
+ * one of its replies; in Sound Module mode they do nothing (its sequencer is off). Row 56h (re/roland/mc303/s12): after a
+ * switch to Sound Module mode and back (MODE SET 7F restarts its OS) it takes no Start until Sync Mode is set again in its
+ * menu (row 56g's Start and Stop in Sound Module mode were not the cause; nothing over MIDI brings it back). So: the
+ * editor's put-back first (Start sent in the restart is lost anyway), the queued reads, then its mode read: Normal mode,
+ * go; Sound Module mode (the editor's playback not put back, or left so): put it back, then say what to set at the unit
+ * instead of a Start it would ignore; no answer, an error saying what to check.
  */
 async function unitReady(api, { within = 3000, back = 5000 } = {}) {
   const g = api.g, c = g.client, dev = api.ctx.deviceId;
@@ -466,15 +470,55 @@ async function unitReady(api, { within = 3000, back = 5000 } = {}) {
     let mode = await readMode(c, dev);
     if (mode == null) mode = (await waitMode(c, dev, 'MC', { within })) != null ? 'MC' : await readMode(c, dev);
     if (mode === 'GS') {
-      // Sound Module mode: back to its Normal mode with the editor's sound settings (as after Editor plays), then Start
+      // Sound Module mode: back to its Normal mode with the editor's sound settings (as after Editor plays); the restart
+      // leaves it deaf to Start until Sync Mode is set again at the unit: no Start, say so
       const pv = api.def?.groove?.preview;
       if (pv?.putBack) await grooveJob(g, api.def, pv.putBack(api, {}));
       else api.send(dt1(MODEL, dev, [0x00, 0x40, 0x00, 0x7f], [0x7f]));
-      mode = (await waitMode(c, dev, 'MC', { within: back })) != null ? 'MC' : null;
+      if ((await waitMode(c, dev, 'MC', { within: back })) != null) throw new Error(BACK_FROM_SM);
+      mode = null;
     }
     if (mode !== 'MC') throw new Error('The MC-303 does not answer, so Start was not sent. Check that its MIDI OUT reaches the input chosen on the Connect page, and that it is not in the middle of a bulk dump (EXIT).');
+    checkFor = api; // the Start or Continue that follows is checked (below)
     return true;
   } finally { busy(api, 0); }
+}
+
+// ------------------------------------------------------------------ did the MC-303 start? (row 56h)
+/**
+ * While the MC-303 plays it answers no sequencer read: on the unit (Sync Mode REMOTE, A-01, 2026-12-14,
+ * tools/roland/mc303/start_probe.py seqread) a read of RPS set 1 gave its 16 messages stopped, none while it played, all
+ * at once again after Stop. So STARTED_MS after the Start (or Continue) that unitReady made ready, the editor reads RPS set
+ * 1's first pad (a read that changes nothing on the unit): an answer means the MC-303 did not start, and the editor says
+ * what to set at the unit. It takes Start only with Sync Mode REMOTE (or SLAVE with the clock), a stored system setting
+ * with no MIDI address (OS 1.03: written only by its menu, by the start-up check when out of range, and by the factory
+ * reset). A Stop or another Start meanwhile: nothing is said.
+ */
+const STARTED_MS = 700;
+const STARTED_READ = { addr: [SQ.RPS.aa, 0, 0, 0], size: [0, 0, 0, 5] };
+/** What to set at the unit so that it takes Start again (also after a mode switch, when 5y1 may still show rEt). */
+const SET_SYNC = 'At the MC-303: hold SHIFT, press pad 16, press SELECT ▶ until 5y1 shows, turn VALUE to rEt (if it shows rEt: to int, then back to rEt), press EXIT. Then press Play again.';
+const NOT_STARTED = `The MC-303 did not start: it takes Start from the editor only with Sync Mode REMOTE, and a switch to Sound Module mode and back (as Editor plays does) turns that off. ${SET_SYNC}`;
+const BACK_FROM_SM = `The MC-303 was in Sound Module mode: the editor switched it back, and after that switch it takes no Start until its Sync Mode is set again. ${SET_SYNC}`;
+let transportRuns = 0; // each Start, Continue or Stop sent: a check for an older one says nothing
+let checkFor = null; // the api of the Start or Continue unitReady made ready
+/** def.groove.transport.start / cont / stop: the message, and the check after a Start or Continue made ready. */
+function transportSent(kind, bytes) {
+  const run = ++transportRuns;
+  const api = checkFor;
+  checkFor = null;
+  if (kind !== 'stop' && api) setTimeout(() => { checkStarted(api, run).catch(() => {}); }, STARTED_MS);
+  return bytes;
+}
+/** true: the MC-303 answered (it did not start; said), false: no answer (it plays), null: not checked (stopped meanwhile). */
+async function checkStarted(api, run = transportRuns) {
+  const g = api.g, c = g.client;
+  if (run !== transportRuns || !g.connected || g.destroyed || !c?.request || c.canHear === false) return null;
+  const got = await SQ.readAll(c, api.ctx.deviceId, SQ.RPS.aa, { ...STARTED_READ, quiet: 150, timeout: 600 });
+  if (run !== transportRuns) return null;
+  if (!got.length) return false;
+  g.error?.(new Error(NOT_STARTED), 'MC-303 plays');
+  return true;
 }
 
 /** The pattern the Pattern page shows, as an item key (Apply kit's first choice is its kit). */
@@ -1207,7 +1251,8 @@ export default {
     ],
     transport: {
       tempo: { min: 20, max: 240, step: 0.01 },
-      start: () => [0xfa], stop: () => [0xfc], cont: () => [0xfb],
+      // Start / Continue checked 0.7 s later: a sequencer read answered means the MC-303 did not start (row 56h)
+      start: () => transportSent('start', [0xfa]), stop: () => transportSent('stop', [0xfc]), cont: () => transportSent('cont', [0xfb]),
       // before Start goes: the editor's put-back done, the MC-303 in its Normal mode (row 56g)
       ready: (api) => unitReady(api),
       clock: 'send',
@@ -1215,7 +1260,7 @@ export default {
       clockNote: 'MIDI clock at the editor\'s tempo while the MC-303 plays. With Sync Mode SLAVE (5y1 5Lu) the MC-303 follows it and plays only while the clock comes. It still plays its own stored pattern or song, not the editor\'s. With REMOTE it ignores the clock and keeps its own tempo.',
       note: 'Editor plays: your pattern or song as edited (not sent yet too), played by the editor through the MC-303\'s sounds (Sound Module mode). MC-303 plays: Start and Stop go to the MC-303\'s own sequencer, which plays the pattern or song selected on its panel, as stored in it. It takes them with Sync Mode REMOTE or SLAVE (a system setting with no MIDI address: set it at the unit).',
       // shown while "MC-303 plays" is chosen (row 56g: what it plays, that the editor cannot choose it, what it needs)
-      unitNote: 'The MC-303 plays the pattern or song selected on its own panel, as stored in it: the editor cannot select it over MIDI, and edits not sent are not heard. It needs Sync Mode REMOTE: hold SHIFT, press pad 16, SELECT ▶ to 5y1, turn VALUE to rEt, press EXIT. With INT (as it comes) it ignores Start and Stop; with SLAVE (5Lu) it plays only while "Send MIDI clock" is on. If it stays silent although 5y1 shows rEt, set 5y1 to another value and back to rEt, then EXIT.',
+      unitNote: 'The MC-303 plays the pattern or song selected on its own panel, as stored in it: the editor cannot select it over MIDI, and edits not sent are not heard. It needs Sync Mode REMOTE: hold SHIFT, press pad 16, SELECT ▶ to 5y1, turn VALUE to rEt, press EXIT. With INT (as it comes) it ignores Start and Stop; with SLAVE (5Lu) it plays only while "Send MIDI clock" is on. Editor plays switches the MC-303 to Sound Module mode and back, after which it ignores Start until 5y1 is set again. The editor checks after Play and says so when the MC-303 did not start.',
     },
     // the editor plays a pattern itself through the sound module (roland-mc303-preview.js)
     // Stop puts the unit back (a background job): what differs from the editor's copy after MODE SET 7F; a read's
@@ -1286,4 +1331,4 @@ export default {
   ],
 };
 
-export const _test = { unitReady, KITS, applyKit, drumMapsBack, kitStatus, kitMaps, kitDefaults, mapUser, smChannel, DRUM_KIT, soundModuleBack, SYSTEM_AFTER_MODE, sendSoundModule, refPattern, withMutes, songEffects, romFromLibrary, presetSlot, ROM_KIND, restoreCopy, keepUserPattern, openUserPattern, BATCH, sendSequencer, userPattern, presetPattern, presetPhrase, dataRom, seqState, readUserPattern, readSong, readMemory, SEQ_OBJECTS, kitMap, SEQ_REQUESTS, afterFullDump, sysParams, partParams, partsMessages, systemMessages, drumMessages, libraryItems, readParts, readSystem, readDrums, fromSyxParts, fromSyxSystem, fromSyxDrums, checksum };
+export const _test = { unitReady, checkStarted, transportSent, NOT_STARTED, BACK_FROM_SM, STARTED_READ, KITS, applyKit, drumMapsBack, kitStatus, kitMaps, kitDefaults, mapUser, smChannel, DRUM_KIT, soundModuleBack, SYSTEM_AFTER_MODE, sendSoundModule, refPattern, withMutes, songEffects, romFromLibrary, presetSlot, ROM_KIND, restoreCopy, keepUserPattern, openUserPattern, BATCH, sendSequencer, userPattern, presetPattern, presetPhrase, dataRom, seqState, readUserPattern, readSong, readMemory, SEQ_OBJECTS, kitMap, SEQ_REQUESTS, afterFullDump, sysParams, partParams, partsMessages, systemMessages, drumMessages, libraryItems, readParts, readSystem, readDrums, fromSyxParts, fromSyxSystem, fromSyxDrums, checksum };
