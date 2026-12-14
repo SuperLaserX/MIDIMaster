@@ -12,3 +12,7 @@ an emulator of its OS, not on hardware); see [access-virus-abc.md](access-virus-
 ## Name box
 
 Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Virus single's Generator settings (`virusSingleGenerator` in access-virus-ti2.js; see access-virus-abc.md): the Single page's cards as parts, the labels, panel selections, output balance, Backup values and kept bytes left alone, the whole single once and then the changes when quicker. Its OS is the one checked as `c66` (`node tools/virus/gen_check.mjs c66`: 11 generated singles whole and as the page sends them, read back equal).

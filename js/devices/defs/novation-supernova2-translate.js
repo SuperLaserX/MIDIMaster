@@ -203,7 +203,16 @@ export function sn1ProgramToCommon(d, model = 'novation-supernova') {
   c.extra = { family: FAMILY, model, program: toBase64(d), match: c.extra.match };
   return c;
 }
-export function sn1ProgramFromCommon(c, base) {
+// The SuperNova (not the Nova) has no audio input wave: its OS 4.1 turns Audio input (1) / (2) into Saw when a program
+// arrives (queue row 60), so a translated program gets Saw there, reported.
+function sawForInputs(d, r, model) {
+  if (model !== 'novation-supernova') return;
+  for (let n = 0; n < 3; n++) {
+    const b = OSC(n), w = d[b] - 10 * n;
+    if (w === 2 || w === 3) { d[b] = 10 * n + 1; r.approximated.push(`Osc ${n + 1} wave: ${OSC_WAVE_LABELS[w]} → Saw (the SuperNova has no audio input wave)`); }
+  }
+}
+export function sn1ProgramFromCommon(c, base, model = null) {
   const d = Uint8Array.from(base);
   const r = emptyReport();
   if (c.extra?.family === FAMILY && c.extra.program) {
@@ -213,6 +222,7 @@ export function sn1ProgramFromCommon(c, base) {
       r.mapped.push('the 286 program bytes the SuperNova has, with the SuperNova II values scaled back');
       if (src.length > 286) r.dropped.push('OS 2 settings (message 1E): OS 4.1 has none');
     }
+    sawForInputs(d, r, model);
     return { data: d, report: r };
   }
   const pad = new Uint8Array(374);
@@ -220,6 +230,7 @@ export function sn1ProgramFromCommon(c, base) {
   const choices = []; // the wave, filter and LFO bytes are the same in both formats
   semanticToProgram(c, pad, r, choices);
   d.set(sn2ToSn1Program(pad, d));
+  sawForInputs(d, r, model);
   return { data: d, report: r, choices };
 }
 

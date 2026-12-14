@@ -550,6 +550,10 @@ const def = buildDX7II({
   editLocks: true,
   pbLock: false,
   amemFix: (d) => d,
+  // a change of either Ams sets the other (the DX7 voice's to the additional Ams, at most 3; seen in the emulator, queue
+  // row 59): the editor shows both as the TX802 makes them, and a generated voice holds them that way
+  amsLinked: true,
+  generator: { fix: (d) => D2.amsFromAced(Uint8Array.from(d)) },
   // AMEM: the DX7II's format 6 (32 x 35 bytes): the TX802 sends each voice's 26 bytes of RAM 39E6 / 3D26
   // and nine zeros (A974), keeps bytes 1-26 of each 35 when receiving (9F40, A195), answers its request
   // (AC0B) and sends it before the voices (A961), as the DX7II does.

@@ -132,6 +132,13 @@ const def = buildTX81Z({
     const vp = def2.objects.find((o) => o.key === 'voice').params;
     Object.assign(vp.find((x) => x.key === 'su'), { options: [[0, 'Por'], [1, 'Sus']], help: 'What the foot switch does with this voice: portamento or sustain.' });
     Object.assign(vp.find((x) => x.key === 'po'), { help: 'The portamento foot switch bit of the 4-operator format: the DX11 keeps it as received, ignores a single change of it and stores it as the opposite of Foot Sw.' });
+    // Fix Range: the DX11 ignores a change of it while the operator's FIX is off (RATIO; seen in the emulator of its OS,
+    // queue row 59; the TX81Z takes it), so a change there sends the whole voice, which carries it
+    const voice = def2.objects.find((o) => o.key === 'voice');
+    const send0 = voice.sendParam;
+    const fixOf = (op) => vp.find((x) => x.key === `op${op}_fix`).offset;
+    voice.sendParam = (p, v, d, ctx) => { const m = /^op(\d)_fixrg$/.exec(p.key); return m && !d[fixOf(m[1])] ? voice.sendAll.build(d, ctx) : send0(p, v, d, ctx); };
+    for (let op = 1; op <= 4; op++) { const p = vp.find((x) => x.key === `op${op}_fixrg`); p.help = `${p.help} The DX11 takes a change of it only with FIX on: in RATIO each change sends the whole voice.`; }
     def2.objects.push({
       key: 'setup', page: 'Setup', icon: '⚙', label: 'Setup', size: SETUP_SIZE, init: initSetup, params: setupParams(), cols: 3,
       request: (ctx) => dumpRequestHeader(ch(ctx), S0X),

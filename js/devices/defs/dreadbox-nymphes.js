@@ -166,6 +166,26 @@ LAYOUT.push(
   ...Array.from({ length: 8 }, (_, k) => ({ group: `Chord ${k + 1}` })),
 );
 
+// ------------------------------------------------------------------ the Generator page (queue row 61)
+// Parts as the panel's cards and the editor's tabs; the LFO rate ranges and key sync (on the Play card) go with their
+// LFO. Left alone: the chords (their notes are typed values; a child keeps the mother's chords whole). Sent as the
+// editor sends: the whole preset once (a load frame: heard at once, nothing saved), then each change as its CC (CC 30
+// and the depth CC for a modulation depth) when that is quicker, else the whole preset.
+const LFO1_OWN = ['lfo_settings.lfo_1_speed_mode', 'lfo_settings.lfo_1_sync_mode'];
+const LFO2_OWN = ['lfo_2.lfo_rate', 'lfo_2.lfo_wave', 'lfo_2.lfo_delay', 'lfo_2.lfo_fade', 'lfo_settings.lfo_2_speed_mode', 'lfo_settings.lfo_2_sync_mode'];
+const card = (key, label, group) => ({ key, label, test: (p) => p.section === 'main' && p.group === group });
+export const GENERATOR = {
+  parts: [
+    card('osc', 'Oscillator', 'Oscillator'), card('filter', 'Filter', 'Filter'), card('env', 'Envelopes', 'Envelope'),
+    { key: 'lfo1', label: 'LFO 1', test: (p) => (p.section === 'main' && p.group === 'LFO 1') || LFO1_OWN.includes(p.key) },
+    { key: 'lfo2', label: 'LFO 2', keys: LFO2_OWN },
+    card('reverb', 'Reverb', 'Reverb'), card('play', 'Play', 'Play'),
+    ...SOURCES.map(([s, name]) => ({ key: s, label: s === 'lfo_2' ? 'LFO 2 depths' : name, sections: [s] })),
+  ],
+  exclude: (p) => p.section === 'chords',
+  shorter: 'time',
+};
+
 // ------------------------------------------------------------------ messages
 /** The live message(s) for a change: CC (with CC 30 first for a modulation depth), or the whole preset to load. */
 export function liveMessages(p, v, data, ctx) {
@@ -332,6 +352,7 @@ export default {
       toSyx: (data) => N.encodeFrame(data, { flag: 0 }),
       fromSyx: (msgs) => { for (const m of msgs) { if (N.isFrame(m)) { const f = N.decodeFrame(m); if (f?.crcOk) return f.data; } } return null; },
       slots: PRESET_SLOTS,
+      generator: GENERATOR,
       toCommon: (d) => TR.toCommon(d),
       fromCommon: (c, base) => TR.fromCommon(c, base),
     },

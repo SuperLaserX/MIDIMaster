@@ -124,3 +124,7 @@ B, b.11-b.88 -> C: all 128 names equal to the microKorg voice name list), side d
 ## Name box
 
 Program name: 12 characters, printable ASCII; kept with the program, not shown by the LED display; sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The microKorg's Generator settings (`GENERATOR` in korg-microkorg.js, the same program; see korg-microkorg.md): the same parts and what is left alone, Synth/Vocoder made first without the editor's memory, every result as the microKORG S takes a program after `unitLoad`, sent whole as every change is. Not run against an S OS (none is available); the microKorg OS 1.03 takes the same programs (`node tools/korg/gen_check.mjs microkorg`).

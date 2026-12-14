@@ -130,3 +130,13 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Voice name: 10 characters 20h-7Fh as the HD44780 LCD (A00 ROM) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); each changed character sent as a group 4 parameter change 100h + 77-86 (checked in the emulator). SINGLE and EDIT are pressed once before the characters, as for every voice change. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 59)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the family's settings are `voiceGenerator` in yamaha-dx-voice.js, switched on by buildDX4 (yamaha-dx4.js) with the DX21's own `generator` (send: all).
+- Parts: the Voice tab's cards, Algorithm first (Algorithm, LFO, Play mode, Controllers, Pitch EG, Voice), and OP1-OP4 (each operator tab); the name is its own part. Genetics keeps ticked parts from the mother; the Patch Maker takes each part from another voice.
+- Left alone: the operator on/off switches (edit buffer only, not in a voice dump: every result has all 4 on, as a voice the DX21 loads), the name characters (the name box is bred on its own).
+- Algorithm: made first. **Keep operator roles** (a switch above the tools, on by default): an operator's settings come only from a voice in which it is a carrier (or a modulator) as in the result's algorithm. A child takes such an operator from the parent whose algorithm it has; the morpher changes it half way, with the algorithm; the Patch Maker keeps it as the first part's voice (Algorithm) and says which. Off: from any voice. Voices on the same algorithm (or the same carriers) are not affected. Tick Algorithm under "Keep the mother's" to keep the mother's algorithm.
+- Sending: the whole voice each time (Play and every move of the morpher): SINGLE and EDIT pressed first when the editor has not put the DX21 in EDIT, then format 3 and the operator switches. The editor tracks the DX21's mode as it builds messages, so the page never works out changes it may not send; a whole voice is the quicker anyway once two values change.
+- Checked in the emulator of its OS (`node tools/yamaha/check_editor.mjs dx21`, the generator steps): 11 generated voices (random, mix, mix with roles off, mutate, patch maker, four morph steps, a pad move) sent whole and as the changes from the one before, and every parameter that differs between two random voices changed alone: the edit buffer equal after each.
+- Speed (Node, this PC): a brood of 16 about 10 ms.

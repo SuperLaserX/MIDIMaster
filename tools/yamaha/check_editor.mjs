@@ -8,7 +8,8 @@
 // Models done: dx7 (v1.8), tx7 (v1.4), dx9 (YA3128), dx5 (v6, a 6809), tf1 (the TX816 module), dx7ii (v1.9, HD6303Y),
 // dx7s (v1.3), tx802 (v1.5 with its data ROM XB536), tx81z (v1.6), dx11, dx21 (v1.5), dx100 (v1.1) (the 4-operator plans are in
 // check_dx4.mjs).
-// The plan of each model says what it checks.
+// The plan of each model says what it checks. After its voice checks, every plan runs the generator steps (genSuite,
+// queue row 59): voices made by the Generator page sent whole and as changes, and parameters changed one at a time.
 
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ import { parseBulk, bulk, paramChange, dumpRequest, dumpRequestHeader } from '..
 import { BANK_KEY, AMEM_KEY } from '../../js/devices/defs/yamaha-dx.js';
 import { unpackFn94, FN_SIZE } from '../../js/devices/defs/yamaha-dx-fn94.js';
 import { tx81z as tx81zPlan, dx11 as dx11Plan, dx21 as dx21Plan, dx100 as dx100Plan } from './check_dx4.mjs';
+import * as GEN from '../../js/devices/generic/generator.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -100,6 +102,82 @@ function voiceSuite(t, voice, read, what, { skip = () => false, name, allOn = [O
     exchange(voice.sendAll.build(x, ctx));
     ok(`voice: every parameter at its ${end}imum, sent whole, ${what} equal`, diffs(x, read()));
   }
+  genSuite(t, voice, read, what, { skip });
+}
+
+/**
+ * Generated voices (queue row 59): the voice's Generator page (generic/generator.js) makes random children, a mix, a
+ * mix with Keep operator roles off, a mutation, a patch made of alternate parts and four morph steps between two
+ * random voices; each is sent whole (Play, Store, the morpher's first move), then each as the changes from the one
+ * before (the morpher's later moves; the page sends those when they are quicker than the voice at 60 ms a SysEx
+ * message: counted), and the unit's edit buffer must equal the editor's voice after every one.
+ */
+function genSuite(t, voice, read, what, { skip = () => false } = {}) {
+  if (!GEN.generatorOf(voice)) return;
+  const { ok, exchange, ctx } = t;
+  const a = voice.init();
+  const r1 = GEN.child(voice, a, a, 'random', { random: GEN.rng(101), ctx });
+  const r2 = GEN.child(voice, a, a, 'random', { random: GEN.rng(202), ctx });
+  const { parts } = GEN.genesOf(voice);
+  const voices = [
+    ['random 1', r1], ['random 2', r2],
+    ['mix', GEN.child(voice, r1, r2, 'mix', { random: GEN.rng(3), ctx })],
+    ['mix, roles off', GEN.child(voice, r1, r2, 'mix', { random: GEN.rng(4), ctx, options: { roles: false } })],
+    ['mutate', GEN.child(voice, r1, r2, 'mutate', { random: GEN.rng(5), spread: 0.1, ctx })],
+    ['patch maker', GEN.patchMaker(voice, r1, { a: r1, b: r2 }, Object.fromEntries(parts.map((p, i) => [p.key, i % 2 ? 'b' : 'a'])), { ctx })],
+    ...[0.1, 0.45, 0.55, 0.9].map((x) => [`morph ${x}`, GEN.child(voice, r1, r2, 'morph', { t: x, keep: ['name'], ctx })]),
+  ];
+  // the morpher's pad moving one setting of the last voice: one change
+  const pad = GEN.padParams(voice).find((p) => /_(tl|out)$/.test(p.key)) || GEN.padParams(voice)[0];
+  voices.push(['pad', GEN.withPad(voice, voices.at(-1)[1], [[pad.key, readParam(voices.at(-1)[1], pad) > 50 ? 0.2 : 0.8]], { ctx })]);
+  const bad = [];
+  for (const [label, d] of voices) {
+    exchange(voice.sendAll.build(d, ctx), { quiet: 200_000 });
+    const df = diffsAll(d, read(), skip);
+    if (df.length) bad.push(`${label}: ${df.slice(0, 4).join(' ')}`);
+  }
+  ok(`generator: ${voices.length} generated voices (random, mix, mix with operator roles off, mutate, patch maker, morph, a pad move) sent whole, ${what} equal`, bad);
+  const cost = (msgs) => msgs.reduce((n, m) => n + (m.length * 1000) / 3125 + (m[0] === 0xf0 ? 60 : 0), 0);
+  const steps = [];
+  let whole = 0, quicker = 0;
+  for (let i = 1; i < voices.length; i++) {
+    const [label, d] = voices[i];
+    const from = voices[i - 1][1];
+    exchange(voice.sendAll.build(from, ctx), { quiet: 200_000 }); // each step from the voice before it, as sent
+    const list = GEN.changeMessages(voice, from, d, ctx);
+    if (!list) { whole++; exchange(voice.sendAll.build(d, ctx), { quiet: 200_000 }); } else {
+      const msgs = list.flatMap((c) => asList(c.out));
+      if (GEN.sendMode(voice) === 'auto' && cost(msgs) <= cost(asList(voice.sendAll.build(d, ctx)))) quicker++;
+      for (const c of list) exchange(c.out, { quiet: 30_000 });
+    }
+    const df = diffsAll(d, read(), skip);
+    if (df.length) steps.push(`${label}: ${df.slice(0, 4).join(' ')}`);
+  }
+  ok(`generator: the same voices as the changes from the one before (${voices.length - 1 - whole} as parameter changes, ${whole} whole: a change the unit takes no message of in the voice before, or none exists; ${quicker} quicker than the voice), ${what} equal`, steps);
+
+  // every parameter that differs between the two random voices, changed alone as the voice page sends it (the unit's
+  // edit buffer read back after each, against the editor's voice with the parameter's after(): what the editor makes of
+  // the unit's own follow-ups, e.g. the TX802's linked Ams); a parameter the unit takes no change of now is skipped
+  {
+    exchange(voice.sendAll.build(r1, ctx), { quiet: 200_000 });
+    const x = Uint8Array.from(r1);
+    const one = [];
+    let n = 0;
+    for (const p of voice.params) {
+      const vx = view(p, x, ctx);
+      if (p.hidden || vx.readOnly || vx.hidden) continue;
+      const v = readParam(r2, view(p, r2, ctx));
+      if (v === readParam(x, vx) || !writeParam(x, p, v)) continue;
+      const out = voice.sendParam(p, readParam(x, p), x, ctx);
+      if (!out) continue;
+      exchange(out, { quiet: 30_000 });
+      p.after?.(x, readParam(x, p), ctx);
+      n++;
+      const df = diffsAll(x, read(), skip);
+      if (df.length) { one.push(`${p.key}: ${df.slice(0, 4).join(' ')}`); x.set(read().subarray(0, x.length)); }
+    }
+    ok(`generator: ${n} parameters changed one at a time from one random voice to another, ${what} equal after each`, one);
+  }
 }
 
 /** The factory bank ROM1 A (test data), or null. */
@@ -178,6 +256,7 @@ async function dx7(t) {
     exchange(voice.sendAll.build(x, ctx));
     ok(`voice: every parameter at its ${end}imum, sent whole, edit buffer equal`, diffs(x, edit()));
   }
+  genSuite(t, voice, edit, 'edit buffer 2000h');
 
   // 3. the 32 voices: the editor's copy (factory ROM1 A), a Store into slot 5, the DX7's unpacking
   const romPath = `${ROOT}re/dx/fw/dx7carts/yamaha_dx7_voicerom1_bank-a.bin`;
@@ -456,6 +535,7 @@ async function dx9(t) {
       exchange(voice.sendAll.build(y, ctx), { quiet: 200_000 });
       ok(`voice: every DX9 parameter at its ${end}imum, sent whole, its edit-buffer dump equal`, diffs(y, readVoice(), (i) => !used(i)));
     }
+    genSuite(t, voice, readVoice, 'its edit-buffer dump (the DX9 parameters)', { skip: (i) => !used(i) });
   }
 
   // the voice memory: the editor's bank (factory ROM1 A on the DX9's algorithms), Play of voices 1-20

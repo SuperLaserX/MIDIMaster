@@ -9,6 +9,8 @@
 //     parts: [{ key, label, kind: 'drum' | 'melodic' | 'step', channel (0-15), mute, solo, sound, kit, ... }],
 //     events: [{ part, tick, note, vel, gate, ... }      a note (gate in ticks)
 //              | { part, tick, ctl, value, ... }],       a knob / controller movement (ctl: a key or a CC number)
+//     drumKit,                      a named drum kit it plays with: { id, name, bytes } (groove/kits.js; set by the
+//                                   pages, sent by the device's preview)
 //     ...                           any other field a device keeps (left as it is by every helper)
 //   }
 //   kit  = { key, label, map: [{ note, sound, pad, label }] }   which note plays which sound, from the device
@@ -250,9 +252,11 @@ export function readSmfTicks(bytes) {
  * offVel, else velocity 0); knob events as control changes where `cc(part, ctl)` gives a number (a numeric ctl is a
  * CC already). opts.gm: drum parts' notes translated
  * to GM drum notes by `kits[part.kit]` (gmTable); notes that cannot be matched keep the device's note and are reported.
+ * opts.sysex: SysEx messages the file sends first (a named drum kit, groove/kits.js: a DAW or sequencer playing the file
+ * makes the kit again), at tick 0 in a first track of their own (opts.sysexName, default 'SysEx').
  * Returns { bytes, report: [text] }.
  */
-export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = false, extraTicks = 0, songTempos = null } = {}) {
+export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = false, extraTicks = 0, songTempos = null, sysex = null, sysexName = 'SysEx' } = {}) {
   const report = [];
   const tracks = [];
   const tables = {};
@@ -294,6 +298,8 @@ export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = 
     tracks.push({ name: part.label ?? String(part.key), events: events.map(({ tick, bytes }) => ({ tick, bytes })), end: p.length + extraTicks });
   }
   if (!tracks.length) tracks.push({ name: p.name || 'Pattern', events: [], end: p.length });
+  // SysEx sent first (F0 <length> <data after F0>), in the order given
+  if (sysex?.length) tracks.unshift({ name: sysexName, events: sysex.map((m) => ({ tick: 0, bytes: [0xf0, ...vlq(m.length - 1), ...Array.from(m).slice(1)] })), end: p.length + extraTicks });
   const [n, d] = p.timeSig ?? [4, 4];
   tracks[0].events.unshift({ tick: 0, bytes: [0xff, 0x58, 0x04, n, Math.round(Math.log2(d)), 24, 8] });
   for (const [tick, bpm] of songTempos ?? []) if (tick > 0) tracks[0].events.push({ tick, bytes: tempoMeta(bpm) });
@@ -301,6 +307,7 @@ export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = 
   return { bytes, report };
 }
 
+const vlq = (v) => { const out = [v & 0x7f]; while ((v >>= 7)) out.unshift((v & 0x7f) | 0x80); return out; };
 const tempoMeta = (bpm) => { const us = Math.round(6e7 / bpm); return [0xff, 0x51, 0x03, (us >> 16) & 255, (us >> 8) & 255, us & 255]; };
 
 /**

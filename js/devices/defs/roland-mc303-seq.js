@@ -94,7 +94,8 @@ export const RHYTHM_GROUPS = ['BD', 'SD', 'HH', 'CLP', 'CYM', 'TOM/PERC', 'HIT',
 const RPS_PARTS = [[1, 'P-R'], [2, 'P-1'], [3, 'P-2'], [4, 'P-3'], [5, 'P-4'], [6, 'P-5'], [7, 'P-6'], [8, 'P-7']];
 const OFFON = named(['OFF', 'ON']);
 const signed = (c) => (v) => `${v - c > 0 ? '+' : ''}${v - c}`;
-const PAN = (v) => (v === 64 ? '0 (center)' : v < 64 ? `L${64 - v}` : `R${v - 64}`);
+// PANPOT 00 is RND (random pan: the RANDOM PAN button, manual p.22; GS 40 1x 1C = 00)
+const PAN = (v) => (v === 0 ? 'RND' : v === 64 ? '0 (center)' : v < 64 ? `L${64 - v}` : `R${v - 64}`);
 const tempoText = (v) => `${(v / 100).toFixed(2)} BPM`;
 
 // Tone list for a pattern part (CC#0 * 256 + PC, as the sound module part's Tone) and the rhythm sets for part R
@@ -110,7 +111,7 @@ const SET_OPTIONS = RHYTHM_SETS.map((s) => [0x40 * 256 + s.pc - 1, `${pad2(s.n)}
 // the factory variations and empty patterns, 00 after the writes at the unit).
 const MUTE_PARTS = [['R', 9], ...[1, 2, 3, 4, 5, 6, 7].map((p) => [String(p), p - 1])];
 function muteParams(k, o, section) {
-  const out = MUTE_PARTS.map(([p, bit]) => ({ key: `${k}_pm${p}`, label: `Part ${p}`, offset: o + 5, nibbles: 4, shift: bit, bits: 1, options: named(['Plays', 'Muted']), control: 'switch', section, group: 'Part mute' }));
+  const out = MUTE_PARTS.map(([p, bit]) => ({ key: `${k}_pm${p}`, label: `Part ${p}`, offset: o + 5, nibbles: 4, shift: bit, bits: 1, options: named(['Plays', 'Muted']), control: 'switch', section, group: 'Part mute', help: `Muted: part ${p} stays silent when this plays (the PART MUTE buttons).` }));
   out.push({ key: `${k}_pmx`, label: 'Other part mute bits', offset: o + 5, nibbles: 4, input: 'number', min: 0, max: 0xffff, readOnly: true, format: (x) => (x & 0xfd80).toString(16).toUpperCase().padStart(4, '0'), section, group: 'Part mute', help: 'Bits of no part (7, 8, 10-15), kept as read.' });
   RHYTHM_GROUPS.forEach((g, b) => out.push({ key: `${k}_rm${b}`, label: `Rhythm ${g}`, offset: o + 9, nibbles: 4, shift: b, bits: 1, options: named(['Muted', 'Plays']), control: 'switch', section, group: 'Rhythm mute', help: 'The rhythm instruments of this PART button (Rhythm Set List) play or are muted.' }));
   out.push({ key: `${k}_rmx`, label: 'Rhythm mute high byte', offset: o + 9, nibbles: 2, input: 'number', min: 0, max: 255, readOnly: true, format: (x) => x.toString(16).toUpperCase().padStart(2, '0'), section, group: 'Rhythm mute', help: 'FF in the factory variations and empty patterns, 00 after a write at the MC-303; kept as read.' });
@@ -132,7 +133,7 @@ export function rpsParams() {
   const out = [];
   for (let s = 0; s < RPS.sets; s++) for (let p = 0; p < RPS.pads; p++) {
     const o = (s * RPS.pads + p) * RPS.size, section = `s${s}`;
-    out.push(refParam(`r${s}_${p}_ref`, `Pad ${p + 1} pattern`, o, { section, group: `Pad ${p + 1}`, pad: p }));
+    out.push(refParam(`r${s}_${p}_ref`, `Pad ${p + 1} pattern`, o, { section, group: `Pad ${p + 1}`, pad: p, help: 'What this pad plays while a pattern plays (RPS SET on): a preset RPS phrase E-01..I-11, or one part of a pattern (the part below).' }));
     out.push({ key: `r${s}_${p}_part`, label: `Pad ${p + 1} part`, offset: o + 5, options: RPS_PARTS, section, group: `Pad ${p + 1}`, pad: p, help: 'The part of the pattern whose phrase the pad plays (P-R the rhythm part).' });
   }
   return out;
@@ -144,14 +145,14 @@ export function patternSetParams() {
   const out = [];
   for (let s = 0; s < PSET.sets; s++) {
     const section = `s${s}`, o0 = s * PSET.pads * PSET.size;
-    for (let p = 0; p < PSET.pads; p++) out.push(refParam(`p${s}_${p}`, `Pad ${p + 1}`, o0 + p * PSET.size, { section, group: 'Pads', pad: p }));
+    for (let p = 0; p < PSET.pads; p++) out.push(refParam(`p${s}_${p}`, `Pad ${p + 1}`, o0 + p * PSET.size, { section, group: 'Pads', pad: p, help: 'The pattern this pad selects (PTN SET on): it plays next, so patterns are switched live by pad.' }));
     const arp = [
       ['style', 'Arpeggio style', 5, { options: named(ARP_STYLES), help: 'Selecting a style on the unit sets the motif, beat pattern, accent rate and shuffle rate to suit it.' }],
-      ['motif', 'Motif', 6, { options: named(MOTIFS, 0).map(([v, l]) => [v, `${v + 1} ${l}`]) }],
-      ['beat', 'Beat pattern', 7, { options: named(BEATS, 0).map(([v, l]) => [v, `${v + 1} ${l}`]) }],
-      ['shuffle', 'Shuffle rate', 8, { min: 50, max: 90, format: (v) => `${v}%` }],
-      ['accent', 'Accent rate', 9, { min: 0, max: 100 }],
-      ['octave', 'Octave range', 10, { min: 0x3d, max: 0x43, format: signed(64) }],
+      ['motif', 'Motif', 6, { options: named(MOTIFS, 0).map(([v, l]) => [v, `${v + 1} ${l}`]), help: 'The order the notes of the held chord are played in.' }],
+      ['beat', 'Beat pattern', 7, { options: named(BEATS, 0).map(([v, l]) => [v, `${v + 1} ${l}`]), help: 'The rhythm the arpeggio plays (note lengths and accents).' }],
+      ['shuffle', 'Shuffle rate', 8, { min: 50, max: 90, format: (v) => `${v}%`, help: 'Backbeat timing: how late every second note comes (50% = straight).' }],
+      ['accent', 'Accent rate', 9, { min: 0, max: 100, help: 'Expression: how strongly the beat pattern\'s accents sound.' }],
+      ['octave', 'Octave range', 10, { min: 0x3d, max: 0x43, format: signed(64), help: 'The pitch range of the arpeggio: how many octaves up (+) or down (-) it climbs.' }],
     ];
     for (const [k, label, off, extra] of arp) {
       out.push({ key: `p${s}_${k}`, label, offset: o0 + off, ...extra, section, group: 'Arpeggio', arp: off,
@@ -192,20 +193,23 @@ export function patternSetupParams() {
       const P = (k, label, off, extra) => out.push({ key: `u${n}_${pk}_${k}`, label, offset: po + off, section, group, part: pk, ...extra });
       P('tone', pk === 'R' ? 'Rhythm set' : 'Tone', 18, { size: 2, options: pk === 'R' ? SET_OPTIONS : TONE_OPTIONS, help: 'Bank select (CC#0) and program change of the part.' });
       P('level', 'Level', 11, { min: 0, max: 127 });
-      P('pan', 'Panpot', 12, { min: 0, max: 127, format: PAN });
+      P('pan', 'Panpot', 12, { min: 0, max: 127, format: PAN, help: '0 is RND (random pan, the RANDOM PAN button).' });
       P('rev', 'Delay/reverb part level', 15, { min: 0, max: 127 });
       P('cho', 'Flanger/chorus part level', 16, { min: 0, max: 127 });
-      P('cut', 'Cutoff', 4, { min: 0x0e, max: 0x72, format: signed(64), knob: 3 });
-      P('res', 'Resonance', 5, { min: 0x0e, max: 0x72, format: signed(64), knob: 4 });
-      P('atk', 'Envelope attack', 6, { min: 0x0e, max: 0x72, format: signed(64), knob: 5 });
-      P('dcy', 'Envelope decay', 7, { min: 0x0e, max: 0x72, format: signed(64), knob: 6 });
-      P('rel', 'Envelope release', 8, { min: 0x0e, max: 0x72, format: signed(64), knob: 7 });
-      P('lrate', 'LFO rate', 9, { min: 0x0e, max: 0x72, format: signed(64), knob: 0 });
+      // the knobs (-50..+50); a stored value outside 0E-72 (some presets) is taken as the nearest end (L-12's decay 7Dh
+      // loaded as 72h on the unit, row 56a)
+      const KH = 'The MC-303 takes -50..+50; a stored value beyond acts as the nearest end.';
+      P('cut', 'Cutoff', 4, { min: 0x0e, max: 0x72, format: signed(64), knob: 3, help: KH });
+      P('res', 'Resonance', 5, { min: 0x0e, max: 0x72, format: signed(64), knob: 4, help: KH });
+      P('atk', 'Envelope attack', 6, { min: 0x0e, max: 0x72, format: signed(64), knob: 5, help: KH });
+      P('dcy', 'Envelope decay', 7, { min: 0x0e, max: 0x72, format: signed(64), knob: 6, help: KH });
+      P('rel', 'Envelope release', 8, { min: 0x0e, max: 0x72, format: signed(64), knob: 7, help: KH });
+      P('lrate', 'LFO rate', 9, { min: 0x0e, max: 0x72, format: signed(64), knob: 0, help: `The LFO knob with its LFO button on RATE. ${KH}` });
       P('lmod', 'LFO mod', 17, { min: 0, max: 127, help: 'How much the LFO moves the part (sent as CC 16, the part\'s CC1 controller).' });
       P('lpitch', 'LFO pitch', 0, { min: 0, max: 127, knob: 13, help: 'How much the LFO moves the pitch (the sound module part\'s CC1 LFO1 pitch depth, 40 2x 44).' });
       P('lfilter', 'LFO filter', 1, { min: 0, max: 127, knob: 14, help: 'How much the LFO moves the filter (CC1 LFO1 TVF depth, 40 2x 45).' });
       P('lamp', 'LFO amp', 2, { min: 0, max: 127, knob: 15, help: 'How much the LFO moves the level (CC1 LFO1 TVA depth, 40 2x 46).' });
-      P('lwave', 'LFO wave', 3, { input: 'number', min: 0, max: 127, knob: 16, help: '1 in every pattern, also in U-50 after an LFO WAVE change at the MC-303 (which value is which wave is not known yet).' });
+      P('lwave', 'LFO wave', 3, { input: 'number', min: 0, max: 127, knob: 16, help: 'The LFO WAVE menu: SIN, rd1, rd2, SQU, SAW, tri (the order of the MC-303\'s screen). 1 in every preset pattern; whether 1 is SIN or rd1 is still to check at the unit.' });
       P('bend', 'Bend range', 10, { min: 0, max: 24, format: (v) => `${v} semitones` });
       P('ptime', 'Portamento time', 13, { min: 0, max: 127 });
       P('porta', 'Portamento', 14, { min: 0, max: 127, format: (v) => (v >= 64 ? `ON (${v})` : `OFF (${v})`), help: 'Sent as CC 65: 64 and over is on.' });
@@ -359,13 +363,20 @@ export const ALL = {
   [SONG.aa]: ['15 00 00 00', '00 09 3E 07'],
   [USER.aa]: ['40 00 00 00', '31 7F 7F 7F'],
 };
-/** Send one RQ1 and collect every DT1 until the unit is quiet (an empty song or pattern sends nothing: []). */
-export async function readAll(client, dev, aa, { addr, size, quiet = 600, timeout = 2500 } = {}) {
+/** The number of messages a whole table's request brings (the read ends as soon as they are in). */
+export const EXPECT = { [VAR.aa]: VAR.count, [RPS.aa]: RPS.sets * RPS.pads, [PSET.aa]: PSET.sets * PSET.pads, [SSET.aa]: SSET.count, [PSU.aa]: PSU.count * 9 };
+/**
+ * Send one RQ1 and collect every DT1 until the unit is quiet (an empty song or pattern sends nothing: []); expect: the
+ * number of messages that completes the read at once (a page in the background has its timers slowed: a whole table
+ * read then does not wait for the quiet time).
+ */
+export async function readAll(client, dev, aa, { addr, size, quiet = 600, timeout = 2500, expect = null } = {}) {
   const [a, s] = ALL[aa];
   const got = [];
   try {
     await client.request(Uint8Array.from(seqRq1(dev, addr ?? A4(a), size ?? A4(s))), {
       collect: (m, r) => { const raw = r ?? m?.raw; if (isMine(raw) && raw[5] === 0x12) { got.push(Uint8Array.from(raw)); return true; } return false; },
+      ...(expect ? { complete: (list) => list.length >= expect } : {}),
       quiet, resolveOnQuiet: true, timeout,
     });
   } catch (err) { if (got.length) return got; if (!/timeout|no reply/i.test(String(err?.message ?? err))) throw err; }

@@ -257,3 +257,14 @@ Send selected; then the current program, all data and the mode read back:
 ## Name box
 
 Program name: 12 characters 20h-7Fh (letters, digits and the OS 1.05 symbol list at 02FE4A: space to /, : to @, [ to ` and { to 7Fh) as the HD44780 LCD (A00 ROM, hd44780_a00.bin in the full dump) shows them: 5Ch the yen sign, 7Eh / 7Fh arrows; sent with the whole program (the name has no parameter ID). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `GENERATOR` in korg-ms2000.js.
+- Parts: the Program page's cards: Voice, Effects & EQ, Arpeggio (Common); for each timbre T1 / T2: Voice & Pitch, Oscillators, Mixer, Filter, Amp, EGs, LFOs, Virtual Patch, Motion SEQ; the vocoder: Voice & Pitch, Carrier (OSC 1, Mixer, Audio In 2), Filter, Amp & EGs, LFOs, Channels; the name.
+- Left alone: each timbre's and the vocoder's MIDI Ch (the MIDI channels page) and the LATCH key; the bytes the program only copies are not parameters.
+- Voice Mode is made first. Across Vocoder a result takes the other kind's bytes from INIT Program (synth) or the factory H09 vocoder data, then its settings from the parent of that kind (so a child of a synth and a vocoder program is either kind). The editor's own memory of the last synth / vocoder settings (Voice Mode on the Program page) is neither used nor changed (`write`).
+- Sending: Play sends the whole program (40). The morpher sends it once, then each change as its parameter change (41, LCD Edit first) when that is quicker, else the whole program (`shorter: 'time'`: a change is 10 bytes and the 20 ms pause, the program 297 bytes). A Voice Mode change across Vocoder is always the whole program; a parameter of the other kind (a vocoder one in a synth program: the MS2000 refuses it, 26) sends nothing, its bytes go with the parameters of the program's kind.
+- The pad also offers the timbres' and the vocoder's knobs (named by part where they repeat, "T1 Filter: Cutoff"); a knob the sound does not use (timbre 2 in Single) stays as it is.
+- Checked in the emulator of its OS 1.05 (`node tools/korg/gen_check.mjs ms2000`, and `--seed=2`): 12 generated programs (random, mix, mutate, patch maker, morph steps across Vocoder and within a mode, a pad move) sent whole, then each as the page sends it after the one before (the 41 changes, or the whole program): the edit buffer equal after each.
+- Speed (Node, this PC): a brood of 16 about 35 ms, a morph step about 2 ms; on the MIDI cable a morph step is one or a few 41s, or the whole program (about 0.1 s).

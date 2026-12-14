@@ -662,6 +662,43 @@ const SECTIONS = [
   { key: 'common', label: 'Common' }, { key: 't1', label: 'Timbre 1' }, { key: 't2', label: 'Timbre 2' }, { key: 'voc', label: 'Vocoder' },
 ];
 
+// ------------------------------------------------------------------ the Generator page (queue row 60)
+// Parts as the Program page's cards: Common (voice, effects and EQ, arpeggio with its steps), each timbre's (T1 / T2),
+// the vocoder's. Left alone: the keyboard octave and the LATCH key (playing settings), the bytes the microKorg sets
+// itself (read only; every result is as the microKorg holds it after the load: unitLoad), the E.F. hold levels (typed
+// values). Synth / Vocoder goes first; a child across it takes the other kind's settings from INIT PROGRAM or the INIT
+// vocoder and then its genes from the parent of that kind (not the editor's memory of the other kind). Sent as the
+// editor sends every change: the whole program (40).
+const part = (key, label, sections, groups) => ({ key, label, test: (p) => sections.includes(p.section) && groups.includes(p.group) });
+const timbreParts = (t) => [
+  ['voice', 'Voice & Pitch', ['Voice', 'Pitch']], ['osc', 'Oscillators', ['OSC 1', 'OSC 2']], ['mix', 'Mixer', ['Mixer']], ['filter', 'Filter', ['Filter', 'Filter EG']],
+  ['amp', 'Amp', ['Amp', 'Amp EG']], ['lfo', 'LFOs', ['LFO 1', 'LFO 2']], ['patch', 'Virtual Patch', ['Patch 1', 'Patch 2', 'Patch 3', 'Patch 4']],
+].map(([key, label, groups]) => part(`t${t}${key}`, `T${t} ${label}`, [`t${t}`], groups));
+export const GENERATOR = {
+  parts: [
+    part('voice', 'Voice', ['common'], ['Voice']), part('fx', 'Effects & EQ', ['common'], ['Delay FX', 'Mod FX', 'EQ']), part('arp', 'Arpeggio', ['common'], ['Arpeggio', 'Arpeggio Steps']),
+    ...timbreParts(1), ...timbreParts(2),
+    ...[['vvoice', 'Voice & Pitch', ['Voice', 'Pitch']], ['vcarrier', 'Carrier', ['OSC 1', 'Audio In 1', 'Mixer']], ['vfilter', 'Filter', ['Filter', 'FC Mod']],
+      ['vamp', 'Amp', ['Amp', 'Amp EG']], ['vlfo', 'LFOs', ['LFO 1', 'LFO 2']], ['vch', 'Channels', ['CH Level', 'CH Pan']]]
+      .map(([key, label, groups]) => part(key, `Vocoder ${label}`, ['voc'], groups)),
+  ],
+  exclude: ['cOct', 'c1e'],
+  first: ['c10'],
+  // Synth / Vocoder across: the other kind's bytes from INIT PROGRAM or the INIT vocoder, without the editor's memory
+  write: (p, d, v) => {
+    if (p.key !== 'c10') return undefined;
+    const voc = v === 1;
+    if ((VMODE(d) === 3) !== voc) {
+      if (voc) { d.set(VOC_INIT, 38); d.fill(0, VOC_END, 254); } else d.set(INIT_SYNTH.slice(38, 254), 38);
+    }
+    d[16] = (d[16] & 0xcf) | ((voc ? 3 : VMODE(d) === 3 ? 0 : VMODE(d)) << 4);
+    return true;
+  },
+  fix: (d) => unitLoad(Uint8Array.from(d)),
+  pad: (p) => ['t1', 't2', 'voc'].includes(p.section) && !/^Control [12]$/.test(p.label),
+  send: 'all',
+};
+
 export default {
   coverage: 'Edits the microKorg programs: voice, effects, EQ and arpeggio, both timbres and the vocoder, and the global settings. Read from and sent to the microKorg (each change sends the program), Store into the 128 programs, names from one bank dump. Validated in an emulator of the microKorg OS 1.03 (every value and its display text), not on a real microKorg.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
@@ -708,6 +745,7 @@ export default {
       fromCommon: (c, base) => TR.programFromCommon(c, base),
       setName: setMs2000Name,
       nameField,
+      generator: GENERATOR,
       actions: [
         { label: 'Init', title: 'INIT PROGRAM as the microKorg makes it (a vocoder program becomes the INIT vocoder), into the editor and the edit buffer', run: async (api) => { const d = initProgram(VMODE(api.data) === 3); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],

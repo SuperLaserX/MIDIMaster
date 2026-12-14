@@ -15,3 +15,7 @@ shared description. Not checked on a Virus TI2 Polar (only a TI2 Desktop was con
 ## Name box
 
 Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). Remote template name: 16 characters, printable ASCII, written with Write to the Virus (Rename template... removed). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Virus single's Generator settings (`virusSingleGenerator` in access-virus-ti2.js; see access-virus-ti2.md): the Single page's cards as parts, the labels, panel selections, output balance, Backup values and kept bytes left alone, the whole single once and then the changes when quicker. The same host OS code as the TI2 and the Snow, whose OS in the emulator takes the generated singles as sent (`node tools/virus/gen_check.mjs snow`).

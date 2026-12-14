@@ -60,7 +60,10 @@ function programParams(V) {
   const base = SN2.programParams.filter((p) => p.offset < PROG && p.group !== 'Spare bytes' && !PROG_DROP.has(p.label))
     .map((p) => ({ ...p, label: rename(p.label), ...(p.label === 'Osc page' ? { options: p.options.map(([v, n]) => [v, n === 'Harden' ? 'Soften' : n]) } : {}), ...(p.offset === 239 ? { help: 'The arpeggio speed a program keeps, as on the SuperNova II (on this model CC 9 does not change it; the factory programs carry values)' } : {}),
       // the Nova's program fix-up (1689A, for programs with model byte 21 or 23) turns Env 1 (2) into Env 2: its panel selects Env 2 or 3
-      ...(p.label === 'Selected envelope' && V.envSelect === 2 ? { options: p.options.slice(0, 2), help: 'Env 2 or Env 3: the Nova changes Env 1 (value 2) to Env 2 when a program arrives' } : {}) }));
+      ...(p.label === 'Selected envelope' && V.envSelect === 2 ? { options: p.options.slice(0, 2), help: 'Env 2 or Env 3: the Nova changes Env 1 (value 2) to Env 2 when a program arrives' } : {}),
+      // the SuperNova takes no audio input as an oscillator wave: its OS 4.1 turns Audio input (1) / (2) into Saw when a
+      // program arrives (found sending generated programs to the emulated OS, queue row 60)
+      ...(p.section === 'osc' && p.label === 'Wave' && V.audioWaves === false ? { options: p.options.filter(([, n]) => !/^Audio input/.test(n)), help: `The ${V.name} has no audio input wave: a program holding one plays Saw (its OS changes it when the program arrives)` } : {}) }));
   const voice = 'voice';
   return [
     ...base,
@@ -353,12 +356,13 @@ export function buildOS4(V) {
         toSyx: (d, ctx) => [msg.program(ctx, d)],
         fromSyx: (msgs) => { const m = first(msgs, [0x00, 0x02]); return m ? programOf(m) : null; },
         toCommon: (d) => TR.sn1ProgramToCommon(d, V.id),
-        fromCommon: (c, base) => TR.sn1ProgramFromCommon(c, base),
+        fromCommon: (c, base) => TR.sn1ProgramFromCommon(c, base, V.id),
         // Head Library category in this model's numbering (Organ, User 1-5; the SuperNova II has Brass, User 1-4)
         category: (d) => TR.sn1ProgramCategory(d),
         setCategory: (d, id) => TR.sn1ProgramSetCategory(d, id),
         setName,
         nameField: SN2.novationNameField('program', (d, ctx) => msg.program(ctx, d)),
+        generator: SN2.PROGRAM_GENERATOR, // the Generator page (queue row 60): as the SuperNova II's, each result sent whole
         slots: {
           ...progSlots,
           recall: (bank, i, ctx) => select(ctx, bank, i),
@@ -460,7 +464,7 @@ function finish(list, prefix, sendKey) {
  * transmission / reception: the value ranges of the OS 4.1 string lists (SuperNova II values).
  */
 export const SUPERNOVA = {
-  id: 'novation-supernova', model: 0x20, name: 'SuperNova', parts: 8, vocoder: false, constantGate: false,
+  id: 'novation-supernova', model: 0x20, name: 'SuperNova', parts: 8, vocoder: false, constantGate: false, audioWaves: false,
   progBanks: SN2.PROG_BANKS, perfBanks: SN2.PERF_BANKS, sysexTx: [88, 127], sysexRx: [66, 79],
   totalSeconds: 175, // Total data: 1024 programs, 512 performances, 128 patterns, global (about 527 KB at MIDI speed)
 };

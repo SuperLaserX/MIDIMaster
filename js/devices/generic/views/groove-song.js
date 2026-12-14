@@ -1,12 +1,17 @@
 // Song page (intdocs/GROOVEBOX_CONTROLS.md 4.8): the song picker, Get / Send, its steps (a pattern and its repeats,
 // plus the device's own columns), its length in bars and time, and "MIDI file ⇩" (the song flattened into one file).
 // def.groove.songs: groove-common.js. A unit whose memory the editor keeps (songs.open / keep, def.groove.batch): a song
-// opens from the editor's copy and edits are kept there; one Send sends every change.
+// opens from the editor's copy and edits are kept there; one Send sends every change. With def.groove.preview the editor
+// plays the song itself ("Editor plays": each step's pattern in turn through the unit's sound module, at the song's
+// tempo), the step that plays lit in the list and named beside the position. With def.groove.drumKits (groove/kits.js)
+// a song can have a named kit attached ("Kit"): every step plays with it (else each step's pattern with its own), it is
+// sent when the song is chosen or the unit started from here, and the song's MIDI file starts with it.
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { songList } from '../../../core/ui/songlist.js';
 import * as M from '../groove/model.js';
-import { grooveApi, grooveRead, grooveTransport, showReport, saveFile, choice, batchBar } from './groove-common.js';
+import { grooveApi, grooveRead, grooveTransport, showReport, saveFile, choice, batchBar, groovePreview } from './groove-common.js';
+import { kitSelect, kitFor, kitFileMessages } from '../groove/kits.js';
 
 /** A song's length: { bars, seconds } from its steps' patterns (getPattern(value) -> pattern | null). */
 export function songLength(song, getPattern) {
@@ -44,7 +49,55 @@ export function view(root, g, def) {
   }
   if (S.open) ss.song = fresh();
   ss.song ??= empty();
-  let tr = null;
+  let tr = null, list = null;
+  const stepEl = h('span.tr-step');
+  // the named kit attached to the song (def.groove.drumKits): { id, name, bytes } or null
+  const K = def.groove.drumKits ?? null;
+  const kitKey = () => (K ? S.itemKey?.(ss.index) ?? null : null);
+  ss.kit ??= null;
+  let kitLoad = Promise.resolve();
+  /** Find the song's kit; chosen: the user picked the song, so its kit goes to the unit. */
+  function loadKit(chosen = false) {
+    const key = kitKey();
+    kitLoad = (key == null ? Promise.resolve(null) : kitFor(g, key)).then(async (k) => {
+      if (kitKey() !== key) return;
+      ss.kit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null;
+      if (chosen && ss.kit && g.connected && !preview?.playing) toast((await K.apply(api(), ss.kit.bytes, { map: null, why: 'select' })) || `${ss.kit.name} sent`, 'good', 2500);
+    }).catch((err) => g.error?.(err, 'Kit'));
+    return kitLoad;
+  }
+
+  // the editor plays the song (def.groove.preview): its steps' patterns, read again each time Play is pressed (an
+  // edit on the Pattern page is heard); a step whose pattern cannot be had is left out and said so
+  const preview = def.groove.preview && S.pattern ? groovePreview(g, def, null, { song: songToPlay }) : null;
+  async function songToPlay() {
+    const values = [...new Set(ss.song.steps.map((x) => x.pattern))];
+    const got = new Map(), missing = [];
+    for (const v of values) {
+      try { const p = await S.pattern(api(), v); if (p) got.set(v, p); else missing.push(v); } catch (err) { missing.push(v); if (!got.size && values.length === 1) throw err; }
+    }
+    for (const [v, p] of got) ss.patterns.set(v, p);
+    if (missing.length) {
+      const names = new Map(S.patternChoices?.(g.ctx) ?? []);
+      toast(`Left out (not available): ${missing.slice(0, 4).map((v) => names.get(v) ?? v).join(', ')}${missing.length > 4 ? '…' : ''}`, 'warn', 6000);
+    }
+    // the song's kit: every step plays with it (else each step's pattern with its own, from songs.pattern)
+    await kitLoad;
+    const kit = ss.kit;
+    const steps = ss.song.steps.map((x) => ({ pattern: kit && got.get(x.pattern) ? { ...got.get(x.pattern), drumKit: kit } : got.get(x.pattern), repeats: x.repeats ?? 1, key: x.pattern })).filter((x) => x.pattern);
+    return { steps, tempo: songTempo(), before: S.before ? (a) => S.before(a, ss.index, ss.song) : null };
+  }
+  /** The song's own tempo (songs.tempo), else null (each step's pattern's). */
+  const songTempo = () => S.tempo?.(api(), ss.index, ss.song) ?? null;
+  /** The step that plays: lit in the list, named beside the position. */
+  function showStep(beat) {
+    const at = beat == null ? null : preview?.step();
+    list?.setCurrent?.(at ? at.step : null);
+    if (!at) { stepEl.textContent = ''; return; }
+    const x = ss.song.steps[at.step];
+    const name = x ? new Map(S.patternChoices?.(g.ctx) ?? []).get(x.pattern) ?? '' : '';
+    stepEl.textContent = `Step ${at.step + 1}/${ss.song.steps.length}${(x?.repeats ?? 1) > 1 ? ` (${at.repeat + 1}/${x.repeats})` : ''} ${name}`;
+  }
 
   async function patternOf(value) {
     if (ss.patterns.has(value)) return ss.patterns.get(value);
@@ -74,11 +127,18 @@ export function view(root, g, def) {
     try {
       g.setBusy(1, 'Collecting the song\'s patterns');
       const values = [...new Set(ss.song.steps.map((s) => s.pattern))];
-      for (const v of values) await grooveRead(g, def, 'the song\'s patterns', () => patternOf(v));
-      const { bytes, report } = M.songToSmf(ss.song, (v) => ss.patterns.get(v) ?? null, { kits: st.pattern?.kits ? Object.fromEntries(Object.entries(st.pattern.kits)) : {}, gm: !!st.pattern?.gm });
+      for (const v of values) { try { await grooveRead(g, def, 'the song\'s patterns', () => patternOf(v)); } catch { /* left out, said in the report */ } }
+      // the song's kit first (a DAW or sequencer playing the file makes the kit again); the patterns' own kits are not
+      // in the file
+      await kitLoad;
+      const sysex = kitFileMessages(K, ss.kit);
+      const { bytes, report } = M.songToSmf(ss.song, (v) => ss.patterns.get(v) ?? null, { kits: st.pattern?.kits ? Object.fromEntries(Object.entries(st.pattern.kits)) : {}, gm: !!st.pattern?.gm, sysex, sysexName: ss.kit ? `Kit ${ss.kit.name}` : 'SysEx' });
       const missing = values.filter((v) => !ss.patterns.get(v));
+      const stepKits = !ss.kit && values.some((v) => ss.patterns.get(v)?.drumKit);
       saveFile(bytes, `${g.entry?.model ?? 'song'} ${slotLabel(ss.index)}.mid`);
-      showReport('MIDI file saved', [...(missing.length ? [`${missing.length} patterns could not be read and were left out.`] : []), ...report]);
+      showReport('MIDI file saved', [...(missing.length ? [`${missing.length} patterns could not be read and were left out.`] : []), ...report,
+        ...(sysex ? [`The file starts with the kit "${ss.kit.name}" (${sysex.length} SysEx messages).`] : []),
+        ...(stepKits ? ['The kits of the song\'s patterns are not in the file: attach a kit to the song to have it there.'] : [])]);
     } catch (err) { g.error(err, 'MIDI file'); } finally { g.setBusy(0); }
   }
 
@@ -87,15 +147,26 @@ export function view(root, g, def) {
     const dirtyEl = h('span.badge.warn', { hidden: !pendingHere(), title: 'Edited in the editor, not sent' }, 'not sent');
     tr?.destroy?.();
     top.append(h('h2', S.label || 'Song'),
-      choice(Array.from({ length: S.count }, (_, i) => [i, slotLabel(i)]), ss.index, (v) => { ss.index = v; ss.song = fresh(); ss.dirty = false; render(); }),
+      choice(Array.from({ length: S.count }, (_, i) => [i, slotLabel(i)]), ss.index, (v) => { if (preview?.playing) tr?.stop?.(); ss.index = v; ss.song = fresh(); ss.dirty = false; ss.kit = null; loadKit(true); render(); }),
+      // the named kit this song plays with (def.groove.drumKits)
+      kitSelect(g, def, kitKey(), { onChange: (k) => { ss.kit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
       h('button.btn.small', { onclick: get, disabled: !g.connected }, 'Get'),
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
       def.groove.batch && S.keep ? null : h(`button.btn.small${ss.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !S.write }, 'Send'),
       h('button.btn.small.ghost', { title: 'Save the song as one MIDI file (its patterns played in order)', onclick: exportMidi, disabled: !S.pattern }, 'MIDI file ⇩'),
       dirtyEl,
       S.note ? h('span.small.muted', { title: S.note }, 'ⓘ') : null);
-    tr = grooveTransport(g, def);
-    if (tr) transportEl.append(tr);
+    // the transport: the editor plays the song (or the unit its own), the position within the song as it loops
+    tr = grooveTransport(g, def, {
+      tempo: songTempo() ?? undefined,
+      onTempo: (v) => { if (S.setTempo) { S.setTempo(api(), ss.index, v); if (def.groove.batch) g.emit('groove-batch'); } preview?.setTempo(v); },
+      onPos: (beat) => showStep(beat),
+      local: preview?.local ?? null,
+      loopBeats: () => preview?.length() ?? (len.bars ? len.bars * 4 : null),
+      // the unit started from here: the song's kit with it
+      beforeStart: K ? async () => { await kitLoad; if (ss.kit) await K.apply(api(), ss.kit.bytes, { map: null, why: 'start' }); } : null,
+    });
+    if (tr) { transportEl.append(tr); (tr.firstChild ?? tr).append(stepEl); }
     const len = songLength(ss.song, (v) => ss.patterns.get(v) ?? null);
     const choices = S.patternChoices?.(g.ctx) ?? [];
     body.append(
@@ -103,13 +174,23 @@ export function view(root, g, def) {
         S.loop ? h('span.small.muted', 'Loop') : null,
         S.loop ? choice(S.loop.options, ss.song.loop ?? 0, (v) => { changed({ ...ss.song, loop: v }); render(); }) : null,
         h('span.small.muted', `${ss.song.steps.length} steps${len.bars ? `, ${Math.round(len.bars)} bars, ${Math.floor(len.seconds / 60)}:${String(Math.round(len.seconds % 60)).padStart(2, '0')}` : ''}`)),
-      songList({
+      list = songList({
         steps: ss.song.steps, patterns: choices, repeats: S.repeats ?? null, columns: S.columns, maxSteps: S.maxSteps,
-        onChange: (steps) => { changed({ ...ss.song, steps }); dirtyEl.hidden = !pendingHere(); },
+        onChange: (steps) => { changed({ ...ss.song, steps }); dirtyEl.hidden = !pendingHere(); preview?.reload().catch(() => {}); },
       }));
   }
   // the editor's copy changed (read, restored, undone, sent): show the song from it again
-  const off = g.on('groove-batch', (what) => { if (what?.reload && S.open) { ss.song = fresh(); ss.dirty = false; render(); } });
+  const off = g.on('groove-batch', (what) => {
+    if (!(what?.reload && S.open)) return;
+    const next = fresh();
+    // the copy changed elsewhere (e.g. the data ROM opened while Play gathers the patterns): this song as it is plays on
+    if (preview?.playing && JSON.stringify(next) === JSON.stringify(ss.song)) return;
+    if (preview?.playing) tr?.stop?.();
+    ss.song = next; ss.dirty = false; render();
+  });
+  // a kit saved, attached or removed elsewhere: the Kit list again
+  const offKits = g.on('drum-kits', () => { loadKit(); if (!preview?.playing) render(); });
+  loadKit();
   render();
-  return { destroy() { tr?.destroy?.(); bar?.destroy?.(); off?.(); } };
+  return { destroy() { tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); off?.(); offKits?.(); } };
 }

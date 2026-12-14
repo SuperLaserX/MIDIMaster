@@ -165,3 +165,7 @@ becomes its User 4, its Brass becomes User 5). The SuperNova II's own conversion
 ## Name box
 
 Program and performance names: 16 characters, printable ASCII; sent with the whole object, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The SuperNova II's Generator settings (`PROGRAM_GENERATOR` in novation-supernova2.js; see novation-supernova2.md): parts Osc 1-3, Mixer, LFO 1-2, Env 1-3, Filter, Voice, Arpeggiator, Effects and the name; the category, panel selections, the arpeggiator's MIDI routing, the keyboard settings and the kept bytes left alone; every result sent as the whole program, as every change is. Checked in the emulator of its OS (`node tools/novation/h8/gen_check.mjs sn1`): 11 generated programs, the edit buffer equal after each. Found there: its OS 4.1 turns an oscillator's Audio input (1) / (2) wave into Saw (it has no audio input waves), so the editor no longer offers them.

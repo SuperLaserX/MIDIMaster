@@ -4,7 +4,9 @@
 // Edits stay in the editor until Send (a pattern is several messages on most units). def.groove: groove-common.js.
 // A unit whose memory the editor keeps (patterns.open / keep, def.groove.batch): a slot opens from the editor's copy,
 // edits are kept there as they are made, and one Send sends every change. With def.groove.preview the editor plays the
-// pattern itself (the transport's "Editor plays").
+// pattern itself (the transport's "Editor plays"). With def.groove.drumKits (groove/kits.js) a user pattern can have a
+// named kit attached ("Kit"): it plays with it, it is sent when the pattern is chosen or the unit started from here,
+// and its MIDI file starts with it.
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { drumGrid } from '../../../core/ui/drumgrid.js';
@@ -15,6 +17,7 @@ import { patternEditor, noteName } from '../../../core/ui/stepgrid.js';
 import { padLabel } from '../../defs/drum-pads.js';
 import * as M from '../groove/model.js';
 import { grooveApi, grooveRead, audition, grooveTransport, showReport, saveFile, openFile, choice, batchBar, groovePreview } from './groove-common.js';
+import { kitSelect, kitFor, kitFileMessages } from '../groove/kits.js';
 
 const VIEWS = [['drum', 'Drum grid'], ['roll', 'Piano roll'], ['steps', 'Steps'], ['events', 'Event list']];
 
@@ -63,10 +66,27 @@ export function view(root, g, def) {
   const fresh = () => (P.open ? P.open(api(), ps.bank, ps.index) : null) ?? P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] });
   // edits kept in the editor's copy as they are made (patterns.keep), else held on the page until Send
   const keeps = () => !!P.keep && !!P.writable?.(ps.bank);
-  const itemPending = () => (gr.batch && P.itemKey ? gr.batch.pending(api()).some((it) => it.key === P.itemKey(ps.bank, ps.index)) : ps.dirty);
+  const itemPending = () => { const key = P.itemKey?.(ps.bank, ps.index); return gr.batch && key ? gr.batch.pending(api()).some((it) => it.key === key) : ps.dirty; };
   if (!ps.pattern) ps.pattern = fresh();
+  // the named kit attached to the slot (def.groove.drumKits): { id, name, bytes } or null
+  const K = gr.drumKits ?? null;
+  const kitKey = () => (K ? P.itemKey?.(ps.bank, ps.index) ?? null : null);
+  ps.slotKit ??= null;
+  let kitLoad = Promise.resolve();
+  /** Find the slot's kit; chosen: the user picked the slot, so its kit goes to the unit. */
+  function loadSlotKit(chosen = false) {
+    const key = kitKey();
+    kitLoad = (key == null ? Promise.resolve(null) : kitFor(g, key)).then(async (k) => {
+      if (kitKey() !== key) return;
+      ps.slotKit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null;
+      if (chosen && ps.slotKit && g.connected && !preview?.playing) toast((await K.apply(api(), ps.slotKit.bytes, { map: null, why: 'select' })) || `${ps.slotKit.name} sent`, 'good', 2500);
+    }).catch((err) => g.error?.(err, 'Kit'));
+    return kitLoad;
+  }
+  // the pattern as it plays: with its kit
+  const withKit = (p) => (p && ps.slotKit ? { ...p, drumKit: ps.slotKit } : p);
   // the editor plays the pattern itself (def.groove.preview)
-  const preview = groovePreview(g, def, () => ps.pattern);
+  const preview = groovePreview(g, def, () => withKit(ps.pattern));
 
   /** The pattern changed by an edit: kept in the editor's copy (keep), else marked not sent. */
   function changed(p) {
@@ -75,8 +95,9 @@ export function view(root, g, def) {
     preview?.update(p);
   }
   function setPattern(p, dirty = true) { if (dirty) changed(p); else { ps.pattern = p; ps.dirty = false; } renderMain(); renderTop(); }
-  /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops. */
-  function openSlot() { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; renderTop(); renderMain(); renderTransport(); }
+  /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops.
+   *  chosen: picked by the user (its kit goes to the unit). */
+  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); }
   async function loadKits() {
     if (!gr.kits) return;
     for (const part of parts().filter((x) => x.kind === 'drum')) {
@@ -108,7 +129,10 @@ export function view(root, g, def) {
     } catch (err) { g.error(err, `Send ${slotLabel(ps.bank, ps.index)}`); } finally { g.setBusy(0); }
   }
   function exportMidi() {
-    const { bytes, report } = M.patternToSmf(ps.pattern, { kits: kitsByKit(), gm: ps.gm, cc: ccOf });
+    // a named kit attached: its SysEx first (a DAW or sequencer playing the file makes the kit again)
+    const sysex = kitFileMessages(K, ps.slotKit);
+    const { bytes, report } = M.patternToSmf(ps.pattern, { kits: kitsByKit(), gm: ps.gm, cc: ccOf, sysex, sysexName: ps.slotKit ? `Kit ${ps.slotKit.name}` : 'SysEx' });
+    if (sysex) report.push(`The file starts with the kit "${ps.slotKit.name}" (${sysex.length} SysEx messages).`);
     saveFile(bytes, `${def.groove.fileName?.(ps.bank, ps.index) ?? `${g.entry?.model ?? 'pattern'} ${slotLabel(ps.bank, ps.index)}`}.mid`);
     showReport('MIDI file saved', report);
   }
@@ -132,9 +156,11 @@ export function view(root, g, def) {
     const pending = itemPending();
     top.append(
       h('h2', P.label || 'Pattern'),
-      P.banks.length > 1 ? choice(P.banks, ps.bank, (v) => { ps.bank = v; ps.index = Math.min(ps.index, count(v) - 1); openSlot(); }) : null,
-      choice(Array.from({ length: n }, (_, i) => [i, slotLabel(ps.bank, i)]), ps.index, (v) => { ps.index = v; openSlot(); }),
-      h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this pattern from the unit' }, 'Get'),
+      P.banks.length > 1 ? choice(P.banks, ps.bank, (v) => { ps.bank = v; ps.index = Math.min(ps.index, count(v) - 1); openSlot(true); }) : null,
+      choice(Array.from({ length: n }, (_, i) => [i, slotLabel(ps.bank, i)]), ps.index, (v) => { ps.index = v; openSlot(true); }),
+      // the named kit this pattern plays with (def.groove.drumKits)
+      kitSelect(g, def, kitKey(), { onChange: (k) => { ps.slotKit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
+      h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit' }, 'Get'),
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
       gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Write the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, 'Send'),
       h('button.btn.small.ghost', { title: 'Start again from an empty pattern (in the editor)', onclick: async () => { if (await confirmDialog('New pattern', 'Clear the editor\'s pattern? The unit is not changed until Send.', 'Clear')) setPattern(P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] })); } }, 'New'),
@@ -155,6 +181,11 @@ export function view(root, g, def) {
       onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { changed({ ...ps.pattern, tempo: v }); preview?.setTempo(v); renderTop(); } },
       onPos: (beat) => editor?.setPos?.(beat == null ? null : (beat * ppq()) % ps.pattern.length),
       local: preview?.local ?? null,
+      // the position starts again when the pattern loops: its own length (and bar)
+      loopBeats: () => (ps.pattern ? ps.pattern.length / ps.pattern.ppq : null),
+      barBeats: () => (ps.pattern ? M.barTicks(ps.pattern) / ps.pattern.ppq : 4),
+      // the unit started from here: the pattern's kit with it
+      beforeStart: K ? async () => { await kitLoad; if (ps.slotKit) await K.apply(api(), ps.slotKit.bytes, { map: null, why: 'start' }); } : null,
     });
     if (tr) transportEl.append(tr);
   }
@@ -291,8 +322,11 @@ export function view(root, g, def) {
     g.on('refresh', () => { renderTop(); renderMain(); }),
     // the editor's copy changed (read, restored, undone, sent): show the slot from it again
     g.on('groove-batch', (what) => { if (what?.reload && (keeps() || !ps.dirty)) openSlot(); else renderTop(); }),
+    // a kit saved, attached or removed elsewhere: the Kit list again
+    g.on('drum-kits', () => { loadSlotKit(); renderTop(); }),
   ];
   if (P.open && !ps.dirty) ps.pattern = fresh();
+  loadSlotKit();
   renderTop(); renderTransport(); renderMain();
   loadKits().then(() => renderMain()).catch(() => {});
   return { destroy() { editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); } };

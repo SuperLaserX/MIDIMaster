@@ -292,45 +292,31 @@ export const bulk48PartAddr = (n) => intToAddr(B48 + 0x90 + n * 0xe0);
 
 // ------------------------------------------------------------------ drum setup (41 m1-m8 rr)
 export const DRUM_PARAMS = [
-  ['Play note number', { min: 0, max: 127, help: 'The pitch the instrument sounds at (the note it plays).' }],
-  ['Level', { min: 0, max: 127 }],
-  ['Assign group number', { min: 0, max: 127, format: (v) => (v ? String(v) : 'OFF'), help: 'Instruments of one group cut each other off (an open and a closed hi-hat).' }],
-  ['Panpot', { min: 0, max: 127, format: PART_PAN }],
-  ['Reverb send level', { min: 0, max: 127 }],
-  ['Chorus send level', { min: 0, max: 127 }],
-  ['Rx. note off', { options: OFFON, control: 'switch' }],
-  ['Rx. note on', { options: OFFON, control: 'switch' }],
+  ['Play note number', { min: 0, max: 127, format: noteText, help: 'PLAY NOTE NUMBER: the pitch the instrument sounds at, as a note number (each kit sets its own).' }],
+  ['Level', { min: 0, max: 127, help: 'LEVEL: the instrument\'s level in the kit.' }],
+  ['Assign group number', { min: 0, max: 127, format: (v) => (v ? String(v) : 'OFF'), help: 'ASSIGN GROUP NUMBER: instruments of one group cut each other off (closed and open hi-hat); OFF: none.' }],
+  ['Panpot', { min: 0, max: 127, format: PART_PAN, help: 'PANPOT: where the instrument sits left to right; 0 = RANDOM.' }],
+  ['Reverb send level', { min: 0, max: 127, help: 'REVERB SEND LEVEL: how much of the instrument goes to the reverb (delay); the part\'s reverb send scales it.' }],
+  ['Chorus send level', { min: 0, max: 127, help: 'CHORUS SEND LEVEL: how much of the instrument goes to the chorus (flanger); the part\'s chorus send scales it.' }],
+  ['Rx. note off', { options: OFFON, control: 'switch', help: 'Rx. NOTE OFF: ON, the instrument stops when its key is released; OFF, it plays to its end (as most drums).' }],
+  ['Rx. note on', { options: OFFON, control: 'switch', help: 'Rx. NOTE ON: OFF, the instrument does not play.' }],
 ];
 export const DRUMS_SIZE = 2 * 8 * 128;
 export const drumOffset = (m, k, note) => (m * 8 + k) * 128 + note;
 export const drumAddr = (m, k, note) => [0x00, 0x41, (m << 4) | (k + 1), note];
 
-/** The drum setup's parameters: 2 maps x 8 parameters x 128 notes (section m0 / m1, group "MAPn"). */
+/** The drum setup's parameters: 2 maps x 8 parameters x 128 notes (map m, parameter k: key `m${m}_${k}_${note}`; the
+ *  page shows them as the Drum kit table, roland-mc303.js DRUM_KIT and views/kit.js). */
 export function drumParams() {
   const out = [];
   for (let m = 0; m < 2; m++) {
     DRUM_PARAMS.forEach(([label, extra], k) => {
       for (let n = 0; n < 128; n++) {
-        out.push({ key: `m${m}_${k}_${n}`, label: `${label} ${noteText(n)}`, lane: label, note: n, map: m, k, offset: drumOffset(m, k, n), addr: drumAddr(m, k, n), section: `m${m}`, group: `MAP${m + 1} notes`, ...extra });
+        out.push({ key: `m${m}_${k}_${n}`, label: `${label}, note ${n} (${noteText(n)})`, lane: label, note: n, map: m, k, offset: drumOffset(m, k, n), addr: drumAddr(m, k, n), group: `MAP${m + 1}`, ...extra });
       }
     });
   }
   return out;
-}
-export const drumSections = () => [{ key: 'm0', label: 'MAP1' }, { key: 'm1', label: 'MAP2' }];
-
-/** The drum map as a tracker: a row per note, a column per parameter (stepgrid.js through obj.groupInfo pattern). */
-export function drumPattern(m) {
-  return ({ params }) => {
-    const mine = params.filter((p) => p.section === `m${m}`);
-    return {
-      length: 128, end: 128, stepLabel: (i) => String(i),
-      lanes: DRUM_PARAMS.map(([label, extra], k) => ({
-        label, kind: 'bar', steps: mine.filter((p) => p.k === k), min: extra.options ? 0 : extra.min, max: extra.options ? 1 : extra.max, zero: 0,
-        names: extra.options ? { 0: 'OFF', 1: 'ON' } : undefined, height: extra.options ? 24 : 48, input: k === 0 ? 'note' : undefined,
-      })),
-    };
-  };
 }
 
 /** Defaults: every note plays itself, level 100, centre, sends 40 / 0, note on received (GS defaults). */

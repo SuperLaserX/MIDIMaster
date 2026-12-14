@@ -414,3 +414,13 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Program and performance names: 16 characters, printable ASCII (the name bytes as the editor keeps them); sent with the whole program or performance, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `PROGRAM_GENERATOR` in novation-supernova2.js (the SuperNova II, Nova II, SuperNova and Nova programs share it).
+- Parts: the Program page's cards: Osc 1, Osc 2, Osc 3, Mixer, LFO 1, LFO 2, Env 1, Env 2, Env 3, Filter, Voice, Arpeggiator, Effects (with the OS 2 effects); the name.
+- Left alone: Category (a label), the panel selections (which page the knobs edit), Arpeggio notes to and the arpeggiator's Output MIDI ch, Drum played as, the keyboard settings (octave, transpose zone: playing settings), the digital vocoder input (an option card), the reserved, spare, derived and format bytes.
+- Sending: every result as the whole program to the edit buffer, as every change of the Program page is (`send: 'all'`).
+- Checked in the emulators of their OS (`node tools/novation/h8/gen_check.mjs`: SuperNova II Rack OS 2.0, Nova II Keyboard OS 2, SuperNova OS 4.1, Nova OS 4.1): 11 generated programs each, the edit buffer equal after each. Found there: the SuperNova's OS turns an oscillator's Audio input (1) / (2) wave into Saw, so the SuperNova editor no longer offers them.
+- Speed (Node, this PC): a brood of 16 about 20 ms; on the MIDI cable each morph step is the whole program (about 0.13 s).
+- Live check (row 60a, 2026-12-14), on the SuperNova II Rack (OS 2.0, port "2- SuperNova", global channel 1 now: identity device byte 00), `node tools/novation/gen_live.mjs [--seed N]` (the editor's own fetch and messages through python-rtmidi, `tools/virus/live_client.mjs`, 40 ms between SysEx messages): the current program (03), the performance (08) and the global data (10) backed up first (`re/sn2/live/gen60a/`); seeds 0, 7 and 1000, each 11 generated programs (two random, mixes, a mutation, a patch maker program, four morph steps, a pad move) sent whole to the current part (00 09 / 1E 09), as the page sends them, and read back: equal to the editor's program after each (the bits the OS sets on every dump aside, as in the emulator: format markers 238 / 249, the derived 209, reserved 1E 42 / 75). No fix needed. The backed-up program sent back: program, performance and global read back equal to the backup byte for byte. Nothing stored; Memory protect not touched.

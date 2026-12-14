@@ -472,6 +472,27 @@ const SECTIONS = [
   { key: 'common', label: 'Common' }, { key: 't1', label: 'Timbre 1' }, { key: 't2', label: 'Timbre 2' },
   { key: 'voc', label: 'Vocoder' }, { key: 'fx', label: 'Effects' }, { key: 'arp', label: 'Arpeggio' },
 ];
+// ---- the Generator page (queue row 60): parts as the Program page's cards (Common, each timbre's T1 / T2, the
+// vocoder, both master effects, the arpeggio). Left alone: the category (a label), the OCTAVE buttons and the LATCH key
+// (playing settings), timbre 2's MIDI channel (MULTI: the MIDI channels page), the formant hold levels (typed values).
+// Sent as the editor sends: the whole program once, then each change as its 41 when that is quicker (the OSC1 wave and
+// OSC MOD, the LFO start phase and the hold levels as the whole program, as on the Program page), else the whole program.
+const gpart = (key, label, sections, groups) => ({ key, label, test: (p) => sections.includes(p.section) && groups.includes(p.group) });
+const timbreParts = (t) => [
+  ['voice', 'Voice & Pitch', ['Knob', 'Voice', 'Pitch']], ['osc', 'Oscillators', ['OSC1', 'OSC2']], ['mix', 'Mixer', ['Mixer']], ['filter', 'Filters', ['Filter 1', 'Filter 2']],
+  ['amp', 'Amp', ['Amp']], ['eg', 'EGs', ['EG1', 'EG2', 'EG3']], ['lfo', 'LFOs', ['LFO1', 'LFO2']],
+  ['patch', 'Virtual Patch', ['Patch 1', 'Patch 2', 'Patch 3', 'Patch 4', 'Patch 5', 'Patch 6']], ['eq', 'EQ', ['EQ']],
+].map(([key, label, groups]) => gpart(`t${t}${key}`, `T${t} ${label}`, [`t${t}`], groups));
+export const GENERATOR = {
+  parts: [
+    gpart('common', 'Voice', ['common'], ['Common']), ...timbreParts(1), ...timbreParts(2),
+    gpart('voc', 'Vocoder', ['voc'], ['Vocoder']), gpart('bands', 'Vocoder Bands', ['voc'], ['Bands']), gpart('vfilter', 'Vocoder Filter', ['voc'], ['Vocoder Filter']),
+    gpart('fx1', 'MST FX1', ['fx'], ['MST FX1']), gpart('fx2', 'MST FX2', ['fx'], ['MST FX2']), gpart('arp', 'Arpeggio', ['arp'], ['Arpeggio', 'Arpeggio Steps']),
+  ],
+  exclude: ['p26', 'p28', 'p29', 'p412'],
+  shorter: 'time',
+};
+
 /**
  * The definition of a microKORG XL family model. cfg: name ('microKORG XL'), deviceId, id (the SysEx model ID),
  * family / member (identity reply bytes; member null: any), version (the simulator's identity version bytes),
@@ -661,6 +682,7 @@ export function xlDevice(cfg) {
           help: 'Printable ASCII',
           send: (d, ctx, before) => changedAt(d, before, 0, 8).map((i) => m.param(ctx, 0, i, d[i])),
         },
+        generator: GENERATOR,
         actions: [
           { label: 'Init', title: 'INIT PROGRAM of the OS, into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(m.program(api.ctx, d)); api.setData(d); } },
         ],

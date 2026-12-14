@@ -39,6 +39,24 @@
 //                                           option's `on` by default) reaches allow() as options (opts.options of child,
 //                                           brood, morph4 and patchMaker)
 //   range(p, data) -> {values: [v]}         for a list: only these of its values (e.g. the algorithms a model has)
+//   locks: true                             a value that changes while it is read only in the sound sent before (its
+//                                           dynamic view: the unit takes no change of it in that state, e.g. an FM
+//                                           operator's level in fractional scaling) makes the page send the whole object
+//   pad: [key | group] | (p) => bool       more knobs the morpher's pad offers: dynamic ones whose range stays (e.g. a
+//                                           timbre's knobs, only hidden in another mode); the pad leaves a knob hidden
+//                                           or read only in the sound alone
+//   write(p, d, v, ctx) -> bool | undefined the definition's own write of a value the generator sets (results, the pad,
+//                                           the change list's working copy): true / false as writeParam, undefined for
+//                                           writeParam (e.g. a mode change without the editor's memory of the other
+//                                           mode's settings, which a set() of its own keeps)
+//   pause(m) -> ms                          (the page) a wait after message m before the next one: a unit that switches
+//                                           a mode a moment after its message while the next messages depend on it
+//   note: text                              (the page) a short line above its tools (e.g. what Play cannot send)
+//
+// changeMessages() gives a parameter's send(v, ctx, to, from) and the object's sendParam(p, v, to, ctx, from) the sound
+// sent before as their last argument (the editor's own changes leave it out): a definition may answer null there for a
+// change no message of its own carries from that sound (then the whole object goes), or [] for a message the unit
+// would refuse in the result's mode when other parameters' messages carry the same bytes.
 
 import { readParam, writeParam, paramRange, controlKind, listOptions } from '../../core/model/memmap.js';
 import { sysexMessages } from '../../core/midi/smf.js';
@@ -200,9 +218,14 @@ function newValue(how, va, vb, sp, { t, random, spread }) {
   return sp.min + random() * (sp.max - sp.min);
 }
 
+/** v into d: the definition's own write (generator.write), else writeParam. */
+function store(d, view, p, v, ctx, cfg) {
+  const own = cfg?.write?.(p, d, v, ctx);
+  return own === undefined ? writeParam(d, view, v) : !!own;
+}
 /** Write v into d as the editor does (the definition's set rules), running the parameter's after() when it changed. */
-function put(d, view, p, v, ctx) {
-  if (!writeParam(d, view, v)) return false;
+function put(d, view, p, v, ctx, cfg) {
+  if (!store(d, view, p, v, ctx, cfg)) return false;
   try { p.after?.(d, readParam(d, view), ctx); } catch { /* a follow-up that needs the page */ }
   return true;
 }
@@ -215,7 +238,7 @@ function settle(obj, d, done, ctx, cfg) {
     if (v.hidden) continue;
     const sp = spaceOf(v, d, cfg);
     const x = readParam(d, v);
-    if (typeof x === 'number' && !inSpace(sp, x)) put(d, v, p, fit(sp, x), ctx);
+    if (typeof x === 'number' && !inSpace(sp, x)) put(d, v, p, fit(sp, x), ctx, cfg);
   }
 }
 
@@ -310,7 +333,7 @@ export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = []
       if (!okA && !okB) continue;
       if (!okA) va = vb; else if (!okB) vb = va;
     }
-    put(d, vc, p, fit(sp, newValue(how, va, vb, sp, { t, random, spread })), ctx);
+    put(d, vc, p, fit(sp, newValue(how, va, vb, sp, { t, random, spread })), ctx, cfg);
     done.add(p.key);
   }
   if (!kept.has('name')) for (const nf of names(obj).slice(0, 1)) d = setNameText(nf, d, nameText(nf, a, b, how, t, random));
@@ -361,7 +384,7 @@ export function patchMaker(obj, base, sources, choice, { ctx = DEFAULT_CTX, opti
     if (allowed && !cfg.allow(p, src, d, allowed)) { skipped?.add(partOf.get(p.key)); continue; }
     const v = readParam(src, viewOf(p, src, ctx));
     if (typeof v !== 'number') continue;
-    put(d, vc, p, fit(spaceOf(vc, d, cfg), v), ctx);
+    put(d, vc, p, fit(spaceOf(vc, d, cfg), v), ctx, cfg);
     done.add(p.key);
   }
   const nsrc = sources[choice.name];
@@ -372,7 +395,9 @@ export function patchMaker(obj, base, sources, choice, { ctx = DEFAULT_CTX, opti
 // ------------------------------------------------------------------ the pad and sending
 /** Knob genes the morpher's pad can move (not those drawn as step grids). */
 export function padParams(obj) {
-  return genesOf(obj).genes.filter((p) => !p.dynamic && ['knob', 'fader'].includes(controlKind(p)) && !obj.groupInfo?.[p.group]?.pattern
+  const x = generatorOf(obj)?.pad;
+  const extra = (p) => !!x && (typeof x === 'function' ? !!x(p) : x.includes(p.key) || x.includes(p.group));
+  return genesOf(obj).genes.filter((p) => (!p.dynamic || extra(p)) && ['knob', 'fader'].includes(controlKind(p)) && !obj.groupInfo?.[p.group]?.pattern
     && paramRange(p).max - paramRange(p).min > 1);
 }
 /** d with pad parameters set: pairs [[param key, 0..1]]. */
@@ -383,8 +408,9 @@ export function withPad(obj, d, pairs, { ctx = DEFAULT_CTX } = {}) {
     const p = key && obj.params.find((q) => q.key === key);
     if (!p) continue;
     const v = viewOf(p, out, ctx);
+    if (v.hidden || v.readOnly) continue; // not used, or not changeable, in this sound (generator.pad)
     const sp = spaceOf(v, out, cfg);
-    put(out, v, p, fit(sp, sp.list ? sp.list[Math.round(f * (sp.list.length - 1))] : sp.min + f * (sp.max - sp.min)), ctx);
+    put(out, v, p, fit(sp, sp.list ? sp.list[Math.round(f * (sp.list.length - 1))] : sp.min + f * (sp.max - sp.min)), ctx, cfg);
   }
   return out;
 }
@@ -421,14 +447,20 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
     seen.add(k);
     out.push({ key, out: list });
   };
+  const cfg = generatorOf(obj) || {};
+  const locks = !partial && !!cfg.locks;
   for (const p of obj.params || []) {
     if (p.readOnly || p.hidden) continue;
     const v = viewOf(p, to, ctx);
     const x = readParam(to, v);
-    if (x === readParam(from, viewOf(p, from, ctx)) || typeof x !== 'number') continue;
-    const msg = p.send ? p.send(x, ctx, to) : obj.sendParam?.(p, x, to, ctx);
+    const vFrom = viewOf(p, from, ctx);
+    if (x === readParam(from, vFrom) || typeof x !== 'number') continue;
+    // generator.locks: the unit takes no change of a value read only in the sound sent before (the whole object)
+    if (locks && vFrom.readOnly) return null;
+    const msg = p.send ? p.send(x, ctx, to, from) : obj.sendParam?.(p, x, to, ctx, from);
     if (!msg) { if (partial) continue; return null; }
-    writeParam(scratch, v, x);
+    if (Array.isArray(msg) && !msg.length) continue; // none: other parameters' messages carry these bytes
+    store(scratch, v, p, x, ctx, cfg);
     add(p.sendKey || p.key, msg);
   }
   for (const nf of names(obj).slice(0, 1)) {

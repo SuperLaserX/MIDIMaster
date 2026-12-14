@@ -4,8 +4,13 @@ Queue row 56. What the MC-303 sends and takes, read from Roland's own documents,
 "MIDI (OCTA-CAPTURE)". The editor (`js/devices/defs/roland-mc303.js`) has the sound module (system and effects,
 the 16 parts with the Tone List, the drum maps, a MIDI channels page and a Mixer), the sequencer (user patterns, songs,
 RPS and pattern sets, variations, song and pattern setups; the Pattern, Song and Pads pages; a guided Send of the whole
-sequencer memory) and the complete dump. The generic
-groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
+sequencer memory) and the complete dump. Since row 56a the editor keeps the sequencer memory it read (a dated Branch
+Library entry, opened again with the editor), edits batch up with a list of changes and one guided Send, and the editor
+plays a pattern itself through the sound module. Since row 56b it keeps the data ROM copy (presets open at once), plays
+songs too, and says what to set on the unit for "MC-303 plays" (Sync Mode REMOTE). Since row 56d the Drum setup page
+is a Drum kit view: a row per instrument of the rhythm set loaded now, Kit defaults reloads the set. Since row 56e a kit
+is kept by name (Save kit / Apply kit), attached to a user pattern or a song (the editor sends it with them), and goes
+into MIDI files and .syx files. The generic groovebox controls are designed in `intdocs/GROOVEBOX_CONTROLS.md`.
 
 Sources, each marked where it is used: **[M]** the owner's manual (1996 scan; its MIDI implementation
 "Version 1.00, Mar. 25 1996" pp. 101-116, the two implementation charts, and the v1.03 insert "New
@@ -43,6 +48,12 @@ Features Have Been added"), **[S]** the service notes (May 1996), **[F]** the fi
 | `tools/roland/mc303/syx_info.py` | List the DT1 messages of a .syx file. |
 | `tools/roland/mc303/mc303probe.py` | Live: one RQ1 per address (`scan`), the 48 / 49 bulks decoded, `bulkdiff` / `drumdiff` (one parameter changed, the bulk bytes that move, put back). |
 | `tools/roland/mc303/check_bulk.mjs` | The editor's 48 bulk decoding against the unit's single answers. |
+| `tools/roland/mc303/mc303preview.py` | Row 56a: `knob` (a variation read: how the unit loads a setup's knob values), `smmode` (what MODE SET 00 / 7F do to the 16 parts), `map` (which block a DT1 and which channel reaches in Sound Module mode), `setup` (the editor's preview messages for a pattern in Sound Module mode, read back part by part, then put back). |
+| `tools/roland/mc303/preview_msgs.mjs` | The editor's preview messages for a user pattern of a backup (`roland-mc303-preview.js setupMessages`), for `mc303preview.py setup`. |
+| `tools/roland/mc303/bulk_test.mjs` | The files for the bulk receive test with the user (below, "Row 56a"): RPS set 30 alone with pad 1 changed, and the whole memory of a backup. |
+| `tools/roland/mc303/kit_live.py` | Row 56d: `maps` (both drum maps' seven arrays from 49 m2 00, levels included, and each part's tone and map: the reference the end state is compared with), `putmaps` (send them back as the 49 bulk), `diff`, `rhythm` (a part's USE FOR RHYTHM PART), `tone` (write a part's tone, read which map values and part bytes moved), `timing`. |
+| `tools/roland/mc303/kit_tables.mjs` | Row 56e: the twelve rhythm sets' own drum maps from the OS (prog103.bin 068180h) into `js/devices/defs/roland-mc303-kits-data.js`; `--check` compares. |
+| `tools/roland/mc303/kit_apply.py` | Row 56e: when a kit sent to the unit sticks: `apply` (part R's tone, then 48 values back to back), `start` (Start / Stop with a kit value set), `sm` (Sound Module mode: the setup's program change, then the kit), `after7f` (the kit 0.3-1.2 s after MODE SET 7F), `bulk` (does part R's 48 bulk image reload MAP1). |
 
 Python packages installed for this row: pypdf, pymupdf (render the scanned PDFs), rapidocr_onnxruntime
 (OCR).
@@ -481,6 +492,352 @@ PORTA TIME, LFO MOD), Pattern Setup Write; Variation Write went to **L-02** (not
 both maps equal to the session start (only the memory tail after them differs, as on every read); the sequencer
 unchanged (reads only, the start backup equal to the reference).
 
+## Row 56a (2026-12-10 / 12-14): editing without a dump each time [U, F, M]
+
+The user, after the live Send test: "The dump rec->iue process took several minutes to process once it received, the
+user should be warned about that. ... Is there not a better way to edit a pattern? This is pretty brutal--can we run
+the dump of the user patterns and songs and cache that (or save it to the branch library) so we don't have to dump each
+time?" Built (code: `roland-mc303-memory.js`, `roland-mc303-preview.js`, the generic pieces in
+`intdocs/GROOVEBOX_CONTROLS.md`, "Row 56a"; tests `tests/roland-mc303-batch.test.js`):
+
+**The editor keeps the sequencer memory.** Get all (the Pattern, Song and Pads pages' bar, and every sequencer table
+page) reads the whole memory and keeps it as a Branch Library entry "Sequencer memory YYYY-MM-DD HH:MM" (its notes say
+what it is); a read with the same content dates the newest entry anew instead of adding one. When the editor opens, the
+newest such entry becomes its copy (`def.restore`): the pages show the user patterns, songs, sets and tables at once,
+nothing is asked of the unit, and the bar says how old the copy is. A page's Get of one pattern, song or set (and a
+table page's Get from device) takes that item into the copy and updates the newest entry in place; a complete dump
+becomes the copy too. **The whole read takes about 6 minutes**: the MC-303 sends its sequencer data at about 3 messages
+a second (on the unit, 2026-12-14: 300 variations in 101 s, 7 song packets in 2.5 s, 12 user pattern packets in 4.2 s,
+the browser's whole read about 6 min), and the 48 bulk comes at about 220 ms a packet (34 packets, 7.8 s). A read of a
+whole table now ends as soon as its messages are in (`SQ.EXPECT`), so a page in the background (its timers slowed) does
+not stall on the quiet time.
+
+**Edits batch up.** Every edit is kept in the copy as it is made: patterns (notes re-encoded only when they changed;
+tempo; the part mute buttons are the pattern setup's part mute, word A), songs, RPS and pattern sets on their pages,
+and any table on its page. The changes not sent are the items that differ from the copy as read: user pattern n (its
+notes and / or its setup), song n (its steps and / or its tempo and effects), RPS set n, pattern set n, variation n:
+a short list in the bar (and "Changes not sent…" on the table pages), each with Undo. Get all keeps them on top of what
+it reads.
+
+**One guided Send** (`sendSequencer`): the list of changes and the warnings (everything is replaced; storing takes
+several minutes with pads 1-16 lighting); then, because the MC-303 sends nothing when its panel is used, a quick check:
+its songs and user patterns are read again (two requests, about 8 s for the user's memory: 19 messages) and compared
+with the copy. If they differ ("the MC-303 holds other U-03, Song 2"): Read them (the copy takes them, a change of
+yours to the same item is dropped and said so; nothing is sent) or Keep the editor's (what the unit holds now is first
+kept as a Branch Library entry "MC-303 before Send ..."). Without a whole copy the editor reads the whole memory first
+(about 6 min), keeping the edits. Then the steps at the unit, the messages 45 ms apart, the read back (the new copy;
+a change that did not land stays in the list) and the comparison. The tables are not checked (a Pattern Setup Write
+or Variation Write at the unit since the copy is not seen): reading them takes most of the 6 minutes.
+
+**The editor plays a pattern** ("Editor plays" on the Pattern page's transport, Loop on by default; "MC-303 plays"
+sends Start / Stop as before). In Normal mode the MC-303 turns any channel at MIDI IN into the part PART SELECT shows
+[M p.74], so the editor uses Sound Module mode (MODE SET 00), where the sequencer is off (it cannot play its own
+pattern meanwhile) and each part takes its own channel. Found on the unit (`mc303preview.py smmode`, `map`, `setup`):
+- MODE SET 00 sets the 16 parts to Sound Module defaults (tone 40 00, level 100, pan 64, reverb 40, chorus 0, TONE
+  MODIFY 40h, every Rx switch on); MODE SET 7F returns to Normal mode and loads the current pattern's part settings (as
+  selecting a pattern does), not what the parts held before.
+- **A channel reaches the block of the same pattern part as in Normal mode**, not the GS order the manual's table gives
+  for Sound Module mode: channel 10 block 9 (part R), channel 1 block 8 (part 1), channels 2-7 blocks A-F (parts 2-7),
+  channels 8, 9 blocks 0, 1, channels 11-16 blocks 2-7 (a DT1 of the level to each block and a CC 7 on each channel,
+  read back). The 48 bulk's part images are then in the order block 9, 0-8, A-F, and their Rx. channel byte does not
+  follow the routing. So the pattern parts play on channels 1-7 and 10 (the parts' transmit channels).
+- A setup sent the OS's way (its opening events, F966A7: CC 121, bank select, program change, the knob values, RPN 0 /
+  CC 6, CC 7, 10, 5, 65, 91, 93, 16) lands in every part (all of U-50's eight parts read back: tone, level, pan, sends,
+  TONE MODIFY, bend range). The knob values go as TONE MODIFY NRPNs (01 08 LFO rate, 01 20 cutoff, 01 21 resonance,
+  01 63 / 64 / 66 attack / decay / release), the LFO depths as DT1 to 40 2x 44-46 when they differ from the defaults
+  (40h, 0, 0), PANPOT 00 (RND) by DT1 to 40 1x 1C (CC 10 = 0 is hard left). A CC right after a DT1 was lost once (part
+  1's reverb level): the DT1s go last. TONE MODIFY 2 (vibrato depth, 40 1x 31) read 0 in every part after the setup:
+  it follows CC 16 (LFO MOD, 0 in all of U-50), as the unit's own opening events would set it.
+- **Knob values are taken as they are, clamped to 0E-72**: a read of variation L-12 (preset 109) loaded part 3's
+  cutoff 2Dh, resonance 49h, attack 2Dh, release 5Ah unchanged and its decay 7Dh as 72h (`mc303preview.py knob`). The
+  preview clamps the same way. Only the parts the load reached changed (part 3; parts 2 and 4-7 kept their settings).
+- Stop: All Notes Off on the eight channels, MODE SET 7F, then the editor's copy of the sound module (system effects
+  and the 16 parts, as after every sequencer read). Reading the 48 bulk first would be exact but costs about 8 s.
+  Checked in the browser on the unit: U-50 played (about 2-3 s to start, MODE SET and the setup), Stop put it back.
+- Knob motion: each knob event as its NRPN (or DT1), and at the top of each pass the moved knobs go back to the
+  setup's values. The LFO wave (knob 16, part byte 03) is not sent: its values are open (below).
+
+**Part bytes 9 and 12 settled, 03 and header byte 20 open.** In step A the user meant to change PORTA TIME, LFO MOD
+and LFO WAVE on part 1; bytes 9 (40h -> 60h) and 12 (40h -> 00h) moved. The panel explains it [M pp. 22-24]: the LFO
+knob is LFO RATE or LFO MOD (the LFO button) and PORTA TIME only with FUNC lit; the RANDOM PAN button is PORTAMENTO
+only with FUNC lit. With FUNC dark the knob turned LFO RATE (byte 9, as session 4 named it from F966A7: knob 0, 40 1x
+30) and the button set random pan (byte 12 PANPOT, 00 = RND, as GS's 40 1x 1C). The editor shows byte 12's 00 as RND.
+Byte 03 (LFO WAVE): the OS's pattern setup accessor (F915E9: parameters 15h-1Ch the parts 1-7, R; fields 1Dh-30h the 20
+bytes in order) returns the bytes as stored; the LFO WAVE screen (FF34F2) shows texts from FA413C in the order 5in rd1
+rd2 5qU 5A tri (SINE, RANDOM 1, RANDOM 2, SQUARE, SAW, TRIANGLE) by the menu's value. Every preset holds 1, and loading
+one leaves the sound module part on SINE: whether the menu's value is byte 03 itself (1 = RANDOM 1, the load not
+applying it) or byte 03 - 1 the OS does not show without following the menu's handlers further; the test below settles
+it in a minute. Header byte 20 (01 after U-50's Pattern Setup Write, 00 elsewhere and in every PTIF record's
+corresponding bytes): no reader of it found; the same test reads it for patterns of other lengths.
+
+**The test for a later sitting with the user** (about 20 minutes; the MC-303's whole memory is put back at the end):
+1. Before (the editor closed: Python holds the port): `python -I tools/roland/mc303/mc303live.py backup
+   re/roland/mc303/backup/<date>_bulktest_before`, then `node tools/roland/mc303/bulk_test.mjs
+   re/roland/mc303/backup/<date>_bulktest_before re/roland/mc303/probe/bulktest` (rps30.syx: RPS set 30 alone, its 16
+   pads, pad 1 changed; whole.syx: the whole memory as backed up).
+2. **Does a bulk receive keep what is not sent, and how long does a small one store?** At the unit: stop; hold SHIFT
+   and FUNC, press pad 16; SELECT ▶ (rEC ▶ iuE). Then `python -I tools/roland/mc303/mc303live.py restore
+   re/roland/mc303/probe/bulktest/rps30.syx` (16 DT1s, 60 ms apart). The user times the storing with a stopwatch from
+   the last message until rEC ▶ iuE shows again (and notes whether pads 1-16 light), then presses EXIT.
+3. Read: `mc303live.py backup re/roland/mc303/backup/<date>_bulktest_rps30` and
+   `node tools/roland/mc303/seqdiff.mjs re/roland/mc303/backup/<date>_bulktest_before re/roland/mc303/backup/<date>_bulktest_rps30`.
+   Expected from the manual: user patterns and songs gone. To learn: variations, pattern sets, song setups and pattern
+   setups unchanged or not; RPS set 30 pad 1 changed, the other 29 sets as before or not.
+4. Put everything back: at the unit SHIFT + FUNC + pad 16, SELECT ▶; then `mc303live.py restore
+   re/roland/mc303/probe/bulktest/whole.syx` (1739 messages, about 2 minutes); time the storing again (the whole memory),
+   EXIT; read back (`mc303live.py backup ..._bulktest_after`) and compare with `_before` (seqdiff: 0 differ; the pattern
+   sets' last pad as backed up has 7 bytes, the rest stays as it was).
+5. LFO WAVE and header byte 20, at the unit (pattern mode, U-49, an empty pattern): record one note on part 1 (any
+   length), then FUNC menu LFO WAVE on part 1: set it to each of SIN, rd1, rd2, SQU, SAW, tri in turn, and after each a
+   Pattern Setup Write (SHIFT + FUNC + pad 15, ENTER) and `python -I tools/roland/mc303/mc303seq.py read "14 30 40 00"
+   "00 00 00 14"` (part 1 of U-49: byte 03 = the wave's value); finally set the pattern's length to 2 measures (or 8),
+   Pattern Setup Write, `mc303seq.py read "14 30 00 00" "00 00 00 15"` (byte 20). Then erase U-49 at the unit (Pattern
+   Edit, Erase) or put it back with step 4.
+If step 3 shows the tables kept, Send could send only the user patterns and songs (always: they are erased) and the
+changed table records; if the storing time of step 2 is much shorter than step 4's, such a Send stores faster.
+
+Unit at the end of row 56a (2026-12-14): backups `2026-12-10_s6_start/` (this row's start) and `2026-12-14_s6_resume/`
+(on resuming: the sequencer equal to `2026-12-10_after_send/`, message for message); after the probes and the browser
+checks the 48 bulk was sent back from `2026-12-10_s6_start/sm_all.syx` and read back equal, both drum maps' arrays equal
+to the start (`drum_restore.py`; only the memory tail differs, as on every read); the sequencer unchanged (reads only).
+
+## Row 56b (2026-12-14): the user's observations [U, M, F]
+
+The user's notes after using the editor (`intdocs/WEEK_1214.md`), each checked against the editor after row 56a:
+
+1. **Mixer: controls over the next column.** The strips were allowed to shrink to 92 px while a list field is at least
+   120 px (and the Tone list as wide as its longest name), centred, so they spilled left over the neighbour. Fixed in the
+   shared mixer (`css/app.css`: a strip keeps its width, 132 px, the lists fill it, a long tone name is cut and is the
+   list's tooltip, `groove-mixer.js`); checked in the browser at 760 and 1900 px (the mixer scrolls sideways).
+2. **Get all and the preset patterns.** Get all never asked the unit for preset patterns: the MC-303 sends none. It
+   reads the MC-303's own memory: user patterns, songs, the 300 variations L-01..Q-50 (each a pattern reference with
+   mutes, rewritten by Variation Write: the user's L-02 is one), RPS and pattern sets, song and pattern setups. While it
+   sends a variation the unit loads that variation's pattern into its sound module (stage 1), which its display may show
+   as the presets going by. Nothing there comes from the ROM, so nothing is skipped; the busy line and Get all's tooltip
+   now say what is read and that presets come from the data ROM file. What was open: a preset showed empty until Get,
+   and the data ROM was asked for again in each session. Now the copy the user opens is kept in the Branch Library (an
+   entry of its own kind, `mc303-data-rom`: `def.files`, the library can also import one; never sent anywhere), opened
+   with the editor (`def.restore`), and a preset or phrase opens at once from it (`patterns.open`, decoded once a
+   session); Get on a preset reads the file, not the unit (generic `patterns.offline`, `getTitle`).
+3. **"MC-303 plays" gives no sound.** The transport sends Start (FAh), Stop (FCh), Continue (FBh) and, with Clock from
+   the editor, the clock. The MC-303 takes Start / Stop only with **Sync Mode SLAVE or REMOTE**, in Normal mode [M MIDI
+   implementation, Section 1 "System Realtime"]; it comes set to INT, where it ignores them [M p.72: "REMOTE: ...
+   Start/Stop messages from an external MIDI device will start/stop the internal sequencer"]. Sync Mode is a system
+   setting with no MIDI address (the SysEx map has only the sound module and the sequencer tables), so the editor cannot
+   set it: **the user sets it once**: hold SHIFT, press pad 16 (System Setting), SELECT ▶ to `5y1`, VALUE to `rEt`
+   (REMOTE), EXIT [M p.72]. It then plays the pattern or song chosen on the unit (PLAY MODE) at its own tempo; SLAVE
+   (`5Lu`) follows the editor's clock and tempo and plays only while the clock comes. The page says so in a plain line
+   under the transport whenever "MC-303 plays" is chosen (generic `transport.unitNote`), and the clock box's tooltip
+   tells SLAVE. Not checked by ear on the unit: its audio does not reach the OCTA-CAPTURE's inputs (each input pair
+   recorded while notes played: no signal; `re/roland/mc303/s7/audio_probe.py`).
+4. **Loop length and position.** The editor's loop is the pattern's own length: a preset's PTIF record measures (the
+   manual's Preset Pattern List), a user pattern's end. **A-01 is 8 measures** (its record: beat 4, 8 measures,
+   147 BPM; the manual's list p.94 the same; part 2 plays only in bars 1-4, so its second half sounds different), so it
+   loops after 8 bars, right; A-02 and A-03 are 4. The position did not start again at a loop: the transport counted
+   from Play. Now the player gives the position within the pass (`player.pos()`, per-pass lengths kept, an edit's new
+   length from the next pass), the transport shows bar : beat within the pattern (`loopBeats`, `barBeats`: its own bar)
+   and for the unit's playback wraps by the shown pattern's length. Checked on the unit: A-01 played 1:1 .. 8:4, then
+   1:x again.
+5. **Song page: Play did nothing.** It sent Start to the unit (see 3; and the unit plays a song only in song mode).
+   Now "Editor plays" on the Song page plays the song through the sound module like a pattern (generic `songMessages`,
+   `groovePreview(..., { song })`): each step's pattern (repeats), a user pattern from the editor's copy, a preset or
+   phrase from the data ROM, a **variation as its pattern with its mutes** (word A: parts muted, set = muted; word B:
+   the rhythm groups, set = plays; the rhythm part's notes of a muted group left out by the Rhythm Set List's PART
+   button column); at the **song setup's tempo** (the patterns' own tempos are not used in a song) with its **effects**
+   sent first (the song setup's type / level / time and chorus type / level / rate as 40 01 30, 33, 34, 38, 3A, 3D; the
+   editor's own effects go back at Stop); where the pattern changes, each part whose setup differs gets the new setup
+   (the OS's opening events, `preview.setup`; at the step's first tick, so a change of sound costs about 30 ms a part).
+   The step that plays is lit in the list and named beside the position ("Step 5/14 P-36 Variation"); Loop repeats the
+   song. A song read from the unit now brings its song setup (one more request). The transport's tempo on the Song
+   page is the song's (a change is kept in its song setup). Checked on the unit: Song 1 (14 variations P-32..P-45 of
+   A-02 / A-03 / A-11 / A-23 / C-30; 142.01 BPM) read, its variations read one by one (no copy in the scratch browser:
+   about 8 s before it starts), played with the steps advancing every 4 bars; Stop put the unit back.
+   The song's variations in the user's memory make sense with this reading: P-32 plays only parts 3 and 6 (an intro),
+   P-33 adds the snare group alone, P-45 (the last step) mutes everything.
+6. **Drum setup (MAP1 / MAP2).** Not redesigned here (row 56d built the "Drum kit" view). The page now says
+   what it is: the temporary settings of the drum kit loaded now, one row per note (pitch, level, pan, sends, assign
+   (choke) group, Rx note off / on); MAP1 used by part R, MAP2 by a second rhythm part (Sound Module mode); reloaded from
+   the rhythm set when a rhythm set or pattern is chosen. Each card says which part uses it; every column has a tooltip.
+7. **Variations, RPS sets, Pattern sets.** Each page's note now begins with what it is (main's explanation to the user),
+   the Pads page's notes too, and every parameter has a tooltip (part and rhythm mutes, pad pattern and part, the
+   arpeggiator's motif, beat pattern, shuffle rate, accent rate and octave range named as the manual's headings).
+
+Tests: `tests/roland-mc303-play.test.js` (presets kept and opened, variations' mutes, the song's tempo, effects, setups,
+a variation read from the unit, the pages' notes), `tests/groove-controls.test.js` (the player's position and per-pass
+length, songs, the transport's wrap, the lit step, groovePreview with a song).
+
+Unit at the end of row 56b: backup `re/roland/mc303/backup/2026-12-14_56b_start/` first; only reads, notes, MODE SET
+00 / 7F and the sound module sent back (the editor's Stop); see the queue row for the read-back.
+
+## Row 56c (2026-12-14): putting the unit back [U, M]
+
+Row 56b's report: after Stop the editor put the MC-303 back (MODE SET 7F, a 1.2 s wait, then the system and all 16
+parts: 64 messages through the request queue at its 150 ms pace, about 10 s; 20 still waiting after 6 s), and leaving
+the page meanwhile dropped the rest. Now:
+
+**A job of the device.** Stop starts the put-back as a background job (generic: `groove-common.js` `grooveJob`,
+`dumpjob.js` `startTransfer` with `exclusive: false`; `intdocs/GROOVEBOX_CONTROLS.md`, "Row 56c"): it goes on when
+another page of the device opens, the status line shows "Putting the MC-303 back: n %", a toast says "MC-303 put back
+(2.1 s)", leaving the device asks first ("The MC-303 is being put back ... Leaving now stops that"), reads are refused
+meanwhile with a short text, and a new Play (or a groove page's Get) waits for it. A read's put-back (`afterRead`,
+after a pattern, song, pad set or variation was read from the unit) runs the same way, also when the read failed half
+way or the song did not play.
+
+**What MODE SET 7F leaves** (`tools/roland/mc303/mc303preview.py` modeback, modesys, timing, systiming, replay,
+readback; the editor in a scratch browser):
+- The pattern parts hold the current pattern's settings (as after selecting it).
+- An RPS part at the editor's defaults is as before; one set otherwise (level 50h, pan 30h, reverb 11h) is left at the
+  Sound Module defaults (64h, 40h, 28h).
+- Every system parameter is set to fixed values, not to what it held: master volume 7F, key shift and pan 40h, the
+  name "MC Sound Source", the voice reserve 0 (RPS parts) / 3, reverb macro 0, character 0, pre-LPF 3, level 40h, time
+  50h, feedback 0, to chorus 0, chorus macro 0, pre-LPF 0, level 0, feedback 0, delay 70h, rate 3, depth 5, to reverb 0
+  (each set off its value first: the same after). The master tune comes from the unit's Tuning system setting (tUn,
+  owner's manual p.72), which a DT1 to 40 00 00 does not change.
+- The drum maps: MODE SET 00 sets both to the Sound Module kit, MODE SET 7F loads MAP1 from the current pattern's
+  rhythm set and leaves MAP2 at the Sound Module kit. The put-back did not send them (they are temporary: reloaded
+  whenever a pattern or rhythm set is chosen; the Drum setup page's Send puts the editor's copy back). Since row 56e
+  it sends the editor's maps where they differ from their rhythm sets, after the parts (below).
+So the editor sends the pattern parts, the RPS parts off the editor's defaults and the system parameters that differ
+from those values (a reverb or chorus macro brings the rest of its effect after it; the voice reserve as one message):
+usually 16 part messages and the chorus level (40h as read, 0 after MODE SET).
+
+**Times.** The unit takes the 48 bulk's part messages back to back (about 45 ms each on the cable; 16 sent 5 ms apart,
+all landed). A system message right before part messages made it drop two of them (the chorus level, then part R and
+part 1's first halves): the system messages go after the parts, 20 ms apart (4 ms: some lost; 10 ms and more: all
+landed). After MODE SET 7F the unit sets things again for about a second: the master volume and key shift sent 300 or
+600 ms after it were overwritten (1000 ms: kept); after the editor played, part messages sent 300 or 800 ms after it lost
+part 1 and RPS part 3's first halves in the browser (1200 ms: kept, three times each). So everything goes from 1.2 s
+after MODE SET 7F. **Measured in the browser: 2.1 s from Stop** for the usual 18 messages (MODE SET 7F, 16 part
+messages, the chorus level), 2.4 s with an RPS part, a reverb macro and the master volume to put back; before: about
+10 s. Read back after each (the parts and the system by the editor's own reads): equal. A read's put-back (16 part
+messages, no MODE SET) takes about 0.7 s; right after a variation read (which loads its pattern) the parts read back
+equal. Since one put-back test that sent messages 300 ms after MODE SET 7F (with a reverb macro and the master volume
+and key shift), each mode switch sets the master tune to 00 04 00 01 (+0.1 cent) where it set 00 04 00 00 before; a DT1
+to 40 00 00 in either mode, or 300, 800 or 1200 ms after MODE SET 7F, does not change that (`re/roland/mc303/s7/
+tune2.py`). Likely the Tuning setting: to check at the unit (SHIFT + pad 16, SELECT to tUn: 440.0 Hz shows 40.0).
+
+Tests: `tests/groove-putback.test.js` (the job surviving a page change on the Pattern page, Play waiting or refused, a
+read waiting, a read's put-back after a failed read, waiting for another job), `tests/roland-mc303-batch.test.js` (only
+what differs, the order and times, a read's put-back, the master tune left to the unit).
+
+Unit at the end of row 56c: backup `re/roland/mc303/backup/2026-12-14_56c_start/` first; the 48 bulk sent back and read
+back equal to it, both drum maps equal (`drum_restore.py`: 0 values to send), the master tune reads 00 04 00 00; the
+sequencer only read.
+
+## Row 56d (2026-12-14): the Drum kit view [U, M, F]
+
+The user: "Let's make the proposed changes to the drum setup on the MC-303". The Drum setup page was a grid of all 128
+notes per map. Now it is a **Drum kit view** (generic `js/devices/generic/views/kit.js`, opted in by the drums object's
+`kit`; `intdocs/GROOVEBOX_CONTROLS.md`, "Row 56d"):
+- **A row per instrument of the rhythm set the map holds now**: MAP1 the set part R plays (its tone's program number),
+  MAP2 the set of the part using MAP2. Named as the Rhythm Set List names them ("36 909 BD 1"), the same names the
+  Pattern page's drum grid gives its rows (`kitMap`); the note's name beside its number; the PART button that mutes it
+  in the name's tooltip.
+- **Columns**: Pitch (PLAY NOTE NUMBER, with its note name), Level, Pan (RANDOM, L / R), Reverb send, Chorus send, Assign
+  group (OFF, 1-127), Rx note on, Rx note off: typed values with their ranges and shown texts, the Rx switches as lamp
+  switches; a row whose Rx note on is OFF is dimmed. Every cell's tooltip gives the manual's name.
+- **Empty notes hidden**, a "Show all notes" switch for all 128. **MAP1 / MAP2 switch** only when a part uses MAP2 (in
+  practice Sound Module mode). A note at the top: the kit is temporary.
+- **Play notes**: clicking a row's name plays its note on the map's part channel (part R: 10; a MAP2 part: the channel
+  that reaches its block in Sound Module mode). In Normal mode the MC-303 plays any MIDI IN note on the part PART SELECT
+  shows [M p.74]: the switch's tooltip says to select part R.
+- **Kit defaults** (toolbar): reads the part's tone and USE FOR RHYTHM PART from the unit (the editor's copy of the parts
+  may be older), writes the tone back as it is, then reads the map (49 m2 00). About 3.7 s in the browser, both maps.
+  The toolbar is where row 56e's Save kit / Apply kit go.
+- Unchanged: the reads (49 m2 00), the live edits as single parameters (41 m1-m8 rr), Send to MC-303 (both maps as the
+  49 bulk in the order the OS takes), the .syx files, the translators.
+
+**Found on the unit** (`tools/roland/mc303/kit_live.py`, results in `re/roland/mc303/s8/`):
+- Writing part R's tone (40 19 00), even the one it holds, reloads MAP1 from the rhythm set: three values changed
+  beforehand (a level, a pitch, a pan) went back, no other map value and no part byte moved, MAP2 was untouched. A map
+  read sent right after the DT1 already holds the reloaded values.
+- Setting a part's USE FOR RHYTHM PART to MAP2 loads MAP2 from the part's tone (block 0: tone 40 00, TR909 Set); writing
+  that part's tone (40 08, TR808&Elec.Set) reloads MAP2 with that set, again each time; MAP1 stays.
+- **Notes 126 and 127 play in every kit** (Rx note on, pitch 85 / 88, level 99, no sends; seen in the Jungle, TR909 and
+  TR808 sets) though the Rhythm Set List ends at 118: the OS's metronome click routine (F817A4) plays note 7Fh or 7Eh
+  (by a flag of its own), at a level of its own (zero: no click). The view names them "Metronome click". Notes 0-10 and
+  119-125 are empty (Rx note on OFF, pitch 0, no sends). PLAY NOTE NUMBER is the pitch the sound plays at, not the key:
+  60 for many instruments, others 32-96.
+- The simulator does the same (`rhythmSetMap`: made-up values, the set's instruments and 126 / 127 playing).
+
+Tests: `tests/roland-mc303-kit.test.js` (the maps and their kits, the names the drum grid uses, the view with the fake
+DOM: rows, Show all notes, no tabs, edits as 41 m1-m8 rr, the Rx switch dimming, a name playing its note, the MAP2
+switch; Kit defaults against the simulator; the simulator's reloads), `tests/roland-mc303-play.test.js` (the notes).
+
+Unit at the end of row 56d: backup `re/roland/mc303/backup/2026-12-14_56d_start/` first, the sound module put back from
+it after the backup's own sequencer reads; reference of both maps with levels `re/roland/mc303/s8/maps_start.json`. After
+the probes and the browser checks (MAP1 and MAP2 edits, Kit defaults on both, part 2 set to MAP2 / House Set) the 48 bulk
+sent back and read back equal to the backup, both maps sent back (`kit_live.py putmaps`) and read back equal to the
+reference in all seven arrays (and to the backup's 49 files); the sequencer only read.
+
+## Row 56e (2026-12-14): keep a drum kit you made [U, F]
+
+The user: "if someone makes a setup their enjoy, can we design a feature to persist those settings in a more meaningful
+way? It would be a lot of work to change them, only to lose it all on pattern change is sub-optimal." The MC-303 keeps no
+drum map edit, so the editor keeps it (`js/devices/defs/roland-mc303-kits.js`, the generic `js/devices/generic/groove/
+kits.js`; `intdocs/GROOVEBOX_CONTROLS.md`, "Row 56e"):
+
+- **Save kit…** (Drum setup page): the map shown as a named kit, 12 characters (the MC-303's DRUM MAP NAME, 41 m0 00,
+  which it takes and drops), kept in the Branch Library (an entry of kind `drum-kit`, listed with Apply / To Head
+  Library / Export / Rename / Delete; "Import Drum kit..." takes .syx files) and, ticked by default, in the Head Library
+  (a patch of kind `drum-kit` in the sub-library "MC-303 drum kits"); a kit saved again under its name is replaced.
+  "Save as .syx file" saves it as a file only. The card's head says which kit the map holds ("Kit: Big Kick", "(changed)"
+  after an edit).
+- **Apply kit…**: a saved kit (Branch Library or Head Library: one from the Head Library is copied into the Branch
+  Library) or a .syx file (kept too) to MAP1, or MAP2 when a part uses it; the kit of the pattern the Pattern page shows
+  comes first. For when a pattern was chosen on the MC-303's panel (it sends nothing then).
+- **Kit** on the Pattern page (user patterns) and the Song page: attaches a kit (kept on the kit's entry, so it outlives
+  Get all and Send). It is sent when the pattern or song is chosen there or attached, when the MC-303 is started from the
+  editor ("MC-303 plays": before Start and its values again 0.5 s later), and when the editor plays it: after the setup
+  (Sound Module mode: part R's program change loads its set into MAP1, then the kit), and in a song at each step whose
+  part R setup or kit changes (a song's kit plays every step; without one each step's user pattern brings its own; a
+  step without a kit after one with goes back to the set's own values by part R's tone). Variations bring their base
+  pattern's kit.
+- **MIDI files** of a pattern or song start with the kit's SysEx in a track of its own ("Kit <name>"), so a DAW or
+  sequencer playing the file makes the kit again; a song's file has the song's kit only (the report says so when its
+  patterns have kits).
+- **The editor's put-backs** (after Editor plays, after a sequencer read) now send its drum maps after the parts, where
+  they differ from their rhythm sets: part R's 48 bulk image reloads MAP1, so before this the unit lost any kit there.
+
+**A kit's SysEx** (a .syx file, a Branch Library entry, the start of a MIDI file): the name (DT1 41 m0 00, 12
+characters), the tone of the part playing the map (DT1 40 19 00 for MAP1: the rhythm set; the MC-303 loads the set's
+own values, which also clears what the map held), then each value that differs from the set's own (DT1 41 mk rr, one
+byte). The Branch Library splits such a dump as one "Drum kit" item, the Head Library import makes it a `drum-kit` patch
+(`libraryItems` item `kind`, `patches.js` dataPatch).
+
+**The rhythm sets' own maps are in the OS** (prog103.bin 068180h, 12 records of 48Ch bytes in the Rhythm Set List's
+order, named 909, 808_ELCT, CR78_606, ACIDJAZZ, BRASHJAZZ, JUNGLE, HOUSE, TRANCE_GOA, GABA_HRDCR, DETROIT, AMBNT_ABST,
+HIPHOP: seven arrays of 128 bytes, LEVEL, PLAY NOTE, ASSIGN GROUP, PANPOT, REVERB, CHORUS and the Rx switches (bit 4 note
+on, bit 0 note off), the name at +380h, a word a note at +38Ch). Found by searching the firmware for the unit's arrays;
+`tools/roland/mc303/kit_tables.mjs` writes them into `roland-mc303-kits-data.js`. On the unit MAP1 on the Jungle Set and
+MAP2 on the TR808&Elec. Set read back equal to them in every array; each set plays the Rhythm Set List's notes plus 126 /
+127. So the editor knows every set's values without asking the unit (the simulator loads them too). The Real Clap's
+ASSIGN GROUP (Jazz Set note 39, Brush and House Set note 27) is E2h: the 49 bulk sends E2h, a single RQ1 of it gets no
+reply, a DT1 of 5 reads back 5. No DT1 carries it, so a kit never sends a value over 127.
+
+**Measured on the unit** (`tools/roland/mc303/kit_apply.py`; backup `re/roland/mc303/backup/2026-12-14_56e_start/`, maps
+`re/roland/mc303/s9/maps_start.json`):
+- Part R's tone, then 48 values (levels, pans, pitches of 16 notes) back to back: all landed, nothing else changed; the
+  same without the tone.
+- Sound Module mode (MODE SET 00, 1.2 s): part R (block 9) is a MAP1 rhythm part (tone 40 00); the setup's program
+  change on channel 10 and then the 48 values at once: all landed, the rest equal to the set. MODE SET 7F loads MAP1
+  from the current pattern's set (the kit gone).
+- After MODE SET 00 / 7F the kit (tone and values) 0.3, 0.6, 1.0 or 1.2 s later: all landed each time.
+- Part R's 48 bulk image (two DT1s, as the put-back sends it): MAP1 reloaded (the kit gone).
+- Start (FAh) with the unit in Sync Mode INT: ignored (it echoes FAh and FCh: MIDI thru), the kit stayed. Whether Start in
+  REMOTE (or each pass of a playing pattern) loads the set again is open (the Sync Mode has no MIDI address).
+- In the browser (scratch Chrome on the unit): a kit saved (Branch Library and Head Library), Kit defaults (127 / 64 back),
+  Apply kit (66 / 20 again); U-50 read (the read's put-back left the kit in MAP1), the kit attached to U-50 (sent),
+  Editor plays U-50 (the kit in MAP1 while it played), Stop (the put-back left it), "MC-303 plays" (sent).
+
+Tests: `tests/roland-mc303-kits.test.js` (the tables, against the OS and the unit's map when re/ has them; a kit's SysEx;
+Apply on the simulator; the Drum kit view's Save kit / Apply kit with the Branch Library and a Head Library; attached
+kits; the preview and a song; the put-backs; MIDI files, libraryItems, the Head Library import, the Branch Library file
+kind; the Pattern page's Kit list).
+
+Unit at the end of row 56e: the 48 bulk sent back and read back equal to the backup, both maps sent back (`kit_live.py
+putmaps`) and read back equal to `re/roland/mc303/s9/maps_start.json` in all seven arrays; the sequencer only read.
+
 ## What needs more than the unit
 
 - **User pattern data (40-71)**: the unit's user patterns are empty, so no example came back. Ways in
@@ -492,11 +849,9 @@ unchanged (reads only, the start backup equal to the reference).
   to make patterns without the unit and to see each screen's text for each parameter.
 - Screen texts per parameter: the code that indexes each packed table (static reading; the emulator
   would show them directly).
-- The sequencer tables are named (session 4, above) except the bytes whose factory values cannot tell: the pattern
-  setup header (byte 0, 05-08, the part-mute byte of 09-12, 13-20), the variation's part mute (word A's high byte,
-  word B, the bit order), part byte 03 (the LFO WAVE codes). One pattern made on the unit with a part and a rhythm
-  group muted and LFO WAVE changed, then a Variation Write of it, settles them (the handoff lists the steps). The
-  Variation Setup's sysex writes cannot be tried without the bulk receive (they are ignored, session 3).
+- The sequencer tables are named (sessions 4 and 5, row 56a) except part byte 03 (which value is which LFO wave) and
+  the pattern setup header's byte 20: the test with the user in "Row 56a" settles both; and whether a bulk receive
+  keeps the tables not sent (the same test).
 
 ## Open questions
 
@@ -508,3 +863,5 @@ unchanged (reads only, the start backup equal to the reference).
 - The Out Assign setting's stored place and its effect on what the editor hears.
 - Whether a DT1 to the sequencer section is taken while a pattern plays (the manual's System Setting
   screens are closed during playback).
+- Whether Start in Sync Mode REMOTE, or each pass of a pattern the MC-303 plays, loads the rhythm set again (a kit sent
+  from the editor would then hold only until then; row 56e sends its values again 0.5 s after Start).

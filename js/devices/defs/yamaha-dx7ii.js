@@ -294,6 +294,7 @@ export function buildDX7II(variant) {
     help: { ...HELP, ...(variant.help || {}) },
     stage: (t, n) => `${t}${n}`,
     aced: { size: 49, format: 5, group: 6, label: 'additional voice data (ACED)', params: acedParams(variant) },
+    generator: variant.generator,
     amem: variant.noAmem ? null : { format: 6, size: D2.AMEM_SIZE, pack: D2.packAced, unpack: D2.unpackAmem, fromVoice: D2.acedFromVoice, fixVoice: variant.amemFix || D2.amsFromAced },
     voiceBanks: variant.voiceBanks ? variant.voiceBanks(ch) : variant.banks64 ? voiceBanks(variant, ch) : null,
     requests: true,
@@ -371,7 +372,27 @@ export function buildDX7II(variant) {
       };
       // ACED bytes 39-48 are parameters 40h-49h (U E5EC / E672); the shared code sends the byte number.
       const baseSend = v.sendParam;
-      v.sendParam = (p, val, d, ctx) => (p.aced !== undefined ? paramChange(ch(ctx), 6, num(p.aced), d[p.offset]) : baseSend(p, val, d, ctx));
+      // A change of the DX7 voice's Ams (0-3; the DX7s's 0-7) sets the operator's additional Ams to the same value on the
+      // unit (seen in the emulators of the DX7II, DX7s and TX802 OS, queue row 59). The DX7s: the editor sends its
+      // additional Ams again after it, so the unit keeps both as shown. The DX7II and TX802 (variant.amsLinked) also set
+      // the DX7 Ams to the additional Ams (at most 3) on a change of that: the editor shows both as the unit makes them.
+      const amsOp = (p) => Number(/^op(\d)_ams7?$/.exec(p.key)?.[1] || 0);
+      const ams7At = (op) => VOICE_OFF + 12 - op;
+      const amsAt = (op) => (6 - op) * 21 + 14;
+      v.sendParam = (p, val, d, ctx) => {
+        if (p.aced !== undefined) return paramChange(ch(ctx), 6, num(p.aced), d[p.offset]);
+        const op = amsOp(p);
+        if (op && !variant.amsLinked) return [baseSend(p, val, d, ctx), paramChange(ch(ctx), 6, num(ams7At(op) - VOICE_OFF), d[ams7At(op)])];
+        return baseSend(p, val, d, ctx);
+      };
+      if (variant.amsLinked) {
+        for (const p of v.params) {
+          const op = amsOp(p);
+          if (!op) continue;
+          p.after = p.aced !== undefined ? (d, x) => { d[amsAt(op)] = Math.min(3, x); } : (d, x) => { d[ams7At(op)] = x; };
+          p.help = `${p.help ? `${p.help} ` : ''}The ${variant.name} sets ${p.aced !== undefined ? 'the DX7 voice\'s Ams to this (at most 3)' : 'the additional Ams to this'} when it changes.`;
+        }
+      }
       const baseReceive = v.receive;
       v.receive = (raw, d, ctx) => {
         const pc = parseParamChange(raw);
@@ -456,6 +477,7 @@ const def = buildDX7II({
   banks64: true,
   fksOpSelect: true,
   editLocks: true,
+  amsLinked: true,
   deviceIds: ['yamaha-dx7s'],
   coverage: 'Edits the DX7II\'s voices, performances, system setup, micro tunings and fractional scaling. Every voice parameter with all of the additional voice settings (scaling mode, Ams 0-7, pitch EG range / velocity / rate scaling, LFO mode, key mode, unison, random pitch, pitch bend, portamento, six controllers), the performance (voice mode, voices A and B, balance, detune, split, note shift, micro tuning, sliders, foot switches, PAN and PAN EG), the system setup (MIDI pages, cartridge banks, master tuning, program change table), micro tuning (edit buffer, user tables and the preset tables) and fractional scaling, the PAN button, and the internal voices with their additional settings, all with the DX7II\'s own names, value lists, ranges and initial values. Checked against the DX7II\'s own software running in an emulator, not yet on a real DX7II.',
 });

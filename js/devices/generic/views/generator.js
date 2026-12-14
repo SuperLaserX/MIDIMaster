@@ -9,9 +9,12 @@
 // pauses instead of at every move. generator.options: a row of switches above the tools, their state given to every
 // child, morph and patch made (the definition's allow() reads it); the patch maker says which parts allow() kept as
 // the first part's sound. generator.shorter 'time': the whole object when it takes less time to send than the changes
-// (the client's bytes per second and its pause before each SysEx message).
+// (the client's bytes per second, its pause before each SysEx message and the definition's gapAfter after a message).
+// generator.pause(m) -> ms: the page waits that long after such a message before the next (a unit that switches a
+// mode a moment after its message, while the next messages depend on it); every send of the page then goes in order
+// through one chain. generator.note: a short line above the tools (shortNote: the first sentence, the rest under More).
 
-import { h, clear, toast, formDialog, downloadBlob, pickFiles, safeFileName } from '../../../core/ui/dom.js';
+import { h, clear, toast, formDialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { sendOut, objectApi } from '../objects.js';
 import { generatorOf, genesOf, rng, brood, child, morph4, morphName, withName, patchMaker, padParams, withPad, sendMode, changeMessages, optionsOf } from '../generator.js';
@@ -43,20 +46,37 @@ export function generatorView(root, g, params, obj) {
   // a change of several messages (an NRPN: four controllers) goes one message at a time, each with its own key: queued
   // behind a whole object, one key for all of them would keep only the last (a newer change of the same parameter still
   // replaces its older queued messages, in place and in order)
-  const sendChange = (c) => (c.out.length > 1 ? c.out.forEach((m, i) => sendOut(g, [m], `${obj.key}:${c.key}:${i}`)) : sendOut(g, c.out, `${obj.key}:${c.key}`));
+  // generator.pause: sends go in order through one chain, waiting after the messages it names
+  let chain = Promise.resolve();
+  const inOrder = (fn) => { if (!cfg.pause) { fn(); return; } chain = chain.then(fn).catch((err) => g.error(err, 'Send')); };
+  const pauseAfter = (m) => { try { return Number(cfg.pause?.(m)) || 0; } catch { return 0; } };
+  const sendChange = (c) => {
+    const one = (m, i) => sendOut(g, [m], c.out.length > 1 ? `${obj.key}:${c.key}:${i}` : `${obj.key}:${c.key}`);
+    if (!cfg.pause) { c.out.forEach(one); return; }
+    inOrder(async () => {
+      for (const [i, m] of c.out.entries()) {
+        one(m, i);
+        const ms = pauseAfter(m);
+        if (ms) await new Promise((r) => setTimeout(r, ms));
+      }
+    });
+  };
   function sendWhole(d) {
     if (!obj.sendAll) { for (const c of changeMessages(obj, st.sent || current(), d, g.ctx, { partial: true })) sendChange(c); return true; }
     const needs = obj.sendAll.needs ?? obj.needs;
     if (!can(needs)) { toast(g.cannot(needs), 'warn'); return false; }
-    sendOut(g, obj.sendAll.build(d, g.ctx), `${obj.key}:generator`);
+    const whole = obj.sendAll.build(d, g.ctx);
+    inOrder(() => sendOut(g, whole, `${obj.key}:generator`));
     return true;
   }
   const msgsOf = (out) => (!out ? [] : Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
   const bytes = (out) => msgsOf(out).reduce((n, m) => n + m.length, 0);
-  // shorter 'time': ms to send, at the client's pace (each SysEx message waits its pause; device-client.js)
+  // shorter 'time': ms to send, at the client's pace (each SysEx message waits its pause, and the device's own pause
+  // after a message, def.gapAfter: e.g. the time a unit takes to load a whole program; device-client.js)
+  const after = (m) => { try { return Number(g.def?.gapAfter?.(m)) || 0; } catch { return 0; } };
   const ms = (out) => {
     const gap = g.client?.s?.minGap ?? g.def?.minGap ?? 0, bps = g.client?.s?.bytesPerSecond || 3125;
-    return msgsOf(out).reduce((t, m) => t + (m.length * 1000) / bps + (m[0] === 0xf0 ? gap : 0), 0);
+    return msgsOf(out).reduce((t, m) => t + (m.length * 1000) / bps + (m[0] === 0xf0 ? gap : 0) + after(m), 0);
   };
   const cost = cfg.shorter === 'time' ? ms : bytes;
   function sendChanges(from, d) {
@@ -178,6 +198,14 @@ export function generatorView(root, g, params, obj) {
 
   // ------------------------------------------------------------ the morpher
   const pads = padParams(obj);
+  // a knob's text on the pad lists: its card and label, or its part's label where that repeats (two timbres' Cutoff)
+  const padText = (() => {
+    const plain = (p) => `${p.group}: ${p.label}`;
+    const n = new Map();
+    for (const p of pads) n.set(plain(p), (n.get(plain(p)) || 0) + 1);
+    const { partOf } = genesOf(obj);
+    return (p) => (n.get(plain(p)) > 1 ? `${parts.find((x) => x.key === partOf.get(p.key))?.label ?? p.group}: ${p.label}` : plain(p));
+  })();
   const morphed = () => {
     if (st.pad === 'four') return st.a && st.b ? morph4(obj, [st.a, st.b, st.c, st.d], st.xy[0], st.xy[1], { ctx: g.ctx, options: st.options }) : null;
     return st.a && st.b ? child(obj, st.a, st.b, 'morph', { t: st.t, keep: ['name'], ctx: g.ctx, options: st.options }) : null;
@@ -244,7 +272,7 @@ export function generatorView(root, g, params, obj) {
       oninput: () => { st.t = Number(slider.value) / 100; tLabel.textContent = `${Math.round(st.t * 100)} % B`; moved(); } });
     const padSel = h('select', { 'aria-label': 'Pad', onchange: () => { st.pad = padSel.value; st.sent = null; render(); } },
       [['params', 'Pad: two settings'], ['four', 'Pad: four sounds (A, B, C, D)']].map(([v, t]) => h('option', { value: v, selected: v === st.pad }, t)));
-    const opt = (sel) => [h('option', { value: '' }, '(none)'), ...pads.map((p) => h('option', { value: p.key, selected: p.key === sel }, `${p.group}: ${p.label}`))];
+    const opt = (sel) => [h('option', { value: '' }, '(none)'), ...pads.map((p) => h('option', { value: p.key, selected: p.key === sel }, padText(p)))];
     const xSel = h('select', { onchange: () => { st.x = xSel.value || null; } }, opt(st.x));
     const ySel = h('select', { onchange: () => { st.y = ySel.value || null; } }, opt(st.y));
     const dot = h('div.gen-dot');
@@ -310,7 +338,7 @@ export function generatorView(root, g, params, obj) {
   }
 
   function render() {
-    clear(body).append(optionRow(), genetics(), cfg.morph === false ? null : morpher(), maker());
+    clear(body).append(cfg.note ? shortNote(cfg.note) : null, optionRow(), genetics(), cfg.morph === false ? null : morpher(), maker());
   }
   render();
   return { destroy: () => clearTimeout(timer) };

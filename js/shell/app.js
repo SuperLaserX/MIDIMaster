@@ -269,7 +269,11 @@ export class Shell extends Emitter {
       const model = this.device.entry.title;
       const back = this._lastHash ?? '#/';
       history.replaceState(null, '', back); // stay until the answer
-      const ok = await confirmDialog('Leave the device?', `A ${job.title.toLowerCase()} of the ${model} is running (${job.count} messages so far). Leaving the ${model} stops it; what has arrived is saved in its Branch Library.`, 'Leave and stop it', true);
+      // a job may give its own text (dumpjob.js job.leave); a transfer saves nothing in the Branch Library
+      const text = job.leave ?? (job.kind === 'transfer'
+        ? `${job.title} is running on the ${model}. Leaving the ${model} stops it.`
+        : `A ${job.title.toLowerCase()} of the ${model} is running (${job.count} messages so far). Leaving the ${model} stops it; what has arrived is saved in its Branch Library.`);
+      const ok = await confirmDialog('Leave the device?', text, 'Leave and stop it', true);
       if (!ok) return;
       const target = `#/${parts.map(encodeURIComponent).join('/')}`;
       this._leaving = true; // the next route goes through

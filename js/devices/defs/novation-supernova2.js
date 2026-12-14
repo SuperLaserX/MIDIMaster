@@ -480,6 +480,25 @@ function scanBank(kind) {
 }
 
 export const nameOf = (d) => readText(d, 0, 16, (b) => (b < 32 || b > 126 ? 32 : b));
+
+// The Generator page of a program (queue row 60; the SuperNova, Nova and Nova II programs too, novation-os4.js and
+// novation-nova2.js): parts as the Program page's cards (each oscillator, the mixer, each LFO and envelope, the filter,
+// the voice, the arpeggiator, the effects). Left alone: the category (a label), the panel selections (which page the
+// knobs edit), where the arpeggiator's notes go and its MIDI channel, the drum key a drum-map sound plays on, the
+// keyboard settings (octave, transpose zone: playing settings), the digital vocoder input (an option card), the
+// reserved and spare bytes. Each result is sent whole, as every change is (the program to the edit buffer).
+const GEN_GROUPS = new Set(['Panel selections (saved with the program)', 'Keyboard (program mode)']);
+const GEN_LABELS = new Set(['Category', 'Arpeggio notes to', 'Output MIDI ch', 'Drum played as', 'Vocoder input, digital']);
+const genPart = (key, label, section, group) => ({ key, label, test: (p) => (Array.isArray(section) ? section.includes(p.section) : p.section === section) && (!group || p.group === group) });
+export const PROGRAM_GENERATOR = {
+  parts: [
+    ...[1, 2, 3].map((n) => genPart(`osc${n}`, `Osc ${n}`, 'osc', `Osc ${n}`)), genPart('mix', 'Mixer', 'mix'),
+    ...[1, 2].map((n) => genPart(`lfo${n}`, `LFO ${n}`, 'lfo', `LFO ${n}`)), ...[1, 2, 3].map((n) => genPart(`env${n}`, `Env ${n}`, 'env', `Env ${n}`)),
+    genPart('filter', 'Filter', 'filter'), genPart('voice', 'Voice', 'voice'), genPart('arp', 'Arpeggiator', 'arp'), genPart('fx', 'Effects', ['fx', 'fx2']),
+  ],
+  exclude: (p) => GEN_GROUPS.has(p.group) || GEN_LABELS.has(p.label),
+  send: 'all',
+};
 /**
  * The name as one text box (generic/namefield.js): 16 characters, printable ASCII (the name bytes as programs and
  * performances keep them); sent with the whole object, as every change is (send).
@@ -1153,6 +1172,7 @@ export default {
       setCategory: (d, id) => TR.programSetCategory(d, id),
       setName: (d, name) => { for (let i = 0; i < 16; i++) d[i] = Math.max(32, Math.min(126, name.charCodeAt(i) || 32)); },
       nameField: novationNameField('program', (d, ctx) => msg.program(ctx, d)),
+      generator: PROGRAM_GENERATOR,
       slots: {
         label: 'Programs', banks: [...PROG_BANKS, ...DRUM_BANKS], count: (bank) => bankSize(bank),
         slotLabel: (bank, i) => `${bankName(bank).slice(-1)}${slotNumber(i)}`, name: nameOf,

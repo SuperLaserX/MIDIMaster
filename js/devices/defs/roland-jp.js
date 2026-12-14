@@ -338,6 +338,21 @@ export function buildJP(M) {
     } : {}),
   })).map((p) => (p.label?.startsWith('Byte') ? { ...p, group: 'Stored state', help: `A patch byte the ${M.name} stores and sends but no screen or panel control edits (see docs/devices/roland-jp8080.md).` } : p));
 
+  // The Generator page of the patch (queue row 60): parts as the Patch page's cards (LFO, OSC common, OSC1, OSC2,
+  // Filter, Amp, Tone and effects, Controllers, the per-knob depths, the JP-8080's unison, gain and external input);
+  // left alone: LFO2 depth select (which depth the LFO2 DEPTH knob edits: a panel selection), the name, the stored state
+  // and the assign indicators (read only). Sent as the editor sends: the whole patch to the part's temporary patch
+  // once, then each change as its DT1 when that is quicker (each SysEx waits the unit's pause), else the whole patch.
+  const DEPTHS = { control: `${M.depthName} depths`, velocity: 'Velocity depths' };
+  const patchGenerator = {
+    parts: patchParams.filter((p) => !p.hidden && p.group !== 'Stored state')
+      .map((p) => (DEPTHS[p.section] ? [p.section, DEPTHS[p.section]] : [p.group, p.group]))
+      .filter(([k], i, all) => all.findIndex(([x]) => x === k) === i)
+      .map(([key, label]) => ({ key: key.toLowerCase().replace(/\W+/g, '-'), label, test: (p) => (DEPTHS[p.section] ? p.section === key : p.group === key) })),
+    exclude: ['PATCH_14'],
+    shorter: 'time',
+  };
+
   // The MIDI channels page and helpers read part channels from these.
   const PART_CH = (n) => PART0 + n * PART_SIZE + 2;
 
@@ -689,7 +704,8 @@ export function buildJP(M) {
         },
         note: () => `Edits the patch the ${patchTarget.key} part is playing (its temporary patch); changes are heard at once. Store keeps it in user memory.`,
         nameField: jpNameField(() => patchTarget.base),
-        sendAll: { label: `Send to ${M.name}`, title: 'Send the whole patch to the unit\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId) },
+        generator: patchGenerator,
+        sendAll:{ label: `Send to ${M.name}`, title: 'Send the whole patch to the unit\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, A('01 00 40 00')).flat(),
         fromSyx: fromSyxInto({ parts: [{ address: 0, offset: 0, size: PATCH_SIZE }] }, PATCH_SIZE, patchDefaults, (a) => {
           if (a >> 21 === 1 && ((a >> 7) & 127) >= 0x40) return [a >= A('01 00 42 00') ? A('01 00 42 00') : A('01 00 40 00')];

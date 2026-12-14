@@ -196,3 +196,7 @@ as "Record n", and says that the Snow's own knobs do not send the strings (Virus
 ## Name box
 
 Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single, or the multi with its 4 part singles as Send to Virus sends it (the editor has no checked message for one name character). Remote template name: 16 characters, printable ASCII, written with Write to the Virus (Rename template... removed). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Virus single's Generator settings (`virusSingleGenerator` in access-virus-ti2.js; see access-virus-ti2.md): the Single page's cards as parts, the labels, panel selections, output balance, Backup values and kept bytes left alone, the whole single once and then the changes when quicker. Checked in the emulator of its OS (`node tools/virus/gen_check.mjs snow`): 11 generated singles sent whole, then each as the page sends it after the one before: read back equal after each.

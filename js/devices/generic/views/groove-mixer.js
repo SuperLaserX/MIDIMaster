@@ -55,7 +55,13 @@ export function view(root, g, def) {
     if (role === 'level') return fader({ label, value, min, max, format: (x) => formatParam(v, x), onChange: (x) => change(p, x) });
     if (kind === 'number') return numberField({ label, value, min, max, format: (x) => formatParam(v, x), onChange: (x) => change(p, x) });
     if (kind === 'select' || kind === 'cc' || role === 'patch' || role === 'channel') {
-      return selectField({ label, value, options: listOptions(v).map(([value, label]) => ({ value, label })), onChange: (x) => change(p, x) });
+      // the list fills its strip (css: a sound's long name is cut); its whole text is the list's tooltip
+      const options = listOptions(v).map(([value, label]) => ({ value, label }));
+      const el = selectField({ label, value, options, onChange: (x) => { change(p, x); titled(); } });
+      const sel = el.querySelector?.('select');
+      const titled = () => { if (sel) sel.title = options.find((o) => String(o.value) === sel.value)?.label ?? ''; };
+      titled();
+      return el;
     }
     return knob({ label, value, min, max, format: (x) => formatParam(v, x), onChange: (x) => change(p, x) });
   }

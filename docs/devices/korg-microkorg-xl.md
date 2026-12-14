@@ -270,3 +270,12 @@ every program field and effect parameter (every type) with the OS getter and the
 ## Name box
 
 Program name: 8 characters, printable ASCII (the OS font 0C00749C has a glyph for each; a . or ! lights the dot of the cell before); each changed character sent as its 41 (ID 0, sub ID 0-7), which the OS takes (the name row above). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `GENERATOR` in korg-microkorg-xl.js (the XL and the XL+ share it).
+- Parts: the Program page's cards: Voice (voice mode, scale, arp assign, split key); for each timbre T1 / T2: Voice & Pitch (with the knob assigns), Oscillators, Mixer, Filters, Amp, EGs, LFOs, Virtual Patch, EQ; Vocoder, Vocoder Bands, Vocoder Filter; MST FX1, MST FX2; Arpeggio (with its steps); the name.
+- Left alone: Category (a label), Octave and Latch (playing settings), timbre 2's MIDI Ch (MULTI: the MIDI channels page), the formant hold levels (typed values), byte 208 bit 6 (read only).
+- Sending: the whole program once, then each change as its 41 when that is quicker (the changes the Program page sends as the whole program, the OSC1 wave and OSC MOD or an LFO start phase, go so here too), else the whole program; the page counts the pause the unit takes after a whole program (def.gapAfter, 150 ms).
+- Checked in the emulator of the XL OS 1.04 (`node tools/korg/gen_check.mjs xl`): 12 generated programs sent whole, then each as the page sends it after the one before: the edit buffer equal after each.
+- Speed (Node, this PC): a brood of 16 about 50 ms, a morph step about 3 ms.

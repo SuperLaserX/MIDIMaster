@@ -247,6 +247,8 @@ export function voiceGenerator(obj, A, extra = {}) {
     }],
     allow: (p, src, d, { options }) => { const op = opOf(p); return !options.roles || !op || carrier(d, op) === carrier(src, op); },
     shorter: 'time',
+    // a level the unit takes no change of in the voice sent before (the DX7II's fractional scaling): the whole voice
+    locks: true,
     ...extra,
     exclude: (p) => /^op\d_on$/.test(p.key) || (typeof own === 'function' ? !!own(p) : !!own?.includes?.(p.key)),
   };

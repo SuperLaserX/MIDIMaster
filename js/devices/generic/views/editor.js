@@ -95,6 +95,10 @@
 //                                        handles drag frequency and gain, the wheel over one sets its Q.
 //   sendParam(p, v, data, ctx)           used when a parameter has no send()
 //   layout: [{group, rows?: [{label, keys}], wide?}]  optional card order, row layout, full-width cards
+//   kit: {...}                           a drum map as one table instead of the cards and the section tabs (views/kit.js,
+//                                        its header): a row per instrument of the kit loaded now, named as the unit
+//                                        names it, a column per setting, Show all notes, a switch between the maps in
+//                                        use, the kit's own actions, a row's name playing its note
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
 //   actions: [{label, title, run(api)}]  extra buttons (store, initialise...)
 //   target: {label, options(ctx) -> [[value, label]], value(), set(value)}
@@ -138,6 +142,23 @@
 //     shorter: true                      the whole object instead of the changes when that is fewer bytes
 //     progress: true                     a slow object: the brood child by child with its progress shown, the morpher
 //                                        worked out when the slider pauses
+//     first: [key | group]               genes made before the rest (e.g. an FM voice's algorithm, which allow() reads)
+//     allow(p, src, d, {options, ctx}) -> bool   may p take its value from sound src for the result d? (a child: the
+//                                        other parent instead, else the mother's; the patch maker: the base's, reported)
+//     options: [{key, label, help, on}]  switches shown above the tools; their state reaches allow()
+//     range(p, data) -> {values}         for a list: only these values (e.g. a model's algorithms)
+//     shorter: 'time'                    the whole object when it is quicker to send than the changes (each SysEx
+//                                        message waits the device's pause)
+//     locks: true                        a changed value read only in the sound sent before (the unit takes no change
+//                                        of it there): the whole object
+//     write(p, d, v, ctx) -> bool | undefined   the definition's own write of a generated value (results, the pad, the
+//                                        change list's copy; undefined: writeParam), e.g. a mode change without the
+//                                        editor's memory of the other mode's settings
+//     pad: [key | group] | (p) => bool   more knobs for the morpher's pad: dynamic ones whose range stays (a timbre's
+//                                        knobs); one hidden or read only in the sound is left alone
+//   The page's changes give p.send(v, ctx, to, from) and sendParam(p, v, to, ctx, from) the sound sent before: null
+//   there = no message from that sound (the whole object); [] = nothing, other parameters' messages carry the bytes.
+//   shorter 'time' also counts def.gapAfter.
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
@@ -151,6 +172,7 @@ import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, r
 import { importFromMainLibrary } from './mainlib-pick.js';
 import { openChoicesNotice } from './choices.js';
 import { galleryGrid, galleryNote } from './gallery.js';
+import { kitView } from './kit.js';
 import { cleanName, nameHint } from '../namefield.js';
 
 export function editorView(root, g, params = {}, obj) {
@@ -530,6 +552,13 @@ export function editorView(root, g, params = {}, obj) {
     shownAs.clear();
     hiddenSig = hiddenNow();
     clear(body);
+    // obj.kit: the drum map as one table (views/kit.js), its own map switch instead of the section tabs
+    if (obj.kit) {
+      clear(barEl);
+      body.append(kitView({ g, obj, st, data, view, change, api }));
+      if (obj.slots) renderSlots();
+      return;
+    }
     const bar = sectionBar();
     if (bar && bar.parentNode !== barEl) clear(barEl).append(bar);
     const gal = galleryTab();

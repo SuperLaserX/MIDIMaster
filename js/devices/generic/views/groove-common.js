@@ -9,10 +9,13 @@
 //   patterns: { label, banks: [[value, label]], count(bank) | n, slotLabel(bank, i), read(api, bank, i) -> pattern,
 //               write(api, bank, i, pattern), writable(bank), empty(bank, i) -> pattern, clear(api, bank, i),
 //               grids: [[ticks, label]], lengths: [[bars, label]], limits: { grid, length, maxEvents, velocity,
-//               range, maxGate }, toSyx(pattern, bank, i, ctx) -> bytes, note(bank) }
+//               range, maxGate }, toSyx(pattern, bank, i, ctx) -> bytes, note(bank),
+//               offline(bank) -> true when Get needs no unit (presets from a file), getTitle(bank) -> Get's tooltip }
 //   songs: { count, slotLabel(i), read(api, i) -> song, write(api, i, song), patternChoices(ctx) -> [[value, label]],
 //            pattern(api, value) -> pattern | Promise (for the song's length and its MIDI file), repeats: [min, max],
-//            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]] }, note }
+//            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]] }, note,
+//            tempo(api, i, song) -> bpm | null (the song's own tempo), setTempo(api, i, bpm) (the transport's tempo
+//            kept), before(api, i, song) -> Promise (what the unit needs before the editor plays the song: its effects) }
 //   pads: [{ key, label, count, padCount, columns, read(api, set) -> { pads: [{ target, ... }] }, write(api, set, data),
 //            targets(ctx, pad) -> [[value, label]], targetLabel, options: [{ key, label, options: [[value, label]] }],
 //            play(pad, ctx) -> messages, padLabel(i), setLabel(i), note }]
@@ -22,10 +25,12 @@
 //   mixer: object key | { object, parts: [part index] }   an object with obj.multi; its columns' roles place them:
 //            'patch' / 'channel' / 'level' (a fader) / 'pan' / 'send' / 'keyShift' / 'mute' / 'on'
 //   transport: { tempo: { min, max, step }, start(ctx), stop(ctx), cont(ctx) -> messages, clock: 'send' | 'none',
-//                clockNote, note, needs }
+//                clockNote, note, needs, unitNote (a plain line shown while the unit plays: what to set on it) }
 //   motion: { controls: [{ key, label, min, max, format, cc }] }   knobs a pattern records (lanes under the grid)
 //   afterRead(api)                                 run after a pattern / song / pad read (e.g. the MC-303 sends its
-//                                                 sound-module state back: reading its sequencer changes its sound)
+//                                                 sound-module state back: reading its sequencer changes its sound);
+//                                                 a Promise is awaited, a function (io) => Promise runs as a put-back
+//                                                 job (below), null: nothing to do
 //   audition(part, note, vel, ctx) -> messages     how a clicked note is played (default: note on / off on the part's
 //                                                 channel)
 //
@@ -47,15 +52,69 @@
 //   preview: { label, unitLabel, note, prepare(api, pattern) -> Promise (the unit made ready: its sound set as the
 //              pattern's setup, its own sequencer kept still), finish(api) -> Promise (the unit put back), channel(part)
 //              -> 0-15 | null, knob(part, ctl, value, ch) -> messages (a knob event as the unit takes it), start(part,
-//              pattern, ch) -> messages (sent at the top of each pass), preparing }
+//              pattern, ch) -> messages (sent at the top of each pass), setup(part, pattern, ch, prev) -> messages (a
+//              song step with another pattern: the part's sound for it; [] when it is the same as prev's), preparing }
 //   The transport then offers "Editor plays" (the pattern as edited, its notes, knob motion and tempo, looped or once)
-//   beside "Unit plays" (Start / Stop to the unit's own sequencer).
+//   beside "Unit plays" (Start / Stop to the unit's own sequencer). With songs.pattern the Song page plays the song
+//   the same way: each step's pattern in turn (setup where the pattern changes), at songs.tempo, songs.before first.
+//   The position shown starts again when the pattern (or song) loops.
+//
+// Putting the unit back as a job of the device (opt-in, row 56c):
+//   preview.putBack(api, { song }) -> (io) => Promise   used at Stop instead of finish: the put-back runs as a background
+//                                                 job of the device (dumpjob.js startTransfer, exclusive: false): it goes
+//                                                 on when the page changes, shows its progress in the status line and on
+//                                                 the Branch Library page, ends with a toast, leaving the device asks
+//                                                 first (shell/app.js, job.leave); requests are refused meanwhile
+//                                                 (client.hold) and a new Play or groove read waits for it. io:
+//                                                 dumpjob.js (send(bytes, at) with Web MIDI timestamps, wait, until,
+//                                                 progress). { song }: true after a song (its `before` ran).
+//   putBack: { title, hold, leave, done(elapsed, ms), stopped }   the job's words (the job's title, why a request is
+//                                                 refused, the leave question, the toast at the end, the toast when it
+//                                                 was stopped); an afterRead that returns a function runs the same way
+//
+// Named drum kits (opt-in, row 56e; groove/kits.js documents def.groove.drumKits): a kit attached to a user pattern or a
+// song (the "Kit" list beside the pattern or song picker) goes with it: the pattern the editor plays carries it as
+// pattern.drumKit ({ id, name, bytes }, for preview.prepare and preview.setup), a song's kit is carried by each of its
+// steps' patterns (else each step's pattern keeps its own, from songs.pattern), it is sent when the pattern or song is
+// chosen or the unit is started from the editor (grooveTransport's beforeStart), and MIDI files start with it.
 
-import { h, clear, toast, dialog, downloadBlob, pickFiles, safeFileName } from '../../../core/ui/dom.js';
+import { h, clear, toast, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { transportBar } from '../../../core/ui/transport.js';
 import { sendOut } from '../objects.js';
 import { formDialog, confirmDialog } from '../../../core/ui/dom.js';
-import { patternMessages, createPlayer } from '../groove/player.js';
+import { patternMessages, songMessages, createPlayer } from '../groove/player.js';
+import { startTransfer } from '../dumpjob.js';
+
+/** The tag of a groove put-back job (g.job.tag). */
+export const PUT_BACK = 'groove-putback';
+
+/** The end of the device's job (job.finished, else its 'job' event with null). */
+const jobOver = (g) => g.job?.finished ?? new Promise((resolve) => { const off = g.on('job', (j) => { if (!j) { off?.(); resolve(); } }); });
+
+/** Wait while the device runs a groove put-back job (another job: nothing to wait for here). */
+export async function grooveIdle(g) {
+  while (g.job?.tag === PUT_BACK) await jobOver(g);
+}
+
+/**
+ * Run `run(io, api)` as a put-back job of the device (see the header; def.groove.putBack gives its words). A job
+ * already running is waited for first. Resolves when it is over.
+ */
+export async function grooveJob(g, def, run) {
+  while (g.job) await jobOver(g);
+  if (g.destroyed) return null;
+  const pb = def.groove.putBack ?? {};
+  const model = g.entry?.model ?? 'unit';
+  const api = grooveApi(g, def);
+  return startTransfer(g, {
+    title: pb.title ?? `Putting the ${model} back`, exclusive: false, tag: PUT_BACK,
+    hold: pb.hold ?? `The ${model} is being put back after the editor played: try again when it is done.`,
+    leave: pb.leave ?? `The ${model} is being put back after the editor played. Leaving now stops that: the ${model} may keep the settings the editor played with.`,
+    done: pb.done ?? ((t) => `${model} put back (${t}).`),
+    stopped: pb.stopped ?? `The ${model} was not fully put back.`,
+    run: (io) => run(io, api),
+  });
+}
 
 /** The api handed to def.groove callbacks (like objects.js objectApi). */
 export function grooveApi(g, def) {
@@ -71,15 +130,30 @@ export function grooveApi(g, def) {
   };
 }
 
-/** Run a groove read, then def.groove.afterRead (the device's own clean-up), busy line shown meanwhile. */
+/**
+ * Run a groove read, then def.groove.afterRead (the device's own clean-up, also after a read that failed half way:
+ * the unit may have changed meanwhile), busy line shown meanwhile. A put-back still running is waited for first; an
+ * afterRead that returns a function runs as a put-back job (not waited for).
+ */
 export async function grooveRead(g, def, label, fn) {
   const api = grooveApi(g, def);
   try {
+    await grooveIdle(g);
     g.setBusy?.(1, `Reading ${label}`);
-    const out = await fn(api);
-    if (def.groove.afterRead) { g.setBusy?.(1, 'Putting the sound settings back'); await def.groove.afterRead(api); }
-    return out;
-  } finally { g.setBusy?.(0); }
+    return await fn(api);
+  } finally {
+    await afterRead(g, def, api);
+    g.setBusy?.(0);
+  }
+}
+
+/** def.groove.afterRead: awaited when it returns a Promise, a put-back job (not waited for) when a function. */
+async function afterRead(g, def, api) {
+  try {
+    const after = def.groove.afterRead?.(api);
+    if (typeof after === 'function') grooveJob(g, def, after).catch((err) => g.error?.(err, 'Putting the sound settings back'));
+    else if (after) { g.setBusy?.(1, 'Putting the sound settings back'); await after; }
+  } catch (err) { g.error?.(err, 'Putting the sound settings back'); }
 }
 
 /** Play a note on a part (def.groove.audition, else note on, then off after `ms`). */
@@ -92,22 +166,33 @@ export function audition(g, def, part, note, vel = 100, ms = 220) {
   setTimeout(() => sendOut(g, [0x80 | ch, note & 127, 0]), ms);
 }
 
-/** The transport bar of a groove page (def.groove.transport), or null. local: groovePreview(...).local (the editor
- *  plays the pattern itself). */
-export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null } = {}) {
+/**
+ * The transport bar of a groove page (def.groove.transport), or null. local: groovePreview(...).local (the editor
+ * plays the pattern itself); loopBeats() / barBeats(): quarter notes in the pattern (or song) and in one of its bars,
+ * for the position shown (it starts again when the pattern loops). transport.unitNote: a plain line shown while the
+ * unit plays (what to set on the unit so it follows Start / Stop). beforeStart(): run as the unit is started from the
+ * editor, before Start goes (e.g. the pattern's named kit sent, row 56e).
+ */
+export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, loopBeats = null, barBeats = null, beforeStart = null } = {}) {
   const t = def.groove.transport;
   if (!t) return null;
   const st = (g.grooveState ??= {});
   const why = () => (!g.connected ? 'Connect the unit first' : g.cannot?.(t.needs) || null);
+  const unitNote = t.unitNote ? shortNote(t.unitNote, 'small.groove-unit-note') : null;
+  const showNote = (editorPlays) => { if (unitNote) unitNote.hidden = !!editorPlays; };
+  const own = local;
+  if (own) local = { ...own, onSource: (on) => { own.onSource?.(on); showNote(on); } };
   const bar = transportBar({
     tempo: tempo ?? st.tempo ?? 120, min: t.tempo?.min, max: t.tempo?.max, step: t.tempo?.step,
     onTempo: (v) => { st.tempo = v; onTempo?.(v); },
-    start: () => sendOut(g, t.start?.(g.ctx)), stop: () => sendOut(g, t.stop?.(g.ctx)), cont: t.cont ? () => sendOut(g, t.cont(g.ctx)) : null,
+    start: () => { if (beforeStart) Promise.resolve().then(beforeStart).catch((err) => g.error?.(err, 'Start')); sendOut(g, t.start?.(g.ctx)); },
+    stop: () => sendOut(g, t.stop?.(g.ctx)), cont: t.cont ? () => sendOut(g, t.cont(g.ctx)) : null,
     send: (b) => g.connected && g.client.sendNow(Uint8Array.from(b)),
     clock: t.clock || 'none', clockOn: !!st.clock, onClock: (on) => { st.clock = on; }, clockNote: t.clockNote,
-    onPos, disabled: why(), local,
+    onPos, disabled: why(), local, loopBeats, barBeats,
   });
-  const el = h('div.groove-transport', bar, t.note ? h('span.small.muted', { title: t.note }, 'ⓘ') : null);
+  showNote(bar.editorPlays());
+  const el = h('div.groove-transport', h('div.row', bar, t.note ? h('span.small.muted', { title: t.note }, 'ⓘ') : null), unitNote);
   el.destroy = bar.destroy; el.stop = bar.stop; el.setTempo = bar.setTempo; el.bar = bar;
   return el;
 }
@@ -138,61 +223,114 @@ export function choice(options, value, onChange, attrs = {}) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The editor's own playback of the pattern `getPattern()` (def.groove.preview): { local (the transport's local
- * options), update(pattern) (an edit while it plays: from the next pass), setTempo(bpm), stop() }, or null.
+ * The editor's own playback (def.groove.preview) of the pattern `getPattern()`, or with `song` of a song:
+ * song() -> Promise<{ steps: [{ pattern, repeats, key }], tempo, before(api) -> Promise } | null> (its patterns in
+ * order; key tells two steps of one pattern from two patterns; before: what the unit needs for the song once it is
+ * prepared, e.g. its effects). Returns { local (the transport's local options), update(pattern) (an edit while it
+ * plays: from the next pass), reload() (a song built again: from the next pass), setTempo(bpm), stop(), step() ->
+ * { step, repeat } | null (the song step that plays now), length() -> quarter notes of what plays, or null }, or null.
  */
-export function groovePreview(g, def, getPattern) {
+export function groovePreview(g, def, getPattern, { song = null } = {}) {
   const pv = def.groove.preview;
   if (!pv) return null;
   const st = (g.grooveState ??= {});
   const ps = (st.preview ??= { on: true, loop: true });
   const api = grooveApi(g, def);
-  let player = null, busy = false, prepared = false, run = 0;
+  let player = null, busy = false, prepared = false, run = 0, now = null; // now: what plays (load())
+  let playedSong = false; // a song's `before` ran (handed to putBack / finish)
   const channel = (part) => (pv.channel ? pv.channel(part) : part.channel ?? null);
-  const build = (p) => patternMessages(p, {
+  const opts = () => ({
     channel, loop: ps.loop,
     knob: pv.knob ? (part, ctl, value, ch) => pv.knob(part, ctl, value, ch) : null,
     start: pv.start ? (part, pat) => pv.start(part, pat, channel(part)) : null,
+    setup: pv.setup ? (part, pat, ch, prev) => pv.setup(part, pat, ch, prev) : null,
   });
+  const build = (p) => patternMessages(p, opts());
+  /** What plays: { first (the pattern the unit is prepared with), events, length, ppq, tempo, marks, before }. */
+  async function load() {
+    if (song) {
+      const sg = await song();
+      if (!sg?.steps?.length) { toast('The song has no steps to play.', 'warn'); return null; }
+      const m = songMessages(sg.steps, opts());
+      return { first: sg.steps[0].pattern, ...m, tempo: sg.tempo ?? sg.steps[0].pattern.tempo ?? 120, before: sg.before ?? null };
+    }
+    const p = getPattern();
+    return p ? { first: p, events: build(p), length: p.length, ppq: p.ppq, tempo: p.tempo, marks: null } : null;
+  }
   const sendAt = (b, at) => { if (!g.connected) return; const bytes = Uint8Array.from(b); if (g.client.sendAt) g.client.sendAt(bytes, at); else g.client.sendNow(bytes); };
   async function start() {
     if (busy || player?.playing) return;
     const mine = ++run;
     busy = true;
     try {
-      const p = getPattern();
-      if (!p) return;
+      // the unit still being put back (an earlier Stop, a read): Play waits for it; another job (a dump): not now
+      if (g.job && g.job.tag !== PUT_BACK) { toast(`${g.job.title} is running: play when it is done.`, 'warn', 5000); return; }
+      await grooveIdle(g);
+      if (mine !== run) return;
+      if (song) g.setBusy?.(1, 'Collecting the song\'s patterns');
+      // a song's patterns may be read from the unit (its afterRead puts it back when the song does not play)
+      let what = null;
+      try { what = await load(); } finally { if (song && !prepared && (!what || mine !== run)) await afterRead(g, def, api); }
+      if (!what || mine !== run) return;
       if (!prepared) {
         g.setBusy?.(1, pv.preparing ?? 'Preparing the unit to play the pattern');
         prepared = true;
-        await pv.prepare?.(api, p);
+        await pv.prepare?.(api, what.first);
       }
+      if (what.before) { await what.before(api); playedSong = true; }
       if (mine !== run) return; // stopped while it was being prepared
+      now = what;
       player ??= createPlayer({ send: sendAt });
-      player.play(build(p), { ppq: p.ppq, length: p.length, tempo: p.tempo, loop: ps.loop });
+      player.play(what.events, { ppq: what.ppq, length: what.length, tempo: what.tempo, loop: ps.loop });
     } catch (err) { g.error?.(err, 'Play'); throw err; } finally { busy = false; g.setBusy?.(0); }
   }
   async function stop() {
     run++;
     player?.stop();
+    now = null;
     if (!prepared) return;
     prepared = false;
+    const played = { song: playedSong };
+    playedSong = false;
+    // putBack (opt-in): a job of the device, which goes on when the page changes (see the header)
+    if (pv.putBack) {
+      try { await grooveJob(g, def, pv.putBack(api, played)); } catch (err) { g.error?.(err, 'Stop'); }
+      return;
+    }
     busy = true;
     try {
       g.setBusy?.(1, 'Putting the unit back');
       await sleep(150); // what was sent ahead has played
-      await pv.finish?.(api);
+      await pv.finish?.(api, played);
     } catch (err) { g.error?.(err, 'Stop'); } finally { busy = false; g.setBusy?.(0); }
+  }
+  async function reload() {
+    if (!player?.playing) return;
+    const what = await load();
+    if (what && player?.playing) { now = { ...now, ...what }; player.update(what.events, what.length); }
   }
   return {
     local: {
       label: pv.label ?? 'Editor plays', unitLabel: pv.unitLabel ?? 'Unit plays', title: pv.note, on: ps.on, loop: ps.loop,
-      onSource: (on) => { ps.on = on; }, onLoop: (v) => { ps.loop = v; player?.setLoop(v); const p = getPattern(); if (p) player?.update(build(p)); },
-      start, stop, beat: () => player?.beat() ?? null, busy: () => busy,
+      onSource: (on) => { ps.on = on; },
+      onLoop: (v) => { ps.loop = v; player?.setLoop(v); if (song) reload().catch(() => {}); else { const p = getPattern(); if (p) player?.update(build(p), p.length); } },
+      start, stop, beat: () => player?.pos() ?? null, busy: () => busy,
     },
-    update: (p) => { if (player?.playing) player.update(build(p)); },
+    update: (p) => { if (player?.playing && !song) { player.update(build(p), p.length); now = { ...now, length: p.length }; } },
+    reload,
     setTempo: (bpm) => player?.setTempo(bpm),
     stop,
+    /** The song step playing now: { step, repeat } (from the marks), or null. */
+    step() {
+      const b = player?.pos();
+      if (b == null || !now?.marks?.length) return null;
+      const t = b * now.ppq;
+      let m = now.marks[0];
+      for (const x of now.marks) { if (x.tick <= t) m = x; else break; }
+      return m;
+    },
+    /** Quarter notes in one pass of what plays (null when nothing plays). */
+    length: () => (now ? now.length / now.ppq : null),
     get playing() { return !!player?.playing || busy; },
   };
 }

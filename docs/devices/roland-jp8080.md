@@ -396,3 +396,13 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Patch and performance names: 16 characters 20h-7Dh, the name entry list of the v1.04 image (D30FC; no ~); the changed span sent as one DT1 to the temporary patch or performance. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `patchGenerator` in roland-jp.js (the JP-8080 and the JP-8000 share it).
+- Parts: the Patch page's cards: LFO, OSC common, OSC1, OSC2, Filter, Amp, Tone and effects, Controllers, the Control depths and the Velocity depths (per knob), Unison, gain and external input; the name.
+- Left alone: LFO2 depth select (which depth the LFO2 DEPTH knob edits: a panel selection), the assign indicators and the stored state (read only).
+- Sending: to the temporary patch of the part chosen at Edit (upper or lower), as Send does: the whole patch once, then each change as its DT1 when that is quicker (each waits the 30 ms pause), else the whole patch (`shorter: 'time'`).
+- The JP-8000's OS 1.05 takes the generated patches of the shared builder as sent (`node tools/roland/jp8000/gen_check.mjs`); the JP-8080's own OS has no emulator here, and no JP-8080 was connected for this row: a live check is left.
+- Speed (Node, this PC): a brood of 16 about 7 ms, a morph step under 1 ms.
