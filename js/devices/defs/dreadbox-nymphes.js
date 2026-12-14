@@ -98,7 +98,8 @@ const PLAY_MODE = [[0, 'POLY (6 notes)'], [1, 'UNI A (6 voices a note)'], [2, 'U
 const panelMode = (v) => (v === 3 ? 4 : v === 4 ? 3 : v);
 const SETTINGS = [
   int('voice_mode', 'Play Mode', 'Play', 'main', { options: PLAY_MODE, cc: 17, ccValue: panelMode, help: 'MENU 1: how many notes play and how many voices each takes.' }),
-  int('legato', 'Legato', 'Play', 'main', { options: OFF_ON, cc: 68, help: 'Glide only between joined notes (MENU 1 with SHIFT).' }),
+  // CC 68 as the unit sends it on a preset load (FUN_080345fc): 0 or 127
+  int('legato', 'Legato', 'Play', 'main', { options: OFF_ON, cc: 68, ccValue: (v) => (v ? 127 : 0), help: 'Glide only between joined notes (MENU 1 with SHIFT).' }),
   fader('amp_level', 'Level', 'Play', 'main', 'The preset\'s output level.', { cc: 7 }),
   int('lfo_settings.lfo_1_speed_mode', 'LFO 1 Rate', 'Play', 'main', { options: LFO_MODE, cc: 22, help: 'LFO 1 rate range (MENU 2 with SHIFT off): BPM follows MIDI clock (LOW without one), TRACK follows the keys.' }),
   int('lfo_settings.lfo_1_sync_mode', 'LFO 1 Key Sync', 'Play', 'main', { options: OFF_ON, cc: 23 }),
@@ -260,6 +261,8 @@ function simulate() {
   const st = { slots: { 0: Array.from({ length: 49 }, (_, i) => demo(i, 0)), 1: Array.from({ length: 49 }, (_, i) => demo(i, 1)) }, current: initPreset() };
   const ccMap = new Map();
   for (const p of PARAMS) if (p.cc != null && p.control === 'fader' && p.src == null) ccMap.set(p.cc, p);
+  // the LFO rate modes and key sync (their value), legato (above 63: on)
+  const intCc = new Map(SETTINGS.filter((p) => p.cc != null && p.key !== 'voice_mode' && p.options).map((p) => [p.cc, p]));
   let source = 0;
   const bySource = new Map(PARAMS.filter((p) => p.src != null).map((p) => [`${p.src}:${p.cc}`, p]));
   return {
@@ -271,6 +274,11 @@ function simulate() {
         const p = bySource.get(`${source}:${cc}`) || ccMap.get(cc);
         if (p) p.set(st.current, v);
         else if (cc === 17) N.setI(st.current, 'voice_mode', panelMode(v));
+        else if (intCc.has(cc)) {
+          const q = intCc.get(cc);
+          const x = q.ccValue ? (v > 63 ? 1 : 0) : v;
+          if (q.options.some(([o]) => o === x)) q.set(st.current, x);
+        }
         return null;
       }
       if (b[0] !== 0xf0) return null;

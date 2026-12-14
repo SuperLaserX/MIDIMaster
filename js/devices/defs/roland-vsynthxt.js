@@ -387,6 +387,47 @@ export const waveNamesAction = {
   run: (api) => readAndRememberWaves(api, WAVE_NAMES),
 };
 
+// ------------------------------------------------------------------ the Generator page's changes (queue row 62)
+// A morph step changes many values of a block (a zone's tone, its envelopes): a DT1 per value waits the 20 ms gap each,
+// so the page's change list (a parameter's send given the sound sent before) sends a block's changed span as one DT1
+// (from its first changed value to its last, whole values) when that is quicker at MIDI speed than the values one by
+// one; every parameter of the block answers the same span, which the list sends once.
+const SPAN_BPS = 3125;
+const SPAN_GAP = 20;
+const spanMaps = new WeakMap();
+function spanMap(built) {
+  let m = spanMaps.get(built);
+  if (m) return m;
+  m = { part: new Int16Array(built.size).fill(-1), start: Int32Array.from({ length: built.size }, (_, i) => i), end: Int32Array.from({ length: built.size }, (_, i) => i + 1) };
+  built.parts.forEach((pt, k) => m.part.fill(k, pt.offset, pt.offset + pt.size));
+  for (const p of built.params) for (let i = 0; i < (p.nibbles || 1); i++) { m.start[p.offset + i] = p.offset; m.end[p.offset + i] = p.offset + (p.nibbles || 1); }
+  spanMaps.set(built, m);
+  return m;
+}
+const dt1Ms = (n, chunks = 1) => ((11 * chunks + n) * 1000) / SPAN_BPS + SPAN_GAP * chunks;
+const spanCache = new WeakMap();
+/** The DT1(s) of the changed span of p's block (`to` against `from`), or null when its values one by one are quicker. */
+export function blockChange(built, base, p, ctx, to, from) {
+  const m = spanMap(built);
+  const k = m.part[p.offset];
+  if (k < 0) return null;
+  let c = spanCache.get(to);
+  if (!c || c.from !== from || c.dev !== ctx.deviceId || c.built !== built) { c = { from, dev: ctx.deviceId, built, parts: new Map() }; spanCache.set(to, c); }
+  if (!c.parts.has(k)) {
+    const pt = built.parts[k];
+    let first = -1, last = -1, single = 0;
+    for (let i = pt.offset; i < pt.offset + pt.size; i++) {
+      if (to[i] === from[i]) continue;
+      if (first < 0) first = m.start[i];
+      if (m.end[i] > last) { if (m.start[i] >= last) single += dt1Ms(m.end[i] - m.start[i]); last = m.end[i]; }
+    }
+    const n = last - first, chunks = Math.ceil(n / 128);
+    c.parts.set(k, first < 0 || dt1Ms(n, chunks) >= single ? null
+      : dt1Chunks(MODEL, ctx.deviceId, intToAddr(base + pt.at + first - pt.offset), to.slice(first, last)));
+  }
+  return c.parts.get(k);
+}
+
 export function writeParts(built, data, dev, base) {
   const msgs = [];
   for (const part of built.parts) msgs.push(...dt1Chunks(MODEL, dev, intToAddr(base + part.at), data.slice(part.offset, part.offset + part.size)));
@@ -439,7 +480,7 @@ export function receiver(built, base) {
   };
 }
 
-for (const p of patchBuilt.params) p.send = (_v, ctx, data) => dt1(MODEL, ctx.deviceId, intToAddr(PATCH + p.at), Array.from(data.slice(p.offset, p.offset + (p.nibbles || 1))));
+for (const p of patchBuilt.params) p.send = (_v, ctx, data, from) => (from && blockChange(patchBuilt, PATCH, p, ctx, data, from)) || dt1(MODEL, ctx.deviceId, intToAddr(PATCH + p.at), Array.from(data.slice(p.offset, p.offset + (p.nibbles || 1))));
 nameWaves(patchBuilt);
 for (const p of sysBuilt.params) p.send = (_v, ctx, data) => dt1(MODEL, ctx.deviceId, intToAddr(SYS + p.at), Array.from(data.slice(p.offset, p.offset + (p.nibbles || 1))));
 // how the pages present them (roland-vsynthxt-ui.js)
@@ -524,6 +565,34 @@ delete categoryParam.format;
 
 const ZONE_SECTIONS = Array.from({ length: ZONES }, (_, z) => ({ key: `z${z}`, label: `Zone ${z + 1}` }));
 
+// The Generator page (queue row 62): parts as the page's sections, the zones' key ranges and knob sets a part of their
+// own ("Zone layout": Keep holds the mother's); the category and the zone the panel edits left alone; "Zones in use
+// only" (on): a zone outside the result's key ranges keeps the mother's settings (zone z plays the keys above the
+// highest upper limit of the zones before it), so results and morphs change only what is heard. A random patch takes
+// about 60 ms to make (the brood child by child, with its progress); the whole patch is 120 DT1 (10.5 KB, about 6 s at
+// MIDI speed), so Play takes that long and the morpher sends each changed block's span as one DT1 when quicker.
+const UPPERS = Array.from({ length: ZONES }, (_, z) => patchBuilt.params.find((p) => p.name === `Zone ${z + 1} Range Upper`));
+const zoneUsed = (d, z) => { if (!z) return true; let hi = -1; for (let k = 0; k < z; k++) hi = Math.max(hi, readParam(d, UPPERS[k])); return readParam(d, UPPERS[z]) > hi; };
+const ZONE_LAYOUT = new Set(['Zones', 'Zone knob sets']);
+const zoneOfParam = (p) => { const m = /^z(\d+)$/.exec(p.section || ''); return m ? Number(m[1]) : null; };
+export const PATCH_GENERATOR = {
+  parts: [
+    { key: 'common', label: 'Common', test: (p) => p.section === 'common' && !ZONE_LAYOUT.has(p.group) },
+    { key: 'zones', label: 'Zone layout', groups: [...ZONE_LAYOUT] },
+    { key: 'fx', label: 'Effects', sections: ['fx'] },
+    { key: 'arp', label: 'Beam, pad, arpeggio', sections: ['arp'] },
+    { key: 'seq', label: 'Step sequencer', sections: ['seq'] },
+    ...ZONE_SECTIONS.map((s) => ({ key: s.key, label: s.label, sections: [s.key] })),
+    { key: 'steps', label: 'Arpeggio pattern', sections: ['steps'] },
+  ],
+  exclude: (p) => p.name === 'Patch Category' || p.name === 'Current Zone',
+  options: [{ key: 'used', label: 'Zones in use only', on: true, help: 'A zone outside the result\'s key ranges keeps the mother\'s settings, so results are quick to send and morphs change only what is heard. Off: all 16 zones are made.' }],
+  leave: (p, d, { options }) => { const z = zoneOfParam(p); return !!options.used && z != null && !zoneUsed(d, z); },
+  progress: true,
+  shorter: 'time',
+  note: 'Play sends the whole patch to the temporary patch: about 6 s at MIDI speed. The morpher sends only the blocks that changed.',
+};
+
 export default {
   coverage: 'Edits the V-Synth engine\'s patches and system settings. Every parameter (common, MFX, chorus, reverb, beam / pad / arpeggio, step sequencer, 16 zones with tone, 13 envelopes, 5 LFOs and two COSM blocks, and the arpeggio pattern of 32 steps by 16 lines, as a step grid or tracker) with the XT\'s own names, ranges, defaults and value displays, and effect parameters named for each effect type. The 512 user patches; .p00 patch files from the XT\'s drive (USB storage) open, save and import; Digital Output Frequency can be set but not read. The VC-1 and VC-2 engines are separate devices (V-Synth XT VC-1, V-Synth XT VC-2).',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
@@ -588,6 +657,7 @@ export default {
       actions: [waveNamesAction, ...p00Actions],
       note: `Edits the patch being played (the temporary patch); changes are heard at once. Store writes it into a user patch. Reading a whole patch takes ${patchBuilt.parts.length} requests, a few seconds.`,
       sendAll: { label: 'Send to V-Synth', title: 'Send the whole patch to the XT\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, PATCH) },
+      generator: PATCH_GENERATOR,
       toSyx: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, PATCH).flat(),
       fromSyx: fromSyxInto(patchBuilt, patchBases),
       slots: {

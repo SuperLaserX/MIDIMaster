@@ -152,8 +152,15 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
  * (master: 40 00 xx, which the unit sets again until about 1 s after MODE SET 7F; drums: the drum maps, drumMapsBack).
  * Parts, system and drum maps only when the editor read them.
  */
-function soundModuleBack(g, dev, { after = 'read' } = {}) {
+function soundModuleBack(g, dev, { after = 'read', effects = false } = {}) {
   const out = { system: [], parts: [], master: [], drums: drumMapsBack(g, dev) };
+  // effects (row 56f): a song setup read loads that song's reverb and chorus into the sound module (on the unit
+  // 2026-12-14, every song setup read; pattern setup reads do not): the editor's reverb and chorus go back, each macro
+  // first (it sets the rest of its effect)
+  if (after === 'read' && effects && g.loadedKeys?.has('system') && g.objectData.system) {
+    const d = g.objectData.system;
+    for (const group of ['Reverb', 'Chorus']) for (const p of sysParams.filter((x) => x.group === group && !x.readOnly)) out.system.push(dt1(MODEL, dev, p.addr, paramBytes(d, p)));
+  }
   if (after === 'mode' && g.loadedKeys?.has('system') && g.objectData.system) {
     const d = g.objectData.system;
     for (const p of sysParams.filter((x) => x.addr[2] === 0 && x.key !== 'mode' && x.key !== 'tune')) if (!same(paramBytes(d, p), paramBytes(SYSTEM_AFTER_MODE, p))) out.master.push(dt1(MODEL, dev, p.addr, paramBytes(d, p)));
@@ -210,9 +217,11 @@ async function sendTimed(api, msgs, gap = BACK_TIMES.part) {
 
 /** Put the sound module back as the editor holds it after a sequencer read (it loaded pattern parts): the pattern parts
  *  back to back with timestamps (measured on the unit, roland-mc303-preview.js), about 0.7 s, then its drum maps. */
-async function sendSoundModule(api) {
-  const { parts, drums } = soundModuleBack(api.g, api.ctx.deviceId, { after: 'read' });
+async function sendSoundModule(api, { effects = false } = {}) {
+  const { parts, drums, system } = soundModuleBack(api.g, api.ctx.deviceId, { after: 'read', effects });
   await sendTimed(api, [...parts, ...drums]);
+  // the effects after the parts, apart (a system message right before part messages made the unit drop two)
+  if (system.length) await sendTimed(api, system, BACK_TIMES.small);
 }
 
 // ------------------------------------------------------------------ SysEx files and the libraries
@@ -505,22 +514,27 @@ const keepCopy = (g) => (seqState(g).whole ? MEM.saveCache(g, { inPlace: true })
 async function readTable(api, aa, init) {
   const msgs = await SQ.readAll(api.g.client, api.ctx.deviceId, aa, { quiet: 700, timeout: 4000, expect: SQ.EXPECT[aa] });
   if (!msgs.length) throw new Error('No reply from the MC-303.');
-  if (aa === SQ.VAR.aa || aa === SQ.PSU.aa) await sendSoundModule(api);
+  if (aa === SQ.VAR.aa || aa === SQ.PSU.aa || aa === SQ.SSET.aa) await sendSoundModule(api, { effects: aa === SQ.SSET.aa });
   const d = SQ.tableFromMsgs(aa, msgs, init());
   MEM.takeTable(api.g, aa, d);
   keepCopy(api.g);
   api.g.emit?.('groove-batch', { reload: true });
   return d;
 }
+/** Thrown when a read got no reply: the editor's copy is kept (an empty song or pattern also sends nothing, so a read
+ *  without a reply must not empty it: row 56f, the user's "Get, and all the steps in the song disappear"). */
+const noReply = (what) => new Error(`No reply from the MC-303 for ${what}: the editor's copy is kept. Try Get again (right after a mode switch the MC-303 answers nothing for about 2 s).`);
 /** One song's steps and its song setup (tempo, effects) from the unit (an empty song sends no steps): the editor's copy
- *  takes them. */
+ *  takes them. The song setup is read first: it always answers, so a song without a reply after it is empty. */
 async function readSong(api, n) {
   seqState(api.g).unitRead = true;
+  seqState(api.g).effectsRead = true; // the song setup read loads its effects (afterRead puts the editor's back)
+  const setup = await SQ.readAll(api.g.client, api.ctx.deviceId, SQ.SSET.aa, { addr: [SQ.SSET.aa, n, 0, 0], size: [0, 0, 0, SQ.SSET.size], expect: 1 });
+  if (!setup.length) throw noReply(`Song ${n + 1}`);
   const msgs = await SQ.readAll(api.g.client, api.ctx.deviceId, SQ.SONG.aa, { addr: [SQ.SONG.aa, n, 0, 0], size: [0, 0, 0x3e, 7] });
   const steps = SQ.songFromMsgs(msgs, n);
   const unit = MEM.emptyMemory();
   unit.songs[n] = steps;
-  const setup = await SQ.readAll(api.g.client, api.ctx.deviceId, SQ.SSET.aa, { addr: [SQ.SSET.aa, n, 0, 0], size: [0, 0, 0, SQ.SSET.size], expect: 1 });
   unit.tables[SQ.SSET.aa] = SQ.tableFromMsgs(SQ.SSET.aa, setup, Uint8Array.from(MEM.currentMemory(api.g).tables[SQ.SSET.aa]));
   MEM.takeItem(api.g, ITEM(`song:${n}`), unit);
   keepCopy(api.g);
@@ -531,6 +545,8 @@ async function readUserPattern(api, n) {
   const g = api.g, dev = api.ctx.deviceId;
   seqState(g).unitRead = true;
   const setup = await SQ.readAll(g.client, dev, SQ.PSU.aa, { addr: [SQ.PSU.aa, n, 0, 0], size: [0, 0, 0x47, 0x14] });
+  // the pattern setup always answers (9 messages): without it, an empty data read would empty the editor's pattern
+  if (!setup.length) throw noReply(`U-${String(n + 1).padStart(2, '0')}`);
   const data = await SQ.readAll(g.client, dev, SQ.USER.aa, { addr: [SQ.USER.aa + n, 0, 0, 0], size: [0, 0x7f, 0x7f, 0x7f], quiet: 900 });
   const unit = MEM.emptyMemory();
   unit.tables[SQ.PSU.aa] = SQ.tableFromMsgs(SQ.PSU.aa, setup, setupTable(g));
@@ -658,6 +674,10 @@ async function keepRom(g, rom) {
   await lib.put({ device: g.entry.id, name: `MC-303 data ROM (IC 8) ${rom.version}`.trim(), bytes: rom.bytes, kind: ROM_KIND, notes: ROM_NOTE });
   g.emit?.('library');
 }
+// Without the data ROM copy: what cannot play (row 56f: a song of variations said only "no steps to play")
+const NO_ROM = 'No data ROM opened: the notes of the preset patterns A-01..C-33 (also played by variations L-Q and the demo songs 1-6) and of the phrases E-I are in the MC-303\'s data ROM. Open a copy of it to play them.';
+// a "no" to the data ROM is kept a moment: a song's steps ask once, not once a step
+const ROM_DECLINED_MS = 20000;
 /** The data ROM: the one opened in this session, else the Branch Library's, else (ask) a file the user opens now. */
 async function dataRom(api, { ask = true } = {}) {
   const st = seqState(api.g);
@@ -665,10 +685,11 @@ async function dataRom(api, { ask = true } = {}) {
   const kept = await romFromLibrary(api.g).catch(() => null);
   if (kept) { st.dataRom = kept; st.presets = new Map(); return kept; }
   if (!ask) return null;
+  if (st.romDeclined && Date.now() - st.romDeclined < ROM_DECLINED_MS) throw new Error(NO_ROM);
   const ok = await (api.confirm ?? confirmDialog)('Preset patterns', 'The preset patterns are in the MC-303\'s data ROM (IC 8). Open a copy of it (512 KB, it begins with "RolandMC-303N"): the editor reads the presets from it and keeps it in the Branch Library, so it is asked for only once.', 'Open the data ROM');
-  if (!ok) throw new Error('No data ROM opened.');
+  if (!ok) { st.romDeclined = Date.now(); throw new Error(NO_ROM); }
   const [f] = await (api.pickFiles ?? pickFiles)('.bin,.rom,.ic8', false);
-  if (!f) throw new Error('No data ROM opened.');
+  if (!f) { st.romDeclined = Date.now(); throw new Error(NO_ROM); }
   st.dataRom = openDataRom(new Uint8Array(await f.arrayBuffer()));
   st.presets = new Map();
   await keepRom(api.g, st.dataRom).catch((err) => api.g.error?.(err, 'Keeping the data ROM in the Branch Library'));
@@ -704,7 +725,7 @@ async function readMemory(api, { keep = true } = {}) {
     busy(api, 1, `Reading the MC-303's memory (${k + 1}/7): ${['variations L-01..Q-50', 'RPS sets', 'pattern sets', 'song setups', 'pattern setups U-01..U-50', 'songs', 'user patterns'][k]}${n ? `, ${n} messages (about ${Math.round(n / 3)} s)` : ''}`);
     msgs.push(...(await SQ.readAll(g.client, dev, aa, { quiet: aa === SQ.USER.aa ? 1500 : 700, timeout: 4000, expect: SQ.EXPECT[aa] })));
   }
-  await sendSoundModule(api);
+  await sendSoundModule(api, { effects: true }); // the song setups' read loaded a song's effects
   if (!msgs.length) throw new Error('No reply from the MC-303.');
   const mem = SQ.memoryFromMsgs(msgs);
   MEM.setBase(g, mem, { at: Date.now(), keep });
@@ -964,6 +985,8 @@ export function songEffects(setup, dev = 0x10) {
   const at = (a, v) => dt1(MODEL, dev, [0x00, 0x40, 0x01, a], [v & 127]);
   return [at(0x30, setup[0]), at(0x33, setup[1]), at(0x34, setup[2]), at(0x38, setup[3]), at(0x3a, setup[4]), at(0x3d, setup[5])];
 }
+/** A song's steps (pattern values) equal to a list of references. */
+const sameRefs = (steps, refs) => (steps ?? []).length === refs.length && refs.every((r, k) => steps[k].pattern === SQ.refValue(r.kind, r.n));
 const songOf = (steps, i) => ({ name: `Song ${i + 1}`, loop: 0, steps: (steps ?? []).map((s) => ({ pattern: SQ.refValue(s.kind, s.n), repeats: 1, rest: s.rest })) });
 function keepSong(g, i, song) {
   const st = seqState(g);
@@ -1011,9 +1034,10 @@ export default {
     afterRead: (api) => {
       const st = seqState(api.g);
       if (!st.unitRead) return null;
-      st.unitRead = false;
-      const back = soundModuleBack(api.g, api.ctx.deviceId, { after: 'read' });
-      return back.parts.length ? (io) => sendBack(io, back, { from: performance.now() + 10, label: 'MC-303 pattern parts' }) : null;
+      const effects = !!st.effectsRead;
+      st.unitRead = false; st.effectsRead = false;
+      const back = soundModuleBack(api.g, api.ctx.deviceId, { after: 'read', effects });
+      return back.parts.length || back.system.length ? (io) => sendBack(io, back, { from: performance.now() + 10, label: 'MC-303 pattern parts' }) : null;
     },
     // the put-back after the editor played (preview.putBack) or after a read (afterRead): a background job's words
     putBack: {
@@ -1077,7 +1101,9 @@ export default {
       tempo: (api, i) => word(songSetupAt(api.g, i), 6) / 100 || null,
       setTempo: (api, i, bpm) => { const t = tableNow(api.g, SQ.SSET.aa); setWord(t, i * SQ.SSET.size + 6, Math.round(Math.max(20, Math.min(240, bpm)) * 100)); storeTable(api, 'songSetups', t); },
       before: async (api, i) => { for (const m of songEffects(songSetupAt(api.g, i), api.ctx.deviceId)) { api.send(m); await sleep(45); } },
-      note: 'A song plays its patterns in order, one each step (up to 999). Editor plays: the editor plays it through the MC-303 at the song\'s tempo, with its effects (Song setup page). Send writes the whole sequencer memory, guided.',
+      note: 'A song plays its patterns in order, one each step (up to 999). All ten songs are the MC-303\'s own and can be written (Send writes the whole sequencer memory, guided). Songs 1-6 come with its factory demo songs: their steps are variations P-32..Q-50, which play preset patterns, whose notes the editor reads from the data ROM copy. Editor plays: the editor plays the song through the MC-303 at the song\'s tempo, with its effects (Song setup page).',
+      // songs 1-6 as they come from the factory: said beside the steps (they can be replaced like any song)
+      slotNote: (_api, i, song) => (SQ.FACTORY_SONGS[i] && sameRefs(song?.steps, SQ.FACTORY_SONGS[i]) ? { text: 'Factory demo song (writable)', title: 'The MC-303 wrote this demo song into its memory at the factory. It is a song like your own: Send can replace it. Its variations play preset patterns, whose notes come from the data ROM copy.' } : null),
     },
     pads: [
       {
@@ -1086,6 +1112,7 @@ export default {
         read: async (api, set) => {
           seqState(api.g).unitRead = true;
           const msgs = await SQ.readAll(api.g.client, api.ctx.deviceId, SQ.RPS.aa, { addr: [SQ.RPS.aa, set, 0, 0], size: [0, 0, 0x0f, 5] });
+          if (!msgs.length) throw noReply(`RPS set ${set + 1}`);
           const unit = MEM.emptyMemory();
           unit.tables[SQ.RPS.aa] = SQ.tableFromMsgs(SQ.RPS.aa, msgs, tableNow(api.g, SQ.RPS.aa));
           MEM.takeItem(api.g, ITEM(`rps:${set}`), unit);
@@ -1111,6 +1138,7 @@ export default {
         read: async (api, set) => {
           seqState(api.g).unitRead = true;
           const msgs = await SQ.readAll(api.g.client, api.ctx.deviceId, SQ.PSET.aa, { addr: [SQ.PSET.aa, set, 0, 0], size: [0, 0, 0x0f, 0x0a] });
+          if (!msgs.length) throw noReply(`Pattern set ${set + 1}`);
           const unit = MEM.emptyMemory();
           unit.tables[SQ.PSET.aa] = SQ.tableFromMsgs(SQ.PSET.aa, msgs, tableNow(api.g, SQ.PSET.aa));
           MEM.takeItem(api.g, ITEM(`pset:${set}`), unit);
@@ -1142,7 +1170,7 @@ export default {
     // the editor plays a pattern itself through the sound module (roland-mc303-preview.js)
     // Stop puts the unit back (a background job): what differs from the editor's copy after MODE SET 7F; a read's
     // put-back is then no longer due
-    preview: mc303Preview({ back: (g, dev) => soundModuleBack(g, dev, { after: 'mode' }), done: (g) => { seqState(g).unitRead = false; } }),
+    preview: mc303Preview({ back: (g, dev) => soundModuleBack(g, dev, { after: 'mode' }), done: (g) => { seqState(g).unitRead = false; seqState(g).effectsRead = false; } }),
     // the editor keeps the sequencer memory; one guided Send for every change (roland-mc303-memory.js)
     batch: BATCH,
     // named drum kits (row 56e): kept by name, attached to user patterns and songs, sent with them

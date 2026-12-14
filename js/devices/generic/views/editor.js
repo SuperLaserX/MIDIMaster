@@ -156,6 +156,9 @@
 //                                        editor's memory of the other mode's settings
 //     pad: [key | group] | (p) => bool   more knobs for the morpher's pad: dynamic ones whose range stays (a timbre's
 //                                        knobs); one hidden or read only in the sound is left alone
+//     pause(m) -> ms                     the page waits this long after message m before the next, every send in
+//                                        order (a unit that switches a mode a moment after its message)
+//     note: text                         a short line above the page's tools (e.g. what Play cannot send)
 //   The page's changes give p.send(v, ctx, to, from) and sendParam(p, v, to, ctx, from) the sound sent before: null
 //   there = no message from that sound (the whole object); [] = nothing, other parameters' messages carry the bytes.
 //   shorter 'time' also counts def.gapAfter.

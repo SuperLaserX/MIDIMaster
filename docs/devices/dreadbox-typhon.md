@@ -133,10 +133,33 @@ message left out of the new preset (and old forms instead of new): the unit's ve
 
 Tests: `tests/dreadbox-typhon.test.js`.
 
+## Generator (queue row 61)
+
+`GENERATOR` in the editor. Parts as the editor's cards: Analog, Envelopes, SET, M1-M3 (mode, sliders, destinations,
+custom targets, step levels), FX1-FX3, Sequencer (LENG, DVS, PROB, SWI, the 32 steps), Mod wheel, Velocity,
+Aftertouch, Key track, CC2, Pitch wheel, Name. Left alone: the Other tab (slot, page positions, older-firmware fields)
+and BPM (typed). No message loads a preset without storing it, so results go out as the changes, each as its CC
+(`send: 'params'`); values without a CC (step levels, the sequencer's notes and length, mod source amounts, custom
+targets, sync, pitch wheel range) are in the result (Edit, Store, Save) and heard once it is stored and loaded: the
+page says so (`note`). The unit routes a modulator's three parameter CCs by its mode, CC 83 / 84 by FX1's algorithm,
+87-90 / 93-96 by FX2 / FX3 type (FUN_0805114C, FUN_080AB9A8), so on the Generator page (`changeFrom`) a slider the mode
+or type does not show sends nothing, and a mode or type change sends its CC, waits 20 ms (`pause`: the unit sets it
+through a callback whose timing is not known), then every slider of the new mode or type. A brood of 16 takes about
+35 ms; a morph step between two unlike presets is up to about 95 CCs (0.1 s at the DIN rate, a few ms over USB) plus
+20 ms for each mode or type that changes.
+
+Checked: `node tools/dreadbox/gen_check.mjs typhon [--seed=N]` (seeds 1, 7): 20 steps as the page sends them on a model
+of the unit's CC routing, every shown value equal to the editor's after each (as plain CCs, 60-68 shown values would
+have been wrong); the 20 presets as Store sends them through the 4.2.1 firmware in the emulator: 12 120 values in place,
+encoded back equal, all taken by the import handler. No Typhon answered (a read request on every MIDI port). Tests:
+`tests/generator-wave4.test.js`.
+
 ## Open
 
 - A hardware check when a Typhon is connected: a read, a store, the CCs, and whether a stored preset that is the
   current one is heard at once (the import saves it; loading it on the unit is the sure way).
+- On the unit: whether a mode or type CC switches at once (the Generator page waits 20 ms after one), and generated
+  presets from the Generator page.
 - The screen's own units for the sliders (LVL +-100, semitones, BPM divisions, times): the editor shows the CC
   value 0-127; the help text gives the manual's ranges.
 - Global settings (MIDI channels, ports, CC / PC in and out, clock, control handling, preset preview, master tune)

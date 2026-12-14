@@ -24,6 +24,7 @@
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { fxGenerator } from './fx-generator.js';
 import { FIRMWARE, CONFIGS, TABLES, MIDI, FACTORY, STARTS, FIRST_POWER_UP } from './digitech-dsp128plus-fw.js';
 
 export { FIRMWARE, CONFIGS, TABLES, MIDI, FACTORY, STARTS };
@@ -379,6 +380,12 @@ const def = {
       toSyx: (data, ctx) => writeMessage(data, unit.target, chOf(ctx)) || [],
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'all' && unit.target < m.programs) return programFromDump(m.data, unit.target); } return null; },
       sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
+      // the Generator page (queue row 62): the configuration first and its own part, then its pages (the bytes as typed
+      // numbers left alone); nothing is played from the page: the unit has no edit buffer, every send rewrites programs
+      generator: fxGenerator({
+        params: programParams, alg: 'config', send: 'none',
+        note: 'The DSP-128 Plus plays a program only after it is written into its memory, so results are not played from here. Open one with Edit: each change there writes it into the program chosen on the Program page.',
+      }),
       galleries: [{
         key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
         note: 'The pages of each configuration, as the codes its display shows. Choosing one switches the program to it as the panel does: the configuration\'s start program gives every value.',

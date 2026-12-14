@@ -21,6 +21,7 @@
 // Identity request F0 7E 0F 06 01 F7 (device 0F only) is answered with IDENTITY (0B7A).
 
 import { blockChain } from './fx-blocks.js';
+import { fxGenerator } from './fx-generator.js';
 import { FIRMWARE, ALGOS, ROM_PRESETS, USER_PRESETS, SETTINGS, SIGNATURE, IDENTITY, MENUS } from './viscount-efx10-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
@@ -670,6 +671,12 @@ export default {
         options: () => PROGRAMS.map(([v, l]) => [v, l]), value: () => unit.program, set: (v) => { unit.program = Number(v); },
       },
       note: 'Each change is sent at once as a MIDI EDIT EXC. message for the program chosen above: the EFX-10 takes it with MIDI EDIT EXC. ON while it shows that program, and only when that program uses the same algorithm. Write keeps a preset: send it to a user preset (028-128) and recall it. Leave EDIT on the unit first: while it edits, a preset sent lands in its edit buffer instead.',
+      // the Generator page (queue row 62): the algorithm first and its own part (choosing one loads its ROM preset's
+      // values, then the rest are made), then the cards; each change as a MIDI EDIT EXC. message, as on this page
+      generator: fxGenerator({
+        params: presetParams, alg: 'alg',
+        note: 'Play sends the changes as MIDI EDIT EXC. messages for the program on the unit chosen on the Preset page: the EFX-10 takes them only while it shows that program and the program uses the same algorithm. Keep the mother\'s Algorithm to stay in it. To hear another algorithm, open the result with Edit and use Write and recall.',
+      }),
       toSyx: (data, ctx) => [...blockMessage(Math.max(USER_FIRST, unit.program), withChecksum(data), ctx?.channel ?? 0), ...endMessage(ctx?.channel ?? 0)],
       fromSyx: (msgs) => { const b = msgs.map(parseBlock).find((x) => x?.ok && x.block >= USER_FIRST && x.block < 128); return b ? b.data : null; },
       actions: [

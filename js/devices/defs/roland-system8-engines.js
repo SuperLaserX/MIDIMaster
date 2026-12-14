@@ -239,6 +239,9 @@ export function engineDef(name) {
         { label: 'Save to SD card...', title: `Write this patch (or a bank of the slot that holds ${E.name}) as a file the SYSTEM-8 can load from its SD card (UTILITY: IMPORT loads one patch at a time into the edit buffer; WRITE on the unit keeps it)`, run: (api) => saveAction(api, { page: 'engine', engine: { model: E.model, version: E.version, name: E.name }, engines: Object.values(ENGINES).map(({ model, version, name: n }) => ({ model, version, name: n })), initSound: init }) },
       ],
       sendAll: { label: 'Send to temporary patch', needs: 'sysex', build: (data, ctx) => M.fullMessages(M.tempBases(SHARED.unit.target), data, SHARED.dev(ctx)) },
+      // the Generator page (queue row 62): the page's cards as parts, the engine's off-panel values left alone
+      // (roland-system8.js s8Generator)
+      generator: SHARED.s8Generator(params, [...groups, ...SHARED.SOUND_GROUPS].map((group) => ({ group }))),
       toSyx: (data, ctx) => M.fullMessages(M.tempBases(0), data, SHARED.dev(ctx)),
       fromSyx: (msgs) => M.fullFrom(msgs, init())?.data ?? null,
       toCommon: (d) => TR.toCommon(d),

@@ -679,6 +679,10 @@ export default {
       actions: [waveNamesAction, ...p02Actions],
       note: `Edits the patch the VC-2 is playing (its temporary patch); changes are heard at once. The XT must be in VC-2 mode. The algorithm decides which parameters and wave numbers the VC-2 takes: the others are hidden. Store writes into a user patch.`,
       sendAll: { label: 'Send to VC-2', title: 'Send the whole patch to the VC-2\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, PATCH) },
+      // the Generator page (queue row 62): parts as the sections (common, effects, carrier, modulator, vocoder, the
+      // name); the algorithm made first, so the values it uses follow it; the whole patch (six DT1) unless the changes
+      // are quicker
+      generator: { first: ['c_0'], shorter: 'time' },
       toSyx: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, PATCH).flat(),
       fromSyx: fromSyx(patchBuilt, patchBase),
       slots: {

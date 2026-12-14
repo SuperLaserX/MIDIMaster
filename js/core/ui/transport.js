@@ -8,6 +8,8 @@
 //                           loop, onLoop(on), on, onSource(on) },
 //                  loopBeats() -> quarter notes in one pass of the pattern (or song) | null, barBeats() -> quarter
 //                  notes in a bar (default: beats, 4) })
+//   The bar's element has setDisabled(text | null): Play is off with that text as its tooltip (e.g. "Connect the unit
+//   first"), or on again.
 //
 // The position shows bar : beat within the pattern: it starts again at 1 : 1 each time the pattern loops (the
 // editor's player gives the position within its pass; the unit's is counted from Play and the pattern's length).
@@ -133,6 +135,8 @@ export function transportBar(opts) {
     if (clockBox) clockBox.hidden = editorPlays && !!local;
   }
   el.setTempo = (b) => setTempo(b, false);
+  /** Why Play is off now (a text), or null: e.g. the unit connected after the bar was made. */
+  el.setDisabled = (why) => { opts.disabled = why || null; if (!why) { playBtn.title = 'Start the unit from the top'; if (contBtn) contBtn.title = 'Continue from where it stopped'; } sync(); };
   el.stop = halt;
   el.playing = () => playing;
   el.editorPlays = () => editorPlays && !!local;

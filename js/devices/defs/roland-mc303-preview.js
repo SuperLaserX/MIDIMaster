@@ -38,8 +38,19 @@
 // Module mode too: on the unit the program change and then 48 kit values back to back all landed); in a song where the
 // step's part R setup or kit changes (a step without a kit after one with: the set's own values again, by part R's
 // tone). Putting the unit back sends the editor's drum maps after the parts (the part R image reloads MAP1).
+//
+// The mode is read, not waited for (row 56f, on the unit in Sync Mode REMOTE, 2026-12-14, tools/roland/mc303/
+// sync_probe.py): the system name (40 01 00, 16 characters) reads "MC Sound Source " in Normal mode and "GS Sound
+// Source " in Sound Module mode. After MODE SET 00 the unit answers the very next RQ1 (sent at once) about 70 ms later
+// with "GS", and a part DT1 sent 0-700 ms after it stays; so Play sends the setup as soon as the read says GS (the fixed
+// 1.2 s wait is gone). After MODE SET 7F it answers nothing for about 1.65 s (RQ1s sent in its first 0.6 s are lost, those
+// from about 1 s on answered at about 1.65 s): the put-back reads the mode from 1 s after it and sends the parts once it answers
+// (not before 1.2 s, row 56c's time in Sync Mode INT). The unit also drops any message that comes within about 10 ms
+// after one of its replies (20 ms and more: all taken); the client's queue keeps 45 ms. Before either switch the editor's
+// queued reads go first: a read queued behind MODE SET 00 would read Sound Module mode's values, and one sent in the
+// 1.65 s after MODE SET 7F gets no reply ("No reply from the MC-303").
 
-import { dt1 } from '../../core/midi/roland.js';
+import { dt1, rq1, parseDt1 } from '../../core/midi/roland.js';
 import { splitSysex } from '../../core/midi/describe.js';
 import { SETUP_PARTS, PSU } from './roland-mc303-seq.js';
 import { kitFromMessages, kitMessages } from './roland-mc303-kits.js';
@@ -52,6 +63,50 @@ const clampTm = (v) => Math.max(0x0e, Math.min(0x72, v & 127));
 export const BACK_TIMES = { mode: 1200, master: 1200, small: 20, part: 2, afterParts: 40 };
 /** The time a message takes on a MIDI cable (31250 baud, 10 bits a byte), in ms. */
 export const wireMs = (m) => (m.length * 10) / 31.25;
+/** The mode reads (row 56f): first read after MODE SET 7F, the time a read waits, the last try (ms after the switch). */
+export const MODE_TIMES = { firstRead: 1000, read: 900, every: 400, give: 5000, enter: 4000 };
+
+// ------------------------------------------------------------------ which mode the unit is in (row 56f)
+// The system name, 40 01 00 (the unit answers its 16 characters): "MC..." in Normal mode, "GS..." in Sound Module mode.
+const NAME = [0x00, 0x40, 0x01, 0x00];
+/** The RQ1 of the system name. */
+export const modeRequest = (dev = 0x10) => rq1(MODEL, dev, NAME, 0x10);
+/** 'GS' (Sound Module mode), 'MC' (Normal mode) from a reply, or null when it is not the system name. */
+export function modeOf(raw) {
+  const p = raw ? parseDt1(raw, MODEL) : null;
+  if (!p?.ok || p.addr.length !== 4 || p.addr.some((x, i) => x !== NAME[i]) || p.data.length < 2) return null;
+  return String.fromCharCode(p.data[0], p.data[1]);
+}
+/** One read of the mode through the client's queue: 'GS', 'MC' or null (no answer within `timeout` ms). */
+export async function readMode(client, dev = 0x10, timeout = MODE_TIMES.read) {
+  let mode = null;
+  try {
+    await client.request(Uint8Array.from(modeRequest(dev)), {
+      collect: (m, r) => { const x = modeOf(r ?? m?.raw); if (x) { mode = x; return true; } return false; },
+      complete: (list) => list.length >= 1, quiet: 50, resolveOnQuiet: true, timeout,
+    });
+  } catch { /* no answer */ }
+  return mode;
+}
+/** Wait (through the client) until the unit reads `want`; ms it took, or null when it did not within `within` ms. */
+export async function waitMode(client, dev, want, { within = MODE_TIMES.enter, wait = sleep, now = () => performance.now() } = {}) {
+  const t0 = now();
+  for (let i = 0; i < 40 && now() - t0 < within; i++) {
+    if ((await readMode(client, dev)) === want) return Math.round(now() - t0);
+    await wait(100);
+  }
+  return null;
+}
+/**
+ * Wait until the client has sent and heard everything queued (a read in flight goes first) and the reads the editor
+ * makes as it opens (g.loadingStandard: System, Parts, Drum setup) are done; at most `ms`. onWait(): once, when it has
+ * to wait.
+ */
+async function idle(client, wait, { g = null, ms = 30000, onWait = null } = {}) {
+  const busy = () => (client.pending ?? 0) > 0 || !!g?.loadingStandard;
+  if (busy()) onWait?.();
+  for (let t = 0; busy() && t < ms; t += 50) await wait(50);
+}
 // the pattern parts' channels (R on 10, parts 1-7 on 1-7)
 const PATTERN_CHANNELS = [9, 0, 1, 2, 3, 4, 5, 6];
 
@@ -142,13 +197,32 @@ export function partSetup(pattern, part) {
 }
 
 /**
+ * After MODE SET 7F (sent so that it has arrived at modeAt): read the mode through a job's io until the unit answers in
+ * Normal mode; the time of that answer, or null (no answer by MODE_TIMES.give, or the io cannot listen).
+ */
+async function untilNormal(io, dev, modeAt, now) {
+  if (!io.waitFor) return null;
+  await io.until(modeAt + MODE_TIMES.firstRead);
+  for (let i = 0; i < 10 && now() < modeAt + MODE_TIMES.give; i++) {
+    io.send(modeRequest(dev));
+    const r = await io.waitFor((d) => modeOf(d) === 'MC', MODE_TIMES.read);
+    if (r) return now();
+    await io.wait(MODE_TIMES.every - MODE_TIMES.read > 0 ? MODE_TIMES.every - MODE_TIMES.read : 0);
+  }
+  return null;
+}
+
+/**
  * def.groove.preview for the MC-303. back(g, dev) -> { system, parts, master }: what puts the sound module back after
  * MODE SET 7F (roland-mc303.js soundModuleBack: the editor's copy where it differs from what the unit then holds);
- * done(g): after it (e.g. a read's put-back no longer due). MODE SET 00 goes through the client's queue (awaited); a
- * setup's messages are sent with timestamps (channel messages 2 ms apart, a DT1 25 ms), so a pattern starts within
- * about 2 s. Stop: putBack (a background job of the device, groove-common.js): All Notes Off, MODE SET 7F and `back`.
+ * done(g): after it (e.g. a read's put-back no longer due). Play: the editor's queued reads first, MODE SET 00 through
+ * the client's queue, then the mode read until it says Sound Module mode (about 0.1 s; without an input port the old
+ * 1.2 s wait), then the setup's messages with timestamps (channel messages 2 ms apart, a DT1 25 ms). Stop: putBack (a
+ * background job of the device, groove-common.js): queued reads first, All Notes Off, MODE SET 7F, the mode read until
+ * the unit answers in Normal mode (about 1.65 s), then `back`. stats: the last measured times ({ enter, back } ms).
  */
 export function mc303Preview({ back = null, done = null, wait = sleep, modeWait = 1200, now = () => performance.now() } = {}) {
+  const stats = { enter: null, back: null };
   const ofKnob = (ctl) => (typeof ctl === 'string' && ctl.startsWith('knob') ? Number(ctl.slice(4)) : null);
   const sendQueued = (api, m) => api.g.client.send(Uint8Array.from(m));
   // gap(m): ms after a message (the setup: DT1s 25 ms, channel messages 2 ms; a kit: back to back)
@@ -163,29 +237,48 @@ export function mc303Preview({ back = null, done = null, wait = sleep, modeWait 
   };
   return {
     label: 'Editor plays', unitLabel: 'MC-303 plays',
-    note: 'Editor plays: the MC-303 plays the pattern as it is edited, in its Sound Module mode (its own sequencer is off meanwhile; its parts take the pattern\'s tones, levels and knobs). Stop puts it back in its pattern mode with the sound settings the editor holds (about 2 s, also when you go to another page); should it stay in Sound Module mode, switch it off and on. MC-303 plays: Start / Stop to its own sequencer.',
-    preparing: 'Setting up the MC-303 to play the pattern (a few seconds)',
-    async prepare(api, pattern) {
-      const dev = api.ctx.deviceId;
+    note: 'Editor plays: the MC-303 plays the pattern as it is edited, in its Sound Module mode (its own sequencer is off meanwhile; its parts take the pattern\'s tones, levels and knobs). Stop puts it back in its pattern mode with the sound settings the editor holds (2-3 s, also when you go to another page); should it stay in Sound Module mode, switch it off and on. MC-303 plays: Start / Stop to its own sequencer.',
+    preparing: 'Setting up the MC-303 to play the pattern',
+    stats,
+    // current(): false once the user stopped (or played again) meanwhile: nothing more is sent (returns false when
+    // the mode was not switched, so nothing needs putting back)
+    async prepare(api, pattern, { current = () => true } = {}) {
+      const c = api.g.client, dev = api.ctx.deviceId;
+      // the editor's queued reads go first: one answered in Sound Module mode would read that mode's values
+      await idle(c, wait, { g: api.g, onWait: () => api.g.setBusy?.(1, 'Setting up the MC-303 to play: waiting for the editor\'s reads to end') });
+      if (!current()) return false;
       await sendQueued(api, dt1(MODEL, dev, MODE_SET, [0x00]));
-      await wait(modeWait);
+      if (c.canHear === false || !c.request) await wait(modeWait);
+      else {
+        const t = await waitMode(c, dev, 'GS', { wait, now });
+        if (t == null) throw new Error('The MC-303 did not answer in its Sound Module mode. Check that its MIDI OUT reaches the input chosen on the Connect page, then press Stop (it puts the MC-303 back) and Play again.');
+        stats.enter = t;
+      }
+      if (!current()) return true;
       const msgs = pattern.parts.flatMap((part) => { const s = partSetup(pattern, part); return s && part.channel != null ? setupMessages(s, part.channel, dev) : []; });
       await wait(sendTimed(api, msgs) + 50);
       // the pattern's named kit, now that part R's rhythm set is loaded
       const kit = kitPlayMessages(pattern, dev);
       if (kit.length) await wait(sendTimed(api, kit, (m) => wireMs(m) + 1) + 20);
+      return true;
     },
-    // Stop: a background job (groove-common.js): what was sent ahead has played, All Notes Off on the pattern channels,
-    // MODE SET 7F, then what differs from the editor's copy (see the header)
+    // Stop: a background job (groove-common.js): the editor's queued reads first (none is answered in the 1.65 s after
+    // MODE SET 7F), what was sent ahead has played, All Notes Off on the pattern channels, MODE SET 7F, the mode read
+    // until the unit answers again, then what differs from the editor's copy (see the header)
     putBack(api) {
-      const g = api.g, dev = api.ctx.deviceId;
+      const g = api.g, dev = api.ctx.deviceId, c = g.client;
       return async (io) => {
+        if (c) await idle(c, io.wait, { g });
         await io.wait(150);
         let at = now() + 5;
         for (const ch of PATTERN_CHANNELS) { io.send([0xb0 | ch, 123, 0], at); at += 2; }
         io.send(dt1(MODEL, dev, MODE_SET, [0x7f]), at);
         const modeAt = at + wireMs(dt1(MODEL, dev, MODE_SET, [0x7f]));
-        await sendBack(io, back ? back(g, dev) : {}, { from: modeAt + BACK_TIMES.mode, masterAt: modeAt + BACK_TIMES.master, now, label: 'MC-303 sound module' });
+        // not before 1.2 s (row 56c, Sync Mode INT), nor before the unit answers again (about 1.65 s in REMOTE)
+        let from = modeAt + BACK_TIMES.mode;
+        const ready = c?.canHear === false ? null : await untilNormal(io, dev, modeAt, now);
+        if (ready != null) { from = Math.max(from, ready + 20); stats.back = Math.round(ready - modeAt); }
+        await sendBack(io, back ? back(g, dev) : {}, { from, masterAt: Math.max(from, modeAt + BACK_TIMES.master), now, label: 'MC-303 sound module' });
         done?.(g);
       };
     },

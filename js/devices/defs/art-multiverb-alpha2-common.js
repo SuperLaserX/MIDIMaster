@@ -23,6 +23,7 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { blockChain } from './fx-blocks.js';
+import { fxGenerator } from './fx-generator.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
 export const SIZE = 98;
@@ -1086,6 +1087,13 @@ export function makeAlpha(FW, M) {
         groupInfo: { 'PERFORMANCE MIDI runtime': { note: 'What the unit fills in for each assignment when a preset is recalled. Shown, not edited: the editor sets them as the unit expects whenever it sends.' } },
         note: (ctx) => `Every change sends the whole preset to the ${WHO}, which cannot take single values over MIDI. The editor sends on MIDI channel ${(ctx?.channel ?? 0) + 1}, which must be the unit's MIDI CHANNEL. Parameters of effects not in the preset are hidden (the unit does not keep them).`,
         sendAll: { label: 'Send to edit buffer', title: 'Send the whole preset to the unit to play; nothing is stored', build: (data, ctx) => msg.edit(prepare(data), ctx) },
+        // the Generator page (queue row 62): the chain (configuration and the effects in the preset) first and its own
+        // part, then the cards; "Same chain only": an effect's values and the PERFORMANCE MIDI assignments only from a
+        // preset with the result's chain; every result goes as the whole preset, as every change does
+        generator: fxGenerator({
+          params: presetParams, layout: [{ group: 'Chain' }, { group: 'MIX' }, { group: 'EQUALIZER' }, { group: 'A.E.S.' }, ...ORDER.map((t) => ({ group: TYPES[t].name })), { group: 'X-15 FX ON/OFF' }, ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ group: `PERFORMANCE MIDI #${k + 1}` }))],
+          alg: ['config', 'useEq', 'useAes', 'use0', 'use1', 'use2', 'use3', 'use4'], label: 'Chain',
+        }),
         toSyx: (data, ctx) => msg.edit(prepare(data), ctx),
         fromSyx: editFromSyx,
         actions: [

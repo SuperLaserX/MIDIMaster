@@ -48,7 +48,7 @@ export function generatorView(root, g, params, obj) {
   // replaces its older queued messages, in place and in order)
   // generator.pause: sends go in order through one chain, waiting after the messages it names
   let chain = Promise.resolve();
-  const inOrder = (fn) => { if (!cfg.pause) { fn(); return; } chain = chain.then(fn).catch((err) => g.error(err, 'Send')); };
+  const inOrder = (fn) => { if (!cfg.pause) { fn(); return; } chain = chain.then(fn).catch((err) => { try { g.error(err, 'Send'); } catch { /* the next send still goes */ } }); };
   const pauseAfter = (m) => { try { return Number(cfg.pause?.(m)) || 0; } catch { return 0; } };
   const sendChange = (c) => {
     const one = (m, i) => sendOut(g, [m], c.out.length > 1 ? `${obj.key}:${c.key}:${i}` : `${obj.key}:${c.key}`);

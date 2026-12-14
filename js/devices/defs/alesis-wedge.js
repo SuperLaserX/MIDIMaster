@@ -28,6 +28,7 @@ import { readText } from '../../core/model/memmap.js';
 import { byteName, charRange } from '../generic/namefield.js';
 import { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, MOD_SOURCES, MOD_AMOUNTS, FIRMWARE } from './alesis-wedge-fw.js';
 import { wedgeTranslator } from './alesis-wedge-translate.js';
+import { fxGenerator } from './fx-generator.js';
 
 export { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, FIRMWARE };
 const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x15];
@@ -331,6 +332,9 @@ export default {
       layout: [{ group: 'Program' }, ...Array.from({ length: 6 }, (_, p) => ({ group: `Page ${p + 1}` }))],
       note: 'Each slider change is sent at once to the program the Wedge is playing. Changing the configuration or the name sends the whole program. Store writes the program into a user slot.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the Wedge (it plays it but does not store it)', build: (data, ctx) => msg.edit(ctx, fitted(data)) },
+      // the Generator page (queue row 62): the configuration first and its own part, the six pages, the name; the edit
+      // position (where EDIT opens) left alone; the whole program to the edit buffer, then slider changes when quicker
+      generator: fxGenerator({ params: programParams, layout: [{ group: 'Program' }, ...Array.from({ length: 6 }, (_, p) => ({ group: `Page ${p + 1}` }))], alg: 'config', exclude: ['position'], shorter: 'time' }),
       toSyx: (data, ctx) => msg.edit(ctx, fitted(data)),
       fromSyx: programFromSyx,
       actions: [
