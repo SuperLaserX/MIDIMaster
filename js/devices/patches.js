@@ -90,17 +90,20 @@ export function patchFromObject(entry, def, obj, data, meta = {}) {
 }
 
 /** A patch holding SysEx that no editor object reads (motions, sequences, all-data dumps): kept as is. */
+// meta: {name, source, and (opt-in, a definition's libraryItems item) kind, settings, notes}: stored SysEx of a kind of
+// its own that no object reads, e.g. a groovebox's named drum kit (kind 'drum-kit', js/devices/generic/groove/kits.js)
 export function dataPatch(entry, label, msgs, meta = {}) {
   const bytes = new Uint8Array(msgs.reduce((n, m) => n + m.length, 0));
   let o = 0;
   for (const m of msgs) { bytes.set(m, o); o += m.length; }
   return makePatch({
-    name: meta.name || label, kind: 'data',
+    name: meta.name || label, kind: meta.kind || 'data',
     device: { id: entry.id, maker: entry.maker, model: entry.model, types: deviceTypes(entry) },
     category: { id: 'none', label: 'No category', source: 'none' },
     source: meta.source || {},
-    settings: { Data: { Contents: label, Messages: String(msgs.length), Bytes: String(bytes.length) } },
+    settings: meta.settings || { Data: { Contents: label, Messages: String(msgs.length), Bytes: String(bytes.length) } },
     native: { object: null, syx: toBase64(bytes) },
+    notes: meta.notes || '',
   });
 }
 

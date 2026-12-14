@@ -20,7 +20,7 @@ import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
 import { byteName, charRange } from '../generic/namefield.js';
 import {
   PROGRAM as MK_PROGRAM, LISTS as MK_LISTS, GENRES, PROGRAM_SIZE, GLOBAL_SIZE, initProgram, unitLoad, VOC_INIT, VOC_END,
-  CC_MAP, NO_CC, initGlobal as mkInitGlobal,
+  CC_MAP, NO_CC, initGlobal as mkInitGlobal, GENERATOR as MK_GENERATOR,
 } from './korg-microkorg.js';
 
 export { PROGRAM_SIZE, GLOBAL_SIZE, GENRES, initProgram, unitLoad, pack, unpack };
@@ -373,6 +373,8 @@ export default {
         help: 'Printable ASCII (the microKORG S keeps the name; its display cannot show it); sent with the whole program',
         send: (d, ctx) => msg.program(ctx, unitLoad(Uint8Array.from(d))),
       },
+      // the Generator page (queue row 60): the microKorg's (the same program), each result sent whole as every change is
+      generator: MK_GENERATOR,
       actions: [
         { label: 'Init', title: 'INIT PROGRAM (a vocoder program becomes the INIT vocoder), into the editor and the edit buffer', run: async (api) => { const d = initProgram(VMODE(api.data) === 3); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],

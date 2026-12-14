@@ -280,3 +280,13 @@ answers (flash writes included).
 ## Name box
 
 Program name: 12 characters, printable ASCII; the program keeps them but the three-character LED display cannot show a name; sent with the whole program, as every change is. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `GENERATOR` in korg-microkorg.js.
+- Parts: the Program page's cards: Voice, Effects & EQ, Arpeggio (with its steps); for each timbre T1 / T2: Voice & Pitch, Oscillators, Mixer, Filter (with Filter EG), Amp (with Amp EG), LFOs, Virtual Patch; the vocoder: Voice & Pitch, Carrier (OSC 1, Audio In 1, Mixer), Filter (with FC Mod), Amp, LFOs, Channels; the name.
+- Left alone: KBD Octave (the OCTAVE SHIFT keys) and Latch (playing settings), the bytes the microKorg sets itself (read only; every result is as the microKorg holds it after the load, `unitLoad`), the E.F. hold levels (typed values).
+- Synth/Vocoder is made first. Across it a result takes the other kind's bytes from INIT PROGRAM or the INIT vocoder, then its settings from the parent of that kind; the editor's memory of the other kind is neither used nor changed (`write`).
+- Sending: every result as the whole program (40), as every change of the Program page is (`send: 'all'`).
+- Checked in the emulator of its OS 1.03 (`node tools/korg/gen_check.mjs microkorg`, and `--seed=3`): 12 generated programs of both kinds, sent as the page sends them: the edit buffer equal after each.
+- Speed (Node, this PC): a brood of 16 about 20 ms; on the MIDI cable each morph step is the whole program (about 0.1 s).

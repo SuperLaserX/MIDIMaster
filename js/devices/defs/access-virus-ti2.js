@@ -329,6 +329,37 @@ export const virusNameField = (at, length, what, send) => ({
   help: send ? `Printable ASCII; sent with the whole ${what}` : `Printable ASCII; written with the ${what}`,
 });
 
+/**
+ * The Generator page of a single (queue row 60), for every Virus editor (the TI family and the Snow here, the A / B /
+ * C family in access-virus-abc.js: their cards differ in name only): parts as the Single page's cards (common with
+ * unison and punch, each oscillator with its wavetable, the oscillator mixer, each filter and the filter routing, the
+ * envelopes, each LFO, the mod matrix, velocity and knobs, the effects in four, the arpeggiator, vocoder and input).
+ * Left alone: the categories and the soft knob names (labels), the panel selections (which page the knobs edit), the
+ * second output / surround balance (where the sound goes), the values the panel's on / off keys bring back (Backup),
+ * the reserved and kept bytes (read only). Sent as the editor sends: the whole single once, then each change as its
+ * parameter message when that is quicker (each SysEx waits the Virus's pause), else the whole single.
+ */
+const vg = (key, label, test) => ({ key, label, test });
+const grp = (re) => (p) => re.test(p.group);
+export const virusSingleGenerator = {
+  parts: [
+    vg('common', 'Common', (p) => p.section === 'common'),
+    vg('osc1', 'Osc 1', grp(/^Oscillator 1( Wavetable)?$/)), vg('osc2', 'Osc 2', grp(/^Oscillator 2( Wavetable)?$/)), vg('osc3', 'Osc 3', grp(/^Oscillator 3$/)),
+    vg('mixer', 'Osc Mixer', (p) => p.section === 'osc'),
+    vg('filterenv', 'Filter Envelope', grp(/^Filter Envelope$/)), vg('filter1', 'Filter 1', grp(/^Filter 1$/)), vg('filter2', 'Filter 2', grp(/^Filter 2$/)),
+    vg('filters', 'Filter Routing', (p) => p.section === 'filter'),
+    vg('ampenv', 'Amp Envelope', grp(/^Amp Envelope$/)), vg('env34', 'Env 3 & 4', grp(/^Envelope [34]$/)),
+    vg('lfo1', 'LFO 1', grp(/^LFO 1( Amount)?$/)), vg('lfo2', 'LFO 2', grp(/^LFO 2( Amount)?$/)), vg('lfo3', 'LFO 3', grp(/^LFO 3$/)),
+    vg('assign', 'Mod Matrix', grp(/^Assign( Slot)? \d$/)), vg('control', 'Velocity & Knobs', (p) => p.section === 'mod'),
+    vg('input', 'Vocoder & Input', (p) => p.section === 'input' || /^Input Ring/.test(p.group)),
+    vg('chorus', 'Chorus & Phaser', grp(/^(Chorus|Phaser)$/)), vg('delay', 'Delay & Reverb', grp(/^(Delay|Reverb|Delay\/Reverb)$/)),
+    vg('fx', 'Distortion, EQ & Filters', (p) => p.section === 'fx'),
+    vg('arp', 'Arpeggiator', (p) => p.section === 'arp'),
+  ],
+  exclude: (p) => /^(Panel selections|Categories|Category( #?\d)?|Second Output|Surround)$/.test(p.group) || /^(Backup|Soft Knob \d Name$)/.test(p.label),
+  shorter: 'time',
+};
+
 /** A single with Virus Control's default values (its "Init" sound). */
 export function initSingle() {
   const d = new Uint8Array(SINGLE_SIZE);
@@ -940,6 +971,7 @@ const DEF = {
       setCategory: (d, id) => TR.singleSetCategory(d, id),
       setName: (d, name) => setName(d, 240, name),
       nameField: virusNameField(240, 10, 'single', (d, ctx) => msg.single(ctx, 0, unit.part, d)),
+      generator: virusSingleGenerator,
       slots: {
         label: 'Singles', banks: [...RAM_BANKS, ...ROM_BANKS], count: 128, needs: READ, recallNeeds: READ, storeNeeds: 'sysex',
         slotLabel: (bank, i) => `${bankName(bank).slice(-1)}${slotNumber(i)}`, name: nameOf,

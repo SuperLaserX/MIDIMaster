@@ -204,7 +204,9 @@ function setVoiceMode(d, v) {
 const COMMON = [
   P(16, 'Voice Mode', {
     shift: 4, bits: 2, options: L.voiceMode, id: 0x010, group: 'Voice', relayout: true, get: VMODE, set: setVoiceMode,
-    send: (v, ctx, d) => (keep.crossed ? msg.program(ctx, d) : editMessages(ctx, 0x010, v)),
+    // from: the program sent before (the Generator page): across Vocoder there is no change message, the whole program
+    send: (v, ctx, d, from) => (from ? ((VMODE(from) === 3) !== (v === 3) ? null : listMessages(ctx, 0x010, v, from))
+      : keep.crossed ? msg.program(ctx, d) : editMessages(ctx, 0x010, v)),
     help: 'Changing to or from Vocoder replaces the sound settings (as on the MS2000): the editor sends the whole program.',
   }),
   P(16, 'Timbre Voice', { shift: 6, bits: 2, options: L.timbreVoice, id: 0x012, group: 'Voice', help: 'How the four voices are shared between the timbres in the Split and Dual modes.' }),
@@ -445,6 +447,17 @@ function editMessages(ctx, id, v) {
   const m = msg.param(ctx, id, v);
   unit.recent.set(id, { m, at: now() });
   return [...needEdit(ctx), m];
+}
+/** A parameter change of the Generator page's change list (from: the program sent before, one list per from): LCD Edit
+ *  first in each list unless the editor knows the unit is in it; the unit's mode is not taken as set, since the page
+ *  may send the whole program instead of the list. */
+let listFrom = null;
+function listMessages(ctx, id, v, from) {
+  const m = msg.param(ctx, id, v);
+  unit.recent.set(id, { m, at: now() });
+  if (unit.mode === 1 || listFrom === from) return [m];
+  listFrom = from;
+  return [msg.mode(ctx, 1), m];
 }
 /** The changes to send again when the unit refused one (24): LCD Edit first. */
 function refused(ctx) {
@@ -768,6 +781,46 @@ function motionGrid(t) {
   };
 }
 
+// ------------------------------------------------------------------ the Generator page (queue row 60)
+// Parts as the Program page's cards: Common (voice, effects and EQ, arpeggio), each timbre's cards (T1 / T2) with its
+// motion sequence, the vocoder's. Left alone: each timbre's and the vocoder's MIDI channel (the MIDI channels page)
+// and the LATCH key. Voice Mode goes first; a child across Vocoder takes the other kind's settings from INIT Program
+// or the factory vocoder data and then its genes from the parent of that kind (not the editor's memory of the
+// other kind, which Voice Mode's own set keeps). Sent as the editor sends: the whole program once, then each change
+// as its parameter change (41) when that is quicker, else the whole program (40); across Vocoder always whole.
+const takes = (p, d) => !((p.vocoder && VMODE(d) !== 3) || (p.timbre !== undefined && VMODE(d) === 3));
+const part = (key, label, sections, groups) => ({ key, label, test: (p) => sections.includes(p.section) && (!groups || groups.includes(p.group)) });
+const timbreParts = (t) => [
+  [`t${t}voice`, 'Voice & Pitch', ['Voice', 'Pitch']], [`t${t}osc`, 'Oscillators', ['OSC 1', 'OSC 2']], [`t${t}mix`, 'Mixer', ['Mixer']],
+  [`t${t}filter`, 'Filter', ['Filter']], [`t${t}amp`, 'Amp', ['Amp']], [`t${t}eg`, 'EGs', ['EG 1', 'EG 2']], [`t${t}lfo`, 'LFOs', ['LFO 1', 'LFO 2']],
+  [`t${t}patch`, 'Virtual Patch', ['Patch 1', 'Patch 2', 'Patch 3', 'Patch 4']],
+].map(([key, label, groups]) => part(key, `T${t} ${label}`, [`t${t}`], groups));
+export const GENERATOR = {
+  parts: [
+    part('voice', 'Voice', ['common'], ['Voice']), part('fx', 'Effects & EQ', ['common'], ['Delay FX', 'Mod FX', 'EQ']), part('arp', 'Arpeggio', ['common'], ['Arpeggio']),
+    ...timbreParts(1), part('t1seq', 'T1 Motion SEQ', ['t1seq']),
+    ...timbreParts(2), part('t2seq', 'T2 Motion SEQ', ['t2seq']),
+    ...[['vvoice', 'Voice & Pitch', ['Voice', 'Pitch']], ['vcarrier', 'Carrier', ['OSC 1', 'Mixer', 'Audio In 2']], ['vfilter', 'Filter', ['Filter']],
+      ['vamp', 'Amp & EGs', ['Amp', 'EG 1', 'EG 2']], ['vlfo', 'LFOs', ['LFO 1', 'LFO 2']], ['vch', 'Channels', ['Channels']]]
+      .map(([key, label, groups]) => part(key, `Vocoder ${label}`, ['voc'], groups)),
+  ],
+  exclude: (p) => p.label === 'MIDI Ch' || p.key === 'c1e',
+  first: ['c10'],
+  // across Vocoder: the other kind's bytes from INIT Program (synth) or the factory vocoder data, without the editor's memory
+  write: (p, d, v) => {
+    if (p.key !== 'c10') return undefined;
+    if ((VMODE(d) === 3) !== (v === 3)) {
+      if (v === 3) { d.set(VOC_INIT, 38); d.fill(0, 116, PROGRAM_SIZE); } else d.set(initProgram().slice(38, PROGRAM_SIZE), 38);
+    }
+    d[16] = (d[16] & 0xcf) | ((v & 3) << 4);
+    return true;
+  },
+  // the pad: the timbres' and the vocoder's knobs too (hidden in the other voice modes), not OSC 1's controls (their
+  // meaning follows the wave) or the motion steps
+  pad: (p) => ['t1', 't2', 'voc'].includes(p.section) && !/^Control [12]$/.test(p.label),
+  shorter: 'time',
+};
+
 const SECTIONS = [
   { key: 'common', label: 'Common' },
   { key: 't1', label: 'Timbre 1' }, { key: 't1seq', label: 'Timbre 1 SEQ' },
@@ -837,7 +890,9 @@ export default {
         if (fn(raw) === 0x24 && unit.recent.size) { const again = refused(ctx); if (again && unit.api) unit.api.send(again); }
         return null;
       },
-      sendParam: (p, v, _data, ctx) => (p.id === undefined ? null : editMessages(ctx, p.id, v)),
+      // from (the Generator page's changes): nothing for a parameter of the other kind (a vocoder one in a synth program,
+      // a timbre one in a vocoder program: the MS2000 refuses it, 26), whose bytes the parameters of this kind send
+      sendParam: (p, v, data, ctx, from) => (p.id === undefined ? null : !from ? editMessages(ctx, p.id, v) : takes(p, data) ? listMessages(ctx, p.id, v, from) : []),
       note: 'Each change is sent to the MS2000 at once (the MS2000 shows its EDIT pages while the editor changes it). Store writes the program into a memory.',
       sendAll: { label: 'Send to MS2000', title: 'Send the whole program to the edit buffer to hear it', build: (data, ctx) => msg.program(ctx, data) },
       toSyx: (data, ctx) => msg.program(ctx, data),
@@ -846,6 +901,7 @@ export default {
       fromCommon: (c, base) => TR.programFromCommon(c, base),
       setName: setMs2000Name,
       nameField,
+      generator: GENERATOR,
       actions: [
         { label: 'Init', title: 'Load INIT Program (the MS2000 factory H16) into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],

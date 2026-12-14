@@ -15,11 +15,15 @@ import { mapDialog, mapLabel } from './views/mapping.js';
 import { savedMapping } from '../../core/mainlib/mappings.js';
 
 
-/** How Head Library row `r` fits device module `g`: {obj, mode: 'native'|'translate'} | {mode: 'data'} | null. */
+/**
+ * How Head Library row `r` fits device module `g`: {obj, mode: 'native'|'translate'} | {mode: 'data'} | null.
+ * Kind 'data', and the kinds a definition lists in `def.dataKinds` (stored SysEx it sends as it is, e.g. the
+ * MC-303's 'drum-kit'), are sent as stored to their own device.
+ */
 export function fitFor(g, r) {
   const def = g.def;
   const same = (id) => id === g.entry.id || (def?.deviceIds || []).includes(id);
-  if (r.kind === 'data') return same(r.device) ? { mode: 'data' } : null;
+  if (r.kind === 'data' || (def?.dataKinds || []).includes(r.kind)) return same(r.device) ? { mode: 'data' } : null;
   for (const obj of def?.objects || []) {
     if (!kindsOf(obj).includes(r.kind)) continue;
     if (same(r.device) && r.native !== false) return { obj, mode: 'native' };

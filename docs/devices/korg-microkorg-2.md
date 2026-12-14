@@ -160,3 +160,11 @@ with FUNCTION 1 held; Owner's Manual p.123).
 ## Name box
 
 Program name: 19 characters, printable ASCII (Table 1: ASCII, ended by a 0); sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `GENERATOR` in korg-microkorg-2.js.
+- Parts: the Program page's cards: Voice, Knobs (the Performance Edit assigns); for each timbre T1 / T2: Voice & Pitch, Oscillators (OSC 1-3, Noise), Mixer (with Timbre Mix), Filter (with Filter EG), Amp EG, LFOs, Virtual Patch; Arpeggiator; Vocoder; Hard Tune & Harmonizer; MOD, DELAY, REVERB, Routing & EQ; the name.
+- Left alone: Color (a label) and Octave Shift (a playing setting); the OS 2.0 data is kept as read.
+- Sending: every result as the whole program (40), as every change is (`send: 'all'`): about 0.5 s a morph step on the MIDI cable (1622 bytes), less over USB.
+- Not run against its OS (encrypted); the definition's own simulator takes every result as sent.

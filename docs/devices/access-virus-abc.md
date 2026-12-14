@@ -211,3 +211,12 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Single and multi names: 10 characters, printable ASCII (the name bytes as the editor keeps them, 20h-7Eh), sent with the whole single or multi as Send to Virus sends it (the editor has no checked message for one name character). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 60)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the settings are `virusSingleGenerator` in access-virus-ti2.js, for every Virus single (the TI family and the Snow, the A / B / C family in access-virus-abc.js).
+- Parts: the Single page's cards: Common (with unison and punch), Osc 1 (with its wavetable), Osc 2, Osc 3, Osc Mixer (sub, noise, ring and the section), Filter Envelope, Filter 1, Filter 2, Filter Routing, Amp Envelope, Env 3 & 4 (TI), LFO 1-3, Mod Matrix (the assign slots), Velocity & Knobs, Vocoder & Input, Chorus & Phaser, Delay & Reverb, Distortion, EQ & Filters (the other effects), Arpeggiator (with the user pattern); the name.
+- Left alone: the categories and the soft knob names (labels), the panel selections, the surround / second output balance (where the sound goes), the Backup values (what the panel's on / off keys bring back), the reserved and kept bytes.
+- Sending: into the edit buffer chosen at Edit buffer (single mode or a part), as Send to Virus does: the whole single once, then each change as its parameter message when that is quicker (each waits the 20 ms pause), else the whole single (`shorter: 'time'`).
+- Checked in the emulator of its host OS (`node tools/virus/gen_check.mjs a28 b49 classic c66 rxl rackc`): 11 generated singles (random, mix, mutate, patch maker, four morph steps, a pad move) sent whole, then each as the page sends it after the one before: the edit buffer read back equal after each.
+- Speed (Node, this PC): a brood of 16 about 10 ms, a morph step about 1 ms.

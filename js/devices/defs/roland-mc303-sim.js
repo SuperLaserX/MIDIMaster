@@ -9,6 +9,19 @@ import { dt1, checksum, addrToInt, intToAddr } from '../../core/midi/roland.js';
 import * as SM from './roland-mc303-sm.js';
 import * as SQ from './roland-mc303-seq.js';
 import { encodeEvents } from './roland-mc303-pattern.js';
+import { RHYTHM_SETS, rhythmSetOf } from './roland-mc303-lists.js';
+import { setMap } from './roland-mc303-kits.js';
+
+/**
+ * A rhythm set's drum map as the simulator loads it: the set's own values from the OS's tables (roland-mc303-kits.js
+ * setMap; on the unit a map loaded from a set reads back equal to them, 2026-12-14). Returns d[k][note] for the 8
+ * parameters (41 m1-m8 order).
+ */
+export function rhythmSetMap(pc0) {
+  const set = rhythmSetOf(pc0) ?? RHYTHM_SETS[0];
+  const d = setMap(set.n);
+  return Array.from({ length: 8 }, (_, k) => Array.from(d.subarray(k * 128, (k + 1) * 128)));
+}
 
 /** A demo sequencer memory: the factory-like tables, two songs, U01 with a one-bar beat. */
 export function demoSequencer() {
@@ -157,6 +170,16 @@ export function mc303Simulator() {
         data.forEach((x, i) => mem.set(a + i, x));
         // USE FOR RHYTHM PART (40 1x 15): the OS's setter keeps the map in part byte 05's bits 5-6 (F809C6)
         if (aa === 0x40 && (bb & 0xf0) === 0x10 && cc <= 0x15 && cc + data.length > 0x15 && [1, 2].includes(data[0x15 - cc])) mem.set(A(0, 0x40, bb, SM.MAP_BITS), data[0x15 - cc]);
+        // a rhythm part's tone (40 1x 00), even the one it holds, or its USE FOR RHYTHM PART set to MAP1 / MAP2 reloads
+        // that map from the rhythm set (on the unit 2026-12-14, kit_live.py: part R's tone reloads MAP1, a MAP2 part's
+        // tone or setting a part to MAP2 reloads MAP2)
+        if (aa === 0x40 && (bb & 0xf0) === 0x10 && (cc === 0 || (cc <= 0x15 && cc + data.length > 0x15))) {
+          const use = get(A(0, 0x40, bb, 0x15));
+          if (use === 1 || use === 2) {
+            const img = rhythmSetMap(get(A(0, 0x40, bb, 1)));
+            for (let k = 0; k < 8; k++) for (let n = 0; n < 128; n++) mem.set(addrToInt(SM.drumAddr(use - 1, k, n)), img[k][n]);
+          }
+        }
         return [];
       }
       return null;

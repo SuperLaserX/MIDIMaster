@@ -21,7 +21,7 @@
 // a unit (none connected).
 
 import { readParam, writeParam } from '../../core/model/memmap.js';
-import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber, virusNameField } from './access-virus-ti2.js';
+import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber, virusNameField, virusSingleGenerator } from './access-virus-ti2.js';
 import * as TR from './access-virus-abc-translate.js';
 import { programList } from '../generic/program-list.js';
 
@@ -587,6 +587,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
         setCategory: (d, cat) => TR.singleSetCategory(d, cat, catMax),
         setName: (d, name) => setName(d, 240, name),
         nameField: virusNameField(240, 10, 'single', (d, ctx) => abcMsg.single(ctx, 0, unit.part, d)),
+        generator: virusSingleGenerator, // the Generator page (queue row 60): access-virus-ti2.js
         slots: {
           label: 'Singles', banks: singleBanks, count: 128,
           slotLabel: (bank, i) => slotText(bank, i), name: nameOf,

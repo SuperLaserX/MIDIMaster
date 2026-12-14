@@ -5,12 +5,14 @@
 //              columns: [{ key, label, options: [[value, label]] | null, min, max }], maxSteps, onChange(steps),
 //              onPlay(index) })
 //
-// Each step object keeps its other fields; onChange gets the new list.
+// Each step object keeps its other fields; onChange gets the new list. el.setCurrent(i | null) lights the step that
+// plays (row class "now").
 
 import { h, clear } from './dom.js';
 
 export function songList(opts) {
   let steps = opts.steps.map((s) => ({ ...s }));
+  let current = null, rowEls = [];
   const el = h('div.songlist');
   const emit = () => opts.onChange?.(steps);
   const set = (i, patch) => { steps = steps.map((s, k) => (k === i ? { ...s, ...patch } : s)); emit(); };
@@ -28,7 +30,7 @@ export function songList(opts) {
   const full = () => opts.maxSteps != null && steps.length >= opts.maxSteps;
   function render() {
     clear(el);
-    const rows = steps.map((s, i) => h('tr',
+    const rows = rowEls = steps.map((s, i) => h(`tr${i === current ? '.now' : ''}`,
       h('td.muted', String(i + 1)),
       h('td', sel(opts.patterns, s.pattern, (v) => set(i, { pattern: v }))),
       opts.repeats ? h('td', num(s.repeats ?? 1, opts.repeats[0], opts.repeats[1], (v) => set(i, { repeats: v }))) : null,
@@ -49,6 +51,11 @@ export function songList(opts) {
   }
   el.setSteps = (list) => { steps = list.map((s) => ({ ...s })); render(); };
   el.steps = () => steps;
+  el.setCurrent = (i) => {
+    if (i === current) return;
+    current = i;
+    rowEls.forEach((tr, k) => tr.classList.toggle('now', k === current));
+  };
   render();
   return el;
 }

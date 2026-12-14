@@ -8,6 +8,7 @@ import def, { _test as T } from '../js/devices/defs/roland-mc303.js';
 import * as SQ from '../js/devices/defs/roland-mc303-seq.js';
 import * as MEM from '../js/devices/defs/roland-mc303-memory.js';
 import * as PV from '../js/devices/defs/roland-mc303-preview.js';
+import * as SM from '../js/devices/defs/roland-mc303-sm.js';
 import { mc303Simulator } from '../js/devices/defs/roland-mc303-sim.js';
 import { dt1 } from '../js/core/midi/roland.js';
 import { encodeEvents } from '../js/devices/defs/roland-mc303-pattern.js';
@@ -196,23 +197,95 @@ test('the editor plays a pattern: Sound Module mode, the setup as the OS sends i
   assert.deepEqual(PV.knobMessages(16, 3, 0), [], 'LFO wave: not sent (its values are not settled)');
   // in Sound Module mode a channel reaches the block of the same pattern part as in Normal mode (found on the unit)
   assert.deepEqual([9, 0, 1, 6, 7, 8, 10, 15].map(PV.smBlock), [9, 8, 10, 15, 0, 1, 2, 7]);
-  // prepare and finish against the simulator: MODE SET 00, the setup, then MODE SET 7F and the 48 bulk as read before
+  // prepare and the put-back against the simulator: MODE SET 00, the setup, then (a job's io) MODE SET 7F and the
+  // sound module put back
   const sim = mc303Simulator();
   const { api, sent } = connect(sim);
   const p = { ...T.userPattern(SQ.patternSetupsInit(), encodeEvents([{ part: 'R', tick: 0, note: 36, vel: 100, gate: 12 }], 384), 0) };
   const bulk = [Uint8Array.from(dt1([0, 3], 0x10, [0, 0x48, 0, 0], [0, 0]))];
-  const pv = PV.mc303Preview({ readBulk: async () => bulk, wait: async () => {}, now: () => 0 });
+  let done = 0;
+  const pv = PV.mc303Preview({ back: () => ({ parts: bulk }), done: () => done++, wait: async () => {}, now: () => 0 });
   await pv.prepare(api, p);
   const mode = (v) => sent.findIndex((x) => x[0] === 0xf0 && x[7] === 0x40 && x[8] === 0 && x[9] === 0x7f && x[10] === v);
   assert.ok(mode(0) >= 0, 'Sound Module mode');
   assert.ok(sent.some((x) => x[0] === 0xc9), 'part R\'s rhythm set on channel 10');
   assert.ok(sent.some((x) => x[0] === 0xc0), 'part 1 on channel 1');
-  await pv.finish(api);
+  const io = { send: (m, at) => { sent.push(Array.from(m)); sim.handle(Uint8Array.from(m)); }, wait: async () => {}, until: async () => {}, progress: () => {} };
+  await pv.putBack(api)(io);
   assert.ok(mode(0x7f) > mode(0), 'back to the pattern mode');
-  assert.deepEqual(sent.at(-1), Array.from(bulk[0]), 'then the 48 bulk as it was');
+  assert.deepEqual(sent.at(-1), Array.from(bulk[0]), 'then the sound module as the editor holds it');
+  assert.equal(done, 1);
   // knob events and the top of each pass
   assert.deepEqual(pv.knob(p.parts[0], 'knob3', 0x7f, 9), [[0xb9, 99, 1], [0xb9, 98, 0x20], [0xb9, 6, 0x72]]);
   const moved = { ...p, events: [...p.events, { part: '1', tick: 10, ctl: 'knob4', value: 20 }] };
   assert.deepEqual(pv.start(p.parts[1], moved, 0), [[0xb0, 99, 1], [0xb0, 98, 0x21], [0xb0, 6, 0x40]], 'resonance back to the setup\'s value');
   assert.equal(def.groove.preview.label, 'Editor plays');
+});
+
+// Row 56c: after MODE SET 00 / 7F the unit holds the current pattern's parts, its RPS parts as before when they are at
+// the editor's defaults, and fixed system values (measured on the unit): only what differs from the editor's copy goes
+test('the put-back sends only what differs from the editor\'s copy, at the times the unit needs', async () => {
+  const { soundModuleBack, SYSTEM_AFTER_MODE } = T;
+  const parts = SM.partsDefaults();
+  parts[9 * 256 + 0x19] = 0x55; // part R's level, as a pattern loads it
+  const system = Uint8Array.from(SYSTEM_AFTER_MODE);
+  system[50] = 0x40; // the chorus level as read (MODE SET sets it to 0)
+  const g = { objectData: { parts, system }, loadedKeys: new Set(['parts', 'system']) };
+  const addrOf = (m) => m.slice(6, 10).map((x) => x.toString(16).padStart(2, '0')).join(' ');
+  let b = soundModuleBack(g, 0x10, { after: 'mode' });
+  assert.equal(b.parts.length, 16, 'the eight pattern parts (two messages each), the RPS parts at their defaults left');
+  assert.deepEqual(new Set(b.parts.map((m) => m[7])), new Set([0x48]), 'as the 48 bulk');
+  assert.deepEqual(b.system.map(addrOf), ['00 40 01 3a'], 'the chorus level only');
+  assert.deepEqual(b.master, []);
+  // an RPS part off its defaults, a reverb macro, the master volume, the voice reserve
+  parts[2 * 256 + 0x19] = 0x50;
+  system[40] = 2; system[4] = 100; system[24] = 2;
+  b = soundModuleBack(g, 0x10, { after: 'mode' });
+  assert.equal(b.parts.length, 18, 'RPS part 3 too');
+  assert.deepEqual(b.system.map(addrOf), ['00 40 01 10', '00 40 01 30', '00 40 01 31', '00 40 01 32', '00 40 01 33', '00 40 01 34', '00 40 01 35', '00 40 01 36', '00 40 01 3a'], 'the reserve as one message; a macro brings the rest of its effect after it');
+  assert.deepEqual(b.master.map(addrOf), ['00 40 00 04'], 'the master volume, sent last');
+  // after a sequencer read only the pattern parts it loaded
+  b = soundModuleBack(g, 0x10, { after: 'read' });
+  assert.equal(b.parts.length, 16);
+  assert.deepEqual([...b.system, ...b.master], []);
+  // the put-back's order and times: notes off, MODE SET 7F, 1.2 s, the parts back to back, the system, the master last
+  const sent = [];
+  const io = { send: (m, at) => sent.push({ m: Array.from(m), at }), wait: async () => {}, until: async () => {}, progress: () => {} };
+  const pv = PV.mc303Preview({ back: (gg, dev) => soundModuleBack(gg, dev, { after: 'mode' }), now: () => 1000 });
+  await pv.putBack({ g, ctx: { deviceId: 0x10 } })(io);
+  const modeAt = sent.findIndex((x) => x.m[0] === 0xf0 && x.m[9] === 0x7f);
+  assert.equal(modeAt, 8, 'All Notes Off on the eight pattern channels first');
+  assert.ok(sent.slice(0, 8).every((x) => x.m[1] === 123));
+  const t7f = sent[modeAt].at;
+  const rest = sent.slice(modeAt + 1);
+  assert.equal(rest.length, 9 + 18 + 1);
+  assert.ok(rest[0].at >= t7f + PV.BACK_TIMES.mode, 'nothing before the unit has settled (1.2 s after MODE SET 7F)');
+  const firstSystem = rest.findIndex((x) => x.m[7] === 0x40);
+  assert.ok(rest.slice(0, firstSystem).every((x) => x.m[7] === 0x48) && firstSystem === 18, 'the parts first: a system message before them made the unit drop two');
+  const partAt = rest.filter((x) => x.m[7] === 0x48).map((x) => x.at);
+  assert.ok(partAt.slice(1).every((t, i) => t - partAt[i] < 50), 'the part messages back to back (about 45 ms each on the cable)');
+  assert.ok(rest.at(-1).m[7] === 0x40 && rest.at(-1).m[8] === 0 && rest.at(-1).at >= t7f + PV.BACK_TIMES.master, 'the master volume 1.2 s after MODE SET 7F');
+});
+
+test('a read\'s put-back (afterRead) is a job: the pattern parts only, and not after the editor\'s own copy', async () => {
+  const sim = mc303Simulator();
+  const { api, g } = connect(sim);
+  g.setObjectData('parts', SM.partsDefaults());
+  g.setObjectData('system', T.SYSTEM_AFTER_MODE);
+  assert.equal(def.groove.afterRead(api), null, 'nothing read from the unit: nothing to put back');
+  MEM.seqState(g).unitRead = true;
+  const run = def.groove.afterRead(api);
+  assert.equal(typeof run, 'function', 'a job to run');
+  const sent = [];
+  await run({ send: (m) => sent.push(Array.from(m)), wait: async () => {}, until: async () => {}, progress: () => {} });
+  assert.equal(sent.length, 16);
+  assert.ok(sent.every((m) => m[7] === 0x48));
+  assert.equal(def.groove.putBack.title, 'Putting the MC-303 back');
+});
+
+test('the put-back leaves the master tune to the unit (MODE SET 7F sets it from its Tuning setting)', () => {
+  const system = Uint8Array.from(T.SYSTEM_AFTER_MODE);
+  system[3] = 1; // 00 04 00 01, as the unit's Tuning setting may give
+  const b = T.soundModuleBack({ objectData: { system }, loadedKeys: new Set(['system']) }, 0x10, { after: 'mode' });
+  assert.deepEqual([...b.system, ...b.master], []);
 });

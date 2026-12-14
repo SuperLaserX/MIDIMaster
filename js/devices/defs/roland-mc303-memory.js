@@ -222,11 +222,14 @@ export function ageText(at, now = Date.now()) {
 }
 
 // ------------------------------------------------------------------ the quick check before a Send
-/** About how long the check takes (seconds): the songs and user patterns of `mem` at 31 250 baud, and the waits. */
+/**
+ * About how long the check takes (seconds): the unit sends its sequencer data at about 0.3 s a message (2026-12-14:
+ * 7 song packets in 2.5 s, 12 user pattern packets in 4.2 s, 300 variations in 101 s), then the quiet times.
+ */
 export function checkSeconds(mem) {
-  const msgs = [...mem.songs.flatMap((s, n) => (s?.length ? SQ.songToMsgs(s, n) : [])), ...mem.patterns.flatMap((b, n) => (b?.length ? SQ.userPatternMsgs(b, n) : []))];
-  const bytes = msgs.reduce((a, m) => a + m.length, 0);
-  return Math.max(2, Math.ceil(bytes / 3125 + 2.5));
+  const n = mem.songs.reduce((a, s, i) => a + (s?.length ? SQ.songToMsgs(s, i).length : 0), 0)
+    + mem.patterns.reduce((a, b, i) => a + (b?.length ? SQ.userPatternMsgs(b, i).length : 0), 0);
+  return Math.max(3, Math.ceil(n * 0.3 + 2.5));
 }
 /**
  * Read the unit's songs and user patterns (two requests: about 20 messages for a few patterns) and compare them with
@@ -235,7 +238,7 @@ export function checkSeconds(mem) {
 export async function quickCheck(api) {
   const g = api.g, dev = api.ctx.deviceId;
   const t0 = Date.now();
-  api.setBusy?.(1, 'Checking the MC-303\'s user patterns and songs');
+  (api.setBusy ? api.setBusy.bind(api) : (n, t) => api.g?.setBusy?.(n, t))(1, 'Checking the MC-303\'s user patterns and songs');
   const songs = await SQ.readAll(g.client, dev, SQ.SONG.aa, { quiet: 700, timeout: 2500 });
   const pats = await SQ.readAll(g.client, dev, SQ.USER.aa, { quiet: 1500, timeout: 3000 });
   const unit = { ...emptyMemory(), ...SQ.memoryFromMsgs([...songs, ...pats]) };

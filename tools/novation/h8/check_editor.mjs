@@ -97,7 +97,7 @@ function ends(p, d, ctx) {
  * Bits each model's OS sets itself on every dump (or never keeps), per object: compared without them.
  * Every entry is a read-only parameter in the editor.
  */
-function masks(name, def) {
+export function masks(name, def) {
   const prog = new Map(), perf = new Map(), glob = new Map(), pat = new Map();
   if (OS4.has(name)) {
     prog.set(238, 0x40).set(249, 0x04); // format markers (238 bit 6, 249 bit 2): set by the transmitter

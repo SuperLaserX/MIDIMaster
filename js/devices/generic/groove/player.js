@@ -8,12 +8,22 @@
 //     knob events through `knob` (a numeric ctl is a control change), muted parts and parts without a channel left
 //     out; `start` gives messages a part sends at the top of each pass (e.g. its knobs back to the pattern's setup),
 //     in time order (offs first at one tick)
+//   songMessages(steps, { channel, knob, start, setup(part, pattern, ch, prev) -> messages, loop }) -> { events,
+//                length, ppq, marks }
+//     a song as one pass: steps [{ pattern, repeats, key }] in order, each pattern's messages as above; where the
+//     pattern changes (key), `setup` gives what a part needs for the new pattern (its sound), at the step's first tick;
+//     the first step's setup only from the second pass on (the device sets it before playing) and only when the song
+//     ends on another pattern. marks: [{ tick, step, repeat }] where each step's pass begins (the step shown).
 //   createPlayer({ now, send(bytes, at), timer, lookahead, interval }) -> player
-//     player.play(events, { ppq, length, tempo, loop, onEnd }); player.update(events) (from the next pass on);
-//     player.setTempo(bpm); player.stop() -> notes still sounding are ended at once; player.beat() -> the position in
-//     quarter notes (null when stopped); player.playing
+//     player.play(events, { ppq, length, tempo, loop, onEnd }); player.update(events, length) (from the next pass
+//     on); player.setTempo(bpm); player.stop() -> notes still sounding are ended at once; player.beat() -> quarter
+//     notes since Play (null when stopped); player.pos() -> quarter notes into the pass that plays now (the position
+//     shown: it starts again at 0 when the pattern loops); player.playing. An event flagged `again` is sent from the
+//     second pass on.
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// at one tick: the pass's first messages, then offs (a repeated note is not cut), then the rest
+const byTick = (a, b) => a.tick - b.tick || (b.first ? 1 : 0) - (a.first ? 1 : 0) || (b.off ? 1 : 0) - (a.off ? 1 : 0);
 
 /** The messages of one pass of a pattern, by tick (see the header). */
 export function patternMessages(p, { channel = (part) => part.channel ?? null, knob = null, start = null, loop = true } = {}) {
@@ -41,15 +51,49 @@ export function patternMessages(p, { channel = (part) => part.channel ?? null, k
       for (const m of msgs) out.push({ tick: e.tick, msg: Array.from(m) });
     }
   }
-  // at one tick: the pass's first messages, then offs (a repeated note is not cut), then the rest
-  return out.sort((a, b) => a.tick - b.tick || (b.first ? 1 : 0) - (a.first ? 1 : 0) || (b.off ? 1 : 0) - (a.off ? 1 : 0));
+  return out.sort(byTick);
+}
+
+/** A song as one pass for the player (see the header). */
+export function songMessages(steps, { channel = (part) => part.channel ?? null, knob = null, start = null, setup = null } = {}) {
+  const list = (steps ?? []).filter((s) => s?.pattern);
+  if (!list.length) return { events: [], length: 0, ppq: 96, marks: [] };
+  const ppq = list[0].pattern.ppq ?? 96;
+  const out = [], marks = [];
+  const wrapsToOther = list.length > 1 && list.at(-1).key !== list[0].key;
+  let at = 0, prev = null;
+  list.forEach((s, i) => {
+    const p = s.pattern;
+    const scale = ppq / (p.ppq ?? ppq);
+    const len = Math.max(1, Math.round(p.length * scale));
+    if (setup && (i === 0 ? wrapsToOther : s.key !== prev.key)) {
+      // the parts' sound for the new pattern, at its first tick (step 1: from the second pass on, after the last step)
+      const before = i === 0 ? list.at(-1).pattern : prev.pattern;
+      for (const part of p.parts) {
+        if (part.mute) continue;
+        const ch = channel(part);
+        if (ch == null) continue;
+        for (const msg of setup(part, p, ch, before) ?? []) out.push({ tick: at, msg: Array.from(msg), first: true, ...(i === 0 ? { again: true } : {}) });
+      }
+    }
+    const one = patternMessages(p, { channel, knob, start, loop: true });
+    for (let r = 0; r < Math.max(1, s.repeats ?? 1); r++) {
+      marks.push({ tick: at, step: i, repeat: r });
+      for (const m of one) out.push({ ...m, tick: at + Math.round(m.tick * scale) });
+      at += len;
+    }
+    prev = s;
+  });
+  return { events: out.sort(byTick), length: at, ppq, marks };
 }
 
 export function createPlayer({ now = () => performance.now(), send, timer = { set: (f, ms) => setInterval(f, ms), clear: (id) => clearInterval(id) }, lookahead = 100, interval = 20 } = {}) {
-  let events = [], next = null, ppq = 96, length = 384, tempo = 120, loop = true, onEnd = null;
+  let events = [], next = null, nextLen = null, ppq = 96, length = 384, tempo = 120, loop = true, onEnd = null;
   let playing = false, id = null;
   let t0 = 0, tick0 = 0; // the time and the absolute tick the tempo is counted from
   let pass = 0, idx = 0; // the pass (loop) and the next event in it
+  let passStart = 0; // the absolute tick the pass being sent starts at
+  let passes = []; // [{ start, length }]: the last passes sent, for pos()
   const sounding = new Map(); // `${ch}:${note}` -> absolute tick its off is due
   const msPerTick = () => 60000 / (tempo * ppq);
   const timeOf = (abs) => t0 + (abs - tick0) * msPerTick();
@@ -62,16 +106,20 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
       if (idx >= events.length) {
         if (!loop) {
           // once: stop when the last off is due
-          if (tickAt(now()) >= length * (pass + 1)) { finish(); onEnd?.(); }
+          if (tickAt(now()) >= passStart + length) { finish(); onEnd?.(); }
           return;
         }
-        pass++; idx = 0;
-        if (next) { events = next; next = null; }
-        if (!events.length && timeOf(length * pass) > until) return;
+        // the next pass begins when this one ends: not before it is due
+        if (timeOf(passStart + length) > until) return;
+        passStart += length; pass++; idx = 0;
+        if (next) { events = next; next = null; if (nextLen) length = nextLen; nextLen = null; }
+        passes.push({ start: passStart, length });
+        if (passes.length > 4) passes = passes.slice(-4);
         continue;
       }
       const e = events[idx];
-      const abs = pass * length + e.tick;
+      if (e.again && pass === 0) { idx++; continue; }
+      const abs = passStart + e.tick;
       const at = timeOf(abs);
       if (at > until) return;
       idx++;
@@ -90,15 +138,15 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
     get playing() { return playing; },
     play(list, opts = {}) {
       if (playing) this.stop();
-      events = list; next = null;
+      events = list; next = null; nextLen = null;
       ppq = opts.ppq ?? 96; length = Math.max(1, opts.length ?? 384); tempo = opts.tempo ?? 120; loop = opts.loop !== false; onEnd = opts.onEnd ?? null;
-      pass = 0; idx = 0; tick0 = 0; t0 = now() + (opts.delay ?? 30);
+      pass = 0; idx = 0; passStart = 0; passes = [{ start: 0, length }]; tick0 = 0; t0 = now() + (opts.delay ?? 30);
       playing = true;
       pump();
       id = timer.set(pump, interval);
     },
-    /** New events from the next pass on (an edit while playing). */
-    update(list) { if (playing) next = list; else events = list; },
+    /** New events (and length) from the next pass on (an edit while playing). */
+    update(list, len = null) { if (playing) { next = list; nextLen = len > 0 ? len : null; } else { events = list; if (len > 0) length = len; } },
     setLoop(v) { loop = !!v; },
     setTempo(bpm) {
       if (!(bpm > 0)) return;
@@ -116,5 +164,12 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
       return offs;
     },
     beat() { return playing ? Math.max(0, tickAt(now())) / ppq : null; },
+    /** Quarter notes into the pass that plays now (from 0 again at each loop), or null when stopped. */
+    pos() {
+      if (!playing) return null;
+      const t = Math.max(0, tickAt(now()));
+      const p = [...passes].reverse().find((x) => x.start <= t) ?? passes[0];
+      return Math.max(0, t - p.start) / ppq;
+    },
   };
 }

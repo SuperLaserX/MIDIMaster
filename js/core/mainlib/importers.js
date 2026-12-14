@@ -2,7 +2,8 @@
 //
 //   .syx              SysEx: each mapped device's definition picks its messages (def.recognise) and
 //                     splits them into objects (def.libraryItems); every object becomes a patch with
-//                     all its settings. SysEx no definition reads is kept as a data entry. Kurzweil K2000
+//                     all its settings (an item no object reads: a data patch, or one of the item's own
+//                     kind, e.g. a groovebox's 'drum-kit'). SysEx no definition reads is kept as a data entry. Kurzweil K2000
 //                     objects (WRITE messages: a RAM backup, a Branch Library recording) become programs
 //                     with their keymaps and soundblocks, as from a .krz file (the sample audio is not in SysEx).
 //   .mid .midi        the SysEx inside a Standard MIDI File, as above
@@ -116,7 +117,8 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
     const items = def.libraryItems ? def.libraryItems(dm, {}) : dm.map((m, i) => ({ key: String(i), label: `Message ${i + 1}`, msgs: [m] }));
     const out = [];
     for (const it of items) {
-      const made = objectPatch(entry, def, it, file) || dataPatch(entry, it.label, it.msgs, { source: { file, slot: it.label } });
+      // an item no object reads may name its own kind (e.g. 'drum-kit'), name, settings and notes (patches.js dataPatch)
+      const made = objectPatch(entry, def, it, file) || dataPatch(entry, it.label, it.msgs, { source: { file, slot: it.label }, name: it.name, kind: it.kind, settings: it.settings, notes: it.notes });
       out.push(made);
       linkParts(entry, def, made, def.libraryParts?.(it) || [], file, out);
     }

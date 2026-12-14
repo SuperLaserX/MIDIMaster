@@ -700,6 +700,26 @@ const SECTIONS = [
   { key: 'common', label: 'Common' }, { key: 't1', label: 'Timbre 1' }, { key: 't2', label: 'Timbre 2' },
   { key: 'arp', label: 'Arpeggiator' }, { key: 'voc', label: 'Vocal' }, { key: 'fx', label: 'Effects / EQ' },
 ];
+// the Generator page (queue row 60): parts as the Program page's cards (Common, each timbre's T1 / T2, the
+// arpeggiator, the vocal processor, the effects); left alone: the program color (a label) and the octave shift (a
+// playing setting). Each result is sent whole, as every change is (no single-parameter message).
+const gpart = (key, label, sections, groups) => ({ key, label, test: (p) => sections.includes(p.section) && groups.includes(p.group) });
+const timbreParts = (t) => [
+  ['voice', 'Voice & Pitch', ['Voice', 'Pitch']], ['osc', 'Oscillators', ['OSC 1', 'OSC 2', 'OSC 3', 'Noise']], ['mix', 'Mixer', ['Timbre Mix', 'Mixer']],
+  ['filter', 'Filter', ['Filter', 'Filter EG']], ['amp', 'Amp EG', ['Amp EG']], ['lfo', 'LFOs', ['LFO 1', 'LFO 2']],
+  ['patch', 'Virtual Patch', ['Patch 1', 'Patch 2', 'Patch 3', 'Patch 4', 'Patch 5', 'Patch 6']],
+].map(([key, label, groups]) => gpart(`t${t}${key}`, `T${t} ${label}`, [`t${t}`], groups));
+export const GENERATOR = {
+  parts: [
+    gpart('voice', 'Voice', ['common'], ['Voice']), gpart('knobs', 'Knobs', ['common'], ['Assign']), ...timbreParts(1), ...timbreParts(2),
+    gpart('arp', 'Arpeggiator', ['arp'], ['Arpeggiator', 'ARP A', 'ARP B', 'Steps']),
+    gpart('vocoder', 'Vocoder', ['voc'], ['Vocal Setting', 'Vocoder', 'Filter Band', 'Band Formant']),
+    gpart('harmony', 'Hard Tune & Harmonizer', ['voc'], ['Hard Tune', 'Harmonizer', 'Harmony 1 Pitch', 'Harmony 2 Pitch']),
+    gpart('mod', 'MOD', ['fx'], ['MOD']), gpart('delay', 'DELAY', ['fx'], ['DELAY']), gpart('reverb', 'REVERB', ['fx'], ['REVERB']), gpart('eq', 'Routing & EQ', ['fx'], ['Effect Routing', 'EQ']),
+  ],
+  exclude: ['color', 'octave'],
+  send: 'all',
+};
 const describeId = (raw) => raw?.[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x42 && raw[6] === 0x71 && raw[7] === 0x01 && raw[8] === 0x01 && raw[9] === 0x00;
 
 export default {
@@ -753,6 +773,7 @@ export default {
       // the name as one text box (generic/namefield.js): 19 characters, printable ASCII (Table 1: ASCII, ended by a 0
       // byte); sent with the whole program, as Rename sent it
       nameField: { length: NAME_LEN, get: nameOf, set: setName, chars: charRange(32, 126), help: 'Printable ASCII; sent with the whole program', send: (d, ctx) => msg.program(ctx, d) },
+      generator: GENERATOR,
       actions: [
         { label: 'Init', title: 'The factory Init Program (USER bank), into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(msg.program(api.ctx, d)); api.setData(d); } },
       ],

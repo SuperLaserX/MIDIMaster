@@ -5,7 +5,12 @@
 //                  the clock), clock: 'send' | 'none', clockOn, onClock(on), clockNote, onPos(beat | null), beats,
 //                  disabled: text | null, now: () => ms (default performance.now), timer,
 //                  local: { label, unitLabel, title, start() -> Promise, stop() -> Promise, beat() -> beat | null,
-//                           loop, onLoop(on), on, onSource(on) } })
+//                           loop, onLoop(on), on, onSource(on) },
+//                  loopBeats() -> quarter notes in one pass of the pattern (or song) | null, barBeats() -> quarter
+//                  notes in a bar (default: beats, 4) })
+//
+// The position shows bar : beat within the pattern: it starts again at 1 : 1 each time the pattern loops (the
+// editor's player gives the position within its pass; the unit's is counted from Play and the pattern's length).
 //
 // local (opt-in): the editor plays the pattern itself (groove/player.js): a choice "Plays: the editor / the unit";
 // with the editor, Play and Stop run local.start / local.stop (no Start, Stop or clock goes to the unit), a Loop box
@@ -64,9 +69,12 @@ export function transportBar(opts) {
   let playingLocal = false;
   function showPos() {
     if (!playing) { posEl.textContent = '–'; opts.onPos?.(null); return; }
-    const beat = playingLocal ? local.beat?.() : ((now() - startedAt) / 60000) * tempo;
+    let beat = playingLocal ? local.beat?.() : ((now() - startedAt) / 60000) * tempo;
     if (beat == null) { if (playingLocal && !local.busy?.()) halt(); return; }
-    posEl.textContent = `${Math.floor(beat / beats) + 1} : ${Math.floor(beat % beats) + 1}`;
+    const loopLen = opts.loopBeats?.();
+    if (loopLen > 0) beat %= loopLen;
+    const perBar = opts.barBeats?.() || beats;
+    posEl.textContent = `${Math.floor(beat / perBar) + 1} : ${Math.floor(beat % perBar) + 1}`;
     opts.onPos?.(beat);
   }
   function run(kind) {

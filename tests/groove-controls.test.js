@@ -221,3 +221,109 @@ test('transport bar: Editor plays runs the editor\'s player (no Start or clock t
     assert.ok(calls.includes('source false') && calls.includes('start') && calls.includes(START));
   } finally { restore(); }
 });
+
+test('the editor plays: the position starts again at each loop; a new length from the next pass; "again" messages from the second pass', async () => {
+  const { createPlayer } = await import('../js/devices/generic/groove/player.js');
+  let t = 0;
+  const timers = [];
+  const out = [];
+  const pl = createPlayer({ now: () => t, send: (m, at) => out.push([Math.round(at), ...m]), timer: { set: (f) => { timers.push(f); return 1; }, clear: () => {} }, lookahead: 100 });
+  const ev = [{ tick: 0, msg: [0xc0, 5], first: true, again: true }, { tick: 0, msg: [0x99, 36, 100] }, { tick: 12, msg: [0x89, 36, 0], off: true }];
+  pl.play(ev, { ppq: 96, length: 384, tempo: 120, loop: true, delay: 0 }); // 2 s a pass
+  assert.ok(!out.some((x) => x[1] === 0xc0), 'not in the first pass (the unit was set before playing)');
+  t = 1000; timers[0]();
+  assert.equal(pl.pos(), 2);
+  t = 1950; timers[0](); // sent a little ahead
+  t = 2050; timers[0]();
+  assert.ok(out.some((x) => x[1] === 0xc0 && x[0] === 2000), 'from the second pass on');
+  assert.equal(Math.round(pl.pos() * 10) / 10, 0.1, 'the position starts again');
+  assert.equal(Math.round(pl.beat() * 10) / 10, 4.1, 'beat() counts from Play');
+  pl.update(ev, 192); // an edit to half the length: from the next pass
+  t = 3950; timers[0]();
+  t = 4600; timers[0]();
+  assert.equal(Math.round(pl.pos() * 10) / 10, 1.2);
+  t = 4950; timers[0]();
+  t = 5050; timers[0]();
+  assert.ok(out.some((x) => x[1] === 0x99 && x[0] === 5000), 'the shorter pass ends after 1 s');
+  assert.equal(Math.round(pl.pos() * 10) / 10, 0.1);
+  pl.stop();
+  assert.equal(pl.pos(), null);
+});
+
+test('the editor plays a song: its steps in order, a setup where the pattern changes, marks for the step shown', async () => {
+  const { songMessages } = await import('../js/devices/generic/groove/player.js');
+  const A = { ppq: 96, length: 384, parts: [{ key: '1', channel: 0 }, { key: '2', channel: 1, mute: true }], events: [{ part: '1', tick: 0, note: 60, vel: 100, gate: 10 }, { part: '2', tick: 0, note: 70, vel: 100, gate: 10 }] };
+  const B = { ppq: 48, length: 96, parts: [{ key: '1', channel: 0 }], events: [{ part: '1', tick: 24, note: 62, vel: 90, gate: 1000 }] };
+  const setups = [];
+  const r = songMessages([{ pattern: A, repeats: 2, key: 1 }, { pattern: B, repeats: 1, key: 2 }, { pattern: B, key: 2 }], {
+    setup: (part, p, ch, prev) => { setups.push([p === A ? 'A' : 'B', prev === A ? 'A' : 'B']); return [[0xc0 | ch, p === A ? 1 : 2]]; },
+  });
+  assert.equal(r.ppq, 96);
+  assert.equal(r.length, 384 * 2 + 192 * 2, 'B (48 ppq) counted at the first pattern\'s 96');
+  assert.deepEqual(r.marks.map((m) => [m.tick, m.step, m.repeat]), [[0, 0, 0], [384, 0, 1], [768, 1, 0], [960, 2, 0]]);
+  assert.deepEqual(r.events.filter((e) => e.msg[0] === 0xc0).map((e) => [e.tick, e.msg[1], !!e.again]), [[0, 1, true], [768, 2, false]],
+    'B\'s sound where the song turns to it (not again for the second B); A\'s at the top again only after the song ends on B');
+  assert.deepEqual(setups, [['A', 'B'], ['B', 'A']], 'the part muted in A gets no setup');
+  assert.deepEqual(r.events.filter((e) => (e.msg[0] & 0xf0) === 0x90).map((e) => [e.tick, e.msg[1]]), [[0, 60], [384, 60], [816, 62], [1008, 62]]);
+  assert.ok(r.events.some((e) => e.tick === 960 && e.msg[0] === 0x80 && e.msg[1] === 62), 'a note ends by its pattern\'s end');
+  assert.deepEqual(songMessages([], {}), { events: [], length: 0, ppq: 96, marks: [] });
+});
+
+test('transport bar: the position starts again when the pattern loops (its own length and bar)', async () => {
+  const restore = installFakeDom();
+  try {
+    const { transportBar } = await import('../js/core/ui/transport.js');
+    let t = 0;
+    const timers = [];
+    const pos = (bar) => bar.findAll((e) => e.classList.contains('tr-pos'))[0].textContent;
+    const btn = (bar, label) => bar.findAll((e) => e.tagName === 'BUTTON' && e.textContent.includes(label))[0];
+    // the unit plays: counted from Play at the tempo, wrapped at the pattern's 4 bars
+    const unit = transportBar({ tempo: 120, start: () => {}, stop: () => {}, now: () => t, timer: { set: (f) => { timers.push(f); return 1; }, clear: () => {} }, loopBeats: () => 16, barBeats: () => 4 });
+    btn(unit, 'Play').click();
+    t = 9000; timers.at(-1)(); // 18 beats at 120 BPM
+    assert.equal(pos(unit), '1 : 3');
+    btn(unit, 'Stop').click();
+    // the editor plays: its player's position within the pass; 3/4 bars
+    let beat = 7;
+    const local = { on: true, start: async () => {}, stop: async () => {}, beat: () => beat, busy: () => false };
+    const ed = transportBar({ tempo: 120, now: () => t, timer: { set: (f) => { timers.push(f); return 1; }, clear: () => {} }, local, loopBeats: () => 6, barBeats: () => 3 });
+    btn(ed, 'Play').click();
+    timers.at(-1)();
+    assert.equal(pos(ed), '1 : 2', 'beat 7 of a 6-beat pattern in 3/4');
+  } finally { restore(); }
+});
+
+test('song list: the step that plays is lit', async () => {
+  const restore = installFakeDom();
+  try {
+    const { songList } = await import('../js/core/ui/songlist.js');
+    const el = songList({ steps: [{ pattern: 1 }, { pattern: 2 }, { pattern: 1 }], patterns: [[1, 'P001'], [2, 'P002']] });
+    const rows = () => el.findAll((e) => e.tagName === 'TR').slice(1);
+    el.setCurrent(1);
+    assert.deepEqual(rows().map((r) => r.classList.contains('now')), [false, true, false]);
+    el.setCurrent(null);
+    assert.ok(!rows().some((r) => r.classList.contains('now')));
+  } finally { restore(); }
+});
+
+test('groovePreview plays a song: prepared with its first pattern, the song\'s own messages first, its step and length known', async () => {
+  const { groovePreview } = await import('../js/devices/generic/views/groove-common.js');
+  const calls = [];
+  const sent = [];
+  const A = { ppq: 96, length: 384, tempo: 120, parts: [{ key: '1', channel: 0 }], events: [{ part: '1', tick: 0, note: 60, vel: 100, gate: 10 }] };
+  const B = { ...A, length: 192, events: [{ part: '1', tick: 0, note: 62, vel: 100, gate: 10 }] };
+  const def = { groove: { preview: {
+    prepare: async (api, p) => calls.push(['prepare', p === A]), finish: async () => calls.push(['finish']),
+    setup: (part, p, ch, prev) => (prev && p !== prev ? [[0xc0 | ch, p === A ? 1 : 2]] : []),
+  } } };
+  const g = { connected: true, grooveState: {}, client: { sendAt: (b) => sent.push(Array.from(b)), sendNow: (b) => sent.push(Array.from(b)) }, setBusy: () => {}, error: (err) => { throw err; } };
+  const pv = groovePreview(g, def, null, { song: async () => ({ steps: [{ pattern: A, repeats: 1, key: 1 }, { pattern: B, repeats: 2, key: 2 }], tempo: 150, before: async () => calls.push(['before']) }) });
+  await pv.local.start();
+  assert.deepEqual(calls, [['prepare', true], ['before']]);
+  assert.equal(pv.length(), 8, 'one bar of A and two half bars of B');
+  assert.deepEqual(pv.step(), { tick: 0, step: 0, repeat: 0 });
+  assert.ok(sent.some((m) => m[0] === 0x90 && m[1] === 60), 'the first notes sent ahead');
+  await pv.stop();
+  assert.deepEqual(calls.at(-1), ['finish']);
+  assert.equal(pv.step(), null);
+});

@@ -205,7 +205,8 @@ test('songs and pads pages: reads from the simulator', async () => {
   assert.deepEqual(song.steps.map((s) => s.pattern), [4000, 3000]);
   const pat = await def.groove.songs.pattern(api, 4000);
   assert.equal(pat.name, 'U-01');
-  assert.equal(await def.groove.songs.pattern(api, 0), null, 'preset patterns are not readable over MIDI');
+  // preset patterns are not readable over MIDI: they come from the data ROM, asked for (here declined)
+  await assert.rejects(def.groove.songs.pattern({ ...api, confirm: async () => false }, 0), /No data ROM/);
   const rps = await def.groove.pads[0].read(api, 0);
   assert.equal(rps.pads.length, 16);
   assert.equal(rps.pads[0].part, 1);

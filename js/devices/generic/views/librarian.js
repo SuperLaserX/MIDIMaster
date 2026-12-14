@@ -1,10 +1,11 @@
 // Branch Library: record SysEx dumps from the device, keep them in the browser, send them
 // back, and import or export .syx files. Works with any instrument that dumps SysEx.
 //
-// def.files: [{kind, label, accept ('.dat'), ext, identify(bytes) -> {name, notes} | null,
-//              actions: [{label, title, needs, run(api, entry)}]}]
+// def.files: [{kind, label, accept ('.dat'), ext, identify(bytes, fileName) -> {name, notes} | null,
+//              actions: [{label, title, needs, run(api, entry)}], rename(bytes, name) -> {bytes, name}}]
 // keeps files that are not SysEx (e.g. SYSTEM-8 PLUG-OUT containers) as entries of their own kind,
-// with the definition's actions on them (install into a slot...).
+// with the definition's actions on them (install into a slot...); rename (opt-in): a name kept inside the bytes
+// follows Rename (e.g. a named drum kit's SysEx, groove/kits.js).
 
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, badge, keepScroll } from '../../../core/ui/dom.js';
 import { niceName } from '../../../core/mainlib/format.js';
@@ -401,7 +402,7 @@ export function librarianView(root, g) {
             h('td.row',
               ...(fk.actions || []).map((a) => h('button.btn.small.primary', { title: a.needs && g.cannot?.(a.needs) ? g.cannot(a.needs) : a.title || '', disabled: !!(a.needs && g.cannot?.(a.needs)), onclick: () => runFileAction(a, e) }, a.label)),
               h('button.btn.small', { onclick: () => downloadBlob(e.bytes, `${safeFileName(e.name)}${fk.ext || ''}`, 'application/octet-stream') }, 'Export'),
-              h('button.btn.small', { onclick: async () => { const r = await formDialog('Rename', [{ key: 'name', label: 'Name', value: e.name }], 'Rename'); if (r?.name) { await lib.update(e.id, { name: r.name }); refresh(); } } }, 'Rename'),
+              h('button.btn.small', { onclick: async () => { const r = await formDialog('Rename', [{ key: 'name', label: 'Name', value: e.name }], 'Rename'); if (r?.name) { const out = fk.rename?.(e.bytes, r.name); await lib.update(e.id, out ? { name: out.name ?? r.name, bytes: out.bytes } : { name: r.name }); refresh(); } } }, 'Rename'),
               h('button.btn.small.danger', { onclick: async () => { if (await confirmDialog('Delete', `Delete "${e.name}" from the library?`, 'Delete', true)) { await lib.remove(e.id); refresh(); } } }, 'Delete')));
         }
         const msgs = sysexMessages(e.bytes);

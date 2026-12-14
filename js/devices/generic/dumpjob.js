@@ -4,9 +4,16 @@
 // when it is opened, and the result is saved in the Branch Library by itself with a message when it is
 // done. One job at a time. Leaving the device (another device, the home page) asks first (shell/app.js).
 //
-// g.job: {kind: 'dump' | 'capture', title, text, started, step: {i, n, label}, count, bytes, last,
-//         percent (null when unknown), left (seconds, or null), stop(save)}; g emits 'job' on every
-// change (with null once it is over) and 'library' after it saved something.
+// g.job: {kind: 'dump' | 'capture' | 'transfer', title, text, started, step: {i, n, label}, count, bytes, last,
+//         percent (null when unknown), left (seconds, or null), stop(save), finished (a Promise, settled once the
+//         job is over), tag (what started it: a page may wait for its own kind of job), leave (optional: the text of
+//         the shell's leave-the-device question, shell/app.js)}; g emits 'job' on every change (with null once it is
+//         over) and 'library' after it saved something.
+//
+// A short transfer can also be a put-back (startTransfer with exclusive: false): the device set back as the editor
+// holds it after the editor changed it for a while (the MC-303 after the editor played a pattern through its sound
+// module: views/groove-common.js grooveJob). Live edits still go out meanwhile; requests wait for the end (client.hold);
+// a new Play on a groove page waits for it.
 
 import { toast } from '../../core/ui/dom.js';
 import { describeMessage } from '../../core/midi/describe.js';
@@ -105,7 +112,7 @@ export function startCompleteDump(g, steps) {
   });
   const t0 = performance.now();
   const offClose = g.on('destroyed', () => abort.abort()); // leaving the device ends it at once
-  return (async () => {
+  return (job.finished = (async () => {
     let run = { messages: [], results: [] };
     try {
       // a read still in progress (the names read at connect: the TG33's 64 voices take 15 s) would take the
@@ -147,7 +154,7 @@ export function startCompleteDump(g, steps) {
       toast(`${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}.`, 'good', 12000);
       g.emit('library');
     } catch (err) { g.error(err, 'Saving the complete dump'); }
-  })();
+  })());
 }
 
 /**
@@ -177,9 +184,14 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
   });
   // the device goes away (another device opened): stop listening and keep what arrived
   const offClose = g.on('destroyed', () => finish(true));
+  let over = null;
+  job.finished = new Promise((resolve) => { over = resolve; });
   async function finish(save) {
     if (finished) return;
     finished = true;
+    try { await wrapUp(save); } finally { over(); }
+  }
+  async function wrapUp(save) {
     clearTimeout(timer);
     off();
     offClose();
@@ -202,27 +214,47 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
  * A long transfer to the device (e.g. a SYSTEM-8 PLUG-OUT install: 4096 SysEx records with flow control),
  * run by the definition's own `run(io)` as a background job with exclusive use of the port: while it
  * runs, requests are refused (client.hold) and sendOut sends nothing else (job.exclusive).
- *   io.send(bytes)                 sends at once (no queue); Web MIDI keeps the order
+ *   io.send(bytes, at)             sends at once (no queue), or at `at` (a performance.now() time: Web MIDI's
+ *                                  timestamp, not slowed in a background tab); Web MIDI keeps the order
+ *   io.wait(ms), io.until(at)      wait (rejected with "Stopped." when the job is stopped)
  *   io.waitFor(match, ms)          the next incoming SysEx that match(raw) takes, or null after ms
  *   io.progress(done, total, text) progress (bytes or records)
  *   io.signal                      aborted when the user stops it or leaves the device
- * opts: {title, text, warning (shown on the Branch Library page while it runs)}. Resolves with run()'s
- * result; a thrown error is shown (with run's own words: e.g. "power-cycle the unit") and never retried.
+ * opts: {title, text, warning (shown on the Branch Library page while it runs), exclusive (default true; false: live
+ * edits still go out, e.g. a short put-back), hold (the text requests are refused with; false: none), tag (job.tag),
+ * leave (job.leave: the leave-the-device question), done(elapsed, ms) -> the toast when it is over (null: none), stopped
+ * (the toast when it was stopped)}. Resolves with run()'s result (job.finished is the same promise); a thrown error
+ * is shown (with run's own words: e.g. "power-cycle the unit") and never retried.
  */
-export function startTransfer(g, { title, text = '', warning = '', run }) {
+export function startTransfer(g, { title, text = '', warning = '', run, exclusive = true, hold = null, tag = null, leave = null, done = null, stopped = null }) {
   const abort = new AbortController();
   const t0 = performance.now();
   const job = begin(g, {
     kind: 'transfer', title, text: [text, warning].filter(Boolean).join(' '), started: Date.now(), count: 0, bytes: 0, last: '',
-    step: { i: 0, n: 1, label: '' }, percent: 0, left: null, exclusive: true,
+    step: { i: 0, n: 1, label: '' }, percent: 0, left: null, exclusive, tag, ...(leave ? { leave } : {}),
     busy: () => `${title}: ${job.percent ?? 0} %`,
     stop: () => abort.abort(),
   });
-  g.client.hold = `${title} is running: nothing else can be sent to the ${g.entry.model} until it ends.`;
+  if (hold !== false) g.client.hold = hold || `${title} is running: nothing else can be sent to the ${g.entry.model} until it ends.`;
+  update(g, job, {}); // the status line shows it from the start
   const offClose = g.on('destroyed', () => abort.abort());
+  const stoppedErr = () => new Error('Stopped.');
+  const wait = (ms) => new Promise((resolve, reject) => {
+    if (abort.signal.aborted) { reject(stoppedErr()); return; }
+    const onAbort = () => { clearTimeout(timer); reject(stoppedErr()); };
+    const timer = setTimeout(() => { abort.signal.removeEventListener('abort', onAbort); resolve(); }, Math.max(0, ms));
+    abort.signal.addEventListener('abort', onAbort, { once: true });
+  });
   const io = {
     signal: abort.signal,
-    send: (bytes) => { if (abort.signal.aborted) throw new Error('Stopped.'); g.transport.send(Uint8Array.from(bytes)); job.count++; job.bytes += bytes.length; },
+    send: (bytes, at = null) => {
+      if (abort.signal.aborted) throw stoppedErr();
+      const b = Uint8Array.from(bytes);
+      if (at != null && at > performance.now() + 1) g.transport.send(b, at); else g.transport.send(b);
+      job.count++; job.bytes += bytes.length;
+    },
+    wait,
+    until: (at) => wait(at - performance.now()),
     waitFor: (match, ms) => new Promise((resolve, reject) => {
       let timer = null;
       const done = (v) => { clearTimeout(timer); off(); abort.signal.removeEventListener('abort', onAbort); resolve(v); };
@@ -236,19 +268,22 @@ export function startTransfer(g, { title, text = '', warning = '', run }) {
       update(g, job, { step: { i: Math.min(doneN, total - 1), n: total, label }, percent: Math.round((doneN / Math.max(1, total)) * 100), left: doneN ? Math.max(0, (spent / doneN) * (total - doneN)) : null });
     },
   };
-  return (async () => {
+  job.finished = (async () => {
     try {
       const r = await run(io);
-      toast(`${g.entry.model}: ${title} done (${elapsedText(performance.now() - t0)}).`, 'good', 10000);
+      const ms = performance.now() - t0;
+      const said = done ? done(elapsedText(ms), ms) : `${g.entry.model}: ${title} done (${elapsedText(ms)}).`;
+      if (said) toast(said, 'good', done ? 5000 : 10000);
       return r;
     } catch (err) {
-      if (abort.signal.aborted) toast(`${g.entry.model}: ${title} stopped.`, 'warn', 8000);
+      if (abort.signal.aborted) toast(stopped || `${g.entry.model}: ${title} stopped.`, 'warn', 8000);
       else g.error(err, title);
       return null;
     } finally {
       offClose?.();
-      g.client.hold = null;
+      if (hold !== false) g.client.hold = null;
       end(g, job);
     }
   })();
+  return job.finished;
 }

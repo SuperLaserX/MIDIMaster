@@ -111,3 +111,14 @@ SYS INFO AVAIL on and MEM. PROTECT off are set as on its panel. 13 checks, all e
 ## Name box
 
 Voice name: kept by the editor only. The DX9 keeps no names: it sends every voice named "DX9." with its number (F36B), so the box sends nothing (10 characters 20h-7Fh, as a DX7 shows them). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 59)
+
+The Generator page is the generic one (`js/devices/generic/generator.js`, `views/generator.js`); the family's settings are `voiceGenerator` in yamaha-dx-voice.js, switched on by buildDX (yamaha-dx.js) with the DX9's own `generator` in yamaha-dx9.js.
+- Parts: the Voice tab's cards, Algorithm first (Algorithm, LFO, Voice: no pitch EG), and OP3-OP6 (the DX9's four operators) (each operator tab); the name is its own part. Genetics keeps ticked parts from the mother; the Patch Maker takes each part from another voice.
+- Left alone: the operator on/off switches (edit buffer only, not in a voice dump: every result has all 6 on, as a voice the DX9 loads), the name characters (the name box is bred on its own); the DX7 settings the DX9 does not use (kept as they are: OP1 and OP2, the keyboard level scaling but R SCALE DEPTH, KEY VELOCITY, OSC MODE, LFO KEY SYNC, the pitch EG).
+- Algorithm: made first. **Keep operator roles** (a switch above the tools, on by default): an operator's settings come only from a voice in which it is a carrier (or a modulator) as in the result's algorithm. A child takes such an operator from the parent whose algorithm it has; the morpher changes it half way, with the algorithm; the Patch Maker keeps it as the first part's voice (Algorithm) and says which. Off: from any voice. Voices on the same algorithm (or the same carriers) are not affected. Tick Algorithm under "Keep the mother's" to keep the mother's algorithm.
+- Algorithms: only the DX9's eight (DX7 1, 14, 8, 7, 5, 22, 31, 32: `range` values); a parent on another one gives the nearest of them.
+- Sending: Play sends the voice as the editor's Send does (format 0 on channel 1, LFO WAVE and P MOD SENS. again after a voice with MIDDLE C C4 or higher). The morpher sends it once, then a change as its parameter change when that is quicker, else the whole voice: each SysEx message waits the DX9's pause (60 ms or more), so the whole voice goes once two or three values change (`shorter: 'time'`), and whenever a changed value is one the DX9 takes no change of in the voice before (`locks`). The DX9 keeps no names, so a step whose name changes goes whole.
+- Checked in the emulator of its OS (`node tools/yamaha/check_editor.mjs dx9`, the generator steps): 11 generated voices (random, mix, mix with roles off, mutate, patch maker, four morph steps, a pad move) sent whole and as the changes from the one before, and every parameter that differs between two random voices changed alone: the edit buffer equal after each.
+- Speed (Node, this PC): a brood of 16 about 10 ms.

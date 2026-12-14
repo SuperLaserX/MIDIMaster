@@ -118,7 +118,7 @@ for (let m = 1; m <= 3; m++) {
   MODS.push(int(`${M}.mode`, 'MODE', 'Mode', s, { options: MODES, cc: cc.mode, ccValue: (v) => MODE_CC[v] ?? 0, help: 'The modulator\'s source (the MODE / SHIFT button).' }));
   MODS.push(int(`${M}.sync_type`, 'Sync', 'Mode', s, { options: SYNC, help: 'MENU 2, SYNC OPTIONS: free running, restart on each note, BPM divisions, or both (LFO and random only).' }));
   MOD_SLIDERS.forEach(([mode, field, text, help], k) => MODS.push(f(`${M}.${field}`, text, ['Envelope', 'LFO', 'Random', 'Step'][mode], s, help,
-    { cc: cc.params[k % 3], dynamic: (d) => ({ hidden: modeOf(d, m) !== mode }) })));
+    { cc: cc.params[k % 3], follows: `${M}.mode`, dynamic: (d) => ({ hidden: modeOf(d, m) !== mode }) })));
   DESTS.forEach(([field, text], k) => MODS.push(f(`${M}.destination_inputs.${field}`, text, 'Destinations', s,
     `How much M${m} moves ${text === 'CV' ? 'the pitch of both VCOs' : text === 'CV1' ? 'the pitch of VCO 1' : text === 'CV2' ? 'the pitch of VCO 2' : text.startsWith('CUSTOM') ? `its custom target ${text.slice(-1)}` : text}. ${/^CV/.test(text) ? 'Screen: semitones, 0 to 0.9 then 1 to 24, up or down.' : 'Screen: -100 to +100 (the middle is 0).'}`, { cc: cc.levels[k] })));
   [1, 2, 3].forEach((c) => MODS.push(int(`${M}.custom${c}_destination`, `CUSTOM ${c}`, 'Custom targets', s,
@@ -143,10 +143,10 @@ FX.push({
 });
 FX.push(f('fx1.input_cut', 'HP CUT', 'FX1', 'fx', 'The digital 2-pole high-pass before the effects (20 Hz-20 kHz; 0 bypasses it).', { cc: 81 }));
 FX.push(f('fx1.input_res', 'HP RES', 'FX1', 'fx', 'High-pass resonance.', { cc: 82 }));
-FX.push(f('fx1.input_distortions_gain', 'GAIN', 'FX1', 'fx', 'Distortion pre-gain.', { cc: 83, dynamic: (d) => ({ hidden: fx1Algo(d) === 5 }) }));
-FX.push(f('fx1.input_distortions_level', 'LVL', 'FX1', 'fx', 'Distortion level (0 = silence).', { cc: 84, dynamic: (d) => ({ hidden: fx1Algo(d) === 5 }) }));
-FX.push(f('fx1.input_decimator_rate', 'RATE', 'FX1', 'fx', 'Bit crusher sample rate.', { cc: 83, dynamic: (d) => ({ hidden: fx1Algo(d) !== 5 }) }));
-FX.push(f('fx1.input_decimator_bit', 'BIT', 'FX1', 'fx', 'Bit crusher bit depth.', { cc: 84, dynamic: (d) => ({ hidden: fx1Algo(d) !== 5 }) }));
+FX.push(f('fx1.input_distortions_gain', 'GAIN', 'FX1', 'fx', 'Distortion pre-gain.', { cc: 83, follows: 'fx1.algorithm', dynamic: (d) => ({ hidden: fx1Algo(d) === 5 }) }));
+FX.push(f('fx1.input_distortions_level', 'LVL', 'FX1', 'fx', 'Distortion level (0 = silence).', { cc: 84, follows: 'fx1.algorithm', dynamic: (d) => ({ hidden: fx1Algo(d) === 5 }) }));
+FX.push(f('fx1.input_decimator_rate', 'RATE', 'FX1', 'fx', 'Bit crusher sample rate.', { cc: 83, follows: 'fx1.algorithm', dynamic: (d) => ({ hidden: fx1Algo(d) !== 5 }) }));
+FX.push(f('fx1.input_decimator_bit', 'BIT', 'FX1', 'fx', 'Bit crusher bit depth.', { cc: 84, follows: 'fx1.algorithm', dynamic: (d) => ({ hidden: fx1Algo(d) !== 5 }) }));
 FX.push(f('fx1.input_mix', 'MIX', 'FX1', 'fx', 'Dry / wet.', { cc: 85 }));
 const FX2_TYPES = [[0, 'CHORUS'], [1, 'ENSEMBLE'], [2, 'FLANGER'], [3, 'PHASER'], [4, 'PITCH SHIFTER']];
 FX.push(int('fx2.type', 'TYPE', 'FX2', 'fx', { options: FX2_TYPES, cc: 92, ccValue: (v) => v, help: 'FX2: chorus, ensemble (a polyphonic chorus), flanger, barber-pole phaser, granular pitch shifter.' }));
@@ -160,7 +160,7 @@ FX2_SLIDERS.push([3, 'input_phaser_speed', 'SPD', 88, 'Sweep speed (upwards with
   [3, 'input_phaser_feedback', 'FEED', 90, 'Phaser feedback.'],
   [4, 'input_pitch_shifter_left_semitones', 'SEMI L', 87, 'Pitch of the left channel, in semitones.'], [4, 'input_pitch_shifter_right_semitones', 'SEMI R', 88, 'Pitch of the right channel, in semitones.'],
   [4, 'input_pitch_shifter_damp', 'DAMP', 89, 'Filter on the effect: high-pass above the middle, low-pass below. Screen: -100 to +100.'], [4, 'input_pitch_shifter_feedback', 'FEED', 90, 'Feedback (the shift repeats).']);
-for (const [t, field, text, cc, help] of FX2_SLIDERS) FX.push(f(`fx2.${field}`, text, 'FX2', 'fx', help, { cc, dynamic: (d) => ({ hidden: T.get(d, 'fx2.type') !== t }) }));
+for (const [t, field, text, cc, help] of FX2_SLIDERS) FX.push(f(`fx2.${field}`, text, 'FX2', 'fx', help, { cc, follows: 'fx2.type', dynamic: (d) => ({ hidden: T.get(d, 'fx2.type') !== t }) }));
 FX.push(f('fx2.input_mix', 'MIX', 'FX2', 'fx', 'Dry / wet (one for every type).', { cc: 91 }));
 const FX3_TYPES = [[0, 'DELAY'], [1, 'PING PONG'], [2, 'LARGE REVERB'], [3, 'SOFT REVERB'], [4, 'CLOUD REVERB']];
 FX.push(int('fx3.type', 'TYPE', 'FX3', 'fx', { options: FX3_TYPES, cc: 98, ccValue: (v) => v, help: 'FX3: stereo delay, ping pong, large reverb, soft reverb, cloud (granular) reverb.' }));
@@ -176,7 +176,7 @@ const FX3_SLIDERS = [
   [4, 'input_cloud_reverb_tune', 'TUNE', 93, 'Detuning of each grain.'], [4, 'input_cloud_reverb_size', 'SIZE', 94, 'Grain length.'], [4, 'input_cloud_reverb_feed', 'FEED', 95, 'Feedback.'],
   [4, 'input_cloud_reverb_grains', 'GRAIN', 96, 'Active grains. Screen: -12 to +12 (negative: played backwards).'],
 ];
-for (const [t, field, text, cc, help] of FX3_SLIDERS) FX.push(f(`fx3.${field}`, text, 'FX3', 'fx', help, { cc, dynamic: (d) => ({ hidden: T.get(d, 'fx3.type') !== t }) }));
+for (const [t, field, text, cc, help] of FX3_SLIDERS) FX.push(f(`fx3.${field}`, text, 'FX3', 'fx', help, { cc, follows: 'fx3.type', dynamic: (d) => ({ hidden: T.get(d, 'fx3.type') !== t }) }));
 FX.push(f('fx3.input_mix', 'MIX', 'FX3', 'fx', 'Dry / wet (one for every type).', { cc: 97 }));
 
 // ------------------------------------------------------------------ the note sequencer
@@ -316,6 +316,46 @@ export function liveMessages(p, v, data, ctx) {
   return [0xb0 | ch, p.cc, val];
 }
 
+// the sliders whose CC the unit routes by a mode or type (FUN_0805114c: a modulator's mode, FX1's algorithm, FX2 / FX3 type)
+const FOLLOWERS = new Map();
+for (const p of PARAMS) if (p.follows) FOLLOWERS.set(p.follows, [...(FOLLOWERS.get(p.follows) || []), p]);
+/** A change the Generator page sends after the sound sent before (`from`): a slider the unit's mode or type does not
+ *  show sends nothing (its CC would move the shown one); a mode or type change sends its CC, then every slider of the
+ *  new mode or type (the unit may hold older values there). */
+function changeFrom(p, v, to, ctx, from) {
+  if (p.follows) {
+    const sw = BY_KEY.get(p.follows);
+    if (p.dynamic(to).hidden || sw.get(to) !== sw.get(from)) return [];
+  }
+  const own = liveMessages(p, v, to, ctx);
+  const next = FOLLOWERS.get(p.key);
+  if (!own || !next) return own;
+  return [own, ...next.filter((q) => !q.dynamic(to).hidden).map((q) => liveMessages(q, q.get(to), to, ctx))];
+}
+
+// ------------------------------------------------------------------ the Generator page (queue row 61)
+// Parts as the editor's cards: the knobs, envelopes and SET page, each modulator, each effect, the note sequencer,
+// each mod source, the pitch wheel; the name is bred. Left alone: the Other tab (the slot, the page positions and the
+// fields of older firmware, kept as read) and BPM (typed). The Typhon takes a whole preset only into a memory slot
+// (Store), so results go out as the changes, each as its CC (changeFrom); values without a CC are in the result (Edit,
+// Store, Save) but not heard until it is stored and loaded on the unit. After a mode or type CC the page waits 20 ms
+// before the next CC (the unit routes the sliders' CCs by it; it sets it through a callback whose timing is not known).
+const SWITCH_CC = new Set([...MOD_CC.map((c) => c.mode), 86, 92, 98]);
+export const GENERATOR = {
+  parts: [
+    ...['Analog', 'Envelopes', 'SET'].map((g) => ({ key: g.toLowerCase(), label: g, groups: [g] })),
+    ...[1, 2, 3].map((m) => ({ key: `m${m}`, label: `M${m}`, sections: [`m${m}`] })),
+    ...['FX1', 'FX2', 'FX3'].map((g) => ({ key: g.toLowerCase(), label: g, groups: [g] })),
+    { key: 'seq', label: 'Sequencer', sections: ['seq'] },
+    ...SOURCES.map(([k, name]) => ({ key: k, label: name, groups: [name] })),
+    { key: 'pitch', label: 'Pitch wheel', groups: ['Pitch wheel'] },
+  ],
+  exclude: (p) => p.section === 'other',
+  send: 'params',
+  pause: (m) => (m?.length === 3 && (m[0] & 0xf0) === 0xb0 && SWITCH_CC.has(m[1]) ? 20 : 0),
+  note: 'Play sends what has a CC. Step levels, the sequencer\'s notes and length, mod source amounts, custom targets, sync and the pitch wheel range are heard once the preset is stored and loaded on the Typhon.',
+};
+
 /** A neutral preset the unit takes (every field present, 32 steps and notes): both VCOs through an open filter, the
  *  amp envelope sustained, the modulators in LFO mode with no destination, the effects dry, 16 sequencer steps. */
 export function initPreset(id = 0) {
@@ -443,10 +483,11 @@ export default {
         set: (d, s) => { const x = Uint8Array.from(d); T.setName(x, s); return x; },
         help: 'Capitals, digits and / - + % * . ? _ (the unit\'s SAVE page takes 7); stored with the preset',
       },
-      sendParam: (p, v, data, ctx) => liveMessages(BY_KEY.get(p.key) || p, v, data, ctx),
+      sendParam: (p, v, data, ctx, from) => (from ? changeFrom : liveMessages)(BY_KEY.get(p.key) || p, v, data, ctx, from),
       toSyx: (data) => T.encodeFrame(importable(data), T.CMD.import),
       fromSyx: (msgs) => { for (const m of msgs) { if (T.isFrame(m)) { try { return T.decodeFrame(m).data; } catch { /* next */ } } } return null; },
       slots: PRESET_SLOTS,
+      generator: GENERATOR,
       toCommon: (d) => TR.toCommon(d),
       fromCommon: (c, base) => TR.fromCommon(c, base),
     },
@@ -462,4 +503,4 @@ export default {
   })),
 };
 
-export const _test = { KNOBS, MOD_CC, DESTS, TARGETS, LAYOUT, BY_KEY, link, simulate, customTargets, stepPattern };
+export const _test = { KNOBS, MOD_CC, DESTS, TARGETS, LAYOUT, BY_KEY, link, simulate, customTargets, stepPattern, FOLLOWERS, changeFrom, SWITCH_CC };
