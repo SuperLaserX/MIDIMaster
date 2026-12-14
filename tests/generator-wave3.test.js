@@ -198,7 +198,9 @@ test('generator: write (results and the change list\'s copy), the sound sent bef
   // []: the other mode's parameter sends nothing, its byte carried by y's message (sendParam gets from too)
   const y0 = Uint8Array.from(a), y1 = Uint8Array.from(a); y1[2] = 7;
   assert.deepEqual(G.changeMessages(obj, y0, y1, ctx), [{ key: 'y', out: [[0xb0, 9, 7]] }]);
-  assert.ok(seen.some(([k, from]) => k === 'shadow' && from));
+  assert.ok(seen.some(([k, from]) => k === 'y' && from), 'sendParam gets the sound sent before');
+  // (since row 62 a parameter hidden in the result is not asked at all: shadow, of the other mode, sends nothing)
+  assert.ok(!seen.some(([k, from]) => k === 'shadow' && from));
   // pad: dynamic knobs the definition lists; one hidden in the sound is left alone
   assert.deepEqual(G.padParams(obj).filter((p) => /^[xys]/.test(p.key)).map((p) => p.key), ['x']);
   const { obj: withPadKnobs } = small({ pad: ['y', 'shadow'] });

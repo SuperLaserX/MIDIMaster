@@ -219,7 +219,8 @@ test('the editor plays a pattern: Sound Module mode, the setup as the OS sends i
   assert.deepEqual(pv.knob(p.parts[0], 'knob3', 0x7f, 9), [[0xb9, 99, 1], [0xb9, 98, 0x20], [0xb9, 6, 0x72]]);
   const moved = { ...p, events: [...p.events, { part: '1', tick: 10, ctl: 'knob4', value: 20 }] };
   assert.deepEqual(pv.start(p.parts[1], moved, 0), [[0xb0, 99, 1], [0xb0, 98, 0x21], [0xb0, 6, 0x40]], 'resonance back to the setup\'s value');
-  assert.equal(def.groove.preview.label, 'Editor plays');
+  assert.equal(def.groove.preview.label({ song: false }), "Editor plays (your edits, through the MC-303's sounds)");
+  assert.equal(def.groove.preview.unitLabel({ song: true }), 'MC-303 plays (the song or pattern selected on it)');
 });
 
 // Row 56c: after MODE SET 00 / 7F the unit holds the current pattern's parts, its RPS parts as before when they are at

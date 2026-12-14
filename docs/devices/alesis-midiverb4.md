@@ -150,3 +150,9 @@ definition's simulator (identity, refusals, program changes).
 ## Name box
 
 Program name: 8 characters, printable ASCII (the receiver refuses a code below 20h), sent with the whole program (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): the configuration first and its own part, then Page 1-4 and the name; "Same
+configuration only" (on). The edit position is left alone. Every result goes as the whole program, as every change on
+the Program page does. Checked on the simulator. Tests: `tests/generator-wave5.test.js`.

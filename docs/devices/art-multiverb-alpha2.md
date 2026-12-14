@@ -299,3 +299,10 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Preset title: 16 characters 20h-7Eh (the title characters' range) as the HD44780 LCD (A00) shows them: 5Ch the yen sign, 7Eh an arrow; sent with the whole preset (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`, in the shared Alpha 2 code: also the SE): the chain (configuration and the effects in
+the preset) is made first and is its own part; then the cards. "Same chain only" (on): an effect's values and the
+PERFORMANCE MIDI assignments come only from a preset with the result's chain. Every result goes as the whole preset, as
+every change does. Checked on the simulator. Tests: `tests/generator-wave5.test.js`.

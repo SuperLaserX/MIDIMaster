@@ -322,3 +322,11 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Program name: 14 characters 20h-7Fh (EDIT NAME) as the HD44780 LCD (A00) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); sent with the whole program, as the name characters are (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): parts as the cards (Block 1-8, each with its type, MIX, MOD 1-8, GEN 1-2, ROUTES,
+the name); the eight block types are made first, then their pages. "Same block types only" (on): a block's pages come
+only from a program whose block has the same type; MODs and routes only from one with the same eight types. Play sends
+the whole program to the edit buffer (the unit takes about half a second); the morpher the EDIT / MIX page changes, or
+the whole program when quicker. Checked on the simulator. Tests: `tests/generator-wave5.test.js`.

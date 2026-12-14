@@ -270,3 +270,13 @@ it too).
 ## Name box
 
 Preset title: 12 characters, printable ASCII (NAME EDIT 11DD offers 20h-7Fh); MIDI EDIT EXC. carries no title, so it goes with Write and recall. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): the algorithm first and its own part (choosing one loads its ROM preset's values, then
+the rest are made), then the cards; "Same algorithm only" (on). Left alone: the MIDI controller assignments (ASSIGN MIDI
+CTRL and MIDI CTRL). Play sends the changes as MIDI EDIT EXC. messages for the program chosen on the Preset page: the
+unit takes them only while it shows that program and the program has the result's algorithm (keep the mother's
+Algorithm to stay in it; a note on the page says so). Values of other algorithms on the same bytes send nothing (the
+generator skips a value its result does not use). Checked on the simulator: generated presets of the shown program's
+algorithm reach its edit buffer. Tests: `tests/generator-wave5.test.js`.

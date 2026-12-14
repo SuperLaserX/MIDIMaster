@@ -5,7 +5,12 @@
 // sent to the unit again (Apply kit), attached to a pattern or a song (the editor sends it whenever it plays or chooses
 // them: groove-pattern.js, groove-song.js, the device's preview), saved as / opened from a .syx file. Generic and opt-in:
 // a device gives def.groove.drumKits (the MC-303 first: roland-mc303.js KITS):
-//   label                                   the list's label on the Pattern and Song pages (default 'Kit')
+//   label                                   the list's label on the Pattern and Song pages (default 'Kit'); a text or
+//                                           (what) -> text, what: 'pattern' | 'song' (the page)
+//   note                                    the list's tooltip (a text or (what) -> text)
+//   words: { save, saveTitle, apply, applyTitle, applyDialog, applyButton, applyNote }   the toolbar's and the send
+//                                           dialog's words, the device's own (row 56g: what "Apply" does, said plainly);
+//                                           defaults: Save kit…, Apply kit…, "Apply kit", Apply
 //   nameLength, nameHelp                    the name box (the unit's own map name length)
 //   capture(api, mapKey) -> { bytes, name }   the map shown now as a kit's SysEx and a name to suggest
 //   describe(bytes) -> { name, label, title } | null   what a kit is (label: its rhythm set...); null: not a kit of this
@@ -21,7 +26,6 @@
 //   current(api) -> key | null              the pattern (or song) a page shows: Apply's first choice is its kit
 //   fileMessages(bytes) -> messages         what a MIDI file of a pattern or song carries at its start (default: the
 //                                           kit's SysEx)
-//   note                                    the list's tooltip
 // A kit is attached to a pattern or song by its key, kept on the kit's entry (entry.attached: [keys]; a key is on one
 // kit at most), so attachments live in the Branch Library and outlast the unit's own memory being read or sent again.
 // Without a library (the demo) kits are kept for the session.
@@ -151,11 +155,12 @@ export async function addKitToHead(g, { name, bytes }) {
  * The Kit list of a pattern or song (key: patterns.itemKey / songs.itemKey): No kit, or a kit kept in the Branch
  * Library; choosing one attaches it and sends it (spec.apply, why 'select'). onChange(entry | null) after a change.
  */
-export function kitSelect(g, def, key, { onChange } = {}) {
+export function kitSelect(g, def, key, { onChange, what = 'pattern' } = {}) {
   const spec = def.groove?.drumKits;
   if (!spec || key == null) return null;
+  const word = (x) => (typeof x === 'function' ? x(what) : x);
   const sel = h('select', {
-    title: spec.note ?? 'The drum kit this plays with (kits are saved on the Drum setup page)',
+    title: word(spec.note) ?? 'The drum kit this plays with (kits are saved on the Drum setup page)',
     onchange: async () => {
       const id = sel.value === '' ? null : kits.find((k) => String(k.id) === sel.value)?.id ?? null;
       try {
@@ -167,7 +172,7 @@ export function kitSelect(g, def, key, { onChange } = {}) {
     },
   }, h('option', { value: '' }, 'No kit'));
   let kits = [];
-  const el = h('label.small.groove-kit', { title: sel.title }, `${spec.label ?? 'Kit'} `, sel);
+  const el = h('label.small.groove-kit', { title: sel.title }, `${word(spec.label) ?? 'Kit'} `, sel);
   listKits(g).then((list) => {
     kits = list;
     for (const k of list) sel.append(h('option', { value: String(k.id), title: spec.describe?.(k.bytes)?.title ?? '' }, kitLabel(spec, k)));
@@ -186,9 +191,10 @@ export function kitFileMessages(spec, kit) {
 // ------------------------------------------------------------------ the Drum kit view's toolbar (views/kit.js)
 /** Save kit… and Apply kit… for obj.kit.actions (views/kit.js): run(api, mapKey). */
 export function kitActions(spec) {
+  const w = spec.words ?? {};
   return [
-    { label: 'Save kit…', title: 'Keep this kit by name (Branch Library, and the Head Library if you like), or save it as a .syx file: the unit forgets it when it loads its kit again', run: (api, map) => saveKitDialog(api, spec, map) },
-    { label: 'Apply kit…', title: 'Send a saved kit (or a .syx file) to the unit: for when the unit loaded its own kit again, e.g. a pattern chosen on its panel', run: (api, map) => applyKitDialog(api, spec, map) },
+    { label: w.save ?? 'Save kit…', title: w.saveTitle ?? 'Keep this kit by name (Branch Library, and the Head Library if you like), or save it as a .syx file: the unit forgets it when it loads its kit again', run: (api, map) => saveKitDialog(api, spec, map) },
+    { label: w.apply ?? 'Apply kit…', title: w.applyTitle ?? 'Send a saved kit (or a .syx file) to the unit: for when the unit loaded its own kit again, e.g. a pattern chosen on its panel', run: (api, map) => applyKitDialog(api, spec, map) },
   ];
 }
 
@@ -245,11 +251,13 @@ export async function applyKitDialog(api, spec, map) {
   const maps = spec.maps?.(api) ?? [];
   const mapSel = maps.length > 1 ? h('select', { 'aria-label': 'Map' }, maps.map(([v, l]) => h('option', { value: String(v) }, l))) : null;
   if (mapSel) mapSel.value = String(map ?? maps[0][0]);
+  const w = spec.words ?? {};
   const body = h('div.col',
+    w.applyNote ? h('p.small.muted', w.applyNote) : null,
     choices.length ? h('label.field', 'Kit', sel) : h('p', 'No kit is kept yet: Save kit keeps the one shown, or open a .syx file.'),
     mapSel ? h('label.field', 'Send to', mapSel) : null,
     cur != null && first?.attached.includes(cur) ? h('div.small.muted', `The kit of ${spec.keyLabel?.(cur) ?? cur} is chosen.`) : null);
-  const r = await dialog('Apply kit', body, [{ label: 'Cancel', value: null }, { label: 'Open .syx file…', value: 'file' }, ...(choices.length ? [{ label: 'Apply', value: 'apply', primary: true }] : [])]);
+  const r = await dialog(w.applyDialog ?? 'Apply kit', body, [{ label: 'Cancel', value: null }, { label: 'Open .syx file…', value: 'file' }, ...(choices.length ? [{ label: w.applyButton ?? 'Apply', value: 'apply', primary: true }] : [])]);
   if (!r) return null;
   const to = mapSel ? (Number.isNaN(Number(mapSel.value)) ? mapSel.value : Number(mapSel.value)) : map;
   let bytes = null, name = '', id = null;

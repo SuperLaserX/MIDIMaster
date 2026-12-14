@@ -84,3 +84,10 @@ drive in USB storage mode loads on the VC-2.
 ## Name box
 
 Patch name: 12 characters, printable ASCII (Patch Name 1-12 take 32-127, firmware 120h-12Bh); each changed character sent as its Patch Name parameter (DT1). The eight sampling template names of the system object have no box (eight names in one object; hidden, as before). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+The patch object's `generator`: parts as the sections (Common, Effects, Carrier, Modulator, Vocoder, the name: 196
+values); the algorithm is made first, so the values it uses follow it (the ones it hides keep the mother's). Play sends
+the whole patch (six DT1, 505 bytes); the morpher the changes, or the whole patch when quicker (`shorter: 'time'`). Not
+checked on the unit (the XT was in V-Synth mode). Tests: `tests/generator-wave5.test.js`.

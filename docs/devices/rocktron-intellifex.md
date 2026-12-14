@@ -188,3 +188,9 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Preset title: 13 capitals, digits and punctuation from space to [ (TITLE EDIT 1698) without . ; and [, which have no segments in the font (1834); kept with the preset until Write (PRESET LOAD). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): the configuration first and its own part, then the cards; "Same configuration only"
+(on). Nothing is played from the Generator page: the unit takes a preset only by storing it (PRESET LOAD). Open a
+result with Edit and send it from the Preset page, or Save it. Tests: `tests/generator-wave5.test.js`.

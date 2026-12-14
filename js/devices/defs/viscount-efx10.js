@@ -672,9 +672,10 @@ export default {
       },
       note: 'Each change is sent at once as a MIDI EDIT EXC. message for the program chosen above: the EFX-10 takes it with MIDI EDIT EXC. ON while it shows that program, and only when that program uses the same algorithm. Write keeps a preset: send it to a user preset (028-128) and recall it. Leave EDIT on the unit first: while it edits, a preset sent lands in its edit buffer instead.',
       // the Generator page (queue row 62): the algorithm first and its own part (choosing one loads its ROM preset's
-      // values, then the rest are made), then the cards; each change as a MIDI EDIT EXC. message, as on this page
+      // values, then the rest are made), then the cards; the MIDI controller assignments left alone; each change as
+      // a MIDI EDIT EXC. message, as on this page
       generator: fxGenerator({
-        params: presetParams, alg: 'alg',
+        params: presetParams, alg: 'alg', exclude: ['MIDI CTRL'],
         note: 'Play sends the changes as MIDI EDIT EXC. messages for the program on the unit chosen on the Preset page: the EFX-10 takes them only while it shows that program and the program uses the same algorithm. Keep the mother\'s Algorithm to stay in it. To hear another algorithm, open the result with Edit and use Write and recall.',
       }),
       toSyx: (data, ctx) => [...blockMessage(Math.max(USER_FIRST, unit.program), withChecksum(data), ctx?.channel ?? 0), ...endMessage(ctx?.channel ?? 0)],

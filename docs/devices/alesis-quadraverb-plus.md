@@ -91,3 +91,8 @@ total), the configuration change sent before fitting, the MIDI page bytes and re
 ## Name box
 
 Program name: 14 characters 20h-7Fh (EDIT NAME) as the HD44780 LCD (A00) shows them (5Ch the yen sign, 7Eh / 7Fh arrows); sent with the whole program. (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+As the Quadraverb ([alesis-quadraverb.md](alesis-quadraverb.md)): configuration first and its own part, "Same
+configuration only", TAP NUMBER left alone, results as the unit holds them. Tests: `tests/generator-wave5.test.js`.

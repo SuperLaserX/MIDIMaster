@@ -137,7 +137,7 @@ the key matrix and the remote input, the latches; boot with empty RAM: "Battery 
 initialisation), plan `check_editor.mjs` through the editor's own functions (requests, object fetch, writeParam +
 sendParam, sendAll, Rename, slots fetch / store / recall / scanBank, the Settings actions, fullDump with libraryItems /
 fromSyx, rewriteOnSend, gapAfter; messages paced as the app's client sends them), quick plan in
-`tests/digitech-emu.test.js` (skipped without the images). 14 checks on each image, all equal:
+`tests/digitech-emu.test.js` (skipped without the images). 15 checks on each image, all equal:
 
 - the first power-up memory (5718 bytes) equals the editor's First power-up contents;
 - the request (def.requests, Settings Get, Program Get) answered with the whole memory, equal to the RAM;
@@ -147,6 +147,9 @@ fromSyx, rewriteOnSend, gapAfter; messages paced as the app's client sends them)
 - the Configuration list against the panel's own configuration switch;
 - Rename with every character of the title list, shown on the LCD;
 - stores into user programs 1, 2, 3, 64, 65, 127, 128, read back with Read names and slot Edit, played;
+- the Generator's Play into user program 34 (row 62a), from no memory read: the program read first (the backup) equals
+  the RAM, four generated programs written and loaded as the page sends them, the backup's library message reads back
+  as it, the backup written back and read back equal, the whole memory as before;
 - every setting at both ends sent whole (the unit restarts) and read back; settings at work: MIDI Channel 5 / OMNI /
   NONE, the program map, LCD contrast, a CC link, a foot switch with Patch Select (and the function list's length
   against the unit's value page);
@@ -180,3 +183,27 @@ fromSyx, rewriteOnSend, gapAfter; messages paced as the app's client sends them)
 ## Name box
 
 Title: 16 characters of the title editor's list (table 4D76h: space, A-Z, LCD characters 1-3, a-z, 0-9, punctuation without 5Ch, 7Eh / 7Fh the arrows), written with the program into the chosen user program as every change is (checked in the emulator: stored, loaded and shown). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue rows 62, 62a)
+
+`fxGenerator` (`fx-generator.js`, in the shared DSP-256 code: also the XL): the configuration first and its own part,
+then the cards; "Same configuration only" (on); the bytes as typed numbers left alone.
+
+The unit has no edit buffer, so Play (and the morpher, the Patch Maker) writes the result into the user program chosen
+on the Program page and loads it (`generator.playInto`, generic: `js/devices/generic/views/generator.js`):
+
+1. Before the first write the editor reads that program from the unit (the whole memory, as Get does) and keeps it: in
+   the editor and as a Branch Library entry "Backup of user program N before the Generator" (its 42h message; marked
+   until settled). The page says which program it writes into and, while a result is there, what it held.
+2. Leaving the Generator page (another page of the DSP-256, Settings, the Head Library) while a result is in the program
+   asks: keep the result, or put the backup back (written, then read back and compared; a difference is reported and
+   the backup stays open). Leaving the device (another device, the home page) asks the same before it closes, with
+   Stay (shell `route()` through the module's `beforeLeave()`). A Store into that program settles it too. A backup left
+   unsettled (the page closed, a reload) is offered again when the Generator page opens.
+3. Store (Program page slot list and the Generator page) and Write and load first say which user program they replace
+   and the title it holds now, with Cancel (`slots.storeQuestion`, `sendAll.question`).
+
+After a reload the editor's copy of the memory is gone: the first write reads it again (the DSP-256 writes a program as
+the memory up to it). Checked with the simulator (`tests/generator-playinto.test.js`) and on the firmware in the emulator
+(`check_editor.mjs`, "the Generator's Play into user program 34"); no unit connected. Tests also in
+`tests/generator-wave5.test.js`.

@@ -56,11 +56,30 @@
 //                                           Maker's base), for every kind of child (random too), the morpher and the
 //                                           Patch Maker: e.g. a zone outside the result's key ranges, so results and
 //                                           morphs change (and send) only what is heard
+//   playInto: {...}                         (the page) a unit without an edit buffer, which plays a sound only from its
+//                                           memory: Play (and the morpher, the Patch Maker) writes results into one
+//                                           slot, kept first as a backup (sendMode 'into'; views/generator.js):
+//     slot(ctx) -> index | null             the slot results go into now (e.g. the user program chosen on the
+//                                           object's page); null: none (none(ctx) -> the reason, shown)
+//     bank                                  its bank in obj.slots (default the first): names, and a Store there
+//     label(slot) -> text                   how the page names it ("user program 12"; default "slot " + slotLabel)
+//     held(slot, ctx) -> name | null        the name of what it holds now, when the editor knows (else the slot names)
+//     read(api, slot) -> Promise<data>      the slot as the unit holds it now: the backup, and the read-back check
+//     write(data, slot, ctx) -> messages    data into the slot and loaded, so it is heard
+//     syx(data, slot, ctx) -> messages      the backup as a Branch Library entry (default obj.toSyx(data, ctx))
+//                                           Before the first write into a slot the page reads it and keeps it (on the
+//                                           device's state g and as a Branch Library entry "Backup of <label> before
+//                                           the Generator", marked until settled, so a reload finds it); leaving the
+//                                           page or the device while a result is there asks: keep it, or put the
+//                                           backup back (written, read back and compared)
 //
 // changeMessages() gives a parameter's send(v, ctx, to, from) and the object's sendParam(p, v, to, ctx, from) the sound
 // sent before as their last argument (the editor's own changes leave it out): a definition may answer null there for a
 // change no message of its own carries from that sound (then the whole object goes), or [] for a message the unit
-// would refuse in the result's mode when other parameters' messages carry the same bytes.
+// would refuse in the result's mode when other parameters' messages carry the same bytes. A parameter hidden in the
+// result (dynamic(): not in use there, e.g. another algorithm's page on the same bytes) is not asked at all; each
+// change is keyed by its parameter's key (never a sendKey several parameters share: the page's queue would let one
+// replace another's message).
 
 import { readParam, writeParam, paramRange, controlKind, listOptions } from '../../core/model/memmap.js';
 import { sysexMessages } from '../../core/midi/smf.js';
@@ -429,12 +448,14 @@ export function withPad(obj, d, pairs, { ctx = DEFAULT_CTX } = {}) {
 }
 
 /**
- * How results go to the unit: generator.send, else 'auto' (the whole object through sendAll first, then each changed
- * parameter's own message) for a live object with sendAll, 'all' (the whole object each time) for one changed only by
- * actions, 'params' (changed parameters) without sendAll, 'none' when nothing can carry it.
+ * How results go to the unit: 'into' (generator.playInto: written into one memory slot, backed up first), else
+ * generator.send, else 'auto' (the whole object through sendAll first, then each changed parameter's own message) for
+ * a live object with sendAll, 'all' (the whole object each time) for one changed only by actions, 'params' (changed
+ * parameters) without sendAll, 'none' when nothing can carry it.
  */
 export function sendMode(obj) {
   const cfg = generatorOf(obj) || {};
+  if (cfg.playInto) return 'into';
   if (cfg.send) return cfg.send;
   if (obj.notLive) return obj.sendAll ? 'all' : 'none';
   if (obj.sendAll) return 'auto';
@@ -466,6 +487,9 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
   for (const p of obj.params || []) {
     if (p.readOnly || p.hidden) continue;
     const v = viewOf(p, to, ctx);
+    // not in use in the result (another algorithm's page on the same bytes): no message; its bytes, when no parameter
+    // in use carries them, make the list incomplete (the whole object), or are left out (partial)
+    if (v.hidden) continue;
     const x = readParam(to, v);
     const vFrom = viewOf(p, from, ctx);
     if (x === readParam(from, vFrom) || typeof x !== 'number') continue;

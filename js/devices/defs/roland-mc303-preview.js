@@ -236,8 +236,12 @@ export function mc303Preview({ back = null, done = null, wait = sleep, modeWait 
     return Math.max(0, at - now());
   };
   return {
-    label: 'Editor plays', unitLabel: 'MC-303 plays',
-    note: 'Editor plays: the MC-303 plays the pattern as it is edited, in its Sound Module mode (its own sequencer is off meanwhile; its parts take the pattern\'s tones, levels and knobs). Stop puts it back in its pattern mode with the sound settings the editor holds (2-3 s, also when you go to another page); should it stay in Sound Module mode, switch it off and on. MC-303 plays: Start / Stop to its own sequencer.',
+    // the transport's two choices in the MC-303's words (row 56g: say what each plays); song: on the Song page
+    label: ({ song }) => (song ? 'Editor plays (your song, through the MC-303\'s sounds)' : 'Editor plays (your edits, through the MC-303\'s sounds)'),
+    unitLabel: ({ song }) => (song ? 'MC-303 plays (the song or pattern selected on it)' : 'MC-303 plays (the pattern selected on it)'),
+    labelTitle: 'The editor plays what you see, edits not sent included, through the MC-303\'s sound module (Sound Module mode: its own sequencer is off meanwhile). Stop puts it back as it was (2-3 s).',
+    unitTitle: 'Start and Stop go to the MC-303\'s own sequencer: it plays the pattern or song selected on its panel, as stored in it (the editor cannot select it). Needs Sync Mode REMOTE.',
+    note: 'Editor plays: the MC-303 plays the pattern as it is edited, in its Sound Module mode (its own sequencer is off meanwhile; its parts take the pattern\'s tones, levels and knobs). Stop puts it back in its pattern mode with the sound settings the editor holds (2-3 s, also when you go to another page); should it stay in Sound Module mode, switch it off and on. MC-303 plays: Start and Stop go to its own sequencer, which plays the pattern or song selected on its panel, as stored in it.',
     preparing: 'Setting up the MC-303 to play the pattern',
     stats,
     // current(): false once the user stopped (or played again) meanwhile: nothing more is sent (returns false when

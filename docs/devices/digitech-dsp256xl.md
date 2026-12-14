@@ -38,11 +38,12 @@ The translator keeps a program exact between the two models when the configurati
 
 The image runs from reset in `tools/digitech/emu/` (the DSP-256 board: every address by code pattern; boot with empty
 RAM: "Battery Failure", a key, the factory initialisation), plan `check_editor.mjs dsp256xl` (quick plan in
-`tests/digitech-emu.test.js`), the same 14 checks as the DSP-256 (`docs/devices/digitech-dsp256.md`, "Emulator check"),
+`tests/digitech-emu.test.js`), the same 15 checks as the DSP-256 (`docs/devices/digitech-dsp256.md`, "Emulator check"),
 all equal: the first power-up memory (5744 bytes), the request, all 128 factory presets through the program map, 1300 live
 edits (both ends and the middle of every page of all 28 configurations) stored and loaded (edit buffer 0438h, title
 0418h), the Configuration list against the panel's switch, Rename with every title character, stores into 7 user
-programs read back and played, every setting at both ends and at work (channel 5 / OMNI / NONE, map, contrast, a CC
+programs read back and played, the Generator's Play into user program 34 (backup read, four results written and loaded,
+the backup written back and read back equal), every setting at both ends and at work (channel 5 / OMNI / NONE, map, contrast, a CC
 link, a foot switch with Patch Select: 14 functions as v1.05), the complete dump sent back equal, writes back to back.
 
 Found: its receive ring has 100 slots (0727h-078Ah, wrap at 99) apart from the 42h buffer (078Bh), so unlike the DSP-256
@@ -59,3 +60,11 @@ def.gapAfter waits 300 ms after each program change. With OMNI or NONE it answer
 ## Name box
 
 Title: 16 characters of the title editor's list (as the DSP256: no 5Ch, LCD characters 1-3, 7Eh / 7Fh arrows), written with the program into the chosen user program (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue rows 62, 62a)
+
+As the DSP-256 ([digitech-dsp256.md](digitech-dsp256.md)): configuration first, "Same configuration only"; Play writes
+the result into the user program chosen on the Program page (a 42h message, then a program change), after reading that
+program and keeping it (the editor and a Branch Library entry); leaving the page or the device asks to keep the result
+or put the backup back (read back and compared); Store and Write and load name the program they replace. Tests:
+`tests/generator-playinto.test.js`, `tests/generator-wave5.test.js`; emulator check as the DSP-256.

@@ -44,6 +44,7 @@ export class GenericContext extends Emitter {
     this.job = null; // a background dump (dumpjob.js), shown by the Branch Library page
     this.loading = new Set(); // object keys being read in the background
     this.loadedKeys = new Set(); // object keys read from the device (or a file)
+    this.leaveGuards = new Map(); // questions before the device closes (opt-in): see beforeLeave()
     this.client = new DeviceClient(this.transport, this.clientSettings(), { deviceName: entry.model });
     if (def?.parse) this.client.parse = (raw) => def.parse(raw) || DeviceClient.prototype.parse.call(this.client, raw);
     // def.gapAfter(bytes, ctx) -> ms: a pause the device needs after a message before it takes the next one
@@ -160,6 +161,28 @@ export class GenericContext extends Emitter {
 
   // a request dropped on purpose (Panic, leaving the device: DeviceClient.cancelWhere) is not an error to show
   error(err, context) { if (!err?.cancelled) this.host.error(err, context); }
+
+  // ------------------------------------------------------------ asking before the device closes (opt-in)
+  // A page that leaves something on the unit to settle (the Generator's result in a user program: views/generator.js,
+  // generator.playInto) registers a guard: g.leaveGuards.set(key, {asks() -> bool, ask() -> Promise<bool>}). The shell
+  // asks through the module instance (leaveAsks(), beforeLeave(): shell/app.js route()) before another device or the
+  // home page closes this one, while the device can still be written to; ask() resolves false to stay. A page change
+  // inside the device closes no device: the page asks itself as it goes (its view's destroy()).
+  /** True when a guard has something to ask before the device closes. */
+  leaveAsks() {
+    for (const x of this.leaveGuards.values()) { try { if (x.asks()) return true; } catch { /* a guard that cannot tell */ } }
+    return false;
+  }
+
+  /** Ask every guard that has something to settle, in turn: false (stay) as soon as one says so. */
+  async beforeLeave() {
+    for (const x of [...this.leaveGuards.values()]) {
+      let asks = false;
+      try { asks = x.asks(); } catch { asks = false; }
+      if (asks && !(await x.ask())) return false;
+    }
+    return true;
+  }
 
   // ------------------------------------------------------------ MIDI inputs (core/midi/inputs.js)
   /** Objects a controller can change: the page last shown first, then sounds, then the rest. */
@@ -420,6 +443,9 @@ export function createGenericModule(entry, def = null) {
         context: g,
         pages: pages.map(({ key, label, icon }) => ({ key, label, icon })),
         render(key, root, params) { return pages.find((p) => p.key === key).view(root, g, params); },
+        // the device's own question before it closes (g.leaveGuards: e.g. the Generator's result in a user program)
+        leaveAsks: () => g.leaveAsks(),
+        beforeLeave: () => g.beforeLeave(),
         decode: def?.describe || null,
         destroy() { g.destroy(); },
       };

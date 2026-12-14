@@ -213,3 +213,9 @@ connected; this stands in for the hardware check), and the MRC v4.00 firmware be
 ## Name box
 
 Name: 16 characters, printable ASCII (the unit keeps 16; the MRC writes and shows 8); each changed character sent as its parameter message 20h-2Fh, as the MRC sends them (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`): the algorithm first and its own part, then the MRC pages and patches; "Same algorithm
+only" (on). The words as typed numbers are left alone (the pages set them). Play sends the whole setup; the morpher the
+MRC changes, or the whole setup when quicker. Checked on the simulator. Tests: `tests/generator-wave5.test.js`.

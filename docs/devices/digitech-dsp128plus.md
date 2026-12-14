@@ -137,7 +137,7 @@ linked page, all through the SCI interrupt and the main-loop parser.
 (timer, serial port; 1 MHz E clock as for the DSP-256): board `board.mjs` (RAM 4000-5FFF, latches, keys on 2008h / 2009h
 with a driver that waits for the main loop to take each key, the display read back through the firmware's own font, the
 floating bus; boot with empty RAM: "BATT", a key, "F Pr"), plan `check_editor.mjs dsp128p` through the editor's own
-functions (quick plan in `tests/digitech-emu.test.js`, skipped without the image). 10 checks, all equal:
+functions (quick plan in `tests/digitech-emu.test.js`, skipped without the image). 11 checks, all equal:
 
 - the first power-up memory (programs and MIDI settings) equals the editor's First power-up contents;
 - the request (def.requests, Settings Get, Program Get) answered with the whole memory, equal to the RAM;
@@ -145,6 +145,9 @@ functions (quick plan in `tests/digitech-emu.test.js`, skipped without the image
   loaded, the programs before each one unchanged;
 - the Configuration list against the panel's configuration switch;
 - stores into programs 1, 2, 3, 64, 65, 127, 128 read back with Read names and slot Edit, played;
+- the Generator's Play into user program 34 (row 62a), from no memory read: the program read first (the backup) equals
+  the RAM, four generated programs written (programs 1-34) and loaded as the page sends them, the backup's library
+  message reads back as it, the backup written back and read back equal, the whole memory as before;
 - the MIDI channel (every value, read back on it) and every controller link at both ends, sent whole and read back;
   at work: "CH o", "CH n", a controller link and channel pressure (value x 2 x (range + 1) / 256);
 - the complete dump sent back after two stores, equal; 10 stores and 10 writes back to back with the editor's pacing;
@@ -178,3 +181,17 @@ functions (quick plan in `tests/digitech-emu.test.js`, skipped without the image
 The page texts were rewritten in plain language (2026-11-27); these details they held are kept here.
 
 - Links 22 and 23 have MIDI pages but move no program page: link 22's controller holds the delay (repeat hold, E6EA / E752), link 23's switches the bypass (E9B5).
+
+## Generator (queue rows 62, 62a)
+
+`fxGenerator` (`fx-generator.js`): the configuration first and its own part, then its pages; "Same configuration only"
+(on); the bytes as typed numbers left alone.
+
+The unit plays a program only from its memory, so Play (and the morpher, the Patch Maker) writes the result into the
+user program chosen on the Program page and loads it (`generator.playInto`, as the DSP-256: see
+[digitech-dsp256.md](digitech-dsp256.md), "Generator"). Before the first write the editor reads the memory and keeps
+that program (the editor and a Branch Library entry "Backup of user program N before the Generator": the memory message
+up to it, as read); leaving the page or the device asks to keep the result or put the backup back (read back and
+compared); Store and Write and load first say which user program they replace and the program it holds (its
+configuration: the unit has no program names). Each write is the memory up to the program, as read (about 0.4 s with
+the pause after it for program 34). Tests: `tests/generator-playinto.test.js`, `tests/generator-wave5.test.js`; the emulator check above.

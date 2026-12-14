@@ -173,5 +173,6 @@ test('the pages say what they are: Drum setup, Variations, RPS sets, Pattern set
   assert.match(obj('rpsSets').note({}, null), /Realtime Phrase Sequencing/);
   assert.match(obj('patternSets').note({}, null), /arpeggiator settings/);
   for (const k of ['variations', 'rpsSets', 'patternSets']) assert.ok(obj(k).params.filter((p) => p.section === 's0' || p.section === 'v0').every((p) => p.help), `${k}: every parameter has a help tooltip`);
-  assert.match(def.groove.transport.unitNote, /Sync Mode to REMOTE.*SHIFT.*pad 16.*5y1.*rEt/);
+  assert.match(def.groove.transport.unitNote, /^The MC-303 plays the pattern or song selected on its own panel, as stored in it: the editor cannot select it over MIDI/);
+  assert.match(def.groove.transport.unitNote, /Sync Mode REMOTE.*SHIFT.*pad 16.*5y1.*rEt/);
 });

@@ -179,7 +179,8 @@ test('the Drum kit view: Save kit keeps the map by name (Branch Library and Head
   const view = editorView(root, d.g, { autoFetch: false }, obj);
   await settle(2);
   const button = (label) => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === label)[0];
-  assert.ok(button('Kit defaults') && button('Save kit…') && button('Apply kit…'), 'the toolbar: Kit defaults, Save kit, Apply kit');
+  assert.ok(button('Reset to the rhythm set') && button('Save kit…') && button('Send a saved kit…'), 'the toolbar: Reset to the rhythm set, Save kit, Send a saved kit (row 56g: what it does)');
+  assert.match(button('Send a saved kit…').getAttribute('title'), /drum map now.*Temporary.*Nothing is stored on the MC-303 and its rhythm set is not changed/);
   button('Save kit…').click();
   await settle(4);
   const name = openDialog().findAll((e) => e.getAttribute('aria-label') === 'Kit name')[0];
@@ -206,10 +207,11 @@ test('the Drum kit view: Save kit keeps the map by name (Branch Library and Head
   // the unit loads its set again (a pattern chosen at its panel): Apply kit
   d.sim.handle(Uint8Array.from(dt1([0, 3], 0x10, [0, 0x40, 0x19, 0], [0x40, JUNGLE.pc - 1])));
   assert.equal(simMap(d.sim)[128 + 36], KIT.setMap(JUNGLE.n)[128 + 36]);
-  button('Apply kit…').click();
+  button('Send a saved kit…').click();
   await settle(4);
   assert.match(openDialog().textContent, /Big Kick · Jungle Set \(JGL\)/);
-  await answer('Apply');
+  assert.match(openDialog().textContent, /Temporary/);
+  await answer('Send');
   await settle(6);
   assert.equal(simMap(d.sim)[128 + 36], 77, 'the kit is on the MC-303 again');
   view.destroy();

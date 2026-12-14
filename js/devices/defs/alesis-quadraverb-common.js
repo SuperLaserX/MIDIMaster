@@ -675,9 +675,13 @@ export function makeQuadraverb(FW, opt) {
         note: `Each change is sent at once, as if made on the ${NAME}'s own page; changing the configuration or the name sends the whole program. SYSEX ENABLE must be ON on the MIDI page.`,
         sendAll: { label: 'Send to edit buffer', title: 'Send the whole program to the unit to play; nothing is stored', build: (data) => msg.edit(fitted(data)) },
         // the Generator page (queue row 62): the configuration first and its own part, then the page's cards (the modes
-        // made before their pages); TAP NUMBER / RESONATOR NUMB (which one the page edits) left alone; the whole
-        // program to the edit buffer, then page changes when quicker
-        generator: fxGenerator({ params: programParams, layout: ORDER.map((group) => ({ group })), alg: `b${CFG_AT.toString(16)}`, label: 'Configuration', exclude: ['b69'], shorter: 'time' }),
+        // made before their pages); TAP NUMBER / RESONATOR NUMB (which one the page edits) left alone; a result as the
+        // unit holds it once it takes the program (unitLoad: an EQ preset's bands, the PING PONG right channel, the MOD
+        // targets); the whole program to the edit buffer, then page changes when quicker
+        generator: fxGenerator({
+          params: programParams, layout: ORDER.map((group) => ({ group })), alg: `b${CFG_AT.toString(16)}`, label: 'Configuration', exclude: ['b69'],
+          fix: (d) => { unitLoad(d); return d; }, shorter: 'time',
+        }),
         toSyx: (data) => msg.edit(fitted(data)),
         fromSyx: programFromSyx,
         actions: [

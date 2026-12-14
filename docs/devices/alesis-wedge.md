@@ -194,3 +194,12 @@ program is recalled), the reset values of the System object (Omni on), the refus
 ## Name box
 
 Program name: 12 characters, printable ASCII (the program decoder 0x1FFE refuses a code below 20h), sent with the whole program (the Wedge has no message for one name character; checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+`fxGenerator` (`fx-generator.js`, shared by the effects editors): the configuration is made first and is its own part
+(tick it under "Keep the mother's" to keep hers); then Page 1-6 and the name. "Same configuration only" (on): a page
+value comes only from a program with the result's configuration (children, the morpher, the Patch Maker, which says
+which parts it kept). The edit position (where EDIT opens) is left alone; each page's change moves it, as on the unit.
+Play sends the whole program to the edit buffer; the morpher the slider changes, or the whole program when quicker.
+Checked on the simulator: generated programs and morph steps held as sent. Tests: `tests/generator-wave5.test.js`.

@@ -236,3 +236,8 @@ The page texts were rewritten in plain language (2026-11-27); these details they
 ## Name box
 
 Preset title: 16 characters 20h-7Eh as the HD44780 LCD (A00) shows them (5Ch the yen sign, 7Eh an arrow); sent with the whole preset (checked in the emulator). (generic/namefield.js; queue row 28, 2026-12-02.)
+
+## Generator (queue row 62)
+
+As the Alpha 2 ([art-multiverb-alpha2.md](art-multiverb-alpha2.md)): the chain first and its own part, "Same chain
+only", the whole preset each time. Also the Alpha SE (the same editor). Tests: `tests/generator-wave5.test.js`.

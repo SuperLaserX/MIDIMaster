@@ -13,11 +13,214 @@
 // generator.pause(m) -> ms: the page waits that long after such a message before the next (a unit that switches a
 // mode a moment after its message, while the next messages depend on it); every send of the page then goes in order
 // through one chain. generator.note: a short line above the tools (shortNote: the first sentence, the rest under More).
+// generator.playInto (sendMode 'into'; ../generator.js header): a unit without an edit buffer. Play, the morpher and the
+// Patch Maker write results into one memory slot (playInto.slot: e.g. the user program chosen on the object's page);
+// before the first write the page reads the slot and keeps it (g.playInto[obj.key], the device's state: it outlives a
+// redraw of the page) and saves it as a Branch Library entry "Backup of <slot> before the Generator", marked
+// (generatorBackup: {object, slot, label, name, data, settled}) until it is settled, so the page finds it again after a
+// reload. Leaving the page while a result is in the slot asks (once the next page is shown, the device still open):
+// keep the result, or put the backup back (written, read back and compared); leaving the device asks before it closes
+// (g.leaveGuards, module.js beforeLeave: the shell's route()), with Stay. A Store into that slot settles it too; Store
+// asks slots.storeQuestion first when the definition gives one.
 
-import { h, clear, toast, formDialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
+import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
-import { sendOut, objectApi } from '../objects.js';
+import { sendOut, objectApi, asList } from '../objects.js';
 import { generatorOf, genesOf, rng, brood, child, morph4, morphName, withName, patchMaker, padParams, withPad, sendMode, changeMessages, optionsOf } from '../generator.js';
+
+// ------------------------------------------------------------ playInto: results into a memory slot, backed up first
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+const objName = (obj, d) => (d ? String(obj.slots?.name?.(d) ?? obj.name?.(d) ?? [].concat(obj.nameField || [])[0]?.get(d) ?? '').trim() : '');
+const joined = (msgs) => Uint8Array.from(asList(msgs).flatMap((m) => Array.from(m)));
+const banksOfObj = (g, obj) => (typeof obj.slots?.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots?.banks) || [];
+
+/** The device's playInto state of an object: {views, pending, reading, asking, checked}. pending: {slot, label, bank,
+ *  backup, name, entryId, entryName, notes, played} while a result may be in the slot. */
+export function intoState(g, obj) {
+  const all = (g.playInto ??= {});
+  return (all[obj.key] ??= { views: 0, pending: null, reading: null, asking: null, checked: false });
+}
+const intoCfg = (obj) => generatorOf(obj)?.playInto || null;
+const intoBank = (g, obj) => intoCfg(obj)?.bank ?? banksOfObj(g, obj)[0]?.[0] ?? 0;
+/** How the page names slot `slot` ("user program 12"). */
+export function intoLabel(g, obj, slot) {
+  const P = intoCfg(obj);
+  return P?.label?.(slot, g.ctx) ?? `slot ${obj.slots?.slotLabel?.(intoBank(g, obj), slot) ?? slot + 1}`;
+}
+/** The slot results go into now, or null. */
+export function intoSlot(g, obj) {
+  try { const s = intoCfg(obj)?.slot(g.ctx); return s == null ? null : s; } catch { return null; }
+}
+/** The name of what the slot holds now, when the editor knows it (playInto.held, else the slot names read). */
+const heldName = (g, obj, slot) => { try { return intoCfg(obj)?.held?.(slot, g.ctx) ?? g.slotNames?.[obj.key]?.get(`${intoBank(g, obj)}:${slot}`) ?? null; } catch { return null; } };
+const said = (n) => (n ? `"${n}"` : 'its program');
+const emitInto = (g, obj) => g.emit?.('playinto', obj.key);
+const guardKey = (obj) => `generator:${obj.key}`;
+function guard(g, obj) {
+  g.leaveGuards?.set(guardKey(obj), { asks: () => !!intoState(g, obj).pending, ask: () => askInto(g, obj, 'device') });
+}
+
+/** The slot read and kept before the first write into it (the device's state and a Branch Library entry). */
+async function backupInto(g, obj, slot) {
+  const st = intoState(g, obj);
+  if (st.pending?.slot === slot) return st.pending;
+  if (st.reading) { await st.reading.catch(() => null); return backupInto(g, obj, slot); }
+  if (st.pending) throw new Error(`${cap(st.pending.label)} still holds the Generator's result: keep it or put it back first.`);
+  const P = intoCfg(obj);
+  const label = intoLabel(g, obj, slot);
+  const bank = intoBank(g, obj);
+  st.reading = (async () => {
+    g.setBusy?.(1, `Reading ${label} (kept before Play)`);
+    let data;
+    try { data = Uint8Array.from(await P.read(objectApi(g, obj), slot)); } catch (err) {
+      throw new Error(`No backup of ${label}: ${err?.message || err}. Nothing was written.`);
+    } finally { g.setBusy?.(0); }
+    const name = objName(obj, data);
+    const model = g.entry?.model || 'unit';
+    const when = new Date().toLocaleString();
+    const p = {
+      slot, label, bank, backup: data, name, entryId: null, entryName: `Backup of ${label} before the Generator`,
+      notes: `${model}: ${label} held ${said(name)} when the Generator first played into it (${when}).`, played: null,
+    };
+    st.pending = p;
+    g.setSlotName?.(obj.key, bank, slot, name);
+    guard(g, obj);
+    if (g.host?.library) {
+      try {
+        const bytes = joined(P.syx ? P.syx(data, slot, g.ctx) : obj.toSyx?.(data, g.ctx));
+        p.entryId = await g.host.library.put({ device: g.entry.id, name: p.entryName, bytes, kind: 'sysex', notes: p.notes,
+          generatorBackup: { object: obj.key, slot, label, bank, name, data: Array.from(data), settled: null } });
+        g.emit?.('library', p.entryName);
+      } catch (err) { g.error?.(err, 'Keeping the backup in the Branch Library'); }
+    }
+    emitInto(g, obj);
+    return p;
+  })();
+  try { return await st.reading; } finally { st.reading = null; }
+}
+
+/** d written into the slot. A write that needs the editor's copy of the unit's memory (gone after a reload: the
+ *  DigiTech units write a program with the memory before it) gives nothing until the slot is read again. */
+async function writeInto(g, obj, d, slot) {
+  const P = intoCfg(obj);
+  const msgs = () => asList(P.write(d, slot, g.ctx)).filter((m) => m?.length);
+  let out = msgs();
+  if (!out.length) { await P.read(objectApi(g, obj), slot); out = msgs(); }
+  if (!out.length) throw new Error(`Nothing could be written into ${intoLabel(g, obj, slot)}.`);
+  sendOut(g, out, `${obj.key}:into`);
+}
+
+/** d into the slot results go to (backed up first). True when it was sent. */
+export async function playInto(g, obj, d) {
+  const P = intoCfg(obj);
+  const st = intoState(g, obj);
+  const slot = intoSlot(g, obj);
+  if (slot == null) { toast(P.none?.(g.ctx) || 'Choose the slot to play into first.', 'warn'); return false; }
+  const label = intoLabel(g, obj, slot);
+  if (!g.connected) { toast(`Choose the MIDI ports on the Connect page first: Play writes into ${label}.`, 'warn'); return false; }
+  if (st.asking) return false; // a question is open
+  // Play now goes to another slot: the one holding a result is settled first
+  if (st.pending && st.pending.slot !== slot && !(await askInto(g, obj, 'slot', label))) return false;
+  const p = await backupInto(g, obj, slot);
+  await writeInto(g, obj, d, slot);
+  p.played = Uint8Array.from(d);
+  g.setSlotName?.(obj.key, p.bank, slot, objName(obj, d));
+  emitInto(g, obj);
+  return true;
+}
+
+/** Mark the backup settled ('kept', 'back', 'stored'): the state cleared, the Branch Library entry's note. */
+async function settleInto(g, obj, how) {
+  const st = intoState(g, obj);
+  const p = st.pending;
+  if (!p) return;
+  st.pending = null;
+  emitInto(g, obj);
+  const words = { kept: 'The result was kept', back: 'Put back and read back equal', stored: 'A Store replaced the result' }[how] || how;
+  if (p.entryId != null && g.host?.library) {
+    try {
+      await g.host.library.update(p.entryId, { notes: `${p.notes} ${words} (${new Date().toLocaleString()}).`,
+        generatorBackup: { object: obj.key, slot: p.slot, label: p.label, bank: p.bank, name: p.name, data: Array.from(p.backup), settled: how } });
+      g.emit?.('library');
+    } catch { /* the note only */ }
+  }
+  if (how === 'kept') toast(`${cap(p.label)} keeps the Generator's result. The backup stays in the Branch Library ("${p.entryName}").`, 'info', 6000);
+}
+
+/** The backup written into its slot again, read back and compared: the differing bytes, or null when it failed. */
+export async function putBack(g, obj) {
+  const st = intoState(g, obj);
+  const p = st.pending;
+  if (!p) return [];
+  const P = intoCfg(obj);
+  g.setBusy?.(1, `Putting ${said(p.name)} back into ${p.label}`);
+  try {
+    await writeInto(g, obj, p.backup, p.slot);
+    const back = Uint8Array.from(await P.read(objectApi(g, obj), p.slot));
+    const diff = [];
+    for (let i = 0; i < Math.max(back.length, p.backup.length); i++) if (back[i] !== p.backup[i]) diff.push(`byte ${i}: ${p.backup[i]} -> ${back[i]}`);
+    g.setSlotName?.(obj.key, p.bank, p.slot, objName(obj, back));
+    // equal: settled; different: still open (the page offers Put back and Keep again; the entry stays unsettled)
+    if (!diff.length) {
+      // the object's page showing the result it took away (its slot read while the result was there) shows the
+      // program put back: its next edit is written into that slot
+      const shown = g.objectData?.[obj.key];
+      if (p.played && shown && intoSlot(g, obj) === p.slot && shown.length === p.played.length && shown.every((v, i) => v === p.played[i])) g.setObjectData?.(obj.key, back);
+      await settleInto(g, obj, 'back');
+      toast(`${cap(p.label)}: ${said(p.name)} put back and read back equal.`, 'good', 5000);
+    } else {
+      p.played = null;
+      emitInto(g, obj);
+      toast(`${cap(p.label)}: ${said(p.name)} written back, but it reads back different in ${diff.length} byte(s) (${diff.slice(0, 3).join(', ')}). The backup stays in the Branch Library ("${p.entryName}"); the Generator page offers it again.`, 'warn', 12000);
+    }
+    return diff;
+  } catch (err) { g.error?.(err, `Putting ${p.label} back`); return null; } finally { g.setBusy?.(0); }
+}
+
+/**
+ * The question while a result is in the slot: keep it, or put the backup back. how: 'page' (the Generator page was
+ * left), 'device' (the device closes: Stay too), 'slot' (Play goes to another slot now, `next`: Cancel too). True: go
+ * on; false: stay or cancel (on 'page' nothing is settled and the page asks again next time).
+ */
+export async function askInto(g, obj, how = 'page', next = '') {
+  const st = intoState(g, obj);
+  if (!st.pending) return true;
+  if (st.asking) return st.asking;
+  st.asking = (async () => {
+    const p = st.pending;
+    const model = g.entry?.model || 'unit';
+    const can = !!g.connected && !g.destroyed;
+    const body = h('div.col',
+      h('p', `${how === 'slot' ? `Play now writes into ${next}. ` : ''}${cap(p.label)} holds ${p.played ? 'a result the Generator played into it' : 'what the Generator played into it last time'}. Before that it held ${said(p.name)}, kept in the Branch Library as "${p.entryName}".`),
+      can ? null : h('p.small.c-warn', `The ${model} is not connected: the backup can be put back later (Generator page, or the Branch Library).`));
+    const buttons = [
+      ...(how === 'page' ? [] : [{ label: how === 'device' ? 'Stay' : 'Cancel', value: 'stay' }]),
+      { label: 'Keep the result', value: 'keep' },
+      ...(can ? [{ label: `Put ${said(p.name)} back`, value: 'back', primary: true }] : []),
+    ];
+    const r = await dialog(how === 'device' ? `Leave the ${model}?` : `${cap(p.label)}: keep the Generator's result?`, body, buttons);
+    if (r === 'keep') { await settleInto(g, obj, 'kept'); return true; }
+    if (r === 'back') return (await putBack(g, obj)) !== null || how === 'page';
+    return how === 'page';
+  })();
+  try { return await st.asking; } finally { st.asking = null; }
+}
+
+/** A backup an earlier session left unsettled (the newest Branch Library entry of this object). */
+async function findBackup(g, obj) {
+  const st = intoState(g, obj);
+  if (st.checked || st.pending || g.demo || !g.host?.library || !g.entry?.id) return;
+  st.checked = true;
+  try {
+    const all = await g.host.library.list(g.entry.id);
+    const e = all.filter((x) => x.generatorBackup?.object === obj.key).sort((a, b) => (b.created || 0) - (a.created || 0))[0];
+    const b = e?.generatorBackup;
+    if (!b || b.settled || st.pending) return;
+    st.pending = { slot: b.slot, label: b.label, bank: b.bank ?? intoBank(g, obj), backup: Uint8Array.from(b.data), name: b.name, entryId: e.id, entryName: e.name, notes: e.notes || '', played: null };
+    guard(g, obj);
+    emitInto(g, obj);
+  } catch { /* no library */ }
+}
 
 const HOWS = [['mix', 'Mix'], ['morph', 'Morph'], ['mutate', 'Mutate'], ['random', 'Random']];
 const HOW_HELP = 'Mix: each setting from the mother or the father. Morph: in steps from A to B (the first child is A, the last B). Mutate: values between the parents, plus the spread. Random: anything in range (no parents needed).';
@@ -36,6 +239,35 @@ export function generatorView(root, g, params, obj) {
   const body = h('div.col.gen');
   root.append(body);
   let timer = null;
+  const offs = [];
+  // generator.playInto: the slot results go into, what it held (kept first) and, while a result is there, the choice
+  const into = mode === 'into' ? intoState(g, obj) : null;
+  const intoEl = h('div.gen-into');
+  function renderInto() {
+    if (!into) return;
+    const p = into.pending;
+    clear(intoEl);
+    if (p) {
+      intoEl.append(h('div.notice.warn',
+        h('div', `${cap(p.label)} holds ${p.played ? 'the Generator\'s result' : 'what the Generator played into it last time'}. Its program before: ${said(p.name)} (Branch Library: "${p.entryName}").`),
+        h('div.row',
+          h('button.btn.small', { title: 'Write the backup into the slot again, then read it back and compare', disabled: !g.connected, onclick: () => putBack(g, obj) }, `Put ${said(p.name)} back`),
+          h('button.btn.small', { title: 'Leave the result in the slot (the backup stays in the Branch Library)', onclick: () => askKeep() }, 'Keep the result'))));
+      return;
+    }
+    const slot = intoSlot(g, obj);
+    const held = slot == null ? null : heldName(g, obj, slot);
+    intoEl.append(h('p.small', { title: 'Before the first Play the slot is read and kept (here and in the Branch Library). Leaving this page asks whether to keep the result or put the program back.' },
+      slot == null ? (cfg.playInto.none?.(g.ctx) || 'Choose the slot on the object\'s page.')
+        : `Play writes into ${intoLabel(g, obj, slot)}${held ? ` (now ${said(held)})` : ''}, chosen on the ${page} page. Its program is kept first.`));
+  }
+  const askKeep = async () => { if (await confirmDialog('Keep the result', `${cap(into.pending.label)} keeps the Generator's result. The backup stays in the Branch Library ("${into.pending.entryName}").`, 'Keep it')) await settleInto(g, obj, 'kept'); };
+  if (into) {
+    into.views++;
+    offs.push(g.on?.('playinto', (key) => { if (key === obj.key) renderInto(); }), g.on?.('names', (key) => { if (key === obj.key) renderInto(); }));
+    findBackup(g, obj).catch(() => {});
+  }
+  const intoPlay = (d) => playInto(g, obj, d).then((ok) => { if (ok) st.sent = Uint8Array.from(d); }).catch((err) => g.error(err, 'Play'));
 
   const current = () => g.objectData[obj.key] || obj.init();
   const nameOf = (d) => (d ? (obj.name?.(d) ?? [].concat(obj.nameField || [])[0]?.get(d) ?? '') : '');
@@ -91,6 +323,7 @@ export function generatorView(root, g, params, obj) {
   /** d to the unit: the whole object (or, without one, the changed parameters). */
   function play(d) {
     if (mode === 'none') { toast(`This ${what} goes to the unit from its own page.`, 'info'); return; }
+    if (mode === 'into') { intoPlay(d); return; }
     if (mode === 'params' ? sendChanges(st.sent || current(), d) : sendWhole(d)) st.sent = Uint8Array.from(d);
   }
   /** d to the unit as the morpher moves: the whole object once, then only what changed ('all': the whole each time).
@@ -101,6 +334,7 @@ export function generatorView(root, g, params, obj) {
       if (mode === 'none') return;
       if (typeof d === 'function') d = d();
       if (!d) return;
+      if (mode === 'into') { intoPlay(d); return; }
       const ok = mode === 'all' || (mode === 'auto' && !st.sent) ? sendWhole(d) : sendChanges(st.sent || current(), d);
       if (ok) st.sent = Uint8Array.from(d);
     }, 120);
@@ -151,9 +385,14 @@ export function generatorView(root, g, params, obj) {
       options: Array.from({ length: countOf(bank) }, (_, i) => ({ value: String(i), label: slotText(bank, i) })) }], 'Store', `Replaces the ${what} in that slot.`);
     if (!r) return;
     const i = Number(r.i);
+    // slots.storeQuestion: the definition names the slot and what it holds, with Cancel
+    const q = slots.storeQuestion?.(bank, i, g.ctx, d);
+    if (q && !(await confirmDialog('Store', q, 'Store', true))) return;
     sendOut(g, slots.store(bank, i, g.ctx, d), `${obj.key}:store`);
     g.setSlotName?.(obj.key, bank, i, slots.name?.(d) ?? nameOf(d));
     toast(`Stored in ${slotText(bank, i)}`, 'good');
+    // a Store into the slot the Generator played into settles it: what was stored stays there
+    if (into?.pending && bank === into.pending.bank && i === into.pending.slot) await settleInto(g, obj, 'stored');
   }
   async function save(d) {
     if (cfg.file?.save) { const f = await cfg.file.save(d); downloadBlob(f.bytes, f.name); return; }
@@ -188,8 +427,9 @@ export function generatorView(root, g, params, obj) {
 
   function rowButtons(d) {
     const writable = slots?.store && banksOf().some(([b]) => slots.writable?.(b, g.ctx) !== false);
+    const intoAt = into ? intoSlot(g, obj) : null;
     return [
-      mode !== 'none' ? h('button.btn.small', { title: 'Send to the unit to hear it (nothing is stored)', onclick: () => play(d) }, 'Play') : null,
+      mode !== 'none' ? h('button.btn.small', { title: into ? (intoAt == null ? 'Choose the slot to play into first' : `Write it into ${intoLabel(g, obj, intoAt)} and load it (what that slot holds is kept first)`) : 'Send to the unit to hear it (nothing is stored)', onclick: () => play(d) }, 'Play') : null,
       h('button.btn.small', { title: `Open it on the ${page} page`, onclick: () => toEditor(d) }, 'Edit'),
       writable ? h('button.btn.small', { title: 'Write it into a memory slot of the unit', onclick: () => store(d).catch((err) => g.error(err, 'Store')) }, 'Store…') : null,
       cfg.file?.save || obj.toSyx ? h('button.btn.small', { title: cfg.file?.saveLabel || 'Save as a .syx file', onclick: () => save(d).catch((err) => g.error(err, 'Save')) }, 'Save') : null,
@@ -297,7 +537,7 @@ export function generatorView(root, g, params, obj) {
     };
     return h('div.card', h('div.card-head', h('h2', `${obj.label} Morpher`)),
       h('p.muted.small', { title: `Every amount moves from A to B in a straight line; lists and switches change half way. ${mode === 'auto' ? `The first move sends the whole ${what}, then only what changed.` : ''} The pad sets two settings on top, or blends four sounds.` },
-        mode === 'none' ? 'Slide from A to B; Keep opens the result.' : 'Slide from A to B; the result plays on the unit as you move.'),
+        mode === 'none' ? 'Slide from A to B; Keep opens the result.' : mode === 'into' ? 'Slide from A to B; the result is written into the slot above and plays as you move.' : 'Slide from A to B; the result plays on the unit as you move.'),
       st.pad === 'four' ? null : h('div.row', h('span', 'A'), slider, h('span', 'B'), tLabel),
       h('div.row.gen-morph', pad,
         h('div.col', padSel,
@@ -338,8 +578,24 @@ export function generatorView(root, g, params, obj) {
   }
 
   function render() {
-    clear(body).append(cfg.note ? shortNote(cfg.note) : null, optionRow(), genetics(), cfg.morph === false ? null : morpher(), maker());
+    renderInto();
+    clear(body).append(cfg.note ? shortNote(cfg.note) : null, into ? intoEl : null, optionRow(), genetics(), cfg.morph === false ? null : morpher(), maker());
   }
   render();
-  return { destroy: () => clearTimeout(timer) };
+  return {
+    destroy: () => {
+      clearTimeout(timer);
+      for (const off of offs) off?.();
+      if (!into) return;
+      into.views--;
+      if (!into.pending) return;
+      // left while a result is in the slot: asked once the next page is shown (not when this page is only drawn again);
+      // the device closing asks before it closes (g.leaveGuards, the shell), so here it is already settled
+      setTimeout(() => {
+        if (into.views > 0 || !into.pending || into.asking) return;
+        if (g.destroyed) { toast(`${cap(into.pending.label)} keeps the Generator's result. Its backup is in the Branch Library ("${into.pending.entryName}"): the Generator page offers to put it back next time.`, 'warn', 10000); return; }
+        askInto(g, obj, 'page').catch((err) => g.error?.(err, 'Generator'));
+      }, 0);
+    },
+  };
 }
