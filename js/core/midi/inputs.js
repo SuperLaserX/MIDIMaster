@@ -168,7 +168,7 @@ export class MidiInputs extends Emitter {
       if (!s.port || !s.enabled) return;
       const port = [...this.access.inputs.values()].find((p) => p.name === s.port && p.state !== 'disconnected');
       if (!port) return;
-      const fn = (e) => this.receive(i, e.data);
+      const fn = (e) => this.receive(i, e.data, e.timeStamp);
       port.addEventListener('midimessage', fn);
       this.ports[i] = port;
       this.handlers[i] = fn;
@@ -176,10 +176,12 @@ export class MidiInputs extends Emitter {
     this.emit('status');
   }
 
-  receive(i, data) {
+  /** A message from slot i; t: when it came (performance.now() clock; the event's timeStamp, else now). */
+  receive(i, data, t = null) {
     if (!data?.length || data[0] >= 0xf0) return; // SysEx and system messages are the device ports' business
     this.lastSeen[i] = performance.now();
-    this.emit('activity', i, data);
+    // listeners get the time too (recording places notes by it: groove/capture.js)
+    this.emit('activity', i, data, t || this.lastSeen[i]);
     if ((data[0] & 0xf0) === 0xb0 && this.learn) {
       const fn = this.learn;
       this.learn = null;

@@ -365,6 +365,9 @@ export default {
   coverage: 'Edits every patch parameter, the modulation matrix and every master setting (the Matrix-6 settings the 1000 only keeps carry their Matrix-6 names), for Matrix-1000 software 1.11, 1.13 and 1.14. Reads and sends patches and the master settings, stores patches, selects banks, sets group mode and makes a complete dump.',
   sysex: { manufacturer: [0x10], model: 0x06 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): the parameters have remote edits of their own; the test changes the edit
+  // buffer and puts it back
+  speedTest: { target: { object: 'patch' } },
   describe,
   // Head Library import: Matrix-6/1000 messages (maker 10h, model 06h).
   recognise: (raw) => raw?.[0] === 0xf0 && raw[1] === HDR[1] && raw[2] === HDR[2],

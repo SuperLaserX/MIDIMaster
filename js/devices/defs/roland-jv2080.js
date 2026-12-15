@@ -1042,6 +1042,9 @@ export default {
   coverage: 'Edits the JV-2080\'s patches, performances, rhythm sets and system settings, read from and written to the unit. Every parameter has the JV-2080\'s own ranges, defaults, names and option lists (EFX parameters named for each EFX type); the JV-1080 / XP-80 settings carry the names of Roland\'s owner\'s manual. Patch, performance and rhythm memories, the preset names, rhythm sets on part 10 (presets and expansion boards), expansion boards and bank select. Checked on a JV-2080.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 25,
+  // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch
+  // the Patch page edits and puts it back
+  speedTest: { target: { object: 'patch', label: 'Temporary patch' } },
   describe,
   // Head Library import: the messages this definition reads (DT1 for model 6A).
   recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,

@@ -675,6 +675,8 @@ export default {
   coverage: 'Edits the M1\'s programs, combinations, global settings and drum kits. Every setting is named and shown as the M1 shows it (including the effect pages of each effect type and the M1 keyboard\'s damper polarity). Read from and sent to the M1, and checked on an M1R. The program and combination memories with their names, Store, card banks, and a MIDI channel page for MULTI combinations.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 30,
+  // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer
+  speedTest: { target: { object: 'program', label: 'Program edit buffer', whole: true } },
   describe,
   // Head Library import: the M1/M1R messages this definition reads (both models share it).
   recognise: (raw) => isM1(raw),

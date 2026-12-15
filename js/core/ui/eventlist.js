@@ -2,7 +2,9 @@
 // typed edits, filtered by part. Generic (intdocs/GROOVEBOX_CONTROLS.md 4.5).
 //
 //   eventList({ events, ppq, beats (per bar), parts: [{ key, label }], part (filter key | null), noteLabel(n),
-//               ctlLabel(ctl), onChange(events), maxTick, noteFields })
+//               ctlLabel(ctl, event), ctlRange(ctl) -> [min, max] (default 0-127; e.g. pitch bend 0-16383),
+//               onChange(events), maxTick, noteFields, offset })
+// offset: ticks added to the positions shown and typed (a window of a long pattern shows its bars as in the song).
 //
 // Typed values: position as "bar:beat:tick" (1-based bar and beat) or a tick number; a note as a name or number;
 // velocity, length (ticks) and knob values as numbers. A row's ✕ removes the event. Each event object is kept (its
@@ -38,6 +40,8 @@ export function eventList(opts) {
   const nl = opts.noteLabel || ((n) => noteName(n));
   const partLabel = (k) => opts.parts?.find((p) => p.key === k)?.label ?? String(k);
   const fields = opts.noteFields ?? [];
+  const off = opts.offset ?? 0;
+  const range = (ctl) => opts.ctlRange?.(ctl) ?? [0, 127];
   const emit = () => opts.onChange?.(events);
   const replace = (i, patch) => { events = events.map((x, k) => (k === i ? { ...x, ...patch } : x)); };
   const input = (value, width, commit) => {
@@ -53,12 +57,12 @@ export function eventList(opts) {
     const rows = shown.map(({ e, i }) => {
       const note = e.note !== undefined && e.ctl === undefined;
       return h('tr',
-        h('td', input(posText(e.tick, ppq, beats), 9, (t) => { const v = parsePos(t, ppq, beats); if (v == null || (opts.maxTick != null && v >= opts.maxTick)) return false; replace(i, { tick: v }); emit(); render(); })),
+        h('td', input(posText(e.tick + off, ppq, beats), 9, (t) => { const v0 = parsePos(t, ppq, beats); const v = v0 == null ? null : v0 - off; if (v == null || v < 0 || (opts.maxTick != null && v >= opts.maxTick)) return false; replace(i, { tick: v }); emit(); render(); })),
         opts.part == null ? h('td.muted', partLabel(e.part)) : null,
         h('td', note
           ? input(nl(e.note), 6, (t) => { const v = parseNote(t); if (v == null) return false; replace(i, { note: v }); emit(); render(); })
-          : h('span', opts.ctlLabel ? opts.ctlLabel(e.ctl) : `CC ${e.ctl}`)),
-        h('td', input(String(note ? e.vel : e.value), 4, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < (note ? 1 : 0) || v > 127) return false; replace(i, note ? { vel: v } : { value: v }); emit(); })),
+          : h('span', opts.ctlLabel ? opts.ctlLabel(e.ctl, e) : `CC ${e.ctl}`)),
+        h('td', input(String(note ? e.vel : e.value), 5, (t) => { const v = Number(t); const [lo, hi] = note ? [1, 127] : range(e.ctl); if (!Number.isInteger(v) || v < lo || v > hi) return false; replace(i, note ? { vel: v } : { value: v }); emit(); })),
         h('td', note ? input(String(e.gate), 5, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < 1) return false; replace(i, { gate: v }); emit(); }) : ''),
         ...fields.map((f) => h('td', note ? input(String(e[f.key] ?? f.default ?? ''), 4, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < (f.min ?? 0) || v > (f.max ?? 127)) return false; replace(i, { [f.key]: v }); emit(); }) : '')),
         h('td', h('button.btn.small.ghost', { title: 'Remove this event', onclick: () => { events = events.filter((_x, k) => k !== i); emit(); render(); } }, '✕')));

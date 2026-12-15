@@ -324,6 +324,8 @@ export default {
   coverage: 'Edits the microKORG S programs (voice, effects, EQ, arpeggio, both timbres, the vocoder) and the global settings with Speaker and Favorites. Read from and sent to the unit (each change sends the program), Store into the 256 programs. Built from the microKORG S MIDI implementation, manual and Korg Sound Editor; not checked on a microKORG S.',
   sysex: { manufacturer: [0x42], model: ID, deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer
+  speedTest: { target: { object: 'program', label: 'Program edit buffer', whole: true } },
   // a write request right after a program dump: the Korg Sound Editor waits for the answer to the dump (23) first;
   // the 40 itself takes about 0.1 s on DIN, then about 0.1 s for the S to take it (not measured on a unit)
   gapAfter: (bytes) => (fn(bytes) === 0x40 ? 200 : 0),

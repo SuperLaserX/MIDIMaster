@@ -18,6 +18,7 @@ import { sysexMessages, isSmf } from '../../../core/midi/smf.js';
 import { mainLibraryPanel } from './mainlib-panel.js';
 import { importFromMainLibrary } from './mainlib-pick.js';
 import { objectApi } from '../objects.js';
+import { sendPaceBps } from '../speedtest.js';
 
 const QUIET_MS = 2500;
 
@@ -190,10 +191,12 @@ export function librarianView(root, g) {
       let last = null;
       let refused = 0;
       let unanswered = 0;
+      const pace = sendPaceBps(g);
       for (let i = 0; i < msgs.length; i++) {
         // a long message needs time to go out before the next: the device's measured pace (Connect
-        // page) or the DIN-MIDI default; scheduled by the client, so a background tab is not slowed
-        const gapAfter = (msgs[i].length / g.client.s.bytesPerSecond) * 1000;
+        // page) or the DIN-MIDI default; the long-message pace a speed test measured when that is faster than the
+        // reply speed (speedtest.js sendPaceBps); scheduled by the client, so a background tab is not slowed
+        const gapAfter = (msgs[i].length / pace) * 1000;
         let wait = null;
         try { wait = g.def?.awaitOnSend?.(msgs[i], g.ctx) || null; } catch { wait = null; }
         if (wait) {

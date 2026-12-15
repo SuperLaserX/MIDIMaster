@@ -6,17 +6,21 @@
 // Step word (32 bits; docs/devices/roland-tr-8s.md "Step word"): bits 0-6 velocity (0 = no step), 8-11 sub step
 // (0 none, 1 FLAM, 2 = 1/2, 3 = 1/3, 4 = 1/4), 12-14 kept as found (meaning to check), 15 ALT, 16-19 probability
 // (0 '---', 1-10 = 90 % ... 0 %), 20-23 the sub steps' probability, 24-31 not used in the unit's data (kept).
-// Motion word: three 8-bit values by the motion table's "order" (order 0 in bits 16-23, 1 in 8-15, 2 in 0-7) and 8 flag
-// bits (24-31) whose meaning is still to check: the codec keeps the flags of every word as they are and, for a value
-// the user sets where the word held none, sets the flag the unit's own data pair with that order (24 / 30 / 31).
+// Motion word (the maker's editor's motion code and the user's own recording, session 5): byte k (bits 8k ... 8k+7)
+// holds the value of the motion table's order k (0: TUNE / REVERB LEVEL / DELAY FEEDBACK; 1: DECAY / DELAY LEVEL /
+// MASTER FX SW; 2: CTRL / DELAY TIME / MASTER FX DEPTH); bit 31 marks order 0 as recorded, bit 30 order 1, and bits
+// 24-29 mark order 2 with what the knob moved when it was recorded (0 = none): an instrument's CTRL the instCtrl id of
+// its kit CTRL User assignment, DELAY TIME 1, MASTER FX DEPTH the kit's MASTER FX Type + 1. A value without its mark
+// is not played (the unit's data never has one).
 //
 // In the model a step is one tick (ppq from the pattern's Scale: 8th (T) 3, 16th (T) 6, 16th 4, 32nd 8); the
 // instruments are notes of one drum part (their MIDI notes, system Inst Note); the step fields travel on the event
 // (sub, prob, subProb, alt, x: bits 12-14, hi: bits 24-31) and the accent as a knob lane ('accent': 0 none, 1 weak, 2
-// strong), the motion as knob lanes ('m<track>.<order>', with its flags in pattern.tr8sMotion).
+// strong), the motion as knob lanes ('m<track>.<order>': an event for each recorded value; order 2's events carry the
+// mark as `asg`, and pattern.tr8sMotion keeps each word's top byte as read).
 
 import { STRUCTS, STRINGS } from './roland-tr-8s-map.js';
-import { PTN, PTN_COMMON, VAR_SIZE, structAt, getField, setField, INSTRUMENTS, VARIATIONS } from './roland-tr-8s-mem.js';
+import { PTN, KIT, PTN_COMMON, VAR_SIZE, structAt, getField, setField, INSTRUMENTS, VARIATIONS } from './roland-tr-8s-mem.js';
 
 export const SUB_STEPS = ['---', 'FLAM', '1/2', '1/3', '1/4'];
 export const PROBABILITY = STRINGS.probability; // '---', '90' ... '0'
@@ -24,14 +28,14 @@ export const TRACKS = [...INSTRUMENTS, 'TRIGGER'];
 export const DEFAULT_NOTES = [36, 38, 43, 47, 50, 37, 39, 42, 46, 49, 51];
 export const PPQ_OF_SCALE = [3, 6, 4, 8];
 // the motion lanes: an instrument's TUNE (order 0, centre 128), DECAY (1), CTRL (2, centre 128); the two others hold
-// REVERB LEVEL, DELAY LEVEL, DELAY TIME, DELAY FEEDBACK, MFX SW and MFX DEPTH by order (the script's motionPrm table;
-// which of the two lanes holds which is still to check: here OTH0 = reverb / delay level / time, OTH1 = feedback / MFX)
+// REVERB LEVEL, DELAY LEVEL, DELAY TIME (track 12) and DELAY FEEDBACK, MASTER FX SW, MASTER FX DEPTH (track 13) by order
+// (the script's motionPrm table; the lanes checked with the user's recording, session 5)
 export const MOTION_LANES = [
   ...INSTRUMENTS.map((x) => [`${x} TUNE`, `${x} DECAY`, `${x} CTRL`]),
   ['REVERB LEVEL', 'DELAY LEVEL', 'DELAY TIME'],
   ['DELAY FEEDBACK', 'MFX SW', 'MFX DEPTH'],
 ];
-const FLAG_OF_ORDER = [0, 6, 7]; // the bit in the flags byte (bits 24, 30, 31 of the word)
+const SET_BIT = [31, 30]; // the mark of order 0 / 1; order 2's is the 6-bit field at bits 24-29
 
 export function decodeStep(w) {
   w >>>= 0;
@@ -40,8 +44,21 @@ export function decodeStep(w) {
 export function encodeStep(s) {
   return ((s.vel & 127) | ((s.b7 & 1) << 7) | ((s.sub & 15) << 8) | ((s.x & 7) << 12) | ((s.alt & 1) << 15) | ((s.prob & 15) << 16) | ((s.subProb & 15) << 20) | ((s.hi & 255) << 24)) >>> 0;
 }
-export const decodeMotion = (w) => ({ v: [(w >>> 16) & 255, (w >>> 8) & 255, w & 255], flags: (w >>> 24) & 255 });
-export const encodeMotion = ({ v, flags }) => (((flags & 255) << 24) | ((v[0] & 255) << 16) | ((v[1] & 255) << 8) | (v[2] & 255)) >>> 0;
+/** A motion word: { v: [order 0, 1, 2], set: [recorded?], asg: order 2's mark (bits 24-29), top: bits 24-31 }. */
+export function decodeMotion(w) {
+  w >>>= 0;
+  const asg = (w >>> 24) & 63;
+  return { v: [w & 255, (w >>> 8) & 255, (w >>> 16) & 255], set: [!!((w >>> SET_BIT[0]) & 1), !!((w >>> SET_BIT[1]) & 1), asg !== 0], asg, top: (w >>> 24) & 255 };
+}
+/** The word of { v, set, asg }: a value not set is 0; order 2 set takes `asg` (1 when none is given). */
+export function encodeMotion({ v, set, asg = 0 }) {
+  let w = 0;
+  for (let k = 0; k < 3; k++) if (set[k]) w |= (v[k] & 255) << (8 * k);
+  if (set[0]) w |= 1 << SET_BIT[0];
+  if (set[1]) w |= 1 << SET_BIT[1];
+  if (set[2]) w |= ((asg & 63) || 1) << 24;
+  return w >>> 0;
+}
 
 /** Where the tracks of variation v (0-9) are in the pattern data. */
 export function varOffsets(v) {
@@ -90,14 +107,13 @@ export function toModel(d, v, { notes = null, channel = 9, label = '' } = {}) {
   }
   const motion = [];
   for (let t = 0; t < 13; t++) {
-    const flags = [];
+    const tops = [];
     for (let s = 0; s < 16; s++) {
-      const w = getField(d, o.motion(t) + 8 * s, 'n8') >>> 0;
-      const m = decodeMotion(w);
-      flags.push(m.flags);
-      m.v.forEach((x, k) => { if (x || (m.flags & (1 << FLAG_OF_ORDER[k]))) events.push({ part: 'TR', tick: s, ctl: `m${t}.${k}`, value: x }); });
+      const m = decodeMotion(getField(d, o.motion(t) + 8 * s, 'n8'));
+      tops.push(m.top);
+      m.v.forEach((x, k) => { if (m.set[k]) events.push({ part: 'TR', tick: s, ctl: `m${t}.${k}`, value: x, ...(k === 2 ? { asg: m.asg } : {}) }); });
     }
-    motion.push(flags);
+    motion.push(tops);
   }
   const last = lastStep(d, v);
   return {
@@ -110,7 +126,7 @@ export function toModel(d, v, { notes = null, channel = 9, label = '' } = {}) {
 }
 
 /** Write a groove pattern back into variation v of the pattern data (a copy is returned). */
-export function fromModel(pattern, d0, v, { notes = null } = {}) {
+export function fromModel(pattern, d0, v, { notes = null, motionTargets = null } = {}) {
   const d = Uint8Array.from(d0);
   const nn = notes ?? pattern.tr8sNotes ?? [...DEFAULT_NOTES, 0];
   const o = varOffsets(v);
@@ -132,19 +148,31 @@ export function fromModel(pattern, d0, v, { notes = null } = {}) {
   }
   setField(d, o.accent, 'n4', strong);
   setField(d, o.accent + 4, 'n4', weak);
+  // motion: a value and its mark for each event; order 2's mark from its event (asg), else the word's own, else what
+  // the pattern's kit gives (motionTargets: see motionTargets), else a mark the same track has elsewhere in the
+  // pattern, else 1. No event: no value and no mark. A word nothing changed is kept as read.
+  const byKey = new Map();
+  for (const e of pattern.events) if (e.part === 'TR' && e.ctl?.startsWith?.('m') && e.tick >= 0 && e.tick <= 15) byKey.set(`${e.ctl}@${e.tick}`, e);
+  const okMark = (x) => Number.isInteger(x) && x >= 1 && x <= 63;
   for (let t = 0; t < 13; t++) {
-    const flags = pattern.tr8sMotion?.[t] ?? new Array(16).fill(0);
+    let found;
+    const fallback = () => (found === undefined ? (found = markInPattern(d0, t)) : found);
     for (let s = 0; s < 16; s++) {
-      const old = decodeMotion(getField(d0, o.motion(t) + 8 * s, 'n8') >>> 0);
-      const m = { v: [0, 0, 0], flags: flags[s] ?? old.flags };
+      const at = o.motion(t) + 8 * s;
+      const w0 = getField(d0, at, 'n8') >>> 0;
+      const old = decodeMotion(w0);
+      const m = { v: [0, 0, 0], set: [false, false, false], asg: 0 };
+      let asg = null;
       for (let k = 0; k < 3; k++) {
-        const e = pattern.events.find((x) => x.ctl === `m${t}.${k}` && x.tick === s);
-        if (e) {
-          m.v[k] = Math.max(0, Math.min(255, Math.round(e.value)));
-          if (!old.v[k] && !(m.flags & (1 << FLAG_OF_ORDER[k]))) m.flags |= 1 << FLAG_OF_ORDER[k];
-        }
+        const e = byKey.get(`m${t}.${k}@${s}`);
+        if (!e || typeof e.value !== 'number') continue;
+        m.set[k] = true;
+        m.v[k] = Math.max(0, Math.min(255, Math.round(e.value)));
+        if (k === 2) asg = e.asg;
       }
-      setField(d, o.motion(t) + 8 * s, 'n8', encodeMotion(m) | 0);
+      if (m.set[2]) m.asg = okMark(asg) ? asg : old.set[2] ? old.asg : okMark(motionTargets?.[t]) ? motionTargets[t] : fallback() ?? 1;
+      const same = [0, 1, 2].every((k) => m.set[k] === old.set[k] && (!m.set[k] || m.v[k] === old.v[k])) && m.asg === (old.set[2] ? old.asg : 0);
+      setField(d, at, 'n8', (same ? w0 : encodeMotion(m)) | 0);
     }
   }
   const last = Math.max(0, Math.min(15, Math.round(pattern.length ?? 16) - 1));
@@ -152,8 +180,42 @@ export function fromModel(pattern, d0, v, { notes = null } = {}) {
   return d;
 }
 
+/** The order-2 mark most of track t's recorded words carry in any variation of the pattern (null: none). */
+function markInPattern(d, t) {
+  const count = new Map();
+  for (let v = 0; v < VARIATIONS.length; v++) {
+    const at = varOffsets(v).motion(t);
+    for (let s = 0; s < 16; s++) {
+      const m = decodeMotion(getField(d, at + 8 * s, 'n8'));
+      if (m.set[2]) count.set(m.asg, (count.get(m.asg) ?? 0) + 1);
+    }
+  }
+  let best = null;
+  for (const [a, n] of count) if (best == null || n > count.get(best)) best = a;
+  return best;
+}
+
+/**
+ * The order-2 marks a kit gives new motion (as the unit records them): an instrument's CTRL the instCtrl id of its kit
+ * CTRL User assignment (kitCtrl User100-110), DELAY TIME 1, MASTER FX DEPTH the MASTER FX Type + 1. kit: the kit's data.
+ */
+export function motionTargets(kit) {
+  const ctrl = structAt(KIT, 'kitCtrl');
+  const users = INSTRUMENTS.map((_, i) => {
+    const f = STRUCTS.kitCtrl.fields.find(([n]) => n === `User${100 + i}`);
+    return f ? getField(kit, ctrl.offset + f[1], f[2]) : 0;
+  });
+  return [...users, 1, kit[structAt(KIT, 'kitMfxCommon').offset] + 1];
+}
+
+const signed = (v) => (v > 128 ? `+${v - 128}` : String(v - 128));
 /** The motion lanes as groove knob controls. */
-export const motionControls = () => MOTION_LANES.flatMap((names, t) => names.map((label, k) => ({ key: `m${t}.${k}`, label, min: 0, max: 255 })));
+export const motionControls = () => MOTION_LANES.flatMap((names, t) => names.map((label, k) => {
+  const c = { key: `m${t}.${k}`, label, min: 0, max: 255 };
+  if (t < 11 && k !== 1) c.format = signed; // TUNE and CTRL: centre 128
+  if (t === 12 && k === 1) Object.assign(c, { max: 1, format: (v) => (v ? 'ON' : 'OFF') });
+  return c;
+}));
 
 /** The step fields the event list shows (patterns.noteFields). */
 export const NOTE_FIELDS = [

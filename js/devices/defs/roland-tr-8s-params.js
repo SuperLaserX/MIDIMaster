@@ -91,83 +91,102 @@ const PTN_LABEL = (n) => `${Math.floor(n / 16) + 1}-${String((n % 16) + 1).padSt
 export const patternLabel = PTN_LABEL;
 export const kitNumber = (k) => String(k + 1).padStart(3, '0');
 
+// The UTILITY screens of OS 3.00 as the unit shows them (the user's screens, 2026-12-14, every value equal to the
+// unit's RQ1 reply; the Reference manual's UTILITY tables): the groups are the screen's sections, the labels and value
+// texts the screen's. The system settings no OS 3.00 screen shows are kept as read and read only (HIDDEN).
+export const HIDDEN_GROUP = 'Not on the OS 3.00 screens';
+const HIDDEN = 'Not on the TR-8S\'s OS 3.00 UTILITY screens (checked on the unit\'s screens); named as the maker\'s parameter script names it, kept as read.';
+const hidden = (more = {}) => ({ raw: true, readOnly: true, group: HIDDEN_GROUP, help: HIDDEN, ...more });
+const hiddenList = (texts, help) => ({ ...list(texts), readOnly: true, group: HIDDEN_GROUP, help: `${help}. ${HIDDEN}`, extra: { generator: false } });
+
 const SYS_RULES = {
   sysGeneral: {
-    'LCD Contrast': { label: 'LCD Contrast', add: 1, group: 'General', help: 'The contrast of the display' },
+    'LCD Contrast': { label: 'LCD Contrast', add: 1, group: 'GENERAL', help: 'The contrast of the display' },
     'LED Bright': { label: 'Bright', add: 1, group: 'LED', help: 'The brightness of the sliders and buttons' },
     'LED Off Bright': { label: 'Glow', add: 1, group: 'LED', help: 'The brightness of a dimly lit button' },
-    SliderLED: { label: 'SliderLED', raw: true, group: 'LED' },
+    SliderLED: hidden(),
     SliderColorSource: { label: 'Slider', ...list(['KIT', 'SYSTEM']), group: 'LED', help: 'The colour of the level faders: KIT as each kit sets it, SYSTEM as the Slider Color settings below' },
-    'Auto Off': { raw: true, group: 'General' },
-    'Knob Mode': { label: 'KnobMode', ...list(['DIRECT', 'CATCH']), group: 'General', help: 'DIRECT: a knob\'s value follows it at once; CATCH: only after the knob passes the current value' },
-    WeakBeat: { label: 'Weak Beat', ...list(['wSHIFT', 'PAD']), group: 'General', help: 'How weak beats are entered in TR-REC: wSHIFT (hold SHIFT and press a pad) or PAD (each press cycles strong, weak, off)' },
+    'Auto Off': hidden(),
+    'Knob Mode': { label: 'KnobMode', ...list(['DIRECT', 'CATCH']), group: 'GENERAL', help: 'DIRECT: a knob\'s value follows it at once; CATCH: only after the knob passes the current value' },
+    WeakBeat: { label: 'WeakBeat', ...list(['wSHIFT', 'PAD']), group: 'GENERAL', help: 'How weak beats are entered in TR-REC: wSHIFT (hold SHIFT and press a pad) or PAD (each press cycles strong, weak, off)' },
     'LED Demo': { label: 'Demo', ...list(['OFF', ...Array.from({ length: 10 }, (_, i) => `${i + 1}min`)]), group: 'LED', help: 'Minutes until the LED demo is shown' },
-    'Auto Save': { label: 'Auto Save', ...list(OFF_ON), group: 'General', help: 'ON: patterns, kits and system settings are saved when the unit is turned off; OFF: only by WRITE' },
-    TempoSrc: { label: 'TempoSrc', ...list(['PTN', 'SYSTEM']), group: 'General', help: 'PTN: each pattern\'s tempo; SYSTEM: always the tempo of the TEMPO knob' },
-    TempoSync: { label: 'TempoSync', ...list(['AUTO', 'MIDI', 'USB', 'INT']), group: 'Sync / tempo', help: 'The tempo source: AUTO follows MIDI clock from MIDI IN or USB, MIDI or USB only that port, INT the unit\'s own tempo' },
-    Tempo: { label: 'Tempo', bias: 0, extra: {}, group: 'Sync / tempo', help: 'The system tempo (used with TempoSrc SYSTEM)', format: (v) => (v / 10).toFixed(1) },
-    'Sync Out': { label: 'Sync Out', ...list(OFF_ON), group: 'Sync / tempo', help: 'Whether clock, start and stop are sent to other devices' },
-    Shuffle: { label: 'Shuffle', ...list(['PTN', 'SYSTEM']), group: 'General', help: 'PTN: each pattern\'s shuffle; SYSTEM: the SHUFFLE knob\'s' },
-    'SEQ Mode': { raw: true, group: 'General' },
-    ManualMode: { label: 'ManualMode', ...list(['OFF', 'LVL', 'ALL']), group: 'General', help: 'OFF: the kit\'s settings; LVL: the level faders\' positions; ALL: the faders\' and knobs\' positions' },
-    KitSelect: { label: 'KitSel', ...list(['KIT', 'PTN']), group: 'General', help: 'KIT: switching patterns keeps the kit; PTN: the kit the pattern\'s settings name is selected' },
-    'M.Trig': { label: 'M. Trig', ...list(['MOMENTARY', 'LATCH']), group: 'General', help: 'How [MANUAL TRIG] inserts the fill-in' },
-    'USB Mode': { raw: true, group: 'General' },
-    'USB Audio': { raw: true, group: 'General' },
-    'SCAT TRIG': { raw: true, group: 'General' },
-    'HH Link': { raw: true, group: 'General' },
-    'Start Ptn': { label: 'Start Ptn', ...list(['LAST', ...Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))]), group: 'General', help: 'The pattern selected at start-up (LAST: the last one selected)' },
-    'Start Kit': { label: 'Start Kit', ...list(['LAST', ...Array.from({ length: 128 }, (_, n) => kitNumber(n))]), group: 'General', help: 'The kit selected at start-up (LAST: the last one selected)' },
-    'Last Ptn': { label: 'Last Ptn', ...list(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))), group: 'General', help: 'The pattern selected last (what Start Ptn LAST selects); set by the unit' },
-    'Last Kit': { label: 'Last Kit', ...list(Array.from({ length: 128 }, (_, n) => kitNumber(n))), group: 'General', help: 'The kit selected last (what Start Kit LAST selects); set by the unit' },
-    'Ptn Lock': { label: 'Ptn Lock', ...list(OFF_ON), group: 'General', help: 'ON: the saved pattern is loaded again when it is reselected' },
-    ...Object.fromEntries(INSTRUMENTS.map((x) => [`Slider Color ${x}`, { label: `Slider Color ${x}`, ...tbl('sliderColor'), group: 'LED', help: `The colour of the ${x} level fader when Slider is SYSTEM` }])),
-    'Inst Pad': { label: 'InstPad', ...list(['LIGHT', 'MEDIUM', 'HEAVY', 'FIX']), group: 'General', help: 'The sensitivity of the instrument pads (FIX: velocity fixed)' },
-    'Trig Adjust': { raw: true, group: 'General' },
+    'Auto Save': { label: 'Auto Save', ...list(OFF_ON), group: 'GENERAL', help: 'ON: patterns, kits and system settings are saved when the unit is turned off; OFF: only by WRITE' },
+    TempoSrc: { label: 'TempoSrc', ...list(['PTN', 'SYSTEM']), group: 'GENERAL', help: 'PTN: each pattern\'s tempo; SYSTEM: always the tempo of the TEMPO knob' },
+    TempoSync: { label: 'TempoSync', ...list(['AUTO', 'MIDI', 'USB', 'INT']), group: 'SYNC/TEMPO', help: 'The tempo source: AUTO follows MIDI clock from MIDI IN or USB, MIDI or USB only that port, INT the unit\'s own tempo' },
+    'Sync Out': { label: 'Sync Out', ...list(OFF_ON), group: 'SYNC/TEMPO', help: 'Whether clock, start and stop are sent to other devices' },
+    Shuffle: { label: 'Shuffle', ...list(['PTN', 'SYSTEM']), group: 'GENERAL', help: 'PTN: each pattern\'s shuffle; SYSTEM: the SHUFFLE knob\'s' },
+    'SEQ Mode': hidden(),
+    ManualMode: { label: 'ManualMode', ...list(['OFF', 'LVL', 'ALL']), group: 'GENERAL', help: 'OFF: the kit\'s settings; LVL: the level faders\' positions; ALL: the faders\' and knobs\' positions' },
+    KitSelect: { label: 'KitSel', ...list(['KIT', 'PTN']), group: 'GENERAL', help: 'KIT: switching patterns keeps the kit; PTN: the kit the pattern\'s settings name is selected' },
+    'M.Trig': { label: 'M.Trig', ...list(['MOMENTARY', 'LATCH']), group: 'GENERAL', help: 'How [MANUAL TRIG] inserts the fill-in: MOMENTARY only while held; LATCH at once in the first half of the pattern, else from the next pattern start' },
+    'USB Mode': hidden({ help: `${HIDDEN} The screen's USB Audio is the next byte (checked with the unit's USB audio).` }),
+    'USB Audio': { label: 'USB Audio', ...list(['ASGN', 'INDIV']), group: 'GENERAL', help: 'What the unit sends to the computer on USB IN 1-12 (IN MIX always carries MIX OUT): ASGN the ASSIGN OUT / TRIGGER OUT jacks\' signals on IN 1-6 (7-12 silent); INDIV the 11 instruments and EXT IN, one mono input each (checked with the unit\'s USB audio)' },
+    'SCAT TRIG': hidden(),
+    'HH Link': hidden(),
+    'Start Ptn': { label: 'Start Ptn', ...list(['LAST', ...Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))]), group: 'GENERAL', help: 'The pattern selected at start-up (LAST: the last one selected)' },
+    'Start Kit': { label: 'Start Kit', ...list(['LAST', ...Array.from({ length: 128 }, (_, n) => kitNumber(n))]), group: 'GENERAL', help: 'The kit selected at start-up (LAST: the last one selected)' },
+    'Last Ptn': hiddenList(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n)), 'The pattern selected last (what Start Ptn LAST selects); set by the unit'),
+    'Last Kit': hiddenList(Array.from({ length: 128 }, (_, n) => kitNumber(n)), 'The kit selected last (what Start Kit LAST selects); set by the unit'),
+    'Ptn Lock': { label: 'Ptn Lock', ...list(OFF_ON), group: 'GENERAL', help: 'ON: the saved pattern is loaded again when it is reselected' },
+    ...Object.fromEntries(INSTRUMENTS.map((x) => [`Slider Color ${x}`, { label: `Slider Color ${x}`, ...tbl('sliderColor'), group: 'LED', help: `The colour of the ${x} level fader when Slider is SYSTEM (the LED screen lists the Slider Colors only then)` }])),
+    'Inst Pad': { label: 'InstPad', ...list(['LIGHT', 'MEDIUM', 'HEAVY', 'FIX']), group: 'GENERAL', help: 'The sensitivity of the instrument pads (FIX: velocity fixed)' },
+    'Trig Adjust': hidden(),
   },
   sysSound: {
-    'Local Sw': { label: 'LocalSw', ...list(['OFF', 'ON', 'SURFACE']), group: 'Sound', help: 'OFF: the panel and sequencer do not play the sound engine; ON: connected (normal); SURFACE: the panel only controls external devices' },
-    'Mix Out': { label: 'MIX OUT Mode', ...list(['NORMAL', 'BOOST']), group: 'Outputs', help: 'Boost the MIX OUT level (lower the volume of the next device first)' },
-    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`Assign ${n}`, { label: `ASSIGN OUT ${n} Mode`, ...list(['NORMAL', 'BOOST', 'TRIGGER']), group: 'Outputs', help: 'NORMAL / BOOST: an audio output (not in MIX OUT); TRIGGER: a trigger output (the sound also in MIX OUT)' }])),
-    ExtInMode: { label: 'EXT IN Type', ...list(['STEREO', 'MONO']), group: 'Outputs', help: 'STEREO: the EXT IN jacks are one stereo input; MONO: two mono inputs' },
+    'Local Sw': { label: 'LocalSw', ...list(['OFF', 'ON', 'SURFACE']), group: 'SOUND', help: 'OFF: the panel and sequencer do not play the sound engine; ON: connected (normal); SURFACE: the panel only controls external devices' },
+    'Mix Out': { label: 'MIX OUT Mode', ...list(['NORMAL', 'BOOST']), group: 'MIX OUT', help: 'Boost the MIX OUT level (lower the volume of the next device first)' },
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`Assign ${n}`, { label: `ASSIGN OUT ${n} Mode`, ...list(['NORMAL', 'BOOST', 'TRIGGER']), group: 'ASSIGN OUT 1-6', help: 'NORMAL / BOOST: an audio output (not in MIX OUT); TRIGGER: a trigger output (the sound also in MIX OUT)' }])),
+    ExtInMode: { label: 'EXT IN Type', ...list(['STEREO', 'MONO']), group: 'EXT IN', help: 'STEREO: the EXT IN jacks are one stereo input; MONO: two mono inputs' },
   },
   sysMidi: {
     'Device ID': { label: 'Device ID', add: 17, group: 'MIDI', help: 'The SysEx device ID (17-32); the editor follows it' },
     'Omni Mode': { label: 'Omni Mode', ...list(OFF_ON), group: 'MIDI', help: 'ON: messages on every channel are received' },
     'Pattern Ch': { label: 'Pattern Ch', add: 1, group: 'MIDI', help: 'The channel of the pattern sequencer (notes, pattern program changes)' },
     'Kit Ch': { label: 'Kit Ch', add: 1, group: 'MIDI', help: 'The channel of the program changes that switch kits' },
-    ...Object.fromEntries(INST_NOTE_NAMES.map((x, i) => [`Inst Note${String(i).padStart(2, '0')}`, { label: `Inst Note ${x}`, ...list(NOTE_OFF), group: 'Instrument notes', help: `The MIDI note of ${x === 'Trig' ? 'TRIGGER OUT' : x.endsWith('Alt') ? `${x.slice(0, 2)}'s alternate sound` : x}` }])),
+    ...Object.fromEntries(INST_NOTE_NAMES.map((x, i) => [`Inst Note${String(i).padStart(2, '0')}`, { label: `Inst Note ${x}`, ...list(NOTE_OFF), group: 'Inst Note', help: `The MIDI note of ${x === 'Trig' ? 'TRIGGER OUT' : x.endsWith('Alt') ? `${x.slice(0, 2)}'s alternate sound` : x}` }])),
     'USB MIDI Thru': { label: 'USBMidiThru', ...list(OFF_ON), group: 'MIDI', help: 'ON: messages from the USB port or MIDI IN are passed on to the other port (and played)' },
     'Soft Thru': { label: 'Soft Thru', ...list(OFF_ON), group: 'MIDI', help: 'ON: MIDI IN is passed on to MIDI OUT' },
     'TX Prog Chg': { label: 'Tx Prog Chg', ...list(OFF_ON), group: 'MIDI', help: 'Send program changes' },
-    'TX Bank Sel': { label: 'TX Bank Sel', ...list(OFF_ON), group: 'MIDI', help: `Send bank select with program changes. ${NOT_SHOWN.split('.')[0]}.` },
+    'TX Bank Sel': hiddenList(OFF_ON, 'Send bank select with program changes'),
     'TX Edit Data': { label: 'Tx EditData', ...list(OFF_ON), group: 'MIDI', help: 'Send the panel operations (kit settings) as MIDI messages' },
     'TX Nudge': { label: 'Tx Nudge', ...list(OFF_ON), group: 'MIDI', help: 'Send MIDI clock for NUDGE operations' },
-    'TX Shuffle': { label: 'TX Shuffle', ...list(OFF_ON), group: 'MIDI', help: `Send shuffle (CC 9). ${NOT_SHOWN.split('.')[0]}.` },
+    'TX Shuffle': hiddenList(OFF_ON, 'Send shuffle (CC 9)'),
     'RX Prog Chg': { label: 'Rx Prog Chg', ...list(OFF_ON), group: 'MIDI', help: 'Receive program changes (patterns on Pattern Ch, kits on Kit Ch)' },
-    'RX Bank Sel': { label: 'RX Bank Sel', ...list(OFF_ON), group: 'MIDI', help: `Receive bank select. ${NOT_SHOWN.split('.')[0]}.` },
+    'RX Bank Sel': hiddenList(OFF_ON, 'Receive bank select'),
     'RX Edit Data': { label: 'Rx EditData', ...list(OFF_ON), group: 'MIDI', help: 'Receive messages that edit the kit (panel operations)' },
-    'RX FA FC': { label: 'RxStartStop', ...list(OFF_ON), group: 'Sync / tempo', help: 'With external MIDI clock: MIDI Start / Stop start and stop the sequencer' },
+    'RX FA FC': { label: 'RxStartStop', ...list(OFF_ON), group: 'SYNC/TEMPO', help: 'With external MIDI clock: MIDI Start / Stop start and stop the sequencer' },
   },
 };
-// the system tempo: stored 400-3000 = 40.0-300.0 (shown with one decimal)
-SYS_RULES.sysGeneral.Tempo = { label: 'Tempo', group: 'Sync / tempo', help: 'The system tempo (TempoSrc SYSTEM), 40.0-300.0', format: (v) => (v / 10).toFixed(1) };
+// the system tempo: stored 400-3000 = 40.0-300.0 (shown with one decimal); the [TEMPO] knob's, not a UTILITY item
+SYS_RULES.sysGeneral.Tempo = { label: 'Tempo', group: 'SYNC/TEMPO', help: 'The system tempo, 40.0-300.0: the [TEMPO] knob\'s tempo, used with TempoSrc SYSTEM (not a UTILITY item)', format: (v) => (v / 10).toFixed(1) };
 
 export const SYS_SECTIONS = [
   { key: 'general', label: 'General' }, { key: 'midi', label: 'MIDI' }, { key: 'sound', label: 'Sound and outputs' }, { key: 'names', label: 'Category names' },
 ];
-const SYS_SECTION_OF = { General: 'general', LED: 'general', 'Sync / tempo': 'general', MIDI: 'midi', 'Instrument notes': 'midi', Sound: 'sound', Outputs: 'sound', Reserved: 'sound' };
+const SYS_SECTION_OF = { GENERAL: 'general', LED: 'general', 'SYNC/TEMPO': 'general', [HIDDEN_GROUP]: 'general', MIDI: 'midi', 'Inst Note': 'midi', SOUND: 'sound', 'MIX OUT': 'sound', 'ASSIGN OUT 1-6': 'sound', 'EXT IN': 'sound', Reserved: 'sound' };
+
+// the screens' order: the sections as UTILITY lists them, the items as each section's screen does
+const SYS_GROUP_ORDER = ['GENERAL', 'LED', 'SYNC/TEMPO', HIDDEN_GROUP, 'MIDI', 'Inst Note', 'SOUND', 'MIX OUT', 'ASSIGN OUT 1-6', 'EXT IN', 'Reserved'];
+const SYS_ITEM_ORDER = {
+  GENERAL: ['LCD Contrast', 'KnobMode', 'ManualMode', 'Ptn Lock', 'Start Ptn', 'Start Kit', 'TempoSrc', 'Shuffle', 'KitSel', 'InstPad', 'M.Trig', 'WeakBeat', 'USB Audio', 'Auto Save'],
+  LED: ['Bright', 'Glow', 'Slider', ...INSTRUMENTS.map((x) => `Slider Color ${x}`), 'Demo'],
+  'SYNC/TEMPO': ['TempoSync', 'Sync Out', 'RxStartStop', 'Tempo'],
+};
 
 export function systemParams() {
   const out = [];
   for (const st of ['sysGeneral', 'sysSound', 'sysMidi']) {
     const inst = structAt(SYS, st);
-    for (const p of structParams(inst, SYS_RULES[st], { prefix: `${st}.`, group: 'General', section: 'general' })) {
+    for (const p of structParams(inst, SYS_RULES[st], { prefix: `${st}.`, group: 'GENERAL', section: 'general' })) {
       p.section = SYS_SECTION_OF[p.group] ?? 'general';
       out.push(p);
     }
   }
-  return out;
+  const rank = (p) => {
+    const items = SYS_ITEM_ORDER[p.group];
+    return SYS_GROUP_ORDER.indexOf(p.group) * 1000 + (items ? items.indexOf(p.label) : 0);
+  };
+  return out.sort((a, b) => rank(a) - rank(b));
 }
 /** The 32 USER category names (system 00 01 00 00), as name boxes. */
 export const categoryNameOffset = (i) => structAt(SYS, 'sysCategory').offset + 16 * i;
@@ -181,6 +200,9 @@ const STP_RULES = {
   SEQ_START: { label: 'Playing', ...list(['STOP', 'PLAY']), help: 'The sequencer runs (the [START/STOP] button)' },
   MUTE: { label: 'Mute', help: 'The muted instruments, a bit each (bit 0 BD ... bit 10 RC)', format: (v) => INSTRUMENTS.filter((_, i) => v & (1 << i)).join('+') || 'none', extra: { input: 'number' } },
   SOLO: { label: 'Solo', ...list(['OFF', ...INSTRUMENTS]), help: 'The instrument played alone' },
+  // shown, not sent: the unit once stayed in TR-REC and dropped off USB after a motion recording on its own panel
+  // (session 5); writing this state is not checked
+  MOTION_REC: { label: 'MOTION_REC', raw: true, readOnly: true, help: 'The unit\'s motion recording state (the maker\'s script name). Shown as read; the editor does not write it.' },
 };
 export function stateParams() {
   const rules = Object.fromEntries(STRUCTS.stpGeneral.fields.map(([n]) => [n, STP_RULES[n] ?? { raw: true, help: 'The unit\'s panel state (the sequencer state block, 01 00 00 00) as the maker\'s script names it; not on a settings screen. Typed as the stored number.' }]));
@@ -300,13 +322,23 @@ export function toneKind(tone, user = null) {
   return { type, category: i.category, label, rows: g?.rows ?? [], overlay, key: g ? `${type}:${g.cats.join('/')}` : `${type}:none` };
 }
 
-// the values the unit gives an ACB model tone's parameters when an instrument takes it (no overlay in the script;
-// checked on the unit: 808 Chromatic Bs Attack 128, ACB Coarse 0; CR78 Hi-Hat Metallic 0)
-const ACB_MODEL_DEFAULTS = { 'ACB Coarse': 0, Attack: 128, Metallic: 0 };
+// The values an instrument's tone parameters get from the unit (OS 3.00) when it takes a tone of another kind, right
+// after its kit was loaded (session 5, fresh instruments by DT1 and RQ1): the script's overlay defaults, except these
+// (the ACB models have no overlay). ACB BD and the ACB MODEL BASS (808 Chromatic Bs) share two values (Attack, ACB
+// Coarse 24 = the received note itself); every FM tone takes Morph 128 and FM Coarse 24 (also the categories whose
+// CTRL list shows Morph alone).
+const UNIT_DEFAULTS = {
+  '1:1': [128, 24], '5:17': [128, 24], '5:6': [0], '5:7': [0], 3: [128, 24],
+  '4:3': [40, 36, 255, 0, 0, 0, 151, 200, 0, 208, 255, 54],
+  '4:5': [175, 19, 255, 0, 255, 255, 0, 255, 0, 5, 0, 128],
+  '4:8': [64, 34, 255, 0, 0, 0, 0, 255, 0, 84, 128, 0, 50, 128, 60],
+};
+const unitDefaults = (kind) => UNIT_DEFAULTS[kind.key] ?? UNIT_DEFAULTS[kind.type] ?? null;
 
-/** A tone's share parameters: [{ name, index, min, max, rule, def }] (PARAMnn = index; def: what the unit resets it to). */
+/** A tone's share parameters: [{ name, index, min, max, rule, def }] (PARAMnn = index; def: what the unit loads). */
 export function shareParams(kind) {
   const ov = kind.overlay ? STRUCTS[kind.overlay].fields : null;
+  const ud = unitDefaults(kind);
   return kind.rows.map((r) => {
     const index = r.ctrlType - 6;
     const f = ov?.[index];
@@ -315,13 +347,31 @@ export function shareParams(kind) {
     let rule = {};
     if (r.stringTable) rule = tbl(r.stringTable);
     else if (r.signed) rule = { bias: r.offset ?? 0 };
-    return { name, index, min: 0, max, rule, def: f?.[5] ?? (kind.type === 5 ? ACB_MODEL_DEFAULTS[name] : undefined) };
+    return { name, index, min: 0, max, rule, def: ud?.[index] ?? f?.[5] };
   });
 }
 
-/** The share-area values the unit sets when an instrument takes a tone of `kind` (the kind's parameters only). */
+/**
+ * The share-area values an instrument gets with a tone of `kind`: [[PARAM index, value]] (the unit's defaults; also a
+ * value the kind keeps without showing it, as FM Coarse of FM tones whose CTRL list has Morph alone).
+ */
 export function shareDefaults(kind) {
+  const ud = unitDefaults(kind);
+  if (ud) return ud.map((v, k) => [k, v]);
   return shareParams(kind).filter((x) => x.def !== undefined).map((x) => [x.index, x.def]);
+}
+
+/**
+ * Which tones keep the same tone parameters (the unit keeps one set of values per group in each instrument and loads
+ * it when the instrument takes a tone of another group; checked session 5): ACB BD with 808 Chromatic Bs, CR78 Hi-Hat
+ * with CR78 Cymbal, every FM tone, every sample (preset PCM and user); the others by kind. null: no tone parameters.
+ */
+export function toneGroup(kind) {
+  if (!shareDefaults(kind).length) return null;
+  if (kind.key === '1:1' || kind.key === '5:17') return 'ACB BD';
+  if (kind.key === '5:6' || kind.key === '5:7') return 'CR78 Metallic';
+  if (kind.type === 2 || kind.type === 3) return `type ${kind.type}`;
+  return kind.key;
 }
 
 /**
@@ -341,11 +391,12 @@ export function ctrlChoices(kind) {
 }
 
 // the effect share areas: the overlay struct of each type (MASTER FX 0-20, INST FX 0-16); FATTENER and VINYL SIM
-// from the Reference manual (the script has no overlay for them)
+// from the Reference manual (the script has no overlay for them), their defaults as the unit loads them (session 5:
+// every other type's defaults equal the script's)
 const MFX_OVERLAY = ['kitMfxComp', 'kitMfxDrv', 'kitMfxOd', 'kitMfxDs', 'kitMfxFz', 'kitMfxCr', 'kitMfxPh', 'kitMfxFl', 'kitMfxEfa', 'kitMfxEff', 'kitMfxLpf', 'kitMfxHpf', 'kitMfxFlt', 'kitMfxLbst', 'kitMfxHbst', 'kitMfxBst', 'kitMfxIso', 'kitMfxSbf', 'kitMfxNs'];
 const MFX_EXTRA = {
-  19: [['Ctrl', 'b', 0, 1], ['Depth', 'n2', 0, 255], ['Level', 'n2', 0, 255]],
-  20: [['Ctrl', 'b', 0, 2], ['Compressor', 'n2', 0, 255], ['Noise', 'n2', 0, 255], ['Wow Flut', 'n2', 0, 255], ['Level', 'n2', 0, 255]],
+  19: [['Ctrl', 'b', 0, 1, 0], ['Depth', 'n2', 0, 255, 128], ['Level', 'n2', 0, 255, 128]],
+  20: [['Ctrl', 'b', 0, 2, 0], ['Compressor', 'n2', 0, 255, 160], ['Noise', 'n2', 0, 255, 0], ['Wow Flut', 'n2', 0, 255, 0], ['Level', 'n2', 0, 255, 130]],
 };
 const INST_FX_OVERLAY = ['instFxComp', 'instFxDrv', 'instFxCr', 'instFxCmpd', 'instFxEfa', 'instFxLpf', 'instFxHpf', 'instFxFlt', 'instFxLbst', 'instFxHbst', 'instFxBst', 'instFxIso', 'instFxThru', 'instFxSatu', 'instFxFreq', 'instFxRing', 'instFxSprd'];
 
@@ -399,7 +450,7 @@ const fxShown = (fxKind, type, name) => {
 /** The share parameters of effect `type`: [{ name, index (-1 = Ctrl), min, max, rule, def }]. */
 export function fxParams(fxKind, type) {
   let fields;
-  if (fxKind === 'mfx') fields = MFX_EXTRA[type] ? MFX_EXTRA[type].map(([n, f, lo, hi]) => [n, 0, f, lo, hi, 0]) : STRUCTS[MFX_OVERLAY[type]]?.fields ?? [];
+  if (fxKind === 'mfx') fields = MFX_EXTRA[type] ? MFX_EXTRA[type].map(([n, f, lo, hi, def]) => [n, 0, f, lo, hi, def]) : STRUCTS[MFX_OVERLAY[type]]?.fields ?? [];
   else fields = STRUCTS[INST_FX_OVERLAY[type]]?.fields ?? [];
   const ctrlRows = (fxKind === 'mfx' ? MFX_CTRL : INST_FX_CTRL).find((c) => c.fxType === type)?.rows ?? [];
   return fields.map(([name, , , min, max, def], i) => {

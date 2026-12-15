@@ -5,6 +5,11 @@ import { Emitter } from '../../core/emitter.js';
 import { build, parse, MSG } from './protocol.js';
 import { enc7, put32be } from '../../core/bits.js';
 import { sdsIdForNumber } from './sds-ids.js';
+import { T, shortIds, intId } from './model/types.js';
+
+/** The objects a bank request covers: bank 127 is every bank, but for the types with 8-bit IDs the K2000 starts after
+ *  the 8-bit ID 55 (effects 27) and leaves out the objects below it (model/types.js; seen on the unit 2026-12-14). */
+const inBank = (type, id, bank) => (bank === 127 ? !shortIds(type) || intId(type, id) > (type === T.EFFECT ? 27 : 55) : Math.floor(id / 100) === bank);
 
 export class MockK2000 extends Emitter {
   constructor({ deviceId = 0 } = {}) {
@@ -99,7 +104,7 @@ export class MockK2000 extends Emitter {
       case MSG.DIRBANK: {
         const list = [...this.objects.entries()]
           .map(([k, o]) => { const [type, id] = k.split(':').map(Number); return { type, id, o }; })
-          .filter((x) => x.type === m.type && (m.bank === 127 || Math.floor(x.id / 100) === m.bank) && (!m.ramOnly || x.o.inRam))
+          .filter((x) => x.type === m.type && inBank(x.type, x.id, m.bank) && (!m.ramOnly || x.o.inRam))
           .sort((a, b) => a.id - b.id);
         list.forEach((x, i) => setTimeout(() => this.emit('sysex', Uint8Array.from(info(x.type, x.id))), 2 + i));
         setTimeout(() => this.emit('sysex', Uint8Array.from([0xf0, 7, dev, 0x78, MSG.ENDOFBANK, ...enc7(m.type, 2), m.bank, 0xf7])), 4 + list.length);
@@ -119,7 +124,7 @@ export class MockK2000 extends Emitter {
       case MSG.READBANK: {
         const list = [...this.objects.entries()]
           .map(([k, o]) => { const [type, id] = k.split(':').map(Number); return { type, id, o }; })
-          .filter((x) => (m.type === 0 || x.type === m.type) && (m.bank === 127 || Math.floor(x.id / 100) === m.bank) && (!m.ramOnly || x.o.inRam));
+          .filter((x) => (m.type === 0 || x.type === m.type) && (m.type === 0 && m.bank === 127 ? true : inBank(x.type, x.id, m.bank)) && (!m.ramOnly || x.o.inRam));
         list.forEach((x, i) => setTimeout(() => this.emit('sysex', build.write(dev, x.type, x.id, 0, x.o.name, x.o.data)), 3 + i * 3));
         setTimeout(() => this.emit('sysex', Uint8Array.from([0xf0, 7, dev, 0x78, MSG.ENDOFBANK, ...enc7(m.type, 2), m.bank, 0xf7])), 6 + list.length * 3);
         break;

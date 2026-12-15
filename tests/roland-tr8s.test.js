@@ -1,7 +1,8 @@
 // Roland TR-8S editor (js/devices/defs/roland-tr-8s*.js): the parameter map generated from the maker's script, the
 // memory areas (SysEx addresses, the unit's binary blocks), every byte of a kit / pattern / the system named, the
 // screen texts, the step and motion codecs, the simulator (RQ1 / DT1, block reads and writes, WRITE, the share area a
-// new tone resets), the kit translator, the complete dump and the Head Library items. Synthetic data only.
+// new tone resets), the kit translator, the complete dump and the Head Library items. Synthetic data, and the unit's
+// system settings as RQ1 read them against the user's UTILITY screens (the System page test).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -175,11 +176,58 @@ test('screen texts (Reference manual OS 3.00)', () => {
   assert.equal(fmt(pp, 'ptn.KIT REFFERENCE', pd, 1), '001');
 });
 
+test('the System page as the unit\'s UTILITY screens show it (OS 3.00, the user\'s screens and the unit\'s RQ1 reply)', () => {
+  const obj = def.objects.find((o) => o.key === 'system');
+  const sp = obj.params;
+  // the unit's system as RQ1 read it (2026-12-14): the map's defaults but for the Inst Notes and Rx Prog Chg ON
+  const d = M.areaDefaults(M.SYS);
+  const UNIT = [[1540, 2], [1541, 4], [1542, 2], [1543, 6], [1544, 2], [1545, 11], [1546, 2], [1547, 15], [1548, 3], [1549, 2], [1550, 2], [1551, 5], [1552, 2], [1553, 7], [1554, 2], [1555, 10], [1556, 2], [1557, 14], [1558, 3], [1559, 1], [1560, 3], [1561, 3], [1562, 2], [1563, 3], [1564, 2], [1565, 8], [1566, 2], [1567, 9], [1568, 2], [1569, 13], [1570, 3], [1572, 3], [1573, 8], [1574, 3], [1575, 6], [1576, 2], [1577, 12], [1578, 3], [1579, 7], [1580, 3], [1581, 9], [1582, 3], [1583, 11], [1593, 1]];
+  for (const [o, v] of UNIT) d[o] = v;
+  // the screens, section by section, in the screens' order (USB Audio: the manual's ASGN; the transcription read ASSN)
+  const SCREENS = {
+    GENERAL: [['LCD Contrast', '5'], ['KnobMode', 'DIRECT'], ['ManualMode', 'LVL'], ['Ptn Lock', 'OFF'], ['Start Ptn', '1-01'], ['Start Kit', '001'], ['TempoSrc', 'PTN'], ['Shuffle', 'PTN'], ['KitSel', 'PTN'], ['InstPad', 'MEDIUM'], ['M.Trig', 'LATCH'], ['WeakBeat', 'wSHIFT'], ['USB Audio', 'ASGN'], ['Auto Save', 'OFF']],
+    LED: [['Bright', '8'], ['Glow', '3'], ['Slider', 'KIT'], ['Demo', '5min']],
+    'SYNC/TEMPO': [['TempoSync', 'AUTO'], ['Sync Out', 'ON'], ['RxStartStop', 'ON']],
+    MIDI: [['Device ID', '17'], ['Omni Mode', 'OFF'], ['Pattern Ch', '10'], ['Kit Ch', '1'], ['USBMidiThru', 'ON'], ['Soft Thru', 'ON'], ['Tx Prog Chg', 'OFF'], ['Tx EditData', 'OFF'], ['Tx Nudge', 'OFF'], ['Rx Prog Chg', 'ON'], ['Rx EditData', 'OFF']],
+    SOUND: [['LocalSw', 'ON']],
+    'MIX OUT': [['MIX OUT Mode', 'BOOST']],
+    'ASSIGN OUT 1-6': [1, 2, 3, 4, 5, 6].map((n) => [`ASSIGN OUT ${n} Mode`, 'BOOST']),
+    'EXT IN': [['EXT IN Type', 'STEREO']],
+  };
+  for (const [group, items] of Object.entries(SCREENS)) {
+    const ps = sp.filter((p) => p.group === group && !(group === 'LED' && /^Slider Color/.test(p.label)) && p.label !== 'Tempo');
+    assert.deepEqual(ps.map((p) => p.label), items.map(([l]) => l), `${group}: the screen's items in its order`);
+    for (const [label, text] of items) {
+      const p = ps.find((x) => x.label === label);
+      assert.equal(formatParam(p, readParam(d, p)), text, `${group} ${label}`);
+      assert.ok(!p.readOnly, `${group} ${label} can be edited`);
+    }
+  }
+  // USB Audio is system 00 00 00 17 (the unit's USB audio: 1 sends RC to USB IN 11 alone), 0 ASGN / 1 INDIV
+  const usb = byKey(sp, 'sysGeneral.USB Audio');
+  assert.deepEqual(M.SYS.addrOf(usb.offset), [0, 0, 0x17]);
+  assert.deepEqual(usb.options, [[0, 'ASGN'], [1, 'INDIV']]);
+  // the Slider is SliderColorSource (00 00 00 04); the Slider Colors are LED items too (listed with Slider SYSTEM)
+  assert.deepEqual(M.SYS.addrOf(byKey(sp, 'sysGeneral.SliderColorSource').offset), [0, 0, 4]);
+  assert.equal(fmt(sp, 'sysGeneral.Slider Color RC', d, 10), 'PINK');
+  // what no OS 3.00 screen shows: kept as read, read only, in a group of their own
+  const hiddenKeys = ['SliderLED', 'Auto Off', 'SEQ Mode', 'USB Mode', 'SCAT TRIG', 'HH Link', 'Last Ptn', 'Last Kit', 'Trig Adjust'].map((n) => `sysGeneral.${n}`)
+    .concat(['TX Bank Sel', 'TX Shuffle', 'RX Bank Sel'].map((n) => `sysMidi.${n}`));
+  assert.deepEqual(sp.filter((p) => p.group === P.HIDDEN_GROUP).map((p) => p.key).sort(), hiddenKeys.sort());
+  for (const k of hiddenKeys) {
+    const p = byKey(sp, k);
+    assert.ok(p.readOnly && p.generator === false && /OS 3\.00 UTILITY screens/.test(p.help), k);
+  }
+  assert.ok(obj.groupInfo[P.HIDDEN_GROUP].note);
+  // every system setting is on a screen, hidden, reserved, or the [TEMPO] knob's tempo
+  for (const p of sp) assert.ok(Object.keys(SCREENS).includes(p.group) || ['LED', 'Inst Note', 'SYNC/TEMPO', P.HIDDEN_GROUP, 'Reserved'].includes(p.group), `${p.key} in ${p.group}`);
+});
+
 test('step and motion words: every field round trips', () => {
   const s = { vel: 100, b7: 0, sub: 3, x: 5, alt: 1, prob: 7, subProb: 2, hi: 0x81 };
   assert.deepEqual(PT.decodeStep(PT.encodeStep(s)), s);
   assert.equal(PT.encodeStep({ vel: 80, sub: 1, x: 0, alt: 0, prob: 0, subProb: 0, hi: 0, b7: 0 }), 0x150);
-  const m = { v: [1, 128, 255], flags: 0xc1 };
+  const m = { v: [1, 128, 255], set: [true, true, true], asg: 7, top: 0xc7 };
   assert.deepEqual(PT.decodeMotion(PT.encodeMotion(m)), m);
   // a variation through the groove model and back, unchanged
   const d = M.areaDefaults(M.PTN);
@@ -189,7 +237,7 @@ test('step and motion words: every field round trips', () => {
   M.setField(d, o.step(4) + 8 * 7, 'n8', 0x00010000); // a step with no velocity but a probability: kept
   M.setField(d, o.accent, 'n4', 0x0011);
   M.setField(d, o.accent + 4, 'n4', 0x0100);
-  M.setField(d, o.motion(12) + 8 * 4, 'n8', PT.encodeMotion({ v: [30, 0, 200], flags: 0x81 }) | 0);
+  M.setField(d, o.motion(12) + 8 * 4, 'n8', PT.encodeMotion({ v: [30, 0, 200], set: [true, false, true], asg: 13 }) | 0);
   PT.setPtnField(d, 'VARIATON D LAST STEP', 11);
   const model = PT.toModel(d, 3);
   assert.equal(model.length, 12);
@@ -206,10 +254,60 @@ test('step and motion words: every field round trips', () => {
   assert.equal(M.getField(e, o.step(0) + 8 * 2, 'n8'), 0);
   assert.equal(PT.decodeStep(M.getField(e, o.step(1), 'n8')).vel, 64);
   assert.equal(PT.lastStep(e, 3), 15);
-  // a motion value set where the word held none gets the flag the unit's data pair with its order
+  // the OTH1 word: DELAY FEEDBACK 30 and MASTER FX DEPTH 200 (mark 13: MASTER FX Type 12 + 1) as events
+  assert.deepEqual(model.events.filter((x) => x.ctl?.startsWith('m12.')).map((x) => [x.tick, x.ctl, x.value, x.asg]), [[4, 'm12.0', 30, undefined], [4, 'm12.2', 200, 13]]);
+  // a new TUNE value gets its mark (bit 31)
   model.events.push({ part: 'TR', tick: 9, ctl: 'm0.0', value: 140 });
   const f = PT.fromModel(model, d, 3);
-  assert.deepEqual(PT.decodeMotion(M.getField(f, o.motion(0) + 8 * 9, 'n8') >>> 0), { v: [140, 0, 0], flags: 1 });
+  assert.equal(M.getField(f, o.motion(0) + 8 * 9, 'n8') >>> 0, 0x8000008c);
+});
+
+test('motion words as the unit records them (the user\'s recording, session 5)', () => {
+  // [track, word, lane values set]: BD TUNE 255; REVERB LEVEL; DELAY LEVEL; DELAY TIME (mark 1); DELAY FEEDBACK;
+  // MASTER FX SW ON; MASTER FX DEPTH 253 (mark 13 = Type LPF/HPF + 1); SD DECAY; SD CTRL 0 (mark 7 = its CTRL User
+  // Snappy); BD TUNE 141 + DECAY 122
+  const rec = [[0, 0x800000ff, [255, null, null]], [11, 0x800000ff, [255, null, null]], [11, 0x4000ff00, [null, 255, null]],
+    [11, 0x01ff0000, [null, null, 255], 1], [12, 0x800000ff, [255, null, null]], [12, 0x40000100, [null, 1, null]],
+    [12, 0x0dfd0000, [null, null, 253], 13], [1, 0x4000ff00, [null, 255, null]], [1, 0x07000000, [null, null, 0], 7],
+    [0, 0xc0007a8d, [141, 122, null]]];
+  const d = M.areaDefaults(M.PTN);
+  const o = PT.varOffsets(0);
+  rec.forEach(([t, w], s) => M.setField(d, o.motion(t) + 8 * s, 'n8', w | 0));
+  const model = PT.toModel(d, 0);
+  rec.forEach(([t, w, vals, asg], s) => {
+    const m = PT.decodeMotion(w);
+    assert.deepEqual(m.v.map((x, k) => (m.set[k] ? x : null)), vals, `step ${s + 1}`);
+    if (asg) assert.equal(m.asg, asg);
+    assert.equal(PT.encodeMotion(m), w);
+    const ev = model.events.filter((e) => e.tick === s && e.ctl?.startsWith(`m${t}.`));
+    assert.deepEqual(ev.map((e) => e.value), vals.filter((x) => x != null));
+  });
+  assert.deepEqual(PT.fromModel(model, d, 0), d);
+  // the lanes: OTH0 = REVERB LEVEL, DELAY LEVEL, DELAY TIME; OTH1 = DELAY FEEDBACK, MASTER FX SW (OFF / ON), DEPTH
+  const ctl = PT.motionControls();
+  assert.deepEqual(['m11.0', 'm11.1', 'm11.2', 'm12.0', 'm12.1', 'm12.2'].map((k) => ctl.find((c) => c.key === k).label), ['REVERB LEVEL', 'DELAY LEVEL', 'DELAY TIME', 'DELAY FEEDBACK', 'MFX SW', 'MFX DEPTH']);
+  assert.equal(ctl.find((c) => c.key === 'm12.1').max, 1);
+  assert.equal(ctl.find((c) => c.key === 'm0.0').format(141), '+13');
+  // a new CTRL point takes the kit's CTRL User id of the instrument, a moved one keeps its mark, a removed one is
+  // cleared with its mark; DELAY TIME takes 1 and MASTER FX DEPTH the kit's Type + 1
+  const kit = M.areaDefaults(M.KIT);
+  const ctrl = M.structAt(M.KIT, 'kitCtrl').offset;
+  kit[ctrl + 1 + 4] = 33; // HT (User104)
+  kit[M.structAt(M.KIT, 'kitMfxCommon').offset] = 17;
+  const targets = PT.motionTargets(kit);
+  assert.deepEqual([targets[4], targets[11], targets[12]], [33, 1, 18]);
+  model.events = model.events.filter((e) => !(e.tick === 8 && e.ctl === 'm1.2'));
+  model.events.find((e) => e.tick === 6 && e.ctl === 'm12.2').value = 10;
+  model.events.push({ part: 'TR', tick: 12, ctl: 'm4.2', value: 100 }, { part: 'TR', tick: 13, ctl: 'm12.2', value: 50 }, { part: 'TR', tick: 14, ctl: 'm11.2', value: 9 });
+  const e = PT.fromModel(model, d, 0, { motionTargets: targets });
+  const w = (t, s) => M.getField(e, o.motion(t) + 8 * s, 'n8') >>> 0;
+  assert.equal(w(1, 8), 0);
+  assert.equal(w(12, 6), 0x0d0a0000);
+  assert.equal(w(4, 12), 0x21640000);
+  assert.equal(w(12, 13), 0x12320000);
+  // without the kit: the mark the track has elsewhere in the pattern
+  assert.equal(M.getField(PT.fromModel(model, d, 0), o.motion(12) + 8 * 13, 'n8') >>> 0, 0x0d320000);
+  assert.equal(w(11, 14), 0x01090000);
 });
 
 /** An io over the simulator: replies arrive as incoming SysEx a moment later. */
@@ -231,25 +329,58 @@ test('the simulator: reading, editing, a new tone resets its parameters, WRITE a
   const send = (out) => { const replies = []; for (const m of [].concat(Array.isArray(out[0]) ? out : [out])) replies.push(...sim.handle(Array.from(m))); return replies; };
   send(T.kitObject.sendParam(byKey(kp, 'inst[2].INST LEVEL'), 200, d, {}));
   assert.equal(readParam((await M.readItems(io, M.KIT, 5, 1))[0], byKey(kp, 'inst[2].INST LEVEL')), 200);
-  // a new tone on the current kit: the unit sends the instrument's tone parameters back, set for the new kind (a
-  // sample: Coarse Tune 24); the editor sends the same defaults with the tone (for kits that are not current)
+  // a tone of another kind on the current kit: the page gives it its defaults (a sample: Coarse Tune 24) and sends
+  // them with the tone in one DT1 (the unit keeps what the message carries, on any kit); the unit sends the tone
+  // parameters back, the same
   sim.state[0] = 5;
   const toneP = byKey(kp, 'inst[2].INST TONE');
   writeParam(d, toneP, 181);
   const out = toneP.send(181, {}, d);
-  assert.equal(out.length, 2);
+  assert.equal(out.length, 1);
   assert.equal(readParam(d, byKey(kp, 'instShare[2].PARAM00')), 24);
   const back = send(out);
   assert.equal(back.length, 1);
   const got = T.kitObject.receive(Uint8Array.from(back[0]), d, {});
   assert.equal(readParam(got, byKey(kp, 'instShare[2].PARAM00')), 24);
-  // a kind without tone parameters (an ACB rim shot): only the tone is sent, and the unit answers nothing
+  // a tone of the same kind (another sample) keeps the values: the tone alone (4 nibbles)
+  writeParam(d, byKey(kp, 'instShare[2].PARAM00'), 30);
+  writeParam(d, toneP, 182);
+  const same = toneP.send(182, {}, d);
+  assert.equal(same.length, 1);
+  assert.equal(same[0].length, 4 + 14);
+  assert.equal(readParam(d, byKey(kp, 'instShare[2].PARAM00')), 30);
+  // a kind without tone parameters (an ACB rim shot): the unit answers nothing
   writeParam(d, toneP, 15);
-  assert.equal(toneP.send(15, {}, d).length, 1);
   assert.equal(send(toneP.send(15, {}, d)).length, 0);
-  // FM Synth Chord (CHORD): Morph and FM Coarse, as the unit resets them; 808 Chromatic Bs (ACB model)
+  // the defaults as the unit (OS 3.00) loads them: FM tones Morph 128, FM Coarse 24 (also where the CTRL list shows
+  // Morph alone); ACB BD and 808 Chromatic Bs Attack 128, ACB Coarse 24; FM Tom Model differs from the script
   assert.deepEqual(P.shareDefaults(P.toneKind(151)), [[0, 128], [1, 24]]);
-  assert.deepEqual(P.shareDefaults(P.toneKind(158)), [[0, 128], [1, 0]]);
+  assert.deepEqual(P.shareDefaults(P.toneKind(86)), [[0, 128], [1, 24]]);
+  assert.deepEqual(P.shareDefaults(P.toneKind(158)), [[0, 128], [1, 24]]);
+  assert.deepEqual(P.shareDefaults(P.toneKind(1)), [[0, 128], [1, 24]]);
+  assert.deepEqual(P.shareDefaults(P.toneKind(154)).map(([, v]) => v), [40, 36, 255, 0, 0, 0, 151, 200, 0, 208, 255, 54]);
+  // the groups that keep their values
+  const grp = (t) => P.toneGroup(P.toneKind(t));
+  assert.equal(grp(1), grp(158)); // 808 Bass2, 808 Chromatic Bs
+  assert.equal(grp(162), grp(163)); // CR78 Hi-Hat, Cymbal
+  assert.equal(grp(86), grp(148)); // FM Taste, FM Bass
+  assert.notEqual(grp(1), grp(4)); // ACB BD, ACB SD
+  assert.notEqual(grp(152), grp(153)); // FM Kick Model, FM Snare Model
+  assert.equal(grp(15), null);
+  // another MASTER FX type: its defaults with the type in one DT1 (FATTENER: Depth 128, Level 128), kept by the unit
+  const typeP = byKey(kp, 'kitMfxCommon.Type');
+  writeParam(d, typeP, 19);
+  const fx = typeP.send(19, {}, d);
+  assert.equal(fx.length, 1);
+  assert.deepEqual([readParam(d, byKey(kp, 'kitMfxShare.PRM00')), readParam(d, byKey(kp, 'kitMfxShare.PRM01'))], [128, 128]);
+  send(fx);
+  assert.deepEqual((await M.readArea(io, M.KIT, 5)).subarray(0, 600), d.subarray(0, 600));
+  // and on the unit's side alone (a type change by DT1 with nothing else): the type's defaults
+  const ifx = byKey(kp, 'instFx[4].Type');
+  const d2 = Uint8Array.from(d);
+  writeParam(d2, ifx, 1);
+  send(M.dt1For(M.KIT, 5, d2, ifx.offset, 1));
+  assert.equal(readParam(await M.readArea(io, M.KIT, 5), byKey(kp, 'instFxShare[4].PRM00')), 128);
   // WRITE kit keeps it over a power cycle; an unwritten kit comes back as saved
   send(M.writeCommand(M.KIT, 5));
   writeParam(d, byKey(kp, 'inst[3].INST LEVEL'), 10);

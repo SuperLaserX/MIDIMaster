@@ -279,6 +279,9 @@ export default {
   coverage: 'Edits the Prophet-T8 programs (every knob and switch of the 32-byte program, the bipolar knobs around the centres its OS uses, the split key as a note, program volume and link), reads and stores the 128 programs (L11-R88) and keeps them in the Branch Library; edits and sends the temperament (the tuning of each of the 12 notes of the octave). Checked by running its 3.6 Main and Final processor code in emulators.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes R88 (the program Send uses),
+  // kept first and put back
+  speedTest: { slot: { object: 'program', bank: 1, index: 63 } },
   recognise: (raw) => isProgram(raw) || isTemperament(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x03, 0x07, 0x7f].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,

@@ -2,15 +2,17 @@
 // MIDI channel, SysEx device ID and an identity request.
 // A definition's `credits` (a line or a list of lines) shows as a box under its status: thanks to the makers of
 // other editors whose ideas it adopted.
+// A definition's `speedTest` (documented in ../speedtest.js) lets the MIDI speed card measure a device that has no edit
+// buffer the standard test can use: a safe target to write, a user slot (kept and put back), or requests only.
 
-import { h, clear, toast, shortNote, badge } from '../../../core/ui/dom.js';
+import { h, clear, toast, shortNote, badge, confirmDialog } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { portPicker } from '../../../core/ui/ports.js';
 import { describeUniversal, manufacturerName } from '../../../core/midi/describe.js';
 import { deviceLogo, MIDI_LABEL } from '../../registry.js';
 import { isFullEditor, firmwareHold } from '../../levels.js';
 import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../../verified.js';
-import { measureSpeed, speedObject, SPEED_GAPS } from '../speedtest.js';
+import { measureSpeed, speedPlan, planTitle, speedSummary, pendingBackup, putBackBackup, lowerFirst, SPEED_GAPS } from '../speedtest.js';
 import { selfTestCard } from './selftest.js';
 
 const TYPE_NAMES = {
@@ -65,15 +67,19 @@ export function introView(root, g) {
     ['SysEx ID', sysexName],
   ];
 
-  // MIDI speed: the device's measured pace instead of DIN-MIDI defaults (speedtest.js)
+  // MIDI speed: the device's measured pace instead of DIN-MIDI defaults (speedtest.js). An editor without an edit
+  // buffer the test can use measures by what its definition declares (def.speedTest, documented in speedtest.js): a
+  // safe target to write, a user slot (kept and put back; asks first), or requests only.
   let redrawSpeed = () => {};
   function speedCard() {
     const box = h('div.col');
-    const obj = speedObject(def);
+    const plan = speedPlan(def);
+    const needs = plan?.needs;
     const draw = (extra = null) => {
       const saved = host.device.value.speed;
       const sp = g.measuredSpeed();
-      const m = host.settings.value.midi;
+      const sum = speedSummary(sp);
+      const kept = pendingBackup(g);
       const measured = sp ? `${new Date(sp.measured).toLocaleDateString()}${sp.port ? ` on ${sp.port}` : ''}` : '';
       clear(box).append(
         cardTitle('gauge-high', 'MIDI speed'),
@@ -81,30 +87,48 @@ export function introView(root, g) {
           h('b', `${g.client.s.minGap} ms`), h('span.small', 'between messages'),
           badge(sp ? `measured ${measured}` : 'default (DIN MIDI)', sp ? 'live' : '')),
         saved && !sp ? h('div.small.muted', `Measured on ${saved.port}, not this port.`) : null,
-        sp && sp.bulkGap != null ? h('div.small.muted', sp.bulkGap === 0 ? 'Whole sounds go back to back.' : `Whole sounds need ${sp.bulkGap} ms each.`) : null,
+        sum ? h('div.small.muted', { title: sum.title }, sum.line) : null,
+        // a slot test cut short: its copy is kept until it is back
+        kept ? h('div.notice.warn.row', h('span.grow', `The last test did not put back ${kept.label}.`),
+          h('button.btn.small', { disabled: !g.connected || g.demo, title: 'Write the copy the test kept back into it, and read it back to check', onclick: putBack }, 'Put it back')) : null,
         h('div.row',
-          obj ? h('button.btn', {
-            disabled: !g.connected || g.demo || !!g.cannot?.(obj.needs),
-            title: g.cannot?.(obj.needs) || `Finds the fastest pace this port takes: changes are sent to the ${obj.label} edit buffer at shrinking gaps and read back, then the edit buffer is put back. Nothing in memory is written.`,
+          plan ? h('button.btn', {
+            disabled: !g.connected || g.demo || !!g.cannot?.(needs),
+            title: g.cannot?.(needs) || planTitle(plan),
             onclick: run,
-          }, 'Measure speed') : h('span.small.muted', 'No edit buffer to measure with.'),
+          }, 'Measure speed') : h('span.small.muted', 'No edit buffer or request to measure with.'),
           saved ? h('button.btn', { title: 'Forget the measurement and use the DIN-MIDI defaults', onclick: () => { host.device.update({ speed: null }); g.client.setSettings(g.clientSettings()); draw(); } }, 'Use the defaults') : null),
         extra);
     };
+    async function putBack() {
+      const kept = pendingBackup(g);
+      try {
+        g.setBusy(1, `Putting back ${kept.label}`);
+        const ok = await putBackBackup(g);
+        toast(ok ? `${kept.label} is back as it was.` : `${kept.label} did not read back as the copy; the copy is kept.`, ok ? 'good' : 'warn', 6000);
+      } catch (err) { g.error(err, 'Put it back'); } finally { g.setBusy(0); draw(); }
+    }
     async function run() {
+      if (plan.method === 'slot' && !(await confirmDialog('Measure speed', `The test writes ${plan.label} on the ${entry.model}. It reads it and keeps a copy first, and writes it back after (read back to check).`, 'Measure'))) return;
       const msg = h('div.small.mono');
       draw(msg);
       try {
         g.setBusy(1, 'Measuring MIDI speed');
         const r = await measureSpeed(g, { onProgress: (t) => { msg.textContent = t; } });
-        const runs = r.runs.map((x) => `${x.bulk ? 'whole sound ' : ''}${x.gap} ms: ${x.ok}/${x.total}`).join(', ');
-        if (r.sendGap === null) {
-          draw(h('div.notice.warn', { title: runs }, `Some changes were lost even ${SPEED_GAPS[SPEED_GAPS.length - 1]} ms apart, so the defaults stay. ${r.restored ? 'The edit buffer is back as it was.' : 'Check the edit buffer: it did not read back as before.'}`));
+        const runs = r.runs.map((x) => `${x.timed ? 'timed ' : ''}${x.bulk ? 'whole ' : ''}${x.gap} ms: ${x.ok}/${x.total}${x.noAnswer ? ' (no answer)' : ''}`).join(', ');
+        // "the kit", "program 99" (a user slot)
+        const what = `${r.slot ? '' : 'the '}${lowerFirst(r.object)}`;
+        const back = r.method === 'read' ? '' : r.restored ? ` ${what.charAt(0).toUpperCase()}${what.slice(1)} is back as it was.` : ` Check ${what}: it did not read back as before.`;
+        // nothing to keep: changes lost at every gap (a read-only test keeps a reply speed on its own)
+        if (r.sendGap === null && (r.method !== 'read' || !r.receiveBps)) {
+          const tried = r.runs.filter((x) => !x.timed);
+          draw(h('div.notice.warn', { title: runs }, `${r.method === 'read' ? 'Some answers' : 'Some changes'} were lost even ${tried[tried.length - 1]?.gap ?? SPEED_GAPS[SPEED_GAPS.length - 1]} ms apart, so the defaults stay.${back}`));
           return;
         }
-        host.device.update({ speed: { sendGap: r.sendGap, receiveBps: r.receiveBps, sendBps: r.sendBps, bulkGap: r.bulkGap, measured: Date.now(), object: r.object, port: g.transport.output?.name || '' } });
+        host.device.update({ speed: { sendGap: r.sendGap, receiveBps: r.receiveBps, sendBps: r.sendBps, bulkGap: r.bulkGap, intakeBps: r.intakeBps, method: r.method, measured: Date.now(), object: r.object, port: g.transport.output?.name || '' } });
         g.client.setSettings(g.clientSettings());
-        draw(h('div.small', { title: `${r.params} changes per burst: ${runs}. Replies: ${r.bytes} bytes in ${r.seconds.toFixed(2)} s.${r.diff.length ? ` Bytes ${r.diff.slice(0, 8).join(', ')} are kept by the ${entry.model} itself.` : ''}` }, r.restored ? 'Done. The edit buffer is back as it was.' : 'Done. Check the edit buffer: it did not read back as before.'));
+        const details = `${r.method === 'read' ? `${r.probe ? `${r.probe}s` : 'Requests'}` : `${r.params} changes`} per burst: ${runs}.${r.bytes ? ` Replies: ${r.bytes} bytes in ${r.seconds.toFixed(2)} s.` : ''}${r.diff.length ? ` Bytes ${r.diff.slice(0, 8).join(', ')} are kept by the ${entry.model} itself.` : ''}`;
+        draw(h('div.small', { title: details }, `Done.${back}`));
         toast(`${entry.model}: ${g.client.s.minGap} ms between messages from now on`, 'good');
       } catch (err) { g.error(err, 'Measure speed'); draw(); } finally { g.setBusy(0); }
     }

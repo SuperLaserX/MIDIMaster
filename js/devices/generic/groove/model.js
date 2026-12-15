@@ -126,6 +126,21 @@ export function deleteTime(p, t, ticks) {
   return { ...p, length: Math.max(0, p.length - ticks), events };
 }
 
+/**
+ * A window of a long pattern (a few bars of a song): the events starting in [t0, t1), moved to start at 0, and the
+ * window's length. Notes keep their gate (one may sound past the window). Edit it, then put it back with mergeWindow.
+ */
+export function windowOf(p, t0, t1) {
+  return { ...p, length: Math.max(1, t1 - t0), events: p.events.filter((e) => e.tick >= t0 && e.tick < t1).map((e) => ({ ...e, tick: e.tick - t0 })) };
+}
+
+/** An edited window (from windowOf) put back into `p`: the events of [t0, t1) replaced by the window's, moved back. */
+export function mergeWindow(p, t0, t1, w) {
+  const keep = p.events.filter((e) => e.tick < t0 || e.tick >= t1);
+  const add = w.events.filter((e) => e.tick >= 0 && e.tick < t1 - t0).map((e) => ({ ...e, tick: e.tick + t0 }));
+  return sortEvents({ ...p, events: [...keep, ...add] });
+}
+
 /** Transpose notes of melodic parts (drum parts are left: their notes are sounds). */
 export function transpose(p, semis, parts = null) {
   const drum = new Set(p.parts.filter((x) => x.kind === 'drum').map((x) => x.key));

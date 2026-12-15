@@ -113,7 +113,7 @@ test('songs: 16 steps a packet, back from the messages', () => {
   assert.deepEqual(SQ.songFromMsgs(msgs.map((m) => Uint8Array.from(m)), 3), []);
 });
 
-test('simulator: the sequencer answers; DT1s are taken only while waiting for a bulk dump, which erases patterns and songs', () => {
+test('simulator: the sequencer answers; DT1s are taken only while waiting for a bulk dump, which keeps what it is not sent', () => {
   const sim = mc303Simulator();
   const reply = sim.handle(Uint8Array.from(SQ.seqRq1(0x10, [0x12, 0x1d, 0x0f, 0], [0, 0, 0, 0x0a])));
   assert.equal(reply.length, 1);
@@ -124,10 +124,14 @@ test('simulator: the sequencer answers; DT1s are taken only while waiting for a 
   assert.deepEqual(sim.sequencer().tables[SQ.SSET.aa], before.tables[SQ.SSET.aa], 'ignored outside bulk receive');
   assert.equal(before.songs[0].length, 4);
   sim.bulkReceive(true);
-  assert.equal(sim.sequencer().songs[0].length, 0, 'entering bulk receive erases the songs');
-  assert.equal(sim.sequencer().patterns[0].length, 0, 'and the user patterns');
+  assert.equal(sim.sequencer().songs[0].length, 4, 'bulk receive keeps the songs (row 56j: not what the manual says)');
+  assert.ok(sim.sequencer().patterns[0].length > 0, 'and the user patterns');
   sim.handle(Uint8Array.from(dt1([0, 3], 0x10, [0x13, 0, 0, 0], [7, 1, 2, 3, 4, 5, 2, 14, 14, 0])));
   assert.equal(sim.sequencer().tables[SQ.SSET.aa][0], 7);
+  // a song's first packet starts it anew: a shorter song replaces a longer one
+  for (const m of SQ.songToMsgs([{ kind: 0, n: 5, rest: [0, 0, 0] }], 0)) sim.handle(Uint8Array.from(m));
+  assert.deepEqual(sim.sequencer().songs[0], [{ kind: 0, n: 5, rest: [0, 0, 0] }]);
+  assert.equal(sim.sequencer().songs[1].length, 2, 'song 2 kept');
 });
 
 test('user pattern U-01 from the simulator into the groove model (setup tempo and tones, events, the drum part)', async () => {
@@ -146,7 +150,7 @@ test('user pattern U-01 from the simulator into the groove model (setup tempo an
   assert.equal(empty.length, 384, 'an empty pattern: one bar');
 });
 
-test('guided Send against the simulator: warns, waits for the unit, sends the whole memory, reads back equal', async () => {
+test('guided Send against the simulator: only the changed records, paced; read back what was sent', async () => {
   const sim = mc303Simulator();
   const { api, sent } = connect(sim);
   // an edit on the Song page and a new pattern on U-02 (kept in the editor's copy), then Send
@@ -163,15 +167,24 @@ test('guided Send against the simulator: warns, waits for the unit, sends the wh
   def.groove.songs.keep(api, 2, { steps: [{ pattern: SQ.refValue(SQ.KIND.USER, 1), rest: [0, 0, 0] }] });
   def.groove.patterns.keep(api, 'U', 1, { ...T.userPattern(SQ.patternSetupsInit(), null, 1), events: [{ part: '2', tick: 0, note: 60, vel: 99, offVel: 99, gate: 48 }] });
   assert.deepEqual(def.groove.batch.pending(api).map((it) => it.label), ['U-02', 'Song 3']);
+  const n0 = sent.length;
   const r = await T.sendSequencer(api, { ui, gap: 0 });
   assert.equal(r.differ, 0, 'read back equals what was sent');
-  assert.deepEqual(asked.slice(0, 2), ['Send to the MC-303', 'Put the MC-303 in receive'], 'no copy yet: the whole memory is read first, then the steps');
+  assert.deepEqual(asked, ['Send to the MC-303', 'Put the MC-303 in receive', 'Sent'], 'no whole copy: no check, nothing read first');
   assert.deepEqual(def.groove.batch.pending(api), [], 'sent: nothing left to send');
   const mem = sim.sequencer();
   assert.deepEqual(mem.songs[2], [{ kind: 4, n: 1, rest: [0, 0, 0] }]);
-  assert.equal(mem.songs[0].length, 4, 'the songs the unit had are sent back');
+  assert.equal(mem.songs[0].length, 4, 'the songs the unit had are kept');
   assert.ok(mem.patterns[0].length > 0 && mem.patterns[1].length > 0, 'U-01 kept, U-02 written');
-  assert.ok(sent.length > 1000);
+  const dt1s = sent.slice(n0).filter((m) => m[5] === 0x12 && m[6] !== 0);
+  // U-02: its data (one packet; its setup equals the defaults the editor started from), song 3: its steps
+  assert.deepEqual(dt1s.map((m) => m[6].toString(16)), ['15', '41'], 'only the changed records, in the unit\'s order');
+  assert.equal(r.sent, 2);
+  // the pause after each message grows with its size: 45 ms and 4 ms a data byte
+  assert.equal(SQ.sendGap(dt1([0, 3], 0x10, [0x10, 0, 0, 0], Array(13).fill(0))), 97);
+  assert.equal(SQ.sendGap(dt1([0, 3], 0x10, [0x40, 0, 0, 0], Array(128).fill(0))), 557);
+  const all = SQ.memoryMsgs(mem);
+  assert.ok(SQ.sendSeconds(all) > 120 && SQ.sendSeconds(all) < 240, `the whole memory about 3 min (${SQ.sendSeconds(all)} s)`);
   // cancelled: nothing sent
   const sim2 = mc303Simulator();
   const c2 = connect(sim2);

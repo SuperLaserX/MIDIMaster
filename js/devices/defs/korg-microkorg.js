@@ -703,6 +703,8 @@ export default {
   coverage: 'Edits the microKorg programs: voice, effects, EQ and arpeggio, both timbres and the vocoder, and the global settings. Read from and sent to the microKorg (each change sends the program), Store into the 128 programs, names from one bank dump. Validated in an emulator of the microKorg OS 1.03 (every value and its display text), not on a real microKorg.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer
+  speedTest: { target: { object: 'program', label: 'Program edit buffer', whole: true } },
   describe,
   // identity reply: family 58 00 (the MS2000 series), member 11h micro KORG
   identity: (raw) => raw?.[1] === 0x7e && raw[5] === 0x42 && raw[6] === 0x58 && raw[7] === 0x00 && raw[8] === 0x11,

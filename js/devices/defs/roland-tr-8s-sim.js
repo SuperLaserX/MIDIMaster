@@ -7,7 +7,7 @@
 import { SampleSim, dt1, parse, CMD, n7, unpack7 } from './roland-tr-8s-samples.js';
 import { KIT, PTN, SYS, STP, areaDefaults, fromBinary, toBinary, applyDt1, locate, structAt, setField, getField, areaBytes } from './roland-tr-8s-mem.js';
 import { STRUCTS } from './roland-tr-8s-map.js';
-import { toneKind, shareParams } from './roland-tr-8s-params.js';
+import { toneKind, toneGroup, shareDefaults, fxParams } from './roland-tr-8s-params.js';
 
 const named = (area, name, n) => { const d = areaDefaults(area); setField(d, 0, 's16', name.padEnd(16).slice(0, 16)); return d; };
 
@@ -75,24 +75,37 @@ export class Tr8sSim extends SampleSim {
       const l = locate(bytes);
       if (!l) return [];
       const d = this.area(l.area, l.n);
+      const typeAt = l.area === KIT ? [structAt(KIT, 'kitMfxCommon').offset, ...Array.from({ length: 11 }, (_, i) => structAt(KIT, 'instFxCommon', i).offset)] : [];
       const before = l.area === KIT ? Array.from({ length: 11 }, (_, i) => getField(d, structAt(KIT, 'instCommon', i).offset, 'n4')) : null;
+      const typesBefore = typeAt.map((o) => d[o]);
       applyDt1(d, l.area, bytes);
       const out = [];
-      if (l.area === KIT && l.n === this.state[0]) {
-        // a new tone on the current kit: the unit sets the new kind's tone parameters (the others stay), but what the
-        // same message carries wins, and sends the instrument's tone parameters back as they are then; a kind without
-        // any (an ACB rim shot) sends nothing. Other kits: nothing (checked on the unit).
+      if (l.area === KIT) {
+        // a tone of another group, or another effect type, on any kit: the unit loads that group's / type's values (here
+        // their defaults: the unit's after a kit load; it keeps the values each had out of sight), but what the same
+        // message carries wins; on the current kit it sends a new tone's parameters back as they are then (the kind's
+        // own; a kind without any, an ACB rim shot, sends nothing). A tone of the same group keeps them (checked).
         for (let i = 0; i < 11; i++) {
           const ic = structAt(KIT, 'instCommon', i).offset;
           const t = getField(d, ic, 'n4');
           if (t === before[i]) continue;
+          const g = toneGroup(toneKind(t));
+          if (g == null || g === toneGroup(toneKind(before[i]))) continue;
           const sh = structAt(KIT, 'instShare', i).offset;
-          const defs = shareParams(toneKind(t)).filter((x) => x.def !== undefined);
-          if (!defs.length) continue;
-          for (const x of defs) setField(d, sh + 2 * x.index, 'n2', x.def);
+          const defs = shareDefaults(toneKind(t));
+          for (const [k, x] of defs) setField(d, sh + 2 * k, 'n2', x);
           applyDt1(d, l.area, bytes);
-          out.push(dt1([0x10, l.n, 0x10 + i, 0x35], Array.from(d.subarray(sh, sh + STRUCTS.instShare.size)), this.dev));
+          if (l.n === this.state[0]) out.push(dt1([0x10, l.n, 0x10 + i, 0x35], Array.from(d.subarray(sh, sh + 2 * defs.length)), this.dev));
         }
+        typeAt.forEach((o, k) => {
+          if (d[o] === typesBefore[k]) return;
+          const sh = k ? structAt(KIT, 'instFxShare', k - 1).offset : structAt(KIT, 'kitMfxShare').offset;
+          for (const x of fxParams(k ? 'inst' : 'mfx', d[o])) {
+            if (x.def === undefined) continue;
+            if (x.index < 0) { if (k) setField(d, sh, 'n2', x.def); else d[sh] = x.def; } else setField(d, sh + (k ? 2 : 1) + 2 * x.index, 'n2', x.def);
+          }
+          applyDt1(d, l.area, bytes);
+        });
       }
       this.store(l.area, l.n, d);
       // selecting a pattern (PTN_NUM) loads it and its kit (checked on the unit)

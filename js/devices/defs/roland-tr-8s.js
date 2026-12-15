@@ -100,6 +100,27 @@ async function readUserTones(api) {
   return user;
 }
 
+/**
+ * The sample memory for the status bar (queue row 67): the 400 user slots and the unit's own count (21-23), on connect,
+ * with the status bar's ↻, and after every read of the Samples page (imports, deletes, restores read again).
+ */
+async function readSampleMemory(api) {
+  const x = io(api);
+  const opts = { dev: devOf(api.ctx) };
+  const got = await M.serial(async () => ({ slots: await S.readUserSlots(x, opts), unit: await S.readUnitCounts(x, opts).catch(() => null) }));
+  S.noteMemory(got.slots, got.unit);
+  api.g?.renderStatus?.();
+  return S.memoryState.summary;
+}
+/** The status bar's gauges: samples, free memory, deleted samples (details in their titles), and ↻. */
+function status(g) {
+  if (!S.memoryState.summary || !(g.connected || g.demo) || !g.can?.('sysex')) return [];
+  return [...S.memoryGauges(S.memoryState.summary), {
+    icon: '↻', title: 'Read the sample memory again',
+    run: (gg) => readSampleMemory({ g: gg, ctx: gg.ctx }).catch((err) => gg.error?.(err, 'Reading the sample memory')),
+  }];
+}
+
 /** Read every kit once (one block read, ~1.5 s): the names for the kit list; then one kit at a time. */
 // The current kit lives in the unit's edit buffer (DT1 edits and the panel go there; it goes back into the kit's memory
 // when another kit is selected): the block read gives the kit's memory, RQ1 the edit buffer (checked on the unit). So
@@ -135,6 +156,15 @@ async function readPattern(api, n = unit.pattern) {
   return d;
 }
 const kitName = (d) => String.fromCharCode(...d.subarray(0, 16)).trimEnd();
+/** The data of a pattern's kit (KIT REFFERENCE): the Kit page's, the kits read before, or read now. */
+async function patternKit(api, ptn) {
+  const k = PT.ptnField(ptn, 'KIT REFFERENCE') - 1;
+  if (k < 0 || k > 127) return null;
+  if (k === unit.kit && api.g?.objectData?.kit) return api.g.objectData.kit;
+  if (unit.kitData?.[k]) return unit.kitData[k];
+  const cur = await currentKit(api);
+  return k === cur ? M.readArea(io(api), KIT, k, { dev: devOf(api.ctx) }) : (await M.readItems(io(api), KIT, k, 1, { dev: devOf(api.ctx) }))[0];
+}
 
 /** The pattern names (RQ1 of each pattern's common block: 128 short reads). */
 const readPatternNames = (api) => M.serial(() => readPatternNamesNow(api));
@@ -183,20 +213,44 @@ function notesFromSystem(d) {
 
 // ------------------------------------------------------------------ the objects
 const kitParams = P.kitParams();
-// A new tone: the unit sets the new tone kind's parameters to their defaults, but only on the current kit (and then
-// sends them back); on any other kit it leaves them. The editor sends the defaults itself with the tone, so a kit
-// that is not the current one gets what the unit's panel would give it (checked on the unit, 2026-12-14).
-INSTRUMENTS.forEach((_, i) => {
-  const p = kitParams.find((x) => x.key === `inst[${i}].INST TONE`);
-  const share = M.structAt(KIT, 'instShare', i).offset;
-  p.send = (v, ctx, d) => {
-    const defs = P.shareDefaults(P.toneKind(v, M.tones.user));
-    for (const [k, def] of defs) M.setField(d, share + 2 * k, 'n2', def);
-    const out = M.dt1For(KIT, unit.kit, d, p.offset, 4, devOf(ctx));
-    if (defs.length) out.push(...M.dt1For(KIT, unit.kit, d, share, P.STRUCTS.instShare.size, devOf(ctx)));
-    return out;
+// A tone of another kind, or another MASTER FX / INST FX type: on any kit the unit loads the values that kind or type
+// last had in this instrument (kept out of sight; their defaults after the kit was loaded), and answers only on the
+// current kit (a tone: its tone parameters). A tone of the same kind keeps the values. One DT1 that carries the tone
+// or type with its parameter area keeps the message's values (all checked on the unit, session 5). So the page gives
+// a new kind or type its defaults and sends them in that one message: the page and the unit agree on every kit.
+// The value before a change, for send (writeParam calls set first; the generator gives the sound sent before).
+const before = new WeakMap();
+function withArea(p, areaEnd, changed, defaults) {
+  const form = p.nibbles ? `n${p.nibbles}` : 'b';
+  p.set = (d, v) => {
+    if (!before.has(d)) before.set(d, new Map());
+    before.get(d).set(p.key, M.getField(d, p.offset, form));
+    M.setField(d, p.offset, form, v);
   };
+  p.send = (v, ctx, d, from) => {
+    const was = from ? M.getField(from, p.offset, form) : before.get(d)?.get(p.key);
+    before.get(d)?.delete(p.key);
+    if (was !== undefined && !changed(was, v)) return M.dt1For(KIT, unit.kit, d, p.offset, p.nibbles || 1, devOf(ctx));
+    // the page's own change: the defaults (the generator's sound brings its own values)
+    if (!from) for (const [at, x, f] of defaults(v)) M.setField(d, at, f, x);
+    return M.dt1For(KIT, unit.kit, d, p.offset, areaEnd - p.offset, devOf(ctx));
+  };
+}
+INSTRUMENTS.forEach((_, i) => {
+  const share = M.structAt(KIT, 'instShare', i).offset;
+  const kind = (t) => P.toneKind(t, M.tones.user);
+  withArea(kitParams.find((x) => x.key === `inst[${i}].INST TONE`), share + P.STRUCTS.instShare.size,
+    (a, b) => { const g = P.toneGroup(kind(b)); return g != null && g !== P.toneGroup(kind(a)); },
+    (t) => P.shareDefaults(kind(t)).map(([k, x]) => [share + 2 * k, x, 'n2']));
+  const fs = M.structAt(KIT, 'instFxShare', i).offset;
+  withArea(kitParams.find((x) => x.key === `instFx[${i}].Type`), fs + P.STRUCTS.instFxShare.size, (a, b) => a !== b,
+    (t) => P.fxParams('inst', t).filter((x) => x.def !== undefined).map((x) => [fs + (x.index < 0 ? 0 : 2 + 2 * x.index), x.def, 'n2']));
 });
+{
+  const ms = M.structAt(KIT, 'kitMfxShare').offset;
+  withArea(kitParams.find((x) => x.key === 'kitMfxCommon.Type'), ms + P.STRUCTS.kitMfxShare.size, (a, b) => a !== b,
+    (t) => P.fxParams('mfx', t).filter((x) => x.def !== undefined).map((x) => (x.index < 0 ? [ms, x.def, 'b'] : [ms + 1 + 2 * x.index, x.def, 'n2'])));
+}
 // the mute of each instrument (the panel state's MUTE bits), for the Mixer: not kit data (get / set / send of its own)
 const muteParams = INSTRUMENTS.map((x, i) => ({
   key: `inst[${i}].mute`, label: 'Mute', group: x, section: `i${i}`, options: [[0, 'OFF'], [1, 'ON']], control: 'switch', generator: false, offset: 0, size: 1,
@@ -339,10 +393,10 @@ const systemObject = {
     if (p.key.startsWith('sysMidi.')) { unit.notes = notesFromSystem(d); unit.channel = d[M.structAt(SYS, 'sysMidi').offset + 2] & 15; }
     return M.dt1For(SYS, 0, d, p.offset, p.nibbles || p.size || 1, devOf(ctx));
   },
-  groupInfo: { Reserved: { table: true } },
+  groupInfo: { Reserved: { table: true }, [P.HIDDEN_GROUP]: { note: 'Settings no OS 3.00 screen shows: kept as the unit has them.' } },
   toSyx: (d, ctx) => M.areaDt1s(SYS, 0, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(SYS, msgs),
-  note: 'The UTILITY settings. Changes are sent at once; with Auto Save OFF the unit keeps them only until it is turned off unless a kit or pattern is written. The category names (USER01-32) are edited on the Samples page.',
+  note: 'Changes are lost at power off until saved on the TR-8S: [WRITE], [VALUE] to System, [ENTER], OK, [ENTER]. No MIDI message saves the system settings (checked on the unit, session 5; with UTILITY Auto Save ON the unit saves them when turned off). The category names (USER01-32, edited on the Samples page) are saved the same way. Reference manual p. 18.',
 };
 
 const stateObject = {
@@ -390,7 +444,11 @@ const groove = {
     },
     write: async (api, bank, i, pattern) => {
       const base = unit.ptnData?.get(i) ?? (await readPattern(api, i));
-      const d = PT.fromModel(pattern, base, bank, { notes: notes() });
+      // a new CTRL / DELAY TIME / MASTER FX DEPTH point takes its mark from the pattern's kit (read only then)
+      const fresh = pattern.events.some((e) => /^m\d+\.2$/.test(e.ctl ?? '') && !(e.asg >= 1));
+      const kit = fresh ? await patternKit(api, base).catch(() => null) : null;
+      const d = PT.fromModel(pattern, base, bank, { notes: notes(), motionTargets: kit ? PT.motionTargets(kit) : null });
+      unit.ptnData ??= new Map();
       unit.ptnData.set(i, d);
       // the variation's tracks and the common block (its last steps), as DT1s into the working memory
       const v = PT.varOffsets(bank);
@@ -419,7 +477,10 @@ const groove = {
     clock: 'none',
     note: 'Play and Stop start and stop the TR-8S\'s own sequencer (its panel state SEQ_START) on the pattern this page shows.',
   },
-  motion: { controls: [{ key: 'accent', label: 'Accent', min: 0, max: 2, format: (v) => ['---', 'weak', 'ACCENT'][v] ?? String(v) }, ...PT.motionControls()] },
+  // perStep (row 66, automation.js): a step without motion plays the knob's own value; repeats on steps are kept
+  motion: { perStep: true, controls: [{ key: 'accent', label: 'Accent', min: 0, max: 2, format: (v) => ['---', 'weak', 'ACCENT'][v] ?? String(v) }, ...PT.motionControls()] },
+  // row 66 (groove-record.js): live recording of the pads, TR-REC with the ACCENT track, the tracker with step entry
+  record: { live: true, trRec: { accent: { ctl: 'accent', label: 'ACCENT', levels: [[1, 'weak'], [2, 'ACCENT']] } }, tracker: true },
 };
 
 // ------------------------------------------------------------------ complete dump, Head Library
@@ -529,6 +590,9 @@ export default {
   isRequest: (raw) => { const p = S.parse(raw); return !!p && (p.cmd === 0x11 || (p.addr[0] === 0x50 && p.addr[2] === 0)); },
   simulate,
   objects: [kitObject, patternObject, systemObject, stateObject],
+  // the sample memory on the status bar, as the K2000 shows its RAM (the unit's own count, commands 21-23)
+  connectTasks: [{ label: 'Reading the sample memory', needs: 'sysex', run: readSampleMemory }],
+  status,
   groove,
   fullDump, fullDumpPace, afterFullDump, rewriteOnSend, awaitOnSend,
   libraryItems,
@@ -544,4 +608,4 @@ export default {
   requests: [],
 };
 
-export const _test = { link, demoSim, simulate, unit, readKit, readPattern, readPatternNames, fromSyxArea, notesFromSystem, writePattern, writeKit, afterFullDump, rewriteOnSend, awaitOnSend, libraryItems, fullDump, kitObject, patternObject, systemObject, stateObject, groove, muteParams, readUserTones };
+export const _test = { link, demoSim, simulate, unit, readSampleMemory, status, readKit, readPattern, readPatternNames, fromSyxArea, notesFromSystem, writePattern, writeKit, afterFullDump, rewriteOnSend, awaitOnSend, libraryItems, fullDump, kitObject, patternObject, systemObject, stateObject, groove, muteParams, readUserTones };

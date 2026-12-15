@@ -6,12 +6,14 @@ import { sleep } from '../../../core/bits.js';
 import { SampleDump, sdsSampleNumber } from '../../../core/midi/sds.js';
 import { chooseSub, translationView } from '../../../core/ui/mainlib.js';
 import { objectFromPatch } from '../../patches.js';
-import { TYPES, TYPE_BY_ID, T, typeName } from '../model/types.js';
+import { TYPES, TYPE_BY_ID, T, typeName, maxId, validId, firstFreeId } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
 import { build, parse, MSG } from '../protocol.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
-import { programFromK2000, k2000Patch, k2000Sample, krzFromPatches, translatedK2000Patch } from '../disk/mainlib.js';
+import { programFromK2000, k2000Patch, k2000Sample, krzFromPatches, translatedK2000Patch, objectKind } from '../disk/mainlib.js';
 import { K2000_PROGRAM } from '../model/translate.js';
+import { SMALL } from '../model/smallobjects.js';
+import { RAM_TYPES } from '../branch.js';
 import { addMemorySource } from './diskimport.js';
 
 // Head Library kinds that are one sound (devices/patches.js SAME_KIND): these translate into K2000 programs.
@@ -61,7 +63,8 @@ export function libraryView(root, app) {
     if (!app.online) { clear(tableWrap).append(h('div.empty', 'Not connected.')); return; }
     clear(tableWrap).append(h('div.empty', 'Reading directory...'));
     try {
-      const items = await app.client.dirBank(st.type, st.bank, st.ramOnly);
+      // all banks: types with 8-bit IDs bank by bank (the K2000 lists none of them for bank 127)
+      const items = st.bank === 127 ? await app.client.dirAll(st.type, st.ramOnly) : await app.client.dirBank(st.type, st.bank, st.ramOnly);
       items.forEach((i) => app.rememberInfo(i));
       st.items = items.filter((i) => i.size > 0).sort((a, b) => a.id - b.id);
       renderTable();
@@ -98,6 +101,7 @@ export function libraryView(root, app) {
     if (i.type === T.PROGRAM) app.nav('program', { id: i.id });
     else if (i.type === T.KEYMAP) app.nav('keymaps', { id: i.id });
     else if (i.type === T.SOUNDBLOCK) app.nav('samples', { id: i.id });
+    else if (SMALL[i.type]) app.nav(SMALL[i.type].key, { id: i.id });
   }
 
   async function exportOne(i) {
@@ -159,7 +163,7 @@ export function libraryView(root, app) {
           }
         }
         patches.push(k2000Patch(app.host.entry, {
-          name: o.name || `${typeName(st.type)} ${id}`, kind: st.type === T.SOUNDBLOCK ? 'sample' : typeName(st.type).toLowerCase(),
+          name: o.name || `${typeName(st.type)} ${id}`, kind: objectKind(st.type),
           file: 'K2000', slot: `${typeName(st.type)} ${id}`, objs: [{ type: st.type, id, name: o.name, data: o.data }], samples,
         }));
       }
@@ -238,7 +242,12 @@ export function libraryView(root, app) {
     const t = toast(`Reading RAM objects (${label})...`, 'info', 120000);
     let count = 0;
     try {
-      const res = await app.client.readBank(type, 127, true, () => { count++; t.textContent = `Received ${count} objects...`; });
+      const progress = () => { count++; t.textContent = `Received ${count} objects...`; };
+      // all RAM: type by type in the order the K2000 needs them back (branch.js), the types with 8-bit IDs bank by
+      // bank (a READBANK of every type leaves out their objects below ID 56, as bank 127 does: model/types.js)
+      let res = { objects: [], raws: [] };
+      if (type) res = await app.client.readAll(type, true, progress);
+      else for (const [t] of RAM_TYPES) { const r = await app.client.readAll(t, true, progress); res.objects.push(...r.objects); res.raws.push(...r.raws); }
       t.remove();
       if (!res.raws.length) { toast('No RAM objects to back up', 'warn'); return; }
       // kept in the Branch Library, as every editor's dumps are (exported as .syx from there)
@@ -251,10 +260,11 @@ export function libraryView(root, app) {
 
   async function copyTo(i) {
     const r = await formDialog(`Copy ${typeName(i.type)} ${i.id}`, [
-      { key: 'id', label: 'Destination ID', type: 'number', value: i.id < 200 ? i.id + 200 : i.id + 1, min: 1, max: 999 },
+      { key: 'id', label: 'Destination ID', type: 'number', value: firstFreeId(i.type, (id) => st.items.some((x) => x.id === id && x.inRam), i.id < 200 ? i.id + 200 : i.id + 1) ?? i.id, min: 1, max: maxId(i.type) },
       { key: 'name', label: 'Name', value: i.objName, maxlength: 16 },
     ], 'Copy', 'An existing RAM object at the destination is replaced.');
     if (!r) return;
+    if (!validId(i.type, r.id)) { toast(`${r.id} is not an ID a ${typeName(i.type).toLowerCase()} can have`, 'warn'); return; }
     try { await app.client.copyObject(i.type, i.id, r.id, r.name); toast(`Copied to ${r.id}`, 'good'); app.refreshMemory(); refresh(); } catch (err) { app.error(err, 'Copy'); }
   }
 
@@ -265,9 +275,10 @@ export function libraryView(root, app) {
   }
 
   async function moveTo(i) {
-    const r = await formDialog(`Move ${typeName(i.type)} ${i.id}`, [{ key: 'id', label: 'New ID', type: 'number', value: i.id, min: 1, max: 999 }], 'Move',
+    const r = await formDialog(`Move ${typeName(i.type)} ${i.id}`, [{ key: 'id', label: 'New ID', type: 'number', value: i.id, min: 1, max: maxId(i.type) }], 'Move',
       'Moving replaces any object already at the new ID. References from programs or keymaps are not updated.');
     if (!r || r.id === i.id) return;
+    if (!validId(i.type, r.id)) { toast(`${r.id} is not an ID a ${typeName(i.type).toLowerCase()} can have`, 'warn'); return; }
     try { await app.client.moveObject(i.type, i.id, r.id); refresh(); } catch (err) { app.error(err, 'Move'); }
   }
 

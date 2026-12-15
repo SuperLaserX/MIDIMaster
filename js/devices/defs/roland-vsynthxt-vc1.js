@@ -513,6 +513,9 @@ export default {
   coverage: 'Edits the patches of the XT\'s VC-1 ("D-50") engine. Every setting of the D-50 patch (patch, upper and lower tone common, four partials) with the XT\'s own ranges, names and value displays, plus the VC-1\'s six extra patch settings; the patch being played, the 64 patches of the current bank and the reverb data 17-32. D-50 SysEx files and the XT bank files VC1_I1-I8.P10 import as VC-1 patches; the current bank saves as a .P10 file.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x00 },
   minGap: 30,
+  // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch
+  // (one read of 448 bytes) and puts it back
+  speedTest: { target: { object: 'patch', label: 'Temporary patch' } },
   describe,
   recognise: (raw) => !!parse(raw)?.ok,
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && raw[3] === MODEL[0] && raw.length >= 6,

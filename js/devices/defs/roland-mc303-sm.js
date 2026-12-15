@@ -57,7 +57,7 @@ const SYS_LAYOUT = [
   ['volume', 'Master volume', '40 00 04', 4, { min: 0, max: 127, group: 'System' }],
   ['keyShift', 'Master key-shift', '40 00 05', 5, { min: 0x28, max: 0x58, format: signed(64, ' semitones'), group: 'System' }],
   ['pan', 'Master pan', '40 00 06', 6, { min: 1, max: 127, format: PAN, group: 'System' }],
-  ['mode', 'Mode', '40 00 7F', 7, { options: [[0x00, 'Sound Module mode'], [0x7f, 'Normal mode']], group: 'System', help: 'Sound Module mode makes the MC-303 a 16-part sound module (the sequencer off); Normal mode is the groovebox. Back to Normal mode restarts the MC-303: it then ignores Start from the editor until Sync Mode is set again at the unit (5y1).' }],
+  ['mode', 'Mode', '40 00 7F', 7, { options: [[0x00, 'Sound Module mode'], [0x7f, 'Normal mode']], group: 'System', help: 'Sound Module mode makes the MC-303 a 16-part sound module (the sequencer off); Normal mode is the groovebox and restarts the MC-303. Sound Module mode sets the MC-303\'s own Sync Mode to INT and Sync Out to OFF and keeps them so: MC-303 plays then ignores Start until you set them again at the unit (SHIFT + pad 16: 5y1 to rEt, 5y2 to on if you use Sync Out).' }],
   ['revMacro', 'Reverb macro', '40 01 30', 40, { options: named(REVERB_MACROS), group: 'Reverb', help: 'Sets every reverb parameter to suit the type.' }],
   ['revChar', 'Reverb character', '40 01 31', 41, { min: 0, max: 7, group: 'Reverb', help: 'The reverb algorithm: each value is the macro of the same number.' }],
   ['revLpf', 'Reverb pre-LPF', '40 01 32', 42, { min: 0, max: 7, group: 'Reverb' }],

@@ -8,19 +8,32 @@
 // named kit attached ("Kit"): it plays with it, it is sent when the pattern is chosen or the unit started from here,
 // and its MIDI file starts with it. A slot the editor opens without the unit (patterns.offline: presets from a file)
 // opens by itself when chosen (row 56g: no Get needed; patterns.read(api, bank, i, { auto: true })).
+// Row 66 (def.groove.record, groove-record.js): the Tracker view (step entry from a MIDI input at its cursor), TR-REC
+// for rhythm parts (trrec.js; a pad or key played chooses the instrument) and live recording (the record bar under the
+// transport). patterns.embedded: the page sits inside a device's own page (the K2000's Songs): no title, picker,
+// Get / Send / New or MIDI file buttons (the host page has them). patterns.window: { bars }: a long pattern (a song) is
+// edited a few bars at a time ("Bars"); the editor plays it whole. motion.controls may be a function (pattern, part)
+// -> controls (the lanes a part's events use). motion.perStep: a unit whose motion is a value per step (the TR-8S): the
+// lanes show each step's own value and keep repeats (automation.js).
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { drumGrid } from '../../../core/ui/drumgrid.js';
 import { pianoRoll } from '../../../core/ui/pianoroll.js';
 import { eventList } from '../../../core/ui/eventlist.js';
 import { automationLanes } from '../../../core/ui/automation.js';
-import { patternEditor, noteName } from '../../../core/ui/stepgrid.js';
+import { patternEditor, noteName, parseNote } from '../../../core/ui/stepgrid.js';
+import { trRec } from '../../../core/ui/trrec.js';
 import { padLabel } from '../../defs/drum-pads.js';
 import * as M from '../groove/model.js';
 import { grooveApi, grooveRead, audition, grooveTransport, showReport, saveFile, openFile, choice, batchBar, groovePreview } from './groove-common.js';
 import { kitSelect, kitFor, kitFileMessages } from '../groove/kits.js';
+import { grooveRecorder, recordOpts } from './groove-record.js';
 
-const VIEWS = [['drum', 'Drum grid'], ['roll', 'Piano roll'], ['steps', 'Steps'], ['events', 'Event list']];
+const VIEWS = [['drum', 'Drum grid'], ['roll', 'Piano roll'], ['steps', 'Steps'], ['tracker', 'Tracker'], ['trrec', 'TR-REC'], ['events', 'Event list']];
+const VIEW_TITLES = {
+  tracker: 'One row per step: notes typed as numbers (60 = middle C) or names, "-" a rest, "=" a tie; with Step entry a note played on a MIDI input goes in at the cursor',
+  trrec: 'TR-REC: one instrument at a time on 16 step buttons (keys 1-8 and Q-I; Shift: accent); a pad played chooses the instrument',
+};
 
 /** Grid choices for a ppq: [[ticks, label]] (only whole ticks). */
 export function gridChoices(ppq) {
@@ -58,7 +71,34 @@ export function view(root, g, def) {
   const ppq = () => ps.pattern?.ppq ?? gr.ppq ?? 96;
   ps.grid ??= gridChoices(ppq()).find(([, l]) => l === '1/16')?.[0] ?? ppq() / 4;
   let editor = null; // the part editor element (destroy / setPos)
+  let editorKind = null; // the view drawn ('drum', 'roll', 'steps', 'tracker', 'trrec', 'events')
   let tr = null;
+  const R = recordOpts(def);
+  // patterns.window (opt-in): the bars shown at once; ps.win: the window's first bar
+  const winBars = P.window?.bars ?? 0;
+  ps.win ??= 0;
+  /** The window shown: { t0, t1 } in ticks, or null (the whole pattern). */
+  const win = () => {
+    const p = ps.pattern;
+    if (!winBars || !p) return null;
+    const bar = M.barTicks(p);
+    if (p.length <= winBars * bar) return null;
+    const first = Math.max(0, Math.min(ps.win, Math.floor((p.length - 1) / bar)));
+    return { t0: first * bar, t1: Math.min(p.length, (first + winBars) * bar), first };
+  };
+  let winCache = null;
+  /** The pattern the editors show: the window of a long pattern (moved to start at 0), else the pattern. */
+  const shown = () => {
+    const w = win();
+    if (!w) return ps.pattern;
+    if (!winCache || winCache.src !== ps.pattern || winCache.t0 !== w.t0 || winCache.t1 !== w.t1) winCache = { src: ps.pattern, t0: w.t0, t1: w.t1, p: M.windowOf(ps.pattern, w.t0, w.t1) };
+    return winCache.p;
+  };
+  /** An edit of the shown pattern put into the whole one. */
+  const whole = (next) => { const w = win(); return w ? M.mergeWindow(ps.pattern, w.t0, w.t1, next) : next; };
+  // step entry (Tracker): the notes held now and the step they go to
+  const stepHeld = new Set();
+  let stepAt = null;
 
   const count = (bank) => (typeof P.count === 'function' ? P.count(bank) : P.count);
   const slotLabel = (bank, i) => P.slotLabel?.(bank, i) ?? `${i + 1}`;
@@ -167,12 +207,22 @@ export function view(root, g, def) {
     showReport(`${f.name} loaded`, report.length ? report : ['Every note fitted the unit.']);
   }
   const kitsByKit = () => Object.fromEntries(parts().filter((p) => p.kind === 'drum').map((p) => [p.kit, kitOf(p)]).filter(([, k]) => k));
-  const motion = () => gr.motion?.controls ?? [];
-  const ccOf = (part, ctl) => motion().find((c) => c.key === ctl)?.cc ?? null;
-  const ctlFromCc = (part, cc) => motion().find((c) => c.cc === cc)?.key ?? null;
+  // motion.controls: a list, or (pattern, part) -> list (the lanes of the part's own events)
+  const motion = (part = curPart()) => {
+    const c = gr.motion?.controls;
+    return (typeof c === 'function' ? c(ps.pattern, part) : c) ?? [];
+  };
+  const ccOf = (part, ctl) => motion(part).find((c) => c.key === ctl)?.cc ?? null;
+  const ctlFromCc = (part, cc) => motion(part).find((c) => c.cc === cc)?.key ?? null;
 
   function renderTop() {
     clear(top);
+    if (P.embedded) {
+      // inside a device's own page: its title, picker and buttons are the host page's
+      if (P.note) top.append(h('span.small.muted', { title: typeof P.note === 'function' ? P.note(ps.bank) : P.note }, 'ⓘ'));
+      tr?.setTempo?.(ps.pattern?.tempo ?? 120);
+      return;
+    }
     const n = count(ps.bank);
     const pending = itemPending();
     top.append(
@@ -200,7 +250,8 @@ export function view(root, g, def) {
     tr = grooveTransport(g, def, {
       tempo: ps.pattern?.tempo,
       onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { changed({ ...ps.pattern, tempo: v }); preview?.setTempo(v); renderTop(); } },
-      onPos: (beat) => editor?.setPos?.(beat == null ? null : (beat * ppq()) % ps.pattern.length),
+      onPos: (beat) => showPos(beat == null ? null : (beat * ppq()) % ps.pattern.length),
+      onHalt: () => recorder?.halted(),
       local: preview?.local ?? null,
       // the position starts again when the pattern loops: its own length (and bar)
       loopBeats: () => (ps.pattern ? ps.pattern.length / ps.pattern.ppq : null),
@@ -209,6 +260,15 @@ export function view(root, g, def) {
       beforeStart: K ? async () => { await kitLoad; if (ps.slotKit) await K.apply(api(), ps.slotKit.bytes, { map: null, why: 'start' }); } : null,
     });
     if (tr) transportEl.append(tr);
+    if (recorder) transportEl.append(recorder.el);
+  }
+  /** The playing position (a tick of the whole pattern) on the editor shown: a column, or a tick of the window. */
+  function showPos(t) {
+    if (!editor?.setPos) return;
+    const w = win();
+    const local = t == null ? null : w ? (t >= w.t0 && t < w.t1 ? t - w.t0 : null) : t;
+    if (local == null) { editor.setPos(null); return; }
+    editor.setPos(editorKind === 'drum' || editorKind === 'trrec' ? Math.floor(local / ps.grid) : editorKind === 'roll' ? local : null);
   }
 
   function renderTools() {
@@ -230,46 +290,69 @@ export function view(root, g, def) {
       part?.kind !== 'drum' ? h('button.btn.small.ghost', { title: 'Transpose the part down a semitone', onclick: () => setPattern(M.transpose(p, -1, [part.key])) }, '−1') : null,
       part?.kind !== 'drum' ? h('button.btn.small.ghost', { title: 'Transpose the part up a semitone', onclick: () => setPattern(M.transpose(p, 1, [part.key])) }, '+1') : null,
       h('label.small', { title: 'Play a note on the unit when it is clicked or added' }, h('input', { type: 'checkbox', checked: ps.audition, onchange: (e) => { ps.audition = !!e.target.checked; } }), ' Play notes'));
+    // a long pattern edited a few bars at a time (patterns.window)
+    const w = win();
+    if (w) {
+      const n = Math.ceil(p.length / bar);
+      const pages = Array.from({ length: Math.ceil(n / winBars) }, (_, i) => [i * winBars, `${i * winBars + 1}-${Math.min(n, (i + 1) * winBars)}`]);
+      tools.append(h('span.small.muted', { title: `The editors show ${winBars} bars at a time; the editor plays the whole song` }, 'Bars'),
+        choice(pages, w.first - (w.first % winBars), (v) => { ps.win = v; renderMain(); }),
+        h('button.btn.small.ghost', { title: 'The bars before', disabled: w.first <= 0, onclick: () => { ps.win = Math.max(0, w.first - winBars); renderMain(); } }, '◂'),
+        h('button.btn.small.ghost', { title: 'The bars after', disabled: w.t1 >= p.length, onclick: () => { ps.win = w.first + winBars; renderMain(); } }, '▸'));
+    }
   }
 
   function renderMain() {
-    editor?.destroy?.(); editor = null;
+    editor?.destroy?.(); editor = null; editorKind = null;
     clear(main);
     renderTools();
-    const p = ps.pattern;
+    const p = shown();
     const part = curPart();
     const list = h('div.groove-parts', parts().map((x) => h(`div.gp-part${x.key === part?.key ? '.sel' : ''}`, { onclick: () => { ps.part = x.key; renderMain(); } },
       h('span.gp-key', x.label ?? x.key), h('span.gp-sound.small.muted', x.sound?.label ?? (x.kind === 'drum' ? kitOf(x)?.label ?? 'Rhythm' : '')),
-      h(`button.btn.small.toggle.switch${x.mute ? '.on' : ''}`, { title: 'Mute this part in the MIDI file and when the editor plays', onclick: (e) => { e.stopPropagation(); setPattern({ ...p, parts: p.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) }); } }, h('span.lamp'), 'M'),
-      h('span.small.muted', String(M.partEvents(p, x.key).length)))));
+      h(`button.btn.small.toggle.switch${x.mute ? '.on' : ''}`, { title: 'Mute this part in the MIDI file and when the editor plays', onclick: (e) => { e.stopPropagation(); setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) }); } }, h('span.lamp'), 'M'),
+      h('span.small.muted', String(M.partEvents(ps.pattern, x.key).length)))));
     const right = h('div.grow.groove-editor');
     main.append(list, right);
     if (!part) { right.append(h('p.muted', 'No parts.')); return; }
-    const kind = ps.views[part.key] ?? (part.kind === 'drum' ? 'drum' : part.kind === 'step' ? 'steps' : 'roll');
-    right.append(h('div.row.tabs', VIEWS.filter(([k]) => k !== 'drum' || part.kind === 'drum').map(([k, l]) => h(`button.btn.small${k === kind ? '.primary' : '.ghost'}`, { onclick: () => { ps.views[part.key] = k; renderMain(); } }, l)),
-      part.kind === 'drum' && kind === 'drum' ? h('label.small', h('input', { type: 'checkbox', checked: ps.all, onchange: (e) => { ps.all = !!e.target.checked; renderMain(); } }), ' Show every note') : null,
+    // the views this part takes: the drum grid and TR-REC for rhythm parts, the tracker and TR-REC when opted in
+    const offered = (k) => (k === 'drum' ? part.kind === 'drum' : k === 'trrec' ? part.kind === 'drum' && !!R.trRec : k === 'tracker' ? !!R.tracker : true);
+    let kind = ps.views[part.key] ?? (part.kind === 'drum' ? 'drum' : part.kind === 'step' ? 'steps' : 'roll');
+    if (!offered(kind)) kind = part.kind === 'drum' ? 'drum' : 'roll';
+    editorKind = kind;
+    right.append(h('div.row.tabs', VIEWS.filter(([k]) => offered(k)).map(([k, l]) => h(`button.btn.small${k === kind ? '.primary' : '.ghost'}`, { title: VIEW_TITLES[k] ?? '', onclick: () => { ps.views[part.key] = k; renderMain(); } }, l)),
+      part.kind === 'drum' && (kind === 'drum' || kind === 'steps' || kind === 'tracker') ? h('label.small', h('input', { type: 'checkbox', checked: ps.all, onchange: (e) => { ps.all = !!e.target.checked; renderMain(); } }), ' Show every note') : null,
+      kind === 'tracker' && R.tracker?.stepEntry !== false ? h('label.small', { title: 'A note played on a MIDI input goes in at the cursor (a chord: its notes together); the cursor moves on when the keys are let go' },
+        h('input', { type: 'checkbox', checked: stepEntryOn(), onchange: (e) => { (st.record ??= {}).stepEntry = !!e.target.checked; } }), ' Step entry') : null,
+      part.kind === 'drum' && kitOf(part)?.note ? h('span.small.muted', { title: kitOf(part).note }, 'ⓘ') : null,
       part.kind === 'drum' && !kitOf(part) && gr.kits ? h('button.btn.small.ghost', { title: 'Read which note plays which sound from the unit', onclick: async () => { await loadKits(); renderMain(); } }, 'Read note map') : null));
     const grid = ps.grid, cols = Math.max(1, Math.ceil(p.length / grid));
     const play = (note, vel) => { if (ps.audition && !preview?.playing) audition(g, def, part, note, vel); };
-    const edit = (next) => { changed(next); renderTop(); };
+    // the editors edit the shown pattern (a window of a long one): each edit goes into the whole pattern
+    const edit = (next) => { changed(whole(next)); renderTop(); };
+    const w = win();
+    const col0 = w ? Math.round(w.t0 / grid) : 0;
+    const stepLabel = (c) => String(c + 1 + col0);
     if (kind === 'drum') {
       const rows = drumRows(p, part, kitOf(part), { all: ps.all });
       const cell = (row, c) => {
-        const cs = M.rowCells(ps.pattern, part.key, row.note, grid, cols)[c];
+        const cs = M.rowCells(shown(), part.key, row.note, grid, cols)[c];
         return cs.length ? { on: true, vel: Math.max(...cs.map((x) => x.event.vel ?? 100)), offset: cs[0].offset, count: cs.length } : null;
       };
       editor = drumGrid({
         rows, cols, beat: Math.max(1, Math.round(p.ppq / grid)), bar: Math.max(1, Math.round(M.barTicks(p) / grid)),
-        cell, defaultVel: part.vel ?? 100,
+        cell, defaultVel: part.vel ?? 100, stepLabel,
         set: (row, c, s) => {
-          if (s.keepTime) { edit({ ...ps.pattern, events: ps.pattern.events.map((e) => (e.part === part.key && M.isNote(e) && e.note === row.note && M.cellOf(e.tick, grid, ps.pattern.swing).col === c ? { ...e, vel: s.vel } : e)) }); return; }
-          edit(M.setCell(ps.pattern, { part: part.key, note: row.note, col: c, grid, on: s.on, vel: s.vel }));
+          const sp = shown();
+          if (s.keepTime) { edit({ ...sp, events: sp.events.map((e) => (e.part === part.key && M.isNote(e) && e.note === row.note && M.cellOf(e.tick, grid, sp.swing).col === c ? { ...e, vel: s.vel } : e)) }); return; }
+          edit(M.setCell(sp, { part: part.key, note: row.note, col: c, grid, on: s.on, vel: s.vel }));
         },
         velocity: (c, row) => {
-          const ev = ps.pattern.events.filter((e) => e.part === part.key && M.isNote(e) && (!row || e.note === row.note) && M.cellOf(e.tick, grid, ps.pattern.swing).col === c);
+          const sp = shown();
+          const ev = sp.events.filter((e) => e.part === part.key && M.isNote(e) && (!row || e.note === row.note) && M.cellOf(e.tick, grid, sp.swing).col === c);
           return ev.length ? Math.max(...ev.map((e) => e.vel ?? 100)) : null;
         },
-        setVelocity: (c, vel, row) => edit({ ...ps.pattern, events: ps.pattern.events.map((e) => (e.part === part.key && M.isNote(e) && (!row || e.note === row.note) && M.cellOf(e.tick, grid, ps.pattern.swing).col === c ? { ...e, vel } : e)) }),
+        setVelocity: (c, vel, row) => { const sp = shown(); edit({ ...sp, events: sp.events.map((e) => (e.part === part.key && M.isNote(e) && (!row || e.note === row.note) && M.cellOf(e.tick, grid, sp.swing).col === c ? { ...e, vel } : e)) }); },
         onAudition: (row, vel) => play(row.note, vel),
       });
     } else if (kind === 'roll') {
@@ -280,64 +363,197 @@ export function view(root, g, def) {
       editor = pianoRoll({
         notes, length: p.length, snap: grid, beat: p.ppq, bar: M.barTicks(p), range: [Math.min(lo, ...used), Math.max(hi, ...used)],
         zoom: 64 / p.ppq, defaultVel: part.vel ?? 100, overlap: part.overlap !== false,
-        onChange: (list) => edit(M.sortEvents({ ...ps.pattern, events: [...others, ...list.map((n) => ({ ...n, part: part.key }))] })),
+        onChange: (list) => { const sp = shown(); edit(M.sortEvents({ ...sp, events: [...sp.events.filter((e) => !(e.part === part.key && M.isNote(e))), ...list.map((n) => ({ ...n, part: part.key }))] })); },
         onAudition: play,
       });
-    } else if (kind === 'steps') {
-      editor = stepsEditor(p, part, grid, cols, edit, play);
+    } else if (kind === 'steps' || kind === 'tracker') {
+      editor = stepsEditor(p, part, grid, cols, edit, play, kind === 'tracker' ? 'tracker' : 'grid', stepLabel);
+      if (kind === 'tracker' && ps.cursor != null) editor.setCursor?.(ps.cursor - col0);
+    } else if (kind === 'trrec') {
+      editor = trRecEditor(p, part, grid, cols, edit, play, stepLabel);
     } else {
       editor = eventList({
-        events: p.events, ppq: p.ppq, beats: p.timeSig?.[0] ?? 4, parts: p.parts, part: part.key, maxTick: p.length,
-        ctlLabel: (k) => motion().find((c) => c.key === k)?.label ?? `CC ${k}`,
+        events: p.events, ppq: p.ppq, beats: p.timeSig?.[0] ?? 4, parts: p.parts, part: part.key, maxTick: p.length, offset: w ? w.t0 : 0,
+        ctlLabel: (k, e) => motion().find((c) => c.key === k)?.label ?? gr.ctlLabel?.(k, e) ?? `CC ${k}`,
+        ctlRange: (k) => { const c = motion().find((x) => x.key === k) ?? gr.ctlRange?.(k); return c ? [c.min ?? 0, c.max ?? 127] : [0, 127]; },
         noteFields: P.noteFields,
-        onChange: (list) => edit(M.sortEvents({ ...ps.pattern, events: list })),
+        onChange: (list) => edit(M.sortEvents({ ...shown(), events: list })),
       });
     }
     right.append(h('div.groove-scroll', editor));
-    if (motion().length && kind !== 'events') {
-      const knobEv = M.partEvents(p, part.key).filter(M.isCtl);
+    const lanes = motion(part);
+    if (lanes.length && kind !== 'events') {
+      const knobEv = M.partEvents(p, part.key).filter((e) => M.isCtl(e) && lanes.some((c) => c.key === e.ctl));
       right.append(h('div.groove-motion', h('div.small.muted', 'Knob motion'), automationLanes({
-        controls: motion(), events: knobEv, length: p.length, res: grid, zoom: kind === 'roll' ? 64 / p.ppq : 26 / grid,
-        onChange: (list) => edit(M.sortEvents({ ...ps.pattern, events: [...ps.pattern.events.filter((e) => !(e.part === part.key && M.isCtl(e))), ...list.map((e) => ({ ...e, part: part.key }))] })),
+        controls: lanes, events: knobEv, length: p.length, res: grid, zoom: kind === 'roll' ? 64 / p.ppq : 26 / grid, perStep: !!gr.motion?.perStep,
+        onChange: (list) => { const sp = shown(); edit(M.sortEvents({ ...sp, events: [...sp.events.filter((e) => !(e.part === part.key && M.isCtl(e) && lanes.some((c) => c.key === e.ctl))), ...list.map((e) => ({ ...e, part: part.key }))] })); },
       })));
     }
   }
 
+  // TR-REC (record.trRec): the instruments of a rhythm part on 16 step buttons; an accent track (record.trRec.accent:
+  // a knob lane of the part) as one more instrument
+  function trRecEditor(p, part, grid, cols, edit, play, stepLabel) {
+    const acc = R.trRec?.accent ?? null;
+    const rows = drumRows(p, part, kitOf(part), { all: ps.all });
+    const instruments = [...rows.map((r) => ({ key: r.note, label: r.label, title: r.title, note: r.note })),
+      ...(acc ? [{ key: 'accent', label: acc.label ?? 'Accent', accent: { levels: acc.levels ?? [[1, 'On']] } }] : [])];
+    const at = (c, note) => { const sp = shown(); return sp.events.filter((e) => e.part === part.key && M.isNote(e) && e.note === note && M.cellOf(e.tick, grid, sp.swing).col === c); };
+    const accAt = (c) => shown().events.find((e) => e.part === part.key && e.ctl === acc?.ctl && M.cellOf(e.tick, grid, shown().swing).col === c);
+    return trRec({
+      instruments, selected: ps.trInst ?? instruments.find((x) => x.note === 36 || x.note === 35)?.key ?? instruments[0]?.key,
+      steps: cols, page: ps.trPage ?? 0, velocity: ps.trVel ?? part.vel ?? 100, stepLabel,
+      beat: Math.max(1, Math.round(p.ppq / grid)),
+      read: (inst, c) => {
+        if (inst.accent) { const e = accAt(c); return e && e.value ? { on: true, level: e.value } : null; }
+        const ev = at(c, inst.note);
+        return ev.length ? { on: true, vel: Math.max(...ev.map((e) => e.vel ?? 100)) } : null;
+      },
+      write: (inst, c, v) => {
+        const sp = shown();
+        if (inst.accent) {
+          const rest = sp.events.filter((e) => !(e.part === part.key && e.ctl === acc.ctl && M.cellOf(e.tick, grid, sp.swing).col === c));
+          edit(M.sortEvents({ ...sp, events: v.on ? [...rest, { part: part.key, tick: M.swingTick(c, grid, sp.swing), ctl: acc.ctl, value: v.level }] : rest }));
+          return;
+        }
+        if (!v.on) { edit(M.setCell(sp, { part: part.key, note: inst.note, col: c, grid, on: false })); return; }
+        const ev = at(c, inst.note);
+        edit(ev.length ? { ...sp, events: sp.events.map((e) => (ev.includes(e) ? { ...e, vel: v.vel } : e)) } : M.setCell(sp, { part: part.key, note: inst.note, col: c, grid, on: true, vel: v.vel }));
+      },
+      onSelect: (inst) => { ps.trInst = inst.key; },
+      onPage: (pg) => { ps.trPage = pg; },
+      onVelocity: (v) => { ps.trVel = v; },
+      onAudition: (inst, vel) => { if (!inst.accent) play(inst.note, vel); },
+    });
+  }
+
+  // ------------------------------------------------------------------ MIDI in: step entry, TR-REC's instrument
+  const stepEntryOn = () => (st.record?.stepEntry ?? true) && !!R.tracker && R.tracker.stepEntry !== false;
+  /** A message from a MIDI input while nothing records: the tracker's step entry, or TR-REC's instrument. */
+  function stepInput(bytes) {
+    const part = curPart();
+    if (!part || !editor) return;
+    const s = bytes[0] & 0xf0;
+    const on = s === 0x90 && bytes[2] > 0, off = s === 0x80 || (s === 0x90 && !bytes[2]);
+    if (editorKind === 'trrec') { if (on) editor.select?.(bytes[1]); return; }
+    if (editorKind !== 'tracker' || !stepEntryOn()) return;
+    if (off) {
+      stepHeld.delete(bytes[1]);
+      if (!stepHeld.size && stepAt != null) {
+        // every key let go: the cursor moves on
+        const cols = Math.max(1, Math.ceil(shown().length / ps.grid));
+        const next = (stepAt + 1) % cols;
+        stepAt = null;
+        const w = win();
+        ps.cursor = next + (w ? Math.round(w.t0 / ps.grid) : 0);
+        editor.setCursor?.(next);
+      }
+      return;
+    }
+    if (!on) return;
+    const cur = editor.cursor?.();
+    const c = stepAt ?? cur?.step ?? 0;
+    const first = stepAt == null;
+    stepAt = c;
+    stepHeld.add(bytes[1]);
+    const sp = shown();
+    const grid = ps.grid;
+    const tick = M.swingTick(c, grid, sp.swing);
+    let events = sp.events;
+    // the first note of a chord replaces the step's notes (a melodic part); a drum note is added to the step
+    if (first && part.kind !== 'drum') events = events.filter((e) => !(e.part === part.key && M.isNote(e) && M.cellOf(e.tick, grid, sp.swing).col === c));
+    events = events.filter((e) => !(e.part === part.key && M.isNote(e) && e.note === bytes[1] && M.cellOf(e.tick, grid, sp.swing).col === c));
+    events = [...events, { part: part.key, tick, note: bytes[1], vel: bytes[2], gate: part.kind === 'drum' ? Math.max(1, Math.round(grid / 2)) : grid }];
+    const w = win();
+    ps.cursor = c + (w ? Math.round(w.t0 / grid) : 0);
+    changed(whole(M.sortEvents({ ...sp, events })));
+    renderTop();
+    // a new drum note may need a row: draw again (the cursor stays)
+    if (part.kind === 'drum') renderMain(); else editor.repaint?.();
+  }
+  // live recording (record.live) and the inputs for step entry / TR-REC: groove-record.js
+  const recorder = R.live || R.tracker || R.trRec ? grooveRecorder(g, def, {
+    pattern: () => ps.pattern,
+    setPattern: (p) => { changed(p); renderTop(); renderMain(); },
+    part: curPart, parts, grid: () => ps.grid,
+    transport: () => tr,
+    preview,
+    step: (bytes) => stepInput(bytes),
+  }) : null;
+
   // The step grid / tracker over the pattern model: drum parts as one on / off lane per instrument (level = velocity),
   // other parts as note, velocity and length lanes (the first note of each step; notes off the grid are kept).
-  function stepsEditor(p, part, grid, cols, edit, play) {
+  // The tracker (view 'tracker') is the same model with one row per step: a note typed as a number or a name, "-" a
+  // rest, "=" a tie (the note before goes on through the step).
+  function stepsEditor(p, part, grid, cols, edit, play, view = 'grid', stepLabel = null) {
     const steps = Array.from({ length: cols }, (_, i) => i);
-    const at = (c, note) => ps.pattern.events.filter((e) => e.part === part.key && M.isNote(e) && (note == null || e.note === note) && M.cellOf(e.tick, grid, ps.pattern.swing).col === c);
+    const sp = () => shown();
+    const at = (c, note) => sp().events.filter((e) => e.part === part.key && M.isNote(e) && (note == null || e.note === note) && M.cellOf(e.tick, grid, sp().swing).col === c);
+    const common = { view, tabs: false };
     if (part.kind === 'drum') {
       const rows = drumRows(p, part, kitOf(part), { all: ps.all });
       return patternEditor({
-        model: { length: cols, end: cols, lanes: rows.map((r) => ({ label: r.label, kind: 'note', steps: steps.map((c) => [r.note, c]), min: 0, max: 127, rest: 0, on: part.vel ?? 100, height: 24 })) },
+        model: { length: cols, end: cols, stepLabel, lanes: rows.map((r) => ({ label: r.label, kind: 'note', steps: steps.map((c) => [r.note, c]), min: 0, max: 127, rest: 0, on: part.vel ?? 100, height: 24, width: 4 })) },
         read: ([note, c]) => (at(c, note)[0]?.vel ?? 0),
-        write: ([note, c], v) => { edit(v ? (at(c, note).length ? { ...ps.pattern, events: ps.pattern.events.map((e) => (at(c, note).includes(e) ? { ...e, vel: v } : e)) } : M.setCell(ps.pattern, { part: part.key, note, col: c, grid, on: true, vel: v })) : M.setCell(ps.pattern, { part: part.key, note, col: c, grid, on: false })); if (v) play(note, v); },
+        write: ([note, c], v) => { const cur = sp(); edit(v ? (at(c, note).length ? { ...cur, events: cur.events.map((e) => (at(c, note).includes(e) ? { ...e, vel: v } : e)) } : M.setCell(cur, { part: part.key, note, col: c, grid, on: true, vel: v })) : M.setCell(cur, { part: part.key, note, col: c, grid, on: false })); if (v) play(note, v); },
         format: (_s, v) => (v ? String(v) : '·'),
-        view: ps.stepView ?? 'grid', onView: (v) => { ps.stepView = v; },
+        ...common,
       });
     }
-    const REST = 128;
+    const REST = 128, TIE = 129;
+    const startOf = (c) => M.swingTick(c, grid, sp().swing);
+    /** The note sounding into step c from an earlier step (a tie), or null. */
+    const tiedInto = (c) => {
+      const t = startOf(c);
+      let best = null;
+      for (const e of sp().events) if (e.part === part.key && M.isNote(e) && e.tick < t && M.cellOf(e.tick, grid, sp().swing).col < c && e.tick + (e.gate ?? 1) > t && (!best || e.tick > best.tick)) best = e;
+      return best;
+    };
+    /** The note before step c (the one a tie lengthens). */
+    const before = (c) => {
+      let best = null;
+      for (const e of sp().events) if (e.part === part.key && M.isNote(e) && M.cellOf(e.tick, grid, sp().swing).col < c && (!best || e.tick > best.tick)) best = e;
+      return best;
+    };
     const setStep = (c, patch) => {
       const cur = at(c)[0];
-      if (patch.note === REST) { edit(M.sortEvents({ ...ps.pattern, events: ps.pattern.events.filter((e) => !at(c).includes(e)) })); return; }
-      if (cur) edit(M.sortEvents({ ...ps.pattern, events: ps.pattern.events.map((e) => (e === cur ? { ...e, ...patch } : e)) }));
-      else if (patch.note != null) edit(M.sortEvents({ ...ps.pattern, events: [...ps.pattern.events, { part: part.key, tick: M.swingTick(c, grid, ps.pattern.swing), note: patch.note, vel: part.vel ?? 100, gate: Math.max(1, Math.round(grid / 2)) }] }));
+      const now = sp();
+      if (patch.note === REST || patch.note === TIE) {
+        let events = now.events.filter((e) => !at(c).includes(e));
+        const t = startOf(c);
+        if (patch.note === REST) {
+          // a rest ends a note held into the step
+          const held = tiedInto(c);
+          if (held) events = events.map((e) => (e === held ? { ...e, gate: Math.max(1, t - e.tick) } : e));
+        } else {
+          // a tie: the note before goes on to the end of this step
+          const prev = before(c);
+          if (!prev) return;
+          const end = c + 1 < cols ? startOf(c + 1) : now.length;
+          events = events.map((e) => (e === prev ? { ...e, gate: Math.max(e.gate ?? 1, end - e.tick) } : e));
+        }
+        edit(M.sortEvents({ ...now, events }));
+        return;
+      }
+      if (cur) edit(M.sortEvents({ ...now, events: now.events.map((e) => (e === cur ? { ...e, ...patch } : e)) }));
+      else if (patch.note != null) edit(M.sortEvents({ ...now, events: [...now.events, { part: part.key, tick: startOf(c), note: patch.note, vel: part.vel ?? 100, gate: Math.max(1, Math.round(grid / 2)) }] }));
       if (patch.note != null) play(patch.note, cur?.vel ?? 100);
     };
+    const restText = (t) => { const x = t.trim(); return x === '-' || x === '—' || x === '.' ? REST : x === '=' || /^tie$/i.test(x) ? TIE : null; };
     return patternEditor({
       model: {
-        length: cols, end: cols, lanes: [
-          { label: 'Note', kind: 'bar', steps: steps.map((c) => ['note', c]), min: 0, max: REST, zero: 0, input: 'note', names: { [REST]: '—' }, height: 48, parse: (t) => (t.trim() === '-' || t.trim() === '—' ? REST : null) },
-          { label: 'Velocity', kind: 'bar', steps: steps.map((c) => ['vel', c]), min: 1, max: 127, zero: 0, height: 40 },
-          { label: 'Length', kind: 'bar', steps: steps.map((c) => ['gate', c]), min: 1, max: grid * 8, zero: 0, height: 32, hint: 'ticks' },
+        length: cols, end: cols, stepLabel, lanes: [
+          { label: 'Note', kind: 'bar', steps: steps.map((c) => ['note', c]), min: 0, max: TIE, zero: 0, input: 'note', names: { [REST]: '—', [TIE]: '=' }, rest: REST, tie: TIE, height: 48, width: 4,
+            hint: 'A note number (60 = middle C) or name (C4, F#3); "-" a rest, "=" a tie (the note before goes on)',
+            parse: (t) => restText(t) ?? (t.trim() === '' ? REST : parseNote(t, { max: 127 })) },
+          { label: 'Velocity', kind: 'bar', steps: steps.map((c) => ['vel', c]), min: 1, max: 127, zero: 0, height: 40, width: 3 },
+          { label: 'Length', kind: 'bar', steps: steps.map((c) => ['gate', c]), min: 1, max: Math.max(grid * 8, p.ppq * 16), zero: 0, height: 32, hint: 'ticks', width: 5 },
         ],
       },
-      read: ([k, c]) => { const e = at(c)[0]; return k === 'note' ? (e?.note ?? REST) : e ? e[k] : k === 'vel' ? part.vel ?? 100 : Math.round(grid / 2); },
+      read: ([k, c]) => { const e = at(c)[0]; if (k === 'note') return e ? e.note : tiedInto(c) ? TIE : REST; return e ? e[k] : k === 'vel' ? part.vel ?? 100 : Math.round(grid / 2); },
       write: ([k, c], v) => (k === 'note' ? setStep(c, { note: v }) : at(c)[0] ? setStep(c, { [k]: v }) : null),
-      format: ([k], v) => (k === 'note' ? (v === REST ? '—' : noteName(v)) : String(v)),
-      view: ps.stepView ?? 'grid', onView: (v) => { ps.stepView = v; },
+      format: ([k], v) => (k === 'note' ? (v === REST ? '—' : v === TIE ? 'tie' : noteName(v)) : String(v)),
+      ...common,
     });
   }
 
@@ -358,5 +574,5 @@ export function view(root, g, def) {
   renderTop(); renderTransport(); renderMain();
   autoOpen();
   loadKits().then(() => renderMain()).catch(() => {});
-  return { destroy() { editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); } };
+  return { destroy() { recorder?.destroy(); editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); } };
 }

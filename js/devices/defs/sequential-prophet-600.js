@@ -305,6 +305,9 @@ export default {
   coverage: 'Edits the Prophet-600 programs (all 22 knobs and 16 switches), reads and stores the 100 programs and the sequencer memory, and keeps them in the Branch Library.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes program 99 (the slot Send
+  // uses), kept first and put back
+  speedTest: { slot: { object: 'program', bank: 0, index: 99, label: 'Program 99' } },
   recognise: (raw) => isProgram(raw) || isSequence(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, PRODUCT].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,

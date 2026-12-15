@@ -345,6 +345,9 @@ export function trakDefinition(model) {
     coverage: `Edits the ${N} programs (all 36 parameters), reads ${model.firstWritable ? `the 100 programs (80 ROM presets, 20 user programs) and stores the user programs` : 'and stores the 100 programs'}, reads the sequencer memory, and keeps them in the Branch Library.`,
     sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
     minGap: 20,
+    // Measure speed (generic/speedtest.js): its edit buffer cannot be read, so the test writes user program 99, kept
+    // first and put back
+    speedTest: { slot: model.firstWritable ? { object: 'program', bank: 1, index: 99 - model.firstWritable, label: 'Program 99' } : { object: 'program', bank: 0, index: 99, label: 'Program 99' } },
     recognise: (raw) => isProgram(raw) || isSequence(raw),
     isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x05, 0x08, 0x7f].includes(raw[2]),
     isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,

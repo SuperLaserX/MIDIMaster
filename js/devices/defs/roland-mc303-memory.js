@@ -1,6 +1,6 @@
-// Roland MC-303: the editor's copy of the sequencer memory (queue row 56a). The MC-303 takes its sequencer data only as
-// one bulk dump that first erases every user pattern and song, and it sends nothing when its panel is used, so the
-// editor keeps the memory it read:
+// Roland MC-303: the editor's copy of the sequencer memory (queue row 56a). The MC-303 takes its sequencer data only in
+// its bulk receive (it stores each record it is sent and keeps the rest, row 56j), and it sends nothing when its panel
+// is used, so the editor keeps the memory it read:
 //   base      the memory as the editor last read it from the unit (whole: every table, song and user pattern), kept
 //             as a Branch Library entry "Sequencer memory YYYY-MM-DD HH:MM" and opened from the newest one when the
 //             editor opens (def.restore), so the Pattern, Song and Pads pages and the table pages show it at once
@@ -8,8 +8,9 @@
 //             Pattern setup), songs and user patterns in overrides (st.songs[n], st.patterns[n])
 //   pending   every item (a user pattern with its setup, a song with its setup, an RPS set, a pattern set, a
 //             variation) where the edits differ from the base: a short list, each undone alone
-// One guided Send sends the whole memory (the base with the edits; roland-mc303.js sendSequencer); before it a quick
-// check reads the unit's user patterns and songs again (the panel may have changed them) against the base.
+// One guided Send sends the records of the pending items that differ from the base (sendMessages; roland-mc303.js
+// sendSequencer), or on request the whole memory; before it a quick check reads the unit's user patterns and songs
+// again (the panel may have changed them) against the base.
 // docs/devices/roland-mc303.md, "Row 56a".
 
 import * as SQ from './roland-mc303-seq.js';
@@ -142,6 +143,75 @@ export function setBase(g, mem, { at = Date.now(), whole = true, keep = true, en
   if (before) for (const it of before.pending) applyItem(g, it, before.cur);
 }
 
+// ------------------------------------------------------------------ what a Send sends
+const hexOf = (m) => Array.from(m, (x) => x.toString(16).padStart(2, '0')).join('');
+/**
+ * The messages that bring item `it` from memory `base` (what the unit holds) to memory `cur`: the records that differ
+ * (a variation, the pads of a set that differ, a song setup, the pattern setup's header and parts that differ) and a
+ * song's or user pattern's data whole when it differs (the unit rebuilds it from its first step / event). Returns
+ * { msgs, cannot }: cannot names what no message can do (a song or a user pattern emptied: the unit keeps what it
+ * holds; erase it at the MC-303).
+ */
+export function itemMessages(base, cur, it, dev = 0x10) {
+  const recs = (aa) => {
+    const was = new Set(SQ.recordMsgs(aa, base.tables[aa], it.n, dev).map(hexOf));
+    return SQ.recordMsgs(aa, cur.tables[aa], it.n, dev).filter((m) => !was.has(hexOf(m)));
+  };
+  const out = { msgs: [], cannot: null };
+  if (it.kind === 'pattern') {
+    out.msgs.push(...recs(it.aa));
+    if (!same(cur.patterns[it.n], base.patterns[it.n])) {
+      if (cur.patterns[it.n]?.length) out.msgs.push(...SQ.userPatternMsgs(cur.patterns[it.n], it.n, dev));
+      else out.cannot = 'emptied';
+    }
+  } else if (it.kind === 'song') {
+    out.msgs.push(...recs(it.aa));
+    if (!sameSteps(cur.songs[it.n], base.songs[it.n])) {
+      if (cur.songs[it.n]?.length) out.msgs.push(...SQ.songToMsgs(cur.songs[it.n], it.n, dev));
+      else out.cannot = 'emptied';
+    }
+  } else out.msgs.push(...recs(it.aa));
+  return out;
+}
+/** Every message of item `it` as memory `mem` holds it (its records, a song's or pattern's data). */
+export function itemAll(mem, it, dev = 0x10) {
+  const out = SQ.recordMsgs(it.aa, mem.tables[it.aa], it.n, dev);
+  if (it.kind === 'pattern' && mem.patterns[it.n]?.length) out.push(...SQ.userPatternMsgs(mem.patterns[it.n], it.n, dev));
+  if (it.kind === 'song' && mem.songs[it.n]?.length) out.push(...SQ.songToMsgs(mem.songs[it.n], it.n, dev));
+  return out;
+}
+/**
+ * What a Send of these items sends: { msgs (in the unit's own order: variations, RPS sets, pattern sets, song setups,
+ * pattern setups, songs, user patterns), cannot: [item] }; whole: every message of `cur` instead (the whole memory).
+ */
+export function sendMessages(base, cur, items, { dev = 0x10, whole = false } = {}) {
+  if (whole) return { msgs: SQ.memoryMsgs(cur, dev), cannot: [] };
+  const all = [];
+  const cannot = [];
+  for (const it of items) {
+    const r = itemMessages(base, cur, it, dev);
+    all.push(...r.msgs);
+    if (r.cannot) cannot.push({ ...it, why: r.cannot });
+  }
+  const rank = (m) => { const aa = m[6]; const k = SQ.SEND_ORDER.indexOf(aa >= 0x40 && aa <= 0x71 ? SQ.USER.aa : aa); return k < 0 ? 99 : k; };
+  // a stable sort: each item's own messages keep their order (a song's packets, a pattern's packets)
+  const msgs = all.map((m, i) => [rank(m), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+  return { msgs, cannot };
+}
+/**
+ * After a Send, item `it` read back from the unit (`unit` holds it): the base takes it, the editor keeps what it sent
+ * (`sent`), so an item that did not land stays a change not sent.
+ */
+export function takeBack(g, it, unit, sent) {
+  const st = seqState(g);
+  if (!st.base) { st.base = emptyMemory(); st.whole = false; }
+  if (it.kind === 'pattern') st.base.patterns[it.n] = Uint8Array.from(unit.patterns[it.n] ?? []);
+  if (it.kind === 'song') st.base.songs[it.n] = copySteps(unit.songs[it.n]);
+  const [o, len] = rec(it.aa, it.n);
+  st.base.tables[it.aa].set(unit.tables[it.aa].subarray(o, o + len), o);
+  applyItem(g, it, sent);
+}
+
 /** One item read from the unit (a page's Get): the base takes it, the editor's edit of it is dropped. */
 export function takeItem(g, it, unit) {
   const st = seqState(g);
@@ -161,7 +231,7 @@ export function takeTable(g, aa, data) {
 // ------------------------------------------------------------------ the copy in the Branch Library
 export const CACHE_NAME = 'Sequencer memory';
 const CACHE_MARK = 'sequencer memory as the editor read it';
-const CACHE_NOTE = `The MC-303's ${CACHE_MARK} (user patterns, songs, RPS and pattern sets, variations, song and pattern setups). The editor opens the newest such entry so its Pattern, Song and Pads pages show the memory at once; a Send to the MC-303 sends this memory with your changes.`;
+const CACHE_NOTE = `The MC-303's ${CACHE_MARK} (user patterns, songs, RPS and pattern sets, variations, song and pattern setups). The editor opens the newest such entry so its Pattern, Song and Pads pages show the memory at once; a Send to the MC-303 sends your changes to it.`;
 /** "YYYY-MM-DD HH:MM" in local time. */
 export const stamp = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 export const isCacheEntry = (e) => e?.kind === 'sysex' && String(e.name ?? '').startsWith(CACHE_NAME) && String(e.notes ?? '').includes(CACHE_MARK);
@@ -205,7 +275,7 @@ export async function saveBackup(g, mem, name) {
   const lib = g.host?.library;
   if (g.demo || !lib) return null;
   const bytes = joinMsgs(SQ.memoryMsgs(mem, g.ctx?.deviceId ?? 0x10).map((m) => Uint8Array.from(m)));
-  const id = await lib.put({ device: g.entry.id, name, bytes, kind: 'sysex', notes: `What the MC-303 held (its sequencer memory) before a Send from the editor, ${stamp(Date.now())}. Send it back with the guided Send (Import .syx on a sequencer table page, then Send all).` });
+  const id = await lib.put({ device: g.entry.id, name, bytes, kind: 'sysex', notes: `What the MC-303 held (its sequencer memory) before a Send from the editor, ${stamp(Date.now())}. To put it back: send this .syx to the MC-303 in its bulk receive (it stores what it is sent and keeps the rest).` });
   g.emit?.('library');
   return id;
 }

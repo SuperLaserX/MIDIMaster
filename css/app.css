@@ -188,7 +188,7 @@ button.brand:not(:disabled):hover { background: var(--wa-color-neutral-fill-quie
 .dot.on { background: var(--good); box-shadow: 0 0 0 3px color-mix(in oklab, var(--good) 22%, transparent); }
 .dot.half { background: var(--warn); }
 .mem { display: flex; gap: 14px; font-size: var(--fs-xs); color: var(--muted); }
-.mem .gauge { display: flex; align-items: center; gap: 6px; }
+.mem .gauge { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .mem b { color: var(--text); font-weight: 600; }
 .busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 .busy.link { cursor: pointer; text-decoration: underline dotted; }
@@ -937,6 +937,25 @@ button.kit-name:hover { color: var(--accent); text-decoration: underline; }
 .transport .tr-source { max-width: 100%; }
 .transport .tr-step { font-size: var(--fs-xs); color: var(--muted); }
 .groove-unit-note { margin: 2px 0 6px; }
+/* row 66: recording, TR-REC and step entry (groove-record.js, js/core/ui/trrec.js) */
+.groove-rec { gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
+.groove-rec .btn.rec.on { background: var(--bad, #c33); color: var(--bg); }
+.groove-rec .rec-state { min-width: 6em; }
+.groove-bars { gap: 4px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
+.trrec { display: inline-flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--radius-m); outline: none; }
+.trrec:focus-within, .trrec:focus { box-shadow: 0 0 0 1px var(--accent); }
+.trrec-head { gap: 6px; align-items: center; flex-wrap: wrap; }
+.trrec-inst { max-width: 22em; }
+.trrec-vel { width: 4.5em; }
+.trrec-steps, .trrec-vels { display: flex; gap: 3px; }
+.trrec-step { width: 34px; height: 44px; flex: none; border-radius: 4px; border: 1px solid var(--line); background: var(--wa-color-neutral-fill-quiet); color: var(--text); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 2px 0; font-size: var(--fs-2xs); }
+.trrec-step.beat { border-color: var(--line-strong); }
+.trrec-step.on { background: color-mix(in srgb, var(--accent) calc(40% + var(--level, 1) * 60%), transparent); color: var(--bg); }
+.trrec-step.accent { box-shadow: inset 0 0 0 2px var(--text); }
+.trrec-step.pos { outline: 2px solid var(--info); }
+.trrec-step:disabled { opacity: .3; cursor: default; }
+.trrec-vcell { width: 34px; flex: none; box-sizing: border-box; font-family: var(--mono); font-size: var(--fs-2xs); text-align: center; padding: 0; }
+.tracker tr.tr-cursor td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 /* row 56a: the editor's copy of a unit's memory (groove-common.js batchBar) */
 .groove-batch { gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); }
 .groove-batch .groove-pending summary { cursor: pointer; }
@@ -979,6 +998,7 @@ button.kit-name:hover { color: var(--accent); text-decoration: underline; }
 .au-label { width: 220px; flex: none; display: flex; gap: 4px; align-items: center; font-size: var(--fs-xs); }
 .au-lane { position: relative; background: var(--panel-2); cursor: crosshair; }
 .au-bar { position: absolute; bottom: 0; background: var(--accent); opacity: 0.6; }
+.au-bar.au-step { box-shadow: inset -2px 0 0 var(--panel-2); opacity: 0.8; } /* per-step motion: each step its own value */
 .songtable { border-collapse: collapse; margin: 6px 0; }
 .songtable td, .songtable th { padding: 2px 6px; text-align: left; }
 .songtable tr.now td { background: var(--wa-color-neutral-fill-quiet); }
@@ -1000,6 +1020,36 @@ button.kit-name:hover { color: var(--accent); text-decoration: underline; }
 .tr8s-mem { position: relative; height: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .tr8s-mem-used { position: absolute; top: 2px; bottom: 2px; background: color-mix(in oklab, var(--accent) 55%, var(--panel)); cursor: pointer; }
 .tr8s-mem-used.sel { background: var(--warn); }
+.tr8s-mem-del { position: absolute; top: 2px; bottom: 2px; background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--muted) 45%, var(--panel)) 0 2px, transparent 2px 5px); }
 .tr8s-wave { width: 100%; height: 110px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .tr8s-list { max-height: 46vh; }
 .tr8s-table tr { cursor: pointer; }
+
+/* Kurzweil K2000 object editors (js/devices/kurzweil-k2000/views/smallobjects.js): velocity / pressure curves, the
+   intonation keyboard, Quick Access entries */
+.k2-obj-bar { margin: 10px 0 12px; gap: 8px; }
+.k2-obj-pick { min-width: 260px; max-width: 360px; }
+.k2-curve { display: block; max-width: 100%; height: auto; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); touch-action: none; }
+.k2-curve .grid { stroke: var(--line); stroke-width: 1; }
+.k2-curve .axis, .k2-curve .label { fill: var(--muted); font-size: 11px; }
+.k2-curve .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.k2-curve .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; cursor: ns-resize; }
+.k2-unit { gap: 4px; flex-wrap: nowrap; align-items: center; }
+.k2-keys { position: relative; height: 170px; width: 588px; max-width: 100%; }
+.k2-key { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 4px; border: 1px solid var(--line-strong, var(--line)); border-radius: 0 0 6px 6px; }
+.k2-key.white { width: 84px; top: 0; bottom: 0; background: #f2f1ec; z-index: 1; }
+.k2-key.black { width: 64px; top: 0; height: 98px; background: #1f1f23; z-index: 2; }
+.k2-key.white .k2-note { color: #1f1f23; }
+.k2-key.black .k2-note { color: #f2f1ec; }
+.k2-key .k2-note { font-weight: 600; font-size: var(--fs-s); }
+.k2-key input { width: 58px; font-size: var(--fs-xs); }
+.k2-qa { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 10px; max-width: 860px; }
+.k2-qa-cell { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.k2-qa-num { grid-row: span 2; font-size: 1.4rem; font-weight: 650; min-width: 1.2em; text-align: center; color: var(--muted); }
+.k2-qa-cell select { min-width: 0; width: 100%; }
+/* K2000 songs (views/songs.js): the arrangement's track mutes */
+.k2-mutes { display: flex; flex-wrap: nowrap; gap: 2px; }
+.k2-mute { min-width: 22px; padding: 1px 2px; font-size: var(--fs-xs); border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--muted); cursor: pointer; }
+.k2-mute.on { background: var(--wa-color-danger-fill-quiet, #f6d5d5); color: var(--text, inherit); font-weight: 600; }
+.k2-song-ref { max-width: 220px; }
+td.nowrap { white-space: nowrap; }

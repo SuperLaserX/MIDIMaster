@@ -1,0 +1,695 @@
+// Korg USB link: the bridge between the app's pages and Korg's instruments on their USB network function (opsix,
+// and the other instruments of the same platform once they have a profile). Node only; no native module.
+// Design and reference: docs/devices/korg-opsix-link.md, section 15.
+//
+//   GET  /link/korg/find[?address=169.254.x.y]   the instruments on the USB links, each identified
+//   POST /link/korg/open    {address}            connect to one (it must pass IdentifyServer): a session
+//   POST /link/korg/call    {session, service, method, request, timeout}   one call, JSON in and out
+//   GET  /link/korg/events?session=...[&pings=1][&meters=1]   the unit's notifications, one JSON line each
+//   POST /link/korg/close   {session}
+//
+// THIS STAGE SENDS READS ONLY. What may go to a unit is decided here, not in the page:
+//   - only the read-only calls (korg-profiles.mjs: COMMON_READS and the product's own reads); every other call is
+//     refused before a byte goes out;
+//   - the never-list (NEVER) is refused whatever comes later;
+//   - no call may name the system updater's objects or the debug settings (UPDATE_OBJECTS, by path; an object id
+//     is first turned into its path by the unit), and a deep read of a parent of them is refused too;
+//   - file reads only below the product's own folders, at most 64 KB a call; list sizes are capped;
+//   - a product without a profile gets IdentifyServer and Ping, nothing else;
+//   - connections go only to link-local addresses (169.254.0.0/16), only to the ports 50000 and 50001, and leave
+//     only through an adapter that has a link-local address itself (the USB network adapter).
+// Who may ask at all (the app's own pages) is checked in index.mjs.
+//
+// Several units can be open at once (an opsix and a wavestate, each on its own adapter). One pair of connections
+// per unit; the sessions of that unit share it and its calls go out one at a time, in order.
+import crypto from 'node:crypto';
+import { KorgLink, RpcError, findUnits, linkLocalInterfaces, listen, resolveHosts } from './korg-client.mjs';
+import { CORE, CORE_READS, NEVER, PROFILES, deniedOf, platformOk, profileOf, readsOf, resolverHosts, schemaOf } from './korg-profiles.mjs';
+
+export const PORTS = Object.freeze({ calls: 50000, events: 50001 });
+export const MAX_SESSIONS = 16;
+const MAX_QUEUED_LINES = 4096;       // an events reader that far behind is dropped
+
+/**
+ * Times in ms. The deadlines and the keep-alive are the Sound Librarian's (section 8.2 and 3.3): a ping after 5
+ * silent seconds, the link counts as lost after 20 s without a notification.
+ */
+export const TIMING = Object.freeze({
+  connectMs: 2000,    // TCP connection and ZMTP handshake, per port
+  identifyMs: 1000,   // IdentifyServer
+  callMs: 1000,       // a call without its own deadline
+  exportMs: 4000,     // SoundLibraryService.ExportToBuffer
+  deepMs: 15000,      // FileSystemService.ReadFile, ObjectService.GetDeepDigest
+  pingMs: 2000,       // ClientService.Ping
+  maxCallMs: 60000,   // the longest deadline a page may ask for
+  silentMs: 5000,     // without a notification: start pinging
+  lostMs: 20000,      // without a notification: the link is lost
+  tickMs: 1000,       // how often the above is looked at
+  retryMs: 1000,      // after a failed reconnection, do not try again sooner
+  idleMs: 60000,      // a session without a request and without an events reader is closed
+  aliveMs: 5000,      // an events stream gets a line at least this often
+  mdnsMs: 1500,       // how long discovery waits for mDNS answers
+});
+const DEADLINE = {
+  'SoundLibraryService.ExportToBuffer': 'exportMs',
+  'FileSystemService.ReadFile': 'deepMs',
+  'ObjectService.GetDeepDigest': 'deepMs',
+  'ClientService.Ping': 'pingMs',
+};
+/** The deadline of a call: the page's own (50 ms .. maxCallMs) or the librarian's for that method. */
+export function deadlineOf(service, method, asked, timing = TIMING) {
+  if (asked === undefined || asked === null) return timing[DEADLINE[`${service}.${method}`] || 'callMs'];
+  if (!Number.isInteger(asked) || asked < 50 || asked > timing.maxCallMs) throw new BadRequest(`timeout: a whole number of ms from 50 to ${timing.maxCallMs}`);
+  return asked;
+}
+
+/** True for a plain dotted link-local IPv4 address (169.254.0.0/16), not its network or broadcast address. */
+export function linkLocal(address) {
+  const m = /^169\.254\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(typeof address === 'string' ? address : '');
+  if (!m) return false;
+  const c = Number(m[1]), d = Number(m[2]);
+  return c <= 255 && d <= 255 && !(c === 0 && d === 0) && !(c === 255 && d === 255);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// errors (the HTTP answers of section 15.5)
+// ---------------------------------------------------------------------------------------------------------------
+export class BadRequest extends Error {}                                    // 400
+export class Refused extends Error { constructor(why, reason) { super(why); this.reason = reason; } }   // 403
+export class Timeout extends Error { constructor(ms) { super(`no answer in ${ms} ms`); this.ms = ms; } }   // 504
+export class LinkLost extends Error {}                                      // 502
+class Fail extends Error { constructor(code, why) { super(why); this.code = code; } }   // open / find: no-answer, not-korg, other-unit
+
+// ---------------------------------------------------------------------------------------------------------------
+// JSON <-> the client's message objects. In JSON: bytes are base64, 64-bit numbers are decimal strings (a number
+// is accepted on the way in), enums are their names.
+// ---------------------------------------------------------------------------------------------------------------
+const INT64 = { i64: [-(2n ** 63n), 2n ** 63n - 1n], s64: [-(2n ** 63n), 2n ** 63n - 1n], sfx64: [-(2n ** 63n), 2n ** 63n - 1n], u64: [0n, 2n ** 64n - 1n], fx64: [0n, 2n ** 64n - 1n] };
+const INT32 = { i32: [-2147483648, 2147483647], s32: [-2147483648, 2147483647], sfx32: [-2147483648, 2147483647], u32: [0, 4294967295], fx32: [0, 4294967295] };
+const TABLES = new WeakMap();   // schema -> message name -> field name -> field
+function fieldsByName(schema, name) {
+  let t = TABLES.get(schema);
+  if (!t) TABLES.set(schema, t = new Map());
+  let f = t.get(name);
+  if (!f) {
+    const rows = schema.MESSAGES[name];
+    if (!rows) throw new Error('unknown message ' + name);
+    f = new Map(rows.map((r) => [r[1], { name: r[1], type: r[2], ref: r[3] || '', repeated: !!((r[4] || 0) & 1), oneof: r[5] || '' }]));
+    t.set(name, f);
+  }
+  return f;
+}
+/** A request as JSON -> the object the client encodes. Throws BadRequest for anything the message does not hold. */
+export function toWire(schema, name, obj, where = name) {
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) throw new BadRequest(`${where}: an object is expected`);
+  const fields = fieldsByName(schema, name);
+  const out = {};
+  const oneofs = new Set();
+  for (const [k, v] of Object.entries(obj)) {
+    const f = fields.get(k);
+    if (!f) throw new BadRequest(`${where}: ${name} has no field "${k}"`);
+    if (v === null || v === undefined) continue;
+    if (f.oneof) { if (oneofs.has(f.oneof)) throw new BadRequest(`${where}: only one of the "${f.oneof}" fields may be given`); oneofs.add(f.oneof); }
+    if (f.repeated) {
+      if (!Array.isArray(v)) throw new BadRequest(`${where}.${k}: a list is expected`);
+      out[k] = v.map((x, i) => scalarToWire(schema, f, x, `${where}.${k}[${i}]`));
+    } else out[k] = scalarToWire(schema, f, v, `${where}.${k}`);
+  }
+  return out;
+}
+function scalarToWire(schema, f, v, where) {
+  switch (f.type) {
+    case 'msg': return toWire(schema, f.ref, v, where);
+    case 'str': if (typeof v !== 'string') throw new BadRequest(`${where}: text is expected`); return v;
+    case 'bool': if (typeof v !== 'boolean') throw new BadRequest(`${where}: true or false is expected`); return v;
+    case 'bytes':
+      if (typeof v !== 'string' || v.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(v)) throw new BadRequest(`${where}: bytes as base64 are expected`);
+      return Buffer.from(v, 'base64');
+    case 'enum': {
+      const e = schema.ENUMS[f.ref] || {};
+      if (typeof v === 'string' && Object.values(e).includes(v)) return v;
+      if (Number.isInteger(v) && e[v] !== undefined) return v;
+      throw new BadRequest(`${where}: not a value of ${f.ref}`);
+    }
+    case 'f32': case 'f64': if (typeof v !== 'number' || !Number.isFinite(v)) throw new BadRequest(`${where}: a number is expected`); return v;
+    default: {
+      if (INT32[f.type]) {
+        if (!Number.isInteger(v) || v < INT32[f.type][0] || v > INT32[f.type][1]) throw new BadRequest(`${where}: a whole number in the range of ${f.type} is expected`);
+        return v;
+      }
+      if (INT64[f.type]) {
+        const ok = (typeof v === 'number' && Number.isSafeInteger(v)) || (typeof v === 'string' && /^-?\d{1,20}$/.test(v));
+        const n = ok ? BigInt(v) : null;
+        if (n === null || n < INT64[f.type][0] || n > INT64[f.type][1]) throw new BadRequest(`${where}: a whole number (or its digits as text) in the range of ${f.type} is expected`);
+        return n;
+      }
+      throw new BadRequest(`${where}: fields of type ${f.type} are not supported`);
+    }
+  }
+}
+/** A decoded message -> JSON. */
+export function fromWire(schema, name, obj) {
+  const fields = fieldsByName(schema, name);
+  const out = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (k === '_unknown') { out._unknown = v.map(([num, wt, x]) => [num, wt, Buffer.isBuffer(x) ? x.toString('base64') : String(x)]); continue; }
+    const f = fields.get(k);
+    if (!f) continue;
+    const one = (x) => (f.type === 'msg' ? fromWire(schema, f.ref, x) : f.type === 'bytes' ? Buffer.from(x).toString('base64') : INT64[f.type] ? String(x) : x);
+    out[k] = f.repeated ? v.map(one) : one(v);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// the guard
+// ---------------------------------------------------------------------------------------------------------------
+const listed = (table, service, method) => (table[service] || []).includes(method);
+
+// ObjectService reads that return what lies below an object as well.
+const DEEP_READS = new Set(['GetDeepDigest', 'WriteToBuffer', 'DebugString', 'CollectModulationTargets']);
+// Sizes a page may ask for in one call. The unit works a call off on the thread that received it, so one oversized
+// request would keep everything else waiting; the values are what was tried on a unit or what the librarian sends.
+const MOST = {
+  'SoundLibraryService.ExportToBuffer': { row_id: 2 },                       // the librarian: one row a call
+  'SoundLibraryService.GetRowIdsForUuids': { uuid: 1024 },                   // the librarian: 500
+  'ObjectService.GetMultipleDigests': { object_path: 512 },
+  'ObjectService.GetModulatedValuesAndSources': { object_path: 512, mod_source_specifier: 512 },
+  'ParameterDescriptorService.GetMultipleDigests': { value_descriptor_id: 512 },
+};
+// Fields that hold [first, end) pairs: the rows they span are capped.
+const RANGES = {
+  'SoundLibraryService.ReadMultipleRecords': 'row_id',
+  'SoundLibraryService.GetStorageSize': 'row_id',
+  'SoundLibraryService.GetExampleRecord': 'id_range',
+  'SoundLibraryService.GetIndexOfRowID': 'row_id',
+  'SoundLibraryService.GetRowIDOfIndex': 'index',
+  'SoundLibraryService.GetRowIDVectorOfIndex': 'index',
+};
+const MOST_ROWS = 4096;
+const READ_FILE_BYTES = 65536;
+const MOST_RECORDS = 1024;
+// FileSystemService reads that name a file or a folder of the unit.
+const FILE_PATHS = { GetFileList: 'folder_path', GetFolderSize: 'folder_path', GetFileSize: 'file_path', ReadFile: 'file_path' };
+
+// ---- THE WRITE STAGE IS NOT BUILT -------------------------------------------------------------------------------
+// A later stage adds the Sound Librarian's own sending sequences (section 8.5 / 15.4), each read and agreed first:
+//   SoundLibraryService.ImportFromBuffer; ObjectService.ReadFromBuffer on |Operator6, |Operator6|Set List and
+//   |System Preferences; ObjectService.CopyFromDatabase on |Current Performance|Object; ObjectService.SetValue on
+//   |Current Performance|Select, |Operator6|Set List Slot and |System Preferences|USB Gadget Mode;
+//   ClientService.Add / Remove / SetDateTime.
+// They will be allowed only in a session opened with {writes: true}, only after that session read a full backup,
+// only by exact object path and only in the librarian's order. Until then WRITES is false, open refuses
+// {writes: true}, and the guard below lets nothing but a read through. Do not flip this switch: build that stage.
+export const WRITES = false;
+
+/** Problems of an object path as text ('' = fine): |Name|Name, the root is "|". */
+function objectPathProblem(p) {
+  if (typeof p !== 'string' || !p.startsWith('|') || p.length > 512) return 'an object path looks like |Name|Name';
+  if (/[\u0000-\u001f\u007f]/.test(p)) return 'an object path has no control characters';
+  if (p !== '|' && p.slice(1).split('|').some((s) => !s || s !== s.trim())) return 'an object path has no empty names and no spaces around a name';
+  return '';
+}
+/** The path rules of a profile: which paths are off limits (compared without regard to case). */
+function pathRules(profile) {
+  const denied = deniedOf(profile).map((d) => d.toLowerCase());
+  const buffers = (profile?.bufferReads || []).map((d) => d.toLowerCase());
+  return {
+    denied: (p) => { const k = p.toLowerCase(); return denied.some((d) => k === d || k.startsWith(d + '|')); },
+    aboveDenied: (p) => { const k = p.toLowerCase(); return k === '|' || denied.some((d) => d.startsWith(k + '|')); },
+    bufferRead: (p) => buffers.includes(p.toLowerCase()),
+  };
+}
+function checkObjectPath(rules, method, path, shown = path) {
+  if (rules.denied(path)) throw new Refused(`${shown} belongs to the unit's system updater or debug settings: no call that names it is sent`, 'denied-path');
+  if (DEEP_READS.has(method) && rules.aboveDenied(path) && !(method === 'WriteToBuffer' && rules.bufferRead(path))) {
+    throw new Refused(`${method} on ${shown} would also read the system updater's objects below it: read its other children one by one`, 'denied-path');
+  }
+}
+function checkFilePath(profile, p, where) {
+  if (typeof p !== 'string' || !p) throw new BadRequest(`${where}: the full path of a file or folder on the unit is needed`);
+  if (p.length > 1024 || /[\u0000-\u001f\u007f\\]/.test(p)) throw new BadRequest(`${where}: not a path on the unit`);
+  const parts = p.split('/');
+  if (parts[0] !== '' || parts.slice(1).some((s) => !s || s === '.' || s === '..')) throw new BadRequest(`${where}: a full path without "." , ".." or empty parts is needed`);
+  const roots = profile?.fileRoots || [];
+  if (!roots.some((r) => p === r || p.startsWith(r + '/'))) throw new Refused(`${where}: only files below ${roots.join(' or ') || '(no folder)'} are read`, 'file-path');
+}
+/** Every ObjectPath in a request, wherever it sits: [{where, id} | {where, path}]. */
+function objectPaths(schema, name, wire, where, out = []) {
+  for (const [k, v] of Object.entries(wire)) {
+    const f = fieldsByName(schema, name).get(k);
+    if (!f || f.type !== 'msg') continue;
+    for (const [i, x] of (f.repeated ? v : [v]).entries()) {
+      const at = f.repeated ? `${where}.${k}[${i}]` : `${where}.${k}`;
+      if (f.ref !== 'ObjectPath') { objectPaths(schema, f.ref, x, at, out); continue; }
+      const hasId = x.id !== undefined, hasPath = x.path !== undefined;
+      if (hasId === hasPath) throw new BadRequest(`${at}: an object is named by its id or by its path (one of them)`);
+      out.push(hasId ? { where: at, id: x.id } : { where: at, path: x.path });
+    }
+  }
+  return out;
+}
+
+/**
+ * Decide about one call before anything is sent. Returns {wire, responseType, ids}: the request to encode and the
+ * object ids whose paths the unit must name first. Throws Refused or BadRequest.
+ * profile: the unit's profile, or null for a product without one.
+ */
+export function guard(profile, service, method, request) {
+  if (typeof service !== 'string' || typeof method !== 'string') throw new BadRequest('service and method are needed');
+  const what = `${service}.${method}`;
+  if (listed(NEVER, service, method)) throw new Refused(`${what} is never sent`, 'never');
+  if (!profile && !listed(CORE_READS, service, method)) throw new Refused(`this product has no profile in the bridge yet: only ClientService.IdentifyServer and Ping are sent to it, not ${what}`, 'no-profile');
+  const schema = schemaOf(profile);
+  const m = schema.SERVICES[service]?.methods.find((x) => x[0] === method);
+  if (!m) throw new BadRequest(`there is no method ${what}`);
+  if (!listed(readsOf(profile), service, method)) {
+    // ---- the write stage would decide here (see WRITES above); it is not built --------------------------------
+    throw new Refused(`${what} is not a read: this bridge sends reads only`, 'not-a-read');
+  }
+  const wire = toWire(schema, m[1], request ?? {}, what);
+
+  for (const [field, most] of Object.entries(MOST[what] || {})) {
+    if ((wire[field] || []).length > most) throw new BadRequest(`${what}: at most ${most} ${field} in one call`);
+  }
+  if (RANGES[what]) {
+    const pairs = wire[RANGES[what]] || [];
+    let rows = 0n;
+    if (pairs.length % 2) throw new BadRequest(`${what}.${RANGES[what]}: pairs of first and end are expected`);
+    for (let i = 0; i < pairs.length; i += 2) {
+      const a = BigInt(pairs[i]), b = BigInt(pairs[i + 1]);
+      if (a < 0n || b < 0n) throw new BadRequest(`${what}.${RANGES[what]}: no negative numbers`);
+      if (b > a) rows += b - a;
+    }
+    if (rows > BigInt(MOST_ROWS)) throw new BadRequest(`${what}: at most ${MOST_ROWS} rows in one call`);
+  }
+  if (what === 'SoundLibraryService.ReadRecords' && (wire.limit === undefined || wire.limit < 0n || wire.limit > BigInt(MOST_RECORDS))) throw new BadRequest(`${what}: limit from 0 to ${MOST_RECORDS}`);
+
+  if (service === 'FileSystemService') {
+    if (FILE_PATHS[method]) checkFilePath(profile, wire[FILE_PATHS[method]], `${what}.${FILE_PATHS[method]}`);
+    if (method === 'ReadFile' && (wire.read_bytes === undefined || wire.read_bytes < 1n || wire.read_bytes > BigInt(READ_FILE_BYTES))) throw new BadRequest(`${what}: read_bytes from 1 to ${READ_FILE_BYTES}`);
+  }
+
+  const rules = pathRules(profile);
+  const ids = [];
+  const named = objectPaths(schema, m[1], wire, what);
+  if (what === 'ObjectService.GetID') named.push({ where: `${what}.object_path`, path: wire.object_path });   // its path is plain text
+  if (what === 'ParameterDescriptorService.IsAssociatedLeafObject' && wire.object_id !== undefined) named.push({ where: `${what}.object_id`, id: wire.object_id });
+  if (service === 'ObjectService' && fieldsByName(schema, m[1]).has('object_path') && !fieldsByName(schema, m[1]).get('object_path').repeated && wire.object_path === undefined) {
+    throw new BadRequest(`${what}: object_path is needed`);
+  }
+  for (const n of named) {
+    if (n.id !== undefined) { if (n.id < 0n) throw new BadRequest(`${n.where}: not an object id`); ids.push(n); continue; }
+    const problem = objectPathProblem(n.path);
+    if (problem) throw new BadRequest(`${n.where}: ${problem}`);
+    checkObjectPath(rules, method, n.path);
+  }
+  return { wire, responseType: m[2], ids, rules, schema };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// the bridge
+// ---------------------------------------------------------------------------------------------------------------
+const first = (list, pick) => [...list.filter(pick), ...list.filter((x) => !pick(x))];
+const answer = (status, body) => ({ status, body });
+const refusedAnswer = (why, reason) => answer(403, { ok: false, error: 'refused', why, ...(reason ? { reason } : {}) });
+
+/**
+ * Options (all for tests; the defaults are the real thing):
+ *   timing      overrides of TIMING
+ *   interfaces  () -> [{name, address}]: the computer's adapters that have a link-local address
+ *   mdns        (adapters) -> [{name, host, address, via}]: one mDNS question per adapter
+ *   resolver    () -> [{name, host, address}]: the operating system's resolver for the host names the profiles know
+ *   dial        ({host, port, localAddress}) -> socket: replaces net.connect
+ */
+export function createKorgBridge(opt = {}) {
+  const timing = { ...TIMING, ...opt.timing };
+  const adapters = () => (opt.interfaces || linkLocalInterfaces)().filter((a) => linkLocal(a.address)).map(({ name, address }) => ({ name, address }));
+  const mdns = opt.mdns || ((list) => findUnits({ wait: timing.mdnsMs, interfaces: list }));
+  const resolver = opt.resolver || (() => resolveHosts(resolverHosts()));
+  const dial = opt.dial;
+  const units = new Map();      // address -> Unit (connected, or lost with sessions waiting)
+  const sessions = new Map();   // session id -> Session
+  const opening = new Map();    // address -> promise of a Unit
+  let timer = null;
+  let finding = null;
+
+  // ---- one instrument: its two connections, shared by its sessions --------------------------------------------
+  class Unit {
+    constructor(address) {
+      Object.assign(this, { address, state: 'new', sessions: new Set(), queue: Promise.resolve(), busy: 0, link: null, sub: null,
+        identity: null, profile: null, adapter: null, lastHeard: 0, lastFail: 0, why: '', quiet: undefined, pinging: false });
+    }
+    /** The unit's key: product, hardware id and address. */
+    get key() { return `${this.identity?.product_name_code}:${String(this.identity?.unique_system_id || '').trim()}@${this.address}`; }
+
+    /**
+     * Open the connections through one of the adapters and identify the unit. Throws Fail.
+     * events: false = the call connection only (discovery: identify, then close).
+     */
+    async connect(list, { events = true } = {}) {
+      let last = null;
+      for (const adapter of list) {
+        const link = new KorgLink(this.address, { schema: CORE, readOnly: CORE_READS, port: PORTS.calls, timeout: timing.connectMs, localAddress: adapter.address, dial, keepLog: false });
+        let sub = null;
+        try {
+          await link.connect();
+          const identity = await link.call('ClientService', 'IdentifyServer', {}, { timeout: timing.identifyMs });
+          if (!platformOk(identity)) throw new Fail('not-korg', 'the answer to IdentifyServer is not that of a Korg instrument on this link');
+          if (this.identity && (identity.unique_system_id !== this.identity.unique_system_id || identity.product_name_code !== this.identity.product_name_code)) {
+            throw new Fail('other-unit', 'another unit answers at this address now');
+          }
+          const profile = profileOf(identity);
+          link.use(schemaOf(profile), readsOf(profile));
+          if (events) sub = await listen(this.address, { schema: schemaOf(profile), port: PORTS.events, timeout: timing.connectMs, localAddress: adapter.address, dial, onNote: (n) => { if (this.sub === sub) this.note(n); } });
+          Object.assign(this, { link, sub, identity, profile, adapter, quiet: undefined });
+          const closed = link.zmq.onClose;
+          link.zmq.onClose = (e) => { closed?.(e); if (this.link === link) this.lost('the connection to the unit closed'); };
+          if (sub) sub.onClose = () => { if (this.sub === sub) this.lost('the notification connection closed'); };
+          return;
+        } catch (e) {
+          link.close(); sub?.close();
+          last = e;
+          if (e instanceof Fail) throw e;          // an answer came, and it is the wrong one: another adapter will not help
+        }
+      }
+      throw new Fail('no-answer', `no answer from ${this.address}: ${last?.message || 'no adapter'}`);
+    }
+    opened() { this.state = 'open'; this.lastHeard = Date.now(); }
+
+    /** One thing at a time on this unit's connection, in the order asked. */
+    run(fn) {
+      this.busy++;
+      const p = this.queue.then(fn);
+      this.queue = p.then(() => {}, () => {}).then(() => { this.busy--; });
+      return p;
+    }
+    /** Inside run(): the connection is there, or made again after a loss. Throws LinkLost. */
+    async ready() {
+      if (this.state === 'open') return;
+      if (this.state !== 'lost') throw new LinkLost('the session is closed');
+      if (Date.now() - this.lastFail < timing.retryMs) throw new LinkLost(this.why);
+      try {
+        const list = adapters();
+        if (!list.length) throw new Fail('no-answer', 'no USB network adapter');
+        await this.connect(first(list, (a) => a.address === this.adapter?.address));
+      } catch (e) {
+        this.lastFail = Date.now();
+        if (e.code === 'other-unit' || e.code === 'not-korg') this.end(e.message);   // this unit is gone for good
+        throw new LinkLost(e.message);
+      }
+      this.opened();
+      this.tell({ bridge: 'link-back' });
+      if ([...this.sessions].some((s) => [...s.subs].some((x) => !x.meters))) this.readQuiet();
+    }
+    /** Inside run(): send one call and wait for its reply. */
+    async raw(service, method, wire, ms) {
+      if (!this.link) throw new LinkLost(this.why || 'no connection');
+      try { return await this.link.call(service, method, wire, { timeout: ms }); } catch (e) {
+        if (e instanceof RpcError && e.code === 'timeout') throw new Timeout(ms);
+        if (e instanceof RpcError && e.code === 'closed') { this.lost('the connection to the unit closed'); throw new LinkLost(this.why); }
+        if (e instanceof RpcError && e.code === 'refused') throw new Refused(e.message, 'not-a-read');   // the client's own check
+        if (e instanceof RpcError && e.code === 'unknown') throw new BadRequest(e.message);
+        throw e;
+      }
+    }
+    /** A page's call: the guard first, then the unit. Returns the reply as JSON. */
+    send(service, method, request, asked) {
+      const plan = guard(this.profile, service, method, request);     // refused or malformed: nothing is queued
+      const ms = deadlineOf(service, method, asked, timing);
+      return this.run(async () => {
+        await this.ready();
+        for (const n of plan.ids) {                                    // an object named by id: the unit says which it is
+          const r = await this.raw('ObjectService', 'GetFullPath', { object_path: { id: n.id } }, timing.callMs);
+          if ((r.result && r.result !== 'RESULT_OK') || typeof r.full_path !== 'string' || objectPathProblem(r.full_path)) {
+            throw new Refused(`${n.where}: the unit names no path for object ${n.id} (${r.result || 'no path'}), so the call cannot be checked and is not sent`, 'no-object');
+          }
+          checkObjectPath(plan.rules, method, r.full_path, `object ${n.id} (${r.full_path})`);
+        }
+        return fromWire(plan.schema, plan.responseType, await this.raw(service, method, plan.wire, ms));
+      });
+    }
+
+    /** A notification from the unit. */
+    note(msg) {
+      this.lastHeard = Date.now();
+      if (!msg || msg.error) return;
+      const ping = msg.server_ping !== undefined, quitting = msg.server_quitting !== undefined;
+      if (this.profile || ping || quitting) {
+        const line = fromWire(schemaOf(this.profile), 'ServerPublishMessage', msg);
+        for (const s of this.sessions) {
+          for (const sub of s.subs) {
+            if (ping && !sub.pings) continue;
+            if (!sub.meters && this.quiet?.has(line.object_id)) continue;
+            sub.write(line);
+          }
+        }
+      }
+      if (quitting) this.lost('the unit is stopping');
+    }
+    /** The ids of the objects whose notifications are left out unless asked for (the meters). */
+    readQuiet() {
+      if (this.quiet !== undefined || !this.profile?.quiet?.length) return;
+      this.quiet = null;                                               // being read
+      this.run(async () => {
+        if (this.state !== 'open') throw new LinkLost();
+        const ids = new Set();
+        for (const path of this.profile.quiet) {
+          const r = await this.raw('ObjectService', 'GetDeepDigest', { object_path: { path } }, timing.deepMs);
+          for (const d of r.digest || []) ids.add(String(d.object_id));
+        }
+        this.quiet = ids;
+      }).catch(() => { this.quiet = undefined; });
+    }
+    /** The keep-alive, once a tick. */
+    beat(now) {
+      if (this.state !== 'open') return;
+      const silent = now - this.lastHeard;
+      if (silent > timing.lostMs) { this.lost(`no notification from the unit for ${Math.round(timing.lostMs / 1000)} s`); return; }
+      if (silent > timing.silentMs && !this.busy && !this.pinging) {
+        this.pinging = true;
+        this.run(() => (this.state === 'open' ? this.raw('ClientService', 'Ping', {}, timing.pingMs) : null))
+          .catch(() => this.lost('the unit did not answer a ping'))
+          .finally(() => { this.pinging = false; });
+      }
+    }
+    tell(line) { for (const s of this.sessions) for (const sub of s.subs) sub.write(line); }
+    /** The link is lost: close, tell the pages, and wait for the next request to try again. */
+    lost(why) {
+      if (this.state !== 'open') return;
+      const { link, sub } = this;
+      Object.assign(this, { state: 'lost', why, link: null, sub: null, quiet: undefined });
+      link?.close(); sub?.close();
+      this.tell({ bridge: 'link-lost', why });
+    }
+    /** Close for good, with every session of this unit. */
+    end(why) {
+      if (this.state === 'closed') return;
+      const { link, sub } = this;
+      Object.assign(this, { state: 'closed', why, link: null, sub: null });
+      link?.close(); sub?.close();
+      for (const s of [...this.sessions]) s.end(why);
+      if (units.get(this.address) === this) units.delete(this.address);
+      if (!units.size && timer) { clearInterval(timer); timer = null; }
+    }
+    /** What a page is told about the unit. */
+    about() {
+      return {
+        address: this.address,
+        adapter: this.adapter,
+        identity: fromWire(CORE, 'ClientIdentifyServerResponse', this.identity),
+        profile: this.profile?.id || null,
+        device: this.profile?.device || null,
+        checked: !!this.profile?.checked.includes(this.identity.product_version),
+        reads: this.profile ? 'all' : 'identify-only',
+        writes: WRITES,
+      };
+    }
+  }
+
+  // ---- one page's hold on a unit ------------------------------------------------------------------------------
+  class Session {
+    constructor(unit) {
+      Object.assign(this, { id: crypto.randomBytes(16).toString('hex'), unit, subs: new Set(), touched: Date.now(), ended: false });
+      unit.sessions.add(this);
+      sessions.set(this.id, this);
+    }
+    end(why) {
+      if (this.ended) return;
+      this.ended = true;
+      for (const sub of [...this.subs]) sub.finish({ bridge: 'closed', why });
+      this.unit.sessions.delete(this);
+      sessions.delete(this.id);
+      if (!this.unit.sessions.size) this.unit.end(why);
+    }
+    /** The notifications as a stream of JSON lines. */
+    events({ pings, meters }) {
+      const session = this;
+      const text = new TextEncoder();
+      const sub = {
+        pings, meters, last: Date.now(), done: false, controller: null,
+        write(line) {
+          if (sub.done) return;
+          try { sub.controller.enqueue(text.encode(JSON.stringify(line) + '\n')); } catch { sub.finish(); return; }
+          sub.last = Date.now();
+          if (sub.controller.desiredSize < -MAX_QUEUED_LINES) sub.finish();          // nobody reads it
+        },
+        finish(line) {
+          if (sub.done) return;
+          if (line) sub.write(line);
+          sub.done = true;
+          try { sub.controller.close(); } catch { /* cancelled */ }
+          session.subs.delete(sub);
+          session.touched = Date.now();
+        },
+      };
+      return new ReadableStream({
+        start(controller) {
+          sub.controller = controller;
+          session.subs.add(sub);
+          sub.write({ bridge: 'hello', state: session.unit.state, profile: session.unit.profile?.id || null });
+          if (!meters && session.unit.state === 'open') session.unit.readQuiet();
+        },
+        cancel() { sub.done = true; session.subs.delete(sub); session.touched = Date.now(); },
+      }, new CountQueuingStrategy({ highWaterMark: 64 }));
+    }
+  }
+
+  function tick() {
+    const now = Date.now();
+    for (const s of [...sessions.values()]) {
+      for (const sub of [...s.subs]) if (now - sub.last >= timing.aliveMs) sub.write({ bridge: 'alive', state: s.unit.state });
+      if (!s.subs.size && now - s.touched > timing.idleMs) s.end('closed: no request for a while');
+    }
+    for (const u of [...units.values()]) u.beat(now);
+  }
+
+  /** The Unit at an address: the one already connected (identified again), or a new connection. Throws Fail. */
+  function unitAt(address, list, via) {
+    const waiting = opening.get(address);
+    if (waiting) return waiting;
+    const p = (async () => {
+      const have = units.get(address);
+      if (have) {
+        try {
+          await have.run(async () => {
+            await have.ready();
+            const identity = await have.raw('ClientService', 'IdentifyServer', {}, timing.identifyMs);
+            if (identity.unique_system_id !== have.identity.unique_system_id || identity.product_name_code !== have.identity.product_name_code) have.end('another unit answers at this address now');
+          });
+        } catch (e) { if (have.state !== 'closed') throw new Fail('no-answer', e.message); }
+        if (have.state !== 'closed') return have;
+      }
+      const unit = new Unit(address);
+      await unit.connect(first(list, (a) => a.address === via));
+      unit.opened();
+      units.set(address, unit);
+      if (!timer) { timer = setInterval(tick, timing.tickMs); timer.unref?.(); }
+      return unit;
+    })().finally(() => opening.delete(address));
+    opening.set(address, p);
+    return p;
+  }
+
+  // ---- the requests -------------------------------------------------------------------------------------------
+  async function find(url) {
+    const typed = url.searchParams.get('address');
+    if (typed !== null && !linkLocal(typed)) return refusedAnswer('only a link-local address (169.254.x.x) on a USB network adapter can be asked', 'address');
+    const list = adapters();
+    const out = { ok: true, adapters: list, units: [], rejected: [] };
+    if (!list.length) return answer(200, { ...out, why: 'no-adapter' });
+    const look = async () => {
+      let candidates;
+      if (typed !== null) candidates = [{ address: typed, source: 'typed' }];
+      else {
+        candidates = (await mdns(list)).filter((c) => c.address).map((c) => ({ ...c, source: c.source || 'mdns' }));
+        if (!candidates.length) candidates = (await resolver()).map((c) => ({ ...c, source: c.source || 'resolver' }));   // only when mDNS found nothing
+      }
+      const seen = new Set();
+      for (const c of candidates) {
+        if (seen.has(c.address)) continue;
+        seen.add(c.address);
+        const shown = { name: c.name || '', host: c.host || '', address: c.address, source: c.source };
+        if (!linkLocal(c.address)) { out.rejected.push({ ...shown, why: 'not a link-local address' }); continue; }
+        const probe = new Unit(c.address);                              // identify, then close: nothing stays open
+        try {
+          await probe.connect(first(list, (a) => a.address === c.via), { events: false });
+          out.units.push({ ...shown, ...probe.about() });
+        } catch (e) { out.rejected.push({ ...shown, why: e.code || 'no-answer' }); }
+        probe.link?.close();
+      }
+      if (!out.units.length) out.why = 'no-unit';
+      return answer(200, out);
+    };
+    if (typed !== null) return look();
+    finding ||= look().finally(() => { finding = null; });               // one discovery at a time
+    return finding;
+  }
+
+  async function open(body) {
+    if (body.writes) return refusedAnswer('sending to the unit is not built yet: this bridge reads only', 'writes');
+    if (body.port !== undefined && body.port !== PORTS.calls) return refusedAnswer('only the ports 50000 and 50001 of the unit are used', 'port');
+    if (!linkLocal(body.address)) return refusedAnswer('only a link-local address (169.254.x.x) on a USB network adapter can be opened', 'address');
+    const list = adapters();
+    if (!list.length) return answer(502, { ok: false, error: 'no-adapter', why: 'no USB network adapter with a link-local address' });
+    if (sessions.size >= MAX_SESSIONS) return answer(503, { ok: false, error: 'busy', why: 'too many open sessions' });
+    try {
+      const unit = await unitAt(body.address, list, typeof body.adapter === 'string' ? body.adapter : undefined);
+      const session = new Session(unit);
+      return answer(200, { ok: true, session: session.id, ...unit.about() });
+    } catch (e) {
+      return answer(502, { ok: false, error: e.code === 'not-korg' ? 'not-korg' : 'no-answer', why: e.message });
+    }
+  }
+
+  async function call(body) {
+    const session = sessions.get(typeof body.session === 'string' ? body.session : '');
+    if (!session) return answer(502, { ok: false, error: 'link-lost', why: 'no such session' });
+    session.touched = Date.now();
+    try {
+      const response = await session.unit.send(body.service, body.method, body.request, body.timeout);
+      return answer(200, { ok: true, response });
+    } catch (e) {
+      if (e instanceof BadRequest) return answer(400, { ok: false, error: 'bad-request', why: e.message });
+      if (e instanceof Refused) return refusedAnswer(e.message, e.reason);
+      if (e instanceof Timeout) return answer(504, { ok: false, error: 'timeout', ms: e.ms });
+      if (e instanceof LinkLost) return answer(502, { ok: false, error: 'link-lost', why: e.message });
+      if (e instanceof RpcError && e.code === 'rpcz') {
+        if (e.applicationError === -5) return answer(200, { ok: false, error: 'not-implemented', text: e.text || '' });
+        return answer(200, { ok: false, error: 'rpcz', status: e.status, application_error: e.applicationError ?? 0, text: e.text || '' });
+      }
+      return answer(502, { ok: false, error: 'bad-reply', why: String(e?.message || e) });
+    } finally { session.touched = Date.now(); }
+  }
+
+  function events(url) {
+    const session = sessions.get(url.searchParams.get('session') || '');
+    if (!session) return answer(502, { ok: false, error: 'link-lost', why: 'no such session' });
+    session.touched = Date.now();
+    const stream = session.events({ pings: url.searchParams.get('pings') === '1', meters: url.searchParams.get('meters') === '1' });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  }
+
+  function close(body) {
+    sessions.get(typeof body.session === 'string' ? body.session : '')?.end('closed by the page');
+    return answer(200, { ok: true });
+  }
+
+  return {
+    id: 'korg',
+    /** For /link/status: the products with a profile. */
+    describe: () => ({ products: PROFILES.map((p) => ({ id: p.id, device: p.device, name: p.name, codes: p.codes, checked: p.checked })), writes: WRITES }),
+    /** {action, method, url, body} -> {status, body} or a Response (the events stream); null: no such request. */
+    async handle({ action, method, url, body }) {
+      if (method === 'GET' && action === 'find') return find(url);
+      if (method === 'GET' && action === 'events') return events(url);
+      if (method === 'POST' && action === 'open') return open(body);
+      if (method === 'POST' && action === 'call') return call(body);
+      if (method === 'POST' && action === 'close') return close(body);
+      return null;
+    },
+    close() { for (const u of [...units.values()]) u.end('the bridge closed'); if (timer) { clearInterval(timer); timer = null; } },
+    /** For tests: what is open. */
+    state: () => ({ units: [...units.values()].map((u) => ({ key: u.key, state: u.state, sessions: u.sessions.size })), sessions: sessions.size }),
+  };
+}

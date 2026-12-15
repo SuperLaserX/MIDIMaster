@@ -253,6 +253,9 @@ export default {
   coverage: 'Edits the Prophet-5 Rev 3 programs (all 24 knobs and 22 switches), reads and stores the 120 programs of a unit with Sequential\'s MIDI kit, makes and reads its cassette tapes (WAV), and keeps them in the Branch Library.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 30,
+  // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes the program Send uses (A58),
+  // kept first and put back
+  speedTest: { slot: { object: 'program', bank: Math.floor(SEND_SLOT / FILE_SIZE), index: SEND_SLOT % FILE_SIZE } },
   recognise: (raw) => isProgram(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && (raw[2] === 0x00 || raw[2] === 0x01) && raw[3] < PROGRAMS,
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,

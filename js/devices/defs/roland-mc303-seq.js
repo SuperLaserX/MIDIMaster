@@ -4,9 +4,10 @@
 // "Stage 2 session 4", names every byte and says which ones still wait for the user's check at the unit.
 //
 // The unit takes these tables only while it waits for a bulk dump (SHIFT + FUNC + pad 16, then SELECT ▶; manual
-// p.79), and receiving first erases all user patterns and songs: so the editor sends the whole sequencer memory at
-// once, guided (sendSequencer below). Reading is free, but reading a pattern setup or a variation loads that pattern's
-// part settings into the sound module (def.groove.afterRead puts them back).
+// p.79). It stores each record as it arrives and keeps everything it is not sent (the manual says receiving erases
+// the user patterns and songs: on the unit it does not, row 56j), so the editor sends only the changed records, paced
+// (sendGap), guided (roland-mc303.js sendSequencer). Reading is free, but reading a pattern setup or a variation loads
+// that pattern's part settings into the sound module (def.groove.afterRead puts them back).
 //
 // A pattern reference (5 bytes): kind (0 preset pattern A-C, 1 RPS phrase E-I, 3 variation L-Q, 4 user pattern U;
 // the OS's check F96522 allows only these), then the number in four nibbles (0-based within the kind).
@@ -179,15 +180,28 @@ export function songSetupParams() {
   return out;
 }
 
-/** Pattern setups U-01..U-50 (14 nn 00 00 header, 14 nn 40-47 00 the parts; RAM A1:AB86, 184 bytes a pattern). */
+// The LFO WAVE menu (SHIFT + pad 9; the screen's 5in rd1 rd2 5qU 5A tri): part byte 03 is the menu's position counted
+// from 1 (on the unit, row 56j: SINE and TRIANGLE set and written read 1 and 6); the sound module part takes it as
+// 40 1x 39 = byte 03 - 1. A value outside 1-6 (none seen) is shown and sent as read.
+export const LFO_WAVE_OPTIONS = ['SINE', 'RANDOM1', 'RANDOM2', 'SQUARE', 'SAW', 'TRIANGLE'].map((l, i) => [i + 1, l]);
+const hex4 = (x) => x.toString(16).toUpperCase().padStart(4, '0');
+const parseHex = (t) => parseInt(String(t).trim(), 16);
+
+/**
+ * Pattern setups U-01..U-50 (14 nn 00 00 header, 14 nn 40-47 00 the parts; RAM A1:AB86, 184 bytes a pattern). The
+ * header as the OS's receiver splits it (FA87CC: types 16h-1Bh, the parameters 5D, 60, 62-65 of FB72D0): byte 0 one
+ * value 0-2, then four words of four nibbles: the tempo (07D0-5DC0), the part mute (A), the rhythm mute (B), words C
+ * (bytes 13-16) and D (bytes 17-20).
+ */
 export function patternSetupParams() {
   const out = [];
   for (let n = 0; n < PSU.count; n++) {
     const o = n * PSU.size, section = `u${n}`;
-    out.push({ key: `u${n}_h0`, label: 'Header byte 0', offset: o, input: 'number', min: 0, max: 127, section, group: 'Pattern', help: 'Sent before the tempo: 00 in every pattern, also after a Pattern Setup Write at the MC-303 (meaning not known).' });
+    out.push({ key: `u${n}_h0`, label: 'Header byte 0', offset: o, input: 'number', min: 0, max: 2, section, group: 'Pattern', help: 'The MC-303 takes 0-2 here; 00 in every pattern, also after the writes at its panel (meaning not known). Kept as read.' });
     out.push({ key: `u${n}_tempo`, label: 'Tempo', offset: o + 1, nibbles: 4, min: 2000, max: 24000, format: tempoText, parse: (t) => Math.round(parseFloat(t) * 100), section, group: 'Pattern', help: 'The pattern\'s own tempo (20-240 BPM, 0.01 steps).' });
     out.push(...muteParams(`u${n}`, o, section));
-    out.push({ key: `u${n}_tail`, label: 'Bytes 13-20', offset: o + 13, nibbles: 8, input: 'number', min: 0, max: 0xffffffff, format: (x) => x.toString(16).toUpperCase().padStart(8, '0'), section, group: 'Pattern', help: 'Zero on every empty pattern; byte 20 became 01 after a Pattern Setup Write at the MC-303 (meaning not known).' });
+    out.push({ key: `u${n}_wc`, label: 'Word C (bytes 13-16)', offset: o + 13, nibbles: 4, input: 'number', min: 0, max: 0xffff, format: hex4, parse: parseHex, section, group: 'Pattern', help: 'Hex. 0000 in every pattern read so far (meaning not known). Kept as read.' });
+    out.push({ key: `u${n}_wd`, label: 'Word D (bytes 17-20)', offset: o + 17, nibbles: 4, input: 'number', min: 0, max: 0xffff, format: hex4, parse: parseHex, section, group: 'Pattern', help: 'Hex. 0001 in U-50 as made at the MC-303 on 2026-12-10, 0000 elsewhere; no panel action tried since sets it (meaning not known). Kept as read.' });
     SETUP_PARTS.forEach((pk, p) => {
       const po = o + PSU.header + p * PSU.part, group = `Part ${pk}`;
       const P = (k, label, off, extra) => out.push({ key: `u${n}_${pk}_${k}`, label, offset: po + off, section, group, part: pk, ...extra });
@@ -209,7 +223,8 @@ export function patternSetupParams() {
       P('lpitch', 'LFO pitch', 0, { min: 0, max: 127, knob: 13, help: 'How much the LFO moves the pitch (the sound module part\'s CC1 LFO1 pitch depth, 40 2x 44).' });
       P('lfilter', 'LFO filter', 1, { min: 0, max: 127, knob: 14, help: 'How much the LFO moves the filter (CC1 LFO1 TVF depth, 40 2x 45).' });
       P('lamp', 'LFO amp', 2, { min: 0, max: 127, knob: 15, help: 'How much the LFO moves the level (CC1 LFO1 TVA depth, 40 2x 46).' });
-      P('lwave', 'LFO wave', 3, { input: 'number', min: 0, max: 127, knob: 16, help: 'The LFO WAVE menu: SIN, rd1, rd2, SQU, SAW, tri (the order of the MC-303\'s screen). 1 in every preset pattern; whether 1 is SIN or rd1 is still to check at the unit.' });
+      P('lwave', 'LFO wave', 3, { options: LFO_WAVE_OPTIONS, knob: 16, help: 'The LFO WAVE menu (SHIFT + pad 9).',
+        dynamic: (d) => { const v = d[po + 3]; return { options: LFO_WAVE_OPTIONS.some(([x]) => x === v) ? LFO_WAVE_OPTIONS : [...LFO_WAVE_OPTIONS, [v, `${v} (as read)`]] }; } });
       P('bend', 'Bend range', 10, { min: 0, max: 24, format: (v) => `${v} semitones` });
       P('ptime', 'Portamento time', 13, { min: 0, max: 127 });
       P('porta', 'Portamento', 14, { min: 0, max: 127, format: (v) => (v >= 64 ? `ON (${v})` : `OFF (${v})`), help: 'Sent as CC 65: 64 and over is on.' });
@@ -239,6 +254,7 @@ export function songSetupsInit() {
   for (let n = 0; n < SSET.count; n++) d.set([0, 0x40, 0x50, 0, 0x40, 3, 2, 14, 14, 0], n * SSET.size);
   return d;
 }
+// byte 03 = 1: LFO wave SINE
 const DEFAULT_PART = [0x40, 0, 0, 1, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 2, 100, 0x40, 5, 0, 20, 0, 0, 0x40, 0];
 export function patternSetupsInit() {
   const d = new Uint8Array(PSU.count * PSU.size);
@@ -277,13 +293,20 @@ export function tableFromMsgs(aa, msgs, base) {
 }
 /** The table's messages (one DT1 a record, as the unit sends them) from an object's data. */
 export function tableToMsgs(aa, d, dev = 0x10) {
+  const count = { [VAR.aa]: VAR.count, [RPS.aa]: RPS.sets, [PSET.aa]: PSET.sets, [SSET.aa]: SSET.count, [PSU.aa]: PSU.count }[aa] ?? 0;
+  return Array.from({ length: count }, (_, n) => recordMsgs(aa, d, n, dev)).flat();
+}
+
+/** The messages of one item of a table, as tableToMsgs sends them: variation n, RPS / pattern set n (its 16 pads),
+ *  song setup n, pattern setup n (header and 8 parts). */
+export function recordMsgs(aa, d, n, dev = 0x10) {
   const out = [];
   const one = (addr, off, len) => out.push(dt1(MODEL, dev, addr, Array.from(d.subarray(off, off + len))));
-  if (aa === VAR.aa) for (let v = 0; v < VAR.count; v++) one([aa, v >> 7, v & 127, 0], v * VAR.size, VAR.size);
-  if (aa === RPS.aa) for (let s = 0; s < RPS.sets; s++) for (let p = 0; p < RPS.pads; p++) one([aa, s, p, 0], (s * RPS.pads + p) * RPS.size, RPS.size);
-  if (aa === PSET.aa) for (let s = 0; s < PSET.sets; s++) for (let p = 0; p < PSET.pads; p++) one([aa, s, p, 0], (s * PSET.pads + p) * PSET.size, PSET.size);
-  if (aa === SSET.aa) for (let n = 0; n < SSET.count; n++) one([aa, n, 0, 0], n * SSET.size, SSET.size);
-  if (aa === PSU.aa) for (let n = 0; n < PSU.count; n++) {
+  if (aa === VAR.aa) one([aa, n >> 7, n & 127, 0], n * VAR.size, VAR.size);
+  if (aa === RPS.aa) for (let p = 0; p < RPS.pads; p++) one([aa, n, p, 0], (n * RPS.pads + p) * RPS.size, RPS.size);
+  if (aa === PSET.aa) for (let p = 0; p < PSET.pads; p++) one([aa, n, p, 0], (n * PSET.pads + p) * PSET.size, PSET.size);
+  if (aa === SSET.aa) one([aa, n, 0, 0], n * SSET.size, SSET.size);
+  if (aa === PSU.aa) {
     one([aa, n, 0, 0], n * PSU.size, PSU.header);
     for (let p = 0; p < 8; p++) one([aa, n, 0x40 + p, 0], n * PSU.size + PSU.header + p * PSU.part, PSU.part);
   }
@@ -399,8 +422,23 @@ export async function readAll(client, dev, aa, { addr, size, quiet = 600, timeou
 // pattern sets, song setup, pattern setup, songs, user patterns.
 export const SEND_ORDER = [VAR.aa, RPS.aa, PSET.aa, SSET.aa, PSU.aa, SONG.aa, USER.aa];
 /**
+ * The pause after each message of a bulk send (ms). The MC-303 stores every parameter of a record while the message
+ * is still coming in, each through its panel task (OS 1.03: FA9019 -> FA8CC4 -> FFEC2B, one round trip a parameter;
+ * songs and user patterns step by step and event by event, FA8AF3 / FA8BCF), and its MIDI input queue holds about
+ * 1.5 KB (D:51F6, 512 entries): a long stream sent faster than it stores can fill the queue, and a lost byte ends
+ * as rEC Err (row 56j: the likeliest reading of the whole send that ended so). So the pause grows with the message:
+ * 45 ms (the manual's 40 ms and the editor's queue) plus 4 ms a data
+ * byte: a variation 97 ms, a pattern setup part 125 ms, a 128-byte song or pattern packet 557 ms; the whole memory
+ * about 3 minutes (60 ms flat: 105 s, which ended in rEC Err on the unit).
+ */
+export const sendGap = (m) => 45 + 4 * Math.max(0, m.length - 12);
+/** How long sending these messages takes (s). */
+export const sendSeconds = (msgs) => Math.round(msgs.reduce((a, m) => a + sendGap(m), 0) / 1000);
+/**
  * Every message of a sequencer memory: { tables: { [aa]: object data }, songs: [steps x 10], patterns: [bytes x 50] }.
- * Empty songs and empty user patterns send nothing (as the unit).
+ * Empty songs and empty user patterns send nothing (as the unit). On receive a song or a user pattern is rebuilt from
+ * its first step / event (OS 1.03: the first clears it, FFED8B / FFEE74; the next ones are taken only in order,
+ * D:47EB / D:47FB), so each goes whole; an empty one cannot be sent (the unit keeps what it holds).
  */
 export function memoryMsgs(mem, dev = 0x10) {
   const out = [];

@@ -6,6 +6,7 @@
 import { h, clear } from '../../../core/ui/dom.js';
 import { pageEntries, modePage, masterOffset, readAt, writeAt, LOC, MASTER } from '../model/fwmodel.js';
 import { fwCard, fwControl } from './fwpage.js';
+import { T } from '../model/types.js';
 
 // Firmware mode pages that edit the Master table, in display order.
 const SECTIONS = [
@@ -18,9 +19,11 @@ const SECTIONS = [
 const CHANNELS_MODE = 0x07;
 // Mode pages show their current object without a label on the K2000.
 const OBJ_LABEL = { 132: 'Program (ch 1)', 135: 'Current setup', 113: 'Effect', 112: 'Song' };
+// the objects the Master table picks from a list of the K2000's own (VelTouch, PressTouch, Intonation, the QA bank)
+const LISTED = [T.VELMAP, T.PRESSMAP, T.INTONATION, T.QABANK];
 
 export function masterView(root, app) {
-  const st = { data: null, error: null };
+  const st = { data: null, error: null, objects: {} };
   const body = h('div');
   root.append(
     h('div.row', h('h1.grow', 'Master & MIDI'), h('button.btn', { onclick: load }, 'Reload')),
@@ -45,10 +48,24 @@ export function masterView(root, app) {
       if (cached) app.standard.master = null; // used once; later visits read it again
       st.data = cached ? Uint8Array.from(cached) : Uint8Array.from((await app.client.fetchObject(MASTER.type, MASTER.id)).data);
       render();
+      loadObjects();
     } catch (err) {
       clear(body).append(h('div.notice.bad', `Could not read the Master table: ${err.message}`));
     }
   }
+
+  /** The K2000's velocity maps, pressure maps, intonation tables and QA banks (ROM and RAM), for their lists. */
+  async function loadObjects() {
+    for (const type of LISTED) {
+      try {
+        const infos = await app.client.dirAll(type, false);
+        infos.forEach((i) => app.rememberInfo(i));
+        st.objects[type] = infos.filter((i) => i.size > 0).map((i) => ({ id: i.id, name: i.objName, inRam: i.inRam })).sort((a, b) => a.id - b.id);
+      } catch { /* typed IDs instead */ }
+    }
+    render();
+  }
+  const objects = (type) => st.objects[type] ?? null;
 
   function send(patch, ctl) {
     if (!patch) return;
@@ -66,7 +83,7 @@ export function masterView(root, app) {
     const entries = pageEntries(m.page, m.group).filter(isMaster)
       .map((e) => (/^Param \d+$/.test(e.name) ? { ...e, name: e.p.s?.obj ? OBJ_LABEL[e.p.s.obj] || 'Object' : modeId === 0x03 ? 'Bank' : 'Value' } : e));
     return fwCard(title, entries, {
-      names,
+      names, objects,
       read: (e) => {
         const off = masterOffset(e.p, ch);
         return off === null || !st.data ? null : readAt(st.data, off, e.p);

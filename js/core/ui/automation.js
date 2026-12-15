@@ -1,12 +1,15 @@
 // Knob motion lanes: one lane per knob under a drum grid or piano roll, drawn with the mouse; a stroke becomes events
 // every `res` ticks with repeats dropped (intdocs/GROOVEBOX_CONTROLS.md 4.11). Generic.
 //
-//   automationLanes({ controls: [{ key, label, min, max, format }], events (the part's knob events: { tick, ctl,
-//                     value }), length, res (ticks a column), zoom (px a tick), onChange(events), height })
+//   automationLanes({ controls: [{ key, label, min, max, format, perStep }], events (the part's knob events: { tick,
+//                     ctl, value }), length, res (ticks a column), zoom (px a tick), onChange(events), height, perStep })
 //
 // A lane shows the value in force at each column (steps between events). Drag to draw; right-click drag clears what
 // it passes over; a lane's "Ramp" / "Clear" buttons work on the whole lane. Pure helpers: laneValues, strokeEvents,
-// rampEvents, replaceSpan.
+// rampEvents, replaceSpan, stepValues, setSteps.
+// perStep (opt-in, all lanes or one control): a unit whose motion is a value per step (the TR-8S: a step without
+// motion plays the knob's own value): each column shows only its own event's value (none: the knob's), a drawn
+// column gets an event even when it repeats the one before, and an event drawn over keeps its other fields.
 
 import { h, clear } from './dom.js';
 
@@ -20,6 +23,29 @@ export function laneValues(events, ctl, res, cols) {
   for (let c = 0; c < cols; c++) {
     while (k < ev.length && ev[k].tick < (c + 1) * res) cur = ev[k++].value;
     out[c] = cur;
+  }
+  return out;
+}
+
+/** The value of each of `cols` columns' own event (the last one in the column), or null (per-step lanes). */
+export function stepValues(events, ctl, res, cols) {
+  const out = new Array(cols).fill(null);
+  for (const e of events) {
+    if (e.ctl !== ctl) continue;
+    const c = Math.floor(e.tick / res);
+    if (c >= 0 && c < cols) out[c] = e.value;
+  }
+  return out;
+}
+
+/** Per-step lanes: each [col, value] (value null: cleared) as the column's one event; one already there keeps its
+ *  other fields (and its tick). */
+export function setSteps(events, ctl, points, res) {
+  let out = events;
+  for (const [c, v] of points) {
+    const t0 = c * res, t1 = t0 + res;
+    const old = out.filter((e) => e.ctl === ctl && e.tick >= t0 && e.tick < t1).at(-1);
+    out = replaceSpan(out, ctl, t0, t1, v == null ? [] : [old ? { ...old, value: v } : { tick: t0, ctl, value: v }]);
   }
   return out;
 }
@@ -57,11 +83,12 @@ export function automationLanes(opts) {
   let drag = null;
 
   function lane(c) {
-    const vals = laneValues(events, c.key, res, cols);
+    const per = c.perStep ?? !!opts.perStep;
+    const vals = (per ? stepValues : laneValues)(events, c.key, res, cols);
     const box = h('div.au-lane', { style: { width: `${Math.round(cols * res * zoom)}px`, height: `${H}px` }, title: `${c.label}: drag to draw, right-drag to clear` });
     vals.forEach((v, i) => {
       if (v == null) return;
-      box.append(h('div.au-bar', { style: { left: `${Math.round(i * res * zoom)}px`, width: `${Math.max(1, Math.round(res * zoom))}px`, height: `${Math.round(((v - c.min) / (c.max - c.min || 1)) * 100)}%` } }));
+      box.append(h(`div.au-bar${per ? '.au-step' : ''}`, { title: per ? `${c.label}: ${c.format ? c.format(v) : v}` : null, style: { left: `${Math.round(i * res * zoom)}px`, width: `${Math.max(1, Math.round(res * zoom))}px`, height: `${Math.round(((v - c.min) / (c.max - c.min || 1)) * 100)}%` } }));
     });
     const at = (ev) => {
       const r = box.getBoundingClientRect?.();
@@ -76,6 +103,7 @@ export function automationLanes(opts) {
       const { col, value } = at(ev);
       if (drag.erase) { events = replaceSpan(events, c.key, col * res, (col + 1) * res); render(); return; }
       drag.points.set(col, value);
+      if (per) { events = setSteps(events, c.key, [[col, value]], res); render(); return; }
       const cs = [...drag.points.keys()];
       const t0 = Math.min(...cs) * res, t1 = (Math.max(...cs) + 1) * res;
       const before = laneValues(events.filter((e) => e.tick < t0), c.key, res, Math.max(1, t0 / res)).at(-1) ?? null;
@@ -85,7 +113,12 @@ export function automationLanes(opts) {
     const v0 = vals.find((v) => v != null);
     return h('div.au-row',
       h('div.au-label', h('span', c.label), h('span.small.muted', v0 == null ? '' : c.format ? c.format(v0) : String(v0)),
-        h('button.btn.small.ghost', { title: `A ramp from the lowest to the highest ${c.label} over the pattern`, onclick: () => { events = replaceSpan(events, c.key, 0, cols * res, rampEvents(c.key, 0, cols * res, c.min, c.max, res)); render(); emit(); } }, 'Ramp'),
+        h('button.btn.small.ghost', { title: `A ramp from the lowest to the highest ${c.label} over the pattern`, onclick: () => {
+          const n = cols;
+          events = per ? setSteps(events, c.key, Array.from({ length: n }, (_, i) => [i, Math.round(c.min + ((c.max - c.min) * i) / Math.max(1, n - 1))]), res)
+            : replaceSpan(events, c.key, 0, cols * res, rampEvents(c.key, 0, cols * res, c.min, c.max, res));
+          render(); emit();
+        } }, 'Ramp'),
         h('button.btn.small.ghost', { title: `Clear the ${c.label} motion`, onclick: () => { events = replaceSpan(events, c.key, 0, Infinity); render(); emit(); } }, 'Clear')),
       box);
   }

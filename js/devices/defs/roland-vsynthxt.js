@@ -601,6 +601,15 @@ export default {
   coverage: 'Edits the V-Synth engine\'s patches and system settings. Every parameter (common, MFX, chorus, reverb, beam / pad / arpeggio, step sequencer, 16 zones with tone, 13 envelopes, 5 LFOs and two COSM blocks, and the arpeggio pattern of 32 steps by 16 lines, as a step grid or tracker) with the XT\'s own names, ranges, defaults and value displays, and effect parameters named for each effect type. The 512 user patches; .p00 patch files from the XT\'s drive (USB storage) open, save and import; Digital Output Frequency can be set but not read. The VC-1 and VC-2 engines are separate devices (V-Synth XT VC-1, V-Synth XT VC-2).',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): the parameters have DT1s of their own, so the test changes the temporary
+  // patch's common block (read alone: 114 bytes instead of the patch's 10 KB) and puts it back
+  speedTest: {
+    target: {
+      object: 'patch', label: 'Temporary patch (common)',
+      read: (api) => readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(PATCH), patchBuilt.parts[0].size),
+      write: (data, ctx) => [dt1(MODEL, ctx.deviceId, intToAddr(PATCH), Array.from(data))],
+    },
+  },
   // wave names remembered from the last Read wave names (reading them again takes about 40 s)
   connectTasks: [{ label: 'Remembered wave names', run: (api) => rememberedWaves(api, WAVE_NAMES) }],
   describe,

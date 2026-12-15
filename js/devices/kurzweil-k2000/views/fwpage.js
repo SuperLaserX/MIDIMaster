@@ -5,13 +5,14 @@
 import { h } from '../../../core/ui/dom.js';
 import { knob, selectField, numberField } from '../../../core/ui/controls.js';
 import { paramValues, paramRange, formatParam, hasChoices, romName, LISTS } from '../model/fwmodel.js';
+import { shortIds, extId, intId, maxId } from '../model/types.js';
 
 const SELECT_MAX = 48;
 const PICK_FROM_ROM = new Set([114, 115]); // LFO shapes, FUN functions
 
 /**
  * One control for a firmware parameter.
- * opts: {p, name, value, names(type, id), onChange(v), title}
+ * opts: {p, name, value, names(type, id), objects(type) -> [{id, name, inRam}] | null, onChange(v), title}
  * Returns an element with setValue(v) and setState(state).
  */
 export function fwControl(opts) {
@@ -26,6 +27,22 @@ export function fwControl(opts) {
     // LFO shapes and FUN functions are ROM objects: pick them by name.
     const options = vals.filter((v) => v === 0 || romName(p.s.obj, v)).map((v) => ({ value: v, label: fmt(v) }));
     el = selectField({ label: name, value: opts.value, options, onChange: opts.onChange });
+  } else if (p.s && p.s.obj && shortIds(p.s.obj)) {
+    // types below 128 keep an 8-bit ID (types.js intId): the list of the objects, or the ID the K2000 shows, typed
+    const type = p.s.obj;
+    const list = opts.objects?.(type);
+    if (list) {
+      const options = [{ value: 0, label: '0 None' }, ...list.map((o) => ({ value: intId(type, o.id), label: `${o.id}${o.inRam ? '*' : ' '}${o.name}` }))];
+      if (!options.some((o) => o.value === opts.value)) options.push({ value: opts.value, label: fmt(opts.value) });
+      el = selectField({ label: name, value: opts.value, options, onChange: opts.onChange });
+    } else {
+      el = numberField({
+        label: name, value: extId(type, opts.value), min: 0, max: maxId(type), format: (x) => (intId(type, x) < 0 ? `${x}: no such ID` : fmt(intId(type, x))),
+        onChange: (x) => { const v = intId(type, x); if (v >= 0) opts.onChange?.(v); },
+      });
+      const setValue = el.setValue;
+      el.setValue = (v) => setValue(extId(type, v));
+    }
   } else if (p.s && p.s.obj) {
     const { min, max } = paramRange(p);
     el = numberField({ label: name, value: opts.value, min, max, format: fmt, onChange: opts.onChange });
@@ -67,13 +84,13 @@ export function fwControl(opts) {
  * entries: [{p, name, block?}]; read(entry) -> value or null (null hides the control);
  * write(entry, v, control). Returns null when nothing on the page applies.
  */
-export function fwCard(title, entries, { read, write, names, subtitle, extra, cls = '' }) {
+export function fwCard(title, entries, { read, write, names, objects, subtitle, extra, cls = '' }) {
   const controls = [];
   for (const e of entries) {
     const v = read(e);
     if (v === null || v === undefined) continue;
     let ctl;
-    ctl = fwControl({ p: e.p, name: e.name, value: v, names, onChange: (nv) => write(e, nv, ctl) });
+    ctl = fwControl({ p: e.p, name: e.name, value: v, names, objects, onChange: (nv) => write(e, nv, ctl) });
     controls.push(ctl);
   }
   if (!controls.length && !extra) return null;

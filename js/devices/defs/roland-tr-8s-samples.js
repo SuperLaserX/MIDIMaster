@@ -9,6 +9,10 @@
 // answers each chunk on 50 00 01 10 with its progress 0-100 (100 = all received; above 100 = refused). 72 writes the
 // sample memory (flash) in whole 128 KiB blocks (status 01 for any other size); 70 / 60 write a sample's record and
 // header, and the sample plays at once.
+// 21-24 (sent 2026-12-14, OS 3.00; the maker's editor builds them but never sends them): 21 / 22 / 23 answer the unit's
+// own count of its sample memory and slots, 24 deletes a user sample. The unit counts a user sample only when its tone
+// header has Type 2: a deleted one keeps its name and audio (24 sets Type 0 / Category 1 and clears Address and Size).
+// 20 answers 101 to every form tried and changes nothing: unknown, not used.
 
 import { checksum } from '../../core/midi/roland.js';
 
@@ -23,7 +27,7 @@ export const HEADER_SIZE = 36;
 export const RECORD_SIZE = 64;
 export const NAME_LEN = 16;
 export const MAX_BYTES = 180 * 44100 * 2; // the unit's own import: about 180 s of mono 44.1 kHz a file
-export const CMD = { readSystem: 0x31, readPatterns: 0x41, readKits: 0x51, readHeaders: 0x61, readRecords: 0x71, readMemory: 0x73, writeSystem: 0x30, writePatterns: 0x40, writeKits: 0x50, writeHeaders: 0x60, writeRecords: 0x70, writeMemory: 0x72, unitId: 0x14, saveSample: 0x03, writeKit: 0x02, writePattern: 0x01 };
+export const CMD = { readSystem: 0x31, readPatterns: 0x41, readKits: 0x51, readHeaders: 0x61, readRecords: 0x71, readMemory: 0x73, writeSystem: 0x30, writePatterns: 0x40, writeKits: 0x50, writeHeaders: 0x60, writeRecords: 0x70, writeMemory: 0x72, unitId: 0x14, saveSample: 0x03, writeKit: 0x02, writePattern: 0x01, memoryInfo: 0x21, freeSlots: 0x22, nextSlot: 0x23, deleteSample: 0x24 };
 // the system update commands: never sent by this editor
 export const FORBIDDEN = new Set([0x10, 0x11, 0x12, 0x13, 0x74, 0x75]);
 export const BLOCK_SIZES = { 0x31: 0x2F0, 0x41: 0x5FB8, 0x51: 0x520, 0x61: HEADER_SIZE, 0x71: RECORD_SIZE };
@@ -147,13 +151,173 @@ export const audioBytes = (r) => r.size * (r.channels === 2 ? 2 : 1);
 export const blocksOf = (bytes) => Math.ceil(bytes / BLOCK);
 export const toneLabel = (t) => String(t + 1).padStart(4, '0');
 
-/** Every user slot: [{tone, header, record, used}] from the 400 headers and records (Uint8Arrays of 36 / 64 bytes). */
+/**
+ * Every user slot: [{tone, header, record, used, deleted}] from the 400 headers and records (Uint8Arrays of 36 / 64
+ * bytes). used: a sample as the unit counts it (header Type 2, commands 21-23) with audio; deleted: a slot the unit
+ * counts as free that still has a deleted sample's name or record (the unit's delete keeps them).
+ */
 export function userSlots(headers, records) {
   return headers.map((h, i) => {
     const header = decodeHeader(h);
     const record = decodeRecord(records[i]);
-    return { tone: USER_FIRST + i, header, record, used: record.size > 0 };
+    const used = header.type === 2 && record.size > 0;
+    return { tone: USER_FIRST + i, header, record, used, deleted: !used && header.type !== 2 && !!(header.name || record.size || record.endMax) };
   });
+}
+
+/** What the unit answers to 21 / 22 / 23 for these slots: free bytes, the largest free run, the end of the used area,
+ *  the free slots and the first free slot (where its own import puts the next sample). Checked on the unit 2026-12-14. */
+export function unitCounts(slots) {
+  const m = memoryMap(slots);
+  const free = slots.filter((s) => s.header.type !== 2);
+  return { free: m.free, largest: m.gaps.reduce((a, g) => Math.max(a, g.end - g.start), 0), top: m.used.reduce((a, u) => Math.max(a, u.end), MEM_START), freeSlots: free.length, nextSlot: free.length ? free[0].tone : null };
+}
+
+/**
+ * A deleted sample's record as it was: the unit's delete (24) clears Address and Size but keeps Address R and End Max
+ * (size = (end max + 1) x 2 for every sample on the unit; stereo: Address R = Address + Size). Null if nothing is left.
+ */
+export function recoverRecord(record) {
+  const size = record.size || (record.endMax ? (record.endMax + 1) * 2 : 0);
+  if (!size) return null;
+  const address = record.address || (record.channels === 2 ? record.addressR - size : record.addressR);
+  return { ...record, size, address, addressR: record.channels === 2 ? address + size : address };
+}
+const rangeOf = (r) => ({ start: r.address, end: r.address + blocksOf(audioBytes(r)) * BLOCK });
+const overlap = (a, b) => a.start < b.end && b.start < a.end;
+
+/**
+ * Which deleted samples can come back: [{tone, slot, record, header, problem}] for `tones` (all deleted ones when
+ * omitted). Not when its audio lies outside the sample memory, a sample now uses that memory, or a later deleted sample
+ * (higher import number) or another one restored with it overlaps it.
+ */
+export function planRestore(slots, tones = null) {
+  const used = memoryMap(slots).used;
+  const deleted = slots.filter((s) => s.deleted).map((s) => ({ s, r: recoverRecord(s.record) }));
+  const want = tones ? deleted.filter((d) => tones.includes(d.s.tone)) : deleted;
+  const taken = [];
+  return want.map(({ s, r }) => {
+    const row = { tone: s.tone, slot: s, record: r, header: null, problem: null };
+    const range = r && rangeOf(r);
+    if (!r || r.address < MEM_START || r.address % BLOCK || range.end > MEM_END) row.problem = 'nothing left to restore';
+    else if (used.some((u) => overlap(u, range))) row.problem = 'its memory holds another sample now';
+    else if (deleted.some((d) => d.s !== s && d.r && d.r.counter > r.counter && overlap(rangeOf(d.r), range))) row.problem = 'a later sample overwrote its audio';
+    else if (taken.some((t) => overlap(t, range))) row.problem = 'overlaps another sample restored with it';
+    else {
+      taken.push(range);
+      row.header = { name: s.header.name || `Sample ${toneLabel(s.tone)}`, category: guessCategory(s.header.name), type: 2, loop: s.header.loop, raw: s.header.raw };
+    }
+    return row;
+  });
+}
+
+/**
+ * The sample memory as the status bar and the Samples page show it (queue row 67): the unit's own count (21-23; the
+ * same count from the slots when the unit was not asked) and the deleted samples' share apart: `deleted` entries,
+ * `restorable` of them holding `held` bytes of the free memory (whole blocks); `clear` = free memory no deleted sample
+ * holds (where an import goes first). `same`: the unit's count equals the one from the slots.
+ */
+export function memorySummary(slots, unit = null) {
+  const c = unitCounts(slots);
+  const u = unit ?? c;
+  const rest = planRestore(slots).filter((r) => !r.problem);
+  const held = rest.reduce((a, r) => { const x = rangeOf(r.record); return a + x.end - x.start; }, 0);
+  const total = MEM_END - MEM_START;
+  return {
+    total, used: total - u.free, free: u.free, largest: u.largest, top: u.top,
+    slots: USER_COUNT, samples: USER_COUNT - u.freeSlots, freeSlots: u.freeSlots, nextSlot: u.nextSlot,
+    deleted: slots.filter((s) => s.deleted).length, restorable: rest.length, held, clear: Math.max(0, u.free - held),
+    fromUnit: !!unit, same: !unit || (unit.free === c.free && unit.largest === c.largest && unit.freeSlots === c.freeSlots && unit.nextSlot === c.nextSlot),
+  };
+}
+/**
+ * The unit's UTILITY SAMPLE:Optimize (Reference manual p. 44): what it does with deleted samples. null: not checked yet
+ * (queue row 67: `tools/roland/tr8s/live.mjs optimizecheck`); 'kept': their entries and audio stay (restorable unless
+ * a moved sample takes their memory); 'removed': it clears them. The Samples page's advice follows it.
+ */
+export const OPTIMIZE = { deleted: 'kept' }; // checked on the unit 2026-12-15 (row 67): entries and audio kept; it moved a live sample into unused free memory and left the old copy
+/** The Samples page's advice on Optimize: [short text, details] when the free memory is in more than one run. */
+export function optimizeAdvice(m) {
+  if (!m || m.largest >= m.free) return null;
+  const del = !m.deleted ? ''
+    : OPTIMIZE.deleted === 'removed' ? ` It removes deleted samples: restore the ones you want first (${m.deleted} now).`
+      : OPTIMIZE.deleted === 'kept' ? ' Deleted samples stay restorable unless a moved sample takes their memory.'
+        : ` Whether it keeps deleted samples is not checked yet: restore the ones you want first (${m.deleted} now).`;
+  return [`Free memory is split: the largest run is ${mib1(m.largest)} of ${mib1(m.free)} MiB.`,
+    `A sample needs one run. On the TR-8S, UTILITY > SAMPLE:Optimize joins them (its screen shows Free and Fragment): back up first; it may take tens of minutes; never switch off meanwhile (Reference manual p. 44).${del}`];
+}
+
+/** The sample memory last read from the unit (the connect task, the status bar's ↻, every read of the Samples page). */
+export const memoryState = { slots: null, unit: null, summary: null, at: 0 };
+export function noteMemory(slots, unit = null) {
+  Object.assign(memoryState, { slots, unit, summary: slots ? memorySummary(slots, unit) : null, at: Date.now() });
+  return memoryState.summary;
+}
+const mib1 = (n) => (n / 1048576).toFixed(1);
+/** The status bar's gauges for a memorySummary: [{label, value, title, warn}] (short labels, the rest in the title). */
+export function memoryGauges(m) {
+  if (!m) return [];
+  const differs = m.same ? '' : ' The editor\'s count from the sample list differs: read again.';
+  const out = [
+    { key: 'samples', label: 'Samples', value: `${m.samples}/${m.slots}`, warn: !m.same,
+      title: `${m.samples} user samples as the TR-8S counts them; ${m.freeSlots} free slots${m.nextSlot != null ? `, its own import goes into ${toneLabel(m.nextSlot)} next` : ''}.${differs}` },
+    { key: 'free', label: 'Free', value: `${mib1(m.free)} MiB`,
+      title: `Free sample memory as the TR-8S counts it: ${mib1(m.free)} of ${mib1(m.total)} MiB (${mib1(m.used)} MiB used). Largest free run ${mib1(m.largest)} MiB: a sample needs one run; UTILITY SAMPLE:Optimize joins them.` },
+  ];
+  if (m.deleted) {
+    out.push({ key: 'deleted', label: 'Deleted', value: String(m.deleted),
+      title: `${m.deleted} deleted sample${m.deleted > 1 ? 's keep their names' : ' keeps its name'} and audio in free memory: ${m.restorable} can be restored (Samples page, Show: deleted), ${mib1(m.held)} MiB and ${m.restorable} slot${m.restorable === 1 ? '' : 's'}. New samples go into the other ${mib1(m.clear)} MiB first.` });
+  }
+  return out;
+}
+
+/**
+ * What changed in the user slots between two reads (before and after the unit's SAMPLE:Optimize, or any other step):
+ * `samples` (each sample of `before`, found again by its import number, size, rate, channels and name: `after` null
+ * when gone; `moved` when its slot or address changed), `added` (samples not in `before`), `deleted` (each deleted
+ * entry of `before`: 'kept', 'cleared' (slot empty), 'used' (a sample there now) or 'changed'), `other` (other slots
+ * whose header or record changed) and `same` (nothing changed).
+ */
+export function compareSlots(before, after) {
+  const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const key = (s) => `${s.record.counter}:${s.record.size}:${s.record.rate}:${s.record.channels}:${s.header.name}`;
+  const at = (tone) => after.find((s) => s.tone === tone);
+  const free = new Set(after.filter((s) => s.used));
+  const samples = before.filter((s) => s.used).map((s) => {
+    const same = at(s.tone);
+    const a = same && free.has(same) && key(same) === key(s) ? same : [...free].find((x) => key(x) === key(s)) ?? null;
+    if (a) free.delete(a);
+    return { before: s, after: a, moved: !!a && (a.tone !== s.tone || a.record.address !== s.record.address), settings: !!a && !(eq(a.header.raw, s.header.raw) && eq(a.record.raw.subarray(8), s.record.raw.subarray(8))) };
+  });
+  const added = [...free];
+  const empty = (s) => s.header.raw.every((b) => !b) && s.record.raw.every((b) => !b);
+  const deleted = before.filter((s) => s.deleted).map((s) => {
+    const a = at(s.tone);
+    const state = eq(a.header.raw, s.header.raw) && eq(a.record.raw, s.record.raw) ? 'kept' : empty(a) ? 'cleared' : a.used ? 'used' : 'changed';
+    return { before: s, after: a, state };
+  });
+  const seen = new Set([...samples.map((x) => x.before.tone), ...deleted.map((x) => x.before.tone), ...added.map((s) => s.tone)]);
+  const other = before.filter((s) => !seen.has(s.tone)).map((s) => ({ before: s, after: at(s.tone) }))
+    .filter((x) => !(eq(x.after.header.raw, x.before.header.raw) && eq(x.after.record.raw, x.before.record.raw)));
+  const same = samples.every((x) => x.after && !x.moved && !x.settings) && !added.length && deleted.every((x) => x.state === 'kept') && !other.length;
+  return { samples, added, deleted, other, same };
+}
+
+/** True for bytes that read as erased flash (all FF): what a block holds after the unit erased it. */
+export const looksErased = (bytes) => bytes.length > 0 && bytes.every((b) => b === 0xff);
+
+/**
+ * Before a restore: the first 1 KiB of each row's audio (planRestore rows without a problem) read from the unit; a row
+ * whose audio reads as erased flash gets the problem 'its audio is erased' (whatever erased it: the unit's own Optimize
+ * or import may). Returns the rows.
+ */
+export async function checkRestoreAudio(io, rows, { dev = DEV } = {}) {
+  for (const r of rows.filter((x) => !x.problem)) {
+    const n = Math.min(1024, audioBytes(r.record));
+    const b = await readBlock(io, CMD.readMemory, [...n7(r.record.address), ...n7(n)], n, { dev, timeout: 5000 });
+    if (looksErased(b)) r.problem = 'its audio is erased';
+  }
+  return rows;
 }
 
 /** The sample memory: the samples' block ranges, the holes between them and the free end. */
@@ -335,12 +499,21 @@ export function pcmToChannels(bytes, channels) {
 /**
  * files: [{name, decoded: {sampleRate, channels, frames}, category?, convert?: {...}}]; slots: userSlots(); opts: the
  * conversions. Each row: {file, name, category, conv, bytes, blocks, tone, address, problem}. Rows without a problem
- * have a free slot and memory (first fit in the order given).
+ * have a free slot and memory (first fit in the order given). Empty slots and memory no deleted sample holds go first,
+ * so deleted samples stay restorable as long as there is room.
  */
 export function planImport(files, slots, opts = {}) {
   const map = memoryMap(slots);
-  const gaps = map.gaps.map((g) => ({ ...g }));
-  const freeTones = slots.filter((s) => !s.used).map((s) => s.tone);
+  let gaps = map.gaps.map((g) => ({ ...g }));
+  const held = planRestore(slots).filter((r) => !r.problem).map((r) => rangeOf(r.record));
+  const cut = (list, s, e) => list.flatMap((g) => (e <= g.start || s >= g.end ? [g] : [g.start < s ? { start: g.start, end: s } : null, e < g.end ? { start: e, end: g.end } : null].filter(Boolean)));
+  const place = (bytes) => {
+    let a = allocate(held.reduce((l, h) => cut(l, h.start, h.end), gaps.map((g) => ({ ...g }))), bytes);
+    if (a === null) a = allocate(gaps.map((g) => ({ ...g })), bytes);
+    if (a !== null) gaps = cut(gaps, a, a + blocksOf(bytes) * BLOCK);
+    return a;
+  };
+  const freeTones = [...slots.filter((s) => !s.used && !s.deleted), ...slots.filter((s) => s.deleted)].map((s) => s.tone);
   const taken = new Set(slots.filter((s) => s.used).map((s) => s.header.name.toLowerCase()));
   const rows = [];
   for (const f of files) {
@@ -353,7 +526,7 @@ export function planImport(files, slots, opts = {}) {
     else if (bytes > MAX_BYTES) row.problem = `too long for the unit (${(conv.frames / conv.rate).toFixed(1)} s; about 180 s of mono 44.1 kHz at most)`;
     else if (!freeTones.length) row.problem = 'no free sample slot (400 in use)';
     else {
-      const a = allocate(gaps, bytes);
+      const a = place(bytes);
       if (a === null) row.problem = `not enough memory (${(row.blocks * BLOCK / 1048576).toFixed(2)} MiB needed)`;
       else { row.address = a; row.tone = freeTones.shift(); }
     }
@@ -405,8 +578,9 @@ export const cardFolderName = (s) => String(s ?? '').replace(/[^A-Za-z0-9 _-]/g,
 
 /**
  * The card files of an import plan (rows without a problem, at most 256) and what to apply after the unit's import:
- * { folder, files: [{ path, file, bytes }], plan: { folder, counter, made, rows: [...], kit, mode } }. counter: the
- * largest import number on the unit now (the unit's import numbers its new samples above it).
+ * { folder, files: [{ path, file, bytes }], plan: { folder, counter, known, made, rows: [...], kit, mode } }. counter:
+ * the largest import number on the unit now; known: [tone, import number] of each sample on the unit now (a sample
+ * not among them afterwards is new; the import numbers look like the unit's running time, so they may restart).
  */
 export function cardImport(plan, slots, { folder = 'IMPORT', kit = -1, mode = 'category' } = {}) {
   const dir = cardFolderName(folder);
@@ -425,17 +599,21 @@ export function cardImport(plan, slots, { folder = 'IMPORT', kit = -1, mode = 'c
     out.push({ file, name: r.name, category: r.category, frames: n, rate: r.conv.rate, channels: r.conv.channels.length, ...s });
   }
   const counter = slots ? slots.reduce((m, s) => Math.max(m, s.used ? s.record.counter : 0), 0) : null;
-  return { folder: dir, files, plan: { folder: dir, counter, made: new Date().toISOString(), rows: out, kit, mode } };
+  const known = slots ? slots.filter((s) => s.used).map((s) => [s.tone, s.record.counter]) : null;
+  return { folder: dir, files, plan: { folder: dir, counter, known, made: new Date().toISOString(), rows: out, kit, mode } };
 }
 
 /**
- * The samples the unit's import made for a card plan: each planned row matched to a slot imported since (import number
- * above plan.counter) with the same length, rate and channels, by the file's name first (counter null: the plan was
- * made without the unit, so by name and length only). Returns { matches: [{ row, slot }], missing: [row] }.
+ * The samples the unit's import made for a card plan: each planned row matched to a slot imported since (not among
+ * plan.known; older plans: import number above plan.counter) with the same length, rate and channels, by the file's
+ * name first (counter null: the plan was made without the unit, so by name and length only). Returns
+ * { matches: [{ row, slot }], missing: [row] }.
  */
 export function matchCardImport(plan, slots) {
-  const known = plan.counter != null;
-  const fresh = slots.filter((s) => s.used && (!known || s.record.counter > plan.counter));
+  const known = plan.counter != null || Array.isArray(plan.known);
+  const before = Array.isArray(plan.known) ? new Map(plan.known) : null;
+  const isNew = (s) => (before ? before.get(s.tone) !== s.record.counter : s.record.counter > plan.counter);
+  const fresh = slots.filter((s) => s.used && (!known || isNew(s)));
   const free = new Set(fresh);
   // the length as the unit counts it (a frame or two of slack: the unit's own import is not checked yet)
   const same = (r, s) => Math.abs(frames(s.record) - r.frames) <= Math.max(2, r.frames * 0.002) && s.record.rate === r.rate && (s.record.channels === 2 ? 2 : 1) === r.channels;
@@ -570,6 +748,22 @@ export async function readUnitId(io, { timeout = 3000, dev = DEV } = {}) {
   if (!r) throw new Error('the TR-8S did not answer the ID request (command 14)');
   return idFromNibbles(parse(r).data);
 }
+/** A command answered by its data on its own address (21 22 23 24): the data, else an error. */
+async function ask(io, cmd, args, { timeout = 1000, dev = DEV } = {}) {
+  const w = io.waitFor((raw) => isStatus(raw, cmd), timeout);
+  io.send(command(cmd, args, dev));
+  const r = await w;
+  if (!r) throw new Error(`the TR-8S did not answer command ${hex(cmd)}`);
+  return parse(r).data;
+}
+const num7 = (d, at, n) => d.slice(at, at + n).reduce((v, b) => v * 128 + b, 0);
+/** The unit's own count (21, 22, 23): {free, largest, top, freeSlots, nextSlot} as unitCounts() gives them. */
+export async function readUnitCounts(io, opts = {}) {
+  const m = await ask(io, CMD.memoryInfo, [0], opts);
+  const f = await ask(io, CMD.freeSlots, [0], opts);
+  const n = await ask(io, CMD.nextSlot, [0], opts);
+  return { free: num7(m, 0, 4), largest: num7(m, 4, 4), top: num7(m, 8, 4), freeSlots: num7(f, 0, 2), nextSlot: f.length && num7(f, 0, 2) ? num7(n, 0, 2) : null };
+}
 /** A sample's audio as the unit holds it (16-bit, left then right). */
 export const readAudio = (io, record, opts = {}) => readBlock(io, CMD.readMemory, [...n7(record.address), ...n7(audioBytes(record))], audioBytes(record), { timeout: 5000, ...opts });
 
@@ -621,13 +815,27 @@ export async function importRows(io, plan, slots, { dev = DEV } = {}) {
   return out;
 }
 
-/** Delete user samples: their record and header cleared (the audio stays until overwritten, as the unit's own delete). */
+/**
+ * Delete user samples with the unit's own delete (24 with the tone: 00 done, 01 not a user sample), then save them
+ * (03). The name, the audio and most of the record stay until overwritten: planRestore / restoreTones bring them back.
+ */
 export async function deleteTones(io, tones, { dev = DEV } = {}) {
   for (const t of tones) {
-    await writeRecord(io, t, new Uint8Array(RECORD_SIZE), { dev });
-    await writeHeader(io, t, new Uint8Array(HEADER_SIZE), { dev });
+    const st = (await ask(io, CMD.deleteSample, n7(t, 2), { dev, timeout: 3000 }))[0];
+    if (st) throw new Error(`the TR-8S refused to delete sample ${toneLabel(t)} (status ${st})`);
   }
   await saveTones(io, tones, { dev });
+}
+
+/** Bring deleted samples back (planRestore rows without a problem): record and header written (70, 60) and saved. */
+export async function restoreTones(io, rows, { dev = DEV } = {}) {
+  const ok = rows.filter((r) => !r.problem);
+  for (const r of ok) {
+    await writeRecord(io, r.tone, encodeRecord(r.record), { dev });
+    await writeHeader(io, r.tone, encodeHeader(r.header), { dev });
+  }
+  await saveTones(io, ok.map((r) => r.tone), { dev });
+  return ok.length;
 }
 
 // ------------------------------------------------------------------ kits: which instruments use a sample, assigning
@@ -798,6 +1006,22 @@ export class SampleSim {
       const t = p.data[0] * 128 + p.data[1];
       if (t >= USER_FIRST && t < USER_FIRST + USER_COUNT) { this.flash.headers[t] = Uint8Array.from(this.headers[t]); this.flash.records[t] = Uint8Array.from(this.records[t]); }
       return [];
+    }
+    // the unit's own count and delete, as OS 3.00 answers them (2026-12-14); 20 answers 101 to everything tried
+    if (cmd === 0x20) return [this.reply(cmd, 0x65)];
+    if (cmd === CMD.memoryInfo || cmd === CMD.freeSlots || cmd === CMD.nextSlot) {
+      const c = unitCounts(userSlots(this.headers.slice(USER_FIRST), this.records.slice(USER_FIRST)));
+      const data = cmd === CMD.memoryInfo ? [...n7(c.free), ...n7(c.largest), ...n7(c.top)] : n7(cmd === CMD.freeSlots ? c.freeSlots : c.nextSlot ?? 0, 2);
+      return [dt1([0x50, 0, 0, cmd], data, this.dev)];
+    }
+    if (cmd === CMD.deleteSample) {
+      const t = p.data.length === 2 ? p.data[0] * 128 + p.data[1] : -1;
+      if (t < USER_FIRST || t >= USER_FIRST + USER_COUNT) return [this.reply(cmd, 1)];
+      const h = Uint8Array.from(this.headers[t]);
+      const r = Uint8Array.from(this.records[t]);
+      h[16] = 1; h[17] = 0; r.fill(0, 0, 4); r.fill(0, 8, 12);
+      this.headers[t] = h; this.records[t] = r;
+      return [this.reply(cmd, 0)];
     }
     if (FORBIDDEN.has(cmd)) throw new Error(`the simulator got system update command ${cmd.toString(16)}`);
     return [];
