@@ -618,6 +618,9 @@ export function buildJP(M) {
     coverage: M.coverage,
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
     minGap: 30,
+    // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch
+    // the Patch page edits and puts it back
+    speedTest: { target: { object: 'patch', label: 'Temporary patch' } },
     describe,
     simulate,
     libraryItems,

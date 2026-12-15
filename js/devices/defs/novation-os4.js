@@ -342,6 +342,8 @@ export function buildOS4(V) {
     coverage: `Edits the ${V.name}'s programs, performances, arpeggio patterns and global settings. Programs (oscillators, mixer, LFOs, envelopes, filter, voice, arpeggiator, effects), performances (${V.parts} parts, MIDI channels page${V.vocoder ? ', vocoder' : ''}), the user patterns and global settings; memories with their names and the complete dump. ${UNVERIFIED}`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: V.model, deviceIdDefault: 0x7f },
     minGap: 40,
+    // Measure speed (generic/speedtest.js): every change is the whole program sent to the current part
+    speedTest: { target: { object: 'program', label: 'Current program', whole: true } },
     describe,
     libraryItems,
     objects: [

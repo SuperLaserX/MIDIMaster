@@ -449,6 +449,9 @@ export default {
   coverage: 'Edits the Typhon presets: the analog knobs, both envelopes, the SET page, the three modulators (every mode, the 13 destination levels, custom targets, step levels), the three effects, the note sequencer, and the mod wheel / velocity / aftertouch / key track / CC2 amounts on all 40 targets; reads and stores the 256 presets, keeps them in the Branch Library.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): requests only (its edit buffer cannot be read, and its preset writes go to
+  // flash): preset A1 asked for in bursts, its answer timed
+  speedTest: { read: { needs: 'reply', probe: { label: 'preset A1 request', bytes: () => T.requestFrame(0), match: (raw) => raw?.[6] === T.CMD.export && T.frameSlot(raw) === 0 } } },
   link,
   recognise: T.isFrame,
   isOwn: (raw) => raw?.[0] === 0xf0 && T.HEADER.every((x, i) => raw[i] === x),

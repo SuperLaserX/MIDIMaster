@@ -355,6 +355,15 @@ export class GenericContext extends Emitter {
     if (this.def?.sysex) items.push(h('span.badge', `ID ${this.deviceId}`));
     const link = this.link;
     if (link) items.push(h('span.badge', { title: link.note || `Connected over ${link.label}: ${link.can.join(', ')}` }, link.short || link.label));
+    // def.status(g) -> [{label, value, title?, warn?} | {icon, title, run(g)}]: the device's own gauges (e.g. its free
+    // sample memory, as the K2000 module shows its RAM) and a button to read them again; the definition calls
+    // g.renderStatus() when they change
+    let gauges = [];
+    try { gauges = this.def?.status?.(this) || []; } catch { gauges = []; }
+    for (const x of gauges) {
+      items.push(x.run ? h('button.icon-btn', { title: x.title || '', onclick: () => x.run(this) }, x.icon || '↻')
+        : h('span.gauge' + (x.warn ? '.c-warn' : ''), { title: x.title || '' }, `${x.label} `, h('b', x.value)));
+    }
     this.host.setStatus(h('div.mem', items));
     this.host.setOnline(this.online || (this.connected && !!this.transport.input));
   }

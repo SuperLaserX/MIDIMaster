@@ -38,7 +38,7 @@ import { isZip } from '../disk/zip.js';
 export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip|iso|bin|img|ima|cue)$/i;
 const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|op6program|op6all|op6lib|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
@@ -233,7 +233,7 @@ async function importByDefs(bytes, file) {
  */
 async function k2Patches(items, file, samplesOf, patches) {
   const { closure } = await import('../../devices/kurzweil-k2000/disk/importer.js');
-  const { k2000Patch } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
+  const { k2000Patch, objectKind } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
   const { T, typeName } = await import('../../devices/kurzweil-k2000/model/types.js');
   const entry = getDevice('kurzweil-k2000');
   const programs = items.filter((i) => i.type === T.PROGRAM);
@@ -249,7 +249,7 @@ async function k2Patches(items, file, samplesOf, patches) {
   for (const o of items.filter((i) => !used.has(i.key))) {
     const smp = o.type === T.SOUNDBLOCK ? await samplesOf(o) : [];
     patches.push(k2000Patch(entry, {
-      name: o.name || `${typeName(o.type)} ${o.id}`, kind: o.type === T.SOUNDBLOCK ? 'sample' : typeName(o.type).toLowerCase(),
+      name: o.name || `${typeName(o.type)} ${o.id}`, kind: objectKind(o.type),
       file, slot: `${typeName(o.type)} ${o.id}`, objs: [o], samples: smp, note: o.issue || '',
     }));
   }

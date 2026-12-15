@@ -293,3 +293,232 @@ test('a TR-8S sample as a Head Library item keeps its settings', async () => {
   assert.deepEqual(x.info.tr8s, { number: 701, category: 1, loop: 0, gain: -3, start: 4, end: 4000 });
   assert.equal(x.info.device, 'roland-tr-8s');
 });
+
+test('the unit\'s own count (21 22 23) and delete (24): Type 2 counts, a deleted sample comes back', async () => {
+  // as on the unit (2026-12-14): 24 samples in the first 24 blocks, a deleted one (Type 0, Category 1) at 0649
+  const sim = unit(Array.from({ length: 24 }, (_, k) => [624 + k, S.MEM_START + k * S.BLOCK, 16128, 1, `S${k}`]));
+  sim.records[648] = S.encodeRecord({ address: 0x1380000, size: 100000, start: 0, end: 49999, endMax: 49999, rate: 44100, channels: 2, gain: 0, id: new Uint8Array(12), counter: 900 });
+  sim.headers[648] = S.encodeHeader({ name: 'Coldblok', category: 1, type: 0 });
+  sim.saveAll();
+  const io = S.simIo(sim);
+  // the messages sent on the unit, and its answers
+  assert.deepEqual(S.command(S.CMD.memoryInfo, [0]), [0xf0, 0x41, 0x10, 0, 0, 0, 0x45, 0x12, 0x50, 0, 0, 0x21, 0, 0x0f, 0xf7]);
+  assert.deepEqual(S.command(S.CMD.deleteSample, S.n7(797, 2)).slice(11, 14), [0x24, 0x06, 0x1d]);
+  assert.deepEqual(await S.readUnitCounts(io), { free: 0x3000000, largest: 0x3000000, top: 0x1000000, freeSlots: 376, nextSlot: 648 });
+  let slots = await S.readUserSlots(io);
+  assert.deepEqual(S.unitCounts(slots), await S.readUnitCounts(io));
+  assert.deepEqual([slots[24].used, slots[24].deleted, slots[25].deleted], [false, true, false]);
+  // a new file avoids the deleted sample's slot and memory while there is room
+  const p = S.planImport([{ name: 'new.wav', decoded: decoded(44100, [tone(100, 44100, 0.1)]) }], slots, { trim: false });
+  assert.deepEqual([p.rows[0].tone, p.rows[0].address], [649, 0x1000000]);
+  // 24: deleted as the unit deletes (name kept, Address and Size cleared), saved; 01 for a tone that is no user sample
+  const before = { h: Uint8Array.from(sim.headers[630]), r: Uint8Array.from(sim.records[630]) };
+  await S.deleteTones(io, [630]);
+  sim.powerCycle();
+  slots = await S.readUserSlots(io);
+  const d = slots.find((s) => s.tone === 630);
+  assert.deepEqual([d.used, d.deleted, d.header.name, d.header.type, d.header.category, d.record.address, d.record.size, d.record.addressR], [false, true, 'S6', 0, 1, 0, 0, S.MEM_START + 6 * S.BLOCK]);
+  assert.deepEqual((await S.readUnitCounts(io)).freeSlots, 377);
+  await assert.rejects(S.deleteTones(io, [0]), /refused to delete sample 0001 \(status 1\)/);
+  // restore: the record as it was, Type 2, a category from the name
+  const plan = S.planRestore(slots);
+  assert.deepEqual(plan.map((r) => [r.tone, r.problem]), [[630, null], [648, null]]);
+  assert.deepEqual(S.encodeRecord(plan[0].record), before.r);
+  assert.equal(await S.restoreTones(io, plan.filter((r) => r.tone === 630)), 1);
+  sim.powerCycle();
+  assert.deepEqual(sim.records[630], before.r);
+  assert.deepEqual([...sim.headers[630].subarray(0, 18)], [...before.h.subarray(0, 16), 0, 2]);
+  // not restorable: memory a sample uses now, or overwritten by a later deleted sample
+  sim.records[640] = S.encodeRecord({ ...S.decodeRecord(sim.records[640]), address: 0x1380000 });
+  sim.records[700] = S.encodeRecord({ address: S.MEM_START, size: 1000, start: 0, end: 499, endMax: 499, rate: 44100, channels: 1, counter: 800 });
+  sim.headers[700] = S.encodeHeader({ name: 'Old', category: 1, type: 0 });
+  sim.records[701] = S.encodeRecord({ address: 0x2000000, size: 1000, start: 0, end: 499, endMax: 499, rate: 44100, channels: 1, counter: 700 });
+  sim.records[702] = S.encodeRecord({ address: 0x2000000, size: 1000, start: 0, end: 499, endMax: 499, rate: 44100, channels: 1, counter: 701 });
+  sim.headers[701] = S.encodeHeader({ name: 'Older', category: 1, type: 0 });
+  sim.headers[702] = S.encodeHeader({ name: 'Newer', category: 1, type: 0 });
+  const why = Object.fromEntries(S.planRestore(await S.readUserSlots(io)).map((r) => [r.tone, r.problem]));
+  assert.deepEqual(why, { 648: 'its memory holds another sample now', 700: 'its memory holds another sample now', 701: 'a later sample overwrote its audio', 702: null });
+});
+
+test('the SD card plan finds the new samples by the samples known before, also when the import numbers restart', () => {
+  const sim = unit([[624, S.MEM_START, 16128, 1, 'Old']]);
+  const slots = S.userSlots(sim.headers.slice(624), sim.records.slice(624));
+  const plan = S.planImport([{ name: 'hat.wav', decoded: decoded(44100, [tone(3000, 44100, 0.1)]) }], slots, { trim: false });
+  const c = S.cardImport(plan, slots, { folder: 'TEST' });
+  assert.deepEqual(c.plan.known, [[624, 1000]]);
+  // the unit's import, after a power cycle: an import number below the old ones
+  sim.records[625] = S.encodeRecord({ address: S.MEM_START + S.BLOCK, size: 8820, start: 0, end: 4409, endMax: 4409, rate: 44100, channels: 1, counter: 12 });
+  sim.headers[625] = S.encodeHeader({ name: 'hat', category: 0, type: 2 });
+  const now = S.userSlots(sim.headers.slice(624), sim.records.slice(624));
+  assert.deepEqual(S.matchCardImport(c.plan, now).matches.map((m) => m.slot.tone), [625]);
+  // an older plan (import number only) does not see it
+  assert.deepEqual(S.matchCardImport({ ...c.plan, known: undefined }, now).matches, []);
+});
+
+test('the Samples page: the unit\'s own count beside the editor\'s, deleted samples shown and restored (fake DOM)', async () => {
+  const { installFakeDom, settle, byText, answer, change } = await import('./helpers/fakedom.js');
+  const restoreDom = installFakeDom();
+  try {
+    const sim = unit([[624, S.MEM_START, 16128, 1, 'Kick'], [625, S.MEM_START + S.BLOCK, 16128, 1, 'Snare']]);
+    // Restore reads the audio first (erased memory reads FF): the snare's audio is in the memory
+    sim.memWrite(S.MEM_START + S.BLOCK, Uint8Array.from({ length: 16128 }, (_, i) => i & 127));
+    const io = S.simIo(sim);
+    await S.deleteTones(io, [625]);
+    const listeners = new Set();
+    const g = {
+      entry: { model: 'TR-8S', id: 'roland-tr-8s' }, deviceId: 0x10, connected: true, can: () => true, cannot: () => null, client: {},
+      on: () => () => {}, emit() {}, setBusy() {}, error: (e) => { throw e; },
+      transport: {
+        send: (b) => { const replies = sim.handle(Array.from(b)); setTimeout(() => { for (const r of replies) for (const l of [...listeners]) l(Uint8Array.from(r)); }, 0); },
+        on: (ev, fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+      },
+    };
+    const { samplesPage } = await import('../js/devices/defs/roland-tr-8s-ui.js');
+    const root = document.createElement('div');
+    const page = samplesPage(root, g);
+    // the category names (RQ1) wait 1.5 s for an answer the simulator does not give
+    for (let i = 0; i < 300 && !byText(root, 'span', 'of 400'); i++) await settle(2);
+    assert.match(byText(root, 'span', 'of 400').textContent, /^1 of 400 · free 50\.9 of 51\.0 MiB · deleted 1 \(0\.1 MiB\)$/);
+    // the deleted sample's memory on the bar, apart from the samples'
+    assert.equal(root.findAll((e) => e.classList?.contains('tr8s-mem-del')).length, 1);
+    assert.equal(S.memoryState.summary.deleted, 1, 'the status bar follows the page');
+    assert.equal(byText(root, 'span', 'unit').textContent, '✓ unit');
+    const rows = () => root.findAll((e) => e.tagName === 'TR' && e.parentNode?.tagName === 'TBODY');
+    assert.deepEqual(rows().map((r) => r.childNodes[2].textContent), ['Kick']);
+    const box = byText(root, 'label', 'deleted (1)').findAll((e) => e.tagName === 'INPUT')[0];
+    change(box, true);
+    await settle(1);
+    assert.deepEqual(rows().map((r) => r.childNodes[2].textContent), ['Snare']);
+    change(rows()[0].findAll((e) => e.tagName === 'INPUT')[0], true);
+    byText(root, 'button', 'Restore').click();
+    await answer('Restore');
+    for (let i = 0; i < 300 && !(S.decodeHeader(sim.headers[625]).type === 2 && byText(root, 'span', 'of 400')?.textContent.startsWith('2 of')); i++) await settle(2);
+    assert.deepEqual([S.decodeHeader(sim.headers[625]).type, S.decodeRecord(sim.records[625]).size], [2, 16128]);
+    page.destroy();
+  } finally { restoreDom(); }
+});
+
+test('the sample memory: the unit\'s own count, the deleted samples\' share apart (status bar gauges)', async () => {
+  // as on the unit (2026-12-15): 24 samples in the first 24 blocks, a deleted stereo sample (2 blocks) at 0x1380000
+  const sim = unit(Array.from({ length: 24 }, (_, k) => [624 + k, S.MEM_START + k * S.BLOCK, 16128, 1, `S${k}`]));
+  sim.records[648] = S.encodeRecord({ address: 0x1380000, size: 100000, start: 0, end: 49999, endMax: 49999, rate: 44100, channels: 2, gain: 0, id: new Uint8Array(12), counter: 900 });
+  sim.headers[648] = S.encodeHeader({ name: 'Coldblok', category: 1, type: 0 });
+  const io = S.simIo(sim);
+  const slots = await S.readUserSlots(io);
+  const counts = await S.readUnitCounts(io);
+  const m = S.memorySummary(slots, counts);
+  assert.deepEqual([m.samples, m.freeSlots, m.nextSlot, m.free, m.largest, m.used], [24, 376, 648, 0x3000000, 0x3000000, 0x300000]);
+  assert.deepEqual([m.deleted, m.restorable, m.held, m.clear, m.fromUnit, m.same], [1, 1, 2 * S.BLOCK, 0x3000000 - 2 * S.BLOCK, true, true]);
+  const g = S.memoryGauges(m);
+  assert.deepEqual(g.map((x) => [x.label, x.value]), [['Samples', '24/400'], ['Free', '48.0 MiB'], ['Deleted', '1']]);
+  assert.match(g[0].title, /376 free slots, its own import goes into 0649 next/);
+  assert.match(g[1].title, /48\.0 of 51\.0 MiB \(3\.0 MiB used\)\. Largest free run 48\.0 MiB/);
+  assert.match(g[2].title, /1 can be restored .* 0\.3 MiB and 1 slot\. New samples go into the other 47\.8 MiB first/);
+  // without the unit's answer: the same count from the slots; a count that differs is marked
+  assert.deepEqual(S.memorySummary(slots), { ...m, fromUnit: false });
+  const odd = S.memoryGauges(S.memorySummary(slots, { ...counts, freeSlots: 375 }));
+  assert.deepEqual([odd[0].value, odd[0].warn], ['25/400', true]);
+  assert.match(odd[0].title, /differs: read again/);
+  // no deleted sample: no third gauge
+  assert.deepEqual(S.memoryGauges(S.memorySummary(slots.filter((s) => !s.deleted))).map((x) => x.label), ['Samples', 'Free']);
+});
+
+test('before and after (the Optimize check): samples found again, moved, gone or new; deleted entries kept or cleared', () => {
+  const sim = unit([[624, S.MEM_START, 16128, 1, 'A'], [626, S.MEM_START + 2 * S.BLOCK, 16128, 1, 'B']]);
+  sim.records[700] = S.encodeRecord({ address: 0x2000000, size: 1000, start: 0, end: 499, endMax: 499, rate: 44100, channels: 1, counter: 800 });
+  sim.headers[700] = S.encodeHeader({ name: 'Gone', category: 1, type: 0 });
+  sim.records[701] = S.encodeRecord({ address: 0x2100000, size: 1000, start: 0, end: 499, endMax: 499, rate: 44100, channels: 1, counter: 801 });
+  sim.headers[701] = S.encodeHeader({ name: 'Kept', category: 1, type: 0 });
+  const read = () => S.userSlots(sim.headers.slice(624), sim.records.slice(624));
+  const before = read();
+  assert.equal(S.compareSlots(before, read()).same, true);
+  // an Optimize as it may be: B closes the hole (its address only), a deleted entry cleared
+  sim.records[626] = S.encodeRecord({ ...S.decodeRecord(sim.records[626]), address: S.MEM_START + S.BLOCK, addressR: S.MEM_START + S.BLOCK });
+  sim.records[700] = new Uint8Array(S.RECORD_SIZE);
+  sim.headers[700] = new Uint8Array(S.HEADER_SIZE);
+  let d = S.compareSlots(before, read());
+  assert.deepEqual(d.samples.map((x) => [x.before.header.name, x.after?.tone, x.moved, x.settings]), [['A', 624, false, false], ['B', 626, true, false]]);
+  assert.deepEqual(d.deleted.map((x) => [x.before.header.name, x.state]), [['Gone', 'cleared'], ['Kept', 'kept']]);
+  assert.deepEqual([d.added.length, d.other.length, d.same], [0, 0, false]);
+  // a sample in another slot is the same sample (moved); a new one is added; a changed gain is a setting
+  sim.records[630] = Uint8Array.from(sim.records[626]); sim.headers[630] = Uint8Array.from(sim.headers[626]);
+  sim.records[626] = new Uint8Array(S.RECORD_SIZE); sim.headers[626] = new Uint8Array(S.HEADER_SIZE);
+  sim.records[640] = S.encodeRecord({ address: 0x3000000, size: 2000, start: 0, end: 999, endMax: 999, rate: 48000, channels: 1, counter: 5000 });
+  sim.headers[640] = S.encodeHeader({ name: 'New', category: 0, type: 2 });
+  sim.records[624] = S.encodeRecord({ ...S.decodeRecord(sim.records[624]), gain: 3 });
+  d = S.compareSlots(before, read());
+  assert.deepEqual(d.samples.map((x) => [x.after?.tone, x.moved, x.settings]), [[624, false, true], [630, true, false]]);
+  assert.deepEqual(d.added.map((s) => s.tone), [640]);
+  // gone
+  sim.records[630] = new Uint8Array(S.RECORD_SIZE); sim.headers[630] = new Uint8Array(S.HEADER_SIZE);
+  assert.equal(S.compareSlots(before, read()).samples[1].after, null);
+});
+
+test('restore reads the audio first: a deleted sample whose memory was erased cannot come back', async () => {
+  const sim = unit([[624, S.MEM_START, 16128, 1, 'Kick'], [625, S.MEM_START + S.BLOCK, 16128, 1, 'Snare']]);
+  sim.memWrite(S.MEM_START, Uint8Array.from({ length: 16128 }, (_, i) => i & 127)); // only the kick's audio is there
+  const io = S.simIo(sim);
+  await S.deleteTones(io, [624, 625]);
+  const rows = await S.checkRestoreAudio(io, S.planRestore(await S.readUserSlots(io)));
+  assert.deepEqual(rows.map((r) => [r.tone, r.problem]), [[624, null], [625, 'its audio is erased']]);
+  assert.equal(S.looksErased(new Uint8Array(4).fill(0xff)), true);
+  assert.equal(S.looksErased(Uint8Array.of(0xff, 0xfe)), false);
+  assert.equal(S.looksErased(new Uint8Array(0)), false);
+});
+
+test('the status bar shows the sample memory: read on connect, ↻ reads again (demo unit, generic module)', async () => {
+  const { installFakeDom, settle } = await import('./helpers/fakedom.js');
+  const restoreDom = installFakeDom();
+  try {
+    const { GenericContext } = await import('../js/devices/generic/module.js');
+    const { default: def } = await import('../js/devices/defs/roland-tr-8s.js');
+    let status = null;
+    const errors = [];
+    const host = {
+      demo: true, transport: null, useTransport(tr) { this.transport = tr; },
+      settings: { on: () => () => {}, value: { midi: { sysexGap: 0, replyTimeout: 500, bytesPerSecond: 3000 } } },
+      device: { value: {}, update(v) { Object.assign(this.value, v); } },
+      setBusy() {}, error: (e) => errors.push(e), setStatus(n) { status = n; }, setOnline() {}, connectPorts: async () => {}, shell: { real: {} },
+    };
+    S.noteMemory(null);
+    const g = new GenericContext(host, { id: 'roland-tr-8s', model: 'TR-8S', sysex: '41' }, def);
+    g.client.setSettings({ minGap: 1 });
+    const done = new Promise((r) => g.on('standard-loaded', r));
+    await g.connect();
+    await done;
+    assert.deepEqual(errors, []);
+    const gauges = () => status.findAll((e) => e.classList?.contains('gauge')).map((e) => e.textContent);
+    // the five demo samples take 7 blocks (the pad: 2 s of 48 kHz stereo, 3 blocks)
+    assert.deepEqual(gauges(), ['Samples 5/400', 'Free 50.1 MiB']);
+    assert.match(status.findAll((e) => e.classList?.contains('gauge'))[0].getAttribute('title'), /5 user samples as the TR-8S counts them/);
+    // a sample deleted on the unit: ↻ reads the count again, the deleted one shown apart
+    await S.deleteTones(S.simIo(host.transport.sim.sim), [S.USER_FIRST + 4]);
+    status.findAll((e) => e.tagName === 'BUTTON' && e.textContent === '↻')[0].click();
+    for (let i = 0; i < 100 && gauges().length < 3; i++) await settle(1);
+    assert.deepEqual(gauges(), ['Samples 4/400', 'Free 50.5 MiB', 'Deleted 1']);
+    g.destroy();
+  } finally { restoreDom(); }
+});
+
+test('free memory in more than one run: the advice on the unit\'s Optimize, with what it does to deleted samples', () => {
+  const sim = unit([[624, S.MEM_START, 16128, 1, 'A'], [625, S.MEM_START + 2 * S.BLOCK, 16128, 1, 'B']]);
+  const slots = S.userSlots(sim.headers.slice(624), sim.records.slice(624));
+  assert.equal(S.optimizeAdvice(S.memorySummary(slots.filter((s) => s.tone === 624))), null, 'one free run: no advice');
+  let a = S.optimizeAdvice(S.memorySummary(slots));
+  assert.equal(a[0], 'Free memory is split: the largest run is 50.6 of 50.8 MiB.');
+  assert.match(a[1], /UTILITY > SAMPLE:Optimize joins them .* back up first; it may take tens of minutes; never switch off meanwhile \(Reference manual p\. 44\)\.$/);
+  // a deleted sample: what Optimize does with it, as far as it is known
+  sim.records[700] = S.encodeRecord({ address: 0x2000000, size: 1000, start: 0, end: 499, endMax: 499, rate: 44100, channels: 1, counter: 800 });
+  sim.headers[700] = S.encodeHeader({ name: 'Old', category: 1, type: 0 });
+  const m = S.memorySummary(S.userSlots(sim.headers.slice(624), sim.records.slice(624)));
+  const was = S.OPTIMIZE.deleted;
+  assert.equal(was, 'kept', 'checked on the unit 2026-12-15: Optimize kept every deleted entry and its audio');
+  try {
+    S.OPTIMIZE.deleted = null;
+    assert.match(S.optimizeAdvice(m)[1], /Whether it keeps deleted samples is not checked yet: restore the ones you want first \(1 now\)\.$/);
+    S.OPTIMIZE.deleted = 'removed';
+    assert.match(S.optimizeAdvice(m)[1], /It removes deleted samples: restore the ones you want first \(1 now\)\.$/);
+    S.OPTIMIZE.deleted = 'kept';
+    assert.match(S.optimizeAdvice(m)[1], /Deleted samples stay restorable unless a moved sample takes their memory\.$/);
+  } finally { S.OPTIMIZE.deleted = was; }
+});

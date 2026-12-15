@@ -56,6 +56,11 @@
 // tie on note lanes; Enter or the arrow keys move between cells.
 // The element returned has refresh(): the dimmed steps follow the lanes' `end` again (the editor
 // calls it after a change, e.g. of a length shown in a header).
+// Step entry (the tracker's cursor, for notes played on a MIDI input: groove-record.js): el.cursor() -> { step,
+// lane } (the cell last focused in the tracker; the first note column at first) or null in the grid;
+// el.setCursor(step) moves it down the same column (the cell focused when the tracker had focus) and scrolls it
+// into view; el.repaint() draws every cell again from read() after writes made outside the editor. opts.tabs:
+// false leaves out the Step grid / Tracker buttons (the caller offers the views itself).
 //
 // parseNote(text, {octave, max}) / noteName(n, {octave}): the note helpers the tracker uses, for
 // callers that read notes in their own parse().
@@ -101,11 +106,10 @@ export function patternEditor(opts) {
   let view = opts.view || 'grid';
   const el = h('div.pattern-editor');
   const body = h('div.pattern-body');
-  const tabs = h('div.row.pattern-tabs',
-    ['grid', 'tracker'].map((v) => h('button.btn.small', { 'data-view': v, onclick: () => { view = v; opts.onView?.(v); draw(); } }, v === 'grid' ? 'Step grid' : 'Tracker')),
-    h('span.small.muted.grow', view === 'grid'
-      ? ''
-      : ''));
+  const viewBtns = ['grid', 'tracker'].map((v) => h('button.btn.small', { dataset: { view: v }, onclick: () => { view = v; opts.onView?.(v); draw(); } }, v === 'grid' ? 'Step grid' : 'Tracker'));
+  const tabText = h('span.small.muted.grow', '');
+  // opts.tabs === false: the caller offers the views (no buttons); the hint line stays
+  const tabs = h('div.row.pattern-tabs', opts.tabs === false ? null : viewBtns, tabText);
   el.append(tabs, body);
 
   const endOf = (x) => (typeof x === 'function' ? x() : x);
@@ -120,16 +124,24 @@ export function patternEditor(opts) {
   // refresh(): what reads `end` again (cells and rows dimmed past it)
   let dims = [];
   el.refresh = () => { for (const f of dims) f(); };
+  // repaint(): every cell from read() again (the view drawn sets it); the tracker's cursor (step entry)
+  let repaint = () => {};
+  el.repaint = () => repaint();
+  let cursor = null; // { r, c } in the tracker
+  let cursorApi = null;
+  el.cursor = () => (view === 'tracker' && cursorApi ? cursorApi.get() : null);
+  el.setCursor = (step) => cursorApi?.set(step);
 
   function draw() {
-    for (const b of tabs.querySelectorAll('button')) b.classList.toggle('primary', b.dataset.view === view);
+    for (const b of viewBtns) b.classList.toggle('primary', b.dataset.view === view);
     const shown = model.lanes.filter((l) => !l.view || l.view === view);
     const notes = shown.some((l) => l.kind === 'note');
     const bars = shown.some((l) => l.kind === 'bar');
-    tabs.lastChild.textContent = view === 'grid'
+    tabText.textContent = view === 'grid'
       ? [bars ? 'Click or drag to draw step values.' : '', notes ? 'Click a step for on/rest, Shift+click for a tie, drag up/down for the level, right-click to rest.' : ''].filter(Boolean).join(' ')
       : `Type a value and press Enter${notes ? '; "-" is a rest and "=" a tie' : ''}. Arrow keys move between cells.${shown.some((l) => l.hint) ? ' Point at a column title for what it takes.' : ''}`;
     dims = [];
+    cursorApi = null;
     clear(body).append(view === 'grid' ? grid() : tracker());
   }
 
@@ -166,6 +178,7 @@ export function patternEditor(opts) {
         wrap.append(head, row);
       }
     };
+    repaint = () => { for (let i = 0; i < model.length; i++) paintStep(i); };
     if (!groups) laneRows(lanesIn('grid'));
     else {
       for (const g of groups) {
@@ -337,7 +350,7 @@ export function patternEditor(opts) {
           for (const f of shows[i]) f();
         };
         inp.addEventListener('change', commit);
-        inp.addEventListener('focus', () => inp.select());
+        inp.addEventListener('focus', () => { inp.select(); mark(i, c); });
         inp.addEventListener('keydown', (e) => {
           const move = { ArrowUp: [-1, 0], ArrowDown: [1, 0], Enter: [1, 0] }[e.key]
             ?? (e.key === 'ArrowLeft' && inp.selectionStart === 0 ? [0, -1] : e.key === 'ArrowRight' && inp.selectionEnd === inp.value.length ? [0, 1] : null);
@@ -356,6 +369,26 @@ export function patternEditor(opts) {
       dims.push(() => tr.classList.toggle('off', !inUse(i)));
       rows.push(tr);
     }
+    // the cursor: the row of the cell last focused (step entry writes there and moves it on)
+    const first = Math.max(0, cols.findIndex((l) => l.kind === 'note' || l.input === 'note'));
+    const mark = (r, c) => {
+      if (cursor) rows[cursor.r]?.classList.remove('tr-cursor');
+      cursor = { r, c };
+      rows[r]?.classList.add('tr-cursor');
+    };
+    if (cursor && cursor.r < model.length && cursor.c < cols.length) mark(cursor.r, cursor.c); else { cursor = null; if (cols.length) mark(0, first); }
+    cursorApi = {
+      get: () => (cursor && cols[cursor.c] ? { step: cursor.r, lane: cols[cursor.c] } : null),
+      set: (step) => {
+        if (!cursor || !cols.length) return;
+        const r = clamp(step, 0, model.length - 1);
+        const had = inputs[cursor.r]?.[cursor.c] && typeof document !== 'undefined' && document.activeElement === inputs[cursor.r][cursor.c];
+        mark(r, cursor.c);
+        const inp = inputs[r]?.[cursor.c];
+        if (had) inp?.focus(); else inp?.scrollIntoView?.({ block: 'nearest' });
+      },
+    };
+    repaint = () => { for (const list of shows) for (const f of list) f(); };
     const th = (lane, first) => h('th' + (lane.muted ? '.muted' : '') + (first ? '.tr-gstart' : ''), lane.hint ? { title: lane.hint } : null, lane.label);
     let head;
     if (!groups) head = h('thead', h('tr', h('th', 'Step'), layout.map((x) => th(x.lane))));

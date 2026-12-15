@@ -10,10 +10,12 @@
 //                  local: { label, unitLabel, title, labelTitle, unitTitle, start() -> Promise, stop() -> Promise,
 //                           beat() -> beat | null, loop, onLoop(on), on, onSource(on) },
 //                  loopBeats() -> quarter notes in one pass of the pattern (or song) | null, barBeats() -> quarter
-//                  notes in a bar (default: beats, 4) })
+//                  notes in a bar (default: beats, 4), onHalt() (Stop pressed, or the editor's playback ended),
+//                  unit: false (with local: only the editor plays; no "Plays" choice) })
 //   clockLabel (default "Clock from the editor") and local's labels are the device's own words for its choices.
 //   The bar's element has setDisabled(text | null): Play is off with that text as its tooltip (e.g. "Connect the unit
-//   first"), or on again.
+//   first"), or on again. el.play(kind, extra) -> Promise: Play from code (a recording: extra = { delay } for
+//   local.start(kind, extra)); it resolves once the editor's playback started (or the unit's Start went).
 //
 // The position shows bar : beat within the pattern: it starts again at 1 : 1 each time the pattern loops (the
 // editor's player gives the position within its pass; the unit's is counted from Play and the pattern's length).
@@ -71,7 +73,7 @@ export function transportBar(opts) {
   tempoIn.addEventListener('change', () => setTempo(Number(tempoIn.value)));
   const beats = opts.beats || 4;
   const local = opts.local || null;
-  let editorPlays = !!local?.on; // the editor plays the pattern itself (local), else the unit's own sequencer
+  let editorPlays = !!local?.on || (!!local && opts.unit === false); // the editor plays the pattern itself (local), else the unit's own sequencer
   let playingLocal = false;
   // opts.ready: Play waits for it before Start goes (readying: the run waiting, a number so a Stop meanwhile cancels it)
   let readying = 0, readyRun = 0, unitStarted = false; // unitStarted: Start went (with ready: what Stop stops)
@@ -86,32 +88,35 @@ export function transportBar(opts) {
     posEl.textContent = `${Math.floor(beat / perBar) + 1} : ${Math.floor(beat % perBar) + 1}`;
     opts.onPos?.(beat);
   }
-  function run(kind) {
-    if (opts.disabled) return;
+  function run(kind, extra) {
+    if (opts.disabled) return Promise.resolve(false);
     playing = true; startedAt = now();
+    let done;
     if (editorPlays && local) {
       playingLocal = true;
-      Promise.resolve(local.start(kind)).catch(() => halt());
+      done = Promise.resolve(local.start(kind, extra)).then(() => true).catch(() => { halt(); return false; });
     } else {
       const go = () => {
         startedAt = now(); unitStarted = true;
         if (kind === 'cont') opts.cont?.(); else opts.start?.();
         if (clockOn) sched.start(kind);
       };
-      if (!opts.ready) go();
+      if (!opts.ready) { go(); done = Promise.resolve(true); }
       else {
         const mine = ++readyRun;
         readying = mine;
-        Promise.resolve().then(() => opts.ready(kind)).catch(() => false).then((ok) => {
-          if (mine !== readyRun) return; // stopped (or played again) meanwhile
+        done = Promise.resolve().then(() => opts.ready(kind)).catch(() => false).then((ok) => {
+          if (mine !== readyRun) return false; // stopped (or played again) meanwhile
           readying = 0;
-          if (ok === false) { playing = false; stopTick(); showPos(); sync(); return; }
+          if (ok === false) { playing = false; stopTick(); showPos(); sync(); return false; }
           go(); sync();
+          return true;
         });
       }
     }
     tick ??= timer.set(() => { sched.pump(); showPos(); }, 10);
     sync();
+    return done;
   }
   function stopTick() { if (tick != null) { timer.clear(tick); tick = null; } }
   function halt() {
@@ -125,9 +130,11 @@ export function transportBar(opts) {
       }
       unitStarted = false;
     }
+    const was = playing;
     playing = false;
     if (tick != null) { timer.clear(tick); tick = null; }
     showPos(); sync();
+    if (was) opts.onHalt?.();
   }
   const playBtn = h('button.btn.small', { title: 'Start the unit from the top', onclick: () => run('start') }, '▶ Play');
   const stopBtn = h('button.btn.small', { title: 'Stop the unit', onclick: () => halt() }, '■ Stop');
@@ -148,7 +155,7 @@ export function transportBar(opts) {
     : null;
   // the editor plays (local) or the unit plays: a choice, and Loop for the editor's playback
   const loopBox = local ? h('label.small', { title: 'Play the pattern over and over' }, h('input', { type: 'checkbox', checked: local.loop !== false, onchange: (ev) => local.onLoop?.(!!ev.target.checked) }), ' Loop') : null;
-  const sourceSel = local ? h('select.tr-source', {
+  const sourceSel = local && opts.unit !== false ? h('select.tr-source', {
     title: local.title || 'Who plays: the editor plays the pattern as it is edited (nothing is sent to the memory), or the unit plays its own',
     onchange: () => { if (playing) halt(); editorPlays = sourceSel.value === 'editor'; local.onSource?.(editorPlays); sync(); },
   }, h('option', { value: 'editor', title: local.labelTitle || '' }, local.label || 'Editor plays'), h('option', { value: 'unit', title: local.unitTitle || '' }, local.unitLabel || 'Unit plays')) : null;
@@ -165,6 +172,7 @@ export function transportBar(opts) {
   /** Why Play is off now (a text), or null: e.g. the unit connected after the bar was made. */
   el.setDisabled = (why) => { opts.disabled = why || null; if (!why) { playBtn.title = 'Start the unit from the top'; if (contBtn) contBtn.title = 'Continue from where it stopped'; } sync(); };
   el.stop = halt;
+  el.play = (kind = 'start', extra) => run(kind, extra);
   el.playing = () => playing;
   el.editorPlays = () => editorPlays && !!local;
   el.scheduler = sched;

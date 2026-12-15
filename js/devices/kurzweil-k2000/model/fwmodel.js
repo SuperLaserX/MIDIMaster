@@ -7,6 +7,12 @@
 // reads, writes and formats values exactly as the K2000 does.
 
 import { PAGES, GROUPS, LISTS, MODES, DSP_FUNCTIONS, DSP_TITLES, ALGORITHMS, ROM_NAMES, FW_VERSION, MASTER_DEFAULT } from './fwparams.js';
+import { shortIds, extId } from './types.js';
+import { ROM_OBJECTS } from './romobjects.js';
+
+// ROM velocity / pressure maps, intonation tables and Quick Access banks as the K2000 lists them (the setup ROM's
+// hide the OS EPROM's: Quick Access bank 1 is "Klavier 1", not the EPROM's "MiscStuff")
+const ROM_SMALL = Object.fromEntries(Object.entries(ROM_OBJECTS).map(([t, objs]) => [t, Object.fromEntries(objs.map(([id, n]) => [id, n]))]));
 
 export { PAGES, GROUPS, LISTS, MODES, DSP_FUNCTIONS, ALGORITHMS, ROM_NAMES, FW_VERSION };
 
@@ -53,6 +59,9 @@ export const LOC = {
   0x0fe: { obj: 'master', base: 0 },
   0x0ff: { obj: 'master', base: 0x58, stride: 16 },     // per MIDI channel, 16 bytes each
   0x100: { obj: 'master', base: 0x48 },
+  // The object open in its editor (0x15EF24: the handle at a5+0x520): an intonation table, velocity or pressure map
+  // (model/smallobjects.js; tools/k2000/object_editors.py), a song or an effect.
+  0x0fd: { obj: 'object', base: 0 },
 };
 
 export const MASTER = { type: 100, id: 16 };
@@ -90,13 +99,15 @@ export function formatParam(p, v, names) {
   if (typeof s === 'string') return s.replace('%d', String(v));
   if (s && s.obj) {
     if (!v) return '0 None';
-    const n = romName(s.obj, v) ?? names?.(s.obj, v);
-    return n ? `${v} ${n}` : String(v);
+    // types below 128 keep an 8-bit ID, shown as the K2000's ID (types.js extId: 96 is 200)
+    const id = shortIds(s.obj) ? extId(s.obj, v) : v;
+    const n = names?.(s.obj, id) ?? romName(s.obj, id);
+    return n ? `${id} ${n}` : String(id);
   }
   return String(v);
 }
 
-export function romName(type, id) { return ROM_NAMES[type]?.[id]; }
+export function romName(type, id) { return ROM_SMALL[type] ? ROM_SMALL[type][id] : ROM_NAMES[type]?.[id]; }
 
 /** True when the parameter is best edited from a list. */
 export function hasChoices(p) { return typeof p.s === 'number'; }

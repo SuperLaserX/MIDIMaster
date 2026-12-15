@@ -13,8 +13,10 @@ import { programView } from './views/program.js';
 import { libraryView } from './views/library.js';
 import { samplesView } from './views/samples.js';
 import { keymapView } from './views/keymaps.js';
+import { smallObjectView } from './views/smallobjects.js';
 import { diskImportView } from './views/diskimport.js';
 import { masterView } from './views/master.js';
+import { songsView } from './views/songs.js';
 import { librarianView } from '../generic/views/librarian.js';
 import { K2_BRANCH } from './branch.js';
 import { T } from './model/types.js';
@@ -29,6 +31,13 @@ const PAGES = [
   { key: 'librarian', label: 'Branch Library', icon: '☰', view: librarianView },
   { key: 'samples', label: 'Samples', icon: '∿', view: samplesView },
   { key: 'keymaps', label: 'Keymaps', icon: '☷', view: keymapView },
+  // the OS's object editors for velocity / pressure maps, intonation tables and Quick Access banks (views/smallobjects.js)
+  { key: 'velmaps', label: 'Velocity Maps', icon: '⟋', view: smallObjectView(T.VELMAP) },
+  { key: 'pressmaps', label: 'Pressure Maps', icon: '⤴', view: smallObjectView(T.PRESSMAP) },
+  { key: 'intonation', label: 'Intonation', icon: '♯', view: smallObjectView(T.INTONATION) },
+  { key: 'qabanks', label: 'Quick Access', icon: '⊞', view: smallObjectView(T.QABANK) },
+  // songs: settings, arrangement, MIDI files in and out (views/songs.js, model/song.js)
+  { key: 'songs', label: 'Songs', icon: '♫', view: songsView },
   { key: 'import', label: 'Disk Import', icon: '⇪', view: diskImportView },
   { key: 'master', label: 'Master & MIDI', icon: '⚙', view: masterView },
 ];

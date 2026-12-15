@@ -145,6 +145,7 @@ export class Program {
       loKey: d[lyr.offset + 4], hiKey: d[lyr.offset + 5],
       loVel: (d[lyr.offset + 6] >> 3) & 7, hiVel: 7 - (d[lyr.offset + 6] & 7), // stored as 7 - mark
       keymap: cal ? u16be(d, cal.offset + 12) : 0,
+      xpose: cal ? (d[cal.offset + 2] << 24) >> 24 : 0, // the KEYMAP page's Xpose: a key plays the keymap at key + Xpose
       algorithm: cal ? d[cal.offset + 30] : 0,
     };
   }

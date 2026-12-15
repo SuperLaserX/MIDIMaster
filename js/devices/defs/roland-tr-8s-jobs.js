@@ -121,7 +121,8 @@ export async function findTone(io, from, { dev = S.DEV } = {}) {
  * Replace tone `from` by `to` on every instrument that plays it, and save each kit changed (WRITE). The current kit
  * first, while it is current: its instruments get the new tone and their own tone parameters in one DT1 each (the unit
  * resets a current kit's tone parameters on a new tone, but keeps what the same message carries: checked); the other
- * kits by INST TONE alone (the unit leaves their tone parameters). Then the kit that was current is selected again,
+ * kits by INST TONE alone (a sample for a sample: the unit keeps the tone parameters of a tone of the same kind, on
+ * any kit; checked session 5). Then the kit that was current is selected again,
  * the current pattern gets its own kit back (each WRITE kit made the saved kit its kit), and every changed kit is read
  * back. Resolves { changes, kits: [{kit, ok}] }.
  */

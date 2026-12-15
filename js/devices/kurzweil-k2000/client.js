@@ -7,6 +7,7 @@ import {
   build, parse, isK2, MSG, FORM, BTN_EVENT, BUTTONS, digitButton,
   decodeScreenText, decodeScreenGraphics, decodeScreenString,
 } from './protocol.js';
+import { banksOf, shortIds } from './model/types.js';
 
 export const DEFAULTS = {
   deviceId: 0,
@@ -150,6 +151,28 @@ export class K2Client extends DeviceClient {
       timeout: 4000,
     });
     return res.messages || [];
+  }
+
+  /**
+   * List every object of a type, in all banks. Types with 8-bit IDs (types.js shortIds) are asked bank by bank:
+   * the K2000 lists none of them for bank 127.
+   */
+  async dirAll(type, ramOnly = false) {
+    const out = [];
+    for (const bank of banksOf(type)) out.push(...await this.dirBank(type, bank, ramOnly));
+    return out;
+  }
+
+  /** readBank over every bank of a type (8-bit ID types bank by bank, as dirAll). */
+  async readAll(type, ramOnly = true, onProgress) {
+    if (!shortIds(type)) return this.readBank(type, 127, ramOnly, onProgress);
+    const res = { objects: [], raws: [] };
+    for (const bank of banksOf(type)) {
+      const r = await this.readBank(type, bank, ramOnly, onProgress);
+      res.objects.push(...r.objects);
+      res.raws.push(...r.raws);
+    }
+    return res;
   }
 
   /** Read whole banks. Returns WRITE messages (parsed) and the raw bytes for .syx export. */

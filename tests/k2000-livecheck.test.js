@@ -61,3 +61,19 @@ test('K2000 live check tool: a slot in use stops it before the WRITE', async () 
     assert.ok(!fs.existsSync(path.join(dir, 'out', 'store')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+const OBJECTS_TOOL = fileURLToPath(new URL('../tools/k2000/live_objects_check.mjs', import.meta.url));
+
+test('K2000 object editors live check tool: a dry run on the software K2000 passes every check and leaves it as it was', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'k2objs-'));
+  try {
+    const r = spawnSync(process.execPath, [OBJECTS_TOOL, 'all', path.join(dir, 'out'), '--mock'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // the demo K2000 holds a RAM velocity map and Quick Access bank at 200: the test objects go to the next free IDs
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'out', 'backup', 'ids.json'), 'utf8')), { 103: 200, 104: 201, 105: 200, 111: 201 });
+    assert.match(r.stdout, /OK {3}Quick Access Bank 201: WRITE acknowledged/);
+    assert.match(r.stdout, /OK {3}READ after LOAD: the change, nothing else/);
+    assert.match(r.stdout, /OK {3}Master table equal to the backup, byte for byte/);
+    assert.match(r.stdout, /all: all checks passed/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

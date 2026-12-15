@@ -223,4 +223,8 @@ export const CATALOG_EXTRA = [
     id: 'roland-tr-8s', maker: 'Roland', model: 'TR-8S', type: 'drm', midi: 'Y', sysex: '41',
     cpu: ['Roland BMC (ARM)'], archives: ['Roland/TR-8S/tr8s_sys_v300.zip'], evidence: { added: 'by hand, 2026-12-14' }, strings: [],
   },
+  {
+    id: 'korg-opsix', maker: 'Korg', model: 'opsix', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['Raspberry Pi CM3 (ARM Cortex-A53, Linux)'], archives: ['korg/opsix/opsix_system_update_3_1_2.zip'], evidence: { added: 'by hand, 2026-12-15' }, strings: [],
+  },
 ];

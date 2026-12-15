@@ -72,6 +72,10 @@
 //   beside "Unit plays" (Start / Stop to the unit's own sequencer). With songs.pattern the Song page plays the song
 //   the same way: each step's pattern in turn (setup where the pattern changes), at songs.tempo, songs.before first.
 //   The position shown starts again when the pattern (or song) loops.
+//   preview.warning (opt-in, row 56i): a text or ({ song, played }) -> text: a plain warning shown under the transport
+//   while "Editor plays" is chosen (what preparing the unit changes on it for good, e.g. the MC-303's Sync Mode); played:
+//   true once the editor has prepared the unit and was stopped in this session (the words after Stop).
+//   preview.putBackWords: { done(elapsed, ms) ... } the put-back job's words after the editor played (over putBack's).
 //
 // Putting the unit back as a job of the device (opt-in, row 56c):
 //   preview.putBack(api, { song }) -> (io) => Promise   used at Stop instead of finish: the put-back runs as a background
@@ -91,6 +95,20 @@
 // pattern.drumKit ({ id, name, bytes }, for preview.prepare and preview.setup), a song's kit is carried by each of its
 // steps' patterns (else each step's pattern keeps its own, from songs.pattern), it is sent when the pattern or song is
 // chosen or the unit is started from the editor (grooveTransport's beforeStart), and MIDI files start with it.
+//
+// Recording and step input (opt-in, row 66; groove-record.js, GROOVEBOX_CONTROLS.md "Recording and step input"):
+//   record: { live: true | { ctl(part, bytes, ctx) -> { ctl, value, note? } | null, sources: ['inputs', 'unit'], note },
+//             trRec: true | { accent: { ctl, label, levels: [[value, label]] } }, tracker: true | { stepEntry: false } }
+//            live: the record bar under the transport (count-in, click, quantize, Overdub / Replace, loop passes,
+//            notes and controller moves from the MIDI inputs of Settings and the unit's MIDI out); trRec: the TR-REC
+//            view for rhythm parts; tracker: the Tracker view with step entry from a MIDI input
+//   motion.controls may be (pattern, part) -> controls (the lanes a part's own events use); motion.perStep: a unit whose
+//            motion is a value per step (the TR-8S): the lanes show each step's own value and keep repeats
+//   ctlLabel(ctl, event) -> text, ctlRange(ctl) -> { min, max }   the event list's words and range for a controller
+//            event that no motion control names (the K2000's CCs, 'bend', 'press', 'prog')
+//   patterns.embedded: true   the Pattern page inside a device's own page (the K2000's Songs: no title, picker, Get /
+//            Send / New or MIDI file buttons); patterns.window: { bars }: a long pattern edited a few bars at a time
+//   transport.unit: false   only the editor plays (no "Plays" choice): a unit without a sequencer of its own
 
 import { h, clear, toast, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { transportBar } from '../../../core/ui/transport.js';
@@ -111,13 +129,13 @@ export async function grooveIdle(g) {
 }
 
 /**
- * Run `run(io, api)` as a put-back job of the device (see the header; def.groove.putBack gives its words). A job
- * already running is waited for first. Resolves when it is over.
+ * Run `run(io, api)` as a put-back job of the device (see the header; def.groove.putBack gives its words, `words` any
+ * of them for this job). A job already running is waited for first. Resolves when it is over.
  */
-export async function grooveJob(g, def, run) {
+export async function grooveJob(g, def, run, words = null) {
   while (g.job) await jobOver(g);
   if (g.destroyed) return null;
-  const pb = def.groove.putBack ?? {};
+  const pb = { ...(def.groove.putBack ?? {}), ...(words ?? {}) };
   const model = g.entry?.model ?? 'unit';
   const api = grooveApi(g, def);
   return startTransfer(g, {
@@ -184,17 +202,37 @@ export function audition(g, def, part, note, vel = 100, ms = 220) {
  * The transport bar of a groove page (def.groove.transport), or null. local: groovePreview(...).local (the editor
  * plays the pattern itself); loopBeats() / barBeats(): quarter notes in the pattern (or song) and in one of its bars,
  * for the position shown (it starts again when the pattern loops). transport.unitNote: a plain line shown while the
- * unit plays (what to set on the unit so it follows Start / Stop). beforeStart(): run as the unit is started from the
- * editor, before Start goes (e.g. the pattern's named kit sent, row 56e).
+ * unit plays (what to set on the unit so it follows Start / Stop); local.warning() (groovePreview's, from
+ * preview.warning): a warning shown while the editor plays. beforeStart(): run as the unit is started from the
+ * editor, before Start goes (e.g. the pattern's named kit sent, row 56e). onHalt(): Stop was pressed (or the editor's
+ * playback ended): a recording ends there (groove-record.js). transport.unit: false: only the editor plays (no "Unit
+ * plays" choice; the K2000's songs).
  */
-export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, loopBeats = null, barBeats = null, beforeStart = null } = {}) {
+export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, loopBeats = null, barBeats = null, beforeStart = null, onHalt = null } = {}) {
   const t = def.groove.transport;
   if (!t) return null;
   const st = (g.grooveState ??= {});
   const why = () => (!g.connected ? 'Connect the unit first' : g.cannot?.(t.needs) || null);
   const unitNote = t.unitNote ? shortNote(t.unitNote, 'small.groove-unit-note') : null;
-  const showNote = (editorPlays) => { if (unitNote) unitNote.hidden = !!editorPlays; };
   const own = local;
+  // local.warning (preview.warning, row 56i): a plain warning while "Editor plays" is chosen; its words change once the
+  // editor has prepared the unit and was stopped (the 'groove-preview' event, from any page of the device)
+  const warnBox = own?.warning ? h('div.groove-unit-note') : null;
+  let editorOn = !!own?.on;
+  const showNote = (editorPlays) => {
+    editorOn = !!editorPlays;
+    if (unitNote) unitNote.hidden = !!editorPlays;
+    if (warnBox) warnBox.hidden = !editorPlays || !warnBox.firstChild;
+  };
+  const showWarning = () => {
+    if (!warnBox) return;
+    clear(warnBox);
+    const text = own.warning();
+    if (text) warnBox.append(h('div.notice.warn.small', text));
+    showNote(editorOn);
+  };
+  showWarning();
+  const offPreview = warnBox ? g.on?.('groove-preview', showWarning) : null;
   if (own) local = { ...own, onSource: (on) => { own.onSource?.(on); showNote(on); } };
   // the unit started from here: transport.ready first (what the unit needs before Start), then beforeStart (a kit), then
   // Start; an error stops it there (nothing more is sent) and is shown
@@ -212,13 +250,13 @@ export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, l
     stop: () => sendOut(g, t.stop?.(g.ctx)), cont: t.cont ? () => sendOut(g, t.cont(g.ctx)) : null,
     send: (b) => g.connected && g.client.sendNow(Uint8Array.from(b)),
     clock: t.clock || 'none', clockOn: !!st.clock, onClock: (on) => { st.clock = on; }, clockNote: t.clockNote, clockLabel: t.clockLabel,
-    onPos, disabled: why(), local, loopBeats, barBeats, ready,
+    onPos, disabled: why(), local, loopBeats, barBeats, ready, onHalt, unit: t.unit,
   });
   showNote(bar.editorPlays());
   // the page may be drawn before the ports open (the editor opened on a groove page): Play follows the connection
   const offConn = g.transport?.on?.('connection', () => bar.setDisabled?.(why()));
-  const el = h('div.groove-transport', h('div.row', bar, t.note ? h('span.small.muted', { title: t.note }, 'ⓘ') : null), unitNote);
-  el.destroy = () => { offConn?.(); bar.destroy(); }; el.stop = bar.stop; el.setTempo = bar.setTempo; el.bar = bar;
+  const el = h('div.groove-transport', h('div.row', bar, t.note ? h('span.small.muted', { title: t.note }, 'ⓘ') : null), unitNote, warnBox);
+  el.destroy = () => { offConn?.(); offPreview?.(); bar.destroy(); }; el.stop = bar.stop; el.setTempo = bar.setTempo; el.bar = bar;
   return el;
 }
 
@@ -253,7 +291,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * order; key tells two steps of one pattern from two patterns; before: what the unit needs for the song once it is
  * prepared, e.g. its effects). Returns { local (the transport's local options), update(pattern) (an edit while it
  * plays: from the next pass), reload() (a song built again: from the next pass), setTempo(bpm), stop(), step() ->
- * { step, repeat } | null (the song step that plays now), length() -> quarter notes of what plays, or null }, or null.
+ * { step, repeat } | null (the song step that plays now), length() -> quarter notes of what plays, or null, clock() ->
+ * the player (tickAt / timeOf: recording places notes by it) }, or null. local.start(kind, { delay }): delay = ms before
+ * the first tick (a count-in).
  */
 export function groovePreview(g, def, getPattern, { song = null } = {}) {
   const pv = def.groove.preview;
@@ -270,7 +310,7 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
   const words = (x) => (typeof x === 'function' ? x({ song: !!song }) : x);
   const opts = () => ({
     channel, loop: ps.loop,
-    knob: pv.knob ? (part, ctl, value, ch) => pv.knob(part, ctl, value, ch) : null,
+    knob: pv.knob ? (part, ctl, value, ch, e) => pv.knob(part, ctl, value, ch, e) : null,
     start: pv.start ? (part, pat) => pv.start(part, pat, channel(part)) : null,
     setup: pv.setup ? (part, pat, ch, prev) => pv.setup(part, pat, ch, prev) : null,
   });
@@ -287,7 +327,8 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     return p ? { first: p, events: build(p), length: p.length, ppq: p.ppq, tempo: p.tempo, marks: null } : null;
   }
   const sendAt = (b, at) => { if (!g.connected) return; const bytes = Uint8Array.from(b); if (g.client.sendAt) g.client.sendAt(bytes, at); else g.client.sendNow(bytes); };
-  async function start() {
+  /** Play (opts.delay: ms before the first tick, e.g. a recording's count-in: groove-record.js). */
+  async function start(kind = 'start', { delay } = {}) {
     if (busy || player?.playing) return;
     const mine = ++run;
     busy = true;
@@ -315,7 +356,7 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
       if (mine !== run) return; // stopped while it was being prepared
       now = what;
       player ??= createPlayer({ send: sendAt });
-      player.play(what.events, { ppq: what.ppq, length: what.length, tempo: what.tempo, loop: ps.loop });
+      player.play(what.events, { ppq: what.ppq, length: what.length, tempo: what.tempo, loop: ps.loop, ...(delay != null ? { delay } : {}) });
     } catch (err) { g.error?.(err, 'Play'); throw err; } finally { busy = false; g.setBusy?.(0); started(); if (starting === mark) starting = null; }
   }
   async function stop() {
@@ -328,9 +369,11 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     prepared = false;
     const played = { song: playedSong };
     playedSong = false;
+    // the unit was prepared: preview.warning's words after Stop from now on (row 56i)
+    if (!ps.played) { ps.played = true; g.emit?.('groove-preview', { played: true }); }
     // putBack (opt-in): a job of the device, which goes on when the page changes (see the header)
     if (pv.putBack) {
-      try { await grooveJob(g, def, pv.putBack(api, played)); } catch (err) { g.error?.(err, 'Stop'); }
+      try { await grooveJob(g, def, pv.putBack(api, played), pv.putBackWords ?? null); } catch (err) { g.error?.(err, 'Stop'); }
       return;
     }
     busy = true;
@@ -349,6 +392,7 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     local: {
       label: words(pv.label) ?? 'Editor plays', unitLabel: words(pv.unitLabel) ?? 'Unit plays', title: words(pv.note), on: ps.on, loop: ps.loop,
       labelTitle: words(pv.labelTitle), unitTitle: words(pv.unitTitle),
+      warning: pv.warning ? () => (typeof pv.warning === 'function' ? pv.warning({ song: !!song, played: !!ps.played }) : pv.warning) : null,
       onSource: (on) => { ps.on = on; },
       onLoop: (v) => { ps.loop = v; player?.setLoop(v); if (song) reload().catch(() => {}); else { const p = getPattern(); if (p) player?.update(build(p), p.length); } },
       start, stop, beat: () => player?.pos() ?? null, busy: () => busy,
@@ -368,6 +412,8 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     },
     /** Quarter notes in one pass of what plays (null when nothing plays). */
     length: () => (now ? now.length / now.ppq : null),
+    /** The player (its clock: tickAt / timeOf, for recording), or null before the first Play. */
+    clock: () => player,
     get playing() { return !!player?.playing || busy; },
   };
 }

@@ -132,11 +132,9 @@ test('quick check before Send: the unit changed at its panel; read them, or keep
   const { api, library } = connect(sim);
   await T.readMemory(api, { keep: true });
   def.groove.songs.keep(api, 5, { steps: [{ pattern: 3, rest: [0, 0, 0] }] });
-  // at the unit: a pattern recorded on U-03 (here through its bulk receive, keeping everything else)
-  const unitMem = sim.sequencer();
-  unitMem.patterns[2] = encodeEvents([{ part: 'R', tick: 0, note: 36, vel: 120, offVel: 64, gate: 6 }], 384);
+  // at the unit: a pattern recorded on U-03 (here through its bulk receive, which keeps everything else)
   sim.bulkReceive(true);
-  for (const m of SQ.memoryMsgs(unitMem)) sim.handle(Uint8Array.from(m));
+  for (const m of SQ.userPatternMsgs(encodeEvents([{ part: 'R', tick: 0, note: 36, vel: 120, offVel: 64, gate: 6 }], 384), 2)) sim.handle(Uint8Array.from(m));
   sim.bulkReceive(false);
   const est = MEM.checkSeconds(MEM.seqState(api.g).base);
   assert.ok(est >= 2 && est < 10, `about ${est} s`);
@@ -155,15 +153,66 @@ test('quick check before Send: the unit changed at its panel; read them, or keep
   assert.deepEqual(b.asked.map((x) => x.title), ['Send to the MC-303', 'Put the MC-303 in receive', 'Sent']);
   assert.equal(sim.sequencer().patterns[2].length > 0, true, 'U-03 kept on the unit');
   assert.deepEqual(sim.sequencer().songs[5], [{ kind: 0, n: 3, rest: [0, 0, 0] }]);
-  // keep the editor's: what the unit held is saved first, then sent over
+  // keep the editor's: what the unit held is saved first, then the editor's song 1 goes back with the change
   sim.bulkReceive(true);
-  for (const m of SQ.memoryMsgs({ ...sim.sequencer(), songs: sim.sequencer().songs.map((x, n) => (n === 0 ? [] : x)) })) sim.handle(Uint8Array.from(m));
+  for (const m of SQ.songToMsgs([{ kind: 0, n: 7, rest: [0, 0, 0] }], 0)) sim.handle(Uint8Array.from(m));
   sim.bulkReceive(false);
+  def.groove.songs.keep(api, 6, { steps: [{ pattern: 5, rest: [0, 0, 0] }] });
   const c = scripted(sim, { 'Send to the MC-303': 'check', 'The MC-303 has changed': 'keep' });
   const r3 = await T.sendSequencer(api, { ui: c.ui, gap: 0 });
   assert.equal(r3.differ, 0);
   assert.ok([...library.rows.values()].some((e) => e.name.startsWith('MC-303 before Send') && !MEM.isCacheEntry(e)), 'a backup entry, not taken as the copy');
   assert.equal(sim.sequencer().songs[0].length, 4, 'the editor\'s song 1 sent back');
+  assert.deepEqual(sim.sequencer().songs[6], [{ kind: 0, n: 5, rest: [0, 0, 0] }]);
+  assert.equal(r3.sent, 2, 'song 1 and song 7: one packet each');
+  assert.deepEqual(def.groove.batch.pending(api), []);
+});
+
+test('the records of a change: only what differs, in the unit\'s order; a song whole; an emptied song not sent', () => {
+  const base = MEM.emptyMemory();
+  base.songs[2] = [{ kind: 0, n: 1, rest: [0, 0, 0] }, { kind: 0, n: 2, rest: [0, 0, 0] }];
+  base.songs[4] = [{ kind: 0, n: 1, rest: [0, 0, 0] }];
+  const cur = MEM.copyMemory(base);
+  cur.tables[SQ.PSU.aa][3 * SQ.PSU.size + SQ.PSU.header + 2 * SQ.PSU.part + 3] = 4; // U-04 part 3: LFO wave SQUARE
+  cur.tables[SQ.RPS.aa][(5 * 16 + 7) * SQ.RPS.size + 5] = 3; // RPS set 6 pad 8: part P-2
+  cur.songs[2] = [];
+  cur.songs[4] = [{ kind: 0, n: 7, rest: [0, 0, 0] }];
+  const r = MEM.sendMessages(base, cur, ['pat:3', 'song:4', 'rps:5', 'song:2'].map(MEM.itemOf));
+  const at = (m) => m.slice(6, 10).map((x) => x.toString(16).padStart(2, '0')).join(' ');
+  assert.deepEqual(r.msgs.map(at), ['11 05 07 00', '14 03 42 00', '15 04 00 00'], 'one pad, one setup part, song 5 whole');
+  assert.deepEqual(r.cannot.map((it) => [it.label, it.why]), [['Song 3', 'emptied']]);
+  // a pattern's notes go whole, its setup only where it changed
+  cur.patterns[0] = Uint8Array.from(Array(40).fill(1));
+  const p = MEM.sendMessages(base, cur, [MEM.itemOf('pat:0')]);
+  assert.deepEqual(p.msgs.map(at), ['40 00 00 00']);
+  assert.equal(MEM.itemAll(cur, MEM.itemOf('pat:0')).length, 10, 'all of it: 9 setup messages and the data');
+});
+
+test('Send whole memory: every record of the copy, paced; never without a whole copy', async () => {
+  // no whole copy: refused (it would send defaults for everything never read)
+  const s0 = mc303Simulator();
+  const c0 = connect(s0);
+  const a0 = scripted(s0);
+  const r0 = await T.sendSequencer(c0.api, { ui: a0.ui, gap: 0, whole: true });
+  assert.ok(r0.cancelled);
+  assert.match(a0.asked[0].lines[0], /Get all/);
+  assert.equal(c0.sent.length, 0);
+  const sim = mc303Simulator();
+  const { api, sent } = connect(sim);
+  await T.readMemory(api, { keep: true });
+  const v = Uint8Array.from(api.g.objectData.variations);
+  v[2 * 13 + 8] = 5;
+  api.g.setObjectData('variations', v);
+  const a = scripted(sim, { 'Send to the MC-303': 'skip', Sent: 'later' });
+  const n0 = sent.length;
+  const r = await T.sendSequencer(api, { ui: a.ui, gap: 0, whole: true });
+  const all = SQ.memoryMsgs(MEM.currentMemory(api.g));
+  assert.equal(r.sent, all.length);
+  assert.equal(r.differ, null, 'not read back (Later)');
+  assert.equal(sent.length - n0, all.length, 'every message, nothing else');
+  assert.match(a.asked[0].lines[0], /^The whole copy: \d+ messages \(about \d+ (s|min)\)/);
+  assert.equal(sim.sequencer().tables[SQ.VAR.aa][2 * 13 + 8], 5, 'the change landed');
+  assert.ok(sim.sequencer().songs[0].length > 0, 'the songs sent too');
 });
 
 test('a complete dump is the new copy too', async () => {
@@ -194,7 +243,12 @@ test('the editor plays a pattern: Sound Module mode, the setup as the OS sends i
   assert.ok(m.at(-1)[0] === 0xf0 && m.at(-1)[8] === 0x1a && m.at(-1)[9] === 0x1c && m.at(-1)[10] === 0, 'PANPOT 00 = RND by its own parameter, last');
   assert.equal(m.filter((x) => x[0] === 0xf0).length, 3, 'LFO pitch 0 (default 40h) and LFO amp 30h sent, LFO filter 0 (the default) not');
   assert.ok(!m.some((x) => x[0] === 0xb1 && x[1] === 10), 'not as CC 10');
-  assert.deepEqual(PV.knobMessages(16, 3, 0), [], 'LFO wave: not sent (its values are not settled)');
+  // the LFO wave (byte 03: 1 SINE .. 6 TRIANGLE, row 56j) as the part's LFO WAVE FORM 40 1x 39 = byte 03 - 1
+  assert.deepEqual(PV.knobMessages(16, 3, 0), [dt1([0, 3], 0x10, [0, 0x40, 0x18, 0x39], [2])], 'LFO wave RANDOM2 on channel 1 (block 8)');
+  assert.deepEqual(PV.knobMessages(16, 0, 0), [], 'a value outside 1-6: not sent');
+  assert.ok(!m.some((x) => x[0] === 0xf0 && x[9] === 0x39), 'SINE (1, the default): not sent');
+  const tri = PV.setupMessages(Uint8Array.from([...s.subarray(0, 3), 6, ...s.subarray(4)]), 1);
+  assert.ok(tri.some((x) => x[0] === 0xf0 && x[8] === 0x1a && x[9] === 0x39 && x[10] === 5), 'TRIANGLE: 40 1A 39 = 5');
   // in Sound Module mode a channel reaches the block of the same pattern part as in Normal mode (found on the unit)
   assert.deepEqual([9, 0, 1, 6, 7, 8, 10, 15].map(PV.smBlock), [9, 8, 10, 15, 0, 1, 2, 7]);
   // prepare and the put-back against the simulator: MODE SET 00, the setup, then (a job's io) MODE SET 7F and the

@@ -444,7 +444,7 @@ export function mainLibraryView(root, shell) {
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data; choosing one also keeps its SysEx that no editor reads as its data, and gives a new sub-library that device.';
     clear(controls).append(
-      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.json,.j8k,.pat,.pfm,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
+      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.json,.j8k,.pat,.pfm,.op6program,.op6all,.op6lib,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Choose a folder...') : null,
       into, split, dev,
       h('span.grow'));
@@ -452,7 +452,7 @@ export function mainLibraryView(root, shell) {
   }
   function renderImport() {
     renderImportControls();
-    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .json, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
+    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .json, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', guard(async (e) => {

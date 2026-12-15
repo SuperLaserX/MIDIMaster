@@ -2,7 +2,7 @@
 // notes and knob motion become MIDI messages on each part's channel, sent with timestamps a little ahead of time, in a
 // loop or once. Generic: a device opts in with def.groove.preview (groove-common.js); nothing here knows a device.
 //
-//   patternMessages(pattern, { channel(part) -> 0-15 | null, knob(part, ctl, value) -> messages | null,
+//   patternMessages(pattern, { channel(part) -> 0-15 | null, knob(part, ctl, value, ch, event) -> messages | null,
 //                              start(part) -> messages | null, loop }) -> [{ tick, msg, off? }]
 //     notes as note on / off (the off with the note's offVel, else 0; in a loop by the pattern's end at the latest),
 //     knob events through `knob` (a numeric ctl is a control change), muted parts and parts without a channel left
@@ -19,7 +19,9 @@
 //     on); player.setTempo(bpm); player.stop() -> notes still sounding are ended at once; player.beat() -> quarter
 //     notes since Play (null when stopped); player.pos() -> quarter notes into the pass that plays now (the position
 //     shown: it starts again at 0 when the pattern loops); player.playing. An event flagged `again` is sent from the
-//     second pass on.
+//     second pass on. play's `delay`: ms from now to the first tick (a count-in plays before it).
+//     player.tickAt(t) -> the absolute tick at time t (negative before the first tick); player.timeOf(tick) -> its
+//     time: recording (groove/capture.js) places what a MIDI input plays with them.
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // at one tick: the pass's first messages, then offs (a repeated note is not cut), then the rest
@@ -47,7 +49,7 @@ export function patternMessages(p, { channel = (part) => part.channel ?? null, k
       const end = e.tick + Math.max(1, e.gate ?? 1);
       out.push({ tick: loop ? Math.min(end, p.length) : end, msg: [0x80 | ch, note, clamp(Math.round(e.offVel ?? 0), 0, 127)], off: true });
     } else if (e.ctl !== undefined) {
-      const msgs = typeof e.ctl === 'number' ? [[0xb0 | ch, e.ctl & 127, clamp(Math.round(e.value), 0, 127)]] : knob?.(part, e.ctl, e.value, ch) ?? [];
+      const msgs = typeof e.ctl === 'number' ? [[0xb0 | ch, e.ctl & 127, clamp(Math.round(e.value), 0, 127)]] : knob?.(part, e.ctl, e.value, ch, e) ?? [];
       for (const m of msgs) out.push({ tick: e.tick, msg: Array.from(m) });
     }
   }
@@ -164,6 +166,10 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
       return offs;
     },
     beat() { return playing ? Math.max(0, tickAt(now())) / ppq : null; },
+    /** The absolute tick (since Play; negative before the first beat, e.g. in a count-in) at time t (now() clock). */
+    tickAt(t = now()) { return playing ? tickAt(t) : null; },
+    /** The time (now() clock) an absolute tick is due. */
+    timeOf(abs) { return timeOf(abs); },
     /** Quarter notes into the pass that plays now (from 0 again at each loop), or null when stopped. */
     pos() {
       if (!playing) return null;

@@ -1,7 +1,7 @@
 // Roland MC-303 Groovebox (OS 1.03): queue row 56. The sound module section (system and effects, the 16 parts with
 // their MIDI channels page and mixer, the two drum maps) read and written over SysEx (model 00 03, device 10h); the
 // sequencer section (user patterns, songs, RPS and pattern sets, variations, song and pattern setups: roland-mc303-
-// seq.js) read freely and written as one guided bulk send (sendSequencer); the groove pages (Pattern, Song, Pads,
+// seq.js) read freely and written by a guided bulk send of the changed records (sendSequencer); the groove pages (Pattern, Song, Pads,
 // Mixer) over def.groove; the preset patterns A-01..C-33 from a copy of the unit's data ROM the user opens
 // (roland-mc303-rom.js). docs/devices/roland-mc303.md.
 //
@@ -15,6 +15,10 @@
 // unit; the editor plays a song (its steps' patterns, variations with their mutes, at the song setup's tempo, with its
 // effects); "MC-303 plays" says what to set on the unit (Sync Mode REMOTE: it takes no Start / Stop in INT, and its
 // Sync Mode has no MIDI address).
+//
+// Row 56i: Sound Module mode (Editor plays, the System page's Mode) sets the MC-303's stored Sync Mode to INT and Sync
+// Out to OFF (OS 1.03, roland-mc303-preview.js): the transport warns while Editor plays is chosen and says it again
+// after Stop; the System page and the texts after a Start that was not taken say so too.
 //
 // Row 56e (named drum kits): the Drum setup page saves the map shown as a named kit (roland-mc303-kits.js: the rhythm
 // set and the values that differ from its own, which the editor knows from the OS's tables), kept in the Branch Library
@@ -39,7 +43,7 @@ import { openDataRom, presetRecord, phraseData } from './roland-mc303-rom.js';
 import * as SQ from './roland-mc303-seq.js';
 import { decodeEvents, encodeEvents, PPQ, PATTERN_PARTS, NOTE_OFF_VEL } from './roland-mc303-pattern.js';
 import * as MEM from './roland-mc303-memory.js';
-import { mc303Preview, sendBack, wireMs, BACK_TIMES, readMode, waitMode } from './roland-mc303-preview.js';
+import { mc303Preview, sendBack, wireMs, BACK_TIMES, readMode, waitMode, SYNC_KEYS, SYNC_BOTH_KEYS, SM_RESETS } from './roland-mc303-preview.js';
 import { grooveJob } from '../generic/views/groove-common.js';
 import * as KIT from './roland-mc303-kits.js';
 import { kitActions, kitFor, kitIdle, addKitToHead, KIT_KIND } from '../generic/groove/kits.js';
@@ -454,8 +458,9 @@ async function applyKit(api, bytes, { map = null } = {}) {
  * What the MC-303 needs before Start goes (def.groove.transport.ready). On the unit (Sync Mode REMOTE, 2026-12-14,
  * re/roland/mc303/s11): Start (FAh) and Continue (FBh) start its own sequencer and Stop (FCh) stops it, also right after
  * one of its replies; in Sound Module mode they do nothing (its sequencer is off). Row 56h (re/roland/mc303/s12): after a
- * switch to Sound Module mode and back (MODE SET 7F restarts its OS) it takes no Start until Sync Mode is set again in its
- * menu (row 56g's Start and Stop in Sound Module mode were not the cause; nothing over MIDI brings it back). So: the
+ * switch to Sound Module mode and back it takes no Start until Sync Mode is set again in its menu (row 56g's Start and
+ * Stop in Sound Module mode were not the cause; nothing over MIDI brings it back). Row 56i: entering Sound Module mode
+ * stores Sync Mode INT and Sync Out OFF (roland-mc303-preview.js), and the restart of MODE SET 7F applies them. So: the
  * editor's put-back first (Start sent in the restart is lost anyway), the queued reads, then its mode read: Normal mode,
  * go; Sound Module mode (the editor's playback not put back, or left so): put it back, then say what to set at the unit
  * instead of a Start it would ignore; no answer, an error saying what to check.
@@ -491,15 +496,15 @@ async function unitReady(api, { within = 3000, back = 5000 } = {}) {
  * at once again after Stop. So STARTED_MS after the Start (or Continue) that unitReady made ready, the editor reads RPS set
  * 1's first pad (a read that changes nothing on the unit): an answer means the MC-303 did not start, and the editor says
  * what to set at the unit. It takes Start only with Sync Mode REMOTE (or SLAVE with the clock), a stored system setting
- * with no MIDI address (OS 1.03: written only by its menu, by the start-up check when out of range, and by the factory
- * reset). A Stop or another Start meanwhile: nothing is said.
+ * with no MIDI address (OS 1.03: written by its menu, by the start-up check when out of range, by the factory reset and,
+ * set to INT, by the Sound Module mode screen: row 56i). A Stop or another Start meanwhile: nothing is said.
  */
 const STARTED_MS = 700;
 const STARTED_READ = { addr: [SQ.RPS.aa, 0, 0, 0], size: [0, 0, 0, 5] };
-/** What to set at the unit so that it takes Start again (also after a mode switch, when 5y1 may still show rEt). */
-const SET_SYNC = 'At the MC-303: hold SHIFT, press pad 16, press SELECT ▶ until 5y1 shows, turn VALUE to rEt (if it shows rEt: to int, then back to rEt), press EXIT. Then press Play again.';
-const NOT_STARTED = `The MC-303 did not start: it takes Start from the editor only with Sync Mode REMOTE, and a switch to Sound Module mode and back (as Editor plays does) turns that off. ${SET_SYNC}`;
-const BACK_FROM_SM = `The MC-303 was in Sound Module mode: the editor switched it back, and after that switch it takes no Start until its Sync Mode is set again. ${SET_SYNC}`;
+/** What to set at the unit so that it takes Start again (Sound Module mode stores INT: 5y1 then shows int). */
+const SET_SYNC = `At the MC-303: ${SYNC_KEYS}. Then press Play again.`;
+const NOT_STARTED = `The MC-303 did not start: it takes Start from the editor only with Sync Mode REMOTE, and Sound Module mode (Editor plays uses it) sets its Sync Mode to INT and Sync Out to OFF. ${SET_SYNC}`;
+const BACK_FROM_SM = `The MC-303 was in Sound Module mode, which set its Sync Mode to INT and Sync Out to OFF: the editor switched it back, but it takes no Start until its Sync Mode is set again. ${SET_SYNC}`;
 let transportRuns = 0; // each Start, Continue or Stop sent: a check for an older one says nothing
 let checkFor = null; // the api of the Start or Continue unitReady made ready
 /** def.groove.transport.start / cont / stop: the message, and the check after a Start or Continue made ready. */
@@ -589,7 +594,7 @@ const DRUM_KIT = {
 // The editor keeps the unit's sequencer memory (roland-mc303-memory.js: the base as read, the edits in the table
 // objects and overrides, the changes not sent); the table objects (Variations, RPS sets, Pattern sets, Song setup,
 // Pattern setup) are its tables, the Pattern and Song pages edit its user patterns and songs. Writing goes through
-// sendSequencer: the whole memory, guided.
+// sendSequencer: the changed records (or the whole memory), guided.
 const { TABLES, seqState } = MEM;
 const ITEM = (key) => MEM.itemOf(key);
 /** After one item or table was read again: the library's copy follows (in place) when the editor holds it whole. */
@@ -639,6 +644,32 @@ async function readUserPattern(api, n) {
   MEM.takeItem(g, ITEM(`pat:${n}`), unit);
   keepCopy(g);
   return unit.patterns[n];
+}
+/**
+ * One item (memory.js ITEMS) as the unit holds it, read and returned as a memory holding it (the rest the editor's
+ * copy); the copy is not changed. A user pattern: its setup and data; a song: its setup and steps; a set: its 16 pads;
+ * a variation. Its first request always answers (an empty song or pattern sends no data): no reply throws.
+ */
+async function readItem(api, it) {
+  const g = api.g, dev = api.ctx.deviceId, n = it.n;
+  const unit = MEM.copyMemory(MEM.currentMemory(g));
+  const first = {
+    [SQ.PSU.aa]: [[SQ.PSU.aa, n, 0, 0], [0, 0, 0x47, 0x14]],
+    [SQ.SSET.aa]: [[SQ.SSET.aa, n, 0, 0], [0, 0, 0, SQ.SSET.size]],
+    [SQ.RPS.aa]: [[SQ.RPS.aa, n, 0, 0], [0, 0, 0x0f, 5]],
+    [SQ.PSET.aa]: [[SQ.PSET.aa, n, 0, 0], [0, 0, 0x0f, 0x0a]],
+    [SQ.VAR.aa]: [[SQ.VAR.aa, n >> 7, n & 127, 0], [0, 0, 0, SQ.VAR.size]],
+  }[it.aa];
+  const expect = { [SQ.PSU.aa]: 9, [SQ.SSET.aa]: 1, [SQ.RPS.aa]: SQ.RPS.pads, [SQ.PSET.aa]: SQ.PSET.pads, [SQ.VAR.aa]: 1 }[it.aa];
+  // the unit loads a pattern's parts (a song's effects) into its sound module while it sends them
+  if (it.aa === SQ.PSU.aa || it.aa === SQ.VAR.aa || it.aa === SQ.SSET.aa) seqState(g).unitRead = true;
+  if (it.aa === SQ.SSET.aa) seqState(g).effectsRead = true;
+  const recs = await SQ.readAll(g.client, dev, it.aa, { addr: first[0], size: first[1], expect });
+  if (!recs.length) throw noReply(it.label);
+  unit.tables[it.aa] = SQ.tableFromMsgs(it.aa, recs, unit.tables[it.aa]);
+  if (it.kind === 'pattern') unit.patterns[n] = SQ.userPatternBytes(await SQ.readAll(g.client, dev, SQ.USER.aa, { addr: [SQ.USER.aa + n, 0, 0, 0], size: [0, 0x7f, 0x7f, 0x7f], quiet: 900 }), n);
+  if (it.kind === 'song') unit.songs[n] = SQ.songFromMsgs(await SQ.readAll(g.client, dev, SQ.SONG.aa, { addr: [SQ.SONG.aa, n, 0, 0], size: [0, 0, 0x3e, 7] }), n);
+  return unit;
 }
 /** The pattern setups as the editor holds them now. */
 const setupTable = (g) => Uint8Array.from(MEM.currentMemory(g).tables[SQ.PSU.aa]);
@@ -826,41 +857,58 @@ async function readMemory(api, { keep = true } = {}) {
 }
 
 const sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
-// The steps on the unit (owner's manual p.79), each as the MC-303 shows them.
+// The steps on the unit (owner's manual p.79), each as the MC-303 shows them. A preset pattern selected first: the
+// whole send that ended in rEC Err left exactly the pattern selected then (U-49) as it was (row 56j).
 const RECEIVE_STEPS = [
   'Stop the pattern or song if one plays.',
+  'Select a preset pattern such as A-01 (not one you are sending).',
   'Hold SHIFT and FUNC and press keyboard pad 16: the Bulk Dump display.',
   'Press SELECT ▶: the display shows rEC ▶ iuE (waiting for a bulk dump).',
 ];
 const listText = (items, max = 8) => `${items.slice(0, max).map((it) => (it.detail ? `${it.label} (${it.detail})` : it.label)).join(', ')}${items.length > max ? ` and ${items.length - max} more` : ''}`;
+const secText = (s) => (s < 90 ? `about ${Math.max(1, s)} s` : `about ${Math.round(s / 60)} min`);
 
 /**
- * The guided Send of every change: the whole sequencer memory (variations, RPS and pattern sets, song setups, pattern
- * setups, songs, user patterns: the editor's copy with the changes). The MC-303 takes them only while it waits for a
- * bulk dump, and entering that erases all its user patterns and songs, so: say what changed, check that the unit
- * still holds the user patterns and songs of the copy (the panel may have changed them; a few seconds) or read the
- * whole memory when the editor holds no copy, tell the user what to press, send every message 45 ms apart, read back
- * (the new copy) and compare. ui: { ask(title, lines, buttons) -> value, progress(text) } (the browser's dialogs by
- * default; the tests script it). Returns { sent, differ, cancelled, refreshed }.
+ * The guided Send. The MC-303 takes sequencer data only while it waits for a bulk dump, stores each record as it
+ * arrives and keeps everything it is not sent (row 56j; not what its manual says), so the editor sends only the
+ * records of the changes (MEM.sendMessages: a variation, the pads of a set, a song setup, a pattern setup's header and
+ * parts that changed; a song's or user pattern's data whole), or with whole: true every record of its copy. Steps: say
+ * what changes; check that the unit still holds the user patterns and songs of the copy (the panel may have changed
+ * them; a few seconds) when the editor holds the whole memory; tell the user what to press; send the messages paced
+ * (SQ.sendGap: 45 ms and 4 ms a data byte); after EXIT on the unit read back what was sent (a whole send: the whole
+ * memory, about 6 minutes) and compare: a change that did not land stays in the list. ui: { ask(title, lines,
+ * buttons) -> value, progress(text) } (the browser's dialogs by default; the tests script it); gap: ms after each
+ * message (a number or a function of the message; default SQ.sendGap). Returns { sent, differ, cancelled, refreshed,
+ * notSent }.
  */
-export async function sendSequencer(api, { ui = browserUi(), gap = 45 } = {}) {
-  const g = api.g, st = seqState(g);
+export async function sendSequencer(api, { ui = browserUi(), gap = SQ.sendGap, whole = false } = {}) {
+  const g = api.g, st = seqState(g), dev = api.ctx.deviceId;
+  const gapOf = typeof gap === 'function' ? gap : () => gap;
   const progress = (t) => (ui.progress ? ui.progress(t) : busy(api, 1, t));
   const pending = MEM.pendingItems(g);
-  const whole = !!(st.base && st.whole);
-  const secs = whole ? MEM.checkSeconds(st.base) : null;
+  const checkable = !!(st.base && st.whole);
+  const base = st.base ?? MEM.emptyMemory();
+  if (whole && !checkable) {
+    // without a whole copy the editor would send its defaults for everything it never read
+    await ui.ask('Send to the MC-303', ['The editor holds no whole copy of the MC-303\'s memory to send: Get all reads it first (about 6 minutes).'], [['ok', 'OK']]);
+    return { sent: 0, cancelled: true };
+  }
+  const plan = (from, items) => MEM.sendMessages(from, MEM.copyMemory(MEM.currentMemory(g)), items, { dev, whole });
+  const items = pending.map((it) => ({ ...MEM.itemOf(it.key), detail: it.detail }));
+  let p = plan(base, items);
+  if (!whole && !p.msgs.length && !p.cannot.length) {
+    await ui.ask('Send to the MC-303', ['No changes to send.'], [['ok', 'OK']]);
+    return { sent: 0, cancelled: true, nothing: true };
+  }
+  const secs = checkable ? MEM.checkSeconds(st.base) : null;
   const go = await ui.ask('Send to the MC-303', [
-    pending.length ? `${pending.length} change${pending.length === 1 ? '' : 's'}: ${listText(pending)}.` : 'No changes: the editor sends the memory as it holds it.',
-    'The MC-303 takes patterns, songs and sets only as one bulk dump: it first erases ALL its user patterns and songs, then loads everything the editor sends (its whole sequencer memory with your changes). Storing it then takes the MC-303 several minutes.',
-    whole
-      ? `The editor's copy was read ${MEM.stamp(st.at)} (Branch Library: ${MEM.CACHE_NAME} ${MEM.stamp(st.at)}). Check first that the MC-303 still holds its user patterns and songs (about ${secs} s)?`
-      : 'The editor first reads the MC-303\'s whole sequencer memory (about 6 minutes): it is sent back with your changes, and kept in the Branch Library.',
-  ], whole ? [['cancel', 'Cancel'], ['skip', 'Send without checking'], ['check', 'Check, then send']] : [['cancel', 'Cancel'], ['read', 'Read, then send']]);
+    whole ? `The whole copy: ${p.msgs.length} messages (${secText(SQ.sendSeconds(p.msgs))}).` : `${pending.length} change${pending.length === 1 ? '' : 's'}: ${listText(pending)} (${p.msgs.length} messages, ${secText(SQ.sendSeconds(p.msgs))}).`,
+    whole ? 'The MC-303 stores what it is sent and keeps nothing else of what differs: everything becomes as in the editor. Reading it back takes about 6 minutes.' : 'The MC-303 stores what it is sent and keeps everything else.',
+    ...(p.cannot.length ? [`Not sent: ${listText(p.cannot.map((it) => ({ label: it.label })))} (empty in the editor: erase it at the MC-303).`] : []),
+    ...(checkable ? [`The editor's copy was read ${MEM.stamp(st.at)}. Check first that the MC-303 still holds its user patterns and songs (about ${secs} s)?`] : []),
+  ], checkable ? [['cancel', 'Cancel'], ['skip', 'Send without checking'], ['check', 'Check, then send']] : [['cancel', 'Cancel'], ['send', 'Send']]);
   if (!go || go === 'cancel') return { sent: 0, cancelled: true };
-  if (!whole) {
-    progress('Reading the MC-303\'s sequencer memory (it is replaced on Send)');
-    await readMemory(api, { keep: true });
-  } else if (go === 'check') {
+  if (go === 'check') {
     progress(`Checking the MC-303's user patterns and songs (about ${secs} s)`);
     const c = await MEM.quickCheck(api);
     if (c.differ.length) {
@@ -869,7 +917,7 @@ export async function sendSequencer(api, { ui = browserUi(), gap = 45 } = {}) {
       const r = await ui.ask('The MC-303 has changed', [
         `Since ${MEM.stamp(st.at)} the MC-303 holds other ${listText(c.differ.map((it) => ({ label: it.label })))} (made at the unit).`,
         both.length ? `You also changed ${listText(both.map((it) => ({ label: it.label })))} in the editor: reading them drops those changes.` : 'Your changes are elsewhere: reading these keeps them.',
-        'Read them: the editor takes them, and you send again when ready. Keep the editor\'s: the Send replaces them (what the MC-303 holds now is kept in the Branch Library first).',
+        'Read them: the editor takes them, and you send again when ready. Keep the editor\'s: the Send puts the editor\'s back (what the MC-303 holds now is kept in the Branch Library first).',
       ], [['cancel', 'Cancel'], ['keep', 'Keep the editor\'s and send'], ['read', 'Read them']]);
       if (r === 'read') {
         for (const it of c.differ) MEM.takeItem(g, MEM.itemOf(it.key), c.unit);
@@ -879,32 +927,64 @@ export async function sendSequencer(api, { ui = browserUi(), gap = 45 } = {}) {
         return { sent: 0, cancelled: true, refreshed: c.differ.map((it) => it.label) };
       }
       if (r !== 'keep') { busy(api, 0); return { sent: 0, cancelled: true }; }
-      // what the unit holds now (the copy's tables, the unit's patterns and songs) as a backup entry of its own
-      await MEM.saveBackup(g, { ...MEM.copyMemory(st.base), songs: c.unit.songs, patterns: c.unit.patterns }, `MC-303 before Send ${MEM.stamp(Date.now())}`).catch(() => {});
+      // what the unit holds now (the copy's tables, the unit's patterns and songs) as a backup entry of its own; the
+      // items it changed go back as the editor holds them
+      const now = { ...MEM.copyMemory(st.base), songs: c.unit.songs, patterns: c.unit.patterns };
+      await MEM.saveBackup(g, now, `MC-303 before Send ${MEM.stamp(Date.now())}`).catch(() => {});
+      for (const it of c.differ) if (!mine.has(it.key)) items.push(MEM.itemOf(it.key));
+      p = plan(now, items);
     }
   }
-  const mem = MEM.copyMemory(MEM.currentMemory(g));
-  const msgs = SQ.memoryMsgs(mem, api.ctx.deviceId);
+  const msgs = p.msgs;
   busy(api, 0);
+  if (!msgs.length) {
+    await ui.ask('Send to the MC-303', ['Nothing the MC-303 can take: erase the emptied songs or patterns at the MC-303.'], [['ok', 'OK']]);
+    return { sent: 0, cancelled: true, notSent: p.cannot.map((it) => it.label) };
+  }
   const ready = await ui.ask('Put the MC-303 in receive', RECEIVE_STEPS.map((t, i) => `${i + 1}. ${t}`).concat(['Then press Send here.']), [['cancel', 'Cancel'], ['send', 'Send']]);
   if (ready !== 'send') return { sent: 0, cancelled: true };
+  // only these messages while the unit receives: no request (a request would show rEC inG and hide an rEC Err)
+  let left = msgs.reduce((a, m) => a + gapOf(m), 0);
   for (let i = 0; i < msgs.length; i++) {
-    if (i % 32 === 0) progress(`Sending to the MC-303: ${i + 1}/${msgs.length}`);
+    if (i % 16 === 0) progress(`Sending to the MC-303: ${i + 1}/${msgs.length} (${secText(Math.round(left / 1000))} left)`);
     api.send(msgs[i]);
-    await sleep2(gap);
+    const ms = gapOf(msgs[i]);
+    left -= ms;
+    if (ms > 0) await sleep2(ms);
   }
   busy(api, 0);
-  await ui.ask('Sent', [
-    'The MC-303 now stores what it received. This takes several minutes: pads 1-16 light up one by one to show its progress. Do not touch it meanwhile.',
-    'When the display shows rEC ▶ iuE again, press EXIT on the MC-303, then Read back here to check (reading takes about 6 minutes).',
-  ], [['read', 'Read back']]);
-  // the read back is the new copy; a change that did not land stays in the list (keep)
-  const back = await readMemory(api, { keep: true });
+  const later = await ui.ask('Sent', [
+    'The MC-303 stores each record as it arrives (pads 1-16 light up to show it). Wait until its display shows rEC ▶ iuE again (about a minute), then press EXIT on it and Read back here.',
+    'rEC Err instead: something did not arrive whole. Press EXIT and Read back: what did not land stays in the list, to send again.',
+  ], whole ? [['later', 'Later'], ['read', 'Read back (about 6 min)']] : [['read', 'Read back']]);
+  if (later === 'later') return { sent: msgs.length, differ: null };
   const want = msgs.map((m) => hex(Array.from(m)));
-  const got = new Set(SQ.memoryMsgs(back, api.ctx.deviceId).map((m) => hex(Array.from(m))));
+  let gotMsgs;
+  if (whole) {
+    // the read back is the new copy; a change that did not land stays in the list (keep)
+    const back = await readMemory(api, { keep: true });
+    gotMsgs = SQ.memoryMsgs(back, dev);
+  } else {
+    const sent = MEM.copyMemory(MEM.currentMemory(g));
+    gotMsgs = [];
+    let k = 0;
+    for (const it of items) {
+      progress(`Reading back from the MC-303: ${it.label} (${++k}/${items.length})`);
+      const unit = await readItem(api, it);
+      MEM.takeBack(g, it, unit, sent);
+      gotMsgs.push(...MEM.itemAll(unit, it, dev));
+    }
+    // the reads loaded pattern parts (a song's effects) into the sound module: put the editor's back
+    const effects = items.some((it) => it.kind === 'song');
+    seqState(g).unitRead = false; seqState(g).effectsRead = false;
+    if (items.some((it) => it.kind !== 'table' || it.aa === SQ.VAR.aa)) await sendSoundModule(api, { effects });
+    if (st.whole) await MEM.saveCache(g, { inPlace: true }).catch(() => {});
+    g.emit?.('groove-batch', { reload: true });
+  }
+  const got = new Set(gotMsgs.map((m) => hex(Array.from(m))));
   const differ = want.filter((m) => !got.has(m)).length;
   busy(api, 0);
-  return { sent: msgs.length, differ, mem: back };
+  return { sent: msgs.length, differ, notSent: p.cannot.map((it) => it.label) };
 }
 function browserUi() {
   return {
@@ -932,7 +1012,19 @@ function copyText(g) {
 
 // The sequencer tables as editor objects: read from the unit, edited here, sent with everything else (guided).
 const pad2 = (n) => String(n).padStart(2, '0');
-const SEQ_SEND = { label: 'Send all changes (guided)', title: 'Write the whole sequencer memory with your changes to the MC-303: it takes it only as one bulk dump, which first erases its user patterns and songs. The editor guides you through it.', run: async (api) => { const r = await sendSequencer(api); api.g.emit?.('groove-batch', { reload: true }); if (!r.cancelled) api.toast(r.differ ? `${r.differ} messages read back differ` : 'Sent and read back', r.differ ? 'warn' : 'good'); } };
+// a Send's result in words (the toast of a table page, the groove bar's lines)
+const sentText = (r) => (r.refreshed ? `Read from the MC-303: ${r.refreshed.join(', ')}. Send again when ready.`
+  : r.cancelled ? (r.notSent?.length ? `Not sent: ${r.notSent.join(', ')} (empty in the editor: erase at the MC-303).` : null)
+  : r.differ == null ? 'Sent; not read back yet (Get all reads it).'
+  : r.differ ? `${r.differ} messages read back differ from what was sent; the changes that did not land are still in the list.` : 'Sent, and read back equal.');
+const sendAction = (whole) => async (api) => {
+  const r = await sendSequencer(api, { whole });
+  api.g.emit?.('groove-batch', { reload: true });
+  const t = sentText(r);
+  if (t) api.toast(t, r.differ ? 'warn' : 'good');
+};
+const SEQ_SEND = { label: 'Send all changes (guided)', title: 'Send your changes to the MC-303 in its bulk receive: it stores what it is sent and keeps the rest. The editor guides you through it.', run: sendAction(false) };
+const SEQ_SEND_WHOLE = { label: 'Send whole memory (guided)', title: 'Send every record of the editor\'s copy with your changes (about 3 minutes, then about 6 minutes to read it back): to put a whole memory back on the MC-303.', run: sendAction(true) };
 const SEQ_PENDING = { label: 'Changes not sent…', title: 'The changes kept in the editor and not sent yet, each with Undo', run: (api) => pendingDialog(api) };
 const SEQ_GETALL = { label: 'Get all', title: 'Read the MC-303\'s whole sequencer memory again (about 6 minutes): the editor\'s copy, kept in the Branch Library', run: async (api) => { await readMemory(api, { keep: true }); busy(api, 0); api.toast('Sequencer memory read', 'good', 1500); } };
 // What each page is (its note's first sentence shows; the rest under More), as the MC-303's manual explains them.
@@ -948,8 +1040,8 @@ const SEQ_OBJECTS = TABLES.map(([key, aa, init]) => {
   return {
     key, page, icon, label: page, size: init().length, init, notLive: true, cols: 4,
     fetch: (api) => readTable(api, aa, init), params: params(), sections, sectionLabel,
-    note: (_ctx, g) => `${note} ${g ? `${copyText(g)} ` : ''}Reading is free; the MC-303 takes changes only in one guided bulk send (Send all changes).`,
-    actions: [SEQ_GETALL, SEQ_PENDING, SEQ_SEND],
+    note: (_ctx, g) => `${note} ${g ? `${copyText(g)} ` : ''}Reading is free; the MC-303 takes changes only in its bulk receive (Send all changes, guided).`,
+    actions: [SEQ_GETALL, SEQ_PENDING, SEQ_SEND, SEQ_SEND_WHOLE],
     toSyx: (d, ctx) => SQ.tableToMsgs(aa, d, ctx.deviceId).flat(),
     fromSyx: (msgs) => (SQ.dt1s(msgs, aa).length ? SQ.tableFromMsgs(aa, msgs, init()) : null),
     ...seqTableTranslators(key, page, init),
@@ -1002,16 +1094,14 @@ async function restoreCopy(g) {
 const BATCH = {
   pending: (api) => MEM.pendingItems(api.g),
   send: async (api) => {
-    const r = await sendSequencer(api);
-    if (r.refreshed) return [`Read from the MC-303: ${r.refreshed.join(', ')}. Send again when ready.`];
-    if (r.cancelled) return null;
-    return r.differ ? [`${r.differ} messages read back differ from what was sent; the changes that did not land are still in the list.`] : ['Sent, and read back equal.'];
+    const t = sentText(await sendSequencer(api));
+    return t ? [t] : null;
   },
   refresh: (api) => readMemory(api, { keep: true }),
   age: (api) => { const st = seqState(api.g); return st.base && st.whole ? { text: `Copy read ${MEM.stamp(st.at)} (${MEM.ageText(st.at)})`, title: `The MC-303's sequencer memory as the editor read it, kept in the Branch Library (${MEM.CACHE_NAME} ${MEM.stamp(st.at)}). The MC-303 sends nothing when its panel is used: Send checks its user patterns and songs first.` } : null; },
   empty: (api) => { const st = seqState(api.g); return !st.base ? 'No copy of the MC-303\'s sequencer memory yet: Get all reads it (about 6 minutes).' : !st.whole ? 'Parts read one at a time; Get all reads the whole memory.' : null; },
   refreshLabel: 'Get all', refreshTitle: 'Read the MC-303\'s own sequencer memory again (about 6 minutes): user patterns, songs, variations L-Q, RPS and pattern sets, song and pattern setups; kept in the Branch Library. Preset patterns are never read from the MC-303 (they come from the data ROM file); while it sends its variations it loads each one\'s pattern, which its display may show.',
-  sendLabel: 'Send all…', note: 'Send every change: the MC-303 takes them as one bulk dump (guided; it erases its user patterns and songs first, then stores for several minutes).',
+  sendLabel: 'Send all…', note: 'Send every change: the MC-303 takes them in its bulk receive (guided; only the changed records are sent, the rest stays).',
 };
 /** A pad set from a table (RPS sets: the part too). */
 const padsOf = (d, set, rps) => ({ pads: Array.from({ length: 16 }, (_, p) => { const sz = rps ? SQ.RPS.size : SQ.PSET.size; const o = (set * 16 + p) * sz; return { target: SQ.refValue(d[o], (d[o + 1] << 12) | (d[o + 2] << 8) | (d[o + 3] << 4) | d[o + 4]), ...(rps ? { part: d[o + 5] } : {}) }; }) });
@@ -1086,7 +1176,7 @@ function keepSong(g, i, song) {
 }
 
 export default {
-  coverage: 'Edits the MC-303\'s sound module (system and effects, the 16 parts with a MIDI channels page and a mixer, the two drum maps) and its sequencer: user patterns (drum grid, piano roll, event list, knob motion, MIDI files), songs, RPS and pattern sets, variations, song and pattern setups; the preset patterns and phrases from a copy of its data ROM (read only). The sequencer is sent as one guided bulk dump.',
+  coverage: 'Edits the MC-303\'s sound module (system and effects, the 16 parts with a MIDI channels page and a mixer, the two drum maps) and its sequencer: user patterns (drum grid, piano roll, event list, knob motion, MIDI files), songs, RPS and pattern sets, variations, song and pattern setups; the preset patterns and phrases from a copy of its data ROM (read only). The sequencer changes are sent in a guided bulk receive.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 45,
   recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
@@ -1171,7 +1261,7 @@ export default {
       limits: { grid: 1, length: PPQ * 4 * 32, velocity: [1, 127], maxGate: 0xffff },
       // a note's other byte (roland-mc303-pattern.js, byte 5): for an event list column of note fields
       noteFields: [{ key: 'offVel', label: 'Off vel.', min: 0, max: 127, default: NOTE_OFF_VEL, help: 'Note-off velocity: the MC-303 records it with each note from MIDI IN and keeps it; its own sounds ignore it.' }],
-      note: (b) => (b === 'U' ? 'User patterns U-01..U-50. Send writes the whole sequencer memory (the MC-303 takes patterns only as one bulk dump, which erases its user patterns and songs first): the editor guides you through it.' : romBank(b)?.phrase ? 'RPS phrases E-01..I-11 (one part each; they play at the current tempo), read from a copy of the MC-303\'s data ROM (IC 8) that you open once. Read only: save one as a MIDI file.' : 'Preset patterns A-01..C-33, read from a copy of the MC-303\'s data ROM (IC 8) that you open once: the MC-303 does not send them. Read only: save one as a MIDI file.'),
+      note: (b) => (b === 'U' ? 'User patterns U-01..U-50. Send writes your changes in the MC-303\'s bulk receive (it keeps everything else): the editor guides you through it.' : romBank(b)?.phrase ? 'RPS phrases E-01..I-11 (one part each; they play at the current tempo), read from a copy of the MC-303\'s data ROM (IC 8) that you open once. Read only: save one as a MIDI file.' : 'Preset patterns A-01..C-33, read from a copy of the MC-303\'s data ROM (IC 8) that you open once: the MC-303 does not send them. Read only: save one as a MIDI file.'),
     },
     songs: {
       label: 'Song', count: SQ.SONG.count, slotLabel: (i) => `Song ${i + 1}`, maxSteps: SQ.SONG.maxSteps,
@@ -1192,7 +1282,7 @@ export default {
       tempo: (api, i) => word(songSetupAt(api.g, i), 6) / 100 || null,
       setTempo: (api, i, bpm) => { const t = tableNow(api.g, SQ.SSET.aa); setWord(t, i * SQ.SSET.size + 6, Math.round(Math.max(20, Math.min(240, bpm)) * 100)); storeTable(api, 'songSetups', t); },
       before: async (api, i) => { for (const m of songEffects(songSetupAt(api.g, i), api.ctx.deviceId)) { api.send(m); await sleep(45); } },
-      note: 'A song plays its patterns in order, one each step (up to 999). All ten songs are the MC-303\'s own and can be written (Send writes the whole sequencer memory, guided). Songs 1-6 come with its factory demo songs: their steps are variations P-32..Q-50, which play preset patterns, whose notes the editor reads from the data ROM copy. Editor plays: the editor plays the song through the MC-303 at the song\'s tempo, with its effects (Song setup page).',
+      note: 'A song plays its patterns in order, one each step (up to 999). All ten songs are the MC-303\'s own and can be written (Send, guided: the MC-303 takes it in its bulk receive). Songs 1-6 come with its factory demo songs: their steps are variations P-32..Q-50, which play preset patterns, whose notes the editor reads from the data ROM copy. Editor plays: the editor plays the song through the MC-303 at the song\'s tempo, with its effects (Song setup page).',
       // songs 1-6 as they come from the factory: said beside the steps (they can be replaced like any song)
       slotNote: (_api, i, song) => (SQ.FACTORY_SONGS[i] && sameRefs(song?.steps, SQ.FACTORY_SONGS[i]) ? { text: 'Factory demo song (writable)', title: 'The MC-303 wrote this demo song into its memory at the factory. It is a song like your own: Send can replace it. Its variations play preset patterns, whose notes come from the data ROM copy.' } : null),
     },
@@ -1221,7 +1311,7 @@ export default {
         targets: () => SQ.refChoices(),
         targetLabel: 'Phrase of',
         options: [{ key: 'part', label: 'Part', options: [[1, 'P-R'], [2, 'P-1'], [3, 'P-2'], [4, 'P-3'], [5, 'P-4'], [6, 'P-5'], [7, 'P-6'], [8, 'P-7']] }],
-        note: 'RPS (Realtime Phrase Sequencing): each of the 30 sets gives the 16 keyboard pads a phrase each: a preset RPS phrase (E-01..I-11) or one part of a pattern. While a pattern plays, pressing a pad (RPS SET on) plays its phrase in time. Send writes the whole sequencer memory, guided.',
+        note: 'RPS (Realtime Phrase Sequencing): each of the 30 sets gives the 16 keyboard pads a phrase each: a preset RPS phrase (E-01..I-11) or one part of a pattern. While a pattern plays, pressing a pad (RPS SET on) plays its phrase in time. Send writes the set in the MC-303\'s bulk receive, guided.',
       },
       {
         key: 'pset', label: 'Pattern set', count: SQ.PSET.sets, padCount: SQ.PSET.pads, columns: 16,
@@ -1246,7 +1336,7 @@ export default {
         },
         targets: () => SQ.refChoices(),
         targetLabel: 'Pattern',
-        note: 'Each pad selects a pattern (PTN SET on, then a keyboard pad): patterns switched live by pad. Each set also holds the arpeggiator settings used with it (style, motif, beat pattern, shuffle, accent, octave: Pattern sets page). Send writes the whole sequencer memory, guided.',
+        note: 'Each pad selects a pattern (PTN SET on, then a keyboard pad): patterns switched live by pad. Each set also holds the arpeggiator settings used with it (style, motif, beat pattern, shuffle, accent, octave: Pattern sets page). Send writes the set in the MC-303\'s bulk receive, guided.',
       },
     ],
     transport: {
@@ -1258,15 +1348,16 @@ export default {
       clock: 'send',
       clockLabel: 'Send MIDI clock (the MC-303 follows the editor\'s tempo; needs Sync Mode SLAVE)',
       clockNote: 'MIDI clock at the editor\'s tempo while the MC-303 plays. With Sync Mode SLAVE (5y1 5Lu) the MC-303 follows it and plays only while the clock comes. It still plays its own stored pattern or song, not the editor\'s. With REMOTE it ignores the clock and keeps its own tempo.',
-      note: 'Editor plays: your pattern or song as edited (not sent yet too), played by the editor through the MC-303\'s sounds (Sound Module mode). MC-303 plays: Start and Stop go to the MC-303\'s own sequencer, which plays the pattern or song selected on its panel, as stored in it. It takes them with Sync Mode REMOTE or SLAVE (a system setting with no MIDI address: set it at the unit).',
-      // shown while "MC-303 plays" is chosen (row 56g: what it plays, that the editor cannot choose it, what it needs)
-      unitNote: 'The MC-303 plays the pattern or song selected on its own panel, as stored in it: the editor cannot select it over MIDI, and edits not sent are not heard. It needs Sync Mode REMOTE: hold SHIFT, press pad 16, SELECT ▶ to 5y1, turn VALUE to rEt, press EXIT. With INT (as it comes) it ignores Start and Stop; with SLAVE (5Lu) it plays only while "Send MIDI clock" is on. Editor plays switches the MC-303 to Sound Module mode and back, after which it ignores Start until 5y1 is set again. The editor checks after Play and says so when the MC-303 did not start.',
+      note: 'Editor plays: your pattern or song as edited (not sent yet too), played by the editor through the MC-303\'s sounds (Sound Module mode, which sets the MC-303\'s Sync Mode to INT and Sync Out to OFF). MC-303 plays: Start and Stop go to the MC-303\'s own sequencer, which plays the pattern or song selected on its panel, as stored in it. It takes them with Sync Mode REMOTE or SLAVE (a system setting with no MIDI address: set it at the unit).',
+      // shown while "MC-303 plays" is chosen (row 56g: what it plays, that the editor cannot choose it, what it needs;
+      // row 56i: Editor plays leaves Sync Mode INT)
+      unitNote: 'The MC-303 plays the pattern or song selected on its own panel, as stored in it: the editor cannot select it over MIDI, and edits not sent are not heard. It needs Sync Mode REMOTE: hold SHIFT, press pad 16, SELECT ▶ to 5y1, turn VALUE to rEt, press EXIT. With INT (as it comes) it ignores Start and Stop; with SLAVE (5Lu) it plays only while "Send MIDI clock" is on. Editor plays uses Sound Module mode, which sets Sync Mode to INT and Sync Out to OFF: set 5y1 again after it. The editor checks after Play and says so when the MC-303 did not start.',
     },
     // the editor plays a pattern itself through the sound module (roland-mc303-preview.js)
     // Stop puts the unit back (a background job): what differs from the editor's copy after MODE SET 7F; a read's
     // put-back is then no longer due
     preview: mc303Preview({ back: (g, dev) => soundModuleBack(g, dev, { after: 'mode' }), done: (g) => { seqState(g).unitRead = false; seqState(g).effectsRead = false; } }),
-    // the editor keeps the sequencer memory; one guided Send for every change (roland-mc303-memory.js)
+    // the editor keeps the sequencer memory; one guided Send of the changed records (roland-mc303-memory.js)
     batch: BATCH,
     // named drum kits (row 56e): kept by name, attached to user patterns and songs, sent with them
     drumKits: KITS,
@@ -1276,13 +1367,21 @@ export default {
       controls: [[3, 'Cutoff'], [4, 'Resonance'], [5, 'Envelope attack'], [6, 'Envelope decay'], [7, 'Envelope release'], [0, 'LFO rate'],
         [13, 'LFO pitch'], [14, 'LFO filter'], [15, 'LFO amp'], [16, 'LFO wave']].map(([k, label]) => ({ key: `knob${k}`, label, min: 0, max: 127 })),
     },
+    // row 66 (groove-record.js): live recording (control changes as the MC-303 records them: 9Bh events), TR-REC for
+    // the rhythm part, the tracker with step entry
+    record: {
+      live: { ctl: (part, b) => ((b[0] & 0xf0) === 0xb0 ? { ctl: b[1], value: b[2] } : null), note: 'Notes (velocity, length) and control changes go into the pattern, as the MC-303\'s own realtime recording keeps them. Pitch bend and aftertouch are left out.' },
+      trRec: true,
+      tracker: true,
+    },
   },
   objects: [
     {
       key: 'system', page: 'System', icon: '⚙', label: 'System and effects', size: SM.SYS_SIZE, autoLoad: true,
       init: SM.systemDefaults, fetch: readSystem, params: sysParams, sendParam, cols: 3,
       nameField: { ...byteName({ at: SM.SYS_NAME.offset, length: 16 }), chars: charRange(32, 126), help: 'The sound module name the MC-303 keeps (40 01 00, not shown on its display).', send: (d, ctx) => dt1(MODEL, ctx.deviceId, SM.SYS_NAME.addr, Array.from(d.subarray(8, 24))) },
-      groupInfo: { 'Voice reserve': { note: 'Voices kept for each part; the sum is at most 28.' } },
+      // row 56i: Sound Module mode resets two of the MC-303's own settings (roland-mc303-preview.js)
+      groupInfo: { 'Voice reserve': { note: 'Voices kept for each part; the sum is at most 28.' }, System: { note: `Mode: ${SM_RESETS}. For MC-303 plays afterwards, at the unit: ${SYNC_BOTH_KEYS}.` } },
       note: 'Read when the MC-303 connects, one parameter at a time. The Mode switches the MC-303 between the groovebox and a 16-part sound module.',
       sendAll: { label: 'Send to MC-303', build: (d, ctx) => systemMessages(d, ctx.deviceId) },
       toSyx: (d, ctx) => systemMessages(d, ctx.deviceId).flat(),

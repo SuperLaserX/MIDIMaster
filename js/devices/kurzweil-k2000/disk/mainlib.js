@@ -18,6 +18,23 @@ import { Soundblock } from '../model/soundblock.js';
 import { programKeymaps, keymapSamples } from './importer.js';
 import { programSettings } from '../model/programpages.js';
 import { programToCommon, patchContext } from '../model/translate.js';
+import { SMALL_KINDS, objectSettings } from '../model/smallobjects.js';
+import { songSettings } from '../model/song.js';
+
+/**
+ * The Head Library kind of a K2000 object: 'program', 'sample' (a soundblock), 'velocity-map', 'pressure-map',
+ * 'intonation-table', 'qa-bank' (model/smallobjects.js), else the type's name ('keymap', 'setup', 'effect', 'song'...).
+ */
+export function objectKind(type) {
+  if (type === T.PROGRAM) return 'program';
+  if (type === T.SOUNDBLOCK) return 'sample';
+  return SMALL_KINDS[type] || typeName(type).toLowerCase();
+}
+
+/** A song's settings for its patch (an unreadable song: none). */
+function songSettingsOf(data) {
+  try { return songSettings(data); } catch { return {}; }
+}
 
 /**
  * A Head Library patch from K2000 objects.
@@ -45,7 +62,13 @@ export function k2000Patch(entry, { name, kind, file = '', slot = '', objs, samp
       Keymaps: Object.fromEntries(keymaps.map((k, i) => [`Keymap ${i + 1}`, k])),
       Samples: Object.fromEntries(blocks.map((k, i) => [`Soundblock ${i + 1}`, k])),
     }
-    : { Object: { Type: typeName(main.type), ID: String(main.id), Size: `${main.data.length} bytes`, ...(note ? { Note: note } : {}) } };
+    : {
+      // velocity / pressure maps, intonation tables and Quick Access banks: their values as the K2000 shows them
+      ...(SMALL_KINDS[main.type] && kind === SMALL_KINDS[main.type] ? objectSettings(main.type, main.data) : {}),
+      // songs: the EditSong pages' settings, each track's channel and events, the arrangement (model/song.js)
+      ...(main.type === T.SONG ? songSettingsOf(main.data) : {}),
+      Object: { Type: typeName(main.type), ID: String(main.id), Size: `${main.data.length} bytes`, ...(note ? { Note: note } : {}) },
+    };
   return makePatch({
     name, kind,
     device: { id: entry.id, maker: entry.maker, model: entry.model, types: deviceTypes(entry) },

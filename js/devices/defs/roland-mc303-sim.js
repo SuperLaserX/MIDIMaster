@@ -2,8 +2,13 @@
 // unit does), the 48 bulk (system and part images, nibbles) and the 49 bulk (as OS 1.03 sends it: without the LEVEL
 // array), DT1 of individual parameters and of the 48 part images. The sequencer section answers its requests (10-15,
 // 40-71) from a memory like the unit's; it takes sequencer DT1s only while "waiting for a bulk dump"
-// (sim.bulkReceive(true), the panel's SHIFT + FUNC + pad 16, SELECT ▶), which first erases the user patterns and songs,
-// as the unit does.
+// (sim.bulkReceive(true), the panel's SHIFT + FUNC + pad 16, SELECT ▶) and, as the unit does (row 56j), stores each
+// record it is sent and keeps the rest; a song or a user pattern is rebuilt from its first packet (offset 0).
+//
+// Row 56i: the system settings the panel sets and no MIDI message reads (sim.settings: syncMode 0 INT, 1 SLAVE, 2
+// REMOTE; syncOut 0 / 1): Start (FAh) or Continue (FBh) in Normal mode with REMOTE start its sequencer, Stop (FCh) stops
+// it, and while it plays no sequencer request is answered (row 56h); MODE SET 00 stores Sync Mode INT and Sync Out OFF
+// (OS 1.03, the Sound Module screen's entry FFBF2F), which the switch back keeps.
 
 import { dt1, checksum, addrToInt, intToAddr } from '../../core/midi/roland.js';
 import * as SM from './roland-mc303-sm.js';
@@ -93,6 +98,10 @@ export function mc303Simulator() {
   const loadSeq = (m) => { seqMsgs = new Map(); for (const raw of SQ.memoryMsgs(m)) { const body = raw.slice(6, -2); seqMsgs.set(addrToInt(body.slice(0, 4)), body.slice(4)); } };
   loadSeq(demoSequencer());
   let receiving = false;
+  // row 56i: the stored system settings set at the panel (as the user's unit: REMOTE, Sync Out ON) and the sequencer
+  const settings = { syncMode: 2, syncOut: 1 };
+  let playing = false;
+  const normalMode = () => get(A(0, 0x40, 0, 0x7f)) !== 0;
   const seqReply = (a, size) => {
     const end = a + size;
     const out = [];
@@ -107,13 +116,17 @@ export function mc303Simulator() {
     mem,
     /** The sequencer memory as the unit holds it ({ tables, songs, patterns }). */
     sequencer: () => SQ.memoryFromMsgs([...seqMsgs.entries()].map(([addr, data]) => dt1(MODEL, 0x10, intToAddr(addr), data))),
-    /** Waiting for a bulk dump (the panel's Bulk Dump receive): entering it erases the user patterns and songs. */
-    bulkReceive(on = true) {
-      receiving = on;
-      if (on) for (const a of [...seqMsgs.keys()]) { const aa = intToAddr(a)[0]; if (aa === SQ.SONG.aa || (aa >= 0x40 && aa <= 0x71)) seqMsgs.delete(a); }
-    },
+    /** Waiting for a bulk dump (the panel's Bulk Dump receive): it keeps what it is not sent (row 56j). */
+    bulkReceive(on = true) { receiving = on; },
     get receiving() { return receiving; },
+    /** The panel's system settings (row 56i): { syncMode: 0 INT | 1 SLAVE | 2 REMOTE, syncOut: 0 | 1 }. */
+    settings,
+    /** Whether its own sequencer plays (Start taken). */
+    get playing() { return playing; },
     handle(d) {
+      // Start / Continue / Stop: taken in Normal mode with Sync Mode REMOTE (SLAVE waits for the clock: not modelled)
+      if (d.length === 1 && (d[0] === 0xfa || d[0] === 0xfb)) { if (normalMode() && settings.syncMode === 2) playing = true; return []; }
+      if (d.length === 1 && d[0] === 0xfc) { playing = false; return []; }
       if (d[0] !== 0xf0) return null;
       if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, d[2], 0x06, 0x02, 0x41, 0x03, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0xf7]];
       if (d[1] !== 0x41 || d[3] !== MODEL[0] || d[4] !== MODEL[1] || ![0x10, 0x7f].includes(d[2])) return null;
@@ -121,9 +134,17 @@ export function mc303Simulator() {
       if (checksum(body) !== d[d.length - 2]) return null;
       const a = addrToInt(body.slice(0, 4));
       const seq = body[0] !== 0; // the sequencer section: 10-15, 40-71 (the sound module's addresses start 00)
-      if (seq && d[5] === 0x11) return seqReply(a, addrToInt(body.slice(4, 8)));
+      // while its sequencer plays the unit answers no sequencer request (row 56h)
+      if (seq && d[5] === 0x11) return playing ? [] : seqReply(a, addrToInt(body.slice(4, 8)));
       if (seq && d[5] === 0x12) {
-        if (receiving) seqMsgs.set(a, body.slice(4));
+        if (!receiving) return [];
+        // a song's or user pattern's first packet starts it anew (OS 1.03 FFED8B / FFEE74)
+        const [aa, bb, cc, dd] = body;
+        const song = aa === SQ.SONG.aa, pat = aa >= 0x40 && aa <= 0x71;
+        if ((song && cc === 0 && dd === 0) || (pat && bb === 0 && cc === 0 && dd === 0)) {
+          for (const k of [...seqMsgs.keys()]) { const x = intToAddr(k); if (x[0] === aa && (!song || x[1] === bb)) seqMsgs.delete(k); }
+        }
+        seqMsgs.set(a, body.slice(4));
         return [];
       }
       if (d[5] === 0x11) {
@@ -171,6 +192,8 @@ export function mc303Simulator() {
         // MODE SET (40 00 7F): the system name reads "GS Sound Source " in Sound Module mode, "MC..." in Normal mode
         // (on the unit 2026-12-14, row 56f: the editor reads it to know the switch is done)
         if (a === A(0, 0x40, 0, 0x7f) && (data[0] === 0 || data[0] === 0x7f)) [...(data[0] ? 'MC' : 'GS')].forEach((ch, i) => mem.set(A(0, 0x40, 1, i), ch.charCodeAt(0)));
+        // row 56i: Sound Module mode stops the sequencer and stores Sync Mode INT and Sync Out OFF (the switch back keeps them)
+        if (a === A(0, 0x40, 0, 0x7f) && data[0] === 0) { playing = false; settings.syncMode = 0; settings.syncOut = 0; }
         // USE FOR RHYTHM PART (40 1x 15): the OS's setter keeps the map in part byte 05's bits 5-6 (F809C6)
         if (aa === 0x40 && (bb & 0xf0) === 0x10 && cc <= 0x15 && cc + data.length > 0x15 && [1, 2].includes(data[0x15 - cc])) mem.set(A(0, 0x40, bb, SM.MAP_BITS), data[0x15 - cc]);
         // a rhythm part's tone (40 1x 00), even the one it holds, or its USE FOR RHYTHM PART set to MAP1 / MAP2 reloads

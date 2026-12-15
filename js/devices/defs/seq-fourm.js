@@ -579,6 +579,9 @@ export default {
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Fourm (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),
   minGap: 15,
+  // Measure speed (generic/speedtest.js): the edit buffer written whole (its NRPNs need MIDI Param In set to NRPN),
+  // read back and put back
+  speedTest: { target: { object: 'program', label: 'Edit buffer', whole: true } },
   sendItems: true, // the Branch Library sends each tuning item twice even when a whole entry is selected (librarian.js)
   recognise: (raw) => isProgram(raw) || isEdit(raw) || isTuning(raw),
   isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || isTuning(raw),

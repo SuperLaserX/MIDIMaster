@@ -1146,6 +1146,8 @@ export default {
   coverage: 'Edits the SuperNova II\'s programs, performances, arpeggio patterns and global settings. Programs (3 oscillators, mixer, 2 LFOs, 3 envelopes, filter, voice, arpeggiator with its program-mode settings, effects and the OS 2 settings), performances (8 parts with program, MIDI channel, level, key range, polyphony, MIDI filters, arpeggio pattern and effects, vocoder, and the SuperNova II Keyboard External Parts), every global setting (power-up sound, inputs, MIDI, SysEx, digital I/O card) and the program change map, read from and sent to a SuperNova II Rack or Keyboard; checked on a SuperNova II Rack. Program and performance memories with their names, Store, the Branch Library and Head Library.',
   sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x24, deviceIdDefault: 0x7f },
   minGap: 40,
+  // Measure speed (generic/speedtest.js): every change is the whole program sent to the current part
+  speedTest: { target: { object: 'program', label: 'Current program', whole: true } },
   describe,
   simulate,
   libraryItems,

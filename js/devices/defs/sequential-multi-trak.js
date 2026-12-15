@@ -204,6 +204,9 @@ export default {
   coverage: 'Edits the Multi-Trak programs (all 40 parameters A0-D9), the ten stacks and splits and the four sequences (notes with voice, velocity and length; MIDI files in and out), reads and stores the 100 programs, sets the MIDI mode and a program per voice, and keeps them in the Branch Library. Checked by running the 2.2 OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes program 99 (the slot Send
+  // uses), kept first and put back
+  speedTest: { slot: { object: 'program', bank: 0, index: 99, label: 'Program 99' } },
   recognise: (raw) => isOurs(raw) && (raw[3] < 100 || raw[3] in BLOCKS),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x09, 0x7b, 0x7e].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,

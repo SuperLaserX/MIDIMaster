@@ -618,6 +618,9 @@ export default {
   coverage: 'Edits the XT\'s VC-2 (Vocal Designer) engine: setup, system settings, sampling templates and patches. The system covers controllers, EQ and chord memory; the 8 sampling templates hold the mic EQ and pre-effect; the patch (algorithm, tempo, beam / pad, tune, scale tune, MFX / chorus / reverb with effect parameters named for each type, carrier oscillators with formant, growl, EQ and TVA, modulator, vocoder) has the VC-2\'s screen names and value lists and shows what each algorithm uses (choosing one loads its INIT PATCH, as on the unit). The 448 user patches; .p02 patch files from the XT\'s drive (USB storage) open, save and import; wave names are read from the unit.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch
+  // and puts it back
+  speedTest: { target: { object: 'patch', label: 'Temporary patch' } },
   // wave names remembered from the last Read wave names (reading them again takes a few seconds)
   connectTasks: [{ label: 'Remembered wave names', run: (api) => rememberedWaves(api, VC2_WAVES, 'vc2-waves') }],
   describe,

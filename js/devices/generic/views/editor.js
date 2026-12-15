@@ -180,6 +180,15 @@
 //   there = no message from that sound (the whole object); [] = nothing, other parameters' messages carry the bytes.
 //   shorter 'time' also counts def.gapAfter. A parameter hidden in the result sends nothing (another algorithm's page
 //   on the same bytes); each change is keyed by its parameter's key, not a sendKey others share.
+//
+// Grooveboxes and workstations (def.groove: the Pattern, Song, Pads and Mixer pages; every field in groove-common.js's
+// header and intdocs/GROOVEBOX_CONTROLS.md). Recording and step input are opt-in per definition (row 66):
+//   groove.record: { live, trRec, tracker }   live MIDI capture (record bar: count-in, click, quantize, Overdub /
+//                                        Replace, loop passes, controller moves into the lanes), TR-REC for rhythm
+//                                        parts, the Tracker view with step entry (groove-record.js)
+//   groove.motion: { controls | (pattern, part) -> controls, perStep }   knob lanes; perStep: each step its own value
+//   groove.ctlLabel / ctlRange, groove.patterns.embedded / window, groove.transport.unit: false   a device page that
+//                                        holds the Pattern page itself (the K2000's Songs: a song's events)
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';

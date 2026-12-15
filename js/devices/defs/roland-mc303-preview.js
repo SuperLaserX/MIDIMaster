@@ -17,7 +17,8 @@
 // as the sound module takes them: TONE MODIFY by NRPN (01 08 LFO rate, 01 20 cutoff, 01 21 resonance, 01 63 / 64 / 66
 // attack / decay / release; 0E-72, a value outside clamped as the unit clamps it: L-12's decay 7Dh loaded as 72h), the
 // LFO depths by DT1 to the CC1 controller's LFO1 depths (40 2x 44-46). Knob events (FAh) go the same way. The LFO wave
-// (part byte 03, knob 16) is not sent: which value is which wave is not settled (1 = SINE).
+// (part byte 03, knob 16: the LFO WAVE menu's position from 1, row 56j) by DT1 to the part's LFO WAVE FORM (40 1x 39 =
+// byte 03 - 1), when it is not SINE (Sound Module mode's default).
 //
 // Putting the unit back (row 56c, measured on the unit 2026-12-14: mc303preview.py modeback / modesys / timing /
 // systiming / replay, and the editor in the browser): after MODE SET 00 then 7F the pattern parts hold the current
@@ -57,6 +58,34 @@ import { kitFromMessages, kitMessages } from './roland-mc303-kits.js';
 
 const MODEL = [0x00, 0x03];
 export const MODE_SET = [0x00, 0x40, 0x00, 0x7f];
+
+// ------------------------------------------------------------------ what Sound Module mode resets (row 56i)
+// OS 1.03 (re/roland/mc303/s13/prog103_sw.lst, switch tables followed): MODE SET 00 (F88EE9) posts mode 4 to the panel
+// task (FAB4DF, FFE6CC case 4), which shows the Sound Module screen (state 16h, entry FFBF2F through the table at
+// FA6697: the same screen as with PLAY MODE held at power-on). Its entry stops the sequencer, sets the system parameter
+// Sync Mode (29h, 5y1, D:DF21) to INT when it is not, then Sync Out (2Eh, 5y2, D:DF27) to OFF, through the handlers the
+// System Setting menu uses (FB72D0): both are stored, battery-backed settings. The old Sync Mode goes only to work RAM
+// (D:D55C) that nothing reads back, and MODE SET 7F restarts the OS (row 56g), which clears it. So after Editor plays
+// the MC-303 keeps Sync Mode INT and Sync Out OFF, also over power-off, until they are set at the unit; no MIDI message
+// reads or sets a system setting (the parameter handlers are called from the panel code only). Nothing else stored is
+// touched. On the unit (2026-12-14, tools/roland/mc303/smreset_probe.py run): before a visit Start was taken and the
+// MC-303 sent Start and its clock back (REMOTE, Sync Out ON); after it Start was ignored and nothing came back; the 48
+// bulk and both drum maps changed only as MODE SET 7F always leaves them (row 56c: the current pattern's parts, the
+// chorus level 0, MAP1 its rhythm set's own).
+/** The keys that set Sync Mode REMOTE at the MC-303 (System Setting menu, owner's manual p.72). */
+export const SYNC_KEYS = 'hold SHIFT, press pad 16, press SELECT ▶ until 5y1 shows, turn VALUE to rEt, press EXIT';
+/** The keys for both settings Sound Module mode resets (5y2, Sync Out, comes right after 5y1: manual p.72-73). */
+export const SYNC_BOTH_KEYS = 'hold SHIFT, press pad 16, SELECT ▶ to 5y1, VALUE to rEt (Sync Out: SELECT ▶ to 5y2, VALUE to on), EXIT';
+/** What Sound Module mode does to the MC-303's own settings, in a phrase. */
+export const SM_RESETS = 'Sound Module mode sets the MC-303\'s Sync Mode to INT and Sync Out to OFF and keeps them so';
+/** The transport's warning while "Editor plays" is chosen (def.groove.preview.warning); played: after Stop. */
+export function smWarning({ played = false } = {}) {
+  return played
+    ? `The MC-303's Sync Mode is now INT and Sync Out OFF (its Sound Module mode set them). For MC-303 plays, at the unit: ${SYNC_BOTH_KEYS}.`
+    : `Editor plays switches the MC-303 to Sound Module mode, which sets its Sync Mode to INT and Sync Out to OFF and keeps them so. For MC-303 plays afterwards, at the unit: ${SYNC_BOTH_KEYS}.`;
+}
+/** The put-back's toast after the editor played (def.groove.preview.putBackWords). */
+export const PUT_BACK_WORDS = { done: (_t, ms) => `MC-303 put back (${(ms / 1000).toFixed(1)} s). Its Sync Mode is now INT and Sync Out OFF: set 5y1 to rEt at the unit for MC-303 plays.` };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clampTm = (v) => Math.max(0x0e, Math.min(0x72, v & 127));
 /** Measured on the unit (see above): ms after MODE SET 7F before the parts; before the master volume / key shift. */
@@ -144,13 +173,16 @@ export const smBlock = (ch) => (ch === 9 ? 9 : ch === 0 ? 8 : ch <= 6 ? ch + 9 :
 const NRPN = { 0: 0x08, 3: 0x20, 4: 0x21, 5: 0x63, 6: 0x64, 7: 0x66 };
 // knobs 13-15: the CC1 controller's LFO1 pitch / TVF / TVA depth (40 2x 44-46)
 const LFO_DEPTH = { 13: 0x44, 14: 0x45, 15: 0x46 };
+// knob 16: the LFO wave (part byte 03, 1 SINE .. 6 TRIANGLE) to the part's LFO WAVE FORM (40 1x 39, 0-5)
+const LFO_WAVE = 16;
 // the setup byte of each knob number
 export const KNOB_BYTE = { 13: 0, 14: 1, 15: 2, 16: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 0: 9 };
 
-/** The messages that set knob `k` of the part on channel ch to `value` (none for the LFO wave, knob 16). */
+/** The messages that set knob `k` of the part on channel ch to `value` (knob 16, the LFO wave: 1-6, none outside). */
 export function knobMessages(k, value, ch, dev = 0x10) {
   if (NRPN[k] != null) return [[0xb0 | ch, 99, 0x01], [0xb0 | ch, 98, NRPN[k]], [0xb0 | ch, 6, clampTm(value)]];
   if (LFO_DEPTH[k] != null) return [dt1(MODEL, dev, [0x00, 0x40, 0x20 | smBlock(ch), LFO_DEPTH[k]], [value & 127])];
+  if (k === LFO_WAVE && value >= 1 && value <= 6) return [dt1(MODEL, dev, [0x00, 0x40, 0x10 | smBlock(ch), 0x39], [value - 1])];
   return [];
 }
 
@@ -159,7 +191,7 @@ const LFO_DEFAULT = { 13: 0x40, 14: 0, 15: 0 };
 
 /**
  * A part's setup (20 bytes) as the messages that set it on channel ch: the channel messages in the order of the OS's
- * opening events, then the DT1s (LFO depths that differ from Sound Module mode's, PANPOT RND). On the unit a CC
+ * opening events, then the DT1s (LFO depths that differ from Sound Module mode's, the LFO wave when not SINE, PANPOT RND). On the unit a CC
  * right after a DT1 was not always taken (a reverb level was lost): the DT1s come last.
  */
 export function setupMessages(s, ch, dev = 0x10) {
@@ -174,6 +206,7 @@ export function setupMessages(s, ch, dev = 0x10) {
   // opening events do)
   out.push([c, 5, s[13] & 127], [c, 65, s[14] & 127], [c, 91, s[15] & 127], [c, 93, s[16] & 127], [c, 16, s[17] & 127]);
   for (const k of [13, 14, 15]) if ((s[KNOB_BYTE[k]] & 127) !== LFO_DEFAULT[k]) out.push(...knobMessages(k, s[KNOB_BYTE[k]], ch, dev));
+  if (s[KNOB_BYTE[LFO_WAVE]] !== 1) out.push(...knobMessages(LFO_WAVE, s[KNOB_BYTE[LFO_WAVE]], ch, dev));
   if (s[12] === 0) out.push(dt1(MODEL, dev, [0x00, 0x40, 0x10 | smBlock(ch), 0x1c], [0]));
   return out;
 }
@@ -239,9 +272,12 @@ export function mc303Preview({ back = null, done = null, wait = sleep, modeWait 
     // the transport's two choices in the MC-303's words (row 56g: say what each plays); song: on the Song page
     label: ({ song }) => (song ? 'Editor plays (your song, through the MC-303\'s sounds)' : 'Editor plays (your edits, through the MC-303\'s sounds)'),
     unitLabel: ({ song }) => (song ? 'MC-303 plays (the song or pattern selected on it)' : 'MC-303 plays (the pattern selected on it)'),
-    labelTitle: 'The editor plays what you see, edits not sent included, through the MC-303\'s sound module (Sound Module mode: its own sequencer is off meanwhile). Stop puts it back as it was (2-3 s).',
+    labelTitle: 'The editor plays what you see, edits not sent included, through the MC-303\'s sound module (Sound Module mode: its own sequencer is off meanwhile). Stop puts its sounds back (2-3 s); its Sync Mode stays INT and Sync Out OFF (Sound Module mode sets them; no MIDI message can set them back).',
     unitTitle: 'Start and Stop go to the MC-303\'s own sequencer: it plays the pattern or song selected on its panel, as stored in it (the editor cannot select it). Needs Sync Mode REMOTE.',
-    note: 'Editor plays: the MC-303 plays the pattern as it is edited, in its Sound Module mode (its own sequencer is off meanwhile; its parts take the pattern\'s tones, levels and knobs). Stop puts it back in its pattern mode with the sound settings the editor holds (2-3 s, also when you go to another page); should it stay in Sound Module mode, switch it off and on. MC-303 plays: Start and Stop go to its own sequencer, which plays the pattern or song selected on its panel, as stored in it.',
+    note: 'Editor plays: the MC-303 plays the pattern as it is edited, in its Sound Module mode (its own sequencer is off meanwhile; its parts take the pattern\'s tones, levels and knobs). Stop puts it back in its pattern mode with the sound settings the editor holds (2-3 s, also when you go to another page); should it stay in Sound Module mode, switch it off and on. Sound Module mode also sets the MC-303\'s Sync Mode to INT and Sync Out to OFF (its own stored settings, which no MIDI message reads or sets): set them again at the unit before MC-303 plays. MC-303 plays: Start and Stop go to its own sequencer, which plays the pattern or song selected on its panel, as stored in it.',
+    // row 56i: what Sound Module mode changes for good, shown while Editor plays is chosen and said again after Stop
+    warning: smWarning,
+    putBackWords: PUT_BACK_WORDS,
     preparing: 'Setting up the MC-303 to play the pattern',
     stats,
     // current(): false once the user stopped (or played again) meanwhile: nothing more is sent (returns false when

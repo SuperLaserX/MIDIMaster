@@ -321,6 +321,9 @@ export default {
   coverage: 'Edits the Prophet VS programs (every parameter and routing switch, with live NRPN changes both ways, envelope graphs, the mix envelope on the joystick square, Vector Surgeon\'s tools), the 32 user waves (drawn, imported, sent whole or one at a time by sample dump), the bank (arranged, sent, the cartridge read) and Vary (100 programs made from one); keeps them in the Branch Library. Checked by running the v1.2 OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
+  // Measure speed (generic/speedtest.js): its edit buffer cannot be read, so the test writes internal program 99 (the
+  // slot Send uses), kept first and put back
+  speedTest: { slot: { object: 'program', bank: 0, index: 99, label: 'Program 99' } },
   recognise: (raw) => isProgram(raw) || isBank(raw) || isWaves(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x0a, 0x7e].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,
