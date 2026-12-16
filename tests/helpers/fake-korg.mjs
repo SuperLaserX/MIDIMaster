@@ -284,9 +284,16 @@ export class FakeUnit {
    * The librarian's writes, as the unit answers them (checked on an opsix, OS 3.1.2, row 68d): a program store, the
    * settings blocks, the program in use, the favourite in use and the USB mode. opt.gadgetReset: a settings write
    * puts the USB mode to RNDIS (to show the bridge puts it back); opt.storeAs(container): what the unit keeps.
+   * WriteGlobalSettings (row 68e): the settings files take the favourites and both settings blocks as they are now
+   * (this.saved: path -> bytes; null until the first call).
    */
   enableWrites(opt = {}) {
     this.store = new Map();                                    // slot -> container
+    this.saved = null;
+    this.on('FileSystemService.WriteGlobalSettings', () => {
+      this.saved = new Map(['|Operator6|Set List', '|System Preferences', '|Operator6'].map((p) => [p, Buffer.from(this.blocks.get(p))]));
+      return {};
+    });
     this.blocks = new Map([
       ['|Operator6|Set List', favouritesBlock(Array.from({ length: 64 }, (_, i) => i + 1))],
       ['|System Preferences', settingsBlock([[2, 3], [5, 'Korg opsix 1'], [24, 1], [104, 5]])],
@@ -344,6 +351,145 @@ export class FakeUnit {
     this.on('ParameterDescriptorService.ConvertValueFromStorage', (q) => { const s = slotOf(q.value?.uuid_value); return s ? { value: { int_64_value: 500 + s } } : { result: 'RESULT_WRONG_PARAMETER' }; });
     return this;
   }
+
+  /**
+   * Live editing, as the opsix answers it (OS 3.1.2, row 68e): objects below the edit buffer's root
+   * (|Current Performance|Object) with descriptors. SetValue clamps a number to its range; a value of the wrong kind
+   * or on an object that cannot be edited (Gate Led) is ignored with a RESULT_OK all the same; a change publishes
+   * object_value_changed (value and text) and undo_status_changed (on the undo manager, id 999) before the answer,
+   * and object_info_changed on the root for its name; Key Zone|Bottom also moves Key Zone|Bottom Fade (a coupled
+   * value). WriteToBuffer / ReadFromBuffer of the root: one block of every value (field 1: {1 id, 2 int, 3 text});
+   * opt.editMisses: so many ReadFromBuffer calls first leave the buffer as it was; opt.editDefaults {id: value}: a
+   * value a ReadFromBuffer leaves out becomes the object's own default (the opsix's Unison Random: On). ConvertValueFromStorage: a float
+   * (the file's 0-100) times 100 for Cutoff, a value of the object's own kind as it is. turn(path, value): the unit's
+   * own knob (a notification with no set). Works after enableWrites too.
+   */
+  enableLive(opt = {}) {
+    const R = '|Current Performance|Object';
+    const V = R + '|Tracks|0|Object|Program|Patches|0|Object|Voice';
+    this.descriptors = new Map([
+      [200, { type: 'STRING' }], [203, { type: 'STRING_LIST', list: ['Off', 'Program'] }],
+      [211, { type: 'NUMERIC_INT', min: 0, max: 100 }], [212, { type: 'TOGGLE', list: ['Off', 'On'] }],
+      [214, { type: 'STRING_LIST', list: ['LPF', 'HPF', 'BPF'] }], [216, { type: 'NUMERIC_INT', min: 0, max: 10000, scale: 100 }],
+      [217, { type: 'TOGGLE', list: ['Off', 'On'], fixed: true }], [218, { type: 'NUMERIC_INT', min: 0, max: 127 }],
+    ]);
+    const add = [
+      [R + '|Name', 200, { string_value: 'Program 145' }, 200], [R + '|Tracks', 201], [R + '|Tracks|0', 202], [R + '|Tracks|0|Type', 203, { int_value: 1 }, 203],
+      [R + '|Tracks|0|Object', 204], [R + '|Tracks|0|Object|Program', 205], [R + '|Tracks|0|Object|Program|Patches', 206],
+      [R + '|Tracks|0|Object|Program|Patches|0', 207], [R + '|Tracks|0|Object|Program|Patches|0|Type', 208, { int_value: 1 }, 203],
+      [R + '|Tracks|0|Object|Program|Patches|0|Object', 209], [V, 210], [V + '|Level', 211, { int_value: 50 }, 211], [V + '|Mono', 212, { int_value: 0 }, 212],
+      [V + '|Filter', 213], [V + '|Filter|Type', 214, { int_value: 0 }, 214], [V + '|Filter|Object', 215], [V + '|Filter|Object|Cutoff', 216, { int_value: 5000 }, 216],
+      [V + '|Gate Led', 217, { int_value: 0 }, 217], [V + '|Key Zone', 220], [V + '|Key Zone|Bottom', 218, { int_value: 0 }, 218], [V + '|Key Zone|Bottom Fade', 219, { int_value: 0 }, 218],
+    ];
+    for (const [path, id, value, descriptor] of add) {
+      const d = this.descriptors.get(descriptor);
+      this.objects.push({ path, id, value, descriptor, live: !!value, text: value ? this.liveText(d, value) : undefined });
+    }
+    const root = this.find({ path: R });
+    root.info = { name: 'Program 145', author: 'Fake' };
+    const no = { result: 'RESULT_NO_OBJECT' };
+    let misses = opt.editMisses || 0;
+    const live = () => this.objects.filter((o) => o.live);
+    const publishValue = (o) => this.publish({ object_id: o.id, object_value_changed: { value: o.value, value_as_text: o.text } });
+    const change = (o, value) => {
+      o.value = value;
+      o.text = this.liveText(this.descriptors.get(o.descriptor), value);
+      publishValue(o);
+      if (o.path === R + '|Name') { root.info.name = value.string_value; this.publish({ object_id: root.id, object_info_changed: { info: { name: value.string_value } } }); }
+      if (o.path === V + '|Key Zone|Bottom') { const f = this.find({ path: V + '|Key Zone|Bottom Fade' }); f.value = { int_value: Math.min(127, value.int_value + 10) }; f.text = String(f.value.int_value); publishValue(f); }
+    };
+    const block = () => Buffer.from(encodeFields(live().map((o) => [1, [[1, o.id], ...(o.value.string_value !== undefined ? [[3, o.value.string_value]] : [[2, Number(o.value.int_value ?? 0)]])]])));
+    this.liveBlock = block;
+    this.turn = (path, value) => { const o = this.find({ path }); change(o, value); };
+    this.on('ObjectService.SetValue', (q) => {
+      const o = this.find(q.object_path);
+      if (!o) return no;
+      if (o.path === '|Current Performance|Select' || o.path === '|Operator6|Set List Slot' || o.path === '|System Preferences|USB Gadget Mode') { o.value = q.value; if (o.path === '|Current Performance|Select') o.text = `Program ${Number(q.value.int_64_value) - 500}`; return {}; }
+      const d = this.descriptors.get(o.descriptor);
+      if (!o.live || !d || d.fixed) return {};                                    // not editable: OK, nothing changes
+      const [k] = Object.keys(q.value || {});
+      const want = d.type === 'STRING' ? 'string_value' : 'int_value';
+      if (k !== want) return {};                                                  // the wrong kind: OK, nothing changes
+      let value = q.value;
+      if (want === 'int_value') {
+        const max = d.max ?? (d.list ? d.list.length - 1 : 2147483647), min = d.min ?? 0;
+        value = { int_value: Math.max(min, Math.min(max, q.value.int_value)) };
+      }
+      if (want === 'string_value' ? o.value.string_value === value.string_value : o.value.int_value === value.int_value) return {};
+      change(o, value);
+      this.publish({ object_id: 999, undo_status_changed: { status: { can_undo: true, is_dirty: true } } });
+      return {};
+    });
+    this.on('ObjectService.WriteToBuffer', (q) => {
+      const o = this.find(q.object_path);
+      if (!o) return no;
+      if (o.path === R) return { buffer: block() };
+      return { buffer: this.blocks?.get(o.path) ?? Buffer.from('buffer of ' + o.path) };
+    });
+    const writesRead = this.handlers.get('ObjectService.ReadFromBuffer');
+    this.on('ObjectService.ReadFromBuffer', (q) => {
+      const o = this.find(q.object_path);
+      if (!o) return no;
+      if (o.path !== R) return writesRead ? writesRead(q) : {};
+      if (misses > 0) { misses--; return {}; }
+      const seen = new Set();
+      for (const item of readFields(q.buffer || Buffer.alloc(0))) {
+        if (item.no !== 1) continue;
+        const f = readFields(item.bytes);
+        const x = this.find({ id: f.find((e) => e.no === 1)?.v ?? -1 });
+        if (!x?.live) continue;
+        seen.add(x.id);
+        const s = f.find((e) => e.no === 3), n = f.find((e) => e.no === 2);
+        const value = s ? { string_value: s.bytes.toString() } : { int_value: Number(BigInt.asIntN(32, BigInt(n?.v ?? 0))) };
+        if (JSON.stringify(value) !== JSON.stringify(x.value)) change(x, value);
+      }
+      for (const [id, value] of Object.entries(opt.editDefaults || {})) {
+        const x = this.find({ id: Number(id) });
+        if (x?.live && !seen.has(x.id) && JSON.stringify(value) !== JSON.stringify(x.value)) change(x, value);
+      }
+      return {};
+    });
+    this.on('ObjectService.GetDigest', (q) => {
+      const o = this.find(q.object_path);
+      const d = this.digestOf(o);
+      return o === root ? { ...d, object_info: root.info } : d;
+    });
+    this.on('ParameterDescriptorService.GetDigest', (q) => {
+      const d = this.descriptors.get(Number(q.value_descriptor_id));
+      if (!d) return { value_descriptor: { name: 'descriptor ' + q.value_descriptor_id, type: 'NUMERIC_INT', min_value: { int_value: -400 }, max_value: { int_value: 13800 } } };
+      return { value_descriptor: { name: 'descriptor ' + q.value_descriptor_id, type: d.type, ...(d.min !== undefined ? { min_value: { int_value: d.min }, max_value: { int_value: d.max } } : {}) }, string_list_value: d.list || [] };
+    });
+    const writesConvert = this.handlers.get('ParameterDescriptorService.ConvertValueFromStorage');
+    this.on('ParameterDescriptorService.ConvertValueFromStorage', (q) => {
+      const d = this.descriptors.get(Number(q.value_descriptor_id));
+      if (!d) return writesConvert ? writesConvert(q) : { result: 'RESULT_WRONG_PARAMETER' };
+      if (d.scale && q.value?.float_value !== undefined) return { value: { int_value: Math.round(q.value.float_value * d.scale) } };
+      if (q.value?.int_value !== undefined || q.value?.string_value !== undefined) return { value: q.value };
+      return { result: 'RESULT_WRONG_PARAMETER' };
+    });
+    return this;
+  }
+  /** The text the fake shows for a live value. */
+  liveText(d, value) {
+    if (value.string_value !== undefined) return value.string_value;
+    const n = Number(value.int_value ?? 0);
+    if (d?.list) return d.list[n] ?? String(n);
+    if (d?.scale) return (n / d.scale).toFixed(2);
+    return String(n);
+  }
+}
+
+/** Top-level protobuf fields of bytes: [{no, v (a varint, as a number), bytes (length-delimited)}]. */
+function readFields(buf) {
+  const out = [];
+  let i = 0;
+  const varint = () => { let n = 0n, s = 0n; for (;;) { const b = buf[i++]; n |= BigInt(b & 0x7f) << s; s += 7n; if (!(b & 0x80)) return n; } };
+  while (i < buf.length) {
+    const key = Number(varint());
+    if ((key & 7) === 0) out.push({ no: key >> 3, v: Number(BigInt.asIntN(64, varint())) });
+    else if ((key & 7) === 2) { const n = Number(varint()); out.push({ no: key >> 3, bytes: buf.subarray(i, i + n) }); i += n; } else break;
+  }
+  return out;
 }
 
 // protobuf fields by hand: [[number, value]] (a number: varint; text: length-delimited; [[...]]: a message)

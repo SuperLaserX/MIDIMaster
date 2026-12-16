@@ -9,8 +9,9 @@
 //
 // Active Sequencer (SEQ > ACTIVE): two flags, note_seq_active / motion_seq_active. The OS's knob (Operator6 3.1.2
 // FUN_00555940) writes BOTH = both on, NOTE = note only, MTN = motion only; a new sequencer starts with both on
-// (FUN_0077d690), and programs saved before the setting existed have neither flag (read as BOTH). Some programs
-// saved on the unit have both off: shown as "Off".
+// (FUN_0077d690), and programs saved before the setting existed have neither flag (read as BOTH). A program with
+// both off (127 of the unit's) is BOTH too: SEQ > ACTIVE shows BOTH and the program in use has Note Seq Active and
+// Motion Seq Active on [unit, buttons and link, 2026-12-16].
 //
 // Motion lane destinations (MOTION > DEST): the OS's Motion Destination List (the scope table at 0x11feb98, each
 // scope's destinations at 0x11fda80: numbers, order and names as the unit shows them). A lane's destination is kept
@@ -58,8 +59,10 @@ const M_OPS = [[1, 'PITCH'], [2, 'COARSE RATIO'], [6, 'FINE RATIO', 'pitch|Fine 
   [162, 'DEC BIT'], [172, 'WS DAMP'], [181, 'PUNCH AMT'], [182, 'PUNCH HIGH'], [71, 'KTRK LOW', 'Key Track|Low Slope'],
   [72, 'KTRK HIGH', 'Key Track|High Slope'], [73, 'LMOD VEL', 'Velocity Sens']];
 const M_EGS = [[1, 'ATK TIME'], [2, 'DECAY TIME'], [3, 'REL TIME'], [5, 'SUS LEVEL']];
-// SPEED / SYNC SPEED drive the LFO's frequency / its MIDI-sync note length, the voice copy first (as stored)
-const M_LFOS = [[5, 'WAVE'], [3, 'SPEED', 'Frequency'], [4, 'SYNC SPEED', 'MIDI Sync|Note Length'], [7, 'FADE']];
+// SPEED / SYNC SPEED drive the LFO's frequency / its MIDI-sync note length. The lane lists both copies: SPEED the
+// voice copy first (factory program 108), SYNC SPEED the common copy first (set on the unit's MOTION page and saved,
+// 2026-12-16 [unit, buttons]); the connection record names the voice copy either way.
+const M_LFOS = [[5, 'WAVE'], [3, 'SPEED', 'Frequency'], [4, 'SYNC SPEED', 'MIDI Sync|Note Length', 'common first'], [7, 'FADE']];
 const M_ARPS = [[4, 'RUN', [`${ARP}Enable`]], [5, 'PTRN', [`${ARP}Mode`]], [1, 'RESO'], [2, 'GATE'], [3, 'OCT']];
 const M_MIDI = [[120, 'PITCH WHEEL', 'Pitch Wheel'], [1, 'MOD WHEEL', 'Control Change 1'], [121, 'AFTER TOUCH', 'Channel Pressure'],
   ...Array.from({ length: 118 }, (_, i) => [i + 2, `CC ${i + 2}`, `Control Change ${i + 2}`])];
@@ -75,7 +78,10 @@ export function motionTargets(m, scope, dest) {
   if (scope >= 21 && scope <= 23) return row(M_EGS) ? vp() : null;
   if (scope >= 11 && scope <= 13) {
     const r = row(M_LFOS); const i = scope - 8;
-    return !r ? null : r[2] ? [`${VO}Modulators|${i}|Object|${r[2]}`, `${CP}Modulators|${i}|Object|${r[2]}`] : vp();
+    if (!r) return null;
+    if (!r[2]) return vp();
+    const both = [`${VO}Modulators|${i}|Object|${r[2]}`, `${CP}Modulators|${i}|Object|${r[2]}`];
+    return r[3] ? both.reverse() : both;
   }
   if (scope === 51) { const r = row(M_ARPS); return !r ? null : r[2] ? r[2] : vp(); }
   if (scope >= 71 && scope <= 76) return dest >= 1 && dest <= 6 ? [`${VO}Oscillator|User Algorithm|Operator${scope - 70}|Operator${dest}`] : null;
@@ -100,6 +106,32 @@ export function motionDestOptions(m) {
 const ALL_MOTION = motionDestOptions(null);
 
 const laneOf = (m, l) => m.prog?.sequencer?.sequencer_standard?.motion_sequencer_params?.[l] ?? null;
+
+// Step values. A version 1 lane (INIT) keeps them as percentages in param_step_value_deprecated; the unit's save
+// turns it into version 2: param_step_value (percent, CC, pitch bend and pressure), the old list gone
+// [unit, buttons: INIT-based programs saved on the unit, 2026-12-16].
+const stepPct = (m, l, s) => {
+  const lane = laneOf(m, l);
+  const v = lane?.param_step_value?.[s];
+  return v ? v.param_percentage_value?.value ?? 0 : lane?.param_step_value_deprecated?.[s]?.value ?? 0;
+};
+function putStep(lane, s, pct) {
+  const F = (x) => PB.create('FloatParameter', { value: x, modulation_list: PB.create('ModulationList') });
+  lane.param_step_value ||= [];
+  lane.param_step_value[s] = PB.create('MotionStepValue', {
+    param_percentage_value: F(pct), param_cc_value: F(Math.round(pct * 1.27)),
+    param_pitchwheel_value: F(Math.round(pct * 163.83)), param_channelpressure_value: F(Math.round(pct * 1.27)),
+  });
+}
+/** Turn lane l into the unit's current form (version 2) before a step value is written, as the unit's save does. */
+function currentSteps(m, l) {
+  const lane = laneOf(m, l);
+  if (!lane || (lane.version ?? 0) >= 2) return lane;
+  for (let s = 0; s < 16; s++) if (!lane.param_step_value?.[s]) putStep(lane, s, lane.param_step_value_deprecated?.[s]?.value ?? 0);
+  delete lane.param_step_value_deprecated;
+  lane.version = 2;
+  return lane;
+}
 const connOf = (m, l) => panelState(m)?.motion_sequencer_connections?.[l] ?? null;
 /** Lane l's destination (scope * 1000 + destination; 0 = none). */
 export const motionDest = (m, l) => { const c = connOf(m, l); return c?.destination_scope ? c.destination_scope * 1000 + (c.destination ?? 0) : 0; };
@@ -126,7 +158,9 @@ export function setMotionDest(m, l, value) {
   const objs = value ? motionTargets(m, scope, dest) : [];
   if (!objs) throw new Error('This destination cannot be set here.');
   if (value) { c.destination_scope = scope; if (dest) c.destination = dest; else delete c.destination; } else { delete c.destination_scope; delete c.destination; }
-  if (objs.length) c.modulation_object_path = objs.slice(0, 1); else delete c.modulation_object_path;
+  // the record names one object: the first, except SYNC SPEED's voice copy (listed second on the lane)
+  const rec = scope >= 11 && scope <= 13 && M_LFOS.find((r) => r[0] === dest)?.[3] ? objs[1] : objs[0];
+  if (objs.length) c.modulation_object_path = [rec]; else delete c.modulation_object_path;
   lane.param_path = Array.from({ length: Math.max(8, objs.length) }, (_, i) => PB.create('StringParameter', objs[i] ? { value: objs[i] } : {}));
   const type = scope !== 201 ? 0 : dest === 120 || dest === 121 ? 2 : 1;
   lane.param_step_value_type ||= PB.create('IntParameter', { modulation_list: PB.create('ModulationList') });
@@ -162,9 +196,8 @@ export function seqParams({ model, commit }) {
     P('seqKeyTrig', 'Key Trigger', 'p', `${SEQ}.key_trigger`, { min: 0, max: 1, options: [[0, 'Off'], [1, 'On']], help: 'Each key restarts the sequence and transposes it (SHIFT + PLAY on the unit).' }),
     P('seqLatch', 'Key Trig Latch', 'p', `${SEQ}.key_trigger_latch`, { min: 0, max: 1, options: [[0, 'Off'], [1, 'On']], help: 'Key trigger keeps playing after the keys are released.' }),
     {
-      key: 'seqActive', label: 'Active Sequencer', group: 'Sequencer', section: 'seq', min: 0, max: 3, options: ACTIVE,
-      help: 'Which sequencers play: BOTH, NOTE or MTN (motion). "Off" (both off) is shown for programs saved that way on the unit.',
-      dynamic: (d) => (activeOf(model(d)) === 3 ? { options: [...ACTIVE, [3, 'Off']] } : {}),
+      key: 'seqActive', label: 'Active Sequencer', group: 'Sequencer', section: 'seq', min: 0, max: 2, options: ACTIVE,
+      help: 'Which sequencers play: BOTH, NOTE or MTN (motion).',
       get: (d) => activeOf(model(d)),
       set: (d, v) => {
         const m = model(d);
@@ -222,11 +255,14 @@ export function seqParams({ model, commit }) {
       const typeOf = (d) => get(d, 'p', `${MOTION(l)}.param_step_value_type.value`);
       out.push({
         key: `sq${s + 1}m${l + 1}`, label: `Step ${s + 1} Motion ${l + 1}`, group: 'Steps', section: 'seq', min: 0, max: 10000,
-        get: (d) => Math.round(get(d, 'p', `${sv}.param_percentage_value.value`) * 100),
+        get: (d) => Math.round(stepPct(model(d), l, s) * 100),
         set: (d, v) => {
           const m = model(d);
           if (!m.prog?.sequencer) throw new Error('This program has no sequencer data.');
+          const lane = currentSteps(m, l);
+          if (!lane) throw new Error('This program has no motion lane data.');
           const pct = v / 100;
+          if (!lane.param_step_value?.[s]) putStep(lane, s, pct);
           PB.setPath(m.prog, `${sv}.param_percentage_value.value`, pct);
           PB.setPath(m.prog, `${sv}.param_cc_value.value`, Math.round(pct * 1.27));
           PB.setPath(m.prog, `${sv}.param_pitchwheel_value.value`, Math.round(pct * 163.83));
@@ -242,12 +278,12 @@ export function seqParams({ model, commit }) {
   return out;
 }
 
-/** Active Sequencer: 0 BOTH, 1 NOTE, 2 MTN, 3 both off (a flag the program does not have counts as on). */
+/** Active Sequencer: 0 BOTH, 1 NOTE, 2 MTN (a flag the program does not have counts as on; both off is BOTH). */
 function activeOf(m) {
   const s = m.prog?.sequencer?.sequencer_standard;
   const on = (f) => (s?.[f] === undefined ? true : !!s[f].value);
   const n = on('note_seq_active'); const mo = on('motion_seq_active');
-  return n && mo ? 0 : n ? 1 : mo ? 2 : 3;
+  return n === mo ? 0 : n ? 1 : 2;
 }
 
 /**

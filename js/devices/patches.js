@@ -61,10 +61,23 @@ export function settingsOf(obj, data, ctx = {}) {
   return out;
 }
 
-/** Raw parameter values by key. */
+/**
+ * Raw parameter values by key. obj.libraryParams = 'shown' (opt-in, for very large objects such as the modwave's
+ * performance): leave out what is hidden or what dynamic() hides, as settingsOf does. Without it every parameter is
+ * kept as before, so the duplicate fingerprints of patches already stored do not change.
+ */
 export function paramsOf(obj, data) {
   const out = {};
-  for (const p of obj.params || []) { try { out[p.key] = readParam(data, p); } catch { /* skip */ } }
+  const shown = obj.libraryParams === 'shown';
+  for (const p0 of obj.params || []) {
+    let p = p0;
+    if (shown) {
+      if (p0.hidden) continue;
+      try { if (p0.dynamic) p = { ...p0, ...p0.dynamic(data, {}) }; } catch { /* needs device context */ }
+      if (p.hidden) continue;
+    }
+    try { out[p.key] = readParam(data, p); } catch { /* skip */ }
+  }
   return out;
 }
 

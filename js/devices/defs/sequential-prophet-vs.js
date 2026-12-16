@@ -12,6 +12,7 @@ import {
   PROGRAM_SIZE, NAME_CHARS, WIDTHS, SIGNED, getField, setField, SOURCES, getRoute, setRoute, ENABLE, requestFrame, BANK, WAVES,
   programFrame, isProgram, isBank, isWaves, decodeProgram, bankPrograms, nrpnValue, nrpn,
 } from './sequential-prophet-vs-format.js';
+import { vsWavetables } from './sequential-prophet-vs-wavetable.js';
 
 export * from './sequential-prophet-vs-format.js';
 
@@ -328,6 +329,8 @@ export default {
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && raw.length >= 4 && [0x00, 0x0a, 0x7e].includes(raw[2]),
   isRequest: (raw) => raw?.length === 5 && raw[0] === 0xf0 && raw[1] === 0x01 && raw[2] === 0x00,
   deviceIds: ['sequential-prophetvs'],
+  // the shared wavetable tools (core/wavetable/hook.js) on the user waves 0-31
+  wavetables: vsWavetables(),
   // Vector Surgeon's other windows (sequential-prophet-vs-pages.js, loaded when opened): the user waves, the bank and Vary
   pages: [['waves', 'Waves', '∿', 'wavesView'], ['bank', 'Bank', '▦', 'bankView'], ['vary', 'Vary', '⚄', 'varyView']].map(([key, label, icon, fn]) => ({
     key, label, icon,

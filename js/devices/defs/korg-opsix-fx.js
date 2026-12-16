@@ -38,7 +38,7 @@ const SPEAKERS = ['Natural', 'Natural + Direct', 'Resonant', 'Resonant + Direct'
 const AMPS = ['VOX AC15', 'VOX AC15TB', 'VOX AC30', 'VOX AC30TB', 'UK Blues', 'UK 70\'S', 'UK 80\'S', 'UK 90\'S', 'UK Modern', 'US Modern', 'US HiGain',
   'Boutique OD', 'Boutique CL', 'Black 2x12', 'Tweed 1x12', 'Tweed 4x10'].map((t, i) => [i, t]);
 // Grain Shifter RETRIG -> a modulation source type (ModulationSource.Type). Note On, Velocity, LFO 1 and LFO 2 are
-// the values the factory programs store; Mod Whl (CC1), Damper (CC64) and LFO 3 follow the same numbering (inferred)
+// the values the factory programs store; Mod Whl 1, Damper 64 and LFO 3 1005 [unit, buttons: set and saved, 2026-12-16]
 const RETRIG = [[0, 'Off'], [1, 'Mod Whl'], [64, 'Damper'], [263, 'Note On'], [267, 'Velocity'], [1003, 'LFO 1'], [1004, 'LFO 2'], [1005, 'LFO 3']];
 // Reverb TYPE: the OS's list (file offset 0xd4eb30) -> Op6IverbSparkEffect.IverbType
 const REVERBS = [[0, 'Hall'], [6, 'Large Hall'], [8, 'Smooth Hall'], [5, 'Chamber'], [7, 'Plate'], [1, 'Room'], [10, 'Wet Room'], [9, 'Space']];
@@ -86,7 +86,7 @@ export const FX_TYPES = [
       ['DAMP', 'High Damping', 'pct', 'high_damp_percent']] },
   { t: 18, name: 'Grain Shifter', short: 'GRAIN', id: 0x20, msg: 'GrainShifterEffect',
     knobs: [MIX, ['TIME', 'Time Frame', 'pct', 'duration'], ['SPEED', 'LFO Speed', 'note', 'effect_own_lfo.lfo_speed_params.lfo_base_note'],
-      ['RETRIG', 'Retrigger', 'list', 'reset_trigger_source.type', RETRIG, 'Mod Whl, Damper and LFO 3 inferred from the factory programs\' values.']] },
+      ['RETRIG', 'Retrigger', 'list', 'reset_trigger_source.type', RETRIG]] },
   { t: 19, name: 'Master Limiter', short: 'LIMIT', id: 0x29, msg: 'MasteringLimiterEffect',
     knobs: [['THRE', 'Threshold', 'db', 'threshold_db', { min: -30, max: 0 }], ['CEIL', 'Out Ceiling', 'db', 'out_ceiling_db', { min: -30, max: 0 }],
       ['REL', 'Release', 'ms', 'release_msec', { min: 0.65, max: 1000 }]] },

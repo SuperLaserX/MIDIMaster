@@ -19,6 +19,8 @@
 //   warning: text | (ctx) -> text        shown as a warning at the top of the page (e.g. a screen the
 //                                        device must show for the page's messages to be taken)
 //   note: text | (ctx, g) -> text        the page's short note (a function also gets the device's state g)
+//   badge(g) -> {text, kind, title, onclick} | null   (opt-in) a small state by the page's title (e.g. "Live" over a
+//                                        link: kind '' | 'live' | 'warn' | 'bad'); redrawn on g.emit('badge', key)
 //   nameField: {length, get, set, send, chars | allow, upper, keys | group}   the object's name as one text
 //                                        box in the page head, with the device's length and characters
 //                                        (generic/namefield.js); it replaces the per-character parameters.
@@ -192,7 +194,7 @@
 //   groove.ctlLabel / ctlRange, groove.patterns.embedded / window, groove.transport.unit: false   a device page that
 //                                        holds the Pattern page itself (the K2000's Songs: a song's events)
 
-import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu } from '../../../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { knob, fader, selectField, numberField, switchField } from '../../../core/ui/controls.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
@@ -239,6 +241,7 @@ export function editorView(root, g, params = {}, obj) {
     g.on('object', (key) => { if (key === obj.key) render(); }),
     g.on('names', (key) => { if (key === obj.key && obj.slots) renderSlots(); if (obj.namesFrom?.includes(key)) render(); }),
     g.on('refresh', () => render()),
+    g.on('badge', (key) => { if (key === obj.key && obj.badge) renderHead(); }),
   ];
   if (obj.receive) {
     const onMsg = (_msg, raw) => {
@@ -528,12 +531,22 @@ export function editorView(root, g, params = {}, obj) {
     return h('label.name-field', h('span.muted', nf.label || 'Name'), inp);
   }
 
+  function objBadge() {
+    let b = null;
+    try { b = obj.badge?.(g) || null; } catch { b = null; }
+    if (!b) return null;
+    const click = b.onclick ? () => { try { b.onclick(); } catch (err) { g.error(err, obj.label); } } : null;
+    return h('span.obj-badge', { title: b.title || '', role: click ? 'button' : null, tabindex: click ? 0 : null, onclick: click,
+      onkeydown: click ? (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); click(); } } : null,
+      style: { marginLeft: '0.6em', verticalAlign: 'middle', cursor: click ? 'pointer' : '' } }, badge(b.text, b.kind || ''));
+  }
+
   function renderHead() {
     const name = nf ? null : obj.name?.(data());
     // more than two name boxes (a combo and its parts) get a row of their own under the title and the buttons
     const ownRow = nfs.length > 2;
     clear(head).append(h('div.row.obj-head',
-      h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null),
+      h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null, objBadge()),
       ...(ownRow ? [] : nfs.map(nameBox)),
       h('div.obj-actions',
       targetSelect(),

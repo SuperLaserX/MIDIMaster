@@ -267,6 +267,46 @@ test('opsix program: the 500 factory programs read in the Head Library, every va
   assert.deepEqual([...out], []);
 });
 
+test('opsix program: what a program leaves out reads as the unit shows it (skipped without the OS)', (t) => {
+  if (!existsSync(FACTORY)) { t.skip(`${FACTORY} not present`); return; }
+  const items = def.readFile('opsixFactoryPreset.op6All', new Uint8Array(readFileSync(FACTORY)));
+  const by = (name) => Uint8Array.from(items.find((x) => x.name === name).data);
+  const f = (d, k) => formatParam(param('program', k), readParam(d, param('program', k)));
+  // INIT (program 500): no effect operator, the arp's mode and sort without values, version 1 motion lanes; the unit
+  // shows PEAK EQ, mix 50, ..., Manual, steps at 50% and saves them so [unit, link and buttons, 2026-12-16]
+  const init = Uint8Array.from(items[499].data);
+  assert.deepEqual(['op1fx', 'op1fxMix', 'op1phFb', 'op1dlTime', 'op1dlFb', 'op1cbFb', 'op1dist', 'op1decFreq', 'op1decMix', 'arpMode', 'sq1m1', 'sq16m6'].map((k) => f(init, k)),
+    ['PEAK EQ', '50%', '+50%', '150 ms', '50%', '+50%', '50%', '8.00', '24.00', 'Manual', '50.00%', '50.00%']);
+  // a wrapper without a value is 0: Funk Bass's arp (mode 0, sort on) is Up, an LFO note length without a value 1/1
+  // (the unit shows Whole: Occasional 5th, LFO Grooves, Membrane Pluck), Snow Ball's OP1 effect mix 0 [unit, link]
+  assert.equal(f(by('Funk Bass'), 'arpMode'), 'Up');
+  assert.equal(f(by('Mono to Poly'), 'lfo1note'), '1/1');
+  assert.equal(f(by('Snow Ball'), 'op1fxMix'), '0%');
+  // once an effect operator exists its missing fields are 0 (the unit with only a type: mix 0, Bit 2.00), so the first
+  // write gives it the unit's defaults [unit, link]
+  const e = Uint8Array.from(init);
+  writeParam(e, param('program', 'op2fx'), 3);
+  assert.deepEqual(['op2fx', 'op2fxMix', 'op2phFb', 'op2dlTime', 'op2decMix', 'op2eqFreq'].map((k) => f(e, k)), ['PHASER', '50%', '+50%', '150 ms', '24.00', '0.0 semi']);
+  // (in the kept model) an effect operator without its mix wrapper reads 0, as the unit reads it
+  delete P.model(e).voice.osc.operatorProto[1].effect_operator.osc_mix;
+  assert.equal(f(e, 'op2fxMix'), '0%');
+  // Pattern as the unit saves it: Manual = mode 7, sort off; the others sort on
+  const d = Uint8Array.from(init);
+  const arpOf = (x) => P.model(x).track.arpeggiator.arpeggiator_standard;
+  writeParam(d, param('program', 'arpMode'), 0);
+  assert.deepEqual([arpOf(d).mode.value ?? 0, arpOf(d).sort.value], [0, 1]);
+  writeParam(d, param('program', 'arpMode'), 7);
+  assert.deepEqual([arpOf(d).mode.value, arpOf(d).sort.value ?? 0], [7, 0]);
+  // a step value written on a version 1 lane turns it into version 2 first, the other steps kept
+  writeParam(d, param('program', 'sq4m1'), 2500);
+  const [back] = P.programsOf(P.programFile(d));
+  const lane = P.model(back.data).prog.sequencer.sequencer_standard.motion_sequencer_params[0];
+  assert.equal(lane.version, 2);
+  assert.equal(lane.param_step_value_deprecated, undefined);
+  assert.deepEqual(lane.param_step_value.map((s) => s.param_percentage_value.value), [50, 50, 50, 25, ...Array(12).fill(50)]);
+  assert.deepEqual(['sq3m1', 'sq4m1', 'sq1m2'].map((k) => f(back.data, k)), ['50.00%', '25.00%', '50.00%']);
+});
+
 test('opsix translators: exact within the family, the shared model both ways', () => {
   const o = obj('program');
   const d = o.init();
@@ -488,6 +528,16 @@ test('opsix motion lanes: the destination list of the OS, every stored lane repr
   assert.equal(conn(1).modulation_object_path.length, 1);
   assert.deepEqual(lanePaths(1).slice(0, 3), ['|Current Performance|Object|Tracks|0|Object|Program|Patches|0|Object|Voice|Modulators|3|Object|Frequency', '|Current Performance|Object|Modulators|3|Object|Frequency', '']);
   assert.deepEqual(['seqM4dest', 'seqM2dest'].map((k) => formatParam(p(k), readParam(back.data, p(k)))), ['MIDI CC 74', 'LFO1 SPEED']);
+  // SYNC SPEED: the common copy first on the lane, the voice copy in the record, as the unit saved it [unit, buttons]
+  {
+    const d3 = Uint8Array.from(back.data);
+    writeParam(d3, p('seqM5dest'), 11004);
+    const m3 = P.model(P.programsOf(P.programFile(d3))[0].data);
+    const NL = 'Modulators|3|Object|MIDI Sync|Note Length';
+    assert.deepEqual(m3.prog.sequencer.sequencer_standard.motion_sequencer_params[4].param_path.slice(0, 2).map((x) => x.value),
+      [`|Current Performance|Object|${NL}`, `|Current Performance|Object|Tracks|0|Object|Program|Patches|0|Object|Voice|${NL}`]);
+    assert.deepEqual(panelState(m3).motion_sequencer_connections[4].modulation_object_path, [`|Current Performance|Object|Tracks|0|Object|Program|Patches|0|Object|Voice|${NL}`]);
+  }
   const d2 = Uint8Array.from(back.data);
   writeParam(d2, p('seqM4dest'), 0);
   [back] = P.programsOf(P.programFile(d2));
@@ -500,6 +550,11 @@ test('opsix motion lanes: the destination list of the OS, every stored lane repr
   [back] = P.programsOf(P.programFile(d));
   const s = P.model(back.data).prog.sequencer.sequencer_standard;
   assert.deepEqual([s.note_seq_active.value, s.motion_seq_active.value, readParam(back.data, p('seqActive'))], [true, undefined, 1]);
+  // both flags off is BOTH: the unit's SEQ > ACTIVE shows BOTH and plays both [unit, buttons and link]
+  // (127 of the unit's programs; made here in the kept model of a NOTE program)
+  const off = Uint8Array.from(back.data);
+  delete P.model(off).prog.sequencer.sequencer_standard.note_seq_active.value;
+  assert.equal(formatParam(p('seqActive'), readParam(off, p('seqActive'))), 'BOTH');
 });
 
 test('opsix shared hooks: an action shows only when available and says why it is disabled; the Branch Library adds an .op6all\'s programs to the Head Library', async () => {

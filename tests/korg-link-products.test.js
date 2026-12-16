@@ -59,7 +59,7 @@ const fakes = () => Object.fromEntries(IDS.map((id, i) => [AT[id], new FakeUnit(
 test('korg products: the profiles (codes, models, roots, file root, sound types)', () => {
   assert.deepEqual(PROFILES.map((p) => p.id), ['opsix', 'modwave', 'wavestate', 'multipoly']);
   const want = {
-    modwave: { device: 'korg-modwave', name: 'modwave', codes: ['x19110'], models: ['original', 'mkII', 'module'], product: '|modwave', samples: true, checked: ['2.1.8'],
+    modwave: { device: 'korg-modwave', name: 'modwave', codes: ['x19110'], models: ['original', 'mkII', 'module'], product: '|modwave', samples: true, checked: ['2.1.8', '2.2.1'],
       hosts: ['Korgmodwave1.local', 'modwavemkII1.local', 'modwavemodule1.local'] },
     wavestate: { device: 'korg-wavestate', name: 'wavestate', codes: ['x18100'], models: ['original', 'SE', 'mkII', 'module'], product: '|wavestate', samples: true, checked: [],
       hosts: ['Korgwavestate1.local', 'wavestateSE1.local', 'wavestatemkII1.local', 'wavestatemodule1.local'] },
@@ -71,7 +71,8 @@ test('korg products: the profiles (codes, models, roots, file root, sound types)
     const w = want[id];
     assert.deepEqual([p.device, p.name, p.codes, p.models, p.checked, p.fileRoots, p.roots.product], [w.device, w.name, w.codes, w.models, w.checked, [FILE_ROOT], w.product], id);
     assert.equal(FILE_ROOT, PRODUCT_ROOT);
-    assert.equal(p.writes, undefined, `${id}: no writes in this stage`);
+    if (id === 'modwave') assert.equal(p.writes.mode, 'rows', 'the modwave takes writes (tests/korg-modwave-link.test.js)');
+    else assert.equal(p.writes, undefined, `${id}: no writes in this stage`);
     assert.deepEqual(p.hosts().map((h) => h.host), w.hosts, `${id}: System ID 1 of each model`);
     assert.deepEqual(p.hosts([2]).map((h) => h.name), w.hosts.map((h, i) => `${p.hosts()[i].name.slice(0, -2)} 2`));
     assert.equal(profileOf({ product_name_code: w.codes[0] }), p);
@@ -140,9 +141,15 @@ test('korg products: the guard (never, not a read, update objects, file root, ca
     assert.ok(guard(p, 'FileSystemService', 'ReadFile', { file_path: '/Korg/FileSystem/Internal/Database/inspiration.db', read_bytes: 16 }));
     for (const f of ['/Korg/Updater/update.sh', '/Korg/Operator6/FileSystem/x', '/Korg/FileSystemX/x', '/Korg']) refused('FileSystemService', 'GetFileList', { folder_path: f }, 'file-path');
 
-    // the write guard: never first, then no writes for a profile without them
+    // the write guard: never first, then no writes for a profile without them (the modwave: only its exact paths)
     assert.throws(() => checkWrite(p, 'ProductService', 'Reboot', {}), (e) => e instanceof WriteRefused && e.reason === 'never');
-    assert.throws(() => checkWrite(p, 'ObjectService', 'SetValue', { object_path: { path: p.roots.select } }), (e) => e instanceof WriteRefused && e.reason === 'no-writes');
+    if (id === 'modwave') {
+      checkWrite(p, 'ObjectService', 'SetValue', { object_path: { path: p.roots.select } });
+      assert.throws(() => checkWrite(p, 'ObjectService', 'SetValue', { object_path: { path: p.roots.system } }), (e) => e instanceof WriteRefused && e.reason === 'path');
+    } else {
+      assert.throws(() => checkWrite(p, 'ObjectService', 'SetValue', { object_path: { path: p.roots.select } }), (e) => e instanceof WriteRefused && e.reason === 'no-writes');
+      assert.throws(() => checkWrite(p, 'SoundLibraryService', 'ImportFromBuffer', { buffer: [] }), (e) => e instanceof WriteRefused && e.reason === 'no-writes');
+    }
   }
   // the opsix's tables have no CommonProduct calls
   assert.throws(() => guard(profileById('opsix'), 'SoundLibraryService', 'GetCategoryNames', {}), BadRequest);
@@ -156,7 +163,7 @@ test('korg products: four products at once, reads only, nothing refused reaches 
     const found = await t.ask('/link/korg/find');
     assert.equal(found.status, 200);
     assert.deepEqual(found.body.units.map((u) => [u.address, u.profile, u.device, u.reads, u.writes]), [
-      [AT.opsix, 'opsix', 'korg-opsix', 'all', true], [AT.modwave, 'modwave', 'korg-modwave', 'all', false],
+      [AT.opsix, 'opsix', 'korg-opsix', 'all', true], [AT.modwave, 'modwave', 'korg-modwave', 'all', true],
       [AT.wavestate, 'wavestate', 'korg-wavestate', 'all', false], [AT.multipoly, 'multipoly', 'korg-multipoly', 'all', false]]);
     assert.deepEqual(found.body.units.map((u) => u.identity.product_model_name), ['original', 'mkII', 'SE', 'original']);
     assert.deepEqual(found.body.units.map((u) => u.checked), [true, true, false, false], 'the modwave was checked on 2.1.8; the wavestate and multi/poly on no unit');
@@ -168,7 +175,12 @@ test('korg products: four products at once, reads only, nothing refused reaches 
       unit.log.length = 0;
       const s = (await t.open(AT[id])).body;
       assert.deepEqual([s.profile, s.roots.product, s.sounds.map((x) => x.label)], [id, p.roots.product, p.sounds.map((x) => x.label)]);
-      assert.equal((await t.open(AT[id], { writes: true })).body.reason, 'no-writes');
+      if (id === 'modwave') {
+        // the fake answers no ClientService.Add: the writes session is not taken, and nothing else reaches the unit
+        const at = unit.log.length;
+        assert.equal((await t.open(AT[id], { writes: true })).body.error, 'link-lost');
+        assert.deepEqual(names(unit).slice(at).filter((n) => n !== 'ClientService.IdentifyServer'), ['ClientService.Add']);
+      } else assert.equal((await t.open(AT[id], { writes: true })).body.reason, 'no-writes');
 
       // reads reach the unit, with its own tables
       const name = await t.call(s.session, 'ObjectService', 'GetName', { object_path: { path: p.roots.product } });

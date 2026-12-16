@@ -19,6 +19,7 @@ const DEFS = {
   'korg-m1r': () => import('./defs/korg-m1.js'),
   'korg-ms2000': () => import('./defs/korg-ms2000.js'),
   'korg-opsix': () => import('./defs/korg-opsix.js'),
+  'korg-modwave': () => import('./defs/korg-modwave.js'),
   'korg-microkorg': () => import('./defs/korg-microkorg.js'),
   'korg-microkorg-2': () => import('./defs/korg-microkorg-2.js'),
   'korg-microkorg-s': () => import('./defs/korg-microkorg-s.js'),

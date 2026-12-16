@@ -23,7 +23,9 @@ const today = () => new Date().toLocaleDateString();
 /** Put program data into the Program page and show it. */
 export function openProgram(g, p, from) {
   g.setObjectData('program', p.data);
-  toast(`${p.name || 'Program'} (${from}) is in the Program page. Nothing was written to the opsix.`, 'good', 4000);
+  // live editing (korg-opsix-live.js) sends a program opened into the page to the edit buffer, as any change
+  const sent = !!g.opsixLive?.live && !/^edit buffer/.test(from);
+  toast(`${p.name || 'Program'} (${from}) is in the Program page${sent ? ' and the opsix\'s edit buffer (live); no slot changed' : '. Nothing was written to the opsix'}.`, 'good', 4000);
   g.nav('program');
 }
 
@@ -269,6 +271,9 @@ export function sendEditBuffer(g, data) {
 export async function playOverLink(g, data) {
   const u = unpack(data);
   if (!u?.perf?.length) return undefined;
+  // while the Program page edits live: through its live session (no full backup needed for the edit buffer)
+  const r = g.opsixLive?.live ? await g.opsixLive.play(u.perf) : null;
+  if (r) return r;
   const L = linkOf(g);
   let busy = false;
   try {
@@ -531,7 +536,7 @@ export function linkPage(root, g) {
 
   clear(root).append(
     h('div.row.obj-head', h('h1.grow', 'USB link'), headBtns),
-    shortNote('Reads and writes the opsix over its USB network link, as Korg\'s Sound Librarian does: programs, the edit buffer, favourites and global settings. Before the first write, everything on the opsix is read and kept in the Branch Library; each write is read back and compared. Branch Library files (Send to the opsix...) and the Program page (Send to edit buffer, Write to slot...) write too. The opsix saves favourites and settings itself (not seen within minutes; probably when it is switched off).'),
+    shortNote('Reads and writes the opsix over its USB network link, as Korg\'s Sound Librarian does: programs, the edit buffer, favourites and global settings. Before the first write, everything on the opsix is read and kept in the Branch Library; each write is read back and compared. Branch Library files (Send to the opsix...) and the Program page (Send to edit buffer, Write to slot...) write too. Sent favourites and settings are saved on the opsix at once. While the Program page shows "Live", it edits the opsix\'s edit buffer as you change it.'),
     statusBox, listBox, favBox, globalBox);
   const offs = [L.on('change', () => renderAll()), g.on('job', () => { if (!gone) renderHead(); })];
   renderAll();

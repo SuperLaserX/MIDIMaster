@@ -249,7 +249,7 @@ test('link bridge: the profiles (what is common, what is the product\'s)', () =>
     '|System Preferences|Software Update Response', '|System Preferences|Debug Settings']);
   for (const p of [...PROFILES, null, { deniedPaths: [] }, { deniedPaths: ['|Other'] }]) for (const d of UPDATE_OBJECTS) assert.ok(deniedOf(p).includes(d), 'the update objects are denied for every profile');
   assert.deepEqual(PROFILES.map((p) => [p.id, p.device, p.codes, p.checked, p.fileRoots]), [['opsix', 'korg-opsix', ['x18101'], ['3.1.2'], [ROOT]],
-    ['modwave', 'korg-modwave', ['x19110'], ['2.1.8'], ['/Korg/FileSystem']], ['wavestate', 'korg-wavestate', ['x18100'], [], ['/Korg/FileSystem']],
+    ['modwave', 'korg-modwave', ['x19110'], ['2.1.8', '2.2.1'], ['/Korg/FileSystem']], ['wavestate', 'korg-wavestate', ['x18100'], [], ['/Korg/FileSystem']],
     ['multipoly', 'korg-multipoly', ['Mpx'], [], ['/Korg/FileSystem']]]);   // the other products: tests/korg-link-products.test.js
   assert.deepEqual(OPSIX.hosts().map((h) => h.host), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `Korgopsix${n}.local`));
 
@@ -846,10 +846,10 @@ test('korg link client: reads through the bridge (opsix)', async () => {
   };
   const korg = createKorgLink({ fetch: viaBridge });
   try {
-    assert.deepEqual(await korg.status(), { bridge: true, devices: ['korg'], korg: { products: [{ id: 'opsix', device: 'korg-opsix', name: 'opsix', codes: ['x18101'], checked: ['3.1.2'], writes: true },
-      { id: 'modwave', device: 'korg-modwave', name: 'modwave', codes: ['x19110'], checked: ['2.1.8'], writes: false },
-      { id: 'wavestate', device: 'korg-wavestate', name: 'wavestate', codes: ['x18100'], checked: [], writes: false },
-      { id: 'multipoly', device: 'korg-multipoly', name: 'multi/poly', codes: ['Mpx'], checked: [], writes: false }], writes: true } });
+    assert.deepEqual(await korg.status(), { bridge: true, devices: ['korg'], korg: { products: [{ id: 'opsix', device: 'korg-opsix', name: 'opsix', codes: ['x18101'], checked: ['3.1.2'], writes: true, live: true },
+      { id: 'modwave', device: 'korg-modwave', name: 'modwave', codes: ['x19110'], checked: ['2.1.8', '2.2.1'], writes: true, live: true },
+      { id: 'wavestate', device: 'korg-wavestate', name: 'wavestate', codes: ['x18100'], checked: [], writes: false, live: false },
+      { id: 'multipoly', device: 'korg-multipoly', name: 'multi/poly', codes: ['Mpx'], checked: [], writes: false, live: false }], writes: true } });
     const found = await korg.find();
     assert.deepEqual(found.units.map((u) => [u.address, u.profile]), [[A, 'opsix'], [B, null]]);
     const session = await korg.open(found.units[0].address, { adapter: found.units[0].adapter.address });
@@ -1123,9 +1123,11 @@ test('link bridge: write steps run the librarian\'s sequences by path and read b
     // favourites: read back; the favourite in use let go when it points elsewhere now
     t.unit.find({ path: '|Operator6|Set List Slot' }).value = { int_value: 0 };
     const favs = favouritesBlock([145, ...Array.from({ length: 63 }, (_, i) => i + 1)]);
+    assert.equal(t.unit.saved, null);
     const f1 = await step(t, w.session, 'favourites', { buffer: b64(favs) });
-    assert.deepEqual([f1.body.ok, f1.body.letGo, f1.body.slots.slice(0, 3)], [true, false, [145, 1, 2]], 'favourite 1 is the program in use: kept');
+    assert.deepEqual([f1.body.ok, f1.body.letGo, f1.body.slots.slice(0, 3), f1.body.saved], [true, false, [145, 1, 2], true], 'favourite 1 is the program in use: kept');
     assert.ok(t.unit.blocks.get('|Operator6|Set List').equals(favs));
+    assert.ok(t.unit.saved.get('|Operator6|Set List').equals(favs), 'the settings files written (WriteGlobalSettings) after the favourites');
     const favs2 = favouritesBlock(Array.from({ length: 64 }, (_, i) => 64 - i));
     const f2 = await step(t, w.session, 'favourites', { buffer: b64(favs2) });
     assert.equal(f2.body.letGo, true);
@@ -1139,7 +1141,8 @@ test('link bridge: write steps run the librarian\'s sequences by path and read b
     // global settings: only the settings fields come from the page; the USB mode is put back if the block moved it
     const prefs = settingsBlock([[2, 9], [5, 'Somebody else'], [24, 0], [104, 6], [999, 1]]);
     const g = await step(t, w.session, 'global', { blocks: { '|System Preferences': b64(prefs) } });
-    assert.deepEqual(g.body, { ok: true, step: 'global', blocks: [{ path: '|System Preferences', changed: [2, 104], others: [] }], gadget: 'restored' });
+    assert.deepEqual(g.body, { ok: true, step: 'global', blocks: [{ path: '|System Preferences', changed: [2, 104], others: [] }], gadget: 'restored', saved: true });
+    assert.ok(t.unit.saved.get('|System Preferences').equals(t.unit.blocks.get('|System Preferences')), 'and after the settings, the USB mode put back first');
     assert.ok(t.unit.blocks.get('|System Preferences').equals(settingsBlock([[2, 9], [5, 'Korg opsix 1'], [24, 1], [104, 6]])), 'the name, the USB mode and unknown fields stay the unit\'s');
     assert.deepEqual(t.unit.find({ path: '|System Preferences|USB Gadget Mode' }).value, { int_value: 1 });
     const o6 = await step(t, w.session, 'global', { blocks: { '|Operator6': b64(settingsBlock([[1, 'favourites'], [2, 5], [6, 60], [12, 1]])) } });
@@ -1151,8 +1154,12 @@ test('link bridge: write steps run the librarian\'s sequences by path and read b
 
     // the edit buffer: sent, its read-back returned
     const perf2 = Buffer.from([0x0a, 0x04, 0x45, 0x64, 0x69, 0x74]);
+    const saves = t.unit.sent('FileSystemService.WriteGlobalSettings').length;
     const e = await step(t, w.session, 'edit', { buffer: b64(perf2) });
-    assert.deepEqual([e.body.ok, e.body.equal, e.body.buffer], [true, true, b64(perf2)]);
+    assert.deepEqual([e.body.ok, e.body.equal, e.body.buffer, e.body.saved], [true, true, b64(perf2), undefined]);
+    assert.equal(t.unit.sent('FileSystemService.WriteGlobalSettings').length, saves, 'not after an edit');
+    // a page's own call cannot ask for it (reads only)
+    assert.equal((await t.call(w.session, 'FileSystemService', 'WriteGlobalSettings', {})).body.reason, 'not-a-read');
 
     // every write went by path, to the paths of the sequences only, and nothing of the never-list or the updater
     for (const c of t.unit.log) {

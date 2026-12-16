@@ -7,8 +7,10 @@
 //
 // A page's own calls are reads only: the bridge decides that itself. Writes are the bridge's own write steps (the
 // librarian's sending sequences, by object path, each read back and compared), in a session opened with
-// {writes: true} and only after that session read a full backup (opsixWrites below).
-// Reference: docs/devices/korg-opsix-link.md, section 15; docs/devices/korg-link-products.md (the other products).
+// {writes: true} and only after that session read a full backup (opsixWrites below). Live editing (row 68e): a
+// session opened with {live: true} sets values in the edit buffer at once (session.liveOp, liveEdits below); the
+// bridge reads the edit buffer as the session opens and refuses anything outside it.
+// Reference: docs/devices/korg-opsix-link.md, sections 15 and 17; docs/devices/korg-link-products.md (the other products).
 //
 //   const korg = createKorgLink();
 //   if (!(await korg.status()).bridge) ...                     // no bridge: needs the desktop app or node serve.js
@@ -139,6 +141,12 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
       /** writes: whether the unit can take a writes session. clientId: this is one (the unit's client id), else 0. */
       this.clientId = Number(info.client_id || 0);
       this.backup = info.backup || null;
+      /**
+       * canLive: the bridge edits this product live. live: a live session's state {root, backup: {bytes, at},
+       * objects, stopped}, else null (an answer of the bridge gives `live` as a boolean before a live open).
+       */
+      this.canLive = !!info.live;
+      this.live = info.live && typeof info.live === 'object' ? info.live : null;
     }
     get writing() { return this.clientId > 0; }
 
@@ -167,6 +175,18 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
       const { data } = await ask('/link/korg/write', { body: { session: this.id, step, ...args }, timeout, signal });
       if (data.ok) return data;
       throw errorOf(data, `write ${step}`);
+    }
+    /**
+     * One request of a live session (open(address, {live: true})): op 'set' {values: [{path, value} | {path, stored}]}
+     * -> {results: [{path, sent, value, text, taken, superseded?, rebuilt?} | {path, refused, reason} | {path, taken:
+     * false, problem}]}; 'read' -> {buffer}; 'edit' {buffer} -> {bytes, tries, equal, buffer}; 'restore' (the edit
+     * buffer as the session opened) -> the same; 'backup' -> {buffer, at}. Buffers are base64. Throws LinkError
+     * ('refused' with reason 'stopped' after the link was lost, 'not-live' after another page took live editing over).
+     */
+    async liveOp(op, args = {}, { signal, timeout = 30000 } = {}) {
+      const { data } = await ask('/link/korg/live', { body: { session: this.id, op, ...args }, timeout, signal });
+      if (data.ok) return data;
+      throw errorOf(data, `live ${op}`);
     }
     /** A writes session's state: {state, writes, client_id, backup {slots, of, buffers, missing, complete}, stopped}. */
     async writeState({ signal } = {}) {
@@ -209,6 +229,7 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
         else if (ev.bridge === 'link-lost') set('lost', ev.why);
         else if (ev.bridge === 'link-back') set('open');
         else if (ev.bridge === 'closed') set('closed', ev.why);
+        else if (ev.bridge === 'live-ended') { session.live = null; try { onEvent?.(ev); } catch { /* the page's own fault */ } }
       };
       const done = (async () => {
         let why;
@@ -296,13 +317,83 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
     },
     /**
      * Connect to the unit at an address (from find). The unit must pass IdentifyServer. writes: a writes session (the
-     * librarian's connect: the unit lists this app as a client until the session closes; one per unit).
+     * librarian's connect: the unit lists this app as a client until the session closes; one per unit). live: a live
+     * session (the bridge reads the edit buffer first and keeps it; one per unit: a newer one takes over, and the older
+     * one's events get {bridge: 'live-ended'}).
      */
-    async open(address, { adapter, signal, writes = false } = {}) {
-      const { data } = await ask('/link/korg/open', { body: { address, ...(adapter ? { adapter } : {}), ...(writes ? { writes: true } : {}) }, timeout: 20000, signal });
+    async open(address, { adapter, signal, writes = false, live = false } = {}) {
+      const { data } = await ask('/link/korg/open', { body: { address, ...(adapter ? { adapter } : {}), ...(writes ? { writes: true } : {}), ...(live ? { live: true } : {}) }, timeout: live ? 30000 : 20000, signal });
       if (!data.ok) throw errorOf(data, 'open');
       return new KorgSession(data);
     },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// live editing: a page's requests on a live session, one at a time (row 68e; any product with a live profile)
+// ---------------------------------------------------------------------------------------------------------------
+const LIVE_MOST = 512;            // values in one set request (the bridge's MOST_VALUES)
+
+/**
+ * A live session's requests in order, one at a time. set(values) joins the values not sent yet (the latest per
+ * path; an older value of the same path resolves superseded: true) and sends them as one request once the request
+ * before has its answer; edit / read / restore / backup wait for the sets queued before them, and later sets wait for
+ * them. Each returns a Promise: set -> the results in the order of its values (as liveOp 'set'), the others -> the
+ * bridge's answer with its buffers as bytes. idle() -> a Promise of the moment nothing waits.
+ *   const lv = liveEdits(session);
+ *   const [r] = await lv.set([{ path: '|Current Performance|Object|Name', value: { string_value: 'Pad' } }]);
+ */
+export function liveEdits(session) {
+  let tail = Promise.resolve();
+  let open = null;               // the set request not started yet: Map(path lower case -> {item, waiters})
+  const asBytes = (r) => {
+    const out = { ...r };
+    for (const k of ['buffer']) if (typeof out[k] === 'string') out[k] = b64ToBytes(out[k]);
+    return out;
+  };
+  function set(values) {
+    if (!Array.isArray(values) || !values.length) return Promise.resolve([]);
+    if (!open) {
+      const batch = open = new Map();
+      tail = tail.then(async () => {
+        if (open === batch) open = null;
+        const list = [...batch.values()];
+        for (let i = 0; i < list.length; i += LIVE_MOST) {
+          const part = list.slice(i, i + LIVE_MOST);
+          try {
+            const r = await session.liveOp('set', { values: part.map((x) => x.item) });
+            part.forEach((x, k) => { for (const w of x.waiters) w.resolve(r.results?.[k] ?? { path: x.item.path, taken: false, problem: 'no answer' }); });
+          } catch (e) {
+            for (const x of list.slice(i)) for (const w of x.waiters) w.reject(e);
+            return;
+          }
+        }
+      });
+    }
+    const batch = open;
+    return Promise.all(values.map((item) => new Promise((resolve, reject) => {
+      const key = String(item?.path ?? '').toLowerCase();
+      let x = batch.get(key);
+      if (x) for (const w of x.waiters) w.superseded = true;
+      else { x = { item, waiters: [] }; batch.set(key, x); }
+      x.item = item;
+      const w = { superseded: false, resolve: (r) => resolve(w.superseded ? { ...r, superseded: true } : r), reject };
+      x.waiters.push(w);
+    })));
+  }
+  function op(name, args) {
+    open = null;
+    const p = tail.then(() => session.liveOp(name, args)).then(asBytes);
+    tail = p.catch(() => {});
+    return p;
+  }
+  return {
+    set,
+    edit: (bytes) => op('edit', { buffer: bytesToB64(bytes) }),
+    read: () => op('read'),
+    restore: () => op('restore'),
+    backup: () => op('backup'),
+    idle: () => tail.then(() => (open ? tail : undefined)).then(() => {}),
   };
 }
 
@@ -494,8 +585,9 @@ export function opsixReads(session) {
  *   program(data, slot)   a stored program (a "Korg" container whose uuid names its slot) -> {slot, row, name, bytes, current, unchanged}
  *   reload()              the program in use loaded again from its stored record (after its slot was written)
  *   select(slot)          the program in use -> {slot, row}
- *   favourites(bytes)     the 64 favourites (the 1,280-byte block) -> {slots, letGo}
- *   global({systemPreferences, operator6})   the settings fields of the two blocks; USB Gadget Mode is kept
+ *   favourites(bytes)     the 64 favourites (the 1,280-byte block) -> {slots, letGo, saved}
+ *   global({systemPreferences, operator6})   the settings fields of the two blocks; USB Gadget Mode is kept -> {blocks, gadget, saved}
+ *                         (saved: the bridge had the opsix write its settings files at once, WriteGlobalSettings)
  *   edit(perf)            the edit buffer replaced by a Performance block -> {bytes, equal, buffer (what the unit holds now)}
  */
 export function opsixWrites(session) {

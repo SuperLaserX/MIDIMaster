@@ -12,7 +12,7 @@
 // Object names: the OS's own (Operator6 3.1.2: FUN_005ab770 turns a path back into scope / destination, the path
 // strings at 0xd3d8c0-0xd3dfa0, the effects' knob objects in its effect table at 0x5a0700); each was checked on
 // the paths of every factory, user and unit program (tests/korg-opsix.test.js). Source and CTRL types: every
-// factory patch's entry has the type listed here (PEDAL as CC64 is inferred: no program uses it).
+// factory patch's entry has the type listed here; PEDAL (source 3, entry type 64) [unit, buttons, 2026-12-16].
 
 import * as PB from './korg-opsix-pb.js';
 import { FX_BY_TYPE, fxType, fxMessage, storeFx, panelState, storePanelState } from './korg-opsix-fx.js';
