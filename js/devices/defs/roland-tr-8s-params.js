@@ -647,10 +647,14 @@ TRACKS.forEach((x, i) => {
   PTN_RULES[`${nn} LAST STEP`] = { label: `${x} Last Step`, add: 1, group: 'Per instrument' };
 });
 VARIATIONS.slice(0, 8).forEach((x) => { PTN_RULES[`VARIATON ${x} LAST STEP`] = { label: `${x} Last Step`, add: 1, group: 'Pattern' }; });
+// The scatter's per-step values: in the pattern's data (the maker's script), but on neither the unit's OS 3.00 screens
+// nor the maker's editor panel (its Scatter knobs are SCATTER TYPE and SCATTER DEPTH). In the unit's 128 patterns the
+// steps are 0-15 in order (77) or all 0 (51) and every depth is 0 (backup 2026-12-15s10). The steps are kept as read
+// and not shown (the user, row 69: "unnecessary"); the depths are sliders (the user asked for them as sliders).
 for (let s = 1; s <= 16; s++) {
   const n = String(s).padStart(2, ' ');
-  PTN_RULES[`SCATTER PATTERN STEP${n}`] = { label: `Scatter step ${s}`, add: 1, group: 'Scatter', help: 'The step played at this place by the user scatter (SCATTER TYPE)' };
-  PTN_RULES[`SCATTER DEPTH STEP${n}`] = { label: `Scatter depth ${s}`, group: 'Scatter' };
+  PTN_RULES[`SCATTER PATTERN STEP${n}`] = { label: `Scatter step ${s}`, add: 1, group: 'Scatter', hidden: true, extra: { generator: false }, help: 'The step played at this place (in the pattern\'s data, not on the unit\'s screens or the maker\'s editor): kept as read' };
+  PTN_RULES[`SCATTER DEPTH STEP${n}`] = { label: `Depth ${s}`, group: 'Scatter', control: 'fader', help: `Scatter depth of step ${s} (in the pattern's data; not on the unit's OS 3.00 screens)` };
 }
 
 export function patternParams() {

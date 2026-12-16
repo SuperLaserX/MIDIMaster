@@ -14,6 +14,11 @@
 // only, e.g. {"/currentValues/20/displayValue": "On"}; a program change as {"command": "notify"} (no body) for
 // op_chlst and op_param: read the resource again. The receiver answers each with 0D 39 {"status": 200}.
 //
+// USB and DIN (checked 2026-12-15 with the opsix on both at once): the opsix sends every MIDI-CI reply, the identity
+// reply and its MIDI clock out of both MIDI OUT and USB, whichever port the request came in on. Over DIN the editor
+// declares a 128-byte receivable SysEx size in its Discovery (DIN_MAX_SYSEX: longer messages were lost through the
+// interface), and the opsix chunks its replies to fit. A session belongs to one port: another port, another Discovery.
+//
 // Pure builders and parsers here (tested); peGet() runs a request through the generic client.
 
 export const CI_VERSION = 0x01; // MIDI-CI message version 1.1, as the opsix sends
@@ -132,40 +137,76 @@ export function assemble(parts) {
 }
 
 // ------------------------------------------------------------------ through the generic client
-const sessions = new WeakMap(); // g -> {me, dev, rid}
+const sessions = new WeakMap(); // g -> {me, dev, rid, port, max, info}
+const starting = new WeakMap(); // g -> the Discovery under way
 
-/** Discovery once per connection: the opsix's MUID (kept on the device state). */
+const portOf = (g) => g.transport?.output?.name ?? '';
+
+/** Discovery once per port: the opsix's MUID (kept on the device state). On another port (USB <-> DIN: another size
+ *  limit) the old MUID is invalidated first (its subscriptions end) and Discovery runs again. */
 export async function ciSession(api) {
   const g = api.g;
   const s = sessions.get(g);
-  if (s?.dev) return s;
-  const me = newMuid();
-  let res = null;
-  try {
-    res = await g.client.request(Uint8Array.from(discovery(me)), {
-      collect: (_m, raw) => !!parseDiscoveryReply(raw), complete: (list) => list.length >= 1, timeout: 2500,
-    });
-  } catch { res = null; }
-  const raw = (res?.messages || []).map((m) => m.raw ?? m).find((r) => parseDiscoveryReply(r));
-  const info = raw && parseDiscoveryReply(raw);
-  if (!info) throw new Error('The opsix did not answer MIDI-CI Discovery (Property Exchange needs SysEx both ways: USB, or a MIDI interface that passes SysEx).');
-  const out = { me, dev: info.muid, rid: 0, info };
-  sessions.set(g, out);
-  await g.client.send(Uint8Array.from(peCapabilities(me, info.muid)));
-  return out;
+  const port = portOf(g);
+  if (s?.dev && s.port === port && !s.stale) return s;
+  if (starting.has(g)) return starting.get(g);
+  const run = (async () => {
+    if (s?.me) { sessions.delete(g); await g.client.send(Uint8Array.from(invalidateMuid(s.me)), { noReply: true }).catch(() => {}); }
+    const me = newMuid();
+    // the device state's link (def.link); without one (a tool's state), the port name: the opsix's own USB port is "opsix<N>"
+    const max = maxSysexFor(g.link !== undefined ? g.link : port ? { key: /opsix/i.test(port) ? 'usb' : 'din' } : null);
+    let res = null;
+    try {
+      res = await g.client.request(Uint8Array.from(discovery(me, max)), {
+        collect: (_m, raw) => { const p = parseDiscoveryReply(raw); return !!p && p.to === me; }, complete: (list) => list.length >= 1, timeout: 2500,
+      });
+    } catch { res = null; }
+    const raw = (res?.messages || []).map((m) => m.raw ?? m).find((r) => parseDiscoveryReply(r));
+    const info = raw && parseDiscoveryReply(raw);
+    if (!info) throw new Error('The opsix did not answer MIDI-CI Discovery (Property Exchange needs SysEx both ways: USB, or a MIDI interface that passes SysEx).');
+    const out = { me, dev: info.muid, rid: 0, info, port, max };
+    sessions.set(g, out);
+    await g.client.send(Uint8Array.from(peCapabilities(me, info.muid)), { noReply: true });
+    return out;
+  })();
+  starting.set(g, run);
+  try { return await run; } finally { starting.delete(g); }
 }
 
-/** Get one resource: {header, body}. */
-export async function peGet(api, header, { timeout = 6000 } = {}) {
+/** Ends the editor's MIDI-CI session (Invalidate MUID: the opsix drops its subscriptions). */
+export async function endSession(g) {
+  const s = sessions.get(g);
+  sessions.delete(g);
+  if (!s?.me) return;
+  const bytes = Uint8Array.from(invalidateMuid(s.me));
+  // at once, not queued: the page may be closing (its queue is dropped right after)
+  if (g.client.sendNow) g.client.sendNow(bytes); else await g.client.send(bytes).catch(() => {});
+}
+
+/** The session open now ({me, dev, port, max, info}) or null. */
+export const sessionOf = (g) => sessions.get(g) || null;
+
+/** Get one resource: {header, body}. With no full reply the request is made once more in a new session: the opsix
+ *  takes a new MUID after an Invalidate MUID that names it (checked 2026-12-15) and answers nothing sent to the old one
+ *  (nor Discovery from the initiator MUID that invalidated it). */
+export async function peGet(api, header, { timeout = 6000, again = true } = {}) {
   const s = await ciSession(api);
   s.rid = (s.rid + 1) & 0x7f;
   const rid = s.rid;
   const mine = (raw) => { const p = parsePeReply(raw); return p && p.rid === rid && p.to === s.me ? p : null; };
-  const res = await api.g.client.request(Uint8Array.from(peGetMessage(s.me, s.dev, rid, header)), {
-    collect: (_m, raw) => !!mine(raw),
-    complete: (list) => assemble(list.map((m) => mine(m.raw ?? m)).filter(Boolean)).complete,
-    timeout,
-  });
+  let res;
+  try {
+    res = await api.g.client.request(Uint8Array.from(peGetMessage(s.me, s.dev, rid, header)), {
+      collect: (_m, raw) => !!mine(raw),
+      complete: (list) => assemble(list.map((m) => mine(m.raw ?? m)).filter(Boolean)).complete,
+      timeout,
+    });
+  } catch (err) {
+    // only a request that went out and timed out (not one refused before it was sent, e.g. during a dump)
+    if (!again || err?.cancelled || !/^No reply/.test(err?.message || '')) throw err;
+    if (sessions.get(api.g) === s) s.stale = true; // ciSession: Invalidate MUID for it, then Discovery from a new MUID
+    return peGet(api, header, { timeout, again: false });
+  }
   const got = assemble((res.messages || []).map((m) => mine(m.raw ?? m)).filter(Boolean));
   if (!got.complete) throw new Error(`The opsix sent only part of ${header.resource}.`);
   if (got.header?.status && got.header.status !== 200) throw new Error(`The opsix refused ${header.resource} (status ${got.header.status}).`);

@@ -1,11 +1,14 @@
 // Zero-dependency static server for MIDIMaster.
 // Web MIDI with SysEx needs a secure context; http://localhost qualifies.
 // Usage: node serve.js [port]
+// It also runs the link bridge (server/link/index.mjs) for instruments a page cannot reach by itself, such as
+// Korg's USB link: requests under /link/, answered for this app's own pages only.
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLinkBridge } from './server/link/index.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const port = Number(process.argv[2] || process.env.PORT || 8020);
@@ -15,8 +18,10 @@ const types = {
   '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8', '.wav': 'audio/wav', '.syx': 'application/octet-stream',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
 };
+const link = createLinkBridge({ origins: [`http://localhost:${port}`, `http://127.0.0.1:${port}`] });
 
 createServer(async (req, res) => {
+  if (await link.node(req, res)) return;
   try {
     const url = new URL(req.url, 'http://localhost');
     let path = normalize(join(root, decodeURIComponent(url.pathname)));

@@ -17,6 +17,7 @@ import * as S from './roland-tr-8s-samples.js';
 import * as M from './roland-tr-8s-mem.js';
 import * as J from './roland-tr-8s-jobs.js';
 import { NAME_CHARS } from './roland-tr-8s-params.js';
+import { zipBytes } from './roland-tr-8s-backup.js';
 
 // The unit's sample categories as Head Library categories (the others by name)
 const LIB_CATEGORY = { 1: 'drums', 2: 'drums', 3: 'drums', 4: 'drums', 5: 'drums', 6: 'drums', 7: 'drums', 8: 'percussion', 9: 'percussion', 10: 'percussion', 11: 'percussion', 12: 'percussion', 13: 'sound-fx', 14: 'vox', 15: 'other-synth', 16: 'other-synth', 17: 'bass' };
@@ -54,32 +55,8 @@ const SORT_KEYS = [
   (s) => recOf(s).channels, (s) => S.audioBytes(recOf(s)), (s, st) => (st.used.get(s.tone) || []).length,
 ];
 
-/** A stored (uncompressed) ZIP of [{name, bytes}]. */
-export function zipStored(files) {
-  const crcTable = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-  const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-  const enc = new TextEncoder();
-  const parts = [];
-  const central = [];
-  let off = 0;
-  for (const f of files) {
-    const name = enc.encode(f.name);
-    const crc = crc32(f.bytes);
-    const head = new DataView(new ArrayBuffer(30));
-    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x800, true);
-    head.setUint32(14, crc, true); head.setUint32(18, f.bytes.length, true); head.setUint32(22, f.bytes.length, true); head.setUint16(26, name.length, true);
-    parts.push(new Uint8Array(head.buffer), name, f.bytes);
-    const c = new DataView(new ArrayBuffer(46));
-    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x800, true);
-    c.setUint32(16, crc, true); c.setUint32(20, f.bytes.length, true); c.setUint32(24, f.bytes.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
-    central.push(new Uint8Array(c.buffer), name);
-    off += 30 + name.length + f.bytes.length;
-  }
-  const size = central.reduce((a, b) => a + b.length, 0);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
-  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
-}
+/** A stored (uncompressed) ZIP of [{name, bytes}] (roland-tr-8s-backup.js zipBytes). */
+export const zipStored = (files) => new Blob([zipBytes(files)], { type: 'application/zip' });
 
 export function samplesPage(root, g) {
   const st = {
@@ -162,9 +139,9 @@ export function samplesPage(root, g) {
     st.audio.set(k, a);
     return a;
   }
-  async function play(slot) {
+  async function play(slot, { onlyIf = null } = {}) {
     const a = await audioOf(slot);
-    if (!a) return;
+    if (!a || (onlyIf && !onlyIf())) return;
     const e = edited(slot);
     st.ctx ??= new AudioContext();
     st.playing?.stop?.();
@@ -654,7 +631,15 @@ export function samplesPage(root, g) {
     if (!st.slots) listBox.append(h('p.muted.small', can() || g.demo ? 'Read the samples from the TR-8S (Read).' : 'Not connected.'));
   }
 
-  function select(tone) { st.sel = tone; renderHead(); renderList(); renderDetail(); }
+  // a click on a sample plays it here (row 69, the user: auto "Play here"); quietly nothing while a transfer runs or
+  // without the unit, unless its audio was read before
+  function select(tone) {
+    st.sel = tone; renderHead(); renderList(); renderDetail();
+    const s = st.slots?.find((x) => x.tone === tone);
+    if (!s?.used) return;
+    if (!st.audio.has(audioKey(s.record)) && (st.busy || !can() || g.job)) return;
+    play(s, { onlyIf: () => st.sel === tone }).catch((err) => g.error?.(err, 'Play here'));
+  }
 
   function waveform(slot, e) {
     const cv = h('canvas.tr8s-wave', { width: 900, height: 110 });
@@ -713,7 +698,7 @@ export function samplesPage(root, g) {
         numberField({ label: 'End (frame)', value: e.end, min: 1, max: frames - 1, onChange: (v) => { edit(s, { end: Math.max(v, edited(s).start + 1) }); renderDetail(); } }),
         h('span.small.muted', `${secs(frames, r.rate)} · ${rateText(r.rate)} · ${r.channels === 2 ? 'stereo' : 'mono'} · ${KB(S.blocksOf(S.audioBytes(r)) * S.BLOCK)}`)),
       h('div.row',
-        h('button.btn.small', { disabled: st.busy, onclick: () => play(s), title: 'Play it in the browser with this start, end and gain (read from the TR-8S once)' }, '▶ Play here'),
+        h('button.btn.small', { disabled: st.busy, onclick: () => play(s), title: 'Play it in the browser with this start, end and gain (read from the TR-8S once). A click on a sample in the list plays it too' }, '▶ Play here'),
         h('button.btn.small', { disabled: dis, onclick: () => playOnUnit(s), title: 'Play it on the TR-8S: kit 128 lends its RC for a moment and is put back as it was (nothing is saved)' }, '▶ Play on the TR-8S'),
         h('button.btn.small', { disabled: dis, onclick: () => exportTones([s.tone]) }, 'Export WAV'),
         h('button.btn.small', { disabled: dis, onclick: () => toLibrary([s.tone]), title: 'Add it to the Head Library as a sample item' }, 'To Head Library...'),

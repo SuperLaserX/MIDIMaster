@@ -2,10 +2,11 @@
 // back, and import or export .syx files. Works with any instrument that dumps SysEx.
 //
 // def.files: [{kind, label, accept ('.dat'), ext, identify(bytes, fileName) -> {name, notes} | null,
-//              actions: [{label, title, needs, run(api, entry)}], rename(bytes, name) -> {bytes, name}}]
+//              actions: [{label, title, needs, available(g), run(api, entry)}], rename(bytes, name) -> {bytes, name}}]
 // keeps files that are not SysEx (e.g. SYSTEM-8 PLUG-OUT containers) as entries of their own kind,
 // with the definition's actions on them (install into a slot...); rename (opt-in): a name kept inside the bytes
-// follows Rename (e.g. a named drum kit's SysEx, groove/kits.js).
+// follows Rename (e.g. a named drum kit's SysEx, groove/kits.js); patches(bytes) -> [{object, name, data, tags}]
+// (opt-in): the entry's sounds as editor objects, so it can be ticked for the bulk Add to Head Library.
 
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, badge, keepScroll } from '../../../core/ui/dom.js';
 import { niceName } from '../../../core/mainlib/format.js';
@@ -56,7 +57,7 @@ export function librarianView(root, g) {
         h('div.row', h('span.spinner'), jobEls.title, jobEls.time,
           job.kind === 'transfer' ? null : h('button.btn.small.primary', { title: 'Stop now and save what has arrived', onclick: () => job.stop(true) }, 'Stop and save'),
           job.kind === 'transfer'
-            ? h('button.btn.small.danger', { title: 'Stop the transfer', onclick: async () => { if (await confirmDialog('Stop', `Stop ${job.title}? What was sent so far stays incomplete on the ${g.entry.model}.`, 'Stop', true)) job.stop(); } }, 'Stop')
+            ? h('button.btn.small.danger', { title: 'Stop the transfer', onclick: async () => { if (await confirmDialog('Stop', job.direction === 'read' ? `Stop ${job.title}? What was read so far is not kept.` : `Stop ${job.title}? What was sent so far stays incomplete on the ${g.entry.model}.`, 'Stop', true)) job.stop(); } }, 'Stop')
             : h('button.btn.small', { title: 'Stop and discard what has arrived', onclick: async () => { if (job.count < 50 || await confirmDialog('Cancel', `Discard the ${job.count} messages received so far?`, 'Discard', true)) job.stop(false); } }, 'Cancel')),
         job.text ? h('div.small.muted', job.text) : null,
         job.kind === 'dump' || job.kind === 'transfer' ? h('div.progress', jobEls.bar) : null,
@@ -68,7 +69,7 @@ export function librarianView(root, g) {
       : job.kind === 'transfer' ? `${job.title}: ${job.percent ?? 0} %${job.step.label ? `, ${job.step.label}` : ''}` : job.title;
     jobEls.bar.style.width = `${job.percent ?? 0}%`;
     jobEls.time.textContent = `started ${new Date(job.started).toLocaleTimeString()}`;
-    jobEls.info.textContent = `${job.count} message(s), ${job.bytes} bytes ${job.kind === 'transfer' ? 'sent' : 'received'}${job.kind === 'capture' ? `. Last: ${job.last}` : ''}`;
+    jobEls.info.textContent = `${job.count} message(s), ${job.bytes} bytes ${job.kind === 'transfer' && job.direction !== 'read' ? 'sent' : 'received'}${job.kind === 'capture' ? `. Last: ${job.last}` : ''}`;
   }
 
   function record(requestBytes = null, opts = {}) {
@@ -90,7 +91,19 @@ export function librarianView(root, g) {
   const reqNeeds = () => g.def?.requestNeeds ?? 'sysex';
   const blocked = () => (g.cannot ? g.cannot(reqNeeds()) : null);
 
+  // def.completeDump(g, {standard}): a device whose complete dump is not (only) SysEx requests (a
+  // network link, samples) runs its own; standard() is the usual flow below, for one that adds to it.
+  // def.completeDumpTitle: the button's tooltip for it.
   async function completeDump() {
+    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running; wait for it or stop it first.`, 'warn'); return; }
+    if (typeof g.def?.completeDump === 'function') {
+      try { await g.def.completeDump(g, { standard: standardDump }); } catch (err) { g.error(err, 'Complete dump'); }
+      return;
+    }
+    await standardDump();
+  }
+
+  async function standardDump() {
     if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running; wait for it or stop it first.`, 'warn'); return; }
     if (fullSteps() && blocked()) { toast(blocked(), 'warn', 6000); return; }
     if (st.sending) return;
@@ -375,7 +388,8 @@ export function librarianView(root, g) {
 
   function renderList() {
     if (!st.items.length) { clear(list).append(h('div.empty', 'The library is empty. Record a dump from the device or import .syx files.')); return; }
-    const sysexItems = st.items.filter((e) => !fileKind(e));
+    // SysEx dumps, and entries of a file kind whose def.files entry gives Head Library patches (patches(bytes))
+    const sysexItems = st.items.filter((e) => !fileKind(e) || fileKind(e).patches);
     const checked = sysexItems.filter((e) => st.checked.has(e.id));
     const all = h('input', {
       type: 'checkbox', title: 'Select every dump', checked: !!sysexItems.length && checked.length === sysexItems.length,
@@ -398,12 +412,12 @@ export function librarianView(root, g) {
         const fk = fileKind(e);
         if (fk) {
           return h('tr',
-            h('td', ''),
+            fk.patches ? pick(e) : h('td', ''),
             h('td', e.name, e.notes ? h('div.small.muted', e.notes) : null),
             h('td', fk.label), h('td.mono', '-'), h('td.mono', `${e.bytes.length}`), h('td.small', `${fk.label} file`),
             h('td.small', new Date(e.created).toLocaleString()),
             h('td.row',
-              ...(fk.actions || []).map((a) => h('button.btn.small.primary', { title: a.needs && g.cannot?.(a.needs) ? g.cannot(a.needs) : a.title || '', disabled: !!(a.needs && g.cannot?.(a.needs)), onclick: () => runFileAction(a, e) }, a.label)),
+              ...(fk.actions || []).filter((a) => !a.available || a.available(g)).map((a) => h('button.btn.small.primary', { title: a.needs && g.cannot?.(a.needs) ? g.cannot(a.needs) : a.title || '', disabled: !!(a.needs && g.cannot?.(a.needs)), onclick: () => runFileAction(a, e) }, a.label)),
               h('button.btn.small', { onclick: () => downloadBlob(e.bytes, `${safeFileName(e.name)}${fk.ext || ''}`, 'application/octet-stream') }, 'Export'),
               h('button.btn.small', { onclick: async () => { const r = await formDialog('Rename', [{ key: 'name', label: 'Name', value: e.name }], 'Rename'); if (r?.name) { const out = fk.rename?.(e.bytes, r.name); await lib.update(e.id, out ? { name: out.name ?? r.name, bytes: out.bytes } : { name: r.name }); refresh(); } } }, 'Rename'),
               h('button.btn.small.danger', { onclick: async () => { if (await confirmDialog('Delete', `Delete "${e.name}" from the library?`, 'Delete', true)) { await lib.remove(e.id); refresh(); } } }, 'Delete')));
@@ -446,7 +460,7 @@ export function librarianView(root, g) {
     h('div.sub', `${g.entry.model} dumps, kept exactly as received. Open one to see what it holds and send all or part of it back.`),
     h('div.card.col',
       h('div.row',
-        dumpBtn = h('button.btn.primary', { onclick: completeDump, title: fullSteps() ? `Request every kind of ${g.entry.model} data in turn and save it in the Branch Library (each bank of sounds as an entry)` : `Record a complete dump started on the ${g.entry.model}` }, 'Complete dump'),
+        dumpBtn = h('button.btn.primary', { onclick: completeDump, title: g.def?.completeDumpTitle ? g.def.completeDumpTitle : fullSteps() ? `Request every kind of ${g.entry.model} data in turn and save it in the Branch Library (each bank of sounds as an entry)` : `Record a complete dump started on the ${g.entry.model}` }, 'Complete dump'),
         h('button.btn', { onclick: () => record() }, 'Record a dump'),
         h('button.btn', {
           onclick: async () => {
@@ -481,7 +495,7 @@ export function librarianView(root, g) {
     const why = blocked();
     for (const [b, title] of [[dumpBtn, dumpBtn?.dataset.title], [reqBtn, '']]) {
       if (!b) continue;
-      if (b === dumpBtn && !fullSteps()) continue; // a panel dump is started on the unit
+      if (b === dumpBtn && (!fullSteps() || g.def?.completeDump)) continue; // a panel dump is started on the unit; def.completeDump checks its own needs
       b.disabled = !!why;
       b.title = why || title || '';
     }
@@ -494,7 +508,7 @@ export function librarianView(root, g) {
     g.on('job', renderJob),
     g.on('refresh', gates),
     // a dump saved itself: show it (the newest entry)
-    g.on('library', async () => { await refresh(); if (st.items[0] && !st.open) openEntry(st.items[0]); }),
+    g.on('library', async () => { await refresh(); if (st.items[0] && !st.open && !fileKind(st.items[0])) openEntry(st.items[0]); }),   // a file kind is not SysEx to show
   ];
   // leaving the page does not stop a dump (it belongs to the device)
   return { destroy() { offs.forEach((off) => off?.()); ml.destroy(); } };

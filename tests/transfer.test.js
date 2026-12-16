@@ -55,3 +55,17 @@ test('transfer: stopping ends it at once', async () => {
   assert.equal(await done, null);
   assert.ok(Date.now() - t0 < 1000);
 });
+
+test('transfer: a read job says so, and io.tally counts what went another way (a network link)', async () => {
+  const { startTransfer } = await import('../js/devices/generic/dumpjob.js');
+  const { g } = device();
+  const done = startTransfer(g, { title: 'Reading', direction: 'read', hold: false, exclusive: false, run: async (io) => { io.tally(100); io.tally(28); return 'ok'; } });
+  const job = g.job;
+  assert.equal(job.direction, 'read');
+  assert.equal(g.client.hold, null, 'hold: false refuses nothing');
+  assert.equal(await done, 'ok');
+  assert.deepEqual([job.count, job.bytes], [2, 128]);
+  const sendJob = startTransfer(g, { title: 'Sending', run: async () => 'sent' });
+  assert.equal(g.job.direction, 'send', 'send by default');
+  assert.equal(await sendJob, 'sent');
+});

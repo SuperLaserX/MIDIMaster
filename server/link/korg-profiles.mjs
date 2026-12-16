@@ -7,9 +7,15 @@
 //
 // A unit whose product has no profile is still found and identified, but the bridge then sends it nothing except
 // ClientService.IdentifyServer and Ping. To add a product: generate its tables from the descriptors in its own
-// firmware (tools/korg/opsix_link_schema.py does this for the opsix), check its calls on a unit, and add a profile
-// to PROFILES below. Reference: docs/devices/korg-opsix-link.md, section 15.
+// firmware (tools/korg/opsix_link_schema.py for the opsix, tools/korg/korg_link_schema.py for the others), check its
+// calls on a unit, and add a profile to PROFILES below. Product-specific code lives in the product's own files
+// (korg-<product>.mjs, korg-<product>-api.mjs; korg-common-product.mjs for what the modwave, wavestate and
+// multi/poly share); this file and korg.mjs stay product-neutral.
+// Reference: docs/devices/korg-opsix-link.md, section 15; docs/devices/korg-link-products.md.
 import * as OPSIX_API from './korg-opsix-api.mjs';
+import { MODWAVE } from './korg-modwave.mjs';
+import { MULTIPOLY } from './korg-multipoly.mjs';
+import { WAVESTATE } from './korg-wavestate.mjs';
 
 /** What ClientService.IdentifyServer answers on this platform. A unit that answers otherwise is not listed. */
 export const PLATFORM = Object.freeze({ api_name: 'Inspiration Development', api_version: 1 });
@@ -55,6 +61,16 @@ export const NEVER = Object.freeze({
   LicenseManagerService: ['InstallFeature', 'UninstallFeature', 'AuthorizeFeature', 'DeauthorizeFeature',
     'StartAuthorizationSession', 'EndAuthorizationSession', 'VerifySessionIdChallenge', 'StartInstallationSession',
     'EndInstallationSession'],
+});
+
+/**
+ * The Sound Librarian's own writes (section 8.5): sent only by the bridge's write steps (korg-writes.mjs), in a
+ * session opened with {writes: true}, after a full backup, by exact object path. Never through the raw call.
+ */
+export const LIBRARIAN_WRITES = Object.freeze({
+  ClientService: ['Add', 'Remove', 'SetDateTime'],
+  SoundLibraryService: ['ImportFromBuffer'],
+  ObjectService: ['ReadFromBuffer', 'CopyFromDatabase', 'SetValue'],
 });
 
 /**
@@ -108,14 +124,37 @@ export const CORE_READS = Object.freeze({ ClientService: ['IdentifyServer', 'Pin
  *   codes         ClientService.IdentifyServer product_name_code values of this product
  *   checked       firmware versions the calls were checked on (another version is still served; the page is told)
  *   schema        {SERVICES, MESSAGES, ENUMS} generated from the descriptors in this product's own firmware
+ *   models        IdentifyServer product_model_name values of this product (the variants sharing its firmware)
  *   reads         the read-only calls of the product's own service, added to COMMON_READS
+ *   never         calls of the product's own services that are never sent, added to NEVER
  *   deniedPaths   object paths (and everything below) that no call may name; UPDATE_OBJECTS always apply as well
  *   bufferReads   the one exception to the rule that a deep read is refused on a parent of a denied object:
  *                 ObjectService.WriteToBuffer on these paths (the Sound Librarian's own "Receive Global Settings")
  *   fileRoots     FileSystemService paths must lie in one of these folders of the unit
  *   quiet         object trees whose notifications an events stream leaves out unless asked (meters: several a second)
  *   hosts(ids)    host names the operating system's resolver may know when no mDNS answer came, [{host, name}]
+ *   roots         {performance, select, object, system, product, ...}: the object paths a page starts from
+ *   sounds        [{type, payload, label}]: the SoundDatabase data types its library keeps, the stored container's
+ *                 first payload type (null: listed only) and the unit's name for them
+ *   writes        what the write steps need (korg-writes.mjs); a product without it gets no writes session:
+ *     slots, slotUuid(n), slotOf(uuid)   the program slots (1..slots) and their uuids (slotOf: 0 for any other)
+ *     program     {payloads, info, maxBytes}: a stored program's container (FileInfo payload types in order)
+ *     paths       {select, object, favourites, favouriteSlot, gadget}: the objects of the librarian's sequences
+ *     backup      the settings blocks (WriteToBuffer) a writes session must read before it writes
+ *     favourites  {items, itemField, uuidField}: the favourites block (a SoundList of slot uuids)
+ *     global      [{path, set}]: the settings blocks, in the librarian's order, and the field numbers a page may set
+ *                 (every other field stays the unit's: names, the selected program, the network, the USB mode...)
  */
+// opsix program slots: "Korg" 00 00 00 00 00 05 00 00, then the slot - 1 as u32 little-endian (section 6)
+const OPSIX_UUID_HEAD = Buffer.from('4b6f72670000000000050000', 'hex');
+const opsixSlotUuid = (n) => { const b = Buffer.alloc(16); OPSIX_UUID_HEAD.copy(b); b.writeUInt32LE(n - 1, 12); return b; };
+const opsixSlotOf = (u) => {
+  const b = Buffer.isBuffer(u) ? u : Buffer.from(u || []);
+  if (b.length !== 16 || !b.subarray(0, 12).equals(OPSIX_UUID_HEAD)) return 0;
+  const n = b.readUInt32LE(12) + 1;
+  return n >= 1 && n <= 500 ? n : 0;
+};
+
 export const PROFILES = Object.freeze([
   Object.freeze({
     id: 'opsix',
@@ -130,12 +169,30 @@ export const PROFILES = Object.freeze([
     fileRoots: ['/Korg/Operator6/FileSystem'],
     quiet: ['|Meters'],
     hosts: (ids = [1, 2, 3, 4, 5, 6, 7, 8]) => ids.map((n) => ({ host: `Korgopsix${n}.local`, name: `Korg opsix ${n}` })),
+    writes: Object.freeze({
+      slots: 500,
+      slotUuid: opsixSlotUuid,
+      slotOf: opsixSlotOf,
+      program: Object.freeze({ payloads: ['Performance', 'ObjectInfo'], info: 'ObjectInfo', maxBytes: 262144 }),
+      paths: Object.freeze({ select: '|Current Performance|Select', object: '|Current Performance|Object', favourites: '|Operator6|Set List',
+        favouriteSlot: '|Operator6|Set List Slot', gadget: '|System Preferences|USB Gadget Mode' }),
+      backup: ['|Operator6|Set List', '|System Preferences', '|Operator6'],
+      favourites: Object.freeze({ items: 64, itemField: 4, uuidField: 1 }),
+      // SystemPreferences: not 1 debug settings, 4 last selected program, 5 server name, 20 preload collection,
+      // 21 ad-hoc SSID, 22 network node, 24 USB gadget mode, 28 CMT id. Operator6Storage: not 1 the favourites
+      // (sent on their own), 2 the favourite in use.
+      global: [
+        Object.freeze({ path: '|System Preferences', set: [2, 3, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 23, 25, 26, 27, 101, 102, 103, 104, 105, 106, 107] }),
+        Object.freeze({ path: '|Operator6', set: [4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] }),
+      ],
+    }),
   }),
 
-  // ---- THE OTHER PRODUCTS GO HERE (wavestate, modwave, multi/poly) ------------------------------------------
-  // Not built: each needs its own tables (a korg-<product>-api.mjs generated from the .proto descriptors of its
-  // own update package), its product_name_code as IdentifyServer gives it, its file root and its own checks on a
-  // unit. Until a product has a profile, its units get IdentifyServer and Ping and nothing else.
+  // The CommonProduct generation (korg-common-product.mjs): reads only, no writes session yet. Each was built from
+  // its own update package and has not been checked on a unit (`checked` is empty: the page is told).
+  MODWAVE,
+  WAVESTATE,
+  MULTIPOLY,
 ]);
 
 export const profileOf = (identity) => PROFILES.find((p) => p.codes.includes(identity?.product_name_code)) || null;
@@ -150,6 +207,13 @@ export function readsOf(profile) {
   return out;
 }
 export const schemaOf = (profile) => (profile ? profile.schema : CORE);
+/** The calls never sent to a unit of this profile: NEVER, and the profile's own (its ProductService.Reboot...). */
+export function neverOf(profile) {
+  const out = {};
+  for (const [s, list] of Object.entries(NEVER)) out[s] = [...list];
+  for (const [s, list] of Object.entries(profile?.never || {})) out[s] = [...new Set([...(out[s] || []), ...list])];
+  return out;
+}
 /** The denied object paths of a profile: the platform's update objects, and the profile's own. */
 export const deniedOf = (profile) => [...new Set([...UPDATE_OBJECTS, ...(profile?.deniedPaths || [])])];
 /** Host names for the resolver fallback, from every profile. */

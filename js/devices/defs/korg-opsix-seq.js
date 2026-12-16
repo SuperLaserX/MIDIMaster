@@ -6,11 +6,26 @@
 // Stored as the factory programs store them: gate 0-100 %, 101 = Tie; a lane note "---" is param_note_on off (its
 // note and velocity are kept); a motion value is kept four ways (percent, CC 0-127, pitch wheel 0-16383, channel
 // pressure), written together; curve = MotionSequencer.InterpolationType (Step, Exp, Lin, Log).
-// Not here: Active Sequencer (BOTH / NOTE / MTN: note_seq_active / motion_seq_active, never set in a factory or
-// user program; which way round needs a program saved on the unit), the SEQ UTIL functions (the unit's own tools).
+//
+// Active Sequencer (SEQ > ACTIVE): two flags, note_seq_active / motion_seq_active. The OS's knob (Operator6 3.1.2
+// FUN_00555940) writes BOTH = both on, NOTE = note only, MTN = motion only; a new sequencer starts with both on
+// (FUN_0077d690), and programs saved before the setting existed have neither flag (read as BOTH). Some programs
+// saved on the unit have both off: shown as "Off".
+//
+// Motion lane destinations (MOTION > DEST): the OS's Motion Destination List (the scope table at 0x11feb98, each
+// scope's destinations at 0x11fda80: numbers, order and names as the unit shows them). A lane's destination is kept
+// twice: in Performance.panel_state's motion_sequencer_connections (a VirtualPatch record with no source: scope,
+// destination and the first object's path, without the modulation entry index a V.PATCH path has) and in the lane's
+// own param_path (8 entries: every object it drives, then empty ones). Objects: the V.PATCH ones where the numbers
+// agree (2016 of the 2076 connections in the factory, user and unit programs match them), the others from the
+// unit's object tree (read over the USB link) and the OS's path-to-destination function FUN_005ab770. MIDI lanes
+// name the message ("Control Change 2", "Pitch Wheel", "Channel Pressure") and set the step value type (CC 1,
+// pitch wheel 2; channel pressure lanes also store 2, as every factory program does).
+// Not here: the SEQ UTIL functions (the unit's own tools).
 
 import * as PB from './korg-opsix-pb.js';
-import { panelState } from './korg-opsix-fx.js';
+import { panelState, storePanelState } from './korg-opsix-fx.js';
+import { targetsOf, destOptions } from './korg-opsix-vp.js';
 import { noteName } from '../../core/ui/stepgrid.js';
 
 const SEQ = 'sequencer.sequencer_standard';
@@ -23,6 +38,101 @@ const RESOLUTIONS = ['1/64', '1/32', '1/24', '1/16', '1/12', '1/8', '1/6', '3/16
 const MODES = ['Forward', 'Backward', 'Bounce', 'Center', 'Even/Odd', 'Random'].map((t, i) => [i, t]);
 const KEY_SYNC = [[0, 'Trigger'], [1, 'Legato'], [2, 'Free']]; // KeySync TRIGGER, FIRST, FREE
 const CURVES = ['Step', 'Exp', 'Lin', 'Log'];
+const ACTIVE = [[0, 'BOTH'], [1, 'NOTE'], [2, 'MTN']];
+
+// ------------------------------------------------------------------ motion destinations: value = scope * 1000 + destination
+const CP = '|Current Performance|Object|';
+const PR = `${CP}Tracks|0|Object|Program|`;
+const VO = `${PR}Patches|0|Object|Voice|`;
+const ARP = `${CP}Tracks|0|Object|Arpeggiator|Object|`;
+// [destination, display, objects when not the V.PATCH ones]
+const M_PROG = [[1, 'PITCH'], [2, 'OCT'], [3, 'TRANS'], [12, 'LEVEL', [`${PR}Volume`]], [21, 'PAN'], [31, 'ATK TIME'], [32, 'DECAY TIME'],
+  [33, 'REL TIME'], [34, 'SUS LEVEL'], [35, 'DECAY/REL', [`${PR}Macro Modifiers|Assignable|12|Value`]], [41, 'GLIDE MODE', [`${VO}Pitch|Portamento`]],
+  [42, 'GLIDE TIME'], [43, 'UNISON VOICES'], [44, 'UNISON DETUNE'], [45, 'UNISON SPREAD'], [101, 'TEMPO'], [201, 'ALGO'], [202, 'ALGO FB']];
+const M_OPS = [[1, 'PITCH'], [2, 'COARSE RATIO'], [6, 'FINE RATIO', 'pitch|Fine Ratio'], [7, 'DETUNE', 'pitch|Detune'], [4, 'TRANS'],
+  [5, 'FIXED FREQ', 'pitch|Fixed Frequency'], [11, 'LEVEL'], [21, 'ATK TIME'], [22, 'DECAY TIME'], [23, 'REL TIME'], [24, 'SUS LEVEL'],
+  [31, 'FM FB'], [32, 'FM WIDTH'], [41, 'RING DEPTH'], [42, 'RING SHAPE'], [61, 'FILTER CUTOFF'], [62, 'FILTER RESO'], [63, 'FILTER OSCMIX'],
+  [51, 'FOLDER GAIN'], [53, 'FOLDER BIAS'], [54, 'FOLDER OSCMIX'], [81, 'EFFECT OSCMIX'], [91, 'P.EQ FREQ'], [92, 'P.EQ GAIN'],
+  [101, 'S.EQ LOW'], [102, 'S.EQ HIGH'], [111, 'PHASER FREQ'], [112, 'PHASER FB'], [121, 'S.DLY TIME'], [122, 'S.DLY FB'],
+  [131, 'COMB FREQ'], [132, 'COMB FB'], [141, 'DIST AMT'], [142, 'DIST LOW'], [151, 'DRIVE AMT'], [152, 'DRIVE LOW'], [161, 'DEC FREQ'],
+  [162, 'DEC BIT'], [172, 'WS DAMP'], [181, 'PUNCH AMT'], [182, 'PUNCH HIGH'], [71, 'KTRK LOW', 'Key Track|Low Slope'],
+  [72, 'KTRK HIGH', 'Key Track|High Slope'], [73, 'LMOD VEL', 'Velocity Sens']];
+const M_EGS = [[1, 'ATK TIME'], [2, 'DECAY TIME'], [3, 'REL TIME'], [5, 'SUS LEVEL']];
+// SPEED / SYNC SPEED drive the LFO's frequency / its MIDI-sync note length, the voice copy first (as stored)
+const M_LFOS = [[5, 'WAVE'], [3, 'SPEED', 'Frequency'], [4, 'SYNC SPEED', 'MIDI Sync|Note Length'], [7, 'FADE']];
+const M_ARPS = [[4, 'RUN', [`${ARP}Enable`]], [5, 'PTRN', [`${ARP}Mode`]], [1, 'RESO'], [2, 'GATE'], [3, 'OCT']];
+const M_MIDI = [[120, 'PITCH WHEEL', 'Pitch Wheel'], [1, 'MOD WHEEL', 'Control Change 1'], [121, 'AFTER TOUCH', 'Channel Pressure'],
+  ...Array.from({ length: 118 }, (_, i) => [i + 2, `CC ${i + 2}`, `Control Change ${i + 2}`])];
+
+/** The objects a motion destination drives, in the lane's order ([] for none), or null when unknown. */
+export function motionTargets(m, scope, dest) {
+  const row = (list) => list.find((r) => r[0] === dest);
+  const vp = () => (targetsOf(m, scope, dest) || null)?.map((t) => t.obj) ?? null;
+  if (!scope) return [];
+  if (scope === 201) { const r = row(M_MIDI); return r ? [r[2]] : null; }
+  if (scope === 101) { const r = row(M_PROG); return !r ? null : r[2] ? r[2] : vp(); }
+  if (scope >= 1 && scope <= 6) { const r = row(M_OPS); return !r ? null : r[2] ? [`${VO}Oscillator|OPE${scope}|${r[2]}`] : vp(); }
+  if (scope >= 21 && scope <= 23) return row(M_EGS) ? vp() : null;
+  if (scope >= 11 && scope <= 13) {
+    const r = row(M_LFOS); const i = scope - 8;
+    return !r ? null : r[2] ? [`${VO}Modulators|${i}|Object|${r[2]}`, `${CP}Modulators|${i}|Object|${r[2]}`] : vp();
+  }
+  if (scope === 51) { const r = row(M_ARPS); return !r ? null : r[2] ? r[2] : vp(); }
+  if (scope >= 71 && scope <= 76) return dest >= 1 && dest <= 6 ? [`${VO}Oscillator|User Algorithm|Operator${scope - 70}|Operator${dest}`] : null;
+  return vp(); // FILTER, FX1-3 (the knobs of the effect type), SEQ SWING
+}
+
+/** The Motion Destination List for this program's effect types: [[value, text]] (without m: FX knobs by number). */
+export function motionDestOptions(m) {
+  const out = [[0, '---']];
+  for (const r of M_PROG) out.push([101000 + r[0], `PROG ${r[1]}`]);
+  for (let n = 1; n <= 6; n++) for (const r of M_OPS) out.push([n * 1000 + r[0], `OP${n} ${r[1]}`]);
+  for (let i = 0; i < 3; i++) for (const r of M_EGS) out.push([(21 + i) * 1000 + r[0], `EG${i + 1} ${r[1]}`]);
+  for (let i = 0; i < 3; i++) for (const r of M_LFOS) out.push([(11 + i) * 1000 + r[0], `LFO${i + 1} ${r[1]}`]);
+  out.push([31001, 'FILTER CUTOFF'], [31002, 'FILTER RESO']);
+  for (const [v, t] of destOptions(m)) if (v >= 41000 && v < 44000) out.push([v, t]);
+  for (const r of M_ARPS) out.push([51000 + r[0], `ARP ${r[1]}`]);
+  out.push([80001, 'SEQ SWING']);
+  for (let r = 1; r <= 6; r++) for (let d = 1; d <= 6; d++) out.push([(70 + r) * 1000 + d, `ALG R${r} ${d === r ? 'SELF' : `${d}->${r}`}`]);
+  for (const r of M_MIDI) out.push([201000 + r[0], `MIDI ${r[1]}`]);
+  return out;
+}
+const ALL_MOTION = motionDestOptions(null);
+
+const laneOf = (m, l) => m.prog?.sequencer?.sequencer_standard?.motion_sequencer_params?.[l] ?? null;
+const connOf = (m, l) => panelState(m)?.motion_sequencer_connections?.[l] ?? null;
+/** Lane l's destination (scope * 1000 + destination; 0 = none). */
+export const motionDest = (m, l) => { const c = connOf(m, l); return c?.destination_scope ? c.destination_scope * 1000 + (c.destination ?? 0) : 0; };
+/** The unit's text for lane l's destination. */
+export function motionDestText(m, l) {
+  const c = connOf(m, l);
+  if (!c?.destination_scope) return '---';
+  const v = motionDest(m, l);
+  return motionDestOptions(m).find(([x]) => x === v)?.[1] ?? `${scopeText(c.destination_scope)} #${c.destination ?? 0}`;
+}
+// the scope names of the OS's table, for a destination the list does not have (recorded from a knob, an old OS)
+const scopeText = (s) => (s === 101 ? 'PROG' : s <= 6 ? `OP${s}` : s >= 11 && s <= 13 ? `LFO${s - 10}` : s >= 21 && s <= 23 ? `EG${s - 20}`
+  : s === 31 ? 'FILTER' : s >= 41 && s <= 43 ? `FX${s - 40}` : s === 51 ? 'ARP' : s === 80 ? 'SEQ' : s >= 71 && s <= 76 ? `ALG R${s - 70}` : s === 201 ? 'MIDI' : String(s));
+
+/**
+ * Point motion lane l (0-5) at a destination (0 = none, as the unit's CLEAR leaves it): the connection record and
+ * the lane's paths and value type, as the unit stores them. The step values and curves are kept.
+ */
+export function setMotionDest(m, l, value) {
+  const lane = laneOf(m, l);
+  const c = connOf(m, l);
+  if (!lane || !c) throw new Error('This program has no motion lane data.');
+  const scope = Math.floor(value / 1000); const dest = value % 1000;
+  const objs = value ? motionTargets(m, scope, dest) : [];
+  if (!objs) throw new Error('This destination cannot be set here.');
+  if (value) { c.destination_scope = scope; if (dest) c.destination = dest; else delete c.destination; } else { delete c.destination_scope; delete c.destination; }
+  if (objs.length) c.modulation_object_path = objs.slice(0, 1); else delete c.modulation_object_path;
+  lane.param_path = Array.from({ length: Math.max(8, objs.length) }, (_, i) => PB.create('StringParameter', objs[i] ? { value: objs[i] } : {}));
+  const type = scope !== 201 ? 0 : dest === 120 || dest === 121 ? 2 : 1;
+  lane.param_step_value_type ||= PB.create('IntParameter', { modulation_list: PB.create('ModulationList') });
+  if (type) lane.param_step_value_type.value = type; else delete lane.param_step_value_type.value;
+  storePanelState(m);
+}
 
 /**
  * The sequencer's parameters: settings (group 'Sequencer') and the step cells (group 'Steps', drawn as a step grid).
@@ -51,7 +161,35 @@ export function seqParams({ model, commit }) {
     P('seqMks', 'Motion Key Sync', 'p', `${SEQ}.motion_key_sync`, { min: 0, max: 2, options: KEY_SYNC }),
     P('seqKeyTrig', 'Key Trigger', 'p', `${SEQ}.key_trigger`, { min: 0, max: 1, options: [[0, 'Off'], [1, 'On']], help: 'Each key restarts the sequence and transposes it (SHIFT + PLAY on the unit).' }),
     P('seqLatch', 'Key Trig Latch', 'p', `${SEQ}.key_trigger_latch`, { min: 0, max: 1, options: [[0, 'Off'], [1, 'On']], help: 'Key trigger keeps playing after the keys are released.' }),
+    {
+      key: 'seqActive', label: 'Active Sequencer', group: 'Sequencer', section: 'seq', min: 0, max: 3, options: ACTIVE,
+      help: 'Which sequencers play: BOTH, NOTE or MTN (motion). "Off" (both off) is shown for programs saved that way on the unit.',
+      dynamic: (d) => (activeOf(model(d)) === 3 ? { options: [...ACTIVE, [3, 'Off']] } : {}),
+      get: (d) => activeOf(model(d)),
+      set: (d, v) => {
+        const m = model(d);
+        if (activeOf(m) === v) return;
+        const s = m.prog?.sequencer?.sequencer_standard;
+        if (!s) throw new Error('This program has no sequencer data.');
+        const flag = (f, on) => { s[f] ||= PB.create('BoolParameter', { modulation_list: PB.create('ModulationList') }); if (on) s[f].value = true; else delete s[f].value; };
+        flag('note_seq_active', v === 0 || v === 1);
+        flag('motion_seq_active', v === 0 || v === 2);
+        commit(d, m, false);
+      },
+    },
   ];
+  for (let l = 0; l < 6; l++) {
+    out.push({
+      key: `seqM${l + 1}dest`, label: `Motion ${l + 1} Destination`, group: 'Motion', section: 'seq', min: 0, max: 201121, options: ALL_MOTION,
+      help: 'What the lane changes (DEST, Motion Destination List). The step values are kept.',
+      dynamic: (d) => {
+        const m = model(d); const cur = motionDest(m, l); const opts = motionDestOptions(m);
+        return { options: opts.some(([x]) => x === cur) ? opts : [...opts, [cur, motionDestText(m, l)]] };
+      },
+      get: (d) => motionDest(model(d), l),
+      set: (d, v) => { const m = model(d); if (motionDest(m, l) === v) return; setMotionDest(m, l, v); commit(d, m, false); },
+    });
+  }
   for (let s = 0; s < 16; s++) {
     const G = { group: 'Steps' };
     out.push(P(`sq${s + 1}on`, `Step ${s + 1} Active`, 'p', `${STEP(s)}.param_step_enabled`, { ...G, min: 0, max: 1, toV: (x) => (x ? 1 : 0), toS: (v) => !!v }));
@@ -104,20 +242,20 @@ export function seqParams({ model, commit }) {
   return out;
 }
 
-// motion lane destinations as the unit names them (Motion Destination List, manual pp.86-87): the VP list's names,
-// and MIDI (scope 201): CC 1-119, pitch wheel, channel pressure
-function motionDest(destText, v) {
-  if (!v?.destination_scope) return '---';
-  if (v.destination_scope === 201) { const x = v.destination ?? 0; return x === 120 ? 'MIDI PITCH WHEEL' : x === 121 ? 'MIDI CH PRESSURE' : `MIDI CC ${x}`; }
-  return destText(v.destination_scope * 1000 + (v.destination ?? 0)) ?? `${v.destination_scope}/${v.destination ?? 0}`;
+/** Active Sequencer: 0 BOTH, 1 NOTE, 2 MTN, 3 both off (a flag the program does not have counts as on). */
+function activeOf(m) {
+  const s = m.prog?.sequencer?.sequencer_standard;
+  const on = (f) => (s?.[f] === undefined ? true : !!s[f].value);
+  const n = on('note_seq_active'); const mo = on('motion_seq_active');
+  return n && mo ? 0 : n ? 1 : mo ? 2 : 3;
 }
 
 /**
  * The step grid of the Steps card (core/ui/stepgrid.js): the step switches, the six note lanes (cell, note, gate,
  * start), the six motion lanes (value, curve) with their destinations; lanes without notes or a destination start
- * folded. destText(value) -> the name of a VP-list destination.
+ * folded.
  */
-export function seqPattern({ data, params, model, destText }) {
+export function seqPattern({ data, params, model }) {
   const by = new Map(params.filter((p) => p.group === 'Steps').map((p) => [p.key, p]));
   const steps = (f) => Array.from({ length: 16 }, (_, s) => by.get(f(s + 1)));
   const m = model(data);
@@ -137,7 +275,7 @@ export function seqPattern({ data, params, model, destText }) {
   }
   for (let l = 1; l <= 6; l++) {
     const v = conns[l - 1];
-    groups.push({ key: `m${l}`, label: `Motion ${l}`, title: motionDest(destText, v), folded: !v?.destination_scope });
+    groups.push({ key: `m${l}`, label: `Motion ${l}`, title: motionDestText(m, l - 1), folded: !v?.destination_scope });
     lanes.push(
       { label: 'Value', kind: 'bar', group: `m${l}`, steps: steps((s) => `sq${s}m${l}`), min: 0, max: 10000, zero: 0 },
       { label: 'Curve', kind: 'bar', group: `m${l}`, steps: steps((s) => `sq${s}m${l}curve`), min: 0, max: 3, zero: 0, height: 24, names: CURVES },

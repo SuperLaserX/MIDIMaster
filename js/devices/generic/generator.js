@@ -56,6 +56,12 @@
 //                                           Maker's base), for every kind of child (random too), the morpher and the
 //                                           Patch Maker: e.g. a zone outside the result's key ranges, so results and
 //                                           morphs change (and send) only what is heard
+//   batch(d, fn) -> fn()                    many writes into one result in one go (a child's genes): the definition
+//                                           keeps them in its own model and writes d once at the end (an object it
+//                                           re-encodes at each write, e.g. an opsix program of 1,497 settings)
+//   play(g, data) -> Promise                (the page, sendMode 'custom') the result to the unit the definition's own
+//                                           way (e.g. a network link): Play and the morpher call it, one at a time;
+//                                           while one is on its way only the newest result waits
 //   playInto: {...}                         (the page) a unit without an edit buffer, which plays a sound only from its
 //                                           memory: Play (and the morpher, the Patch Maker) writes results into one
 //                                           slot, kept first as a backup (sendMode 'into'; views/generator.js):
@@ -340,7 +346,7 @@ export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = []
   const done = new Set();
   const allowed = cfg.allow && how !== 'random' ? { options: optionsOf(obj, options), ctx } : null;
   const left = cfg.leave ? { options: optionsOf(obj, options), ctx } : null;
-  for (const p of order) {
+  const genes = () => { for (const p of order) {
     if (kept.has(partOf.get(p.key))) continue;
     if (left && cfg.leave(p, d, left)) continue; // the definition leaves it as it is in the result (generator.leave)
     const vc = viewOf(p, d, ctx);
@@ -365,7 +371,8 @@ export function child(obj, a, b, how, { t = 0.5, random = Math.random, keep = []
     }
     put(d, vc, p, fit(sp, newValue(how, va, vb, sp, { t, random, spread })), ctx, cfg);
     done.add(p.key);
-  }
+  } };
+  if (cfg.batch) cfg.batch(d, genes); else genes();
   if (!kept.has('name')) for (const nf of names(obj).slice(0, 1)) d = setNameText(nf, d, nameText(nf, a, b, how, t, random));
   return finish(obj, d, done, ctx, cfg);
 }
@@ -456,6 +463,7 @@ export function withPad(obj, d, pairs, { ctx = DEFAULT_CTX } = {}) {
 export function sendMode(obj) {
   const cfg = generatorOf(obj) || {};
   if (cfg.playInto) return 'into';
+  if (cfg.play) return 'custom';
   if (cfg.send) return cfg.send;
   if (obj.notLive) return obj.sendAll ? 'all' : 'none';
   if (obj.sendAll) return 'auto';

@@ -19,7 +19,9 @@ import { programList } from '../generic/program-list.js';
 import { PANEL, TEXTS, ALGORITHMS } from './korg-opsix-data.js';
 import * as CI from './korg-opsix-ci.js';
 import { graphOf, presetSpec, algorithmSvg, ALG_TITLE } from './korg-opsix-draw.js';
-import { programObject, readFile as readProgramFile } from './korg-opsix-program.js';
+import { programObject, readFile as readProgramFile, programsOf, categoryOf, batch } from './korg-opsix-program.js';
+import { linkOf, bridgeKnown, fileParts } from './korg-opsix-link.js';
+import { readContainer } from './korg-opsix-pb.js';
 
 // ------------------------------------------------------------------ the 22 panel parameters
 const KEYS = ['lvl1', 'lvl2', 'lvl3', 'lvl4', 'lvl5', 'lvl6', 'attack', 'decay', 'ratio1', 'ratio2', 'ratio3', 'ratio4', 'ratio5', 'ratio6',
@@ -149,15 +151,24 @@ const programOf = (d) => (d[PROGRAM_AT] << 8) | d[PROGRAM_AT + 1];
 async function fetchPanel(api) {
   const { body: ch } = await CI.peGet(api, { resource: 'ChannelList' }).catch(() => ({ body: null }));
   const { body } = await CI.peGet(api, { resource: 'X-ProgramEdit' });
-  return panelFromPe(body?.currentValues, ch?.[0]?.bankPC, api.g.objectData.panel || initPanel());
+  // a new MIDI-CI session (the opsix took a new MUID, e.g. after a restart): follow it again
+  const g = api.g;
+  if (g.opsixFollow && g.opsixFollow.me !== CI.sessionOf(g)?.me) follow(api).catch(() => {});
+  return panelFromPe(body?.currentValues, ch?.[0]?.bankPC, g.objectData.panel || initPanel());
 }
 
 // ------------------------------------------------------------------ following the unit (MIDI-CI subscriptions)
-/** Subscribe to the current program, its 22 values and the program names; apply what the unit reports. */
+/** Subscribe to the current program, its 22 values and the program names; apply what the unit reports. Once per
+ *  MIDI-CI session: another port (USB <-> DIN) starts a new session and subscribes again; closing the page ends it. */
 async function follow(api) {
   const g = api.g;
-  if (g.opsixFollow) return;
   const s = await CI.ciSession(api);
+  if (g.opsixFollow?.me === s.me) return;
+  g.opsixFollow?.off();
+  if (!g.opsixEnds && typeof g.on === 'function') {
+    g.opsixEnds = true;
+    g.on('destroyed', () => { g.opsixFollow?.off(); CI.endSession(g); });
+  }
   const ids = {};
   for (const resource of ['ChannelList', 'X-ProgramEdit', 'ProgramList']) {
     s.rid = (s.rid + 1) & 0x7f;
@@ -205,7 +216,7 @@ async function follow(api) {
     }
   };
   g.client.on('unsolicited', onMsg);
-  g.opsixFollow = { ids, off: () => g.client.off?.('unsolicited', onMsg) };
+  g.opsixFollow = { me: s.me, ids, off: () => g.client.off?.('unsolicited', onMsg) };
 }
 
 /** A program was written or renamed on the opsix: read the 500 names again (ten MIDI-CI reads). */
@@ -238,6 +249,9 @@ export function checkDx7Bank(m) {
   if (((128 - (sum & 127)) & 127) !== m[4102]) return { ok: false, why: 'its checksum is wrong (the opsix says "Unsupported data")' };
   return { ok: true };
 }
+/** The first program (0-based) the opsix's "Import SysEx?" page offers: the current one, at most 469 (index 468), so
+ *  the 32 always fit (OS 3.1.2 FUN_0050d6d0). */
+export const dx7FirstProgram = (current) => Math.max(0, Math.min(468, current | 0));
 /** The 32 voice names of a DX7 bank (VMEM: 128 bytes each, the name at 118-127). */
 export const dx7BankNames = (m) => Array.from({ length: 32 }, (_, i) => String.fromCharCode(...m.slice(6 + i * 128 + 118, 6 + i * 128 + 128)).replace(/[^\x20-\x7e]/g, ' ').trim());
 
@@ -248,11 +262,10 @@ async function importDx7(api) {
   const bank = msgs.find((m) => m.length === 4104) || msgs[0];
   const chk = checkDx7Bank(bank);
   if (!chk.ok) { toast(`${files[0].name}: ${chk.why}.`, 'bad', 6000); return; }
-  const first = programOf(api.data);
-  const last = Math.min(499, first + 31);
+  const first = dx7FirstProgram(programOf(api.data));
   const names = dx7BankNames(bank);
   const ok = await confirmDialog('Send a DX7 bank to the opsix',
-    `${files[0].name}: ${names.slice(0, 4).join(', ')}... (32 voices). The opsix converts them into programs ${programLabel(first)}-${programLabel(last)} (the program it is on and the 31 after it), replacing what is there, once you press YES on it ("Import SysEx?"). The PROGRAM knob changes the first program before you press YES.`,
+    `${files[0].name}: ${names.slice(0, 4).join(', ')}... (32 voices). Once you press YES on the opsix ("Import SysEx?"), it replaces programs ${programLabel(first)}-${programLabel(first + 31)} with them. Its PROGRAM knob changes the first program before you press YES; NO cancels.`,
     'Send', true);
   if (!ok) return;
   api.send(bank);
@@ -260,13 +273,19 @@ async function importDx7(api) {
 }
 
 // ------------------------------------------------------------------ global (universal SysEx; the unit cannot be read)
+// OS 3.1.2 (Operator6 FUN_00807f20, FUN_0080b960): master volume is an output gain, (v / 16383)^2, not one of the stored
+// settings; fine tuning sets GLOBAL Master Tune to int((v - 8192) x 100 / 8192) cents and coarse tuning sets GLOBAL
+// Transpose to MSB - 64 semitones, both kept by the opsix (owner's manual p.76: -50..+50 ct, -12..+12).
 const universal = (sub, v14) => [0xf0, 0x7f, 0x7f, 0x04, sub, v14 & 0x7f, (v14 >> 7) & 0x7f, 0xf7];
+const signed = (n, unit) => `${n > 0 ? '+' : ''}${n}${unit}`;
+/** The fine tuning value the opsix turns into exactly `cents` (it truncates toward zero). */
+export const tuneValue = (cents) => 8192 + Math.sign(cents) * Math.ceil((Math.abs(cents) * 8192) / 100);
 export const GLOBAL_PARAMS = [
-  { key: 'volume', label: 'Master Volume', group: 'Master', offset: 0, size: 2, min: 0, max: 16383, format: (v) => `${Math.round((v / 16383) * 100)}%`, send: (v) => universal(1, v), help: 'Universal SysEx master volume (F0 7F 7F 04 01).' },
-  { key: 'fine', label: 'Master Fine Tune', group: 'Master', offset: 2, size: 2, min: 0, max: 16383, format: (v) => { const c = ((v - 8192) / 8192) * 100; return `${c > 0 ? '+' : ''}${c.toFixed(1)} ct`; }, send: (v) => universal(3, v), help: 'Universal SysEx master fine tuning (F0 7F 7F 04 03): -100 to +100 cents around 8192.' },
-  { key: 'coarse', label: 'Master Coarse Tune', group: 'Master', offset: 4, min: 0, max: 127, format: (v) => `${v > 64 ? '+' : ''}${v - 64} semi`, send: (v) => universal(4, v << 7), help: 'Universal SysEx master coarse tuning (F0 7F 7F 04 04): semitones around 64.' },
+  { key: 'volume', label: 'Master Volume', group: 'Master', offset: 0, size: 2, min: 0, max: 16383, format: (v) => `${Math.round((v / 16383) * 100)}%`, send: (v) => universal(1, v), help: 'An output level the opsix applies until it is switched off; not one of its GLOBAL settings (universal SysEx F0 7F 7F 04 01; 100% = full level).' },
+  { key: 'fine', label: 'Master Tune', group: 'Master', offset: 2, min: 0, max: 100, format: (v) => signed(v - 50, ' ct'), send: (v) => universal(3, tuneValue(v - 50)), help: 'The opsix\'s GLOBAL Master Tune, -50 to +50 cents; the opsix keeps it (universal SysEx master fine tuning, F0 7F 7F 04 03).' },
+  { key: 'coarse', label: 'Transpose', group: 'Master', offset: 4, min: 52, max: 76, format: (v) => signed(v - 64, ''), send: (v) => universal(4, v << 7), help: 'The opsix\'s GLOBAL Transpose, -12 to +12 semitones; the opsix keeps it (universal SysEx master coarse tuning, F0 7F 7F 04 04).' },
 ];
-const initGlobal = () => Uint8Array.of(0x3f, 0xff, 0x20, 0x00, 64);
+const initGlobal = () => Uint8Array.of(0x3f, 0xff, 50, 0, 64); // 16383 (full level), 0 ct, transpose 0
 
 // ------------------------------------------------------------------ the panel's translator (Head Library)
 const FAMILY = 'korg-opsix-panel';
@@ -308,8 +327,9 @@ export const panelTranslator = {
 // ------------------------------------------------------------------ connection
 const LINK_ALL = ['sysex', 'cc', 'pc', 'notes', 'reply'];
 function link({ output = '', input = '' } = {}) {
+  // checked on the unit both ways 2026-12-15 (tools/korg/opsix_live.mjs; docs/devices/korg-opsix.md "USB and DIN")
   if (/opsix/i.test(output) || /opsix/i.test(input)) return { key: 'usb', label: `USB ("${output || input}")`, short: 'USB', can: LINK_ALL, note: 'USB MIDI: every MIDI message both ways. (Programs and banks travel over the opsix\'s USB network link, not MIDI.)' };
-  return { key: 'din', label: `MIDI ("${output}")`, short: 'DIN', can: LINK_ALL, note: 'DIN MIDI: the same messages as USB, if the interface passes SysEx both ways (MIDI-CI reads and the DX7 import are SysEx). Not yet checked on a unit over DIN.' };
+  return { key: 'din', label: `MIDI ("${output}")`, short: 'DIN', can: LINK_ALL, note: 'DIN MIDI: the same messages as USB, at DIN speed (the panel reads in under a second, the 500 names in about 9 s). The editor asks the opsix for short SysEx messages here; the interface must pass SysEx both ways.' };
 }
 
 function describe(raw) {
@@ -374,17 +394,76 @@ function simulate() {
   };
 }
 
+// ------------------------------------------------------------------ the USB link (korg-opsix-link.js)
+// The page and its jobs load with the page (korg-opsix-link-ui.js). The Program page gets its link actions once a link
+// bridge answered (the desktop app or node serve.js: action.available); on a plain web host they are not offered.
+const linkUi = () => import('./korg-opsix-link-ui.js');
+const overLink = () => bridgeKnown();
+const LINK_ACTIONS = [
+  { label: 'Get edit buffer', title: 'The opsix\'s current program with its unsaved edits, over the USB link', available: overLink,
+    run: async (api) => (await linkUi()).getEditBuffer(api.g) },
+  { label: 'Send to edit buffer', title: 'This program into the opsix\'s edit buffer over the USB link: heard at once, no slot changes (a backup is read before the first write)', available: overLink,
+    run: async (api) => (await linkUi()).sendEditBuffer(api.g, api.data) },
+  { label: 'Write to slot...', title: 'Store this program into a program slot of the opsix over the USB link (names what it replaces first; a backup is read before writing)', available: overLink,
+    run: async (api) => (await linkUi()).writeToSlot(api.g, api.data) },
+];
+// look for a bridge as the editor opens (quick, and nothing is asked of the unit); the pages redraw once it answers
+function probeLink(g) {
+  linkOf(g).probe().then((yes) => { if (yes && !g.destroyed) g.emit('refresh'); }).catch(() => {});
+}
+// Branch Library entries of the Sound Librarian's files (backups the USB link page saves, or files imported there)
+function identifyKorgFile(type) {
+  return (bytes, fileName = '') => {
+    const c = readContainer(bytes);
+    if (c?.payloads[0]?.type !== type) return null;
+    const p = fileParts(bytes);
+    const what = [p?.programs.length ? `${p.programs.length} programs` : '', p?.favourites ? 'favourites' : '', p?.global ? 'global settings' : ''].filter(Boolean);
+    return { name: String(fileName).replace(/\.op6\w+$/i, '') || `${type.slice(1)} file`, notes: what.join(', ') || 'empty' };
+  };
+}
+const SEND_ACTION = { label: 'Send to the opsix...', title: 'Its programs (by bank), favourites and global settings to the opsix over the USB link (names what it replaces first; a backup is read before writing)',
+  available: overLink, run: async (api, e) => (await linkUi()).sendFile(api.g, e) };
+const FILE_ACTIONS = [
+  { label: 'Open a program...', title: 'One of its programs into the Program page', run: async (api, e) => (await linkUi()).openFromEntry(api, e, programsOf) },
+  { label: 'Add to Head Library...', title: 'Its programs as Head Library patches: one sub-library per bank of 100, or all in one', run: async (api, e) => (await linkUi()).entryToHeadLibrary(api, e, programsOf) },
+  SEND_ACTION,
+];
+/** The programs of a file as Head Library patches (the Branch Library's bulk "Add to Head Library"). */
+const filePatches = (bytes) => programsOf(bytes).map((p, i) => ({ object: 'program', name: p.name, data: p.data, slot: String(i + 1).padStart(3, '0'), tags: [categoryOf(p.data)].filter(Boolean) }));
+
+// Complete dump (Branch Library page): the opsix sends no dumps over MIDI; its complete dump is the USB link's backup
+async function completeDump(g) {
+  const L = linkOf(g);
+  if (!(await L.probe())) { toast(`The opsix's complete dump is its USB link backup: ${L.why || 'it needs the desktop app or "node serve.js".'}`, 'warn', 8000); return; }
+  (await linkUi()).backupAll(g);
+}
+
 // ------------------------------------------------------------------ the definition
 const PANEL_GROUPS = ['Operators', 'Home', 'Filter', 'Voice', 'Program'];
 const PROGRAM = programObject();
+PROGRAM.actions = [...PROGRAM.actions, ...LINK_ACTIONS];
+// the Generator page (generic/generator.js) over the program's settings: batch writes a child in one go (one encode
+// instead of 1,497); Play (and the morpher) sends a result into the edit buffer over the USB link, no slot changes
+const NO_LINK_PLAY = 'Play needs the USB link (the desktop app or "node serve.js"). Keep opens a result in the Program page.';
+PROGRAM.generator = {
+  progress: true,
+  batch,
+  play: async (g, d) => {
+    if (!bridgeKnown()) { if (!g.opsixPlayWarned) { g.opsixPlayWarned = true; toast(NO_LINK_PLAY, 'warn', 6000); } return undefined; }
+    return (await linkUi()).playOverLink(g, d);
+  },
+  note: 'Play sends a result into the opsix\'s edit buffer over the USB link (no slot changes; before the first write a backup is read into the Branch Library). Keep opens it in the Program page.',
+};
 
 export default {
   simulate,
-  coverage: 'Edits the opsix over MIDI: the 22 panel parameters (OP1-6 levels and ratios, algorithm, attack, decay/release, cutoff, resonance, FX1-3, glide), read with their display text through MIDI-CI and followed as the opsix changes them; its 500 program names (number + name lists) and program select; sends DX7 banks for the opsix to import; master volume and tuning. The whole program (operators, algorithms incl. user algorithms, filter, EGs, LFOs, effects, arpeggiator, sequencer) is edited from the .op6program / .op6all files Korg\'s apps save: over MIDI the opsix neither sends nor receives programs.',
+  coverage: 'Edits the opsix over MIDI: the 22 panel parameters (OP1-6 levels and ratios, algorithm, attack, decay/release, cutoff, resonance, FX1-3, glide), read with their display text through MIDI-CI and followed as the opsix changes them; its 500 program names (number + name lists) and program select; sends DX7 banks for the opsix to import; master volume and tuning. The whole program (operators, algorithms incl. user algorithms, filter, EGs, LFOs, effects, arpeggiator, sequencer) is edited from the .op6program / .op6all files Korg\'s apps save, or read from and written to the opsix over its USB link (desktop app or node serve.js: the 500 programs with their categories, the edit buffer, banks into the Head Library, a full .op6all backup, favourites and global settings; writes programs into slots and the edit buffer, Head Library programs, and .op6all / .op6lib / .op6global / .op6favs files, each read back, after a backup kept in the Branch Library): over MIDI the opsix neither sends nor receives programs.',
   sysex: { manufacturer: [0x42], deviceIdDefault: 0 },
   identity: { family: [0x61, 0x01] },
   ports: { input: /^opsix/i, output: /^opsix/i },
   minGap: 2,
+  // Measure speed (Connect page): requests only (identity bursts, then the panel read through MIDI-CI); nothing is written
+  speedTest: { read: { dump: 'panel', needs: ['sysex', 'reply'] } },
   link,
   linkNeeds: { reply: 'a two-way connection (USB, or DIN MIDI IN and OUT)', sysex: 'a connection that carries SysEx' },
   describe,
@@ -394,6 +473,24 @@ export default {
   recognise: () => false, // no SysEx holds an opsix program; the Head Library takes its files through readFile
   readFile: (name, bytes) => readProgramFile(name, bytes),
   connectTasks: [{ label: 'Following the opsix (MIDI-CI)', needs: ['sysex', 'reply'], run: follow }],
+  restore: (g) => { probeLink(g); },
+  completeDump,
+  completeDumpTitle: 'All 500 programs, the favourites and the global settings over the USB link, into the Branch Library as an .op6all (needs the desktop app or node serve.js)',
+  pages: [{
+    key: 'link', label: 'USB link', icon: '⇄',
+    view: (root, g) => {
+      let v = null;
+      let gone = false;
+      linkUi().then((m) => { if (!gone) v = m.linkPage(root, g); }).catch((err) => g.error(err, 'USB link page'));
+      return { destroy: () => { gone = true; v?.destroy?.(); } };
+    },
+  }],
+  files: [
+    { kind: 'op6all', label: 'opsix backup', accept: '.op6all', ext: '.op6all', identify: identifyKorgFile('.op6all'), actions: FILE_ACTIONS, patches: filePatches },
+    { kind: 'op6lib', label: 'opsix library', accept: '.op6lib', ext: '.op6lib', identify: identifyKorgFile('.op6lib'), actions: FILE_ACTIONS, patches: filePatches },
+    { kind: 'op6global', label: 'opsix global settings', accept: '.op6global', ext: '.op6global', identify: identifyKorgFile('.op6global'), actions: [SEND_ACTION] },
+    { kind: 'op6favs', label: 'opsix favourites', accept: '.op6favs', ext: '.op6favs', identify: identifyKorgFile('.op6favs'), actions: [SEND_ACTION] },
+  ],
   objects: [
     {
       key: 'panel', page: 'Panel', icon: '◆', label: 'Panel', size: PANEL_SIZE,
@@ -425,7 +522,6 @@ export default {
       }],
       namesFrom: ['panel'],
       note: 'Changes go to the opsix as CC; turning its knobs (or its motion sequence) moves them here. The opsix\'s own texts are shown for each value.',
-      warning: (ctx) => (ctx?.link?.key === 'din' ? 'Over DIN MIDI the panel is read through MIDI-CI SysEx: the interface must pass SysEx both ways.' : null),
       name: () => '',
       actions: [{ label: 'Send a DX7 bank...', title: 'Send a DX7 32-voice .syx for the opsix to convert into 32 programs (YES on the opsix)', needs: 'sysex', run: importDx7 }],
       slots: {
@@ -447,7 +543,7 @@ export default {
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: 5,
       init: initGlobal, params: GLOBAL_PARAMS, cols: 3,
-      note: 'Universal SysEx: the opsix takes these but cannot report them, so the editor shows its own last values. The other global settings (MIDI, controllers, sequencer...) are set on the opsix or in an .op6global file.',
+      note: 'The opsix takes these but cannot report them over MIDI: the page shows the values sent last. Master Tune and Transpose change the opsix\'s own GLOBAL settings. Its other settings are set on the opsix.',
     },
   ],
 };

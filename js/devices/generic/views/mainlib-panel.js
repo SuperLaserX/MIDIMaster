@@ -310,6 +310,21 @@ export function mainLibraryPanel(g, { sendMessages }) {
     await addTo(patches, [], `${g.entry.model} sounds`);
   }
 
+  /**
+   * Head Library patches of a Branch Library entry: its SysEx, or for a file kind (def.files) whose entry gives
+   * patches(bytes) -> [{object, name, data, tags}], those as patches of the editor's objects.
+   */
+  async function entryPatches(e) {
+    const kind = e.kind && e.kind !== 'sysex' ? (def?.files || []).find((k) => k.kind === e.kind) : null;
+    if (!kind) return patchesOf(e.name, sysexMessages(e.bytes));
+    const out = [];
+    for (const p of (await kind.patches?.(e.bytes)) || []) {
+      const obj = def.objects?.find((o) => o.key === p.object);
+      if (obj) out.push(patchFromObject(g.entry, def, obj, p.data, { name: p.name, tags: p.tags || [], source: { file: e.name, ...(p.slot ? { slot: p.slot } : {}) } }));
+    }
+    return out;
+  }
+
   /** Head Library patches from SysEx messages of this device. */
   async function patchesOf(name, msgs) {
     // the dump came from this device: its unreadable SysEx stays its data, its sub-library is a device one
@@ -365,7 +380,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
         const patches = [];
         for (const e of list) {
           g.setBusy(1, `Adding to the Head Library ${++done}/${entries.length}: ${e.name}`);
-          patches.push(...await patchesOf(e.name, sysexMessages(e.bytes)));
+          patches.push(...await entryPatches(e));
         }
         if (!patches.length) continue;
         let sub = target;

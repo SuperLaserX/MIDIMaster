@@ -3,15 +3,20 @@
 // Design and reference: docs/devices/korg-opsix-link.md, section 15.
 //
 //   GET  /link/korg/find[?address=169.254.x.y]   the instruments on the USB links, each identified
-//   POST /link/korg/open    {address}            connect to one (it must pass IdentifyServer): a session
-//   POST /link/korg/call    {session, service, method, request, timeout}   one call, JSON in and out
+//   POST /link/korg/open    {address[, writes]}  connect to one (it must pass IdentifyServer): a session
+//   POST /link/korg/call    {session, service, method, request, timeout}   one call, JSON in and out (reads only)
+//   POST /link/korg/write   {session, step, ...}  one step of the librarian's sending sequences (writes sessions)
+//   POST /link/korg/state   {session}             a writes session: its backup so far, where its writes stopped
 //   GET  /link/korg/events?session=...[&pings=1][&meters=1]   the unit's notifications, one JSON line each
 //   POST /link/korg/close   {session}
 //
-// THIS STAGE SENDS READS ONLY. What may go to a unit is decided here, not in the page:
-//   - only the read-only calls (korg-profiles.mjs: COMMON_READS and the product's own reads); every other call is
-//     refused before a byte goes out;
-//   - the never-list (NEVER) is refused whatever comes later;
+// What may go to a unit is decided here, not in the page:
+//   - a page's own calls (/call) are the read-only calls only (korg-profiles.mjs: COMMON_READS and the product's own
+//     reads); every other call is refused before a byte goes out;
+//   - writes are the Sound Librarian's sequences run by the bridge itself (korg-writes.mjs), one step a request, in
+//     a session opened with {writes: true}, after that session read a full backup, by exact object path, each read
+//     back and compared; after a lost link, a timeout or a difference they stop and do not resume;
+//   - the never-list (NEVER, and the profile's own: neverOf) is refused whatever comes later;
 //   - no call may name the system updater's objects or the debug settings (UPDATE_OBJECTS, by path; an object id
 //     is first turned into its path by the unit), and a deep read of a parent of them is refused too;
 //   - file reads only below the product's own folders, at most 64 KB a call; list sizes are capped;
@@ -23,8 +28,10 @@
 // Several units can be open at once (an opsix and a wavestate, each on its own adapter). One pair of connections
 // per unit; the sessions of that unit share it and its calls go out one at a time, in order.
 import crypto from 'node:crypto';
-import { KorgLink, RpcError, findUnits, linkLocalInterfaces, listen, resolveHosts } from './korg-client.mjs';
-import { CORE, CORE_READS, NEVER, PROFILES, deniedOf, platformOk, profileOf, readsOf, resolverHosts, schemaOf } from './korg-profiles.mjs';
+import fs from 'node:fs';
+import { KorgLink, RpcError, createCodec, findUnits, linkLocalInterfaces, listen, resolveHosts } from './korg-client.mjs';
+import { CORE, CORE_READS, LIBRARIAN_WRITES, PROFILES, deniedOf, neverOf, platformOk, profileOf, readsOf, resolverHosts, schemaOf } from './korg-profiles.mjs';
+import { Backup, STEPS, WriteBad, WriteFailed, WriteRefused, stepsOf } from './korg-writes.mjs';
 
 export const PORTS = Object.freeze({ calls: 50000, events: 50001 });
 export const MAX_SESSIONS = 16;
@@ -176,6 +183,8 @@ const MOST = {
   'ObjectService.GetMultipleDigests': { object_path: 512 },
   'ObjectService.GetModulatedValuesAndSources': { object_path: 512, mod_source_specifier: 512 },
   'ParameterDescriptorService.GetMultipleDigests': { value_descriptor_id: 512 },
+  'SoundLibraryService.GetCategoryNames': { data_type: 32 },                 // there are 21 data types
+  'SoundLibraryService.GetCollectionMultiSampleList': { from_bank_name: 64 },
 };
 // Fields that hold [first, end) pairs: the rows they span are capped.
 const RANGES = {
@@ -192,16 +201,18 @@ const MOST_RECORDS = 1024;
 // FileSystemService reads that name a file or a folder of the unit.
 const FILE_PATHS = { GetFileList: 'folder_path', GetFolderSize: 'folder_path', GetFileSize: 'file_path', ReadFile: 'file_path' };
 
-// ---- THE WRITE STAGE IS NOT BUILT -------------------------------------------------------------------------------
-// A later stage adds the Sound Librarian's own sending sequences (section 8.5 / 15.4), each read and agreed first:
-//   SoundLibraryService.ImportFromBuffer; ObjectService.ReadFromBuffer on |Operator6, |Operator6|Set List and
-//   |System Preferences; ObjectService.CopyFromDatabase on |Current Performance|Object; ObjectService.SetValue on
-//   |Current Performance|Select, |Operator6|Set List Slot and |System Preferences|USB Gadget Mode;
-//   ClientService.Add / Remove / SetDateTime.
-// They will be allowed only in a session opened with {writes: true}, only after that session read a full backup,
-// only by exact object path and only in the librarian's order. Until then WRITES is false, open refuses
-// {writes: true}, and the guard below lets nothing but a read through. Do not flip this switch: build that stage.
-export const WRITES = false;
+// ---- THE WRITE STAGE ------------------------------------------------------------------------------------------
+// The Sound Librarian's own sending sequences (section 8.5 / 15.4) are korg-writes.mjs's steps: ImportFromBuffer;
+// ReadFromBuffer on |Operator6, |Operator6|Set List, |System Preferences (and the program in use); CopyFromDatabase
+// on |Current Performance|Object; SetValue on |Current Performance|Select, |Operator6|Set List Slot and |System
+// Preferences|USB Gadget Mode; ClientService.Add / Remove / SetDateTime. Only in a session opened with {writes: true}
+// on a product whose profile has `writes`, only after that session read a full backup, only by exact object path.
+// The guard below still lets nothing but a read through a page's own call.
+export const WRITES = true;
+/** The name and version a writes session registers with (ClientService.Add), as the librarian does with its own. */
+function clientVersion() {
+  try { return String(JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || '0'); } catch { return '0'; }
+}
 
 /** Problems of an object path as text ('' = fine): |Name|Name, the root is "|". */
 function objectPathProblem(p) {
@@ -258,14 +269,14 @@ function objectPaths(schema, name, wire, where, out = []) {
 export function guard(profile, service, method, request) {
   if (typeof service !== 'string' || typeof method !== 'string') throw new BadRequest('service and method are needed');
   const what = `${service}.${method}`;
-  if (listed(NEVER, service, method)) throw new Refused(`${what} is never sent`, 'never');
+  if (listed(neverOf(profile), service, method)) throw new Refused(`${what} is never sent`, 'never');
   if (!profile && !listed(CORE_READS, service, method)) throw new Refused(`this product has no profile in the bridge yet: only ClientService.IdentifyServer and Ping are sent to it, not ${what}`, 'no-profile');
   const schema = schemaOf(profile);
   const m = schema.SERVICES[service]?.methods.find((x) => x[0] === method);
   if (!m) throw new BadRequest(`there is no method ${what}`);
   if (!listed(readsOf(profile), service, method)) {
-    // ---- the write stage would decide here (see WRITES above); it is not built --------------------------------
-    throw new Refused(`${what} is not a read: this bridge sends reads only`, 'not-a-read');
+    // a page's own call is a read; the librarian's writes are the bridge's write steps (/link/korg/write)
+    throw new Refused(`${what} is not a read: a page's own calls are reads only (writes go through the bridge's write steps)`, 'not-a-read');
   }
   const wire = toWire(schema, m[1], request ?? {}, what);
 
@@ -328,6 +339,7 @@ export function createKorgBridge(opt = {}) {
   const mdns = opt.mdns || ((list) => findUnits({ wait: timing.mdnsMs, interfaces: list }));
   const resolver = opt.resolver || (() => resolveHosts(resolverHosts()));
   const dial = opt.dial;
+  const client = { name: 'MIDIMaster', version: clientVersion(), ...opt.client };   // what a writes session registers as
   const units = new Map();      // address -> Unit (connected, or lost with sessions waiting)
   const sessions = new Map();   // session id -> Session
   const opening = new Map();    // address -> promise of a Unit
@@ -338,7 +350,9 @@ export function createKorgBridge(opt = {}) {
   class Unit {
     constructor(address) {
       Object.assign(this, { address, state: 'new', sessions: new Set(), queue: Promise.resolve(), busy: 0, link: null, sub: null,
-        identity: null, profile: null, adapter: null, lastHeard: 0, lastFail: 0, why: '', quiet: undefined, pinging: false });
+        identity: null, profile: null, adapter: null, lastHeard: 0, lastFail: 0, why: '', quiet: undefined, pinging: false,
+        epoch: 0,          // counts the losses of the link: a writes session belongs to the epoch it opened in
+        writer: null });   // the open writes session of this unit (one at a time)
     }
     /** The unit's key: product, hardware id and address. */
     get key() { return `${this.identity?.product_name_code}:${String(this.identity?.unique_system_id || '').trim()}@${this.address}`; }
@@ -348,6 +362,7 @@ export function createKorgBridge(opt = {}) {
      * events: false = the call connection only (discovery: identify, then close).
      */
     async connect(list, { events = true } = {}) {
+      if (!linkLocal(this.address)) throw new Fail('no-answer', 'not a link-local address');   // every caller checked already; this is the last gate
       let last = null;
       for (const adapter of list) {
         const link = new KorgLink(this.address, { schema: CORE, readOnly: CORE_READS, port: PORTS.calls, timeout: timing.connectMs, localAddress: adapter.address, dial, keepLog: false });
@@ -360,7 +375,7 @@ export function createKorgBridge(opt = {}) {
             throw new Fail('other-unit', 'another unit answers at this address now');
           }
           const profile = profileOf(identity);
-          link.use(schemaOf(profile), readsOf(profile));
+          link.use(schemaOf(profile), readsOf(profile), profile?.writes ? LIBRARIAN_WRITES : {});   // writes: only marked calls of the write steps
           if (events) sub = await listen(this.address, { schema: schemaOf(profile), port: PORTS.events, timeout: timing.connectMs, localAddress: adapter.address, dial, onNote: (n) => { if (this.sub === sub) this.note(n); } });
           Object.assign(this, { link, sub, identity, profile, adapter, quiet: undefined });
           const closed = link.zmq.onClose;
@@ -413,8 +428,8 @@ export function createKorgBridge(opt = {}) {
         throw e;
       }
     }
-    /** A page's call: the guard first, then the unit. Returns the reply as JSON. */
-    send(service, method, request, asked) {
+    /** A page's call: the guard first, then the unit. Returns the reply as JSON. observe(wire, reply): a writes session's backup. */
+    send(service, method, request, asked, observe) {
       const plan = guard(this.profile, service, method, request);     // refused or malformed: nothing is queued
       const ms = deadlineOf(service, method, asked, timing);
       return this.run(async () => {
@@ -426,7 +441,43 @@ export function createKorgBridge(opt = {}) {
           }
           checkObjectPath(plan.rules, method, r.full_path, `object ${n.id} (${r.full_path})`);
         }
-        return fromWire(plan.schema, plan.responseType, await this.raw(service, method, plan.wire, ms));
+        const reply = await this.raw(service, method, plan.wire, ms);
+        observe?.(plan.wire, reply);
+        return fromWire(plan.schema, plan.responseType, reply);
+      });
+    }
+
+    /**
+     * One write step of a writes session, on this unit's queue. The link must be the one the session opened on:
+     * after a loss nothing is sent again (no automatic resume). A loss, a timeout or a failure stops the session's
+     * writes and says where.
+     */
+    write(session, step, args) {
+      const w = session.writes;
+      const codec = createCodec(schemaOf(this.profile));
+      return this.run(async () => {
+        if (this.state !== 'open' || this.epoch !== w.epoch || !this.link) {
+          w.stopped ||= { step, phase: 'before', why: 'the link was lost after this writes session opened' };
+          throw new LinkLost(w.stopped.why);
+        }
+        const where = { step, phase: 'start' };
+        const ctx = {
+          profile: this.profile, codec, timing,
+          phase: (phase, extra = {}) => Object.assign(where, extra, { phase }),
+          send: async (service, method, wire, ms) => {
+            if (this.state !== 'open' || this.epoch !== w.epoch || !this.link) throw new LinkLost(this.why || 'the link was lost');
+            try { return await this.link.call(service, method, wire, { timeout: ms, write: true }); } catch (e) {
+              if (e instanceof RpcError && e.code === 'timeout') throw new Timeout(ms);
+              if (e instanceof RpcError && e.code === 'closed') { this.lost('the connection to the unit closed'); throw new LinkLost(this.why); }
+              if (e instanceof RpcError && e.code === 'refused') throw new WriteRefused(e.message, 'not-a-write');
+              throw e;
+            }
+          },
+        };
+        try { return await stepsOf(ctx)[step](args); } catch (e) {
+          if (!(e instanceof WriteBad || e instanceof WriteRefused || e instanceof BadRequest)) w.stopped = { ...where, why: e.message, error: e.error || e.code || (e instanceof Timeout ? 'timeout' : e instanceof LinkLost ? 'link-lost' : 'failed') };
+          throw e;
+        }
       });
     }
 
@@ -478,7 +529,7 @@ export function createKorgBridge(opt = {}) {
     lost(why) {
       if (this.state !== 'open') return;
       const { link, sub } = this;
-      Object.assign(this, { state: 'lost', why, link: null, sub: null, quiet: undefined });
+      Object.assign(this, { state: 'lost', why, link: null, sub: null, quiet: undefined, epoch: this.epoch + 1 });
       link?.close(); sub?.close();
       this.tell({ bridge: 'link-lost', why });
     }
@@ -502,7 +553,10 @@ export function createKorgBridge(opt = {}) {
         device: this.profile?.device || null,
         checked: !!this.profile?.checked.includes(this.identity.product_version),
         reads: this.profile ? 'all' : 'identify-only',
-        writes: WRITES,
+        writes: WRITES && !!this.profile?.writes,      // whether a writes session can be opened on this unit
+        // where a page starts: the product's own object paths and the sound types its library keeps
+        ...(this.profile?.roots ? { roots: this.profile.roots } : {}),
+        ...(this.profile?.sounds ? { sounds: this.profile.sounds } : {}),
       };
     }
   }
@@ -510,7 +564,8 @@ export function createKorgBridge(opt = {}) {
   // ---- one page's hold on a unit ------------------------------------------------------------------------------
   class Session {
     constructor(unit) {
-      Object.assign(this, { id: crypto.randomBytes(16).toString('hex'), unit, subs: new Set(), touched: Date.now(), ended: false });
+      Object.assign(this, { id: crypto.randomBytes(16).toString('hex'), unit, subs: new Set(), touched: Date.now(), ended: false,
+        writes: null });   // a writes session: {clientId, epoch, backup, stopped}
       unit.sessions.add(this);
       sessions.set(this.id, this);
     }
@@ -520,7 +575,29 @@ export function createKorgBridge(opt = {}) {
       for (const sub of [...this.subs]) sub.finish({ bridge: 'closed', why });
       this.unit.sessions.delete(this);
       sessions.delete(this.id);
-      if (!this.unit.sessions.size) this.unit.end(why);
+      let bye = null;
+      if (this.unit.writer === this) this.unit.writer = null;
+      if (this.writes) {
+        const unit = this.unit, w = this.writes;
+        // the librarian's disconnect (section 8.3): Remove, deadline 500 ms; not after the link was lost
+        if (unit.state === 'open' && unit.epoch === w.epoch && w.clientId > 0) {
+          bye = unit.run(() => (unit.state === 'open' && unit.epoch === w.epoch ? unit.link.call('ClientService', 'Remove', { client_id: w.clientId }, { timeout: 500, write: true }) : null)).catch(() => {});
+        }
+      }
+      // the unit's link stays until a Remove on its way has gone, also when another session ends meanwhile
+      const unit = this.unit;
+      if (bye) { const p = bye.finally(() => { if (unit.bye === p) unit.bye = null; }); unit.bye = p; }
+      if (!unit.sessions.size) {
+        if (unit.bye) unit.bye.finally(() => { if (!unit.sessions.size) unit.end(why); });
+        else unit.end(why);
+      }
+    }
+    /** A writes session's state for the page. */
+    writeState() {
+      const w = this.writes;
+      if (!w) return { writes: false };
+      const stopped = w.stopped || (this.unit.epoch !== w.epoch ? { phase: 'before', why: 'the link was lost after this writes session opened' } : null);
+      return { writes: true, client_id: w.clientId, backup: w.backup?.progress() ?? null, stopped };
     }
     /** The notifications as a stream of JSON lines. */
     events({ pings, meters }) {
@@ -575,7 +652,7 @@ export function createKorgBridge(opt = {}) {
           await have.run(async () => {
             await have.ready();
             const identity = await have.raw('ClientService', 'IdentifyServer', {}, timing.identifyMs);
-            if (identity.unique_system_id !== have.identity.unique_system_id || identity.product_name_code !== have.identity.product_name_code) have.end('another unit answers at this address now');
+            if (!platformOk(identity) || identity.unique_system_id !== have.identity.unique_system_id || identity.product_name_code !== have.identity.product_name_code) have.end('another unit answers at this address now');
           });
         } catch (e) { if (have.state !== 'closed') throw new Fail('no-answer', e.message); }
         if (have.state !== 'closed') return have;
@@ -627,19 +704,48 @@ export function createKorgBridge(opt = {}) {
   }
 
   async function open(body) {
-    if (body.writes) return refusedAnswer('sending to the unit is not built yet: this bridge reads only', 'writes');
+    if (body.writes !== undefined && typeof body.writes !== 'boolean') return answer(400, { ok: false, error: 'bad-request', why: 'writes: true or false' });
     if (body.port !== undefined && body.port !== PORTS.calls) return refusedAnswer('only the ports 50000 and 50001 of the unit are used', 'port');
     if (!linkLocal(body.address)) return refusedAnswer('only a link-local address (169.254.x.x) on a USB network adapter can be opened', 'address');
     const list = adapters();
     if (!list.length) return answer(502, { ok: false, error: 'no-adapter', why: 'no USB network adapter with a link-local address' });
     if (sessions.size >= MAX_SESSIONS) return answer(503, { ok: false, error: 'busy', why: 'too many open sessions' });
+    let unit;
     try {
-      const unit = await unitAt(body.address, list, typeof body.adapter === 'string' ? body.adapter : undefined);
-      const session = new Session(unit);
-      return answer(200, { ok: true, session: session.id, ...unit.about() });
+      unit = await unitAt(body.address, list, typeof body.adapter === 'string' ? body.adapter : undefined);
     } catch (e) {
       return answer(502, { ok: false, error: e.code === 'not-korg' ? 'not-korg' : 'no-answer', why: e.message });
     }
+    const session = new Session(unit);
+    if (body.writes === true) {
+      const refuse = (why, reason, status = 403) => { session.end('writes refused'); return status === 403 ? refusedAnswer(why, reason) : answer(status, { ok: false, error: reason, why }); };
+      if (!WRITES || !unit.profile?.writes) return refuse(`${unit.profile?.name || 'this product'} takes no writes from this bridge`, 'no-writes');
+      if (unit.writer && !unit.writer.ended) return refuse('another writes session is open on this unit', 'writes-busy');
+      unit.writer = session;
+      let added = null;
+      try {
+        // the librarian's connect (section 8.1): Add, GetAllSampleCollectionInfo, GetDigest |, SetDateTime (UTC, month 0-11)
+        const w = await unit.run(async () => {
+          await unit.ready();
+          const epoch = unit.epoch;
+          const add = await unit.link.call('ClientService', 'Add', { client_name: client.name, client_version: client.version }, { timeout: timing.identifyMs, write: true });
+          if ((add.result && add.result !== 'RESULT_OK') || !(add.client_id > 0)) return { rejected: add.rejection_reason || add.result || 'no client id' };
+          added = { clientId: add.client_id, epoch };
+          await unit.raw('SoundLibraryService', 'GetAllSampleCollectionInfo', {}, timing.callMs);
+          await unit.raw('ObjectService', 'GetDigest', { object_path: { path: '|' } }, timing.callMs);
+          const d = new Date();
+          await unit.link.call('ClientService', 'SetDateTime', { year: d.getUTCFullYear(), month: d.getUTCMonth(), day: d.getUTCDate(), hour: d.getUTCHours(), minute: d.getUTCMinutes(), second: d.getUTCSeconds() }, { timeout: timing.identifyMs, write: true });
+          return { clientId: add.client_id, epoch, unavailable: !!add.synth_is_unavailable };
+        });
+        if (w.rejected) return refuse(`the unit did not take this app as a client: ${w.rejected}`, 'rejected');
+        session.writes = { clientId: w.clientId, epoch: w.epoch, backup: new Backup(unit.profile.writes), stopped: null };
+        return answer(200, { ok: true, session: session.id, ...unit.about(), ...session.writeState(), unavailable: w.unavailable });
+      } catch (e) {
+        if (added) session.writes = { ...added, backup: null, stopped: { phase: 'open', why: e.message } };   // so that closing removes the client
+        return refuse(`the unit did not answer the writes session's start: ${e.message}`, e instanceof Timeout ? 'timeout' : 'link-lost', 502);
+      }
+    }
+    return answer(200, { ok: true, session: session.id, ...unit.about() });
   }
 
   async function call(body) {
@@ -647,7 +753,9 @@ export function createKorgBridge(opt = {}) {
     if (!session) return answer(502, { ok: false, error: 'link-lost', why: 'no such session' });
     session.touched = Date.now();
     try {
-      const response = await session.unit.send(body.service, body.method, body.request, body.timeout);
+      const w = session.writes;
+      const observe = w ? (wire, reply) => w.backup.observe(body.service, body.method, wire, reply) : undefined;
+      const response = await session.unit.send(body.service, body.method, body.request, body.timeout, observe);
       return answer(200, { ok: true, response });
     } catch (e) {
       if (e instanceof BadRequest) return answer(400, { ok: false, error: 'bad-request', why: e.message });
@@ -660,6 +768,40 @@ export function createKorgBridge(opt = {}) {
       }
       return answer(502, { ok: false, error: 'bad-reply', why: String(e?.message || e) });
     } finally { session.touched = Date.now(); }
+  }
+
+  /** One step of the librarian's sending sequences in a writes session (korg-writes.mjs). */
+  async function write(body) {
+    const session = sessions.get(typeof body.session === 'string' ? body.session : '');
+    if (!session) return answer(502, { ok: false, error: 'link-lost', why: 'no such session' });
+    session.touched = Date.now();
+    const w = session.writes;
+    if (!w) return refusedAnswer('this session was not opened for writes ({writes: true})', 'not-writes');
+    if (!STEPS.includes(body.step)) return answer(400, { ok: false, error: 'bad-request', why: `step: one of ${STEPS.join(', ')}` });
+    const st = session.writeState();
+    if (st.stopped) return answer(403, { ok: false, error: 'refused', reason: 'stopped', why: 'the writes of this session stopped; open a new writes session (and read a new backup) to go on', stopped: st.stopped });
+    if (!st.backup?.complete) return answer(403, { ok: false, error: 'refused', reason: 'no-backup', why: 'this session has not read a full backup yet (every program, the favourites and the settings blocks)', backup: st.backup });
+    const { session: _s, step, ...args } = body;
+    try {
+      const result = await session.unit.write(session, step, args);
+      return answer(200, { ok: true, step, ...result });
+    } catch (e) {
+      const stopped = session.writes.stopped || null;
+      if (e instanceof WriteBad || e instanceof BadRequest) return answer(400, { ok: false, error: 'bad-request', why: e.message });
+      if (e instanceof WriteRefused || e instanceof Refused) return refusedAnswer(e.message, e.reason);
+      if (e instanceof WriteFailed) return answer(200, { ok: false, error: e.error, why: e.message, detail: e.detail, stopped });
+      if (e instanceof Timeout) return answer(504, { ok: false, error: 'timeout', ms: e.ms, stopped });
+      if (e instanceof LinkLost) return answer(502, { ok: false, error: 'link-lost', why: e.message, stopped });
+      if (e instanceof RpcError && e.code === 'rpcz') return answer(200, { ok: false, error: 'rpcz', status: e.status, application_error: e.applicationError ?? 0, text: e.text || '', stopped });
+      return answer(502, { ok: false, error: 'bad-reply', why: String(e?.message || e), stopped });
+    } finally { session.touched = Date.now(); }
+  }
+
+  function state(body) {
+    const session = sessions.get(typeof body.session === 'string' ? body.session : '');
+    if (!session) return answer(502, { ok: false, error: 'link-lost', why: 'no such session' });
+    session.touched = Date.now();
+    return answer(200, { ok: true, state: session.unit.state, ...session.writeState() });
   }
 
   function events(url) {
@@ -678,13 +820,15 @@ export function createKorgBridge(opt = {}) {
   return {
     id: 'korg',
     /** For /link/status: the products with a profile. */
-    describe: () => ({ products: PROFILES.map((p) => ({ id: p.id, device: p.device, name: p.name, codes: p.codes, checked: p.checked })), writes: WRITES }),
+    describe: () => ({ products: PROFILES.map((p) => ({ id: p.id, device: p.device, name: p.name, codes: p.codes, checked: p.checked, writes: WRITES && !!p.writes })), writes: WRITES }),
     /** {action, method, url, body} -> {status, body} or a Response (the events stream); null: no such request. */
     async handle({ action, method, url, body }) {
       if (method === 'GET' && action === 'find') return find(url);
       if (method === 'GET' && action === 'events') return events(url);
       if (method === 'POST' && action === 'open') return open(body);
       if (method === 'POST' && action === 'call') return call(body);
+      if (method === 'POST' && action === 'write') return write(body);
+      if (method === 'POST' && action === 'state') return state(body);
       if (method === 'POST' && action === 'close') return close(body);
       return null;
     },

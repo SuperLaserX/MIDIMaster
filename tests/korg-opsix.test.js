@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
-import def, { ccFromShown, panelFromPe, programChange, checkDx7Bank, dx7BankNames, initPanel, PANEL_SIZE, _test } from '../js/devices/defs/korg-opsix.js';
+import def, { ccFromShown, panelFromPe, programChange, checkDx7Bank, dx7BankNames, dx7FirstProgram, tuneValue, GLOBAL_PARAMS, initPanel, PANEL_SIZE, _test } from '../js/devices/defs/korg-opsix.js';
+import * as CI from '../js/devices/defs/korg-opsix-ci.js';
 import * as P from '../js/devices/defs/korg-opsix-program.js';
 import { FX_TYPES, FX_BY_TYPE, fxType, fxMessage, panelState } from '../js/devices/defs/korg-opsix-fx.js';
 import { FX_INIT } from '../js/devices/defs/korg-opsix-fx-init.js';
@@ -71,6 +72,99 @@ test('opsix panel: program change, the demo unit through MIDI-CI, links', async 
   assert.equal(_test.link({ output: 'opsix1' }).key, 'usb');
   assert.equal(_test.link({ output: 'MIDI 2' }).key, 'din');
   assert.ok(_test.describe([0xf0, 0x7e, 0x7f, 0x0d, 0x70, 1, 0, 0, 0, 0, 0x7f, 0x7f, 0x7f, 0x7f, 0xf7]));
+});
+
+test('opsix MIDI-CI over USB and DIN: the receivable size per link, one session per port, the old MUID invalidated', async () => {
+  // Discovery declares 16383 bytes on USB and 128 on DIN (longer replies were lost over DIN; the opsix chunks to fit)
+  const size = (m) => m[26] | (m[27] << 7) | (m[28] << 14) | (m[29] << 21);
+  assert.equal(size(CI.discovery(1)), 0x3fff);
+  assert.equal(size(CI.discovery(1, CI.maxSysexFor({ key: 'din' }))), 128);
+  assert.equal(CI.discovery(1, 128).length, 31);
+  const sim = _test.simulate();
+  const sent = [];
+  const transport = { output: { name: 'opsix1' } };
+  const g = {
+    objectData: {}, transport,
+    get link() { return _test.link({ output: transport.output.name }); },
+    client: {
+      async request(bytes, { collect }) { sent.push(Array.from(bytes)); return { messages: (sim.handle(Array.from(bytes)) || []).filter((r) => collect(null, r)).map((raw) => ({ raw })) }; },
+      async send(bytes) { sent.push(Array.from(bytes)); sim.handle(Array.from(bytes)); },
+      sendNow(bytes) { sent.push(Array.from(bytes)); },
+    },
+  };
+  const api = { g, send: (m) => sim.handle(Array.from(m)) };
+  const usb = await CI.ciSession(api);
+  assert.equal(usb.max, 0x3fff);
+  assert.equal(await CI.ciSession(api), usb, 'the same port keeps its session');
+  transport.output = { name: 'MIDI (OCTA-CAPTURE)' };
+  const din = await CI.ciSession(api);
+  assert.notEqual(din.me, usb.me);
+  assert.equal(din.max, 128);
+  const inv = sent.find((m) => m[4] === 0x7e);
+  assert.deepEqual(inv, CI.invalidateMuid(usb.me), 'the USB session ended before the DIN Discovery');
+  const disc = sent.filter((m) => m[4] === 0x70).at(-1);
+  assert.equal(size(disc), 128);
+  // both at once: one Discovery
+  transport.output = { name: 'opsix1' };
+  const n = sent.filter((m) => m[4] === 0x70).length;
+  const [a, b] = await Promise.all([CI.ciSession(api), CI.ciSession(api)]);
+  assert.equal(a, b);
+  assert.equal(sent.filter((m) => m[4] === 0x70).length, n + 1);
+  await CI.endSession(g);
+  assert.deepEqual(sent.at(-1), CI.invalidateMuid(a.me));
+  assert.equal(CI.sessionOf(g), null);
+});
+
+test('opsix MIDI-CI: a Get with no reply is asked once more in a new session (the opsix took a new MUID)', async () => {
+  const sim = _test.simulate();
+  const sent = [];
+  let drop = 1; // the first Get goes unanswered, as after the opsix took a new MUID
+  const g = {
+    objectData: {},
+    client: {
+      async request(bytes, { collect }) {
+        const b = Array.from(bytes);
+        sent.push(b);
+        if (b[4] === 0x34 && drop-- > 0) throw new Error('No reply from the opsix within 6000 ms');
+        return { messages: (sim.handle(b) || []).filter((r) => collect(null, r)).map((raw) => ({ raw })) };
+      },
+      async send(bytes) { sent.push(Array.from(bytes)); },
+    },
+  };
+  const api = { g, send: (m) => sim.handle(Array.from(m)) };
+  const first = await CI.ciSession(api);
+  const got = await CI.peGet(api, { resource: 'ChannelList' });
+  assert.ok(Array.isArray(got.body));
+  const now = CI.sessionOf(g);
+  assert.notEqual(now.me, first.me, 'a new initiator MUID');
+  assert.deepEqual(sent.find((m) => m[4] === 0x7e), CI.invalidateMuid(first.me));
+  assert.equal(sent.filter((m) => m[4] === 0x70).length, 2);
+  // a request refused before it went out is not retried
+  g.client.request = async () => { throw new Error('A dump is running'); };
+  await assert.rejects(CI.peGet(api, { resource: 'ChannelList' }), /dump/);
+  assert.equal(CI.sessionOf(g), now);
+});
+
+test('opsix global: Master Tune and Transpose as the OS sets them; the DX7 import page\'s first program', () => {
+  // OS 3.1.2 FUN_0080b960: cents = (v - 8192) * 100 / 8192, truncated toward zero; Transpose = MSB - 64
+  for (let c = -50; c <= 50; c++) {
+    const v = tuneValue(c);
+    assert.ok(v >= 0 && v <= 16383);
+    assert.equal(Math.trunc(((v - 8192) * 100) / 8192), c, `${c} ct`);
+  }
+  const p = (k) => GLOBAL_PARAMS.find((x) => x.key === k);
+  assert.deepEqual(p('fine').send(50), [0xf0, 0x7f, 0x7f, 0x04, 0x03, 0x00, 0x40, 0xf7]);
+  assert.equal(p('fine').format(0), '-50 ct');
+  assert.deepEqual(p('coarse').send(52), [0xf0, 0x7f, 0x7f, 0x04, 0x04, 0x00, 52, 0xf7]);
+  assert.equal(p('coarse').format(76), '+12');
+  assert.deepEqual(p('volume').send(16383), [0xf0, 0x7f, 0x7f, 0x04, 0x01, 0x7f, 0x7f, 0xf7]);
+  const g = def.objects.find((o) => o.key === 'global');
+  const d = g.init();
+  for (const q of GLOBAL_PARAMS) assert.equal(formatParam(q, readParam(d, q)), { volume: '100%', fine: '0 ct', coarse: '0' }[q.key]);
+  // OS 3.1.2 FUN_0050d6d0: the page starts at the current program, at most 469, so all 32 fit
+  assert.equal(dx7FirstProgram(144), 144);
+  assert.equal(dx7FirstProgram(499), 468);
+  assert.equal(dx7FirstProgram(468), 468);
 });
 
 test('opsix: DX7 32-voice banks are checked as the unit checks them', () => {
@@ -164,6 +258,8 @@ test('opsix program: the 500 factory programs read in the Head Library, every va
     for (const p of o.params) {
       const v = readParam(it.data, p);
       const listed = !p.options || p.options.some(([x]) => x === v);
+      // DEC Bit: about 100 factory programs store 100.00 (an old default); the unit's range is 2.00-24.00 and it shows them as 24.00 [unit, link]
+      if (/decMix$/.test(p.key) && v === 10000) continue;
       if ((v < p.min || v > p.max || !listed) && !out.has(p.key)) out.set(p.key, `${it.name}: ${v}`);
     }
   }
@@ -323,7 +419,6 @@ test('opsix virtual patches: every factory patch\'s paths lead to its entries wi
 test('opsix sequencer: steps, lanes and motion values read and written as the factory programs store them (skipped without the OS)', async (t) => {
   if (!existsSync(FACTORY)) { t.skip(`${FACTORY} not present`); return; }
   const { seqPattern } = await import('../js/devices/defs/korg-opsix-seq.js');
-  const { destOptions } = await import('../js/devices/defs/korg-opsix-vp.js');
   const items = def.readFile('opsixFactoryPreset.op6All', new Uint8Array(readFileSync(FACTORY)));
   const it = items.find((x) => x.name === 'FM E.Piano Basic');
   const d = Uint8Array.from(it.data);
@@ -332,10 +427,9 @@ test('opsix sequencer: steps, lanes and motion values read and written as the fa
   assert.deepEqual(['sq1l1', 'sq1l1note', 'sq1l1gate', 'sq1l2start', 'sq1l5', 'sq1l2gate', 'seqRes', 'seqLength', 'seqTempo'].map(f),
     ['Vel 111', 'G4', '39%', '97%', '---', 'Tie', '1/16', '16', '86.00 bpm']);
   const o = obj('program');
-  const opts = destOptions(P.model(d));
-  const pat = seqPattern({ data: d, params: o.params, model: P.model, destText: (x) => opts.find(([v]) => v === x)?.[1] });
+  const pat = seqPattern({ data: d, params: o.params, model: P.model });
   assert.equal(pat.lanes.length, 37);
-  assert.deepEqual(pat.groups.filter((g) => g.key[0] === 'm').map((g) => g.title), ['MIDI CC 1', 'OP4 LEVEL', 'OP6 LEVEL', '---', '---', '---']);
+  assert.deepEqual(pat.groups.filter((g) => g.key[0] === 'm').map((g) => g.title), ['MIDI MOD WHEEL', 'OP4 LEVEL', 'OP6 LEVEL', '---', '---', '---']);
   writeParam(d, p('sq2l1'), 128); // a tie
   writeParam(d, p('sq3l6'), 0); // lane note off
   writeParam(d, p('sq4m2'), 5000); // 50 %: CC 64, pitch wheel 8192 (the values of an untouched step)
@@ -345,4 +439,170 @@ test('opsix sequencer: steps, lanes and motion values read and written as the fa
   assert.deepEqual(['sq2l1', 'sq2l1gate', 'sq3l6', 'sq4m2', 'sq4m2curve'].map(r), [128, 101, 0, 5000, 3]);
   const sv = P.model(back.data).prog.sequencer.sequencer_standard.motion_sequencer_params[1].param_step_value[3];
   assert.deepEqual([sv.param_cc_value.value, sv.param_pitchwheel_value.value, sv.param_channelpressure_value.value], [64, 8192, 64]);
+});
+
+test('opsix motion lanes: the destination list of the OS, every stored lane reproduced, a destination set and cleared; Active Sequencer (skipped without the OS)', async (t) => {
+  if (!existsSync(FACTORY)) { t.skip(`${FACTORY} not present`); return; }
+  const S = await import('../js/devices/defs/korg-opsix-seq.js');
+  // the list as the OS's tables hold it (Operator6 3.1.2 0x11feb98 / 0x11fda80): counts per scope
+  const opts = S.motionDestOptions(null);
+  const count = (lo, hi) => opts.filter(([v]) => v >= lo && v < hi).length;
+  assert.deepEqual([count(101000, 102000), count(1000, 2000), count(6000, 7000), count(21000, 22000), count(11000, 12000), count(31000, 32000), count(51000, 52000), count(80000, 81000), count(71000, 72000), count(201000, 202000)],
+    [18, 44, 44, 4, 4, 2, 5, 1, 6, 121]);
+  assert.equal(new Set(opts.map(([v]) => v)).size, opts.length);
+  // every factory lane with a destination: setting the same destination on a copy gives the stored records
+  const items = def.readFile('opsixFactoryPreset.op6All', new Uint8Array(readFileSync(FACTORY)));
+  const m0 = P.model(items.find((x) => x.name === 'FM E.Piano Basic').data);
+  for (const [v] of opts) if (v && (v < 41000 || v >= 44000)) assert.ok(S.motionTargets(m0, Math.floor(v / 1000), v % 1000)?.length, `objects for ${v}`);
+  const strip = (o) => JSON.stringify(o, (k, v) => (k.startsWith('$') ? undefined : v));
+  let same = 0; let all = 0;
+  for (const it of items) {
+    const m = P.model(it.data);
+    for (let l = 0; l < 6; l++) {
+      const v = S.motionDest(m, l);
+      if (!v) continue;
+      all++;
+      const lane = m.prog.sequencer.sequencer_standard.motion_sequencer_params[l];
+      const before = strip([panelState(m).motion_sequencer_connections[l], lane.param_path, lane.param_step_value_type?.value ?? 0]);
+      const c = P.model(Uint8Array.from(P.programsOf(P.programFile(Uint8Array.from(it.data)))[0].data));
+      if (!S.motionTargets(c, Math.floor(v / 1000), v % 1000)) continue;
+      S.setMotionDest(c, l, v);
+      const lc = c.prog.sequencer.sequencer_standard.motion_sequencer_params[l];
+      if (strip([panelState(c).motion_sequencer_connections[l], lc.param_path, lc.param_step_value_type?.value ?? 0]) === before) same++;
+    }
+  }
+  assert.ok(all > 200 && same >= all - 5, `${same} of ${all}`); // 226 of 231; the rest: lanes the unit recorded twice, a delay with its other channel, an LFO lane
+  // set and clear on FM E.Piano Basic: lane 4 to MIDI CC 74, lane 2 to LFO1 SPEED (both copies), then off
+  const it = items.find((x) => x.name === 'FM E.Piano Basic');
+  const d = Uint8Array.from(it.data);
+  const p = (k) => param('program', k);
+  writeParam(d, p('seqM4dest'), 201074);
+  writeParam(d, p('seqM2dest'), 11003);
+  let [back] = P.programsOf(P.programFile(d));
+  let m = P.model(back.data);
+  const conn = (l) => panelState(m).motion_sequencer_connections[l];
+  const lanePaths = (l) => m.prog.sequencer.sequencer_standard.motion_sequencer_params[l].param_path.map((x) => x.value ?? '');
+  assert.deepEqual([conn(3).destination_scope, conn(3).destination, conn(3).modulation_object_path], [201, 74, ['Control Change 74']]);
+  assert.deepEqual(lanePaths(3), ['Control Change 74', '', '', '', '', '', '', '']);
+  assert.equal(m.prog.sequencer.sequencer_standard.motion_sequencer_params[3].param_step_value_type.value, 1);
+  assert.equal(conn(1).modulation_object_path.length, 1);
+  assert.deepEqual(lanePaths(1).slice(0, 3), ['|Current Performance|Object|Tracks|0|Object|Program|Patches|0|Object|Voice|Modulators|3|Object|Frequency', '|Current Performance|Object|Modulators|3|Object|Frequency', '']);
+  assert.deepEqual(['seqM4dest', 'seqM2dest'].map((k) => formatParam(p(k), readParam(back.data, p(k)))), ['MIDI CC 74', 'LFO1 SPEED']);
+  const d2 = Uint8Array.from(back.data);
+  writeParam(d2, p('seqM4dest'), 0);
+  [back] = P.programsOf(P.programFile(d2));
+  m = P.model(back.data);
+  assert.deepEqual([conn(3).destination_scope, conn(3).modulation_object_path, lanePaths(3)], [undefined, undefined, ['', '', '', '', '', '', '', '']]);
+  assert.equal(m.prog.sequencer.sequencer_standard.motion_sequencer_params[3].param_step_value_type.value, undefined);
+  // Active Sequencer: no flags = BOTH; NOTE writes note on / motion off, as the OS's knob does
+  assert.equal(readParam(d, p('seqActive')), 0);
+  writeParam(d, p('seqActive'), 1);
+  [back] = P.programsOf(P.programFile(d));
+  const s = P.model(back.data).prog.sequencer.sequencer_standard;
+  assert.deepEqual([s.note_seq_active.value, s.motion_seq_active.value, readParam(back.data, p('seqActive'))], [true, undefined, 1]);
+});
+
+test('opsix shared hooks: an action shows only when available and says why it is disabled; the Branch Library adds an .op6all\'s programs to the Head Library', async () => {
+  const { Emitter } = await import('../js/core/emitter.js');
+  const { installFakeDom, settle, byText, answer } = await import('./helpers/fakedom.js');
+  const { op6allFile } = await import('../js/devices/defs/korg-opsix-link.js');
+  const PB = await import('../js/devices/defs/korg-opsix-pb.js');
+  const restore = installFakeDom();
+  try {
+    // views/editor.js: action.available(g) hides an action, action.disabled(g) greys it with its reason
+    const { editorView } = await import('../js/devices/generic/views/editor.js');
+    const g = new Emitter();
+    Object.assign(g, {
+      def, entry: { model: 'opsix' }, ctx: { deviceId: 0, channel: 0 }, objectData: { program: obj('program').init() }, slotNames: {}, loadedKeys: new Set(), loading: new Set(),
+      setBusy() {}, error: (e) => { throw e; }, connected: false, client: { on() {}, off() {}, sendNow() {}, send: async () => {} },
+      setObjectData(key, data) { this.objectData[key] = Uint8Array.from(data); },
+    });
+    const ran = [];
+    const o = { ...obj('program'), actions: [
+      { label: 'Plain', run: () => ran.push('plain') },
+      { label: 'Hidden', available: (x) => x !== g, run: () => ran.push('hidden') },
+      { label: 'Greyed', disabled: (x) => (x === g ? 'Not now: no link' : null), title: 'Its own title', run: () => ran.push('greyed') },
+    ] };
+    const root = document.createElement('div');
+    const v = editorView(root, g, { autoFetch: false }, o);
+    await settle(2);
+    const labels = root.findAll((e) => e.tagName === 'BUTTON').map((b) => b.textContent);
+    assert.ok(labels.includes('Plain') && labels.includes('Greyed') && !labels.includes('Hidden'));
+    const greyed = byText(root, 'button', 'Greyed');
+    assert.deepEqual([greyed.disabled, greyed.title ?? greyed.getAttribute('title')], [true, 'Not now: no link']);
+    byText(root, 'button', 'Plain').click();
+    await settle(2);
+    assert.deepEqual(ran, ['plain']);
+    v.destroy?.();
+    // without a link bridge the opsix's link actions are not offered
+    assert.deepEqual(obj('program').actions.filter((a) => !a.available || a.available(g)).map((a) => a.label), ['Open file...', 'Save .op6program']);
+
+    // views/librarian.js + mainlib-panel.js: an .op6all entry (def.files patches) is ticked for the bulk Add to Head Library
+    const { librarianView } = await import('../js/devices/generic/views/librarian.js');
+    const { getDevice } = await import('../js/devices/registry.js');
+    const { MainLibrary, MemoryFolder, KvStore } = await import('../js/core/mainlib/store.js');
+    const lib = await new MainLibrary(new KvStore(null), { pickFolder: async () => new MemoryFolder() }).load();
+    const u = P.unpack(P.initProgram());
+    const info = (n) => PB.encode(PB.create('ObjectInfo', { name: `Prog ${n}`, instrument_main_category: ['Bass'] }));
+    const bytes = op6allFile({ favourites: new Uint8Array(0), global: { operator6: new Uint8Array(0), systemPreferences: new Uint8Array(0) }, programs: [1, 2, 3].map((n) => ({ data: P.pack(u.perf, info(n)) })) });
+    const entries = [{ id: 1, device: 'korg-opsix', name: 'my backup', kind: 'op6all', bytes, created: 1, notes: '' }];
+    const gl = new Emitter();
+    Object.assign(gl, {
+      entry: getDevice('korg-opsix'), def, ctx: { deviceId: 0, channel: 0, data: {} }, connected: false, cannot: () => null,
+      host: { library: { list: async () => entries }, shell: { mainLibrary: async () => lib }, settings: { value: { midi: { bytesPerSecond: 3125 } } } },
+      transport: { on: () => () => {} }, client: { s: { bytesPerSecond: 3125 }, send: async () => ({ at: null }) },
+      loadedKeys: new Set(), objectData: {}, slotNames: {}, error: (e) => { throw e; }, setObjectData() {}, nav() {}, setBusy() {}, job: null,
+    });
+    const toastBox = document.createElement('div');
+    document.getElementById = (id) => (id === 'toasts' ? toastBox : null);
+    const lroot = document.createElement('div');
+    const lv = librarianView(lroot, gl);
+    await settle(10);
+    const row = byText(lroot, 'tr', 'my backup');
+    const rowButtons = row.findAll((e) => e.tagName === 'BUTTON').map((b) => b.textContent);
+    assert.ok(rowButtons.includes('Open a program...') && !rowButtons.includes('Send to the opsix...'), 'Send only once a link bridge answered');
+    const box = row.findAll((e) => e.tagName === 'INPUT')[0];
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(2);
+    byText(lroot, 'button', 'Add to Head Library...').click();
+    await answer('Add');
+    await settle(10);
+    const added = await lib.allRows();
+    assert.deepEqual(added.map((p) => [p.name, p.kind]), [['Prog 1', 'program'], ['Prog 2', 'program'], ['Prog 3', 'program']]);
+    // a saved entry of a file kind (a link backup) is listed, not opened as SysEx
+    gl.emit('library', 'my backup');
+    await settle(10);
+    assert.ok(!lroot.findAll((e) => e.tagName === 'BUTTON' && /^Send selected/.test(e.textContent)).length, 'no SysEx view opened');
+    lv.destroy();
+  } finally { restore(); }
+});
+
+test('opsix Generator: a child is written in one go (batch) with the same settings, and Play goes the definition\'s way', async () => {
+  const G = await import('../js/devices/generic/generator.js');
+  const prog = obj('program');
+  assert.equal(G.sendMode(prog), 'custom', 'generator.play: over the USB link');
+  const slow = { ...prog, generator: { progress: true } };
+  const a0 = prog.init();
+  const a = G.child(prog, a0, a0, 'random', { random: G.rng(7) });
+  const b = G.child(prog, a0, a0, 'random', { random: G.rng(8) });
+  const aBefore = P.programFile(a);
+  const genes = G.genesOf(prog).genes;
+  for (const [how, seed] of [['random', 1], ['mutate', 3]]) {   // each unbatched child takes about 3 s
+    const t0 = Date.now();
+    const x = G.child(prog, a, b, how, { random: G.rng(seed), spread: 0.3, t: 0.4 });
+    const ms = Date.now() - t0;
+    const y = G.child(slow, a, b, how, { random: G.rng(seed), spread: 0.3, t: 0.4 });
+    assert.deepEqual(genes.map((p) => readParam(x, p)), genes.map((p) => readParam(y, p)), `${how}: the same settings`);
+    assert.ok(ms < 1500, `${how}: ${ms} ms`);
+  }
+  assert.ok(same(P.programFile(a), aBefore), 'the mother is untouched');
+  // without a link bridge Play says so once and sends nothing
+  const { installFakeDom } = await import('./helpers/fakedom.js');
+  const restore = installFakeDom();
+  try {
+    const g = {};
+    assert.equal(await prog.generator.play(g, a), undefined);
+    assert.equal(g.opsixPlayWarned, true);
+  } finally { restore(); }
 });

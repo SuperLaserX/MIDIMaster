@@ -1,18 +1,19 @@
 // Korg USB link: the page's side.
 //
-// Korg's opsix (and the wavestate, modwave and multi/poly, once the bridge has a profile for them) carries a USB
-// network function next to USB MIDI; Korg's Sound Librarian does its transfers over it. A page cannot open that
+// Korg's opsix, modwave, wavestate and multi/poly carry a USB network function next to USB MIDI; Korg's Sound Librarian does its transfers over it. A page cannot open that
 // connection itself, so the app's local Node side does (server/link/korg.mjs, in the desktop app and in
 // `node serve.js`) and this module talks to it with fetch('/link/korg/...'). On a plain web host there is no
 // bridge: status() says so and the link functions are shown as unavailable.
 //
-// The bridge sends reads only in this stage, and decides that itself: nothing here can make it send a write.
-// Reference: docs/devices/korg-opsix-link.md, section 15.
+// A page's own calls are reads only: the bridge decides that itself. Writes are the bridge's own write steps (the
+// librarian's sending sequences, by object path, each read back and compared), in a session opened with
+// {writes: true} and only after that session read a full backup (opsixWrites below).
+// Reference: docs/devices/korg-opsix-link.md, section 15; docs/devices/korg-link-products.md (the other products).
 //
 //   const korg = createKorgLink();
 //   if (!(await korg.status()).bridge) ...                     // no bridge: needs the desktop app or node serve.js
 //   const { units, why } = await korg.find();                  // the instruments on the USB links, each identified
-//   const session = await korg.open(units[0].address);         // .identity, .profile ('opsix' or null), .unitId
+//   const session = await korg.open(units[0].address);         // .identity, .profile ('opsix', 'modwave' ... or null), .unitId
 //   const digest = await session.digest('|Operator6|Display Brightness');
 //   const watch = session.events((ev) => ..., { onState: (state) => ... });   // 'open' | 'lost' | 'closed'
 //   await session.close();
@@ -81,6 +82,8 @@ function errorOf(data, what) {
     'no-adapter': 'No USB network adapter: check the cable and the unit\'s "USB Network" setting.',
     'not-korg': 'The device at this address is not a Korg instrument on this link.',
     busy: 'Too many open link sessions.',
+    mismatch: `The unit reads back otherwise than it was sent${data.why ? ` (${data.why})` : ''}.`,
+    result: `The unit did not take it${data.why ? `: ${data.why}` : ''}.`,
   }[data.error] || `${data.error || 'error'}${data.why ? `: ${data.why}` : ''}`;
   return new LinkError(data.error || 'error', what ? `${what}: ${text}` : text, data);
 }
@@ -124,10 +127,20 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
 
   class KorgSession {
     constructor(info) {
-      Object.assign(this, info, { id: info.session, descriptors: new Map(), closed: false });
+      const { address, adapter, identity, profile, device, checked, reads, writes, roots, sounds } = info;
+      /**
+       * address, adapter {name, address}, identity (IdentifyServer), profile ('opsix', 'modwave', 'wavestate',
+       * 'multipoly' | null), device, checked, reads, writes; roots and sounds where the profile has them (productReads).
+       */
+      Object.assign(this, { id: info.session, address, adapter, identity, profile, device, checked, reads, writes,
+        roots: roots || null, sounds: sounds || [], descriptors: new Map(), closed: false });
       /** The unit's hardware id: key backups by it (the address changes with every plug-in). */
       this.unitId = String(info.identity?.unique_system_id || '').trim();
+      /** writes: whether the unit can take a writes session. clientId: this is one (the unit's client id), else 0. */
+      this.clientId = Number(info.client_id || 0);
+      this.backup = info.backup || null;
     }
+    get writing() { return this.clientId > 0; }
 
     /** One call. Returns the reply message; a `result` other than RESULT_OK is in it. Throws LinkError. */
     async call(service, method, request = {}, { timeout, signal } = {}) {
@@ -145,6 +158,22 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
       if (r.result !== undefined && r.result !== 'RESULT_OK') throw new LinkError('result', `${service}.${method}: ${r.result}`, { result: r.result, response: r });
       return r;
     }
+    /**
+     * One write step of a writes session (the bridge's: 'program', 'reload', 'select', 'favourites', 'global',
+     * 'edit'; args as section 15 lists them). Returns the step's answer. Throws LinkError; after a failed step the
+     * error's `stopped` says where the writes stopped, and the session takes no more writes.
+     */
+    async write(step, args = {}, { signal, timeout = 60000 } = {}) {
+      const { data } = await ask('/link/korg/write', { body: { session: this.id, step, ...args }, timeout, signal });
+      if (data.ok) return data;
+      throw errorOf(data, `write ${step}`);
+    }
+    /** A writes session's state: {state, writes, client_id, backup {slots, of, buffers, missing, complete}, stopped}. */
+    async writeState({ signal } = {}) {
+      const { data } = await ask('/link/korg/state', { body: { session: this.id }, timeout: 5000, signal });
+      if (!data.ok) throw errorOf(data, 'state');
+      return data;
+    }
     async close() {
       if (this.closed) return;
       this.closed = true;
@@ -155,10 +184,11 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
      * The unit's notifications: onEvent({object_id, object_value_changed: {value, value_as_text}}) and so on
      * (section 11 of the document). The bridge leaves out the once-a-second pings and the meters unless asked.
      * onState(state, why): 'open', 'lost' (cable out, unit off: the stream stays, and while lost a ping every
-     * 2 s lets the bridge find the unit again), 'closed' (the session ended, or no bridge).
+     * 2 s lets the bridge find the unit again; retry: false switches that off), 'closed' (the session ended, the
+     * stream was stopped, or no bridge).
      * Returns {stop(), done}.
      */
-    events(onEvent, { pings = false, meters = false, onState, retry = true } = {}) {
+    events(onEvent, { pings = false, meters = false, onState, retry = true, retryEvery = RETRY_EVERY } = {}) {
       const session = this;
       const ctl = new AbortController();
       let state = 'connecting';
@@ -170,7 +200,7 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
         state = next;
         clearInterval(retryTimer);
         retryTimer = null;
-        if (next === 'lost' && retry) retryTimer = setInterval(() => { session.call('ClientService', 'Ping', {}).catch(() => {}); }, RETRY_EVERY);
+        if (next === 'lost' && retry) retryTimer = setInterval(() => { session.call('ClientService', 'Ping', {}).catch(() => {}); }, retryEvery);
         try { onState?.(next, why); } catch { /* the page's own fault */ }
       };
       const take = (ev) => {
@@ -264,13 +294,101 @@ export function createKorgLink({ fetch: fetchFn, base = '' } = {}) {
       if (!data.ok) throw errorOf(data, 'find');
       return data;
     },
-    /** Connect to the unit at an address (from find). The unit must pass IdentifyServer. */
-    async open(address, { adapter, signal } = {}) {
-      const { data } = await ask('/link/korg/open', { body: { address, ...(adapter ? { adapter } : {}) }, timeout: 20000, signal });
+    /**
+     * Connect to the unit at an address (from find). The unit must pass IdentifyServer. writes: a writes session (the
+     * librarian's connect: the unit lists this app as a client until the session closes; one per unit).
+     */
+    async open(address, { adapter, signal, writes = false } = {}) {
+      const { data } = await ask('/link/korg/open', { body: { address, ...(adapter ? { adapter } : {}), ...(writes ? { writes: true } : {}) }, timeout: 20000, signal });
       if (!data.ok) throw errorOf(data, 'open');
       return new KorgSession(data);
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// modwave, wavestate, multi/poly: the library and settings reads they answer alike (the bridge's `roots`, `sounds`)
+// ---------------------------------------------------------------------------------------------------------------
+const MOST_LIST_ROWS = 65536;    // a library's rows of one type (a modwave with every expansion: about 3,000)
+const RECORDS_A_CALL = 512;      // rows of ReadMultipleRecords in one call (the bridge allows 4,096)
+
+/** Row ids from [first, end) pairs (GetIdsMatchingDataTypes' row_id_sparse_set). */
+export function rowsOfRanges(pairs, most = MOST_LIST_ROWS) {
+  const out = [];
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    for (let r = Number(pairs[i]); r < Number(pairs[i + 1]); r++) {
+      if (out.length >= most) throw new LinkError('bad-reply', `The unit named more than ${most} sounds of one type.`);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+/**
+ * The reads of the products whose bridge profile names their roots and sound types (the modwave, wavestate and
+ * multi/poly): the library by sound type, one stored sound, the sound in use, and the settings blocks.
+ * A sound type is the unit's name for it ('Program', 'WaveTable', 'Set List' ...) or its data type number.
+ */
+export function productReads(session) {
+  if (!session.roots || !session.sounds?.length) throw new LinkError('wrong-product', 'The link has no library reads for this unit.');
+  const typeOf = (t) => {
+    const s = session.sounds.find((x) => x.type === t || x.label === t);
+    if (!s) throw new LinkError('bad-request', `This unit keeps no sounds of type ${t}.`);
+    return s;
+  };
+  const api = {
+    /** The sound types the library keeps: [{type, payload, label}] (payload: the stored container's first block). */
+    types: () => session.sounds.map((x) => ({ ...x })),
+    /** The database rows of one sound type, in the unit's order. */
+    async rows(type, opt = {}) {
+      const r = await session.ok('SoundLibraryService', 'GetIdsMatchingDataTypes', { data_type: [typeOf(type).type] }, opt);
+      return rowsOfRanges(r.row_id_sparse_set || []);
+    },
+    /**
+     * The sounds of one type without their data: [{rowId, uuid, name, category, subCategory, author, collection,
+     * index, writeProtected}] (uuid: Uint8Array). onProgress(done, total).
+     */
+    async list(type, { signal, onProgress } = {}) {
+      const rows = await api.rows(type, { signal });
+      const out = [];
+      for (let i = 0; i < rows.length; i += RECORDS_A_CALL) {
+        if (signal?.aborted) throw new LinkError('aborted', 'Stopped.');
+        for (const rec of await session.records(rows.slice(i, i + RECORDS_A_CALL), { signal })) {
+          const info = rec.info || {};
+          out.push({ rowId: Number(rec.id), uuid: b64ToBytes(info.uuid), name: info.name ?? '', category: info.instrument_main_category?.[0] ?? '',
+            subCategory: info.instrument_sub_category?.[0] ?? '', author: info.author ?? '', collection: info.collection_name ?? '',
+            index: info.index_in_collection ?? 0, writeProtected: !!info.write_protected });
+        }
+        onProgress?.(Math.min(i + RECORDS_A_CALL, rows.length), rows.length);
+      }
+      const order = new Map(rows.map((r, i) => [r, i]));
+      return out.sort((a, b) => (order.get(a.rowId) ?? 0) - (order.get(b.rowId) ?? 0));
+    },
+    /** One stored sound: {rowId, data}; data is the unit's "Korg" container (containerBlocks). */
+    async read(rowId, opt = {}) {
+      if (!Number.isSafeInteger(Number(rowId)) || Number(rowId) < 1) throw new LinkError('bad-request', 'A row of the library is needed.');
+      return { rowId: Number(rowId), data: await session.exportRow(rowId, opt) };
+    },
+    /** The category names the unit offers for a sound type (2.2 firmwares; an older one answers with an rpcz error). */
+    async categories(type, opt) { return (await session.ok('SoundLibraryService', 'GetCategoryNames', { data_type: [typeOf(type).type] }, opt)).category_name || []; },
+    /** The collection names (banks, expansions) of a sound type. */
+    async collections(type, opt) { return (await session.ok('SoundLibraryService', 'GetCollectionNames', { data_type: [typeOf(type).type] }, opt)).collection_name || []; },
+    /** The performance in use: {rowId, name}. */
+    async current(opt = {}) {
+      const d = await session.digest(session.roots.select, opt);
+      return { rowId: Number(d.value?.int_64_value ?? d.value?.int_value ?? 0), name: d.value_as_text ?? '' };
+    },
+    /** The edit buffer as one block (the bare Performance message) and the row it was loaded from. */
+    async readEditBuffer(opt = {}) {
+      const d = await session.digest(session.roots.object, opt);
+      return { perf: await session.writeToBuffer(session.roots.object, opt), rowId: Number(d.database_row_id ?? 0), info: d.object_info || null, name: d.object_info?.name ?? '' };
+    },
+    /** The two settings blocks: the platform's SystemPreferences and the product's own (set list in use, panel, CC). */
+    async readGlobal(opt) {
+      return { systemPreferences: await session.writeToBuffer(session.roots.system, opt), product: await session.writeToBuffer(session.roots.product, opt) };
+    },
+  };
+  return api;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -367,4 +485,48 @@ export function opsixReads(session) {
     },
   };
   return api;
+}
+
+/**
+ * The opsix's writes, on a writes session (open(address, {writes: true})). backup() first: every program, the
+ * favourites and both settings blocks (the librarian's "Receive All Data"); the bridge takes no write before this
+ * session has read them all. Then the librarian's sending steps; the bridge reads each back and compares it.
+ *   program(data, slot)   a stored program (a "Korg" container whose uuid names its slot) -> {slot, row, name, bytes, current, unchanged}
+ *   reload()              the program in use loaded again from its stored record (after its slot was written)
+ *   select(slot)          the program in use -> {slot, row}
+ *   favourites(bytes)     the 64 favourites (the 1,280-byte block) -> {slots, letGo}
+ *   global({systemPreferences, operator6})   the settings fields of the two blocks; USB Gadget Mode is kept
+ *   edit(perf)            the edit buffer replaced by a Performance block -> {bytes, equal, buffer (what the unit holds now)}
+ */
+export function opsixWrites(session) {
+  if (session.profile !== 'opsix') throw new LinkError('wrong-product', 'This unit is not an opsix.');
+  if (!session.writing) throw new LinkError('refused', 'This link session was not opened for writes.', { reason: 'not-writes' });
+  const reads = opsixReads(session);
+  const step = (name, args, opt) => session.write(name, args, opt);
+  return {
+    reads,
+    /** {programs: [{slot, rowId, data}], favourites, global: {systemPreferences, operator6}}. onProgress(done, total). */
+    async backup({ onProgress, signal } = {}) {
+      const total = OPSIX_PROGRAMS + 3;
+      const programs = await reads.readPrograms({ onProgress: (n) => onProgress?.(n, total), signal });
+      const favourites = await reads.readFavourites({ signal });
+      onProgress?.(OPSIX_PROGRAMS + 1, total);
+      const global = await reads.readGlobal({ signal });
+      onProgress?.(total, total);
+      return { programs, favourites, global };
+    },
+    state: (opt) => session.writeState(opt),
+    program: (data, slot, opt) => step('program', { data: bytesToB64(data), ...(slot ? { slot } : {}) }, opt),
+    reload: (opt) => step('reload', {}, opt),
+    select: (slot, opt) => step('select', { slot }, opt),
+    favourites: (bytes, opt) => step('favourites', { buffer: bytesToB64(bytes) }, opt),
+    global: ({ systemPreferences, operator6 }, opt) => step('global', { blocks: {
+      ...(systemPreferences ? { '|System Preferences': bytesToB64(systemPreferences) } : {}),
+      ...(operator6 ? { '|Operator6': bytesToB64(operator6) } : {}),
+    } }, opt),
+    async edit(perf, opt) {
+      const r = await step('edit', { buffer: bytesToB64(perf) }, opt);
+      return { ...r, buffer: b64ToBytes(r.buffer) };
+    },
+  };
 }
