@@ -29,6 +29,7 @@ import {
   POLY_ID, COMBO_OBJECT, SYSTEM_OBJECT, POLY_DESCRIBE, isCombo, isComboEdit, isPolyGlobals, decodeCombo, comboNameOf, comboLabel, requestCombo, simulatePoly,
   polyGlobalsFrame,
 } from './dsi-evolver-poly.js';
+import { evolverWavetables } from './dsi-evolver-wavetable.js';
 
 export const ID = 0x20;
 const FILE_VERSION = 0x01;
@@ -341,6 +342,8 @@ export default {
   recognise: (raw) => isProgram(raw) || isEdit(raw) || isCombo(raw) || isComboEdit(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID,
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e, 0x10, 0x0b, 0x21, 0x38].includes(raw[4]),
+  // the shared wavetable tools (core/wavetable/hook.js) on the user waveshapes 97-128
+  wavetables: evolverWavetables({ requestWave, waveFrame, decodeWave, isWave }),
   pages: [{
     key: 'waves', label: 'Waveshapes', icon: '∿',
     view: (root, g) => {

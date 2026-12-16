@@ -45,10 +45,17 @@ export const PLATFORM_ROOTS = Object.freeze({
  * A profile (the fields of korg-profiles.mjs) for a product of this layer.
  *   spec: {id, device, name, codes, models, checked, schema, samples (true: it plays sample collections), product
  *          (the path of its own settings object), servers (the unit's default server names, without the System ID),
- *          sounds ([data type, stored payload type or null, the unit's name for it])}
+ *          sounds ([data type, stored payload type or null, the unit's name for it, {raw: true} when the stored payload
+          is not protobuf: the modwave's WaveTable frames, float32]), reads (the product's other
+ *          reads, {service: [method]}), writes (korg-profiles.mjs; without it: no writes session)}
  */
 export function commonProductProfile(spec) {
-  const sounds = Object.freeze(spec.sounds.map(([type, payload, label]) => Object.freeze({ type, payload, label })));
+  const sounds = Object.freeze(spec.sounds.map(([type, payload, label, opt]) => Object.freeze({ type, payload, label, ...(opt?.raw ? { raw: true } : {}) })));
+  const reads = {
+    ProductService: [...PRODUCT_READS],
+    SoundLibraryService: [...LIBRARY_READS, ...(spec.samples ? SAMPLE_READS : [])],
+  };
+  for (const [s, list] of Object.entries(spec.reads || {})) reads[s] = [...new Set([...(reads[s] || []), ...list])];
   return Object.freeze({
     id: spec.id,
     device: spec.device,
@@ -57,10 +64,8 @@ export function commonProductProfile(spec) {
     models: Object.freeze([...spec.models]),
     checked: Object.freeze([...(spec.checked || [])]),
     schema: spec.schema,
-    reads: Object.freeze({
-      ProductService: [...PRODUCT_READS],
-      SoundLibraryService: [...LIBRARY_READS, ...(spec.samples ? SAMPLE_READS : [])],
-    }),
+    reads: Object.freeze(reads),
+    ...(spec.writes ? { writes: spec.writes } : {}),
     never: PRODUCT_NEVER,
     deniedPaths: Object.freeze([]),                    // the platform's update objects only (deniedOf adds them)
     bufferReads: Object.freeze(['|System Preferences']),

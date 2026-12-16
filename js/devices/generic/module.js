@@ -419,6 +419,17 @@ export function createGenericModule(entry, def = null) {
       }));
       // Pages a definition adds itself: def.pages = [{key, label, icon, view(root, g, params)}].
       const defPages = (def?.pages || []).map((p) => ({ ...p, icon: p.icon || '◇' }));
+      // def.wavetables (opt-in, core/wavetable/hook.js): the shared wavetable tools' page, loaded when it opens
+      if (def?.wavetables) {
+        defPages.push({
+          key: def.wavetables.key || 'wavetables', label: def.wavetables.page || 'Wavetables', icon: '∿',
+          view(root, ctx, params) {
+            let page = null, gone = false;
+            import('./views/wavetable-page.js').then((m) => { if (!gone) page = m.wavetablePage(root, ctx, params, def); }).catch((err) => ctx.error(err, 'Opening the wavetable tools'));
+            return { destroy() { gone = true; page?.destroy?.(); } };
+          },
+        });
+      }
       // Objects that opt in to the sound generator (obj.generator, generator.js) get a Generator page.
       const genObjs = (def?.objects || []).filter((obj) => obj.generator && obj.params?.length && obj.init);
       const generatorPages = genObjs.map((obj) => ({

@@ -213,8 +213,10 @@ function writeAt(m, root, path, value) {
 /**
  * A parameter on a wrapper (FloatParameter / IntParameter / BoolParameter) at `path` (".value" added).
  * o: {kind: 'pct' | 'num' | 'int' | 'bool' | 'list' | 'time' | 'hz', step (stored units per value step), min, max
- *     (in values), def (the stored value when the file leaves it out: proto3 writes no default), unit, options,
- *     format, writes: [more paths written with the same value], help, readOnly}
+ *     (in values), def (the stored value the unit uses when the file has no wrapper at all; a wrapper without a
+ *     value is 0, as the unit writes zeros), whole (a message: def holds only while the program lacks it; in it a
+ *     missing wrapper is 0), fill (m: run before a write, e.g. to give a missing message the unit's values), unit,
+ *     options, format, writes: [more paths written with the same value], help, readOnly}
  */
 function W(key, label, group, section, root, path, o = {}) {
   const kind = o.kind || 'num';
@@ -238,13 +240,19 @@ function W(key, label, group, section, root, path, o = {}) {
     key, label, group, section,
     min: o.min ?? (kind === 'bool' ? 0 : 0), max: o.max ?? (kind === 'bool' ? 1 : 100),
     help: o.help,
+    // a wrapper without a value is 0 (the opsix leaves zeros out); a missing wrapper is the unit's default, def
+    // [unit, link: LFO note lengths, effect operators, arp mode, 2026-12-16]
     get: (d) => {
-      const x = readAt(model(d), root, `${path}.value`);
-      return toV(x ?? def);
+      const m = model(d);
+      const w = readAt(m, root, path);
+      const zero = kind === 'bool' ? false : 0;
+      if (w !== undefined) return toV(w.value ?? zero);
+      return toV(o.whole && readAt(m, root, o.whole) !== undefined ? zero : def);
     },
     set: (d, v) => {
       const m = model(d);
       const s = toS(v);
+      o.fill?.(m);
       writeAt(m, root, `${path}.value`, s);
       for (const w of o.writes || []) writeAt(m, root, `${w}.value`, s);
       for (const w of o.writesF || []) if (PB.getPath(m.perf ?? {}, w.split('.').slice(0, 2).join('.'))) writeAt(m, 'f', `${w}.value`, s);
@@ -350,15 +358,26 @@ const modeIs = (n, modes) => (data) => ({ hidden: !modes.includes(readAt(model(d
 const fxIs = (n, types) => (data) => {
   const m = model(data);
   const mode = readAt(m, 'v', `${op(n, 'operatormode')}.value`) ?? 0;
-  return { hidden: mode !== 5 || !types.includes(readAt(m, 'v', `${op(n, 'effect_operator.type')}.value`) ?? 0) };
+  const t = readAt(m, 'v', op(n, 'effect_operator')) === undefined ? 1 : readAt(m, 'v', `${op(n, 'effect_operator.type')}.value`) ?? 0;
+  return { hidden: mode !== 5 || !types.includes(t) };
 };
+// An operator without an effect operator (INIT) has the unit's defaults; once the message exists every missing field
+// is 0 (OP1 with only a type written: mix 0, phaser feedback 0, delay 1 ms, Bit 2.00) [unit, link, 2026-12-16]. So
+// the first write gives the message the defaults, as the unit's own save does [unit, buttons].
+const EO_DEFAULTS = [['type', 1], ['osc_mix', 50], ['phaser.feedback', 50], ['shortDelay.time', 0.15], ['shortDelay.feedback', 50],
+  ['combFilter.feedback', 50], ['distortion.distortion', 50], ['decimator.freq', 8], ['decimator.mix', 24]];
+function fillEffectOperator(m, n) {
+  if (readAt(m, 'v', op(n, 'effect_operator')) !== undefined) return;
+  for (const [x, v] of EO_DEFAULTS) writeAt(m, 'v', `${op(n, `effect_operator.${x}`)}.value`, v);
+}
 const ratioMode = (n, want) => (data) => ({ hidden: !!readAt(model(data), 'v', `${op(n, 'ope6pitch.key_sync')}.value`) !== want });
 const coarseText = (v) => (v <= 0 ? `1/${2 ** (1 - v)}` : String(v));
 
 function operatorParams(n) {
   const s = `op${n + 1}`;
   const k = (x) => `${s}${x}`;
-  const M = (key, label, path, o) => W(k(key), label, 'Mode', s, 'v', op(n, path), o);
+  const M = (key, label, path, o) => W(k(key), label, 'Mode', s, 'v', op(n, path),
+    /^effect_operator\./.test(path) ? { ...o, whole: op(n, 'effect_operator'), fill: (m) => fillEffectOperator(m, n) } : o);
   return [
     W(k('mode'), 'Mode', 'Mode', s, 'v', op(n, 'operatormode'), { kind: 'list', min: -2, max: 5, options: OP_MODES }),
     W(k('wave'), 'Wave', 'Mode', s, 'v', op(n, 'ope6oscillator.oscillatortype'), { kind: 'list', max: 97, options: WAVES, dynamic: modeIs(n, [0, 1, 2, 4]) }),
@@ -374,30 +393,32 @@ function operatorParams(n) {
     M('wfGain', 'Gain', 'wavefolder.gain_percent', { unit: '%', dynamic: modeIs(n, [2]) }),
     M('wfMix', 'OSC Mix', 'wavefolder.osc_mix', { unit: '%', dynamic: modeIs(n, [2]) }),
     M('wfBias', 'Bias', 'wavefolder.bias_percent', { min: -100, max: 100, unit: '%', signed: true, dynamic: modeIs(n, [2]) }),
-    M('fx', 'Effect Type', 'effect_operator.type', { kind: 'list', min: 1, max: 10, def: 0, options: OP_FX, dynamic: modeIs(n, [5]) }),
-    M('fxMix', 'OSC Mix', 'effect_operator.osc_mix', { unit: '%', dynamic: modeIs(n, [5]) }),
+    // without an effect operator (INIT): the unit's defaults (EO_DEFAULTS), which a first write fills in
+    M('fx', 'Effect Type', 'effect_operator.type', { kind: 'list', min: 1, max: 10, def: 1, options: OP_FX, dynamic: modeIs(n, [5]) }),
+    M('fxMix', 'OSC Mix', 'effect_operator.osc_mix', { def: 50, unit: '%', dynamic: modeIs(n, [5]) }),
     M('eqFreq', 'Frequency', 'effect_operator.peakingEQ.freq', { step: 0.1, min: -500, max: 500, unit: 'semi', signed: true, dynamic: fxIs(n, [1]) }),
     M('eqGain', 'Gain', 'effect_operator.peakingEQ.gain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [1]) }),
     M('shLow', 'Low Gain', 'effect_operator.shelvingEQ.lowgain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [2]) }),
     M('shHigh', 'High Gain', 'effect_operator.shelvingEQ.highgain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [2]) }),
     M('phFreq', 'Frequency', 'effect_operator.phaser.noteoffset_percent', { step: 0.1, min: -500, max: 500, unit: 'semi', signed: true, dynamic: fxIs(n, [3]) }),
-    M('phFb', 'Feedback', 'effect_operator.phaser.feedback', { min: -100, max: 100, unit: '%', signed: true, dynamic: fxIs(n, [3]) }),
-    M('dlTime', 'Time', 'effect_operator.shortDelay.time', { step: 0.001, min: 1, max: 300, format: (v) => `${v} ms`, dynamic: fxIs(n, [4]) }),
-    M('dlFb', 'Feedback', 'effect_operator.shortDelay.feedback', { unit: '%', dynamic: fxIs(n, [4]) }),
+    M('phFb', 'Feedback', 'effect_operator.phaser.feedback', { def: 50, min: -100, max: 100, unit: '%', signed: true, dynamic: fxIs(n, [3]) }),
+    M('dlTime', 'Time', 'effect_operator.shortDelay.time', { def: 0.15, step: 0.001, min: 1, max: 300, format: (v) => `${v} ms`, dynamic: fxIs(n, [4]) }),
+    M('dlFb', 'Feedback', 'effect_operator.shortDelay.feedback', { def: 50, unit: '%', dynamic: fxIs(n, [4]) }),
     M('cbFreq', 'Frequency', 'effect_operator.combFilter.noteoffset_percent', { step: 0.1, min: -500, max: 500, unit: 'semi', signed: true, dynamic: fxIs(n, [5]) }),
-    M('cbFb', 'Feedback', 'effect_operator.combFilter.feedback', { min: -100, max: 100, unit: '%', signed: true, dynamic: fxIs(n, [5]) }),
-    M('dist', 'Distortion', 'effect_operator.distortion.distortion', { unit: '%', dynamic: fxIs(n, [6]) }),
+    M('cbFb', 'Feedback', 'effect_operator.combFilter.feedback', { def: 50, min: -100, max: 100, unit: '%', signed: true, dynamic: fxIs(n, [5]) }),
+    M('dist', 'Distortion', 'effect_operator.distortion.distortion', { def: 50, unit: '%', dynamic: fxIs(n, [6]) }),
     M('distLow', 'Low Gain', 'effect_operator.distortion.lowgain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [6]) }),
     M('drive', 'Drive', 'effect_operator.drive.drive', { unit: '%', dynamic: fxIs(n, [7]) }),
     M('driveLow', 'Low Gain', 'effect_operator.drive.lowgain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [7]) }),
-    M('decFreq', 'Frequency', 'effect_operator.decimator.freq', { step: 0.01, min: 200, max: 25600, dynamic: fxIs(n, [8]) }),
+    M('decFreq', 'Frequency', 'effect_operator.decimator.freq', { def: 8, step: 0.01, min: 200, max: 25600, dynamic: fxIs(n, [8]) }),
     // stored as "mix", the unit's object Decimator|Bit (2.00-24.00; a stored value above 24 shows as 24.00) [unit, link]
-    M('decMix', 'Bit', 'effect_operator.decimator.mix', { step: 0.01, min: 200, max: 2400, format: (v) => fix(Math.min(2400, Math.max(200, v)) / 100, 2), help: 'DEC Bit, 2.00-24.00. About 100 factory programs store 100.00 here: the opsix shows those as 24.00.', dynamic: fxIs(n, [8]) }),
+    M('decMix', 'Bit', 'effect_operator.decimator.mix', { def: 24, step: 0.01, min: 200, max: 2400, format: (v) => fix(Math.min(2400, Math.max(200, v)) / 100, 2), help: 'DEC Bit, 2.00-24.00. About 100 factory programs store 100.00 here: the opsix shows those as 24.00.', dynamic: fxIs(n, [8]) }),
     M('wsType', 'Type', 'effect_operator.waveshaper.type', { kind: 'list', max: 59, options: SHAPES, dynamic: fxIs(n, [9]) }),
     M('wsDamp', 'High Damp', 'effect_operator.waveshaper.highdamp', { unit: '%', dynamic: fxIs(n, [9]) }),
     M('punch', 'Punch', 'effect_operator.punch.punch', { unit: '%', dynamic: fxIs(n, [10]) }),
     M('punchHigh', 'High Gain', 'effect_operator.punch.highgain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [10]) }),
     // PITCH (manual p.50-51)
+    // FIXED is key sync off, RATIO on [unit, buttons: FIXED set and saved, 2026-12-16]
     W(k('freqMode'), 'Frequency Mode', 'Pitch', s, 'v', op(n, 'ope6pitch.key_sync'), { kind: 'bool', options: [[0, 'FIXED'], [1, 'RATIO']], help: 'RATIO follows the keyboard (stored as key sync on); FIXED keeps one frequency.' }),
     W(k('trans'), 'Transpose', 'Pitch', s, 'v', op(n, 'ope6pitch.pitch.transpose_semitones'), { kind: 'int', min: -12, max: 12, format: (v) => `${v > 0 ? '+' : ''}${v}`, dynamic: ratioMode(n, true) }),
     W(k('coarse'), 'Coarse Ratio', 'Pitch', s, 'v', op(n, 'ope6pitch.coarse_ratio'), { kind: 'int', min: -6, max: 32, format: coarseText, dynamic: ratioMode(n, true) }),
@@ -534,8 +555,8 @@ function ksyncOf(m, i) {
 // PROG PITCH: manual pp.51-60, 72). Each is an entry of a parameter's modulation list, told by its source (the
 // factory programs keep them first, in this order): intensity in the parameter's own units, CTRL = the entry's
 // intensity source.
-// Control Source List (manual p.85) -> ModulationSource.Type. Off (none) is what most programs store; PEDAL as CC64
-// is inferred (no program uses it).
+// Control Source List (manual p.85) -> ModulationSource.Type. Off (none) is what most programs store; PEDAL is 64
+// (CC64) [unit, buttons: P MOD CTRL set to PEDAL and saved, 2026-12-16].
 export const CTRL_SOURCES = [[0, 'Off'], [1, 'MOD WHEEL'], [258, 'PITCH WHEEL'], [271, 'PITCH WHL+'], [272, 'PITCH WHL-'], [64, 'PEDAL'], [266, 'NOTE'],
   [267, 'VEL'], [268, 'EXP VEL'], [269, 'REL VEL'], [259, 'AFTER TOUCH'], [20000, 'EG1'], [20001, 'EG2'], [20002, 'EG3'], [20007, 'LFO1'], [20008, 'LFO2'], [20009, 'LFO3']];
 const PROG_MODS = [];
@@ -583,7 +604,7 @@ for (let n = 0; n < 6; n++) {
     modCtrl(`${s}eg1c`, 'EG1 Ctrl', 'P MOD', s, 'v', tune, SRC.EG1),
     modInt(`${s}lfo1`, 'LFO1 Int', 'P MOD', s, 'v', tune, SRC.LFO1, { ...SEMI, help: 'How far LFO1 bends the pitch (+-144 semitones).' }),
     modCtrl(`${s}lfo1c`, 'LFO1 Ctrl', 'P MOD', s, 'v', tune, SRC.LFO1),
-    W(`${s}vdest`, 'Velocity Dest', 'P MOD', s, 'v', op(n, 'ope6pitch.velocity_quantize'), { kind: 'bool', options: [[0, 'Fine'], [1, 'Coarse']], help: 'What velocity changes (Velocity Mod. Dest.): Fine, or Coarse in whole ratio steps (stored as velocity quantize; inferred).' }),
+    W(`${s}vdest`, 'Velocity Dest', 'P MOD', s, 'v', op(n, 'ope6pitch.velocity_quantize'), { kind: 'bool', options: [[0, 'Fine'], [1, 'Coarse']], help: 'What velocity changes (Velocity Mod. Dest.): Fine, or Coarse in whole ratio steps.' }),
     modInt(`${s}llfo`, 'LFO1 Int', 'LMOD', s, 'v', lvl, SRC.LFO1, { min: -100, max: 100, unit: '%', help: 'How much LFO1 changes the level.' }),
     modCtrl(`${s}llfoc`, 'LFO1 Ctrl', 'LMOD', s, 'v', lvl, SRC.LFO1),
   );
@@ -611,10 +632,26 @@ PROG_MODS.push(
 
 // ------------------------------------------------------------------ arpeggiator (manual p.62-63)
 const arp = (x) => `arpeggiator.arpeggiator_standard.${x}`;
+/**
+ * Pattern: the opsix shows Manual whenever SORT is off, otherwise the mode (Up ... Trigger). Its own saves keep Manual
+ * as mode 7 with sort off and the other patterns with sort on; INIT (mode 0, sort off) shows Manual
+ * [unit, link: the 500 programs and the unit's texts, 2026-12-16].
+ */
+function arpPattern(p) {
+  return Object.assign(p, {
+    get: (d) => { const m = model(d); return readAt(m, 't', `${arp('sort')}.value`) ? (readAt(m, 't', `${arp('mode')}.value`) ?? 0) : 7; },
+    set: (d, v) => {
+      const m = model(d);
+      writeAt(m, 't', `${arp('mode')}.value`, v);
+      writeAt(m, 't', `${arp('sort')}.value`, v === 7 ? 0 : 1);
+      commit(d, m, false);
+    },
+  });
+}
 const ARP = [
   W('arpRun', 'Run', 'Arpeggiator', 'arp', 't', arp('on_off'), { kind: 'list', max: 2, options: [[0, 'Off'], [1, 'On'], [2, 'Latch']], help: 'Arpeggiator Off, On or Latch (the unit\'s texts).' }),
   W('arpLatch', 'Latch', 'Arpeggiator', 'arp', 't', arp('latch'), { kind: 'list', max: 1, options: [[0, 'Off'], [1, 'On']] }),
-  W('arpMode', 'Pattern', 'Arpeggiator', 'arp', 't', arp('mode'), { kind: 'list', max: 7, options: [[7, 'Manual'], [0, 'Up'], [1, 'Down'], [2, 'Alt1'], [3, 'Alt2'], [4, 'Random'], [5, 'Trigger']] }),
+  arpPattern(W('arpMode', 'Pattern', 'Arpeggiator', 'arp', 't', arp('mode'), { kind: 'list', max: 7, options: [[7, 'Manual'], [0, 'Up'], [1, 'Down'], [2, 'Alt1'], [3, 'Alt2'], [4, 'Random'], [5, 'Trigger']] })),
   // stored 0 is 1/4, 1 1/8, 2 1/8T, 3 1/16, 4 1/16T, 5 1/32, 6 1/32T, 7 1/4T (the unit's texts of each [unit, link]), in the unit's list order
   W('arpRes', 'Resolution', 'Arpeggiator', 'arp', 't', arp('tempo_resolution'), { kind: 'list', max: 7, options: [[6, '1/32T'], [5, '1/32'], [4, '1/16T'], [3, '1/16'], [2, '1/8T'], [1, '1/8'], [7, '1/4T'], [0, '1/4']] }),
   W('arpGate', 'Gate Time', 'Arpeggiator', 'arp', 't', arp('gate_percent'), { unit: '%' }),
@@ -636,8 +673,10 @@ function fxKnob(k, spec, j) {
   const key = `fx${k + 1}t${spec.t}k${j + 1}`;
   const sc = knobScale(spec.knobs[j]);
   const p = { key, label, group: 'Parameters', section: `fx${k + 1}`, min: sc.min, max: sc.max, dynamic: fxTypeIs(k, spec.t), help: [full, tip].filter(Boolean).join('. ') };
+  // Unison Ensemble RATE: turned on the unit and saved, the program's record stays byte for byte the same (the unit
+  // keeps the value elsewhere) [unit, buttons and link, 2026-12-16]
   if (kind === 'unknown') {
-    return { ...p, min: 0, max: 0, readOnly: true, get: () => 0, format: () => '---', help: `${full}: not in the files Korg's apps save (no factory program stores it); set it on the unit.` };
+    return { ...p, min: 0, max: 0, readOnly: true, get: () => 0, format: () => '---', help: `${full}: not in the program's data (the opsix keeps it outside the program, so files and the USB link do not carry it); set it on the unit.` };
   }
   if (kind === 'macro') {
     const mp = `macro_modifiers.assignable.${4 * k + j}.value_signed_percent.value`;
@@ -746,11 +785,13 @@ export const PROGRAM_PARAMS = [...VOICE, ...USER, ...Array.from({ length: 6 }, (
 
 // ------------------------------------------------------------------ name, translator
 export const nameOf = (d) => { const m = model(d); return String(m.info?.name || m.perf?.name || '').trim(); };
-// the opsix's own limit is not in its manual: 24 (the longest factory name has 22 characters); printable ASCII
+// The unit's name entry takes 24 characters (Operator6 3.1.2 FUN_005d4d80: the cursor stops at 23, insert stops at
+// 24); a longer name sent over the link is kept as it is, also through WRITE on the unit (30 kept) [unit, buttons,
+// 2026-12-16]. The editor keeps to the unit's 24. Printable ASCII.
 const NAME_LENGTH = 24;
 const nameField = {
   length: NAME_LENGTH,
-  help: 'Up to 24 characters, saved in the program and its file information.',
+  help: 'Up to 24 characters, as the opsix\'s own name entry. Saved in the program and its file information.',
   get: nameOf,
   set: (d, text) => {
     const m = model(d);

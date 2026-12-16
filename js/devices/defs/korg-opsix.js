@@ -11,7 +11,9 @@
 //     the panel ("Import SysEx?")
 //   universal SysEx: identity, master volume, master fine / coarse tuning
 // Programs, favourites and global settings travel only over the opsix's USB network link (Korg's Sound Librarian),
-// not over MIDI: the program editor (korg-opsix-program.js) works on the files Korg's apps save.
+// not over MIDI: the program editor (korg-opsix-program.js) works on the files Korg's apps save. With a link bridge the
+// Program page edits the opsix's edit buffer live over the link (korg-opsix-live.js); its 22 panel values go by MIDI
+// only from the Panel page, by the link only from the Program page.
 
 import { h, toast, confirmDialog, pickFiles, splitSysex } from '../../core/ui/dom.js';
 import { unit, fromUnit, bipolar, fromBipolar, emptyReport, COMMON_MODEL } from '../../core/mainlib/common.js';
@@ -21,6 +23,7 @@ import * as CI from './korg-opsix-ci.js';
 import { graphOf, presetSpec, algorithmSvg, ALG_TITLE } from './korg-opsix-draw.js';
 import { programObject, readFile as readProgramFile, programsOf, categoryOf, batch } from './korg-opsix-program.js';
 import { linkOf, bridgeKnown, fileParts } from './korg-opsix-link.js';
+import { liveOf, editorOf } from './korg-opsix-live.js';
 import { readContainer } from './korg-opsix-pb.js';
 
 // ------------------------------------------------------------------ the 22 panel parameters
@@ -409,8 +412,11 @@ const LINK_ACTIONS = [
 ];
 // look for a bridge as the editor opens (quick, and nothing is asked of the unit); the pages redraw once it answers
 function probeLink(g) {
+  liveOf(g, PROGRAM, linkOf(g));
   linkOf(g).probe().then((yes) => { if (yes && !g.destroyed) g.emit('refresh'); }).catch(() => {});
 }
+/** The Program page's live editing (made with the editor: restore). */
+const programLive = (g) => liveOf(g, PROGRAM, linkOf(g));
 // Branch Library entries of the Sound Librarian's files (backups the USB link page saves, or files imported there)
 function identifyKorgFile(type) {
   return (bytes, fileName = '') => {
@@ -442,6 +448,17 @@ async function completeDump(g) {
 const PANEL_GROUPS = ['Operators', 'Home', 'Filter', 'Voice', 'Program'];
 const PROGRAM = programObject();
 PROGRAM.actions = [...PROGRAM.actions, ...LINK_ACTIONS];
+// live editing: every change of the page (its controls, galleries, mapped controllers) starts a round over the link;
+// the name box and programs opened into the page come through the editor's 'object' event (korg-opsix-live.js).
+// Nothing goes as MIDI from here: the Panel page sends the 22 panel values as CC.
+PROGRAM.sendParam = (p, v, d, ctx) => { editorOf(ctx)?.opsixLive?.changed(); return null; };
+PROGRAM.badge = (g) => {
+  const L = programLive(g);
+  if (L.state === 'idle') L.start();
+  const b = L.badge();
+  return b ? { ...b, onclick: () => L.toggle() } : null;
+};
+PROGRAM.note = 'A whole program, from the files Korg\'s apps save (.op6program, or one program of an .op6all / .op6lib), or the opsix\'s edit buffer: with the USB link (the desktop app or node serve.js) each change goes to the opsix at once and the page follows its knobs (the Live badge). Save writes an .op6program for opsix native or the Sound Librarian; Write to slot stores it on the opsix.';
 // the Generator page (generic/generator.js) over the program's settings: batch writes a child in one go (one encode
 // instead of 1,497); Play (and the morpher) sends a result into the edit buffer over the USB link, no slot changes
 const NO_LINK_PLAY = 'Play needs the USB link (the desktop app or "node serve.js"). Keep opens a result in the Program page.';

@@ -227,4 +227,8 @@ export const CATALOG_EXTRA = [
     id: 'korg-opsix', maker: 'Korg', model: 'opsix', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['Raspberry Pi CM3 (ARM Cortex-A53, Linux)'], archives: ['korg/opsix/opsix_system_update_3_1_2.zip'], evidence: { added: 'by hand, 2026-12-15' }, strings: [],
   },
+  {
+    id: 'korg-modwave', maker: 'Korg', model: 'modwave', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['Raspberry Pi CM3 (ARM Cortex-A53, Linux)'], archives: ['korg/modwave/modwave_system_update_2_2_1.zip'], evidence: { added: 'by hand, 2026-12-16' }, strings: [],
+  },
 ];

@@ -1,0 +1,43 @@
+/* The Wavetables page (js/devices/generic/views/wavetable-page.js adds this sheet when the page opens). */
+.wt-page { display: flex; flex-direction: column; gap: 12px; }
+.wt-page > * { flex: none; } /* the view area has a height: nothing may shrink (the strip would) */
+.wt-page .wt-bar { gap: 6px 8px; }
+.wt-page .wt-name { width: 22ch; }
+.wt-warn { color: var(--warn); }
+.wt-card { padding: 12px; }
+.wt-card > .card-head { margin-bottom: 8px; flex-wrap: wrap; }
+.wt-card > .card-head h2 { margin: 0; font-size: var(--fs-m); }
+.wt-seg { display: inline-flex; gap: 0; }
+.wt-seg > .btn { border-radius: 0; margin-left: -1px; }
+.wt-seg > .btn:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
+.wt-seg > .btn:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+
+/* the display: the Fairlight's black screen or WaveEdit's grey */
+canvas.wt-display { display: block; width: 100%; height: 440px; border-radius: var(--radius); background: #000; cursor: crosshair; touch-action: none; }
+canvas.wt-display.wt-grid { height: auto; background: #e4e4e4; cursor: pointer; }
+
+/* the frame strip */
+.wt-strip { display: flex; gap: 4px; overflow-x: auto; padding: 2px 2px 6px; }
+.wt-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; border: 1px solid transparent; border-radius: 4px; padding: 2px; flex: none; }
+.wt-cell > span { font-size: var(--fs-2xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.wt-cell.selected { border-color: var(--line-strong); background: var(--panel-2); }
+.wt-cell.current { border-color: var(--accent); }
+canvas.wt-thumb { display: block; width: 56px; height: 36px; border-radius: 3px; }
+
+/* the frame editor */
+.wt-label { margin: 2px 0 4px; }
+canvas.wt-wave { display: block; width: 100%; height: 220px; border-radius: var(--radius); cursor: crosshair; touch-action: none; }
+canvas.wt-harm { display: block; width: 100%; height: 110px; border-radius: var(--radius); cursor: ns-resize; touch-action: none; }
+
+/* the preview bar */
+.wt-preview { padding: 8px 12px; gap: 8px 14px; }
+.wt-preview input[type='range'] { min-width: 90px; }
+.wt-preview label.grow input[type='range'] { flex: 1; min-width: 160px; }
+
+/* dialogs */
+.wt-dialog-cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .wt-dialog-cols { grid-template-columns: 1fr; } }
+canvas.wt-mini { display: block; width: 360px; max-width: 100%; height: 230px; border-radius: var(--radius); background: #000; }
+.wt-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; }
+.wt-form .wt-wide { font-family: var(--mono); }
+.wt-form label.field:has(.wt-wide) { grid-column: 1 / -1; }

@@ -32,6 +32,7 @@ import { noteName, parseNote } from '../../core/ui/stepgrid.js';
 import { LISTS, PROGRAM, TRACKS, TRACK_DEST, GLOBALS as GLOBAL_ROWS, TUNING_NAMES, NAME_DEFAULT, SOUND_DEFAULTS, SOUND_MAX, SEQ_DEFAULTS, SEQ_MAX } from './seq-pro3-data.js';
 import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, takeTuning, tuningItem, tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
+import { pro3Wavetables } from './seq-pro3-wavetable.js';
 
 export const ID = 0x31;
 /** The parameters a program holds (the edit buffer's 4093 words; the flash and the dumps carry them one byte each). */
@@ -899,6 +900,8 @@ export default {
   recognise: (raw) => isProgram(raw) || isEdit(raw) || isTuning(raw) || isPlaylists(raw) || isWavetable(raw),
   isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || isTuning(raw),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e, 0x5d].includes(raw[3]),
+  // the shared wavetable tools (core/wavetable/hook.js) on the user wavetables 33-64 (send only)
+  wavetables: pro3Wavetables({ wavetableFrame, decodeWavetables }),
   describe,
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.bank != null ? `Program ${progLabel(r.bank, r.prog)}` : 'Edit buffer', name: nameOf(r.data), object: 'program', data: r.data, msgs: [m] }]; }
