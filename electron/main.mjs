@@ -35,8 +35,15 @@ function createWindow() {
   return win;
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // The link bridge (server/link/index.mjs): instruments a page cannot reach by itself, such as Korg's USB link.
+  // It answers /link/ requests of the app's own pages. A build without it still starts: the pages then show the
+  // link functions as unavailable.
+  const link = await import('../server/link/index.mjs').then((m) => m.createLinkBridge({ origins: [ORIGIN] }))
+    .catch((e) => { console.error('link bridge not loaded:', e?.message || e); return null; });
   protocol.handle('app', async (req) => {
+    const linked = link && await link.handle(req);
+    if (linked) return linked;
     const url = new URL(req.url);
     let rel = decodeURIComponent(url.pathname);
     if (rel === '/' || rel === '') rel = '/index.html';

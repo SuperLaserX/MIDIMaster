@@ -103,7 +103,9 @@
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
 //     question(data, ctx) -> text        (opt-in) asked first, with Cancel, for a send that writes into the unit's
 //                                        memory (a unit without an edit buffer: name the slot and what it holds)
-//   actions: [{label, title, run(api)}]  extra buttons (store, initialise...)
+//   actions: [{label, title, run(api)}]  extra buttons (store, initialise...); per action (opt-in, asked at each render):
+//     available(g) -> bool               false: not shown (e.g. a function that needs a link bridge this app has not)
+//     disabled(g) -> text | null         a text: shown disabled, the text as its tooltip (why not now)
 //   target: {label, options(ctx) -> [[value, label]], value(), set(value)}
 //                                        which copy on the device is edited (e.g. patch mode or a part)
 //   receive(raw, data, ctx) -> Uint8Array | null   apply a message the device sent on its own
@@ -537,7 +539,10 @@ export function editorView(root, g, params = {}, obj) {
       targetSelect(),
       canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }), icon('download'), 'Get from device') : null,
       obj.sendAll ? h('button.btn', gate(obj.sendAll.needs ?? obj.needs, { onclick: sendWhole, title: obj.sendAll.title || '' }), obj.sendAll.label) : null,
-      ...(obj.actions || []).map((a) => h('button.btn', gate(a.needs, { title: a.title || '', onclick: () => Promise.resolve(a.run(api)).catch((err) => g.error(err, a.label)) }), a.label)),
+      ...(obj.actions || []).filter((a) => !a.available || a.available(g)).map((a) => {
+        const why = a.disabled?.(g) || null;
+        return h('button.btn', gate(a.needs, { title: why || a.title || '', disabled: !!why, onclick: () => Promise.resolve(a.run(api)).catch((err) => g.error(err, a.label)) }), a.label);
+      }),
       obj.toSyx ? h('button.btn', { onclick: exportSyx }, 'Export .syx') : null,
       obj.fromSyx ? h('button.btn', { onclick: importSyx }, 'Import .syx') : null,
       obj.init && obj.params?.length && g.host?.shell?.mainLibrary ? h('button.btn', { title: `Load a Head Library patch into this page (another model's through its translator), send it to the edit buffer or store it`, onclick: () => importFromMainLibrary(g, obj).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null)),

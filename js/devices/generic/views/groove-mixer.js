@@ -55,11 +55,12 @@ export function view(root, g, def) {
     if (role === 'level') return fader({ label, value, min, max, format: (x) => formatParam(v, x), onChange: (x) => change(p, x) });
     if (kind === 'number') return numberField({ label, value, min, max, format: (x) => formatParam(v, x), onChange: (x) => change(p, x) });
     if (kind === 'select' || kind === 'cc' || role === 'patch' || role === 'channel') {
-      // the list fills its strip (css: a sound's long name is cut); its whole text is the list's tooltip
+      // the list fills its strip (css: a sound's long name is cut); its whole text is the list's tooltip, or the
+      // parameter's own optionTitle(value) (opt-in: the TR-8S lists names only and gives the number there)
       const options = listOptions(v).map(([value, label]) => ({ value, label }));
       const el = selectField({ label, value, options, onChange: (x) => { change(p, x); titled(); } });
       const sel = el.querySelector?.('select');
-      const titled = () => { if (sel) sel.title = options.find((o) => String(o.value) === sel.value)?.label ?? ''; };
+      const titled = () => { if (sel) sel.title = (v.optionTitle ? v.optionTitle(Number(sel.value)) : null) ?? options.find((o) => String(o.value) === sel.value)?.label ?? ''; };
       titled();
       return el;
     }

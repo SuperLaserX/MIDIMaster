@@ -219,18 +219,20 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
  *   io.wait(ms), io.until(at)      wait (rejected with "Stopped." when the job is stopped)
  *   io.waitFor(match, ms)          the next incoming SysEx that match(raw) takes, or null after ms
  *   io.progress(done, total, text) progress (bytes or records)
+ *   io.tally(bytes)                counts one item that went or came another way (a network link), for the card
  *   io.signal                      aborted when the user stops it or leaves the device
  * opts: {title, text, warning (shown on the Branch Library page while it runs), exclusive (default true; false: live
  * edits still go out, e.g. a short put-back), hold (the text requests are refused with; false: none), tag (job.tag),
  * leave (job.leave: the leave-the-device question), done(elapsed, ms) -> the toast when it is over (null: none), stopped
- * (the toast when it was stopped)}. Resolves with run()'s result (job.finished is the same promise); a thrown error
- * is shown (with run's own words: e.g. "power-cycle the unit") and never retried.
+ * (the toast when it was stopped), direction ('send', or 'read': a job that reads from the unit; the card then says
+ * "received" and its Stop question says nothing is kept)}. Resolves with run()'s result (job.finished is the same
+ * promise); a thrown error is shown (with run's own words: e.g. "power-cycle the unit") and never retried.
  */
-export function startTransfer(g, { title, text = '', warning = '', run, exclusive = true, hold = null, tag = null, leave = null, done = null, stopped = null }) {
+export function startTransfer(g, { title, text = '', warning = '', run, exclusive = true, hold = null, tag = null, leave = null, done = null, stopped = null, direction = 'send' }) {
   const abort = new AbortController();
   const t0 = performance.now();
   const job = begin(g, {
-    kind: 'transfer', title, text: [text, warning].filter(Boolean).join(' '), started: Date.now(), count: 0, bytes: 0, last: '',
+    kind: 'transfer', direction: direction === 'read' ? 'read' : 'send', title, text: [text, warning].filter(Boolean).join(' '), started: Date.now(), count: 0, bytes: 0, last: '',
     step: { i: 0, n: 1, label: '' }, percent: 0, left: null, exclusive, tag, ...(leave ? { leave } : {}),
     busy: () => `${title}: ${job.percent ?? 0} %`,
     stop: () => abort.abort(),
@@ -253,6 +255,7 @@ export function startTransfer(g, { title, text = '', warning = '', run, exclusiv
       if (at != null && at > performance.now() + 1) g.transport.send(b, at); else g.transport.send(b);
       job.count++; job.bytes += bytes.length;
     },
+    tally: (n) => { job.count++; job.bytes += Number(n) || 0; },
     wait,
     until: (at) => wait(at - performance.now()),
     waitFor: (match, ms) => new Promise((resolve, reject) => {

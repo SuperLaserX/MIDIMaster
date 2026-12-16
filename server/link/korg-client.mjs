@@ -288,21 +288,28 @@ export class KorgLink {
    * that may be sent, {Service: [methods]}; everything else is refused before a byte goes out.
    * keepLog: false for a connection that stays open (the bridge): `log` would grow with every call.
    */
-  constructor(host, { schema, readOnly = {}, port = DEFAULT_PORT, timeout = 5000, allowWrites = false, localAddress, dial, keepLog = true } = {}) {
+  constructor(host, { schema, readOnly = {}, writable = {}, port = DEFAULT_PORT, timeout = 5000, allowWrites = false, localAddress, dial, keepLog = true } = {}) {
     Object.assign(this, { host, port, timeout, allowWrites, localAddress, dial, keepLog, nextId: 1n, pending: new Map(), log: [] });
-    this.use(schema, readOnly);
+    this.use(schema, readOnly, writable);
   }
-  /** Set the tables and the read-only list (again, once IdentifyServer told which product answers). */
-  use(schema, readOnly = {}) {
+  /**
+   * Set the tables and the read-only list (again, once IdentifyServer told which product answers). writable: the
+   * calls that may go out when a call is marked {write: true} (the bridge's write steps); others never.
+   */
+  use(schema, readOnly = {}, writable = {}) {
     if (!schema?.SERVICES || !schema.MESSAGES?.['rpcz.rpc_request_header']) throw new Error('KorgLink needs the message tables of the product');
-    Object.assign(this, { schema, readOnly, codec: createCodec(schema) });
+    Object.assign(this, { schema, readOnly, writable, codec: createCodec(schema) });
     return this;
   }
   isReadOnly(service, method) { return (this.readOnly[service] || []).includes(method); }
+  isWritable(service, method) { return (this.writable[service] || []).includes(method); }
   async connect() {
     this.zmq = new ZmtpSocket(this.host, this.port, 'DEALER', { timeout: this.timeout, localAddress: this.localAddress, dial: this.dial });
     this.zmq.onMessage = m => this._reply(m);
-    this.zmq.onClose = () => { for (const p of this.pending.values()) p.reject(new RpcError('the connection to the unit closed', { code: 'closed' })); this.pending.clear(); };
+    this.zmq.onClose = () => {
+      for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new RpcError('the connection to the unit closed', { code: 'closed' })); }
+      this.pending.clear();
+    };
     await this.zmq.connect();
     return this;
   }
@@ -324,12 +331,15 @@ export class KorgLink {
       p.resolve(p.codec.decode(p.responseType, frames[3] || Buffer.alloc(0)));
     } catch (e) { p.reject(e); }
   }
-  /** One call. `request` is a plain object for the method's request message. Throws RpcError. */
-  call(service, method, request = {}, { timeout = this.timeout } = {}) {
+  /**
+   * One call. `request` is a plain object for the method's request message. Throws RpcError.
+   * write: true lets a call of the `writable` list through (the bridge's write steps mark theirs).
+   */
+  call(service, method, request = {}, { timeout = this.timeout, write = false } = {}) {
     const svc = this.schema.SERVICES[service];
     const m = svc?.methods.find(x => x[0] === method);
     if (!m) return Promise.reject(new RpcError(`no method ${service}.${method}`, { code: 'unknown' }));
-    if (!this.isReadOnly(service, method) && !this.allowWrites) {
+    if (!this.isReadOnly(service, method) && !this.allowWrites && !(write && this.isWritable(service, method))) {
       return Promise.reject(new RpcError(`${service}.${method} is not in the read-only list: not sent`, { code: 'refused' }));
     }
     const id = this.nextId++;

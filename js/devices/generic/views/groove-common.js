@@ -422,6 +422,7 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
 /**
  * The bar of a unit whose memory the editor keeps (def.groove.batch): how old the copy is, Get all, the changes not
  * sent (each with Undo) and Send. onChange(): after a refresh, an undo or a send (the page shows the copy again).
+ * A batch without send (the TR-8S: Get all only; the page's own Send sends a pattern) shows no changes list and no Send.
  */
 export function batchBar(g, def, { onChange } = {}) {
   const B = def.groove.batch;
@@ -429,7 +430,7 @@ export function batchBar(g, def, { onChange } = {}) {
   if (!B) { el.destroy = () => {}; el.refresh = () => {}; return el; }
   const api = () => grooveApi(g, def);
   async function getAll() {
-    const pending = B.pending(api());
+    const pending = B.pending?.(api()) ?? [];
     if (pending.length && !(await confirmDialog('Get all', `Read the whole memory from the ${g.entry?.model ?? 'unit'} again? Your ${pending.length} change${pending.length === 1 ? '' : 's'} not sent stay on top of what is read.`, 'Read'))) return;
     try { await B.refresh(api()); g.emit('groove-batch', { reload: true }); onChange?.(); } catch (err) { g.error?.(err, 'Get all'); } finally { g.setBusy?.(0); }
   }
@@ -445,17 +446,17 @@ export function batchBar(g, def, { onChange } = {}) {
     const a = api();
     const age = B.age?.(a);
     const empty = B.empty?.(a);
-    const pending = B.pending(a);
+    const pending = B.pending?.(a) ?? [];
     el.append(
       age ? h('span.small.muted', { title: age.title ?? '' }, age.text) : null,
       empty ? h('span.small.muted', empty) : null,
       h('button.btn.small', { onclick: getAll, disabled: !g.connected, title: B.refreshTitle ?? `Read the whole memory from the ${g.entry?.model ?? 'unit'} again` }, B.refreshLabel ?? 'Get all'),
-      pending.length
+      !B.send ? null : pending.length
         ? h('details.groove-pending', h('summary.small', `${pending.length} change${pending.length === 1 ? '' : 's'} not sent`),
           h('ul.small', pending.map((it) => h('li', h('span', it.label), it.detail ? h('span.muted', ` ${it.detail}`) : null, ' ',
             h('button.btn.small.ghost', { title: 'Undo this change: back to the copy read from the unit', onclick: () => { it.undo(); g.emit('groove-batch', { reload: true }); onChange?.(); } }, 'Undo')))))
         : h('span.small.muted', 'No changes to send'),
-      h(`button.btn.small${pending.length ? '.primary' : ''}`, { onclick: sendAll, disabled: !g.connected || !pending.length, title: B.note ?? 'Send every change to the unit (guided)' }, B.sendLabel ?? 'Send…'));
+      B.send ? h(`button.btn.small${pending.length ? '.primary' : ''}`, { onclick: sendAll, disabled: !g.connected || !pending.length, title: B.note ?? 'Send every change to the unit (guided)' }, B.sendLabel ?? 'Send…') : null);
   }
   const off = g.on?.('groove-batch', render);
   render();

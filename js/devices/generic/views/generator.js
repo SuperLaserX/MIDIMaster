@@ -320,10 +320,27 @@ export function generatorView(root, g, params, obj) {
     for (const c of list) sendChange(c);
     return true;
   }
+  // generator.play(g, data) (sendMode 'custom'): the definition sends the result its own way (a network link), one at
+  // a time; while one is on its way only the newest result waits
+  let playing = null;
+  let nextPlay = null;
+  function customPlay(d) {
+    nextPlay = Uint8Array.from(d);
+    if (playing) return;
+    playing = (async () => {
+      while (nextPlay) {
+        const x = nextPlay;
+        nextPlay = null;
+        try { await cfg.play(g, x); st.sent = x; } catch (err) { nextPlay = null; g.error(err, 'Play'); }
+      }
+      playing = null;
+    })();
+  }
   /** d to the unit: the whole object (or, without one, the changed parameters). */
   function play(d) {
     if (mode === 'none') { toast(`This ${what} goes to the unit from its own page.`, 'info'); return; }
     if (mode === 'into') { intoPlay(d); return; }
+    if (mode === 'custom') { customPlay(d); return; }
     if (mode === 'params' ? sendChanges(st.sent || current(), d) : sendWhole(d)) st.sent = Uint8Array.from(d);
   }
   /** d to the unit as the morpher moves: the whole object once, then only what changed ('all': the whole each time).
@@ -335,6 +352,7 @@ export function generatorView(root, g, params, obj) {
       if (typeof d === 'function') d = d();
       if (!d) return;
       if (mode === 'into') { intoPlay(d); return; }
+      if (mode === 'custom') { customPlay(d); return; }
       const ok = mode === 'all' || (mode === 'auto' && !st.sent) ? sendWhole(d) : sendChanges(st.sent || current(), d);
       if (ok) st.sent = Uint8Array.from(d);
     }, 120);

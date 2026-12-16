@@ -22,7 +22,7 @@ import { INIT_PERFORMANCE, INIT_INFO } from './korg-opsix-init.js';
 import { ALGORITHMS } from './korg-opsix-data.js';
 import { graphOf, presetSpec, algorithmSvg, ALG_TITLE } from './korg-opsix-draw.js';
 import { FX_TYPES, FX_BY_TYPE, NOTE_LENGTHS, fxType, fxMessage, storeFx, setFxType, knobScale } from './korg-opsix-fx.js';
-import { vpParams, releaseFx, destOptions } from './korg-opsix-vp.js';
+import { vpParams, releaseFx } from './korg-opsix-vp.js';
 import { seqParams, seqPattern } from './korg-opsix-seq.js';
 import { blockChain } from './fx-blocks.js';
 import { h, toast, pickFiles, downloadBlob, safeFileName } from '../../core/ui/dom.js';
@@ -79,6 +79,7 @@ const cache = new Map();
 const keyOf = (d) => `${u32(d, 12)}:${u32(d, 4)}:${u32(d, 8)}`;
 /** The decoded program: {perf, info, prog, track, voice} (voice: the Operator6Model, or null). */
 export function model(d) {
+  if (deferred?.d === d) return deferred.m;
   if (!isProgramData(d)) d = initBytes ?? initProgram();
   const key = keyOf(d);
   let m = cache.get(key);
@@ -94,13 +95,29 @@ export function model(d) {
   while (cache.size > 8) cache.delete(cache.keys().next().value);
   return m;
 }
-/** Write an edited model back into d (in place, new stamp). */
+/** Write an edited model back into d (in place, new stamp); inside batch(d) only once, at its end. */
 function commit(d, m, voiceChanged = true) {
+  if (deferred?.d === d) { deferred.m = m; deferred.voice ||= voiceChanged; deferred.dirty = true; return; }
   const old = keyOf(d);
   if (voiceChanged && m.voice && m.prog?.patch?.[0]) m.prog.patch[0].data = PB.encode(m.voice);
   write(d, PB.encode(m.perf), PB.encode(m.info));
   cache.delete(old);
   cache.set(keyOf(d), m);
+}
+
+// many edits of one program's data, written back once (the Generator's children set 1,497 settings: one encode
+// instead of one each). d gets a stamp of its own first, so a copy of other data never shares that data's model.
+let deferred = null;
+/** fn() with every edit of d kept in its model and written into d once, at the end. Returns fn's result. */
+export function batch(d, fn) {
+  if (deferred || !isProgramData(d)) return fn();
+  put32(d, 12, newStamp());
+  deferred = { d, m: model(d), voice: false, dirty: false };
+  try { return fn(); } finally {
+    const x = deferred;
+    deferred = null;
+    if (x.dirty) commit(d, x.m, x.voice);
+  }
 }
 
 // ------------------------------------------------------------------ files
@@ -142,6 +159,17 @@ export function programsOf(bytes) {
   }
   return [];
 }
+
+// The opsix's own categories (ObjectInfo.instrument_main_category; "Template" and none: the name decides) as Head
+// Library categories.
+const CATEGORY_IDS = {
+  Keyboard: 'keyboards', 'Bell/Decay': 'bell', FastSynth: 'other-synth', SlowSynth: 'other-synth', 'Pad/Strings': 'soft-pad',
+  Bass: 'synth-bass', 'SFX/Perc': 'synth-fx', 'Arp/Seq': 'pulsating', Lead: 'hard-lead', Motion: 'pulsating',
+};
+/** The Head Library category of an opsix category, or null. */
+export const opsixCategoryId = (c) => CATEGORY_IDS[String(c || '').trim()] ?? null;
+/** The opsix category of program data ('' for none). */
+export const categoryOf = (d) => { try { return model(d).info?.instrument_main_category?.[0] ?? ''; } catch { return ''; } };
 
 /** Head Library: the programs of an opsix file (def.readFile). */
 export function readFile(name, bytes) {
@@ -228,6 +256,8 @@ function W(key, label, group, section, root, path, o = {}) {
   if (format) p.format = format;
   if (o.readOnly) p.readOnly = true;
   if (o.dynamic) p.dynamic = o.dynamic;
+  // where the value is kept and how a value becomes the stored one (the text check against the unit: tools/korg)
+  Object.defineProperty(p, 'pb', { value: { root, path, toS, toV }, enumerable: false });
   return p;
 }
 
@@ -282,7 +312,8 @@ const VOICE = [
   W('level', 'Program Level', 'Program', 'voice', 'p', 'volume_db', { step: 0.1, min: -600, max: 60, unit: 'dB', signed: true, help: 'Program level (-Inf...+6 dB; the editor stops at -60 dB).' }),
   W('transpose', 'Transpose', 'Program', 'voice', 'v', 'pitch.transpose_semitones', { kind: 'int', min: -12, max: 12, signed: true, format: (v) => `${v > 0 ? '+' : ''}${v}` }),
   W('octave', 'Octave', 'Program', 'voice', 'v', 'pitch.transpose_octaves', { kind: 'int', min: -2, max: 2, format: (v) => `${v > 0 ? '+' : ''}${v}` }),
-  W('tune', 'Tune', 'Program', 'voice', 'v', 'pitch.tune_cents', { step: 0.1, min: -12000, max: 12000, unit: 'cents', signed: true }),
+  // the unit's own text: semitones with two decimals, one step a cent (descriptor "OP6 Pitch Mod Tune" [unit, link])
+  W('tune', 'Tune', 'Program', 'voice', 'v', 'pitch.tune_cents', { min: -1200, max: 1200, format: (v) => `${sign(fix(v / 100, 2))} semi`, help: 'Program tune, -12.00 to +12.00 semitones in cents.' }),
   W('bendUp', 'Bend Up', 'Program', 'voice', 'v', 'pitch.pitch_bend_range_up', { kind: 'int', min: -60, max: 60, format: (v) => `${v > 0 ? '+' : ''}${v} semi` }),
   W('bendDown', 'Bend Down', 'Program', 'voice', 'v', 'pitch.pitch_bend_range_down', { kind: 'int', min: -60, max: 60, format: (v) => `${v > 0 ? '+' : ''}${v} semi`, help: 'Bend range below the wheel\'s centre: negative for a normal bend down (-60...+60 semitones).' }),
   W('voiceMode', 'Voice Mode', 'Voice', 'voice', 'p', 'voice_assignment_settings.mode', { kind: 'list', max: 1, options: [[0, 'Poly'], [1, 'Mono']] }),
@@ -332,7 +363,8 @@ function operatorParams(n) {
     W(k('mode'), 'Mode', 'Mode', s, 'v', op(n, 'operatormode'), { kind: 'list', min: -2, max: 5, options: OP_MODES }),
     W(k('wave'), 'Wave', 'Mode', s, 'v', op(n, 'ope6oscillator.oscillatortype'), { kind: 'list', max: 97, options: WAVES, dynamic: modeIs(n, [0, 1, 2, 4]) }),
     M('fb', 'Feedback', 'fmoperator.feedback_percent', { unit: '%', dynamic: modeIs(n, [0]) }),
-    M('width', 'Wave Width', 'fmoperator.pwm_duty_percent', { kind: 'int', max: 99, format: (v) => (v === 0 ? 'Off' : `${v}%`), dynamic: modeIs(n, [0]) }),
+    // the unit's text counts down: stored 1 is 99%, 99 is 1%, 0 is OFF (descriptor "PWM" [unit, link])
+    M('width', 'Wave Width', 'fmoperator.pwm_duty_percent', { kind: 'int', max: 99, format: (v) => (v === 0 ? 'OFF' : `${100 - v}%`), dynamic: modeIs(n, [0]) }),
     M('ringDepth', 'Ring Depth', 'ringmodulator.mix_percent', { unit: '%', dynamic: modeIs(n, [1]) }),
     M('ringShape', 'Shape', 'ringmodulator.shape_percent', { unit: '%', dynamic: modeIs(n, [1]) }),
     M('fType', 'Filter Type', 'filteroperator.filtertype', { kind: 'list', max: 11, options: OP_FILTERS, dynamic: modeIs(n, [3, 4]) }),
@@ -359,7 +391,8 @@ function operatorParams(n) {
     M('drive', 'Drive', 'effect_operator.drive.drive', { unit: '%', dynamic: fxIs(n, [7]) }),
     M('driveLow', 'Low Gain', 'effect_operator.drive.lowgain', { step: 0.1, min: -180, max: 180, unit: 'dB', signed: true, dynamic: fxIs(n, [7]) }),
     M('decFreq', 'Frequency', 'effect_operator.decimator.freq', { step: 0.01, min: 200, max: 25600, dynamic: fxIs(n, [8]) }),
-    M('decMix', 'Mix', 'effect_operator.decimator.mix', { step: 0.1, min: 0, max: 1000, help: 'Stored as "mix"; the manual names the second DEC knob Bit (2.00-24.00), the factory programs store 2-100 here: shown as stored.', dynamic: fxIs(n, [8]) }),
+    // stored as "mix", the unit's object Decimator|Bit (2.00-24.00; a stored value above 24 shows as 24.00) [unit, link]
+    M('decMix', 'Bit', 'effect_operator.decimator.mix', { step: 0.01, min: 200, max: 2400, format: (v) => fix(Math.min(2400, Math.max(200, v)) / 100, 2), help: 'DEC Bit, 2.00-24.00. About 100 factory programs store 100.00 here: the opsix shows those as 24.00.', dynamic: fxIs(n, [8]) }),
     M('wsType', 'Type', 'effect_operator.waveshaper.type', { kind: 'list', max: 59, options: SHAPES, dynamic: fxIs(n, [9]) }),
     M('wsDamp', 'High Damp', 'effect_operator.waveshaper.highdamp', { unit: '%', dynamic: fxIs(n, [9]) }),
     M('punch', 'Punch', 'effect_operator.punch.punch', { unit: '%', dynamic: fxIs(n, [10]) }),
@@ -557,15 +590,17 @@ for (let n = 0; n < 6; n++) {
 }
 const fpath = (field) => (m) => { const i = filterKind(m); return i >= 0 ? `filter.${FILTERS[i][0]}.common.${field}` : null; };
 const KT = (x) => vm(6, `key_track.${x}`);
+// the ends of a key track slope (stored -12.01 / +12.01) are the unit's -Inf / +Inf (descriptor "KeyTrack Slope" [unit, link])
+const KT_SLOPE = (v) => (v <= -1201 ? '-Inf' : v >= 1201 ? '+Inf' : sign(fix(v / 100, 2)));
 const FLT = { step: 0.01, min: -14200, max: 14200 };
 PROG_MODS.push(
   modInt('fEg2', 'EG2 Int', 'Filter Mod', 'filter', 'v', fpath('frequency_semitones'), SRC.EG2, { ...FLT, help: 'How far EG2 moves the cutoff (+-142 semitones).' }),
   modCtrl('fEg2c', 'EG2 Ctrl', 'Filter Mod', 'filter', 'v', fpath('frequency_semitones'), SRC.EG2),
   modInt('fLfo2', 'LFO2 Int', 'Filter Mod', 'filter', 'v', fpath('frequency_semitones'), SRC.LFO2, { ...FLT, help: 'How far LFO2 moves the cutoff (+-142 semitones).' }),
   modCtrl('fLfo2c', 'LFO2 Ctrl', 'Filter Mod', 'filter', 'v', fpath('frequency_semitones'), SRC.LFO2),
-  W('fKtLow', 'KeyTrk Low', 'Filter Mod', 'filter', 'v', KT('low_mid_slope'), { step: 0.01, min: -1201, max: 1201, signed: true, help: 'Key tracking below the center key, as stored (programs saved by the unit go from -12.01 to +12.01; the manual names the ends -Inf and +Inf).' }),
+  W('fKtLow', 'KeyTrk Low', 'Filter Mod', 'filter', 'v', KT('low_mid_slope'), { step: 0.01, min: -1201, max: 1201, format: KT_SLOPE, help: 'Key tracking below the center key: -Inf, -12.00 to +12.00, +Inf.' }),
   W('fKtCenter', 'KeyTrk Center', 'Filter Mod', 'filter', 'v', KT('mid_key'), { kind: 'int', min: 0, max: 127, def: 60, format: noteName }),
-  W('fKtHigh', 'KeyTrk High', 'Filter Mod', 'filter', 'v', KT('mid_high_slope'), { step: 0.01, min: -1201, max: 1201, signed: true, help: 'Key tracking above the center key, as stored (-12.01 to +12.01).' }),
+  W('fKtHigh', 'KeyTrk High', 'Filter Mod', 'filter', 'v', KT('mid_high_slope'), { step: 0.01, min: -1201, max: 1201, format: KT_SLOPE, help: 'Key tracking above the center key: -Inf, -12.00 to +12.00, +Inf.' }),
   modInt('pLfo1', 'LFO1 Int', 'Program Pitch', 'voice', 'v', 'pitch.tune_cents', SRC.LFO1, { ...SEMI, help: 'How far LFO1 bends the whole program\'s pitch (PROG PITCH, +-144 semitones).' }),
   modCtrl('pLfo1c', 'LFO1 Ctrl', 'Program Pitch', 'voice', 'v', 'pitch.tune_cents', SRC.LFO1),
   // HOME page macros (manual p.42): ATK, and DECAY = the "EG Time" macro (assignable 13) that moves the operators'
@@ -577,10 +612,11 @@ PROG_MODS.push(
 // ------------------------------------------------------------------ arpeggiator (manual p.62-63)
 const arp = (x) => `arpeggiator.arpeggiator_standard.${x}`;
 const ARP = [
-  W('arpRun', 'Run', 'Arpeggiator', 'arp', 't', arp('on_off'), { kind: 'list', max: 2, options: [[0, 'Off'], [1, 'On'], [2, '2']], help: 'Arpeggiator run (1 = On in the factory programs; the stored 2 is not yet tied to a text).' }),
+  W('arpRun', 'Run', 'Arpeggiator', 'arp', 't', arp('on_off'), { kind: 'list', max: 2, options: [[0, 'Off'], [1, 'On'], [2, 'Latch']], help: 'Arpeggiator Off, On or Latch (the unit\'s texts).' }),
   W('arpLatch', 'Latch', 'Arpeggiator', 'arp', 't', arp('latch'), { kind: 'list', max: 1, options: [[0, 'Off'], [1, 'On']] }),
   W('arpMode', 'Pattern', 'Arpeggiator', 'arp', 't', arp('mode'), { kind: 'list', max: 7, options: [[7, 'Manual'], [0, 'Up'], [1, 'Down'], [2, 'Alt1'], [3, 'Alt2'], [4, 'Random'], [5, 'Trigger']] }),
-  W('arpRes', 'Resolution', 'Arpeggiator', 'arp', 't', arp('tempo_resolution'), { kind: 'list', max: 7, options: ['1/32T', '1/32', '1/16T', '1/16', '1/8T', '1/8', '1/4T', '1/4'].map((t, i) => [i, t]) }),
+  // stored 0 is 1/4, 1 1/8, 2 1/8T, 3 1/16, 4 1/16T, 5 1/32, 6 1/32T, 7 1/4T (the unit's texts of each [unit, link]), in the unit's list order
+  W('arpRes', 'Resolution', 'Arpeggiator', 'arp', 't', arp('tempo_resolution'), { kind: 'list', max: 7, options: [[6, '1/32T'], [5, '1/32'], [4, '1/16T'], [3, '1/16'], [2, '1/8T'], [1, '1/8'], [7, '1/4T'], [0, '1/4']] }),
   W('arpGate', 'Gate Time', 'Arpeggiator', 'arp', 't', arp('gate_percent'), { unit: '%' }),
   W('arpOct', 'Octave', 'Arpeggiator', 'arp', 't', arp('octave'), { kind: 'list', max: 3, options: [[0, '1'], [1, '2'], [2, '3'], [3, '4']] }),
 ];
@@ -905,8 +941,8 @@ export function programObject() {
       Effect: { draw: fxChain, note: 'FX1, FX2 and FX3 run in series. The knobs follow the type (B, C, E, F on the unit).' },
       Steps: {
         wide: true,
-        note: 'Each step plays up to six notes (lanes 1-6). Click a lane cell for a note, Shift+click for a tie, drag for the velocity; the note, gate and start lanes are under it. Motion lanes: their destinations are set on the unit.',
-        pattern: ({ data, params }) => { const opts = destOptions(model(data)); return seqPattern({ data, params, model, destText: (x) => opts.find(([v]) => v === x)?.[1] }); },
+        note: 'Each step plays up to six notes (lanes 1-6). Click a lane cell for a note, Shift+click for a tie, drag for the velocity; the note, gate and start lanes are under it. Motion lanes: choose their destinations in Motion.',
+        pattern: ({ data, params }) => seqPattern({ data, params, model }),
       },
       'EG1 (Pitch)': { envelope: egSpec }, 'EG2 (Filter)': { envelope: egSpec }, EG3: { envelope: egSpec },
     },
@@ -918,7 +954,8 @@ export function programObject() {
     }],
     nameField,
     name: nameOf,
-    note: 'A whole program, from the files Korg\'s apps save (.op6program, or one program of an .op6all / .op6lib). Save writes an .op6program for opsix native or the Sound Librarian; over MIDI the opsix does not take programs.',
+    category: (d) => opsixCategoryId(categoryOf(d)),
+    note:'A whole program, from the files Korg\'s apps save (.op6program, or one program of an .op6all / .op6lib). Save writes an .op6program for opsix native or the Sound Librarian; over MIDI the opsix does not take programs.',
     actions: [
       { label: 'Open file...', title: 'Open an .op6program, or one program of an .op6all / .op6lib', run: openFile },
       { label: 'Save .op6program', title: 'Save this program as an .op6program file', run: saveFile },

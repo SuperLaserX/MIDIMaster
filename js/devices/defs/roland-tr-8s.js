@@ -13,7 +13,10 @@ import * as PT from './roland-tr-8s-pattern.js';
 import * as J from './roland-tr-8s-jobs.js';
 import { Tr8sSim } from './roland-tr-8s-sim.js';
 import { kitTranslators, sameFamily } from './roland-tr-8s-translate.js';
+import * as B from './roland-tr-8s-backup.js';
+import { panelDraw } from './roland-tr-8s-panel.js';
 import { padLabel } from './drum-pads.js';
+import { h, toast, confirmDialog } from '../../core/ui/dom.js';
 
 const { KIT, PTN, SYS, STP, INSTRUMENTS } = M;
 const devOf = (ctx) => ctx?.deviceId ?? S.DEV;
@@ -112,13 +115,22 @@ async function readSampleMemory(api) {
   api.g?.renderStatus?.();
   return S.memoryState.summary;
 }
-/** The status bar's gauges: samples, free memory, deleted samples (details in their titles), and ↻. */
+/** The status bar's gauges: samples, free memory, deleted samples (details in their titles), and ↻; the patterns
+ *  being read (Get all) with ✕ to stop. */
 function status(g) {
-  if (!S.memoryState.summary || !(g.connected || g.demo) || !g.can?.('sysex')) return [];
-  return [...S.memoryGauges(S.memoryState.summary), {
-    icon: '↻', title: 'Read the sample memory again',
-    run: (gg) => readSampleMemory({ g: gg, ctx: gg.ctx }).catch((err) => gg.error?.(err, 'Reading the sample memory')),
-  }];
+  if (!(g.connected || g.demo) || !g.can?.('sysex')) return [];
+  const out = [];
+  if (ptnRead.running) {
+    out.push({ key: 'patterns', label: 'Patterns', value: `${ptnRead.done}/${ptnRead.total}`, title: 'Reading every pattern into the editor (Get all). The other pages\' reads go between its steps.' },
+      { icon: '✕', title: 'Stop reading the patterns', run: () => stopPatternRead() });
+  }
+  if (S.memoryState.summary) {
+    out.push(...S.memoryGauges(S.memoryState.summary), {
+      icon: '↻', title: 'Read the sample memory again',
+      run: (gg) => readSampleMemory({ g: gg, ctx: gg.ctx }).catch((err) => gg.error?.(err, 'Reading the sample memory')),
+    });
+  }
+  return out;
 }
 
 /** Read every kit once (one block read, ~1.5 s): the names for the kit list; then one kit at a time. */
@@ -135,16 +147,23 @@ async function readKit(api) {
   if (!M.tones.user) await readUserTones(api).catch(() => null);
   const cur = await currentKit(api).catch(() => -1);
   if (!unit.kitNames) {
-    const all = await M.readItems(x, KIT, 0, 128, { dev: devOf(api.ctx) });
-    if (cur >= 0) all[cur] = await M.readArea(x, KIT, cur, { dev: devOf(api.ctx) });
-    unit.kitNames = all.map((d) => kitName(d));
-    unit.kitData = all;
-    api.g?.emit?.('refresh');
+    const all = await readAllKits(api, cur);
     return all[unit.kit];
   }
   const d = unit.kit === cur ? await M.readArea(x, KIT, cur, { dev: devOf(api.ctx) }) : (await M.readItems(x, KIT, unit.kit, 1, { dev: devOf(api.ctx) }))[0];
   unit.kitNames[unit.kit] = kitName(d);
   return d;
+}
+/** The 128 kits (one block read; the current one by RQ1): their names for every kit list, their data for the patterns. */
+async function readAllKits(api, cur = null) {
+  const x = io(api);
+  if (cur == null) cur = await currentKit(api).catch(() => -1);
+  const all = await M.readItems(x, KIT, 0, 128, { dev: devOf(api.ctx) });
+  if (cur >= 0) all[cur] = await M.readArea(x, KIT, cur, { dev: devOf(api.ctx) });
+  unit.kitNames = all.map((d) => kitName(d));
+  unit.kitData = all;
+  api.g?.emit?.('refresh');
+  return all;
 }
 async function readPattern(api, n = unit.pattern) {
   const x = io(api);
@@ -152,9 +171,84 @@ async function readPattern(api, n = unit.pattern) {
   // the current pattern as its edit buffer holds it (RQ1), the others by block (as the current kit: see currentKit)
   const st = await M.readArea(x, STP, 0, { dev: devOf(api.ctx) }).catch(() => null);
   const d = st && st[1] === n ? await M.readArea(x, PTN, n, { dev: devOf(api.ctx), timeout: 3000 }) : (await M.readItems(x, PTN, n, 1, { dev: devOf(api.ctx) }))[0];
-  unit.ptnNames[n] = PT.patternName(d);
+  keepPattern(n, d);
   return d;
 }
+/** The editor's copy of the patterns (Get all, Get, the pages' edits): the Pattern page opens a slot from it. */
+function keepPattern(n, d) {
+  unit.ptnNames ??= new Array(128).fill(null);
+  unit.ptnData ??= new Map();
+  unit.ptnData.set(n, d);
+  unit.ptnNames[n] = PT.patternName(d);
+  ptnRead.touched?.add(n);
+}
+
+// ------------------------------------------------------------------ Get all: every pattern into the editor's copy
+// Row 69 (the user: "a Get All for patterns, and if we are connected over USB Ctrl, it should auto-get all"). Not a
+// job of the device (one job at a time: the Samples page and the complete dump stay free): a task of its own, two
+// patterns per block read (49 KB, about half a second), each its own turn of the TR-8S queue (M.serial), so the other
+// pages' reads go between them; it waits while a job runs, stops at once with ✕ (status bar) or Stop (Pattern page).
+// The kit names come first (the Kit lists of the pattern pages), the current pattern last, as its edit buffer holds it.
+const PTN_CHUNK = 2;
+const ptnRead = { running: false, done: 0, total: 128, at: 0, stop: null, finished: null, touched: null, error: null };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Start reading every pattern (one run at a time); resolves when it is over. auto: started on connect (no toast). */
+export function startPatternRead(g, { auto = false } = {}) {
+  if (ptnRead.running) return ptnRead.finished;
+  if (!g?.transport || !(g.connected || g.demo)) return Promise.resolve(null);
+  const ac = new AbortController();
+  const offs = [g.on?.('destroyed', () => ac.abort())];
+  Object.assign(ptnRead, { running: true, done: 0, stop: () => ac.abort(), touched: new Set(), error: null });
+  const signal = ac.signal;
+  const x = S.makeIo({ send: (b) => g.transport.send(Uint8Array.from(b)), on: (fn) => g.transport.on('sysex', fn), signal });
+  const api = { g, io: x, ctx: g.ctx };
+  const dev = devOf(g.ctx);
+  const progress = () => { g.renderStatus?.(); g.emit?.('groove-batch'); };
+  const gone = () => signal.aborted || g.destroyed || !(g.connected || g.demo);
+  // a job (a transfer of the Samples page, the complete dump) has the unit: wait for it
+  const free = async () => { while (g.job && !gone()) await sleep(250); return !gone(); };
+  const t0 = Date.now();
+  progress();
+  ptnRead.finished = (async () => {
+    try {
+      if (!unit.kitNames && await free()) await readAllKits(api).catch(() => null);
+      for (let n = 0; n < 128; n += PTN_CHUNK) {
+        if (!(await free())) break;
+        const count = Math.min(PTN_CHUNK, 128 - n);
+        const items = await M.readItems(x, PTN, n, count, { dev });
+        // a pattern the pages read or sent while this ran is newer than the memory
+        items.forEach((d, k) => { if (!ptnRead.touched.has(n + k)) keepPattern(n + k, d); });
+        ptnRead.done = n + count;
+        progress();
+      }
+      if (!gone() && ptnRead.done >= 128 && await free()) {
+        // the current pattern as its edit buffer holds it (block reads give the pattern's memory)
+        const st = await M.readArea(x, STP, 0, { dev }).catch(() => null);
+        if (st) keepPattern(st[1], await M.readArea(x, PTN, st[1], { dev, timeout: 3000 }));
+        ptnRead.at = Date.now();
+      }
+    } catch (err) {
+      if (!gone()) { ptnRead.error = err; if (!auto) g.error?.(err, 'Get all patterns'); }
+    } finally {
+      const all = ptnRead.done >= 128 && !ptnRead.error && !signal.aborted;
+      ptnRead.running = false;
+      ptnRead.stop = null;
+      for (const off of offs) off?.();
+      g.renderStatus?.();
+      if (!g.destroyed) {
+        g.emit?.('refresh');
+        g.emit?.('groove-batch', { reload: true });
+        if (all) toast(`${g.entry?.model ?? 'TR-8S'}: the 128 patterns read (${Math.round((Date.now() - t0) / 1000)} s)`, 'good', auto ? 3000 : 5000);
+        else if (signal.aborted && !auto) toast(`Get all stopped after ${ptnRead.done} patterns`, 'warn');
+      }
+    }
+    return ptnRead.done;
+  })();
+  return ptnRead.finished;
+}
+/** Stop Get all (between two of its reads: at most about half a second). */
+export function stopPatternRead() { ptnRead.stop?.(); }
 const kitName = (d) => String.fromCharCode(...d.subarray(0, 16)).trimEnd();
 /** The data of a pattern's kit (KIT REFFERENCE): the Kit page's, the kits read before, or read now. */
 async function patternKit(api, ptn) {
@@ -269,11 +363,58 @@ const KIT_COLUMNS = [
 const kitNumber = P.kitNumber;
 const kitOptions = () => Array.from({ length: 128 }, (_, k) => [k, `${kitNumber(k)}${unit.kitNames?.[k] ? ` ${unit.kitNames[k]}` : ''}`]);
 const ptnOptions = () => Array.from({ length: 128 }, (_, n) => [n, `${P.patternLabel(n)}${unit.ptnNames?.[n] ? ` ${unit.ptnNames[n]}` : ''}`]);
+/** A kit or pattern list as number + name (the names read; row 69: the Pattern page's Kit list showed numbers only). */
+function named(params, key, options, from = 0) {
+  const p = params.find((x) => x.key === key);
+  if (!p) throw new Error(`TR-8S: no parameter ${key}`);
+  const first = from ? p.options.filter(([v]) => v === 0) : []; // LAST (Start Kit / Start Ptn)
+  p.dynamic = () => ({ options: [...first, ...options().map(([v, t]) => [v + from, t])] });
+}
+
+// The Mixer's tone lists: the tone's name without its number ("808 Bass2", the user: "0002 808..." was cut off in the
+// narrow strip); the number and name are the list's tooltip (optionTitle, groove-mixer.js). A parameter of its own (not
+// shown on the Kit page) over the same bytes as Tone: it reads, sets and sends as Tone does.
+const mixerToneParams = INSTRUMENTS.map((x, i) => {
+  const tone = kitParams.find((p) => p.key === `inst[${i}].INST TONE`);
+  return {
+    ...tone, key: `inst[${i}].mixerTone`, label: 'Tone (mixer)', hidden: true, generator: false, sendKey: tone.key,
+    help: `${x}'s tone, for the Mixer (its name; the number in the tooltip)`,
+    dynamic: () => ({ options: P.toneOptions(M.tones.user).map(([t, l]) => [t, mixerToneLabel(t, l)]) }),
+    optionTitle: (t) => `${x}: ${M.toneLabel(t, M.tones.user)}`,
+    set: (d, v) => tone.set(d, v),
+    send: (v, ctx, d, from) => tone.send(v, ctx, d, from),
+  };
+});
+const mixerLabels = new Map();
+/** "0002 808 Bass2" -> "808 Bass2" (cached: 1024 tones). */
+function mixerToneLabel(t, label) {
+  let c = mixerLabels.get(label);
+  if (!c) {
+    const m = /^(\d{4}) (.+)$/.exec(label);
+    c = m ? m[2] : label;
+    mixerLabels.set(label, c);
+  }
+  return c;
+}
+
+// The Kit's Output card: two buttons (row 69). The unit has MIX OUT, six mono ASSIGN outs (1-6) and three stereo pairs
+// (A-C: 1+2, 3+4, 5+6). In order: BD 1, SD 2, the toms 3, RS and HC 4 (the hand percussion), CH and OH 5 (the hats),
+// CC and RC 6 (the cymbals); EXT IN stays on MIX.
+export const ASSIGN_ORDER = [1, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6];
+const OUT_KEYS = INSTRUMENTS.map((_, i) => `kitOut.INST${String(i + 1).padStart(2, '0')} OUT`);
+const OUT_TITLE = 'With ASSIGN OUT Mode NORMAL or BOOST (System page, ASSIGN OUT 1-6; TRIGGER makes a jack a trigger out). With USB Audio ASGN they also come over USB (IN 1-6).';
+function outputButtons({ prev, set }) {
+  if (prev) return prev;
+  const all = (vals) => { OUT_KEYS.forEach((k, i) => set(k, vals[i])); set('kitOut.EXT IN OUT', 0); };
+  return h('div.row', { style: { gap: '6px', marginBottom: '6px' } },
+    h('button.btn.small', { title: `Every instrument and EXT IN to MIX OUT. ${OUT_TITLE}`, onclick: () => all(OUT_KEYS.map(() => 0)) }, 'All to MIX'),
+    h('button.btn.small', { title: `BD ASSIGN 1, SD 2, LT MT HT 3, RS HC 4, CH OH 5 (the hats), CC RC 6 (the cymbals); EXT IN on MIX. ${OUT_TITLE}`, onclick: () => all(ASSIGN_ORDER) }, 'Assign in order'));
+}
 
 const kitObject = {
   key: 'kit', page: 'Kit', icon: '◫', label: 'Kit', size: KIT.size, needs: 'sysex', cols: 3,
   init: () => M.areaDefaults(KIT),
-  params: [...kitParams, ...muteParams],
+  params: [...kitParams, ...muteParams, ...mixerToneParams],
   sections: P.KIT_SECTIONS, sectionLabel: 'Kit section',
   fetch: readKit,
   sendParam: paramDt1(KIT, () => unit.kit),
@@ -286,6 +427,7 @@ const kitObject = {
     options: kitOptions, value: () => unit.kit, set: (v) => { unit.kit = Number(v); },
   },
   groupInfo: Object.fromEntries([
+    ['Output', { draw: outputButtons }],
     ['Reserved', { table: true, note: 'Reserved by the OS: kept as read.' }],
     ['MASTER FX: unused bytes', { table: true }],
     ...INSTRUMENTS.flatMap((x) => [[`${x}: unused tone bytes`, { table: true, note: 'Bytes of the tone parameter area the current tone does not use (the unit keeps them).' }], [`${x} INST FX: unused bytes`, { table: true }], [`${x}: reserved`, { table: true }]]),
@@ -327,7 +469,7 @@ const kitObject = {
   multi: {
     page: false, label: 'Instruments', count: 11, section: (i) => `i${i}`, partLabel: (i) => INSTRUMENTS[i],
     columns: [
-      { label: 'Tone', params: ['Tone'], role: 'patch' }, { label: 'Tune', params: ['Tune'] }, { label: 'Decay', params: ['Decay'] },
+      { label: 'Tone', params: ['Tone (mixer)'], role: 'patch' }, { label: 'Tune', params: ['Tune'] }, { label: 'Decay', params: ['Decay'] },
       { label: 'Reverb', params: ['ReverbSend'], role: 'send' }, { label: 'Delay', params: ['DelaySend'], role: 'send' },
       { label: 'Pan', params: ['Pan'], role: 'pan' }, { label: 'Level', params: ['Level'], role: 'level' }, { label: 'Mute', params: ['Mute'], role: 'mute' },
     ],
@@ -345,19 +487,33 @@ const kitObject = {
 };
 
 const ptnParams = P.patternParams();
+named(ptnParams, 'ptn.KIT REFFERENCE', kitOptions, 1);
+// the Pattern settings cards: the scatter's 16 depths as sliders, 1-8 and 9-16 side by side (a wide card's two
+// columns), its Type and Depth under them (row 69); the steps are not shown
+const PTN_GROUPS = ['Pattern', 'Per instrument', 'Scatter', 'Fill in', 'Reserved'];
+const scatterDepths = ptnParams.filter((p) => /^ptn\.SCATTER DEPTH STEP/.test(p.key)).map((p) => p.key);
+const ptnLayout = PTN_GROUPS.map((group) => (group === 'Scatter'
+  ? { group, wide: true, rows: [{ label: 'Depth 1-8', keys: scatterDepths.slice(0, 8) }, { label: 'Depth 9-16', keys: scatterDepths.slice(8) }, { label: '', keys: ['ptn.SCATTER TYPE', 'ptn.SCATTER DEPTH'] }] }
+  : { group, wide: group === 'Reserved' }));
 const patternObject = {
   key: 'pattern', page: 'Pattern settings', icon: '▤', label: 'Pattern', size: PTN.size, needs: 'sysex', cols: 3,
   init: () => M.areaDefaults(PTN),
   params: ptnParams,
-  fetch: (api) => readPattern(api),
-  sendParam: paramDt1(PTN, () => unit.pattern),
+  fetch: async (api) => {
+    // the kit names for the Kit list (once: one block read, about 1.5 s)
+    if (!unit.kitNames) await readAllKits(api).catch(() => null);
+    return readPattern(api);
+  },
+  // the page's edits go into the editor's copy too (the Pattern page opens the slot from it)
+  sendParam: (p, v, d, ctx) => { if (unit.ptnData?.has(unit.pattern)) keepPattern(unit.pattern, Uint8Array.from(d)); return M.dt1For(PTN, unit.pattern, d, p.offset, p.nibbles || p.size || 1, devOf(ctx)); },
   nameField: P.nameFieldAt(0, 'Name', (offset, n, d, ctx) => M.dt1For(PTN, unit.pattern, d, offset, n, devOf(ctx))),
   name: PT.patternName,
   target: { label: 'Pattern', title: 'Which of the 128 patterns the page edits', options: ptnOptions, value: () => unit.pattern, set: (v) => { unit.pattern = Number(v); } },
   groupInfo: { Reserved: { table: true } },
+  layout: ptnLayout,
   actions: [
     { label: 'Write pattern', needs: 'sysex', title: 'Save the pattern on the TR-8S (WRITE: what the pages edited stays after power off). The unit saves the current pattern, so the editor selects it for the moment and puts the current pattern and kit back', run: (api) => writePattern(api, unit.pattern) },
-    { label: 'Read all names', needs: 'sysex', title: 'Read the 128 pattern names for the pattern list (a few seconds)', run: (api) => readPatternNames(api) },
+    { label: 'Get all patterns', needs: 'sysex', title: 'Read every pattern into the editor (names for the lists; the Pattern page opens them without Get). About 30 s in the background; ✕ on the status bar stops it', run: (api) => { startPatternRead(api.g); } },
   ],
   sendAll: { label: 'Send pattern', needs: 'sysex', title: 'Send the whole pattern (settings and steps) into the pattern chosen above (working memory: Write pattern saves it)', build: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)) },
   toSyx: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)).flat(),
@@ -378,6 +534,8 @@ async function writeKit(api, k) {
 }
 
 const sysParams = P.systemParams();
+named(sysParams, 'sysGeneral.Start Kit', kitOptions, 1);
+named(sysParams, 'sysGeneral.Start Ptn', ptnOptions, 1);
 const systemObject = {
   key: 'system', page: 'System', icon: '⚙', label: 'System', size: SYS.size, needs: 'sysex', cols: 3, autoLoad: true,
   init: () => M.areaDefaults(SYS),
@@ -399,21 +557,51 @@ const systemObject = {
   note: 'Changes are lost at power off until saved on the TR-8S: [WRITE], [VALUE] to System, [ENTER], OK, [ENTER]. No MIDI message saves the system settings (checked on the unit, session 5; with UTILITY Auto Save ON the unit saves them when turned off). The category names (USER01-32, edited on the Samples page) are saved the same way. Reference manual p. 18.',
 };
 
+const stateParams = P.stateParams();
+named(stateParams, 'stp.KIT_NUM', kitOptions);
+named(stateParams, 'stp.PTN_NUM', ptnOptions);
+named(stateParams, 'stp.NEXT_PTN_NUM', ptnOptions);
 const stateObject = {
   key: 'state', page: 'Panel state', icon: '◉', label: 'Panel state', size: STP.size, needs: 'sysex', cols: 4,
   init: () => M.areaDefaults(STP),
-  params: P.stateParams(),
+  params: stateParams,
+  // the panel drawn from the data (row 69): kit, pattern, tempo, knobs, mutes, steps; the values stay below as controls
+  groupInfo: { 'Panel state': { draw: (a) => panelDraw({ ...a, unit, kitName: (k) => unit.kitNames?.[k] ?? '', ptnName: (n) => unit.ptnNames?.[n] ?? '' }), wide: true } },
   fetch: async (api) => {
     const d = await M.readArea(io(api), STP, 0, { dev: devOf(api.ctx) });
     unit.mute = M.getField(d, 0x0c, 'n4');
+    // the kit names for the picture's screen and the kit lists (once)
+    if (!unit.kitNames) await readAllKits(api).catch(() => null);
     return d;
   },
   sendParam: paramDt1(STP, () => 0),
+  actions: [{ label: 'Live', needs: 'sysex', title: 'Read the panel state every second, so the picture follows the unit (press again to stop; it stops when you leave the page)', run: (api) => toggleLive(api.g) }],
   toSyx: (d, ctx) => M.areaDt1s(STP, 0, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(STP, msgs),
   ...sameFamily('state', 'Panel state', () => M.areaDefaults(STP)),
   note: 'What the panel is doing now: the current kit and pattern, mutes, tempo, the knobs. Most values are the unit\'s own working state (not settings); the editor uses Kit, Pattern, Mute, Solo and the tempo.',
 };
+
+/** Live (Panel state page): the panel state read every second while the page shows it; the page redraws on a change. */
+function toggleLive(g) {
+  if (unit.live) { clearInterval(unit.live); unit.live = null; g.emit?.('object', 'state'); return; }
+  let busy = false;
+  const tick = async () => {
+    const shown = typeof document === 'undefined' || !!document.querySelector?.('.tr8s-panel');
+    if (g.destroyed || !g.connected || !shown) { clearInterval(unit.live); unit.live = null; return; }
+    if (busy || g.job) return;
+    busy = true;
+    try {
+      const d = await M.readArea(quickIo(g), STP, 0, { dev: devOf(g.ctx) });
+      unit.mute = M.getField(d, 0x0c, 'n4');
+      const was = g.objectData?.state;
+      if (!was || was.length !== d.length || was.some((x, i) => x !== d[i])) g.setObjectData?.('state', d);
+    } catch { /* no answer this time */ } finally { busy = false; }
+  };
+  unit.live = setInterval(tick, 1000);
+  g.emit?.('object', 'state');
+  tick();
+}
 
 // ------------------------------------------------------------------ the groove pages: patterns, mixer, transport
 const PATTERN_BANKS = M.VARIATIONS.map((x, v) => [v, `Variation ${x}`]);
@@ -438,18 +626,17 @@ const groove = {
     slotLabel: (_bank, i) => `${P.patternLabel(i)}${unit.ptnNames?.[i] ? ` ${unit.ptnNames[i]}` : ''}`,
     read: async (api, bank, i) => {
       const d = await readPattern(api, i);
-      unit.ptnData ??= new Map();
-      unit.ptnData.set(i, d);
       return PT.toModel(d, bank, { notes: notes(), channel: unit.channel });
     },
+    // a slot opens from the editor's copy (Get all, Get, the pages' edits); Get reads it again
+    open: (_api, bank, i) => { const d = unit.ptnData?.get(i); return d ? PT.toModel(d, bank, { notes: notes(), channel: unit.channel }) : null; },
     write: async (api, bank, i, pattern) => {
       const base = unit.ptnData?.get(i) ?? (await readPattern(api, i));
       // a new CTRL / DELAY TIME / MASTER FX DEPTH point takes its mark from the pattern's kit (read only then)
       const fresh = pattern.events.some((e) => /^m\d+\.2$/.test(e.ctl ?? '') && !(e.asg >= 1));
       const kit = fresh ? await patternKit(api, base).catch(() => null) : null;
       const d = PT.fromModel(pattern, base, bank, { notes: notes(), motionTargets: kit ? PT.motionTargets(kit) : null });
-      unit.ptnData ??= new Map();
-      unit.ptnData.set(i, d);
+      keepPattern(i, d);
       // the variation's tracks and the common block (its last steps), as DT1s into the working memory
       const v = PT.varOffsets(bank);
       api.send([...M.dt1For(PTN, i, d, 0, P.STRUCTS.ptnCmn.size, devOf(api.ctx), 240), ...M.dt1For(PTN, i, d, v.accent, M.VAR_SIZE, devOf(api.ctx), 240)]);
@@ -462,6 +649,15 @@ const groove = {
     limits: { grid: 1, length: 16, velocity: [1, 127] },
     noteFields: PT.NOTE_FIELDS,
     note: () => 'Send puts the variation into the TR-8S\'s working memory; Write pattern (Pattern settings page) saves it.',
+  },
+  // Get all (row 69): every pattern into the editor's copy, in the background (startPatternRead); on connect over
+  // TR-8S CTRL it starts by itself. Edits are not kept here: the page's Send sends a pattern as before.
+  batch: {
+    refresh: (api) => { if (ptnRead.running) stopPatternRead(); else startPatternRead(api.g); },
+    get refreshLabel() { return ptnRead.running ? `Stop (${ptnRead.done}/128)` : 'Get all'; },
+    get refreshTitle() { return ptnRead.running ? 'Stop reading the patterns' : 'Read every pattern into the editor (about 30 s, in the background): a slot then opens without Get'; },
+    age: () => (ptnRead.at && !ptnRead.running ? { text: `All read ${new Date(ptnRead.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: 'The editor holds every pattern as read then (and your sends since). Get reads the slot shown again.' } : null),
+    empty: () => (ptnRead.running ? `Reading the patterns ${ptnRead.done}/128` : ptnRead.at ? '' : unit.ptnData?.size ? `${unit.ptnData.size} of 128 patterns read` : 'Patterns not read yet'),
   },
   mixer: { object: 'kit', label: (i) => INSTRUMENTS[i] },
   transport: {
@@ -485,14 +681,82 @@ const groove = {
 
 // ------------------------------------------------------------------ complete dump, Head Library
 const bytesOf = (got, area, n) => got.reduce((t, m) => { const l = M.locate(m); return t + (l?.area === area && l.n === n ? l.data.length : 0); }, 0);
-const fullDump = [
+const baseFullDump = [
   { label: 'System', bytes: (ctx) => M.areaRequest(SYS, 0, devOf(ctx)), expect: (got) => bytesOf(got, SYS, 0) >= M.areaBytes(SYS), timeout: 2000, quiet: 400, seconds: 0.3, accept: (raw) => M.locate(raw)?.area === SYS },
   ...Array.from({ length: 128 }, (_, k) => ({ label: `Kit ${kitNumber(k)}`, group: 'the 128 kits', entry: 'Kits 001-128', bytes: (ctx) => M.areaRequest(KIT, k, devOf(ctx)), expect: (got) => bytesOf(got, KIT, k) >= M.areaBytes(KIT), timeout: 2000, quiet: 400, seconds: 0.15, accept: (raw) => { const l = M.locate(raw); return l?.area === KIT && l.n === k; } })),
   ...Array.from({ length: 128 }, (_, n) => ({ label: `Pattern ${P.patternLabel(n)}`, group: 'the 128 patterns', entry: 'Patterns 1-01 - 8-16', bytes: (ctx) => M.areaRequest(PTN, n, devOf(ctx)), expect: (got) => bytesOf(got, PTN, n) >= M.areaBytes(PTN), timeout: 3000, quiet: 600, seconds: 0.55, accept: (raw) => { const l = M.locate(raw); return l?.area === PTN && l.n === n; } })),
   // the current pattern and kit, selected again at the end when the dump is sent back (afterFullDump)
   { label: 'Current pattern and kit', bytes: (ctx) => M.areaRequest(STP, 0, devOf(ctx)), expect: (got) => bytesOf(got, STP, 0) >= M.areaBytes(STP), timeout: 2000, quiet: 400, seconds: 0.1, accept: (raw) => M.locate(raw)?.area === STP },
 ];
-const fullDumpPace = 'Kits take about 19 s, patterns about 71 s (each pattern is 49 KB of SysEx). The sample audio is not part of it: export it on the Samples page.';
+/** The complete dump: system, kits, patterns, the current pattern and kit, then the user samples' audio (row 69; one
+ *  checkbox, read as the sample memory was last read: the Complete dump button reads it first). */
+const fullDumpSteps = () => [...baseFullDump, ...B.sampleSteps(S.memoryState.slots, devOf)];
+const fullDumpPace = 'Kits take about 19 s, patterns about 71 s (each pattern is 49 KB of SysEx), the samples about 10 s a MiB. The samples become an entry of their own (User samples: a ZIP of WAVs and their settings), which Send to the TR-8S puts back.';
+
+/**
+ * Complete dump (librarian.js def.completeDump): needs TR-8S CTRL; stops Get all, reads the sample memory (the dialog
+ * offers the samples with their count and size), runs the usual dump and saves the samples it read as one entry next
+ * to the dump's (same time), when the dump was saved.
+ */
+let samplesRead = null;
+async function completeDump(g, { standard }) {
+  if (!g.connected && !g.demo) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; }
+  if (!g.can?.('sysex')) { toast(g.cannot?.('sysex') || 'The complete dump needs TR-8S CTRL (USB) as input and output.', 'warn', 6000); return; }
+  stopPatternRead();
+  await ptnRead.finished?.catch?.(() => null);
+  await readSampleMemory({ g, ctx: g.ctx }).catch((err) => toast(`The sample list could not be read (${err.message}): the dump goes without the samples.`, 'warn', 8000));
+  samplesRead = null;
+  const t0 = Date.now();
+  await standard();
+  const job = g.job;
+  if (job?.kind !== 'dump') return; // the dialog was cancelled
+  await job.finished;
+  const got = samplesRead;
+  samplesRead = null;
+  if (!got?.list.length || g.destroyed) return;
+  try {
+    const lib = g.host.library;
+    const dumped = (await lib.list(g.entry.id)).filter((e) => e.kind !== B.KIND && e.created >= t0);
+    if (!dumped.length) return; // cancelled: nothing saved
+    const e = B.samplesEntry(got.list, { model: g.entry.model, when: new Date(dumped[0].created).toLocaleString() });
+    await lib.put({ device: g.entry.id, created: Math.min(...dumped.map((x) => x.created)), name: e.name, bytes: e.bytes, kind: B.KIND, notes: e.notes });
+    toast(`${g.entry.model}: ${e.count} sample${e.count === 1 ? '' : 's'} saved with the dump (${(e.size / 1048576).toFixed(1)} MiB)${got.missing ? `; ${got.missing} could not be read` : ''}.`, got.missing ? 'warn' : 'good', 8000);
+    g.emit('library');
+  } catch (err) { g.error?.(err, 'Saving the samples'); }
+}
+
+/** "Send to the TR-8S" on a samples entry: what is not on the unit goes back (its own slot when free), as a job. */
+async function sendSamplesEntry(api, entry) {
+  const g = api.g;
+  const list = await B.readEntry(entry.bytes);
+  const x = quickIo(g);
+  const dev = devOf(g.ctx);
+  const slots = await M.serial(() => S.readUserSlots(x, { dev }));
+  const rp = B.restorePlan(list, slots);
+  const bad = rp.rows.filter((r) => r.row.problem);
+  const n = rp.plan.count;
+  const lines = [
+    `${n} sample${n === 1 ? '' : 's'} to put on the TR-8S (${(rp.plan.bytes / 1048576).toFixed(1)} MiB, about ${Math.max(1, Math.round(rp.plan.bytes / 60000))} s).`,
+    rp.skipped.length ? `${rp.skipped.length} already there (skipped).` : '',
+    rp.moved.length ? `Their own slot is taken, so these go elsewhere (kits that used them play another sound): ${rp.moved.map((m) => `${m.sample.number} ${m.sample.name} -> ${S.toneLabel(m.tone)}`).join(', ')}.` : '',
+    bad.length ? `Left out: ${bad.map((r) => `${r.sample.number} ${r.sample.name} (${r.row.problem})`).join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+  if (!n) { toast(rp.skipped.length ? 'Every sample of this backup is on the TR-8S already.' : lines, rp.skipped.length ? 'good' : 'warn', 8000); return; }
+  if (!(await confirmDialog('Send the samples', lines, 'Send'))) return;
+  const { startTransfer } = await import('../generic/dumpjob.js');
+  stopPatternRead();
+  const done = await M.serial(() => startTransfer(g, { title: 'Putting the samples back', run: (jio) => B.restore(S.ioForJob(g, jio), rp, slots, { dev }) }));
+  if (!done) return;
+  await readSampleMemory({ g, ctx: g.ctx }).catch(() => null);
+  M.tones.user = null; // the tone lists read the names again
+  g.emit?.('refresh');
+  toast(`${done.length} sample${done.length === 1 ? '' : 's'} put back on the TR-8S${rp.moved.length ? ` (${rp.moved.length} in other slots)` : ''}.`, 'good', 8000);
+}
+const files = [{
+  kind: B.KIND, label: 'TR-8S samples', accept: '.zip', ext: '.zip',
+  identify: (bytes, fileName) => (B.looksLikeBackup(bytes) ? { name: String(fileName || '').replace(/\.zip$/i, '') || 'User samples', notes: `TR-8S user samples (imported from ${fileName})` } : null),
+  actions: [{ label: 'Send to the TR-8S...', needs: 'sysex', title: 'Put the samples on the TR-8S (each into its own slot when free; the ones already there are skipped)', run: sendSamplesEntry }],
+}];
 
 /**
  * After a complete dump, so that sending it back saves everything: a WRITE after each kit (WRITE kit selects the kit it
@@ -503,6 +767,17 @@ const fullDumpPace = 'Kits take about 19 s, patterns about 71 s (each pattern is
  */
 function afterFullDump({ results, ctx }) {
   const dev = devOf(ctx);
+  // the samples' audio: one entry of their own (completeDump saves it), not SysEx to send back
+  const list = [];
+  let missing = 0;
+  for (let i = results.length - 1; i >= 0; i--) {
+    const s = results[i].step?.sample;
+    if (!s) continue;
+    const audio = B.audioOf(results[i].messages, S.audioBytes(s.record));
+    if (audio) list.unshift({ slot: s, audio }); else missing++;
+    results.splice(i, 1);
+  }
+  samplesRead = { list, missing };
   for (const r of results) {
     const first = r.messages?.find?.((m) => M.locate(m));
     const l = first ? M.locate(first) : null;
@@ -591,10 +866,17 @@ export default {
   simulate,
   objects: [kitObject, patternObject, systemObject, stateObject],
   // the sample memory on the status bar, as the K2000 shows its RAM (the unit's own count, commands 21-23)
-  connectTasks: [{ label: 'Reading the sample memory', needs: 'sysex', run: readSampleMemory }],
+  connectTasks: [
+    { label: 'Reading the sample memory', needs: 'sysex', run: readSampleMemory },
+    // Get all over TR-8S CTRL (row 69): started here, it runs on in the background
+    { label: 'Reading the patterns', needs: 'sysex', enabled: (ctx) => ctx.link?.key === 'ctrl', run: (api) => { startPatternRead(api.g, { auto: true }); } },
+  ],
   status,
   groove,
-  fullDump, fullDumpPace, afterFullDump, rewriteOnSend, awaitOnSend,
+  get fullDump() { return fullDumpSteps(); },
+  fullDumpPace, afterFullDump, rewriteOnSend, awaitOnSend,
+  completeDump, completeDumpTitle: 'Read everything into the Branch Library: system, kits, patterns and the user samples (their own entry: a ZIP of WAVs and settings). Needs TR-8S CTRL',
+  files,
   libraryItems,
   pages: [{
     key: 'samples', label: 'Samples', icon: '∿',
@@ -608,4 +890,4 @@ export default {
   requests: [],
 };
 
-export const _test = { link, demoSim, simulate, unit, readSampleMemory, status, readKit, readPattern, readPatternNames, fromSyxArea, notesFromSystem, writePattern, writeKit, afterFullDump, rewriteOnSend, awaitOnSend, libraryItems, fullDump, kitObject, patternObject, systemObject, stateObject, groove, muteParams, readUserTones };
+export const _test = { link, demoSim, simulate, unit, readSampleMemory, status, readKit, readPattern, readPatternNames, fromSyxArea, notesFromSystem, writePattern, writeKit, afterFullDump, rewriteOnSend, awaitOnSend, libraryItems, fullDump: baseFullDump, fullDumpSteps, completeDump, sendSamplesEntry, startPatternRead, stopPatternRead, ptnRead, mixerToneParams, outputButtons, toggleLive, keepPattern, kitObject, patternObject, systemObject, stateObject, groove, muteParams, readUserTones };
