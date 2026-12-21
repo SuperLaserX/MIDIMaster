@@ -15,7 +15,7 @@
 import * as PB from './korg-modwave-pb.js';
 import { DX as D } from './korg-modwave-desc.js';
 import { FX as FX_TYPE } from './korg-modwave-types.js';
-import { FX as FX_INIT, MEMBER, INIT_PERFORMANCE, INIT_INFO } from './korg-modwave-init.js';
+import { FX as FX_INIT, MEMBER, INIT_PERFORMANCE, INIT_INFO, INIT_PROGRAM, INIT_PROGRAM_INFO, STEPS } from './korg-modwave-init.js';
 import { MESSAGES } from './korg-modwave-schema.js';
 import { CODES } from './korg-modwave-keys.js';
 import { toStored, fromStored, clampU } from './korg-modwave-values.js';
@@ -93,16 +93,21 @@ function inits() {
   if (initParts) return initParts;
   const perf = b64(INIT_PERFORMANCE);
   const info = b64(INIT_INFO);
-  // the Init Performance's layer A Program, as a .mwprog holds it (its own ObjectInfo: name, the user category)
+  // the unit's " Init Program" (OS 2.2.1's: its Init Performance's layer A Program, with its own ObjectInfo); without
+  // one, that layer as a .mwprog holds it (its ObjectInfo: name, the user category)
+  if (INIT_PROGRAM && INIT_PROGRAM_INFO) {
+    initParts = { perf, info, prog: b64(INIT_PROGRAM), progInfo: b64(INIT_PROGRAM_INFO) };
+    return initParts;
+  }
   const p = PB.decode(perf, 'Performance').track[0].instrument_track.Program;
   const name = String(p.name || 'Init Program').trim() || 'Init Program';
   const pinfo = PB.encode(PB.create('ObjectInfo', { name, instrument_main_category: ['User', 'None'], product: 'x19110' }));
   initParts = { perf, info, prog: PB.encode(p), progInfo: pinfo };
   return initParts;
 }
-/** The factory Init Performance (the OS's " Init Performance.mwperf"). */
+/** The unit's Init Performance (OS 2.2.1's " Init Performance", not write-protected: a new sound is the user's). */
 export const initPerformance = () => { const x = inits(); return pack('perf', x.perf, x.info); };
-/** The Init Performance's layer A Program. */
+/** The unit's Init Program (its Init Performance's layer A Program). */
 export const initProgram = () => { const x = inits(); return pack('prog', x.prog, x.progInfo); };
 export const initData = (kind) => (kind === 'prog' ? initProgram() : initPerformance());
 const initModels = {};
@@ -179,7 +184,7 @@ export const segsOf = (path) => String(path).split('.').map((s) => (/^\d+$/.test
 // ------------------------------------------------------------------ the parameters' keys
 // A parameter's key is its path written short (the Head Library keeps every key): each field name as its code
 // (korg-modwave-keys.js: "Co" common), a few chains as one ("LA" track.0.instrument_track.Program), an effect's
-// data<NameEffect> as <Name>, "#type" as "#". Codes start with a capital, which no field name but "Program" does, so
+// data<NameEffect> as <Name>, "#type" as "#", "#count" (how many elements a list holds) as "#n". Codes start with a capital, which no field name but "Program" does, so
 // every key reads back to its path. The routings' keys (mod.A.0.src) have no codes in them.
 const CODE_TABLE = CODES.split(' ').map((x) => { const i = x.indexOf('='); return [x.slice(0, i), x.slice(i + 1)]; });
 const CHAINS = CODE_TABLE.filter(([, n]) => n.includes('.')).map(([c, n]) => [c, n.split('.')]).sort((a, b) => b[1].length - a[1].length);
@@ -195,10 +200,12 @@ export function shortKey(path) {
     if (ch) { out.push(ch[0]); i += ch[1].length; continue; }
     let x = s[i++];
     const t = x.endsWith('#type');
+    const n = x.endsWith('#count');
     if (t) x = x.slice(0, -5);
+    if (n) x = x.slice(0, -6);
     const e = /^data<(\w+)Effect>$/.exec(x);
     x = e ? `<${e[1]}>` : CODE.get(x) ?? x;
-    out.push(t ? `${x}#` : x);
+    out.push(t ? `${x}#` : n ? `${x}#n` : x);
   }
   return out.join('.');
 }
@@ -207,14 +214,16 @@ export function longKey(key) {
   return String(key).split('.').map((x0) => {
     let x = x0;
     const t = x.endsWith('#');
+    const n = x.endsWith('#n');
     if (t) x = x.slice(0, -1);
+    if (n) x = x.slice(0, -2);
     const e = /^<(\w+)>$/.exec(x);
     x = e ? `data<${e[1]}Effect>` : NAME.get(x) ?? x;
-    return t ? `${x}#type` : x;
+    return t ? `${x}#type` : n ? `${x}#count` : x;
   }).join('.');
 }
-/** The segments of a key's path (a type's key "...#": its object's). */
-export const segsOfKey = (key) => segsOf(longKey(key).replace(/#type$/, ''));
+/** The segments of a key's path (a type's key "...#": its object's; a count's "...#n": its list's). */
+export const segsOfKey = (key) => segsOf(longKey(key).replace(/#(type|count)$/, ''));
 /** The message type a data<Type> holder holds now (null: none, or another one). */
 export function heldType(holder) {
   if (holder?.$t === 'VoiceModelPatch') return 'DwxModel';
@@ -333,6 +342,27 @@ export function putString(m, segs, text) {
 }
 /** Mark the data<Type> messages on a path as edited (for edits made on a message navigated to). */
 export function touchPath(m, segs) { const r = nav(m, [...segs, '$']); if (r) touch(r); }
+/** The elements of a repeated message field at a path ([] when absent). */
+export function listAt(m, segs) {
+  const r = nav(m, segs);
+  const v = r ? r.msg[r.field] : undefined;
+  return Array.isArray(v) ? v : [];
+}
+/** A repeated message field at a path made n long: later elements dropped, new ones make(i, list) (the list so far).
+ *  Returns true when it changed. */
+export function resizeList(m, segs, n, make) {
+  const r = nav(m, segs, true);
+  if (!r) return false;
+  const f = PB.table(r.msg.$t).byName.get(r.field);
+  if (!f || !f.rep || f.type !== 'msg') return false;
+  const list = Array.isArray(r.msg[r.field]) ? r.msg[r.field] : [];
+  if (list.length === n) return false;
+  if (list.length > n) list.length = n;
+  while (list.length < n) list.push(make(list.length, list));
+  r.msg[r.field] = list;
+  touch(r);
+  return true;
+}
 
 // ------------------------------------------------------------------ values of the unit's descriptors
 // What the unit reads for a value whose wrapper message is not there at all (older sounds leave these out): a stored
@@ -347,10 +377,23 @@ const ABSENT = [
   [/(^|\.)layer_rotate\.num_layers_per_note\.value$/, 1],
   [/<BlackChorusEffect>\.saturation\.value$/, true],
   [/\.modulation_processor\.process\.\d+\.shape\.shape_signed_percent\.value$/, 100],
+  // a velocity layer of type Wave Sequence holds no zone until one is set: the unit shows 1..127 (live 2026-12-21)
+  [/\.multi_sample_set\.velocity_zone\.\d+\.velocity_zone\.range\.max\.value$/, 127],
+  [/\.multi_sample_set\.velocity_zone\.\d+\.velocity_zone\.range\.min\.value$/, 1],
+];
+// the same for a plain field left out of a message holding this member: a Wave Sequence velocity layer's Level shows
+// 100 (live 2026-12-21; a Multisample layer always holds its Level)
+const ABSENT_PLAIN = [
+  [/\.multi_sample_set\.velocity_zone\.\d+\.level_percent$/, 100, 'wave_sequencer'],
 ];
 /** The stored value the unit gives an absent wrapper's value at segs (undefined: protobuf's own default). */
 export function absentDefault(m, segs) {
-  if (segs[segs.length - 1] !== 'value' || nav(m, segs)) return undefined;
+  if (segs[segs.length - 1] !== 'value') {
+    const p = segs.join('.');
+    const r = ABSENT_PLAIN.find((x) => x[0].test(p));
+    return r && memberOf(messageAt(m, segs.slice(0, -1))) === r[2] ? r[1] : undefined;
+  }
+  if (nav(m, segs)) return undefined;
   const p = segs.join('.');
   return ABSENT.find((r) => r[0].test(p))?.[1];
 }
@@ -390,16 +433,49 @@ export function defaultMember(type, member) {
   if (b !== undefined) { try { return PB.decode(b64(b), f.ref); } catch { /* an empty one */ } }
   return PB.create(f.ref);
 }
+/** A new step of a wave sequence lane (its step type) as the unit fills one, else an empty one. */
+export function newStep(type) {
+  if (STEPS[type]) { try { return PB.decode(b64(STEPS[type]), type); } catch { /* an empty one */ } }
+  return PB.create(type);
+}
 /** Switch the wrapper at a path to member (null: none), filled with the unit's defaults. */
 export function setMember(m, segs, member) {
   const r = nav(m, [...segs, '$'], true);
   if (!r) return false;
   const w = r.msg;
-  if (memberOf(w) === member) return false;
+  const was = memberOf(w);
+  if (was === member) return false;
+  const old = was ? w[was] : null;
   for (const f of oneofs(w.$t)) delete w[f.name];
-  if (member) w[member] = defaultMember(w.$t, member);
+  if (member) w[member] = w.$t === 'Filter' ? filterCarried(old, defaultMember(w.$t, member)) : defaultMember(w.$t, member);
+  if (w.$t === 'MultiSampleSet.VelocityZone') zoneMade(w, member);
   touch(r);
   return true;
+}
+// A velocity layer's own settings as the unit makes them when its Layer Type changes (live 2026-12-21, row 71
+// partscheck V3 / B1): a Wave Sequence layer keeps none of them; a Multisample one is made with "(Missing
+// multisample)" (16 zero bytes), Level 100 and velocities 1..127, the others left out (VZ_MADE: the unit's layer).
+const VZ_MADE = 'ChIKEAAAAAAAAAAAAAAAAAAAAAAlAADIQkonCg0KBAgCEgASBQj+ARIAEgISABoCEgAiAhIAKgISADICEgA6AhIA';
+const VZ_OWN = ['sample_start_offset', 'alternate_sample_start_offset', 'level_percent', 'reverse_one_shot', 'detune_cents', 'velocity_zone'];
+function zoneMade(w, member) {
+  for (const k of VZ_OWN) delete w[k];
+  if (member !== 'multisample_reference') return;
+  const z = PB.decode(b64(VZ_MADE), 'MultiSampleSet.VelocityZone');
+  for (const k of ['multisample_reference', 'level_percent', 'velocity_zone']) w[k] = z[k];
+}
+/** A new filter type as the unit makes it from the old one (the linkcheck of 2026-12-17 and the probe's sweeps): the
+ *  old type's settings of the same name stay (`common`: frequency, resonance, their modulations, the built-in EG / LFO
+ *  / key track; Internal Gain, Resonance Bass, Resonance Type), the others are left out (default 0: Polysix to 4-pole LP
+ *  has no Resonance Bass), its own messages are the unit's new ones (a Multi Filter's mode controls). Not modelled: the
+ *  unit also brings back a value an earlier type of the session had (MS-20 LP after Polysix, 2-pole LP and 4-pole LP
+ *  showed the Polysix's Internal Gain). */
+function filterCarried(old, nu) {
+  if (!nu) return nu;
+  for (const f of PB.table(nu.$t).fields) {
+    if (old && old[f.name] !== undefined && PB.table(old.$t).fields.some((g) => g.name === f.name && g.type === f.type && g.ref === f.ref)) nu[f.name] = old[f.name];
+    else if (f.type !== 'msg') delete nu[f.name];
+  }
+  return nu;
 }
 /** Effect types the unit gave defaults for: uuid hex -> true. */
 export const FX_DEFAULTS = new Set(Object.keys(FX_INIT));

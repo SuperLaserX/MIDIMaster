@@ -17,6 +17,7 @@ import { P } from './korg-modwave-params.js';
 import { DX as D } from './korg-modwave-desc.js';
 import { TYPES, FX as FX_TYPE, INT, PLACES, LIFTED } from './korg-modwave-types.js';
 import { WAVETABLES } from './korg-modwave-init.js';
+import { SCALES, MULTISAMPLES as MS_ROWS } from './korg-modwave-lists.js';
 import { categoryNames } from './korg-modwave-categories.js';
 import { textOf, optionsOf, clampU, parseText, toStored, fromStored } from './korg-modwave-values.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
@@ -81,11 +82,24 @@ const FILTER_MEMBERS = {
 };
 // members the editor can make with nothing in them (empty messages: nothing of the unit's defaults to miss)
 const EMPTY_OK = new Set(['bypass_filter']);
-// the voice modulator types whose settings the editor shows (the factory sounds use LFO, ADSR, Key Track and Mod
-// Processor; Note Table, Step Sequencer and the Vector EG types are chosen but their steps are not edited here)
+// the voice modulator types whose settings the editor shows. A modwave sound's 12 modulators are 2 Key Tracks, 3 ADSRs,
+// 5 LFOs and 2 Mod Processors, always: a sound loaded with other types comes back with these (live 2026-12-21: types
+// set one by one and the buffer loaded again, and two slots swapped, came back so; every factory sound has them), so
+// the type is shown, not chosen (FIXED_TYPES), and Note Table, Step Sequencer and Vector EG modulators never occur.
 const VOICE_MOD_TYPES = new Set(['lfo', 'eg', 'adsr', 'analog_adsr', 'key_track', 'number_generator', 'modulation_processor']);
 // the Motion Sequence's value lanes: every modwave sound has these six
 const MLSS_LANES = ['fixed_mod_pitch', 'shape', 'fixed_mod_step_seq', 'fixed_mod_step_seq', 'fixed_mod_step_seq', 'fixed_mod_step_seq'];
+// a wave sequence's value lanes (a Sample oscillator's velocity layer of type Wave Sequence): these six, as the unit
+// makes them
+const WS_LANES = ['hd2', 'pitch', 'shape', 'pulse_width', 'step_seq', 'volume'];
+// their names: the unit's Lane Types (733) by FIXED_TYPES (Sample, Pitch, Shape, Gate, Step Sequencer, Volume)
+const wsLaneName = (member) => D[733]?.list?.[FIXED_TYPES.RhythmicStepGeneratorLane.u[member]] ?? member;
+// a wave sequence lane's steps: up to 64 (the unit kept 64 of 70 sent, live 2026-12-21)
+const WS_MAX_STEPS = 64;
+// a Sample oscillator's velocity layers: the editor's limit. The unit has none of its own: it kept 9, 16 and 32 sent
+// whole (live 2026-12-21), its panel shows one multisample per oscillator, and every stored sound of the unit (8540
+// oscillators, the backup of 2026-12-21) has one layer
+const MAX_VEL_LAYERS = 8;
 const SING = { 'Step List': 'Step', 'Common Effect LFO': 'FX LFO', 'Macro Modifiers': 'Macro', Assignable: 'Macro', 'Scale List': 'Scale', 'Insert Effects': 'Effect', Processors: 'Processor' };
 const sing = (label) => SING[label] ?? String(label).replace(/(ch|sh|x)es$/, '$1').replace(/([^s])s$/, '$1');
 const DROP = new Set(['Sequence Control', 'Common']);
@@ -114,6 +128,10 @@ const FIXED_TYPES = {
   Track: { desc: 224, u: { instrument_track: 1, audio_track: 2, aux_track: 3 } },
   VoiceModelPatch: { desc: 309, u: { data: 1 } },
   RhythmicStepGeneratorLane: { desc: 733, u: { hd2: 3, pitch: 4, step_seq: 5, vector_eg: 6, volume: 7, pulse_width: 8, shape: 9, fixed_mod_pitch: 10, fixed_mod_step_seq: 11 } },
+  Modulator: {
+    desc: 99, u: { lfo: 1, eg: 2, adsr: 3, analog_adsr: 4, key_track: 5, note_table: 6, step_sequencer: 7, number_generator: 8, modulation_processor: 9, classic_vector_eg: 10 },
+    help: 'The modwave keeps each modulator\'s type (2 Key Tracks, 3 ADSRs, 5 LFOs, 2 Mod Processors): a sound loaded with another type comes back with this one.',
+  },
 };
 
 /** {segs, field (the last one), type (its message type)} of a field chain below a message type, or null. A repeated
@@ -182,8 +200,17 @@ function instantiate(kind) {
       const over = pi?.desc[label];
       let desc = over ?? (prow ? Number(prow[2]) : Number(code));
       if (!Number.isFinite(desc)) desc = Number(code);
+      // a multisample's start offsets: the unit's descriptor is the multisample's own (each its own list)
+      if (START_OFFSET_DESCS.has(desc) || START_OFFSET_DESCS.has(Number(code))) desc = START_OFFSET_ID;
       let k = 'val';
-      if (f.type === 'bytes') { if (/^wave_table_[ab]_uuid$/.test(f.name)) k = 'wt'; else return; }
+      // uuids chosen from the unit's lists: a wavetable, a scale (a Scale List entry's), a multisample (a velocity
+      // layer's, a wave sequence Sample step's)
+      if (f.type === 'bytes') {
+        if (/^wave_table_[ab]_uuid$/.test(f.name)) k = 'wt';
+        else if (f.name === 'scale_uuid') k = 'scale';
+        else if (f.name === 'uuid' && (mtype === 'SampleReference' || /(^|\.)multisample\.uuid$/.test(chain))) k = 'ms';
+        else return;
+      }
       else if (M.isSourceDesc(desc) && f.name === 'type') k = 'src';
       // an output bus; a compressor's Envelope Source (Effect Input: no signal, as the unit's buffers; Main Out: the
       // OUTPUT signal "Main", as an output bus's [inferred])
@@ -247,23 +274,42 @@ function instantiate(kind) {
       }
       if (sc[0] === '=') { walk(sc.slice(1), segs, [...labs, { t: label, at: segs.length }], conds, down); continue; }
       if (sc[0] === '*') {
-        const els = (extra || []).map(Number);
+        let els = (extra || []).map(Number);
+        const T = sc.slice(1);
+        // a Sample oscillator's velocity layers: as many as a sound may hold, and their count
+        if (T === 'MultiSampleSet.VelocityZone') els = Array.from({ length: MAX_VEL_LAYERS }, (_, i) => i);
         if (!els.length) continue;
         const r = resolve(mtype, chain);
         if (!r) continue;
         const arr = [...segs, ...r.segs];
         const at = arr.join('.');
         const vector = /^vector_eg\./.test(at);
+        const inWs = at.includes('wave_sequencer');
         const inSeq = at.includes('multi_lane_step_sequencer') || vector;
-        const T = sc.slice(1);
-        if (els.length > 16 && !inSeq && T !== 'AssignableMacroModifier') continue; // note tables (128 rows) and the like
+        if (els.length > 16 && !inSeq && !inWs && T !== 'AssignableMacroModifier') continue; // note tables (128 rows) and the like
         if (T === 'Track' && kind !== 'perf') continue;
+        const countLeaf = (lab, max) => {
+          const key = `${at}#count`;
+          if (keys.has(key)) return;
+          keys.add(key);
+          out.push({ kind: 'count', key, segs: arr, desc: null, label: lab, labs, conds, base: segs, rel: r.segs, tkey, also: [], step: null, approx: false, upath: null, max, elem: T });
+        };
+        if (T === 'MultiSampleSet.VelocityZone') countLeaf('Velocity Layers', MAX_VEL_LAYERS);
+        // a wave sequence lane's steps: as many as the lane holds (up to 64), each made when it is shown (a family of
+        // element 0's values); their count
+        if (/Step$/.test(T) && inWs) {
+          countLeaf('Steps', WS_MAX_STEPS);
+          const es = [...arr, 0];
+          const c2 = { ...ctx, up: `${down.up}|0`, pl: `${ctx.pl}|${label}|#`, step: { lane: arr, i: 0, family: true, up: down.up } };
+          walk(T, es, [...labs, { t: `${sing(label)} 1`, at: es.length }], [...conds, `e|${es.join('.')}`], c2);
+          continue;
+        }
         for (const e of els) {
           if (T === 'Track' && e > 2) continue;
           const es = [...arr, e];
           const c2 = { ...ctx, up: `${down.up}|${e}`, pl: `${ctx.pl}|${label}|#` };
           if (T === 'Track') c2.trackMember = e < 2 ? 'instrument_track' : 'aux_track';
-          if (T === 'RhythmicStepGeneratorLane') c2.laneMember = vector ? 'vector_eg' : MLSS_LANES[e];
+          if (T === 'RhythmicStepGeneratorLane') c2.laneMember = vector ? 'vector_eg' : inWs ? WS_LANES[e] : MLSS_LANES[e];
           if (/Step$/.test(T)) c2.step = { lane: arr, i: e };
           walk(T, es, [...labs, { t: `${sing(label)} ${e + 1}`, at: es.length }], [...conds, `e|${es.join('.')}`], c2);
         }
@@ -281,8 +327,15 @@ function instantiate(kind) {
 // [pattern, section, card (text or (match, layer) -> text), prefix of labels]
 const V = 'patch\\.0\\.data<DwxModel>';
 const re = (s) => new RegExp(`^${s.replace(/V\//g, `${V}\\.`)}`);
+// a velocity layer's wave sequence: its settings, and its lanes' settings with their steps (a grid)
+const wsCard = (m, more) => `Osc ${m[1]}${+m[2] ? ` Layer ${+m[2] + 1}` : ''} Wave Seq${more}`;
+const VZ = 'V/oscillator([12])\\.pcm_osc\\.multi_sample_set\\.velocity_zone\\.(\\d+)';
 const PROGRAM_RULES = [
   [re('V/oscillator([12])\\.pitch'), 'snd', (m) => `Osc ${m[1]} Pitch`],
+  [re(`${VZ}\\.wave_sequencer\\.rhythmic_step_generator\\.(timing_lane\\.(sequence_control|steps)|value_lanes)(\\.|$)`), 'snd', (m) => wsCard(m, ' Steps')],
+  [re(`${VZ}\\.wave_sequencer\\.`), 'snd', (m) => wsCard(m, '')],
+  [re('V/oscillator([12])\\.pcm_osc\\.multi_sample_set\\.velocity_zone\\.0(\\.|$)'), 'snd', (m) => `Osc ${m[1]} Sample`],
+  [re(`${VZ}(\\.|$)`), 'snd', (m) => `Osc ${m[1]} Layer ${+m[2] + 1}`],
   [re('V/oscillator([12])\\.pcm_osc'), 'snd', (m) => `Osc ${m[1]} Sample`],
   [re('V/oscillator([12])\\.wave_table_osc'), 'snd', (m) => `Osc ${m[1]}`],
   [re('V/oscillator([12])'), 'snd', (m) => `Osc ${m[1]}`],
@@ -332,6 +385,7 @@ const PERF_RULES = [
   [/^vector_eg/, 'vk', 'Vector EG'],
   [/^kaoss_physics\.trigger/, 'vk', 'Kaoss Trigger'],
   [/^kaoss_physics/, 'vk', 'Kaoss Physics'],
+  [/^arpeggiator/, 'perf', 'Perf Arpeggiator'],
   [/^chord_processor/, 'perf', 'Chord'],
   [/^layer_rotate\.reset_trigger/, 'perf', 'Layer Rotate Reset'],
   [/^layer_rotate/, 'perf', 'Layer Rotate'],
@@ -370,7 +424,7 @@ function placeOf(kind, path) {
     const r = ruleOf(AUX_RULES, m[1] || '', '');
     return r && { sec: r.sec, group: r.group, from: 3 + r.used, layer: '' };
   }
-  if (/^arpeggiator\b/.test(path)) return null; // the Performance's own arpeggiator: unused (the layers have theirs)
+  // the Performance's own arpeggiator (beside the layers'): a sound keeps it (live 2026-12-21)
   const r = ruleOf(PERF_RULES, path, '');
   return r && { sec: r.sec, group: r.group, from: r.used, layer: '' };
 }
@@ -390,8 +444,10 @@ export const SECTIONS = {
 const CARD_ORDER = [
   /^Performance$/, /^Layer [AB]$/, /^Layer [AB] Key Zone$/, /^Layer [AB] Velocity Zone$/, /^Scale$/, /^Mod Knobs$/, /^Chord$/, /^Layer Rotate/,
   /^Vector EG$/, /^Vector EG Trigger$/, /^Vector EG Master$/, /^Vector EG Timing$/, /^Vector EG Lane$/, /^Vector EG Steps$/, /^Kaoss Physics$/, /^Kaoss Trigger$/,
-  /^Perf Mod/,
-  /^Osc 1$/, /^Osc 1 Pitch$/, /^([AB] )?Osc 1 Sample$/, /^Osc 2$/, /^Osc 2 Pitch$/, /^([AB] )?Osc 2 Sample$/, /^Sub Osc$/, /^Pitch$/, /^Filter$/, /^Amp$/, /^Amp EG$/, /^Output$/,
+  /^Perf Arpeggiator$/, /^Perf Mod/,
+  /^Osc 1$/, /^Osc 1 Pitch$/, /^([AB] )?Osc 1 Sample$/, /^([AB] )?Osc 1 Wave Seq$/, /^([AB] )?Osc 1 Wave Seq Steps$/, /^([AB] )?Osc 1 Layer \d+/,
+  /^Osc 2$/, /^Osc 2 Pitch$/, /^([AB] )?Osc 2 Sample$/, /^([AB] )?Osc 2 Wave Seq$/, /^([AB] )?Osc 2 Wave Seq Steps$/, /^([AB] )?Osc 2 Layer \d+/,
+  /^Sub Osc$/, /^Pitch$/, /^Filter$/, /^Amp$/, /^Amp EG$/, /^Output$/,
   /^Voice$/, /^([AB] )?Program$/, /^Patch$/, /^Key Zone$/, /^Velocity Zone$/,
   /^([AB] )?Macros$/, /^([AB] )?Mod Source/,
   /^([AB] )?Motion Seq$/, /^([AB] )?Seq Trigger$/, /^([AB] )?Seq Master$/, /^([AB] )?Timing Lane$/, /^([AB] )?Lane \d/, /^Steps/, /^Arpeggiator$/,
@@ -524,6 +580,98 @@ export function setWavetableNames(list) {
   userVersion++;
 }
 
+// ------------------------------------------------------------------ scales and multisamples
+// A Scale List entry's scale and a velocity layer's (or a wave sequence Sample step's) multisample are uuids of the
+// unit's lists (korg-modwave-lists.js: the unit's own, read over the USB link): u = the number in the list, 0 = none
+// (the uuid left out; a step's 16 zero bytes show "(Missing multisample)" on the unit); others (the user's
+// multisamples) as they are met from `first` on, named when the link lists them (setMultisampleNames / setScaleNames).
+function uuidList(rows, first, label, pad) {
+  const index = new Map(rows.map(([x], i) => [x, i + 1]));
+  const users = new Map(); // uuid hex -> {u, name}
+  let version = 0;
+  let cache = { v: -1, opts: null };
+  const base = [[0, 'None'], ...rows.map(([, n], i) => [i + 1, `${String(i + 1).padStart(pad, '0')} ${n}`])];
+  const self = {
+    base,
+    /** The list's number of a uuid (hex), or null (none of the unit's). */
+    known: (x) => index.get(x) ?? null,
+    options() {
+      if (cache.v === version) return cache.opts;
+      const extra = [...users.values()].sort((a, b) => a.u - b.u).map((t) => [t.u, `U${String(t.u - first + 1).padStart(3, '0')} ${t.name}`]);
+      cache = { v: version, opts: [...base, ...extra] };
+      return cache.opts;
+    },
+    uOf(bytes) {
+      const x = M.hex(bytes);
+      if (!x || /^0+$/.test(x)) return 0;
+      const i = index.get(x);
+      if (i) return i;
+      let t = users.get(x);
+      if (!t) { t = { u: first + users.size, name: `${label} ${x.slice(-8)}` }; users.set(x, t); version++; }
+      return t.u;
+    },
+    bytesOf(u, zero) {
+      if (!u) return zero ? new Uint8Array(16) : new Uint8Array(0);
+      if (u <= rows.length) return M.unhex(rows[u - 1][0]);
+      for (const [x, t] of users) if (t.u === u) return M.unhex(x);
+      return null;
+    },
+    setNames(list) {
+      for (const [id, name] of list || []) {
+        const x = typeof id === 'string' ? id : M.hex(id);
+        if (index.has(x)) continue;
+        const t = users.get(x);
+        if (t) t.name = name; else users.set(x, { u: first + users.size, name });
+      }
+      version++;
+    },
+  };
+  return self;
+}
+const SCALE_LIST = uuidList(SCALES, 1000, 'User scale', 2);
+const MS_UUID = (row) => {
+  const [c, i] = row.split('|')[0].split('.').map(Number);
+  return `4b6f7267000000000002${c.toString(16).padStart(2, '0')}10${(i & 0xff).toString(16).padStart(2, '0')}${(i >> 8).toString(16).padStart(2, '0')}0000`;
+};
+const MS_SPLIT = MS_ROWS.split('\n').map((r) => r.split('|'));
+const MS_LIST = uuidList(MS_SPLIT.map((r) => [MS_UUID(r[0]), r[1]]), 10000, 'User multisample', 4);
+/** Names of the unit's scales and multisamples (from the USB link): [[uuid hex | Uint8Array, name]]. */
+export const setScaleNames = (list) => SCALE_LIST.setNames(list);
+export const setMultisampleNames = (list) => MS_LIST.setNames(list);
+const UUID_LISTS = { scale: SCALE_LIST, ms: MS_LIST };
+
+// A Start Offset (a velocity layer's, its Alternate one, a wave sequence Sample step's): the multisample's own. The
+// unit's descriptor numbers 0..8: 0 Off (stored 0), 1..6 stored 10..15, 7 and 8 stored 1 and 2 (live 2026-12-21);
+// a multisample takes 0 and its own of them (its descriptor's valid_value: every one swept, korg-modwave-lists.js),
+// named in order "1st", "2nd"... (Gong: 7 and 8 shown 1st and 2nd); "Off" alone without any (the OM's "n/a"). A
+// multisample changed sets an offset it lacks to Off (live 2026-12-21). The user's multisamples: none of the 373 on
+// the unit has an offset; one not known is taken to have none.
+const START_OFFSET = { n: 'Start Offset', t: 'STRING_LIST', min: 0, max: 8, list: ['Off', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'], vals: [0, 1, 2, 3, 4, 5, 6, 7, 8], s: { list: [[0, 0], [1, 10], [2, 11], [3, 12], [4, 13], [5, 14], [6, 15], [7, 1], [8, 2]] } };
+const START_OFFSET_ID = 100853;
+D[START_OFFSET_ID] = START_OFFSET;
+const START_OFFSET_DESCS = new Set([853, 2501]);
+const MS_OFFSETS = [[0], ...MS_SPLIT.map((r) => [0, ...[...(r[2] || '')].map(Number)])];
+/** The Start Offset values a multisample (its MS_LIST number) takes. */
+const offsetsOf = (msU) => MS_OFFSETS[msU] ?? [0];
+/** The Start Offset choices as the unit shows them for a multisample; a value it lacks (a sound's) kept, marked. */
+function startOffsetOptions(msU, cur) {
+  const valid = offsetsOf(msU);
+  const opts = valid.map((v, k) => [v, START_OFFSET.list[k]]);
+  if (!valid.includes(cur)) opts.push([cur, `${START_OFFSET.list[cur] ?? cur} (n/a)`]);
+  return opts;
+}
+/** Where the Start Offsets of a multisample's place are: a velocity layer's two, a wave sequence step's one. */
+const offsetSegs = (msSegs) => (msSegs.at(-2) === 'multisample_reference'
+  ? [[...msSegs.slice(0, -2), 'sample_start_offset'], [...msSegs.slice(0, -2), 'alternate_sample_start_offset']]
+  : [[...msSegs.slice(0, -2), 'start_offset', 'value']]);
+/** A multisample set: its offsets it lacks to Off, as the unit sets them. */
+function offsetsFollow(m, msSegs, msU) {
+  const valid = offsetsOf(msU);
+  let any = false;
+  for (const segs of offsetSegs(msSegs)) if (!valid.includes(M.readU(m, segs, START_OFFSET))) any = M.writeU(m, segs, START_OFFSET, 0) || any;
+  return any;
+}
+
 // ------------------------------------------------------------------ values that set others (the unit's own)
 const readInt = (m, segs) => M.num(M.rawAt(m, segs));
 const putInt = (m, segs, v) => (readInt(m, segs) === v ? false : !!M.putAt(m, segs, v));
@@ -579,6 +727,40 @@ function coupled(m, leaf) {
   return any;
 }
 
+// ------------------------------------------------------------------ wave sequences: their lanes' steps
+const WS_STEP_FIELDS = ['start_step', 'loop_start_step', 'loop_end_step', 'end_step'];
+/** The steps of a wave sequence lane (its path: [..., 'timing_lane'] or [..., 'value_lanes', k]): their list's path. */
+function wsStepsAt(m, lane) {
+  if (lane[lane.length - 1] === 'timing_lane') return [...lane, 'steps'];
+  const member = M.memberOf(M.messageAt(m, lane));
+  return member ? [...lane, member, 'steps'] : null;
+}
+const wsLaneSteps = (m, lane) => { const at = wsStepsAt(m, lane); return at ? M.listAt(m, at).length : 0; };
+/** The most steps a lane of a wave sequence (its rhythmic_step_generator's path) holds. */
+function wsMaxSteps(m, rsg) {
+  let n = wsLaneSteps(m, [...rsg, 'timing_lane']);
+  for (let k = 0; k < WS_LANES.length; k++) n = Math.max(n, wsLaneSteps(m, [...rsg, 'value_lanes', k]));
+  return n;
+}
+/** A lane's steps went from `was` to n (its step list's path): its Start, End and Loop steps stay within them, as the
+ *  unit keeps them (a lane without steps has them all -1, "None"; its first step makes them 0), and the master's within
+ *  the longest lane [inferred]. */
+function wsSteps(m, steps, was, n) {
+  const lane = steps[steps.length - 4] === 'value_lanes' ? steps.slice(0, -2) : steps.slice(0, -1);
+  const fix = (sc, max) => {
+    for (const f of WS_STEP_FIELDS) {
+      const at = [...sc, f, 'value'];
+      const v = readInt(m, at);
+      putInt(m, at, max < 0 ? -1 : Math.max(0, Math.min(max, v)));
+    }
+  };
+  fix([...lane, 'sequence_control'], n - 1);
+  const rsg = steps.slice(0, steps.indexOf('rhythmic_step_generator') + 1);
+  const most = wsMaxSteps(m, rsg);
+  if (most) fix([...rsg, 'master_control', 'master_sequence_control'], most - 1);
+  return was !== n;
+}
+
 /** A Key Track modulator's Low Key is C4 or below, its High Key C4 or above: the unit takes no other and shows C4 for
  *  one (on the unit 2026-12-16: Low Key C#4 or more and High Key B3 or less, set or sent, became C4). Some stored
  *  sounds hold a High Key below C4: shown as the unit shows it, their bytes kept until the value is changed. */
@@ -611,7 +793,7 @@ const FX_SLOTS = [
 // ------------------------------------------------------------------ parameters
 const humanize = (s) => String(s).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 // a Performance's layer cards with names in them (Mod Source 1: the modulator's name): titled with the layer
-const LAYER_CARDS = /^(Mod Source \d+|Osc \d Sample|Macros|Lane \d+|Timing Lane|Seq Master|Seq Trigger|Motion Seq|Program)$/;
+const LAYER_CARDS = /^(Mod Source \d+|Osc \d (Sample|Layer \d+|(Layer \d+ )?Wave Seq( Steps)?)|Macros|Lane \d+|Timing Lane|Seq Master|Seq Trigger|Motion Seq|Program)$/;
 function selOptions(leaf) {
   // [[u, text, member | uuid hex]]: members the unit gave its defaults for, the first of each; Filter types by name
   const out = [];
@@ -639,15 +821,67 @@ function makeParams(kind) {
   // by its key and by its path (the translator and the routings look values up by path)
   const add = (p) => { params.push(p); byKey.set(p.key, p); byKey.set(p.meta.leaf.key, p); return p; };
   const modelOf = (d) => M.model(d);
+  const families = new Map(); // a wave sequence lane's steps: element 0's leaves, by the lane's path
   for (const leaf of leaves) {
+    if (leaf.step?.family) {
+      const k = leaf.step.lane.join('.');
+      if (!families.has(k)) families.set(k, []);
+      families.get(k).push(leaf);
+      continue;
+    }
+    const p = build(leaf);
+    if (p) add(p);
+  }
+  // a wave sequence step's parameter, made when it is first shown
+  const stepCache = new Map();
+  const stepParam = (leaf0, i) => {
+    const leaf = leafAt(leaf0, i);
+    let p = stepCache.get(leaf.key);
+    if (p === undefined) { p = build(leaf); stepCache.set(leaf.key, p); }
+    return p;
+  };
+  return { params, byKey, leaves, families, stepParam };
+
+  /** Element 0's leaf of a wave sequence lane's steps, for step i. */
+  function leafAt(leaf0, i) {
+    if (!i) return leaf0;
+    const { lane, up } = leaf0.step;
+    const at = lane.length;
+    const from = [...lane, 0].join('.');
+    const to = [...lane, i].join('.');
+    const swap = (s) => s.split('|').map((x) => (x === from || x.startsWith(`${from}.`) ? to + x.slice(from.length) : x)).join('|');
+    const re = (segs) => (segs.length > at ? [...segs.slice(0, at), i, ...segs.slice(at + 1)] : segs);
+    return {
+      ...leaf0,
+      key: to + leaf0.key.slice(from.length),
+      segs: re(leaf0.segs),
+      base: re(leaf0.base),
+      conds: leaf0.conds.map(swap),
+      upath: leaf0.upath && `${up}|${i}${leaf0.upath.slice(`${up}|0`.length)}`,
+      labs: leaf0.labs.map((x) => (x.at === at + 1 && x.t === 'Step 1' ? { ...x, t: `Step ${i + 1}` } : x)),
+      step: { ...leaf0.step, i },
+      ...(leaf0.descBy ? { descBy: { ...leaf0.descBy, segs: re(leaf0.descBy.segs) } } : {}),
+    };
+  }
+
+  /** The parameter of a leaf (null: not shown). */
+  function build(leaf) {
     const path = leaf.segs.join('.');
     const place = placeOf(kind, path);
-    if (!place) continue;
+    if (!place) return null;
     const L = place.layer;
     let group = place.group;
     let label;
     const progSegs = progOf(kind, leaf.segs);
-    if (leaf.step) {
+    const ws = /\.wave_sequencer\.rhythmic_step_generator\./.test(path) && / Wave Seq Steps$/.test(group);
+    if (ws) {
+      // a wave sequence lane's settings and steps: "Timing ..." / "Lane 2 ..." (the grid's lane groups)
+      if (kind === 'perf' && L) group = `${L} ${group}`;
+      const li = leaf.labs.findIndex((x) => /^(Timing Lane|Value Lane \d+)$/.test(x.t));
+      const lane = li < 0 ? '' : leaf.labs[li].t === 'Timing Lane' ? 'Timing' : leaf.labs[li].t.replace(/^Value /, '');
+      const rest = leaf.labs.slice(li + 1).map((x) => x.t).filter((t) => !DROP.has(t));
+      label = [lane, ...rest, leaf.label].filter(Boolean).join(' ');
+    } else if (leaf.step) {
       group = /^vector_eg\./.test(path) ? 'Vector EG Steps' : `Steps${kind === 'perf' ? ` ${L}` : ''}`;
       // the lane's name (the unit's: "Timing Lane", "Value Lane 2") stays: every lane has the same settings
       label = `${leaf.labs.filter((x) => x.at > place.from).map((x) => x.t).filter((t) => !DROP.has(t)).join(' ')} ${leaf.label}`.trim();
@@ -660,18 +894,24 @@ function makeParams(kind) {
       if (kind === 'perf' && L && LAYER_CARDS.test(group)) group = `${L} ${group}`;
       const parts = [...leaf.labs.filter((x) => x.at > place.from && !DROP.has(x.t)).map((x) => x.t), leaf.label];
       // "Trigger" + "Trigger Source": the name once
-      label = parts.filter((t, i) => !(parts[i + 1] && (parts[i + 1] === t || parts[i + 1].startsWith(`${t} `)))).join(' ').trim()
-        .replace(/^MultiSample Set Velocity Layers (\d+)/, (x, n) => `Velocity Layer ${+n + 1}`);
+      label = parts.filter((t, i) => !(parts[i + 1] && (parts[i + 1] === t || parts[i + 1].startsWith(`${t} `)))).join(' ').trim();
+      if (leaf.tkey === 'MultiSampleSet.VelocityZone' && label === 'Type') label = 'Layer Type';
+      if (leaf.kind === 'count') label = leaf.label;
     }
     // an oscillator's wavetable settings for types A and A/B, its sample settings for Sample (Oscillator Type 0 / 1 / 2)
     const osc = /^(.*oscillator[12])\.(pcm_osc|wave_table_osc)\./.exec(path);
-    const conds = osc ? [...leaf.conds, `v|${osc[1]}.oscillator_type.value|${osc[2] === 'pcm_osc' ? '2' : '0,1'}`] : leaf.conds;
+    let conds = osc ? [...leaf.conds, `v|${osc[1]}.oscillator_type.value|${osc[2] === 'pcm_osc' ? '2' : '0,1'}`] : leaf.conds;
+    // a velocity layer's settings: a Multisample layer's only. A Wave Sequence layer keeps none of them: the unit drops
+    // them when a layer becomes one and when a sound is loaded with them, and shows its fixed ones (Level 100, Detune
+    // 0, velocities 1..127: live 2026-12-21, partscheck V3 / J)
+    const vzOwn = /^(.*\.multi_sample_set\.velocity_zone\.\d+)\.(sample_start_offset|alternate_sample_start_offset|reverse_one_shot|level_percent|detune_cents|velocity_zone\..+)$/.exec(leaf.segs.join('.'));
+    if (vzOwn) conds = [...conds, `m|${vzOwn[1]}|multisample_reference`];
     const hid = conds.length ? (d) => !shown(modelOf(d), conds) : null;
     const p = { key: M.shortKey(leaf.key), label, section: place.sec, group };
     p.meta = { leaf, layer: L, progSegs };
     // the unit's object of the value, below |Current Performance|Object (a Program's: layer A's), and what it takes
-    p.unitPath = kind === 'prog' ? `${PROG_UNIT}${leaf.upath}` : leaf.upath;
-    p.unitValue = leaf.kind === 'name' ? 'string' : leaf.kind === 'wt' ? 'uuid' : 'int';
+    p.unitPath = kind === 'prog' && leaf.upath ? `${PROG_UNIT}${leaf.upath}` : leaf.upath ?? null;
+    p.unitValue = leaf.kind === 'name' ? 'string' : leaf.kind === 'wt' || leaf.kind === 'scale' || leaf.kind === 'ms' ? 'uuid' : leaf.kind === 'count' ? null : 'int';
     const d = D[leaf.desc];
     if (leaf.kind === 'val' && leaf.descBy) {
       // the descriptor follows another value (a macro's Value: bipolar or unipolar by its Type)
@@ -713,6 +953,64 @@ function makeParams(kind) {
         p.readOnly = true;
         p.help = 'The modwave keeps its Motion Sequences on Master Duration.';
       }
+      if (/^vector_eg\.rhythmic_step_generator\.master_control\.master_sequence_control\.(start|loop_start|loop_end)_step\.value$/.test(leaf.key)) {
+        // the Vector EG master's steps go no further than its End Step: the unit refused Start Step 1 and Loop Start
+        // Step 1 with End Step 0 and took Loop Start Step 1 after End Step 1 (probe 2026-12-16, linkcheck 2026-12-17;
+        // Loop End Step assumed the same). Every stored sound has them all 0.
+        const endAt = [...leaf.segs.slice(0, -2), 'end_step', 'value'];
+        const end = (data) => M.readU(modelOf(data), endAt, D[588] || d);
+        const set0 = p.set;
+        p.set = (data, u) => set0(data, Math.min(u, end(data)));
+        p.dynamic = (data) => ({ ...(hid ? { hidden: hid(data) } : {}), max: end(data) });
+      }
+      if (/^vector_eg\.rhythmic_step_generator\.master_control\.master_sequence_control\.end_step\.value$/.test(leaf.key)) {
+        // End Step lowered under the other steps takes them down with it, as the unit does (live 2026-12-21: Start 2,
+        // Loop Start 3, Loop End 5, End 8 -> End 3 gave 2 / 3 / 3 / 3; the unit also held Start, Loop Start and Loop End
+        // at End Step 8 when sent 9, 10 and 12 raw)
+        const at = (n) => [...leaf.segs.slice(0, -2), n, 'value'];
+        const set0 = p.set;
+        p.set = (data, u) => {
+          set0(data, u);
+          const m = modelOf(data);
+          const e = M.readU(m, leaf.segs, d);
+          let any = false;
+          for (const n of ['start_step', 'loop_start_step', 'loop_end_step']) {
+            const dn = D[{ start_step: 587, loop_start_step: 589, loop_end_step: 590 }[n]] || d;
+            if (M.readU(m, at(n), dn) > e) any = M.writeU(m, at(n), dn, e) || any;
+          }
+          if (any) M.commit(data, m);
+          return data;
+        };
+      }
+      const wsc = /\.wave_sequencer\.rhythmic_step_generator\.(timing_lane|value_lanes\.\d+|master_control)\.(master_)?sequence_control\.(start|end|loop_start|loop_end)_step\.value$/.exec(leaf.key);
+      if (wsc) {
+        // a wave sequence lane's Start, End and Loop steps: within its steps ("None" without any, as the unit shows
+        // them); the master's within the longest lane's [inferred]
+        const rsg = leaf.segs.slice(0, leaf.segs.indexOf('rhythmic_step_generator') + 1);
+        const lane = wsc[1] === 'master_control' ? null : leaf.segs.slice(0, rsg.length + (wsc[1] === 'timing_lane' ? 1 : 2));
+        const count = (m) => (lane ? wsLaneSteps(m, lane) : wsMaxSteps(m, rsg));
+        const set0 = p.set;
+        const get0 = p.get;
+        p.get = (data) => { const m = modelOf(data); return !count(m) || readInt(m, leaf.segs) < 0 ? -1 : get0(data); };
+        p.set = (data, u) => { const n = count(modelOf(data)); return n ? set0(data, Math.max(0, Math.min(u, n - 1))) : data; };
+        p.format = (u) => (u < 0 ? 'None' : textOf(d, u));
+        p.dynamic = (data) => {
+          if (hid && hid(data)) return { hidden: true };
+          const n = count(modelOf(data));
+          return n ? { min: 0, max: n - 1 } : { min: -1, max: -1, readOnly: true };
+        };
+        p.relayout = true;
+      }
+      if (leaf.desc === START_OFFSET_ID) {
+        // the multisample's own Start Offsets (a velocity layer's multisample, a wave sequence step's)
+        const msSegs = leaf.tkey === 'MultiSampleSet.VelocityZone' ? [...leaf.base, 'multisample_reference', 'uuid'] : [...leaf.segs.slice(0, -2), 'multisample', 'uuid'];
+        p.meta.msSegs = msSegs;
+        p.dynamic = (data) => {
+          if (hid && hid(data)) return { hidden: true };
+          const m = modelOf(data);
+          return { options: startOffsetOptions(MS_LIST.uOf(M.rawAt(m, msSegs)), M.readU(m, leaf.segs, d)) };
+        };
+      }
     } else if (leaf.kind === 'name') {
       // the name: a text box on the card (groupInfo.draw, nameBoxes below), not a control of its own. The box hands
       // its text over in PENDING and sets a new token (so the editor sees a change); get() is the text itself.
@@ -743,6 +1041,55 @@ function makeParams(kind) {
         return fx.u[mem] ?? 0;
       };
       p.set = (data) => data;
+      if (fx.help) p.help = fx.help;
+      if (hid) p.dynamic = (data) => ({ hidden: hid(data) });
+    } else if (leaf.kind === 'scale' || leaf.kind === 'ms') {
+      // a scale or a multisample of the unit's lists (a wave sequence step without one holds 16 zero bytes, and so does
+      // a velocity layer made a Multisample one: "(Missing multisample)" on the unit)
+      const list = UUID_LISTS[leaf.kind];
+      const zero = leaf.kind === 'ms';
+      const MISSING = [0, '(Missing multisample)'];
+      p.options = list.base.slice(1);
+      p.get = (data) => list.uOf(M.rawAt(modelOf(data), leaf.segs));
+      p.set = (data, u) => {
+        const b = list.bytesOf(u, zero);
+        if (!b) return data;
+        const m = modelOf(data);
+        const put = M.putBytes(m, leaf.segs, b);
+        if (put && leaf.kind === 'ms') offsetsFollow(m, leaf.segs, u);
+        if (put) M.commit(data, m);
+        return data;
+      };
+      p.dynamic = (data) => {
+        if (hid && hid(data)) return { hidden: true };
+        const o = list.options();
+        // offered: a step's "(Missing multisample)" (the unit's new step), a layer's only where it has none; a scale's
+        // "None" only where a sound has none
+        if (zero) return { options: leaf.step || !p.get(data) ? [MISSING, ...o.slice(1)] : o.slice(1) };
+        return { options: p.get(data) ? o.slice(1) : o };
+      };
+    } else if (leaf.kind === 'count') {
+      // how many velocity layers a Sample oscillator has, or steps a wave sequence lane: elements added copy the last
+      // layer, or are the unit's new step (as the unit filled it); a lane's steps in use follow
+      const vel = leaf.elem === 'MultiSampleSet.VelocityZone';
+      p.min = vel ? 1 : 0;
+      p.max = leaf.max;
+      p.get = (data) => M.listAt(modelOf(data), leaf.segs).length;
+      p.set = (data, n) => {
+        const m = modelOf(data);
+        const was = M.listAt(m, leaf.segs).length;
+        n = Math.max(p.min, Math.min(p.max, Math.round(n)));
+        if (vel && !was) return data;
+        const make = vel ? (i, list) => PB.clone(list[list.length - 1]) : () => M.newStep(leaf.elem);
+        if (!M.resizeList(m, leaf.segs, n, make)) return data;
+        if (!vel) wsSteps(m, leaf.segs, was, n);
+        M.commit(data, m);
+        return data;
+      };
+      p.relayout = true;
+      p.help = vel
+        ? `Up to ${leaf.max} velocity layers; a layer added is a copy of the last one.`
+        : `Up to ${leaf.max} steps; Start, End and Loop steps stay within them.`;
       if (hid) p.dynamic = (data) => ({ hidden: hid(data) });
     } else if (leaf.kind === 'src') {
       const segs = leaf.segs.slice(0, -1);
@@ -832,11 +1179,10 @@ function makeParams(kind) {
       p.relayout = true;
     }
     if (leaf.approx) p.help = 'Not checked on the modwave yet: the range and text are those of a similar setting.';
-    p.gene = leaf.kind === 'name' || leaf.kind === 'fixed' ? false : isGene(kind, leaf, p);
+    p.gene = leaf.kind === 'name' || leaf.kind === 'fixed' || leaf.kind === 'count' ? false : isGene(kind, leaf, p);
     if (!p.gene) p.generator = false;
-    add(p);
+    return p;
   }
-  return { params, byKey, leaves };
 }
 
 // the Generator's settings: what shapes a layer's sound (not MIDI, zones, routings, names, steps, tempo, scales,
@@ -867,18 +1213,33 @@ function routeDescs(kind, byKey, route) {
   let amt = at('intensity.float_value') ?? at('intensity.int_value') ?? (destDesc != null ? INT[destDesc] : null);
   let approx = false;
   if (amt == null && destDesc != null) {
-    const name = `${D[destDesc]?.n} Modulation Intensity`;
-    const id = Object.keys(D).find((k) => D[k].n === name);
-    amt = id != null ? Number(id) : D[destDesc + 1] && /Intensity$/.test(D[destDesc + 1].n) ? destDesc + 1 : null;
-    approx = true;
+    // the intensity "<destination> Modulation Intensity" of a destination described the same way (the unit's: its id
+    // + 1; one inferred from its destination: approx 'inferred'), else of another of that name, else the next id's
+    const de = D[destDesc];
+    const name = `${de?.n} Modulation Intensity`;
+    const same = (k) => { const x = D[Number(k) - 1]; return !!x && !!de && x.n === de.n && x.min === de.min && x.max === de.max; };
+    const inferred = (k) => /^inferred/.test(D[k].approx || '');
+    let id = Object.keys(D).find((k) => D[k].n === name && same(k));
+    if (id != null) approx = inferred(id) ? 'inferred' : false;
+    else {
+      id = Object.keys(D).find((k) => D[k].n === name && !inferred(k));
+      if (id == null && D[destDesc + 1] && /Intensity$/.test(D[destDesc + 1].n)) id = destDesc + 1;
+      approx = true;
+    }
+    amt = id != null ? Number(id) : null;
   }
-  if (amt == null || !D[amt]) { amt = 71; approx = true; }
+  if (amt == null || !D[amt]) { amt = 71; approx = 'unknown'; }
   const voice = route.holder.some((s) => s === 'data<DwxModel>');
   const scopeDesc = kind === 'perf' && !progOf(kind, route.holder) ? 577 : voice ? 679 : 625;
   x = { src: at('source.type') ?? scopeDesc, imod: at('intensity_mod_source.type') ?? scopeDesc, amt, approx };
   intDescCache.set(hk, x);
   return x;
 }
+const INT_HELP = {
+  unknown: 'The intensity\'s range is not known for this destination yet: shown as a percentage.',
+  inferred: 'Not read from the modwave yet: the range and text follow the destination\'s.',
+  similar: 'Not checked on the modwave yet: the range and text are those of a similar setting\'s intensity.',
+};
 /** The intensity descriptor of a route now: its destination's descriptor may follow another value (a macro's Value:
  *  bipolar or unipolar by its Type), and the intensity with it (70 -> 71, 72 -> 73). */
 function routeAmt(kind, byKey, route, data) {
@@ -957,7 +1318,7 @@ function routeParams(kind, byKey) {
           if (!r) return { hidden: true };
           const ds = routeDescs(kind, byKey, r);
           const dd = D[routeAmt(kind, byKey, r, data)];
-          return { min: dd.min, max: dd.max, format: (u) => textOf(dd, u), parse: (t) => parseText(dd, t), ...(ds.approx ? { help: 'The intensity\'s range is not known for this destination yet: shown as a percentage.' } : {}) };
+          return { min: dd.min, max: dd.max, format: (u) => textOf(dd, u), parse: (t) => parseText(dd, t), ...(ds.approx ? { help: INT_HELP[ds.approx] || INT_HELP.similar } : {}) };
         },
       });
       out.push(srcParam('intensity_mod_source', 'Intensity Mod'));
@@ -1003,6 +1364,72 @@ function stepPattern(params, group) {
         const st = f.steps.filter(Boolean);
         length = Math.max(length, st.length);
         out.push({ label: f.label, kind: 'bar', steps: st, min: d.min, max: d.max, zero: d.min < 0 && d.max > 0 ? 0 : d.min, end, group: lane.key, ...(names ? { names } : {}) });
+      }
+    }
+    return { length, end: length, groups, lanes: out };
+  };
+}
+
+/**
+ * A wave sequence's step grid (a "Wave Seq Steps" card): the timing lane and the six value lanes, each a group with its
+ * settings in the header (Steps, Start / End / Loop steps, ...), its steps as many as the lane holds (made when shown:
+ * stepParam); the grid as long as the longest lane, steps a lane lacks drawn faint and inert.
+ */
+function wsPattern(params, group, families, stepParam) {
+  const own = params.filter((p) => p.group === group);
+  const counts = own.filter((p) => p.meta?.leaf?.kind === 'count');
+  const lanes = counts.map((c) => {
+    const steps = c.meta.leaf.segs;
+    const value = steps[steps.length - 4] === 'value_lanes';
+    const base = (value ? steps.slice(0, -2) : steps.slice(0, -1)).join('.');
+    const member = value ? steps[steps.length - 2] : null;
+    const k = value ? steps[steps.length - 3] : -1;
+    return {
+      key: base, steps, count: c, family: families.get(steps.join('.')) || [],
+      label: value ? `Lane ${k + 1}` : 'Timing', title: value ? wsLaneName(member) : 'Timing',
+      header: [],
+    };
+  });
+  for (const p of own) {
+    if (p.hidden) continue;
+    const k = p.meta.leaf.key;
+    const lane = lanes.find((l) => k === `${l.key}#type` || k.startsWith(`${l.key}.`)) || lanes[0];
+    if (lane) lane.header.push(p);
+  }
+  for (const l of lanes) l.header.sort((a, b) => (a === l.count ? -1 : b === l.count ? 1 : 0));
+  const namesOf = (p) => (p.options ? Object.fromEntries(p.options) : null);
+  return ({ data }) => {
+    const m = M.model(data);
+    const groups = [];
+    const out = [];
+    let length = 1;
+    const shownLanes = [];
+    for (const l of lanes) {
+      if (l.count.dynamic?.(data)?.hidden) continue;
+      const n = M.listAt(m, l.steps).length;
+      length = Math.max(length, n);
+      shownLanes.push([l, n]);
+    }
+    for (const [l, n] of shownLanes) {
+      groups.push({ key: l.key, label: l.label, title: l.title, header: l.header });
+      const sc = [...M.segsOf(l.key), 'sequence_control', 'end_step', 'value'];
+      const end = n ? Math.max(0, Math.min(n, readInt(m, sc) + 1)) : 0;
+      for (const leaf0 of l.family) {
+        const p0 = stepParam(leaf0, 0);
+        if (!p0) continue;
+        const v0 = p0.dynamic ? { ...p0, ...p0.dynamic(data) } : p0;
+        const names = namesOf(v0);
+        const min = names ? Math.min(...Object.keys(names).map(Number)) : v0.min;
+        const max = names ? Math.max(...Object.keys(names).map(Number).filter((u) => u < 10000)) : v0.max;
+        const steps = [];
+        for (let i = 0; i < n; i++) steps.push(stepParam(leaf0, i));
+        for (let i = n; i < length; i++) {
+          steps.push({ key: `${p0.key}~${i}`, label: p0.label, min, max, readOnly: true, get: () => min, set: (d) => d, format: () => '' });
+        }
+        out.push({
+          label: leaf0.label, kind: 'bar', steps, min, max, zero: min < 0 && max > 0 ? 0 : min, end, group: l.key,
+          ...(names ? { names } : {}),
+        });
       }
     }
     return { length, end: length, groups, lanes: out };
@@ -1320,7 +1747,7 @@ function layoutOf(params) {
   const order = [];
   for (const p of params) if (!order.includes(p.group)) order.push(p.group);
   const rank = (g) => { const i = CARD_ORDER.findIndex((rx) => rx.test(g)); return i < 0 ? CARD_ORDER.length : i; };
-  return order.map((g, i) => ({ g, i, r: rank(g) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => ({ group: x.g, ...(/^Steps|Vector EG Steps/.test(x.g) ? { wide: true } : {}) }));
+  return order.map((g, i) => ({ g, i, r: rank(g) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => ({ group: x.g, ...(/^Steps|Vector EG Steps| Wave Seq Steps$/.test(x.g) ? { wide: true } : {}) }));
 }
 
 /** Live editing: the unit's object of a parameter (below |Current Performance|Object) and the value to set there, as
@@ -1330,15 +1757,19 @@ export function unitTarget(p, d) {
   const path = p.unitPathOf ? p.unitPathOf(d) : p.unitPath;
   if (!path || !p.unitValue) return null;
   const u = p.get(d);
-  if (p.unitValue === 'uuid') { const b = wtBytes(u); return b ? { path, kind: 'uuid', value: b } : null; }
+  if (p.unitValue === 'uuid') {
+    const k = p.meta?.leaf?.kind;
+    const b = k === 'scale' || k === 'ms' ? UUID_LISTS[k].bytesOf(u, k === 'ms') : wtBytes(u);
+    return b ? { path, kind: 'uuid', value: b } : null;
+  }
   if (p.unitValue === 'string') return { path, kind: 'string', value: String(u) };
   if ((p.meta?.leaf?.kind === 'sel' || p.meta?.leaf?.kind === 'fx') && u >= 1000) return null;
   return { path, kind: 'int', value: u };
 }
 
 /** The sound's category (its ObjectInfo's first category: the unit's list of a performance, 5, or a program, 4, in its
- *  order); one not in the list stays, shown as it is. Live: the edit buffer has no object of it (unitPath null: the
- *  whole sound is sent). */
+ *  order); one not in the list stays, shown as it is. Live: the edit buffer has no object of it and its message no
+ *  category (unitPath null: nothing is sent; Store / Write over keep it). */
 function categoryParam(kind) {
   const type = kind === 'perf' ? 5 : 4;
   const OTHER = 1000;
@@ -1367,12 +1798,13 @@ function categoryParam(kind) {
 
 /** The Performance ('perf') or Program ('prog') object of the editor. */
 export function soundObject(kind) {
-  const { params: values, byKey } = makeParams(kind);
+  const { params: values, byKey, families, stepParam } = makeParams(kind);
   const params = [categoryParam(kind), ...values, ...routeParams(kind, byKey)];
   for (const p of params) byKey.set(p.key, p);
   const groupInfo = {};
   for (const g of new Set(params.map((p) => p.group))) {
     if (/^Steps|^Vector EG Steps$/.test(g)) groupInfo[g] = { pattern: stepPattern(params, g), wide: true };
+    else if (/ Wave Seq Steps$/.test(g)) groupInfo[g] = { pattern: wsPattern(params, g, families, stepParam), wide: true };
     else if (g === 'Amp EG' || /^([AB] )?Mod Source \d+$/.test(g)) groupInfo[g] = { envelope: (ps) => ENV(ps) };
   }
   // the names of the objects on a card: text boxes (with the card's envelope, which a draw replaces)
@@ -1410,7 +1842,27 @@ export function soundObject(kind) {
     toCommon: tr.toCommon,
     fromCommon: tr.fromCommon,
     unitTarget,
+    // the wave sequence steps a sound holds (not in params: made as they are shown)
+    stepParams: (d) => stepsOf(families, stepParam, d),
   };
 }
 
-export const _test = { instantiate, placeOf, pRow, resolve, selOptions, sourceOptions, routeDescs, destOf, wtU, wtBytes, coupled, routesOf, ROUTES, stepPattern };
+/** Every wave sequence step's parameter of a sound (the steps its lanes hold): made as the editor shows them. */
+export function stepParams(kind, d) {
+  const { families, stepParam } = paramsOf(kind);
+  return stepsOf(families, stepParam, d);
+}
+function stepsOf(families, stepParam, d) {
+  const m = M.model(d);
+  const out = [];
+  for (const leaves of families.values()) {
+    const steps = leaves[0].step.lane;
+    const n = M.messageAt(m, steps.slice(0, -1)) ? M.listAt(m, steps).length : 0;
+    for (let i = 0; i < n; i++) for (const leaf0 of leaves) { const p = stepParam(leaf0, i); if (p && !(p.dynamic && p.dynamic(d).hidden)) out.push(p); }
+  }
+  return out;
+}
+const PARAMS_OF = new Map();
+const paramsOf = (kind) => { let x = PARAMS_OF.get(kind); if (!x) { x = makeParams(kind); PARAMS_OF.set(kind, x); } return x; };
+
+export const _test = { instantiate, placeOf, pRow, resolve, selOptions, sourceOptions, routeDescs, destOf, wtU, wtBytes, coupled, routesOf, ROUTES, stepPattern, wsPattern, wsSteps, SCALE_LIST, MS_LIST };

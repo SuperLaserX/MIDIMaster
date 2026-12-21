@@ -23,7 +23,7 @@ import * as F from './korg-modwave-files.js';
 import * as PB from './korg-modwave-pb.js';
 import * as M from './korg-modwave-model.js';
 import { dataOfItem, soundsOf, FAMILY, NAME_LENGTH } from './korg-modwave-perf.js';
-import { SET_LIST_ITEMS } from './korg-modwave-link.js';
+import { SET_LIST_ITEMS, editWhole } from './korg-modwave-link.js';
 import { categoryNames } from './korg-modwave-categories.js';
 import { slotLabel } from './korg-modwave-midi.js';
 import { linkOf, writeTransfer, backupAll, editBuffer, userInfo, newUuid } from './korg-modwave-session.js';
@@ -639,7 +639,7 @@ async function programIntoBuffer(g, L, w, u, opt) {
   const r = perf.fromCommon({ extra: { family: FAMILY, kind: 'prog', msg: Array.from(u.msg), info: Array.from(u.info) } }, base.data);
   const p = M.unpack(r?.data);
   if (!p || M.kindOf(r.data) !== 'perf') throw new Error('The program could not be put into the performance.');
-  return w.writes.edit(Uint8Array.from(p.msg), opt);
+  return editWhole(w.writes, Uint8Array.from(p.msg), opt);
 }
 
 /**
@@ -652,7 +652,7 @@ export async function playOverLink(g, data) {
   const L = linkOf(g);
   if (u.kind === 'perf') {
     L.playBase = null; // a program played next takes the unit's buffer again
-    return quietWrite(g, L, (w) => w.writes.edit(Uint8Array.from(u.msg)));
+    return quietWrite(g, L, (w) => editWhole(w.writes, Uint8Array.from(u.msg)));
   }
   return quietWrite(g, L, (w) => programIntoBuffer(g, L, w, u));
 }

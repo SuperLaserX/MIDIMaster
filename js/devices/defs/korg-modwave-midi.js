@@ -6,14 +6,14 @@
 // re/korg/modwave/ghidra, function names below), the owner's manual (re/korg/modwave/manual/om.txt, its MIDI
 // implementation chart) and the unit's own object tree and texts read over the USB link (re/korg/modwave/live71/tree:
 // "Kaoss Physics CC Assignment", "Midi CC Assign", "Macro Modifiers", Master Tune / Transpose texts). Every label is
-// the unit's or the manual's. "[inferred]" marks what neither the study nor the live checks on a modwave (OS 2.2.1,
-// USB; re/korg/modwave/midi/live, tools/korg/modwave_live.mjs) settled.
+// the unit's or the manual's. Each was settled by the study or the live checks on a modwave (OS 2.2.1, USB;
+// re/korg/modwave/midi/live, tools/korg/modwave_live.mjs; the owner's button steps of 2026-12-21, midi/live/buttons).
 //
 // What MIDI carries (USB MIDI and DIN alike: every input port feeds one receiver, FUN_00684340), all of it on the
 // modwave's Global Channel:
 //   CC 24-27 (UTILITY > MIDI CC Assign)  Performance Mod Knobs 1-4, moved as their panel knobs (edits the Performance)
 //   CC 9 (MIDI CC Assign)                Scale Select: 0-63 scale 1, 64-127 scale 2 (FUN_004ecb90): the Performance's
-//                                        Scale (Use Global Scale Off; On: the global one [inferred])
+//                                        Scale (Use Global Scale Off; On: the global Scale, System Preferences, live)
 //   Kaoss Physics CCs                    per UTILITY "Kaoss Physics CC Assignment" (KAOSS): X / Y / touch, their LSBs,
 //                                        the throw's velocity (FUN_0072f8d0); "18-19 + SysEx": CC 18 / 19 and, for a
 //                                        throw, F0 42 3g 64 00 xL xM yL yM vxL vxM vyL vyM F7 (manual p.47)
@@ -150,9 +150,11 @@ export function kaossRelease(assign, ch, x, y, vx = 0, vy = 0) {
   return [...msbLsb(ch, k.cc[0], k.cc[3], x), ...msbLsb(ch, k.cc[1], k.cc[4], y),
     ...msbLsb(ch, k.cc[5], k.cc[6], v(vx)), ...msbLsb(ch, k.cc[7], k.cc[8], v(vy)), ccMsg(ch, k.cc[2], 0)];
 }
-/** A throw velocity for a finger speed in pad widths per second, on the scale the modwave sends with (x 163.83 per
- *  unit of its own speed, FUN_004fc8a0) taking 5 pad widths a second as full scale. [inferred: tune on the unit] */
-export const THROW_SCALE = 1638.3;
+/** A throw velocity for a finger speed in pad widths per second, on the modwave's own scale (x 163.83 per unit of its
+ *  speed, FUN_004fc8a0): the ball goes as fast as the finger. Live 2026-12-21: throws of 3000 and 4000 sent the ball
+ *  bouncing at about 19.7 and 23.6 pad widths a second (152 and 169 per pad width a second; the link's ball reads).
+ *  Full scale (8191): 50 pad widths a second. */
+export const THROW_SCALE = 163.83;
 export const throwValue = (padsPerSecond) => clamp(Math.round(padsPerSecond * THROW_SCALE), -0x2000, 0x1fff);
 
 // ------------------------------------------------------------------ the MIDI page's data
@@ -231,8 +233,8 @@ const unitText = (u) => (!u ? '' : u === '%' ? '%' : ` ${u}`);
 
 // MIDI-CI partial bodies: X-ProgramEdit sends two for each change, {"/currentValues/2/displayValue": "+15.5"} then
 // {"/currentValues/2/value": 74} (the unit). X-ParameterList: a renamed knob or another Performance comes as a notify
-// (re-read); a knob's Type changed sends nothing for it (the unit). {"/2/controlcc": 30} is kept from the firmware's
-// strings ("/controlcc" beside "currentValues/") for a MIDI CC Assign change [inferred] -> [[index, field, value]]
+// (re-read); a knob's Type changed sends nothing for it (the unit); a MIDI CC Assign change sends {"/0/controlcc": 25}
+// on the modcc subscription, one for each CC number passed (the unit, 2026-12-21) -> [[index, field, value]]
 export function patchEntries(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
   return Object.entries(body).flatMap(([k, v]) => {
@@ -947,7 +949,8 @@ export const NOT_PROBED = Object.freeze([
   { bytes: 'updater', why: 'Trigger Software Update / Source Path are set only over the network API: nothing near it is sent' },
 ]);
 /** What the unit did with each probe (a modwave, OS 2.2.1, over USB, Global Channel 1; 2026-12-16; the link read what
- *  changed: re/korg/modwave/midi/live/probes). "Nothing": no reply and no change the link shows. */
+ *  changed: re/korg/modwave/midi/live/probes; the owner's button steps, 2026-12-21: midi/live/buttons, the ball and
+ *  the settings read over the link, the level heard). "Nothing": no reply and no change the link shows. */
 export const PROBES_FOUND = Object.freeze({
   'identity-7f': 'F0 7E 00 06 02 42 65 01 01 00 02 02 01 00 F7',
   'identity-gch': 'the same reply',
@@ -958,7 +961,7 @@ export const PROBES_FOUND = Object.freeze({
   'mts-note-same': 'nothing',
   'master-balance': 'nothing',
   'system-common': 'nothing',
-  'kaoss-sysex-default': 'no reply (the link does not show the ball: not seen)',
+  'kaoss-sysex-default': 'no reply; the ball not moved (taken only with "18-19 + SysEx")',
   'rpn-bend-range': 'nothing',
   nrpn: 'nothing',
   'active-sensing': 'the notes stop 330 ms after the last FE (4 voices at 100 ms, none at 600 ms); then the mode is off (a note holds without FE)',
@@ -977,16 +980,16 @@ export const PROBES_FOUND = Object.freeze({
   'ci-get-unknown': 'status 404',
   'ci-set-programedit': 'no reply; the knob did not move',
   'ci-set-channellist': 'no reply',
-  'ci-subscribe': 'subscribeId chlst / modcc / param / pglst; a knob change: two partials (displayValue, then value); another Performance: notify chlst, modcc, param; a renamed knob: notify modcc, param; a knob\'s Type: param partials only; end: status 200',
+  'ci-subscribe': 'subscribeId chlst / modcc / param / pglst; a knob change: two partials (displayValue, then value); another Performance: notify chlst, modcc, param; a renamed knob: notify modcc, param; a knob\'s Type: param partials only; a MIDI CC Assign change: modcc partial {"/0/controlcc": 25}, one per CC passed; end: status 200',
   'ci-profile-inquiry': 'no reply',
   'ci-process-inquiry': 'no reply',
   'ci-discovery-128': 'Discovery again from a MUID it knows: Invalidate MUID naming that MUID, no reply. Replies in messages of at most 125 bytes, whatever size is declared',
   'ci-invalidate': 'it takes a new MUID: a Get to the old one goes unanswered; Discovery gives the new one',
-  'master-volume': 'the Main Output Volume setting is unchanged (not that setting; the level not heard)',
+  'master-volume': 'heard: half with 7F, a quarter with the Global Channel; another channel and the 9-byte form ignored (still a quarter); full again; the Main Output Volume setting unchanged (10.00): a level of its own, not stored',
   'program-change': 'slot A6 (CC 0 / 32 ignored); PC 64 and another channel ignored; a program change to the slot in use: nothing',
-  'scale-select': 'the Performance\'s Scale 2, then 1, with Use Performance Scale On or Off (Use Global Scale Off); the global Scale unchanged',
+  'scale-select': 'the Performance\'s Scale 2, then 1, with Use Performance Scale On or Off (Use Global Scale Off); the global Scale unchanged. Use Global Scale On: the global Scale (System Preferences) 1, then 0; the Performance\'s unchanged',
   'mod-knobs': 'CC 0 / 64 / 127: -100.0 / 0.0 / +100.0 (bipolar), 0.0 / 50.0 / 100.0 (unipolar); an edit of the Performance',
-  'kaoss-cc': 'no reply (the link does not show the ball: not seen)',
-  'kaoss-sysex': 'not run: it needs the stored "18-19 + SysEx" setting',
-  'channel-filters': 'not settled: the layer\'s MIDI channel was not found over the link',
+  'kaoss-cc': 'the ball to X 0.75 with the touch On, then thrown (Y velocity 4000): bouncing; no reply',
+  'kaoss-sysex': 'with "18-19 + SysEx" (set on the unit, then back to "18-20, 105-110"): CC 18 / 19 held the ball at the centre, the SysEx threw it (3000 / -3000): bouncing; no reply',
+  'channel-filters': 'Layer B on channel 2 (Use Global MIDI Channel Off, MIDI Input Channel 2): a note on the Global Channel plays layer A only, on channel 2 layer B only, on channel 3 neither (the layers\' Gate Leds, the voices); CC 64 held: B\'s voice stays after the note-off with Enable Damper On, ends with it Off. Enable Other Controllers: nothing the link shows (2026-12-21, modwave_live.mjs filters)',
 });

@@ -112,6 +112,25 @@ test('transport: the clock is 24 a quarter note at the tempo, Start and Stop sen
   assert.equal(sent.filter((b) => b === STOP).length, 1);
 });
 
+test('transport: each clock carries when it is due (a Web MIDI timestamp), Stop goes after the last one', async () => {
+  const { clockScheduler, CLOCK, START, STOP } = await import('../js/core/ui/transport.js');
+  let t = 100;
+  const sent = [];
+  const s = clockScheduler({ now: () => t, send: (b, at) => sent.push([b[0], at]), bpm: 125, lookahead: 25 });
+  s.start();
+  assert.deepEqual(sent[0], [START, undefined]);
+  assert.deepEqual(sent.slice(1).map(([b, at]) => [b, at]), [[CLOCK, 100], [CLOCK, 120]], 'due at 100 and 120 (look-ahead 25 ms), not now');
+  t = 110; s.pump();
+  assert.equal(sent.length, 3, 'nothing new until the next one is within the look-ahead');
+  t = 120; s.pump();
+  assert.deepEqual(sent.at(-1), [CLOCK, 140]);
+  s.stop();
+  assert.deepEqual(sent.at(-1), [STOP, 140], 'Stop after the clock already sent for 140');
+  const late = clockScheduler({ now: () => t, send: (b, at) => sent.push([b[0], at]), bpm: 125, lookahead: 0 });
+  late.start(); t = 200; late.stop();
+  assert.deepEqual(sent.at(-1), [STOP, undefined], 'no clock ahead: Stop goes now');
+});
+
 test('transport bar: Play sends start, Stop sends stop and the clock stops', async () => {
   const restore = installFakeDom();
   try {

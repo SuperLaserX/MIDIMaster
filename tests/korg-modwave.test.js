@@ -24,7 +24,7 @@ import { wavetableHook } from '../js/core/wavetable/hook.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER = 'D:/midi/modwave';
 const PROBE_BACKUP = path.join(ROOT, 're/korg/modwave/live71/probe/run/backup-1797411524805.mwbackup');
-const CONV = ['conv', 'conv2'].map((d) => path.join(ROOT, 're/korg/modwave/live71', d, 'conv.json'));
+const CONV = ['conv', 'conv2', 'intdesc'].map((d) => path.join(ROOT, 're/korg/modwave/live71', d, 'conv.json'));
 const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.length), Buffer.from(b.buffer, b.byteOffset, b.length)) === 0;
 const obj = (key) => def.objects.find((o) => o.key === key);
 const PERF = obj('perf');
@@ -163,7 +163,20 @@ test('modwave: type selectors (filter, modulators, processors, lanes, effects) g
         if (leaf.kind === 'sel') {
           const mem = M.memberOf(w);
           const b = MEMBER[`${leaf.wrapper}.${mem}`];
-          if (b !== undefined) { assert.ok(same(PB.encode(w[mem]), Buffer.from(b, 'base64')), `${p.key} ${text}: the unit's default`); checked++; }
+          if (b !== undefined && leaf.wrapper === 'Filter') {
+            // a new filter type keeps the old type's settings of the same name (common: frequency, resonance, their
+            // modulations; Internal Gain, Resonance Bass / Type), leaves the others out, its own messages the unit's new ones
+            const w0 = M.messageAt(M.model(o.init()), leaf.segs);
+            const old = w0[M.memberOf(w0)];
+            const nu = PB.decode(Buffer.from(b, 'base64'), PB.table('Filter').fields.find((f) => f.name === mem).ref);
+            for (const f of PB.table(nu.$t).fields) {
+              const has = old?.[f.name] !== undefined && PB.table(old.$t).fields.some((g) => g.name === f.name && g.ref === f.ref);
+              const want = has ? old[f.name] : f.type === 'msg' ? nu[f.name] : undefined;
+              const enc = (x) => (x === undefined ? 'absent' : Array.isArray(x) ? `[${x.map(enc).join(',')}]` : typeof x === 'object' ? Buffer.from(PB.encode(x, f.ref)).toString('hex') : String(x));
+              assert.equal(enc(w[mem][f.name]), enc(want), `${p.key} ${text}: ${f.name} ${has ? 'kept from the old type' : 'the unit\'s new one'}`);
+            }
+            checked++;
+          } else if (b !== undefined) { assert.ok(same(PB.encode(w[mem]), Buffer.from(b, 'base64')), `${p.key} ${text}: the unit's default`); checked++; }
         } else {
           const b = FX[M.hex(w.type_uuid)];
           if (b) { assert.ok(same(w.data ?? new Uint8Array(0), PB.decode(Uint8Array.from(Buffer.from(b, 'base64')), 'Effect').data ?? new Uint8Array(0)), `${p.key} ${text}: the effect's defaults`); checked++; }
@@ -174,8 +187,9 @@ test('modwave: type selectors (filter, modulators, processors, lanes, effects) g
         assert.equal(p.get(d2), u, `${p.key} ${text}: read back from the bytes`);
       }
     }
-    // each effect slot offers only the types the unit keeps there (no Off), filters no Bypass: 387 / 321, 190 / 160
-    assert.ok(switched > (o === PERF ? 350 : 170) && checked > (o === PERF ? 300 : 140), `${o.key}: ${switched} switches, ${checked} defaults compared`);
+    // each effect slot offers only the types the unit keeps there (no Off), filters no Bypass; the modulators' and
+    // lanes' types are fixed (shown, not chosen: live 2026-12-21): 125 / 106, 58 / 49
+    assert.ok(switched > (o === PERF ? 120 : 55) && checked > (o === PERF ? 100 : 45), `${o.key}: ${switched} switches, ${checked} defaults compared`);
   }
   // a value of a type not chosen is never written (one oneof member stays)
   const d = PROG.init();
@@ -205,7 +219,7 @@ test('modwave: zone fade starts and lane loops follow as the unit sets them', ()
   assert.equal(raw([...base, 'min_slope_start', 'value']), 41, 'bottom fade start: bottom key + fade');
   assert.equal(raw([...base, 'max_slope_start', 'value']), 89, 'top fade start: top key - fade');
   // Motion Sequence lane: loop start sets the start step and raises the loop end
-  const ls = key(/value_lanes\.0\.\w+\.sequence_control\.loop_start_step\.value$/) || key(/value_lanes\.0\.sequence_control\.loop_start_step\.value$/);
+  const ls = key(/multi_lane_step_sequencer\..*value_lanes\.0\.(\w+\.)?sequence_control\.loop_start_step\.value$/);
   assert.ok(ls, 'a lane\'s Loop Start');
   {
     ls.set(d, 9);
@@ -507,6 +521,8 @@ test('modwave keys: short, unique, read back to their paths; the codes are kept'
     let long = 0;
     let short = 0;
     for (const p of o.params) {
+      // the MIDI channels page's copies of a layer's values (hidden, in a section of their own)
+      if (p.meta?.alias) { assert.ok(o === PERF && p.hidden && /^ch[AB]\.\w+$/.test(p.key), p.key); continue; }
       if (!p.meta?.leaf) { assert.match(p.key, /^mod\.[ABPL]\.\d+\.\w+$|^category$/); continue; }
       assert.equal(M.longKey(p.key), p.meta.leaf.key, p.key);
       assert.deepEqual(M.segsOfKey(p.key), p.meta.leaf.segs, p.key);
@@ -535,7 +551,9 @@ test('modwave live paths: every parameter names the unit\'s object it sets (a Pr
   const d = PERF.init();
   const byPath = new Map(PERF.params.filter((p) => p.meta?.leaf).map((p) => [p.meta.leaf.key, p]));
   for (const p of PERF.params) {
-    if (p.meta?.route || p.meta?.category) { assert.equal(p.unitPath, null); continue; }
+    // a count (velocity layers, a wave sequence lane's steps) changes a list: the whole sound is sent; a MIDI
+    // channels page copy sends the values it stands for (meta.alias)
+    if (p.meta?.route || p.meta?.category || p.meta?.leaf?.kind === 'count' || p.meta?.alias) { assert.equal(p.unitPath, null); continue; }
     assert.match(p.unitPath, /^\|[^|]/, p.key);
     assert.ok(['int', 'uuid', 'string'].includes(p.unitValue), p.key);
   }

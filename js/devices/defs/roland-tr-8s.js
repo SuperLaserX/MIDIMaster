@@ -17,9 +17,56 @@ import * as B from './roland-tr-8s-backup.js';
 import { panelDraw } from './roland-tr-8s-panel.js';
 import { padLabel } from './drum-pads.js';
 import { h, toast, confirmDialog } from '../../core/ui/dom.js';
+import { clockScheduler } from '../../core/ui/transport.js';
 
 const { KIT, PTN, SYS, STP, INSTRUMENTS } = M;
 const devOf = (ctx) => ctx?.deviceId ?? S.DEV;
+
+/**
+ * The TR-8S's plain USB MIDI output ("TR-8S", not "TR-8S CTRL") among the browser's ports, or null. Its sequencer
+ * starts only from MIDI Start with clock there (checked on the unit 2026-12-21 with its USB audio recorded: SEQ_START
+ * by DT1 sets the panel state but plays nothing; Start on TR-8S CTRL is ignored; Start without clock waits about a
+ * bar; TempoSync INT ignores Start).
+ */
+export function plainPort(g) {
+  const outs = g?.transport?.access?.outputs;
+  if (!outs) return null;
+  for (const p of outs.values()) if (/TR-8S/i.test(p.name) && !/CTRL/i.test(p.name) && p.state !== 'disconnected') return p;
+  return null;
+}
+
+/**
+ * The Panel state picture's START / STOP: MIDI Start and the clock at `bpm` on the plain "TR-8S" port until Stop, the
+ * page left (`shown()` false), the device closed or the connection gone; then Stop. stop() also stops a sequencer the
+ * unit's own START started (Rx Start/Stop). The Pattern page's Play stops this first (one clock at a time).
+ * `back()` (opt-in) runs after Stop, unless stop(g, { back: false }) (the Pattern page's Play, which sets its own tempo).
+ */
+export const runner = {
+  sched: null, timer: null, port: null, back: null,
+  start(g, bpm, { shown = () => true, now = () => performance.now(), every = 10, back = null } = {}) {
+    const port = plainPort(g);
+    if (!port) throw new Error('START needs the TR-8S\'s other USB port ("TR-8S"), which is not there.');
+    this.stop();
+    this.port = port;
+    this.sched = clockScheduler({ now, send: (b, at) => port.send(Uint8Array.from(b), at), bpm }); // at: each clock on time
+    this.sched.start('start');
+    this.back = back;
+    this.timer = setInterval(() => {
+      if (g.destroyed || !g.connected || !shown()) { this.stop(); return; }
+      this.sched?.pump();
+    }, every);
+  },
+  stop(g = null, { back = true } = {}) {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.sched) this.sched.stop(); // Stop (FC) on the port it started on
+    else { const port = g ? plainPort(g) : null; port?.send(Uint8Array.from([0xfc])); }
+    const after = this.back;
+    this.sched = null; this.port = null; this.back = null;
+    if (back) after?.();
+  },
+  get running() { return !!this.sched; },
+};
 
 /** What the editor holds besides the objects' data: the kit / pattern edited, names read, the instruments' notes. */
 export const unit = { kit: 0, pattern: 0, kitNames: null, ptnNames: null, notes: null, channel: 9 };
@@ -566,7 +613,7 @@ const stateObject = {
   init: () => M.areaDefaults(STP),
   params: stateParams,
   // the panel drawn from the data (row 69): kit, pattern, tempo, knobs, mutes, steps; the values stay below as controls
-  groupInfo: { 'Panel state': { draw: (a) => panelDraw({ ...a, unit, kitName: (k) => unit.kitNames?.[k] ?? '', ptnName: (n) => unit.ptnNames?.[n] ?? '' }), wide: true } },
+  groupInfo: { 'Panel state': { draw: (a) => panelDraw({ ...a, unit, kitName: (k) => unit.kitNames?.[k] ?? '', ptnName: (n) => unit.ptnNames?.[n] ?? '', run: (on) => runFromPanel(a.g, on) }), wide: true } },
   fetch: async (api) => {
     const d = await M.readArea(io(api), STP, 0, { dev: devOf(api.ctx) });
     unit.mute = M.getField(d, 0x0c, 'n4');
@@ -583,20 +630,57 @@ const stateObject = {
 };
 
 /** Live (Panel state page): the panel state read every second while the page shows it; the page redraws on a change. */
+const panelShown = () => typeof document === 'undefined' || !!document.querySelector?.('.tr8s-panel');
+
+/** The panel state read once; the page redraws on a change. */
+async function readPanelOnce(g) {
+  if (g.destroyed || !g.connected || g.job) return;
+  try {
+    const d = await M.readArea(quickIo(g), STP, 0, { dev: devOf(g.ctx) });
+    unit.mute = M.getField(d, 0x0c, 'n4');
+    const was = g.objectData?.state;
+    if (!was || was.length !== d.length || was.some((x, i) => x !== d[i])) g.setObjectData?.('state', d);
+  } catch { /* no answer this time */ }
+}
+
+const CUR_TEMPO = 57; // the panel state's CUR TEMPO (n4, tenths of a BPM)
+
+/** CUR TEMPO written to the unit (after a run: with the clock the unit takes the tempo it measured as its own). */
+function tempoBack(g, tenths, wait = 150) {
+  setTimeout(() => {
+    if (g.destroyed || !g.connected) return;
+    const d = new Uint8Array(STP.size);
+    M.setField(d, CUR_TEMPO, 'n4', tenths);
+    for (const m of M.dt1For(STP, 0, d, CUR_TEMPO, 4, devOf(g.ctx))) g.client.send(Uint8Array.from(m)).catch?.(() => {});
+  }, wait);
+}
+
+/**
+ * The picture's START / STOP (runner: MIDI Start and clock on the "TR-8S" port), then the panel state read again.
+ * START reads the unit's tempo first (the picture may show data not read yet: CUR TEMPO's default is 40.0, and a
+ * START at it was heard on the unit 2026-12-21) and plays at it; after Stop that tempo is written back, as the unit
+ * keeps the tempo it measured from the clock (139.9 for 140.0, read on the unit), so START / STOP leave it as it was.
+ */
+async function runFromPanel(g, on) {
+  if (!g?.connected) { toast('Connect the TR-8S first.', 'warn'); return; }
+  try {
+    if (on) {
+      const d = await M.readArea(quickIo(g), STP, 0, { dev: devOf(g.ctx) });
+      const tenths = M.getField(d, CUR_TEMPO, 'n4');
+      runner.start(g, tenths / 10, { shown: panelShown, back: () => tempoBack(g, tenths) });
+    } else runner.stop(g);
+  } catch (err) { toast(`START: ${err.message}`, 'warn', 6000); return; }
+  setTimeout(() => readPanelOnce(g), 300);
+}
+
 function toggleLive(g) {
   if (unit.live) { clearInterval(unit.live); unit.live = null; g.emit?.('object', 'state'); return; }
   let busy = false;
   const tick = async () => {
-    const shown = typeof document === 'undefined' || !!document.querySelector?.('.tr8s-panel');
-    if (g.destroyed || !g.connected || !shown) { clearInterval(unit.live); unit.live = null; return; }
+    if (g.destroyed || !g.connected || !panelShown()) { clearInterval(unit.live); unit.live = null; return; }
     if (busy || g.job) return;
     busy = true;
-    try {
-      const d = await M.readArea(quickIo(g), STP, 0, { dev: devOf(g.ctx) });
-      unit.mute = M.getField(d, 0x0c, 'n4');
-      const was = g.objectData?.state;
-      if (!was || was.length !== d.length || was.some((x, i) => x !== d[i])) g.setObjectData?.('state', d);
-    } catch { /* no answer this time */ } finally { busy = false; }
+    try { await readPanelOnce(g); } finally { busy = false; }
   };
   unit.live = setInterval(tick, 1000);
   g.emit?.('object', 'state');
@@ -662,16 +746,18 @@ const groove = {
   mixer: { object: 'kit', label: (i) => INSTRUMENTS[i] },
   transport: {
     tempo: { min: 40, max: 300, step: 0.1 }, needs: 'sysex',
+    // Start / Stop and the clock go on the plain "TR-8S" port (plainPort); the scheduler sends them with every Play
+    port: (g) => plainPort(g),
     ready: async (api) => {
-      // the unit plays the pattern the page shows: select it first (PTN_NUM)
+      if (!plainPort(api.g)) throw new Error('Play needs the TR-8S\'s other USB port ("TR-8S"), which is not there.');
+      if (runner.running) runner.stop(api.g, { back: false }); // the Panel state's START left running: one clock at a time (Play sets its own tempo)
+      // the unit plays the pattern the page shows: select it first (PTN_NUM over TR-8S CTRL), sent before Start goes
       const st = api.g.grooveState?.pattern;
-      if (st?.index != null) api.send(S.dt1([0x01, 0, 0, 1], [st.index & 127], devOf(api.ctx)));
+      if (st?.index != null) await api.g.client.send(Uint8Array.from(S.dt1([0x01, 0, 0, 1], [st.index & 127], devOf(api.ctx))));
       return true;
     },
-    start: (ctx) => S.dt1([0x01, 0, 0, 8], [1], devOf(ctx)),
-    stop: (ctx) => S.dt1([0x01, 0, 0, 8], [0], devOf(ctx)),
-    clock: 'none',
-    note: 'Play and Stop start and stop the TR-8S\'s own sequencer (its panel state SEQ_START) on the pattern this page shows.',
+    clock: 'always',
+    note: 'Play starts the TR-8S on this pattern at the tempo here: MIDI Start and clock on its "TR-8S" port. Keep its TempoSync on AUTO.',
   },
   // perStep (row 66, automation.js): a step without motion plays the knob's own value; repeats on steps are kept
   motion: { perStep: true, controls: [{ key: 'accent', label: 'Accent', min: 0, max: 2, format: (v) => ['---', 'weak', 'ACCENT'][v] ?? String(v) }, ...PT.motionControls()] },

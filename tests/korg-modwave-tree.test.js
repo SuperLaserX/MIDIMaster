@@ -20,13 +20,13 @@ test('modwave trees: every editable value the unit showed is the editor\'s, with
   const tree = summary(all.slice(0, 1));
   const probes = summary(all.slice(1));
   // the Cassini tree: all but the Modulation Matrix page's rows (aliases of the routings), the lanes' solo steps (the
-  // unit's state) and the multisample's layers, plus a handful the editor does not hold (the scale list's scale,
-  // Overb's Reverb Time Seconds worked out from Size and Reverb Time, the unused Performance arpeggiator)
-  assert.ok(tree.paired >= 6955, `Cassini: ${tree.paired} paired`);
+  // unit's state), the velocity layers' names (no field: the unit names a layer by its Type) and Overb's Reverb Time
+  // Seconds (worked out from Size and Reverb Time)
+  assert.ok(tree.paired >= 6975, `Cassini: ${tree.paired} paired`);
   assert.equal(tree.uOk, tree.paired, 'Cassini: the unit\'s integers');
-  assert.ok(tree.textOk >= tree.paired - 2, `Cassini: ${tree.paired - tree.textOk} texts differ (the portamento route's x1.4340)`);
+  assert.equal(tree.textOk, tree.paired, `Cassini: ${tree.paired - tree.textOk} texts differ`);
   assert.equal(tree.notOnUnit, 0, 'Cassini: nothing shown the unit does not have');
-  assert.ok(tree.by.other <= 4, `Cassini: ${tree.by.other} values not shown`);
+  assert.ok(tree.by.other <= 1, `Cassini: ${tree.by.other} values not shown`);
   // the probe trees: a selector just set (defaults the buffer read at that moment may not hold yet: a new patch's)
   assert.ok(probes.trees >= 190, `${probes.trees} probe trees`);
   assert.ok(probes.paired >= 19400, `probe trees: ${probes.paired} paired`);

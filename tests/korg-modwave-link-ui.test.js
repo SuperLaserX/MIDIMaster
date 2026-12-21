@@ -643,6 +643,83 @@ test('modwave link: writes back up first and read back; factory sounds are refus
   } finally { restore(); await t.stop(); }
 });
 
+test('modwave link: wavetables to and from the unit (the Wavetables page): raw frames, new with their uuid or a fresh one, overwrite, read back byte for byte', async () => {
+  const t = await setup();
+  const restore = installFakeDom();
+  try {
+    const W = await import('../js/devices/defs/korg-modwave-wavetable.js');
+    const S = await import('../js/devices/defs/korg-modwave-session.js');
+    assert.equal(MODWAVE.sounds.find((s) => s.payload === 'WaveTable').raw, true, 'the bridge sends the frames as they are');
+    const g = fakeG(t.korg);
+    const L = linkOf(g);
+    const U = await ui();
+    await L.check();
+    const frames = (n, k) => { const b = Buffer.alloc(n * W.FRAME_BYTES); for (let i = 0; i < n * W.FRAME_LENGTH; i++) b.writeFloatLE(Math.sin((i * k) / 300), i * 4); return b; };
+    const wave1 = frames(3, 1), wave2 = frames(5, 2);
+    const mine = itemOf('WaveTable', wave1, { uuid: productUuid(19500), name: 'My Wave', pcm_memory_size: wave1.length });
+    const userRows = () => [...t.unit.db].filter(([row, x]) => x.type === 19 && row >= 90001);
+
+    // the slots: "New" and the unit's wavetables, read in the background
+    await L.wavetableList();
+    const slots = S.wavetableSlots(g);
+    assert.equal(slots[0].id, 'new');
+    assert.ok(slots.some((s) => s.id === 19001 && s.readOnly), 'a factory wavetable is read only');
+
+    // new, its uuid not on the unit: kept (performances that use it find it), the frames as sent
+    const n = await def.wavetables.send(g, W.readItem(mine), 'new');
+    assert.ok(n, g.rec.errors.map(String).join('; '));
+    assert.equal(g.rec.puts[0].kind, 'mwbackup', 'backed up first');
+    assert.deepEqual([n.mode, n.infoFields], ['new', [11]], 'only the unit\'s modified time differs (field 11): the frames read back as sent');
+    const [row1, r1] = userRows()[0];
+    assert.equal(hex(r1.info.uuid), hex(productUuid(19500)));
+    assert.equal(r1.info.name, 'My Wave');
+    assert.ok(t.unit.data.get(row1).equals(wave1), 'the frames byte for byte');
+
+    // new again: the uuid is taken now, so a fresh one (a copy, its name kept)
+    const c = await S.sendWavetable(g, Uint8Array.from(mine), 'new');
+    assert.equal(c.mode, 'new');
+    const [row2, r2] = userRows().find(([row]) => row !== row1);
+    assert.notEqual(hex(r2.info.uuid), hex(productUuid(19500)));
+    assert.equal(r2.info.name, 'My Wave');
+    assert.ok(t.unit.data.get(row2).equals(wave1));
+
+    // overwrite the first: in its row, with its uuid; a table made here (no uuid of its own) takes the row's
+    await until(() => (L.wavetables || []).some((x) => x.rowId === row1), 5000, 'the list read again');
+    const made = { name: 'Made Here', frameLength: W.FRAME_LENGTH, frames: Array.from({ length: 5 }, (_, k) => new Float32Array(wave2.buffer, wave2.byteOffset + k * W.FRAME_BYTES, W.FRAME_LENGTH)) };
+    const o = await def.wavetables.send(g, made, row1);
+    assert.deepEqual([o.mode, o.row, o.infoFields], ['overwrite', String(row1), [11]]);
+    assert.ok(t.unit.data.get(row1).equals(wave2));
+    assert.equal(hex(t.unit.db.get(row1).info.uuid), hex(productUuid(19500)));
+    assert.equal(t.unit.db.get(row1).info.name, 'Made Here');
+
+    // read back through the page: the frames as stored
+    const back = await def.wavetables.read(g, row1);
+    assert.equal(back.frames.length, 5);
+    assert.ok(Buffer.from(W.writeItem(back)).includes(wave2));
+    assert.equal(back.name, 'Made Here');
+
+    // a factory wavetable is never replaced (nothing sent); a slot not in the list is refused
+    const n0 = writes(t.unit).length;
+    await assert.rejects(S.sendWavetable(g, Uint8Array.from(mine), 19001), /factory wavetable: it cannot be replaced/);
+    await assert.rejects(S.sendWavetable(g, Uint8Array.from(mine), 123456), /not in the list/);
+    await assert.rejects(S.sendWavetable(g, itemOf('Performance', PERF_MSG, { uuid: productUuid(1), name: 'x' }), 'new'), /not a modwave wavetable/);
+    assert.equal(writes(t.unit).length, n0);
+
+    // a .mwwavetable file onto the unit through the link page (the files' path takes the raw frames too)
+    const file = W.writeFile(W.readItem(itemOf('WaveTable', wave2, { uuid: productUuid(19600), name: 'From File' })));
+    const send = U.sendFile(g, { name: 'from.mwwavetable', bytes: file });
+    await press('Next...');
+    await press('Write');
+    const rs = await send;
+    assert.equal(rs.new, 1);
+    const ff = userRows().find(([, x]) => x.info.name === 'From File');
+    assert.ok(ff && t.unit.data.get(ff[0]).equals(wave2));
+    assert.equal(hex(ff[1].info.uuid), hex(productUuid(19600)));
+    assert.deepEqual(g.rec.errors.map(String), []);
+    L.close();
+  } finally { restore(); await t.stop(); }
+});
+
 test('modwave link: the Generator\'s Play: a performance into the edit buffer, a program as layer A; no job, one backup', async () => {
   const t = await setup();
   const restore = installFakeDom();

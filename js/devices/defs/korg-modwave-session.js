@@ -14,11 +14,11 @@ import { createKorgLink, LinkError, b64ToBytes } from '../../core/link/korg-link
 import { Emitter } from '../../core/emitter.js';
 import { toast } from '../../core/ui/dom.js';
 import { startTransfer } from '../generic/dumpjob.js';
-import { modwaveReads, modwaveWrites, BACKUP_TYPES } from './korg-modwave-link.js';
+import { modwaveReads, modwaveWrites, BACKUP_TYPES, editWhole } from './korg-modwave-link.js';
 import * as F from './korg-modwave-files.js';
 import * as PB from './korg-modwave-pb.js';
 import * as M from './korg-modwave-model.js';
-import { setWavetableNames } from './korg-modwave-perf.js';
+import { setWavetableNames, setScaleNames, setMultisampleNames } from './korg-modwave-perf.js';
 import { setCategoryNames } from './korg-modwave-categories.js';
 
 const TAG = 'modwave-link';
@@ -175,6 +175,9 @@ class ModwaveLink extends Emitter {
       setWavetableNames(list.map((x) => [x.uuid, x.name])); // the oscillators' wavetable lists name the user's tables
       this.g?.emit?.('refresh');
     }
+    // the Scale List's and the velocity layers' lists name the user's scales and multisamples
+    if (type === 8) setScaleNames(list.map((x) => [x.uuid, x.name]));
+    if (type === 2) setMultisampleNames(list.map((x) => [x.uuid, x.name]));
     this.emit('change', this);
     return list;
   }
@@ -363,7 +366,7 @@ export async function sendEditBuffer(g, data) {
   if (u?.kind !== 'perf') throw new Error('Only a performance goes into the edit buffer.');
   const msg = Uint8Array.from(u.msg);
   return writeTransfer(g, { title: 'Sending to the edit buffer', text: 'The performance into the modwave\'s edit buffer over the USB link; nothing is stored.',
-    work: (w) => w.writes.edit(msg),
+    work: (w) => editWhole(w.writes, msg),
     done: (r) => (r?.equal === false ? 'Sent to the edit buffer; the modwave read it back with differences (it sets some values itself)' : 'Sent to the edit buffer and read back the same; nothing stored') });
 }
 /**
@@ -403,17 +406,25 @@ export async function readWavetable(g, slot) {
   return r.data;
 }
 /**
- * A WaveTable item onto the unit: 'new' stores it as a new wavetable ('unique'); a row of a user wavetable is
- * replaced in place ('overwrite': the item takes that row's uuid). The list is read again afterwards.
+ * A WaveTable item onto the unit: 'new' stores it as a new wavetable (mode 'new', its name kept): with its own uuid
+ * when the unit has no sound with it, so performances that use it find it (a bundle's or backup's table), otherwise
+ * with a fresh one (a copy). A row of a user wavetable is replaced in place ('overwrite': the item takes that row's
+ * uuid). The frames go as they are (the bridge's raw WaveTable kind) and are read back byte for byte. The list is
+ * read again afterwards.
  */
 export async function sendWavetable(g, item, slot) {
   const L = linkOf(g);
   // never a factory mark on what is sent (a factory wavetable's bytes would make a write-protected user row, which
   // the link can neither replace nor delete)
   const x = F.readItem(item);
-  let bytes = F.writeItem({ type: x.type, version: x.version, data: x.data, info: userInfo(x.info) });
-  let mode = 'unique';
-  if (slot !== 'new') {
+  if (!x || x.type !== 'WaveTable') throw new Error('That is not a modwave wavetable.');
+  let bytes, mode = 'new';
+  if (slot === 'new') {
+    let uuid = null;
+    try { uuid = PB.decode(x.info, 'ObjectInfo').uuid; } catch { /* no ObjectInfo fields: a fresh uuid */ }
+    const taken = uuid?.length === 16 ? Number((await L.run((reads, session) => session.rowIds([Uint8Array.from(uuid)])))[0] || 0) > 0 : true;
+    bytes = F.writeItem({ type: x.type, version: x.version, data: x.data, info: userInfo(x.info, taken ? { uuid: newUuid() } : {}) });
+  } else {
     const row = (L.wavetables || []).find((y) => y.rowId === Number(slot));
     if (!row) throw new Error('That wavetable is not in the list read from the modwave: read the list again.');
     if (row.writeProtected) throw new Error(`${row.name} is a factory wavetable: it cannot be replaced.`);

@@ -11,7 +11,7 @@ import * as M from '../js/devices/defs/roland-tr-8s-mem.js';
 import * as P from '../js/devices/defs/roland-tr-8s-params.js';
 import * as B from '../js/devices/defs/roland-tr-8s-backup.js';
 import { Tr8sSim } from '../js/devices/defs/roland-tr-8s-sim.js';
-import def, { _test as T, ASSIGN_ORDER } from '../js/devices/defs/roland-tr-8s.js';
+import def, { _test as T, ASSIGN_ORDER, runner } from '../js/devices/defs/roland-tr-8s.js';
 import { readParam, writeParam, controlKind } from '../js/core/model/memmap.js';
 import { mixerStrips } from '../js/devices/generic/views/groove-mixer.js';
 
@@ -218,7 +218,19 @@ test('the Panel state picture: screen, knobs, mutes, solo, steps; a click change
     T.unit.kitNames = Array.from({ length: 128 }, (_, k) => (k === 124 ? 'Sakura Kit' : ''));
     const draw = T.stateObject.groupInfo['Panel state'].draw;
     const sets = [];
-    const el = draw({ data: d, params: ps, set: (k, v) => sets.push([k, v]) });
+    // the browser's outputs: START goes on the plain "TR-8S" port (MIDI Start and clock), not as SEQ_START
+    const plain = { name: 'TR-8S', state: 'connected', sent: [], at: [], send(b, at) { this.sent.push(Array.from(b)); this.at.push(at); } };
+    const ctrl = { name: 'TR-8S CTRL', state: 'connected', sent: [], send(b) { this.sent.push(Array.from(b)); } };
+    // the unit (the simulator) at 133.0 BPM, while the picture shows 140.0 (or data not read yet)
+    const sim = T.demoSim();
+    const unitTempo = M.areaDefaults(M.STP);
+    M.setField(unitTempo, 57, 'n4', 1330);
+    for (const m of M.dt1For(M.STP, 0, unitTempo, 57, 4, 0x10)) sim.handle(m);
+    const g = fakeG(sim, { transport: { ...fakeG(sim).transport, access: { outputs: new Map([['c', ctrl], ['p', plain]]) } } });
+    const written = [];
+    g.client = { send: async (b) => { written.push(Array.from(b)); sim.handle(Array.from(b)); } };
+    const el = draw({ data: d, params: ps, set: (k, v) => sets.push([k, v]), g });
+    globalThis.document.querySelector = (s) => (s === '.tr8s-panel' ? el : null); // the page shows the picture (the runner goes on)
     assert.equal(el.tagName.toLowerCase(), 'svg');
     const txt = el.textContent;
     assert.ok(txt.includes('125 Sakura Kit'), 'the kit with its name');
@@ -234,7 +246,28 @@ test('the Panel state picture: screen, knobs, mutes, solo, steps; a click change
     assert.deepEqual(sets.at(-1), ['stp.SOLO', 0], 'a second click ends the solo');
     const start = el.findAll((e) => e.tagName === 'G' && e.childNodes.some((c) => c.tagName === 'TITLE' && /SEQ_START/.test(c.textContent)));
     start[0].dispatchEvent(new Event('click'));
-    assert.deepEqual(sets.at(-1), ['stp.SEQ_START', 1]);
+    for (let i = 0; i < 50 && !runner.running; i++) await new Promise((r) => setTimeout(r, 5)); // the tempo read first
+    assert.deepEqual(sets.at(-1), ['stp.SOLO', 0], 'START writes no SEQ_START (it plays nothing on the unit)');
+    assert.deepEqual(plain.sent[0], [0xfa], 'MIDI Start on the plain port');
+    assert.ok(plain.sent.slice(1).every((b) => b[0] === 0xf8), 'then the clock');
+    assert.ok(plain.at.length >= 3);
+    assert.ok(Math.abs(plain.at[2] - plain.at[1] - 60000 / (133 * 24)) < 1e-6, 'at the unit\'s tempo read (133.0), not the picture\'s');
+    assert.equal(ctrl.sent.length, 0);
+    assert.ok(runner.running);
+    runner.stop(g);
+    assert.deepEqual(plain.sent.at(-1), [0xfc], 'STOP: MIDI Stop');
+    assert.ok(!runner.running);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(written, M.dt1For(M.STP, 0, unitTempo, 57, 4, 0x10), 'then the tempo it started at written back');
+    // the Pattern page's Play stops a START left running without the write (it sets its own tempo)
+    runner.start(g, 120, { back: () => written.push('back') });
+    runner.stop(g, { back: false });
+    assert.equal(written.at(-1)[0], 0xf0);
+    // STOP with nothing of the editor's running (the unit's own START): MIDI Stop alone
+    plain.sent.length = 0;
+    runner.stop(g);
+    assert.deepEqual(plain.sent, [[0xfc]]);
+    assert.ok(byKey(ps, 'stp.SEQ_START').readOnly, 'the Playing value below is shown, not sent');
     // 12 of the 16 step keys lit (LAST_STEP 11)
     const steps = el.findAll((e) => e.tagName === 'RECT' && e.getAttribute?.('y') === '308');
     assert.equal(steps.length, 16);

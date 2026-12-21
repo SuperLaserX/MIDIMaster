@@ -197,7 +197,9 @@ const STP_RULES = {
   PTN_NUM: { label: 'Pattern (current)', ...list(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))), help: 'The pattern selected now' },
   NEXT_PTN_NUM: { label: 'Next pattern', ...list(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))), help: 'The pattern that plays next (a pattern chosen while one plays)' },
   'CUR TEMPO': { label: 'Tempo (current)', format: (v) => (v / 10).toFixed(1), help: 'The tempo the sequencer plays at now, 40.0-300.0' },
-  SEQ_START: { label: 'Playing', ...list(['STOP', 'PLAY']), help: 'The sequencer runs (the [START/STOP] button)' },
+  // shown, not sent: writing it sets the panel state but plays nothing (checked on the unit with its audio, 2026-12-21);
+  // the picture's START / STOP start the unit with MIDI Start and clock on its "TR-8S" port
+  SEQ_START: { label: 'Playing', ...list(['STOP', 'PLAY']), readOnly: true, help: 'The sequencer runs (the [START/STOP] button). Shown as read: START / STOP in the picture above start and stop it.' },
   MUTE: { label: 'Mute', help: 'The muted instruments, a bit each (bit 0 BD ... bit 10 RC)', format: (v) => INSTRUMENTS.filter((_, i) => v & (1 << i)).join('+') || 'none', extra: { input: 'number' } },
   SOLO: { label: 'Solo', ...list(['OFF', ...INSTRUMENTS]), help: 'The instrument played alone' },
   // shown, not sent: the unit once stayed in TR-REC and dropped off USB after a motion recording on its own panel

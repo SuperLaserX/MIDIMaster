@@ -15,6 +15,7 @@
 
 import { LinkError, b64ToBytes, bytesToB64, productReads } from '../../core/link/korg-link.js';
 import { BACKUP_SECTIONS, SOUND_TYPES, newFile, writeFile } from './korg-modwave-files.js';
+import * as PB from './korg-modwave-pb.js';
 
 /** The modwave's objects the link reads and the write steps name (the bridge's profile has the same). */
 export const PATHS = Object.freeze({
@@ -30,6 +31,42 @@ export const PATHS = Object.freeze({
 });
 /** Items of a set list (|modwave|Set List|Items|0 .. 63). */
 export const SET_LIST_ITEMS = 64;
+
+// ------------------------------------------------------------------ a whole buffer: the Vector EG master's steps
+// A Performance loaded into the edit buffer (ReadFromBuffer: a whole send, the live tier's edit and restore) does not
+// take the Vector EG master's End Step below the Start Step the unit held at that moment, and Loop End follows it
+// (live 2026-12-21: steps 2 / 8 / 3 / 5 raised, a buffer with them all 0 loaded -> Start 0, End 2, Loop Start 0, Loop
+// End 2; End Step and Loop End set again after the load gave the buffer byte for byte). stepFixes says what to set
+// again: the four steps, End first (each set takes the later ones no further than End), when any differs.
+const VEG_STEPS = [['end_step', 'End Step'], ['loop_end_step', 'Loop End Step'], ['loop_start_step', 'Loop Start Step'], ['start_step', 'Start Step']];
+function vegSteps(perf) {
+  const m = PB.decode(Uint8Array.from(perf), 'Performance')?.vector_eg?.rhythmic_step_generator?.master_control?.master_sequence_control;
+  return VEG_STEPS.map(([f]) => Number(m?.[f]?.value ?? 0));
+}
+/** [{path, value}] to set after a whole buffer (sent) whose read-back (got) has other Vector EG master steps; [] else. */
+export function stepFixes(sent, got) {
+  if (!sent || !got) return [];
+  let a, b;
+  try { a = vegSteps(sent); b = vegSteps(got); } catch { return []; }
+  if (a.every((x, i) => x === b[i])) return [];
+  return VEG_STEPS.map(([, label], i) => ({ path: `${PATHS.object}|Vector EG|Master Control|Sequence Control|${label}`, value: { int_value: a[i] } }));
+}
+/**
+ * A whole Performance into the edit buffer on a writes session, its Vector EG master steps set again when the load
+ * did not bring them (stepFixes): the edit step's answer, with the buffer as it is after and `fixed` (sets made).
+ */
+export async function editWhole(writes, perf, opt) {
+  const r = await writes.edit(perf, opt);
+  const fix = stepFixes(perf, r.buffer);
+  if (!fix.length) return r;
+  let buffer = r.buffer;
+  for (let i = 0; i < fix.length; i++) {
+    const x = await writes.param(fix[i].path, fix[i].value, { ...opt, buffer: i === fix.length - 1 });
+    if (x.buffer) buffer = x.buffer;
+  }
+  const equal = buffer.length === perf.length && buffer.every((v, i) => v === perf[i]);
+  return { ...r, buffer, equal, fixed: fix.length };
+}
 /** The data types a backup holds every row of, in the librarian's order (the bridge's writes.rows). */
 export const BACKUP_TYPES = Object.freeze([5, 4, 18, 17, 13, 14, 15, 19, 12, 8, 16]);
 

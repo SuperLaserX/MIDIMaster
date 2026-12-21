@@ -30,7 +30,8 @@
 //   sendSequencer: warning, backup, the steps at the unit, send, read back).
 //   mixer: object key | { object, parts: [part index] }   an object with obj.multi; its columns' roles place them:
 //            'patch' / 'channel' / 'level' (a fader) / 'pan' / 'send' / 'keyShift' / 'mute' / 'on'
-//   transport: { tempo: { min, max, step }, start(ctx), stop(ctx), cont(ctx) -> messages, clock: 'send' | 'none',
+//   transport: { tempo: { min, max, step }, start(ctx), stop(ctx), cont(ctx) -> messages, clock: 'send' | 'always' | 'none',
+//                port(g) -> a MIDIOutput (opt-in: Start / Stop / Continue and the clock go there, not on the connection),
 //                clockNote, clockLabel (the clock box's words, default "Clock from the editor"), note, needs,
 //                unitNote (a plain line shown while the unit plays: what it plays and what to set on it),
 //                ready(api, kind) -> Promise<boolean> (opt-in, row 56g: run when Play / Continue starts the unit, before
@@ -112,7 +113,7 @@
 
 import { h, clear, toast, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { transportBar } from '../../../core/ui/transport.js';
-import { sendOut } from '../objects.js';
+import { sendOut, asList } from '../objects.js';
 import { formDialog, confirmDialog } from '../../../core/ui/dom.js';
 import { patternMessages, songMessages, createPlayer } from '../groove/player.js';
 import { startTransfer } from '../dumpjob.js';
@@ -243,12 +244,23 @@ export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, l
       return true;
     } catch (err) { g.error?.(err, 'Start'); return false; }
   } : null;
+  // transport.port (opt-in): (g) -> a MIDI output of the unit's own (a Web MIDI MIDIOutput) that takes Start / Stop /
+  // Continue and the clock when the connected port does not (the TR-8S: its plain "TR-8S" port, the connection being
+  // TR-8S CTRL); null: they go on the connection as usual
+  const realtime = (out) => {
+    const list = asList(out);
+    if (!list.length) return;
+    const port = g.connected ? t.port?.(g) : null;
+    if (port) for (const b of list) port.send(Uint8Array.from(b));
+    else sendOut(g, list);
+  };
   const bar = transportBar({
     tempo: tempo ?? st.tempo ?? 120, min: t.tempo?.min, max: t.tempo?.max, step: t.tempo?.step,
     onTempo: (v) => { st.tempo = v; onTempo?.(v); },
-    start: () => sendOut(g, t.start?.(g.ctx)),
-    stop: () => sendOut(g, t.stop?.(g.ctx)), cont: t.cont ? () => sendOut(g, t.cont(g.ctx)) : null,
-    send: (b) => g.connected && g.client.sendNow(Uint8Array.from(b)),
+    start: () => realtime(t.start?.(g.ctx)),
+    stop: () => realtime(t.stop?.(g.ctx)), cont: t.cont ? () => realtime(t.cont(g.ctx)) : null,
+    // at: when a clock is due (a Web MIDI timestamp; the port then sends it on time)
+    send: (b, at) => { if (!g.connected) return; const port = t.port?.(g); if (port) port.send(Uint8Array.from(b), at); else g.client.sendNow(Uint8Array.from(b)); },
     clock: t.clock || 'none', clockOn: !!st.clock, onClock: (on) => { st.clock = on; }, clockNote: t.clockNote, clockLabel: t.clockLabel,
     onPos, disabled: why(), local, loopBeats, barBeats, ready, onHalt, unit: t.unit,
   });

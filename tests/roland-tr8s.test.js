@@ -12,7 +12,7 @@ import * as P from '../js/devices/defs/roland-tr-8s-params.js';
 import * as PT from '../js/devices/defs/roland-tr-8s-pattern.js';
 import { STRUCTS, LAYOUTS, STRINGS, PRESET_TONES } from '../js/devices/defs/roland-tr-8s-map.js';
 import { Tr8sSim } from '../js/devices/defs/roland-tr-8s-sim.js';
-import def, { _test as T, link } from '../js/devices/defs/roland-tr-8s.js';
+import def, { _test as T, link, plainPort } from '../js/devices/defs/roland-tr-8s.js';
 import { readParam, writeParam, formatParam, paramRange } from '../js/core/model/memmap.js';
 
 const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
@@ -485,6 +485,28 @@ test('link and needs: SysEx on TR-8S CTRL only', () => {
   assert.ok(!link({ output: 'USB MIDI Interface' }).can.includes('sysex'));
   for (const o of def.objects) assert.equal(o.needs, 'sysex', o.key);
   assert.equal(def.groove.transport.needs, 'sysex');
+});
+
+test('Play: the pattern chosen over TR-8S CTRL, then Start and clock on the plain "TR-8S" port (checked on the unit 2026-12-21)', async () => {
+  const t = def.groove.transport;
+  assert.equal(t.clock, 'always');
+  assert.equal(t.start, undefined); // the clock scheduler sends Start / Stop with the clock
+  const port = (name, state = 'connected') => ({ name, state, sent: [], send(b) { this.sent.push(Array.from(b)); } });
+  const plain = port('TR-8S'), ctrl = port('TR-8S CTRL'), other = port('USB MIDI Interface');
+  const g = (outs) => ({ transport: { access: { outputs: new Map(outs.map((p, i) => [String(i), p])) } } });
+  assert.equal(plainPort(g([ctrl, other, plain])), plain);
+  assert.equal(plainPort(g([ctrl, other])), null);
+  assert.equal(plainPort(g([ctrl, port('TR-8S', 'disconnected')])), null);
+  assert.equal(plainPort(null), null);
+  assert.equal(t.port(g([plain, ctrl])), plain);
+  // ready: the pattern shown is selected (PTN_NUM) and sent before Start; no plain port: an error, nothing sent
+  const sent = [];
+  const api = (outs) => ({ ctx: {}, g: { ...g(outs), grooveState: { pattern: { index: 37 } }, client: { send: async (b) => { sent.push(Array.from(b)); } } } });
+  assert.equal(await t.ready(api([ctrl, plain])), true);
+  assert.deepEqual(sent, [Array.from(S.dt1([0x01, 0, 0, 1], [37], S.DEV))]);
+  sent.length = 0;
+  await assert.rejects(() => t.ready(api([ctrl])), /TR-8S/);
+  assert.equal(sent.length, 0);
 });
 
 test('the Kit page: the instruments as one section tab in the panel order, a cell sends its DT1 (fake DOM)', async () => {

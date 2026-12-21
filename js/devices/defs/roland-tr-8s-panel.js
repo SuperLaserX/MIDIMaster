@@ -2,9 +2,11 @@
 // (01 00 00 00, 66 bytes: roland-tr-8s-params.js stateParams) drawn as the unit's panel: the screen (kit, pattern,
 // tempo), the knobs (VOLUME, EXT IN, ACCENT, SHUFFLE, NUDGE), the 11 instruments (CTRL knob, mute, solo), the buttons
 // lit as read and the 16 step keys to the last step. Every part's tooltip gives the script's name and the stored value;
-// the controls below the picture stay as they were. A click on START/STOP, a mute or a solo changes it as its control
+// the controls below the picture stay as they were. A click on a mute or a solo changes it as its control
 // would (groupInfo.draw's set). Checked on the unit (row 69): while the sequencer runs only SEQ_START changes (no step
-// position in this block).
+// position in this block). START / STOP call run(on): the definition starts the unit with MIDI Start and clock on its
+// "TR-8S" port at the tempo it reads from the unit (writing SEQ_START only sets the panel state, checked with the
+// unit's audio 2026-12-21).
 
 import { svg } from '../../core/ui/dom.js';
 import { readParam, formatParam } from '../../core/model/memmap.js';
@@ -18,7 +20,7 @@ const STEP_COLOURS = ['#e8402a', '#f08a1c', '#f2c94c', '#f4f1e8']; // the unit's
 const GREY = '#8d8d92';
 
 /** groupInfo.draw for 'Panel state': {data, params, set, unit, kitName(k), ptnName(n)} -> an <svg>. */
-export function panelDraw({ data, params, set, unit = {}, kitName = () => '', ptnName = () => '' }) {
+export function panelDraw({ data, params, set, unit = {}, kitName = () => '', ptnName = () => '', run = null }) {
   const byKey = new Map(params.map((p) => [p.key, p]));
   const P = (name) => byKey.get(`stp.${name}`);
   const v = (name) => { const p = P(name); return p ? readParam(data, p) : 0; };
@@ -83,7 +85,8 @@ export function panelDraw({ data, params, set, unit = {}, kitName = () => '', pt
   // ---- the buttons right of the screen
   const random = v('RANDOM_PTN');
   root.append(
-    button(652, 20, 136, playing ? 'STOP' : 'START', playing, 'SEQ_START', { colour: '#e8402a', fn: () => set('stp.SEQ_START', playing ? 0 : 1) }),
+    // run(on): MIDI Start and clock on the "TR-8S" port (writing SEQ_START plays nothing, checked 2026-12-21)
+    button(652, 20, 136, playing ? 'STOP' : 'START', playing, 'SEQ_START', { colour: '#e8402a', fn: run ? () => run(!playing) : null }),
     button(796, 20, 68, 'SCATTER', v('SCAT_SW') === 1, 'SCAT_SW'),
     button(872, 20, 68, 'MUTE', v('MUTE_BTN') === 1, 'MUTE_BTN'),
     button(652, 50, 68, 'SUB', v('SUB_BTN') > 0, 'SUB_BTN', { value: v('SUB_BTN') > 1 ? String(v('SUB_BTN')) : '' }),

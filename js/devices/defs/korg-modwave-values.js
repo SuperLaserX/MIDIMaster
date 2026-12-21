@@ -38,7 +38,7 @@ export function toStored(d, u) {
   if (s.ends && s.ends[u] !== undefined) return s.ends[u];
   if (s.floor && u <= s.floor[0]) return s.floor[1];
   if (s.lin) { const x = s.lin[0] * u + s.lin[1]; return Math.abs(x) < 1e-9 ? 0 : x; } // a fitted line's zero is 0
-  if (s.exp) return 2 ** (u / s.exp);
+  if (s.exp) return f32(2 ** f32(u / s.exp)); // in floats, as the unit (its stored value to the bit, and so its text)
   if (s.list) return listStored(s.list, u);
   return u;
 }
@@ -100,7 +100,10 @@ export function fmtText(f, u, s) {
     return Math.abs(s) < 1 ? `${t(s * 1000, f.ms)} msec` : `${t(s, f.secDec ?? 3)} sec`;
   }
   let t;
-  if (f.dec !== undefined) t = fixed(x, f.dec);
+  // a multiplier 2^(u/mul): as many decimals as tell one step from the next (x * ln2 / mul; route intensities of
+  // times and rates, "x1.4340", "x9.063", "x17079.8")
+  if (f.mul) t = fixed(x, x > 0 ? Math.max(1, Math.floor(-Math.log10((x * Math.LN2) / f.mul)) + 2) : 4);
+  else if (f.dec !== undefined) t = fixed(x, f.dec);
   else if (f.sig !== undefined) {
     const ip = Math.abs(x) >= 1 ? Math.floor(Math.log10(Math.abs(x))) + 1 : 0;
     const sig = Math.max(f.sig, ip + (f.sigMin ?? 0));

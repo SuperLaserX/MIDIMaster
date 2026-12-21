@@ -69,7 +69,7 @@ export function view(root, g, def) {
   const bar = gr.batch ? batchBar(g, def) : null;
   root.append(top, ...(bar ? [bar] : []), transportEl, tools, main);
   const ppq = () => ps.pattern?.ppq ?? gr.ppq ?? 96;
-  ps.grid ??= gridChoices(ppq()).find(([, l]) => l === '1/16')?.[0] ?? ppq() / 4;
+  ps.grid ??= P.grids?.length === 1 ? P.grids[0][0] : gridChoices(ppq()).find(([, l]) => l === '1/16')?.[0] ?? ppq() / 4;
   let editor = null; // the part editor element (destroy / setPos)
   let editorKind = null; // the view drawn ('drum', 'roll', 'steps', 'tracker', 'trrec', 'events')
   let tr = null;
@@ -280,9 +280,12 @@ export function view(root, g, def) {
     const inTicks = !!P.lengthTicks;
     const lengths = (typeof P.lengths === 'function' ? P.lengths(p) : P.lengths) ?? Array.from({ length: Math.max(1, Math.floor((P.limits?.length ?? bar * 8) / bar)) }, (_, i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]);
     const part = curPart();
+    // a single grid (the TR-8S's steps) needs no choice: the selector is left out, Quantize still uses it
+    const grids = P.grids ?? gridChoices(p.ppq);
     tools.append(
       h('span.small.muted', 'Length'), choice(lengths, inTicks ? p.length : bars, (v) => { const len = inTicks ? v : v * bar; setPattern({ ...p, length: len, events: p.events.filter((e) => e.tick < len) }); }),
-      h('span.small.muted', 'Grid'), choice(P.grids ?? gridChoices(p.ppq), ps.grid, (v) => { ps.grid = v; renderMain(); }),
+      grids.length > 1 ? h('span.small.muted', 'Grid') : null,
+      grids.length > 1 ? choice(grids, ps.grid, (v) => { ps.grid = v; renderMain(); }) : null,
       h('button.btn.small.ghost', { title: `Move the notes of ${part?.label ?? 'the part'} to the grid`, onclick: () => setPattern(M.quantize(p, { grid: ps.grid, parts: part ? [part.key] : null })) }, 'Quantize'),
       h('button.btn.small.ghost', { title: 'Copy the part\'s events', onclick: () => { st.clip = M.copyRange(p, part.key, 0, p.length); toast(`${st.clip.length} events copied`, 'info', 1200); } }, 'Copy'),
       h('button.btn.small.ghost', { title: 'Replace the part\'s events with the copied ones', disabled: !st.clip, onclick: () => setPattern(M.pasteRange(p, part.key, 0, st.clip, { span: p.length })) }, 'Paste'),

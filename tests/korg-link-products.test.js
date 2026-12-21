@@ -10,9 +10,10 @@ import net from 'node:net';
 
 import { createLinkBridge } from '../server/link/index.mjs';
 import { createKorgBridge, guard, Refused, BadRequest } from '../server/link/korg.mjs';
-import { checkWrite, WriteRefused } from '../server/link/korg-writes.mjs';
+import { checkWrite, WriteRefused, WriteBad, WriteFailed, stepsOf, readContainer, topFields } from '../server/link/korg-writes.mjs';
+import { createCodec } from '../server/link/korg-client.mjs';
 import { COMMON_READS, LIBRARIAN_WRITES, NEVER, PROFILES, UPDATE_OBJECTS, deniedOf, neverOf, profileById, profileOf, readsOf, resolverHosts } from '../server/link/korg-profiles.mjs';
-import { FILE_ROOT, LIBRARY_READS, PRODUCT_NEVER, PRODUCT_READS, SAMPLE_READS } from '../server/link/korg-common-product.mjs';
+import { FILE_ROOT, LIBRARY_READS, PRODUCT_NEVER, PRODUCT_READS, SAMPLE_READS, commonProductProfile } from '../server/link/korg-common-product.mjs';
 import * as OPSIX_API from '../server/link/korg-opsix-api.mjs';
 import { FakeUnit, PRODUCTS, PRODUCT_ROOT, productRows, productUuid } from './helpers/fake-korg.mjs';
 import { createKorgLink, productReads, opsixReads, containerBlocks, rowsOfRanges, b64ToBytes, LinkError } from '../js/core/link/korg-link.js';
@@ -285,4 +286,73 @@ test('korg products: helpers', () => {
   assert.throws(() => rowsOfRanges([1, 100], 10), (e) => e.code === 'bad-reply');
   assert.deepEqual(b64ToBytes(''), new Uint8Array(0));
   for (const id of IDS) assert.equal(PRODUCTS[id].profile, profileById(id), 'the fake answers from the bridge profile');
+});
+
+// ------------------------------------------------------------------ a sound kind whose payload is not protobuf
+test('rows writes: a raw sound kind (the modwave WaveTable, float32 frames) is sent as it is, new and overwrite, and read back byte for byte', async () => {
+  const base = profileById('modwave');
+  const marked = (raw) => ({ ...base, sounds: base.sounds.map((s) => { const { raw: _, ...rest } = s; return s.payload === 'WaveTable' && raw ? { ...rest, raw: true } : rest; }) });
+  const codec = createCodec(base.schema);
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const frames = (n, k) => { const b = Buffer.alloc(n * 2048 * 4); for (let i = 0; i < n * 2048; i++) b.writeFloatLE(Math.sin((i * k) / 300), i * 4); return b; };
+  const uuid = productUuid(19001);
+  const item = (payload, info) => {
+    const fi = Buffer.from(codec.encode('FileInfo', { payload_info: [{ type: 'WaveTable', version: 1, num_items: 1 }, { type: 'ObjectInfo', version: 1, num_items: 1 }] }));
+    return Buffer.concat([Buffer.from('Korg', 'latin1'), u32(fi.length), fi, u32(payload.length), payload, u32(info.length), info]);
+  };
+  const info = Buffer.from(codec.encode('ObjectInfo', { uuid, name: 'My Wave' }));
+  const wave1 = frames(3, 1), wave2 = frames(3, 2);
+  assert.throws(() => topFields(wave1), WriteBad, 'float32 frames are no protobuf block');
+
+  /** The write steps of a modwave session against a library of one type in memory. */
+  function library(profile, { storeAs = (d) => d } = {}) {
+    const rows = new Map();                         // row -> {type, data (the container as stored), uuid}
+    const sent = [];
+    let next = 90001;
+    const send = async (service, method, wire) => {
+      sent.push(`${service}.${method}`);
+      if (method === 'GetRowIdsForUuids') { const hit = [...rows].find(([, r]) => r.uuid.equals(Buffer.from(wire.uuid[0]))); return { row_id: hit ? [hit[0]] : [] }; }
+      if (method === 'ReadMultipleRecords') { const row = Number(wire.row_id[0]); const r = rows.get(row); return { record: r ? [{ id: row, data_type: r.type, info: { name: 'My Wave', write_protected: false } }] : [] }; }
+      if (method === 'ImportFromBuffer') {
+        const data = Buffer.from(wire.buffer[0]);
+        const c = readContainer(codec, data);
+        const u = Buffer.from(codec.decode('ObjectInfo', c.payloads[1].bytes).uuid);
+        const hit = [...rows].find(([, r]) => r.uuid.equals(u));
+        const row = hit ? hit[0] : next++;
+        rows.set(row, { type: 19, data: storeAs(data), uuid: u });
+        return { imported_record: [{ uuid: u, row_id: row, file_difference: [true], already_existed: !!hit, name: 'My Wave' }] };
+      }
+      if (method === 'ExportToBuffer') return { buffer: [rows.get(Number(wire.row_id[0]))?.data ?? Buffer.alloc(0)] };
+      if (method === 'GetDigest') return { value: { int_64_value: 5001 }, value_as_text: 'Performance' };
+      throw new Error('not expected: ' + service + '.' + method);
+    };
+    const ctx = { profile, codec, timing: { callMs: 1000, exportMs: 1000 }, phase() {}, send };
+    return { rows, sent, steps: stepsOf(ctx) };
+  }
+
+  // not marked raw: refused before anything is sent (what row 71 met on the unit)
+  const plain = library(marked(false));
+  await assert.rejects(plain.steps.sound({ data: item(wave1, info).toString('base64'), mode: 'new' }), (e) => e instanceof WriteBad && /protobuf/.test(e.message));
+  assert.deepEqual(plain.sent, []);
+
+  // marked raw: new, then overwrite; the frames read back byte for byte
+  const lib = library(marked(true));
+  const n = await lib.steps.sound({ data: item(wave1, info).toString('base64'), mode: 'new' });
+  assert.deepEqual([n.row, n.was, n.type, n.name, n.equal, n.bytes], ['90001', '0', 19, 'My Wave', true, item(wave1, info).length]);
+  assert.ok(lib.rows.get(90001).data.equals(item(wave1, info)));
+  const o = await lib.steps.sound({ data: item(wave2, info).toString('base64'), mode: 'overwrite' });
+  assert.deepEqual([o.row, o.was, o.equal], ['90001', '90001', true]);
+  assert.ok(readContainer(codec, lib.rows.get(90001).data).payloads[0].bytes.equals(wave2));
+  assert.deepEqual(lib.sent.filter((m) => m.endsWith('ImportFromBuffer')).length, 2);
+  // the ObjectInfo is still read as fields: a broken one is refused, nothing sent
+  const before = lib.sent.length;
+  await assert.rejects(lib.steps.sound({ data: item(wave1, Buffer.from([0x00, 0x01, 0x02])).toString('base64'), mode: 'overwrite' }), (e) => e instanceof WriteBad);
+  assert.equal(lib.sent.length, before);
+  // a read-back that differs by one byte of the frames is a mismatch
+  const odd = library(marked(true), { storeAs: (d) => { const x = Buffer.from(d); x[x.length - info.length - 8] ^= 1; return x; } });
+  await assert.rejects(odd.steps.sound({ data: item(wave1, info).toString('base64'), mode: 'new' }), (e) => e instanceof WriteFailed && e.error === 'mismatch');
+  // the profile's shape: a 4th element {raw: true} of a sounds row
+  const MINI = { id: 'x', device: 'x', name: 'X', codes: ['x'], models: ['X'], schema: base.schema, servers: ['X'], product: '|X' };
+  assert.deepEqual(commonProductProfile({ ...MINI, sounds: [[19, 'WaveTable', 'WaveTable', { raw: true }], [4, 'Program', 'Program']] }).sounds,
+    [{ type: 19, payload: 'WaveTable', label: 'WaveTable', raw: true }, { type: 4, payload: 'Program', label: 'Program' }]);
 });

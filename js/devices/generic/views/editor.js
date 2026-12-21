@@ -74,7 +74,7 @@
 //                                        parameter of its own, not in params, e.g. a tracker column that
 //                                        merges several stored states: read with get, written with set,
 //                                        sent with send);
-//                                        draw({data, params, ctx, set(key, value), prev}) -> Element: a
+//                                        draw({data, params, ctx, set(key, value), prev, g}) -> Element: a
 //                                        graphic (algorithm diagram, envelope...) above the card's
 //                                        controls, redrawn after every change; prev is the element it
 //                                        returned last time (update it in place to keep a drag going);
@@ -401,7 +401,7 @@ export function editorView(root, g, params = {}, obj) {
     const d = drawn.get(name);
     if (!d) return;
     const el = d.draw({
-      data: data(), params: obj.params, ctx: g.ctx, prev: d.el,
+      data: data(), params: obj.params, ctx: g.ctx, prev: d.el, g, // g: the device (opt-in use: e.g. the TR-8S's START)
       set: (key, v) => {
         const p = paramByKey.get(key);
         if (!p) return;

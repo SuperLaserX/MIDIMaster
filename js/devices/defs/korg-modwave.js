@@ -16,6 +16,7 @@ import { modwaveWavetables } from './korg-modwave-wavetable.js';
 import * as S from './korg-modwave-session.js';
 import * as M from './korg-modwave-model.js';
 import { headCategoryId, modwaveCategory } from './korg-modwave-categories.js';
+import { liveOf, editorOf } from './korg-modwave-live.js';
 
 // ------------------------------------------------------------------ the objects
 const midi = MIDI.modwaveMidi({ key: 'setup', page: 'MIDI', label: 'MIDI' });
@@ -37,12 +38,103 @@ for (const [obj, type] of [[PERF, 5], [PROG, 4]]) {
   };
 }
 
+// live editing over the USB link (korg-modwave-live.js): each change of the Performance page goes to the edit buffer,
+// each change of the Program page to its layer A, at once; the pages follow the unit. Nothing goes as MIDI.
+const liveFor = (g) => liveOf(g, { perf: PERF, prog: PROG }, S.linkOf(g));
+for (const obj of [PERF, PROG]) {
+  // a MIDI channels page copy (below) names the values it stands for: those go live, in one round
+  obj.sendParam = (p, v, d, ctx) => { editorOf(ctx)?.modwaveLive?.param(obj.key, p.meta?.alias || p, d); return null; };
+  obj.badge = (g) => {
+    const L = liveFor(g);
+    const b = L.badge(obj.key);
+    return b ? { ...b, onclick: () => L.toggle() } : null;
+  };
+}
+PERF.note = 'Edits a performance from a file or the USB link; Save writes an .mwperf. Over the USB link each change goes to the modwave\'s edit buffer at once (Live).';
+
+// ------------------------------------------------------------------ the MIDI channels page
+// Layers A and B each take notes on their own MIDI channel or on the Global MIDI Channel (checked on the unit
+// 2026-12-21, tools/korg/modwave_live.mjs filters: layer B on channel 2 played only from channel 2, A only from 1;
+// Enable Damper held B's voice). The page (views/multi.js) finds a part's values by section and label, and the two
+// layers' share the Performance page's section and labels: so each layer's are given again as hidden copies in a
+// section of their own (chA, chB: on no page, not kept in the Head Library), editing the same values; a copy's
+// change goes live as the values it stands for (meta.alias, sendParam above).
+const GLOBAL_CH = -2;
+const CHANNELS = [[GLOBAL_CH, 'Global'], [-1, 'None'], ...Array.from({ length: 16 }, (_, k) => [k, String(k + 1)])];
+function layerCopies(obj) {
+  const byKey = new Map(obj.params.map((p) => [p.key, p]));
+  return ['A', 'B'].flatMap((L, i) => {
+    const sec = `ch${L}`;
+    const of = (k) => { const p = byKey.get(`Tr.${i}.IT.Co.${k}`); if (!p) throw new Error(`modwave: no layer ${L} ${k}`); return p; };
+    const base = { section: sec, group: `Layer ${L}`, hidden: true, gene: false, generator: false, unitPath: null, unitValue: null };
+    // a value the sound does not hold (no layer track) is shown, not changed
+    const copy = (short, q) => ({
+      ...q, ...base, key: `${sec}.${short}`, meta: { alias: [q] },
+      ...(q.dynamic ? { dynamic: (d, ctx) => { const v = q.dynamic(d, ctx); return v.hidden ? { ...v, hidden: false, readOnly: true } : v; } } : {}),
+    });
+    const ug = of('UGMC.Va');
+    const mic = of('MIC.Va');
+    const name = byKey.get(`L${L}.Na`);
+    return [
+      copy('on', of('ET2.Va')),
+      {
+        ...base, key: `${sec}.program`, label: 'Program', readOnly: true, options: [[0, '']],
+        get: () => 0, set: (d) => d,
+        dynamic: (d) => ({ options: [[0, String(name?.get(d) ?? '').trim() || '(no name)']] }),
+        help: `The program layer ${L} plays: chosen and edited on the Performance page.`, meta: { alias: [] },
+      },
+      {
+        ...base, key: `${sec}.channel`, label: 'MIDI Channel', options: CHANNELS, min: GLOBAL_CH, max: 15,
+        get: (d) => (ug.get(d) ? GLOBAL_CH : mic.get(d)),
+        set: (d, v) => {
+          if (v === GLOBAL_CH) { if (!ug.get(d)) ug.set(d, 1); return d; }
+          if (ug.get(d)) ug.set(d, 0);
+          if (mic.get(d) !== v) mic.set(d, v);
+          return d;
+        },
+        help: `The MIDI channel layer ${L} takes notes on: Global is the modwave's Global MIDI Channel (Use Global MIDI Channel On); None, no channel.`,
+        meta: { alias: [ug, mic] },
+      },
+      copy('bottom', of('KZ.Ra3.Mi.Va')),
+      copy('top', of('KZ.Ra3.Ma2.Va')),
+      copy('damper', of('EMD.Va')),
+      copy('other', of('EMOC.Va')),
+    ];
+  });
+}
+PERF.params.push(...layerCopies(PERF));
+PERF.multi = {
+  page: 'MIDI channels', label: 'Layers', count: 2,
+  section: (i) => `ch${'AB'[i]}`,
+  partLabel: (i) => `Layer ${'AB'[i]}`,
+  columns: [
+    { label: 'On', params: ['Enable'], role: 'on' },
+    { label: 'Program', params: ['Program'], role: 'patch' },
+    { label: 'MIDI channel', params: ['MIDI Channel'], role: 'channel' },
+    { label: 'Keys', params: ['Bottom Key', 'Top Key'] },
+    { label: 'Damper', params: ['Enable Damper'] },
+    { label: 'Other controllers', params: ['Enable Other Controllers'] },
+  ],
+  note: 'Global: the layer takes the modwave\'s Global MIDI Channel. Over the USB link each change goes to the edit buffer (Live).',
+};
+PROG.note = 'Edits one layer\'s program from an .mwprog; Save writes the file. Over the USB link each change goes to layer A of the performance in use at once (Live).';
+
 // the USB link page and the writes it shares with the pages and the Branch Library (loaded when first used)
 const linkUi = () => import('./korg-modwave-link-ui.js');
 const overLink = () => S.bridgeKnown();
 const linkAction = (label, title, run) => ({ label, title, available: overLink, run: async (api) => {
   try { await run(api); } catch (e) { api.g.error ? api.g.error(e, label) : toast(e.message, 'warn', 6000); }
 } });
+/** Send to edit buffer on a live page: through the live session (no writes session, no backup of the library). */
+async function sendLive(g, kind) {
+  const L = g.modwaveLive;
+  if (!L?.live(kind)) return false;
+  const r = await L.sendWhole(kind);
+  if (!r) return false;
+  toast(kind === 'perf' ? `Sent to the edit buffer${r.equal === false ? '; the modwave read it back with differences (it sets some values itself)' : ''}; nothing stored.`
+    : `The program is layer A of the performance in use${r.equal === false ? ' (read back with differences)' : ''}; nothing stored.`, 'good', 4000);
+  return true;
+}
 PERF.actions = [
   ...PERF.actions,
   linkAction('Get edit buffer', 'The modwave\'s current performance with its unsaved edits, over the USB link', async (api) => {
@@ -54,7 +146,7 @@ PERF.actions = [
     } finally { api.g.setBusy?.(0); }
   }),
   linkAction('Send to edit buffer', 'This performance into the modwave\'s edit buffer over the USB link: heard at once, nothing stored (a backup is read before the first write)',
-    (api) => S.sendEditBuffer(api.g, api.data)),
+    async (api) => { if (!(await sendLive(api.g, 'perf'))) await S.sendEditBuffer(api.g, api.data); }),
   linkAction('Store on the modwave', 'This performance as a new performance on the modwave over the USB link (a backup is read before the first write)',
     (api) => S.storeSound(api.g, api.data)),
   linkAction('Write over a performance...', 'This performance over one of the user performances on the modwave (names what it replaces first; factory ones are not offered; a backup is read before writing)',
@@ -63,7 +155,7 @@ PERF.actions = [
 PROG.actions = [
   ...PROG.actions,
   linkAction('Send to edit buffer', 'This program as layer A of the modwave\'s performance in use, over the USB link: heard at once, nothing stored (a backup is read before the first write)',
-    async (api) => (await linkUi()).sendProgramToBuffer(api.g, api.data)),
+    async (api) => { if (!(await sendLive(api.g, 'prog'))) await (await linkUi()).sendProgramToBuffer(api.g, api.data); }),
   linkAction('Store on the modwave', 'This program as a new program on the modwave over the USB link (a backup is read before the first write)',
     (api) => S.storeSound(api.g, api.data)),
   linkAction('Write over a program...', 'This program over one of the user programs on the modwave (names what it replaces first; factory ones are not offered; a backup is read before writing)',
@@ -77,6 +169,8 @@ const play = async (g, d) => {
     if (!g.modwavePlayWarned) { g.modwavePlayWarned = true; toast(NO_LINK_PLAY, 'warn', 6000); }
     return undefined;
   }
+  // live: through the live session (the pages keep their sounds and stop following until their next change)
+  if (g.modwaveLive?.open) return g.modwaveLive.play(d);
   return (await linkUi()).playOverLink(g, d);
 };
 PERF.generator = { ...PERF.generator, play, note: 'Play sends a result into the modwave\'s edit buffer over the USB link (nothing stored); Keep opens one in the page.' };
@@ -157,7 +251,7 @@ export default {
   recognise: () => false, // no SysEx holds a modwave sound; the Head Library takes its files through readFile
   readFile,
   connectTasks: [midi.connectTask],
-  restore: (g) => { probeLink(g); },
+  restore: (g) => { liveFor(g); probeLink(g); },
   completeDump: S.backupAll,
   completeDumpTitle: 'Every performance, program, wavetable, preset, scale and set list and the settings over the USB link, into the Branch Library as an .mwbackup (needs the desktop app or node serve.js)',
   files: FILES,

@@ -1,9 +1,11 @@
 // Transport bar for the groove pages: Play / Stop / Continue, tempo (typed, with tap), the position, and "Clock from
 // the editor" (MIDI timing clock sent at 24 a quarter note while playing). Generic (intdocs/GROOVEBOX_CONTROLS.md 4.7).
 //
-//   transportBar({ tempo, min, max, step, onTempo(bpm), start(), stop(), cont(), send(bytes) (the MIDI output, for
-//                  the clock), clock: 'send' | 'none', clockOn, onClock(on), clockNote, clockLabel, onPos(beat | null),
-//                  beats, disabled: text | null, now: () => ms (default performance.now), timer,
+//   transportBar({ tempo, min, max, step, onTempo(bpm), start(), stop(), cont(), send(bytes, at) (the MIDI output, for
+//                  the clock; at: when it is due, a Web MIDI timestamp), clock: 'send' | 'always' | 'none'
+//                  ('always': Start / Stop and the clock go with every Play, with no box), clockOn, onClock(on),
+//                  clockNote, clockLabel, onPos(beat | null), beats, disabled: text | null,
+//                  now: () => ms (default performance.now), timer,
 //                  ready(kind) -> Promise<boolean> (opt-in: what the unit needs before Start / Continue go, e.g. the
 //                           editor's own playback put back first; false or a rejection: nothing is sent and Play is
 //                           off again; Stop meanwhile sends nothing, as nothing was started),
@@ -35,21 +37,24 @@ export const CLOCK = 0xf8, START = 0xfa, CONT = 0xfb, STOP = 0xfc;
 /** Milliseconds between clocks (24 a quarter note) at `bpm`. */
 export const clockMs = (bpm) => 60000 / (bpm * 24);
 
+// send(bytes, at): `at` is when a clock is due (now()'s time base, as Web MIDI's MIDIOutput.send timestamp takes it),
+// so a port that honours it sends each clock on time rather than in look-ahead bursts (the TR-8S read its tempo as
+// 137.4 to 140.4 with bursts at 140); Stop goes after the last clock sent. A send that ignores `at` gets the bursts.
 export function clockScheduler({ now = () => performance.now(), send, bpm = 120, lookahead = 25 } = {}) {
-  let running = false, next = 0, count = 0, tempo = bpm;
+  let running = false, next = 0, count = 0, tempo = bpm, last = 0;
   return {
     get running() { return running; },
     get count() { return count; },
     get bpm() { return tempo; },
     setTempo(b) { tempo = b; },
-    start(from = 'start') { running = true; count = 0; next = now(); send([from === 'cont' ? CONT : START]); this.pump(); },
-    stop() { if (!running) return; running = false; send([STOP]); },
+    start(from = 'start') { running = true; count = 0; next = now(); last = next; send([from === 'cont' ? CONT : START]); this.pump(); },
+    stop() { if (!running) return; running = false; const t = now(); send([STOP], last > t ? last : undefined); },
     /** Send the clocks due up to now + lookahead; returns how many were sent. */
     pump() {
       if (!running) return 0;
       let n = 0;
       const until = now() + lookahead;
-      while (next <= until) { send([CLOCK]); count++; n++; next += clockMs(tempo); }
+      while (next <= until) { send([CLOCK], next); last = next; count++; n++; next += clockMs(tempo); }
       return n;
     },
   };
@@ -59,10 +64,11 @@ export function transportBar(opts) {
   const now = opts.now || (() => performance.now());
   const timer = opts.timer || { set: (f, ms) => setInterval(f, ms), clear: (id) => clearInterval(id) };
   let tempo = opts.tempo ?? 120;
-  let clockOn = !!opts.clockOn && opts.clock === 'send';
+  // clock 'always': the clock goes with every Play, no box (a unit that starts only on Start with clock: the TR-8S)
+  let clockOn = opts.clock === 'always' || (!!opts.clockOn && opts.clock === 'send');
   let playing = false, startedAt = 0, tick = null;
   const taps = [];
-  const sched = clockScheduler({ now, send: (b) => opts.send?.(b), bpm: tempo });
+  const sched = clockScheduler({ now, send: (b, at) => opts.send?.(b, at), bpm: tempo });
   const posEl = h('span.tr-pos.mono', '–');
   const tempoIn = h('input.tr-tempo', { type: 'number', min: opts.min ?? 20, max: opts.max ?? 300, step: opts.step ?? 1, value: tempo, title: 'Tempo (BPM)' });
   const setTempo = (b, tell = true) => {

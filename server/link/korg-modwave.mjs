@@ -66,7 +66,30 @@ const WRITES = Object.freeze({
   ]),
 });
 
-export const MODWAVE = commonProductProfile({
+/**
+ * Live editing of the edit buffer (korg-live.mjs; the pages' side: js/devices/defs/korg-modwave-live.js). On the user's
+ * modwave (2.2.1, row 71's link check, 2026-12-16) values set below the root as the editor names them were taken (299
+ * at random, the type selectors included); the unit sets some others itself (zone fade starts, a filter type's carried
+ * values, the sources of a modulator whose type changed, the Vector EG's lanes), which the page reads back.
+ *   refused  read-only values the unit moves by itself (meters, LEDs, delay memory, loading progress): no page sets them
+ *   quiet    the same, left out of a live session's events (several a second while the unit plays)
+ *   rebuild  the type selectors whose object below (|Object, the oscillator's) the unit builds anew: the page reads again
+ */
+const R = '|Current Performance|Object';
+const MOVING = Object.freeze([`${R}|**|I/O Meters|*`, `${R}|**|Gain Reduction Meter|*`, `${R}|**|Gate Led`, `${R}|**|Delay Line Usage`,
+  `${R}|**|Tap1 Usage`, `${R}|Loading Performance Data`, `${R}|Tracks|*|Object|Loading Track Data`]);
+const LIVE = Object.freeze({
+  root: R,
+  change: 'OBJECT_CHANGED_BY_USER_ACTION',
+  refused: MOVING,
+  quiet: MOVING,
+  rebuild: Object.freeze([`${R}|**|Voice|Filter|Type`, `${R}|**|Insert Effects|*|Type`, `${R}|**|Insert Effects|*|Object|*|Type`,
+    `${R}|**|Voice|Modulators|*|Type`, `${R}|**|Modulators|*|Object|Processors|*|Type`, `${R}|**|Value Lanes|*|Type`,
+    `${R}|**|Oscillator Type`, `${R}|**|Velocity Layers|*|Type`, `${R}|**|Arpeggiator|Type`]),
+  edit: Object.freeze({ maxBytes: 262144, tries: 3 }),
+});
+
+export const MODWAVE = Object.freeze({ ...commonProductProfile({
   id: 'modwave',
   device: 'korg-modwave',
   name: 'modwave',
@@ -89,10 +112,10 @@ export const MODWAVE = commonProductProfile({
     [13, 'RhythmicStepGeneratorMasterControl', 'Master Lane'],
     [14, 'TimingLane', 'Timing Lane'],
     [15, 'RhythmicStepGeneratorLane', 'Value Lane'],
-    [19, 'WaveTable', 'WaveTable'],
+    [19, 'WaveTable', 'WaveTable', { raw: true }],
     [12, 'Effect', 'Effect'],
     [8, 'Scale', 'Scale'],
     [16, 'SoundList', 'Set List'],
     [2, null, 'Multisample'],              // the sample collections' multisamples: listed, no stored file
   ],
-});
+}), live: LIVE });

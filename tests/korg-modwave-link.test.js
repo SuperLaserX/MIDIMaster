@@ -14,11 +14,11 @@ import net from 'node:net';
 import { createLinkBridge } from '../server/link/index.mjs';
 import { createKorgBridge } from '../server/link/korg.mjs';
 import { checkWrite, writePaths, stepNames, mergeNested, differingPaths, Backup, WriteRefused } from '../server/link/korg-writes.mjs';
-import { PROFILES, profileById, writesOf, LIBRARIAN_WRITES } from '../server/link/korg-profiles.mjs';
+import { PROFILES, profileById, writesOf, LIBRARIAN_WRITES, liveOf, liveRefusal, matchPath, LIVE_REFUSED } from '../server/link/korg-profiles.mjs';
 import { MODWAVE } from '../server/link/korg-modwave.mjs';
 import * as MODWAVE_API from '../server/link/korg-modwave-api.mjs';
 import { FakeUnit, productUuid } from './helpers/fake-korg.mjs';
-import { createKorgLink } from '../js/core/link/korg-link.js';
+import { createKorgLink, liveEdits } from '../js/core/link/korg-link.js';
 import { modwaveReads, modwaveWrites, BACKUP_TYPES, PATHS, SET_LIST_ITEMS } from '../js/devices/defs/korg-modwave-link.js';
 import { BACKUP_SECTIONS, SOUND_TYPES, TYPE_BY_PAYLOAD, backupSettings, readFile, readItem, writeFile, writeItem, infoOf } from '../js/devices/defs/korg-modwave-files.js';
 import * as PB from '../js/devices/defs/korg-modwave-pb.js';
@@ -180,7 +180,7 @@ test('modwave writes: the spec, the write guard and the steps of each kind of li
   const w = writesOf(PROFILE);
   for (const [s, l] of Object.entries(LIBRARIAN_WRITES)) for (const m of l) assert.ok(w[s].includes(m));
   assert.deepEqual(w.SoundLibraryService, ['ImportFromBuffer', 'UpdateMetadata', 'DeleteSound']);
-  assert.deepEqual(writesOf(profileById('opsix')), LIBRARIAN_WRITES, 'the opsix sends what it sent before');
+  assert.deepEqual(writesOf(profileById('opsix')), { ...LIBRARIAN_WRITES, FileSystemService: ['WriteGlobalSettings'] }, 'the opsix sends what it sent before, and its bridge-only settings save');
   for (const [s, l] of Object.entries(w)) for (const m of l) assert.ok(MODWAVE_API.SERVICES[s].methods.some((x) => x[0] === m), `${s}.${m} exists`);
   // exact paths
   const paths = writePaths(PROFILE.writes);
@@ -493,6 +493,52 @@ test('modwave writes: the bridge offers them only where the profile has them', a
     assert.deepEqual(t2.korgBridge.describe().products.map((p) => [p.id, p.writes]), [['modwave', true]]);
   } finally { await t2.stop(); }
   assert.deepEqual(PROFILES.filter((p) => p.writes).map((p) => p.id).filter((id) => id !== 'modwave'), ['opsix'], 'no other CommonProduct writes');
+});
+
+test('modwave live: the profile\'s quiet, refused and rebuilt objects (js/devices/defs/korg-modwave-live.js)', async () => {
+  const R = '|Current Performance|Object';
+  const V = R + '|Tracks|0|Object|Program|Patches|0|Object|Voice';
+  const l = liveOf(MODWAVE);
+  assert.deepEqual([l.root, l.change, l.edit], [R, 'OBJECT_CHANGED_BY_USER_ACTION', { maxBytes: 262144, tries: 3 }]);
+  assert.ok(LIVE_REFUSED.every((p) => l.refused.includes(p)), 'the platform\'s refusals kept');
+  const why = (path) => liveRefusal(MODWAVE, path)?.reason ?? null;
+  const rebuilt = (path) => l.rebuild.some((p) => matchPath(p, path));
+  const quiet = (path) => l.quiet.some((p) => matchPath(p, path));
+  // the meters and LEDs move by themselves: never sent, and left out of the events
+  for (const p of [V + '|Gate Led', R + '|Tracks|0|Object|Program|I/O Meters|Left', R + '|Master Effects|Compressor|Object|Gain Reduction Meter|Value',
+    R + '|Loading Performance Data', R + '|Tracks|0|Object|Loading Track Data'])
+    assert.deepEqual([why(p), quiet(p)], ['live-refused', true], p);
+  // the type selectors: sent, and the bridge says the object under them was rebuilt
+  const P = R + '|Tracks|0|Object|Program';
+  for (const p of [V + '|Filter|Type', P + '|Insert Effects|0|Type', P + '|Insert Effects|0|Object|0|Type', V + '|Modulators|3|Type',
+    P + '|Modulators|1|Object|Processors|0|Type', P + '|Value Lanes|2|Type', V + '|Wave A|Object|Oscillator Type',
+    V + '|Velocity Layers|1|Type', R + '|Tracks|0|Object|Arpeggiator|Type', R + '|Arpeggiator|Type'])
+    assert.deepEqual([why(p), rebuilt(p)], [null, true], p);
+  for (const p of [V + '|Filter|Object|Cutoff', V + '|Level', R + '|Name', R + '|Scale', R + '|Macro Modifiers|0|Value', V + '|Wave A|Object|Morph Type'])
+    assert.deepEqual([why(p), rebuilt(p), quiet(p)], [null, false, false], p);
+
+  // through the bridge, on the fake modwave
+  const t = await setup(new FakeUnit({ product: 'modwave' }).enableLive());
+  try {
+    const s = await t.korg.open(A, { live: true });
+    const seen = [], all = [], states = [];
+    const ev = s.events((e) => seen.push(e), { onState: (st) => states.push('a' + st) });
+    const meters = s.events((e) => all.push(e), { meters: true, onState: (st) => states.push('b' + st) });
+    await until(() => states.includes('aopen') && states.includes('bopen'), 2000, 'the streams');
+    const lv = liveEdits(s);
+    const [type, led, level] = await lv.set([{ path: V + '|Filter|Type', value: { int_value: 1 } }, { path: V + '|Gate Led', value: { int_value: 1 } },
+      { path: V + '|Level', value: { int_value: 61 } }]);
+    assert.deepEqual([type.taken, type.rebuilt], [true, V + '|Filter'], 'a type: the filter object is rebuilt');
+    assert.equal(led.reason, 'live-refused');
+    assert.deepEqual([level.taken, level.rebuilt], [true, undefined]);
+    // the unit's LED: only for meters=1; its own knob for both
+    await new Promise((r) => setTimeout(r, 350));
+    t.unit.turn(V + '|Gate Led', { int_value: 1 });
+    t.unit.turn(V + '|Mono', { int_value: 1 });
+    await until(() => seen.some((e) => e.path === V + '|Mono') && all.some((e) => e.path === V + '|Gate Led'), 2000, 'the notifications');
+    assert.ok(!seen.some((e) => e.path === V + '|Gate Led'), 'the LED is left out');
+    ev.stop(); meters.stop();
+  } finally { await t.stop(); }
 });
 
 test('modwave writes: Backup keeps a slots library\'s progress as before', () => {
