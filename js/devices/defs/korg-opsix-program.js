@@ -963,17 +963,26 @@ const SECTIONS = [
   ...[1, 2, 3].map((n) => ({ key: `fx${n}`, label: `FX${n}` })), { key: 'arp', label: 'Arpeggiator' }, { key: 'seq', label: 'Sequencer' },
 ];
 
+// The page's cards. A layout lists the only groups the page draws (views/editor.js render()), so it holds every group
+// of the parameters, in their order (each section's cards in the order its parameters come). Row 74: the layout named
+// only the Voice, User Algorithm and operator cards, and Filter, EG / LFO, Virtual Patch, FX1-3, Arpeggiator and
+// Sequencer (and P MOD, LMOD, Program Pitch, Home) drew nothing ("Nothing in this section applies").
+const LAYOUT_OF = {
+  Matrix: { wide: true, rows: Array.from({ length: 6 }, (_, r) => ({ label: `ALG R${r + 1}`, keys: [`u${r + 1}out`, ...Array.from({ length: 6 }, (__, s) => `u${r + 1}from${s + 1}`)] })) },
+};
+/** Every group of the parameters as a layout entry, in the parameters' order. */
+export function pageLayout(params = PROGRAM_PARAMS) {
+  const seen = new Set();
+  return params.filter((p) => !seen.has(p.group) && seen.add(p.group)).map((p) => ({ group: p.group, ...LAYOUT_OF[p.group] }));
+}
+
 /** The program object of the opsix definition. */
 export function programObject() {
   return {
     key: 'program', page: 'Program', icon: '▤', label: 'Program', size: PROGRAM_SIZE,
     init: initProgram, params: PROGRAM_PARAMS, cols: 3, notLive: true,
     sections: SECTIONS,
-    layout: [
-      { group: 'Algorithm' }, { group: 'Program' }, { group: 'Voice' },
-      { group: 'Matrix', wide: true, rows: Array.from({ length: 6 }, (_, r) => ({ label: `ALG R${r + 1}`, keys: [`u${r + 1}out`, ...Array.from({ length: 6 }, (__, s) => `u${r + 1}from${s + 1}`)] })) },
-      { group: 'Mode' }, { group: 'Pitch' }, { group: 'EG' }, { group: 'Key Track' },
-    ],
+    layout: pageLayout(),
     groupInfo: {
       Algorithm: { draw: algorithmCard },
       Matrix: { draw: algorithmCard, note: 'Each row is one operator: what modulates it (its own FB on the diagonal) and whether it goes to the output.' },

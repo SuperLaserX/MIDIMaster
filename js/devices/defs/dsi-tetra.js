@@ -75,6 +75,14 @@ export const COMBO_PARAMS = [0, 1, 2, 3].flatMap((p) => programParams(
     noNrpn: [95], groupOf: (g) => (g === 'Sequencer Steps' ? `Sequencer Steps (Part ${p + 1})` : g),
   }));
 const COMBO_BY_KEY = new Map(COMBO_PARAMS.map((p) => [p.key, p]));
+// the editor byte (byte 117; program NRPN 117, combo part 1 NRPN 629): range 0-127 in the OS's range table, written by
+// its NRPN, kept and dumped, but on no screen (no display text) and no Parameter Send (the byte -> NRPN map has none):
+// a raw byte for editor software, typed as a number on both pages (queue row 75)
+for (const p of [...PARAMS, ...COMBO_PARAMS]) {
+  if (!/^editorByte(P1)?$/.test(p.key)) continue;
+  delete p.control;
+  Object.assign(p, { input: 'number', help: 'Kept for editor software; the Tetra never shows or uses it.' });
+}
 const COMBO_SECTIONS = [1, 2, 3, 4].flatMap((n) => [
   { key: `p${n}voice`, label: `Part ${n}` }, { key: `p${n}mod`, label: `Part ${n} Modulation` }, { key: `p${n}seq`, label: `Part ${n} Sequencer` },
 ]);
@@ -226,7 +234,8 @@ const comboLabel = (b, i) => `C${String(i + 1).padStart(3, '0')}`;
 const VOICE_LAYOUT = ['Oscillator 1', 'Oscillator 2', 'Oscillators', 'Mixer', 'Feedback', 'Filter', 'Filter Envelope', 'Amplifier', 'Amplifier Envelope', 'Unison',
   'LFO 1', 'LFO 2', 'LFO 3', 'LFO 4', 'Envelope 3', 'Mod 1', 'Mod 2', 'Mod 3', 'Mod 4', 'Controllers', 'Clock', 'Arpeggiator', 'Sequencer', 'Push It', 'Assignable Parameters'];
 const LAYOUT = ['Program', ...VOICE_LAYOUT].map((group) => ({ group })).concat(['Sequencer Steps', 'Sequencer Steps (B)'].map((group) => ({ group, wide: true })));
-const COMBO_LAYOUT = VOICE_LAYOUT.map((group) => ({ group })).concat([1, 2, 3, 4].map((n) => ({ group: `Sequencer Steps (Part ${n})`, wide: true })));
+// 'Program' last: in a combo it holds only part 1's editor byte (the combo has no split point or keyboard mode)
+const COMBO_LAYOUT = [...VOICE_LAYOUT, 'Program'].map((group) => ({ group })).concat([1, 2, 3, 4].map((n) => ({ group: `Sequencer Steps (Part ${n})`, wide: true })));
 const ch = (ctx) => (ctx?.channel ?? 0);
 const nameBox = (label, at, nrpnAt) => ({
   label, length: 16, help: '16 characters, ASCII 32-126', get: (d) => nameAt(d, at), set: (d, t) => setNameAt(Uint8Array.from(d), at, t),

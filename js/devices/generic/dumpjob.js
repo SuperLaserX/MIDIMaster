@@ -157,10 +157,21 @@ export function startCompleteDump(g, steps) {
   })());
 }
 
+/** Short messages a recording keeps for def.rebuildDump (the newest; a TherapSID dump that lost its F0 is 4096). */
+const SHORT_LIMIT = 65536;
+
 /**
  * Record SysEx in the background until `quiet` ms pass after the last message, `expect` messages are
  * in (count or (list) => bool), or the user stops it; then save it as one Branch Library entry.
  * requestBytes: messages sent first (a dump request), or null for a dump started on the device.
+ *
+ * def.rebuildDump(shortMsgs, ctx) -> sysex[] | {msgs: sysex[], note} | null (opt-in): a dump that may arrive as short
+ * messages: its F0 lost on the way, its data bytes then come under the running status of the last channel message
+ * (the TherapSID's power-on dump over USB, docs/devices/twisted-electrons-therapsid.md). The recording then also keeps
+ * the short messages (Web MIDI's, each with its status byte) and, each time they pause for `quiet` ms and once more
+ * when it ends, gives the definition all of them since the last rebuild; the SysEx it returns is recorded as if it
+ * had arrived (counts for `expect`), and `note` (e.g. a byte that had to be guessed) goes into the entry's notes and
+ * the saved message. Without the hook nothing but SysEx is listened to.
  */
 export function startCapture(g, { requestBytes = null, name = null, notes = '', text = '', quiet = 2500, expect = null, splitSysex = null }) {
   const model = g.entry.model;
@@ -168,20 +179,48 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
   const messages = [];
   let timer = null;
   let finished = false;
+  let closed = false; // nothing more is recorded (the entry is being saved)
   const job = begin(g, {
     kind: 'capture', title: name ? 'Complete dump' : 'Recording SysEx', started: Date.now(), count: 0, bytes: 0, last: 'Waiting...',
     step: null, percent: null, left: null, text,
     busy: () => `Recording SysEx: ${job.count} message(s)`,
     stop: (save = true) => finish(save),
   });
-  const off = g.transport.on('sysex', (d) => {
-    if (isHandshake(d)) return;
+  function take(d) {
+    if (closed) return;
     messages.push(Uint8Array.from(d));
     update(g, job, { count: messages.length, bytes: job.bytes + d.length, last: describeMessage(d, g.def?.describe || g.host.shell?.device?.instance?.decode) });
     clearTimeout(timer);
     if (complete?.(messages)) { finish(true); return; }
     timer = setTimeout(() => finish(true), quiet);
-  });
+  }
+  const off = g.transport.on('sysex', (d) => { if (!isHandshake(d)) take(d); });
+  // def.rebuildDump: short messages kept, rebuilt into SysEx when they pause (see above)
+  const rebuild = typeof g.def?.rebuildDump === 'function' ? g.def.rebuildDump : null;
+  const shorts = [];
+  const rebuiltNotes = [];
+  let shortTimer = null;
+  let shown = 0;
+  function tryRebuild() {
+    clearTimeout(shortTimer);
+    shortTimer = null;
+    if (!shorts.length) return;
+    let r = null;
+    try { r = rebuild(shorts.slice(), g.ctx); } catch { r = null; }
+    const msgs = Array.isArray(r) ? r : r?.msgs;
+    if (!msgs?.length) return;
+    shorts.length = 0;
+    if (!Array.isArray(r) && r.note) rebuiltNotes.push(String(r.note));
+    for (const m of msgs) take(m);
+  }
+  const offShort = rebuild ? g.transport.on('midi', (d) => {
+    shorts.push(Uint8Array.from(d));
+    if (shorts.length > SHORT_LIMIT) shorts.splice(0, shorts.length - SHORT_LIMIT);
+    clearTimeout(shortTimer);
+    shortTimer = setTimeout(() => { if (!finished) tryRebuild(); }, quiet);
+    const now = performance.now();
+    if (now - shown > 250) { shown = now; update(g, job, { last: `${shorts.length} short message${shorts.length === 1 ? '' : 's'} (taken as a dump if they hold one)` }); }
+  }) : null;
   // the device goes away (another device opened): stop listening and keep what arrived
   const offClose = g.on('destroyed', () => finish(true));
   let over = null;
@@ -192,17 +231,22 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
     try { await wrapUp(save); } finally { over(); }
   }
   async function wrapUp(save) {
+    if (save && rebuild) tryRebuild(); // what is still pending (Stop and save, or the SysEx went quiet first)
+    closed = true;
     clearTimeout(timer);
+    clearTimeout(shortTimer);
     off();
+    offShort?.();
     offClose();
     end(g, job);
     if (!save) { if (!g.destroyed) toast('Recording cancelled.', 'warn'); return; }
     if (!messages.length) { toast(`${model}: nothing was received.`, 'warn'); return; }
     const label = name || 'Recorded dump';
     const when = `${model}, ${new Date().toLocaleString()}`;
+    const said = [notes, ...rebuiltNotes].filter(Boolean).join(' ');
     try {
-      await g.host.library.put({ device: g.entry.id, name: label, bytes: joinMsgs(messages), kind: 'sysex', notes: notes ? `${when}: ${notes}` : when });
-      toast(`${model}: "${label}" saved in the Branch Library (${messages.length} message${messages.length === 1 ? '' : 's'}, ${job.bytes} bytes).`, 'good', 8000);
+      await g.host.library.put({ device: g.entry.id, name: label, bytes: joinMsgs(messages), kind: 'sysex', notes: said ? `${when}: ${said}` : when });
+      toast(`${model}: "${label}" saved in the Branch Library (${messages.length} message${messages.length === 1 ? '' : 's'}, ${job.bytes} bytes).${rebuiltNotes.length ? ` ${rebuiltNotes.join(' ')}` : ''}`, rebuiltNotes.length ? 'warn' : 'good', rebuiltNotes.length ? 12000 : 8000);
       g.emit('library', label);
     } catch (err) { g.error(err, 'Saving the dump'); }
   }

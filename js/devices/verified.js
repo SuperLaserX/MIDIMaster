@@ -66,7 +66,8 @@ export function reportFirmware(report, sysex = '') {
  * {result: 'pass' | 'check' | 'fail', reasons: [text]}.
  *   fail: a simulated device answered (demo), the tests were stopped, a test failed, nothing was read, or a read
  *         got no reply. Such a report never marks an editor.
- *   check: tests to check (warnings), or the write tests were offered and not run: the author decides.
+ *   check: tests to check (warnings), the write tests were offered and not run, or tests were skipped because they
+ *          need a button on the unit (obj.readNeedsButton): the author decides.
  *   pass: every read passed, read back the same, and every write test offered ran and passed.
  */
 export function confirmation(report) {
@@ -84,6 +85,9 @@ export function confirmation(report) {
   const declined = res.filter((x) => x.writes && x.status === 'skip' && /^not run/.test(x.detail || '')).length;
   if (report?.options?.writesOffered && !report.options.writes) check.push('the write tests were not run');
   else if (declined) check.push(`${declined} write test${declined > 1 ? 's' : ''} not run`);
+  // obj.readNeedsButton (generic/selftest.js): reads the unit sends only from its panel were skipped
+  const buttons = res.filter((x) => x.status === 'skip' && x.button).length;
+  if (buttons) check.push(`${buttons} test${buttons > 1 ? 's' : ''} skipped: a button on the unit is needed`);
   return { result: fail.length ? 'fail' : check.length ? 'check' : 'pass', reasons: fail.length ? fail : check };
 }
 

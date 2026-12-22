@@ -342,3 +342,21 @@ test('performance: the parts page (upper / lower) finds every column, the part c
 test('Store notes say what the unit keeps: DT1 into user memory is lost at power-off (checked with two power cycles)', () => {
   for (const k of ['patch', 'plugoutpatch', 'performance']) assert.match(obj(k).slots.note(), /until it is switched off/, k);
 });
+
+test('PATCH / PERFORM NAME 016-063: kept as read through Get and Send, never drawn or written (OS 1.32 never reads them; row 75)', async () => {
+  const { engineDef, ENGINE_IDS } = await import('../js/devices/defs/roland-system8-engines.js');
+  const engines = Object.keys(ENGINE_IDS).map((n) => engineDef(n).objects[0]);
+  assert.ok(engines.length >= 9);
+  for (const o of [patchObj, obj('performance'), ...engines]) {
+    const xs = o.params.filter((p) => p.group === 'Name (unused)');
+    assert.equal(xs.length, 12, o.label);
+    for (const p of xs) assert.ok(p.hidden && p.readOnly && p.nibbles === 8, `${o.label} ${p.key}: hidden, read only, one 4-character word`);
+    // the page draws none of them, so no section holds only them
+    assert.ok(!o.layout || !o.layout.some((l) => l.group === 'Name (unused)'), o.label);
+    // a word that is not 0 (none of the unit's are) survives the whole-sound messages unchanged
+    const d = o.init();
+    for (const [i, p] of xs.entries()) writeParam(d, p, 0x41424300 + i);
+    const back = o.fromSyx(o.toSyx(d, { deviceId: 0x10 }));
+    for (const p of xs) assert.equal(readParam(back, p), readParam(d, p), `${o.label} ${p.key} round trip`);
+  }
+});

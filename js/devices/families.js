@@ -74,7 +74,7 @@ const BY_SYNTHESIS = [
   // physical modelling
   [/^(yamaha-vl|technics-wsa)/, 'model'],
   // wavetable, then the other digital methods, before the analog makers' patterns (the Prophet VS is not analog)
-  [/^(ppg-|waldorf-(microwave|wave|xt|quantum|iridium))/, 'wave'],
+  [/^(ppg-|waldorf-(microwave|wave|xt|quantum|iridium|protein))/, 'wave'], // the Protein: Microwave 1 wavetables
   [/^korg-modwave/, 'wave'],
   [/^ensoniq-fizmo/, 'wave'], // transwaves
   [/^korg-(wavestation|wavestate|dw-?[68]000|ex-?8000)/, 'digital'], // wave sequencing and vector; DW: digital waves, analog filters
@@ -87,6 +87,7 @@ const BY_SYNTHESIS = [
   [/^yamaha-(sy-?35|tg-?33)/, 'digital'], // vector synthesis
   [/^ensoniq-esq-?m/, 'digital'], // digital waves, analog filters
   [/^(kawai-k[35]|dki-synergy)/, 'digital'], // K3 digital waves; K5, K5000 and the Synergy additive
+  [/^twisted-electrons-therapsid/, 'digital'], // SID chips: digital oscillators, analog filter
   // analog
   [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
   [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars)/, 'analog'],

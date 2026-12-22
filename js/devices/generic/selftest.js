@@ -11,6 +11,11 @@
 //                  buffer moved by one step, read back, then put back and read back. Memory slots are never written.
 //   <def tests>    a definition's own tests (def.selfTests below)
 //
+// obj.readNeedsButton: text (opt-in) — reading the object needs a button on the unit (a dump the unit sends only from
+//   its panel, no request: the TherapSID's power-on with PRESET DOWN held); the text says which. Its read, read-back
+//   and edit tests are listed but skipped (status 'skip', result.button = the text, asked nothing); a report with such
+//   skips is one for the author to check (verified.js).
+//
 // def.selfTests: [{key, label, writes?, run(t)}] — a definition's own checks, run after the generic ones.
 //   writes: true when the test sends anything that changes the device (it then runs only when the user ticked
 //   the write tests, and after a confirmation naming it). Never write memory slots from a self-test.
@@ -83,11 +88,12 @@ const diffs = (a, b, n = 16) => {
 export function planTests(g) {
   const list = [{ key: 'identity', label: 'Identity request', writes: false }];
   const objs = readable(g);
-  for (const o of objs) list.push({ key: `read:${o.key}`, label: `Read the ${o.label}`, writes: false });
+  const button = (o) => (o.readNeedsButton ? { button: String(o.readNeedsButton) } : {}); // obj.readNeedsButton: skipped
+  for (const o of objs) list.push({ key: `read:${o.key}`, label: `Read the ${o.label}`, writes: false, ...button(o) });
   const nb = namesBank(g);
   if (nb) list.push({ key: `names:${nb.obj.key}`, label: `Names of ${nb.label}`, writes: false });
-  for (const o of objs) list.push({ key: `readback:${o.key}`, label: `Read the ${o.label} again`, writes: false });
-  for (const o of objs.filter((x) => x.sendParam && !x.notLive && x.params?.length)) list.push({ key: `edit:${o.key}`, label: `Change one ${o.label} setting, read it back, put it back`, writes: true });
+  for (const o of objs) list.push({ key: `readback:${o.key}`, label: `Read the ${o.label} again`, writes: false, ...button(o) });
+  for (const o of objs.filter((x) => x.sendParam && !x.notLive && x.params?.length)) list.push({ key: `edit:${o.key}`, label: `Change one ${o.label} setting, read it back, put it back`, writes: true, ...button(o) });
   for (const t of g.def?.selfTests || []) list.push({ key: `def:${t.key}`, label: t.label, writes: !!t.writes });
   return list;
 }
@@ -128,7 +134,8 @@ export async function runSelfTests(g, { writes = false, confirm = async () => fa
       onStep({ ...t, index, count: plan.length });
       const t0 = performance.now();
       try {
-        if (t.writes && !(await confirm(t))) { cur.status = 'skip'; cur.detail = 'not run: the user said no'; } else await runOne(t, cur);
+        if (t.button) { cur.status = 'skip'; cur.button = t.button; cur.detail = `skipped: needs a button on the unit (${t.button})`; } // obj.readNeedsButton
+        else if (t.writes && !(await confirm(t))) { cur.status = 'skip'; cur.detail = 'not run: the user said no'; } else await runOne(t, cur);
       } catch (err) {
         cur.status = 'fail';
         cur.detail = err?.message || String(err);

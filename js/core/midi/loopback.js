@@ -52,7 +52,7 @@ export class LoopbackTransport extends Emitter {
     setTimeout(() => {
       const d = Uint8Array.from(bytes);
       this._record('in', d);
-      this.emit('sysex', d);
+      this.emit(d[0] === 0xf0 ? 'sysex' : 'midi', d); // as the real transport: a simulated CC reply is 'midi'
     }, delay);
   }
 

@@ -73,7 +73,8 @@ async function start(g) {
   const writes = plan.some((t) => t.writes);
   const sw = writes ? h('wa-switch', { 'aria-label': 'Also run the write tests' }) : null;
   const go = await dialog('Device tests', h('div.col',
-    h('ul.small', plan.map((t) => h('li', t.label, t.writes ? h('span.muted', ' (writes)') : null))),
+    h('ul.small', plan.map((t) => h('li', t.label, t.writes ? h('span.muted', ' (writes)') : null,
+      t.button ? h('span.muted', { title: `Needs ${t.button}: the tests do not wait for it.` }, ' (skipped: needs a button on the unit)') : null))),
     writes ? h('label.setting-row', { title: 'Only the edit buffer is changed, one setting at a time, and put back. You are asked before each one. Memory slots are never written.' },
       h('div.grow', h('div', 'Also run the write tests'), h('div.small.muted', 'Asked before each one. Needed to confirm the editor on hardware.')), sw) : null,
     h('div.small.muted', 'Do not play or edit on the device while the tests run.')),

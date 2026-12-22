@@ -346,8 +346,12 @@ export const PARAMS = [
   ...ROWS.filter((r) => r[1] !== 'NAME0').map((r) => ({ ...rowParam(r), section: 'panel' })),
   ...Array.from({ length: 16 }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: NAME_AT + 2 * i, nibbles: 2, min: 32, max: 125, kind: 'char', hidden: true, section: 'panel' })),
   // the OS keeps room for 64 name characters (PATCH NAME 000-003 .. 060-063, 4 characters per 32-bit word); the
-  // unit shows and the plugin writes 16; the rest is 0 in every patch of the backup
-  ...Array.from({ length: 12 }, (_, k) => ({ key: `name_x${k}`, group: 'Name (unused)', label: `PATCH NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: NAME_AT + 32 + 8 * k, nibbles: 8, min: 0, max: 0xffffffff, input: 'number', readOnly: true, section: 'effects', help: 'OS: name characters 17-64 (2 nibbles each); unused by the SYSTEM-8, 0 in every patch; shown, not written (the unit takes only the name characters of its own name entry)' })),
+  // unit shows and the plugin writes 16. OS 1.32 loads the ids of PATCH NAME 000-015 only (0x70D-0x710: the name
+  // text code at 0x6002CC42 / 0x600302D4 reads those 4 words as 16 characters, the SD export's NAME chunk at
+  // 0x6000C17E takes 4 words); no code loads 016-063 (0x711-0x71C), only the loop over the whole pat_name group at
+  // 0x60134C56 copies them. 0 in every patch of the unit, the factory bank and the unit's own SD backup. Kept as
+  // read so dumps round-trip; not drawn (hidden) and never written (docs/devices/roland-system8.md, row 75)
+  ...Array.from({ length: 12 }, (_, k) => ({ key: `name_x${k}`, group: 'Name (unused)', label: `PATCH NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: NAME_AT + 32 + 8 * k, nibbles: 8, min: 0, max: 0xffffffff, input: 'number', readOnly: true, hidden: true, section: 'effects', help: 'OS: name characters 17-64, which the SYSTEM-8 never shows or reads (names have 16); 0 in every patch. Kept as read, not drawn, never written' })),
   ...PATCH2_ROWS.map((r) => ({ ...p2Param(r), section: /^CHORD/.test(r[0]) ? 'chord' : 'effects' })),
   // "comment": the NOTES column (40 characters) of the patch list in the Roland Cloud SYSTEM-8 plugin; the unit shows it nowhere
   ...Array.from({ length: 40 }, (_, i) => ({ key: `comment${i}`, group: 'Notes and rating', label: `Notes ${i + 1}`, offset: COMMENT_AT + 2 * i, nibbles: 2, min: 0, max: 126, kind: 'char', hidden: true, send: () => null, section: 'effects' })),
@@ -562,7 +566,10 @@ export const PERF_PARAMS = [
   ...perfGroup('pfm_in_mfx', { prefix: 'in_', group: 'INPUT MFX (no menu)', section: 'input' }),
   ...perfGroup('pfm_in_rev', { prefix: 'in_', group: 'INPUT(Rev)', section: 'input' }),
   ...Array.from({ length: 16 }, (_, i) => ({ key: `pname${i}`, label: `Name ${i + 1}`, offset: PL(10, 2 * i), nibbles: 2, min: 32, max: 125, kind: 'char', hidden: true, group: 'Name', section: 'common' })),
-  ...Array.from({ length: 12 }, (_, k) => ({ key: `pname_x${k}`, group: 'Name (unused)', label: `PERFORM NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: PL(10, 32 + 8 * k), nibbles: 8, min: 0, max: 0xffffffff, input: 'number', readOnly: true, section: 'common', help: 'OS: name characters 17-64 (2 nibbles each); unused, 0 in every factory performance; shown, not written' })),
+  // PERFORM NAME 016-063: as the patch's (PARAMS above): OS 1.32 loads the ids of 000-015 only (0x691-0x694, also in
+  // the SD export at 0x6000C50A), never 016-063 (0x695-0x6A0); 0 in every performance of the unit. Kept as read, not
+  // drawn (hidden), never written
+  ...Array.from({ length: 12 }, (_, k) => ({ key: `pname_x${k}`, group: 'Name (unused)', label: `PERFORM NAME ${String(16 + 4 * k).padStart(3, '0')}-${String(19 + 4 * k).padStart(3, '0')}`, offset: PL(10, 32 + 8 * k), nibbles: 8, min: 0, max: 0xffffffff, input: 'number', readOnly: true, hidden: true, section: 'common', help: 'OS: name characters 17-64, which the SYSTEM-8 never shows or reads (names have 16); 0 in every performance. Kept as read, not drawn, never written' })),
 ];
 export const perfNameOf = (d) => charsAt(d, PL(10, 0), 16);
 export const setPerfName = (d, s) => putChars(d, PL(10, 0), 16, s);

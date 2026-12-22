@@ -26,7 +26,7 @@ const QUIET_MS = 2500;
 export function librarianView(root, g) {
   const lib = g.host.library;
   const device = g.entry.id;
-  const st = { items: [], sending: false, open: null, checked: new Set() }; // checked: entry ids (bulk Add to Head Library)
+  const st = { items: [], sending: false, asking: false, open: null, checked: new Set() }; // checked: entry ids (bulk Add to Head Library); asking: def.sendQuestion open
   let dumpBtn = null;
   let reqBtn = null;
   const list = h('div');
@@ -176,8 +176,14 @@ export function librarianView(root, g) {
   //                                                    one (an MS2000 program write keeps it busy about a second and
   //                                                    answers 21 / 22); answers that are not ok count as refused,
   //                                                    no answer within timeout (ms, default 5000) as unanswered
-  async function sendMessages(title, given) {
-    if (st.sending) return;
+  // and before anything goes:
+  //   def.sendQuestion(msgs, ctx) -> text | {title, text, more, ok} | null   (opt-in) asked with Cancel (msgs: what
+  //                                                    would go, after the hooks above): a unit that must be put into
+  //                                                    a receive mode first (the TherapSID's "rE"); more: the details
+  //                                                    behind "More". opts.asked: the caller already asked its own
+  //                                                    question for this send (the Head Library's sendAll.question)
+  async function sendMessages(title, given, { asked = false } = {}) {
+    if (st.sending || st.asking) return;
     if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
     const all = [];
     for (const m of given) {
@@ -196,6 +202,16 @@ export function librarianView(root, g) {
     if (skipped.size) toast(`Left out: ${[...skipped].map(([why, n]) => `${n} ${why}`).join('; ')}.`, 'info', 6000);
     if (!msgs.length) { toast(all.length ? 'Nothing left to send.' : 'Nothing is selected.', 'warn'); return; }
     if (msgs.some((m) => m[0] === 0xf0) && g.cannot?.('sysex')) { toast(g.cannot('sysex'), 'warn', 6000); return; }
+    if (!asked && g.def?.sendQuestion) {
+      let q = null;
+      try { q = g.def.sendQuestion(msgs, g.ctx) || null; } catch { q = null; }
+      if (q) {
+        st.asking = true;
+        let go = false;
+        try { go = await askBeforeSend(q); } finally { st.asking = false; }
+        if (!go) return;
+      }
+    }
     st.sending = true;
     const bar = h('div');
     const box = h('div.card.col', h('div.small', `Sending ${title} (${msgs.length} message(s))`), h('div.progress', bar));
@@ -236,9 +252,17 @@ export function librarianView(root, g) {
     } catch (err) { g.error(err, 'Send'); } finally { st.sending = false; box.remove(); }
   }
 
+  /** def.sendQuestion's answer: true to send. */
+  async function askBeforeSend(q) {
+    const { title = 'Send', text = '', more = '', ok = 'Send' } = typeof q === 'string' ? { text: q } : q;
+    return !!(await dialog(title, h('div.col', h('p', text), more ? h('details.note-more.small.muted', h('summary', ''), h('div', more)) : null),
+      [{ label: 'Cancel', value: false }, { label: ok, value: true, danger: true }]));
+  }
+
   // ------------------------------------------------------------ contents of an entry
   // A dump split into items: the definition's libraryItems(msgs) groups messages into the
   // objects they hold (patches, performances...); otherwise each message is one item.
+  // Item: {key, label, name, object, msgs, data?}; an item with data and empty msgs opens in the editor with its data.
   const decode = () => g.def?.describe || g.host.shell?.device?.instance?.decode;
   function itemsOf(bytes) {
     const msgs = sysexMessages(bytes); // older entries may hold a whole MIDI file
@@ -286,7 +310,7 @@ export function librarianView(root, g) {
         h('td', it.name || ''),
         h('td.mono', String(it.msgs.length)),
         h('td.mono', String(it.msgs.reduce((a, m) => a + m.length, 0))),
-        h('td', obj?.fromSyx ? h('button.btn.small', { title: `Load into the ${obj.page || obj.label} page (nothing is sent)`, onclick: (ev) => { ev.stopPropagation(); openInEditor(obj, it); } }, 'Open in editor') : null));
+        h('td', obj && (obj.fromSyx || heldOnly(it)) ? h('button.btn.small', { title: `Load into the ${obj.page || obj.label} page (nothing is sent)`, onclick: (ev) => { ev.stopPropagation(); openInEditor(obj, it); } }, 'Open in editor') : null));
     });
     clear(openBox).append(h('div.card.col.lib-open',
       h('div.card-head', h('h2.grow', entry.name, entry.id ? null : h('span.small.muted', '  (file, not in the library)')),
@@ -295,7 +319,12 @@ export function librarianView(root, g) {
         h('button.btn.small', { onclick: () => { if (all) selected.clear(); else items.forEach((_, i) => selected.add(i)); keepScroll(openBox, renderOpen); } }, all ? 'Select none' : 'Select all'),
         count,
         h('span.grow'),
-        h('button.btn.primary', { disabled: !selected.size || st.sending, onclick: () => sendMessages(selected.size === items.length ? `"${entry.name}"` : `${selected.size} of ${items.length} items from "${entry.name}"`, chosenMsgs()) }, `Send selected (${selected.size})`),
+        h('button.btn.primary', { disabled: !selected.size || st.sending, onclick: () => {
+          const msgs = chosenMsgs();
+          // items with data but no messages of their own (heldOnly): nothing of theirs can go alone
+          if (!msgs.length && chosen().some(heldOnly)) { toast('These items have no message of their own: open one in the editor and send it from there.', 'info', 6000); return; }
+          sendMessages(selected.size === items.length ? `"${entry.name}"` : `${selected.size} of ${items.length} items from "${entry.name}"`, msgs);
+        } }, `Send selected (${selected.size})`),
         h('button.btn', { disabled: !selected.size, onclick: () => downloadBlob(joinMsgs(chosenMsgs()), `${safeFileName(all ? entry.name : `${entry.name} (${selected.size} items)`)}.syx`, 'application/octet-stream') }, 'Export selected'),
         h('button.btn', { disabled: !selected.size, onclick: saveSelection }, entry.id ? 'Save selected as new entry' : 'Save to library'),
         h('button.btn', { disabled: !selected.size, title: 'Turn the selected items into Head Library patches (readable JSON with every setting)', onclick: () => ml.addMessages(all ? entry.name : `${entry.name} (${selected.size} items)`, chosenMsgs()) }, 'Add to Head Library')),
@@ -316,8 +345,11 @@ export function librarianView(root, g) {
     }
   }
 
+  // An item with data and no messages of its own (a TherapSID preset: the unit has no message for one, its data is
+  // cut from the whole memory's dump) opens with its data; any other through the object's fromSyx.
+  function heldOnly(it) { return !!it.data && !it.msgs?.length; }
   function openInEditor(obj, it) {
-    const d = obj.fromSyx(it.msgs);
+    const d = heldOnly(it) ? Uint8Array.from(it.data) : obj.fromSyx(it.msgs);
     if (!d) { toast(`No ${obj.label.toLowerCase()} found in "${it.label}".`, 'warn'); return; }
     g.setObjectData(obj.key, d);
     toast(`${it.label} is in the ${obj.page || obj.label} page. Nothing was sent: use its send or store buttons to put it on the ${g.entry.model}.`, 'info', 6000);

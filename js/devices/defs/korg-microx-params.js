@@ -1,0 +1,316 @@
+// Korg microX: the parameters of every object, built from the tables generated from the OS 1.05 image
+// (korg-microx-data.js), with the value texts the firmware draws (DLL-style specs, rendered exactly as the unit shows
+// them) and the 0x41 address of each. See docs/devices/korg-microx.md.
+
+import * as X from './korg-microx-data.js';
+import { readParam } from '../../core/model/memmap.js';
+
+export const SIZE = { program: 444, combination: 544, multi: 1220, global: 850, drumkit: 4112, arppattern: 320, extcontrol: 40 };
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+/** Note names as the microX shows them (C-1 .. G9, 60 = C4). */
+export const noteName = (v) => `${NOTE_NAMES[((v % 12) + 12) % 12]}${Math.floor(v / 12) - 1}`;
+const NOTE_OPTIONS = Array.from({ length: 128 }, (_, i) => [i, noteName(i)]);
+
+// ------------------------------------------------------------------ value texts (the firmware's, as specs)
+// A spec is lines "a~b<TAB>c~d<TAB>printf,v" (a..b mapped linearly to c..d, then printf), "a~b<TAB>printf,v",
+// "n<TAB>text", or plain lines (one per value from the parameter's minimum); "1\f<X50>\f9\f<microX>" holds the two
+// models' variants (the microX's is used). printf is C's, as the firmware's: round half to even, sign and zero padding.
+const FMT = /%([-+ 0#]*)(\d*)(?:\.(\d+))?([dfs%])/g;
+function roundEven(x) {
+  const f = Math.floor(x);
+  const r = x - f;
+  return r > 0.5 ? f + 1 : r < 0.5 ? f : (f % 2 === 0 ? f : f + 1);
+}
+function fixedEven(a, p) {
+  const s = 10 ** p;
+  const m = a * s;
+  if (m - Math.floor(m) === 0.5 && m / s === a) return (roundEven(m) / s).toFixed(p);
+  return a.toFixed(p);
+}
+function conv(flags, width, prec, c, x) {
+  if (c === 's') return String(x);
+  let neg;
+  let body;
+  if (c === 'd') {
+    const n = roundEven(x);
+    neg = n < 0;
+    body = String(Math.abs(n));
+  } else {
+    neg = x < 0 || Object.is(x, -0);
+    body = fixedEven(Math.abs(x), prec ?? 6);
+  }
+  const sign = neg ? '-' : flags.includes('+') ? '+' : flags.includes(' ') ? ' ' : '';
+  const len = sign.length + body.length;
+  if (len >= width) return sign + body;
+  if (flags.includes('-')) return sign + body + ' '.repeat(width - len);
+  if (flags.includes('0')) return sign + '0'.repeat(width - len) + body;
+  return ' '.repeat(width - len) + sign + body;
+}
+/** C printf with one number (the firmware's formats). */
+export function cprintf(fmt, x) {
+  return fmt.replace(FMT, (_m, fl, w, p, c) => (c === '%' ? '%' : conv(fl, w ? Number(w) : 0, p === undefined ? null : Number(p), c, x)));
+}
+const apply = (field, x) => cprintf(field.split(',')[0], x);
+const hasPrintf = (t) => t.includes('%') && t.includes(',');
+
+function pickVariant(spec) {
+  if (!spec.includes('\f')) return spec;
+  const parts = spec.split('\f');
+  const m = new Map();
+  for (let i = 0; i + 1 < parts.length; i += 2) m.set(parts[i].trim(), parts[i + 1]);
+  return m.get('9') ?? parts[1];
+}
+const compiled = new Map();
+/** A spec as {text(v, min) -> string | null, literal: every value a fixed text}. */
+function compile(spec) {
+  let c = compiled.get(spec);
+  if (c) return c;
+  const lines = pickVariant(spec).split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  if (!lines.some((l) => l.includes('\t'))) {
+    if (lines.length === 1 && hasPrintf(lines[0])) c = { text: (v) => apply(lines[0], v), literal: false };
+    else c = { text: (v, min) => lines[v - min] ?? null, literal: true };
+  } else {
+    const rules = [];
+    for (const l of lines) {
+      const f = l.split('\t');
+      if (f.length < 2) continue;
+      const r = f[0].match(/^(-?[\d.]+)(?:~(-?[\d.]+))?$/);
+      if (!r) continue;
+      const a = Number(r[1]);
+      const b = r[2] === undefined ? a : Number(r[2]);
+      if (f.length === 2) rules.push({ a, b, text: f[1], printf: hasPrintf(f[1]) });
+      else {
+        const [cc, dd] = f[1].split('~').map(Number);
+        rules.push({ a, b, c: cc, d: dd ?? cc, fmt: f[2], printf: true, map: true });
+      }
+    }
+    c = {
+      literal: rules.every((r) => !r.printf),
+      text: (v) => {
+        for (const r of rules) {
+          if (v < r.a || v > r.b) continue;
+          if (!r.map) return r.printf ? apply(r.text, v) : r.text;
+          const x = r.a === r.b ? r.c : r.c + ((v - r.a) * (r.d - r.c)) / (r.b - r.a);
+          return apply(r.fmt, x);
+        }
+        return null;
+      },
+    };
+  }
+  compiled.set(spec, c);
+  return c;
+}
+/** The text the microX shows for value v of a parameter with spec index i (or spec text). */
+export function specText(i, v, min = 0) {
+  const spec = typeof i === 'number' ? X.SPECS[i] : i;
+  if (spec == null) return String(v);
+  return compile(spec).text(v, min) ?? String(v);
+}
+/** Options [[v, text]] when every value is a fixed text (or a short range of mixed texts), else null. */
+export function specOptions(i, min, max) {
+  const spec = typeof i === 'number' ? X.SPECS[i] : i;
+  if (spec == null) return null;
+  const c = compile(spec);
+  const n = max - min + 1;
+  if (!c.literal && (n > 32 || !/(^|\n)-?\d+\t[^%\n]*$/m.test(pickVariant(spec)))) return null;
+  if (n > 1100) return null;
+  return Array.from({ length: n }, (_, k) => [min + k, c.text(min + k, min) ?? String(min + k)]);
+}
+
+// ------------------------------------------------------------------ names read from the unit's data
+/** Category names (global 0x148: 16 program categories, then 16 combination categories). */
+export function categoryNames(ctx, combi = false) {
+  const g = ctx?.data?.global;
+  return Array.from({ length: 16 }, (_, i) => {
+    const at = 0x148 + (combi ? 256 : 0) + i * 16;
+    const own = g && g.length >= at + 16 ? String.fromCharCode(...g.subarray(at, at + 16)).replace(/[^\x20-\x7e]/g, ' ').trim() : '';
+    return own || X.DEFAULT_CATEGORIES[(combi ? 16 : 0) + i];
+  });
+}
+const named = (ctx, object, bank, i) => String(ctx?.names?.[object]?.get?.(`${bank}:${i}`) ?? '').trim();
+
+/** Program select (timbres, tracks): bank << 7 | number; A..E the user banks, G the GM bank, g(d) the GM drums. */
+export const PROGRAM_BANKS = ['A', 'B', 'C', 'D', 'E', 'G', 'g'];
+export function programLabel(v, multi = false) {
+  const bank = v >> 7;
+  const n = v & 127;
+  if (bank < 5) return `${PROGRAM_BANKS[bank]}${String(n).padStart(3, '0')}`;
+  return `${PROGRAM_BANKS[bank]}${String(n + 1).padStart(3, '0')}${bank === 6 && multi ? ':d' : ''}`;
+}
+const GM_DRUM_AT = { 0: 0, 8: 1, 16: 2, 24: 3, 25: 4, 32: 5, 40: 6, 48: 7, 56: 8 };
+function programName(ctx, v) {
+  const bank = v >> 7;
+  const n = v & 127;
+  if (bank < 5) return named(ctx, 'program', bank, n);
+  if (bank === 5) return X.GM_PROGRAMS[n] || '';
+  return GM_DRUM_AT[n] !== undefined ? X.GM_DRUM_KITS[GM_DRUM_AT[n]] : '';
+}
+export function programOptions(ctx, multi = false) {
+  return Array.from({ length: 896 }, (_, v) => {
+    const name = programName(ctx, v);
+    return [v, name ? `${programLabel(v, multi)} ${name}` : programLabel(v, multi)];
+  });
+}
+/** Arpeggio pattern select: 0-4 the presets, 5.. the user patterns U000..U250. */
+export function arpOptions(ctx) {
+  return Array.from({ length: 256 }, (_, v) => {
+    if (v < 5) return [v, `P${v} ${X.ARP_PRESETS[v]}`];
+    const name = named(ctx, 'arppattern', 0, v - 5);
+    return [v, `U${String(v - 5).padStart(3, '0')}${name ? ` ${name}` : ''}`];
+  });
+}
+/** Drum kits 0-31 INT, 32-39 User, 40-47 GM (FUN_0c03c018), names from the kit data. */
+export function kitOptions(ctx) {
+  return Array.from({ length: 48 }, (_, v) => {
+    const kind = v >= 40 ? 'GM' : v >= 32 ? 'User' : 'INT';
+    const name = v < 40 ? named(ctx, 'drumkit', 0, v) : '';
+    return [v, `${String(v).padStart(2, '0')}(${kind})${name ? ` ${name}` : ''}`];
+  });
+}
+const MS_OPTIONS = X.MULTISAMPLES.map((n, i) => [i, n]);
+const DS_OPTIONS = X.DRUMSAMPLES.map((n, i) => [i, n]);
+const FX_OPTIONS = X.EFFECT_TYPES.map((n, i) => [i, n]);
+
+// ------------------------------------------------------------------ building parameters from rows
+const HELP_NO_WIDGET = 'The microX keeps this but shows no control for it; Korg\'s editor names it';
+
+/** A memmap field reader/writer for effect rows (offset from a block). */
+function field(at, r) {
+  const [, , off, size, shift, bits, signed] = r;
+  return { offset: at + off, size, ...(bits ? { shift, bits } : {}), ...(signed ? { signed: true } : {}) };
+}
+function writeField(d, f, v) {
+  const size = f.size || 1;
+  let raw = 0;
+  for (let i = 0; i < size; i++) raw = raw * 256 + d[f.offset + i];
+  const bits = f.bits || size * 8;
+  const mask = 2 ** bits - 1;
+  const shift = f.shift || 0;
+  const val = ((v % 2 ** bits) + 2 ** bits) % 2 ** bits;
+  raw = raw - (Math.floor(raw / 2 ** shift) % 2 ** bits) * 2 ** shift + (val & mask) * 2 ** shift;
+  for (let i = size - 1; i >= 0; i--) { d[f.offset + i] = raw % 256; raw = Math.floor(raw / 256); }
+}
+export { writeField };
+
+/** Formatting and options of a row's fmt. */
+function formatting(fmt, min, max) {
+  if (typeof fmt === 'number' && fmt >= 0) {
+    const options = specOptions(fmt, min, max);
+    return options ? { options } : { format: (v) => specText(fmt, v, min) };
+  }
+  if (fmt === 'note') return { options: NOTE_OPTIONS.slice(min, max + 1) };
+  if (fmt === 'fx') return { options: FX_OPTIONS.slice(min, max + 1), relayout: true };
+  return {};
+}
+
+/**
+ * Parameters from rows. o: {prefix, base (added to offsets), sgAdd (added to the sysex group), section, card
+ * (a prefix for the cards), mode (the 0x41 mode byte)}.
+ */
+export function fromRows(rows, o = {}) {
+  return rows.map((r, i) => {
+    const [label, sec, card, off, size, shift, bits, signed, min, max, fmt, sg, si, flags] = r;
+    const p = {
+      key: `${o.prefix}${i}`, label, section: o.section ?? sec, group: `${o.card ?? ''}${card}`,
+      offset: (o.base ?? 0) + off, size, min, max, sg: sg >= 0 ? sg + (o.sgAdd ?? 0) : -1, si, mode: o.mode,
+      ...(bits ? { shift, bits } : {}), ...(signed ? { signed: true } : {}),
+      ...formatting(fmt, min, max),
+    };
+    if (fmt === 'cat') {
+      const combi = o.object === 'combination';
+      p.options = Array.from({ length: 16 }, (_, k) => [k, X.DEFAULT_CATEGORIES[(combi ? 16 : 0) + k]]);
+      p.dynamic = (_d, ctx) => ({ options: categoryNames(ctx, combi).map((n, k) => [k, `${String(k).padStart(2, '0')}: ${n}`]) });
+    }
+    if (fmt === 'prog' || fmt === 'progm') {
+      const multi = fmt === 'progm';
+      p.options = programOptions(null, multi);
+      p.dynamic = (_d, ctx) => ({ options: programOptions(ctx, multi) });
+    }
+    if (fmt === 'arp') {
+      p.options = arpOptions(null);
+      p.dynamic = (_d, ctx) => ({ options: arpOptions(ctx) });
+    }
+    if (fmt === 'ds') {
+      p.max = X.DRUMSAMPLES.length - 1;
+      p.options = DS_OPTIONS;
+    }
+    if (flags & 1) p.help = HELP_NO_WIDGET;
+    if (flags & 2) p.hidden = true;
+    if (flags & 4) p.readOnly = true;
+    p.fmt = fmt;
+    return p;
+  });
+}
+
+// ------------------------------------------------------------------ effects
+export const EFFECT_BLOCKS = [
+  { key: 'IFX', label: 'IFX', type: 0x20, at: 0x10, slots: 24, section: 'InsertFX' },
+  { key: 'MFX1', label: 'MFX1', type: 0x38, at: 0x28, slots: 24, section: 'MasterFX' },
+  { key: 'MFX2', label: 'MFX2', type: 0x4c, at: 0x3c, slots: 24, section: 'MasterFX' },
+  { key: 'MEQ', label: 'Master EQ', type: null, at: 0x54, slots: 9, section: 'MasterFX' },
+];
+/** The 0x41 sysex group of each block's parameters (program mode 3, combination mode 1, multi mode 4). */
+export const EFFECT_SG = {
+  program: { IFX: 0x1f, MFX1: 0x21, MFX2: 0x22, MEQ: 0x23 },
+  combination: { IFX: 0x0d, MFX1: 0x0f, MFX2: 0x10, MEQ: 0x11 },
+  multi: { IFX: 0x26, MFX1: 0x28, MFX2: 0x29, MEQ: 0x2a },
+};
+export const MEQ_TYPE = 90;
+const typeOf = (d, b) => (b.type == null ? MEQ_TYPE : d[b.type]);
+const rowOf = (type, k) => X.EFFECTS[type]?.[1].find((r) => r[1] === k) || null;
+
+/** The effect type's defaults into the block (what the microX loads when a type is chosen). */
+export function loadEffectDefaults(d, b, type) {
+  for (const r of X.EFFECTS[type]?.[1] || []) writeField(d, field(b.at, r), r[10]);
+}
+
+const BEATS = [1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 4 / 3, 2, 4];
+/** BPM delay "TimeOver?" (types 49 / 50): OVER! when a tap is longer than the delay memory (special.bpm_delay_timeover). */
+function timeOver(d, b, type, k) {
+  const val = (i) => { const r = rowOf(type, i); return r ? readParam(d, field(b.at, r)) : 0; };
+  const bpm = val(0);
+  if (bpm < 40) return '----';
+  const ms = (base, times, adj = 0) => (60000 / bpm) * BEATS[val(base)] * (val(times) + 1) * (1 + val(adj) / 10000);
+  if (type === 49) return [ms(2, 3), ms(5, 6), ms(8, 9)].some((t) => t > 1366) ? 'OVER!' : '----';
+  const t = k === 5 ? (60000 / bpm) * BEATS[val(2)] * (val(3) + 1) * (1 + val(4) / 10000) : (60000 / bpm) * BEATS[val(6)] * (val(7) + 1) * (1 + val(8) / 10000);
+  return t > 683.5 ? 'OVER!' : '----';
+}
+
+/** The parameters of an effect block: slot k is the selected type's parameter k (label, range and texts follow it). */
+export function effectParams(object, b, { prefix, mode }) {
+  const sg = EFFECT_SG[object][b.key];
+  return Array.from({ length: b.slots }, (_, k) => ({
+    key: `${prefix}${b.key}${k}`, label: `${b.label} parameter ${k + 1}`, section: b.section, group: `${b.label}`,
+    offset: b.at, size: 16, min: -32768, max: 32767, sg, si: k, mode, fx: b.key,
+    get: (d) => { const r = rowOf(typeOf(d, b), k); return r ? readParam(d, field(b.at, r)) : 0; },
+    set: (d, v) => { const r = rowOf(typeOf(d, b), k); if (r) writeField(d, field(b.at, r), v); },
+    dynamic: (d) => {
+      const type = typeOf(d, b);
+      const r = rowOf(type, k);
+      if (!r || (r[11] & 2)) return { hidden: true };
+      const [label0, , , , , , , min, max, fmt] = r;
+      let label = label0;
+      if (type === 8 && k >= 2 && k <= 8) label = X.GEQ_BANDS[readParam(d, field(b.at, rowOf(8, 0)))]?.[k - 2] || label;
+      const out = { label, min, max, group: b.type == null ? b.label : `${b.label}: ${X.EFFECT_TYPES[type]}` };
+      if (r[11] & 4) return { ...out, readOnly: true, options: null, format: () => timeOver(d, b, type, k) };
+      if (type === 42 && k === 8) {
+        const spec = X.REVERSE_TIME[readParam(d, field(b.at, rowOf(42, 0)))] ?? X.REVERSE_TIME[0];
+        return { ...out, options: null, format: (v) => specText(spec, v, min) };
+      }
+      const f = formatting(fmt, min, max);
+      return { ...out, options: f.options || null, format: f.format || String };
+    },
+  }));
+}
+
+/** The effect type parameter: a new type loads its defaults (as the unit does). */
+export function effectTypeParam(p, b) {
+  return {
+    ...p, relayout: true,
+    get: (d) => d[b.type],
+    set: (d, v) => { if (d[b.type] === v) return; d[b.type] = v; loadEffectDefaults(d, b, v); },
+  };
+}
+
+export const _test = { compile, roundEven, fixedEven, timeOver };

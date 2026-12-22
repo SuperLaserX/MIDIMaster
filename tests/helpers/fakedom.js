@@ -25,6 +25,13 @@ class FText extends FNode {
   set textContent(v) { this.data = String(v); }
 }
 
+// inline style: properties as plain fields; setProperty for custom properties (the step grid's --level)
+class FStyle {
+  setProperty(k, v) { this[k] = String(v); }
+  removeProperty(k) { delete this[k]; }
+  getPropertyValue(k) { return this[k] ?? ''; }
+}
+
 class FClassList {
   constructor() { this.set = new Set(); }
   add(...c) { for (const x of c) this.set.add(x); }
@@ -38,7 +45,7 @@ class FElement extends FNode {
     super();
     this.tagName = tag.toUpperCase();
     this.attributes = {};
-    this.style = {};
+    this.style = new FStyle();
     this.dataset = {};
     this.listeners = {};
     this.classList = new FClassList();

@@ -33,7 +33,8 @@ const PAGE = 200;
 const PERFORMANCE_KINDS = ['performance', 'combination', 'multi'];
 
 /**
- * g: the device module; sendMessages(title, msgs): the Branch Library's sender (progress, pacing).
+ * g: the device module; sendMessages(title, msgs, {asked}): the Branch Library's sender (progress, pacing, the
+ * definition's sendQuestion unless `asked`: this panel asked its own question for the send).
  * Returns {el, addMessages(name, msgs), destroy()}.
  */
 export function mainLibraryPanel(g, { sendMessages }) {
@@ -250,7 +251,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
     if (q && !(await confirmDialog(c.obj.sendAll.label || 'Send', q, c.obj.sendAll.label || 'Send', true))) return;
     g.setObjectData(c.obj.key, c.data);
     remember(c, r);
-    await sendMessages(`"${c.patch.name}" to the edit buffer`, asList(c.obj.sendAll.build(c.data, g.ctx)).map((m) => Uint8Array.from(m)));
+    await sendMessages(`"${c.patch.name}" to the edit buffer`, asList(c.obj.sendAll.build(c.data, g.ctx)).map((m) => Uint8Array.from(m)), { asked: !!q });
   }
 
   async function storeTo(r) {

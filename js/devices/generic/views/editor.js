@@ -14,8 +14,11 @@
 //                                        e.g. the Tempest's export: never started by opening the page)
 //   slots.namesOnOpen: true              a bank's names are read the first time the bank is shown
 //                                        (slots.autoNames: read when the device connects instead)
-//   sections: [{key, label}]             params with `section` are shown one section at a time;
-//   emptySection(section, data) -> text  shown when every parameter of a section is hidden
+//   sections: [{key, label}]             params with `section` are shown one section at a time; a section with nothing
+//                                        to draw for the data now (every parameter hidden, or in groups the layout
+//                                        leaves out) is left out of the tabs / list, and the page moves to the nearest
+//                                        section that has something when the one shown empties (gallery and kit tabs stay)
+//   emptySection(section, data) -> text  shown when no section has anything to draw
 //   warning: text | (ctx) -> text        shown as a warning at the top of the page (e.g. a screen the
 //                                        device must show for the page's messages to be taken)
 //   note: text | (ctx, g) -> text        the page's short note (a function also gets the device's state g)
@@ -96,7 +99,8 @@
 //                                        default: the number the value shows, "8.0 kHz" = 8000). The
 //                                        handles drag frequency and gain, the wheel over one sets its Q.
 //   sendParam(p, v, data, ctx)           used when a parameter has no send()
-//   layout: [{group, rows?: [{label, keys}], wide?}]  optional card order, row layout, full-width cards
+//   layout: [{group, rows?: [{label, keys}], wide?}]  optional card order, row layout, full-width cards; only the groups
+//                                        it lists are drawn (list every group of the params)
 //   kit: {...}                           a drum map as one table instead of the cards and the section tabs (views/kit.js,
 //                                        its header): a row per instrument of the kit loaded now, named as the unit
 //                                        names it, a column per setting, Show all notes, a switch between the maps in
@@ -287,7 +291,8 @@ export function editorView(root, g, params = {}, obj) {
     }
     return s;
   };
-  const shownSetChanged = () => hiddenNow() !== hiddenSig;
+  // a change can also empty another section or fill one (the section list follows): see sectionsShown()
+  const shownSetChanged = () => hiddenNow() !== hiddenSig || sectionsSig() !== shownSectionsSig;
   /** Brings the other shown controls up to date after a change; false when the page must be redrawn instead. */
   function follow(changedKey) {
     const d = data();
@@ -575,21 +580,72 @@ export function editorView(root, g, params = {}, obj) {
   const tabGalleries = (obj.galleries || []).filter((x) => x.after !== undefined);
   const sections = obj.sections ? obj.sections.flatMap((x) => [x, ...tabGalleries.filter((gal) => gal.after === x.key).map((gal) => ({ key: `gallery:${gal.key}`, label: gal.page, gallery: gal }))]) : null;
   const galleryTab = () => sections?.find((x) => x.key === st.section)?.gallery || null;
-  // up to 12 sections: Web Awesome tabs (made once, then only the active tab changes); more: a list
+  // A section with nothing to draw for the data now (every parameter hidden, or only in groups the layout leaves out, or
+  // only the name's characters) is left out of the tabs and the list (row 74, the user: "we should not show these as
+  // options"); a gallery tab and the kit's tab always have something. render() draws exactly these parameters.
+  const layoutGroups = obj.layout ? new Set(obj.layout.map((l) => l.group)) : null;
+  function drawable(p, d) {
+    if (p.hidden || inNameField(p) || (layoutGroups && !layoutGroups.has(p.group))) return false;
+    if (!p.dynamic) return true;
+    try { return !p.dynamic(d, g.ctx).hidden; } catch { return true; }
+  }
+  /** The sections that draw something for the data now (every section when none does), in their order. */
+  function sectionsShown() {
+    if (!sections) return null;
+    const d = data();
+    const has = new Set();
+    for (const p of obj.params || []) {
+      if (p.section !== undefined && has.has(p.section)) continue;
+      if (!drawable(p, d)) continue;
+      if (p.section === undefined) return sections; // drawn in every section
+      has.add(p.section);
+    }
+    const list = sections.filter((x) => x.gallery || x.key === obj.kit?.section || has.has(x.key));
+    return list.length ? list : sections;
+  }
+  const sectionsSig = () => (sections ? sectionsShown().map((x) => x.key).join('\n') : '');
+  let shownSectionsSig = '';
+  /** The section shown is one of the list: else the nearest one that is (the one before on a tie). */
+  function settleSection(list) {
+    if (list.some((x) => x.key === st.section)) return;
+    const at = sections.findIndex((x) => x.key === st.section);
+    const keys = new Set(list.map((x) => x.key));
+    for (let dist = 1; at >= 0 && dist < sections.length; dist++) {
+      for (const i of [at - dist, at + dist]) if (sections[i] && keys.has(sections[i].key)) { st.section = sections[i].key; return; }
+    }
+    st.section = list[0].key;
+  }
+  // up to 12 sections: Web Awesome tabs (made once, then only the active tab changes; made again when the sections shown
+  // change); more: a list. Tabs or list go by the object's number of sections, so a value change never swaps them.
   let tabs = null;
-  function sectionBar() {
+  let tabsSig = '';
+  function sectionBar(list = sections) {
     if (!sections) return null;
     const pick = (key) => { if (key === st.section) return; st.section = key; render(); };
+    const title = leftOutTitle(list);
     if (sections.length > 12) {
-      const sel = h('select', { onchange: () => pick(sel.value) }, sections.map((x) => h('option', { value: x.key, selected: x.key === st.section }, x.label)));
-      return h('div.row.section-bar', h('span.muted', obj.sectionLabel || 'Section'), sel);
+      const sel = h('select', { onchange: () => pick(sel.value) }, list.map((x) => h('option', { value: x.key, selected: x.key === st.section }, x.label)));
+      return h('div.row.section-bar', { title: title || null }, h('span.muted', obj.sectionLabel || 'Section'), sel);
     }
-    if (!tabs) {
+    const sig = list.map((x) => x.key).join('\n');
+    if (!tabs || sig !== tabsSig) {
+      tabsSig = sig;
       tabs = h('wa-tab-group.section-tabs', { active: st.section, 'aria-label': obj.sectionLabel || 'Sections' },
-        sections.map((x) => h('wa-tab', { panel: x.key }, x.label)));
-      tabs.addEventListener('wa-tab-show', (ev) => { if (ev.target === tabs && ev.detail?.name) pick(ev.detail.name); });
+        list.map((x) => h('wa-tab', { panel: x.key }, x.label)));
+      const own = tabs;
+      tabs.addEventListener('wa-tab-show', (ev) => { if (ev.target === own && ev.detail?.name) pick(ev.detail.name); });
     } else if (tabs.getAttribute('active') !== st.section) tabs.setAttribute('active', st.section);
+    if (title) tabs.setAttribute('title', title); else tabs.removeAttribute('title');
     return tabs;
+  }
+  // the bar's tooltip: the sections left out, and why (the definition's emptySection texts of the first few)
+  function leftOutTitle(list) {
+    const left = sections.filter((x) => !list.includes(x));
+    if (!left.length) return '';
+    const names = left.slice(0, 12).map((x) => x.label).join(', ') + (left.length > 12 ? ` and ${left.length - 12} more` : '');
+    const d = data();
+    const why = [...new Set(left.slice(0, 3).map((x) => { try { return obj.emptySection?.(x.key, d) || ''; } catch { return ''; } }).filter(Boolean))];
+    return [`Not listed: ${names} (nothing in them applies to the current settings).`, ...why].join('\n');
   }
 
   function render() {
@@ -598,17 +654,21 @@ export function editorView(root, g, params = {}, obj) {
     patterns.clear();
     shownControls.clear();
     shownAs.clear();
+    // the sections with something to draw: the one shown moves to the nearest of them when it has nothing now
+    const shownSections = sectionsShown();
+    if (shownSections) settleSection(shownSections);
+    shownSectionsSig = shownSections ? shownSections.map((x) => x.key).join('\n') : '';
     hiddenSig = hiddenNow();
     clear(body);
     // obj.kit: the drum map as one table (views/kit.js), its own map switch instead of the section tabs; with
     // kit.section (opt-in) the table is that section's tab and the other sections keep their cards
     if (obj.kit && (!obj.kit.section || st.section === obj.kit.section)) {
-      if (obj.kit.section) { const kb = sectionBar(); if (kb && kb.parentNode !== barEl) clear(barEl).append(kb); } else clear(barEl);
+      if (obj.kit.section) { const kb = sectionBar(shownSections); if (kb && kb.parentNode !== barEl) clear(barEl).append(kb); } else clear(barEl);
       body.append(kitView({ g, obj, st, data, view, change, api }));
       if (obj.slots) renderSlots();
       return;
     }
-    const bar = sectionBar();
+    const bar = sectionBar(shownSections);
     if (bar && bar.parentNode !== barEl) clear(barEl).append(bar);
     const gal = galleryTab();
     if (gal) {
@@ -627,6 +687,7 @@ export function editorView(root, g, params = {}, obj) {
     }
     const layout = obj.layout || [...groups.keys()].map((group) => ({ group }));
     const cards = layout.map((l) => (groups.get(l.group) ? groupCard(l.group, groups.get(l.group), l.rows, l.wide) : null)).filter(Boolean);
+    // only when no section has anything to draw (the others are left out of the section list)
     if (!cards.length && sections) body.append(h('div.notice', obj.emptySection?.(st.section, d) || 'Nothing in this section applies to the current settings.'));
     body.append(h('div.grid.cols-' + (obj.cols || 3), cards));
     if (obj.slots) renderSlots();
@@ -696,11 +757,23 @@ export function editorView(root, g, params = {}, obj) {
     try { g.setBusy(1, `Selecting ${s.slotLabel?.(st.bank, i) ?? i + 1}`); await s.play(api, st.bank, i); } catch (err) { g.error(err, 'Play'); } finally { g.setBusy(0); }
   }
 
+  // The name a slot gets after Edit or Store: slots.name, else the object's own name (obj.name, the name box). Data that
+  // holds no name (an object of panel values: the opsix's Panel) leaves the name read from the device as it was (row 74:
+  // Edit blanked it, in the list and in the program lists that show it).
+  function nameSlot(i, d) {
+    if (bankNames(g, obj, st.bank).fixed) return;
+    const s = obj.slots;
+    if (s.name) { g.setSlotName(obj.key, st.bank, i, s.name(d) ?? ''); return; }
+    let name = '';
+    try { name = String(obj.name?.(d) ?? nf?.get(d) ?? ''); } catch { name = ''; }
+    if (name.trim()) g.setSlotName(obj.key, st.bank, i, name);
+  }
+
   async function loadSlot(i) {
     try {
       g.setBusy(1, `Reading ${obj.slots.slotLabel?.(st.bank, i) ?? i + 1}`);
       const d = await obj.slots.fetch(api, st.bank, i);
-      if (!bankNames(g, obj, st.bank).fixed) g.setSlotName(obj.key, st.bank, i, obj.slots.name?.(d) ?? '');
+      nameSlot(i, d);
       g.setObjectData(obj.key, d);
     } catch (err) { g.error(err, 'Read slot'); } finally { g.setBusy(0); }
   }
@@ -722,7 +795,7 @@ export function editorView(root, g, params = {}, obj) {
     const q = obj.slots.storeQuestion?.(st.bank, i, g.ctx, data()) || `Store the editor contents into ${label}? This replaces what is there.`;
     if (!(await confirmDialog('Store', q, 'Store', true))) return;
     send(obj.slots.store(st.bank, i, g.ctx, data()));
-    if (!bankNames(g, obj, st.bank).fixed) g.setSlotName(obj.key, st.bank, i, obj.slots.name?.(data()) ?? '');
+    nameSlot(i, data());
     toast(`Stored into ${label}`, 'good', 1500);
   }
 

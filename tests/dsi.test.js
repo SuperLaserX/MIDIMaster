@@ -101,6 +101,17 @@ test('Tetra combo: four parts of 256 bytes, NRPN 512 + 256 part + n; the combo a
   assert.equal(o.nameField[0].send(d, { channel: 0 })[0][2], 696 >> 7);
 });
 
+test('Tetra: the editor byte drawn on the Program page and on Part 1 of the Combo page, typed as a number (row 75)', () => {
+  for (const [o, key, nrpnNo] of [[objOf(tetra, 'program'), 'editorByte', 117], [objOf(tetra, 'combo'), 'editorByteP1', 629]]) {
+    const p = o.params.find((q) => q.key === key);
+    assert.deepEqual([p.group, p.offset, p.nrpn, p.min, p.max], ['Program', 117, nrpnNo, 0, 127], key);
+    assert.ok(o.layout.some((l) => l.group === 'Program'), `${o.key}: the layout lists its card`);
+    assert.ok(!p.hidden && !p.control && p.input === 'number', `${key}: a typed number`);
+  }
+  // in a combo the Program card holds part 1's editor byte only (no split point or keyboard mode in a combo)
+  assert.deepEqual(objOf(tetra, 'combo').params.filter((q) => q.group === 'Program').map((q) => q.key), ['editorByteP1']);
+});
+
 test('Tetra globals: the OS\'s 20 in its order, 40 nibbles; Parameter Receive and Mode Lock', () => {
   assert.deepEqual(T.GLOBALS.map((p) => p.key).slice(0, 4), ['transpose', 'fine', 'channel', 'clock']);
   assert.equal(T.GLOBALS.length, 20);

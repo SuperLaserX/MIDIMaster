@@ -59,4 +59,7 @@ test('researched.js is current with tools/firmware/midi_devices.json', () => {
   assert.ok(RESEARCHED.every((r) => !removed.has(r[0])), 'removed controllers and interfaces are not researched devices');
   const known = new Set(DEVICES.map((d) => d.id));
   for (const r of RESEARCHED) for (const id of r[4]) assert.ok(known.has(id), `${r[0]}: no app device ${id}`);
+  // a researched device whose id is an editor's stands for it (a catalog entry added later: regenerate)
+  const editors = new Set(DEVICES.filter((d) => d.hasDef || d.hasModule).map((d) => d.id));
+  for (const r of RESEARCHED) if (editors.has(r[0])) assert.ok(r[4].includes(r[0]), `${r[0]} maps to [${r[4]}], not its editor: run node tools/firmware/midi_devices_report.mjs`);
 });

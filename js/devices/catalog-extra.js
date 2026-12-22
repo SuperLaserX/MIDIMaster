@@ -231,4 +231,14 @@ export const CATALOG_EXTRA = [
     id: 'korg-modwave', maker: 'Korg', model: 'modwave', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['Raspberry Pi CM3 (ARM Cortex-A53, Linux)'], archives: ['korg/modwave/modwave_system_update_2_2_1.zip'], evidence: { added: 'by hand, 2026-12-16' }, strings: [],
   },
+  // The TherapSID (MKI): open-source firmware (github.com/twistedelectrons/TherapSID), 4.0 read from its source, which
+  // matches the released image; its whole memory as a panel dump (F0 64), no request (docs/devices/twisted-electrons-therapsid.md).
+  {
+    id: 'twisted-electrons-therapsid', maker: 'Twisted Electrons', model: 'TherapSID', type: 'syn', midi: 'Y', sysex: '64',
+    cpu: ['ATmega1284P (AVR)'], archives: ['Twisted-Electrons/TherapSID/TherapSID 4.0.syx'], evidence: { added: 'by hand, 2026-12-21' }, strings: [],
+  },
+  {
+    id: 'waldorf-protein', maker: 'Waldorf', model: 'Protein', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['ESP32-S3 (Xtensa LX7)'], archives: ['Waldorf/Protein/1.03b3/Firmware/Protein Firmware 1.03b3/PROTEIN.UF2'], evidence: { added: 'by hand, 2026-12-21' }, strings: [],
+  },
 ];
