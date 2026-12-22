@@ -484,7 +484,7 @@ async function readMode(api) {
 const REPLY_BYTES = { 0x40: 170, 0x49: 150, 0x51: 1000, 0x4c: 16400, 0x4d: 14200 };
 async function ask(api, bytes, want) {
   const c = api.g.client;
-  const timeout = (c.s?.timeout ?? 2500) + ((REPLY_BYTES[want] ?? 200) / (c.s?.bytesPerSecond ?? 2900)) * 1000 + 1000;
+  const timeout = (c.s?.timeout ?? 2500) + ((REPLY_BYTES[want] ?? 200) / (c.s?.replyBps || c.s?.bytesPerSecond || 2900)) * 1000 + 1000;
   const reply = await c.request(Uint8Array.from(bytes), { match: (_m, r) => [want, 0x24, 0x26].includes(fn(r)), timeout });
   const r = reply.raw ?? reply;
   if (fn(r) !== want) throw new Error(fn(r) === 0x24 ? 'The M1 refused the request in its current mode.' : 'The M1 did not understand the request.');

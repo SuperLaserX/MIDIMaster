@@ -5,10 +5,10 @@
 
 import * as X from './korg-microx-data.js';
 import {
-  SIZE, noteName, specText, fromRows, effectParams, effectTypeParam, EFFECT_BLOCKS, kitOptions, categoryNames, sampleOptions,
+  SIZE, sizeOf, noteName, specText, fromRows, effectParams, effectTypeParam, EFFECT_BLOCKS, kitOptions, categoryNames, sampleOptions, arpLabel,
 } from './korg-microx-params.js';
-import { MICROX } from './korg-microx-model.js';
-import { msg, unit, enterMode, kitKey } from './korg-microx-midi.js';
+import { MICROX, tablesOf } from './korg-microx-model.js';
+import { msg, unit, enterMode, kitKey, LE_FAMILY } from './korg-microx-midi.js';
 import { readParam } from '../../core/model/memmap.js';
 
 const [IFX, MFX1, MFX2, MEQ] = EFFECT_BLOCKS;
@@ -37,14 +37,16 @@ const LIVE = {
   combination: { mm: 1, dump: (ctx, d) => msg.combi(ctx, d) },
   multi: { mm: 4, dump: (ctx, d) => msg.multi(ctx, d) },
 };
-export function liveSend(object) {
+/** The object's whole dump: LIVE's, or `dump` (a model's own way: the TRITON Le's song goes in its sequencer dump). */
+export function liveSend(object, dump = null) {
   const L = LIVE[object];
   return (p, _v, data, ctx) => {
-    const whole = L.dump(ctx, data);
+    // the dump is built only when sent (the TRITON Le's song: the whole sequencer memory)
+    const whole = () => (dump || L.dump)(ctx, data);
     unit.last = { object, at: now() };
-    const pre = enterMode(ctx, L.mm, whole);
+    const pre = unit.mode === L.mm ? [] : enterMode(ctx, L.mm, whole());
     if (pre.length) return pre;
-    if (p.sg == null || p.sg < 0) return [whole];
+    if (p.sg == null || p.sg < 0) return [whole()];
     const change = msg.param(ctx, L.mm, p.sg, p.si, readParam(data, p));
     return p.readBack && object === 'program' ? [change, msg.programRequest(ctx)] : [change];
   };
@@ -60,10 +62,10 @@ export function copyChange(object) {
   };
 }
 /** The object sent whole in its mode (names, Send). */
-export const wholeIn = (object) => (data, ctx) => {
+export const wholeIn = (object, dump = null) => (data, ctx) => {
   const L = LIVE[object];
   const pre = enterMode(ctx, L.mm, null);
-  return [...pre, L.dump(ctx, data)];
+  return [...pre, (dump || L.dump)(ctx, data)];
 };
 /** A refusal (24) soon after a change: the unit left the mode on its own (panel); switch back and send the object. */
 export function afterRefusal(object, raw, data, ctx) {
@@ -76,8 +78,9 @@ export function afterRefusal(object, raw, data, ctx) {
 
 // ------------------------------------------------------------------ program
 const oscMode = (d) => d[0x6c] & 3;
-/** Multisample fields: the model's ROM list; a RAM bank (no RAM samples on either model) shows [N/A]; in Drums mode
- *  the OSC1 High multisample field holds the drum kit (FUN_0c09477e / FUN_0c03c0ac). */
+/** Multisample fields: the model's ROM list; a RAM bank (no RAM samples on the microX or X50) shows [N/A]; the TRITON
+ *  Le's RAM multisamples (Sampling mode, EXB-SMPL: 000-999) and the Le 88's Piano bank are numbers (no message reads
+ *  their names); in Drums mode the OSC1 High multisample field holds the drum kit (FUN_0c09477e / FUN_0c03c0ac). */
 function msParam(p, drumsAt = null, model = MICROX) {
   const bankAt = p.offset + 2;
   const options = sampleOptions(model, 'ms', true);
@@ -85,7 +88,12 @@ function msParam(p, drumsAt = null, model = MICROX) {
   return {
     ...p, max: 4095, options: undefined, relayout: false,
     dynamic: (d, ctx) => {
-      if (drumsAt != null && oscMode(d) === 2) return { label: 'Drum Kit', options: kitOptions(ctx, model), min: 0, max: 47, format: null };
+      if (drumsAt != null && oscMode(d) === 2) { const kits = kitOptions(ctx, model); return { label: 'Drum Kit', options: kits, min: 0, max: kits.length - 1, format: null }; }
+      if (d[bankAt] >= 1 && model.msBanks) {
+        const bank = model.msBanks[d[bankAt]] ?? `Bank ${d[bankAt]}`;
+        const max = d[bankAt] === 1 ? 999 : 4095;
+        return { options: null, format: (v) => `${bank} ${String(v).padStart(3, '0')}`, min: 0, max, help: d[bankAt] === 1 ? `A RAM multisample (Sampling mode or a loaded sample): the ${model.name} names it; no message reads the names` : `The ${model.name} 88's ${bank} bank: numbers only` };
+      }
       if (d[bankAt] === 1) return { options: null, format: () => '[N/A]', min: 0, max: 4095 };
       // preload programs hold 4095 in a Low multisample that never sounds (Velocity SW 001): shown as it is
       const v = ((d[p.offset] << 8) | d[p.offset + 1]) & 0xfff;
@@ -118,7 +126,7 @@ function perfParams() {
 }
 
 export function programParams(model = MICROX) {
-  const rows = fromRows(X.PROGRAM, { prefix: 'p', mode: 3, object: 'program', model });
+  const rows = fromRows(tablesOf(model).PROGRAM, { prefix: 'p', mode: 3, object: 'program', model });
   const params = rows.map((p) => {
     let q = p;
     if (p.fmt === 'fx') q = effectTypeParam(p, TYPE_BLOCK[p.label]);
@@ -133,7 +141,7 @@ export function programParams(model = MICROX) {
   });
   const fx = EFFECT_BLOCKS.flatMap((b) => effectParams('program', b, { prefix: 'pf', mode: 3, model }));
   const all = [...perfParams(), ...params, ...fx];
-  return [...all, ...spareParams(all, SIZE.program, { names: [[0, 16]], effects: true, sectionOf: nearestSection(all), prefix: 'px', extra: { what: 'program' }, model })];
+  return [...all, ...spareParams(all, sizeOf(model).program, { names: [[0, 16]], effects: true, sectionOf: nearestSection(all), prefix: 'px', extra: { what: 'program' }, model })];
 }
 export const PROGRAM_SECTIONS = ['Play', 'Basic', 'Pitch', 'LFOs', 'Filter1', 'Filter2', 'Amp1/2', 'Arp/Ctrls', 'InsertFX', 'MasterFX']
   .map((k) => ({ key: k, label: k }));
@@ -179,7 +187,7 @@ function toneAdjust(at, sg, section, mode, prefix) {
   }).flat();
 }
 
-const PART = { combination: { rows: X.TIMBRE, count: 8, ta: 0x160, taSg: 0x12, mode: 1, name: 'Timbre' }, multi: { rows: X.TRACK, count: 16, ta: 0x240, taSg: 0x2b, mode: 4, name: 'Track' } };
+const PART = { combination: { rows: 'TIMBRE', count: 8, ta: 0x160, taSg: 0x12, mode: 1, name: 'Timbre' }, multi: { rows: 'TRACK', count: 16, ta: 0x240, taSg: 0x2b, mode: 4, name: 'Track' } };
 /** The GM-style preload multis hold 0 in Bottom Velocity (range 001-127), which the unit prints as 000: kept as read. */
 function zeroVelocity(p) {
   const format = p.format;
@@ -189,14 +197,15 @@ export function partParams(object, model = MICROX) {
   const P = PART[object];
   return Array.from({ length: P.count }, (_, t) => {
     const section = `t${t}`;
-    const rows = fromRows(P.rows, { prefix: `${object[0]}t${t}_`, base: 0x80 + 0x1c * t, sgAdd: t, section, mode: P.mode, object, model })
+    const rows = fromRows(tablesOf(model)[P.rows], { prefix: `${object[0]}t${t}_`, base: 0x80 + 0x1c * t, sgAdd: t, section, mode: P.mode, object, model })
       .map((p) => (p.label === 'Bottom Velocity' && p.group === 'Velocity Zone' ? zeroVelocity(p) : p));
-    return [...rows, ...toneAdjust(P.ta + 0x18 * t, P.taSg + t, section, P.mode, `${object[0]}a${t}_`)];
+    // Tone Adjust: the microX and X50 only (model.toneAdjust false: a later model of the family without it)
+    return [...rows, ...(model.toneAdjust === false ? [] : toneAdjust(P.ta + 0x18 * t, P.taSg + t, section, P.mode, `${object[0]}a${t}_`))];
   }).flat();
 }
 
 export function commonParams(object, model = MICROX) {
-  const rows = object === 'combination' ? X.COMBI : X.MULTI;
+  const rows = object === 'combination' ? tablesOf(model).COMBI : tablesOf(model).MULTI;
   const mode = object === 'combination' ? 1 : 4;
   const params = fromRows(rows, { prefix: object === 'combination' ? 'c' : 'm', mode, object, model }).map((p) => (p.fmt === 'fx' ? effectTypeParam(p, TYPE_BLOCK[p.label]) : p));
   const fx = EFFECT_BLOCKS.flatMap((b) => effectParams(object, b, { prefix: `${object[0]}f`, mode, model }));
@@ -205,8 +214,9 @@ export function commonParams(object, model = MICROX) {
 /** A combination's or multi's parameters: common, effects, timbres / tracks, and the bytes no page shows. */
 export function soundParams(object, model = MICROX) {
   const all = [...commonParams(object, model), ...partParams(object, model)];
-  const names = object === 'multi' ? [[0, 16], ...Array.from({ length: 16 }, (_, t) => [TRACK_NAME_AT(t), 16])] : [[0, 16]];
-  return [...all, ...spareParams(all, SIZE[object], { names, effects: true, sectionOf: nearestSection(all), prefix: `${object[0]}x`, extra: { what: object === 'multi' ? 'multi' : 'combination' }, model })];
+  const names = object === 'multi' ? [[0, 16], ...Array.from({ length: 16 }, (_, t) => [TRACK_NAME_AT(t, model), 16]), ...(model.song ? PATTERN_NAMES.map((at) => [at, 16]) : [])] : [[0, 16]];
+  const what = object === 'multi' ? (model.song ? 'song' : 'multi') : 'combination';
+  return [...all, ...spareParams(all, sizeOf(model)[object], { names, effects: true, sectionOf: nearestSection(all), prefix: `${object[0]}x`, extra: { what }, model })];
 }
 /** The section of the parameter nearest below an offset (for bytes between parameters). */
 function nearestSection(params) {
@@ -215,13 +225,19 @@ function nearestSection(params) {
 }
 export const partSections = (object) => Array.from({ length: PART[object].count }, (_, t) => ({ key: `t${t}`, label: `${PART[object].name} ${t + 1}` }));
 
-/** The MIDI channels page: each timbre / track with its program, status (INT plays) and channel (16 = Gch). */
-export function multiPage(object) {
+/** The parts table: each timbre / track with its program, status (INT plays) and channel (16 = Gch). The first tab of
+ *  the combination's or multi's own page (PARTS_TAB; row 78, the user: "On the Multi screen, it should look like the
+ *  Multi channels screen ... Maybe remove the Multi channels screen"): there is no MIDI channels page of its own. */
+export const PARTS_TAB = { combination: 'Timbres', multi: 'Tracks' };
+export function multiPage(object, model = MICROX) {
   const P = PART[object];
+  const song = object === 'multi' && model.song;
   return {
-    // two such pages (combination, multi): each named for its object in the menu
-    page: object === 'combination' ? 'Combi channels' : 'Multi channels', label: `${P.name}s`, count: P.count, section: (i) => `t${i}`, partLabel: (i) => `${P.name} ${i + 1}`,
+    tab: PARTS_TAB[object],
+    label: `${P.name}s`, count: P.count, section: (i) => `t${i}`, partLabel: (i) => `${P.name} ${i + 1}`,
     columns: [
+      // a multi's track names (MULTI page: the name each track shows), typed here
+      ...(object === 'multi' ? [{ label: 'Name', role: 'name', params: [] }] : []),
       { label: 'Program', params: ['Program Select'], role: 'patch' },
       { label: 'Status', params: ['Status'] },
       { label: 'MIDI Channel', params: ['MIDI Channel'], role: 'channel' },
@@ -235,7 +251,9 @@ export function multiPage(object) {
     channels: [...Array.from({ length: 16 }, (_, c) => [c, String(c + 1)]), [16, 'Gch']],
     note: object === 'combination'
       ? 'Status INT plays the timbre on its channel (Gch: the global channel); EXT / EX2 send it to MIDI OUT. Changes go to the combination edit buffer: store the combination to keep them.'
-      : 'Each track plays its program on its channel (Gch: the global channel); BTH plays it and sends it to MIDI OUT, EXT / EX2 only send. Changes go to the multi edit buffer: store the multi to keep them.',
+      : song
+        ? `Each track plays its program on its channel (Gch: the global channel); BTH plays it and sends it to MIDI OUT, EXT / EX2 only send. Changes go to the ${model.name}'s song at once (Sequencer mode).`
+        : 'Each track plays its program on its channel (Gch: the global channel); BTH plays it and sends it to MIDI OUT, EXT / EX2 only send. Changes go to the multi edit buffer: store the multi to keep them.',
   };
 }
 
@@ -247,22 +265,25 @@ export function multiPage(object) {
 const NOTES12 = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const OCT_SPEC = '-99~99\t%+03d,v';
 export function globalParams(model = MICROX) {
-  const rows = fromRows(X.GLOBAL, { prefix: 'g', mode: null, object: 'global', model }).map((p) => ({ ...p, sg: -1 }));
+  const T = tablesOf(model);
+  const rows = fromRows(T.GLOBAL, { prefix: 'g', mode: null, object: 'global', model }).map((p) => ({ ...p, sg: -1 }));
   const octave = Array.from({ length: 16 }, (_, s) => NOTES12.map((n, k) => ({
     key: `go${s}_${k}`, label: n, section: 'User Scale', group: `Octave Scale ${String(s).padStart(2, '0')}`, offset: 8 + 12 * s + k,
     signed: true, min: -99, max: 99, format: (v) => specText(OCT_SPEC, v, -99), sg: -1,
   }))).flat();
-  const raw = [0x07, ...Array.from({ length: 10 }, (_, i) => 0x348 + i)].map((o) => ({
+  const raw = (T.GLOBAL_RAW || [0x07, ...Array.from({ length: 10 }, (_, i) => 0x348 + i)]).map((o) => ({
     key: `gx${o}`, label: `Byte ${o.toString(16).toUpperCase().padStart(3, '0')}h`, section: 'System', group: 'Not shown on the unit',
     offset: o, min: 0, max: 255, input: 'number', generator: false, sg: -1,
     help: o === 7 ? 'Global byte 07h: no GLOBAL page shows it; kept as read.' : `Dump byte ${o.toString(16).toUpperCase()}h (global RAM ${(o + 6).toString(16).toUpperCase()}h): no GLOBAL page shows it; kept as read.`,
   }));
-  const ram = X.GLOBAL_RAM.map(([label, page, tab, off, bit, width, min, max, fmt], i) => {
-    const byte = off === 0x34a ? 'flags' : off === 0x34b ? 'filters' : null;
+  const ram = T.GLOBAL_RAM.map(([label, page, tab, off, bit, width, min, max, fmt], i) => {
+    const le = model.family === LE_FAMILY;
+    const byte = le ? leByte(off, label) : off === 0x34a ? 'flags' : off === 0x34b ? 'filters' : null;
     const shown = off === 0x34c ? `Memory Protect ${label}` : label || `Byte ${off.toString(16).toUpperCase()}h bit ${bit}`;
     const get = () => {
       if (off === 0x348) return null;
       if (!byte || unit[byte] == null) return null;
+      if (le) return leValue(off, label, bit);
       return (unit[byte] >> bit) & ((1 << (width || 8)) - 1);
     };
     return {
@@ -276,21 +297,37 @@ export function globalParams(model = MICROX) {
         if (v == null) return { format: () => 'not read yet' };
         return { format: () => (typeof fmt === 'number' && fmt >= 0 ? specText(fmt, v, min, model) : String(v)) };
       },
-      help: off === 0x34a && bit === 7 ? `Not in the mode data (its bit 7 is cut): set on the ${model.name}.` : `Set on the ${model.name} (GLOBAL); the editor reads it from the mode data. No message writes it.`,
+      help: off === 0x34a && bit === 7 && model.family !== LE_FAMILY ? `Not in the mode data (its bit 7 is cut): set on the ${model.name}.` : `Set on the ${model.name} (GLOBAL); the editor reads it from the mode data. No message writes it.`,
     };
   });
-  return [...rows, ...octave, ...raw, ...ram];
+  // The X50 has no external control sets, so no "Ext. Control" Memory Protect (its keys stay those of the microX).
+  return [...rows, ...octave, ...raw, ...ram.filter((p) => model.ext || p.label !== 'Memory Protect Ext. Control')];
 }
-export const GLOBAL_SECTIONS = [{ key: 'System', label: 'System' }, { key: 'MIDI', label: 'MIDI' }, { key: 'User Scale', label: 'User Scale' }];
+// The TRITON Le's mode data (42, MIDI Implementation *19) reports less: setup data 1 = Note Receive (bits 0-1: 0 Even,
+// 1 Odd, 2 All) and the sequencer's clock (bit 3: External); setup data 2 = Memory Protect (bits 0-4: program,
+// combination, song, drum kit, arpeggio pattern). The rest is not reported.
+const LE_RECEIVE = [1, 2, 0]; // the 42's Even / Odd / All as the rows' All / Even / Odd
+function leByte(off, label) {
+  if (off === 0x34c) return 'protect';
+  if (label === 'Note Receive' || label === 'MIDI Clock') return 'setup';
+  return null;
+}
+function leValue(off, label, bit) {
+  if (off === 0x34c) return (unit.protect >> bit) & 1;
+  if (label === 'Note Receive') return LE_RECEIVE[unit.setup & 3] ?? 0;
+  return (unit.setup >> 3) & 1;
+}
+// Category: the 16 program and 16 combination category names (GLOBAL 0-3 Category Name), after User Scale (row 78)
+export const GLOBAL_SECTIONS = [{ key: 'System', label: 'System' }, { key: 'MIDI', label: 'MIDI' }, { key: 'User Scale', label: 'User Scale' }, { key: 'Category', label: 'Category' }];
 
 // ------------------------------------------------------------------ drum kit
 export const kitState = { kit: 0 };
 export function kitParams(model = MICROX) {
-  const keys = Array.from({ length: 128 }, (_, k) => fromRows(X.KIT_KEY, { prefix: `k${k}_`, base: 0x10 + 0x20 * k, section: 'Keys', card: `${noteName(k)} `, model })
+  const keys = Array.from({ length: 128 }, (_, k) => fromRows(tablesOf(model).KIT_KEY, { prefix: `k${k}_`, base: 0x10 + 0x20 * k, section: 'Keys', card: `${noteName(k)} `, model })
     .map((p) => ({ ...p, note: k, column: p.label })))
     .flat();
   // per key: +01h bits 2-7, +0Bh, +0Dh bits 2-7, +17h, +1Dh bits 4-7, +1Fh (a column each in the drum map)
-  const spare = spareParams(keys, SIZE.drumkit, { names: [[0, 16]], sectionOf: () => 'Keys', prefix: 'kx', extra: { what: 'drum kit' }, model })
+  const spare = spareParams(keys, sizeOf(model).drumkit, { names: [[0, 16]], sectionOf: () => 'Keys', prefix: 'kx', extra: { what: 'drum kit' }, model })
     .map((p) => {
       const rel = (p.offset - 0x10) & 0x1f;
       const column = p.label.replace(/^Byte [0-9A-F]+h/, `Byte +${hex(rel)}h`);
@@ -312,7 +349,7 @@ export function kitView(params, model = MICROX) {
   const byNote = new Map();
   for (const p of params) { if (!byNote.has(p.note)) byNote.set(p.note, new Map()); byNote.get(p.note).set(p.column, p); }
   const spare = [...new Set(params.filter((p) => p.spare).map((p) => p.column))];
-  const columns = [...X.KIT_KEY.map((r) => ({ key: r[0], label: r[0] })), ...spare.map((c) => ({ key: c, label: c, help: `No ${model.name} page shows this and the OS does not use it: kept as read.` }))];
+  const columns = [...tablesOf(model).KIT_KEY.map((r) => ({ key: r[0], label: r[0] })), ...spare.map((c) => ({ key: c, label: c, help: `No ${model.name} page shows this and the OS does not use it: kept as read.` }))];
   return {
     label: 'Drum kit',
     maps: (d) => [{ key: 'kit', label: 'Keys', kit: { label: 'Keys', notes: Array.from({ length: 128 }, (_, n) => ({ note: n, label: `${noteName(n)} ${model.drumsamples[((d[0x12 + 0x20 * n] << 8) | d[0x13 + 0x20 * n])] ?? ''}`.trim() })) } }],
@@ -330,16 +367,16 @@ export const arpState = { pattern: 0 };
 const STEPS = 48;
 /** 6D: user pattern number, step (step data), tone (tone note number). */
 export function arpParams(model = MICROX) {
-  const common = fromRows(X.ARP, { prefix: 'a', section: 'Pattern', model }).filter((p) => p.label !== 'Fixed Note No.');
+  const common = fromRows(tablesOf(model).ARP, { prefix: 'a', section: 'Pattern', model }).filter((p) => p.label !== 'Fixed Note No.');
   const tones = Array.from({ length: 12 }, (_, t) => ({
     key: `at${t}`, label: `Tone ${t} Note`, section: 'Pattern', group: 'Fixed Note', offset: 0x14 + t, min: 0, max: 127,
     options: Array.from({ length: 128 }, (_x, n) => [n, noteName(n)]), si: 5, tone: t,
   }));
   // every step in one card, drawn as the step grid (arpGrid)
-  const steps = Array.from({ length: STEPS }, (_, s) => fromRows(X.ARP_STEP, { prefix: `as${s}_`, base: 0x20 + 6 * s, section: 'Pattern', model })
+  const steps = Array.from({ length: STEPS }, (_, s) => fromRows(tablesOf(model).ARP_STEP, { prefix: `as${s}_`, base: 0x20 + 6 * s, section: 'Pattern', model })
     .map((p) => ({ ...p, group: 'Steps', label: `Step ${s + 1} ${p.label}`, step: s, lane: p.label }))).flat();
   const all = [...common, ...tones, ...steps];
-  const spare = spareParams(all, SIZE.arppattern, { names: [[0, 16]], sectionOf: () => 'Pattern', prefix: 'ax', extra: { what: 'pattern' }, model });
+  const spare = spareParams(all, sizeOf(model).arppattern, { names: [[0, 16]], sectionOf: () => 'Pattern', prefix: 'ax', extra: { what: 'pattern' }, model });
   return [...all, ...spare, ...arpTestParams(model)];
 }
 /** 6D in any mode; in Global the unit also points the current program's / combination's arpeggiator at the pattern
@@ -349,17 +386,34 @@ export const arpSend = (p, _v, data, ctx) => {
   if (unit.mode === 6) return null;
   return [msg.arpParam(ctx, arpState.pattern, p.step ?? 0, p.tone ?? 0, p.si, readParam(data, p))];
 };
+/** What a Tone lane is (Parameter Guide 5-1d, 5-2): not a timbre; the keys held, so there are 12. */
+export const TONE_HINT = (t) => `Tone ${t}: the ${['1st', '2nd', '3rd'][t] ?? `${t + 1}th`} of up to 12 keys held (lowest first with Sort on, else in the order pressed). `
+  + `With Fixed Note on, it plays its own note number instead (Tone ${t} Note, Fixed Note card). A click switches the step on or off.`;
+/** The Steps card's note (row 78: the user asked for the Tones explained on the page): one line, the rest behind
+ *  "More". From the Parameter Guide 5-1b (Type and its example), 5-1d (Fixed Note, Mode) and 5-2 (Tone, Flam). */
+export const TONES_NOTE = 'Tones 0-11 are the keys you hold (up to 12): a step plays the Tones lit on it, and a click lights or clears one. '
+  + 'With Sort on, Tone 0 is the lowest key held and Tone 1 the next up; with Sort off, the keys go in the order pressed (Sort: the '
+  + 'program\'s arpeggiator, or the Test tab here). When fewer keys are held than a step\'s Tones, Arpeggio Type decides: As Played '
+  + 'leaves those Tones silent, As Played (Fill) plays the last key again, Running Up starts again from the first key, Up&Down turns '
+  + 'back down. With Fixed Note on, the keys only start the pattern: each Tone plays its own note number, set by the Tone 0-11 Note '
+  + 'knobs of the Fixed Note card (a drum pattern: Tone 0 a kick, Tone 1 a snare...). There are 12 Tones because the arpeggiator '
+  + 'takes up to 12 keys; they are not timbres. Steps after Length are not played. Gate 101 = LGT (legato), Velocity 128 = Key '
+  + '(as played); Flam spreads a step\'s Tones in Tone order.';
+/** The Fixed Note card's note: what the Tone knobs set. */
+export const FIXED_NOTE_NOTE = 'With Fixed Note on (Setup), Tone n plays the note set here, whatever key is held. '
+  + 'Fixed Note Mode: Trigger As Played sounds as many Tones as keys held (one key: Tone 0 only), Trigger All Tones sounds them '
+  + 'all from one key. With Fixed Note off these notes are not used: the Tones play the keys held.';
 export function arpGrid(params) {
   const lane = (label) => params.filter((p) => p.lane === label).sort((a, b) => a.step - b.step);
   const LANES = [['Pitch Offset', 'bar', -48, 48, 0], ['Gate', 'bar', 0, 101, 0], ['Velocity', 'bar', 1, 128, 1], ['Flam', 'bar', -99, 99, 0]];
   return {
     wide: true,
-    note: 'Steps after Length are not played. Gate 101 = LGT (legato), Velocity 128 = Key (as played); a step plays the tones switched on in it.',
+    note: TONES_NOTE,
     pattern: ({ data }) => ({
       length: STEPS, end: Math.max(1, Math.min(STEPS, data[0x11])), stepLabel: (i) => String(i + 1),
       lanes: [
         ...LANES.map(([label, kind, min, max, zero]) => ({ label, kind, steps: lane(label), min, max, zero })),
-        ...Array.from({ length: 12 }, (_, t) => ({ label: `Tone ${t}`, kind: 'bar', steps: lane(`Tone ${t}`), min: 0, max: 1, zero: 0, height: 24 })),
+        ...Array.from({ length: 12 }, (_, t) => ({ label: `Tone ${t}`, kind: 'bar', steps: lane(`Tone ${t}`), min: 0, max: 1, zero: 0, height: 24, hint: TONE_HINT(t) })),
       ],
     }),
   };
@@ -375,24 +429,52 @@ const ARP_TEST = [
   ['Index 14 (bit 7)', 0, 1, null], ['Realtime Controls (C)', 0, 1, null], ['Arp.Gate Control', -64, 63, 'spec'], ['Arp.Velocity Control', -64, 63, 'spec'],
   ['Arp.Length Control', -64, 63, 'spec'], ['Tempo', 40, 240, 'spec'], ['Arpeggiator Switch', 0, 1, 'spec'],
 ];
-function specOf(name) {
+function specOf(name, model) {
   // the program's own rows carry the same specs: look them up by label so the indices follow the generator
-  const r = X.PROGRAM.find((x) => x[0] === name && typeof x[10] === 'number' && x[10] >= 0);
+  const r = tablesOf(model).PROGRAM.find((x) => x[0] === name && typeof x[10] === 'number' && x[10] >= 0);
   return r ? r[10] : null;
 }
 function arpTestParams(model = MICROX) {
-  return ARP_TEST.map(([label, min, max, kind], i) => {
-    const spec = kind === 'spec' ? specOf(label) : null;
+  // the TRITON Le's group 39 has the first 14 (Pattern .. Bottom Velocity)
+  return ARP_TEST.slice(0, model.arpTestCount ?? ARP_TEST.length).map(([label, min, max, kind], i) => {
+    const spec = kind === 'spec' ? specOf(label, model) : null;
+    const top = kind === 'arp' ? 4 + model.arpUsers : max;
+    const presets = tablesOf(model).ARP_PRESETS;
     return {
-      key: `aq${i}`, label, section: 'Test', group: 'Test setup (GLOBAL mode)', offset: 0, min, max, test: i, generator: false,
+      key: `aq${i}`, label, section: 'Test', group: 'Test setup (GLOBAL mode)', offset: 0, min, max: top, test: i, generator: false,
       get: () => arpTest.values[i], set: (_d, v) => { arpTest.values[i] = v; },
       ...(kind === 'note' ? { options: Array.from({ length: 128 }, (_x, n) => [n, noteName(n)]) } : {}),
-      ...(kind === 'arp' ? { format: (v) => (v < 5 ? `P${v} ${X.ARP_PRESETS[v]}` : `U${String(v - 5).padStart(3, '0')}`) } : {}),
+      ...(kind === 'arp' ? { format: (v) => (v < 5 ? `${arpLabel(v, model)} ${presets[v]}` : arpLabel(v, model)) } : {}),
       ...(spec != null ? { format: (v) => specText(spec, v, min, model) } : {}),
       help: `How the pattern plays on the ${model.name} while it is edited (GLOBAL mode, Arpeggio Pattern Setup): sent as a parameter change in GLOBAL mode; nothing keeps it.`,
-      send: (v, ctx) => [...enterMode(ctx, 6, null, [6]), msg.param(ctx, 6, 0x7c, i, v)],
+      send: (v, ctx) => [...enterMode(ctx, 6, null, [6]), msg.param(ctx, 6, model.arpTestGroup ?? 0x7c, i, v)],
     };
   });
+}
+
+// ------------------------------------------------------------------ the TRITON Le's cue lists
+// TABLE 10 (220 bytes each, 20 lists): the name, Tempo, Tempo Mode, then 100 steps of song (S000-S199, End, Continue to
+// Step01), repeats (01-64, FS) and Load FX; the texts of SEQ P2.1 Cue Edit.
+export const cueState = { list: 0 };
+export function cueParams(model, songName = () => '') {
+  const pad = (n, w = 3) => String(n).padStart(w, '0');
+  const songs = (names) => [...Array.from({ length: model.songs }, (_, n) => [n, `S${pad(n)}: ${names(n) || ''}`.replace(/: $/, '')]), [0xff, 'End'], [0xfe, 'Continue to Step01']];
+  const head = [
+    { key: 'qt', label: 'Tempo', section: 'Cue list', group: 'Cue list', offset: 16, min: 40, max: 240, format: (v) => pad(v), sg: -1 },
+    { key: 'qm', label: 'Tempo Mode', section: 'Cue list', group: 'Cue list', offset: 17, min: 0, max: 1, options: [[0, 'Auto'], [1, 'Manu']], sg: -1 },
+  ];
+  const steps = Array.from({ length: 100 }, (_, k) => {
+    const at = 20 + 2 * k;
+    const group = `Step ${pad(k + 1, 2)}`;
+    return [
+      { key: `qs${k}`, label: 'Song', section: 'Steps', group, offset: at, min: 0, max: 255, options: songs(() => ''), dynamic: () => ({ options: songs(songName) }), sg: -1 },
+      { key: `qr${k}`, label: 'Rep', section: 'Steps', group, offset: at + 1, shift: 0, bits: 7, min: 0, max: 127, sg: -1,
+        options: [...Array.from({ length: 64 }, (_x, r) => [r, pad(r + 1, 2)]), [127, 'FS']] },
+      { key: `qf${k}`, label: 'FX', section: 'Steps', group, offset: at + 1, shift: 7, bits: 1, min: 0, max: 1, options: [[0, 'Off'], [1, 'On']], sg: -1 },
+    ];
+  }).flat();
+  const all = [...head, ...steps];
+  return [...all, ...spareParams(all, 220, { names: [[0, 16]], sectionOf: () => 'Cue list', prefix: 'qx', extra: { what: 'cue list' }, model })];
 }
 
 // ------------------------------------------------------------------ external control set
@@ -473,7 +555,9 @@ export function nameBox(at, label, send) {
   };
 }
 export const categoryLabel = (ctx, combi, v) => categoryNames(ctx, combi)[v] ?? String(v);
+/** The TRITON Le song's 100 user patterns (TABLE 11: 916 + 24 x pattern, the name first). */
+export const PATTERN_NAMES = Array.from({ length: 100 }, (_, k) => 916 + 24 * k);
 /** Multi track names (0x3C0 + 16 x track): the names the MULTI page shows for each track. */
-export const TRACK_NAME_AT = (t) => 0x3c0 + 16 * t;
+export const TRACK_NAME_AT = (t, model) => (model?.trackNameAt ?? 0x3c0) + 16 * t;
 
 export { SIZE, IFX, MFX1, MFX2, MEQ };

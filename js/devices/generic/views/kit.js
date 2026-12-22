@@ -34,6 +34,7 @@ import { h } from '../../../core/ui/dom.js';
 import { readParam, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { noteName } from '../../../core/music.js';
 import { sendOut } from '../objects.js';
+import { lazySelect } from './lazyselect.js';
 
 /**
  * The kit table. ctx: { g, obj, st (kept between redraws), data() -> Uint8Array, view(p) -> p (its dynamic part
@@ -79,10 +80,8 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
       return btn;
     }
     if (p.options) {
-      const opts = p.options.some(([x]) => x === value) ? p.options : [...p.options, [value, String(value)]];
-      const sel = h('select', { title: p.help || p.label, disabled: !!p.readOnly, onchange: () => { const v = Number(sel.value); change(p0, v); dim(v); } },
-        opts.map(([v, l]) => h('option', { value: v }, l)));
-      sel.value = String(value);
+      // a long list (a key's drumsamples) holds its choice only until it is used: the table is drawn at once (row 78)
+      const sel = lazySelect(p.options, () => readParam(data(), view(p0)), { title: p.help || p.label, disabled: !!p.readOnly, onchange: () => { const v = Number(sel.value); change(p0, v); dim(v); } });
       return sel;
     }
     const { min, max } = paramRange(p);

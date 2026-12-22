@@ -25,6 +25,9 @@ import { groovePages } from './groove/views.js';
 import { resolveFunction, scaleToParam } from '../../core/midi/functions.js';
 import { readParam, writeParam, paramRange } from '../../core/model/memmap.js';
 
+/** DIN MIDI's most: 31 250 baud, 10 bits a byte. */
+const DIN_BPS = 3125;
+
 export class GenericContext extends Emitter {
   constructor(host, entry, def) {
     super();
@@ -69,7 +72,11 @@ export class GenericContext extends Emitter {
     const sp = this.measuredSpeed();
     const gap = sp?.sendGap ?? m.sysexGap;
     const bps = sp?.sendBps || (sp?.receiveBps ? Math.max(m.bytesPerSecond, sp.receiveBps) : m.bytesPerSecond);
-    return { deviceId: this.deviceId, minGap: this.demo ? 10 : Math.max(this.def?.minGap ?? 0, gap), timeout: m.replyTimeout, bytesPerSecond: bps };
+    // replyBps: how fast replies arrive, for the time a long reply may take (timeouts): the measured reply speed, never
+    // the send pace (row 78: a send pace of "back to back", 1 000 000 bytes/s, gave a 21 s microX bank over DIN a 4 s
+    // timeout); over DIN MIDI (def.link key 'din') no reply comes faster than the wire's 3125 bytes/s
+    const replyBps = this.link?.key === 'din' ? Math.min(sp?.receiveBps || m.bytesPerSecond, DIN_BPS) : sp?.receiveBps || m.bytesPerSecond;
+    return { deviceId: this.deviceId, minGap: this.demo ? 10 : Math.max(this.def?.minGap ?? 0, gap), timeout: m.replyTimeout, bytesPerSecond: bps, replyBps };
   }
 
   /** The speed measured on the Connect page, when it was measured on the port open now (else null). */
@@ -413,7 +420,8 @@ export function createGenericModule(entry, def = null) {
       }))]);
       // Multitimbral objects also get a MIDI channels page (parts, patches and channels); multi.page false: none (the
       // parts only drive the groove Mixer, e.g. a drum machine's instruments on one channel)
-      const multiPages = (def?.objects || []).filter((obj) => obj.multi && obj.multi.page !== false).map((obj) => ({
+      // (multi.tab: the parts are a tab of the object's own page instead, views/multi.js)
+      const multiPages = (def?.objects || []).filter((obj) => obj.multi && obj.multi.page !== false && !obj.multi.tab).map((obj) => ({
         key: `${obj.key}-channels`, label: obj.multi.page || 'MIDI channels', icon: '⇶',
         view: (root, ctx, params) => multiView(root, ctx, params, obj),
       }));

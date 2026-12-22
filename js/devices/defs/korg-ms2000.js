@@ -472,7 +472,7 @@ function refused(ctx) {
 const REPLY_BYTES = { 0x40: 300, 0x51: 240, 0x4c: 37200, 0x50: 37400, 0x42: 10 };
 async function ask(api, bytes, want) {
   const c = api.g.client;
-  const timeout = (c.s?.timeout ?? 2500) + ((REPLY_BYTES[want] ?? 200) / (c.s?.bytesPerSecond ?? 2900)) * 1000 + 1000;
+  const timeout = (c.s?.timeout ?? 2500) + ((REPLY_BYTES[want] ?? 200) / (c.s?.replyBps || c.s?.bytesPerSecond || 2900)) * 1000 + 1000;
   const reply = await c.request(Uint8Array.from(bytes), { match: (_m, r) => [want, 0x24, 0x26].includes(fn(r)), timeout });
   const r = reply.raw ?? reply;
   if (fn(r) !== want) throw new Error(fn(r) === 0x24 ? 'The MS2000 refused the request.' : 'The MS2000 did not understand the request.');

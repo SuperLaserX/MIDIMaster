@@ -8,6 +8,7 @@
 //                                        can only be read by selecting each slot)
 //   scanNote(bank) -> string             shown before scanBank runs (it may change the device)
 //   autoNames: [bank...]                 banks whose names are read when the device connects
+//   namesOnOpen, bySlot(ctx)             a bank's names read in the background when it is shown (namesjob.js)
 
 import { formDialog, confirmDialog, toast } from '../../core/ui/dom.js';
 
@@ -128,8 +129,12 @@ export const canScan = (obj, bank, ctx) => {
   return !!(s.scanBank || s.fetchName || s.fetch);
 };
 
-/** Read every name in a bank, one slot at a time, so other messages can go in between. */
-export async function readBankNames(g, obj, bank, { onProgress, shouldStop: should } = {}) {
+/**
+ * Read every name in a bank: the bank's dump (slots.scanBank), else one slot at a time, so other messages can go in
+ * between. bySlot: one slot at a time with fetchName even when the bank has a dump (namesjob.js: a slow link);
+ * skip(i): a slot not to read again; onName(i, name) after each name.
+ */
+export async function readBankNames(g, obj, bank, { onProgress, shouldStop: should, bySlot = false, skip = null, onName = null } = {}) {
   const s = obj.slots;
   if (g.cannot && !g.can(s.needs ?? obj.needs)) throw new Error(g.cannot(s.needs ?? obj.needs));
   // Panic (shell/app.js -> GenericContext.stopOperations) stops a name read too
@@ -137,14 +142,16 @@ export async function readBankNames(g, obj, bank, { onProgress, shouldStop: shou
   const shouldStop = () => !!should?.() || !!g.stoppedSince?.(t0);
   const api = objectApi(g, obj);
   const count = typeof s.count === 'function' ? s.count(bank, g.ctx) : s.count;
-  if (s.scanBank) {
-    await s.scanBank(api, bank, (i, name) => { g.setSlotName(obj.key, bank, i, name); onProgress?.(i + 1, count); }, shouldStop);
+  if (s.scanBank && !(bySlot && s.fetchName)) {
+    await s.scanBank(api, bank, (i, name) => { g.setSlotName(obj.key, bank, i, name); onName?.(i, name); onProgress?.(i + 1, count); }, shouldStop);
     return;
   }
   for (let i = 0; i < count; i++) {
     if (shouldStop?.()) break;
+    if (skip?.(i)) continue;
     const name = s.fetchName ? await s.fetchName(api, bank, i) : s.name?.(await s.fetch(api, bank, i)) ?? '';
     g.setSlotName(obj.key, bank, i, name);
+    onName?.(i, name);
     onProgress?.(i + 1, count);
   }
 }

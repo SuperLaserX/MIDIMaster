@@ -103,7 +103,7 @@ const BY_SYNTHESIS = [
   [/^(yamaha-(an-?1x|reface-?cs)|alesis-(micron|ion)|akai-miniak|studiologic-sledge|redsound-)/, 'va'],
   // ROMplers
   [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|fantom-?xr|integra|sound-?canvas|sc-?\d|em-?\d)/, 'rompler'],
-  [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|triton-?rack|p3|z3|micro-?x)/, 'rompler'], // micro-?x: the microX (OS 1.05, shared with the X50; no song sequencer)
+  [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|triton-?rack|p3|z3|micro-?x|x50)/, 'rompler'], // micro-?x / x50: the microX and the X50 (one OS 1.05; no song sequencer)
   [/^yamaha-(mu|tg-?(55|100|300|500)(?!\d)|motif-?rack|cs-?[126]x)/, 'rompler'],
   [/^kurzweil-(k1000|pc|forte)/, 'rompler'],
   [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|audity|carnaval|proformance)/, 'rompler'],

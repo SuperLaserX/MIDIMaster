@@ -140,7 +140,7 @@ export class Shell extends Emitter {
     this.el.busy.addEventListener('click', () => { if (this.deviceJob() && this.device.page !== 'librarian') this.go(`#/d/${encodeURIComponent(this.device.entry.id)}/librarian`); });
     document.getElementById('brand').addEventListener('click', () => this.go('#/'));
     this.real.on('connection', () => this.renderTop());
-    this.real.on('port-busy', (name) => toast(`"${name}" is in use by another program (another MIDIMaster window or a browser tab with MIDIMaster?). Close it there, then choose the port again.`, 'bad', 10000));
+    this.real.on('port-busy', (name) => toast(`"${name}" is in use by another program (MIDI-OX, a DAW, another MIDIMaster tab or window?). Close it there, then choose the port again.`, 'bad', 10000));
     window.addEventListener('hashchange', () => this.route());
     // a background job (a complete dump) of the open device: closing the tab stops it
     // a background job (a complete dump) of the open device, or something its pages left to settle (the Generator's

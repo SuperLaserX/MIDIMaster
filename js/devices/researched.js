@@ -625,7 +625,7 @@ export const RESEARCHED = [
   ["korg-microkorg-s","Korg","microKORG S",0,["korg-microkorg-s"]],
   ["korg-microkorg-xl","Korg","microKORG XL",1,["korg-microkorg-xl","korg-microkorg-xl-plus"]],
   ["korg-microkorg-xl-plus","Korg","microKORG XL+",0,["korg-microkorg-xl","korg-microkorg-xl-plus"]],
-  ["korg-microx","Korg","MicroX",1,["korg-microx"]],
+  ["korg-microx","Korg","MicroX",1,["korg-microx","korg-x50"]],
   ["korg-minilogue","Korg","minilogue",1,[]],
   ["korg-modwave","Korg","modwave",1,["korg-modwave"]],
   ["korg-mono-poly","Korg","Mono/Poly",1,[]],

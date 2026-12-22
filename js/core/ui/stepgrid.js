@@ -50,8 +50,11 @@
 //       width,                     tracker: the input's width in characters
 //     }],
 //   }
-// Grid: click or drag on a bar lane to set values (vertical position); on a note lane a click
-// toggles rest/on, Shift+click sets a tie, a vertical drag changes the level, right-click rests.
+// Grid: click or drag on a bar lane to set values (vertical position); a bar lane of two values (an on / off lane:
+// max = min + 1) toggles on a click instead, and a drag across steps gives them the value the first click set (row 78,
+// the user on the microX's arpeggio Tones: "I'd like to make those a click toggle, since there are only two options");
+// on a note lane a click toggles rest/on, Shift+click sets a tie, a vertical drag changes the level, right-click rests.
+// A lane's hint is the tooltip of its name in the grid too.
 // Tracker: type a number, or a lane name (bar lanes with names), or "-" / "." for a rest, "=" for a
 // tie on note lanes; Enter or the arrow keys move between cells.
 // The element returned has refresh(): the dimmed steps follow the lanes' `end` again (the editor
@@ -91,6 +94,9 @@ export function parseNote(text, { octave = -1, max = 127 } = {}) {
   }
   return n != null && Number.isInteger(n) && n >= 0 && n <= max ? n : null;
 }
+
+/** A bar lane of two values (on / off): a click toggles it. */
+const isToggle = (lane) => lane.kind === 'bar' && lane.max - lane.min === 1;
 
 /** A bar lane's name for value v (lane.names), or null. */
 const nameOf = (lane, v) => {
@@ -136,9 +142,10 @@ export function patternEditor(opts) {
     for (const b of viewBtns) b.classList.toggle('primary', b.dataset.view === view);
     const shown = model.lanes.filter((l) => !l.view || l.view === view);
     const notes = shown.some((l) => l.kind === 'note');
-    const bars = shown.some((l) => l.kind === 'bar');
+    const bars = shown.some((l) => l.kind === 'bar' && !isToggle(l));
+    const toggles = shown.some(isToggle);
     tabText.textContent = view === 'grid'
-      ? [bars ? 'Click or drag to draw step values.' : '', notes ? 'Click a step for on/rest, Shift+click for a tie, drag up/down for the level, right-click to rest.' : ''].filter(Boolean).join(' ')
+      ? [bars ? 'Click or drag to draw step values.' : '', toggles ? `A click switches ${bars ? 'an on / off' : 'a'} step on or off.` : '', notes ? 'Click a step for on/rest, Shift+click for a tie, drag up/down for the level, right-click to rest.' : ''].filter(Boolean).join(' ')
       : `Type a value and press Enter${notes ? '; "-" is a rest and "=" a tie' : ''}. Arrow keys move between cells.${shown.some((l) => l.hint) ? ' Point at a column title for what it takes.' : ''}`;
     dims = [];
     cursorApi = null;
@@ -167,10 +174,10 @@ export function patternEditor(opts) {
     const paintStep = (i) => { for (const p of painters) p(i); };
     const laneRows = (lanes) => {
       for (const lane of lanes) {
-        const head = h('div.pg-head', h('div.pg-label', lane.label), opts.header?.(lane, 'lane') || null);
+        const head = h('div.pg-head', h('div.pg-label', lane.hint ? { title: lane.hint } : null, lane.label), opts.header?.(lane, 'lane') || null);
         const cells = lane.steps.map((s, i) => h('div.pg-cell' + (inUse(i, lane) ? '' : '.off'), { title: `${lane.label}, step ${stepLabel(i)}` }));
         if (lane.end != null) dims.push(() => cells.forEach((c, i) => c.classList.toggle('off', !inUse(i, lane))));
-        const row = h('div.pg-steps.lane-' + lane.kind + (lane.muted ? '.muted' : ''), lane.height ? { style: `--cell-h: ${lane.height}px` } : null, cells);
+        const row = h('div.pg-steps.lane-' + lane.kind + (isToggle(lane) ? '.lane-toggle' : '') + (lane.muted ? '.muted' : ''), lane.height ? { style: `--cell-h: ${lane.height}px` } : null, cells);
         const paint = (i) => { if (i < cells.length) paintCell(lane, i, cells[i]); };
         painters.push(paint);
         lane.steps.forEach((_, i) => paint(i));
@@ -246,9 +253,14 @@ export function patternEditor(opts) {
     });
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      row.setPointerCapture(e.pointerId);
+      row.setPointerCapture?.(e.pointerId);
       const i = stepAt(e);
-      if (lane.kind === 'bar') {
+      if (isToggle(lane)) {
+        // on / off: the other value; a drag gives the steps it crosses the same one
+        const v = opts.read(lane.steps[i]) === lane.max ? lane.min : lane.max;
+        drag = { last: i, v };
+        set(i, v);
+      } else if (lane.kind === 'bar') {
         drag = { last: i };
         set(i, valueAt(e));
       } else {
@@ -261,7 +273,7 @@ export function patternEditor(opts) {
       if (!drag) return;
       if (lane.kind === 'bar') {
         const i = stepAt(e);
-        const v = valueAt(e);
+        const v = drag.v ?? valueAt(e);
         const a = Math.min(i, drag.last), b = Math.max(i, drag.last);
         for (let k = a; k <= b; k++) set(k, v);
         drag.last = i;

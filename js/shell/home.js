@@ -1,6 +1,7 @@
 // Device picker: every device in the firmware collection, searchable and grouped by maker.
 
-import { h, clear, badge } from '../core/ui/dom.js';
+import { h, clear, badge, shortNote } from '../core/ui/dom.js';
+import { MISSING_PORT_HELP } from '../core/ui/ports.js';
 import { icon } from '../core/ui/icons.js';
 import { DEVICES, MIDI_LABEL } from '../devices/registry.js';
 import { isFullEditor, firmwareHold } from '../devices/levels.js';
@@ -215,7 +216,9 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
         last && !scan.running ? h('button.btn.small', { title: 'Forget the scan (here and in the sidebar)', onclick: () => shell.clearConnected() }, 'Clear') : null),
       !last && !scan.running ? h('div.small.muted', { title: 'Each output gets an identity request, then the editors\' read requests. Only reads are sent. Do not scan while another program is sending data to a device.' }, 'Find the devices on your MIDI ports.') : null,
       devs.length ? h('div.dev-grid', devs.map(connectedCard)) : last && !scan.running ? h('div.small.muted', 'No device was recognised.') : null,
-      last && !scan.running ? h('div.small.muted', `Scanned ${new Date(last.at).toLocaleString()}. ${notes.join(' ')}`) : null));
+      last && !scan.running ? h('div.small.muted', `Scanned ${new Date(last.at).toLocaleString()}. ${notes.join(' ')}`) : null,
+      // a device's port missing from the scan (row 78: held by MIDI-OX when the browser started MIDI)
+      last && !scan.running ? shortNote(`A device's port not listed? ${MISSING_PORT_HELP}`) : null));
   }
   async function runScan() {
     scan.running = true;

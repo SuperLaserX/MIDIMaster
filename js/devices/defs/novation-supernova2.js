@@ -403,7 +403,7 @@ function effects2(at, chorusAt, section, prefix = '') {
 /** Send a request and collect the SysEx replies of the given types (count messages, or until quiet). */
 async function collect(api, request, types, count, bytes, onMessage = null) {
   const c = api.g.client;
-  const bps = c.s?.bytesPerSecond ?? 3000;
+  const bps = c.s?.replyBps ?? c.s?.bytesPerSecond ?? 3000; // reply speed (generic/module.js clientSettings), not the send pace
   const timeout = (c.s?.timeout ?? 2500) + (bytes / bps) * 1000 + 1500;
   const r = await c.request(Uint8Array.from(request), {
     collect: (_m, raw) => { const ok = types.includes(typeOf(raw)); if (ok && onMessage) onMessage(Uint8Array.from(raw)); return ok; },

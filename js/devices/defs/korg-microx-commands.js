@@ -14,9 +14,9 @@
 // references and Half Damper Calibration work on the unit only: docs/devices/korg-microx.md.)
 
 import * as X from './korg-microx-data.js';
-import { SIZE, programLabel, EFFECT_BLOCKS, loadEffectDefaults, noteName } from './korg-microx-params.js';
+import { SIZE, programLabel, arpLabel, EFFECT_BLOCKS, loadEffectDefaults, noteName } from './korg-microx-params.js';
 import { msg, dumpData, ask, serial } from './korg-microx-midi.js';
-import { MICROX, kitLabel } from './korg-microx-model.js';
+import { MICROX, kitLabel, kitCount, gmKitCount } from './korg-microx-model.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 
 const [IFX, MFX1, MFX2, MEQ] = EFFECT_BLOCKS;
@@ -34,9 +34,11 @@ const READ = {
   arppattern: (ctx, _b, n) => [msg.arpsRequest(ctx, 1, n), 0x69, SIZE.arppattern],
   setup: (ctx, _b, n) => [msg.extRequest(ctx, 1, n), 0x6e, SIZE.extcontrol],
 };
-/** One stored item, read from the microX (for use inside a serial read). */
+/** One stored item, read from the microX (for use inside a serial read); its size is the definition's object's (the
+ *  TRITON Le's combination is 352 bytes). */
 export async function readStoredNow(api, object, bank, n) {
-  const [bytes, want, size] = READ[object](api.ctx, bank, n);
+  const [bytes, want, own] = READ[object](api.ctx, bank, n);
+  const size = api.g?.def?.objects?.find((o) => o.key === object)?.size ?? own;
   const raw = await ask(api, bytes, want, Math.ceil((size * 8) / 7) + 16);
   const d = dumpData(raw);
   if (d.length < size) throw new Error(`The ${api.g?.def?.unitName || 'microX'} sent a short ${object} dump.`);
@@ -50,11 +52,12 @@ const withName = (label, name) => (name ? `${label} ${name}` : label);
 /** Stored items as select options {value 'object:bank:n', label}. */
 export function storedChoices(ctx, object, model = MICROX) {
   const out = [];
-  if (object === 'program') for (let b = 0; b < model.programBanks; b++) for (let i = 0; i < 128; i++) out.push({ value: `program:${b}:${i}`, label: withName(`Program ${programLabel((b << 7) | i)}`, nameIn(ctx, 'program', b, i)) });
+  if (object === 'program') for (let b = 0; b < model.programBanks; b++) for (let i = 0; i < 128; i++) out.push({ value: `program:${b}:${i}`, label: withName(`Program ${programLabel((b << 7) | i, false, model)}`, nameIn(ctx, 'program', b, i)) });
   if (object === 'combination') for (let b = 0; b < 3; b++) for (let i = 0; i < 128; i++) out.push({ value: `combination:${b}:${i}`, label: withName(`Combination ${PB[b]}${String(i).padStart(3, '0')}`, nameIn(ctx, 'combination', b, i)) });
-  if (object === 'multi') for (let i = 0; i < 128; i++) out.push({ value: `multi:0:${i}`, label: withName(`Multi ${String(i).padStart(3, '0')}`, nameIn(ctx, 'multi', 0, i)) });
-  if (object === 'drumkit') for (let i = 0; i < 40; i++) out.push({ value: `drumkit:0:${i}`, label: withName(kitLabel(model, i), nameIn(ctx, 'drumkit', 0, i)) });
-  if (object === 'arppattern') for (let i = 0; i < 251; i++) out.push({ value: `arppattern:0:${i}`, label: withName(`U${String(i).padStart(3, '0')}`, nameIn(ctx, 'arppattern', 0, i)) });
+  // (the TRITON Le's songs are not stored items: its song in the editor is the choice)
+  if (object === 'multi' && !model.song) for (let i = 0; i < 128; i++) out.push({ value: `multi:0:${i}`, label: withName(`Multi ${String(i).padStart(3, '0')}`, nameIn(ctx, 'multi', 0, i)) });
+  if (object === 'drumkit') for (let i = 0; i < kitCount(model); i++) out.push({ value: `drumkit:0:${i}`, label: withName(kitLabel(model, i), nameIn(ctx, 'drumkit', 0, i)) });
+  if (object === 'arppattern') for (let i = 0; i < model.arpUsers; i++) out.push({ value: `arppattern:0:${i}`, label: withName(arpLabel(i + 5, model), nameIn(ctx, 'arppattern', 0, i)) });
   return out;
 }
 /** The item a choice names: the editor's copy ('edit:object') or a stored one read from the microX. */
@@ -178,13 +181,15 @@ function maskOf(params, size, keep) {
 const MEQ_END = MEQ.at + Math.max(...(X.EFFECTS[90]?.[1] || []).map((r) => r[2] + (r[3] || 1)), 1);
 const FX_GROUPS = new Set(['IFX Setup', 'IFX', 'MFX Setup', 'MFX1', 'MFX2', 'Master EQ']);
 const isCommon = (p) => !/^t\d/.test(p.section || '');
-let masks = null;
+const MASKS = new WeakMap(); // per model's parameters
+/** The models with Tone Adjust (the microX and X50; not the TRITON Le). */
+const hasTA = (P) => P.combination.some((p) => p.group === 'Tone Adjust');
 function commonMasks(P) {
-  if (masks) return masks;
+  if (MASKS.has(P)) return MASKS.get(P);
   const all = maskOf(P.multi, 0x80, isCommon);
   const fx = maskOf(P.multi, 0x80, (p) => isCommon(p) && (FX_GROUPS.has(p.group) || !!p.fx));
-  masks = { all, fx };
-  return masks;
+  MASKS.set(P, { all, fx });
+  return MASKS.get(P);
 }
 /** Copy From Combi: the combination's settings into the multi (its name and the track names stay); with effects, its
  *  insert and master effects and master EQ too; its 8 timbres into tracks 1-8 or 9-16. */
@@ -199,7 +204,7 @@ export function copyCombiIntoMulti(P, multi, combi, { effects = true, to = 0, ke
     const at = 0x80 + PART * (t + 8 * to);
     d.set(combi.subarray(0x80 + PART * t, 0x80 + PART * (t + 1)), at);
     setStatus(d, at, STATUS_TO_MULTI[(combi[0x80 + PART * t + 2] >> 5) & 3]);
-    d.set(combi.subarray(TA.combination + TA_SIZE * t, TA.combination + TA_SIZE * (t + 1)), TA.multi + TA_SIZE * (t + 8 * to));
+    if (hasTA(P)) d.set(combi.subarray(TA.combination + TA_SIZE * t, TA.combination + TA_SIZE * (t + 1)), TA.multi + TA_SIZE * (t + 8 * to));
   }
   return d;
 }
@@ -215,7 +220,7 @@ export function copyMultiIntoCombi(P, combi, multi, { keepName = true } = {}) {
     const at = 0x80 + PART * t;
     d.set(multi.subarray(at, at + PART), at);
     setStatus(d, at, STATUS_TO_COMBI[Math.min(4, (multi[at + 2] >> 5) & 7)]);
-    d.set(multi.subarray(TA.multi + TA_SIZE * t, TA.multi + TA_SIZE * (t + 1)), TA.combination + TA_SIZE * t);
+    if (hasTA(P)) d.set(multi.subarray(TA.multi + TA_SIZE * t, TA.multi + TA_SIZE * (t + 1)), TA.combination + TA_SIZE * t);
   }
   return d;
 }
@@ -233,13 +238,14 @@ export function detuneBpm(P, object, dst, part, from, to) {
 /** GM Initialize (MULTI): tracks 1-9 and 11-16 G001 Acoustic Piano, track 10 g(d)001 STANDARD Kit (BUS DKit), pan
  *  C064, volume 100, BUS L/R, Send1 0, Send2 40; MFX1 St. Chorus and MFX2 Rev Smth. Hall at their defaults, Return1 127,
  *  Return2 50; the rest stays (the Parameter Guide's "GM Initialize Parameters" table). */
-export function gmInitialize(P, dst) {
+export function gmInitialize(P, dst, model = MICROX) {
+  const gm = model.gmBank ?? 5; // G (the TRITON Le: bank 4), g(d) the next
   const d = Uint8Array.from(dst);
   const F = new Map(P.multi.filter((p) => !p.spare).map((p) => [`${p.section}|${p.group}|${p.label}`, p]));
   const set = (s, g, l, v) => { const p = F.get(`${s}|${g}|${l}`); if (p) writeParam(d, p, v); };
   for (let t = 0; t < 16; t++) {
     const s = `t${t}`;
-    set(s, 'Program', 'Program Select', t === 9 ? (6 << 7) : (5 << 7));
+    set(s, 'Program', 'Program Select', t === 9 ? ((gm + 1) << 7) : (gm << 7));
     set(s, 'Mixer', 'Pan', 64);
     set(s, 'Mixer', 'Volume', 100);
     set(s, 'BUS', 'BUS Select', t === 9 ? 0 : 1);
@@ -438,7 +444,7 @@ export function commandActions(object, P, done, model = MICROX) {
         return copyCombiIntoMulti(P, api.data, s.data, { effects: f.fx === '1', to: Number(f.to) });
       }),
       run('GM Initialize', 'The multi set up for GM: G001 on every track, the GM drum kit on track 10, chorus and reverb', async (api) => (
-        (await api.confirm('GM Initialize', 'Set the tracks to GM programs (track 10: drums) and the master effects to chorus and reverb?', 'Initialize')) ? gmInitialize(P, api.data) : null)),
+        (await api.confirm('GM Initialize', 'Set the tracks to GM programs (track 10: drums) and the master effects to chorus and reverb?', 'Initialize')) ? gmInitialize(P, api.data, model) : null)),
       detune, copyArp, copyIfx, copyMfx, swapMfx,
     ];
   }
@@ -451,7 +457,7 @@ export function commandActions(object, P, done, model = MICROX) {
   }
   if (object === 'drumkit') {
     return [
-      run('Copy Drum Kit', `Another kit's keys over this kit's (the name stays; the GM kits 40-48 are copied on the ${model.name})`, async (api) => {
+      run('Copy Drum Kit', `Another kit's keys over this kit's (the name stays; the GM kits ${kitCount(model)}-${kitCount(model) + gmKitCount(model) - 1} are copied on the ${model.name})`, async (api) => {
         const f = await ask1(api, 'Copy Drum Kit', [{ key: 'src', label: 'From', type: 'select', options: storedChoices(api.ctx, 'drumkit', model), value: 'drumkit:0:0' }]);
         if (!f) return null;
         return copyDrumKit(api.data, (await source(api, f.src)).data);
@@ -471,7 +477,7 @@ export function commandActions(object, P, done, model = MICROX) {
   if (object === 'arppattern') {
     return [
       run('Copy Arpeggio Pattern', 'Another user pattern over this one (the name stays)', async (api) => {
-        const f = await ask1(api, 'Copy Arpeggio Pattern', [{ key: 'src', label: 'From', type: 'select', options: storedChoices(api.ctx, 'arppattern'), value: 'arppattern:0:0' }]);
+        const f = await ask1(api, 'Copy Arpeggio Pattern', [{ key: 'src', label: 'From', type: 'select', options: storedChoices(api.ctx, 'arppattern', model), value: 'arppattern:0:0' }]);
         return f ? copyPattern(api.data, (await source(api, f.src)).data) : null;
       }),
       run('Initialize Steps', 'Every step empty', async (api) => ((await api.confirm('Initialize Steps', 'Empty every step of this pattern?', 'Initialize')) ? initializeSteps(api.data) : null)),

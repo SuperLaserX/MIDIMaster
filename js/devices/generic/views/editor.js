@@ -12,8 +12,11 @@
 //                                        otherwise read when its page is first shown (after the connect reads)
 //   fetchOnOpen: false                   only Get from device reads it (a fetch that waits for the unit to send,
 //                                        e.g. the Tempest's export: never started by opening the page)
-//   slots.namesOnOpen: true              a bank's names are read the first time the bank is shown
-//                                        (slots.autoNames: read when the device connects instead)
+//   slots.namesOnOpen: true | false      a bank's names are read in the background the first time the bank is shown
+//                                        (default: on when they come from a bank dump or a name-only read with no
+//                                        question first; generic/namesjob.js: progress and Stop in the slot list,
+//                                        slots.bySlot(ctx) for a slow link); slots.autoNames: read when the device
+//                                        connects instead
 //   sections: [{key, label}]             params with `section` are shown one section at a time; a section with nothing
 //                                        to draw for the data now (every parameter hidden, or in groups the layout
 //                                        leaves out) is left out of the tabs / list, and the page moves to the nearest
@@ -206,15 +209,17 @@ import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
 import { readParam, writeParam, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions } from '../../../core/model/memmap.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
-import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, readBankNames } from '../objects.js';
+import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan } from '../objects.js';
+import { startNamesJob, autoNamesOn, readThisSession } from '../namesjob.js';
 import { importFromMainLibrary } from './mainlib-pick.js';
 import { openChoicesNotice } from './choices.js';
 import { galleryGrid, galleryNote } from './gallery.js';
 import { kitView } from './kit.js';
-import { cleanName, nameHint } from '../namefield.js';
+import { nameInput } from '../namefield.js';
+import { multiParts } from './multi.js';
 
 export function editorView(root, g, params = {}, obj) {
-  const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, scanning: false, patternView: {}, patternState: {} };
+  const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, patternView: {}, patternState: {} };
   g.activeObject = obj.key; // mapped controllers (MIDI inputs) change the page shown last first
   const data = () => g.objectData[obj.key] || (g.objectData[obj.key] = obj.init());
   const loaded = () => !!g.loadedKeys?.has(obj.key);
@@ -226,6 +231,8 @@ export function editorView(root, g, params = {}, obj) {
 
   const send = (out, key) => sendOut(g, out, key);
   const api = objectApi(g, obj, { refresh: () => render() });
+  // obj.multi.tab: the parts table as a tab of this page (views/multi.js multiParts); a part's name opens its section
+  const parts = obj.multi?.tab ? multiParts(g, obj, { render: () => render(), openPart: (i) => { st.section = obj.multi.section(i); render(); } }) : null;
   // a button that needs something the connection may not carry (def.link): disabled, saying why
   const gate = (needs, attrs = {}) => (!needs || !g.cannot || g.can(needs) ? attrs : { ...attrs, disabled: true, title: g.cannot(needs) });
   const slotNeeds = () => obj.slots?.needs ?? obj.needs;
@@ -246,6 +253,13 @@ export function editorView(root, g, params = {}, obj) {
     g.on('names', (key) => { if (key === obj.key && obj.slots) renderSlots(); if (obj.namesFrom?.includes(key)) render(); }),
     g.on('refresh', () => render()),
     g.on('badge', (key) => { if (key === obj.key && obj.badge) renderHead(); }),
+    // a names read in the background: its progress in the slot list; once over, the bank shown may have its turn
+    g.on('names-job', (job) => {
+      if (!obj.slots) return;
+      clearTimeout(st.jobTimer);
+      if (job) st.jobTimer = setTimeout(() => { if (alive) renderSlots(); }, 150); // a dump's names come in a burst
+      else { renderSlots(); autoNames(); }
+    }),
   ];
   if (obj.receive) {
     const onMsg = (_msg, raw) => {
@@ -505,35 +519,29 @@ export function editorView(root, g, params = {}, obj) {
   // they are typed, the length is the box's limit; Enter or leaving the box sets it and sends it.
   const nfs = [].concat(obj.nameField || []);
   const nf = nfs[0];
+  // a name with `section` is drawn in that section's cards, one with `part` in the parts table (obj.multi.tab): the
+  // page head has the others
+  const headNames = nfs.filter((f) => f.section === undefined && !(f.part !== undefined && obj.multi?.tab));
+  const sectionNames = (key) => (key === undefined ? [] : nfs.filter((f) => f.section === key));
+  /** Cards of the name boxes drawn in a section: a card per `card` title, a row per name with the labels aligned. */
+  function nameCards(key) {
+    const list = sectionNames(key);
+    const byCard = new Map();
+    for (const f of list) { const c = f.card || 'Names'; if (!byCard.has(c)) byCard.set(c, []); byCard.get(c).push(f); }
+    return [...byCard].map(([title, fs]) => h('div.card.name-card', h('div.card-head', h('h2', title)),
+      h('table.list.name-table', h('tbody', fs.map((f) => h('tr', h('td.small', f.label || 'Name'), h('td', nameBox(f, nfs.indexOf(f), { bare: true }))))))));
+  }
   const inNameField = (p) => nfs.some((f) => f.keys?.includes(p.key) || (!!f.group && p.group === f.group));
-  function nameBox(nf, i) {
-    const shown = nf.get(data());
-    const inp = h('input.name-input', {
-      type: 'text', value: shown, maxLength: nf.length, spellcheck: false, autocomplete: 'off',
-      'aria-label': `${obj.label} ${(nf.label || 'name').toLowerCase()}`, title: nameHint(nf), style: { width: `${nf.length + 3}ch` },
-    });
-    inp.addEventListener('input', () => {
-      const clean = cleanName(inp.value, nf);
-      if (clean === inp.value) return;
-      const at = Math.max(0, (inp.selectionStart ?? clean.length) - (inp.value.length - clean.length));
-      inp.value = clean;
-      try { inp.setSelectionRange(at, at); } catch { /* not focused */ }
-    });
-    inp.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') inp.blur();
-      else if (ev.key === 'Escape') { inp.value = shown; inp.blur(); }
-    });
-    inp.addEventListener('change', () => {
-      const text = cleanName(inp.value, nf);
-      if (text === shown) return;
+  function nameBox(nf, i, { bare = false } = {}) {
+    const inp = nameInput(nf, nf.get(data()), (text) => {
       const before = data();
       const d = nf.set(Uint8Array.from(before), text);
       g.setObjectData(obj.key, d);
       const out = obj.notLive ? null : nf.send?.(d, g.ctx, before);
       if (out) send(out, `${obj.key}:name${i || ''}`);
       renderHead();
-    });
-    return h('label.name-field', h('span.muted', nf.label || 'Name'), inp);
+    }, { label: `${obj.label} ${(nf.label || 'name').toLowerCase()}` });
+    return bare ? inp : h('label.name-field', h('span.muted', nf.label || 'Name'), inp);
   }
 
   function objBadge() {
@@ -549,10 +557,10 @@ export function editorView(root, g, params = {}, obj) {
   function renderHead() {
     const name = nf ? null : obj.name?.(data());
     // more than two name boxes (a combo and its parts) get a row of their own under the title and the buttons
-    const ownRow = nfs.length > 2;
+    const ownRow = headNames.length > 2;
     clear(head).append(h('div.row.obj-head',
       h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null, objBadge()),
-      ...(ownRow ? [] : nfs.map(nameBox)),
+      ...(ownRow ? [] : headNames.map((f) => nameBox(f, nfs.indexOf(f)))),
       h('div.obj-actions',
       targetSelect(),
       canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }), icon('download'), 'Get from device') : null,
@@ -564,7 +572,7 @@ export function editorView(root, g, params = {}, obj) {
       obj.toSyx ? h('button.btn', { onclick: exportSyx }, 'Export .syx') : null,
       obj.fromSyx ? h('button.btn', { onclick: importSyx }, 'Import .syx') : null,
       obj.init && obj.params?.length && g.host?.shell?.mainLibrary ? h('button.btn', { title: `Load a Head Library patch into this page (another model's through its translator), send it to the edit buffer or store it`, onclick: () => importFromMainLibrary(g, obj).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null)),
-    ownRow ? h('div.row.obj-names', nfs.map(nameBox)) : null,
+    ownRow ? h('div.row.obj-names', headNames.map((f) => nameBox(f, nfs.indexOf(f)))) : null,
     !loaded() && canFetch(obj)
       ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
         : `Default values shown. Get from device reads the ${obj.label.toLowerCase()}${obj.notLive ? '' : '; changes are sent as you make them'}.`)
@@ -600,7 +608,7 @@ export function editorView(root, g, params = {}, obj) {
       if (p.section === undefined) return sections; // drawn in every section
       has.add(p.section);
     }
-    const list = sections.filter((x) => x.gallery || x.key === obj.kit?.section || has.has(x.key));
+    const list = sections.filter((x) => x.gallery || x.key === obj.kit?.section || x.key === obj.multi?.tab || has.has(x.key) || sectionNames(x.key).length);
     return list.length ? list : sections;
   }
   const sectionsSig = () => (sections ? sectionsShown().map((x) => x.key).join('\n') : '');
@@ -615,15 +623,16 @@ export function editorView(root, g, params = {}, obj) {
     }
     st.section = list[0].key;
   }
-  // up to 12 sections: Web Awesome tabs (made once, then only the active tab changes; made again when the sections shown
-  // change); more: a list. Tabs or list go by the object's number of sections, so a value change never swaps them.
+  // up to 12 sections (obj.maxTabs: another number): Web Awesome tabs (made once, then only the active tab changes;
+  // made again when the sections shown change); more: a list. Tabs or list go by the object's number of sections, so a
+  // value change never swaps them.
   let tabs = null;
   let tabsSig = '';
   function sectionBar(list = sections) {
     if (!sections) return null;
     const pick = (key) => { if (key === st.section) return; st.section = key; render(); };
     const title = leftOutTitle(list);
-    if (sections.length > 12) {
+    if (sections.length > (obj.maxTabs ?? 12)) {
       const sel = h('select', { onchange: () => pick(sel.value) }, list.map((x) => h('option', { value: x.key, selected: x.key === st.section }, x.label)));
       return h('div.row.section-bar', { title: title || null }, h('span.muted', obj.sectionLabel || 'Section'), sel);
     }
@@ -670,6 +679,12 @@ export function editorView(root, g, params = {}, obj) {
     }
     const bar = sectionBar(shownSections);
     if (bar && bar.parentNode !== barEl) clear(barEl).append(bar);
+    // obj.multi.tab: the parts table (views/multi.js) is that section's tab, the page opens on it (row 78)
+    if (parts && st.section === obj.multi.tab) {
+      body.append(...parts.panel());
+      if (obj.slots) renderSlots();
+      return;
+    }
     const gal = galleryTab();
     if (gal) {
       body.append(h('div.sub', galleryNote(g, obj, gal)), galleryGrid(g, obj, gal) || h('div.notice.bad', `No parameter ${gal.param} in ${obj.label}.`));
@@ -687,6 +702,7 @@ export function editorView(root, g, params = {}, obj) {
     }
     const layout = obj.layout || [...groups.keys()].map((group) => ({ group }));
     const cards = layout.map((l) => (groups.get(l.group) ? groupCard(l.group, groups.get(l.group), l.rows, l.wide) : null)).filter(Boolean);
+    cards.push(...nameCards(sections ? st.section : undefined));
     // only when no section has anything to draw (the others are left out of the section list)
     if (!cards.length && sections) body.append(h('div.notice', obj.emptySection?.(st.section, d) || 'Nothing in this section applies to the current settings.'));
     body.append(h('div.grid.cols-' + (obj.cols || 3), cards));
@@ -741,12 +757,20 @@ export function editorView(root, g, params = {}, obj) {
     // names still on their way (read in the background when the device connected)
     const pending = (s.autoNames || []).includes(st.bank) && (names.get(count - 1) == null || !!g.namesPending?.(obj.key, st.bank));
     const reading = pending && g.loadingStandard ? h('div.small.c-info', 'Reading names from the device...') : null;
+    // a names read in the background (generic/namesjob.js): its progress here, with Stop, when it is this bank's
+    const job = g.namesJob || null;
+    const mine = job && job.key === obj.key && job.bank === st.bank;
+    const progress = mine ? h('div.row.small.c-info.names-job',
+      h('span.grow', { title: job.bySlot ? 'Read one by one, so the pages\' own reads go in between' : 'Read as one dump of the bank' },
+        job.stopped ? 'Stopping...' : `Reading names ${job.n}/${job.total}`),
+      h('button.btn.small', { disabled: job.stopped, title: 'Stop reading names (the names read so far are kept)', onclick: () => job.stop() }, 'Stop')) : null;
     clear(slotsEl).append(h('div.card.slots',
       h('div.card-head', h('h2', s.label || 'Memory'), bankSel),
       note ? shortNote(note) : null,
       reading,
-      canScan(obj, st.bank, g.ctx)
-        ? h('button.btn.small', gate(slotNeeds(), { onclick: scanNames, disabled: st.scanning, title: 'Read every name in this bank' }), st.scanning ? 'Reading...' : 'Read names')
+      progress,
+      canScan(obj, st.bank, g.ctx) && !mine
+        ? h('button.btn.small', gate(slotNeeds(), { onclick: scanNames, disabled: !!job, title: job ? `Wait: names of ${job.label} are being read` : 'Read every name in this bank' }), 'Read names')
         : null,
       h('div.table-wrap.slot-table', h('table.list', h('tbody', rows)))));
   }
@@ -778,16 +802,14 @@ export function editorView(root, g, params = {}, obj) {
     } catch (err) { g.error(err, 'Read slot'); } finally { g.setBusy(0); }
   }
 
-  async function scanNames({ ask = true } = {}) {
+  // Read names: the bank in the background (generic/namesjob.js), as one dump when it has one (the quickest); the page
+  // and other pages go on meanwhile
+  async function scanNames() {
     const bank = st.bank;
     const note = obj.slots.scanNote?.(bank, g.ctx);
-    if (ask && note && !(await confirmDialog('Read names', note, 'Read names'))) return;
-    st.scanning = true;
-    renderSlots();
-    try {
-      await readBankNames(g, obj, bank, { onProgress: (n, total) => g.setBusy(1, `Reading ${n}/${total}`), shouldStop: () => !g.connected });
-      g.reportNameChanges?.();
-    } catch (err) { g.error(err, 'Read names'); } finally { st.scanning = false; g.setBusy(0); renderSlots(); }
+    if (note && !(await confirmDialog('Read names', note, 'Read names'))) return;
+    readThisSession(g, obj.key, bank).clear(); // asked for: every slot again
+    startNamesJob(g, obj, bank, { bySlot: false });
   }
 
   async function storeSlot(i) {
@@ -799,11 +821,12 @@ export function editorView(root, g, params = {}, obj) {
     toast(`Stored into ${label}`, 'good', 1500);
   }
 
-  // slots.namesOnOpen: the bank shown has its names read the first time it is shown in this session
-  // (when none were read or remembered names wait to be confirmed); one bank at a time, in the background
+  // slots.namesOnOpen (on by default where the names come from a dump or a name-only read: namesjob.js autoNamesOn):
+  // the bank shown has its names read the first time it is shown in this session (when none were read or remembered
+  // names wait to be confirmed); one bank at a time, in the background (a bank shown while another is read waits for it)
   function autoNames() {
     const s = obj.slots;
-    if (!s?.namesOnOpen || st.scanning || !g.connected || g.loadingStandard || g.job || (g.can && !g.can(slotNeeds())) || !canScan(obj, st.bank, g.ctx)) return;
+    if (!alive || !autoNamesOn(s) || g.namesJob || !g.connected || g.loadingStandard || g.job || (g.can && !g.can(slotNeeds())) || !canScan(obj, st.bank, g.ctx)) return;
     const names = bankNames(g, obj, st.bank);
     if (names.fixed) return;
     const count = typeof s.count === 'function' ? s.count(st.bank, g.ctx) : s.count;
@@ -812,7 +835,7 @@ export function editorView(root, g, params = {}, obj) {
     const key = `${obj.key}:${st.bank}`;
     if (done.has(key)) return;
     done.add(key);
-    scanNames({ ask: false });
+    startNamesJob(g, obj, st.bank, { auto: true });
   }
 
   // read what this page shows: now, or once the reads started when the device connected are done
@@ -823,10 +846,16 @@ export function editorView(root, g, params = {}, obj) {
     if (!loaded() && canFetch(obj) && g.connected && !g.loading.has(obj.key) && params.autoFetch !== false && obj.fetchOnOpen !== false) fetchObject().then(() => alive && autoNames());
     else autoNames();
   };
+  // the page first, then its reads (row 78, the user on the microX's Drum kits page: "I clicked and it looked like it
+  // didn't respond. Can we render the page, then do the background queries"): they start once it is on the screen
+  const afterPaint = (f) => {
+    const later = () => { st.readsTimer = setTimeout(f, 0); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later); else later();
+  };
   render();
   // a definition's kept state is put back first (def.restore, module.js): it may hold what this page shows
   if (g.restoring) offs.push(g.on('restored', () => (g.loadingStandard ? offs.push(g.on('standard-loaded', openReads)) : openReads())));
   else if (g.loadingStandard) offs.push(g.on('standard-loaded', openReads));
-  else openReads();
-  return { destroy() { alive = false; for (const off of offs) off?.(); } };
+  else afterPaint(openReads);
+  return { destroy() { alive = false; clearTimeout(st.jobTimer); clearTimeout(st.readsTimer); for (const off of offs) off?.(); } };
 }

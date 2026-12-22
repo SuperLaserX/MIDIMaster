@@ -13,6 +13,11 @@
 //     keys: [...] | group: '...'   the per-character parameters the box replaces in the cards
 //     help                         the rule in words, for the tooltip
 //     label                        the box's label (default "Name")
+//     section, card                drawn in that section of the page (obj.sections) in a card of that title, a row per
+//                                  name with the labels aligned (the microX's 32 category names: Global > Category),
+//                                  instead of the page head
+//     part                         drawn in the Name column (role 'name') of the parts table on the page (obj.multi.tab,
+//                                  views/multi.js) for part `part`, instead of the page head
 //   }
 //
 // An array of them gives an object holding several names a box for each (the first is the object's own name; e.g.
@@ -24,6 +29,34 @@
 // the length is the box's limit; Enter or leaving the box sets the name (set, then send).
 
 import { readParam } from '../../core/model/memmap.js';
+import { h } from '../../core/ui/dom.js';
+
+/**
+ * The text box of one name: characters the device cannot use are left out as they are typed, the length is its limit;
+ * Enter or leaving it calls onSet(text) when the text changed (Escape puts the name back). value: the name now.
+ */
+export function nameInput(field, value, onSet, { label = '' } = {}) {
+  const inp = h('input.name-input', {
+    type: 'text', value, maxLength: field.length, spellcheck: false, autocomplete: 'off',
+    'aria-label': label || field.label || 'Name', title: nameHint(field), style: { width: `${field.length + 3}ch` },
+  });
+  inp.addEventListener('input', () => {
+    const clean = cleanName(inp.value, field);
+    if (clean === inp.value) return;
+    const at = Math.max(0, (inp.selectionStart ?? clean.length) - (inp.value.length - clean.length));
+    inp.value = clean;
+    try { inp.setSelectionRange(at, at); } catch { /* not focused */ }
+  });
+  inp.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') inp.blur();
+    else if (ev.key === 'Escape') { inp.value = value; inp.blur(); }
+  });
+  inp.addEventListener('change', () => {
+    const text = cleanName(inp.value, field);
+    if (text !== value) onSet(text);
+  });
+  return inp;
+}
 
 /** Printable ASCII: the default character set. */
 export const ASCII = (c) => c >= 32 && c <= 126;

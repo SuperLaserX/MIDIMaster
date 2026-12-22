@@ -40,6 +40,8 @@ export function introView(root, g) {
     input: host.device.value.input,
     output: host.device.value.output,
     label: `the ${entry.model}`,
+    // the device's own (USB) port names: a note says why one can be missing from the list (row 78)
+    expect: def?.ports || null,
     onEnable: () => host.ensureMidi(),
     // choosing the ports connects as starting with remembered ports does: identity, then the
     // settings, edit buffers and memory names the definition reads (errors say what did not answer)

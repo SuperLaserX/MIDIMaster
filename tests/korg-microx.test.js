@@ -492,3 +492,25 @@ test('microX: the panel\'s own messages (captured on the unit 2026-12-22) move t
   r(U([0xf0, 0x42, 0x30, 0x7a, 0x4e, 0x00, 0xf7]), SIM.initProgram(), ctx);
   assert.equal(M.unit.mode, 0, 'COMBINATION [A]: Combi Play');
 });
+
+// Row 78 (the user's report of 2026-12-22): the Multi page is the channels page plus the rest (no Multi channels page),
+// the combination the same; the Global page's program / combination categories are a Category tab after User Scale, in
+// aligned cards; the arpeggio pattern page says what the Tones are; bank names read in the background over DIN go slot
+// by slot; a reply's timeout follows the wire over DIN.
+test('microX: row 78 pages (Tracks / Timbres tabs, Category tab, the Tones explained)', async () => {
+  const { row78Pages, checkRow78 } = await import('./helpers/korgx-row78.js');
+  checkRow78(await row78Pages(def), 16);
+});
+
+test('microX: over DIN a bank\'s names go slot by slot, and a long reply waits as long as the wire takes', () => {
+  const s = obj('program').slots;
+  assert.equal(s.bySlot({ link: { key: 'din' } }), true);
+  assert.equal(s.bySlot({ link: { key: 'usb' } }), false);
+  assert.equal(typeof s.fetchName, 'function');
+  for (const k of ['combination', 'multi', 'drumkit', 'arppattern']) assert.equal(typeof obj(k).slots?.fetchName, 'function', k);
+  // the measured send pace of a DIN port is "back to back" (1 000 000 bytes/s); the 64 960-byte bank takes 20.8 s there
+  const api = (key, replyBps) => ({ g: { client: { s: { timeout: 2500, bytesPerSecond: 1_000_000, replyBps } } }, ctx: { link: { key } } });
+  assert.ok(M.replyTimeout(api('din', 1_000_000), 64960) > 25000, 'DIN: capped at the wire');
+  assert.ok(M.replyTimeout(api('din', 2900), 64960) > 25000);
+  assert.ok(M.replyTimeout(api('usb', 60000), 64960) < 6000, 'USB: its own speed');
+});

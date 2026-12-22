@@ -118,3 +118,32 @@ test('stepgrid: groups (headers, folding kept in state), lanes for one view, hei
     assert.deepEqual(tds.map((td) => td.classList.contains('off')), [false, false, false, true], 'cells past their lane\'s end dimmed');
   } finally { restore(); }
 });
+
+test('stepgrid: a two-value bar lane toggles on a click, a drag gives the steps the first value; its hint is the label tooltip (row 78)', async () => {
+  const restore = dom();
+  try {
+    const { patternEditor } = await import('../js/core/ui/stepgrid.js');
+    const s = store();
+    const model = { length: 4, lanes: [{ label: 'Tone 0', kind: 'bar', steps: steps('t'), min: 0, max: 1, zero: 0, height: 24, hint: 'the first key held' },
+      { label: 'Gate', kind: 'bar', steps: steps('g'), min: 0, max: 100, zero: 0 }] };
+    const el = patternEditor({ model, ...s });
+    const label = el.findAll((e) => e.classList.contains('pg-label') && e.textContent === 'Tone 0')[0];
+    assert.equal(label.getAttribute('title'), 'the first key held');
+    const rows = el.findAll((e) => e.classList.contains('pg-steps') && !e.classList.contains('pg-numbers'));
+    assert.ok(rows[0].classList.contains('lane-toggle') && !rows[1].classList.contains('lane-toggle'));
+    for (const r of rows) r.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 100 });
+    const at = (row, type, step, y = 50) => row.dispatchEvent(Object.assign(new Event(type), { button: 0, clientX: step * 100 + 50, clientY: y }));
+    // a click anywhere in the cell (not its height) switches it
+    at(rows[0], 'pointerdown', 1, 95); at(rows[0], 'pointerup', 1, 95);
+    assert.equal(s.vals.get('t1'), 1, 'off -> on, low in the cell');
+    at(rows[0], 'pointerdown', 1, 5); at(rows[0], 'pointerup', 1, 5);
+    assert.equal(s.vals.get('t1'), 0, 'on -> off, high in the cell');
+    // a drag from an off step paints on across the steps, whatever their height
+    s.vals.set('t2', 1);
+    at(rows[0], 'pointerdown', 0, 90); at(rows[0], 'pointermove', 2, 10); at(rows[0], 'pointermove', 3, 90); at(rows[0], 'pointerup', 3);
+    assert.deepEqual(steps('t').map((k) => s.vals.get(k)), [1, 1, 1, 1]);
+    // a wider bar lane still sets by height
+    at(rows[1], 'pointerdown', 0, 25); at(rows[1], 'pointerup', 0, 25);
+    assert.equal(s.vals.get('g0'), 75);
+  } finally { restore(); }
+});

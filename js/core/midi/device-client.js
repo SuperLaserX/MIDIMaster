@@ -237,7 +237,8 @@ export class DeviceClient extends Emitter {
     if (msg) this.emit('unsolicited', msg, raw);
   }
 
-  _sizeTimeout(bytes) { return this.s.timeout + (bytes / this.s.bytesPerSecond) * 1000; }
+  // a reply's time on the way: the reply speed (replyBps, generic/module.js clientSettings), not the send pace
+  _sizeTimeout(bytes) { return this.s.timeout + (bytes / (this.s.replyBps || this.s.bytesPerSecond)) * 1000; }
 
   // ------------------------------------------------------------ universal messages
   /** Universal Identity Request. Returns the raw reply bytes. */

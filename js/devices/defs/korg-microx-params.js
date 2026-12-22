@@ -3,10 +3,12 @@
 // them) and the 0x41 address of each. See docs/devices/korg-microx.md.
 
 import * as X from './korg-microx-data.js';
-import { MICROX, labelOf } from './korg-microx-model.js';
+import { MICROX, labelOf, tablesOf, kitCount, gmKitCount, kitLabel } from './korg-microx-model.js';
 import { readParam } from '../../core/model/memmap.js';
 
 export const SIZE = { program: 444, combination: 544, multi: 1220, global: 850, drumkit: 4112, arppattern: 320, extcontrol: 40 };
+/** A model's object sizes (a later model of the family may carry its own: model.size). */
+export const sizeOf = (model) => model?.size || SIZE;
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 /** Note names as the microX shows them (C-1 .. G9, 60 = C4). */
 export const noteName = (v) => `${NOTE_NAMES[((v % 12) + 12) % 12]}${Math.floor(v / 12) - 1}`;
@@ -105,13 +107,13 @@ function compile(spec, variant = MICROX.variant) {
 }
 /** The text the unit shows for value v of a parameter with spec index i (or spec text). */
 export function specText(i, v, min = 0, model = MICROX) {
-  const spec = typeof i === 'number' ? X.SPECS[i] : i;
+  const spec = typeof i === 'number' ? tablesOf(model).SPECS[i] : i;
   if (spec == null) return String(v);
   return compile(spec, model.variant).text(v, min) ?? String(v);
 }
 /** Options [[v, text]] when every value is a fixed text (or a short range of mixed texts), else null. */
 export function specOptions(i, min, max, model = MICROX) {
-  const spec = typeof i === 'number' ? X.SPECS[i] : i;
+  const spec = typeof i === 'number' ? tablesOf(model).SPECS[i] : i;
   if (spec == null) return null;
   const c = compile(spec, model.variant);
   const n = max - min + 1;
@@ -122,58 +124,66 @@ export function specOptions(i, min, max, model = MICROX) {
 
 // ------------------------------------------------------------------ names read from the unit's data
 /** Category names (global 0x148: 16 program categories, then 16 combination categories). */
-export function categoryNames(ctx, combi = false) {
+export function categoryNames(ctx, combi = false, model = MICROX) {
   const g = ctx?.data?.global;
   return Array.from({ length: 16 }, (_, i) => {
     const at = 0x148 + (combi ? 256 : 0) + i * 16;
     const own = g && g.length >= at + 16 ? String.fromCharCode(...g.subarray(at, at + 16)).replace(/[^\x20-\x7e]/g, ' ').trim() : '';
-    return own || X.DEFAULT_CATEGORIES[(combi ? 16 : 0) + i];
+    return own || tablesOf(model).DEFAULT_CATEGORIES[(combi ? 16 : 0) + i];
   });
 }
 const named = (ctx, object, bank, i) => String(ctx?.names?.[object]?.get?.(`${bank}:${i}`) ?? '').trim();
 
 /** Program select (timbres, tracks): bank << 7 | number; A..E the user banks (the X50: A..D), G the GM bank, g(d)
- *  the GM drums (the same numbers on both models). */
+ *  the GM drums (the same numbers on both models; model.gmBank: the bank number of G, g(d) the next). */
 export const PROGRAM_BANKS = ['A', 'B', 'C', 'D', 'E', 'G', 'g'];
-export function programLabel(v, multi = false) {
+const bankLetter = (bank, model) => (bank < model.gmBank ? PROGRAM_BANKS[bank] : bank === model.gmBank ? 'G' : 'g');
+export function programLabel(v, multi = false, model = MICROX) {
   const bank = v >> 7;
   const n = v & 127;
-  if (bank < 5) return `${PROGRAM_BANKS[bank]}${String(n).padStart(3, '0')}`;
-  return `${PROGRAM_BANKS[bank]}${String(n + 1).padStart(3, '0')}${bank === 6 && multi ? ':d' : ''}`;
+  if (bank < model.gmBank) return `${bankLetter(bank, model)}${String(n).padStart(3, '0')}`;
+  return `${bankLetter(bank, model)}${String(n + 1).padStart(3, '0')}${bank === model.gmBank + 1 && multi ? ':d' : ''}`;
 }
 const GM_DRUM_AT = { 0: 0, 8: 1, 16: 2, 24: 3, 25: 4, 32: 5, 40: 6, 48: 7, 56: 8 };
-function programName(ctx, v) {
+function programName(ctx, v, model = MICROX) {
   const bank = v >> 7;
   const n = v & 127;
-  if (bank < 5) return named(ctx, 'program', bank, n);
-  if (bank === 5) return X.GM_PROGRAMS[n] || '';
-  return GM_DRUM_AT[n] !== undefined ? X.GM_DRUM_KITS[GM_DRUM_AT[n]] : '';
+  const T = tablesOf(model);
+  if (bank < model.gmBank) return named(ctx, 'program', bank, n);
+  if (bank === model.gmBank) return T.GM_PROGRAMS[n] || '';
+  return GM_DRUM_AT[n] !== undefined ? T.GM_DRUM_KITS[GM_DRUM_AT[n]] : '';
 }
 export function programOptions(ctx, multi = false, model = MICROX) {
   const out = [];
-  for (let v = 0; v < 896; v++) {
+  for (let v = 0; v < (model.gmBank + 2) * 128; v++) {
     const bank = v >> 7;
-    if (bank < 5 && bank >= model.programBanks) continue;
-    const name = programName(ctx, v);
-    out.push([v, name ? `${programLabel(v, multi)} ${name}` : programLabel(v, multi)]);
+    if (bank < model.gmBank && bank >= model.programBanks) continue;
+    const name = programName(ctx, v, model);
+    out.push([v, name ? `${programLabel(v, multi, model)} ${name}` : programLabel(v, multi, model)]);
   }
   return out;
 }
-/** Arpeggio pattern select: 0-4 the presets, 5.. the user patterns U000..U250. */
-export function arpOptions(ctx) {
-  return Array.from({ length: 256 }, (_, v) => {
-    if (v < 5) return [v, `P${v} ${X.ARP_PRESETS[v]}`];
+/** A pattern's number as the model's pages show it: P0 / U000 (the microX, X50); P000 / U000(INT) / U200(User) (the
+ *  TRITON Le: "P%03d", "U%03d(%s"). */
+export function arpLabel(v, model = MICROX) {
+  if (model.arpFormat === 'le') return v < 5 ? `P${String(v).padStart(3, '0')}` : `U${String(v - 5).padStart(3, '0')}(${v - 5 >= model.arpIntUsers ? 'User' : 'INT'})`;
+  return v < 5 ? `P${v}` : `U${String(v - 5).padStart(3, '0')}`;
+}
+/** Arpeggio pattern select: 0-4 the presets, 5.. the user patterns U000..U250 (model.arpUsers; the TRITON Le U000-U215). */
+export function arpOptions(ctx, model = MICROX) {
+  return Array.from({ length: 5 + model.arpUsers }, (_, v) => {
+    if (v < 5) return [v, `${arpLabel(v, model)}${model.arpFormat === 'le' ? ':' : ''} ${tablesOf(model).ARP_PRESETS[v]}`];
     const name = named(ctx, 'arppattern', 0, v - 5);
-    return [v, `U${String(v - 5).padStart(3, '0')}${name ? ` ${name}` : ''}`];
+    return [v, `${arpLabel(v, model)}${name ? ` ${name}` : ''}`];
   });
 }
-/** Drum kits 0-31 INT, 32-39 User (the X50: 0-15 INT, 16-39 User), 40-47 GM (FUN_0c03c018), names from the kit
- *  data. */
+/** Drum kits 0-31 INT, 32-39 User (the X50: 0-15 INT, 16-39 User), 40-47 GM (FUN_0c03c018); the TRITON Le 00-15 INT,
+ *  16-23 User, 24-32 GM. Names from the kit data. */
 export function kitOptions(ctx, model = MICROX) {
-  return Array.from({ length: 48 }, (_, v) => {
-    const kind = v >= 40 ? 'GM' : v >= model.intKits ? 'User' : 'INT';
-    const name = v < 40 ? named(ctx, 'drumkit', 0, v) : '';
-    return [v, `${String(v).padStart(2, '0')}(${kind})${name ? ` ${name}` : ''}`];
+  const user = kitCount(model);
+  return Array.from({ length: user + gmKitCount(model) }, (_, v) => {
+    const name = v < user ? named(ctx, 'drumkit', 0, v) : '';
+    return [v, `${kitLabel(model, v)}${name ? ` ${name}` : ''}`];
   });
 }
 const listOptions = new Map();
@@ -237,8 +247,8 @@ export function fromRows(rows, o = {}) {
     };
     if (fmt === 'cat') {
       const combi = o.object === 'combination';
-      p.options = Array.from({ length: 16 }, (_, k) => [k, X.DEFAULT_CATEGORIES[(combi ? 16 : 0) + k]]);
-      p.dynamic = (_d, ctx) => ({ options: categoryNames(ctx, combi).map((n, k) => [k, `${String(k).padStart(2, '0')}: ${n}`]) });
+      p.options = Array.from({ length: 16 }, (_, k) => [k, tablesOf(model).DEFAULT_CATEGORIES[(combi ? 16 : 0) + k]]);
+      p.dynamic = (_d, ctx) => ({ options: categoryNames(ctx, combi, model).map((n, k) => [k, `${String(k).padStart(2, '0')}: ${n}`]) });
     }
     if (fmt === 'prog' || fmt === 'progm') {
       // the number byte first, then the bank (as the TRITON PCG timbres): value bank * 128 + number, as in the 41
@@ -250,8 +260,8 @@ export function fromRows(rows, o = {}) {
       p.dynamic = (_d, ctx) => ({ options: programOptions(ctx, multi, model) });
     }
     if (fmt === 'arp') {
-      p.options = arpOptions(null);
-      p.dynamic = (_d, ctx) => ({ options: arpOptions(ctx) });
+      p.options = arpOptions(null, model);
+      p.dynamic = (_d, ctx) => ({ options: arpOptions(ctx, model) });
     }
     if (fmt === 'ds') {
       p.max = model.drumsamples.length - 1;
@@ -302,7 +312,7 @@ function timeOver(d, b, type, k) {
 
 /** The parameters of an effect block: slot k is the selected type's parameter k (label, range and texts follow it). */
 export function effectParams(object, b, { prefix, mode, model = MICROX }) {
-  const sg = EFFECT_SG[object][b.key];
+  const sg = (tablesOf(model).EFFECT_SG || EFFECT_SG)[object][b.key];
   return Array.from({ length: b.slots }, (_, k) => ({
     key: `${prefix}${b.key}${k}`, label: `${b.label} parameter ${k + 1}`, section: b.section, group: `${b.label}`,
     offset: b.at, size: 16, min: -32768, max: 32767, sg, si: k, mode, fx: b.key,

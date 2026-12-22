@@ -17,13 +17,13 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { clamp, tidy, nearestName, effectKind, hashBytes } from './translate-helpers.js';
 import { copyCombiIntoMulti, copyMultiIntoCombi } from './korg-microx-commands.js';
-import { MICROX, MODELS } from './korg-microx-model.js';
+import { MICROX, ALL_MODELS } from './korg-microx-model.js';
 import { convertModel } from './korg-microx-files.js';
 
 // one family for the microX and the X50 (one OS): extra.model says which; the other model's sounds are converted as
 // Korg's editor converts the other model's files (multisample and drum sample numbers: convertModel)
 const FAMILY = 'korg-microx';
-const modelOfId = (id) => MODELS.find((m) => m.id === id) || MICROX;
+const modelOfId = (id) => ALL_MODELS.find((m) => m.id === id) || MICROX;
 
 // the ROM multisamples that are plain synth waves, by name (the microX's numbers 388 Saw, 397 Square, 403 Sine, 400
 // Triangle-MG3, 385 Noise White, 394 Pulse-16%, 303 Fat Saws, 242 Sync Wave 1; the X50's lists name some differently)
@@ -58,6 +58,12 @@ export function microxTranslator(P, model = MICROX) {
   const own = (object, c, src, r) => {
     const from = modelOfId(c.extra?.model);
     if (from.key === model.key) return src;
+    // the TRITON Le and the microX / X50 (another family byte): the bytes as they are (its sample and program numbers
+    // are its own; Korg's editors convert only between the microX and X50)
+    if ((from.family ?? 0x7a) !== (model.family ?? 0x7a)) {
+      r.approximated.push(`a ${from.name} ${object}: its bytes kept (multisample, drum sample and program numbers are the ${from.name}'s)`);
+      return src;
+    }
     r.approximated.push(`a ${from.name} ${object}: ${object === 'program' || object === 'drumkit' ? 'its samples mapped as Korg\'s editor maps them' : 'kept as it is (its timbres\' programs are numbers)'}`);
     return convertModel(object, src, from.key, model.key);
   };

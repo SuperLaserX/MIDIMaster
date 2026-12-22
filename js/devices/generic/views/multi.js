@@ -17,6 +17,12 @@
 //                                        the part channels to apply, e.g. combination type MULTI
 //   channels?: [[value, label]]          channel values for "Channels in order" (default 0-15)
 //   note?: string | (ctx) -> string
+//   tab: key                             (opt-in) the table is a tab of the object's own page instead of a page of its
+//                                        own: obj.sections holds a section of that key (first, so the page opens on
+//                                        it); a part's name opens its section (row 78, the user on the microX: "Maybe
+//                                        remove the Multi channels screen for the microX and make its Multi screen more
+//                                        like the Multi channels screen, just with the added functionality")
+//   A column {label, role: 'name'} shows the part's name: the nameField entry with `part` i (generic/namefield.js).
 //
 // Drum parts (optional): parts that play a drum kit / rhythm set instead of a patch get one list of
 // kits in the 'patch' column, and "By channel" names the kit.
@@ -34,21 +40,22 @@
 import { h, clear, toast, badge } from '../../../core/ui/dom.js';
 import { readParam, writeParam, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
+import { lazySelect } from './lazyselect.js';
+import { nameInput } from '../namefield.js';
 
-export function multiView(root, g, _params = {}, obj) {
+/**
+ * The parts table and the channel list of a multitimbral object (obj.multi), for its MIDI channels page or a tab of
+ * its own page (multi.tab). render(): draws the page again after a change; openPart(i): shows part i's section (a tab).
+ * Returns { panel() -> [Element], channelsInOrder(), fetchable }.
+ */
+export function multiParts(g, obj, { render, openPart = null }) {
   const m = obj.multi;
   const data = () => g.objectData[obj.key] || (g.objectData[obj.key] = obj.init());
-  const loaded = () => !!g.loadedKeys?.has(obj.key);
   const count = () => (typeof m.count === 'function' ? m.count(data(), g.ctx) : m.count);
   const view = (p) => (p.dynamic ? { ...p, ...p.dynamic(data(), g.ctx) } : p);
   const find = (section, label) => obj.params.find((p) => p.section === section && p.label === label) || null;
-  const partParams = (i, col) => col.params.map((l) => find(m.section(i), l)).filter(Boolean);
-
-  const offs = [
-    g.on('object', (key) => { if (key === obj.key) render(); }),
-    g.on('names', () => render()),
-    g.on('refresh', () => render()),
-  ];
+  const partParams = (i, col) => (col.params || []).map((l) => find(m.section(i), l)).filter(Boolean);
+  const names = [].concat(obj.nameField || []);
 
   function change(p, v) {
     const d = data();
@@ -71,10 +78,8 @@ export function multiView(root, g, _params = {}, obj) {
     const p = view(p0);
     const value = readParam(data(), p);
     if (p.options) {
-      const opts = p.options.some(([x]) => x === value) ? p.options : [...p.options, [value, String(value)]];
-      const sel = h('select', { title: p.help || p.label, disabled: p.readOnly, onchange: () => change(p0, Number(sel.value)) },
-        opts.map(([v, l]) => h('option', { value: v }, l)));
-      sel.value = String(value);
+      // a long list (a part's programs) holds its choice only until it is used: the table is drawn at once (row 78)
+      const sel = lazySelect(p.options, () => readParam(data(), view(p0)), { title: p.help || p.label, disabled: p.readOnly, onchange: () => change(p0, Number(sel.value)) });
       return sel;
     }
     const { min, max } = paramRange(p);
@@ -142,13 +147,18 @@ export function multiView(root, g, _params = {}, obj) {
     return m.mode ? find('common', m.mode.param) || obj.params.find((p) => p.label === m.mode.param) : null;
   }
 
-  async function fetchObject() {
-    try {
-      g.setBusy(1, `Reading ${obj.label}`);
-      g.loading.add(obj.key);
-      await loadObject(g, obj);
-      toast(`${obj.label} received`, 'good', 1500);
-    } catch (err) { g.error(err, `Read ${obj.label}`); } finally { g.loading.delete(obj.key); g.setBusy(0); }
+  /** Part i's name box (a column of role 'name': the nameField entry of that part). */
+  function nameCell(i) {
+    const f = names.find((x) => x.part === i);
+    if (!f) return null;
+    const value = f.get(data());
+    return nameInput(f, value, (text) => {
+      const before = data();
+      const d = f.set(Uint8Array.from(before), text);
+      g.setObjectData(obj.key, d);
+      const out = obj.notLive ? null : f.send?.(d, g.ctx, before);
+      if (out) sendOut(g, out, `${obj.key}:name${names.indexOf(f)}`);
+    }, { label: `${m.partLabel ? m.partLabel(i) : `Part ${i + 1}`} name` });
   }
 
   function channelsInOrder() {
@@ -169,27 +179,20 @@ export function multiView(root, g, _params = {}, obj) {
     toast(`${m.label || 'Parts'} 1-${n} now receive on channels 1-${n}`, 'good', 2000);
   }
 
-  function render() {
-    clear(root);
-    const name = obj.name?.(data());
+  /** The mode notice, the note, the parts table (with Channels in order) and the channel list. */
+  function panel() {
     const note = typeof m.note === 'function' ? m.note(g.ctx) : m.note;
     const mp = modeParam();
     const modeOk = !mp || readParam(data(), view(mp)) === m.mode.value;
-    root.append(
-      h('div.row.obj-head',
-        h('h1.grow', m.page || 'MIDI channels', name ? h('span.muted', `  ${obj.label}: ${name}`) : null),
-        canFetch(obj) ? h('button.btn.primary', { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }, 'Get from device') : null,
-        obj.sendAll ? h('button.btn', { onclick: () => sendOut(g, obj.sendAll.build(data(), g.ctx)) }, obj.sendAll.label) : null,
-        roleCol('channel') ? h('button.btn', { onclick: channelsInOrder, title: `Part 1 on channel 1, part 2 on channel 2, and so on` }, 'Channels in order') : null,
-        h('button.btn', { onclick: () => g.nav(obj.key), title: `All of the ${obj.label.toLowerCase()} settings` }, `Open ${obj.page || obj.label}`)),
-      !loaded() && canFetch(obj)
-        ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
-          : `Showing default values. Press Get from device to load the ${obj.label.toLowerCase()} from the ${g.entry.model}.`)
-        : null,
+    return [
       !modeOk ? h('div.notice.warn.row', h('span.grow', m.mode.note),
         h('button.btn.small', { onclick: () => change(mp, m.mode.value) }, m.mode.button || `Set ${mp.label} to ${view(mp).options?.find(([v]) => v === m.mode.value)?.[1] ?? m.mode.value}`)) : null,
       note ? h('p.small.muted', note) : null,
-      h('div.grid.cols-3', h('div.card.wide', h('div.card-head', h('h2', m.label || 'Parts')), partsTable()), channelMap()));
+      h('div.grid.cols-3', h('div.card.wide',
+        h('div.card-head', h('h2', m.label || 'Parts'),
+          roleCol('channel') ? h('button.btn.small', { onclick: channelsInOrder, title: `${m.partLabel ? m.partLabel(0) : 'Part 1'} on channel 1, ${m.partLabel ? m.partLabel(1) : 'part 2'} on channel 2, and so on` }, 'Channels in order') : null),
+        partsTable()), channelMap()),
+    ];
   }
 
   function partsTable() {
@@ -199,9 +202,11 @@ export function multiView(root, g, _params = {}, obj) {
       const on = isOn(i);
       const drum = isDrum(i);
       drums ||= drum;
+      const label = m.partLabel ? m.partLabel(i) : `Part ${i + 1}`;
       rows.push(h('tr' + (on ? '' : '.off') + (drum ? '.drum-part' : ''),
-        h('td.mono', m.partLabel ? m.partLabel(i) : `Part ${i + 1}`, drum ? h('span', ' ', badge(drumLabel.toLowerCase(), 'ram', { title: `This part plays a ${drumLabel.toLowerCase()}` })) : null),
-        m.columns.map((col) => h('td', h('div.row.multi-cell', drum && col.role === 'patch' ? kitCell(i) : partParams(i, col).map(cell))))));
+        h('td.mono', openPart ? h('button.btn.small.part-open', { type: 'button', title: `All of ${label}'s settings`, onclick: () => openPart(i) }, label) : label,
+          drum ? h('span', ' ', badge(drumLabel.toLowerCase(), 'ram', { title: `This part plays a ${drumLabel.toLowerCase()}` })) : null),
+        m.columns.map((col) => h('td', h('div.row.multi-cell', col.role === 'name' ? nameCell(i) : drum && col.role === 'patch' ? kitCell(i) : partParams(i, col).map(cell))))));
     }
     return h('div.table-wrap', h('table.list.multi-table',
       h('thead', h('tr', h('th', ''), m.columns.map((c) => h('th', c.role === 'patch' && drums ? `${c.label} / ${drumLabel.toLowerCase()}` : c.label)))),
@@ -229,6 +234,46 @@ export function multiView(root, g, _params = {}, obj) {
     return h('div.card', h('div.card-head', h('h2', 'By channel')),
       keys.length ? h('table.list', h('tbody', keys.map((k) => h('tr', h('td.mono', k), h('td.small', byChannel.get(k).map((t) => h('div', t)))))))
         : h('p.small.muted', `No ${(m.label || 'parts').toLowerCase()} are playing.`));
+  }
+
+  return { panel, channelsInOrder };
+}
+
+/** The MIDI channels page of a multitimbral object (obj.multi without `tab`). */
+export function multiView(root, g, _params = {}, obj) {
+  const data = () => g.objectData[obj.key] || (g.objectData[obj.key] = obj.init());
+  const loaded = () => !!g.loadedKeys?.has(obj.key);
+  const m = obj.multi;
+  const parts = multiParts(g, obj, { render: () => render() });
+  const offs = [
+    g.on('object', (key) => { if (key === obj.key) render(); }),
+    g.on('names', () => render()),
+    g.on('refresh', () => render()),
+  ];
+
+  async function fetchObject() {
+    try {
+      g.setBusy(1, `Reading ${obj.label}`);
+      g.loading.add(obj.key);
+      await loadObject(g, obj);
+      toast(`${obj.label} received`, 'good', 1500);
+    } catch (err) { g.error(err, `Read ${obj.label}`); } finally { g.loading.delete(obj.key); g.setBusy(0); }
+  }
+
+  function render() {
+    clear(root);
+    const name = obj.name?.(data());
+    root.append(
+      h('div.row.obj-head',
+        h('h1.grow', m.page || 'MIDI channels', name ? h('span.muted', `  ${obj.label}: ${name}`) : null),
+        canFetch(obj) ? h('button.btn.primary', { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }, 'Get from device') : null,
+        obj.sendAll ? h('button.btn', { onclick: () => sendOut(g, obj.sendAll.build(data(), g.ctx)) }, obj.sendAll.label) : null,
+        h('button.btn', { onclick: () => g.nav(obj.key), title: `All of the ${obj.label.toLowerCase()} settings` }, `Open ${obj.page || obj.label}`)),
+      !loaded() && canFetch(obj)
+        ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
+          : `Showing default values. Press Get from device to load the ${obj.label.toLowerCase()} from the ${g.entry.model}.`)
+        : null,
+      ...parts.panel());
   }
 
   render();

@@ -236,6 +236,18 @@ export const CATALOG_EXTRA = [
     id: 'korg-microx', maker: 'Korg', model: 'microX', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['SuperH SH-3 (big endian)'], archives: ['Korg/MicroX/microX_V105.zip'], evidence: { added: 'by hand, 2026-12-21' }, strings: [],
   },
+  // The X50: the microX's OS 1.05 image with its model bit clear (4 program banks, no external control sets, its own
+  // ROM lists); built on the microX's editor (docs/devices/korg-x50.md).
+  {
+    id: 'korg-x50', maker: 'Korg', model: 'X50', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['SuperH SH-3 (big endian)'], archives: ['Korg/MicroX/microX_V105.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // The TRITON Le (OS 1.5.1): the microX's ancestor, read from its update image and Korg's MIDI Implementation; built on
+  // the microX's editor with its songs and cue lists (docs/devices/korg-triton-le.md).
+  {
+    id: 'korg-triton-le', maker: 'Korg', model: 'Triton Le', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['SuperH SH-3 (big endian)'], archives: ['Korg/Triton Le/TLe_V151.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
   // The volca nubass (1.07): the update's audio (FSK) decoded to an STM32F4 image, its MIDI receiver read and run in an
   // emulator; MIDI IN only (docs/devices/korg-volca-nubass.md).
   {
