@@ -23,7 +23,7 @@ import * as C from './korg-microx-commands.js';
 import { libraryFor, keyOf } from './korg-microx-library.js';
 import { kitLabel, kitCount, gmKitCount } from './korg-microx-model.js';
 import * as S from './korg-tritonle-seq.js';
-import { microxTranslator, patternToCommon, patternFromCommon } from './korg-microx-translate.js';
+import { microxTranslator, patternToCommon, patternFromCommon, cueListToCommon, cueListFromCommon } from './korg-microx-translate.js';
 import { blockChain } from './fx-blocks.js';
 import { h } from '../../core/ui/dom.js';
 import { readBankNames, objectApi } from '../generic/objects.js';
@@ -544,6 +544,9 @@ export function buildKorgX(model) {
   // the TRITON Le's Song page: the multi's pages (tracks, effects, arpeggiators) with the song's own (control, play /
   // mute, INT / EXT, play loops, patterns, RPPR); names: the song, the 16 tracks, the 100 patterns
   const songWhole = (d, ctx) => { keep('multi', d); return [...M.enterMode(ctx, 4, null, [4]), songDump(ctx, d)]; };
+  // a name change before the sequencer memory is read sends nothing (the page's warning says why); Send still asks for it
+  const songName = (d, ctx) => (seq.image ? songWhole(d, ctx) : (keep('multi', d), null)); // null: nothing to send (asList)
+  const seqWarning = () => (seq.image ? null : seqNeedsRead);
   const songObject = LE ? {
     ...multiObject,
     page: 'Song', label: 'Song', size: SZ.multi,
@@ -559,17 +562,19 @@ export function buildKorgX(model) {
     sendParam: (() => {
       const live = liveSend('multi');
       return (p, v, data, ctx) => {
-        // in step with the unit's song: the mode and the change (the song whole is the whole sequencer memory)
-        if (p.sg >= 0 && inStep('multi', p, data) && unit.mode !== 4) { keep('multi', data); unit.mode = 4; return [msg.mode(ctx, 4), msg.param(ctx, 4, p.sg, p.si, readParam(data, p))]; }
+        // in step with the unit's song: the mode and the change (the song whole is the whole sequencer memory); a copy
+        // or a probe (not the page's own data) goes to liveSend, which leaves the known mode alone
+        if (p.sg >= 0 && ctx?.data?.multi === data && inStep('multi', p, data) && unit.mode !== 4) { keep('multi', data); unit.mode = 4; return [msg.mode(ctx, 4), msg.param(ctx, 4, p.sg, p.si, readParam(data, p))]; }
         return live(p, v, data, ctx);
       };
     })(),
     nameField: [
-      O.nameBox(0, 'Name', songWhole),
-      ...Array.from({ length: 16 }, (_, t) => ({ ...O.nameBox(O.TRACK_NAME_AT(t, model), `Track ${t + 1}`, songWhole), part: t })),
-      ...O.PATTERN_NAMES.map((at, k) => ({ ...O.nameBox(at, 'Name', songWhole), section: 'Patterns', card: `Pattern U${pad(k, 2)}` })),
+      O.nameBox(0, 'Name', songName),
+      ...Array.from({ length: 16 }, (_, t) => ({ ...O.nameBox(O.TRACK_NAME_AT(t, model), `Track ${t + 1}`, songName), part: t })),
+      ...O.PATTERN_NAMES.map((at, k) => ({ ...O.nameBox(at, 'Name', songName), section: 'Patterns', card: `Pattern U${pad(k, 2)}` })),
     ],
     note: `The current song of the ${who}'s sequencer: each change goes to it at once (Sequencer mode). Names, patterns, RPPR and Send go in the sequencer memory (every song, as last read). Songs and their events are made on the ${who}.`,
+    warning: seqWarning,
     sendAll: { label: `Send to ${who}`, title: `The song into the ${who}'s sequencer memory (with every other song as last read)`, build: songWhole },
     toSyx: (d, ctx) => songDump(ctx, d),
     fromSyx: (msgs) => {
@@ -583,6 +588,7 @@ export function buildKorgX(model) {
   } : null;
   // cue lists (SEQ P2.1): 20 lists of up to 100 steps (song, repeats, Load FX), in the sequencer memory
   const cueWhole = (d, ctx) => [...M.enterMode(ctx, 4, null, [4]), cueDump(ctx, d, O.cueState.list)];
+  const cueChange = (d, ctx) => (seq.image ? cueWhole(d, ctx) : null);
   const cueObject = LE ? {
     key: 'cuelist', page: 'Cue lists', icon: '☰', label: 'Cue list', size: S.CUE,
     init: () => S.initCue(O.cueState.list),
@@ -590,9 +596,12 @@ export function buildKorgX(model) {
     fetch: M.serial(async (api) => S.cueList(await readSeqNow(api), O.cueState.list)),
     params: O.cueParams(model, songNameOf), name: O.nameOf, cols: 4,
     sections: [{ key: 'Cue list', label: 'Cue list' }, { key: 'Steps', label: 'Steps' }],
-    sendParam: (_p, _v, data, ctx) => cueWhole(data, ctx),
+    sendParam: (_p, _v, data, ctx) => cueChange(data, ctx),
     receive: receive('cuelist'),
-    nameField: O.nameBox(0, 'Name', cueWhole),
+    nameField: O.nameBox(0, 'Name', cueChange),
+    warning: seqWarning,
+    toCommon: (d) => cueListToCommon(d, model),
+    fromCommon: (c, base) => cueListFromCommon(c, base, model),
     note: `Each change goes in the ${who}'s sequencer memory (every song and cue list as last read): read it first (the list's page reads it).`,
     sendAll: { label: `Send to ${who}`, title: `The cue list into the ${who}'s sequencer memory`, build: cueWhole },
     toSyx: (d, ctx) => cueDump(ctx, d, O.cueState.list),

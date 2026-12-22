@@ -7,6 +7,7 @@ import { SETTING_DEFAULTS } from '../core/settings.js';
 import { countsText, countsTitle } from './home.js';
 import { slotsOf, channelValue } from '../core/midi/inputs.js';
 import { mappingTable } from '../core/ui/mappings.js';
+import { rescanButton } from '../core/ui/ports.js';
 
 const ACCENTS = ['#f2b544', '#5aa7f2', '#4fc28a', '#ef5d5d', '#b48cf2', '#f28cc2', '#3fd0d0'];
 
@@ -71,7 +72,7 @@ export function settingsView(root, shell) {
     portsBox.append(h('div.row',
       h('label.field', 'Default input', mk(inputs, 'defaultInput')),
       h('label.field', 'Default output', mk(outputs, 'defaultOutput')),
-      h('button.btn', { onclick: async () => { await t.init(); fillPorts(); } }, 'Refresh')),
+      rescanButton({ transport: t, small: false })),
     h('div.small.muted', `${inputs.length} input(s), ${outputs.length} output(s). Each device remembers its own ports; these are used when a device has none yet.`));
   }
 

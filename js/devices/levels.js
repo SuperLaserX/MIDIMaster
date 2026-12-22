@@ -184,6 +184,11 @@ export const MISSING = {
     'the checks on the unit (a note, the knob CCs, pitch bend, Play / Continue / Stop): it has MIDI IN only, so the user listens (queue row 77)',
     'the pattern send (4C) is checked only in the emulator: it stores into a pattern memory, and the unit cannot send a pattern back for a backup',
   ],
+  'korg-triton-le': [
+    'the song-only values (song control, metronome, RPPR, cue lists) take their texts from Korg\'s Parameter Guide and MIDI Implementation: still to trace to the OS 1.5.1 display routines',
+    '.SNG song files (read and write)',
+    'a check on a TRITON Le: none here, validated without one (the simulator, the OS image, Korg\'s MIDI Implementation), not on hardware; the 53 / 6D item-change formats are taken to be the microX\'s',
+  ],
 };
 
 /**

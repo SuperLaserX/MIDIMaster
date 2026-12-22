@@ -26,6 +26,7 @@
     },
     "files": [
       "index.html",
+      "rescan.html",
       "css/**",
       "js/**",
       "vendor/**",

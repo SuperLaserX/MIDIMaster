@@ -143,7 +143,7 @@ function libraryItems(msgs, ctx) {
   const items = [];
   const edits = [];
   for (const m of msgs) {
-    const f = fn(m);
+    const f = isMx(m) ? fn(m) : -1; // another family's dump (a microX's in the TRITON Le's library, or back) is not this model's
     const o = STORED[f];
     if (o && m.length > 9) {
       const w = dumpWhere(m);

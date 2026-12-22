@@ -138,7 +138,7 @@ test('reply timeouts over DIN: the wire\'s pace, not a USB-measured speed (row 7
   assert.ok(c._sizeTimeout(64960) < 2600, 'without replyBps: as before');
 });
 
-test('missing port note: shown when no listed port matches the device\'s own names, with Reload on Windows', () => {
+test('missing port note: shown when no listed port matches the device\'s own names, with Rescan ports', () => {
   const expect = { input: /micro\s*x/i, output: /micro\s*x/i };
   const listed = { inputs: [{ name: 'microX 1 KEYBOARD' }], outputs: [{ name: 'microX 1 SOUND' }] };
   assert.equal(missingPortNote(expect, listed, 'the microX'), null);
@@ -149,9 +149,10 @@ test('missing port note: shown when no listed port matches the device\'s own nam
     Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, configurable: true });
     globalThis.location = { reload() {} };
     const note = missingPortNote(expect, { inputs: [{ name: 'MIDI (OCTA-CAPTURE)' }], outputs: [{ name: 'MIDI (OCTA-CAPTURE)' }] }, 'the microX');
-    assert.match(note.textContent, /No USB port of the microX is listed: busy in another program\?/);
-    assert.match(note.textContent, /Refresh does not bring it back/);
-    assert.ok(note.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Reload').length === 1);
+    assert.match(note.textContent, /No USB port of the microX is listed\./);
+    assert.match(note.textContent, /Rescan ports starts it over/);
+    assert.ok(note.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Rescan ports').length === 1);
+    assert.ok(!note.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Reload').length, 'no Reload button any more');
     // an output-only device (the volca nubass)
     assert.equal(missingPortNote({ output: /nubass/i }, { inputs: [], outputs: [{ name: 'NuBass' }] }), null);
   } finally {

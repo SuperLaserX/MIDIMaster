@@ -1,32 +1,45 @@
 // MIDI port picker used on every device's connection page.
 
-import { h, clear, shortNote } from './dom.js';
-
-const WINDOWS = () => /Windows|Win32|Win64/i.test(globalThis.navigator?.userAgent || globalThis.navigator?.platform || '');
+import { h, clear, shortNote, toast } from './dom.js';
+import { rescanPorts } from '../midi/rescan.js';
 
 /**
- * Why a port can be missing (row 78: the microX's USB ports were not in the list while Windows had them). MIDIMaster
- * lists every port the browser gives it. Chrome on Windows (Electron too: the same Chromium) opens every port when a
- * page first asks for MIDI; a port another program holds then (a script, a DAW, MIDI-OX, a second browser) fails to
- * open, is marked disconnected and left out of the list, and stays out after that program lets it go. Chrome tries it
- * again only when the device list changes (a replug), or when its MIDI starts again: that happens when the last page
- * using MIDI closes, so a reload brings the port back when no other tab uses MIDI. Refresh asks the same running MIDI.
+ * Why a port can be missing (row 78; found 2026-12-22): MIDIMaster lists every port the browser gives it, and a page
+ * cannot make Chrome look for devices again. Chrome can miss a device that arrives after its MIDI started (the
+ * microX, on Korg's own USB driver, never showed up in a Chrome running since before it was connected, power cycles
+ * included); Refresh only re-read Chrome's own list and a reload starts the page again before Chrome lets its MIDI
+ * go. Chrome stops its MIDI about a second after the last page using it leaves, and scans afresh when a page asks
+ * again: Rescan ports (core/midi/rescan.js) does that with every MIDIMaster tab. Another site using MIDI keeps
+ * Chrome's MIDI running.
  */
-export const MISSING_PORT_HELP = 'Windows gives a MIDI port to one program at a time. A port another program (a DAW, MIDI-OX, a script, '
-  + 'another browser) held when this browser started MIDI stays out of the list, even after that program closes. Close that '
-  + 'program, then Reload with every other MIDIMaster tab closed, or replug the USB cable. Refresh does not bring it back.';
+export const MISSING_PORT_HELP = 'The browser looks for MIDI devices when its MIDI starts and can miss one connected or switched on '
+  + 'later (some makers\' USB drivers). Rescan ports starts it over: every MIDIMaster tab reloads for a moment. Still missing? '
+  + 'Another page or program using MIDI (a web synth, a DAW, MIDI-OX) keeps the browser\'s MIDI running or holds the port: '
+  + 'close it, then Rescan ports again.';
 
-/** A Reload button: the browser's MIDI starts again (and opens every port again) when no other page uses it. */
-export const reloadButton = () => (typeof location === 'undefined' || !location.reload ? null
-  : h('button.btn.small', { type: 'button', title: 'Reload MIDIMaster: the browser opens every MIDI port again (with no other MIDIMaster tab open)', onclick: () => location.reload() }, 'Reload'));
+/**
+ * The Rescan ports button: the transport's own re-scan where it has one (native MIDI, queue row 79), else every
+ * MIDIMaster tab leaves MIDI for a moment so the browser scans again (core/midi/rescan.js).
+ */
+export const rescanButton = ({ transport = null, small = true } = {}) => h(small ? 'button.btn.small' : 'button.btn', {
+  type: 'button',
+  title: 'Look for MIDI devices again (a device connected or switched on after MIDIMaster opened). Every MIDIMaster tab reloads for a moment.',
+  onclick: async (ev) => {
+    const btn = ev?.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      const r = await rescanPorts({ transport });
+      if (!r.ok) toast(r.reason, 'warn', 8000);
+    } catch (err) { toast(`Rescan failed: ${err?.message || err}`, 'bad'); } finally { if (btn) btn.disabled = false; }
+  },
+}, 'Rescan ports');
 
 /** The note when no listed port matches the device's own (USB) port names, or null. expect: {input, output} regexes. */
-export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, label = 'the device') {
+export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, label = 'the device', transport = null) {
   if (!expect || (!expect.input && !expect.output)) return null;
   const has = (list, re) => !re || list.some((p) => re.test(p.name || ''));
   if (has(inputs, expect.input) && has(outputs, expect.output)) return null;
-  if (!WINDOWS()) return shortNote(`No USB port of ${label} is listed. Check the cable and that it is on, then press Refresh.`);
-  return h('div.row.port-missing-row', shortNote(`No USB port of ${label} is listed: busy in another program? ${MISSING_PORT_HELP}`), reloadButton());
+  return h('div.row.port-missing-row', shortNote(`No USB port of ${label} is listed. ${MISSING_PORT_HELP}`), rescanButton({ transport }));
 }
 
 /**
@@ -47,8 +60,8 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
     clear(outSel).append(h('option', { value: '' }, '(none)'), ...outputs.map((p) => h('option', { value: p.name }, p.name)));
     inSel.value = transport.input?.name || input || '';
     outSel.value = transport.output?.name || output || '';
-    status.textContent = inputs.length + outputs.length ? '' : 'No MIDI ports found. Connect your interface and press Refresh.';
-    clear(missing).append(missingPortNote(expect, { inputs, outputs }, label) || '');
+    status.textContent = inputs.length + outputs.length ? '' : 'No MIDI ports found. Connect your interface, then Rescan ports.';
+    clear(missing).append(missingPortNote(expect, { inputs, outputs }, label, transport) || '');
   }
 
   function apply() {
@@ -83,7 +96,7 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
       h('div.row',
         h('label.field', `Input (from ${label})`, inSel),
         h('label.field', `Output (to ${label})`, outSel),
-        h('button.btn', { onclick: async () => { if (transport.init) await transport.init(); fill(); } }, 'Refresh')),
+        rescanButton({ transport, small: false })),
       status, missing);
   }
 

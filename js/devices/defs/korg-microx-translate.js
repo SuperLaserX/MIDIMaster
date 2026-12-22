@@ -469,3 +469,18 @@ export function patternFromCommon(c, base) {
   } else r.dropped.push('an arpeggio pattern of another model (no shared pattern format)');
   return { data: d, report: r };
 }
+
+// a TRITON Le cue list (songs in order, repeats, Load FX): kept whole between units of the same model only, as its
+// steps name that unit's song numbers
+export function cueListToCommon(d, model) {
+  return { model: COMMON_MODEL, kind: 'cue-list', extra: { family: FAMILY, model: model.id, cuelist: toBase64(d), match: hashBytes(d.subarray(16)) } };
+}
+export function cueListFromCommon(c, base, model) {
+  const d = Uint8Array.from(base);
+  const r = emptyReport();
+  if (c.extra?.family === FAMILY && c.extra.model === model.id && c.extra.cuelist) {
+    d.set(fromBase64(c.extra.cuelist).subarray(0, d.length));
+    r.mapped.push('the whole cue list (same model)');
+  } else r.dropped.push('a cue list from another model (its steps name that unit\'s songs)');
+  return { data: d, report: r };
+}

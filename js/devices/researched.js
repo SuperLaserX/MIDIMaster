@@ -678,7 +678,7 @@ export const RESEARCHED = [
   ["korg-triton","Korg","Triton",1,["korg-triton"]],
   ["korg-triton-exb-pcm","Korg","Triton (EXB-PCM)",1,["korg-triton"]],
   ["korg-triton-extreme","Korg","Triton Extreme",1,[]],
-  ["korg-triton-le","Korg","Triton Le",1,[]],
+  ["korg-triton-le","Korg","Triton Le",1,["korg-triton-le"]],
   ["korg-triton-rack","Korg","Triton Rack",1,[]],
   ["korg-triton-studio","Korg","Triton Studio",1,[]],
   ["korg-volca-drum","Korg","volca drum",1,[]],

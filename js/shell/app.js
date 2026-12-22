@@ -3,6 +3,7 @@
 // pages, optional docks, a status area and a SysEx decoder.
 
 import { MidiTransport } from '../core/midi/transport.js';
+import { listenRescan } from '../core/midi/rescan.js';
 import { MidiInputs, slotsOf, effectiveMapping, outChannel, InputPacer, newMappingId } from '../core/midi/inputs.js';
 import { Settings, rememberDevice, recentDevices, clearRecent, connectedDevices, saveConnected } from '../core/settings.js';
 import { applyTheme } from '../core/theme.js';
@@ -146,6 +147,9 @@ export class Shell extends Emitter {
     // a background job (a complete dump) of the open device, or something its pages left to settle (the Generator's
     // result in a user program: generic/module.js leaveAsks): closing the tab asks
     window.addEventListener('beforeunload', (ev) => { if (this.deviceJob() || this.device?.instance?.leaveAsks?.()) { ev.preventDefault(); ev.returnValue = ''; } });
+    // Rescan ports (core/midi/rescan.js): every MIDIMaster tab leaves MIDI for a moment; one that cannot says why
+    listenRescan(() => (this.deviceJob() ? 'a dump or recording is running (wait for it or stop it)'
+      : this.device?.instance?.leaveAsks?.() ? `the ${[this.device.entry?.maker, this.device.entry?.model].filter(Boolean).join(' ') || 'device'} page has changes not sent or saved yet` : null));
     this.route();
     // Reconnect silently if MIDI permission was granted before.
     if (!this.demo && navigator.permissions && this.real.supported && this.settings.get('midi.autoConnect')) {
