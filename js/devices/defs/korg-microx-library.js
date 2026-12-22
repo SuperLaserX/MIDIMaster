@@ -1,0 +1,472 @@
+// Korg microX: the Branch Library side (dumps split into items, sending dumps back, the complete dump) and the files
+// of Korg's microX Editor (.Xall ... .X1extc, Total Recall chunks) and TRITON / KARMA PCG files (import and export, as
+// Korg's editor does: korg-microx-files.js, korg-microx-pcg.js). See docs/devices/korg-microx.md.
+
+import { SIZE, programLabel } from './korg-microx-params.js';
+import {
+  msg, fn, isMx, isDump, dumpData, dumpWhere, NAMES, unit, selectMessages, parseIdentity, ask,
+} from './korg-microx-midi.js';
+import { nameOf } from './korg-microx-objects.js';
+import { identifyKorgFile, readKorgFile, writeKorgFile, FILE_TYPES } from './korg-microx-files.js';
+import { identifyPcg, readPcg, writePcg, PCG_KINDS } from './korg-microx-pcg.js';
+
+const ch = (ctx) => (ctx?.deviceId ?? 0) & 15;
+const PB = ['A', 'B', 'C', 'D', 'E'];
+/** The files' 'extcontrol' is the definition's 'setup' (an external control set: settings, not a sound). */
+export const keyOf = (o) => (o === 'extcontrol' ? 'setup' : o);
+export const fileKeyOf = (o) => (o === 'setup' ? 'extcontrol' : o);
+const sizeOf = (o) => SIZE[fileKeyOf(o)];
+
+// ------------------------------------------------------------------ items
+// All data (50): global, 40 drum kits, 251 arpeggio patterns, 384 combinations, 640 programs, 128 multis, 64 external
+// control sets (checked against the unit's own 50 and the single-kind dumps).
+export const ALL_ORDER = [['global', 1], ['drumkit', 40], ['arppattern', 251], ['combination', 384], ['program', 640], ['multi', 128], ['setup', 64]];
+export const ALL_SIZE = ALL_ORDER.reduce((n, [o, c]) => n + sizeOf(o) * c, 0);
+/** The parts of an all data image: {global, drumkit: [...], ...}. */
+export function allParts(d) {
+  const out = {};
+  let at = 0;
+  for (const [o, c] of ALL_ORDER) {
+    const size = sizeOf(o);
+    const list = [];
+    for (let i = 0; i < c && at + size <= d.length; i++, at += size) list.push(d.slice(at, at + size));
+    out[o] = o === 'global' ? list[0] || null : list;
+  }
+  return out;
+}
+export function allImage(parts) {
+  const out = new Uint8Array(ALL_SIZE);
+  let at = 0;
+  for (const [o, c] of ALL_ORDER) {
+    const size = sizeOf(o);
+    const list = o === 'global' ? [parts.global] : parts[o] || [];
+    for (let i = 0; i < c; i++, at += size) if (list[i]) out.set(list[i].subarray(0, size), at);
+  }
+  return out;
+}
+
+export const itemLabel = (o, pos) => {
+  if (o === 'program') return `Program ${programLabel(pos)}`;
+  if (o === 'combination') return `Combination ${PB[pos >> 7]}${String(pos & 127).padStart(3, '0')}`;
+  if (o === 'multi') return `Multi ${String(pos).padStart(3, '0')}`;
+  if (o === 'drumkit') return `Drum kit ${String(pos).padStart(2, '0')}`;
+  if (o === 'arppattern') return `Arpeggio pattern U${String(pos).padStart(3, '0')}`;
+  if (o === 'setup') return `External control set ${String(pos).padStart(2, '0')}`;
+  return o;
+};
+/** The message that puts one stored item into the microX's memory (a single-item dump). */
+export function itemMessage(ctx, o, pos, d) {
+  if (o === 'program') return msg.programs(ctx, d, 2, pos >> 7, pos & 127);
+  if (o === 'combination') return msg.combis(ctx, d, 2, pos >> 7, pos & 127);
+  if (o === 'multi') return msg.multis(ctx, d, 1, pos);
+  if (o === 'drumkit') return msg.kits(ctx, d, 1, pos);
+  if (o === 'arppattern') return msg.arps(ctx, d, 1, pos);
+  if (o === 'setup') return msg.exts(ctx, d, 1, pos);
+  if (o === 'global') return msg.global(ctx, d);
+  return null;
+}
+/** A whole kind as one dump (t = 0), as Korg's Transmit commands send it. */
+export function kindMessage(ctx, o, list) {
+  const d = new Uint8Array(list.length * sizeOf(o));
+  list.forEach((x, i) => d.set(x.subarray(0, sizeOf(o)), i * sizeOf(o)));
+  if (o === 'program') return msg.programs(ctx, d, 0, 0, 0);
+  if (o === 'combination') return msg.combis(ctx, d, 0, 0, 0);
+  if (o === 'multi') return msg.multis(ctx, d, 0, 0);
+  if (o === 'drumkit') return msg.kits(ctx, d, 0, 0);
+  if (o === 'arppattern') return msg.arps(ctx, d, 0, 0);
+  if (o === 'setup') return msg.exts(ctx, d, 0, 0);
+  return null;
+}
+
+const STORED = { 0x4c: 'program', 0x4d: 'combination', 0x48: 'multi', 0x52: 'drumkit', 0x69: 'arppattern', 0x6e: 'setup' };
+const BANKED = { program: true, combination: true };
+function slotItems(items, ctx, o, list, from, prefix) {
+  list.forEach((one, i) => {
+    const pos = from + i;
+    items.push({
+      key: `${prefix}${o}:${pos}`, label: itemLabel(o, pos), name: nameOf(one), object: o, single: one,
+      msgs: [Uint8Array.from(itemMessage(ctx, o, pos, one))],
+    });
+  });
+}
+const split = (d, size) => { const out = []; for (let at = 0; at + size <= d.length; at += size) out.push(d.slice(at, at + size)); return out; };
+
+/** Branch Library: a dump as items (each stored item alone, with the single dump that puts it back). */
+export function libraryItems(msgs, ctx) {
+  const items = [];
+  const edits = [];
+  for (const m of msgs) {
+    const f = fn(m);
+    const o = STORED[f];
+    if (o && m.length > 9) {
+      const w = dumpWhere(m);
+      const list = split(dumpData(m), sizeOf(o));
+      const from = w.t === 0 ? 0 : BANKED[o] ? w.bank * 128 + (w.t === 2 ? w.n : 0) : w.n;
+      slotItems(items, ctx, o, list, from, '');
+    } else if (f === 0x50 && m.length > 10) {
+      const parts = allParts(dumpData(m));
+      if (parts.global) items.push({ key: 'a:global', label: 'Global (from all data)', name: '', object: 'global', single: parts.global, msgs: [Uint8Array.from(msg.global(ctx, parts.global))] });
+      for (const [k] of ALL_ORDER.slice(1)) slotItems(items, ctx, k, parts[k], 0, 'a:');
+    } else if (f === 0x40 || f === 0x49 || f === 0x4a) {
+      const o2 = { 0x40: 'program', 0x49: 'combination', 0x4a: 'multi' }[f];
+      const d = dumpData(m).slice(0, SIZE[o2]);
+      edits.push({ key: `e${edits.length}`, label: `${o2 === 'program' ? 'Program' : o2 === 'combination' ? 'Combination' : 'Multi'} (edit buffer)`, name: nameOf(d), object: o2, single: d, msgs: [m] });
+    } else if (f === 0x51) {
+      const d = dumpData(m).slice(0, SIZE.global);
+      items.push({ key: `g${items.length}`, label: 'Global', name: '', object: 'global', single: d, msgs: [m] });
+    } else {
+      items.push({ key: `x${items.length}`, label: isMx(m) ? `microX ${NAMES[f] || 'message'}` : parseIdentity(m) ? 'Identity reply' : 'Other message', name: '', object: null, msgs: [m] });
+    }
+  }
+  // the edit buffers last: a selection sent back ends with them, as Korg's Transmit All does
+  return [...items, ...edits];
+}
+
+// ------------------------------------------------------------------ sending back
+const EXPECT = (m) => {
+  const f = fn(m);
+  if (f === 0x40) return SIZE.program;
+  if (f === 0x49) return SIZE.combination;
+  if (f === 0x4a) return SIZE.multi;
+  if (f === 0x51) return SIZE.global;
+  if (f === 0x50) return ALL_SIZE;
+  const o = STORED[f];
+  if (!o) return null;
+  const w = dumpWhere(m);
+  const count = { program: [640, 128, 1], combination: [384, 128, 1] }[o]?.[w.t] ?? (w.t === 0 ? { multi: 128, drumkit: 40, arppattern: 251, setup: 64 }[o] : 1);
+  return count * sizeOf(o);
+};
+const complete = (m) => m[m.length - 1] === 0xf7 && dumpData(m).length >= EXPECT(m);
+const channelled = (m, ctx) => { const x = Uint8Array.from(m); x[2] = 0x30 | ch(ctx); return x; };
+// the mode data (42) of a complete dump, kept while its messages are rewritten (one synchronous pass): the edit buffers
+// go back with the selection they had, and the unit ends in the mode it was in (Korg's Transmit All)
+const sendBack = { mode: null, armed: false };
+const arm = () => { if (!sendBack.armed) { sendBack.armed = true; queueMicrotask(() => Object.assign(sendBack, { mode: null, armed: false })); } };
+
+/** def.rewriteOnSend: SysEx on the global channel; each edit buffer dump in its mode (with the selection of the
+ *  dump's mode data); a parameter change in its mode. */
+export function rewriteOnSend(m, ctx) {
+  if (!isMx(m)) return null;
+  arm();
+  const f = fn(m);
+  const mine = (m[2] & 15) === ch(ctx) ? m : channelled(m, ctx);
+  const s = sendBack.mode;
+  if (f === 0x42 && m.length >= 22) { sendBack.mode = { mode: m[5], program: [m[11], m[12]], combination: [m[15], m[16]], multi: m[20] }; return null; }
+  if (f === 0x40 || f === 0x49 || f === 0x4a) {
+    unit.mode = null;
+    const o = { 0x40: 'program', 0x49: 'combination', 0x4a: 'multi' }[f];
+    const mm = { program: 2, combination: 0, multi: 4 }[o];
+    const sel = s ? (o === 'multi' ? selectMessages(ctx, 'multi', 0, s.multi) : selectMessages(ctx, o, ...s[o])) : [];
+    const end = f === 0x4a && s && s.mode !== 4 ? [msg.mode(ctx, s.mode)] : [];
+    return [msg.mode(ctx, mm), ...sel, mine, ...end];
+  }
+  if (f === 0x41) { unit.mode = null; return [msg.mode(ctx, m[5]), mine]; }
+  if (f === 0x4e) unit.mode = null;
+  return mine === m ? null : [mine];
+}
+const ANSWERS = [0x21, 0x22, 0x23, 0x24, 0x42];
+const REQUESTS = [0x12, 0x10, 0x19, 0x16, 0x0e, 0x0f, 0x1c, 0x1d, 0x18, 0x0d, 0x34, 0x1e];
+/** def.skipOnSend: answers, requests and incomplete dumps stay out. */
+export function skipOnSend(m) {
+  if (!isMx(m)) return parseIdentity(m) ? 'identity replies' : (m[1] === 0x7e && m[3] === 0x06 && m[4] === 0x01) ? 'identity requests' : null;
+  const f = fn(m);
+  if (ANSWERS.includes(f)) return 'answers of the microX (not data it takes)';
+  if (REQUESTS.includes(f)) return 'requests (they ask the microX for data)';
+  if (isDump(m) && !complete(m)) return 'incomplete dumps';
+  return null;
+}
+const wire = (m) => Math.round((m.length * 10 * 1000) / 31250);
+/** def.awaitOnSend: a write waits for 21 / 22, a dump, mode change or parameter change for 23 / 24. */
+export function awaitOnSend(m) {
+  if (!isMx(m)) return null;
+  const f = fn(m);
+  const is = (...list) => (raw) => list.includes(fn(raw));
+  if (f === 0x11 || f === 0x1a || f === 0x17) return { answer: is(0x21, 0x22, 0x24), ok: is(0x21), timeout: 8000 };
+  if (isDump(m)) return { answer: is(0x23, 0x24), ok: is(0x23), timeout: 8000 + wire(m) + (m.length > 20000 ? 20000 : 0) };
+  if ([0x4e, 0x41, 0x53, 0x6d, 0x6f].includes(f)) return { answer: is(0x23, 0x24), ok: is(0x23), timeout: 3000 };
+  return null;
+}
+
+/** Send messages one at a time, each waiting for its answer (awaitOnSend); progress(n, total). */
+export async function sendInTurn(api, list, progress) {
+  const c = api.g.client;
+  let refused = 0;
+  for (const [i, m] of list.entries()) {
+    const wait = awaitOnSend(m);
+    const bytes = Uint8Array.from(m);
+    if (!wait) { await c.send(bytes); continue; }
+    try {
+      const r = await c.request(bytes, { match: (_x, raw) => wait.answer(raw), timeout: wait.timeout });
+      if (!wait.ok(r.raw ?? r)) refused++;
+    } catch { refused++; }
+    progress?.(i + 1, list.length);
+  }
+  return refused;
+}
+
+// ------------------------------------------------------------------ the complete dump and the requests
+const din = (bytes) => Math.round((bytes * 10 * 1000) / 31250);
+// gap: the microX drops a request that comes the moment it has sent a long dump (checked over USB: a request right
+// after all drum kits got no answer; 50 ms later it did)
+const step = (request, want, bytes) => ({ request, gap: 100, timeout: 8000 + Math.round(din(bytes) * 1.3), expect: 1, seconds: Math.max(1, Math.round(din(bytes) / 1000)), accept: (raw) => fn(raw) === want });
+export const FULL_DUMP = [
+  { request: 'Mode data (mode and selections)', expect: 1, accept: (raw) => fn(raw) === 0x42 },
+  step('Global', 0x51, 980),
+  step('All drum kits', 0x52, 187990),
+  step('All arpeggio patterns', 0x69, 91810),
+  step('All external control sets', 0x6e, 2940),
+  step('All combinations', 0x4d, 248700),
+  step('All programs', 0x4c, 324770),
+  step('All multis', 0x48, 178480),
+  step('Current program', 0x40, 520),
+  step('Current combination', 0x49, 640),
+  step('Current multi', 0x4a, 1410),
+];
+export const REQUEST_LIST = [
+  { label: 'Mode data (mode and selections)', bytes: (ctx) => msg.modeRequest(ctx) },
+  { label: 'Current program', bytes: (ctx) => msg.programRequest(ctx) },
+  { label: 'Current combination', bytes: (ctx) => msg.combiRequest(ctx) },
+  { label: 'Current multi', bytes: (ctx) => msg.multiRequest(ctx) },
+  { label: 'Global', bytes: (ctx) => msg.globalRequest(ctx) },
+  { label: 'All data (everything in one dump)', bytes: (ctx) => msg.allDataRequest(ctx) },
+  { label: 'All programs', bytes: (ctx) => msg.programsRequest(ctx, 0, 0, 0) },
+  ...PB.map((b, i) => ({ label: `Program bank ${b}`, bytes: (ctx) => msg.programsRequest(ctx, 1, i, 0) })),
+  { label: 'All combinations', bytes: (ctx) => msg.combisRequest(ctx, 0, 0, 0) },
+  ...PB.slice(0, 3).map((b, i) => ({ label: `Combination bank ${b}`, bytes: (ctx) => msg.combisRequest(ctx, 1, i, 0) })),
+  { label: 'All multis', bytes: (ctx) => msg.multisRequest(ctx, 0, 0) },
+  { label: 'All drum kits', bytes: (ctx) => msg.kitsRequest(ctx, 0, 0) },
+  { label: 'All arpeggio patterns', bytes: (ctx) => msg.arpsRequest(ctx, 0, 0) },
+  { label: 'All external control sets', bytes: (ctx) => msg.extRequest(ctx, 0, 0) },
+];
+
+// ------------------------------------------------------------------ Korg's files
+const EDITOR_EXTS = Object.values(FILE_TYPES).map((t) => t.ext).filter(Boolean);
+const ACCEPT = [...EDITOR_EXTS, '.fxp', '.fxb'].join(',');
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const WORDS = { program: 'program', combination: 'combination', multi: 'multi', drumkit: 'drum kit', arppattern: 'arpeggio pattern', extcontrol: 'external control set', setup: 'external control set' };
+function contents(res) {
+  const n = new Map();
+  for (const it of res.items) n.set(it.object, (n.get(it.object) || 0) + 1);
+  const parts = [...n].map(([o, c]) => plural(c, WORDS[o]));
+  if (res.global) parts.push('global settings');
+  return parts.join(', ');
+}
+function readEditorFile(bytes, name) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  try { return identifyKorgFile(b, name) ? readKorgFile(b, name) : null; } catch { return null; }
+}
+const SOUNDS = new Set(['program', 'combination', 'multi', 'drumkit', 'arppattern']);
+/** A Korg file's sounds as editor objects (current items count as their kind). */
+function fileSounds(res) {
+  const out = res.items.filter((it) => SOUNDS.has(it.object)).map((it) => ({ object: it.object, data: it.data, name: it.name, bank: it.bank, index: it.index }));
+  for (const [o, d] of Object.entries(res.current || {})) if (res.type === 'Xall' || res.type === 'trx') out.push({ object: o, data: d, name: nameOf(d), current: true });
+  return out;
+}
+const slotOf = (it) => (it.index == null ? '' : it.object === 'program' || it.object === 'combination' ? (it.bank == null ? String(it.index).padStart(3, '0') : itemLabel(it.object, (it.bank << 7) | it.index).replace(/^\S+ /, '')) : String(it.index).padStart(3, '0'));
+
+/** The messages Korg's editor sends for a file: a whole .Xall (or a trx with everything) as Transmit All does (all data,
+ *  then each edit buffer with its selection, then the mode); other files item by item into the microX's memory, whole
+ *  kinds as one dump; the single-item files (.X1prog / .X1combi / .X1multi) into the edit buffer. at: {bank, index}
+ *  for files that store no position. */
+export function fileMessages(ctx, res, at = {}) {
+  const out = [];
+  if (res.type === 'Xall') {
+    const parts = { global: res.global };
+    for (const [o] of ALL_ORDER.slice(1)) parts[o] = [];
+    for (const it of res.items) {
+      const o = keyOf(it.object);
+      const pos = BANKED[o] ? (it.bank << 7) | it.index : it.index;
+      parts[o][pos] = it.data;
+    }
+    out.push(msg.allData(ctx, allImage(parts)));
+  } else {
+    const by = new Map();
+    for (const it of res.items) { const o = keyOf(it.object); if (!by.has(o)) by.set(o, []); by.get(o).push(it); }
+    for (const [o, list] of by) {
+      const single = FILE_TYPES[res.type]?.single;
+      if (single && ['program', 'combination', 'multi'].includes(o)) continue; // the edit buffer, below
+      const whole = list.length === { program: 640, combination: 384, multi: 128, drumkit: 40, arppattern: 251, setup: 64 }[o] && list.every((it, i) => (BANKED[o] ? (it.bank << 7) | it.index : it.index) === i);
+      if (whole) { out.push(kindMessage(ctx, o, list.map((it) => it.data))); continue; }
+      for (const it of list) {
+        const bank = it.bank ?? at.bank ?? 0;
+        const index = it.index ?? at.index ?? 0;
+        out.push(itemMessage(ctx, o, BANKED[o] ? (bank << 7) | index : index, it.data));
+      }
+    }
+    if (res.global) out.push(msg.global(ctx, res.global));
+  }
+  // the edit buffers (with their selections) and the mode
+  const cur = res.current || {};
+  const st = res.state || {};
+  const MODE = { program: 2, combination: 0, multi: 4 };
+  for (const o of ['program', 'combination', 'multi']) {
+    if (!cur[o]) continue;
+    const sel = st[o] ? (o === 'multi' ? selectMessages(ctx, 'multi', 0, st[o][1]) : selectMessages(ctx, o, st[o][0], st[o][1])) : [];
+    out.push(msg.mode(ctx, MODE[o]), ...sel, o === 'program' ? msg.program(ctx, cur[o]) : o === 'combination' ? msg.combi(ctx, cur[o]) : msg.multi(ctx, cur[o]));
+  }
+  if (res.mode != null && Object.keys(cur).length > 1) out.push(msg.mode(ctx, res.mode));
+  unit.mode = null;
+  return out;
+}
+
+async function chooseItem(api, sounds, title) {
+  if (sounds.length === 1) return sounds[0];
+  const f = await api.form(title, [{
+    key: 'i', label: 'Item', type: 'select', value: '0',
+    options: sounds.map((s, i) => ({ value: String(i), label: `${s.current ? 'Edit buffer: ' : ''}${WORDS[s.object]} ${slotOf(s)} ${s.name}`.replace(/\s+/g, ' ').trim() })),
+  }], 'Open');
+  return f ? sounds[Number(f.i)] : null;
+}
+function openInto(api, it) {
+  const o = keyOf(it.object);
+  api.g.setObjectData(o, Uint8Array.from(it.data));
+  api.toast(`${WORDS[o]} ${it.name} is in the editor. Nothing was sent: use the page's send or store buttons.`, 'info', 6000);
+  api.g.nav?.(o);
+}
+async function sendFile(api, res, label) {
+  const single = FILE_TYPES[res.type]?.single;
+  const noPos = res.items.some((it) => it.index == null);
+  let at = {};
+  if (noPos && !single) {
+    const banked = res.items.some((it) => BANKED[it.object]);
+    const f = await api.form(`Send ${label}`, banked
+      ? [{ key: 'bank', label: 'Into bank', type: 'select', value: '0', options: PB.slice(0, res.items[0].object === 'combination' ? 3 : 5).map((b, i) => ({ value: String(i), label: b })) }]
+      : [{ key: 'index', label: 'Into number', type: 'number', value: 0, min: 0, max: 250 }], 'Send');
+    if (!f) return;
+    at = { bank: Number(f.bank ?? 0), index: Number(f.index ?? 0) };
+  }
+  const list = fileMessages(api.ctx, res, at);
+  const what = contents(res) || 'its contents';
+  if (!(await api.confirm(`Send ${label}`, `Send ${what} to the microX? Stored items are replaced (Memory Protect must be off).`, 'Send'))) return;
+  api.g.setBusy?.(1, 'Sending to the microX');
+  try {
+    const refused = await sendInTurn(api, list, (n, t) => api.g.setBusy?.(1, `Sending to the microX ${n}/${t}`));
+    api.toast(refused ? `${refused} of ${list.length} messages were refused or not answered.` : `Sent ${what}.`, refused ? 'warn' : 'good', 6000);
+  } finally { api.g.setBusy?.(0); }
+}
+const fileName = (e) => e?.name || 'microX file';
+const EDITOR_FILE = {
+  kind: 'microx-file', label: 'microX Editor file', accept: ACCEPT, ext: '.Xall',
+  identify: (bytes, name) => {
+    const res = readEditorFile(bytes, name);
+    if (!res) return null;
+    const conv = res.converted ? ` (an ${res.fileModel} file: its multisamples and drum samples mapped as Korg's editor maps them)` : '';
+    return { name: res.name || String(name || '').replace(/\.[^.]*$/, '') || 'microX file', notes: `${res.label}: ${contents(res) || 'empty'}${conv}` };
+  },
+  actions: [
+    { label: 'Open...', title: 'One of its programs, combinations, multis, drum kits or patterns into its page', run: async (api, e) => { const res = readEditorFile(e.bytes, e.name); const it = res && (await chooseItem(api, [...res.items, ...fileSounds(res).filter((x) => x.current)], `Open from ${fileName(e)}`)); if (it) openInto(api, it); } },
+    { label: 'Send to the microX...', title: 'Its contents onto the microX as Korg\'s editor sends them (a whole .Xall as Transmit All)', needs: 'reply', run: async (api, e) => { const res = readEditorFile(e.bytes, e.name); if (res) await sendFile(api, res, fileName(e)); } },
+  ],
+  patches: (bytes) => {
+    const res = readEditorFile(bytes);
+    return res ? fileSounds(res).map((s) => ({ object: s.object, name: s.name, data: s.data, tags: [] })) : [];
+  },
+};
+const PCG_FILE = {
+  kind: 'korg-pcg', label: 'TRITON / KARMA PCG', accept: '.pcg,.PCG', ext: '.pcg',
+  identify: (bytes, name) => {
+    const kind = identifyPcg(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    return kind ? { name: String(name || '').replace(/\.[^.]*$/, '') || 'PCG', notes: `${kind} PCG (imported as Korg's microX Editor imports it)` } : null;
+  },
+  actions: [
+    { label: 'Open...', title: 'One of its programs, combinations, drum kits or patterns (as the microX takes it) into its page', run: async (api, e) => { const res = await readPcg(e.bytes); if (!res) { api.toast('Korg\'s editor would not import this PCG.', 'warn'); return; } const it = await chooseItem(api, res.items.filter((x) => SOUNDS.has(x.object)), `Open from ${fileName(e)}`); if (it) openInto(api, it); } },
+    { label: 'Send to the microX...', title: 'Its programs, combinations, drum kits, patterns and global settings onto the microX (Korg\'s Import, then Transmit)', needs: 'reply', run: async (api, e) => { const res = await readPcg(e.bytes); if (res) await sendFile(api, { type: 'pcg', items: res.items.filter((x) => x.object !== 'global'), global: res.items.find((x) => x.object === 'global')?.data || null }, fileName(e)); } },
+  ],
+  patches: async (bytes) => { const res = await readPcg(bytes); return res ? res.items.filter((x) => SOUNDS.has(x.object)).map((x) => ({ object: x.object, name: x.name, data: x.data, tags: [] })) : []; },
+};
+export const FILES = [EDITOR_FILE, PCG_FILE];
+
+/** def.readFile (Head Library import): the sounds of a microX / X50 Editor file. */
+export function readFile(file, bytes) {
+  const name = String(file?.name ?? file ?? '');
+  const res = readEditorFile(bytes, name);
+  if (!res) return null;
+  const list = fileSounds(res);
+  if (!list.length) return null;
+  return list.map((s) => ({ object: s.object, data: s.data, name: s.name, label: `${WORDS[s.object]}${s.current ? ' (edit buffer)' : ` ${slotOf(s)}`}`.trim() }));
+}
+
+// ------------------------------------------------------------------ saving Korg's files
+function download(bytes, name) {
+  const blob = new Blob([bytes], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const safe = (s) => String(s || 'microX').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'microX';
+/** "Save as .X1prog" (and the other single-item files): the item in the editor as Korg's editor saves it. */
+export function saveOneAction(object, ext, positionOf) {
+  return {
+    label: `Save ${ext}`, title: `This ${WORDS[object]} as a microX Editor ${ext} file`,
+    run: (api) => {
+      const d = api.data;
+      const fo = fileKeyOf(object);
+      const pos = positionOf?.() ?? null;
+      const opts = ['program', 'combination', 'multi'].includes(object)
+        ? { current: { [object]: d }, state: { [object]: pos || [0, 0] } }
+        : { items: [{ object: fo, data: d, index: pos ?? 0 }] };
+      download(writeKorgFile(ext, opts), `${safe(nameOf(d))}${ext}`);
+    },
+  };
+}
+/** Read everything (all data and the edit buffers) for a whole-unit file. */
+async function readEverything(api) {
+  const ctx = api.ctx;
+  api.g.setBusy?.(1, 'Reading all data from the microX');
+  try {
+    const all = allParts(dumpData(await ask(api, msg.allDataRequest(ctx), 0x50)));
+    const modeRaw = await ask(api, msg.modeRequest(ctx), 0x42).catch(() => null);
+    const cur = {};
+    for (const [o, req, want] of [['program', msg.programRequest, 0x40], ['combination', msg.combiRequest, 0x49], ['multi', msg.multiRequest, 0x4a]]) {
+      cur[o] = dumpData(await ask(api, req(ctx), want)).slice(0, SIZE[o]);
+    }
+    return { all, cur, modeRaw };
+  } finally { api.g.setBusy?.(0); }
+}
+const KINDS_TO_SAVE = [
+  { value: 'Xall', label: 'All data (.Xall)' }, { value: 'Xallprog', label: 'All programs (.Xallprog)' }, { value: 'Xallcombi', label: 'All combinations (.Xallcombi)' },
+  { value: 'Xallmulti', label: 'All multis (.Xallmulti)' }, ...PB.map((b, i) => ({ value: `Xbankprog:${i}`, label: `Program bank ${b} (.Xbankprog)` })),
+  ...PB.slice(0, 3).map((b, i) => ({ value: `Xbankcombi:${i}`, label: `Combination bank ${b} (.Xbankcombi)` })),
+  { value: 'Xalldkit', label: 'All drum kits (.Xalldkit)' }, { value: 'Xallapat', label: 'All arpeggio patterns (.Xallapat)' }, { value: 'Xallextc', label: 'All external control sets (.Xallextc)' },
+];
+const itemsOf = (all, o) => (all[o] || []).map((data, pos) => ({ object: fileKeyOf(o), data, bank: BANKED[o] ? pos >> 7 : 0, index: BANKED[o] ? pos & 127 : pos }));
+/** Global page: "Save microX Editor file...": read from the microX, saved as Korg's editor saves it. */
+export const SAVE_FILE_ACTION = {
+  label: 'Save microX Editor file...', title: 'Read the microX and save it as a microX Editor file (.Xall, a kind or a bank)', needs: 'reply',
+  run: async (api) => {
+    const f = await api.form('Save microX Editor file', [{ key: 'kind', label: 'What', type: 'select', options: KINDS_TO_SAVE, value: 'Xall' }], 'Read and save',
+      'Over MIDI (DIN) all data takes about 5 1/2 minutes; over USB about 16 seconds.');
+    if (!f) return;
+    const [type, bankText] = f.kind.split(':');
+    const { all, cur, modeRaw } = await readEverything(api);
+    const state = modeRaw ? { program: [modeRaw[11], modeRaw[12]], combination: [modeRaw[15], modeRaw[16]], multi: [0, modeRaw[20]] } : undefined;
+    let items = [];
+    let opts = {};
+    if (type === 'Xall') items = ['program', 'combination', 'multi', 'drumkit', 'arppattern', 'setup'].flatMap((o) => itemsOf(all, o));
+    else if (type === 'Xbankprog' || type === 'Xbankcombi') {
+      const o = type === 'Xbankprog' ? 'program' : 'combination';
+      const bank = Number(bankText);
+      items = itemsOf(all, o).filter((it) => it.bank === bank).map((it) => ({ ...it, bank: null }));
+      opts = { bank };
+    } else items = itemsOf(all, keyOf(FILE_TYPES[type].object));
+    const bytes = writeKorgFile(type, { items, global: all.global, current: cur, state, mode: modeRaw?.[5] ?? 2, ...opts });
+    download(bytes, `microX${FILE_TYPES[type].ext}`);
+  },
+};
+/** Global page: "Export PCG...": Korg's Export, for a TRITON-family unit. */
+export const EXPORT_PCG_ACTION = {
+  label: 'Export PCG...', title: 'Read the microX and save a TRITON / KARMA PCG as Korg\'s editor exports it', needs: 'reply',
+  run: async (api) => {
+    const f = await api.form('Export PCG', [{ key: 't', label: 'For', type: 'select', options: Object.entries(PCG_KINDS).map(([k, v]) => ({ value: k, label: v })), value: '2' }], 'Read and export',
+      'Programs, combinations, drum kits, arpeggio patterns (not for a KARMA) and the global settings, as Korg\'s editor exports them.');
+    if (!f) return;
+    const { all } = await readEverything(api);
+    const items = ['program', 'combination', 'drumkit', 'arppattern'].flatMap((o) => itemsOf(all, o));
+    items.push({ object: 'global', data: all.global });
+    const bytes = await writePcg(items, { target: Number(f.t) });
+    download(bytes, `microX ${PCG_KINDS[f.t]}.pcg`);
+  },
+};
+
+export const _test = { EXPECT, complete, sendBack, fileSounds, readEditorFile };

@@ -3,6 +3,7 @@
 // them) and the 0x41 address of each. See docs/devices/korg-microx.md.
 
 import * as X from './korg-microx-data.js';
+import { MICROX, labelOf } from './korg-microx-model.js';
 import { readParam } from '../../core/model/memmap.js';
 
 export const SIZE = { program: 444, combination: 544, multi: 1220, global: 850, drumkit: 4112, arppattern: 320, extcontrol: 40 };
@@ -14,7 +15,7 @@ const NOTE_OPTIONS = Array.from({ length: 128 }, (_, i) => [i, noteName(i)]);
 // ------------------------------------------------------------------ value texts (the firmware's, as specs)
 // A spec is lines "a~b<TAB>c~d<TAB>printf,v" (a..b mapped linearly to c..d, then printf), "a~b<TAB>printf,v",
 // "n<TAB>text", or plain lines (one per value from the parameter's minimum); "1\f<X50>\f9\f<microX>" holds the two
-// models' variants (the microX's is used). printf is C's, as the firmware's: round half to even, sign and zero padding.
+// models' variants (the model's own is used). printf is C's, as the firmware's: round half to even, sign and zero padding.
 const FMT = /%([-+ 0#]*)(\d*)(?:\.(\d+))?([dfs%])/g;
 function roundEven(x) {
   const f = Math.floor(x);
@@ -53,19 +54,20 @@ export function cprintf(fmt, x) {
 const apply = (field, x) => cprintf(field.split(',')[0], x);
 const hasPrintf = (t) => t.includes('%') && t.includes(',');
 
-function pickVariant(spec) {
+function pickVariant(spec, variant = MICROX.variant) {
   if (!spec.includes('\f')) return spec;
   const parts = spec.split('\f');
   const m = new Map();
   for (let i = 0; i + 1 < parts.length; i += 2) m.set(parts[i].trim(), parts[i + 1]);
-  return m.get('9') ?? parts[1];
+  return m.get(variant) ?? m.get(MICROX.variant) ?? parts[1];
 }
 const compiled = new Map();
-/** A spec as {text(v, min) -> string | null, literal: every value a fixed text}. */
-function compile(spec) {
-  let c = compiled.get(spec);
+/** A spec as {text(v, min) -> string | null, literal: every value a fixed text}, in a model's variant. */
+function compile(spec, variant = MICROX.variant) {
+  const key = spec.includes('\f') ? `${variant}\f${spec}` : spec;
+  let c = compiled.get(key);
   if (c) return c;
-  const lines = pickVariant(spec).split('\n');
+  const lines = pickVariant(spec, variant).split('\n');
   if (lines.at(-1) === '') lines.pop();
   if (!lines.some((l) => l.includes('\t'))) {
     if (lines.length === 1 && hasPrintf(lines[0])) c = { text: (v) => apply(lines[0], v), literal: false };
@@ -98,22 +100,22 @@ function compile(spec) {
       },
     };
   }
-  compiled.set(spec, c);
+  compiled.set(key, c);
   return c;
 }
-/** The text the microX shows for value v of a parameter with spec index i (or spec text). */
-export function specText(i, v, min = 0) {
+/** The text the unit shows for value v of a parameter with spec index i (or spec text). */
+export function specText(i, v, min = 0, model = MICROX) {
   const spec = typeof i === 'number' ? X.SPECS[i] : i;
   if (spec == null) return String(v);
-  return compile(spec).text(v, min) ?? String(v);
+  return compile(spec, model.variant).text(v, min) ?? String(v);
 }
 /** Options [[v, text]] when every value is a fixed text (or a short range of mixed texts), else null. */
-export function specOptions(i, min, max) {
+export function specOptions(i, min, max, model = MICROX) {
   const spec = typeof i === 'number' ? X.SPECS[i] : i;
   if (spec == null) return null;
-  const c = compile(spec);
+  const c = compile(spec, model.variant);
   const n = max - min + 1;
-  if (!c.literal && (n > 32 || !/(^|\n)-?\d+\t[^%\n]*$/m.test(pickVariant(spec)))) return null;
+  if (!c.literal && (n > 32 || !/(^|\n)-?\d+\t[^%\n]*$/m.test(pickVariant(spec, model.variant)))) return null;
   if (n > 1100) return null;
   return Array.from({ length: n }, (_, k) => [min + k, c.text(min + k, min) ?? String(min + k)]);
 }
@@ -130,7 +132,8 @@ export function categoryNames(ctx, combi = false) {
 }
 const named = (ctx, object, bank, i) => String(ctx?.names?.[object]?.get?.(`${bank}:${i}`) ?? '').trim();
 
-/** Program select (timbres, tracks): bank << 7 | number; A..E the user banks, G the GM bank, g(d) the GM drums. */
+/** Program select (timbres, tracks): bank << 7 | number; A..E the user banks (the X50: A..D), G the GM bank, g(d)
+ *  the GM drums (the same numbers on both models). */
 export const PROGRAM_BANKS = ['A', 'B', 'C', 'D', 'E', 'G', 'g'];
 export function programLabel(v, multi = false) {
   const bank = v >> 7;
@@ -146,11 +149,15 @@ function programName(ctx, v) {
   if (bank === 5) return X.GM_PROGRAMS[n] || '';
   return GM_DRUM_AT[n] !== undefined ? X.GM_DRUM_KITS[GM_DRUM_AT[n]] : '';
 }
-export function programOptions(ctx, multi = false) {
-  return Array.from({ length: 896 }, (_, v) => {
+export function programOptions(ctx, multi = false, model = MICROX) {
+  const out = [];
+  for (let v = 0; v < 896; v++) {
+    const bank = v >> 7;
+    if (bank < 5 && bank >= model.programBanks) continue;
     const name = programName(ctx, v);
-    return [v, name ? `${programLabel(v, multi)} ${name}` : programLabel(v, multi)];
-  });
+    out.push([v, name ? `${programLabel(v, multi)} ${name}` : programLabel(v, multi)]);
+  }
+  return out;
 }
 /** Arpeggio pattern select: 0-4 the presets, 5.. the user patterns U000..U250. */
 export function arpOptions(ctx) {
@@ -160,20 +167,29 @@ export function arpOptions(ctx) {
     return [v, `U${String(v - 5).padStart(3, '0')}${name ? ` ${name}` : ''}`];
   });
 }
-/** Drum kits 0-31 INT, 32-39 User, 40-47 GM (FUN_0c03c018), names from the kit data. */
-export function kitOptions(ctx) {
+/** Drum kits 0-31 INT, 32-39 User (the X50: 0-15 INT, 16-39 User), 40-47 GM (FUN_0c03c018), names from the kit
+ *  data. */
+export function kitOptions(ctx, model = MICROX) {
   return Array.from({ length: 48 }, (_, v) => {
-    const kind = v >= 40 ? 'GM' : v >= 32 ? 'User' : 'INT';
+    const kind = v >= 40 ? 'GM' : v >= model.intKits ? 'User' : 'INT';
     const name = v < 40 ? named(ctx, 'drumkit', 0, v) : '';
     return [v, `${String(v).padStart(2, '0')}(${kind})${name ? ` ${name}` : ''}`];
   });
 }
-const MS_OPTIONS = X.MULTISAMPLES.map((n, i) => [i, n]);
-const DS_OPTIONS = X.DRUMSAMPLES.map((n, i) => [i, n]);
+const listOptions = new Map();
+/** [[i, name]] of a model's ROM list ('ms' multisamples, 'ds' drumsamples), with the number when `numbered`. */
+export function sampleOptions(model, which, numbered = false) {
+  const key = `${model.key}:${which}:${numbered}`;
+  if (!listOptions.has(key)) {
+    const list = which === 'ms' ? model.multisamples : model.drumsamples;
+    listOptions.set(key, list.map((n, i) => [i, numbered ? `${String(i).padStart(3, '0')}: ${n}` : n]));
+  }
+  return listOptions.get(key);
+}
 const FX_OPTIONS = X.EFFECT_TYPES.map((n, i) => [i, n]);
 
 // ------------------------------------------------------------------ building parameters from rows
-const HELP_NO_WIDGET = 'The microX keeps this but shows no control for it; Korg\'s editor names it';
+const helpNoWidget = (model) => `The ${model.name} keeps this but shows no control for it; Korg's editor names it`;
 
 /** A memmap field reader/writer for effect rows (offset from a block). */
 function field(at, r) {
@@ -194,10 +210,10 @@ function writeField(d, f, v) {
 export { writeField };
 
 /** Formatting and options of a row's fmt. */
-function formatting(fmt, min, max) {
+function formatting(fmt, min, max, model = MICROX) {
   if (typeof fmt === 'number' && fmt >= 0) {
-    const options = specOptions(fmt, min, max);
-    return options ? { options } : { format: (v) => specText(fmt, v, min) };
+    const options = specOptions(fmt, min, max, model);
+    return options ? { options } : { format: (v) => specText(fmt, v, min, model) };
   }
   if (fmt === 'note') return { options: NOTE_OPTIONS.slice(min, max + 1) };
   if (fmt === 'fx') return { options: FX_OPTIONS.slice(min, max + 1), relayout: true };
@@ -206,16 +222,18 @@ function formatting(fmt, min, max) {
 
 /**
  * Parameters from rows. o: {prefix, base (added to offsets), sgAdd (added to the sysex group), section, card
- * (a prefix for the cards), mode (the 0x41 mode byte)}.
+ * (a prefix for the cards), mode (the 0x41 mode byte), model (MICROX or X50: labels, value texts, lists)}.
  */
 export function fromRows(rows, o = {}) {
+  const model = o.model || MICROX;
   return rows.map((r, i) => {
-    const [label, sec, card, off, size, shift, bits, signed, min, max, fmt, sg, si, flags] = r;
+    const [label0, sec, card, off, size, shift, bits, signed, min, max, fmt, sg, si, flags] = r;
+    const label = labelOf(model, label0);
     const p = {
       key: `${o.prefix}${i}`, label, section: o.section ?? sec, group: `${o.card ?? ''}${card}`,
       offset: (o.base ?? 0) + off, size, min, max, sg: sg >= 0 ? sg + (o.sgAdd ?? 0) : -1, si, mode: o.mode,
       ...(bits ? { shift, bits } : {}), ...(signed ? { signed: true } : {}),
-      ...formatting(fmt, min, max),
+      ...formatting(fmt, min, max, model),
     };
     if (fmt === 'cat') {
       const combi = o.object === 'combination';
@@ -223,22 +241,27 @@ export function fromRows(rows, o = {}) {
       p.dynamic = (_d, ctx) => ({ options: categoryNames(ctx, combi).map((n, k) => [k, `${String(k).padStart(2, '0')}: ${n}`]) });
     }
     if (fmt === 'prog' || fmt === 'progm') {
+      // the number byte first, then the bank (as the TRITON PCG timbres): value bank * 128 + number, as in the 41
       const multi = fmt === 'progm';
-      p.options = programOptions(null, multi);
-      p.dynamic = (_d, ctx) => ({ options: programOptions(ctx, multi) });
+      const at = p.offset;
+      p.get = (d) => ((d[at + 1] & 127) << 7) | (d[at] & 127);
+      p.set = (d, v) => { d[at] = v & 127; d[at + 1] = (v >> 7) & 127; };
+      p.options = programOptions(null, multi, model);
+      p.dynamic = (_d, ctx) => ({ options: programOptions(ctx, multi, model) });
     }
     if (fmt === 'arp') {
       p.options = arpOptions(null);
       p.dynamic = (_d, ctx) => ({ options: arpOptions(ctx) });
     }
     if (fmt === 'ds') {
-      p.max = X.DRUMSAMPLES.length - 1;
-      p.options = DS_OPTIONS;
+      p.max = model.drumsamples.length - 1;
+      p.options = sampleOptions(model, 'ds');
     }
-    if (flags & 1) p.help = HELP_NO_WIDGET;
+    if (flags & 1) p.help = helpNoWidget(model);
     if (flags & 2) p.hidden = true;
     if (flags & 4) p.readOnly = true;
     p.fmt = fmt;
+    if (label !== label0) p.fwLabel = label0; // the row's (X50) label: the translator's key on every model
     return p;
   });
 }
@@ -278,7 +301,7 @@ function timeOver(d, b, type, k) {
 }
 
 /** The parameters of an effect block: slot k is the selected type's parameter k (label, range and texts follow it). */
-export function effectParams(object, b, { prefix, mode }) {
+export function effectParams(object, b, { prefix, mode, model = MICROX }) {
   const sg = EFFECT_SG[object][b.key];
   return Array.from({ length: b.slots }, (_, k) => ({
     key: `${prefix}${b.key}${k}`, label: `${b.label} parameter ${k + 1}`, section: b.section, group: `${b.label}`,
@@ -296,9 +319,9 @@ export function effectParams(object, b, { prefix, mode }) {
       if (r[11] & 4) return { ...out, readOnly: true, options: null, format: () => timeOver(d, b, type, k) };
       if (type === 42 && k === 8) {
         const spec = X.REVERSE_TIME[readParam(d, field(b.at, rowOf(42, 0)))] ?? X.REVERSE_TIME[0];
-        return { ...out, options: null, format: (v) => specText(spec, v, min) };
+        return { ...out, options: null, format: (v) => specText(spec, v, min, model) };
       }
-      const f = formatting(fmt, min, max);
+      const f = formatting(fmt, min, max, model);
       return { ...out, options: f.options || null, format: f.format || String };
     },
   }));

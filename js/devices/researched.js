@@ -1,7 +1,7 @@
-// Generated 2026-12-21 by `node tools/firmware/midi_devices_report.mjs` from tools/firmware/midi_devices.json. Do not edit.
+// Generated 2026-12-22 by `node tools/firmware/midi_devices_report.mjs` from tools/firmware/midi_devices.json. Do not edit.
 // Every MIDI device researched for MIDIMaster (intdocs/MIDI_DEVICE_LIST.md), for the front page counts (js/shell/home.js).
 
-export const RESEARCHED_DATE = '2026-12-21';
+export const RESEARCHED_DATE = '2026-12-22';
 
 /** [id, maker, model, firmware in the collection (1) or still wanted (0), app catalog ids it stands for] */
 export const RESEARCHED = [
@@ -625,7 +625,7 @@ export const RESEARCHED = [
   ["korg-microkorg-s","Korg","microKORG S",0,["korg-microkorg-s"]],
   ["korg-microkorg-xl","Korg","microKORG XL",1,["korg-microkorg-xl","korg-microkorg-xl-plus"]],
   ["korg-microkorg-xl-plus","Korg","microKORG XL+",0,["korg-microkorg-xl","korg-microkorg-xl-plus"]],
-  ["korg-microx","Korg","MicroX",1,[]],
+  ["korg-microx","Korg","MicroX",1,["korg-microx"]],
   ["korg-minilogue","Korg","minilogue",1,[]],
   ["korg-modwave","Korg","modwave",1,["korg-modwave"]],
   ["korg-mono-poly","Korg","Mono/Poly",1,[]],
@@ -685,7 +685,7 @@ export const RESEARCHED = [
   ["korg-volca-fm","Korg","volca FM",1,[]],
   ["korg-volca-keys","Korg","volca keys",0,[]],
   ["korg-volca-modular","Korg","volca modular",1,[]],
-  ["korg-volca-nubass","Korg","volca nubass",1,[]],
+  ["korg-volca-nubass","Korg","volca nubass",1,["korg-volca-nubass"]],
   ["korg-volca-sample","Korg","volca sample",1,[]],
   ["korg-wavedrum","Korg","Wavedrum",0,[]],
   ["korg-wavestate","Korg","wavestate",1,[]],

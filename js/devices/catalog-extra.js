@@ -231,6 +231,17 @@ export const CATALOG_EXTRA = [
     id: 'korg-modwave', maker: 'Korg', model: 'modwave', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['Raspberry Pi CM3 (ARM Cortex-A53, Linux)'], archives: ['korg/modwave/modwave_system_update_2_2_1.zip'], evidence: { added: 'by hand, 2026-12-16' }, strings: [],
   },
+  // The microX (OS 1.05, shared with the X50): SH-3 image read for every parameter (docs/devices/korg-microx.md).
+  {
+    id: 'korg-microx', maker: 'Korg', model: 'microX', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['SuperH SH-3 (big endian)'], archives: ['Korg/MicroX/microX_V105.zip'], evidence: { added: 'by hand, 2026-12-21' }, strings: [],
+  },
+  // The volca nubass (1.07): the update's audio (FSK) decoded to an STM32F4 image, its MIDI receiver read and run in an
+  // emulator; MIDI IN only (docs/devices/korg-volca-nubass.md).
+  {
+    id: 'korg-volca-nubass', maker: 'Korg', model: 'volca nubass', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['STM32F4 (ARM Cortex-M4)'], archives: ['korg/volca nubass/volca_nubass_updater_0107.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
   // The TherapSID (MKI): open-source firmware (github.com/twistedelectrons/TherapSID), 4.0 read from its source, which
   // matches the released image; its whole memory as a panel dump (F0 64), no request (docs/devices/twisted-electrons-therapsid.md).
   {

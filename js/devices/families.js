@@ -91,7 +91,7 @@ const BY_SYNTHESIS = [
   // analog
   [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
   [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars)/, 'analog'],
-  [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident)/, 'analog'], // the MS-20, not the MS2000
+  [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident|volca-?nubass)/, 'analog'], // the MS-20, not the MS2000; the volca nubass: a Nutube oscillator
   [/^(akai-(ax|vx)|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-pulse|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
   // virtual analog
   [/^access-virus/, 'va'],
@@ -103,7 +103,7 @@ const BY_SYNTHESIS = [
   [/^(yamaha-(an-?1x|reface-?cs)|alesis-(micron|ion)|akai-miniak|studiologic-sledge|redsound-)/, 'va'],
   // ROMplers
   [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|fantom-?xr|integra|sound-?canvas|sc-?\d|em-?\d)/, 'rompler'],
-  [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|triton-?rack|p3|z3)/, 'rompler'],
+  [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|triton-?rack|p3|z3|micro-?x)/, 'rompler'], // micro-?x: the microX (OS 1.05, shared with the X50; no song sequencer)
   [/^yamaha-(mu|tg-?(55|100|300|500)(?!\d)|motif-?rack|cs-?[126]x)/, 'rompler'],
   [/^kurzweil-(k1000|pc|forte)/, 'rompler'],
   [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|audity|carnaval|proformance)/, 'rompler'],
