@@ -1,8 +1,10 @@
-// Web MIDI transport: port management, SysEx reassembly, traffic log.
-// Requires a Chromium-based browser (Chrome, Edge, Opera) and a secure context
-// (http://localhost or https). SysEx permission is requested explicitly.
+// MIDI transport: port management, SysEx reassembly, traffic log.
+// Native MIDI (native.js: the desktop app, or a page of the local server) when there is one, else Web MIDI, which
+// requires a Chromium-based browser (Chrome, Edge, Opera) and a secure context (http://localhost or https), with SysEx
+// permission requested explicitly. `access` is a MIDIAccess either way.
 
 import { Emitter } from '../emitter.js';
+import { NativeAccess, findNativeLink } from './native.js';
 
 export class MidiTransport extends Emitter {
   constructor() {
@@ -14,17 +16,70 @@ export class MidiTransport extends Emitter {
     this.log = [];
     this.logLimit = 400;
     this._onMessage = (e) => this._receive(e.data, e.timeStamp);
+    this.findNative = findNativeLink;
+    this.nativeLink = null; // the way to native MIDI, once detect() has found one
+    this._detecting = null;
+    this.link = 'ok'; // the chosen ports: 'ok' | 'lost' (tried again until they open) | 'missing' (not listed)
+    this.rescan = null; // native MIDI: () => reads the system's port list again (rescan.js uses it)
   }
 
-  get supported() { return typeof navigator !== 'undefined' && !!navigator.requestMIDIAccess; }
+  get webSupported() { return typeof navigator !== 'undefined' && !!navigator.requestMIDIAccess; }
+  get supported() { return !!this.nativeLink || this.webSupported; }
+  /** True while the ports are MIDIMaster's own (not the browser's). */
+  get native() { return !!this.access?.native; }
   get connected() { return !!(this.input && this.output); }
 
-  async init() {
+  /** Look for native MIDI (once). web: true leaves it out. Resolves with true when there is one. */
+  detect({ web = false } = {}) {
+    this._detecting ||= (web ? Promise.resolve(null) : this.findNative()).then((link) => {
+      this.nativeLink = link;
+      if (link) this.emit('native');
+      return !!link;
+    });
+    return this._detecting;
+  }
+
+  /** Start MIDI (once: callers that come together share it). */
+  init() {
+    this._starting ||= this._init().finally(() => { this._starting = null; });
+    return this._starting;
+  }
+
+  async _init() {
+    if (this.access) return this.ports();
+    if (await this.detect()) {
+      try {
+        const access = await NativeAccess.open(this.nativeLink);
+        access.onlost = (port, err) => this.emit('port-busy', port.name, err);
+        access.addEventListener('link', () => this._link());
+        access.onsenderror = (port, err) => this.emit('send-error', port.name, err);
+        this.rescan = () => access.rescan();
+        return this._started(access);
+      } catch (err) {
+        console.warn('Native MIDI did not start, using Web MIDI:', err?.message || err);
+        this.nativeLink = null;
+      }
+    }
     if (!this.supported) throw new Error('This browser does not support Web MIDI. Use Chrome or Edge.');
-    this.access = await navigator.requestMIDIAccess({ sysex: true });
-    this.access.onstatechange = () => this.emit('ports', this.ports());
+    return this._started(await navigator.requestMIDIAccess({ sysex: true }));
+  }
+
+  _started(access) {
+    this.access = access;
+    this.access.onstatechange = () => { this.emit('ports', this.ports()); this._link(); };
     this.emit('ready', this.access);
     return this.ports();
+  }
+
+  /** The state of the chosen ports, anew; 'link' (state, state before) is emitted when it changed. */
+  _link() {
+    const chosen = [this.input, this.output].filter(Boolean);
+    const now = chosen.some((p) => p.state === 'disconnected') ? 'missing' : chosen.some((p) => p.failed && !p.isOpen) ? 'lost' : 'ok';
+    // a device that is back in the list is opened first
+    if (now === this.link || (now === 'ok' && this.native && chosen.some((p) => p.held && !p.isOpen))) return;
+    const before = this.link;
+    this.link = now;
+    this.emit('link', now, before);
   }
 
   ports() {
@@ -58,19 +113,25 @@ export class MidiTransport extends Emitter {
     this.close();
     this.input = (inputId && this.access.inputs.get(inputId)) || null;
     this.output = (outputId && this.access.outputs.get(outputId)) || null;
+    this.link = 'ok';
     if (this.input) this.input.addEventListener('midimessage', this._onMessage);
     // open the ports now, so a port another program holds is reported (Windows lets one program at a
     // time use a MIDI port: another MIDIMaster window or a browser tab with MIDIMaster)
     for (const p of [this.input, this.output].filter(Boolean)) {
-      p.open?.().catch(() => this.emit('port-busy', p.name));
+      p.hold?.(); // native: stays open while it is chosen
+      p.open?.().catch((err) => this.emit('port-busy', p.name, err));
     }
     this.emit('connection', { input: this.input?.name, output: this.output?.name });
+    this._link();
   }
 
   close() {
     if (this.input) this.input.removeEventListener('midimessage', this._onMessage);
+    this.input?.release?.();
+    this.output?.release?.();
     this.input = null;
     this.output = null;
+    this.link = 'ok';
     this.sysexBuffer = null;
   }
 

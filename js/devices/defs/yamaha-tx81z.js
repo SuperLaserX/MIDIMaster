@@ -402,7 +402,7 @@ export function buildTX81Z(V) {
   const kindOf = (raw) => kinds.find((x) => isHdr(raw, x.hdr, x.size));
   return buildDX4({
     id: V.id, name: V.name, T: V.T || TX81Z_TEXTS, init: V.init || TX81Z_INIT, aced: true, at: !!V.at, vmemFix: V.vmemFix, peg: !!V.peg, chorus: false, requests: true,
-    formats: [0x7e], coverage: V.coverage, deviceIds: V.deviceIds || [],
+    formats: [0x7e], unitSetup: V.unitSetup, coverage: V.coverage, deviceIds: V.deviceIds || [],
     notKept: V.notKept, wholeOnly: V.wholeOnly, finLimit: V.finLimit, oponScreen: 'the "E1111" of the EDIT screens',
     ...(V.voiceExtra || {}),
     ...(panel ? {
@@ -640,9 +640,12 @@ const def = buildTX81Z({
   // OP1's EG shift (additional data byte 19, editor byte 113): its parameter change is ignored (D93E stops at 12h) and the voice
   // check 8645 clears it in every voice received or stored, so the TX81Z keeps it off; FIN 0-7 while CRS is 0-3 (8668)
   notKept: { 70: 0, 87: 99, 88: 99, 89: 99, 90: 50, 91: 50, 92: 50, 113: 0 }, wholeOnly: [68, 69], finLimit: true,
+  unitSetup: [
+    { name: 'Exclusive', value: 'on', where: 'UTILITY, MIDI control', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the TX81Z\'s voices, performances, system setup, effects and micro tunings. Every voice parameter and the additional voice settings (fixed frequency, fine, the eight waves, EG shift, reverb, foot controller) with the TX81Z\'s own frequency display, the 32 internal voices, the performance (eight instruments: notes, voice, receive channel, key limits, detune, note shift, volume, output, LFO, micro tuning; micro tuning table, assign mode, effect) with a MIDI channels page and its 24 memories, the system setup, the program change table, the effects (delay, pan, chords) and both micro tuning tables; names from the TX81Z\'s own screens; the operator on/off switches, Compare, and Play of voices and performance memories through the program change table. Checked against the TX81Z\'s own software running in an emulator, not yet on a real TX81Z.',
 });
 
 export const _test = { pcedParams, initPerf, isPced, PE, initPmem, longChange, parseLong, FX_INIT };
-export { longChange, NOTE, isHdr, initSystem, sysParams };
+export { longChange, NOTE, isHdr, initSystem, sysParams, fxParams, mtParams, initMt, mtToCommon, mtFromCommon };
 export default def;

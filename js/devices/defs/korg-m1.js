@@ -672,6 +672,11 @@ const m1NameField = (build) => ({
 });
 
 export default {
+  unitSetup: [
+    { name: 'Exclusive', value: 'ENA', where: 'GLOBAL, F 5-2 (MIDI FILTERING)', need: 'everything this editor reads and sends.', required: true },
+    { name: 'PROGRAM MEMORY PROTECT', value: 'Internal: OFF', where: 'GLOBAL, F 6-1', need: 'storing programs.' },
+    { name: 'COMBINATION MEMORY PROTECT', value: 'Internal: OFF', where: 'GLOBAL, F 6-2', need: 'storing combinations.' },
+  ],
   coverage: 'Edits the M1\'s programs, combinations, global settings and drum kits. Every setting is named and shown as the M1 shows it (including the effect pages of each effect type and the M1 keyboard\'s damper polarity). Read from and sent to the M1, and checked on an M1R. The program and combination memories with their names, Store, card banks, and a MIDI channel page for MULTI combinations.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 30,

@@ -92,6 +92,20 @@ test('TG33 parameter changes: each one sets exactly its bits in the OS (run in t
   assert.deepEqual(check(SYSTEM, SYSTEM_AT, 'system', 6), []);
 });
 
+test('TG33 LFO delay rate: all 100 values read as the TG33\'s own LFO page draws them', { skip: (!HAVE_FW || !existsSync(file('re/tg33/work_ram_ve.bin')) || !HAVE_BACKUP) && 'no OS image or voice in re/tg33' }, async () => {
+  const { draw, PAGES, voiceRam } = await import('../tools/yamaha/tg33_texts.mjs');
+  const page = PAGES.find((p) => p.group === 'element' && p.el === 0 && p.st === 8);
+  const rate = VOICE.find((p) => p.label === 'Rate' && p.offset === 0x1f);
+  assert.deepEqual(rate.options.map(([, t]) => Number(t)), Array.from({ length: 100 }, (_, i) => i));
+  const wrong = rate.options.flatMap(([v, t]) => {
+    const ram = Uint8Array.from(voiceRam());
+    writeParam(ram, rate, v);
+    const shown = /Rate=\s*(\d+)/.exec(draw(page, { ram }).screen.join(' '))?.[1];
+    return shown === t ? [] : [`${v}: ${t}, the TG33 ${shown}`];
+  });
+  assert.deepEqual(wrong, []);
+});
+
 test('TG33 voice params: every byte of the voice is a parameter (no unmapped bits but the reserved / unused ones)', () => {
   const cov = new Uint8Array(444);
   for (const p of VOICE) {

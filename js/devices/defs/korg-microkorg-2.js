@@ -723,6 +723,9 @@ export const GENERATOR = {
 const describeId = (raw) => raw?.[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x42 && raw[6] === 0x71 && raw[7] === 0x01 && raw[8] === 0x01 && raw[9] === 0x00;
 
 export default {
+  unitSetup: [
+    { name: 'Routing', value: 'USB+MIDI', where: 'EDIT GLOBAL button, MIDI page', need: 'any answer: with USB the unit ignores its MIDI IN.', required: true, when: 'on the MIDI sockets' },
+  ],
   coverage: 'Edits the microKORG 2 programs (both timbres, the vocal processor, MOD / DELAY / REVERB, EQ, arpeggiator, Performance Edit knobs) and the favorites. Read from and sent to the unit (each change sends the program), Store into the 256 programs. Built from Korg\'s MIDI implementation, manuals and Sound Librarian; the OS is encrypted, the OS 2.0 additions are not published, not checked on a unit.',
   sysex: { manufacturer: [0x42], model: ID, deviceIdDefault: 0 },
   minGap: 20,

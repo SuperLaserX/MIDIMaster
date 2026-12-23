@@ -16,6 +16,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest } from './dsi-common.js';
 import { LISTS, PROGRAM, NAME_DEFAULT, DESCRIPTOR, POLY, DEPENDENT, GLOBALS as GLOBAL_ROWS, KEPT } from './dsi-rev2-data.js';
+import { dsiCable, dsiParam } from './unit-setup-common.js';
 
 export const ID = 0x2f;
 export const LAYER = 1024;
@@ -419,6 +420,7 @@ const KEPT_NOTE = KEPT.map(([p]) => p);
 
 export default {
   simulate,
+  unitSetup: [dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL'), dsiParam('MIDI Param Rcv', 'NRPN', 'GLOBAL')],
   coverage: 'Edits the Prophet Rev2 programs: both layers, every named parameter of the 2048 bytes with the values, ranges and texts of its own OS 1.2.5 (oscillators, mixer, filter, three envelopes, four LFOs, eight mod slots and five fixed mods, effect, unison and chord memory, arpeggiator, the 4-track gated sequencer and the 64-step poly sequencer as step grids, A/B Mode and Split Point, the names), live by NRPN; programs read are clamped and upgraded as the Rev2 loads them; reads and stores the 1024 programs; the 34 globals; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
@@ -491,7 +493,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.3,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

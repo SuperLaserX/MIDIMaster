@@ -1,6 +1,7 @@
 // MIDIMaster desktop app (Electron): the same pages as the browser version, served from the app's own
 // files on a private app:// origin (a secure context, so Web MIDI with SysEx is allowed), with MIDI
-// permission granted to those pages only. Settings and libraries live in the app's own profile.
+// permission granted to those pages only. The MIDI ports are opened by this process (electron/midi.mjs); Web MIDI is
+// what the pages use when its module does not load. Settings and libraries live in the app's own profile.
 import { app, BrowserWindow, Menu, protocol, session, shell } from 'electron';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -26,7 +27,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 960, minHeight: 600, title: 'MIDIMaster', backgroundColor: '#14161c',
     icon: path.join(ROOT, 'build', 'icon.png'),
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { preload: path.join(ROOT, 'electron', 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   // links to web pages open in the browser; the app never navigates away from its own pages
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -41,6 +42,8 @@ app.whenReady().then(async () => {
   // link functions as unavailable.
   const link = await import('../server/link/index.mjs').then((m) => m.createLinkBridge({ origins: [ORIGIN] }))
     .catch((e) => { console.error('link bridge not loaded:', e?.message || e); return null; });
+  await import('./midi.mjs').then((m) => m.serveMidi({ ours }))
+    .catch((e) => console.error('native MIDI not loaded:', e?.message || e));
   protocol.handle('app', async (req) => {
     const linked = link && await link.handle(req);
     if (linked) return linked;

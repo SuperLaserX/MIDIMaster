@@ -829,6 +829,10 @@ const SECTIONS = [
 ];
 
 export default {
+  unitSetup: [
+    { name: 'SystemEx', value: 'ENA', where: 'GLOBAL, MIDI FILTER page', need: 'everything this editor reads and sends.', required: true },
+    { name: 'Protect', value: 'OFF', where: 'GLOBAL, MEMORY page', need: 'Store, and sending the global settings.' },
+  ],
   coverage: 'Edits the MS2000 programs: common settings, effects, EQ and arpeggio, both timbres with their motion sequences, and the vocoder. Read from and sent to the MS2000 (each change at once), Store into the 128 program memories, names from one bank dump. Checked on an MS2000R.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 20,

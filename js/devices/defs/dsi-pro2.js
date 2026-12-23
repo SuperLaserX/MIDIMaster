@@ -17,6 +17,7 @@ import { tidy, hashBytes } from './translate-helpers.js';
 import { programList } from '../generic/program-list.js';
 import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest } from './dsi-common.js';
 import { LISTS, PROGRAM, STEP, NAME_DEFAULT, DESCRIPTOR, LIMITS, MUTE, GLOBALS as GLOBAL_ROWS, HOTKEYS } from './dsi-pro2-data.js';
+import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 
 export const ID = 0x2c;
 export const PROGRAM_SIZE = 1024;
@@ -339,6 +340,8 @@ const track1Slews = {
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, item 9', 'MIDI Sysex Enable'), dsiCable('MIDI Sysex Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 10'),
+    dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 7'), dsiControl('MIDI Control Enable', 'GLOBAL, item 8')],
   coverage: 'Edits the Pro 2 programs: every byte of the 1024 with the values, ranges and texts of its own OS 1.4 (oscillators, filters, envelopes, LFOs, the 16 mod slots, delays, keyboard, arpeggiator, the 16-track sequencer with its values, rests, ties, slews and velocities as step grids, the track mutes, the 20-character name), live by NRPN; reads and stores the 792 programs; the globals of its global menu and the 64 hotkeys; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
@@ -402,7 +405,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 99 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.2,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
     { label: 'Hotkeys', bytes: () => requestHotkeys(), expect: 1, timeout: 3000, seconds: 0.1, accept: isHotkeys },
   ],

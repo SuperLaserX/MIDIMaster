@@ -1176,6 +1176,10 @@ function keepSong(g, i, song) {
 }
 
 export default {
+  unitSetup: [
+    { name: 'Sync Mode', value: 'rEt (REMOTE)', where: 'Hold SHIFT, press pad 16, SELECT ▶ until 5y1 shows, turn VALUE to rEt, press EXIT', need: 'MC-303 plays: Play and Stop from here.', more: 'Sound Module mode sets it back to int.' },
+    { name: 'Bulk Dump display', value: 'rEC ▶ iuE', where: 'Hold SHIFT and FUNC, press pad 16, then SELECT ▶', need: 'sending patterns and songs.', more: 'The editor shows these steps when it sends.' },
+  ],
   coverage: 'Edits the MC-303\'s sound module (system and effects, the 16 parts with a MIDI channels page and a mixer, the two drum maps) and its sequencer: user patterns (drum grid, piano roll, event list, knob motion, MIDI files), songs, RPS and pattern sets, variations, song and pattern setups; the preset patterns and phrases from a copy of its data ROM (read only). The sequencer changes are sent in a guided bulk receive.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 45,

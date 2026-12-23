@@ -30,6 +30,7 @@ import {
   polyGlobalsFrame,
 } from './dsi-evolver-poly.js';
 import { evolverWavetables } from './dsi-evolver-wavetable.js';
+import { dsiSysex } from './unit-setup-common.js';
 
 export const ID = 0x20;
 const FILE_VERSION = 0x01;
@@ -334,6 +335,7 @@ async function fetchSlot(api, b, i) {
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, page 6', 'MIDI SysEx', { when: 'Poly Evolver' })],
   coverage: 'Edits the Evolver programs (all 128 parameters with the manual\'s value lists, the 4 x 16-step sequencer as a step grid, the name), live by its SysEx parameter messages; reads and stores the 512 programs with their names; the main parameters; the 32 user waveshapes (Waveshapes page); the Poly Evolver\'s 384 combos (four parts, the name) and its 28 globals; keeps them in the Branch Library. From the Evolver manual 3.2a and the 1024 factory programs (the Evolver\'s Main OS is not in its update); the Poly Evolver parts traced in the Poly Evolver Keyboard Main OS 2.2.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
@@ -417,14 +419,14 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => [
-      { label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isProgram(raw) && raw[5] === b && raw[6] === i, ...(i === 0 ? { entry: label } : {}) },
-      { label: `Name ${progLabel(b, i)}`, bytes: () => requestName(b, i), expect: 1, timeout: 3000, seconds: 0.05, accept: (raw) => isName(raw) && raw[5] === b && raw[6] === i },
+      { label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isProgram(raw) && raw[5] === b && raw[6] === i, entry: label },
+      { label: `Name ${progLabel(b, i)}`, bytes: () => requestName(b, i), expect: 1, timeout: 3000, seconds: 0.05, accept: (raw) => isName(raw) && raw[5] === b && raw[6] === i, entry: label, separate: true },
     ]).flat()),
-    ...Array.from({ length: 32 }, (_, k) => ({ label: `Waveshape ${97 + k}`, bytes: () => requestWave(96 + k), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isWave(raw) && raw[5] === 96 + k, ...(k === 0 ? { entry: 'Waveshapes' } : {}) })),
+    ...Array.from({ length: 32 }, (_, k) => ({ label: `Waveshape ${97 + k}`, bytes: () => requestWave(96 + k), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isWave(raw) && raw[5] === 96 + k, entry: 'Waveshapes' })),
     // Poly Evolver only: its combos (the OS loads each into its combo edit buffer to send it)
     ...[0, 1, 2].flatMap((b) => Array.from({ length: 128 }, (_, i) => ({
       label: `Combo ${comboLabel(b, i)}`, bytes: () => requestCombo(b, i), expect: 1, timeout: 3000, seconds: 0.1, group: 'Combos (Poly Evolver)', optional: true,
-      accept: (raw) => isCombo(raw) && raw[5] === b && raw[6] === i, ...(i === 0 ? { entry: `Combo bank ${b + 1}` } : {}),
+      accept: (raw) => isCombo(raw) && raw[5] === b && raw[6] === i, entry: `Combo bank ${b + 1}`,
     }))),
     { label: 'Main parameters / Poly Evolver globals', bytes: () => requestMain(), expect: 1, timeout: 3000, seconds: 0.1, accept: (raw) => isMain(raw) || isPolyGlobals(raw) },
   ],

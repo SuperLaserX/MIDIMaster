@@ -18,6 +18,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { clamp, tidy, nearestName, effectKind, hashBytes } from './translate-helpers.js';
 import { copyCombiIntoMulti, copyMultiIntoCombi } from './korg-microx-commands.js';
 import { MICROX, ALL_MODELS } from './korg-microx-model.js';
+import { sampleNames, sampleBankName } from './korg-microx-params.js';
 import { convertModel } from './korg-microx-files.js';
 
 // one family for the microX and the X50 (one OS): extra.model says which; the other model's sounds are converted as
@@ -58,6 +59,12 @@ export function microxTranslator(P, model = MICROX) {
   const own = (object, c, src, r) => {
     const from = modelOfId(c.extra?.model);
     if (from.key === model.key) return src;
+    // the TRITON Le and the TR: one data format (Korg: either loads the other's), the samples each has are not the same
+    if (from.song && model.song) {
+      const gone = missingSamples(object, src, from);
+      r.approximated.push(`a ${from.name} ${object}: its bytes as they are${gone.length ? ` (samples the ${model.name} has not: ${gone.join(', ')})` : ''}`);
+      return src;
+    }
     // the TRITON Le and the microX / X50 (another family byte): the bytes as they are (its sample and program numbers
     // are its own; Korg's editors convert only between the microX and X50)
     if ((from.family ?? 0x7a) !== (model.family ?? 0x7a)) {
@@ -67,6 +74,21 @@ export function microxTranslator(P, model = MICROX) {
     r.approximated.push(`a ${from.name} ${object}: ${object === 'program' || object === 'drumkit' ? 'its samples mapped as Korg\'s editor maps them' : 'kept as it is (its timbres\' programs are numbers)'}`);
     return convertModel(object, src, from.key, model.key);
   };
+  /** The samples of another model's program or drum kit that this model does not have under the same bank and number. */
+  function missingSamples(object, d, from) {
+    const at = object === 'program' ? ((d[0x6c] & 3) === 2 ? [] : [['ms', 0x88, 0x86], ['ms', 0x8c, 0x8a], ...((d[0x6c] & 3) === 1 ? [['ms', 0x122, 0x120], ['ms', 0x126, 0x124]] : [])])
+      : object === 'drumkit' ? Array.from({ length: 128 }, (_, k) => 0x10 + 0x20 * k).filter((o) => d[o + 0x1d] & 1).flatMap((o) => [['ds', o, o + 2], ['ds', o + 12, o + 14]]) : [];
+    const out = new Set();
+    for (const [which, b, n] of at) {
+      const bank = d[b];
+      const v = ((d[n] << 8) | d[n + 1]) & 0xfff;
+      const theirs = sampleNames(from, which, bank);
+      if (theirs && v >= theirs.length) continue; // a number that never sounded
+      const same = bank !== 1 && sampleBankName(from, bank) === sampleBankName(model, bank) && v < (sampleNames(model, which, bank)?.length ?? 0);
+      if (!same) out.add(theirs?.[v] ?? `${sampleBankName(from, bank)} ${v}`);
+    }
+    return [...out];
+  }
   const finder = (params, keyOf, what) => {
     const map = new Map();
     for (const p of params) if (!p.spare && p.perf === undefined && p.test === undefined) { const k = keyOf(p); if (!map.has(k)) map.set(k, p); }
@@ -87,15 +109,18 @@ export function microxTranslator(P, model = MICROX) {
     attack: g(card, 'Attack Time') / 99, decay: (g(card, 'Decay Time') + g(card, 'Slope Time')) / 198,
     sustain: Math.max(0, g(card, 'Sustain Level')) / 99, release: g(card, 'Release Time') / 99,
   });
-  const waveOf = (n) => (WAVE_NAMED[MS[n]] || `rom:${MS[n] ?? n}`);
+  const waveOf = (n, bank = 0) => {
+    const names = sampleNames(model, 'ms', bank);
+    return names ? WAVE_NAMED[names[n]] || `rom:${names[n] ?? n}` : `sample:${sampleBankName(model, bank)} ${n}`;
+  };
   const oscOf = (g, o) => {
     const c = o === 1 ? 'OSC1' : 'OSC2';
     const tune = g(c, 'Tune');
     return {
-      wave: waveOf(g(c, 'High Multisample')),
+      wave: waveOf(g(c, 'High Multisample'), g(c, 'High MS Bank')),
       coarse: 12 * g(c, 'Octave') + g(c, 'Transpose') + Math.trunc(tune / 100), fine: tune % 100,
       level: g(c, 'High Level') / 127,
-      ...(g(c, 'Low Multisample') !== g(c, 'High Multisample') ? { velocityLayer: waveOf(g(c, 'Low Multisample')) } : {}),
+      ...(g(c, 'Low Multisample') !== g(c, 'High Multisample') ? { velocityLayer: waveOf(g(c, 'Low Multisample'), g(c, 'Low MS Bank')) } : {}),
     };
   };
   function effectsOf(g, groupOf) {
@@ -153,6 +178,11 @@ export function microxTranslator(P, model = MICROX) {
     };
   }
 
+  /** A sample name in the banks after the ROM the model has names of (the TR's EX): [bank, number], or null. */
+  const inBanks = (which, name) => {
+    for (const b of Object.keys(model.sampleBanks || {}).map(Number)) { const n = sampleNames(model, which, b)?.indexOf(name) ?? -1; if (n >= 0) return [b, n]; }
+    return null;
+  };
   /** The wave of a shared-model oscillator as a multisample number (exact, or the nearest name / synth wave). */
   function multisampleFor(w, r, what) {
     const s = String(w || 'saw');
@@ -222,8 +252,10 @@ export function microxTranslator(P, model = MICROX) {
     const bal = double ? (c.mix?.balance ?? 0) : -1;
     (kit ? [] : oscs.slice(0, double ? 2 : 1)).forEach((o, k) => {
       const card = k ? 'OSC2' : 'OSC1';
-      const ms = multisampleFor(o.wave, r, `OSC ${k + 1} wave`);
-      set(card, 'High MS Bank', 0); set(card, 'Low MS Bank', 0);
+      const name = /^rom:(.*)$/.exec(String(o.wave || ''))?.[1];
+      const later = name && !MS.includes(name) ? inBanks('ms', name) : null;
+      const [msBank, ms] = later || [0, multisampleFor(o.wave, r, `OSC ${k + 1} wave`)];
+      set(card, 'High MS Bank', msBank); set(card, 'Low MS Bank', msBank);
       set(card, 'High Multisample', ms, `OSC ${k + 1} multisample`); set(card, 'Low Multisample', ms);
       set(card, 'High Level', 127 * (o.level ?? 1)); set(card, 'Low Level', 127 * (o.level ?? 1));
       if (typeof o.coarse === 'number') {
@@ -400,9 +432,11 @@ export function microxTranslator(P, model = MICROX) {
     for (let k = 0; k < 128; k++) {
       if (!g(k, 'Assign')) continue; // a key without its own drum sample (factory kits: Assign off, sample 0)
       const ds = g(k, 'High Drumsample');
+      const bank = model.bankIds ? g(k, 'High Drumsample Bank') : 0;
+      const names = sampleNames(model, 'ds', bank);
       const pan = g(k, 'Pan');
       notes.push({
-        note: k, wave: `rom:${DS[ds] ?? ds}`, coarse: g(k, 'High Transpose'), fine: g(k, 'High Tune'),
+        note: k, wave: names ? `rom:${names[ds] ?? ds}` : `sample:${sampleBankName(model, bank)} ${ds}`, coarse: g(k, 'High Transpose'), fine: g(k, 'High Tune'),
         level: (g(k, 'Level High') + 99) / 198, pan: pan === 0 ? 0 : (pan - 64) / 63, muteGroup: g(k, 'Exclusive Group'),
         filter: { type: 'lpf', cutoff: (g(k, 'High Cutoff') + 64) / 127, resonance: (g(k, 'High Resonance') + 64) / 127 },
         env: { attack: (g(k, 'High Attack') + 64) / 127, decay: (g(k, 'High Decay') + 64) / 127 },
@@ -425,10 +459,12 @@ export function microxTranslator(P, model = MICROX) {
       const k = nt.note;
       const w = /^rom:(.*)$/.exec(String(nt.wave || ''));
       let ds = w ? DS.indexOf(w[1]) : -1;
+      let bank = 0;
+      if (ds < 0 && w) { const later = inBanks('ds', w[1]); if (later) [bank, ds] = later; }
       if (ds < 0 && w) { ds = nearestName(w[1], DS); if (ds >= 0) r.approximated.push(`Key ${k}: ${w[1]} → ${DS[ds]}`); }
       if (ds < 0) { r.dropped.push(`Key ${k}: ${nt.wave || 'its sound'} (no similar drum sample)`); continue; }
       for (const side of ['High', 'Low']) {
-        set(k, `${side} Drumsample Bank`, 0); set(k, `${side} Drumsample`, ds);
+        set(k, `${side} Drumsample Bank`, bank); set(k, `${side} Drumsample`, ds);
         if (typeof nt.coarse === 'number') set(k, `${side} Transpose`, clamp(nt.coarse, -64, 63));
         if (typeof nt.fine === 'number') set(k, `${side} Tune`, clamp(nt.fine, -99, 99));
         if (nt.level !== undefined) set(k, `Level ${side}`, nt.level * 198 - 99);

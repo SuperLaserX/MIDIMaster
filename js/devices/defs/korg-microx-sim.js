@@ -48,8 +48,12 @@ export function initMulti(name = 'Init Multi') {
   d[0x60] = 120; d[0x50] = 127; d[0x51] = 127;
   return d;
 }
-/** A TRITON Le song record (TABLE 11) as the unit's empty song: 16 tracks on channels 1-16, 4/4, tempo 120. */
+/** A TRITON Le song record (TABLE 11) as the unit's new song: the OS's own (INIT_SONG, its 0x00577BDC run: tracks on
+ *  BTH, 4/4, tempo 120, metronome 127 / L/R / precount 2, Manual, C-1 to C2 the RPPR shutdown keys); 16 tracks on
+ *  channels 1-16, 4/4, tempo 120 for a model without one. */
 export function initSong(name = 'NEW SONG', model = MICROX) {
+  const own = tablesOf(model).INIT_SONG;
+  if (own) { const d = Uint8Array.from(own); for (let i = 0; i < 16; i++) d[i] = name.charCodeAt(i) || 32; return d; }
   const d = named(sizeOf(model).multi, name);
   for (let t = 0; t < 16; t++) initPart(d, 0x80 + 0x1c * t, { on: true, channel: t });
   d[0x60] = 120; d[0x50] = 127; d[0x51] = 127;
@@ -238,7 +242,7 @@ export function simulate(model = MICROX) {
   };
 }
 
-/** The TRITON Le (model.song): its memories (programs A-D, combinations A-C, 24 drum kits, 216 patterns), the global,
+/** The TRITON Le and the TR (model.song): its memories (programs A-D, combinations A-C, 24 drum kits, 216 patterns), the global,
  *  and a sequencer memory with three songs (S000, S001, S005) and the 20 cue lists. */
 export function simulateLe(model) {
   const SZ = sizeOf(model);
@@ -254,7 +258,7 @@ export function simulateLe(model) {
   const s = {
     mode: 0, channel: 0, setup: 0x02, protect: 0,
     prog: Uint8Array.from(programs[0]), combi: Uint8Array.from(combis[0]),
-    seq: SEQ.buildSeq([song(0), song(1), song(5)]),
+    seq: SEQ.buildSeq([song(0), song(1), song(5)], { start: model.eventStart }),
     progAt: [0, 0], combiAt: [0, 0], bank: [0, 0], log: [],
   };
   const hdr = (f) => [0xf0, 0x42, 0x30 | s.channel, LE_FAMILY, f];
@@ -290,7 +294,7 @@ export function simulateLe(model) {
       // Song Select: in Sequencer mode (the unit's MIDI Clock External), a valid song
       if (d[0] === 0xf3) { if (s.mode === 4 && SEQ.validSongs(s.seq).includes(d[1])) s.seq = SEQ.withCurrent(s.seq, d[1]); return []; }
       if (d[0] !== 0xf0) return null;
-      if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, s.channel, 0x06, 0x02, 0x42, LE_FAMILY, 0x00, model.member, 0x00, 0x05, 0x00, 0x01, 0x00, 0xf7]];
+      if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, s.channel, 0x06, 0x02, 0x42, LE_FAMILY, 0x00, model.member, 0x00, ...model.idVersion, 0xf7]];
       if (d[1] === 0x7f && d[3] === 0x04 && d[4] === 0x01) { s.volume = d[5] | (d[6] << 7); return []; }
       if (!isMxOf(model)(d)) return null;
       if ((d[2] & 15) !== s.channel) return null;
@@ -322,7 +326,7 @@ export function simulateLe(model) {
           if (protect(2)) return refuse();
           const image = body(d, 10);
           if (image.length < SEQ.HEAD) return refuse();
-          s.seq = image;
+          s.seq = SEQ.relocate(image, model.eventStart);
           return ok();
         }
         case 0x50: {
@@ -332,7 +336,7 @@ export function simulateLe(model) {
           const take = (list, size) => { put(list, size, a.slice(o, o + size * list.length)); o += size * list.length; };
           glob.set(a.slice(0, SZ.global)); o = SZ.global;
           take(kits, SZ.drumkit); take(arps, SZ.arppattern); take(combis, SZ.combination); take(programs, SZ.program);
-          s.seq = a.slice(o);
+          s.seq = SEQ.relocate(a.slice(o), model.eventStart);
           return ok();
         }
         case 0x4c: case 0x4d: {
@@ -360,7 +364,8 @@ export function simulateLe(model) {
             const rec = SEQ.songRecord(s.seq, n);
             if (!rec) return refuse();
             writeParam(rec, p, s14(d[10], d[11]));
-            s.seq = SEQ.withSong(s.seq, n, rec);
+            // a track's Status sets its INT / EXT bits as well (the OS's setter 0x00576CD0)
+            s.seq = SEQ.withSong(s.seq, n, SEQ.withRouting(rec));
             return ok();
           }
           writeParam(mm === 3 ? s.prog : s.combi, p, s14(d[10], d[11]));

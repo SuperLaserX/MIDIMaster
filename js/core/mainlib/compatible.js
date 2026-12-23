@@ -13,6 +13,15 @@ export const COMPATIBLE = [
   ['yamaha-dx7ii', 'yamaha-dx7s', 'yamaha-tx802'],
   ['yamaha-dx100', 'yamaha-dx11', 'yamaha-dx21', 'yamaha-tx81z'],
   ['sequential-prophet2000', 'sequential-prophet2002'], // one OS (the 2002+ runs the 2000's 4.3B): docs/devices/seq-prophet2000.md
+  ['casio-cz101', 'casio-cz1000', 'casio-cz5000', 'casio-cz230s'],
+  ['kawai-k4', 'kawai-k4r'],
+  ['kawai-k1', 'kawai-k1r2'],
+  ['akai-ax73', 'akai-vx90'],
+  ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
+  ['yamaha-ys200', 'yamaha-tq5'],
+  ['waldorf-microwave2', 'waldorf-microwavext'],
+  ['roland-d50', 'roland-d550', 'roland-d05'],
+  ['asm-hydrasynth-explorer', 'asm-hydrasynth-desktop', 'asm-hydrasynth-keyboard', 'asm-hydrasynth-deluxe'], // one patch format
 ];
 
 const GROUP = new Map(COMPATIBLE.flatMap((g) => g.map((id) => [id, g])));

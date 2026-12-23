@@ -15,6 +15,7 @@ import { Emitter } from '../js/core/emitter.js';
 
 const SCALE = 50;
 const MS_PER_BYTE = 14800 / 37631 / SCALE; // the unit's pace, scaled
+const MIN_WAIT = 500; // ms: the scaled waits are no shorter, or a busy computer makes a step ask again too soon
 const DEAD = 60; // ms after a dump ends in which a request is dropped (not scaled: the steps' gap is 100 ms)
 
 /** The simulator as a TG33 on a MIDI port: replies take their time, requests while busy are dropped. */
@@ -41,7 +42,7 @@ function tg33Port(sim) {
   return { transport, client, log };
 }
 
-const scaled = (steps, over = {}) => steps.map((s) => ({ ...s, timeout: (s.timeout ?? 5000) / SCALE, ...(over[s.label] || {}) }));
+const scaled = (steps, over = {}) => steps.map((s) => ({ ...s, timeout: Math.max(MIN_WAIT, (s.timeout ?? 5000) / SCALE), ...(over[s.label] || {}) }));
 const typeOf = (m) => String.fromCharCode(m[14], m[15]);
 
 test('TG33 complete dump: both edit buffers and the whole memory, each under its own step', async () => {

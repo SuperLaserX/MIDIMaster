@@ -6,7 +6,7 @@
 
 import { SIZE, sizeOf as modelSize, programLabel, arpLabel } from './korg-microx-params.js';
 import {
-  msgFor, fn, isMxOf, isDump, dumpData, dumpWhere, NAMES, unit, selectMessages, parseIdentity, ask, seqSizeOf,
+  msgFor, fn, isMxOf, isDump, dumpData, dumpWhere, NAMES, unit, selectMessages, parseIdentity, ask, seqSizeOf, serial,
 } from './korg-microx-midi.js';
 import { MICROX, MODELS, countsOf, kitLabel, kitCount } from './korg-microx-model.js';
 import * as S from './korg-tritonle-seq.js';
@@ -62,7 +62,7 @@ function allParts(d) {
 }
 function allImage(parts) {
   if (LE) {
-    const seq = parts.seq || S.buildSeq([]);
+    const seq = parts.seq || S.buildSeq([], { start: model.eventStart });
     const out = new Uint8Array(ALL_SIZE + seq.length);
     out.set(fixedImage(parts));
     out.set(seq, ALL_SIZE);
@@ -454,7 +454,7 @@ const PCG_FILE = {
 /** The TRITON Le's own PCG (product 'c'): its programs, combinations, drum kits, arpeggio patterns and global as they
  *  are (korg-tritonle-pcg.js). */
 const LE_PCG_FILE = {
-  kind: 'korg-pcg', label: 'TRITON Le PCG', accept: '.pcg,.PCG', ext: '.pcg',
+  kind: 'korg-pcg', label: `${who} PCG`, accept: '.pcg,.PCG', ext: '.pcg',
   identify: (bytes, name) => {
     const res = readLePcg(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
     return res ? { name: String(name || '').replace(/\.[^.]*$/, '') || 'PCG', notes: `${res.kind} PCG: ${contents({ items: res.items.filter((x) => x.object !== 'global'), global: res.items.some((x) => x.object === 'global') }) || 'empty'}` } : null;
@@ -465,7 +465,70 @@ const LE_PCG_FILE = {
   ],
   patches: (bytes) => { const res = readLePcg(bytes); return res ? res.items.filter((x) => SOUNDS.has(x.object)).map((x) => ({ object: x.object, name: x.name, data: x.data, tags: [] })) : []; },
 };
-const FILES = LE ? [LE_PCG_FILE] : [EDITOR_FILE, PCG_FILE];
+/** Set by the definition: the sequencer memory the unit now holds (the Song and Cue list pages' copy), null when unknown. */
+const hooks = { seqSent: null };
+/** The TRITON Le's own .SNG (Save All / Save SEQ): its songs and cue lists, the whole sequencer memory
+ *  (korg-tritonle-seq.js readLeSng / writeLeSng). */
+const songChoices = (res) => res.songs.map(([n, name]) => ({ value: String(n), label: `S${pad(n)} ${name}`.trim() }));
+const LE_SNG_FILE = {
+  kind: 'korg-sng', label: `${who} SNG`, accept: '.sng,.SNG', ext: '.sng',
+  identify: (bytes, name) => {
+    const res = S.readLeSng(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    if (!res) return null;
+    const list = res.songs.slice(0, 4).map(([n, s]) => `S${pad(n)} ${s}`.trim()).join(', ');
+    return { name: String(name || '').replace(/\.[^.]*$/, '') || 'SNG', notes: `${who} SNG: ${plural(res.songs.length, 'song')}${list ? ` (${list}${res.songs.length > 4 ? ', ...' : ''})` : ''} and 20 cue lists` };
+  },
+  actions: [
+    {
+      label: 'Open...', title: 'One of its songs into the Song page (its setup: tracks, effects, song values; the events stay in the file)',
+      run: async (api, e) => {
+        const res = S.readLeSng(e.bytes);
+        if (!res?.songs.length) { api.toast(res ? 'The file has no songs.' : `Not a ${who} SNG.`, 'warn'); return; }
+        const f = res.songs.length === 1 ? { n: String(res.songs[0][0]) } : await api.form(`Open from ${fileName(e)}`, [{ key: 'n', label: 'Song', type: 'select', value: String(res.songs[0][0]), options: songChoices(res) }], 'Open');
+        if (!f) return;
+        const n = Number(f.n);
+        api.g.setObjectData('multi', S.songRecord(res.image, n));
+        api.toast(`Song S${pad(n)} is in the editor (its setup; the events stay in the file). Nothing was sent: Send puts it over the ${who}'s current song.`, 'info', 6000);
+        api.g.nav?.('multi');
+      },
+    },
+    {
+      label: `Send to the ${who}...`, title: `Its songs and cue lists in place of the ${who}'s (the whole sequencer memory, as Load SEQ with Clear)`, needs: 'reply',
+      run: async (api, e) => {
+        const res = S.readLeSng(e.bytes);
+        if (!res) { api.toast(`Not a ${who} SNG.`, 'warn'); return; }
+        if (!(await api.confirm(`Send ${fileName(e)}`, `This replaces the ${who}'s whole sequencer memory with this file's ${plural(res.songs.length, 'song')} and 20 cue lists: every song and cue list on the ${who} now is lost, including any made or changed there since the file was saved. Memory Protect Song must be off.`, 'Replace'))) return;
+        await sendSng(api, res);
+      },
+    },
+  ],
+  patches: () => [],
+};
+// in turn with the Song and Cue list pages' writes (serial: a page's write reads the memory and writes it back as one)
+const sendSng = serial(async (api, res) => {
+  const pre = unit.mode === 4 ? [] : [msg.mode(api.ctx, 4)];
+  unit.mode = 4;
+  api.g.setBusy?.(1, `Sending to the ${who}`);
+  try {
+    const refused = await sendInTurn(api, [...pre, msg.seq(api.ctx, res.image, S.seqSize(res.image))]);
+    hooks.seqSent?.(refused ? null : res.image);
+    api.toast(refused ? `The ${who} refused the sequencer memory or did not answer.` : `Sent ${plural(res.songs.length, 'song')} and the cue lists.`, refused ? 'warn' : 'good', 6000);
+  } finally { api.g.setBusy?.(0); }
+});
+const readSeqImage = serial(async (api) => {
+  api.g.setBusy?.(1, `Reading the ${who}'s sequencer memory`);
+  try { return dumpData(await ask(api, msg.seqRequest(api.ctx), 0x48, S.SEQ_WIRE_MAX)); } finally { api.g.setBusy?.(0); }
+});
+/** The TRITON Le's Song page: "Save .SNG...": its sequencer memory read now and saved as the Le saves it. */
+const SAVE_SNG_ACTION = {
+  label: 'Save .SNG...', title: `Read the ${who}'s songs and cue lists and save them as a ${who} .SNG (its Save SEQ)`, needs: 'reply',
+  run: async (api) => {
+    const image = await readSeqImage(api);
+    hooks.seqSent?.(image);
+    download(S.writeLeSng(image), `${who}.SNG`);
+  },
+};
+const FILES = LE ? [LE_PCG_FILE, LE_SNG_FILE] : [EDITOR_FILE, PCG_FILE];
 
 /** def.readFile (Head Library import): the sounds of a microX / X50 Editor file (the other model's converted). */
 function readFile(file, bytes) {
@@ -584,6 +647,7 @@ return {
   ALL_ORDER, ALL_SIZE, allParts, allImage, itemLabel, itemMessage, kindMessage, libraryItems, rewriteOnSend, skipOnSend,
   awaitOnSend, sendInTurn, FULL_DUMP, REQUEST_LIST, fileMessages, FILES, readFile, saveOneAction, saveOne,
   SAVE_FILE_ACTION: model.editor ? SAVE_FILE_ACTION : SAVE_LE_PCG_ACTION, EXPORT_PCG_ACTION: model.editor ? EXPORT_PCG_ACTION : null,
+  SAVE_SNG_ACTION: LE ? SAVE_SNG_ACTION : null, hooks,
   _test: { EXPECT, complete, sendBack, fileSounds, readEditorFile },
 };
 }

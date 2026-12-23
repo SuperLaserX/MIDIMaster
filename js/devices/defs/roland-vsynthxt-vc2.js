@@ -615,6 +615,11 @@ const p02Actions = [
 ];
 
 export default {
+  unitSetup: [
+    { name: 'VC-2 mode', value: 'on', where: 'V-CARD, then touch VC-2 (Vocal Designer)', need: 'everything this editor reads and sends.', required: true },
+    { name: 'Rx Sys-Ex', value: 'ON', where: 'MODE, SYSTEM, MIDI/USB', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
+    { name: 'Tx Edit', value: 'ON', where: 'MODE, SYSTEM, MIDI/USB', need: 'seeing changes made on the XT here.' },
+  ],
   coverage: 'Edits the XT\'s VC-2 (Vocal Designer) engine: setup, system settings, sampling templates and patches. The system covers controllers, EQ and chord memory; the 8 sampling templates hold the mic EQ and pre-effect; the patch (algorithm, tempo, beam / pad, tune, scale tune, MFX / chorus / reverb with effect parameters named for each type, carrier oscillators with formant, growl, EQ and TVA, modulator, vocoder) has the VC-2\'s screen names and value lists and shows what each algorithm uses (choosing one loads its INIT PATCH, as on the unit). The 448 user patches; .p02 patch files from the XT\'s drive (USB storage) open, save and import; wave names are read from the unit.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,

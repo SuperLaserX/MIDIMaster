@@ -141,7 +141,32 @@ export class Shell extends Emitter {
     this.el.busy.addEventListener('click', () => { if (this.deviceJob() && this.device.page !== 'librarian') this.go(`#/d/${encodeURIComponent(this.device.entry.id)}/librarian`); });
     document.getElementById('brand').addEventListener('click', () => this.go('#/'));
     this.real.on('connection', () => this.renderTop());
-    this.real.on('port-busy', (name) => toast(`"${name}" is in use by another program (MIDI-OX, a DAW, another MIDIMaster tab or window?). Close it there, then choose the port again.`, 'bad', 10000));
+    // a port that fails is tried again until it opens, and an input and output fail together: say it once
+    const told = new Set();
+    const portFailed = (name, err) => {
+      const pair = [this.real.input?.name, this.real.output?.name];
+      if (told.has(name) || (this.real.native && pair.includes(name) && pair.some((n) => told.has(n)))) return;
+      told.add(name);
+      toast(err?.code === 'missing' ? `"${name}" is not connected.`
+        : this.real.native ? `"${name}" is switched off, or in use by another program (MIDI-OX, a DAW, a browser tab using MIDI). MIDIMaster connects again by itself.`
+          : `"${name}" is in use by another program (MIDI-OX, a DAW, another MIDIMaster tab or window?). Close it there, then choose the port again.`, 'bad', 10000);
+    };
+    this.real.on('connection', () => told.clear());
+    this.real.on('link', (now, before) => {
+      this.renderTop();
+      if (now !== 'ok') return;
+      told.clear();
+      if (before !== 'ok') toast(`Reconnected: ${this.real.output?.name || this.real.input?.name}.`, 'good');
+    });
+    this.real.rescanBlock = () => (this.deviceJob() ? 'a dump or recording is running' : null);
+    this.real.on('port-busy', portFailed);
+    this.inputs.on('port-busy', portFailed);
+    let sendFailedAt = -Infinity; // a dump to a port that is gone fails for every message: say it once
+    this.real.on('send-error', (name, err) => {
+      if (performance.now() - sendFailedAt < 10000) return;
+      sendFailedAt = performance.now();
+      if (err?.code === 'busy' || err?.code === 'missing') portFailed(name, err); else toast(`Sending to "${name}" failed: ${err?.message || err}. Is it still connected?`, 'bad', 8000);
+    });
     window.addEventListener('hashchange', () => this.route());
     // a background job (a complete dump) of the open device: closing the tab stops it
     // a background job (a complete dump) of the open device, or something its pages left to settle (the Generator's
@@ -151,12 +176,27 @@ export class Shell extends Emitter {
     listenRescan(() => (this.deviceJob() ? 'a dump or recording is running (wait for it or stop it)'
       : this.device?.instance?.leaveAsks?.() ? `the ${[this.device.entry?.maker, this.device.entry?.model].filter(Boolean).join(' ') || 'device'} page has changes not sent or saved yet` : null));
     this.route();
-    // Reconnect silently if MIDI permission was granted before.
-    if (!this.demo && navigator.permissions && this.real.supported && this.settings.get('midi.autoConnect')) {
-      navigator.permissions.query({ name: 'midi', sysex: true }).then((p) => {
-        if (p.state === 'granted' && !this.real.access) this.real.init().then(() => this.emit('midi-ready')).catch(() => {});
-      }).catch(() => {});
-    }
+    if (!this.demo) this.startMidi();
+  }
+
+  /**
+   * Native MIDI (the desktop app, or a page of the local server: core/midi/native.js) needs no permission and starts
+   * at once; Web MIDI reconnects silently if permission was granted before. Settings or ?midi=web choose Web MIDI.
+   */
+  async startMidi() {
+    const web = this.settings.get('midi.access') === 'web' || new URLSearchParams(location.search).get('midi') === 'web';
+    const native = await this.real.detect({ web });
+    if (!this.settings.get('midi.autoConnect') || this.real.access) return;
+    try {
+      if (!native) {
+        if (!navigator.permissions || !this.real.supported) return;
+        if ((await navigator.permissions.query({ name: 'midi', sysex: true })).state !== 'granted') return;
+      }
+      if (this.real.access) return;
+      await this.real.init();
+      this.emit('midi-ready');
+      this.renderTop();
+    } catch { /* the pages offer Enable MIDI */ }
   }
 
   keyboardApp() {
@@ -488,7 +528,7 @@ export class Shell extends Emitter {
         h('button.nav-clear', { title: 'Clear the list of recently opened devices', onclick: (ev) => { ev.stopPropagation(); this.clearRecent(); } }, 'Clear')));
       for (const d of recent) nav.append(item(d.title, '·', false, () => this.go(`#/d/${d.id}`)));
     }
-    // devices found by the last port scan (front page, Scan MIDI ports)
+    // devices found by the last port scan (front page, Force MIDI Rescan)
     const found = (connectedDevices()?.devices || []).filter((d) => d.id && getDevice(d.id));
     if (found.length) {
       nav.append(h('div.nav-sep'), h('div.nav-head', 'Connected'));
@@ -503,9 +543,9 @@ export class Shell extends Emitter {
     if (!t.access && t === this.real) conn.append(h('span.dot'), h('span', 'MIDI off'));
     else if (!t.output && !t.input) conn.append(h('span.dot'), h('span', 'No ports'));
     else {
-      conn.append(h('span.dot' + (this.online ? '.on' : t.output ? '.half' : '')),
+      conn.append(h('span.dot' + (t.link === 'lost' || t.link === 'missing' ? '' : this.online ? '.on' : t.output ? '.half' : '')),
         this.demo && t !== this.real ? h('span.badge.live', 'DEMO') : null,
-        h('span', `${t.input?.name || '-'} / ${t.output?.name || '-'}`));
+        h('span', `${t.input?.name || '-'} / ${t.output?.name || '-'}${t.link === 'lost' ? ' (reconnecting)' : t.link === 'missing' ? ' (not connected)' : ''}`));
     }
   }
 }

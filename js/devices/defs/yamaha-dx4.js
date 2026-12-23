@@ -269,7 +269,7 @@ export function eg4Shape({ ar, d1r, d1l, d2r, rr }, hold = 0.6) {
   p.push({ t: x, l: 0 });
   return p;
 }
-function eg4Graph(e) {
+export function eg4Graph(e, values = `AR ${e.ar}  D1R ${e.d1r}  D1L ${e.d1l}  D2R ${e.d2r}  RR ${e.rr}`) {
   const pts = eg4Shape(e);
   const W = 300;
   const H = 80;
@@ -283,7 +283,7 @@ function eg4Graph(e) {
   return h('div', svg('svg', { class: 'env-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', style: 'height:80px' },
     svg('path', { class: 'env-line', d: `${d} L${X(pts.length - 1)} ${H} L6 ${H} Z` }),
     svg('line', { class: 'env-axis', x1: X(3), x2: X(3), y1: 0, y2: H, 'stroke-dasharray': '2 3' })),
-  h('div.small.muted.mono', `AR ${e.ar}  D1R ${e.d1r}  D1L ${e.d1l}  D2R ${e.d2r}  RR ${e.rr}  (shape only; dashed: key off)`));
+  h('div.small.muted.mono', `${values}  (shape only; dashed: key off)`));
 }
 
 // ------------------------------------------------------------------ the definition
@@ -475,6 +475,7 @@ export function buildDX4(M) {
   }
 
   const def = {
+    unitSetup: M.unitSetup,
     coverage: M.coverage,
     sysex: { manufacturer: [0x43] },
     minGap: 60,

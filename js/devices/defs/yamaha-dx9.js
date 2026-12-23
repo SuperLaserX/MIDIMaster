@@ -1,5 +1,5 @@
 // Yamaha DX9: a 4-operator instrument that speaks the DX7's voice formats. Its firmware (YA3128,
-// z:/firmwares/Yamaha-DX9-IG11470-YA3128.zip, Intel HEX, 16 KB at C000h) sends a voice as the DX7's
+// z:/firmwares/Yamaha/Yamaha-DX9-IG11470-YA3128.zip, Intel HEX, 16 KB at C000h) sends a voice as the DX7's
 // single-voice bulk (F262: F0 43 00 00 01 1B + 155 bytes built at 0DCA) and its memory as the DX7's
 // 32-voice bulk (F27A: F0 43 00 09 20 00 + 4096 bytes, 20 voices used), always on channel 1, and maps
 // each of its parameters to a DX7 parameter number (table F0B9). Those are the DX7's operators 6 to 3
@@ -53,6 +53,10 @@ const def = buildDX({
   deviceIds: ['yamaha-dx7', 'yamaha-tx7'],
   prefer: () => 0.7,
   bankNote: 'The DX9 uses voices 1-20 of the 32.',
+  unitSetup: [
+    { name: 'SYS INFO', value: 'AVAIL', where: 'FUNCTION, button 6 (again for the next page)', need: 'everything this editor reads and sends.', required: true },
+    { name: 'MEM. PROTECT', value: 'off', where: 'FUNCTION, button 20', need: 'sending the 32-voice bank.' },
+  ],
   coverage: 'Edits the DX9\'s voices and its 32-voice bank. The voices are in the DX7 voice format it uses over MIDI (single voices and the 32-voice bank, on MIDI channel 1), with the settings the DX9 has marked (DX7 operators 6-3, algorithm, feedback, LFO, sensitivities, transpose); the other DX7 settings are kept. Names and displays are the DX7\'s (the DX9 uses the same words); its ALGORITHM 1-8 are shown as the DX7 algorithms they are. The function settings (master tune, poly/mono, pitch bend, portamento, wheel and breath) are on the Function page. The DX9 takes voices, banks and single changes on its MIDI CH with SYS INFO AVAIL on; it cannot be asked for its data. Checked against the DX9\'s own software running in an emulator, not yet on a real DX9.',
   notes: {
     voice: 'The DX9 keeps its four operators in the DX7 voice\'s OP6-OP3 and leaves the rest unused; parameters it does not use are marked in their help. It sends and receives voices on MIDI channel 1.',

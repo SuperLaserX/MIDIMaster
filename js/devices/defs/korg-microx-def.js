@@ -15,7 +15,7 @@
 // is one for both models: one microX or X50 is edited at a time.
 
 import * as X from './korg-microx-data.js';
-import { sizeOf, programLabel, kitOptions, arpOptions, arpLabel, specText, EFFECT_BLOCKS } from './korg-microx-params.js';
+import { sizeOf, programLabel, gmDrumKit, kitOptions, arpOptions, arpLabel, specText, EFFECT_BLOCKS } from './korg-microx-params.js';
 import * as M from './korg-microx-midi.js';
 import * as O from './korg-microx-objects.js';
 import * as SIM from './korg-microx-sim.js';
@@ -25,9 +25,10 @@ import { kitLabel, kitCount, gmKitCount } from './korg-microx-model.js';
 import * as S from './korg-tritonle-seq.js';
 import { microxTranslator, patternToCommon, patternFromCommon, cueListToCommon, cueListFromCommon } from './korg-microx-translate.js';
 import { blockChain } from './fx-blocks.js';
-import { h } from '../../core/ui/dom.js';
+import { h, toast } from '../../core/ui/dom.js';
 import { readBankNames, objectApi } from '../generic/objects.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
+import { KORG_X_SETUP, KORG_TRITON_LE_SETUP } from './unit-setup-common.js';
 
 const { unit } = M;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -72,7 +73,8 @@ export function buildKorgX(model) {
   const MODE_OF = { program: 3, combination: 1, multi: 4 };
   const isSynced = (object, data) => { const s = synced[object]; return !!s && s.length === data.length && s.every((x, i) => x === data[i]); };
   function liveSend(object) {
-    const base = O.liveSend(object, LE && object === 'multi' ? (ctx, d) => songDump(ctx, d) : null);
+    // the TRITON Le's song whole: the sequencer memory read first, then written with the page's song (null: nothing now)
+    const base = O.liveSend(object, LE && object === 'multi' ? (ctx, d) => songLive(ctx, d) : null);
     const copy = O.copyChange(object);
     return (p, v, data, ctx) => {
       // a copy, not the page's own data (the Generator's changes from the sound sent before, the speed test's one-change
@@ -93,10 +95,13 @@ export function buildKorgX(model) {
       keep(object, data);
       const out = base(p, v, data, ctx);
       if (unchanged) unit.mode = was;
+      // a refusal soon after (the unit left Sequencer mode on its panel): the song goes again as the memory read first
+      if (LE && object === 'multi' && unit.last?.object === 'multi') unit.last.retry = () => songWhole(data, ctx);
       return out;
     };
   }
-  const wholeIn = (object) => (data, ctx) => { keep(object, data); return O.wholeIn(object, LE && object === 'multi' ? (c, d) => songDump(c, d) : null)(data, ctx); };
+  // the TRITON Le's song: the mode change now, the sequencer memory read first and written with it (songWhole)
+  const wholeIn = (object) => (data, ctx) => { keep(object, data); return LE && object === 'multi' ? songWhole(data, ctx) : O.wholeIn(object)(data, ctx); };
   // a drum kit, pattern or external control set: a change goes to the item in the unit's memory (53 / 6D / 6F); the
   // whole item (52 / 69 / 6E, one item) when the editor's copy is not the unit's
   const ITEM = {
@@ -261,13 +266,12 @@ export function buildKorgX(model) {
   });
 
   // ------------------------------------------------------------------ slots
-  const GM_DRUMS = { 0: 0, 8: 1, 16: 2, 24: 3, 25: 4, 32: 5, 40: 6, 48: 7, 56: 8 };
   const GM = model.gmBank; // the GM bank's number (G), g(d) the next: 5 / 6 on the microX and X50, 4 / 5 on the TRITON Le
   const PROGRAM_SLOT_BANKS = [...PB.slice(0, model.programBanks).map((b, i) => [i, b]), [GM, 'G (GM)'], [GM + 1, 'g(d) (GM drums)']];
   const programSlots = {
     label: 'Programs', banks: PROGRAM_SLOT_BANKS, count: 128, name: O.nameOf,
     slotLabel: (bank, i) => programLabel((bank << 7) | i, false, model),
-    names: (bank) => (bank === GM ? X.GM_PROGRAMS.slice(0, 128) : bank === GM + 1 ? Array.from({ length: 128 }, (_, i) => (GM_DRUMS[i] !== undefined ? X.GM_DRUM_KITS[GM_DRUMS[i]] : '')) : null),
+    names: (bank) => (bank === GM ? X.GM_PROGRAMS.slice(0, 128) : bank === GM + 1 ? Array.from({ length: 128 }, (_, i) => X.GM_DRUM_KITS[gmDrumKit(i)]) : null),
     fetch: M.serial(async (api, bank, i) => {
       if (bank < model.programBanks) return C.readStoredNow(api, 'program', bank, i);
       // the GM banks are not in memory: selected, then the edit buffer read
@@ -287,7 +291,7 @@ export function buildKorgX(model) {
     needs: 'reply',
     note: (bank, ctx) => (bank < model.programBanks
       ? `Play selects the program (bank select and program change on the global channel, ${((ctx?.deviceId ?? 0) & 15) + 1}). Store writes it (Memory Protect off).`
-      : `The GM programs are in the ${who}'s ROM: Play and Edit select them; Store into banks A-${PB[model.programBanks - 1]}.`),
+      : `${bank === GM + 1 ? 'Nine drum kits, each on several numbers. ' : ''}The GM programs are in the ${who}'s ROM, so their names are already listed: Play and Edit select them; Store into banks A-${PB[model.programBanks - 1]}.`),
   };
   const combiSlots = {
     label: 'Combinations', banks: PB.slice(0, 3).map((b, i) => [i, b]), count: 128, name: O.nameOf,
@@ -329,31 +333,90 @@ export function buildKorgX(model) {
   // ------------------------------------------------------------------ the TRITON Le's sequencer (songs, cue lists)
   // Its songs and cue lists live in the sequencer memory, which one dump carries (18 -> 48: every song, every cue list;
   // korg-tritonle-seq.js). The Song page is the current song's record: a change goes as a 41 in Sequencer mode (the OS
-  // writes it into the song); the song whole, Store and a cue list go as the whole sequencer memory as last read with
-  // the page's song or cue list in it (a 48 replaces every song and cue list: the editor reads it first). Songs are made,
-  // and their events recorded, on the unit; the editor edits the songs there are.
-  const seq = { image: null };
+  // writes it into the song); the song whole, Store and a cue list go as the whole sequencer memory (a 48 replaces every
+  // song and cue list), so each such write reads the memory from the unit first and puts the page's song or cue list
+  // into what it read (seqWrite). Songs are made, and their events recorded, on the unit; the editor edits the songs
+  // there are.
+  // seq.image: the memory as last read or written (names on the pages; the .syx export); seq.song: the page's song
+  // number (Edit, the song read, Store); seq.api: the api of the last read (a write's read and send go through it)
+  const seq = { image: null, song: null, api: null };
+  // a .SNG sent or saved from the library: the sequencer memory the unit now holds (null: read it again)
+  if (LE) L.hooks.seqSent = (image) => { seq.image = image; };
   const seqNeedsRead = `Read the ${who}'s songs first (the sequencer memory goes back as one dump, with every song in it).`;
   const readSeqNow = async (api) => {
+    seq.api = api;
     await M.modeNow(api); // no unit: this fails at once, not after the long dump's timeout
     const raw = await M.ask(api, msg.seqRequest(api.ctx), 0x48, S.SEQ_WIRE_MAX);
     seq.image = M.dumpData(raw);
     return seq.image;
   };
   const seqMessage = (ctx, image) => msg.seq(ctx, image, S.seqSize(image));
-  /** The sequencer dump with `rec` as song n (the current song when n is null), song n current. */
-  function songDump(ctx, rec, n = null) {
-    if (!seq.image) throw new Error(seqNeedsRead);
-    const at = n ?? S.currentSong(seq.image);
-    const next = S.withSong(seq.image, at, rec);
+  /** image -> the image with `rec` as song n (the page's song when n is null, else the current one), song n current. */
+  const songInto = (rec, n = null) => (image) => {
+    const at = n ?? seq.song ?? S.currentSong(image);
+    const next = S.withSong(image, at, S.withRouting(rec)); // INT / EXT in step with the tracks' Status, as the OS keeps them
     if (!next) throw new Error(`S${pad(at)} is not a song on the ${who} (songs are made on the ${who}).`);
-    seq.image = n == null ? next : S.withCurrent(next, n);
-    return seqMessage(ctx, seq.image);
+    return S.withCurrent(next, at);
+  };
+  const cueInto = (rec, k) => (image) => {
+    const next = S.withCue(image, k, rec);
+    if (!next) throw new Error(`Cue list C${pad(k, 2)} could not be put into the ${who}'s sequencer memory.`);
+    return next;
+  };
+
+  // Every write of the whole sequencer memory starts from a fresh read: the memory is read from the unit, the page's
+  // song or cue list goes into that image, and that image goes back. Songs made or changed on the unit, or sent from the
+  // Branch Library or a .SNG since the page read the memory, stay. When the read fails nothing is written. The builders
+  // the pages call are synchronous: they queue the write (seqJob.pending, by key: the page's song, a Store, a cue list;
+  // a newer write of the same key replaces the older) and send only the mode change at once. Each write reads again.
+  const seqJob = { running: null, pending: new Map(), last: null };
+  const ownApi = (a) => !!a?.g?.client && a.g.connected !== false && (a.g.def === def || a.g.def?.identity === def.identity);
+  const seqApi = () => [seq.api, unit.api].find(ownApi) || null;
+  const say = (api, text, kind) => { try { (api.toast || toast)(text, kind, kind === 'good' ? 5000 : 9000); } catch { /* no page here */ } };
+  const writeSeqOnce = M.serial(async (api, job) => {
+    let image;
+    api.g.setBusy?.(1, `Reading the ${who}'s sequencer memory before writing ${job.what}`);
+    try { image = await readSeqNow(api); } catch (err) {
+      return { ok: false, unread: true, text: `Nothing was written: the ${who}'s sequencer memory could not be read first (${err?.message || err}).` };
+    } finally { api.g.setBusy?.(0); }
+    let next;
+    try { next = job.make(image); } catch (err) { return { ok: false, text: `Nothing was written: ${err?.message || err}` }; }
+    api.g.setBusy?.(1, `Writing ${job.what} into the ${who}'s sequencer memory`);
+    try {
+      const refused = await L.sendInTurn(api, [...M.enterMode(api.ctx, 4, null, [4]), seqMessage(api.ctx, next)]);
+      if (refused) { unit.mode = null; return { ok: false, text: `The ${who} refused the sequencer memory or did not answer (Memory Protect Song must be off): ${job.what} was not written.` }; }
+      seq.image = next;
+      if (job.song) seq.song = S.currentSong(next);
+      return { ok: true, text: `Wrote ${job.what} into the ${who}'s sequencer memory (read from the ${who} first: its other songs and cue lists stay as they were).` };
+    } finally { api.g.setBusy?.(0); }
+  });
+  async function runSeqJobs(api) {
+    while (seqJob.pending.size) {
+      const [key, job] = seqJob.pending.entries().next().value;
+      seqJob.pending.delete(key);
+      const r = await writeSeqOnce(api, job);
+      seqJob.last = { key, ...r };
+      if (r.unread) seqJob.pending.clear(); // no unit to read from: the writes asked for meanwhile go neither
+      if (!r.ok || job.loud) say(api, r.text, r.ok ? 'good' : 'warn');
+    }
   }
-  function cueDump(ctx, rec, k) {
+  /** Queue a write of the whole sequencer memory (make: the image read -> the image to send). Sends nothing at once. */
+  function seqWrite(key, what, make, { loud = false, song = false } = {}) {
+    const api = seqApi();
+    if (!api) throw new Error(`Not sent: the ${who} is not connected (its sequencer memory is read from it before each write).`);
+    const was = seqJob.pending.get(key);
+    seqJob.pending.delete(key); // the newer write goes last
+    seqJob.pending.set(key, { what, make, loud: loud || !!was?.loud, song });
+    // writeSeqOnce is serial and the first one joins its queue now: a read asked for after this waits for the write
+    if (!seqJob.running) seqJob.running = runSeqJobs(api).finally(() => { seqJob.running = null; });
+  }
+  const songWrite = (rec, n = null, loud = false) => seqWrite(n == null ? 'song' : `store:${n}`, n == null ? (seq.song != null ? `the page's song (S${pad(seq.song)})` : `the page's song`) : `the page as S${pad(n)}`, songInto(rec, n), { loud, song: true });
+  const cueWrite = (rec, k, loud = false) => seqWrite(`cue:${k}`, `cue list C${pad(k, 2)}`, cueInto(rec, k), { loud });
+  /** A change on the Song page that needs the song whole: the page's song into the memory read first. */
+  function songLive(ctx, rec) {
     if (!seq.image) throw new Error(seqNeedsRead);
-    seq.image = S.withCue(seq.image, k, rec);
-    return seqMessage(ctx, seq.image);
+    songWrite(rec);
+    return null;
   }
   /** A 48 from the unit (a DATA DUMP on it, or the reply): the image, and the page's song or cue list from it. */
   function seqIncoming(object, raw) {
@@ -362,7 +425,7 @@ export function buildKorgX(model) {
     seq.image = image;
     if (object === 'cuelist') return S.cueList(image, O.cueState.list);
     const rec = S.songRecord(image, S.currentSong(image));
-    if (rec) keep('multi', rec);
+    if (rec) { keep('multi', rec); seq.song = S.currentSong(image); }
     return rec;
   }
   const songNameOf = (n) => (seq.image ? (S.songNames(seq.image).find(([k]) => k === n)?.[1] ?? '') : '');
@@ -372,16 +435,18 @@ export function buildKorgX(model) {
       const image = await readSeqNow(api);
       const rec = S.songRecord(image, i);
       if (!rec) throw new Error(`S${pad(i)} is empty on the ${who} (songs are made on the ${who}).`);
-      seq.image = S.withCurrent(image, i);
+      seq.song = i;
       return rec;
     }),
     // one dump has every song's name
     scanBank: M.serial(async (api, _bank, onName) => { const image = await readSeqNow(api); for (const [n, name] of S.songNames(image)) onName(n, name); }),
     recall: (_b, i, ctx) => { keep('multi', null); return [...M.enterMode(ctx, 4, null, [4]), [0xf3, i & 0x7f]]; },
-    store: (_b, i, ctx, d) => { keep('multi', d); unit.mode = 4; return [msg.mode(ctx, 4), songDump(ctx, d, i)]; },
+    // the mode change now; the memory is read, the page put over song i in it and sent back (seqWrite)
+    store: (_b, i, ctx, d) => { keep('multi', d); songWrite(d, i, true); unit.mode = 4; return [msg.mode(ctx, 4)]; },
+    storeQuestion: (_b, i) => `Store the page into S${pad(i)}? The ${who}'s sequencer memory is read from it first and goes back with only S${pad(i)} changed (it must be a song made on the ${who}; Memory Protect Song off).`,
     writable: () => true,
     needs: 'reply',
-    note: `Play sends Song Select (F3: S000-S127; the ${who} takes it in Sequencer mode with its MIDI Clock External). Store puts the page's song over a song there is, in the sequencer memory as last read (Memory Protect Song off); Edit reads the sequencer memory and opens the song.`,
+    note: `Play sends Song Select (F3: S000-S127; the ${who} takes it in Sequencer mode with its MIDI Clock External). Store puts the page's song over a song there is: the sequencer memory is read from the ${who} first, so its other songs stay (Memory Protect Song off). Edit reads the sequencer memory and opens the song.`,
   } : null;
 
   // ------------------------------------------------------------------ the realtime controls
@@ -543,10 +608,13 @@ export function buildKorgX(model) {
   };
   // the TRITON Le's Song page: the multi's pages (tracks, effects, arpeggiators) with the song's own (control, play /
   // mute, INT / EXT, play loops, patterns, RPPR); names: the song, the 16 tracks, the 100 patterns
-  const songWhole = (d, ctx) => { keep('multi', d); return [...M.enterMode(ctx, 4, null, [4]), songDump(ctx, d)]; };
-  // a name change before the sequencer memory is read sends nothing (the page's warning says why); Send still asks for it
-  const songName = (d, ctx) => (seq.image ? songWhole(d, ctx) : (keep('multi', d), null)); // null: nothing to send (asList)
+  // Send, Init, a command's result: the mode change now, then the memory read and written with the page's song
+  const songWhole = (d, ctx) => { keep('multi', d); songWrite(d, null, true); unit.mode = 4; return [msg.mode(ctx, 4)]; };
+  // a name change before the sequencer memory is read sends nothing (the page's warning says why); Send reads it itself
+  const songName = (d, ctx) => { keep('multi', d); if (!seq.image) return null; songWrite(d); const pre = M.enterMode(ctx, 4, null, [4]); return pre.length ? pre : null; }; // null: nothing to send now (asList)
   const seqWarning = () => (seq.image ? null : seqNeedsRead);
+  /** The memory as last read with the page's song or cue list in it (the .syx export; nothing is sent). */
+  const seqAsRead = (ctx, into) => { if (!seq.image) throw new Error(seqNeedsRead); return seqMessage(ctx, into(seq.image)); };
   const songObject = LE ? {
     ...multiObject,
     page: 'Song', label: 'Song', size: SZ.multi,
@@ -556,12 +624,16 @@ export function buildKorgX(model) {
       const rec = S.songRecord(image, S.currentSong(image));
       if (!rec) throw new Error(`The ${who} has no songs yet (make one on the ${who}: SEQUENCER).`);
       keep('multi', rec);
+      seq.song = S.currentSong(image);
       return rec;
     }),
     sections: [...multiObject.sections.slice(0, 1), { key: 'Song', label: 'Song' }, ...multiObject.sections.slice(1), { key: 'Patterns', label: 'Patterns' }, { key: 'RPPR', label: 'RPPR' }],
     sendParam: (() => {
       const live = liveSend('multi');
       return (p, v, data, ctx) => {
+        // while the sequencer memory is being read and written, a change of the page joins that write (a 41 now could
+        // reach the song current on the unit before the write, or be undone by a write read before it)
+        if ((seqJob.running || seqJob.pending.size) && seq.image && ctx?.data?.multi === data) { keep('multi', data); songWrite(data); return null; }
         // in step with the unit's song: the mode and the change (the song whole is the whole sequencer memory); a copy
         // or a probe (not the page's own data) goes to liveSend, which leaves the known mode alone
         if (p.sg >= 0 && ctx?.data?.multi === data && inStep('multi', p, data) && unit.mode !== 4) { keep('multi', data); unit.mode = 4; return [msg.mode(ctx, 4), msg.param(ctx, 4, p.sg, p.si, readParam(data, p))]; }
@@ -573,26 +645,31 @@ export function buildKorgX(model) {
       ...Array.from({ length: 16 }, (_, t) => ({ ...O.nameBox(O.TRACK_NAME_AT(t, model), `Track ${t + 1}`, songName), part: t })),
       ...O.PATTERN_NAMES.map((at, k) => ({ ...O.nameBox(at, 'Name', songName), section: 'Patterns', card: `Pattern U${pad(k, 2)}` })),
     ],
-    note: `The current song of the ${who}'s sequencer: each change goes to it at once (Sequencer mode). Names, patterns, RPPR and Send go in the sequencer memory (every song, as last read). Songs and their events are made on the ${who}.`,
+    note: `The current song of the ${who}'s sequencer: each change goes to it at once (Sequencer mode). Names, patterns, RPPR and Send go in the sequencer memory, which is read from the ${who} just before each write, so its other songs stay as they are. Songs and their events are made on the ${who}.`,
     warning: seqWarning,
-    sendAll: { label: `Send to ${who}`, title: `The song into the ${who}'s sequencer memory (with every other song as last read)`, build: songWhole },
-    toSyx: (d, ctx) => songDump(ctx, d),
+    sendAll: {
+      label: `Send to ${who}`, title: `The song into the ${who}'s sequencer memory (read from the ${who} first: its other songs stay)`, build: songWhole,
+      question: () => `Write the page into ${seq.song != null ? `S${pad(seq.song)}` : `the ${who}'s current song`} in its sequencer memory? The memory is read from the ${who} first and goes back with only that song changed (Memory Protect Song off).`,
+    },
+    toSyx: (d, ctx) => seqAsRead(ctx, songInto(d)),
     fromSyx: (msgs) => {
       const m = msgs.find((r) => M.fn(r) === 0x48) || msgs.find((r) => M.fn(r) === 0x50);
       if (!m) return null;
       const image = M.fn(m) === 0x48 ? M.dumpData(m) : L.allParts(M.dumpData(m)).seq;
       return image ? S.songRecord(image, S.currentSong(image)) : null;
     },
-    actions: [initAction('multi', () => SIM.initSong(undefined, model), 'an initial song'), ...commands('multi')],
+    actions: [initAction('multi', () => SIM.initSong(undefined, model), 'an initial song'), ...commands('multi'), L.SAVE_SNG_ACTION],
     slots: songSlots,
   } : null;
   // cue lists (SEQ P2.1): 20 lists of up to 100 steps (song, repeats, Load FX), in the sequencer memory
-  const cueWhole = (d, ctx) => [...M.enterMode(ctx, 4, null, [4]), cueDump(ctx, d, O.cueState.list)];
-  const cueChange = (d, ctx) => (seq.image ? cueWhole(d, ctx) : null);
+  // Send: the mode change now, then the memory read and written with the page's cue list; a change: the same, once the
+  // memory has been read (before, nothing: the page's warning says why)
+  const cueWhole = (d, ctx) => { cueWrite(d, O.cueState.list, true); unit.mode = 4; return [msg.mode(ctx, 4)]; };
+  const cueChange = (d, ctx) => { if (!seq.image) return null; cueWrite(d, O.cueState.list); const pre = M.enterMode(ctx, 4, null, [4]); return pre.length ? pre : null; };
   const cueObject = LE ? {
     key: 'cuelist', page: 'Cue lists', icon: '☰', label: 'Cue list', size: S.CUE,
     init: () => S.initCue(O.cueState.list),
-    target: { label: 'Cue list', options: () => Array.from({ length: S.CUES }, (_, k) => [k, `${pad(k, 2)}${seq.image ? ` ${O.nameOf(S.cueList(seq.image, k))}` : ''}`]), value: () => O.cueState.list, set: (v) => { O.cueState.list = Number(v); } },
+    target: { label: 'Cue list', options: () => Array.from({ length: S.CUES }, (_, k) => [k, `C${pad(k, 2)}${seq.image ? `: ${O.nameOf(S.cueList(seq.image, k))}` : ''}`]), value: () => O.cueState.list, set: (v) => { O.cueState.list = Number(v); } },
     fetch: M.serial(async (api) => S.cueList(await readSeqNow(api), O.cueState.list)),
     params: O.cueParams(model, songNameOf), name: O.nameOf, cols: 4,
     sections: [{ key: 'Cue list', label: 'Cue list' }, { key: 'Steps', label: 'Steps' }],
@@ -602,11 +679,14 @@ export function buildKorgX(model) {
     warning: seqWarning,
     toCommon: (d) => cueListToCommon(d, model),
     fromCommon: (c, base) => cueListFromCommon(c, base, model),
-    note: `Each change goes in the ${who}'s sequencer memory (every song and cue list as last read): read it first (the list's page reads it).`,
-    sendAll: { label: `Send to ${who}`, title: `The cue list into the ${who}'s sequencer memory`, build: cueWhole },
-    toSyx: (d, ctx) => cueDump(ctx, d, O.cueState.list),
+    note: `Each change goes in the ${who}'s sequencer memory, which is read from the ${who} just before each write, so its songs and other cue lists stay as they are.`,
+    sendAll: {
+      label: `Send to ${who}`, title: `The cue list into the ${who}'s sequencer memory (read from the ${who} first: the rest stays)`, build: cueWhole,
+      question: () => `Write the page into cue list C${pad(O.cueState.list, 2)}? The ${who}'s sequencer memory is read from it first and goes back with only that cue list changed (Memory Protect Song off).`,
+    },
+    toSyx: (d, ctx) => seqAsRead(ctx, cueInto(d, O.cueState.list)),
     fromSyx: (msgs) => { const m = msgs.find((r) => M.fn(r) === 0x48); return m ? S.cueList(M.dumpData(m), O.cueState.list) : null; },
-    actions: [],
+    actions: [L.SAVE_SNG_ACTION],
   } : null;
   const globalObject = {
     key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: SZ.global, autoLoad: true, notLive: true,
@@ -627,7 +707,7 @@ export function buildKorgX(model) {
     target: { label: 'Kit', options: (ctx) => kitOptions(ctx, model).slice(0, kitCount(model)), value: () => O.kitState.kit, set: (v) => { O.kitState.kit = Number(v); } },
     fetch: stored('drumkit', () => O.kitState.kit), params: KIT, name: O.nameOf,
     sections: [{ key: 'Keys', label: 'Keys' }],
-    kit: O.kitView(KIT),
+    kit: O.kitView(KIT, model),
     sendParam: itemSend('drumkit'),
     receive: receive('drumkit'),
     nameField: O.nameBox(0, 'Name', itemWhole('drumkit')),
@@ -686,8 +766,27 @@ export function buildKorgX(model) {
     ],
   };
 
-  const COVERAGE_LE = `Edits every ${who} object over MIDI, every value as the ${who} shows it (read from its OS 1.5.1): programs (oscillators, filters, amps, LFOs, EGs, arpeggiator, insert and master effects with each type's settings, the Performance Editor), combinations (8 timbres, MIDI channels page), songs (16 tracks, effects, arpeggiators, track names, play / mute, play loops, patterns, RPPR) and cue lists, global settings (user scales, category names, audio inputs), drum kits (drum map) and user arpeggio patterns (step grid). Each change is heard at once; Store, Play and Edit for every memory with names; the UTILITY commands (copy, swap, init, GM Initialize, step editing...); the realtime controls; TRITON Le PCG files; complete dumps and the Head Library.`;
+  // The TRITON Le: a Branch Library send that holds the sequencer memory (48) or the all data (50, which ends with it)
+  // replaces every song and cue list on the unit on purpose: it asks first and says so (def.sendQuestion). Once the unit
+  // has taken it (23), the pages' copy is what was sent (awaitOnSend).
+  const isOwnMsg = M.isMxOf(model);
+  const seqOf = (m) => (M.fn(m) === 0x48 ? M.dumpData(m) : L.allParts(M.dumpData(m)).seq || null);
+  function sendQuestion(msgs) {
+    const fs = msgs.filter((m) => isOwnMsg(m)).map((m) => M.fn(m));
+    const lost = `Songs and cue lists made or changed on the ${who} since this was read are lost.`;
+    if (fs.includes(0x50)) return { title: `Replace the ${who}'s memory`, text: `This replaces everything in the ${who}'s memory with what is sent: programs, combinations, drum kits, arpeggio patterns, the global settings and the whole sequencer memory (every song and cue list). ${lost}`, ok: 'Replace' };
+    if (fs.includes(0x48)) return { title: `Replace the ${who}'s sequencer memory`, text: `This replaces the ${who}'s whole sequencer memory with the one sent: every song and cue list on it now. ${lost}`, ok: 'Replace' };
+    return null;
+  }
+  function awaitSeqOnSend(m, ctx) {
+    const w = L.awaitOnSend(m, ctx);
+    if (!w || !isOwnMsg(m) || ![0x48, 0x50].includes(M.fn(m))) return w;
+    return { ...w, ok: (raw) => { const good = w.ok(raw); if (good) seq.image = seqOf(m); return good; } };
+  }
+
+  const COVERAGE_LE = `Edits every ${who} object over ${model.usb ? 'USB or MIDI' : 'MIDI'}, every value as the ${who} shows it (read from its OS ${model.os}): programs (oscillators, filters, amps, LFOs, EGs, arpeggiator, insert and master effects with each type's settings, the Performance Editor), combinations (8 timbres, MIDI channels page), songs (16 tracks, effects, arpeggiators, track names, play / mute, play loops, patterns, RPPR) and cue lists, global settings (user scales, category names, audio inputs), drum kits (drum map) and user arpeggio patterns (step grid). Each change is heard at once; Store, Play and Edit for every memory with names; the UTILITY commands (copy, swap, init, GM Initialize, step editing...); the realtime controls; ${who} PCG and .SNG files (songs and cue lists); complete dumps and the Head Library.`;
   const def = {
+    unitSetup: model.unitSetup ?? (LE ? KORG_TRITON_LE_SETUP : KORG_X_SETUP),
     coverage: LE ? COVERAGE_LE : `Edits every ${who} object over USB or MIDI, every value as the ${who} shows it (read from its OS 1.05): programs (oscillators, filters, amps, LFOs, EGs, arpeggiator, insert and master effects with each type's settings, the Performance Editor), combinations and multis (8 timbres / 16 tracks with Tone Adjust, MIDI channels page), global settings (user scales, category names), drum kits (drum map)${model.ext ? ', user arpeggio patterns (step grid) and external control sets' : ' and user arpeggio patterns (step grid)'}. Each change is heard at once; Store, Play and Edit for every memory with names; the UTILITY commands (copy, swap, init, GM Initialize, step editing...); the realtime controls; Korg's ${model.editor} files and TRITON / KARMA PCG import and export; complete dumps and the Head Library.`,
     sysex: { manufacturer: [0x42], model: model.family ?? M.MODEL, deviceIdDefault: 0 },
     minGap: 2,
@@ -708,7 +807,8 @@ export function buildKorgX(model) {
     libraryItems: L.libraryItems,
     rewriteOnSend: L.rewriteOnSend,
     skipOnSend: L.skipOnSend,
-    awaitOnSend: L.awaitOnSend,
+    awaitOnSend: LE ? awaitSeqOnSend : L.awaitOnSend,
+    ...(LE ? { sendQuestion } : {}),
     fullDump: L.FULL_DUMP,
     requests: L.REQUEST_LIST,
     templates: [
@@ -724,6 +824,8 @@ export function buildKorgX(model) {
       : [programObject, combiObject, multiObject, globalObject, kitObject, arpObject, ...(model.ext ? [extObject] : []), realtimeObject],
   };
 
-  const test = { model, PROGRAM, COMBI, MULTI, GLOBAL, KIT, ARP, EXT, RT_PARAMS, P, TR, synced, keep, inStep, liveSend, itemSend, knobB, ccOfAssign, incoming, editKey, seq };
+  // seqIdle(): resolves when every queued write of the TRITON Le's sequencer memory is done (seqJob.last: the last one)
+  const seqIdle = async () => { while (seqJob.running) await seqJob.running; };
+  const test = { model, PROGRAM, COMBI, MULTI, GLOBAL, KIT, ARP, EXT, RT_PARAMS, P, TR, synced, keep, inStep, liveSend, itemSend, knobB, ccOfAssign, incoming, editKey, seq, seqJob, seqIdle };
   return { def, test };
 }

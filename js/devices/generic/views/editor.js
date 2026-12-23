@@ -122,6 +122,8 @@
 //   namesFrom: [object key]              other objects whose slot names its parameter lists show (dynamic options
 //                                        built from ctx.names): the page redraws when those names arrive
 //   toSyx(data, ctx) / fromSyx(msgs)     .syx export and import
+//   readOnly: true                       the page only shows what the unit holds: no Import from Head Library
+//   mainlib: false                       holds no sound to file (a page of controllers): no Import from Head Library
 //   slots: {label, banks: [[value, label]], count, slotLabel(bank, i),
 //           fetch(api, bank, slot) -> Promise<Uint8Array>, recall(bank, slot, ctx),
 //           store(bank, slot, ctx, data), writable(bank), name(data),
@@ -207,9 +209,10 @@ import { knob, fader, selectField, numberField, switchField } from '../../../cor
 import { patternEditor } from '../../../core/ui/stepgrid.js';
 import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
-import { readParam, writeParam, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions } from '../../../core/model/memmap.js';
+import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions } from '../../../core/model/memmap.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan } from '../objects.js';
+import { checkStored, notStored } from '../storecheck.js';
 import { startNamesJob, autoNamesOn, readThisSession } from '../namesjob.js';
 import { importFromMainLibrary } from './mainlib-pick.js';
 import { openChoicesNotice } from './choices.js';
@@ -217,6 +220,7 @@ import { galleryGrid, galleryNote } from './gallery.js';
 import { kitView } from './kit.js';
 import { nameInput } from '../namefield.js';
 import { multiParts } from './multi.js';
+import { syxBytes } from '../fulldump.js';
 
 export function editorView(root, g, params = {}, obj) {
   const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, patternView: {}, patternState: {} };
@@ -273,7 +277,7 @@ export function editorView(root, g, params = {}, obj) {
 
   function change(p, v, ctl) {
     const d = data();
-    if (!writeParam(d, p, v)) return;
+    if (!writeShown(d, p, v, g.ctx)) return;
     const value = readParam(d, p);
     const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
     if (out) send(out, `${obj.key}:${p.sendKey || p.key}`);
@@ -420,7 +424,7 @@ export function editorView(root, g, params = {}, obj) {
     const d = drawn.get(name);
     if (!d) return;
     const el = d.draw({
-      data: data(), params: obj.params, ctx: g.ctx, prev: d.el, g, // g: the device (opt-in use: e.g. the TR-8S's START)
+      data: data(), params: obj.params, ctx: g.ctx, prev: d.el, g, // g: the device (opt-in use: e.g. the TR-8S's START); params: the whole object's, not only this card's
       set: (key, v) => {
         const p = paramByKey.get(key);
         if (!p) return;
@@ -571,7 +575,7 @@ export function editorView(root, g, params = {}, obj) {
       }),
       obj.toSyx ? h('button.btn', { onclick: exportSyx }, 'Export .syx') : null,
       obj.fromSyx ? h('button.btn', { onclick: importSyx }, 'Import .syx') : null,
-      obj.init && obj.params?.length && g.host?.shell?.mainLibrary ? h('button.btn', { title: `Load a Head Library patch into this page (another model's through its translator), send it to the edit buffer or store it`, onclick: () => importFromMainLibrary(g, obj).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null)),
+      obj.init && obj.params?.length && !obj.readOnly && obj.mainlib !== false && g.host?.shell?.mainLibrary ? h('button.btn', { title: `Load a Head Library patch into this page (another model's through its translator), send it to the edit buffer or store it`, onclick: () => importFromMainLibrary(g, obj).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null)),
     ownRow ? h('div.row.obj-names', headNames.map((f) => nameBox(f, nfs.indexOf(f)))) : null,
     !loaded() && canFetch(obj)
       ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
@@ -714,12 +718,13 @@ export function editorView(root, g, params = {}, obj) {
     const q = obj.sendAll.question?.(data(), g.ctx);
     if (q && !(await confirmDialog(obj.sendAll.label, q, obj.sendAll.label, true))) return;
     send(obj.sendAll.build(data(), g.ctx));
+    renderHead(); // a warning can depend on what was sent (DEQ7: the memory it plays)
   }
 
   // ------------------------------------------------------------ files
   function exportSyx() {
     const bytes = obj.toSyx(data(), g.ctx);
-    downloadBlob(Uint8Array.from(bytes), `${safeFileName(`${g.entry.model} ${obj.name?.(data()) || obj.label}`)}.syx`, 'application/octet-stream');
+    downloadBlob(syxBytes(bytes), `${safeFileName(`${g.entry.model} ${obj.name?.(data()) || obj.label}`)}.syx`, 'application/octet-stream');
   }
 
   async function importSyx() {
@@ -816,8 +821,14 @@ export function editorView(root, g, params = {}, obj) {
     const label = obj.slots.slotLabel?.(st.bank, i) ?? String(i + 1);
     const q = obj.slots.storeQuestion?.(st.bank, i, g.ctx, data()) || `Store the editor contents into ${label}? This replaces what is there.`;
     if (!(await confirmDialog('Store', q, 'Store', true))) return;
-    send(obj.slots.store(st.bank, i, g.ctx, data()));
-    nameSlot(i, data());
+    const bank = st.bank, sent = Uint8Array.from(data()), put = () => send(obj.slots.store(bank, i, g.ctx, sent));
+    put();
+    if (obj.slots.stored) { // a unit that may lose a store: read back (storecheck.js)
+      g.setBusy(1, `Checking ${label}`);
+      const kept = await checkStored(g, obj, bank, i, sent, put).finally(() => g.setBusy(0));
+      if (!kept) { toast(notStored(g.entry.model, label, kept), 'warn', 8000); return; }
+    }
+    if (st.bank === bank) nameSlot(i, sent);
     toast(`Stored into ${label}`, 'good', 1500);
   }
 

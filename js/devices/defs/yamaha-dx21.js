@@ -121,6 +121,10 @@ export const protectOff21 = (ch) => [...press(ch, SW.SINGLE, SW.FUNCTION), param
 const def = buildDX4({
   id: 'yamaha-dx21', name: 'DX21', T: DX21_TEXTS, init: Array.from(packVoice4(Uint8Array.from(VCED_INIT))), aced: false, peg: true, chorus: true, requests: true,
   deviceIds: ['yamaha-dx100', 'yamaha-tx81z', 'yamaha-dx11'],
+  unitSetup: [
+    { name: 'Midi Switch', value: 'ON', where: 'FUNCTION, page 3', need: 'everything this editor reads and sends.', required: true },
+    { name: 'Midi Sy Info', value: 'ON', where: 'FUNCTION, page 7', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the DX21\'s voices, its 32-voice bank and its function settings. Every voice parameter of the 4-operator voice (with the DX21\'s pitch EG and chorus), its 32 internal voices, the algorithm diagram and envelope graphs, with the DX21\'s own INIT VOICE, names and value texts; and its function settings (FUNCTION CONTROL pages, MIDI switches, Key Shift, Bend Mode, split point), which can be sent but not read back (the DX21 has no message for them); the editor puts the DX21 in EDIT before its changes and plays voices by its panel keys. Checked against the DX21\'s own software running in an emulator, not yet on a real DX21.',
   notes: { voice: 'Each change is sent as you make it; the DX21 takes changes only in EDIT, so the editor presses SINGLE and EDIT on it first (after you play it from its own panel, use Edit mode). The voice and the 32-voice bank can be read from the DX21 while Sys Info is on. Its performance memories cannot be sent over MIDI: they go to tape only.' },
   protectOff: protectOff21, switchesAlways: true,

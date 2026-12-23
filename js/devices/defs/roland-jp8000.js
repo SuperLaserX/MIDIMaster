@@ -59,6 +59,9 @@ const M = {
   // without excluding 96, so EXCLUSIVE writes over the memory signature copy at 21B5D0h (emulator).
   txrxWarning: 'Caution: with Tx/Rx Edit Mode MODE2 and Tx/Rx Edit SW ON, do not set a knob to EXCLUSIVE: a fault in the JP-8000\'s system software (OS 1.05) then makes it show "Memory Damaged!" at the next power-on (your data stays). Setting it on the panel does the same.',
   panelNote: SAME,
+  unitSetup: [
+    { name: 'Rx Exclusive SW', value: 'ON', where: 'Hold SHIFT and press MIDI SW, then MIDI SW again up to it', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the JP-8000\'s patches, performances and system settings, read from and written to the unit. Every setting is named and shown as on the JP-8000\'s screens (OS 1.05), including the Ribbon and Velocity depth of each knob, the knob CC table and the RPS pattern loop lengths. User patch and performance memories, the preset names, and the motion data (event editor). Built from the JP-8000\'s system software and the JP-8080 work; not yet checked on a JP-8000.',
   // System blocks of the JP-8000 only: pattern loop length per key (no PLAY ONCE) and motion loops 1-8.
   sysPlace: (off) => {

@@ -35,7 +35,8 @@ const OPT = {
   wave2: named(['Off', 'Pulse', 'Wave', 'Pulse + wave', 'Noise']),
   levers: named(['Off', 'Lever 1 (bend)', 'Vibrato', 'Bend + vibrato']),
   track1: named(['Keyboard', 'Portamento']),
-  track2: named(['Keyboard', 'Portamento', 'Off']),
+  // the order of these two and of envLfo seen in the running OS (tools/matrix1000/check_lists.mjs), as on the Matrix-6's display
+  track2: named(['Off', 'Portamento', 'Keyboard']),
   onoff: named(['Off', 'On']),
   kbdMode: named(['Reassign', 'Rotate', 'Unison', 'Reassign + rob']),
   portaMode: named(['Linear', 'Constant time', 'Exponential']),
@@ -43,7 +44,7 @@ const OPT = {
   lfoWave: named(['Triangle', 'Up saw', 'Down saw', 'Square', 'Random', 'Noise', 'Sampled']),
   envTrig: named(['Single trigger', 'Single reset', 'Multi trigger', 'Multi reset', 'Ext single', 'Ext single reset', 'Ext multi', 'Ext multi reset']),
   envMode: named(['Normal', 'DADR', 'Free run', 'DADR + free run']),
-  envLfo: named(['Normal', 'LFO 1', 'Gated LFO 1']),
+  envLfo: named(['Normal', 'Gated LFO 1', 'LFO 1']),
   rampTrig: named(['Single', 'Multi', 'External', 'External gated']),
   source: named(SOURCES),
   dest: named(DESTINATIONS),
@@ -174,6 +175,7 @@ export function initPatch(name = 'INIT') {
   const set = (offset, v) => { d[offset] = v & 0xff; };
   set(13, 2); set(18, 2); set(12, 3); set(17, 3); // saw on both DCOs, bend + vibrato
   set(14, 0); set(11, 31); set(16, 31); set(20, 31);
+  set(23, 2); set(29, 2); // DCO 2 and the VCF follow the keyboard
   set(26, 100); set(28, 3); set(31, 63); set(32, 0);
   set(35, 20); set(41, 0); set(42, 30);
   // Env 2 drives VCA 2 (amplitude): attack 0, decay 20, sustain 63, release 20.

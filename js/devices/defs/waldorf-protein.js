@@ -834,6 +834,9 @@ export const SOUND = {
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'SysEx Out', value: 'DIN', where: 'Settings button, then turn Select to SysEx Out', need: 'Send on the Protein\'s own panel, over its MIDI socket.', when: 'on the MIDI socket', more: 'USB, as it comes, sends over USB only.' },
+  ],
   coverage: 'Edits every value of a Protein sound (the four layers, the effects, arpeggiator and sequencer with its 32 steps, chords, name and category), reads and sends the edit buffer, reads, stores and deletes the 360 presets with their names, keeps them in the Branch Library, and shows the unit\'s screen. Settings are set on the unit (no MIDI message carries them).',
   sysex: { manufacturer: [0x3e], deviceIdDefault: 0x7f },
   minGap: 2,

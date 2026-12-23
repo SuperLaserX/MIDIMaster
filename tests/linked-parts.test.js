@@ -118,3 +118,24 @@ test('A performance with its patches: translated for the JP-8000, and stored wit
   } finally { perfObj.linkedParts = own; }
   assert.deepEqual(errors, []);
 });
+
+test('Store into a slot asks what def.sendQuestion asks first; Cancel sends nothing', async () => {
+  for (const say of ['Cancel', 'Store']) {
+    const { lib, row, g, sent, errors } = await setup();
+    const asked = [];
+    g.def = { ...g.def, sendQuestion: (msgs) => { asked.push(msgs.length); return 'It holds a test program. Send it?'; } };
+    const { sendToDevice } = await import('../js/devices/generic/sendto.js');
+    const job = sendToDevice(g, lib, [row]);
+    await settle();
+    change(openDialog().findAll((e) => e.tagName === 'SELECT')[0], 'slots');
+    await answer('Send');
+    await settle();
+    assert.match(openDialog().textContent, /test program/);
+    assert.equal(sent.length, 0, 'nothing goes before the answer');
+    await answer(say);
+    await job;
+    assert.equal(asked.length, 1);
+    assert.equal(sent.length > 0, say === 'Store', say);
+    assert.deepEqual(errors, []);
+  }
+});

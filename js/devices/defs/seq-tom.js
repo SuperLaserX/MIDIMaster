@@ -195,6 +195,11 @@ const page = (key, label, icon, file, fn) => ({
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'MIDI Mode', value: '1 or 3', where: 'CONTROL, then Function Select down to MIDI Mode', need: 'playing its sounds and setting the mix from here.' },
+    { name: 'Option 8', value: 'on', where: 'CONTROL, then Function Select down to MIDI Options', need: 'setting the pan of a sound.' },
+    { name: 'Option 2', value: 'off', where: 'CONTROL, then Function Select down to MIDI Options', need: 'setting a sound to volume 00.' },
+  ],
   coverage: 'Reads and sends the TOM\'s whole program (its 100 patterns and 100 songs, as its program dump carries them), edits every pattern (time signature, measures, improv, stack, every note with its sound, pan, tuning, volume, reverse and improv) and song (initial tempo, human factor, patterns, sub songs, repeats, tempo and volume changes), sets each instrument\'s tuning, volume and pan, plays its sounds, and keeps the program in the Branch Library. Checked by running its v1.6 OS in an emulator.',
   sysex: { manufacturer: [0x01] },
   recognise: (raw) => D.isDump(raw),

@@ -229,7 +229,7 @@ test('Head Library import: damaged messages, the device a dump came from, ZIP ar
   assert.deepEqual(r.patches.map((p) => [p.device.id, p.kind]), [['roland-jp8000', 'patch'], ['roland-jp8000', 'data']]);
   assert.match(r.patches[1].name, /Damaged JP-8000/);
   // Roland SysEx no editor reads, from the JP-8080's Branch Library: the JP-8080's data
-  const other = Uint8Array.from([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7]);
+  const other = Uint8Array.from([0xf0, 0x41, 0x10, 0x7d, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7]); // model 7D: no editor's (42 is GS: the DS-330)
   assert.equal((await importSysex([other])).patches[0].device.id, 'unknown');
   assert.equal((await importSysex([other], { device: 'roland-jp8080' })).patches[0].device.id, 'roland-jp8080');
   // ZIP: one stored and one deflated entry, a Mac resource fork, and a text file
@@ -339,7 +339,7 @@ test('Every device definition translates its sounds (the backlog shrinks, never 
   for (const id of DEF_IDS) {
     const def = await loadDef(id);
     for (const obj of def.objects || []) {
-      if (SETTINGS.test(obj.key)) continue;
+      if (SETTINGS.test(obj.key) || obj.mainlib === false) continue; // mainlib: false: the page holds no sound
       const done = !!(obj.toCommon && obj.fromCommon);
       const listed = (BACKLOG[id] || []).includes(obj.key);
       assert.ok(done || listed, `${id} ${obj.key}: a new device needs obj.toCommon / obj.fromCommon (intdocs/HEAD_LIBRARY.md)`);

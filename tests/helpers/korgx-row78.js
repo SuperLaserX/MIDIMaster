@@ -52,7 +52,7 @@ export async function row78Pages(d, model = 'microX') {
     out.categoryCards = root.findAll((e) => e.classList?.contains('name-card')).map((c) => `${c.findAll((x) => x.tagName === 'H2')[0].textContent}:${c.findAll((x) => x.tagName === 'TR').length}`);
     v?.destroy?.();
   }
-  {
+  if (d.objects.some((x) => x.key === 'arppattern')) { // the KARMA has none
     const { root, v } = await open('arppattern');
     out.arpNotes = root.findAll((e) => e.tagName === 'SUMMARY').map((x) => x.textContent);
     out.toneTitle = root.findAll((e) => e.classList?.contains('pg-label') && e.textContent === 'Tone 11')[0]?.getAttribute('title');
@@ -74,6 +74,7 @@ export function checkRow78(r, tracks, timbres = 8) {
   assert.ok(r.combination.tabs.includes('Timbre 8'));
   assert.deepEqual(r.globalTabs.slice(r.globalTabs.indexOf('User Scale'), r.globalTabs.indexOf('User Scale') + 2), ['User Scale', 'Category']);
   assert.deepEqual(r.categoryCards, ['Program categories:16', 'Combination categories:16']);
+  if (!r.arpNotes) return;
   assert.ok(r.arpNotes.some((t) => /^Tones 0-11 are the keys you hold \(up to 12\)/.test(t)), 'the Tones explained on the page');
   assert.ok(r.arpNotes.some((t) => /^With Fixed Note on/.test(t)), 'the Fixed Note card says what the Tone notes do');
   assert.match(r.toneTitle, /^Tone 11: the 12th of up to 12 keys held/);

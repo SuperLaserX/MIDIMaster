@@ -68,6 +68,18 @@ test('Matrix-1000: complete dump keeps each bank select; library items rebuild S
   assert.equal(items.filter((it) => it.object === 'master').length, 1);
 });
 
+test('Matrix-1000: key tracking and envelope trigger lists in the OS\'s order; INIT follows the keyboard; translation reads them', () => {
+  const list = (n) => patch.params.find((p) => p.num === n).options.map(([, l]) => l);
+  for (const n of [18, 26]) assert.deepEqual(list(n), ['Off', 'Portamento', 'Keyboard']);
+  for (const n of [59, 69, 79]) assert.deepEqual(list(n), ['Normal', 'Gated LFO 1', 'LFO 1']);
+  const d = initPatch();
+  assert.equal(d[23], 2); assert.equal(d[29], 2);
+  for (const [v, k] of [[0, 0], [1, 1], [2, 1]]) { d[29] = v; assert.equal(patch.toCommon(d).filter.keyTrack, k); }
+  const { extra, ...sem } = patch.toCommon(d);
+  assert.ok(extra);
+  for (const [k, v] of [[0, 0], [1, 2]]) assert.equal(patch.fromCommon({ ...sem, filter: { ...sem.filter, keyTrack: k } }, initPatch()).data[29], v);
+});
+
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const OS = `${ROOT}re/firmware/Oberheim_M1000-ROM_v113/M1000-CAT27256P-17_v113.BIN`;
 const PATCHES = `${ROOT}re/firmware/Oberheim_M1000-IC_C2DB_ORG_RO(Black&White)/M1000-IC_C2DB.BIN`;
@@ -79,6 +91,12 @@ test('6809 core self test', () => {
 });
 
 for (const os of [OS, OS111]) {
+  test(`Matrix-1000 key tracking and envelope trigger lists against its own software (${os.match(/v1\d\d/)[0]})`, { skip: !(existsSync(os) && existsSync(PATCHES)) && 'Matrix-1000 ROM images not present' }, async () => {
+    const { check } = await import('../tools/matrix1000/check_lists.mjs');
+    const rows = check({ os, patches: PATCHES });
+    assert.equal(rows.length, 5);
+    for (const r of rows) assert.deepEqual(r.editor, r.unit, r.what);
+  });
   test(`Matrix-1000 editor against its own software in the emulator (${os.match(/v1\d\d/)[0]})`, { skip: !(existsSync(os) && existsSync(PATCHES)) && 'Matrix-1000 ROM images not present' }, async () => {
     const { check } = await import('../tools/matrix1000/check_editor.mjs');
     const r = await check({ os, patches: PATCHES });

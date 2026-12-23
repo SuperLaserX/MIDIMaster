@@ -222,7 +222,7 @@ test('Fourm definition: Head Library hooks, slots, complete dump, identity, demo
   assert.equal(prog.slots.count, 128);
   assert.deepEqual(prog.slots.recall(1, 5, { channel: 0 }), [[0xb0, 0x20, 1], [0xc0, 5]]);
   assert.equal(def.fullDump.length, 4 * 128 + 1);
-  assert.deepEqual(def.fullDump.filter((s) => s.entry).map((s) => s.entry), ['User 1', 'User 2', 'Factory 1', 'Factory 2']);
+  assert.deepEqual([...new Set(def.fullDump.map((s) => s.entry).filter(Boolean))], ['User 1', 'User 2', 'Factory 1', 'Factory 2']);
   const id = F._test.identityReply(0x7f);
   assert.ok(def.identity(id));
   assert.equal(def.describeIdentity(id), 'Fourm (main OS 1.0.0)');

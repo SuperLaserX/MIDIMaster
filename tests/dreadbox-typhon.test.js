@@ -209,7 +209,7 @@ test('Typhon memory: Edit reads a slot (08 / 0A); Store writes it (0B with the s
 test('Typhon complete dump: 256 requests, one per slot, in four bank entries; each reply recognised and named', () => {
   const steps = fullDumpSteps(def);
   assert.equal(steps.length, 256);
-  assert.deepEqual([steps[0].entry, steps[64].entry, steps[1].entry], ['Bank A', 'Bank B', undefined]);
+  assert.deepEqual([steps[0].entry, steps[64].entry, steps[1].entry], ['Bank A', 'Bank B', 'Bank A']);
   const sim = def.simulate();
   const r = sim.handle(Uint8Array.from(steps[70].bytes()));
   assert.ok(steps[70].accept(r[0]) && !steps[71].accept(r[0]), 'a reply belongs to its own slot');

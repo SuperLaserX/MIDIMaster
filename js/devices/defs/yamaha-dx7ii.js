@@ -303,6 +303,7 @@ export function buildDX7II(variant) {
     deviceIds: variant.deviceIds || [],
     bankNote: variant.noAmem ? 'Memory protect INT must be off. The voices\' additional settings are not sent with them.'
       : 'Memory protect INT must be off. The voices\' additional settings go first, as the unit needs them: a bank without them gets them made from the voices.',
+    unitSetup: variant.unitSetup,
     coverage: variant.coverage,
     notes: { voice: `Get from device reads the voice being edited on the ${variant.name}, with its additional settings. Each change is sent as you make it.` },
     moreRequests: [
@@ -479,6 +480,9 @@ const def = buildDX7II({
   editLocks: true,
   amsLinked: true,
   deviceIds: ['yamaha-dx7s'],
+  unitSetup: [
+    { name: 'Device number', value: 'the editor\'s channel', where: 'MIDI > Device number', need: 'everything this editor reads and sends.', required: true, more: 'Off: the DX7II takes no SysEx.' },
+  ],
   coverage: 'Edits the DX7II\'s voices, performances, system setup, micro tunings and fractional scaling. Every voice parameter with all of the additional voice settings (scaling mode, Ams 0-7, pitch EG range / velocity / rate scaling, LFO mode, key mode, unison, random pitch, pitch bend, portamento, six controllers), the performance (voice mode, voices A and B, balance, detune, split, note shift, micro tuning, sliders, foot switches, PAN and PAN EG), the system setup (MIDI pages, cartridge banks, master tuning, program change table), micro tuning (edit buffer, user tables and the preset tables) and fractional scaling, the PAN button, and the internal voices with their additional settings, all with the DX7II\'s own names, value lists, ranges and initial values. Checked against the DX7II\'s own software running in an emulator, not yet on a real DX7II.',
 });
 

@@ -155,9 +155,7 @@ export function swapMasterEffects(dst) {
 const PART = 0x1c;
 const TA = { combination: 0x160, multi: 0x240 };
 const TA_SIZE = 0x18;
-// Status: a combination INT, Off, EXT, EX2; a multi INT, Off, BTH, EXT, EX2
-const STATUS_TO_MULTI = [0, 1, 3, 4];
-const STATUS_TO_COMBI = [0, 1, 0, 2, 3];
+// Status has the same bytes in both (0 INT, 1 Off, 2 BTH, 3 EXT, 4 EX2); a combination has no BTH
 const setStatus = (d, at, v) => { d[at + 2] = (d[at + 2] & 0x1f) | ((v & 7) << 5); };
 /** The bits of `size` bytes the parameters `keep` covers. */
 function maskOf(params, size, keep) {
@@ -203,7 +201,7 @@ export function copyCombiIntoMulti(P, multi, combi, { effects = true, to = 0, ke
   for (let t = 0; t < 8; t++) {
     const at = 0x80 + PART * (t + 8 * to);
     d.set(combi.subarray(0x80 + PART * t, 0x80 + PART * (t + 1)), at);
-    setStatus(d, at, STATUS_TO_MULTI[(combi[0x80 + PART * t + 2] >> 5) & 3]);
+    if (d[at + 2] >> 5 === 2) setStatus(d, at, 1); // no combination value (the unit shows it as Off): not a track's BTH
     if (hasTA(P)) d.set(combi.subarray(TA.combination + TA_SIZE * t, TA.combination + TA_SIZE * (t + 1)), TA.multi + TA_SIZE * (t + 8 * to));
   }
   return d;
@@ -219,7 +217,7 @@ export function copyMultiIntoCombi(P, combi, multi, { keepName = true } = {}) {
   for (let t = 0; t < 8; t++) {
     const at = 0x80 + PART * t;
     d.set(multi.subarray(at, at + PART), at);
-    setStatus(d, at, STATUS_TO_COMBI[Math.min(4, (multi[at + 2] >> 5) & 7)]);
+    if (multi[at + 2] >> 5 === 2) setStatus(d, at, 0);
     if (hasTA(P)) d.set(multi.subarray(TA.multi + TA_SIZE * t, TA.multi + TA_SIZE * (t + 1)), TA.combination + TA_SIZE * t);
   }
   return d;
@@ -510,4 +508,4 @@ export function commandActions(object, P, done, model = MICROX) {
   return [];
 }
 
-export const _test = { OSC_AT, OSC_SIZE, MEQ_END, STATUS_TO_MULTI, STATUS_TO_COMBI, stepAt, keyAt };
+export const _test = { OSC_AT, OSC_SIZE, MEQ_END, stepAt, keyAt };

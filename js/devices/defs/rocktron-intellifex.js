@@ -458,6 +458,10 @@ function fromCommon(c, base) {
 const pad3 = (n) => String(n).padStart(3, ' ');
 let rxIndex = -1;
 export default {
+  unitSetup: [
+    { name: 'PRESET LOAD', value: 'shown', where: 'Recall a user preset, then MIDI DUMP/LOAD', need: 'sending a preset.' },
+    { name: 'PRESET DUMP or DUMP USER DATA', value: 'started', where: 'Recall a user preset, then MIDI DUMP/LOAD', need: 'reading: the Intellifex cannot be asked for its data.' },
+  ],
   coverage: 'Edits the Intellifex\'s presets (all six configurations, each page with its display label and value texts; the title; the eight controller assignments), shows the 80 factory presets, and edits the globals and the program map. The unit cannot be asked for its data: start each dump on the unit (MIDI DUMP/LOAD); the editor listens for PRESET DUMP and DUMP USER DATA and sends what PRESET LOAD and LOAD USER DATA take. Checked against the Intellifex\'s own software running in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x29], model: 0x02 },
   minGap: 2000, // the unit's own pace between dump messages (0633) while it writes the EEPROM

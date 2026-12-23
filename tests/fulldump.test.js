@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fullDumpSteps, dumpEntries, requestAndRecord, optionalGroups, estimateSeconds } from '../js/devices/generic/fulldump.js';
+import { fullDumpSteps, dumpEntries, requestAndRecord, optionalGroups, estimateSeconds, syxBytes } from '../js/devices/generic/fulldump.js';
 import { Emitter } from '../js/core/emitter.js';
 
 test('complete dump: each bank of sounds is an entry of its own, settings and templates together', async () => {
@@ -167,14 +167,14 @@ test('keepScroll: a list drawn again keeps its scroll areas and the page where t
 function busyDevice(replies) {
   const transport = new Emitter();
   const log = [];
-  let busyUntil = 0;
+  let busy = false; // until its last reply is out (not a clock: timers fire a fraction of a ms early)
   const take = (b) => {
-    const now = performance.now();
-    if (now < busyUntil) { log.push(['dropped', b[1]]); return; }
+    if (busy) { log.push(['dropped', b[1]]); return; }
     log.push(['taken', b[1]]);
     let t = 0;
-    for (const { msg, ms } of replies(b)) { t += ms; setTimeout(() => transport.emit('sysex', Uint8Array.from(msg)), t); }
-    busyUntil = now + t;
+    const out = replies(b);
+    busy = out.length > 0;
+    out.forEach(({ msg, ms }, i) => { t += ms; setTimeout(() => { if (i === out.length - 1) busy = false; transport.emit('sysex', Uint8Array.from(msg)); }, t); });
   };
   const client = {
     send: async (b) => take(b),
@@ -185,9 +185,9 @@ function busyDevice(replies) {
 
 test('complete dump: a reply after its step gave up is kept with that step, and the next request goes again', async () => {
   const { runFullDump } = await import('../js/devices/generic/fulldump.js');
-  // request 1: a bank that takes 120 ms to arrive; requests 2 and 3: quick
-  const dev = busyDevice((b) => [{ msg: [0xf0, 0x40 + b[1], 0xf7], ms: b[1] === 1 ? 120 : 5 }]);
-  const step = (n, extra = {}) => ({ label: `Step ${n}`, bytes: () => [0xf0, n, 0xf7], expect: 1, timeout: 60, accept: (r) => r[1] === 0x40 + n, ...extra });
+  // request 1: a bank that takes 300 ms to arrive: after step 1 gave up (200 ms), well before step 2 does (400 ms); requests 2 and 3: quick
+  const dev = busyDevice((b) => [{ msg: [0xf0, 0x40 + b[1], 0xf7], ms: b[1] === 1 ? 300 : 5 }]);
+  const step = (n, extra = {}) => ({ label: `Step ${n}`, bytes: () => [0xf0, n, 0xf7], expect: 1, timeout: 200, accept: (r) => r[1] === 0x40 + n, ...extra });
   const run = await runFullDump({ transport: dev.transport, client: dev.client, ctx: {} }, [step(1), step(2), step(3)]);
   assert.deepEqual(run.results.map((r) => [r.label, r.count]), [['Step 1', 1], ['Step 2', 1], ['Step 3', 1]], 'every step has its own reply');
   assert.equal(run.results[0].messages[0][1], 0x41, 'the bank is kept with its own step');
@@ -207,4 +207,44 @@ test('complete dump: step.retry sends a request again when nothing came; step.ga
   const silent = busyDevice(() => []);
   assert.equal((await requestAndRecord({ transport: silent.transport, client: silent.client, ctx: {} }, { bytes: () => [0xf0, 1, 0xf7], expect: 1, timeout: 20 })).length, 0);
   assert.equal(silent.log.length, 1);
+});
+
+test('complete dump: every step of a bank read one sound at a time names the bank (step.entry), on every device', async () => {
+  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+  // steps that hold no sounds, or each fetch a whole bank
+  const others = /^Remote template |^Bank \d+ \(100 patches\)/;
+  const bad = [];
+  for (const id of DEF_IDS) {
+    const def = await loadDef(id);
+    if (!def?.fullDump) continue;
+    const kinds = new Map();
+    for (const s of fullDumpSteps(def)) {
+      if (others.test(s.label)) continue;
+      const k = s.label.replace(/\d+/g, '#').replace(/\b[A-Z]+#/, 'X#');
+      if (!kinds.has(k)) kinds.set(k, []);
+      kinds.get(k).push(s);
+    }
+    for (const [k, steps] of kinds) if (steps.length >= 16 && steps.some((s) => !s.entry && s.separate !== false && !s.silentOk)) bad.push(`${id}: ${k}`);
+  }
+  assert.deepEqual(bad, [], 'set entry on every step of the bank, not only the first');
+});
+
+test('complete dump: an Evolver bank is one entry, its programs with their names (sent as messages of their own)', async () => {
+  const def = (await import('../js/devices/defs/dsi-evolver.js')).default;
+  const sim = def.simulate();
+  const steps = fullDumpSteps(def).filter((s) => !s.optional);
+  const results = steps.map((step) => {
+    const got = (sim.handle(Uint8Array.from(step.bytes({ deviceId: 0 }))) || []).map((m) => Uint8Array.from(m)).filter((m) => !step.accept || step.accept(m));
+    return { label: step.label, count: got.length, messages: got, step };
+  });
+  const entries = dumpEntries(results, (msgs) => def.libraryItems(msgs, {}).length > 0);
+  const banks = entries.filter((e) => /bank/i.test(e.label));
+  assert.equal(banks.length, 4, entries.map((e) => e.label).join(', '));
+  for (const b of banks) assert.equal(b.messages.length, 256, `${b.label}: 128 programs and 128 names`);
+});
+
+test('.syx export: one message or a list of messages gives the same kind of file', () => {
+  assert.deepEqual([...syxBytes([0xf0, 1, 0xf7])], [0xf0, 1, 0xf7]);
+  assert.deepEqual([...syxBytes([Uint8Array.of(0xf0, 1, 0xf7), [0xf0, 2, 0xf7]])], [0xf0, 1, 0xf7, 0xf0, 2, 0xf7]);
+  assert.deepEqual([...syxBytes([])], []);
 });

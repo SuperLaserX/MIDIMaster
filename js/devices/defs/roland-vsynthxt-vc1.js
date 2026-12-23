@@ -231,7 +231,7 @@ export const pOf = (blk, name) => {
 };
 
 // ------------------------------------------------------------------ names (D-50 character set)
-const decodeText = (d, at, n) => Array.from(d.subarray(at, at + n), (x) => CHARSET[x] ?? ' ').join('').trimEnd();
+export const decodeText = (d, at, n) => Array.from(d.subarray(at, at + n), (x) => CHARSET[x] ?? ' ').join('').trimEnd();
 const encodeChar = (c) => Math.max(0, CHARSET.indexOf(c));
 export const nameOf = (d) => decodeText(d, 0x180, 18);
 export const toneName = (d, upper) => decodeText(d, upper ? 0x80 : 0x140, 10);
@@ -242,20 +242,20 @@ export function writeName(d, at, n, name) {
 export const patchDefaults = () => Uint8Array.from(INIT);
 
 // ------------------------------------------------------------------ SysEx
-const parse = (raw) => parseDt1(raw, MODEL, ALEN, CMDS);
+export const parse = (raw) => parseDt1(raw, MODEL, ALEN, CMDS);
 export const rq1Msg = (dev, addr, size) => {
   const body = [...intToAddr(addr, ALEN), ...intToAddr(size, ALEN)];
   return [0xf0, 0x41, dev & 0x7f, ...MODEL, 0x11, ...body, checksum(body), 0xf7];
 };
 /** DT1 messages for `data` at `addr`, 256 bytes per message as the D-50 sends them. */
-const dt1s = (dev, addr, data) => dt1Chunks(MODEL, dev, intToAddr(addr, ALEN), data, 256);
+export const dt1s = (dev, addr, data) => dt1Chunks(MODEL, dev, intToAddr(addr, ALEN), data, 256);
 
 /**
  * Bytes of a patch assembled from DT1/DAT messages: picks the patch (temporary area or memory
  * slot) the messages cover most, since a D-50 dump sends 256-byte packets that run across patch
  * boundaries. Returns {base, data, have} or null.
  */
-function assemble(msgs, base = null) {
+export function assemble(msgs, base = null) {
   const cover = new Map();
   const parsed = [];
   for (const m of msgs) {
@@ -284,13 +284,13 @@ function assemble(msgs, base = null) {
   return { base, data, have };
 }
 /** The patch an address belongs to: 0 (temporary area) or a memory slot's address. */
-function baseOf(a) {
+export function baseOf(a) {
   if (a >= TEMP && a < TEMP + PATCH_SIZE) return TEMP;
   if (a >= MEMORY && a < MEMORY + 64 * PATCH_SIZE) return memoryPatch(Math.floor((a - MEMORY) / PATCH_SIZE));
   return null;
 }
 
-function libraryItems(msgs) {
+export function libraryItems(msgs) {
   const items = [];
   const byKey = new Map();
   const add = (key, label, object, m) => {
@@ -329,7 +329,7 @@ function libraryItems(msgs) {
   return items;
 }
 
-function describe(raw) {
+export function describe(raw) {
   if (raw[1] !== 0x41 || raw[3] !== MODEL[0]) return null;
   const cmd = raw[4];
   const CMD = { 0x11: 'RQ1', 0x12: 'DT1', 0x40: 'WSD', 0x41: 'RQD', 0x42: 'DAT', 0x43: 'ACK', 0x45: 'EOD', 0x4e: 'ERR', 0x4f: 'RJC' }[cmd];
@@ -345,7 +345,7 @@ function describe(raw) {
 }
 
 /** Apply a DT1 the VC-1 sent (TxEdit) to the edited temporary patch. */
-function receive(raw, data) {
+export function receive(raw, data) {
   const p = parse(raw);
   if (!p?.ok) return null;
   const a = addrToInt(p.addr);
@@ -365,7 +365,7 @@ const TR = vc1Translator({ params, pOf, defaults: patchDefaults, nameOf, toneNam
  * space, A-Z, a-z, 1-9, 0 and -, one index per byte), the changed span sent as one DT1 to the temporary patch (Rename
  * sent all n).
  */
-const vc1NameField = (label, at, n) => ({
+export const vc1NameField = (label, at, n) => ({
   label, length: n, chars: CHARSET,
   get: (d) => decodeText(d, at, n),
   set: (d, text) => { writeName(d, at, n, text); return d; },
@@ -510,6 +510,10 @@ const currentLabel = () => {
 const followed = (bank) => bank === 0 || (bank === vc1.current && bank > 0);
 
 export default {
+  unitSetup: [
+    { name: 'VC-1 mode', value: 'on', where: 'V-CARD, then touch VC-1 (D-50)', need: 'everything this editor reads and sends.', required: true },
+    { name: 'Exclusive', value: 'On', where: 'MODE, SYSTEM, MIDI', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
+  ],
   coverage: 'Edits the patches of the XT\'s VC-1 ("D-50") engine. Every setting of the D-50 patch (patch, upper and lower tone common, four partials) with the XT\'s own ranges, names and value displays, plus the VC-1\'s six extra patch settings; the patch being played, the 64 patches of the current bank and the reverb data 17-32. D-50 SysEx files and the XT bank files VC1_I1-I8.P10 import as VC-1 patches; the current bank saves as a .P10 file.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x00 },
   minGap: 30,

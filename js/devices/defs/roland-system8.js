@@ -24,6 +24,7 @@ import * as M from './roland-system8-mem.js';
 import * as TR from './roland-system8-translate.js';
 import * as INST from './roland-system8-install.js';
 import * as SD from './roland-system8-sd.js';
+import { SYSTEM8_SETUP } from './unit-setup-common.js';
 
 export { MODEL, DEV, A, a28, dt1, rq1, parse, isS8, slotPatchAddr, slotBases, perfAddr } from './roland-system8-mem.js';
 const { A, dt1, rq1, parse, S_PATCH, S_PATCH2, S_PATCH3, S_PERF, S_SYSTEM, FULL_SIZE } = M;
@@ -864,6 +865,9 @@ const saveToCard = async (api, page) => SD.saveAction(api, { page, engines: awai
 const SD_TITLE = 'Write a file the SYSTEM-8 can load from its SD card (UTILITY: IMPORT loads one patch at a time into the edit buffer; WRITE on the unit keeps it)';
 
 export default {
+  unitSetup: [...SYSTEM8_SETUP,
+    { name: 'Upper Ch and Lower Ch', value: 'the channels to play the two parts on', where: 'SYSTEM settings, MIDI', need: 'playing a performance from here.' },
+  ],
   coverage: 'SYSTEM-8 engine sounds in full: the panel values, name, arpeggio and patch cords (patch struct), the effect details, chord memory, velocity sensitivities, patch tempo, comment and rating (patch2) and the 64-step sequencer (patch3); every value with the range and screen text of the OS 1.32 parameter catalog (the lists of the engine from its region 0), every byte a parameter or a slot the OS reserves; temporary patch (patch mode, upper and lower part) read and live edits; user memory A-1..H-8 read, store and recall; the 64 performances, every byte from the OS catalog (common, parts, CV/GATE OUT, INPUT and its effects, name); the setup block (01 50, the current state of the unit); the patch memory of the PLUG-OUT slots (raw here, each engine has its own editor: SYSTEM-8 PLUG-OUT JUPITER-8 ...); PLUG-OUT containers (Code8_<slot>.Dat) in the Branch Library, installed into slot 1-3 by the OS protocol (flow control, reply codes, abort) with the patch bank restored afterwards, and slot backups (container + 64 patches), and installed from the Head Library; the SD-card patch and performance exports (.s8p, .s8f) written by Save to SD card in the OS format (checked byte for byte against the Roland factory bank; the unit imports one patch at a time into the edit buffer); complete dump, Branch Library items, translator. The SYSTEM menu settings have no SysEx address (OS catalog).',
   sysex: { manufacturer: [0x41], model: M.MODEL, deviceIdDefault: M.DEV },
   // only "SYSTEM-8 CTRL" answers SysEx; "SYSTEM-8" is the plain MIDI port (notes, CC, program change)

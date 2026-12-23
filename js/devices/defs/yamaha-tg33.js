@@ -26,7 +26,7 @@ const opts = (list, ok = () => true) => list.map((t, i) => [i, t]).filter(([i, t
 const numbered = (list) => list.map((t, i) => [i, `${String(i).padStart(3, '0')} ${t}`]);
 // the 0-99 the TG33 shows for its 0-127 bytes (EG delay rate, LFO delay): the byte the OS stores for each shown value
 const SCALED = STORED.map((raw, d) => [raw, String(d)]);
-const SCALED_INV = STORED.map((raw, d) => [127 - raw, String(d)]); // LFO rate: shown from 127 - the byte
+const SCALED_INV = STORED.map((_raw, d) => [STORED[99 - d], String(d)]); // LFO rate: shown as 99 less what the byte shows as a delay
 const notBang = (_i, t) => !t.endsWith('!');
 const signedOpts = (texts, lo, hi) => { const out = []; for (let v = lo; v <= hi; v++) out.push([v & 0xff, texts[v & 0xff]]); return out; };
 const SENS = (texts, n, wrap) => Array.from({ length: 2 * n + 1 }, (_, k) => k - n).map((v) => { const f = v < 0 ? wrap + v : v; return [f, texts[f]]; });
@@ -424,6 +424,9 @@ function simulate() {
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'MULTI PLAY mode', value: 'on', where: 'MULTI key (its light on)', need: 'the Multi page: the TG33 sends its multi only then.' },
+  ],
   coverage: 'Edits the TG33 voices (both AWM and both FM elements with their envelopes and LFOs, the common settings and the vector data), the multis and the system settings, read from and sent to the TG33 (each change at once). Every value as the TG33 OS 1.05 draws it; the 64 internal voices and 16 multis in the Branch Library. Checked on a TG33.',
   sysex: { manufacturer: [0x43], deviceIdDefault: 0 },
   minGap: 30,

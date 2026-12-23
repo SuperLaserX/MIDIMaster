@@ -55,7 +55,7 @@ test('scan: the exact model, never the maker alone (Virus TI2, Alesis D4, an unk
     // the TI2 answers the TI editors' read request: every TI model takes the reply; the TI2 (the model the
     // editor was checked on) comes first, the others are alternatives
     { name: 'Virus TI Synth', handle: (d) => (d[1] === 0x7e ? [] : ti.handle(d)) },
-    // an Alesis D4 (no editor): silent, found by its port name, not as the Microverb 4
+    // an Alesis D4: silent, found by its port name, not as the Microverb 4
     { name: '2- D4' },
     // a Roland that answers the identity request with codes no editor knows, on a port named after nothing
     { name: 'USB MIDI 3', handle: (d) => (d[1] === 0x7e && d[3] === 6 && d[4] === 1 ? [[0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, 0x7a, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0xf7]] : []) },
@@ -71,7 +71,7 @@ test('scan: the exact model, never the maker alone (Virus TI2, Alesis D4, an unk
   assert.equal(by['USB MIDI 3'].id, null, 'the maker alone names no device');
   assert.equal(by['USB MIDI 3'].how, 'identity-unknown');
   assert.match(by['USB MIDI 3'].title, /Roland/);
-  assert.ok(by['USB MIDI 3'].alternatives.every((id) => id.startsWith('roland-')));
+  assert.ok(by['USB MIDI 3'].alternatives.every((id) => /^(roland|boss)-/.test(id)), 'Boss units answer with Roland\'s maker id');
   assert.equal(by['JV-2080'].id, 'roland-jv2080');
   assert.equal(by['JV-2080'].how, 'maker-name');
   // port names: whole model names as whole words, every catalog device with MIDI

@@ -13,6 +13,7 @@ import { playView } from './views/play.js';
 import { librarianView } from './views/librarian.js';
 import { samplesView } from './views/samples.js';
 import { consoleView } from './views/console.js';
+import { setupHint } from './unit-setup.js';
 import { paramsView } from './views/params.js';
 import { editorView } from './views/editor.js';
 import { multiView } from './views/multi.js';
@@ -23,7 +24,7 @@ import { generatorView } from './views/generator.js';
 import { generatorOf } from './generator.js';
 import { groovePages } from './groove/views.js';
 import { resolveFunction, scaleToParam } from '../../core/midi/functions.js';
-import { readParam, writeParam, paramRange } from '../../core/model/memmap.js';
+import { readParam, writeShown, paramRange } from '../../core/model/memmap.js';
 
 /** DIN MIDI's most: 31 250 baud, 10 bits a byte. */
 const DIN_BPS = 3125;
@@ -55,12 +56,15 @@ export class GenericContext extends Emitter {
     // (def.skipOnSend(bytes, ctx) -> reason: messages the Branch Library leaves out when it sends a dump back,
     // views/librarian.js.)
     if (def?.gapAfter) this.client.gapAfterFn = (bytes) => def.gapAfter(bytes, this.ctx);
+    // def.answer(raw) -> message | null: a unit that waits for a word from us in the middle of its own message (the
+    // Hydrasynth's pieces) gets it at once, past the queue; it is part of the transfer, whoever asked for that.
     this.offs = [
       host.settings.on('change', () => this.client.setSettings(this.clientSettings())),
       this.client.on('busy', (n) => { if (!this.opBusy) host.setBusy(n); }),
       // another port: what the connection carries may change (def.link), so pages redraw
       // another port: its own pace (a speed measured on USB is not DIN's), and what it carries (def.link)
       this.transport.on('connection', () => { this.client.setSettings(this.clientSettings()); this.renderStatus(); if (this.def?.link) this.emit('refresh'); }),
+      def?.answer ? this.transport.on('sysex', (raw) => { const a = def.answer(raw, this.ctx); if (a && this.transport.output) this.transport.send(a); }) : null,
     ];
   }
 
@@ -70,7 +74,7 @@ export class GenericContext extends Emitter {
     // device, on the port it was measured on (USB and DIN differ); the definition's own minimum
     // (e.g. time to write EEPROM) still applies
     const sp = this.measuredSpeed();
-    const gap = sp?.sendGap ?? m.sysexGap;
+    const gap = sp?.sendGap ?? this.link?.gap ?? m.sysexGap;
     const bps = sp?.sendBps || (sp?.receiveBps ? Math.max(m.bytesPerSecond, sp.receiveBps) : m.bytesPerSecond);
     // replyBps: how fast replies arrive, for the time a long reply may take (timeouts): the measured reply speed, never
     // the send pace (row 78: a send pace of "back to back", 1 000 000 bytes/s, gave a 21 s microX bank over DIN a 4 s
@@ -99,6 +103,8 @@ export class GenericContext extends Emitter {
   // (inputs / outputs: the names of every port available, e.g. to see that a device's own USB ports are there)
   // from the open ports' names, for a device whose connections differ (the SYSTEM-8: SysEx only on its
   // USB "CTRL" port; DIN MIDI and the plain USB port carry notes, controllers and program changes).
+  // gap (in what def.link returns): ms between SysEx messages on this connection, when the firmware shows what it
+  // takes (the default is a DIN pace); a speed measured on the Connect page still wins.
   // def.linkNeeds: {[capability]: 'what gives it'} for the messages ('the USB connection (SYSTEM-8 CTRL)').
   // Objects, actions, slots, sendAll and requests declare `needs` (a capability or a list): pages disable
   // what the link cannot do and say which connection is needed. Without def.link everything is allowed.
@@ -106,7 +112,7 @@ export class GenericContext extends Emitter {
     if (!this.def?.link || this.demo || !this.connected) return null;
     let all = { inputs: [], outputs: [] };
     try { const p = this.transport.ports?.(); if (p) all = { inputs: p.inputs.map((x) => x.name), outputs: p.outputs.map((x) => x.name) }; } catch { /* no port list */ }
-    try { return this.def.link({ input: this.transport.input?.name || '', output: this.transport.output?.name || '', ...all }) || null; } catch { return null; }
+    try { return this.def.link({ input: this.transport.input?.name || '', output: this.transport.output?.name || '', native: !!this.transport.native, ...all }) || null; } catch { return null; }
   }
 
   /** True when the current connection carries `needs` (a capability or a list; none: true). */
@@ -221,7 +227,7 @@ export class GenericContext extends Emitter {
   setParam(obj, p, value) {
     const ctx = this.ctx;
     const d = (this.objectData[obj.key] ??= obj.init());
-    if (!writeParam(d, p, value)) return false;
+    if (!writeShown(d, p, value, ctx)) return false;
     const v = readParam(d, p);
     const out = p.send ? p.send(v, ctx, d) : obj.sendParam?.(p, v, d, ctx);
     if (out && this.connected) sendOut(this, out, `${obj.key}:${p.sendKey || p.key}`);
@@ -337,7 +343,7 @@ export class GenericContext extends Emitter {
       }
       this.reportNameChanges();
       this.emit('standard-loaded', failed);
-      if (failed.length) this.host.error(new Error(`No reply for: ${failed.join(', ')}. Check the MIDI connection and the device ID.`), 'Reading device information');
+      if (failed.length) this.host.error(new Error(`No reply for: ${failed.join(', ')}. Check the MIDI connection and the device ID.${setupHint(this.def)}`), 'Reading device information');
     } finally {
       this.loadingStandard = false;
       this.setBusy(0);
@@ -425,7 +431,8 @@ export function createGenericModule(entry, def = null) {
         key: `${obj.key}-channels`, label: obj.multi.page || 'MIDI channels', icon: '⇶',
         view: (root, ctx, params) => multiView(root, ctx, params, obj),
       }));
-      // Pages a definition adds itself: def.pages = [{key, label, icon, view(root, g, params)}].
+      // Pages a definition adds itself: def.pages = [{key, label, icon, view(root, g, params), first}];
+      // first: true puts the page before the objects' pages (the sound's own page, drawn by the definition).
       const defPages = (def?.pages || []).map((p) => ({ ...p, icon: p.icon || '◇' }));
       // def.wavetables (opt-in, core/wavetable/hook.js): the shared wavetable tools' page, loaded when it opens
       if (def?.wavetables) {
@@ -449,9 +456,10 @@ export function createGenericModule(entry, def = null) {
       const pages = [
         { key: 'intro', label: 'Connect', icon: '◉', view: introView },
         ...groove,
+        ...defPages.filter((p) => p.first),
         ...objectPages,
         ...multiPages,
-        ...defPages,
+        ...defPages.filter((p) => !p.first),
         ...generatorPages,
         def?.params?.length ? { key: 'params', label: def.paramsPage || 'Parameters', icon: '◇', view: paramsView } : null,
         { key: 'play', label: 'Controllers', icon: '♪', view: playView },
@@ -476,6 +484,7 @@ export function createGenericModule(entry, def = null) {
         leaveAsks: () => g.leaveAsks(),
         beforeLeave: () => g.beforeLeave(),
         decode: def?.describe || null,
+        keyboard: def?.keyboard, // false: the unit plays no MIDI notes, so no audition keyboard
         destroy() { g.destroy(); },
       };
     },

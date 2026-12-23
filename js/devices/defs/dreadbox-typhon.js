@@ -446,6 +446,10 @@ const frameLabel = (data) => { const s = T.get(data, 'id'); return s <= 255 ? sl
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'CC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CC', need: 'live changes.', more: 'On firmware 3: menu, MIDI CC, CC ENABLED (it covers the program changes too).' },
+    { name: 'PC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI PC', need: 'Play.' },
+  ],
   coverage: 'Edits the Typhon presets: the analog knobs, both envelopes, the SET page, the three modulators (every mode, the 13 destination levels, custom targets, step levels), the three effects, the note sequencer, and the mod wheel / velocity / aftertouch / key track / CC2 amounts on all 40 targets; reads and stores the 256 presets, keeps them in the Branch Library.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,
@@ -502,7 +506,7 @@ export default {
   fullDump: Array.from({ length: 256 }, (_, i) => ({
     label: `Preset ${slotName(i)}`, bytes: () => T.requestFrame(i), expect: 1, timeout: 10000, seconds: 0.5,
     accept: (raw) => raw?.[6] === T.CMD.export && T.frameSlot(raw) === i,
-    ...(i % 64 === 0 ? { entry: `Bank ${BANKS[i >> 6]}` } : {}),
+    entry: `Bank ${BANKS[i >> 6]}`,
   })),
 };
 

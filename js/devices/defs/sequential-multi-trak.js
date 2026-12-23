@@ -1,5 +1,5 @@
 // Sequential Circuits Multi-Trak (1984): the Six-Trak's six analog voices with a velocity keyboard, chorus, split /
-// stack settings and a four-sequence recorder; 100 programs (00-99). From the 2.2 ROM (z:/firmwares/Sequential Circuits
+// stack settings and a four-sequence recorder; 100 programs (00-99). From the 2.2 ROM (z:/firmwares/Sequential/Sequential Circuits
 // Multi-Trak (2.2).zip, Z80; re/sequential/multi-trak) and Trevor Blake's Multi-Trak FAQ 2.2 (the 40 parameters
 // A0-D9, the MIDI modes); docs/devices/sequential-multi-trak.md, docs/devices/sequential-multi-trak-handoff.md.
 //
@@ -201,6 +201,9 @@ const pp2 = (i) => String(i).padStart(2, '0');
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'MIDI mode', value: '1, 3 or 4', where: 'Hold MIDI MODE and turn PARAMETER VALUE', need: 'everything: MIDI is off in mode 0.', required: true },
+  ],
   coverage: 'Edits the Multi-Trak programs (all 40 parameters A0-D9), the ten stacks and splits and the four sequences (notes with voice, velocity and length; MIDI files in and out), reads and stores the 100 programs, sets the MIDI mode and a program per voice, and keeps them in the Branch Library. Checked by running the 2.2 OS in an emulator.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
@@ -264,7 +267,7 @@ export default {
   ],
   fullDump: [
     ...Array.from({ length: 100 }, (_, i) => ({ label: `Program ${pp2(i)}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
-      accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: 'Programs' } : {}) })),
+      accept: (raw) => isProgram(raw) && raw[3] === i, entry: 'Programs' })),
     { label: 'Stacks', bytes: () => requestFrame(0x78), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isBlock(raw, 0x78) },
     { label: 'All sequences', bytes: () => requestFrame(0x7f), expect: 1, timeout: 15000, seconds: 5, accept: (raw) => isBlock(raw, 0x7f) },
   ],

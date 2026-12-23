@@ -24,6 +24,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { msg, OMNI, SINGLE_PART, isVirus, cmdOf, multiFrom, multiNameOf, setName, slotNumber, virusNameField, virusSingleGenerator } from './access-virus-ti2.js';
 import * as TR from './access-virus-abc-translate.js';
 import { programList } from '../generic/program-list.js';
+import { VIRUS_ABC_SETUP } from './unit-setup-common.js';
 
 export const SINGLE_SIZE = 256;
 export const MULTI_SIZE = 256;
@@ -556,6 +557,7 @@ export function abcModel({ model, id, T, banks, multis = 128, format = 6, note, 
   const singleBanks = banks.map(([b, n]) => [b, n]);
   const DEF = {
     model,
+    unitSetup: VIRUS_ABC_SETUP,
     coverage: `${model}: ${note} Edits the singles (every parameter the Virus's menus and panel knobs edit, with its own labels, ranges and value texts; values no screen shows are kept read-only), the multi (16 parts, with a MIDI channels page) and the global settings; the single banks with their names, the RAM multis, Store to RAM, the Branch Library and Head Library. Not checked on a unit.`,
     sysex: { manufacturer: [0x00, 0x20, 0x33], model: 0x01, deviceIdDefault: OMNI },
     minGap: 20,

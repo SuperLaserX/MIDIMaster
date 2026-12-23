@@ -160,6 +160,10 @@ const def = buildDX4({
       api.toast(`ROM voice ${presetNumber(Number(r.n))} is in the DX100's edit buffer. To edit it here, ${PLAY_NOTE} and Get the voice.`, 'good', 5000);
     },
   }],
+  unitSetup: [
+    { name: 'Midi', value: 'on', where: 'FUNCTION, button 2', need: 'everything this editor reads and sends.', required: true },
+    { name: 'Sys.Info', value: 'on', where: 'FUNCTION, button 5', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the voices of the DX100 and DX27, their 24 internal voices, the function settings and the banks A-D. Every voice parameter of the 4-operator voice (the bytes these models do not keep shown read only), the 24 internal voices read from the unit, stored and played, the algorithm diagram and envelope graphs, the ROM voices by name; the function settings (M. Tune, MIDI, M.Protect, Key Shift, Bend Mode) and the 96 bank slots, which can be sent but not read back (the DX100 has no message for them). Names and ranges are the DX100\'s own. Checked against the DX100\'s own software running in an emulator, not yet on a real DX100 or DX27.',
   notes: { voice: `Each change is sent as you make it. After that the DX100 answers a Get only once a button was pressed on it: ${PLAY_NOTE} first.` },
   prefer: () => 0.9,

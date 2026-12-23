@@ -5,7 +5,7 @@
 
 import * as X from './korg-microx-data.js';
 import {
-  SIZE, sizeOf, noteName, specText, fromRows, effectParams, effectTypeParam, EFFECT_BLOCKS, kitOptions, categoryNames, sampleOptions, arpLabel,
+  SIZE, sizeOf, noteName, specText, fromRows, effectParams, effectTypeParam, EFFECT_BLOCKS, kitOptions, categoryNames, sampleOptions, sampleNames, sampleBankName, sampleView, arpLabel, coded, COMBI_STATUS,
 } from './korg-microx-params.js';
 import { MICROX, tablesOf } from './korg-microx-model.js';
 import { msg, unit, enterMode, kitKey, LE_FAMILY } from './korg-microx-midi.js';
@@ -41,12 +41,12 @@ const LIVE = {
 export function liveSend(object, dump = null) {
   const L = LIVE[object];
   return (p, _v, data, ctx) => {
-    // the dump is built only when sent (the TRITON Le's song: the whole sequencer memory)
+    // the dump is built only when sent (the TRITON Le's song: null, its sequencer memory is read first and written later)
     const whole = () => (dump || L.dump)(ctx, data);
     unit.last = { object, at: now() };
     const pre = unit.mode === L.mm ? [] : enterMode(ctx, L.mm, whole());
     if (pre.length) return pre;
-    if (p.sg == null || p.sg < 0) return [whole()];
+    if (p.sg == null || p.sg < 0) { const w = whole(); return w ? [w] : null; }
     const change = msg.param(ctx, L.mm, p.sg, p.si, readParam(data, p));
     return p.readBack && object === 'program' ? [change, msg.programRequest(ctx)] : [change];
   };
@@ -79,8 +79,8 @@ export function afterRefusal(object, raw, data, ctx) {
 // ------------------------------------------------------------------ program
 const oscMode = (d) => d[0x6c] & 3;
 /** Multisample fields: the model's ROM list; a RAM bank (no RAM samples on the microX or X50) shows [N/A]; the TRITON
- *  Le's RAM multisamples (Sampling mode, EXB-SMPL: 000-999) and the Le 88's Piano bank are numbers (no message reads
- *  their names); in Drums mode the OSC1 High multisample field holds the drum kit (FUN_0c09477e / FUN_0c03c0ac). */
+ *  Le's and TR's RAM multisamples (Sampling mode, EXB-SMPL: 000-999) and the Le 88's Piano bank are numbers (no message
+ *  reads their names), the TR's EX bank its own list; in Drums mode the OSC1 High multisample field holds the drum kit (FUN_0c09477e / FUN_0c03c0ac). */
 function msParam(p, drumsAt = null, model = MICROX) {
   const bankAt = p.offset + 2;
   const options = sampleOptions(model, 'ms', true);
@@ -89,11 +89,7 @@ function msParam(p, drumsAt = null, model = MICROX) {
     ...p, max: 4095, options: undefined, relayout: false,
     dynamic: (d, ctx) => {
       if (drumsAt != null && oscMode(d) === 2) { const kits = kitOptions(ctx, model); return { label: 'Drum Kit', options: kits, min: 0, max: kits.length - 1, format: null }; }
-      if (d[bankAt] >= 1 && model.msBanks) {
-        const bank = model.msBanks[d[bankAt]] ?? `Bank ${d[bankAt]}`;
-        const max = d[bankAt] === 1 ? 999 : 4095;
-        return { options: null, format: (v) => `${bank} ${String(v).padStart(3, '0')}`, min: 0, max, help: d[bankAt] === 1 ? `A RAM multisample (Sampling mode or a loaded sample): the ${model.name} names it; no message reads the names` : `The ${model.name} 88's ${bank} bank: numbers only` };
-      }
+      if (d[bankAt] >= 1 && model.bankIds) return sampleView(model, 'ms', d[bankAt], ((d[p.offset] << 8) | d[p.offset + 1]) & 0xfff, true);
       if (d[bankAt] === 1) return { options: null, format: () => '[N/A]', min: 0, max: 4095 };
       // preload programs hold 4095 in a Low multisample that never sounds (Velocity SW 001): shown as it is
       const v = ((d[p.offset] << 8) | d[p.offset + 1]) & 0xfff;
@@ -193,12 +189,31 @@ function zeroVelocity(p) {
   const format = p.format;
   return { ...p, dynamic: (d) => (d[p.offset] === 0 ? { min: 0, format: (v) => (v === 0 ? '000' : format ? format(v) : String(v)) } : {}) };
 }
+/** A combination timbre's Status. A byte the OS never writes there (2, 5-7) is shown as what it is, as one more choice,
+ *  and kept until another is chosen. 2 shows as Off on the unit; until 2026-12-22 this editor stored EXT as 2
+ *  (model.oldStatus; EX2 as 3, which cannot be told from a true EXT). */
+function combiStatus(p, model) {
+  const c = coded(p, COMBI_STATUS);
+  const raw = (d) => (d[p.offset] >> 5) & 7;
+  const bad = (d) => !COMBI_STATUS.includes(raw(d));
+  const kept = COMBI_STATUS.length;
+  const text = (v) => (v !== 2 ? `Invalid value ${v}` : model.oldStatus ? 'Off (invalid value 2, was EXT)' : 'Off (invalid value 2)');
+  return {
+    ...c,
+    get: (d) => (bad(d) ? kept : c.get(d)),
+    set: (d, v) => { if (v !== kept) c.set(d, v); },
+    dynamic: (d) => (bad(d) ? {
+      max: kept, options: [...c.options, [kept, text(raw(d))]],
+      help: raw(d) === 2 ? `The ${model.name} shows this as Off.${model.oldStatus ? ' An older version of this editor stored EXT this way.' : ''} Choose the Status again and store the combination.` : 'Choose the Status again and store the combination.',
+    } : {}),
+  };
+}
 export function partParams(object, model = MICROX) {
   const P = PART[object];
   return Array.from({ length: P.count }, (_, t) => {
     const section = `t${t}`;
     const rows = fromRows(tablesOf(model)[P.rows], { prefix: `${object[0]}t${t}_`, base: 0x80 + 0x1c * t, sgAdd: t, section, mode: P.mode, object, model })
-      .map((p) => (p.label === 'Bottom Velocity' && p.group === 'Velocity Zone' ? zeroVelocity(p) : p));
+      .map((p) => (p.label === 'Bottom Velocity' && p.group === 'Velocity Zone' ? zeroVelocity(p) : p.label === 'Status' && object === 'combination' ? combiStatus(p, model) : p));
     // Tone Adjust: the microX and X50 only (model.toneAdjust false: a later model of the family without it)
     return [...rows, ...(model.toneAdjust === false ? [] : toneAdjust(P.ta + 0x18 * t, P.taSg + t, section, P.mode, `${object[0]}a${t}_`))];
   }).flat();
@@ -207,9 +222,21 @@ export function partParams(object, model = MICROX) {
 export function commonParams(object, model = MICROX) {
   const rows = object === 'combination' ? tablesOf(model).COMBI : tablesOf(model).MULTI;
   const mode = object === 'combination' ? 1 : 4;
-  const params = fromRows(rows, { prefix: object === 'combination' ? 'c' : 'm', mode, object, model }).map((p) => (p.fmt === 'fx' ? effectTypeParam(p, TYPE_BLOCK[p.label]) : p));
+  const params = fromRows(rows, { prefix: object === 'combination' ? 'c' : 'm', mode, object, model })
+    .map((p) => (p.fmt === 'fx' ? effectTypeParam(p, TYPE_BLOCK[p.label]) : model.song && p.section === 'RPPR' && p.label === 'Pattern' ? rpprPattern(p, model) : p));
   const fx = EFFECT_BLOCKS.flatMap((b) => effectParams(object, b, { prefix: `${object[0]}f`, mode, model }));
   return [...params, ...fx];
+}
+/** An RPPR key's pattern (TRITON Le song): 0-99 the song's user patterns U00-U99 (named in the song), 100-249 the
+ *  presets P00-P149 (the OS's split, 0x004E607C; their names in the OS image). */
+function rpprPattern(p, model) {
+  const presets = tablesOf(model).PRESET_PATTERNS || [];
+  const two = (k) => String(k).padStart(2, '0');
+  const options = (d) => [
+    ...Array.from({ length: 100 }, (_, k) => { const n = d ? ascii(d, PATTERN_NAMES[k]) : ''; return [k, `U${two(k)}${n ? `: ${n}` : ''}`]; }),
+    ...presets.map((n, k) => [100 + k, `P${two(k)}: ${n}`]),
+  ];
+  return { ...p, options: options(null), dynamic: (d) => ({ options: options(d) }) };
 }
 /** A combination's or multi's parameters: common, effects, timbres / tracks, and the bytes no page shows. */
 export function soundParams(object, model = MICROX) {
@@ -345,6 +372,13 @@ export const kitSend = (p, _v, data, ctx) => {
   unit.last = { object: 'drumkit', at: now(), retry: () => [msg.mode(ctx, 6), out[out.length - 1]] };
   return out;
 };
+/** The name of key n's high drum sample (a RAM one: its number). */
+function kitSample(model, d, n) {
+  const at = 0x10 + 0x20 * n;
+  const v = ((d[at + 2] << 8) | d[at + 3]) & 0xfff;
+  const names = sampleNames(model, 'ds', model.bankIds ? d[at] : 0);
+  return names ? names[v] ?? '' : `${sampleBankName(model, d[at])} ${String(v).padStart(4, '0')}`;
+}
 export function kitView(params, model = MICROX) {
   const byNote = new Map();
   for (const p of params) { if (!byNote.has(p.note)) byNote.set(p.note, new Map()); byNote.get(p.note).set(p.column, p); }
@@ -352,7 +386,7 @@ export function kitView(params, model = MICROX) {
   const columns = [...tablesOf(model).KIT_KEY.map((r) => ({ key: r[0], label: r[0] })), ...spare.map((c) => ({ key: c, label: c, help: `No ${model.name} page shows this and the OS does not use it: kept as read.` }))];
   return {
     label: 'Drum kit',
-    maps: (d) => [{ key: 'kit', label: 'Keys', kit: { label: 'Keys', notes: Array.from({ length: 128 }, (_, n) => ({ note: n, label: `${noteName(n)} ${model.drumsamples[((d[0x12 + 0x20 * n] << 8) | d[0x13 + 0x20 * n])] ?? ''}`.trim() })) } }],
+    maps: (d) => [{ key: 'kit', label: 'Keys', kit: { label: 'Keys', notes: Array.from({ length: 128 }, (_, n) => ({ note: n, label: `${noteName(n)} ${kitSample(model, d, n)}`.trim() })) } }],
     columns,
     param: (_m, col, note) => byNote.get(note)?.get(col) || null,
     channel: (_m, g) => (g.ctx?.deviceId ?? 0) & 15,
@@ -426,12 +460,12 @@ const ARP_TEST = [
   ['Pattern', 0, 255, 'arp'], ['Resolution', 0, 5, 'spec'], ['Octave', 0, 3, 'spec'], ['Gate', 0, 101, 'spec'], ['Velocity', 1, 129, 'spec'],
   ['Swing', -100, 100, 'spec'], ['Sort', 0, 1, 'spec'], ['Latch', 0, 1, 'spec'], ['Key Sync.', 0, 1, 'spec'], ['Keyboard', 0, 1, 'spec'],
   ['Top Key', 0, 127, 'note'], ['Bottom Key', 0, 127, 'note'], ['Top Velocity', 1, 127, 'spec'], ['Bottom Velocity', 1, 127, 'spec'],
-  ['Index 14 (bit 7)', 0, 1, null], ['Realtime Controls (C)', 0, 1, null], ['Arp.Gate Control', -64, 63, 'spec'], ['Arp.Velocity Control', -64, 63, 'spec'],
+  ['Realtime Controls', 0, 1, 'spec'], ['Realtime Controls (C)', 0, 1, 'spec'], ['Arp.Gate Control', -64, 63, 'spec'], ['Arp.Velocity Control', -64, 63, 'spec'],
   ['Arp.Length Control', -64, 63, 'spec'], ['Tempo', 40, 240, 'spec'], ['Arpeggiator Switch', 0, 1, 'spec'],
 ];
 function specOf(name, model) {
   // the program's own rows carry the same specs: look them up by label so the indices follow the generator
-  const r = tablesOf(model).PROGRAM.find((x) => x[0] === name && typeof x[10] === 'number' && x[10] >= 0);
+  const r = tablesOf(model).PROGRAM.find((x) => x[0] === name && x[1] === 'Arp/Ctrls' && typeof x[10] === 'number' && x[10] >= 0);
   return r ? r[10] : null;
 }
 function arpTestParams(model = MICROX) {
@@ -439,13 +473,15 @@ function arpTestParams(model = MICROX) {
   return ARP_TEST.slice(0, model.arpTestCount ?? ARP_TEST.length).map(([label, min, max, kind], i) => {
     const spec = kind === 'spec' ? specOf(label, model) : null;
     const top = kind === 'arp' ? 4 + model.arpUsers : max;
+    // choices and switches as the program's arpeggiator has them
+    const options = spec != null && max - min < 8 && label !== 'Octave' ? Array.from({ length: max - min + 1 }, (_x, k) => [min + k, specText(spec, min + k, min, model)]) : null;
     const presets = tablesOf(model).ARP_PRESETS;
     return {
       key: `aq${i}`, label, section: 'Test', group: 'Test setup (GLOBAL mode)', offset: 0, min, max: top, test: i, generator: false,
       get: () => arpTest.values[i], set: (_d, v) => { arpTest.values[i] = v; },
       ...(kind === 'note' ? { options: Array.from({ length: 128 }, (_x, n) => [n, noteName(n)]) } : {}),
-      ...(kind === 'arp' ? { format: (v) => (v < 5 ? `${arpLabel(v, model)} ${presets[v]}` : arpLabel(v, model)) } : {}),
-      ...(spec != null ? { format: (v) => specText(spec, v, min, model) } : {}),
+      ...(kind === 'arp' ? { options: Array.from({ length: top + 1 }, (_x, v) => [v, v < 5 ? `${arpLabel(v, model)} ${presets[v]}` : arpLabel(v, model)]) } : {}),
+      ...(options ? { options } : spec != null ? { format: (v) => specText(spec, v, min, model) } : {}),
       help: `How the pattern plays on the ${model.name} while it is edited (GLOBAL mode, Arpeggio Pattern Setup): sent as a parameter change in GLOBAL mode; nothing keeps it.`,
       send: (v, ctx) => [...enterMode(ctx, 6, null, [6]), msg.param(ctx, 6, model.arpTestGroup ?? 0x7c, i, v)],
     };

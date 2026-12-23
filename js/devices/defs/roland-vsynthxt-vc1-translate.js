@@ -32,7 +32,8 @@ function hashBytes(d) {
   return `${h1.toString(36)}${h2.toString(36)}`;
 }
 
-/** M: {params, pOf(block, name), defaults(), nameOf, toneName, writeName, LISTS} from roland-vsynthxt-vc1.js */
+/** M: {params, pOf(block, name), defaults(), nameOf, toneName, writeName, LISTS, modelId?} from roland-vsynthxt-vc1.js or
+ *  roland-d50-common.js (modelId: the patch's own device; portamentoSwitch: false for a D-50, which has none in the patch) */
 export function vc1Translator(M) {
   const PCM = M.LISTS.pcm;
   const KF = M.LISTS.keyfollow.map(ratio);
@@ -73,7 +74,7 @@ export function vc1Translator(M) {
       model: COMMON_MODEL, kind: 'patch',
       voice: {
         mode: keyMode >= 4 ? 'mono' : 'poly',
-        portamento: { on: !!g('pt', 'Portamento Switch'), time: u(g('pt', 'Portamento Time')) },
+        portamento: { on: M.portamentoSwitch === false ? g('pt', 'Portamento Time') > 0 : !!g('pt', 'Portamento Switch'), time: u(g('pt', 'Portamento Time')) },
         bendUp: g('pt', 'Bender Range'), bendDown: g('pt', 'Bender Range'),
       },
       osc,
@@ -96,7 +97,7 @@ export function vc1Translator(M) {
         ...(g('pt', 'Reverb Balance') ? { reverb: { type: `D-50 reverb ${g('pt', 'Reverb Type') + 1}`, level: u(g('pt', 'Reverb Balance')) } } : {}),
       },
       tones: keyMode === 0 || keyMode === 4 ? 1 : 2,
-      extra: { family: FAMILY, model: MODEL_ID, match: hashBytes([...d.subarray(0, 0x80), ...d.subarray(0x8a, 0x140), ...d.subarray(0x14a, 0x180), ...d.subarray(0x192)]) },
+      extra: { family: FAMILY, model: M.modelId || MODEL_ID, match: hashBytes([...d.subarray(0, 0x80), ...d.subarray(0x8a, 0x140), ...d.subarray(0x14a, 0x180), ...d.subarray(0x192)]) },
     };
   }
 
@@ -124,8 +125,8 @@ export function vc1Translator(M) {
     if (v.mode === 'unison') r.approximated.push('Unison → WHOLE (poly)');
     if (v.mode === 'legato') r.approximated.push('Legato → WHOLE-S (solo)');
     if (v.portamento) {
-      set('pt', 'Portamento Switch', v.portamento.on ? 1 : 0, 'Portamento switch');
-      set('pt', 'Portamento Time', (v.portamento.time ?? 0) * 100, 'Portamento time');
+      if (M.portamentoSwitch !== false) set('pt', 'Portamento Switch', v.portamento.on ? 1 : 0, 'Portamento switch');
+      set('pt', 'Portamento Time', (M.portamentoSwitch === false && !v.portamento.on ? 0 : v.portamento.time ?? 0) * 100, 'Portamento time');
       set('pt', 'Portamento Mode', 2, null);
     }
     if (v.bendUp !== undefined || v.bendDown !== undefined) {

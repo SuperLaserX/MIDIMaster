@@ -133,7 +133,7 @@ test('VC-1: D-50 dumps in and out', { skip: !has(IMG) }, async () => {
   assert.match(_test.describe(Uint8Array.from(msgs[0])), /^D-50\/VC-1 DT1 02 00 00 patch 11 \(256 bytes\)$/);
   // the Head Library importer files every patch under the VC-1
   const file = Uint8Array.from(msgs.flat());
-  const r = await importFiles([{ name: 'D50 bank.syx', bytes: file }]);
+  const r = await importFiles([{ name: 'D50 bank.syx', bytes: file }], { hint: 'roland-vsynth-xt-vc1' }); // without a hint it is a D-50's
   const vc = r.patches.filter((p) => p.device.id === 'roland-vsynth-xt-vc1');
   assert.equal(vc.length, 64);
   assert.equal(vc[0].name, 'Fantasia');

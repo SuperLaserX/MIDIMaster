@@ -25,6 +25,7 @@ import { programList } from '../generic/program-list.js';
 import { LISTS, PROGRAM, DESCRIPTOR, POLY, CATEGORIES, BANKS as INST_BANKS, GLOBALS as GLOBAL_ROWS, KEPT, FACTORY, MOD_DESTS, RENUMBER } from './seq-prophetx-data.js';
 import { TUNING_SIZE, TUNING_SLOTS, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName,
   tuningRequest, isTuningRequest, storedTuning, tuningToCommon, tuningFromCommon } from './seq-prophetx-tuning.js';
+import { dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 
 export const ID = 0x30;
 /** A layer's parameters (the edit buffer's 16-bit words, 0x8000046C) and a layer's bytes in a dump or the flash. */
@@ -747,6 +748,8 @@ const nameBox = (label, layer) => ({
 
 export default {
   simulate,
+  unitSetup: [{ ...dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL'), more: 'The instrument names can be read over USB only.' },
+    dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL'), dsiControl('MIDI Control', 'GLOBAL')],
   coverage: 'Edits the Prophet X / XL programs: both layers, every named parameter of the 4096 bytes with the values, ranges and texts of its own OS 2.2.2 (two sampled instruments with their bank, type and instrument, two oscillators, filter, four envelopes, four LFOs, sixteen mod slots and five fixed mods, two effects, unison and chord memory, arpeggiator, the 64-step poly sequencer as step grids, A/B Mode, Voices and Split Point, the names), live by NRPN; programs read are clamped and brought up to date as the Prophet X loads them; reads the instrument names of every bank; reads and stores the 1536 programs; the 35 globals; reads and writes the play lists (10 sets of 4 lists) and the 64 alternative tunings (MIDI Tuning Standard, read when the Prophet X sends them); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -878,7 +881,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.4,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
     // asked twice: the dump holds the 5C twice, so sending it back sets the whole lists (the Prophet X keeps them whole
     // only from a second 5C)

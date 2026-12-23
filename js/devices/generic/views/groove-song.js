@@ -87,7 +87,8 @@ export function view(root, g, def) {
     // the song's kit: every step plays with it (else each step's pattern with its own, from songs.pattern)
     await kitLoad;
     const kit = ss.kit;
-    const steps = ss.song.steps.map((x) => ({ pattern: kit && got.get(x.pattern) ? { ...got.get(x.pattern), drumKit: kit } : got.get(x.pattern), repeats: x.repeats ?? 1, key: x.pattern })).filter((x) => x.pattern);
+    const plays = M.songStepPatterns(ss.song, (v) => got.get(v), S.stepPattern);
+    const steps = ss.song.steps.map((x, n) => ({ pattern: kit && plays[n] ? { ...plays[n], drumKit: kit } : plays[n], repeats: x.repeats ?? 1, key: x.pattern })).filter((x) => x.pattern);
     return { steps, tempo: songTempo(), before: S.before ? (a) => S.before(a, ss.index, ss.song) : null };
   }
   /** The song's own tempo (songs.tempo), else null (each step's pattern's). */
@@ -135,7 +136,7 @@ export function view(root, g, def) {
       // in the file
       await kitLoad;
       const sysex = kitFileMessages(K, ss.kit);
-      const { bytes, report } = M.songToSmf(ss.song, (v) => ss.patterns.get(v) ?? null, { kits: st.pattern?.kits ? Object.fromEntries(Object.entries(st.pattern.kits)) : {}, gm: !!st.pattern?.gm, sysex, sysexName: ss.kit ? `Kit ${ss.kit.name}` : 'SysEx' });
+      const { bytes, report } = M.songToSmf(ss.song, (v) => ss.patterns.get(v) ?? null, { stepPattern: S.stepPattern, kits: st.pattern?.kits ? Object.fromEntries(Object.entries(st.pattern.kits)) : {}, gm: !!st.pattern?.gm, sysex, sysexName: ss.kit ? `Kit ${ss.kit.name}` : 'SysEx' });
       const missing = values.filter((v) => !ss.patterns.get(v));
       const stepKits = !ss.kit && values.some((v) => ss.patterns.get(v)?.drumKit);
       saveFile(bytes, `${g.entry?.model ?? 'song'} ${slotLabel(ss.index)}.mid`);
@@ -176,7 +177,7 @@ export function view(root, g, def) {
     const sn = S.slotNote?.(api(), ss.index, ss.song) ?? null;
     body.append(
       h('div.row',
-        S.loop ? h('span.small.muted', 'Loop') : null,
+        S.loop ? h('span.small.muted', S.loop.label || 'Loop') : null,
         S.loop ? choice(S.loop.options, ss.song.loop ?? 0, (v) => { changed({ ...ss.song, loop: v }); render(); }) : null,
         h('span.small.muted', `${ss.song.steps.length} steps${len.bars ? `, ${Math.round(len.bars)} bars, ${Math.floor(len.seconds / 60)}:${String(Math.round(len.seconds % 60)).padStart(2, '0')}` : ''}`),
         sn ? h('span.small.muted.song-slot-note', { title: typeof sn === 'string' ? '' : sn.title ?? '' }, typeof sn === 'string' ? sn : sn.text) : null),

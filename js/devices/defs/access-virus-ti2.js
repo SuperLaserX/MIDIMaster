@@ -39,6 +39,7 @@ import * as FW from './access-virus-ti2-fw.js';
 import * as TR from './access-virus-ti2-translate.js';
 import { programList } from '../generic/program-list.js';
 import * as OS from './access-virus-ti2-os.js';
+import { VIRUS_TI_SETUP } from './unit-setup-common.js';
 
 export const SINGLE_SIZE = 512;
 export const MULTI_SIZE = 256;
@@ -920,6 +921,7 @@ const partSections = Array.from({ length: 16 }, (_, i) => ({ key: `part${i}`, la
 const findMulti = (part, ci) => multiParams_.find((p) => p.part === part && p.page === ci);
 
 const DEF = {
+  unitSetup: VIRUS_TI_SETUP,
   coverage: 'Edits the Virus\'s singles, multis, global settings and remote templates. Singles have all 388 parameters (3 oscillators with the HyperSaw, wavetable and grain / formant models, filters, 4 envelopes, 3 LFOs, 6 assign slots, effects, arpeggiator with its user pattern, vocoder and inputs); the multi has 16 parts (bank, patch, channel, key range, volume, pan, output and switches) and a MIDI channels page; the global settings can be sent but not read. RAM and ROM single banks with their names (older ROM sounds shown as the Virus plays them), the RAM multis, Store to RAM, the 32 remote templates (knob names, value ranges, MIDI strings and channel switch; Virus Control .vrt files can be imported), the Branch Library and Head Library. Value lists show the TI2\'s own screen texts in its order. Values the Virus has no setting for are kept read-only, so a backup restores exactly.',
   sysex: { manufacturer: [0x00, 0x20, 0x33], model: 0x01, deviceIdDefault: OMNI },
   minGap: 20,

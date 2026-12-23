@@ -8,7 +8,7 @@
 
 import { h, clear, toast } from '../../../core/ui/dom.js';
 import { knob, fader, selectField, switchField, numberField } from '../../../core/ui/controls.js';
-import { readParam, writeParam, paramRange, formatParam, controlKind, listOptions } from '../../../core/model/memmap.js';
+import { readParam, writeShown, paramRange, formatParam, controlKind, listOptions } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
 
 /** The strips of a mixer: [{ index, label, cells: [{ role, label, params }] }] (pure, for tests). */
@@ -41,7 +41,7 @@ export function view(root, g, def) {
 
   function change(p, v) {
     const d = data();
-    if (!writeParam(d, p, v)) return;
+    if (!writeShown(d, p, v, g.ctx)) return;
     const value = readParam(d, p);
     const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
     if (out) sendOut(g, out, `${obj.key}:${p.sendKey || p.key}`);

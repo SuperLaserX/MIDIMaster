@@ -153,6 +153,10 @@ const def = buildTX81Z({
       actions: [{ label: 'Init', title: 'The initial setup, not sent until you press Send', run: (api) => api.setData(initSetup()) }],
     });
   },
+  unitSetup: [
+    { name: 'Midi', value: 'on', where: 'UTILITY, button 18', need: 'everything this editor reads and sends.', required: true },
+    { name: 'Exclusive', value: 'on', where: 'UTILITY, button 20', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the DX11\'s voices, performances, effects, system and micro tunings. Every voice parameter with the additional settings, the pitch EG and the after touch, the 32 internal voices, the performance (eight instruments) with a MIDI channels page and its 32 memories, the four effect sets, the system and setup pages, the program change table and both micro tuning tables; names from the DX11\'s own screens; the operator on/off switches, Compare, and Play of voices and memories by its panel keys. Checked against the DX11\'s own software running in an emulator, not yet on a real DX11.',
 });
 

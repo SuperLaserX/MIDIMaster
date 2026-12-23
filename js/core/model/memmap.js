@@ -115,6 +115,25 @@ export function clampParam(p, v) {
   return Math.max(min, Math.min(max, Math.round(v)));
 }
 
+/**
+ * Set parameter p to v as a control shows it now: a dynamic parameter's range, list and bias follow other values
+ * (p.dynamic(data, ctx)), so v is limited and stored by those, not by the definition's fixed ones. A value inside the
+ * fixed range stays allowed too. Every page and mapping that writes a value the user chose goes through here.
+ * Returns what writeParam returns.
+ */
+export function writeShown(data, p, v, ctx) {
+  if (!p.dynamic) return writeParam(data, p, v);
+  let view;
+  try { view = { ...p, ...p.dynamic(data, ctx) }; } catch { return writeParam(data, p, v); }
+  let { min, max } = paramRange(view);
+  if ((view.bias || 0) === (p.bias || 0)) { // the same scale: both ranges count
+    const fixed = paramRange(p);
+    min = Math.min(min, fixed.min);
+    max = Math.max(max, fixed.max);
+  }
+  return writeParam(data, { ...view, options: undefined, min, max }, v);
+}
+
 export function formatParam(p, v) {
   if (p.format) return p.format(v);
   if (p.options) {

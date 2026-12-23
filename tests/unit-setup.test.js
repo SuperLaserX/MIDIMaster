@@ -1,0 +1,119 @@
+// "Set on the unit first" (def.unitSetup, js/devices/generic/unit-setup.js): the settings an editor needs that only the
+// unit's own panel can make. Every editor lists them or is on the NONE list below; the box shows on the Connect page.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { installFakeDom } from './helpers/fakedom.js';
+
+// Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
+// has a def.unitSetup or is added here after checking its device notes and firmware menus.
+const NONE = new Set([
+  'oberheim-matrix1000', 'roland-tr-8s', 'roland-srv2000', 'roland-mv1',
+  'novation-supernova2', 'novation-nova', 'novation-nova2', // Memory protect: a button on the Global page
+  'yamaha-tx7', 'yamaha-dx7s', 'yamaha-tx816',
+  'sequential-sixtrak', 'sequential-max', 'sequential-prophet600', 'sequential-prophet600-gligli', 'sequential-prophetvs',
+  'sequential-prophet2000', 'sequential-prophet2002',
+  'alesis-d4', 'alesis-dm5', 'alesis-dmpro', 'alesis-wedge', 'alesis-midiverb4', 'alesis-microverb4', 'alesis-midiverb3',
+  'art-multiverb-alpha2', 'art-multiverb-alpha2-se', 'art-multiverb-alpha-se',
+  'arturia-microfreak', // its settings that matter (channels, Knob Send CCs) travel over MIDI
+  'waldorf-microq', // takes changes whatever its Ctl. receive says; every setting is on the Global page
+  'waldorf-pulse', 'waldorf-pulse-plus', // answer to every device ID (7F), nothing to switch on
+  'yamaha-db50xg', 'yamaha-db60xg', // boards without a panel
+  'lexicon-lxp15', 'lexicon-lxp1', 'lexicon-lxp5', 'digitech-dsp128plus',
+]);
+// Known to need an entry, not written yet: take it off when its def.unitSetup exists.
+const BACKLOG = new Set([]);
+
+const FIELDS = { name: 50, value: 45, where: 90, need: 80, when: 30, more: 170 };
+
+test('every editor lists what must be set on the unit, or is known to need nothing', async () => {
+  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+  for (const id of DEF_IDS) {
+    const { unitSetup: list } = await loadDef(id);
+    const listed = NONE.has(id) || BACKLOG.has(id);
+    assert.ok(list || listed, `${id}: give it a def.unitSetup (js/devices/generic/unit-setup.js), or add it to NONE when it needs nothing`);
+    assert.ok(!(list && listed), `${id} has a def.unitSetup now: take it off the list in this test`);
+  }
+  for (const id of [...NONE, ...BACKLOG]) assert.ok(DEF_IDS.includes(id), `${id}: no such editor`);
+});
+
+test('the entries: known fields, short texts, no setting twice', async () => {
+  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+  for (const id of DEF_IDS) {
+    const { unitSetup: list } = await loadDef(id);
+    if (!list) continue;
+    assert.ok(Array.isArray(list) && list.length, `${id}: a list with entries (leave the field out for none)`);
+    const seen = new Set();
+    for (const x of list) {
+      const at = `${id} "${x.name}"`;
+      for (const k of ['name', 'value', 'need']) assert.ok(x[k], `${at}: ${k}`);
+      for (const [k, v] of Object.entries(x)) {
+        if (k === 'required') { assert.equal(v, true, `${at}: required is true or left out`); continue; }
+        assert.ok(FIELDS[k], `${at}: unknown field ${k}`);
+        assert.ok(typeof v === 'string' && v.trim() === v && v, `${at}: ${k} is a text`);
+        assert.ok(v.length <= FIELDS[k], `${at}: ${k} has ${v.length} characters, at most ${FIELDS[k]}`);
+      }
+      assert.match(x.need, /[.]$/, `${at}: need is a line ending with a full stop`);
+      const key = x.name.toLowerCase();
+      assert.ok(!seen.has(key), `${at}: listed twice`);
+      seen.add(key);
+    }
+  }
+});
+
+test('the box: required first, then "For some functions"; none for a device that needs nothing', async () => {
+  const restore = installFakeDom();
+  try {
+    const { unitSetupBox, setupHint } = await import('../js/devices/generic/unit-setup.js');
+    const def = { unitSetup: [
+      { name: 'Memory Protect', value: 'Off', need: 'Store.' },
+      { name: 'Exclusive', value: 'On', where: 'GLOBAL, page 2', need: 'Everything.', required: true, when: 'over DIN', more: 'On from the factory.' },
+    ] };
+    const box = unitSetupBox(def);
+    const text = box.textContent;
+    const order = ['Set on the unit first', 'Exclusive', 'On', 'over DIN', 'GLOBAL, page 2', 'Everything.', 'For some functions', 'Memory Protect', 'Off', 'Store.'];
+    let from = 0;
+    for (const t of order) { const i = text.indexOf(t, from); assert.ok(i >= 0, `"${t}" in its place`); from = i + t.length; }
+    assert.equal(box.findAll((e) => e.tagName === 'DETAILS').length, 1, 'only the entry with details has "More"');
+    assert.match(setupHint(def), /Set on the unit first/);
+
+    const only = unitSetupBox({ unitSetup: [def.unitSetup[0]] });
+    assert.equal(only.findAll((e) => e.tagName === 'UL').length, 1);
+    assert.equal(setupHint({ unitSetup: [def.unitSetup[0]] }), '', 'nothing required: no reason for a missing answer');
+    for (const none of [null, {}, { unitSetup: [] }]) { assert.equal(unitSetupBox(none), null); assert.equal(setupHint(none), ''); }
+  } finally { restore(); }
+});
+
+test('Connect page: the box beside the ports, and the "no reply" line points to it', async () => {
+  const restore = installFakeDom();
+  try {
+    const { GenericContext } = await import('../js/devices/generic/module.js');
+    const { getDevice, loadDef } = await import('../js/devices/registry.js');
+    const { introView } = await import('../js/devices/generic/views/intro.js');
+    for (const [id, has] of [['korg-ms2000', true], ['lexicon-lxp1', false]]) {
+      const host = {
+        demo: true, transport: null, useTransport(tr) { this.transport = tr; },
+        settings: { on: () => () => {}, value: { midi: { sysexGap: 150, replyTimeout: 1500, bytesPerSecond: 2900 } } },
+        device: { value: {}, update(v) { Object.assign(this.value, v); } },
+        setBusy() {}, error: (e) => { throw e; }, setStatus() {}, setOnline() {}, connectPorts: async () => {}, shell: { real: {} },
+        rememberPorts() {}, ensureMidi: async () => {},
+      };
+      const g = new GenericContext(host, getDevice(id), await loadDef(id));
+      g.renderStatus = () => {};
+      g.loadStandard = async () => {};
+      const root = document.createElement('div');
+      const v = introView(root, g);
+      const boxes = root.findAll((e) => e.classList.contains('unit-setup'));
+      assert.equal(boxes.length, has ? 1 : 0, id);
+      if (has) {
+        const cards = boxes[0].parentNode.childNodes;
+        assert.ok(cards[cards.indexOf(boxes[0]) - 1].textContent.includes('MIDI ports'), 'right after the ports');
+      }
+      g.emit('identity', null);
+      assert.ok(root.textContent.includes('No identity reply'));
+      assert.equal(root.textContent.includes('See "Set on the unit first"'), has, id);
+      v.destroy();
+      g.destroy();
+    }
+  } finally { restore(); }
+});

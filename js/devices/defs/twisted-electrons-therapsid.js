@@ -389,6 +389,10 @@ const presetSlots = {
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'Send mode', value: 'SE', where: 'Switch on holding PRESET DOWN', need: 'reading its memory.', more: 'It sends its whole memory (about 9 s), then starts.' },
+    { name: 'Receive mode', value: 'rE', where: 'Switch on holding PRESET UP, let go at rE', need: 'storing presets.', more: 'Held on, it would write again.' },
+  ],
   coverage: 'Edits every value of the TherapSID\'s presets (firmware 4.0), plays them live by CC where the unit takes CCs, reads and writes its whole memory (the panel\'s send and receive), its settings over the tool\'s CCs, keeps the memory in the Branch Library, and plays SID tunes on its chips by ASID with the remix the firmware allows.',
   sysex: { manufacturer: [T.DUMP_ID] },
   minGap: 2,

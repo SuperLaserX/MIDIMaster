@@ -497,6 +497,7 @@ export function buildDX(M) {
   }
 
   const def = {
+    unitSetup: M.unitSetup,
     coverage: M.coverage,
     sysex: { manufacturer: [0x43] },
     minGap: 60,

@@ -33,9 +33,14 @@
       "electron/**",
       "server/**",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!node_modules/ws/**",
+      "!node_modules/node-addon-api/**",
+      "!node_modules/@julusian/midi/{src-cpp/**,vendor/**/*.cpp}",
+      "!node_modules/@julusian/midi/prebuilds/!(midi-${platform}-*)/**"
     ],
     "asar": true,
+    "npmRebuild": false,
     "win": {
       "target": [
         {
@@ -76,6 +81,7 @@
           ]
         }
       ],
+      "x64ArchFiles": "**/node_modules/@julusian/midi/prebuilds/**",
       "category": "public.app-category.music"
     },
     "linux": {
@@ -85,10 +91,32 @@
       ],
       "category": "Audio",
       "maintainer": "MIDIMaster"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2 | libasound2t64"
+      ]
     }
   },
   "devDependencies": {
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
+  },
+  "optionalDependencies": {
+    "@julusian/midi": "^3.9.0",
+    "ws": "^8.23.4"
+  },
+  "allowScripts": {
+    "@julusian/midi@3.9.0": true,
+    "electron-winstaller@5.4.0": true
   }
 }

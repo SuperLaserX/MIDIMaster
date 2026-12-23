@@ -3,12 +3,15 @@
 // Usage: node serve.js [port]
 // It also runs the link bridge (server/link/index.mjs) for instruments a page cannot reach by itself, such as
 // Korg's USB link: requests under /link/, answered for this app's own pages only.
+// And native MIDI (server/midi/socket.mjs): with the optional packages installed ("npm install") the pages use the
+// computer's MIDI ports through this server; without them everything works as before, with the browser's Web MIDI.
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLinkBridge } from './server/link/index.mjs';
+import { createMidiSocket } from './server/midi/socket.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const port = Number(process.argv[2] || process.env.PORT || 8020);
@@ -18,10 +21,12 @@ const types = {
   '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8', '.wav': 'audio/wav', '.syx': 'application/octet-stream',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
 };
-const link = createLinkBridge({ origins: [`http://localhost:${port}`, `http://127.0.0.1:${port}`] });
+const origins = [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
+const link = createLinkBridge({ origins });
+const midi = createMidiSocket({ origins });
 
 createServer(async (req, res) => {
-  if (await link.node(req, res)) return;
+  if (await link.node(req, res) || await midi.node(req, res)) return;
   try {
     const url = new URL(req.url, 'http://localhost');
     let path = normalize(join(root, decodeURIComponent(url.pathname)));
@@ -33,6 +38,6 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
   }
-}).listen(port, '127.0.0.1', () => {
+}).on('upgrade', midi.upgrade).listen(port, '127.0.0.1', () => {
   console.log(`MIDIMaster running at http://localhost:${port}/  (Ctrl+C to stop)`);
 });

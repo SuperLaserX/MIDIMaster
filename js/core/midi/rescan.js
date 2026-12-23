@@ -8,8 +8,8 @@
 // for a moment, and each comes back to where it was.
 //
 // A tab that cannot leave (a dump or recording running, unsaved changes) stops the rescan, and the user is told
-// which. Another site that uses MIDI keeps Chrome's MIDI running: the note on the page says so. A transport that can
-// re-scan by itself (the native MIDI of queue row 79: transport.rescan) is used instead when there is one.
+// which. Another site that uses MIDI keeps Chrome's MIDI running: the note on the page says so. Native MIDI (native.js)
+// reads the system's list itself (transport.rescan): nothing reloads then.
 
 const CHANNEL = 'midimaster-midi';
 const ASK_MS = 350; // the other tabs answer within this
@@ -67,6 +67,8 @@ export function listenRescan(check, { Channel = globalThis.BroadcastChannel, go 
  */
 export async function rescanPorts({ transport = null, Channel = globalThis.BroadcastChannel, go = leave, askMs = ASK_MS } = {}) {
   if (typeof transport?.rescan === 'function') {
+    const job = transport.rescanBlock?.(); // it opens the ports in use afresh
+    if (job) return { ok: false, reason: `Rescan would cut it off: ${job}.` };
     await transport.rescan();
     return { ok: true, how: 'native' };
   }

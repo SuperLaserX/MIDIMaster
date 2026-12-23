@@ -586,6 +586,10 @@ export function rewriteOnSend(bytes, ctx) {
 }
 
 const def = {
+  unitSetup: [
+    { name: 'Device No', value: 'the editor\'s SysEx device ID, or all', where: 'UTILITY, MIDI display', need: 'everything this editor reads and sends.', required: true, more: 'Off: the EX5 takes no SysEx.' },
+    { name: 'Receive Pgm Chng', value: 'on', where: 'UTILITY, MIDI display', need: 'Play.' },
+  ],
   sysex: { manufacturer: [YAMAHA], deviceIdDefault: 0 },
   minGap: 40,
   gapAfter,

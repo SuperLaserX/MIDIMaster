@@ -56,6 +56,11 @@ export function cprintf(fmt, x) {
 const apply = (field, x) => cprintf(field.split(',')[0], x);
 const hasPrintf = (t) => t.includes('%') && t.includes(',');
 
+// The display's note symbols (its characters 81h-85h) in words: the base notes and the arpeggiator's resolutions.
+const NOTES = { 81: '1/1', 82: '1/2', 84: '1/8', 85: '1/16' };
+const noteWords = (spec) => spec
+  .replace(/\\x(8[1245])(3?)/g, (_, c, t) => `${NOTES[c]} note${t && ' triplet'}`)
+  .replace(/\u2669(3?)/g, (_, t) => `1/4 note${t && ' triplet'}`);
 function pickVariant(spec, variant = MICROX.variant) {
   if (!spec.includes('\f')) return spec;
   const parts = spec.split('\f');
@@ -69,7 +74,7 @@ function compile(spec, variant = MICROX.variant) {
   const key = spec.includes('\f') ? `${variant}\f${spec}` : spec;
   let c = compiled.get(key);
   if (c) return c;
-  const lines = pickVariant(spec, variant).split('\n');
+  const lines = noteWords(pickVariant(spec, variant)).split('\n');
   if (lines.at(-1) === '') lines.pop();
   if (!lines.some((l) => l.includes('\t'))) {
     if (lines.length === 1 && hasPrintf(lines[0])) c = { text: (v) => apply(lines[0], v), literal: false };
@@ -122,6 +127,24 @@ export function specOptions(i, min, max, model = MICROX) {
   return Array.from({ length: n }, (_, k) => [min + k, c.text(min + k, min) ?? String(min + k)]);
 }
 
+/** A value whose texts are mostly words is a choice, not an amount: its texts as a list (AMS sources, knob and switch
+ *  assigns), or null for an amount. */
+const CHOICES = new Map();
+export function choicesOf(fmt, min, max, model = MICROX) {
+  if (typeof fmt !== 'number' || fmt < 0 || max - min > 200) return null;
+  const k = `${model.key}:${fmt}:${min}:${max}`;
+  if (!CHOICES.has(k)) {
+    const list = Array.from({ length: max - min + 1 }, (_, i) => [min + i, specText(fmt, min + i, min, model)]);
+    const words = list.filter(([, t]) => /[A-Za-z]{2}|[A-Za-z]#|^(Off|On|[A-G]#?-?\d)$/.test(String(t).replace(/^[-+\d.\s]+(ms|sec|s|Hz|kHz|dB|%|cent|oct|bpm)?/i, ''))).length;
+    CHOICES.set(k, words * 2 > list.length && words > 2 ? list : null);
+  }
+  return CHOICES.get(k);
+}
+/** Numbers that name a thing (a channel, a track, a meter): a list too. */
+const PICKED = /^(MIDI Channel|Control Track|Meter)$/;
+/** Bank numbers sent to another unit: typed, not turned. */
+const TYPED = /^Bank\(EX2\) [ML]SB$/;
+
 // ------------------------------------------------------------------ names read from the unit's data
 /** Category names (global 0x148: 16 program categories, then 16 combination categories). */
 export function categoryNames(ctx, combi = false, model = MICROX) {
@@ -144,14 +167,16 @@ export function programLabel(v, multi = false, model = MICROX) {
   if (bank < model.gmBank) return `${bankLetter(bank, model)}${String(n).padStart(3, '0')}`;
   return `${bankLetter(bank, model)}${String(n + 1).padStart(3, '0')}${bank === model.gmBank + 1 && multi ? ':d' : ''}`;
 }
-const GM_DRUM_AT = { 0: 0, 8: 1, 16: 2, 24: 3, 25: 4, 32: 5, 40: 6, 48: 7, 56: 8 };
+/** The kit (GM_DRUM_KITS index) each g(d) number plays: nine drum programs, the numbers between play the one before,
+ *  064-127 the STANDARD Kit (all 128 read on a microX, 2026-12-22: re/korg/microx/tools/gdrums.py). */
+export const gmDrumKit = (n) => (n < 24 ? n >> 3 : n === 24 ? 3 : n < 32 ? 4 : n < 64 ? (n >> 3) + 1 : 0);
 function programName(ctx, v, model = MICROX) {
   const bank = v >> 7;
   const n = v & 127;
   const T = tablesOf(model);
   if (bank < model.gmBank) return named(ctx, 'program', bank, n);
   if (bank === model.gmBank) return T.GM_PROGRAMS[n] || '';
-  return GM_DRUM_AT[n] !== undefined ? T.GM_DRUM_KITS[GM_DRUM_AT[n]] : '';
+  return T.GM_DRUM_KITS[gmDrumKit(n)];
 }
 export function programOptions(ctx, multi = false, model = MICROX) {
   const out = [];
@@ -186,17 +211,65 @@ export function kitOptions(ctx, model = MICROX) {
     return [v, `${kitLabel(model, v)}${name ? ` ${name}` : ''}`];
   });
 }
+/** The names of a sample bank ('ms' multisamples, 'ds' drumsamples): bank 0 the model's ROM list, a later one its own
+ *  list when the OS holds it (model.sampleBanks: the TR's EX), else null (RAM samples: no message reads their names). */
+export const sampleNames = (model, which, bank = 0) => (bank ? model.sampleBanks?.[bank]?.[which] || null : which === 'ms' ? model.multisamples : model.drumsamples);
+/** The banks' names, for the models that have more than the ROM (else undefined). */
+export const sampleBankName = (model, bank) => model.bankIds?.find(([id]) => id === bank)?.[1] ?? `${model.board || 'Bank'} (id ${bank})`;
+/** A sample bank's parameter: its byte is the bank's id (korg-microx-model.js bankIds); an id the model does not list is
+ *  shown and kept. */
+function bankChoice(p, model) {
+  const which = /MS Bank$/.test(p.label) ? 'ms' : 'ds';
+  const known = model.bankIds;
+  const options = model.boardFor?.includes(which) ? [...known, ...Array.from({ length: 254 }, (_, i) => [i + 2, sampleBankName(model, i + 2)]).filter(([id]) => !known.some(([k]) => k === id))] : known;
+  return {
+    ...p, min: 0, max: 255, format: undefined, options, relayout: true, // the sample beside it shows the bank's list
+    ...(options !== known ? { help: `${model.board}: the number is the board's own id. Choose the board once on the unit and read the sound to see it` } : {}),
+    dynamic: (d) => { const v = d[p.offset]; return options.some(([id]) => id === v) ? {} : { options: [...options, [v, `${sampleBankName(model, v)}: not on the ${model.name}`]] }; },
+  };
+}
 const listOptions = new Map();
-/** [[i, name]] of a model's ROM list ('ms' multisamples, 'ds' drumsamples), with the number when `numbered`. */
-export function sampleOptions(model, which, numbered = false) {
-  const key = `${model.key}:${which}:${numbered}`;
+/** [[i, name]] of a model's sample bank, with the number when `numbered`. */
+export function sampleOptions(model, which, numbered = false, bank = 0) {
+  const key = `${model.key}:${which}:${numbered}:${bank}`;
   if (!listOptions.has(key)) {
-    const list = which === 'ms' ? model.multisamples : model.drumsamples;
+    const list = sampleNames(model, which, bank);
     listOptions.set(key, list.map((n, i) => [i, numbered ? `${String(i).padStart(3, '0')}: ${n}` : n]));
   }
   return listOptions.get(key);
 }
+/** What a sample number `v` shows as in `bank` (a parameter's dynamic part): the bank's list, or the number for a RAM
+ *  bank and a sample board. */
+export function sampleView(model, which, bank, v, numbered = false) {
+  const names = sampleNames(model, which, bank);
+  if (names) {
+    const options = sampleOptions(model, which, numbered, bank);
+    if (v < names.length) return { options, format: null, min: 0, max: names.length - 1 };
+    return { options: [...options, [v, `[${v}] (none)`]], format: null, min: 0, max: v };
+  }
+  const name = sampleBankName(model, bank);
+  const ms = which === 'ms';
+  const max = bank === 1 ? (ms ? 999 : 3999) : 4095;
+  const help = bank === 1 ? `A RAM ${ms ? 'multisample' : 'sample'} (Sampling mode or a loaded sample): the ${model.name} names it; no message reads the names` : `${name}: its names are on the board, not in the OS`;
+  return { options: null, format: (x) => `${name} ${String(x).padStart(ms ? 3 : 4, '0')}`, min: 0, max, help };
+}
 const FX_OPTIONS = X.EFFECT_TYPES.map((n, i) => [i, n]);
+
+// ------------------------------------------------------------------ values whose byte is a code
+const readField = (d, p) => (d[p.offset] >> (p.shift || 0)) & (p.bits ? (1 << p.bits) - 1 : 255);
+/** A parameter whose byte is not its value: codes[value] is the byte, as the OS's setters write it (run in an
+ *  interpreter: re/korg/triton/tools/le_set41.py, rack_set41.py; re/korg/microx/tools/mx_set41.py). A byte that stands
+ *  for none reads as the nearest below, as the OS's getter does. */
+export function coded(p, codes) {
+  return {
+    ...p, codes,
+    get: (d) => { const b = readField(d, p); let v = 0; codes.forEach((c, i) => { if (c <= b) v = i; }); return v; },
+    set: (d, v) => writeField(d, p, codes[Math.max(0, Math.min(codes.length - 1, v))]),
+  };
+}
+/** The byte of a combination timbre's Status INT, Off, EXT, EX2: a multi track's codes, where 2 is BTH (the same in the
+ *  microX / X50, TRITON Le and TRITON-Rack OS). */
+export const COMBI_STATUS = [0, 1, 3, 4];
 
 // ------------------------------------------------------------------ building parameters from rows
 const helpNoWidget = (model) => `The ${model.name} keeps this but shows no control for it; Korg's editor names it`;
@@ -266,12 +339,20 @@ export function fromRows(rows, o = {}) {
     if (fmt === 'ds') {
       p.max = model.drumsamples.length - 1;
       p.options = sampleOptions(model, 'ds');
+      // the key's Drumsample Bank, two bytes before (the TRITON Le: ROM / RAM; the TR: and EX)
+      if (model.bankIds) p.dynamic = (d) => sampleView(model, 'ds', d[p.offset - 2], ((d[p.offset] << 8) | d[p.offset + 1]) & 0xfff);
     }
+    if (!p.options && !(flags & 4) && fmt !== 'ds') {
+      const list = PICKED.test(label) ? Array.from({ length: max - min + 1 }, (_, k) => [min + k, p.format ? p.format(min + k) : String(min + k)]) : choicesOf(fmt, min, max, model);
+      if (list) { p.options = list; delete p.format; }
+    }
+    if (TYPED.test(label)) p.input = 'number';
     if (flags & 1) p.help = helpNoWidget(model);
     if (flags & 2) p.hidden = true;
     if (flags & 4) p.readOnly = true;
     p.fmt = fmt;
     if (label !== label0) p.fwLabel = label0; // the row's (X50) label: the translator's key on every model
+    if (model.bankIds && /^(High|Low) (MS|Drumsample) Bank$/.test(label)) return bankChoice(p, model);
     return p;
   });
 }

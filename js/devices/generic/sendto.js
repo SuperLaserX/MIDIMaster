@@ -8,6 +8,7 @@
 import { h, clear, toast, dialog, confirmDialog } from '../../core/ui/dom.js';
 import { objectFromPatch, kindsOf } from '../patches.js';
 import { asList } from './objects.js';
+import { checkStored, notStored } from './storecheck.js';
 import { translationView } from '../../core/ui/mainlib.js';
 import { waitUntil } from '../../core/midi/schedule.js';
 import { choicesForm, settleChoices, rememberOpen } from './views/choices.js';
@@ -222,15 +223,33 @@ export async function sendToDevice(g, lib, rows) {
   const n = Math.min(jobs.length, slots.length - k0);
   const done = [];
   const failed = [];
+  const lost = []; // stored, but not there when read back
   let partsStored = 0;
+  const agreed = new Set();
+  let stopped = false;
   const storePart = andParts && obj.linkedParts?.store;
+  const held = g.def?.tidySend ? [] : null; // these go together at the end, tidied (one store for all)
   try {
     for (let j = 0; j < n; j++) {
       const p = slots[k0 + j];
       g.setBusy(1, `Storing ${j + 1}/${n}: "${jobs[j].r.name}" into ${p.label}`);
       const c = j === 0 && first ? first : await convert(lib, g, jobs[j]);
       if (!c) { failed.push(jobs[j].r.name); continue; }
-      await sendPaced(g, asList(obj.slots.store(p.bank, p.slot, g.ctx, c.data)));
+      const out = asList(obj.slots.store(p.bank, p.slot, g.ctx, c.data));
+      // what the definition asks about before such messages go (def.sendQuestion, as the Branch Library does); once per question
+      let ask = null;
+      try { ask = g.def?.sendQuestion?.(out, g.ctx) || null; } catch { ask = null; }
+      const { title = 'Store', text = '', ok: yes = 'Store' } = typeof ask === 'string' ? { text: ask } : ask || {};
+      if (text && !agreed.has(text)) {
+        if (!(await confirmDialog(title, `${p.label}: ${text}`, yes, true))) { stopped = true; break; }
+        agreed.add(text);
+      }
+      if (held) held.push(...out);
+      else {
+        await sendPaced(g, out);
+        const kept = await checkStored(g, obj, p.bank, p.slot, c.data, () => sendPaced(g, out)); // slots.stored: a unit that may lose a store
+        if (!kept) { lost.push(p.label); toast(notStored(g.entry.model, p.label, kept), 'warn', 8000); continue; }
+      }
       if (obj.slots.name) g.setSlotName(obj.key, p.bank, p.slot, obj.slots.name(c.data) ?? '');
       // its patches, into the stored performance (obj.linkedParts.store)
       if (storePart && jobs[j].r.links) {
@@ -241,8 +260,9 @@ export async function sendToDevice(g, lib, rows) {
       }
       done.push(p.label);
     }
+    if (held?.length) await sendPaced(g, g.def.tidySend(held, g.ctx), (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`));
   } finally { g.setBusy(0); }
-  toast(`Stored ${done.length} ${obj.label.toLowerCase()}(s)${done.length ? ` into ${done[0]}${done.length > 1 ? ` - ${done[done.length - 1]}` : ''}` : ''}${partsStored ? ` with ${partsStored} of their patches` : ''}.${failed.length ? ` ${failed.length} could not be read.` : ''}`, failed.length ? 'warn' : 'good', 6000);
+  toast(`Stored ${done.length} ${obj.label.toLowerCase()}(s)${done.length ? ` into ${done[0]}${done.length > 1 ? ` - ${done[done.length - 1]}` : ''}` : ''}${partsStored ? ` with ${partsStored} of their patches` : ''}.${failed.length ? ` ${failed.length} could not be read.` : ''}${lost.length ? ` Not kept or not checked: ${lost.join(', ')}.` : ''}${stopped ? ' Stopped; the rest was not sent.' : ''}`, failed.length || lost.length || stopped ? 'warn' : 'good', 6000);
 }
 
 // ------------------------------------------------------------ a performance's own patches

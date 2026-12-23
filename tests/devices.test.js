@@ -287,7 +287,8 @@ test('JV-2080 expansion boards: ROM names, bank sizes, wave lists, detection and
   assert.equal(B[5].waves[0], 'Sitar A');
   assert.equal(B[5].patches[0], 'World Tour!');
   assert.equal(B[1].patches.length, 145);
-  assert.equal(B[98].patchSource, 'list');
+  assert.equal(B[98].patchSource, 'unit', 'names read from a unit with the board');
+  assert.equal(B[98].patches[4], '*Grunge 1 84');
   assert.equal(B[98].patches[0], '*Dy.Rhodes 1');
   assert.equal(B[97].patches, null, 'Experience III patches are not on the board');
 

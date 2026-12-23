@@ -1,7 +1,7 @@
 // Device picker: every device in the firmware collection, searchable and grouped by maker.
 
 import { h, clear, badge, shortNote } from '../core/ui/dom.js';
-import { MISSING_PORT_HELP, rescanButton } from '../core/ui/ports.js';
+import { missingPortHelp, rescanButton } from '../core/ui/ports.js';
 import { icon } from '../core/ui/icons.js';
 import { DEVICES, MIDI_LABEL } from '../devices/registry.js';
 import { isFullEditor, firmwareHold } from '../devices/levels.js';
@@ -212,19 +212,20 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
     if (last?.busy?.length) notes.push(`In use by another program: ${last.busy.join(', ')}.`);
     clear(connBox).append(h('div.card.col',
       h('div.card-head-row', h('span.card-title', icon('plug'), h('h2', 'Connected')), h('span.grow'), scan.running ? h('span.spinner') : null, scan.running ? scan.progress : null,
-        h('button.btn.small.primary', { disabled: scan.running, title: 'Ask every MIDI port which device is on it', onclick: runScan }, last ? 'Scan again' : 'Scan MIDI ports'),
+        h('button.btn.small.primary', { disabled: scan.running, title: 'Ask every MIDI port which device is on it', onclick: runScan }, 'Force MIDI Rescan'),
         last && !scan.running ? h('button.btn.small', { title: 'Forget the scan (here and in the sidebar)', onclick: () => shell.clearConnected() }, 'Clear') : null),
-      !last && !scan.running ? h('div.small.muted', { title: 'Each output gets an identity request, then the editors\' read requests. Only reads are sent. Do not scan while another program is sending data to a device.' }, 'Find the devices on your MIDI ports.') : null,
+      h('div.small.muted', { title: 'Each output gets an identity request, then the editors\' read requests. Do not scan while another program is sending data to a device.' },
+        'Force MIDI Rescan asks every listed MIDI port which device is on it, then shows what answered here. It only sends read requests.'),
       devs.length ? h('div.dev-grid', devs.map(connectedCard)) : last && !scan.running ? h('div.small.muted', 'No device was recognised.') : null,
       last && !scan.running ? h('div.small.muted', `Scanned ${new Date(last.at).toLocaleString()}. ${notes.join(' ')}`) : null,
       // a device's port missing from the scan (row 78; 2026-12-22: the browser missed a device that arrived later)
-      last && !scan.running ? h('div.row.port-missing-row', shortNote(`A device's port not listed? ${MISSING_PORT_HELP}`), rescanButton({ transport: shell.real })) : null));
+      last && !scan.running ? h('div.row.port-missing-row', shortNote(`A device's port not listed? ${missingPortHelp(shell.real)}`), rescanButton({ transport: shell.real })) : null));
   }
   async function runScan() {
     scan.running = true;
     scan.progress.textContent = 'Starting...';
     renderConnected();
-    try { await shell.scanConnected((t) => { scan.progress.textContent = t; }); } catch (err) { shell.error(err, 'Scan MIDI ports'); } finally { scan.running = false; renderConnected(); }
+    try { await shell.scanConnected((t) => { scan.progress.textContent = t; }); } catch (err) { shell.error(err, 'Force MIDI Rescan'); } finally { scan.running = false; renderConnected(); }
   }
 
   const stats = deviceCounts();

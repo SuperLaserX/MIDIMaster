@@ -16,6 +16,7 @@ import {
   MOD_DESTS_BASE, MOD_SOURCES_BASE, SEQ_TRIGGERS, named, cents, nameAt, setNameAt, OFF_ON, TRANSPOSE, CHANNELS, PARAM_SEND, PARAM_RECEIVE,
   dsiIdentity, isIdentityRequest,
 } from './dsi-common.js';
+import { dsiSysex, dsiParam } from './unit-setup-common.js';
 
 export const ID = 0x25;
 export const PROGRAM_SIZE = 256;
@@ -189,6 +190,7 @@ const LAYOUT = ['Oscillator 1', 'Oscillator 2', 'Oscillators', 'Mixer', 'Filter'
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('Hold PROGRAM MODE for the Global menu'), dsiParam('MIDI Parameter Receive', 'All or NRPN', 'Hold PROGRAM MODE for the Global menu')],
   coverage: 'Edits the Mopho programs (every parameter of the 256-byte program with its value lists, the 4 x 16-step sequencer as a step grid, the name), live by NRPN; reads and stores the 384 programs and the globals; keeps them in the Branch Library. From the Mopho manual 1.2 and its 1.4 addendum; the layout agrees with the Mopho import table in the Tetra\'s OS (the Mopho OS is encrypted).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
@@ -243,7 +245,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.1,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

@@ -126,7 +126,7 @@ export function jpTranslator(M) {
       if (o2.sync !== undefined) set(0x22, o2.sync ? 1 : 0, 'OSC2 sync');
     }
     const m = c.mix || {};
-    if (m.balance !== undefined) set(0x17, fromBipolar(m.balance), 'OSC balance');
+    if (m.balance !== undefined) set(0x17, m.balance <= -1 ? 0 : fromBipolar(m.balance), 'OSC balance');
     if (m.crossMod !== undefined) set(0x16, fromUnit(m.crossMod), 'Cross modulation');
     if (m.ring !== undefined) set(0x15, m.ring ? 1 : 0, 'Ring modulator');
     const p = c.pitch || {};

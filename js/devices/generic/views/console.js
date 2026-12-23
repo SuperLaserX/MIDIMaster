@@ -27,6 +27,8 @@ export function consoleView(root, g) {
   async function send() {
     const bytes = inp.value.trim().split(/[\s,]+/).filter(Boolean).map((x) => parseInt(x, 16));
     if (!bytes.length || bytes.some((b) => Number.isNaN(b) || b < 0 || b > 255)) { g.error(new Error('Enter hex bytes separated by spaces.'), 'Console'); return; }
+    const never = g.def?.neverSend?.(Uint8Array.from(bytes)); // (opt-in) messages a definition never lets out: a text why
+    if (never) { g.error(new Error(`Not sent: ${never}.`), 'Console'); return; }
     try {
       if (bytes[0] === 0xf0) await g.client.send(Uint8Array.from(bytes)); else g.client.sendNow(bytes);
       line('out', Uint8Array.from(bytes));

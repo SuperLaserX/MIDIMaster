@@ -30,6 +30,7 @@ import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
 import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, tuningItem, tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
+import { dsiSysex, dsiCable, dsiControl } from './unit-setup-common.js';
 
 export const ID = 0x3b;
 /** The program's bytes (the MIDI Implementation's parameters 0-726); a dump carries 4102 bytes, the rest zeros. */
@@ -574,6 +575,8 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, item 19', 'MIDI SysX'), dsiCable('MIDI SysX Port', 'MIDI or USB, the port in use', 'GLOBAL, item 20'),
+    dsiControl('MIDI Control', 'GLOBAL, item 18')],
   coverage: 'Edits the Fourm programs: every parameter of the MIDI Implementation with the User Guide\'s names and value texts (both oscillators with octave, fine frequency, waves, sync and pulse width, the mixer with feedback and noise type, glide, the filter with key tracking, both envelopes with velocity, the LFO\'s combinable shapes, sync and S/H types, the modulation section\'s routes, amounts and eight destinations, the aftertouch destinations, unison with its chord memory, the arpeggiator, clock, key priority, alternative tuning, transpose, category), the 64-step sequence of up to four notes a step with rests, ties and glides, and the 20-character name, live by NRPN; reads and stores the 512 programs; the globals; writes the 64 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library. Fourm program files open and save (.fourm, .fourm_bank, .fourm_lib, .fourm_prog, filter / arp / sequencer templates); a Bank Loader with search and categories, copy / paste of the sequence and the arpeggiator, Initialize, snapshots; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker). Built from Sequential\'s documents, checked against the 296 factory programs: the Fourm\'s main OS is not published.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -672,7 +675,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.3,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

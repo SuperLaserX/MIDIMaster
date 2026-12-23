@@ -142,8 +142,9 @@ export function transportBar(opts) {
     showPos(); sync();
     if (was) opts.onHalt?.();
   }
-  const playBtn = h('button.btn.small', { title: 'Start the unit from the top', onclick: () => run('start') }, '▶ Play');
-  const stopBtn = h('button.btn.small', { title: 'Stop the unit', onclick: () => halt() }, '■ Stop');
+  const only = local && opts.unit === false, PLAY = only ? 'Play what is edited here' : 'Start the unit from the top'; // only the editor plays
+  const playBtn = h('button.btn.small', { title: PLAY, onclick: () => run('start') }, '▶ Play');
+  const stopBtn = h('button.btn.small', { title: only ? 'Stop' : 'Stop the unit', onclick: () => halt() }, '■ Stop');
   const contBtn = opts.cont ? h('button.btn.small', { title: 'Continue from where it stopped', onclick: () => run('cont') }, '⏯ Continue') : null;
   const tapBtn = h('button.btn.small.ghost', {
     title: 'Tap the tempo',
@@ -176,7 +177,7 @@ export function transportBar(opts) {
   }
   el.setTempo = (b) => setTempo(b, false);
   /** Why Play is off now (a text), or null: e.g. the unit connected after the bar was made. */
-  el.setDisabled = (why) => { opts.disabled = why || null; if (!why) { playBtn.title = 'Start the unit from the top'; if (contBtn) contBtn.title = 'Continue from where it stopped'; } sync(); };
+  el.setDisabled = (why) => { opts.disabled = why || null; if (!why) { playBtn.title = PLAY; if (contBtn) contBtn.title = 'Continue from where it stopped'; } sync(); };
   el.stop = halt;
   el.play = (kind = 'start', extra) => run(kind, extra);
   el.playing = () => playing;

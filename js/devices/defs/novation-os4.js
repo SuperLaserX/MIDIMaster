@@ -339,6 +339,7 @@ export function buildOS4(V) {
   };
 
   const def = {
+    unitSetup: V.unitSetup,
     coverage: `Edits the ${V.name}'s programs, performances, arpeggio patterns and global settings. Programs (oscillators, mixer, LFOs, envelopes, filter, voice, arpeggiator, effects), performances (${V.parts} parts, MIDI channels page${V.vocoder ? ', vocoder' : ''}), the user patterns and global settings; memories with their names and the complete dump. ${UNVERIFIED}`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: V.model, deviceIdDefault: 0x7f },
     minGap: 40,
@@ -467,6 +468,9 @@ function finish(list, prefix, sendKey) {
  */
 export const SUPERNOVA = {
   id: 'novation-supernova', model: 0x20, name: 'SuperNova', parts: 8, vocoder: false, constantGate: false, audioWaves: false,
+  unitSetup: [
+    { name: 'Memory protect', value: 'Off', where: 'Global button, page 7', need: 'Store, and sending the global settings.' },
+  ],
   progBanks: SN2.PROG_BANKS, perfBanks: SN2.PERF_BANKS, sysexTx: [88, 127], sysexRx: [66, 79],
   totalSeconds: 175, // Total data: 1024 programs, 512 performances, 128 patterns, global (about 527 KB at MIDI speed)
 };

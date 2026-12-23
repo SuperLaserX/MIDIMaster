@@ -27,6 +27,7 @@ import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js'
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, SEQ_DEFAULTS, SEQ_MAX, TUNING_NAMES, GLOBALS as GLOBAL_ROWS } from './seq-take5-data.js';
 import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, tuningItem, tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
+import { dsiSysex, dsiCable, dsiControl } from './unit-setup-common.js';
 
 export const ID = 0x35;
 /** The parameters a program holds (the edit buffer's 954 words; the flash and the dumps carry them one byte each). */
@@ -433,6 +434,8 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, item 21', 'MIDI Sysex On'), dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL, item 22'),
+    { ...dsiControl('MIDI Control On', 'GLOBAL, item 20', 'everything: with it off the Take 5 takes no MIDI from here.'), required: true }],
   coverage: 'Edits the Take 5 programs: all 145 named parameters with the ranges, defaults and screen texts of its own OS 2.1.0.2 (two oscillators with octave, fine pitch, shape, glide, key follow, sync, FM and Osc 2\'s filter bypass, the mixer with sub oscillator and noise, glide, the filter with drive and key tracking, both envelopes with delay, velocity, routing, aux destination and repeat, both LFOs with sync, destination, reset and slew, the 16-slot mod matrix, the effect with its 12 types and sync, the reverb (its type shown read only), vintage, distortion, overdrive mix, scale, unison with its chord memory, the arpeggiator, the keyboard transpose and split), the 64-step sequence of five note lanes with velocities, rests, ties and its length, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; reads and stores the 512 programs (writes to the user banks); the 27 globals; writes the 64 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -509,7 +512,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 16 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.3,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

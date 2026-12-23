@@ -29,6 +29,7 @@ import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js'
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, LFO_SYNC, SEQ_DEFAULTS, GLOBALS as GLOBAL_ROWS } from './dsi-trigon6-data.js';
 import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName,
   tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
+import { DSI_SIX_SETUP } from './unit-setup-common.js';
 
 export const ID = 0x39;
 export const PROGRAM_SIZE = 1024;
@@ -445,6 +446,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: DSI_SIX_SETUP,
   coverage: 'Edits the Trigon-6 programs: all 108 named parameters with the ranges, defaults and LED texts of its own OS 1.1.2 (three oscillators with their octaves, waves, fine pitch, pulse widths and volumes, sync, Osc 3\'s reverse sawtooth and keyboard switch, noise, feedback / drive, glide, the ladder filter with its 2-pole switch, both envelopes, LFO, Poly Mod, aftertouch, both effects with their sync times, distortion, vintage, unison and its chord memory, clock, arpeggiator and hold, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks); the 24 globals including MPE and the poly chain state; writes the 16 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -515,7 +517,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 100 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.2,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

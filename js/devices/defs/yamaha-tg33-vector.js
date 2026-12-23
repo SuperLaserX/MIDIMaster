@@ -50,19 +50,26 @@ function dragWith(e, move, end) {
   window.addEventListener('pointercancel', up);
 }
 
-export function vectorView(root, g) {
+/** The unit the page is for: the TG33; a relative gives its own (yamaha-sy35.js). `memory(g)`: its voices are read already;
+ *  `whole`: it has no parameter changes, so every change goes as the voice. */
+const TG33 = {
+  name: 'TG33', kinds: KINDS, readVector, vectorWrites, bank: 0, slot: (i) => voiceSlot(0, i), memory: (g) => g.tg33Voices, seconds: 15, whole: false,
+  preset: { title: 'For a preset voice: choose it on the TG33, then read it here', label: 'Read its edit buffer (a preset chosen on the TG33)' },
+};
+
+export function vectorView(root, g, _params, U = TG33) {
   const obj = g.def.objects.find((o) => o.key === 'voice');
   const st = { kind: 'level', sel: 0, play: null, rec: null, drag: false, quiet: false, ccPos: { x: 0, y: 0 }, slot: null, loading: false };
   const els = {}; // live parts of the page: pad (the joystick drawing), table, padCursor, trail, timeCursor
   // the voice as the other pages see it (its defaults until it is read)
   const data = () => g.objectData.voice || (g.objectData.voice = obj.init());
-  const vec = () => readVector(data(), st.kind);
+  const vec = () => U.readVector(data(), st.kind);
 
   // ---------------------------------------------------------------- writing (sent at once)
   const paramAt = new Map(obj.params.filter((p) => !p.shift).map((p) => [p.offset, p]));
   /** Put byte writes into the voice: a few as parameter changes, more as the whole voice. `light`: during a drag. */
   function commit(writes, light = false) {
-    if (writes.length && writes.length <= 12) {
+    if (writes.length && writes.length <= 12 && !U.whole) {
       for (const [o, v] of writes) {
         const p = paramAt.get(o);
         if (p) g.setParam(obj, p, p.bits ? v & ((1 << p.bits) - 1) : v);
@@ -78,7 +85,7 @@ export function vectorView(root, g) {
     }
     render(!light);
   }
-  const apply = (v) => commit(vectorWrites(data(), st.kind, v.steps, v.loop));
+  const apply = (v) => commit(U.vectorWrites(data(), st.kind, v.steps, v.loop));
   const full = (v) => v.steps.length >= maxSteps(v.loop);
   const tooMany = (v) => toast(`A vector holds ${maxSteps(v.loop)} steps${v.loop ? ' when it loops' : ''}.`, 'warn');
 
@@ -91,7 +98,7 @@ export function vectorView(root, g) {
   const status = h('div.small.muted.tg-vec-status');
   root.append(
     h('h1', 'Vector'),
-    h('div.sub', 'The joystick movements of the voice: the level vector mixes the four elements, the detune vector detunes them. Every change is sent to the TG33 at once.'),
+    h('div.sub', 'The joystick movements of the voice: the level vector mixes the four elements, the detune vector detunes them. Every change is sent to the ' + U.name + ' at once.'),
     head,
     status,
     h('div.tg-vec-main', h('div.col', padBox, meters), tableBox),
@@ -100,20 +107,20 @@ export function vectorView(root, g) {
 
   // ---------------------------------------------------------------- the voice being edited
   function voicePicker() {
-    const names = bankNames(g, obj, 0);
+    const names = bankNames(g, obj, U.bank);
     const known = names.get(63) != null;
     const current = obj.name(data()).trim() || '(no name)';
     const sel = h('select.tg-vec-voice', {
-      title: 'The voice to edit: an internal voice is loaded into the editor and the TG33\'s edit buffer',
+      title: `The voice to edit: an internal voice is loaded into the editor and the ${U.name}'s edit buffer`,
       disabled: st.loading,
       onchange: () => { const k = sel.value; sel.value = 'edit'; pickVoice(k); },
     },
-    h('option', { value: 'edit', selected: true }, st.loading ? 'Loading...' : `${st.slot != null ? `${voiceSlot(0, st.slot)} ` : ''}${current}`),
+    h('option', { value: 'edit', selected: true }, st.loading ? 'Loading...' : `${st.slot != null ? `${U.slot(st.slot)} ` : ''}${current}`),
     h('optgroup', { label: known ? 'Internal voices' : 'Internal voices (names not read yet)' },
-      Array.from({ length: 64 }, (_, i) => h('option', { value: String(i) }, `${voiceSlot(0, i)}${names.get(i) ? ` ${names.get(i).trim()}` : ''}`))),
-    h('optgroup', { label: 'From the TG33' },
-      h('option', { value: 'read', title: 'For a preset voice: choose it on the TG33, then read it here' }, 'Read its edit buffer (a preset chosen on the TG33)'),
-      known ? null : h('option', { value: 'names' }, 'Read the voice names (about 15 s)')));
+      Array.from({ length: 64 }, (_, i) => h('option', { value: String(i) }, `${U.slot(i)}${names.get(i) ? ` ${names.get(i).trim()}` : ''}`))),
+    h('optgroup', { label: `From the ${U.name}` },
+      h('option', { value: 'read', title: U.preset.title }, U.preset.label),
+      known ? null : h('option', { value: 'names' }, `Read the voice names (about ${U.seconds} s)`)));
     return sel;
   }
   async function pickVoice(k) {
@@ -125,16 +132,16 @@ export function vectorView(root, g) {
     try {
       if (k === 'names') {
         g.setBusy(1, 'Reading the 64 voices');
-        await readBankNames(g, obj, 0, { shouldStop: () => !g.connected });
+        await readBankNames(g, obj, U.bank, { shouldStop: () => !g.connected });
       } else if (k === 'read') {
         g.setBusy(1, 'Reading the edit buffer');
         st.slot = null;
         await loadObject(g, obj);
       } else {
         const i = Number(k);
-        g.setBusy(1, g.tg33Voices ? `Loading ${voiceSlot(0, i)}` : 'Reading the 64 voices (about 15 s)');
-        const d = await obj.slots.fetch(objectApi(g, obj), 0, i);
-        g.setSlotName(obj.key, 0, i, obj.name(d));
+        g.setBusy(1, U.memory(g) ? `Loading ${U.slot(i)}` : `Reading the 64 voices (about ${U.seconds} s)`);
+        const d = await obj.slots.fetch(objectApi(g, obj), U.bank, i);
+        g.setSlotName(obj.key, U.bank, i, obj.name(d));
         st.sel = 0;
         st.picking = true;
         g.setObjectData(obj.key, d);
@@ -147,8 +154,8 @@ export function vectorView(root, g) {
   function toolbar() {
     const v = vec();
     const kindSel = h('select', { onchange: () => { st.kind = kindSel.value; st.sel = 0; render(); } },
-      Object.entries(KINDS).map(([k, x]) => h('option', { value: k, selected: k === st.kind }, `${x.label} vector`)));
-    const rateP = obj.params.find((p) => p.offset === KINDS[st.kind].rate);
+      Object.entries(U.kinds).map(([k, x]) => h('option', { value: k, selected: k === st.kind }, `${x.label} vector`)));
+    const rateP = obj.params.find((p) => p.offset === U.kinds[st.kind].rate);
     const rate = h('select', { title: 'Vector Rate: the time unit of the steps', onchange: () => { g.setParam(obj, rateP, Number(rate.value)); render(); } },
       rateP.options.map(([val, t]) => h('option', { value: val, selected: val === readParam(data(), rateP) }, t)));
     const ending = h('select', {
@@ -164,7 +171,7 @@ export function vectorView(root, g) {
       h('optgroup', { label: 'Start from' }, SHAPES.map((s) => h('option', { value: `shape:${s.key}` }, s.label))),
       h('optgroup', { label: 'Change' }, TOOLS.map(([k, l]) => h('option', { value: k }, l))),
       h('optgroup', { label: 'Copy' }, h('option', { value: 'copy' }, `Copy to the ${st.kind === 'level' ? 'detune' : 'level'} vector`)));
-    const playBtn = h('button.btn', { onclick: () => (st.play ? stopPlay() : startPlay()), title: 'Play a note on the TG33 (it plays its own vector) and follow the vector here' }, st.play ? 'Stop' : 'Play');
+    const playBtn = h('button.btn', { onclick: () => (st.play ? stopPlay() : startPlay()), title: `Play a note on the ${U.name} (it plays its own vector) and follow the vector here` }, st.play ? 'Stop' : 'Play');
     const recSel = h('select', { title: 'Record a movement: sampled once per time unit and made into steps', onchange: () => { const k = recSel.value; recSel.value = ''; armRecord(k); } },
       h('option', { value: '' }, st.rec ? 'Recording...' : 'Record...'),
       st.rec ? h('option', { value: 'stop' }, 'Stop recording') : [
@@ -181,7 +188,7 @@ export function vectorView(root, g) {
     const v = vec();
     if (key === 'copy') {
       const other = st.kind === 'level' ? 'detune' : 'level';
-      commit(vectorWrites(data(), other, v.steps, v.loop));
+      commit(U.vectorWrites(data(), other, v.steps, v.loop));
       toast(`Copied to the ${other} vector.`, 'good');
       return;
     }
@@ -235,7 +242,7 @@ export function vectorView(root, g) {
           const now = vec();
           const s = now.steps[i];
           if (!s || (s.x === p.x && s.y === p.y)) return;
-          commit(vectorWrites(data(), st.kind, now.steps.map((x, k) => (k === i ? { ...x, ...p } : x)), now.loop), true);
+          commit(U.vectorWrites(data(), st.kind, now.steps.map((x, k) => (k === i ? { ...x, ...p } : x)), now.loop), true);
         }, () => { st.drag = false; render(); });
       });
       const n = svg('text', { x: x + 8, y: y - 6, class: 'tg-pad-num' });
@@ -289,7 +296,7 @@ export function vectorView(root, g) {
     const where = st.play ? 'Now' : st.rec?.cur ? 'Recording' : `Step ${st.sel + 1}`;
     clear(meters).append(
       h('div.small.muted', `${where} (X ${signed(Math.round(at.x))}, Y ${signed(Math.round(at.y))})`, st.kind === 'detune' ? ': how far each element is detuned' : ': the level of each element'),
-      h('div.row.tg-meter-row', ELEMENTS.map((e) => h('div.tg-meter', { title: `${e}: ${m[e]} of 7 (the TG33's own meter)` },
+      h('div.row.tg-meter-row', ELEMENTS.map((e) => h('div.tg-meter', { title: `${e}: ${m[e]} of 7 (the ${U.name}'s own meter)` },
         h('div.tg-meter-bar', h('div', { style: { height: `${(m[e] / 7) * 100}%`, background: COLORS[e] } })), h('div.small', e)))));
   }
 
@@ -389,7 +396,7 @@ export function vectorView(root, g) {
           const steps = now.steps.map((x) => ({ ...x }));
           const dt = (((ev.clientX - x0) * sc) / W) * sp0;
           steps[i - 1].time = Math.max(0, Math.min(MAX_TIME, Math.round(t0 + dt / now.rate)));
-          commit(vectorWrites(data(), st.kind, steps, now.loop), true);
+          commit(U.vectorWrites(data(), st.kind, steps, now.loop), true);
         }, () => { st.drag = false; render(); });
       });
       el.append(m);
@@ -414,7 +421,7 @@ export function vectorView(root, g) {
             const now = vec();
             const val = Math.max(-RANGE, Math.min(RANGE, Math.round(v0 - (((ev.clientY - y0) * sc) / LANE) * 2 * RANGE)));
             if (now.steps[i]?.[axis] === val) return;
-            commit(vectorWrites(data(), st.kind, now.steps.map((x, k) => (k === i ? { ...x, [axis]: val } : x)), now.loop), true);
+            commit(U.vectorWrites(data(), st.kind, now.steps.map((x, k) => (k === i ? { ...x, [axis]: val } : x)), now.loop), true);
           }, () => { st.drag = false; render(); });
         });
         el.append(dot);

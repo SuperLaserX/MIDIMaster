@@ -32,8 +32,8 @@ const LFO_FROM = { 'saw-down': 0, triangle: 1, sine: 1, square: 2, 'sample-hold'
 // the TG33's effects by what they are (its names do not all say: Rev Club, Doubler, Pan Ref)
 const EFFECT_KIND = ['reverb', 'reverb', 'reverb', 'reverb', 'reverb', 'delay', 'delay', 'delay', 'delay', 'delay', 'reverb', 'reverb', 'reverb', 'delay+reverb', 'delay+reverb', 'distortion+reverb'];
 
-/** The number a value's text shows ("-50cent" -50, "+3" 3, "99" 99). */
-const num = (label) => { const m = /[-+]?\d+/.exec(String(label)); return m ? Number(m[0]) : NaN; };
+/** The number a value's text shows ("-50cent" -50, "- 3" -3, "99" 99). */
+const num = (label) => { const m = /[-+]?\s*\d+/.exec(String(label)); return m ? Number(m[0].replace(/\s/g, '')) : NaN; };
 /** What the TG33 shows for a parameter, as a number. */
 function shownOf(d, p) {
   const v = readParam(d, p);
@@ -41,9 +41,20 @@ function shownOf(d, p) {
   return o ? num(o[1]) : v;
 }
 
-/** VOICE, MULTI: the parameters of yamaha-tg33.js. */
-export function tg33Translator(VOICE, MULTI) {
-  const find = (list, pred, what) => { const p = list.find(pred); if (!p) throw new Error(`TG33: no parameter ${what}`); return p; };
+/** How the TG33 keeps what its relatives keep elsewhere (the SY35: yamaha-sy35-translate.js gives its own). */
+const TG33 = {
+  unit: 'TG33', family: FAMILY, awm: AWM_WAVES, fm: FM_WAVES,
+  four: (d) => (d[0] & 1) === 1,
+  unnamed: (d) => Uint8Array.from([...d.subarray(0, 0x0c), ...d.subarray(0x14)]), // a voice without its name
+  steps: (d) => readVector(d, 'level').steps,
+  setVector: (d, kind, steps) => { for (const [o, v] of vectorWrites(d, kind, steps, false)) d[o] = v; },
+  effect: (d, get) => [get('Balance') / 127, get('Send')],
+  setEffect: (level, set, get) => { if (level === null) set('Send', 0); else { set('Balance', clamp(level * 127, 0, 127)); if (get('Send') === 0) set('Send', 100); } },
+};
+
+/** VOICE, MULTI: the parameters of yamaha-tg33.js (or of a relative, with its `U`). */
+export function tg33Translator(VOICE, MULTI, U = TG33) {
+  const find = (list, pred, what) => { const p = list.find(pred); if (!p) throw new Error(`${U.unit}: no parameter ${what}`); return p; };
   const C = (label) => find(VOICE, (p) => p.section === 'common' && p.label === label, label);
   const E = (el, group, label) => find(VOICE, (p) => p.section === SECTIONS[el] && p.group === group && p.label === label, `${SECTIONS[el]} ${group} ${label}`);
   const M = (label, part) => find(MULTI, (p) => (part === undefined ? p.section === 'common' : p.part === part) && p.label === label, `${label} ${part ?? ''}`);
@@ -58,10 +69,10 @@ export function tg33Translator(VOICE, MULTI) {
     put(d, p, best);
   }
 
-  const four = (d) => (d[0] & 1) === 1;
+  const four = U.four;
   const used = (d) => (four(d) ? [0, 1, 2, 3] : [0, 1]);
   const fm = (el) => (el & 1) === 1;
-  const waveName = (d, el) => (fm(el) ? FM_WAVES : AWM_WAVES)[readParam(d, E(el, 'Wave', 'Wave'))];
+  const waveName = (d, el) => (fm(el) ? U.fm : U.awm)[readParam(d, E(el, 'Wave', 'Wave'))];
 
   // ------------------------------------------------------------ effect
   function effectOf(type, level, send) {
@@ -91,7 +102,7 @@ export function tg33Translator(VOICE, MULTI) {
       const n = String(rev.e.type).toUpperCase();
       type = /ROOM/.test(n) ? 1 : /PLATE/.test(n) ? 2 : /CLUB/.test(n) ? 3 : /GATE/.test(n) ? 12 : /EARLY|\bE\.?\s?R\b/.test(n) ? 11 : 0;
     } else if (dly) type = /PING|PONG|CROSS/.test(String(dly.e.type).toUpperCase()) ? 9 : 5;
-    for (const w of want) if (![rev, dly, dist].includes(w)) r.dropped.push(`Effect ${w.e.type} (the TG33's effects are reverbs and delays)`);
+    for (const w of want) if (![rev, dly, dist].includes(w)) r.dropped.push(`Effect ${w.e.type} (the ${U.unit}'s effects are reverbs and delays)`);
     if (type === undefined) return null;
     r.approximated.push(`Effect ${want.filter((w) => [rev, dly, dist].includes(w)).map((w) => w.e.type).join(' + ')} → ${EFFECTS[type]}`);
     return { type, level };
@@ -121,7 +132,7 @@ export function tg33Translator(VOICE, MULTI) {
       rate: readParam(d, E(el, 'LFO', 'Speed')) / 31,
       fade: shownOf(d, E(el, 'LFO', 'Delay')) / 99,
     });
-    const first = readVector(d, 'level').steps[0];
+    const first = U.steps(d)[0];
     const mix = mixAt(first.x, first.y);
     const vel = shownOf(d, E(0, 'Sensitivity', 'Velocity'));
     const range = readParam(d, C('Range'));
@@ -133,16 +144,16 @@ export function tg33Translator(VOICE, MULTI) {
       pitch: { lfo1: readParam(d, E(0, 'LFO', 'PM')) / 31 },
       amp: { level: Math.max(...osc.map((o) => o.level)), lfo1: readParam(d, E(0, 'LFO', 'AM')) / 15, env: eg(0) },
       lfo: [lfoOf(0)],
-      effects: effectOf(readParam(d, C('Effect Type')), readParam(d, C('Balance')) / 127, readParam(d, C('Send'))),
+      effects: effectOf(readParam(d, C('Effect Type')), ...U.effect(d, (label) => readParam(d, C(label)))),
       velocity: { on: vel !== 0, depths: { amp: vel / 5 } },
-      extra: { family: FAMILY, model: 'yamaha-tg33', voice: toBase64(d), match: hashBytes(Uint8Array.from([...d.subarray(0, 0x0c), ...d.subarray(0x14)])) },
+      extra: { family: U.family, model: U.family, voice: toBase64(d), match: hashBytes(U.unnamed(d)) },
     };
   }
 
   function voiceFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.voice) {
+    if (c.extra?.family === U.family && c.extra.voice) {
       const src = fromBase64(c.extra.voice);
       d.set(src.subarray(0, d.length));
       r.mapped.push(`all ${Math.min(src.length, d.length)} voice bytes (same family)`);
@@ -150,7 +161,7 @@ export function tg33Translator(VOICE, MULTI) {
     }
     const oscs = (c.osc || []).filter((o) => o && o.on !== false);
     if (!oscs.length) oscs.push({ wave: 'saw' });
-    if (oscs.length > 4) r.dropped.push(`${oscs.length - 4} oscillator(s) beyond the TG33's four elements`);
+    if (oscs.length > 4) r.dropped.push(`${oscs.length - 4} oscillator(s) beyond the ${U.unit}'s four elements`);
     const n = oscs.length > 2 ? 4 : 2;
     put(d, C('Configuration'), n === 4 ? 1 : 0);
     r.mapped.push(`Configuration ${n === 4 ? 'A-B-C-D' : 'A-B'}`);
@@ -164,7 +175,7 @@ export function tg33Translator(VOICE, MULTI) {
     for (const el of els) {
       const o = pick(el);
       // the wave: a ROM name, else the TG33's own synth wave (an FM element: its FM list)
-      const names = fm(el) ? FM_WAVES : AWM_WAVES;
+      const names = fm(el) ? U.fm : U.awm;
       const w = String(o.wave || 'saw');
       let wave = -1;
       const rom = /^rom:(.*)$/.exec(w);
@@ -214,11 +225,11 @@ export function tg33Translator(VOICE, MULTI) {
     if (c.pitch?.lfo1) r.mapped.push('Pitch LFO depth (PM)');
     if (a.lfo1) r.mapped.push('Amplitude LFO depth (AM)');
     if (c.pitch?.lfo2 || a.lfo2) r.dropped.push('LFO 2 depths (one LFO per element)');
-    if (c.pitch?.envDepth) r.dropped.push('Pitch envelope (the TG33 has none)');
+    if (c.pitch?.envDepth) r.dropped.push(`Pitch envelope (the ${U.unit} has none)`);
 
     // the mix: the level vector holds one position (A at the top, B at the bottom; the centre plays all four)
     const bal = n === 2 ? (c.mix?.balance ?? 0) : 0;
-    for (const kind of ['level', 'detune']) for (const [o, v] of vectorWrites(d, kind, [{ x: 0, y: kind === 'level' ? clamp(-bal * 31, -31, 31) : 0, time: 0 }], false)) d[o] = v;
+    for (const kind of ['level', 'detune']) U.setVector(d, kind, [{ x: 0, y: kind === 'level' ? clamp(-bal * 31, -31, 31) : 0, time: 0 }]);
     r.mapped.push(n === 2 ? 'Balance (the level vector\'s position)' : 'Vector at the centre (all four elements)');
 
     // voice
@@ -228,11 +239,11 @@ export function tg33Translator(VOICE, MULTI) {
       r.mapped.push('Pitch bend range');
       if ((v.bendUp ?? 0) !== (v.bendDown ?? 0)) r.approximated.push('Bend up/down → one pitch bend range');
     }
-    if (v.mode && v.mode !== 'poly') r.dropped.push(`Voice mode ${v.mode} (the TG33 plays polyphonic)`);
-    if (v.portamento?.on) r.dropped.push('Portamento (the TG33 has none)');
+    if (v.mode && v.mode !== 'poly') r.dropped.push(`Voice mode ${v.mode} (the ${U.unit} plays polyphonic)`);
+    if (v.portamento?.on) r.dropped.push(`Portamento (the ${U.unit} has none)`);
     if (v.octave) r.dropped.push('Octave shift');
     const f = c.filter;
-    if (f && (f.cutoff !== undefined && f.cutoff < 0.98 || (f.resonance ?? 0) > 0.05 || f.envDepth)) r.dropped.push('Filter (the TG33 has none)');
+    if (f && (f.cutoff !== undefined && f.cutoff < 0.98 || (f.resonance ?? 0) > 0.05 || f.envDepth)) r.dropped.push(`Filter (the ${U.unit} has none)`);
     if (c.mix?.ring) r.dropped.push('Ring modulator');
     if (c.mix?.crossMod) r.dropped.push('Cross modulation');
     if (oscs.some((o) => o.sync)) r.dropped.push('Oscillator sync');
@@ -241,9 +252,8 @@ export function tg33Translator(VOICE, MULTI) {
     const fx = effectFor(c.effects, r);
     if (fx) {
       put(d, C('Effect Type'), fx.type);
-      put(d, C('Balance'), clamp(fx.level * 127, 0, 127));
-      if (readParam(d, C('Send')) === 0) put(d, C('Send'), 100);
-    } else put(d, C('Send'), 0);
+      U.setEffect(fx.level, (label, v) => put(d, C(label), v), (label) => readParam(d, C(label)));
+    } else U.setEffect(null, (label, v) => put(d, C(label), v));
     if (c.tone && (c.tone.bass || c.tone.treble)) r.dropped.push('Tone (bass/treble)');
     if (c.controller?.depths && Object.keys(c.controller.depths).length) r.dropped.push('Controller depths');
     return { data: d, report: tidy(r) };
@@ -308,5 +318,5 @@ export function tg33Translator(VOICE, MULTI) {
     return { data: d, report: tidy(r) };
   }
 
-  return { voiceToCommon, voiceFromCommon, multiToCommon, multiFromCommon };
+  return { voiceToCommon, voiceFromCommon, multiToCommon, multiFromCommon, effectOf, effectFor };
 }

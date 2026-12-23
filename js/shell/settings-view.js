@@ -55,12 +55,21 @@ export function settingsView(root, shell) {
   // MIDI ports (global defaults)
   const t = shell.real;
   const portsBox = h('div.col');
+  // native MIDI or the browser's: a choice only where there are both
+  function accessField() {
+    const web = v().midi.access === 'web';
+    if (!t.webSupported || (!t.nativeLink && !web)) return null;
+    const sel = h('select', { title: 'Automatic: MIDIMaster opens the MIDI ports itself, only those in use, and sees devices come and go. Web MIDI: the browser opens them. MIDIMaster reloads when you change this.', onchange: () => { s.update({ midi: { access: sel.value } }); location.reload(); } },
+      h('option', { value: 'auto', selected: !web }, 'Automatic (native MIDI)'),
+      h('option', { value: 'web', selected: web }, 'Web MIDI'));
+    return h('label.field', 'MIDI access', sel);
+  }
   function fillPorts() {
     clear(portsBox);
     if (!t.supported) { portsBox.append(h('div.notice.bad', 'This browser has no Web MIDI. Use Chrome or Edge.')); return; }
     if (!t.access) {
       portsBox.append(h('div.row', h('button.btn.primary', { onclick: async () => { try { await t.init(); fillPorts(); } catch (err) { shell.error(err, 'MIDI'); } } }, 'Enable MIDI'),
-        h('span.small.muted', 'Allows MIDIMaster to use your MIDI ports with SysEx.')));
+        h('span.small.muted', 'Allows MIDIMaster to use your MIDI ports with SysEx.')), accessField() || '');
       return;
     }
     const { inputs, outputs } = t.ports();
@@ -72,6 +81,7 @@ export function settingsView(root, shell) {
     portsBox.append(h('div.row',
       h('label.field', 'Default input', mk(inputs, 'defaultInput')),
       h('label.field', 'Default output', mk(outputs, 'defaultOutput')),
+      accessField(),
       rescanButton({ transport: t, small: false })),
     h('div.small.muted', `${inputs.length} input(s), ${outputs.length} output(s). Each device remembers its own ports; these are used when a device has none yet.`));
   }
@@ -201,6 +211,8 @@ export function settingsView(root, shell) {
   render();
   const offs = [
     t.on('ports', () => { if (t.access) { fillPorts(); fillInputs(); } }),
+    t.on('native', () => { fillPorts(); fillInputs(); }),
+    t.on('ready', () => { fillPorts(); fillInputs(); }),
     shell.inputs.on('status', () => fillInputs()),
     // a blink on the input's dot for each message it sends
     shell.inputs.on('activity', (i) => { const d = activity[i]; if (!d) return; d.classList.add('on'); clearTimeout(d._t); d._t = setTimeout(() => d.classList.remove('on'), 120); }),

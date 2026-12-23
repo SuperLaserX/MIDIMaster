@@ -60,11 +60,12 @@ test('speed test plans: each editor its method, the edit buffer first', async ()
 });
 
 test('def.speedTest: every declaration names what the definition has', async () => {
+  const redundant = [];
   for (const id of DEF_IDS) {
     const def = await loadDef(id);
     const st = def.speedTest;
     if (!st) continue;
-    assert.equal(speedObject(def), null, `${id}: declared, but the standard test already works`);
+    if (speedObject(def)) { redundant.push(id); continue; }
     const obj = (key) => def.objects.find((o) => o.key === key);
     if (st.target) {
       const o = obj(st.target.object);
@@ -82,6 +83,13 @@ test('def.speedTest: every declaration names what the definition has', async () 
     }
     if (st.read && st.read !== true && st.read.probe) assert.equal(typeof st.read.probe.match, 'function', `${id}: probe match`);
   }
+  assert.deepEqual(redundant, [], 'declared, but the standard test already works');
+});
+
+test('def.speedTest.only: the MV-1 is measured by reading, never by writing into the loaded project', async () => {
+  const def = await loadDef('roland-mv1');
+  assert.equal(speedPlan(def).method, 'read');
+  assert.equal(speedPlan({ ...def, speedTest: null }).method, 'edit', 'the edit method would have been chosen without it');
 });
 
 // ------------------------------------------------------------------ a declared target on simulators

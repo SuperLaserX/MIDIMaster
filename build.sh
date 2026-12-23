@@ -25,8 +25,8 @@ fi
 # VS Code terminals set this, and Electron then runs as plain Node.
 unset ELECTRON_RUN_AS_NODE || true
 
-if [ ! -d node_modules/electron-builder ]; then
-  echo "Installing the build tools..."
+if [ ! -d node_modules/electron-builder ] || [ ! -d node_modules/@julusian/midi ]; then
+  echo "Installing the build tools and the MIDI module..."
   npm ci || npm install
 fi
 

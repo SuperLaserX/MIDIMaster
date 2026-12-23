@@ -628,6 +628,9 @@ const drawBlocks = ({ value }) => blockChain(blocksOf(value));
 // ------------------------------------------------------------------ definition
 const ROM_NAMES = ROM_PRESETS.map((r) => r.line1.slice(4).trim());
 export default {
+  unitSetup: [
+    { name: 'MIDI EDIT EXC.', value: 'SELECT : ON', where: 'MIDI menu', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the EFX-10\'s presets (all 27 algorithms: every edit page with its label and value texts, including pages the unit shows only for some values of the others; the MIDI CTRL assignments; the title), shows the 27 ROM presets and the 101 user presets of the first power-up, and edits the settings and the program map. Changes are sent as you make them, for the program the unit shows. The unit cannot be asked for its data: start each dump on the unit (MIDI BULK DUMP) and the editor picks it up; the unit takes what the editor sends with MIDI EDIT EXC. ON. Checked against the EFX-10\'s own software running in an emulator, not on hardware.',
   sysex: { manufacturer: [0x31], model: 0x02 },
   minGap: 100,

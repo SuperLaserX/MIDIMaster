@@ -168,6 +168,9 @@ const page = (key, label, icon, file, fn) => ({
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'Received notes', value: 'on', where: 'ENTER + 5 (switches them off and on)', need: 'playing its sounds and setting the mix from here.' },
+  ],
   coverage: 'Reads and sends the Drumtraks\'s whole program (its 99 patterns and 99 songs, as its program dump carries them), edits every pattern (time signature, measures, error correct, swing, every note with its accent, volume and tuning) and song (initial tempo, pattern, volume and tempo steps), sets each instrument\'s volume and tuning, plays its drums, and keeps the program in the Branch Library. Checked by running its v0.5 OS in an emulator.',
   sysex: { manufacturer: [0x01] },
   recognise: (raw) => D.isDump(raw),

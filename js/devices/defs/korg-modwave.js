@@ -236,6 +236,9 @@ function probeLink(g) {
 
 export default {
   simulate: MIDI.simulate,
+  unitSetup: [
+    { name: 'USB Network', value: 'RNDIS or NCM', where: 'UTILITY twice, then SHIFT + > to MIDI & USB', need: 'the USB link page.', more: 'If the link finds no modwave, try the other one. Switch the modwave off and on after a change.' },
+  ],
   coverage: 'Edits the modwave over MIDI: the Performance Mod Knobs (named and shown as on the unit, read through MIDI-CI and followed), the Kaoss Physics pad, Scale Select, the current Set List\'s 64 slots (number + name lists, program change), master volume and tuning. The whole Performance (two layers and their Programs: wavetable oscillators A/B with the unit\'s wavetable lists, morph, sub oscillator, the 34 filter types, amp, pitch and voice assign, the 24 voice modulators and processors, the Motion Sequence lanes and steps, arpeggiator, effects with each type\'s settings, every modulation routing; layer zones, Kaoss Physics, Vector EG, master EQ, reverb and outputs) and single Programs are edited from the files the modwave Editor/Librarian saves (.mwperf, .mwprog, bundles, backups), every value as the unit names and shows it, byte for byte where nothing changed; or over the modwave\'s USB link (desktop app or node serve.js): the library of every kind (Get, Head Library, export), the edit buffer and the Generator\'s Play, storing, replacing, renaming and deleting user sounds, Editor/Librarian files onto the unit, set lists slot by slot, wavetables to and from the unit, and a complete .mwbackup into the Branch Library.',
   sysex: { manufacturer: [0x42], deviceIdDefault: 0 },
   identity: MIDI.IDENTITY,

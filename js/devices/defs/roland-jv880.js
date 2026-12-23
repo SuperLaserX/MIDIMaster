@@ -1,0 +1,513 @@
+// Roland JV-880: patches, performances, the rhythm set and the system settings by SysEx (Roland DT1 / RQ1, model 46H).
+//
+// Addresses, ranges, defaults and value texts come from the unit's OS v1.0.1, run in an emulator (tools/roland/jv880/):
+// ranges are the values its receiver keeps, texts what its LCD shows. docs/devices/roland-jv880.md has the details.
+// The JV-80, JV-90 and JV-1000 use the same model ID; their settings the JV-880 stores without using have a card of their own.
+
+import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
+import { dt1, dt1Chunks, rq1, parseDt1, readBlock, intToAddr, addrToInt } from '../../core/midi/roland.js';
+import { h, dialog } from '../../core/ui/dom.js';
+import { JV880_BLOCKS as FW, JV880_WAVES, JV880_PATCHES, JV880_PERFORMANCES } from './roland-jv880-fw.js';
+import { SRJV80_BOARDS } from './roland-srjv80.js';
+import { dt1Blocks, A } from './roland-dt1-blocks.js';
+import { jv880Translator } from './roland-jv880-translate.js';
+
+const MODEL = [0x46];
+const R = dt1Blocks({ model: MODEL, blocks: FW });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------------ values as the LCD shows them
+const NOTE = (v) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][v % 12]}${Math.floor(v / 12) - 1}`;
+const sign = (v) => (v > 0 ? `+${v}` : String(v));
+const two = (i) => String(i + 1).padStart(2, '0');
+const PAN = (v) => (v === 128 ? 'RND' : v < 64 ? `L${64 - v}` : v === 64 ? '0' : `${v - 64}R`);
+const opt = (...names) => ({ options: named(names) });
+const ONOFF = opt('OFF', 'ON');
+const S64 = { format: (v) => sign(v - 64) }; // 1-127 = -63..+63, and the -48..+48, -50..+50, -12..+12 ones
+const KF16 = opt('-100', '-70', '-50', '-30', '-10', '0', '+10', '+20', '+30', '+40', '+50', '+70', '+100', '+120', '+150', '+200');
+const KF15 = opt('-100', '-70', '-50', '-40', '-30', '-20', '-10', '0', '+10', '+20', '+30', '+40', '+50', '+70', '+100');
+const KEYOFF = { format: (v) => (v === 128 ? 'KEY-OFF' : String(v)) };
+const CURVE = opt('1', '2', '3', '4', '5', '6', '7');
+const CH = Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]);
+const REVERB = opt('ROOM1', 'ROOM2', 'STAGE1', 'STAGE2', 'HALL1', 'HALL2', 'DELAY', 'PAN-DLY');
+const DEST = opt('OFF', 'PITCH', 'CUTOFF', 'RESONANCE', 'LEVEL', 'PITCH LFO1', 'PITCH LFO2', 'TVF LFO1', 'TVF LFO2', 'TVA LFO1', 'TVA LFO2', 'LFO1 RATE', 'LFO2 RATE');
+const RANDOM = opt('0', '5', '10', '20', '30', '40', '50', '70', '100', '200', '300', '400', '500', '600', '800', '1200');
+const NUM = { input: 'number' };
+
+// ------------------------------------------------------------------ waves and patch numbers
+// The expansion board in the unit cannot be read by SysEx: the user picks it (Expansion board on the Patch page).
+const BOARDS = Object.entries(SRJV80_BOARDS).map(([id, b]) => [Number(id), b]);
+const BOARD_NAMES = { 1: 'Pop', 2: 'Orchestral', 3: 'Piano', 4: 'Vintage Synth', 5: 'World', 6: 'Dance', 7: 'Super Sound Set', 8: 'Keyboards of the 60s & 70s', 9: 'Session', 10: 'Bass & Drum', 11: 'Techno', 12: 'Hip Hop', 13: 'Vocal', 14: 'Asia', 15: 'Special FX', 16: 'Orchestral II', 17: 'Country', 18: 'Latin', 19: 'House' };
+const boardName = (id) => `SR-JV80-${String(id).padStart(2, '0')}${BOARD_NAMES[id] ? ` ${BOARD_NAMES[id]}` : ''}`;
+const boardOf = (ctx) => ctx?.settings?.jv880Board || 0;
+/** Wave names of a group (0 INT, 1 EXP, 2 PCM), or null when they are not known. */
+const waveNames = (group, ctx) => (group === 0 ? JV880_WAVES : group === 1 ? SRJV80_BOARDS[boardOf(ctx)]?.waves || null : null);
+function waveOptions(group, current, ctx) {
+  const names = waveNames(group, ctx);
+  const list = Array.from({ length: names ? names.length : 255 }, (_, i) => [i, `${two(i)}${names ? ` ${names[i]}` : ''}`]);
+  if (current >= list.length) list.push([current, `${two(current)} (no such wave)`]);
+  return list;
+}
+const waveNumber = { dynamic: (d, ctx, p) => { const options = waveOptions(d[p.offset - 1], (d[p.offset] << 4) | d[p.offset + 1], ctx); return { options, format: (v) => options.find(([x]) => x === v)?.[1] ?? two(v) }; } };
+const waveGroup = { ...opt('INT', 'EXP', 'PCM'), relayout: true, help: 'INT: internal, EXP: expansion board (SR-JV80), PCM: PCM card (SO-PCM1).' };
+
+const BANKS = ['I', 'C', 'A', 'B']; // patch number / 64
+/** Name of a patch by its number 0-255 (I01-64, C01-64, A01-64, B01-64); memory names once read. */
+const patchName = (n, ctx) => { const b = n >> 6; return (b > 1 ? JV880_PATCHES[BANKS[b]][n & 63] : ctx?.names?.patch?.get(`${b}:${n & 63}`)) || ''; };
+const patchLabel = (n, ctx) => `${BANKS[n >> 6]}${two(n & 63)} ${patchName(n, ctx)}`.trim();
+const RHYTHM_SETS = [[0, 'INT'], [64, 'CARD'], [128, 'PRESET A'], [192, 'PRESET B']];
+const patchNumber = { dynamic: (_d, ctx, p) => {
+  if (p.section === 'p7') return { options: RHYTHM_SETS, format: (v) => RHYTHM_SETS[v >> 6][1], label: 'Rhythm set' };
+  return { options: Array.from({ length: 256 }, (_, n) => [n, patchLabel(n, ctx)]), format: (v) => patchLabel(v, ctx) };
+} };
+
+// ------------------------------------------------------------------ parameters: [offset, label, card, display]
+const NAME = Array.from({ length: 12 }, (_, i) => [i, `Name ${i + 1}`, 'Name', { hidden: true }]);
+const JV80 = 'JV-80 settings';
+const JV80_NOTE = 'Settings of the JV-80 keyboard. The JV-880 keeps them but does not use them.';
+
+const effects = (at, output) => [ // reverb (4 bytes) and chorus (6)
+  [at, 'Reverb type', 'Reverb', REVERB], [at + 1, 'Reverb level', 'Reverb'], [at + 2, 'Reverb time', 'Reverb'],
+  [at + 3, 'Reverb feedback', 'Reverb', { help: 'With reverb type DELAY or PAN-DLY.' }],
+  [at + 4, 'Chorus type', 'Chorus', opt('CHORUS1', 'CHORUS2', 'CHORUS3')], [at + 5, 'Chorus level', 'Chorus'], [at + 6, 'Chorus depth', 'Chorus'],
+  [at + 7, 'Chorus rate', 'Chorus'], [at + 8, 'Chorus feedback', 'Chorus'], [output, 'Chorus output', 'Chorus', opt('MIX', 'REVERB')],
+];
+
+const PATCH_COMMON = [
+  ...NAME,
+  [0x18, 'Level', 'Common'], [0x19, 'Pan', 'Common', { format: PAN }], [0x17, 'Analog feel depth', 'Common'], [0x0c, 'Velocity switch', 'Common', { ...ONOFF, help: 'ON: the tones play in their velocity ranges.' }],
+  [0x1c, 'Key assign', 'Keys', opt('POLY', 'SOLO')], [0x1d, 'Legato', 'Keys', ONOFF], [0x1a, 'Bend range down', 'Keys', S64], [0x1b, 'Bend range up', 'Keys', { format: sign }],
+  [0x1e, 'Porta switch', 'Portamento', ONOFF], [0x1f, 'Porta mode', 'Portamento', opt('LEGATO', 'NORMAL')], [0x20, 'Porta type', 'Portamento', opt('TIME', 'RATE')], [0x21, 'Porta time', 'Portamento'],
+  ...effects(0x0d, 0x16),
+];
+
+// The unit refuses a low end above the high one (velocity and key ranges)
+const notAbove = { dynamic: (d, _c, p) => ({ max: d[p.offset + 1] }) };
+const notBelow = { dynamic: (d, _c, p) => ({ min: d[p.offset - 1] }) };
+const lfo = (n, at) => [
+  [at, `LFO${n} waveform`, `LFO ${n}`, opt('TRI', 'SIN', 'SAW', 'SQR', 'RND1', 'RND2')], [at + 1, `LFO${n} offset`, `LFO ${n}`, opt('-100', '-50', '0', '+50', '+100')],
+  [at + 2, `LFO${n} synchro`, `LFO ${n}`, ONOFF], [at + 3, `LFO${n} rate`, `LFO ${n}`], [at + 4, `LFO${n} delay`, `LFO ${n}`, KEYOFF],
+  [at + 6, `LFO${n} fade`, `LFO ${n}`, opt('IN', 'OUT')], [at + 7, `LFO${n} fade time`, `LFO ${n}`],
+  [at + 8, `LFO${n} pitch depth`, `LFO ${n}`, S64], [at + 9, `LFO${n} TVF depth`, `LFO ${n}`, S64], [at + 10, `LFO${n} TVA depth`, `LFO ${n}`, S64],
+];
+const env = (k, card, at, signed) => [1, 2, 3, 4].flatMap((i) => [[at + (i - 1) * 2, `${k}-ENV T${i}`, card], ...(k === 'A' && i === 4 ? [] : [[at + (i - 1) * 2 + 1, `${k}-ENV L${i}`, card, signed ? S64 : {}]])]);
+const TONE = [
+  [0x03, 'Tone switch', 'Wave and ranges', ONOFF], [0x00, 'Wave group', 'Wave and ranges', waveGroup], [0x01, 'Wave', 'Wave and ranges', waveNumber],
+  [0x04, 'FXM switch', 'Wave and ranges', ONOFF], [0x05, 'FXM depth', 'Wave and ranges', { format: (v) => String(v + 1) }],
+  [0x06, 'Velocity range low', 'Wave and ranges', notAbove], [0x07, 'Velocity range high', 'Wave and ranges', notBelow], [0x08, 'Volume switch', 'Wave and ranges', ONOFF], [0x09, 'Hold-1 switch', 'Wave and ranges', ONOFF],
+  [0x61, 'Delay mode', 'Wave and ranges', opt('NORMAL', 'HOLD', 'PLAYMATE')], [0x62, 'Delay time', 'Wave and ranges', KEYOFF],
+  [0x38, 'Pitch coarse', 'Pitch', S64], [0x39, 'Pitch fine', 'Pitch', S64], [0x3a, 'Random pitch', 'Pitch', RANDOM], [0x3b, 'Pitch keyfollow', 'Pitch', KF16],
+  [0x40, 'P-ENV depth', 'Pitch', S64], [0x3c, 'P-ENV velocity', 'Pitch', S64], [0x3d, 'P-ENV T1 velocity', 'Pitch', KF15], [0x3e, 'P-ENV T4 velocity', 'Pitch', KF15], [0x3f, 'P-ENV time keyfollow', 'Pitch', KF15],
+  ...env('P', 'Pitch', 0x41, true),
+  [0x49, 'TVF type', 'Filter', opt('OFF', 'LPF', 'HPF')], [0x4a, 'TVF cutoff freq', 'Filter'], [0x4b, 'TVF resonance', 'Filter'], [0x4c, 'TVF reso mode', 'Filter', opt('SOFT', 'HARD')], [0x4d, 'TVF keyfollow', 'Filter', KF16],
+  [0x53, 'F-ENV depth', 'Filter', S64], [0x4e, 'F-ENV velocity curve', 'Filter', CURVE], [0x4f, 'F-ENV velocity', 'Filter', S64], [0x50, 'F-ENV T1 velocity', 'Filter', KF15], [0x51, 'F-ENV T4 velocity', 'Filter', KF15], [0x52, 'F-ENV time keyfollow', 'Filter', KF15],
+  ...env('F', 'Filter', 0x54, false),
+  [0x5c, 'TVA level', 'Amplifier'], [0x5d, 'TVA keyfollow', 'Amplifier', KF15], [0x5e, 'TVA pan', 'Amplifier', { format: PAN }], [0x60, 'TVA panning keyfollow', 'Amplifier', KF15],
+  [0x64, 'A-ENV velocity curve', 'Amplifier', CURVE], [0x65, 'A-ENV velocity', 'Amplifier', S64], [0x66, 'A-ENV T1 velocity', 'Amplifier', KF15], [0x67, 'A-ENV T4 velocity', 'Amplifier', KF15], [0x68, 'A-ENV time keyfollow', 'Amplifier', KF15],
+  ...env('A', 'Amplifier', 0x69, false),
+  ...lfo(1, 0x22), ...lfo(2, 0x2d),
+  ...[['Mod', 'Modulation', 0x0a], ['After', 'Aftertouch', 0x12], ['Exp', 'Expression', 0x1a]].flatMap(([k, card, at]) => [1, 2, 3, 4].flatMap((n) => [
+    [at + (n - 1) * 2, `${k}${n} destination`, card, DEST], [at + (n - 1) * 2 + 1, `${k}${n} depth`, card, S64]])),
+  [0x70, 'Output dry level', 'Output'], [0x71, 'Output reverb send', 'Output'], [0x72, 'Output chorus send', 'Output'], [0x73, 'Output select', 'Output', { ...opt('MAIN', 'SUB'), help: 'Heard with Output mode 4OUT (System page).' }],
+];
+
+const RHYTHM_NOTE = [
+  [0x03, 'Tone switch', 'Wave and ranges', ONOFF], [0x00, 'Wave group', 'Wave and ranges', waveGroup], [0x01, 'Wave', 'Wave and ranges', waveNumber], [0x05, 'Mute group', 'Wave and ranges', { options: Array.from({ length: 32 }, (_, i) => [i, i ? String(i) : 'OFF']) }],
+  [0x06, 'ENV mode', 'Wave and ranges', opt('NO-SUSTAIN', 'SUSTAIN')], [0x09, 'Bender range', 'Wave and ranges'],
+  [0x04, 'Pitch coarse', 'Pitch', { format: NOTE }], [0x07, 'Pitch fine', 'Pitch', S64], [0x08, 'Random pitch', 'Pitch', RANDOM],
+  [0x0c, 'P-ENV depth', 'Pitch', S64], [0x0a, 'P-ENV velocity', 'Pitch', S64], [0x0b, 'P-ENV time velocity', 'Pitch', KF15], ...env('P', 'Pitch', 0x0d, true),
+  [0x15, 'TVF type', 'Filter', opt('OFF', 'LPF', 'HPF')], [0x16, 'TVF cutoff freq', 'Filter'], [0x17, 'TVF resonance', 'Filter'], [0x18, 'TVF reso mode', 'Filter', opt('SOFT', 'HARD')],
+  [0x1b, 'F-ENV depth', 'Filter', S64], [0x19, 'F-ENV velocity', 'Filter', S64], [0x1a, 'F-ENV time velocity', 'Filter', KF15], ...env('F', 'Filter', 0x1c, false),
+  [0x24, 'TVA level', 'Amplifier'], [0x25, 'TVA pan', 'Amplifier', { format: PAN }], [0x27, 'A-ENV velocity', 'Amplifier', S64], [0x28, 'A-ENV time velocity', 'Amplifier', KF15], ...env('A', 'Amplifier', 0x29, false),
+  [0x30, 'Output dry level', 'Output'], [0x31, 'Output reverb send', 'Output'], [0x32, 'Output chorus send', 'Output'], [0x33, 'Output select', 'Output', { ...opt('MAIN', 'SUB'), help: 'Heard with Output mode 4OUT (System page).' }],
+];
+
+// The eight reserves share 28 voices; the unit ignores a value that would pass that
+const reserve = { dynamic: (d, _c, p) => { let used = 0; for (let i = 0; i < 8; i++) if (0x17 + i !== p.offset) used += d[0x17 + i]; return { max: Math.max(d[p.offset], 28 - used) }; } };
+const PERF_COMMON = [
+  ...NAME, ...effects(0x0d, 0x16),
+  ...Array.from({ length: 8 }, (_, i) => [0x17 + i, `Voice reserve part ${i + 1}`, 'Voice reserve', reserve]),
+  [0x0c, 'Key mode', JV80, NUM],
+];
+const range = (at, k) => [[at, `${k} key range low`, JV80, { ...NUM, ...notAbove, format: NOTE }], [at + 1, `${k} key range high`, JV80, { ...NUM, ...notBelow, format: NOTE }], [at + 2, `${k} transpose`, JV80, { ...NUM, ...S64 }],
+  [at + 3, `${k} velocity sense`, JV80, NUM], [at + 4, `${k} velocity max`, JV80, NUM], [at + 5, `${k} velocity curve`, JV80, CURVE]];
+const PART = [
+  [0x17, 'Patch', 'Part', patchNumber], [0x19, 'Level', 'Part'], [0x1a, 'Pan', 'Part', { format: PAN }], [0x1b, 'Tune coarse', 'Part', S64], [0x1c, 'Tune fine', 'Part', S64],
+  [0x1d, 'Reverb', 'Part', ONOFF], [0x1e, 'Chorus', 'Part', ONOFF], [0x22, 'Output', 'Part', { ...opt('MAIN', 'SUB', 'PATCH'), help: 'With Output mode 4OUT (System page). The unit shows MN, SB, PAT.' }],
+  [0x15, 'Rx switch', 'Receive', ONOFF], [0x16, 'Rx channel', 'Receive', { options: CH }], [0x1f, 'Rx program change', 'Receive', ONOFF], [0x20, 'Rx volume', 'Receive', ONOFF], [0x21, 'Rx hold', 'Receive', ONOFF],
+  [0x00, 'Transmit switch', JV80, ONOFF], [0x01, 'Transmit channel', JV80, { options: CH }], [0x02, 'Transmit program change', JV80, NUM], [0x04, 'Transmit volume', JV80, NUM], [0x06, 'Transmit pan', JV80, NUM],
+  ...range(0x08, 'Transmit'), [0x0e, 'Internal switch', JV80, ONOFF], ...range(0x0f, 'Internal'),
+];
+
+const ONSTART = { help: 'ON again each time the unit is switched on.' };
+const SCALE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const SYSTEM = [
+  [0x00, 'Panel mode', 'System', { ...opt('PERFORMANCE', 'PATCH'), help: 'What the unit plays: a performance (8 parts) or one patch.' }],
+  [0x01, 'Master tune', 'System', { format: (v) => `${(427.2 + v * 0.2).toFixed(1)}Hz` }], [0x21, 'Output mode', 'System', opt('2OUT', '4OUT')], [0x04, 'Reverb switch', 'System', { ...ONOFF, ...ONSTART }], [0x05, 'Chorus switch', 'System', { ...ONOFF, ...ONSTART }],
+  [0x22, 'Rhythm edit key', 'System', opt('INT&MIDI', 'INT')],
+  [0x1e, 'Patch receive channel', 'MIDI', { options: CH }], [0x20, 'Control channel', 'MIDI', { options: [...CH, [16, 'OFF']], help: 'Program changes on it select performances.' }],
+  [0x15, 'Rx program change', 'MIDI', ONOFF], [0x16, 'Rx program bank select', 'MIDI', ONOFF], [0x11, 'Rx control change', 'MIDI', ONOFF], [0x10, 'Rx volume', 'MIDI', ONOFF], [0x13, 'Rx modulation', 'MIDI', ONOFF], [0x14, 'Rx pitch bend', 'MIDI', ONOFF], [0x12, 'Rx aftertouch', 'MIDI', ONOFF],
+  [0x02, 'Key transpose', JV80, { ...NUM, ...S64 }], [0x03, 'Transpose switch', JV80, ONOFF], [0x06, 'Hold polarity', JV80, NUM], [0x07, 'Pedal 1 polarity', JV80, NUM], [0x08, 'Pedal 1 mode', JV80, NUM], [0x09, 'Pedal 1 assign', JV80, NUM],
+  [0x0a, 'Pedal 2 polarity', JV80, NUM], [0x0b, 'Pedal 2 mode', JV80, NUM], [0x0c, 'Pedal 2 assign', JV80, NUM], [0x0d, 'C1 mode', JV80, NUM], [0x0e, 'C1 assign', JV80, NUM], [0x0f, 'Aftertouch threshold', JV80, NUM],
+  ...['volume', 'control change', 'aftertouch', 'modulation', 'bender', 'program change', 'bank select'].map((n, i) => [0x17 + i, `Transmit ${n}`, JV80, ONOFF]), [0x1f, 'Patch transmit channel', JV80, NUM],
+];
+const SCALES = [[0x23, 'Scale tune switch', 'Scale tune', ONOFF],
+  ...['Part 1', 'Part 2', 'Part 3', 'Part 4', 'Part 5', 'Part 6', 'Part 7', 'Part 8', 'Patch mode'].flatMap((who, k) => SCALE.map((n, i) => [0x24 + k * 12 + i, `${who} ${n}`, who, S64]))];
+
+// ------------------------------------------------------------------ the objects
+const PATCH_BASE = A('00 08 20 00');
+const partBase = (p) => A('00 00 20 00') + p * A('00 01 00 00');
+const patchTarget = { key: 'patch', base: PATCH_BASE };
+const patchBuilt = R.build([
+  { key: 'c', block: 'patchCommon', spec: PATCH_COMMON, address: PATCH_BASE, section: 'common' },
+  ...[0, 1, 2, 3].map((n) => ({ key: `t${n}`, block: 'tone', spec: TONE, address: PATCH_BASE + A('00 00 08 00') + n * 128, section: `t${n}` })),
+], (a) => a - PATCH_BASE + patchTarget.base);
+const PERF_BASE = A('00 00 10 00');
+const perfBuilt = R.build([
+  { key: 'c', block: 'perfCommon', spec: PERF_COMMON, address: PERF_BASE, section: 'common' },
+  ...Array.from({ length: 8 }, (_, n) => ({ key: `p${n}`, block: 'part', spec: PART, address: PERF_BASE + A('00 00 08 00') + n * 128, section: `p${n}` })),
+]);
+const RHY_BASE = A('00 07 40 00');
+const KEYS = Array.from({ length: 61 }, (_, i) => 36 + i);
+const rhythmTarget = { key: 'temp', base: RHY_BASE };
+const rhythmBuilt = R.build(KEYS.map((k, i) => ({ key: `k${k}`, block: 'note', spec: RHYTHM_NOTE, address: RHY_BASE + i * 128, section: `k${k}` })), (a) => a - RHY_BASE + rhythmTarget.base);
+const sysBuilt = R.build([{ key: 's', block: 'system', spec: [...SYSTEM, ...SCALES], address: 0, section: 'common' }]);
+for (const p of sysBuilt.params) if (p.blockOffset + p.offset >= 0x23) p.section = 'scale';
+
+/** Values that differ by part / tone / key: parts keep their own channel and patch in a new performance. */
+function initPerformance() {
+  const d = R.defaults(perfBuilt);
+  for (let n = 0; n < 8; n++) {
+    const at = perfBuilt.parts[n + 1].offset;
+    d[at] = n ? 0 : 1; d[at + 1] = n; d[at + 0x0e] = n ? 0 : 1; d[at + 0x16] = n === 7 ? 9 : n; d[at + 0x18] = n === 7 ? 0 : n;
+  }
+  return d;
+}
+function initPatch() {
+  const d = R.defaults(patchBuilt);
+  for (let n = 1; n < 4; n++) d[patchBuilt.parts[n + 1].offset + 3] = 0; // tone 1 alone, as UTILITY: Patch initialize
+  return d;
+}
+
+// Memories: internal (01) and data card (02); the presets have no address of their own
+const memPatch = (bank, i) => A(bank ? '02 40 20 00' : '01 40 20 00') + i * A('00 01 00 00');
+const memPerf = (bank, i) => A(bank ? '02 00 10 00' : '01 00 10 00') + i * A('00 01 00 00');
+const memRhythm = (bank) => A(bank ? '02 7f 40 00' : '01 7f 40 00');
+
+// Slots: bank order as the unit's own (I, C, A, B); bank select 80 = I and C, 81 = A and B, C and B from program 65 on
+const PATCH_BANKS = [['I', 'Internal'], ['C', 'Data card'], ['A', 'Preset A'], ['B', 'Preset B']];
+const bankLabels = PATCH_BANKS.map(([, l], i) => [i, l]);
+const select = (ch, bank, i) => [[0xb0 | ch, 0, bank > 1 ? 81 : 80], [0xc0 | ch, i + (bank & 1 ? 64 : 0)]];
+
+const sysData = (ctx) => (ctx?.loaded?.has('system') ? ctx.data.system : null);
+const patchChannel = (ctx) => sysData(ctx)?.[0x1e] ?? ctx.channel;
+const controlChannel = (ctx) => { const c = sysData(ctx)?.[0x20]; return c === undefined ? ctx.channel : c; };
+const panelMode = (ctx, mode) => { const s = sysData(ctx); if (s) s[0] = mode; return dt1(MODEL, ctx.deviceId, [0, 0, 0, 0], [mode]); };
+const readName = async (api, a) => readText(await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(a), 12), 0, 12);
+/** The name in a memory; a card slot without a card never answers. */
+const memName = async (api, bank, a) => {
+  try { return await readName(api, a); } catch (e) { throw bank ? new Error('No answer from the data card: is one in the DATA CARD slot?') : e; }
+};
+
+/** Switch the panel mode when it differs, and wait until the unit reports it. */
+async function ensureMode(api, mode) {
+  const read = async () => (await readBlock(api.g.client, MODEL, api.ctx.deviceId, [0, 0, 0, 0], 1))[0];
+  if (await read() === mode) return;
+  api.send(panelMode(api.ctx, mode));
+  for (let i = 0; i < 10; i++) { if (await read() === mode) return; await sleep(api.g?.demo ? 0 : 300); }
+  throw new Error(`The JV-880 did not switch to ${mode ? 'patch' : 'performance'} mode.`);
+}
+const CHECK = 'Check Rx program change, Rx program bank select and the channels on the System page.';
+/** Select a memory and make sure the temporary area holds it (its name is compared with the memory's). */
+async function selectAndCheck(api, kind, bank, i) {
+  const patch = kind === 'patch';
+  const want = bank > 1 ? (patch ? JV880_PATCHES : JV880_PERFORMANCES)[PATCH_BANKS[bank][0]][i] : (await memName(api, bank, patch ? memPatch(bank, i) : memPerf(bank, i))).trim();
+  const ch = patch ? patchChannel(api.ctx) : controlChannel(api.ctx);
+  if (ch > 15) throw new Error('The control channel is OFF (System page), so performances cannot be selected over MIDI.');
+  await ensureMode(api, patch ? 1 : 0);
+  api.send(select(ch, bank, i));
+  await sleep(api.g?.demo ? 0 : 150);
+  const got = (await readName(api, patch ? PATCH_BASE : PERF_BASE)).trim();
+  if (got !== want) throw new Error(`The JV-880 did not select ${PATCH_BANKS[bank][0]}${two(i)}. ${CHECK}`);
+}
+async function selectRhythm(api, bank) {
+  if (bank === 1) await memReadable(api);
+  await ensureMode(api, 0);
+  api.send(rhythmSelect(api.ctx, bank));
+  const perf = api.ctx?.loaded?.has('performance') ? api.ctx.data.performance : null;
+  if (perf) perf.set([bank * 4, 0], perfBuilt.parts[8].offset + 0x17);
+  await sleep(api.g?.demo ? 0 : 150);
+  rhythmTarget.key = 'temp'; rhythmTarget.base = RHY_BASE;
+}
+const memReadable = async (api) => { try { await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(memRhythm(1)), 4); } catch { throw new Error('No answer from the data card: is one in the DATA CARD slot?'); } };
+/** Part 8's patch number chooses the rhythm set (0 INT, 64 CARD, 128 preset A, 192 preset B). */
+const rhythmSelect = (ctx, bank) => dt1(MODEL, ctx.deviceId, intToAddr(PERF_BASE + A('00 00 0f 17')), [bank * 4, 0]);
+
+/** Choose the SR-JV80 board in the unit: its wave names then show for EXP waves. */
+async function chooseBoard(api) {
+  const sel = h('select', [[0, 'None / not listed'], ...BOARDS.filter(([, b]) => b.waves).map(([id]) => [id, boardName(id)])].map(([v, l]) => h('option', { value: v, selected: v === boardOf(api.ctx) }, l)));
+  const ok = await dialog('Expansion board', h('div.col', h('label.field', 'Board in the JV-880', sel), h('p.small', 'Shows the wave names of the board for waves of group EXP. The JV-880 cannot report which board it has.')), [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }]);
+  if (!ok) return;
+  api.g.host.device.update({ jv880Board: Number(sel.value) });
+  api.refresh();
+}
+
+// ------------------------------------------------------------------ envelopes, sections
+function envelope(k, extra = {}) {
+  return (ps) => {
+    const key = (l) => ps.find((p) => p.label === l)?.key;
+    const times = [1, 2, 3, 4].map((i) => key(`${k}-ENV T${i}`));
+    const levels = [1, 2, 3, 4].map((i) => (k === 'A' && i === 4 ? 0 : key(`${k}-ENV L${i}`)));
+    if ([...times, ...levels].some((x) => x === undefined)) return false;
+    return { times, levels, start: 0, sustain: 2, ...extra };
+  };
+}
+const ENVELOPES = { Pitch: { envelope: envelope('P', { bipolar: true }) }, Filter: { envelope: envelope('F') }, Amplifier: { envelope: envelope('A') } };
+const PATCH_TARGETS = [['patch', 'Patch mode'], ...Array.from({ length: 7 }, (_, p) => [`p${p}`, `Performance part ${p + 1}`])];
+
+// ------------------------------------------------------------------ simulator (demo mode, tests)
+function simulate() {
+  const mem = new Map();
+  const card = false; // no data card: its addresses do not answer
+  const put = (built, base, d) => { for (const p of built.parts) for (let i = 0; i < p.size; i++) mem.set(base + p.address - built.parts[0].address + i, d[p.offset + i]); };
+  const take = (built, base) => { const d = new Uint8Array(built.size); for (const p of built.parts) for (let i = 0; i < p.size; i++) d[p.offset + i] = mem.get(base + p.address - built.parts[0].address + i) ?? 0; return d; };
+  const withName = (d, s) => { for (let i = 0; i < 12; i++) d[i] = s.charCodeAt(i) || 32; return d; };
+  const presetPatch = (n) => withName(initPatch(), JV880_PATCHES[BANKS[n >> 6]][n & 63]);
+  const rhythm0 = R.defaults(rhythmBuilt);
+  put(sysBuilt, 0, R.defaults(sysBuilt)); mem.set(0x20, 15);
+  JV880_PATCHES.I.forEach((n, i) => put(patchBuilt, memPatch(0, i), withName(initPatch(), n)));
+  JV880_PERFORMANCES.I.forEach((n, i) => put(perfBuilt, memPerf(0, i), withName(initPerformance(), n)));
+  put(rhythmBuilt, memRhythm(0), rhythm0);
+  const patchData = (n) => (n >> 6 === 1 ? null : n < 64 ? take(patchBuilt, memPatch(0, n)) : presetPatch(n));
+  const loadPart = (p) => {
+    const at = PERF_BASE + A('00 00 08 17') + p * 128;
+    const n = (mem.get(at) << 4) | mem.get(at + 1);
+    if (p < 7) { const d = patchData(n); if (d) put(patchBuilt, partBase(p), d); } else {
+      mem.set(at, (n >> 6) * 4); mem.set(at + 1, 0);
+      if (n >> 6 !== 1) put(rhythmBuilt, RHY_BASE, n < 64 ? take(rhythmBuilt, memRhythm(0)) : rhythm0);
+    }
+  };
+  const loadPerf = (d) => { put(perfBuilt, PERF_BASE, d); for (let p = 0; p < 8; p++) loadPart(p); };
+  put(patchBuilt, PATCH_BASE, patchData(0)); loadPerf(take(perfBuilt, memPerf(0, 0)));
+  const bank = new Array(16).fill(80);
+  function program(ch, pc) {
+    if (!mem.get(0x15)) return;
+    const n = pc + (bank[ch] === 81 ? 128 : 0);
+    if (mem.get(0) === 1) { if (ch === mem.get(0x1e)) { const d = patchData(n); if (d) put(patchBuilt, PATCH_BASE, d); } return; }
+    if (ch === mem.get(0x20)) {
+      const b = n >> 6; const i = n & 15;
+      if (b !== 1) loadPerf(b ? withName(initPerformance(), JV880_PERFORMANCES[BANKS[b]][i]) : take(perfBuilt, memPerf(0, i)));
+      return;
+    }
+    for (let p = 0; p < 8; p++) {
+      const at = PERF_BASE + A('00 00 08 00') + p * 128;
+      if (mem.get(at + 0x15) && mem.get(at + 0x1f) && mem.get(at + 0x16) === ch) { mem.set(at + 0x17, n >> 4); mem.set(at + 0x18, n & 15); loadPart(p); }
+    }
+  }
+  return {
+    mem,
+    handle(d) {
+      const st = d[0] & 0xf0;
+      if (st === 0xb0 && d[1] === 0) { if (mem.get(0x16) && (d[2] === 80 || d[2] === 81)) bank[d[0] & 15] = d[2]; return []; }
+      if (st === 0xc0) { program(d[0] & 15, d[1]); return []; }
+      if (d[0] === 0xf0 && d[1] === 0x7e) return []; // the unit has no identity reply
+      if (d[0] !== 0xf0 || d[1] !== 0x41 || d[3] !== MODEL[0]) return null;
+      if (d[4] === 0x12) {
+        const p = parseDt1(d, MODEL);
+        if (!p?.ok) return [];
+        const a = addrToInt(p.addr);
+        if (a >> 21 === 2 && !card) return [];
+        p.data.forEach((b, i) => mem.set(a + i, b));
+        for (let k = 0; k < 8; k++) { const at = PERF_BASE + A('00 00 08 17') + k * 128; if (a <= at + 1 && a + p.data.length > at) loadPart(k); }
+        return [];
+      }
+      if (d[4] === 0x11) {
+        const a = addrToInt(Array.from(d.slice(5, 9)));
+        const size = addrToInt(Array.from(d.slice(9, 13)));
+        const out = [];
+        for (let i = 0; i < size; i++) { // one DT1 per block, as the unit answers
+          if (!mem.has(a + i)) continue;
+          let n = 1; while (i + n < size && mem.has(a + i + n) && (a + i + n) % 128 && n < 256) n++;
+          if (a + i < 128 && a + i + n === 128) while (i + n < size && a + i + n < 144) n++; // the system block is one of 144
+          out.push(...dt1Chunks(MODEL, d[2], intToAddr(a + i), Array.from({ length: n }, (_, k) => mem.get(a + i + k)), 256));
+          i += n - 1;
+        }
+        return out;
+      }
+      return [];
+    },
+  };
+}
+
+const hex = (l) => Array.from(l, (b) => b.toString(16).padStart(2, '0')).join(' ');
+function describe(raw) {
+  const p = parseDt1(raw, MODEL);
+  if (p) return `JV-880 DT1 ${hex(p.addr)} (${p.data.length} bytes)${p.ok ? '' : ' checksum error'}`;
+  if (raw[1] === 0x41 && raw[3] === MODEL[0] && raw[4] === 0x11) return `JV-880 RQ1 ${hex(raw.slice(5, 9))} size ${addrToInt(Array.from(raw.slice(9, 13)))}`;
+  return null;
+}
+
+/** What an address holds: {object, base, key, label}. */
+function place(a) {
+  const [aa, bb, cc] = [a >> 21, (a >> 14) & 127, (a >> 7) & 127];
+  const top = a - (a % (1 << 14));
+  const where = aa === 1 ? 'Internal' : 'Card';
+  const letter = aa === 1 ? 'I' : 'C';
+  if (aa === 0) {
+    if (cc < 0x10) return bb === 0 && a < 144 ? { object: 'system', base: 0, key: 'sys', label: 'System' } : null;
+    if (bb === 0 && cc < 0x20) return { object: 'performance', base: PERF_BASE, key: 'tf', label: 'Temporary performance' };
+    if (bb === 7 && cc >= 0x40) return { object: 'rhythm', base: RHY_BASE, key: 'tr', label: 'Temporary rhythm set' };
+    if (bb === 8) return { object: 'patch', base: PATCH_BASE, key: 'tp', label: 'Temporary patch (patch mode)' };
+    if (bb < 7 && cc >= 0x20 && cc < 0x40) return { object: 'patch', base: partBase(bb), key: `pp${bb}`, label: `Patch of performance part ${bb + 1}` };
+    return null;
+  }
+  if (aa > 2) return null;
+  if (bb < 16) return { object: 'performance', base: top + A('10 00'), key: `f${aa}${bb}`, label: `${where} performance ${letter}${two(bb)}` };
+  if (bb === 0x7f && cc >= 0x40) return { object: 'rhythm', base: memRhythm(aa - 1), key: `r${aa}`, label: `${where} rhythm set` };
+  if (bb >= 0x40) return { object: 'patch', base: top + A('20 00'), key: `u${aa}${bb}`, label: `${where} patch ${letter}${two(bb - 0x40)}` };
+  return null;
+}
+const baseFor = (object) => (a) => { const w = place(a); return w?.object === object ? w.base : null; };
+
+/** Split a SysEx dump into the objects it holds (Branch Library). */
+function libraryItems(msgs) {
+  const items = new Map();
+  for (const m of msgs) {
+    const p = parseDt1(m, MODEL);
+    const a = p?.ok ? addrToInt(p.addr) : 0;
+    const w = (p?.ok && place(a)) || { key: 'other', label: 'Other messages', object: null };
+    if (!items.has(w.key)) items.set(w.key, { key: w.key, label: w.label, object: w.object, name: '', msgs: [] });
+    const item = items.get(w.key);
+    item.msgs.push(m);
+    if ((w.object === 'patch' || w.object === 'performance') && a === w.base && p.data.length >= 12) item.name = readText(p.data, 0, 12);
+  }
+  return [...items.values()];
+}
+
+const TR = jv880Translator({ patch: patchBuilt.params, perf: perfBuilt.params, rhythm: rhythmBuilt.params, waves: JV880_WAVES });
+const send = (built, base) => ({ label: 'Send to JV-880', title: 'Replaces what the JV-880 is playing now, not a memory', build: (data, ctx) => R.writeParts(built, data, ctx.deviceId, base) });
+const storeNote = (bank) => (bank === 0 ? ' Store writes the editor\'s data into that memory.' : bank === 1 ? ' Needs a data card (M-256E) in the unit; Store writes to it.' : '');
+
+export default {
+  unitSetup: [
+    { name: 'Exclusive', value: 'ON', where: 'SYSTEM, turn VALUE to Exclusive', need: 'everything this editor reads and sends.', required: true, more: 'ON from the factory.' },
+    { name: 'Unit number', value: '17', where: 'SYSTEM', need: 'every SysEx message: it must match the device ID on this page.', required: true, more: 'Unit number 17 is device ID 10 (hex). For another number set the device ID on this page to it.' },
+  ],
+  coverage: 'Edits the JV-880\'s patches, performances, rhythm set and system settings, with the ranges and texts of its own OS (v1.0.1). Reads and writes the internal memory and a data card; the presets load into the editor. Wave names of the SR-JV80 boards show once you choose the board.',
+  sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
+  minGap: 20,
+  // Writing the panel mode (also in a whole system block) stops the unit for up to 1.3 s when it has just sent or received
+  // bulk data; a long message sent in that time is lost
+  gapAfter: (b) => (b[0] === 0xf0 && b[1] === 0x41 && b[3] === MODEL[0] && b[4] === 0x12 && !(b[5] | b[6] | b[7] | b[8]) ? 2000 : 0),
+  speedTest: { target: { object: 'patch', label: 'Temporary patch' } },
+  describe,
+  recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
+  isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && raw[3] === MODEL[0],
+  isRequest: (raw) => raw?.[1] === 0x41 && raw[3] === MODEL[0] && raw[4] === 0x11,
+  simulate,
+  libraryItems,
+  fullDump: ['System', 'Temporary patch (patch mode)', 'Temporary performance', 'Internal patches', 'Internal performances', 'Internal rhythm set'],
+  objects: [
+    {
+      key: 'system', page: 'System', icon: '⚙', label: 'System', size: sysBuilt.size, autoLoad: true,
+      init: () => R.defaults(sysBuilt), fetch: (api) => R.fetchParts(api, sysBuilt), params: sysBuilt.params, receive: R.receiver(sysBuilt),
+      sections: [{ key: 'common', label: 'System' }, { key: 'scale', label: 'Scale tune' }], cols: 3,
+      groupInfo: { [JV80]: { note: `${JV80_NOTE} It sends no program changes or controllers itself.`, wide: true } },
+      note: 'Unit number, Rx Exclusive, LCD contrast, Power up and Preview are only on the unit (SYSTEM).',
+      sendAll: { label: 'Send to JV-880', build: (data, ctx) => R.writeParts(sysBuilt, data, ctx.deviceId) },
+      toSyx: (data, ctx) => R.writeParts(sysBuilt, data, ctx.deviceId).flat(), fromSyx: R.fromSyx(sysBuilt, baseFor('system')),
+    },
+    {
+      key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: patchBuilt.size, autoLoad: true,
+      setName: TR.setName, toCommon: (d) => TR.patchToCommon(d), fromCommon: (c, base) => TR.patchFromCommon(c, base),
+      init: initPatch, fetch: (api) => R.fetchParts(api, patchBuilt), params: patchBuilt.params, receive: R.receiver(patchBuilt),
+      sections: [{ key: 'common', label: 'Common' }, ...[0, 1, 2, 3].map((n) => ({ key: `t${n}`, label: `Tone ${n + 1}` }))], cols: 3,
+      groupInfo: ENVELOPES, name: R.nameOf, nameField: R.nameField(patchBuilt),
+      target: {
+        label: 'Edit', title: 'The patch of patch mode, or the patch a performance part plays', options: () => PATCH_TARGETS, value: () => patchTarget.key,
+        set: (v) => { patchTarget.key = v; patchTarget.base = v === 'patch' ? PATCH_BASE : partBase(Number(v.slice(1))); },
+      },
+      note: () => (patchTarget.key === 'patch' ? 'Edits the patch being played. Store keeps it in a memory.' : 'Edits the patch this part plays now. Store it as a patch: a performance keeps only the patch number.'),
+      actions: [{ label: 'Expansion board', title: 'Choose the SR-JV80 board in the unit, for its wave names', run: chooseBoard }],
+      sendAll: send(patchBuilt), toSyx: (data, ctx) => R.writeParts(patchBuilt, data, ctx.deviceId, PATCH_BASE).flat(), fromSyx: R.fromSyx(patchBuilt, baseFor('patch')),
+      slots: {
+        label: 'Patches', banks: bankLabels, count: 64, slotLabel: (bank, i) => `${PATCH_BANKS[bank][0]}${two(i)}`, name: R.nameOf,
+        names: (bank) => (bank > 1 ? JV880_PATCHES[PATCH_BANKS[bank][0]] : null),
+        recall: (bank, i, ctx) => [...(sysData(ctx)?.[0] === 1 ? [] : [panelMode(ctx, 1)]), ...select(patchChannel(ctx), bank, i)],
+        play: (api, bank, i) => selectAndCheck(api, 'patch', bank, i),
+        fetch: async (api, bank, i) => { await selectAndCheck(api, 'patch', bank, i); patchTarget.key = 'patch'; patchTarget.base = PATCH_BASE; return R.fetchParts(api, patchBuilt, PATCH_BASE); },
+        fetchName: (api, bank, i) => memName(api, bank, memPatch(bank, i)),
+        store: (bank, i, ctx, data) => R.writeParts(patchBuilt, data, ctx.deviceId, memPatch(bank, i)),
+        writable: (bank) => bank < 2, autoNames: [0],
+        note: (bank, ctx) => `Play selects the patch on the patch receive channel (${patchChannel(ctx) + 1}).${storeNote(bank)}`,
+      },
+    },
+    {
+      key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: perfBuilt.size, autoLoad: true,
+      setName: TR.setName, toCommon: (d) => TR.perfToCommon(d), fromCommon: (c, base) => TR.perfFromCommon(c, base),
+      init: initPerformance, fetch: (api) => R.fetchParts(api, perfBuilt), params: perfBuilt.params, receive: R.receiver(perfBuilt),
+      sections: [{ key: 'common', label: 'Common' }, ...Array.from({ length: 8 }, (_, n) => ({ key: `p${n}`, label: n === 7 ? 'Part 8 (rhythm)' : `Part ${n + 1}` }))], sectionLabel: 'Part', cols: 3,
+      multi: {
+        page: 'MIDI channels', label: 'Parts', count: 8, section: (i) => `p${i}`, partLabel: (i) => (i === 7 ? 'Part 8 (rhythm)' : `Part ${i + 1}`),
+        columns: [
+          { label: 'Receive', params: ['Rx switch'], role: 'on' }, { label: 'Channel', params: ['Rx channel'], role: 'channel' }, { label: 'Patch', params: ['Patch'], role: 'patch' },
+          { label: 'Level', params: ['Level'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Reverb', params: ['Reverb'] }, { label: 'Chorus', params: ['Chorus'] },
+        ],
+        note: 'The parts play in performance mode (System page: Panel mode). Store the performance to keep changes.',
+        drumPart: (i) => i === 7, drumLabel: 'Rhythm set',
+        drumKits: () => RHYTHM_SETS.map(([v, label]) => ({ label, group: 'Rhythm sets', values: { Patch: v } })),
+        setDrumKit: (i, kit, d, ctx) => { writeParam(d, perfBuilt.params.find((p) => p.section === `p${i}` && p.label === 'Patch'), kit.values.Patch); return rhythmSelect(ctx, kit.values.Patch >> 6); },
+      },
+      groupInfo: { [JV80]: { note: JV80_NOTE, wide: true }, 'Voice reserve': { note: 'The eight parts share 28 voices.' } },
+      name: R.nameOf, nameField: R.nameField(perfBuilt),
+      note: 'Edits the performance being played. To edit the patch of a part, choose the part under Edit on the Patch page.',
+      sendAll: send(perfBuilt), toSyx: (data, ctx) => R.writeParts(perfBuilt, data, ctx.deviceId).flat(), fromSyx: R.fromSyx(perfBuilt, baseFor('performance')),
+      slots: {
+        label: 'Performances', banks: bankLabels, count: 16, slotLabel: (bank, i) => `${PATCH_BANKS[bank][0]}-${two(i)}`, name: R.nameOf,
+        names: (bank) => (bank > 1 ? JV880_PERFORMANCES[PATCH_BANKS[bank][0]] : null),
+        recall: (bank, i, ctx) => (controlChannel(ctx) > 15 ? null : [...(sysData(ctx)?.[0] === 0 ? [] : [panelMode(ctx, 0)]), ...select(controlChannel(ctx), bank, i)]),
+        play: (api, bank, i) => selectAndCheck(api, 'performance', bank, i),
+        fetch: async (api, bank, i) => { await selectAndCheck(api, 'performance', bank, i); return R.fetchParts(api, perfBuilt); },
+        fetchName: (api, bank, i) => memName(api, bank, memPerf(bank, i)),
+        store: (bank, i, ctx, data) => R.writeParts(perfBuilt, data, ctx.deviceId, memPerf(bank, i)),
+        writable: (bank) => bank < 2, autoNames: [0],
+        note: (bank, ctx) => (controlChannel(ctx) > 15 ? 'The control channel is OFF (System page): performances cannot be selected over MIDI.' : `Play selects the performance on the control channel (${controlChannel(ctx) + 1}).${storeNote(bank)}`),
+      },
+    },
+    {
+      key: 'rhythm', page: 'Rhythm set', icon: '▤', label: 'Rhythm set', size: rhythmBuilt.size,
+      toCommon: (d) => TR.rhythmToCommon(d), fromCommon: (c, base) => TR.rhythmFromCommon(c, base),
+      init: () => R.defaults(rhythmBuilt), fetch: (api) => R.fetchParts(api, rhythmBuilt), params: rhythmBuilt.params, receive: R.receiver(rhythmBuilt),
+      sections: KEYS.map((k) => ({ key: `k${k}`, label: `${NOTE(k)} (${k})` })), sectionLabel: 'Key', cols: 3, groupInfo: ENVELOPES,
+      target: {
+        label: 'Edit', title: 'The rhythm set part 8 plays, or the one in the internal memory', options: () => [['temp', 'Performance part 8'], ['int', 'Internal rhythm set (memory)']], value: () => rhythmTarget.key,
+        set: (v) => { rhythmTarget.key = v; rhythmTarget.base = v === 'temp' ? RHY_BASE : memRhythm(0); },
+      },
+      note: () => (rhythmTarget.key === 'temp' ? 'Edits the rhythm set part 8 of the performance plays. Store keeps it in the memory.' : 'Edits the internal rhythm set in the memory: every change is stored at once.'),
+      sendAll: send(rhythmBuilt), toSyx: (data, ctx) => R.writeParts(rhythmBuilt, data, ctx.deviceId, RHY_BASE).flat(), fromSyx: R.fromSyx(rhythmBuilt, baseFor('rhythm')),
+      slots: {
+        label: 'Rhythm sets', banks: bankLabels, count: 1, slotLabel: (bank) => PATCH_BANKS[bank][1], names: () => [''], scannable: () => false,
+        recall: (bank, _i, ctx) => [...(sysData(ctx)?.[0] === 0 ? [] : [panelMode(ctx, 0)]), rhythmSelect(ctx, bank)],
+        play: (api, bank) => selectRhythm(api, bank),
+        fetch: async (api, bank) => { await selectRhythm(api, bank); return R.fetchParts(api, rhythmBuilt, RHY_BASE); },
+        store: (bank, _i, ctx, data) => R.writeParts(rhythmBuilt, data, ctx.deviceId, memRhythm(bank)), writable: (bank) => bank < 2,
+        note: (bank) => `Play puts the set on part 8 of the performance being played. Rhythm sets have no name.${storeNote(bank)}`,
+      },
+    },
+  ],
+  requests: [
+    { label: 'System', bytes: (ctx) => rq1(MODEL, ctx.deviceId, [0, 0, 0, 0], 144) },
+    { label: 'Temporary patch (patch mode)', bytes: (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(PATCH_BASE), A('00 00 0c 00')) },
+    { label: 'Temporary performance', bytes: (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(PERF_BASE), A('00 00 10 00')) },
+    { label: 'Temporary rhythm set', bytes: (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(RHY_BASE), A('00 00 3d 00')) },
+    { label: 'Internal patches', bytes: (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(memPatch(0, 0)), A('00 3f 0c 00')) },
+    { label: 'Internal performances', bytes: (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(memPerf(0, 0)), A('00 0f 10 00')) },
+    { label: 'Internal rhythm set', bytes: (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(memRhythm(0)), A('00 00 3d 00')) },
+  ],
+  templates: [
+    { label: 'Panel mode: patch', bytes: (ctx) => panelMode(ctx, 1) },
+    { label: 'Panel mode: performance', bytes: (ctx) => panelMode(ctx, 0) },
+  ],
+};
+
+export const _test = { R, patchBuilt, perfBuilt, sysBuilt, rhythmBuilt, initPatch, initPerformance, memPatch, memPerf, memRhythm, partBase, PATCH_BASE, PERF_BASE, RHY_BASE, MODEL, patchTarget, rhythmTarget, select, readParam, place };

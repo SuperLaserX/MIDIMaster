@@ -193,13 +193,15 @@ export function librarianView(root, g) {
       else all.push(m);
     }
     const skipped = new Map(); // reason -> count
-    const msgs = all.filter((m) => {
+    let msgs = all.filter((m) => {
       let why = null;
       try { why = g.def?.skipOnSend?.(m, g.ctx) || null; } catch { why = null; }
       if (why) skipped.set(why, (skipped.get(why) || 0) + 1);
       return !why;
     });
     if (skipped.size) toast(`Left out: ${[...skipped].map(([why, n]) => `${n} ${why}`).join('; ')}.`, 'info', 6000);
+    // def.tidySend(messages, ctx): the whole list once more before it goes (one store after many writes, not one each)
+    if (msgs.length && g.def?.tidySend) msgs = g.def.tidySend(msgs, g.ctx);
     if (!msgs.length) { toast(all.length ? 'Nothing left to send.' : 'Nothing is selected.', 'warn'); return; }
     if (msgs.some((m) => m[0] === 0xf0) && g.cannot?.('sysex')) { toast(g.cannot('sysex'), 'warn', 6000); return; }
     if (!asked && g.def?.sendQuestion) {
@@ -502,7 +504,7 @@ export function librarianView(root, g) {
         }, 'Import .syx'),
         ...fileKinds.map((k) => h('button.btn', { title: `Add ${k.label} files (${k.accept || 'any'}) to the library`, onclick: () => importBinary(k).catch((err) => g.error(err, `Import ${k.label}`)) }, `Import ${k.label}...`)),
         h('button.btn', { title: 'Look inside a .syx file and send parts of it, without adding it to the library', onclick: openFile }, 'Open .syx file'),
-        (g.def?.objects || []).some((o) => o.init && o.params?.length) ? h('button.btn', { title: `Load Head Library patches (another model's through its translator) into the editor, the edit buffer or ${g.entry.model} memory slots`, onclick: () => importFromMainLibrary(g).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null,
+        (g.def?.objects || []).some((o) => o.init && o.params?.length && o.mainlib !== false) ? h('button.btn', { title: `Load Head Library patches (another model's through its translator) into the editor, the edit buffer or ${g.entry.model} memory slots`, onclick: () => importFromMainLibrary(g).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null,
         h('button.btn', {
           onclick: () => {
             if (!st.items.length) return;

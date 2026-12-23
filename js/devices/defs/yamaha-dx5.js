@@ -1,6 +1,6 @@
 // Yamaha DX5: two DX7 tone generators (channels A and B) with a keyboard, played single, dual or
 // split, and the 94-byte performance the TX7 and TF1 also use. From the DX5 v6 firmware (6809, 32 KB
-// at 8000h, z:/firmwares/Yamaha DX5 v6.zip; listing re/dx/dx5_v6.lst by tools/yamaha/m6809_dis.py):
+// at 8000h, z:/firmwares/Yamaha/Yamaha DX5 v6.zip; listing re/dx/dx5_v6.lst by tools/yamaha/m6809_dis.py):
 // labels from its edit records (8234), the performance names, maxima and value texts through
 // yamaha-dx-fn94.js, SysEx receiver A505. See docs/devices/yamaha-dx5.md. Checked against its v6 OS run in an
 // emulator (tools/yamaha/check_editor.mjs dx5), not yet on a DX5.
@@ -195,6 +195,11 @@ const def = buildDX({
   functionParams: null,
   formats: [1, 2, 0x7d],
   bankNote: 'Internal memory write protect (FUNCTION, M prot) must be off; the 32 voices go to INT 01-32 when channel A is current, 33-64 when B is.',
+  unitSetup: [
+    { name: 'MIDI switch', value: 'on', where: 'FUNCTION, Midi', need: 'everything this editor reads and sends.', required: true },
+    { name: 'System exclu. communication', value: 'on', where: 'FUNCTION, Midi, SUBJOB4', need: 'everything this editor reads and sends.', required: true },
+    { name: 'M prot', value: 'off', where: 'FUNCTION, M prot', need: 'sending whole voices and the 32-voice bank.', more: 'The DX5 turns it on at every power-on.' },
+  ],
   coverage: 'Edits the DX5\'s voices and performances and shows its system settings. The voice of the current channel (the DX7 voice, with the DX5\'s own names and display texts) with the 32-voice Branch Library; the System page (MIDI switch, SUBJOB1-8 settings, M prot and the status line: read only, as the DX5 takes none of them over MIDI; M tune: sent only, as it cannot report it); and the whole performance (channels A and B, key assign, dual detune, split, name) with the DX5\'s names, ranges and value texts, each change sent as you make it; a MIDI channels page for A and B. The 64 performance memories are read and written back from the Performance page\'s slot list (and the Branch Library). Checked against the DX5\'s own software running in an emulator, not yet on a real DX5.',
   notes: { voice: 'The DX5 takes SysEx on the Source channel of its current channel (A or B: the performance\'s Single channel). The voice page edits that channel\'s voice.' },
   moreRequests: [

@@ -444,6 +444,9 @@ export function makeDsp256(FW, opt) {
   };
   const ALL_LABEL = 'All memory (programs, configuration memories, settings)';
   const def = {
+    unitSetup: [
+      { name: 'MIDI Channel', value: '1-16, the editor\'s channel', where: 'Utility page', need: 'Get: on NONE or OMNI the unit does not answer.', required: true },
+    ],
     coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations with every edit page and the value texts its display shows; the title), its 128 user programs, its configuration memories and its utility settings (MIDI channel, program map, the Linked to CC controller of each named parameter, transmit program change, LCD contrast, the foot controller switch functions and patches), and shows the 128 factory presets. Reads and writes the unit\'s whole memory, writes single programs ${RING_BUG ? '(as the memory up to that program: its single-program message is unsafe) ' : ''}and loads them with a program change. Validated in an emulator of its OS, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x00, 0x10], model: LAYOUT.model },
     minGap: 20,

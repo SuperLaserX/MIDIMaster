@@ -25,6 +25,7 @@
 //   status(mapKey, g) -> { text, title } | null   a line in the card's head: which named kit the map holds (row 56e)
 //   keepOrder: true                      (opt-in) the rows in the map's order (the unit's panel order: BD, SD, LT ...)
 //                                        instead of by note
+//   octave: -2                           (opt-in) the number of note 0's octave, for a unit that calls it C-2 (default -1)
 //   section: key                         (opt-in) the table is the tab of that section of the object (obj.sections);
 //                                        the other sections show their cards as usual (the TR-8S: Instruments, Kit,
 //                                        Effects, BD ... RC)
@@ -42,6 +43,7 @@ import { lazySelect } from './lazyselect.js';
  */
 export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
   const k = obj.kit;
+  const nameOf = (n) => noteName(n + 12 * ((k.octave ?? -1) + 1));
   const s = (st.kit ??= { map: null, all: false, play: true, scroll: 0 });
   let maps = [];
   try { maps = k.maps(data(), g.ctx, g) || []; } catch (err) { g.error?.(err, 'Drum kit'); }
@@ -106,11 +108,11 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
     const x = named.get(note);
     const tr = h(`tr${x ? '' : '.empty-note'}`);
     const name = x?.label ?? '';
-    const title = `Note ${note} (${noteName(note)})${name ? `: ${name}` : ': no instrument in this kit'}${x?.title ? `. ${x.title}` : ''}`;
+    const title = `Note ${note} (${nameOf(note)})${name ? `: ${name}` : ': no instrument in this kit'}${x?.title ? `. ${x.title}` : ''}`;
     const nameEl = ch != null
       ? h('button.kit-name', { type: 'button', title: `${title}. Click to play it (Play notes on).`, onclick: () => play(note) }, name || '—')
       : h('span.kit-name', { title }, name || '—');
-    tr.append(h('td.mono.kit-note', { title }, String(note), h('span.muted', ` ${noteName(note)}`)), h('td', nameEl),
+    tr.append(h('td.mono.kit-note', { title }, String(note), h('span.muted', ` ${nameOf(note)}`)), h('td', nameEl),
       ...columns.map((col) => { const p = paramOf(col, note); return h(`td${col.dims ? '.kit-dims' : ''}`, p ? cell(p, tr, col) : ''); }));
     return tr;
   });

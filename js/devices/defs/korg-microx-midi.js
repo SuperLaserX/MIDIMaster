@@ -25,7 +25,7 @@ import { SIZE } from './korg-microx-params.js';
 import { MICROX, ALL_MODELS } from './korg-microx-model.js';
 
 export const MODEL = 0x7a;
-/** The TRITON Le's family byte. */
+/** The TRITON Le's and the TR's family byte. */
 export const LE_FAMILY = 0x63;
 const familyOfModel = (model) => model?.family ?? MODEL;
 const FAMILY_BY_ID = Object.fromEntries(ALL_MODELS.map((m) => [m.id, familyOfModel(m)]));
@@ -139,6 +139,8 @@ export const fn = (raw) => (isMx(raw) ? raw[4] : -1);
 /** Bytes before the packed data of each dump (the TRITON Le's 48 and 50 carry a 4-byte size: LE_HEAD). */
 const HEAD = { 0x40: 6, 0x49: 6, 0x4a: 6, 0x51: 6, 0x50: 7, 0x4c: 8, 0x4d: 8, 0x48: 8, 0x52: 8, 0x69: 8, 0x6e: 8 };
 const LE_HEAD = { 0x48: 10, 0x50: 11 };
+/** What the sequencer memory holds before the songs (korg-tritonle-seq.js HEAD). */
+const SEQ_HEAD = 5412;
 const headOf = (raw) => (isLe(raw) && LE_HEAD[raw[4]] ? LE_HEAD[raw[4]] : HEAD[fn(raw)]);
 export const DUMP_OBJECT = { 0x40: 'program', 0x49: 'combination', 0x4a: 'multi', 0x51: 'global', 0x4c: 'program', 0x4d: 'combination', 0x48: 'multi', 0x52: 'drumkit', 0x69: 'arppattern', 0x6e: 'extcontrol' };
 export const isDump = (raw) => headOf(raw) !== undefined;
@@ -300,13 +302,13 @@ export const readMode = serial(modeNow);
 // Identity reply F0 7E 0g 06 02 42 7A 00 mm 00 v1 v2 v3 v4 F7: family 7A 00, member 09 the microX, 01 the X50 (Korg's
 // editor accepts only its own model's member); g is the global MIDI channel. The microX here answers
 // F0 7E 00 06 02 42 7A 00 09 00 01 00 01 08 F7 on USB and on MIDI OUT alike.
-/** TRITON Le members (MIDI Implementation 1-4-1): 01 the Le 61, 0A the Le 76, 13 the Le 88. */
-export const LE_MEMBERS = { 0x01: 'TRITON Le 61', 0x0a: 'TRITON Le 76', 0x13: 'TRITON Le 88' };
+/** Family 63's members (MIDI Implementation 1-4-1): 01, 0A, 13 the TRITON Le 61, 76, 88; 19, 22, 2B the TR 61, 76, 88. */
+export const LE_MEMBERS = { 0x01: 'TRITON Le 61', 0x0a: 'TRITON Le 76', 0x13: 'TRITON Le 88', 0x19: 'TR 61', 0x22: 'TR 76', 0x2b: 'TR 88' };
 export function parseIdentity(raw) {
   if (!raw || raw.length < 15 || raw[0] !== 0xf0 || raw[1] !== 0x7e || raw[3] !== 0x06 || raw[4] !== 0x02 || raw[5] !== 0x42 || raw[7] !== 0) return null;
   if (raw[6] === LE_FAMILY) {
     const name = LE_MEMBERS[raw[8]];
-    return name ? { model: 'TritonLe', name, member: raw[8], channel: raw[2] & 15, version: Array.from(raw.slice(10, 14)) } : null;
+    return name ? { model: ALL_MODELS.find((m) => m.members?.includes(raw[8])).key, name, member: raw[8], channel: raw[2] & 15, version: Array.from(raw.slice(10, 14)) } : null;
   }
   if (raw[6] !== MODEL) return null;
   const model = raw[8] === MEMBER.microX ? 'microX' : raw[8] === MEMBER.X50 ? 'X50' : null;
@@ -321,16 +323,31 @@ export const describeIdentity = (raw) => { const i = parseIdentity(raw); return 
 export const describeIdentityFor = (model) => (raw) => (identityFor(model)(raw) ? describeIdentity(raw) : null);
 /** def.prefer of a model, for messages both definitions read (one 7A header): the model flag the unit puts in byte 5 of
  *  a program (4C) or all data (50) dump (1 the microX, as its own dumps here; 0 the X50, as Korg's editor), and the
- *  external control sets (1E / 6E / 6F) only the microX has. */
+ *  external control sets (1E / 6E / 6F) only the microX has. The TRITON Le and the TR (one 63 header, the same dumps):
+ *  an identity reply, or where the sequencer memory (48, or the end of a 50) says its events start (each OS its own). */
 export const preferFor = (model) => (msgs) => {
   let s = 1;
   for (const m of msgs) {
     const f = fn(m);
+    if (model.eventStart) {
+      const id = parseIdentity(m);
+      if (id) s += id.model === model.key ? 4 : -4;
+      if (isLe(m) && (f === 0x48 || f === 0x50)) s += startScore(model, m, f);
+      continue;
+    }
     if (f === 0x4c || f === 0x50) s += m[5] === model.allFlag ? 1 : -1;
     else if (f === 0x1e || f === 0x6e || f === 0x6f) s += model.ext ? 1 : -1;
   }
   return s;
 };
+function startScore(model, m, f) {
+  const d = dumpData(m);
+  const at = f === 0x48 ? 0 : d.length - (seqSizeOf(m) + SEQ_HEAD);
+  if (at < 0 || at + 4 > d.length) return 0;
+  const start = ((d[at] << 24) | (d[at + 1] << 16) | (d[at + 2] << 8) | d[at + 3]) >>> 0;
+  const owner = ALL_MODELS.find((x) => x.eventStart === start);
+  return owner ? (owner.key === model.key ? 2 : -2) : 0;
+}
 export const identityRequest = () => [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
 const REQUESTS = [0x12, 0x10, 0x19, 0x16, 0x0e, 0x0f, 0x1c, 0x1d, 0x18, 0x0d, 0x34, 0x1e];
 /** def.isRequest: what asks the microX for a reply. */
@@ -346,14 +363,20 @@ export const PORTS = portsFor(MICROX);
 // "microX") and MIDI IN / OUT both carry everything. MIDI Clock can follow either (GLOBAL > MIDI: Ext-MIDI, Ext-USB,
 // Auto). Over DIN the dumps take their time on the wire (all data: about 5 1/2 minutes at 31 250 baud).
 const LINK_CAN = ['sysex', 'reply', 'cc', 'pc', 'notes', 'clock'];
-const isUsb = (name) => /micro\s*x|\bx\s*-?\s*50\b/i.test(name || '');
+const USB_NAMES = /micro\s*x|\bx\s*-?\s*50\b/i;
 /** def.link of a model: USB (Korg's driver names the ports "<model> 1 KEYBOARD" / "<model> 1 SOUND") or MIDI IN / OUT. */
 export const linkFor = (model) => ({ output = '', input = '' } = {}) => {
   // the TRITON Le: MIDI IN / OUT only (all data without songs about 3 1/4 minutes; the songs add their size)
   if (model.usb === false) return { key: 'din', label: `MIDI ("${output || input}")`, short: 'DIN', can: LINK_CAN, note: `MIDI IN / OUT (the ${model.name} has no USB MIDI): every message both ways at 31 250 baud (all data about 3 1/4 minutes, plus the songs).` };
+  const isUsb = (name) => (model.song ? model.port : USB_NAMES).test(name || '');
   const usb = output ? isUsb(output) : isUsb(input);
   const mixed = !!output && !!input && isUsb(output) !== isUsb(input);
   const note = mixed ? ' The input and the output are on different connections.' : '';
+  if (model.song) {
+    // the TR (Operation Guide: while it transmits over USB, nothing goes out of MIDI OUT; its songs come on top)
+    if (usb) return { key: 'usb', label: `USB (${model.name})`, short: 'USB', can: LINK_CAN, note: `USB: every message both ways; the ${model.name} sends nothing from its MIDI OUT meanwhile.${note}` };
+    return { key: 'din', label: `MIDI ("${output || input}")`, short: 'DIN', can: LINK_CAN, note: `MIDI IN / OUT: every message both ways at 31 250 baud (all data about 3 1/4 minutes, plus the songs). MIDI OUT is silent while the ${model.name} sends over USB: unplug its USB cable.${note}` };
+  }
   const all = model.ext ? 'about 16 s' : 'about 15 s';
   const din = model.ext ? 'about 5 1/2 minutes' : 'about 5 minutes';
   if (usb) return { key: 'usb', label: `USB (${model.name})`, short: 'USB', can: LINK_CAN, note: `USB: every message both ways, dumps at about 63 kB/s (all data in ${all}).${note}` };

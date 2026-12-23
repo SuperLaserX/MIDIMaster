@@ -309,6 +309,10 @@ const frameName = (f) => (f.page === 1 ? FACTORY_NAMES[(f.bank - 1) * 7 + f.pres
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'CC In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 5, LFO RATE slider', need: 'live changes.' },
+    { name: 'PROGRAM CHANGE In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 6, LFO RATE slider', need: 'Play.' },
+  ],
   coverage: 'Edits the Nymphes presets (every slider, the play and LFO modes, the reverb, the four modulation sources with their depths on every slider, LFO 2 and the reverb, and the eight chords), reads all 98 presets in one dump over USB, loads and stores them, and keeps them in the Branch Library.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,

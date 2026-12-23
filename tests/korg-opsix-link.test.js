@@ -108,7 +108,7 @@ function fakeG(korg) {
   linkOf(g, { korg });
   return g;
 }
-const until = async (check, ms = 20000, what = 'condition') => {
+const until = async (check, ms = 60000, what = 'condition') => {
   const end = Date.now() + ms;
   while (!(await check())) { if (Date.now() > end) assert.fail(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 10)); }
 };

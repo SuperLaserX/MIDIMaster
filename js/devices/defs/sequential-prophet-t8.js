@@ -1,7 +1,7 @@
 // Sequential Circuits Prophet-T8 (1983): eight analog voices (two oscillators, the Prophet filter, two envelopes with a
 // second release), a 76-key velocity and pressure keyboard, split / double / unison, a sequencer; 128 programs (left
 // L11-L88 = 0-63, right R11-R88 = 64-127), each linked to a program of the other side.
-// From the 3.6 ROMs (z:/firmwares/SCI Prophet T8 v3.6.zip: MAIN, a Z80 image; MSB / LSB, the Z8002 "Final" processor;
+// From the 3.6 ROMs (z:/firmwares/Sequential/SCI Prophet T8 v3.6.zip: MAIN, a Z80 image; MSB / LSB, the Z8002 "Final" processor;
 // re/sequential/prophet-t8) and Sequential's "Prophet-T8 MIDI Implementation" (document MIDI-9, 1983: the program bit
 // map); docs/devices/sequential-prophet-t8.md.
 //
@@ -276,6 +276,9 @@ const LAYOUT = ['Oscillator A', 'Oscillator B', 'Mixer', 'Filter', 'Filter Envel
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'MIDI program changes', value: 'on', where: 'RECORD + 1', need: 'Play.', more: 'The T8 turns them off at every power-on.' },
+  ],
   coverage: 'Edits the Prophet-T8 programs (every knob and switch of the 32-byte program, the bipolar knobs around the centres its OS uses, the split key as a note, program volume and link), reads and stores the 128 programs (L11-R88) and keeps them in the Branch Library; edits and sends the temperament (the tuning of each of the 12 notes of the octave). Checked by running its 3.6 Main and Final processor code in emulators.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
@@ -343,7 +346,7 @@ export default {
   ],
   requests: [{ label: 'Program L11', bytes: () => requestFrame(0), needs: 'reply' }],
   fullDump: Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progName(i)}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
-    accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: 'Left programs' } : i === 64 ? { entry: 'Right programs' } : {}) })),
+    accept: (raw) => isProgram(raw) && raw[3] === i, entry: i < 64 ? 'Left programs' : 'Right programs' })),
 };
 
 export const _test = { BY_KEY, KNOBS, SWITCHES, PRESETS, simulate, toCommon, fromCommon, temperamentToCommon, temperamentFromCommon, temperamentFromMsgs };

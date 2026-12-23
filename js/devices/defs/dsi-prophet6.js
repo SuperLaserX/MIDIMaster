@@ -24,6 +24,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, LFO_SYNC, SEQ_DEFAULTS, GLOBALS as GLOBAL_ROWS } from './dsi-prophet6-data.js';
+import { DSI_SIX_SETUP } from './unit-setup-common.js';
 
 export const ID = 0x2d;
 export const PROGRAM_SIZE = 1024;
@@ -384,6 +385,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: DSI_SIX_SETUP,
   coverage: 'Edits the Prophet-6 programs: all 99 named parameters with the ranges, defaults and LED texts of its own OS 1.7.5 (oscillators, mixer, glide, both filters, envelopes, LFO, poly mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks), taking older program formats as the OS upgrades them; the 25 globals including MPE, Vintage and the poly chain state; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -439,7 +441,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 100 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.2,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

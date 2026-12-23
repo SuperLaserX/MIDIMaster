@@ -575,14 +575,14 @@ export default {
   ],
   // the control data: every sound, preset and map (the samples go by Sample Dump: the Samples page saves them as WAV)
   fullDump: [
-    ...Array.from({ length: SOUNDS }, (_, n) => ({ label: soundName(n), bytes: () => requestSound(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isSound(raw), ...(n === 0 ? { entry: 'Sounds' } : {}) })),
+    ...Array.from({ length: SOUNDS }, (_, n) => ({ label: soundName(n), bytes: () => requestSound(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isSound(raw), entry: 'Sounds' })),
     // a preset request answers with the preset that was current and then selects the one asked for (FBE7): each preset
     // is selected by a request whose answer is not kept, then asked for
     ...Array.from({ length: PRESETS }, (_, n) => [
       { label: `Select ${presetName(n)}`, group: 'Presets', bytes: () => requestPreset(n), end: (raw) => isPreset(raw), silentOk: true, timeout: 3000, seconds: 0.2 },
-      { label: presetName(n), group: 'Presets', bytes: () => requestPreset(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isPreset(raw), ...(n === 0 ? { entry: 'Presets' } : {}) },
+      { label: presetName(n), group: 'Presets', bytes: () => requestPreset(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isPreset(raw), entry: 'Presets' },
     ]).flat(),
-    ...Array.from({ length: MAPS }, (_, n) => ({ label: mapName(n), bytes: () => requestMap(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isMap(raw), ...(n === 0 ? { entry: 'Maps' } : {}) })),
+    ...Array.from({ length: MAPS }, (_, n) => ({ label: mapName(n), bytes: () => requestMap(n), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isMap(raw), entry: 'Maps' })),
   ],
   // a dump sent back goes into the unit's current sound / preset / map: its request goes first, and the dump waits for
   // the answer (the OS answers a request before it takes the next message)

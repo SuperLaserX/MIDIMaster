@@ -31,6 +31,7 @@ import { programList } from '../generic/program-list.js';
 import { LISTS, NOTES, PROGRAM, KEPT, NAME_DEFAULT_BYTES, GLOBALS as GLOBAL_ROWS } from './seq-prophet5rev4-data.js';
 import { TUNING_SIZE, TUNING_SLOTS, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, tuningItem, tuningToCommon, tuningFromCommon } from './seq-prophet5rev4-tuning.js';
+import { dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 
 // a tuning is sent twice: the OS reads its last byte from the copy before (seq-prophet5rev4-tuning.js)
 const TWICE = { twice: true };
@@ -308,6 +309,9 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: [dsiCable('MIDI SysEx', 'MIDI (Mdi) or USB, the port in use', 'GLOBALS, item 6'),
+    { ...dsiControl('MIDI Control', 'GLOBALS, item 5', 'everything: with it off the unit takes no MIDI from here.'), required: true },
+    dsiParam('Param Rcv', 'NRPN (nrn)', 'GLOBALS, item 4')],
   coverage: 'Edits the Prophet-5 and Prophet-10 Rev4 programs: all 77 parameters with the ranges, defaults and LED texts of its own OS 2.1.0 (both oscillators with the notes the display shows, mixer, glide, the Rev 1/2 and Rev 3 filters with Q compensation, both envelopes and the release switch, LFO, wheel-mod, poly mod, vintage, aftertouch and velocity with their amounts, unison with its voices, detune and chord memory, key priority, pitch wheel range, stack / split with layer B, split point and layer volumes) and the 20-character name, live by NRPN to layer A or B; reads the 400 programs (user and factory groups) and stores the 200 user ones, taking older program formats as the OS updates them; layer B of stack and split programs; the 29 globals; writes the 63 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -389,7 +393,7 @@ export default {
   ],
   fullDump: [
     ...GROUPS.flatMap(([b, label]) => Array.from({ length: 40 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.2,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

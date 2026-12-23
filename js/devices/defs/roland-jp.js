@@ -615,6 +615,7 @@ export function buildJP(M) {
   const parsedDt1 = (msgs) => msgs.map((m) => parseDt1(m, MODEL)).filter((p) => p?.ok).map((p) => ({ a: addrToInt(p.addr), n: p.data.length }));
 
   const def = {
+    unitSetup: M.unitSetup,
     coverage: M.coverage,
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
     minGap: 30,

@@ -12,7 +12,7 @@
 //   applyMapping(obj, data, common, map, report, dev)  every re-pointed field; report lines
 //   shownValue(field)                       "62%", "+12 semitones", "Super saw"
 
-import { readParam, writeParam, parseParam, paramRange } from '../core/model/memmap.js';
+import { readParam, writeShown, parseParam, paramRange } from '../core/model/memmap.js';
 import { feature, nameFor, sectionWords } from '../core/mainlib/aliases.js';
 import { optionFeatures, placeFeature } from './defs/translate-helpers.js';
 
@@ -184,7 +184,7 @@ export function writeField(obj, data, f, key, deviceId) {
   if (p.dynamic) { try { view = { ...p, ...p.dynamic(data, {}) }; } catch { view = p; } }
   const value = valueFor(view, f, deviceId);
   if (value === null || value === undefined) return null;
-  writeParam(data, p, value);
+  writeShown(data, p, value, {});
   return p.label;
 }
 

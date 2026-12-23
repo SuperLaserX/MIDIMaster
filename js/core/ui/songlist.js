@@ -2,7 +2,8 @@
 // device's extra columns; insert, delete, move. Generic (intdocs/GROOVEBOX_CONTROLS.md 4.8).
 //
 //   songList({ steps: [{ pattern, repeats, ... }], patterns: [[value, label]], repeats: [min, max] | null,
-//              columns: [{ key, label, options: [[value, label]] | null, min, max }], maxSteps, onChange(steps),
+//              columns: [{ key, label, options: [[value, label]] | null, min, max, initial }], maxSteps, onChange(steps),
+//              (initial: a first step's value; else the first option or min)
 //              onPlay(index) })
 //
 // Each step object keeps its other fields; onChange gets the new list. el.setCurrent(i | null) lights the step that
@@ -27,6 +28,11 @@ export function songList(opts) {
     n.addEventListener('change', () => { const v = Math.max(min, Math.min(max, Math.round(Number(n.value) || min))); n.value = String(v); onChange(v); });
     return n;
   };
+  // the first step of an empty song: every column starts with a value the unit knows
+  const firstStep = () => ({
+    pattern: opts.patterns[0]?.[0] ?? 0, repeats: Math.max(1, opts.repeats?.[0] ?? 1),
+    ...Object.fromEntries((opts.columns || []).map((c) => [c.key, c.initial ?? c.options?.[0]?.[0] ?? c.min ?? 0])),
+  });
   const full = () => opts.maxSteps != null && steps.length >= opts.maxSteps;
   function render() {
     clear(el);
@@ -46,7 +52,7 @@ export function songList(opts) {
       h('tbody', rows)),
     h('button.btn.small', {
       disabled: full(), title: full() ? `The song holds at most ${opts.maxSteps} steps` : 'Add a step at the end',
-      onclick: () => { steps.push({ ...(steps.at(-1) || { pattern: opts.patterns[0]?.[0] ?? 0, repeats: 1 }) }); emit(); render(); },
+      onclick: () => { steps.push({ ...(steps.at(-1) || firstStep()) }); emit(); render(); },
     }, '＋ Add step'));
   }
   el.setSteps = (list) => { steps = list.map((s) => ({ ...s })); render(); };

@@ -629,6 +629,7 @@ export function xlDevice(cfg) {
   }
 
   const def = {
+    unitSetup: cfg.unitSetup,
     coverage: cfg.coverage,
     sysex: { manufacturer: [0x42], model: cfg.id, deviceIdDefault: 0 },
     minGap: 10,
@@ -727,6 +728,11 @@ const XL = xlDevice({
   // identity reply: family 7E 00, member 00 00, the version as OS 1.04 sends it: 04 01 01 00
   family: [0x7e, 0x00], member: [0x00, 0x00], version: [0x04, 0x01, 0x01, 0x00],
   program: PROGRAM, global: GLOBAL, genres: GENRES, initGlobal,
+  unitSetup: [
+    { name: 'SYS EX', value: 'ENABLE', where: 'Full Edit mode, MIDI FLT page', need: 'everything this editor reads and sends.', required: true },
+    { name: 'ROUTING', value: 'not USB only', where: 'Full Edit mode, ROUTING page', need: 'any answer: with USB only the unit ignores its MIDI IN.', required: true, when: 'on the MIDI sockets' },
+    { name: 'PROTECT', value: 'OFF', where: 'Full Edit mode, GLOBAL page', need: 'Store, and sending the global settings.' },
+  ],
   coverage: 'Edits the microKORG XL programs (both timbres, vocoder, both master effects, arpeggio) and the global settings with the CC map and user scale. Read from and sent to the unit (each change sends one parameter), Store into the 128 programs. Built from its OS 1.04 tables and display texts and checked against its receiver in an emulator of the board; not checked on a unit.',
 });
 export default XL.def;

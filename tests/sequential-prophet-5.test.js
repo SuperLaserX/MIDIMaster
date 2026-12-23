@@ -162,7 +162,7 @@ test('slots, Send, the complete dump (120 programs, files B and C optional) and 
   assert.deepEqual(sent[1], [0xc0, 39]);
   assert.equal(def.fullDump.length, 120);
   assert.equal(def.fullDump.filter((s) => s.optional).length, 80);
-  assert.deepEqual(def.fullDump.filter((s) => s.entry).map((s) => s.entry), ['File A', 'File B', 'File C']);
+  assert.deepEqual([...new Set(def.fullDump.map((s) => s.entry))], ['File A', 'File B', 'File C']);
   const sim = def.simulate();
   const [reply] = sim.handle(P.requestFrame(50));
   assert.ok(P.isProgram(reply) && reply[3] === 50);

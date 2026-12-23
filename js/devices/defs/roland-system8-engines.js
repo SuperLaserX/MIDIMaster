@@ -18,6 +18,7 @@ import { osDescribe, osText } from './roland-system8-os.js';
 import { SHARED, NAME_CHARS, s8NameField } from './roland-system8.js';
 import { saveAction } from './roland-system8-sd.js';
 import { tidy } from './translate-helpers.js';
+import { SYSTEM8_SETUP } from './unit-setup-common.js';
 
 const { S_PATCH, FULL_SIZE, A } = M;
 const ONOFF = [[0, 'OFF'], [1, 'ON']];
@@ -203,6 +204,7 @@ export function engineDef(name) {
   const groups = [...new Set(own.map((p) => p.group))];
   const isPlugSlot = (raw) => { const p = SHARED.DATA(raw); const l = p && M.locate(p.addr); return !!l && ((l.kind === 'slot' && l.slot > 0) || l.kind === 'temp'); };
   return {
+    unitSetup: SYSTEM8_SETUP,
     coverage: `${E.name} PLUG-OUT (model id ${E.model}) patches in the SYSTEM-8's PLUG-OUT slots 1-3: the engine's own values with its pages, labels and value lists from its region 0 image and the plugin's names for the rest; the OS's effects, chord memory and 64-step sequencer; temporary patch read and live edits, slot read, store and recall; translator.`,
     sysex: { manufacturer: [0x41], model: M.MODEL, deviceIdDefault: M.DEV },
     ports: { input: /SYSTEM-8 CTRL/i, output: /SYSTEM-8 CTRL/i },

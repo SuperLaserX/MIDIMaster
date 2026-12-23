@@ -28,6 +28,7 @@ import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js'
 import { noteAt, velocityAt, sequenceLength, sequenceCycle, setSequenceLength, readSequence, playback, STEP_PARAMS as P6_STEPS } from './dsi-prophet6.js';
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, LFO_SYNC, SEQ_DEFAULTS, GLOBALS as GLOBAL_ROWS } from './oberheim-ob6-data.js';
 import { TUNING_SIZE, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName, tuningToCommon, tuningFromCommon } from './oberheim-ob6-tuning.js';
+import { DSI_SIX_SETUP } from './unit-setup-common.js';
 
 export { noteAt, velocityAt, sequenceLength, sequenceCycle, setSequenceLength, readSequence, playback };
 export const ID = 0x2e;
@@ -320,6 +321,7 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: DSI_SIX_SETUP,
   coverage: 'Edits the OB-6 programs: all 95 named parameters with the ranges, defaults and LED texts of its own OS 1.8.0 (both VCOs, mixer, portamento, the state-variable filter with its mode knob and band-pass switch, both envelopes, LFO, X-Mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator and hold, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks); the 25 globals including MPE, Vintage and the poly chain state; writes the 16 alternative tunings (MIDI Tuning Standard); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -390,7 +392,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 100 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.2,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

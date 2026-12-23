@@ -27,6 +27,7 @@
 //          device answered it, or the definition's probe) goes out in bursts of six at shrinking gaps; the smallest
 //          gap with no reply lost is the pace (sendGap). A larger read (dump) times the reply speed.
 //
+// def.speedTest.only: true  never the edit method, even when an object would allow it (it would change stored data).
 // def.speedTest (opt-in, for an editor without an edit buffer the first method can use; the Connect page's card,
 // views/intro.js):
 //   target: {object, label?, read?(api) -> data, write?(data, ctx) -> msgs, params?(p) -> bool, whole?: true}
@@ -70,8 +71,10 @@ const u8 = (m) => Uint8Array.from(m);
 export const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : '');
 const objectOf = (def, key) => (def?.objects || []).find((o) => o.key === key) || null;
 
-/** The object a speed test uses: readable, with a whole-object send and parameters sent one by one. */
+/** The object a speed test uses: readable, with a whole-object send and parameters sent one by one. None with
+ *  def.speedTest.only: then the declared method and no other (a unit whose edits go into the user's project). */
 export function speedObject(def) {
+  if (def?.speedTest?.only) return null;
   return (def?.objects || []).find((o) => canFetch(o) && o.sendAll && o.sendParam && !o.notLive && testParams(o, o.init()).length >= 4) || null;
 }
 

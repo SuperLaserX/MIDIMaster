@@ -161,6 +161,9 @@ export function dumpEntries(results, isSound) {
   return own;
 }
 
+/** One file's bytes from what obj.toSyx gives: one message, or a list of messages. */
+export const syxBytes = (out) => Uint8Array.from(typeof out[0] === 'number' ? out : Array.from(out).flatMap((m) => Array.from(m)));
+
 /** The optional groups of `steps`: [{group, steps, seconds}] in order. */
 export function optionalGroups(steps) {
   const out = [];

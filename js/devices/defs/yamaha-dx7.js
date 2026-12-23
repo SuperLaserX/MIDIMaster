@@ -88,6 +88,10 @@ const def = buildDX({
   deviceIds: ['yamaha-tx7'], // same voice data: their voices load natively
   functionParams,
   bankNote: 'MEMORY PROTECT INTERNAL must be off and SYS INFO AVAIL on.',
+  unitSetup: [
+    { name: 'SYS INFO', value: 'AVAIL', where: 'FUNCTION, button 8 (again for the next page)', need: 'everything this editor reads and sends.', required: true },
+    { name: 'MEMORY PROTECT INTERNAL', value: 'OFF', where: 'MEMORY PROTECT INTERNAL button, then -1', need: 'sending whole voices and the 32-voice bank.' },
+  ],
   coverage: 'Edits the DX7\'s voices, its 32-voice bank and its function settings. Every voice parameter (6 operators, pitch EG, algorithm, LFO, transpose, name, operator on/off) with the DX7\'s own names, ranges and value displays; its 32 voices as a bank the editor keeps; the function settings; the algorithm diagram and envelope graphs. The DX7 cannot be asked for its data: it sends a voice when you select one (with SYS INFO AVAIL on) and its 32 voices with MIDI TRANSMIT. Checked against the DX7\'s own software running in an emulator, not yet on a real DX7.',
   notes: {
     voice: 'Each change is sent to the DX7 as you make it: SYS INFO AVAIL must be on (and MEMORY PROTECT INTERNAL off to send whole voices or banks). Selecting a voice on the DX7 sends it here.',

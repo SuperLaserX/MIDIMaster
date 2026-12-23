@@ -31,17 +31,10 @@ export const badRequest = (why) => json(400, { ok: false, error: 'bad-request', 
 
 const originOf = (url) => `${url.protocol}//${url.host}`.toLowerCase();   // URL.origin is "null" for app://
 
-/**
- * origins: the app's own origins, e.g. ['http://localhost:8020'] or ['app://midimaster'].
- * links: the links to serve (default: all); tests pass their own.
- */
-export function createLinkBridge({ origins = [], links } = {}) {
+/** (request, url) => why this request is not from one of the app's own pages, or '' when it is. */
+export function createGuard(origins) {
   const allowed = new Set(origins.map((o) => String(o).toLowerCase().replace(/\/+$/, '')));
-  const list = links || [createKorgBridge()];
-  const byId = new Map(list.map((l) => [l.id, l]));
-
-  /** Why this request is not from one of the app's own pages, or '' when it is. */
-  function notOurs(request, url) {
+  return (request, url) => {
     if (!allowed.has(originOf(url))) return 'this address is not the app\'s own';
     const origin = request.headers.get('origin');
     if (origin !== null && !allowed.has(origin.toLowerCase())) return 'requests from another origin are not served';
@@ -51,7 +44,17 @@ export function createLinkBridge({ origins = [], links } = {}) {
     if (request.method !== 'GET' && request.method !== 'POST') return 'only GET and POST';
     if (request.method === 'POST' && !/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') || '')) return 'a POST needs Content-Type: application/json';
     return '';
-  }
+  };
+}
+
+/**
+ * origins: the app's own origins, e.g. ['http://localhost:8020'] or ['app://midimaster'].
+ * links: the links to serve (default: all); tests pass their own.
+ */
+export function createLinkBridge({ origins = [], links } = {}) {
+  const notOurs = createGuard(origins);
+  const list = links || [createKorgBridge()];
+  const byId = new Map(list.map((l) => [l.id, l]));
 
   async function handle(request) {
     let url;

@@ -30,6 +30,7 @@ import TI, {
 import * as FW from './access-virus-snow-fw.js';
 import * as OS from './access-virus-snow-os.js';
 import * as TR from './access-virus-snow-translate.js';
+import { VIRUS_TI_SETUP } from './unit-setup-common.js';
 
 const T = makeTables(FW, OS);
 export const { PARTS, PART_SINGLES, MULTI_DATA } = TR;
@@ -411,6 +412,7 @@ const snowGlobalParams = globalParams(T).map((p) => {
 
 const DEF = {
   model: 'Virus TI Snow',
+  unitSetup: VIRUS_TI_SETUP,
   coverage: 'Edits the Virus TI Snow\'s singles, multis, global settings and remote templates. Built from the Snow\'s own system software and Virus Control\'s description of it, and checked against that system software run in an emulator (not on a Snow). Singles have the TI\'s 388 parameters with the screen\'s value lists; the multi has 4 parts with the singles they hold, and a MIDI channels page; the global settings can be sent but not read. RAM 1-8 and ROM 1-8 single banks of 64 with their names, the 64 multis with their part singles, Store to RAM, the 32 remote templates, the Branch Library and Head Library. Output selects show the Snow\'s own lists and order (Out 1, USB 1-3, then the greyed Out 2 / Out 3).',
   sysex: { manufacturer: [0x00, 0x20, 0x33], model: 0x01, deviceIdDefault: OMNI },
   minGap: 20,
@@ -528,7 +530,7 @@ const DEF = {
     ...Array.from({ length: PARTS }, (_, i) => ({ request: `Part ${i + 1} single`, expect: 1, timeout: 3000, seconds: 1 })),
     ...[1, 2, 3, 4].map((sb) => ({ request: `${PAIR_LABEL(sb)} singles`, expect: 128, timeout: 20000, seconds: 128 })),
     { request: 'Multis', expect: MULTIS, timeout: 20000, seconds: MULTIS },
-    ...Array.from({ length: MULTIS }, (_, m) => ({ label: `Multi ${slotNumber(m)} with its singles`, bytes: (ctx) => snowMsg.arrangementRequest(ctx, PART_BANK + m), expect: 1 + PARTS, timeout: 9000, quiet: 1500, seconds: 1 + PARTS })),
+    ...Array.from({ length: MULTIS }, (_, m) => ({ label: `Multi ${slotNumber(m)} with its singles`, entry: 'Multis with their singles', bytes: (ctx) => snowMsg.arrangementRequest(ctx, PART_BANK + m), expect: 1 + PARTS, timeout: 9000, quiet: 1500, seconds: 1 + PARTS })),
     ...TEMPLATES.flatMap((tt) => [0x20, ...TEMPLATE_RECORDS].map((kk) => ({ label: `${templateLabel(tt)} ${kk === 0x20 ? 'name' : `record ${kk}`}`, bytes: (ctx) => msg.remoteTemplateRequest(ctx, tt, kk), expect: 1, timeout: 1500, quiet: 200, seconds: 0.13, group: 'the 32 remote templates (one request per record)', accept: (raw) => cmdOf(raw) === 0x13 && raw[7] === tt && raw[8] === kk }))),
     ...[5, 6, 7, 8].map((sb) => ({ request: `${PAIR_LABEL(sb)} singles`, expect: 128, timeout: 20000, seconds: 128, group: 'ROM banks 1-8 (the factory sounds)', optional: true })),
   ],

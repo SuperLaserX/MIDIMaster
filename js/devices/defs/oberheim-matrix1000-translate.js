@@ -31,11 +31,18 @@ const DCO_CHOICES = [[1, 'Pulse', 1], [2, 'Wave (Waveshape 0)', 2, 0], [3, 'Wave
 // matrix sources / destinations used here (oberheim-matrix1000.js SOURCES, DESTINATIONS)
 const SRC = { env1: 1, env2: 2, env3: 3, lfo1: 4, lfo2: 5 };
 const DST = { dco1: 1, dco2: 4, vcf: 9, vca1: 11, vca2: 12 };
+// VCF key tracking (1 = by the portamento)
+const KEY_OFF = 0;
+const KEY_ON = 2;
 // Env n: delay at p, attack p+1, decay p+2, sustain p+3, release p+4, amplitude p+5 (p = 50, 60, 70)
 const ENV = (n) => 40 + 10 * n;
 
-/** P: the patch parameters of oberheim-matrix1000.js (keys p<remote number>, m<slot>src/amt/dst). */
-export function matrixTranslator(params) {
+/**
+ * params: the patch parameters of oberheim-matrix1000.js (keys p<remote number>, m<slot>src/amt/dst).
+ * The Matrix-6 and 6R give their own id and name (the same bytes).
+ */
+export function matrixTranslator(params, { modelId = MODEL_ID, unitName = 'Matrix-1000' } = {}) {
+  const the1000 = modelId === MODEL_ID;
   const LFO_WAVES = () => featureIds('lfo-wave', params.find((q) => q.key === 'p82').options, DEV);
   function patchToCommon(d) {
     const { get } = paramIO(params);
@@ -75,12 +82,12 @@ export function matrixTranslator(params) {
         target: g(1) && !g(11) ? 'osc1' : !g(1) && g(11) ? 'osc2' : 'osc1+2',
       },
       filter: {
-        type: 'lpf', slope: 24, cutoff: u(g(21), 127), resonance: u(g(24)), keyTrack: g(26) === 2 ? 0 : 1,
+        type: 'lpf', slope: 24, cutoff: u(g(21), 127), resonance: u(g(24)), keyTrack: g(26) === KEY_OFF ? 0 : 1,
         envDepth: g(22) / 63, lfo1: lfoTo(SRC.lfo1, [DST.vcf]), lfo2: lfoTo(SRC.lfo2, [DST.vcf]), env: env(1),
       },
       amp: { level: u(g(27)), lfo1: lfoTo(SRC.lfo1, [DST.vca1, DST.vca2]), lfo2: lfoTo(SRC.lfo2, [DST.vca1, DST.vca2]), env: env(2), pan: 'off' },
       lfo: [{ wave: LFO_WAVES()[g(82)] ?? 'sample-hold', rate: u(g(80)) }, { wave: LFO_WAVES()[g(92)] ?? 'sample-hold', rate: u(g(90)) }],
-      extra: { family: FAMILY, model: MODEL_ID, patch: toBase64(d), match: toBase64(Uint8Array.from(d.subarray(8))) },
+      extra: { family: FAMILY, model: modelId, patch: toBase64(d), match: toBase64(Uint8Array.from(d.subarray(8))) },
     };
   }
 
@@ -102,11 +109,11 @@ export function matrixTranslator(params) {
     const v = c.voice || {};
     if (v.mode) {
       p(48, v.mode === 'unison' ? 2 : 0, 'Keyboard mode');
-      if (v.mode === 'mono' || v.mode === 'legato') r.approximated.push('Mono → Reassign (the Matrix-1000 sets mono for the whole unit, in Master)');
+      if (v.mode === 'mono' || v.mode === 'legato') r.approximated.push(`Mono → Reassign (the ${unitName} sets mono for the whole unit, in Master)`);
     }
     if (v.portamento) p(44, v.portamento.on ? Math.max(1, s63(v.portamento.time)) : 0, 'Portamento rate');
     if (v.legato !== undefined || v.mode === 'legato') p(47, v.legato || v.mode === 'legato' ? 1 : 0, 'Legato portamento');
-    if (v.bendUp !== undefined || v.bendDown !== undefined) r.dropped.push('Bend range (a Master setting on the Matrix-1000)');
+    if (v.bendUp !== undefined || v.bendDown !== undefined) r.dropped.push(the1000 ? 'Bend range (a Master setting on the Matrix-1000)' : 'Bend range (not in the patch)');
     if (v.octave) r.dropped.push('Octave shift');
 
     // DCOs
@@ -195,7 +202,7 @@ export function matrixTranslator(params) {
     if (f.slope && f.slope !== 24) r.approximated.push(`${f.slope} dB slope → 24 dB`);
     if (f.cutoff !== undefined) p(21, Math.round(f.cutoff * 127), 'VCF frequency');
     if (f.resonance !== undefined) p(24, s63(f.resonance), 'VCF resonance');
-    if (f.keyTrack !== undefined) { p(26, f.keyTrack > 0.25 ? 0 : 2, 'VCF key tracking'); if (f.keyTrack > 0.25 && f.keyTrack < 0.9) r.approximated.push('Filter key follow → full keyboard tracking'); }
+    if (f.keyTrack !== undefined) { p(26, f.keyTrack > 0.25 ? KEY_ON : KEY_OFF, 'VCF key tracking'); if (f.keyTrack > 0.25 && f.keyTrack < 0.9) r.approximated.push('Filter key follow → full keyboard tracking'); }
     if (f.envDepth !== undefined) p(22, s63(f.envDepth), 'VCF freq by Env 1');
     if (f.env) { envAt(1, f.env); r.mapped.push('Filter envelope (Env 1)'); }
     if (f.lfo1) route(SRC.lfo1, f.lfo1, DST.vcf, 'Filter LFO 1 depth (matrix)');
@@ -207,7 +214,7 @@ export function matrixTranslator(params) {
     if (a.env) { envAt(2, a.env); p(29, 63); r.mapped.push('Amp envelope (Env 2)'); }
     if (a.lfo1) route(SRC.lfo1, a.lfo1, DST.vca2, 'Amp LFO 1 depth (matrix)');
     if (a.lfo2) route(SRC.lfo2, a.lfo2, DST.vca2, 'Amp LFO 2 depth (matrix)');
-    if (a.pan && a.pan !== 'off') r.dropped.push('Pan (the Matrix-1000 is mono)');
+    if (a.pan && a.pan !== 'off') r.dropped.push(the1000 ? 'Pan (the Matrix-1000 is mono)' : 'Pan (not in the patch)');
 
     // LFOs
     const [l1, l2] = c.lfo || [];
@@ -221,7 +228,7 @@ export function matrixTranslator(params) {
 
     if (c.tone && (c.tone.bass || c.tone.treble)) r.dropped.push('Tone (bass/treble)');
     const fx = c.effects || {};
-    for (const [k, e] of Object.entries(fx)) if (e && (e.level ?? 0) > 0) r.dropped.push(`Effect ${e.type || k} (no effects on the Matrix-1000)`);
+    for (const [k, e] of Object.entries(fx)) if (e && (e.level ?? 0) > 0) r.dropped.push(`Effect ${e.type || k} (no effects on the ${unitName})`);
     if (c.velocity?.depths && Object.keys(c.velocity.depths).length) r.dropped.push('Velocity depths');
     if (c.controller?.depths && Object.keys(c.controller.depths).length) r.dropped.push('Controller depths');
     if ((c.osc || []).length > 2) r.dropped.push(`${c.osc.length - 2} oscillator(s) beyond DCO 1 and 2`);
@@ -229,6 +236,80 @@ export function matrixTranslator(params) {
   }
 
   return { patchToCommon, patchFromCommon };
+}
+
+/**
+ * The Matrix-6 / 6R split (18 bytes: name; per side limit, transpose, MIDI; balance; voices; the two patch numbers) as a
+ * performance of two parts. Checked in the running OS: the left zone reaches up to its limit and the right one down to its
+ * own (both sound where they overlap), 2/4 is two voices left and four right, a balance above 0 favours the right.
+ */
+export function splitTranslator({ modelId, unitName }) {
+  const s8 = (v) => (v << 24) >> 24;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
+  const VOICES = [[2, 4], [4, 2], [6, 0], [0, 6]];
+  function splitToCommon(d) {
+    const bal = s8(d[14]);
+    const [left, right] = VOICES[d[15] & 3];
+    const part = (o, prog, voices, low, high, level) => ({ on: voices > 0 && low <= high, program: prog, transpose: s8(d[o + 1]), low, high, level: Math.max(0, Math.min(1, level)) });
+    const parts = [part(8, d[16], left, 0, d[8], 1 - bal / 31), part(11, d[17], right, d[11], 127, 1 + bal / 31)];
+    const both = parts[0].on && parts[1].on;
+    return {
+      model: COMMON_MODEL, kind: 'performance',
+      keyMode: !both ? 'single' : d[8] === 127 && d[11] === 0 ? 'layer' : 'split', splitPoint: d[11], parts,
+      extra: { family: FAMILY, model: modelId, split: toBase64(d), match: toBase64(Uint8Array.from(d.subarray(8))) },
+    };
+  }
+  function splitFromCommon(c, base) {
+    const d = Uint8Array.from(base);
+    const r = emptyReport();
+    if (c.extra?.family === FAMILY && c.extra.split) {
+      d.set(fromBase64(c.extra.split).subarray(0, d.length));
+      r.mapped.push(`the whole split (${c.extra.model})`);
+      return { data: d, report: r };
+    }
+    const all = (c.parts || []).filter((p) => p && p.on !== false);
+    let parts = all.slice(0, 2);
+    if (all.length > 2) r.dropped.push(`${all.length - 2} part(s) beyond the two zones`);
+    const ranged = (p) => Number.isInteger(p?.low) || Number.isInteger(p?.high);
+    const low = (p) => p.low ?? 0;
+    const high = (p) => p.high ?? 127;
+    if (parts.length === 2 && parts.some(ranged) && low(parts[1]) + high(parts[1]) < low(parts[0]) + high(parts[0])) parts = [parts[1], parts[0]]; // the lower one left
+    const mode = c.keyMode || (parts.length < 2 ? 'single' : 'layer');
+    if (mode === 'single' || parts.length < 2) {
+      d[8] = 127; d[11] = 0; d[15] = 2;
+      r.mapped.push('one zone with all six voices');
+    } else {
+      let [l, h] = [127, 0];
+      if (parts.some(ranged)) {
+        [l, h] = [high(parts[0]), low(parts[1])];
+        if (low(parts[0]) > 0 || high(parts[1]) < 127) r.approximated.push('Key ranges: the left zone starts at the lowest key and the right one ends at the highest');
+      } else if (mode === 'split' && Number.isInteger(c.splitPoint)) {
+        [l, h] = [c.splitPoint - 1, c.splitPoint];
+        r.approximated.push('Split: the first part goes left, the second right');
+      }
+      d[8] = clamp(l, 0, 127); d[11] = clamp(h, 0, 127); d[15] = 0;
+      r.mapped.push(mode === 'split' ? 'Split point' : 'Both zones');
+      r.approximated.push('Voices: 2 left, 4 right');
+      if (mode === 'velocity-switch') r.dropped.push('Velocity switch (both zones sound)');
+      const [a, b] = parts.map((p) => (typeof p.level === 'number' ? p.level : null));
+      if (a !== null && b !== null) { d[14] = (a === b ? 0 : a > b ? clamp(-31 * (1 - b / a), -31, 31) : clamp(31 * (1 - a / b), -31, 31)) & 0xff; r.mapped.push('Balance (from the levels)'); }
+      if (parts.every((p) => typeof p.channel === 'number') && parts[0].channel !== parts[1].channel) r.dropped.push(`MIDI channels (the ${unitName} plays both zones on one)`);
+    }
+    parts.forEach((p, i) => {
+      const o = i ? 12 : 9;
+      if (typeof p.transpose === 'number') {
+        d[o] = clamp(p.transpose, -32, 24) & 0xff;
+        r.mapped.push('Transpose');
+        if (p.transpose < -32 || p.transpose > 24) r.approximated.push('Transpose limited to -32 to +24');
+      }
+      if (p.fine) r.dropped.push('Fine tuning');
+      if (p.pan) r.dropped.push('Pan');
+    });
+    r.approximated.push('Patches left to choose (another instrument\'s program numbers do not name these sounds)');
+    if (c.effects) r.dropped.push('Effects');
+    return { data: d, report: tidy(r) };
+  }
+  return { splitToCommon, splitFromCommon };
 }
 
 /** Write a name: the Matrix-6 shows 6-bit ASCII (upper case, digits, punctuation). */

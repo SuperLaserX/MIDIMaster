@@ -25,6 +25,15 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const isNote = (e) => e.note !== undefined && e.ctl === undefined;
 export const isCtl = (e) => e.ctl !== undefined;
 
+/**
+ * A time signature as a MIDI file can say it: the denominator must be a power of two, so 6/6 becomes 4/4 and 9/12 becomes
+ * 3/4 (the same bar length); exact is false when no such signature exists (5/6: the nearest, bar lines will differ).
+ */
+export function midiTimeSig([n, d] = [4, 4]) {
+  if (Number.isInteger(Math.log2(d))) return { sig: [n, d], exact: true };
+  for (const e of [4, 8, 16, 32]) if (Number.isInteger((n * e) / d)) return { sig: [(n * e) / d, e], exact: true };
+  return { sig: [Math.max(1, Math.round((n * 8) / d)), 8], exact: false };
+}
 /** The ticks of one bar. */
 export const barTicks = (p) => Math.round(p.ppq * 4 * (p.timeSig?.[0] ?? 4) / (p.timeSig?.[1] ?? 4));
 
@@ -315,7 +324,8 @@ export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = 
   if (!tracks.length) tracks.push({ name: p.name || 'Pattern', events: [], end: p.length });
   // SysEx sent first (F0 <length> <data after F0>), in the order given
   if (sysex?.length) tracks.unshift({ name: sysexName, events: sysex.map((m) => ({ tick: 0, bytes: [0xf0, ...vlq(m.length - 1), ...Array.from(m).slice(1)] })), end: p.length + extraTicks });
-  const [n, d] = p.timeSig ?? [4, 4];
+  const { sig: [n, d], exact } = midiTimeSig(p.timeSig ?? [4, 4]);
+  if (!exact) report.push(`A MIDI file cannot hold ${p.timeSig.join('/')}: it says ${n}/${d}, so its bar lines differ. The notes are right.`);
   tracks[0].events.unshift({ tick: 0, bytes: [0xff, 0x58, 0x04, n, Math.round(Math.log2(d)), 24, 8] });
   for (const [tick, bpm] of songTempos ?? []) if (tick > 0) tracks[0].events.push({ tick, bytes: tempoMeta(bpm) });
   const bytes = writeSmf({ ppq: p.ppq, tempo: Math.round(6e7 / (p.tempo || 120)), tracks });
@@ -392,14 +402,30 @@ export function smfToPattern(bytes, base, { channelMap = null, limits = {}, kits
 }
 
 /**
- * A song as one pattern: each step's pattern (getPattern(step.pattern) -> pattern) repeated, its muted parts left
- * out; tempo changes collected as [[tick, bpm]]. All patterns are scaled to the first one's ppq.
+ * The patterns a song's steps play, one per step (null where getPattern has none): getPattern(step.pattern), as
+ * stepPattern(step, pattern, prev) changes it for that step (the SR-16's fills; prev = { step, pattern } of the step
+ * before, its pattern unchanged; null for the first step).
  */
-export function flattenSong(song, getPattern) {
+export function songStepPatterns(song, getPattern, stepPattern = null) {
+  let prev = null;
+  return (song.steps ?? []).map((step) => {
+    const pattern = getPattern(step.pattern) ?? null;
+    const plays = pattern && stepPattern ? stepPattern(step, pattern, prev) : pattern;
+    prev = { step, pattern };
+    return plays;
+  });
+}
+
+/**
+ * A song as one pattern: each step's pattern (getPattern(step.pattern) -> pattern) repeated, its muted parts left
+ * out; opts.stepPattern as in songStepPatterns; tempo changes collected as [[tick, bpm]]. All patterns are scaled to the first one's ppq.
+ */
+export function flattenSong(song, getPattern, opts = {}) {
+  const plays = songStepPatterns(song, getPattern, opts.stepPattern);
   let at = 0, first = null;
   const events = [], tempos = [];
-  for (const step of song.steps ?? []) {
-    const p = getPattern(step.pattern);
+  for (const [n, step] of (song.steps ?? []).entries()) {
+    const p = plays[n];
     if (!p) continue;
     first ??= p;
     const scale = first.ppq / p.ppq;
@@ -416,7 +442,7 @@ export function flattenSong(song, getPattern) {
 }
 
 /** A song as a Standard MIDI File (flattened, with its tempo changes). */
-export function songToSmf(song, getPattern, opts = {}) {
-  const { pattern, tempos } = flattenSong(song, getPattern);
+export function songToSmf(song, getPattern, { stepPattern = null, ...opts } = {}) {
+  const { pattern, tempos } = flattenSong(song, getPattern, { stepPattern });
   return patternToSmf(pattern, { ...opts, songTempos: tempos });
 }

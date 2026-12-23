@@ -86,7 +86,7 @@ const diffs = (a, b, n = 16) => {
 
 /** The tests that would run, for the start dialog: [{key, label, writes}]. */
 export function planTests(g) {
-  const list = [{ key: 'identity', label: 'Identity request', writes: false }];
+  const list = g.def?.identity === false ? [] : [{ key: 'identity', label: 'Identity request', writes: false }];
   const objs = readable(g);
   const button = (o) => (o.readNeedsButton ? { button: String(o.readNeedsButton) } : {}); // obj.readNeedsButton: skipped
   for (const o of objs) list.push({ key: `read:${o.key}`, label: `Read the ${o.label}`, writes: false, ...button(o) });

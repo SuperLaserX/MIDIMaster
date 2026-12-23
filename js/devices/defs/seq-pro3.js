@@ -33,6 +33,7 @@ import { LISTS, PROGRAM, TRACKS, TRACK_DEST, GLOBALS as GLOBAL_ROWS, TUNING_NAME
 import { TUNING_SIZE, TUNING_PARAMS as OB6_TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, takeTuning, tuningItem, tuningToCommon as ob6TuningToCommon, tuningFromCommon as ob6TuningFromCommon } from './oberheim-ob6-tuning.js';
 import { pro3Wavetables } from './seq-pro3-wavetable.js';
+import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 
 export const ID = 0x31;
 /** The parameters a program holds (the edit buffer's 4093 words; the flash and the dumps carry them one byte each). */
@@ -891,6 +892,8 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, item 10', 'MIDI Sysex Enable'), dsiCable('MIDI Sysex Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 11'),
+    dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 8'), dsiControl('MIDI Control Enable', 'GLOBAL, item 9')],
   coverage: 'Edits the Pro 3 programs: the sound\'s parameters with the ranges, defaults and screen texts of its own OS 1.2.1.0 (three oscillators with octave, fine tune, shape, shape mod, slop, glide, key follow, wave reset and sync, Osc 3\'s 64 wavetables and LFO mode, the mixer and external input, the three filters with drive and key amount, feedback, distortion and grunge, paraphonic mode, four envelopes with delay, velocity and loop, three LFOs, the 32-slot mod matrix, two effects with their types and sync, panning, volume, BPM, key mode, swing, scale, patch morphing, the arpeggiator), the sequencer (16 tracks with destinations, mute, key transpose and length; four 16-step sequences with values, velocities, durations, rests, ties and ratchets, one card each as a step grid and a tracker with the step screen\'s texts, notes typed as numbers, hex or names; play mode, direction, chain) and the 20-character name, live by NRPN (chain places and track destinations as the whole edit buffer); reads and stores the 1024 programs (writes to the user banks); the 53 globals; writes the 64 alternative tunings (MIDI Tuning Standard) and user wavetables 33-64 (from Wavetable Generator files); reads and writes the play lists (10 sets of 4 lists); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
@@ -1002,7 +1005,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.3,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
     // asked twice: sending the dump back then sends the 5C twice, which the Pro 3 takes whole
     { label: 'Play lists', bytes: () => [requestPlaylists(), requestPlaylists()], expect: 2, timeout: 3000, seconds: 0.3, accept: isPlaylists },

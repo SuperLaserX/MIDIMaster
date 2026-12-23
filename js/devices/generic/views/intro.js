@@ -2,6 +2,8 @@
 // MIDI channel, SysEx device ID and an identity request.
 // A definition's `credits` (a line or a list of lines) shows as a box under its status: thanks to the makers of
 // other editors whose ideas it adopted.
+// A definition's `unitSetup` (documented in ../unit-setup.js) shows as the box "Set on the unit first" beside the ports:
+// the settings the editor needs that only the unit's own panel can make.
 // A definition's `speedTest` (documented in ../speedtest.js) lets the MIDI speed card measure a device that has no edit
 // buffer the standard test can use: a safe target to write, a user slot (kept and put back), or requests only.
 
@@ -14,6 +16,7 @@ import { isFullEditor, firmwareHold } from '../../levels.js';
 import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../../verified.js';
 import { measureSpeed, speedPlan, planTitle, speedSummary, pendingBackup, putBackBackup, lowerFirst, SPEED_GAPS } from '../speedtest.js';
 import { selfTestCard } from './selftest.js';
+import { unitSetupBox, setupHint } from '../unit-setup.js';
 
 const TYPE_NAMES = {
   syn: 'Synthesizer / sound module', smp: 'Sampler', drm: 'Drum machine', fx: 'Effects processor', seq: 'Sequencer',
@@ -29,7 +32,7 @@ export function introView(root, g) {
 
   function showIdentity(raw) {
     const d = raw ? Uint8Array.from(raw) : null;
-    clear(idOut).append(d ? (def?.describeIdentity?.(d) || describeUniversal(d, entry.sysex || '')) : 'No identity reply (normal for most instruments made before about 1995).');
+    clear(idOut).append(d ? (def?.describeIdentity?.(d) || describeUniversal(d, entry.sysex || '')) : `No identity reply (normal for most instruments made before about 1995).${setupHint(def)}`);
   }
 
   const chSel = h('select', { title: 'Used by the audition keyboard, the Controllers page and messages sent on a channel', onchange: () => { g.channel = Number(chSel.value); } },
@@ -155,8 +158,9 @@ export function introView(root, g) {
         ports,
         h('div.row',
           h('label.field', 'MIDI channel', chSel),
-          h('label.field', 'SysEx device ID', devId),
-          h('button.btn', { onclick: async () => { if (!g.connected) await g.connect(); showIdentity(await g.identify()); } }, 'Identity request')),
+          // def.deviceId / def.identity: false: the unit's messages carry no device ID; it answers no identity request
+          def?.deviceId === false ? null : h('label.field', 'SysEx device ID', devId),
+          def?.identity === false ? null : h('button.btn', { onclick: async () => { if (!g.connected) await g.connect(); showIdentity(await g.identify()); } }, 'Identity request')),
         idOut,
         ...(def?.connectOptions || []).map((o) => {
           const box = h('input', {
@@ -165,6 +169,7 @@ export function introView(root, g) {
           });
           return h('label.row.check', { title: o.help || '' }, box, h('span', o.label));
         })),
+      unitSetupBox(def),
       h('div.card.col',
         cardTitle('microchip', 'Device'),
         h('dl.facts', facts.map(([k, v]) => [h('dt', k), h('dd', v)])),

@@ -1,4 +1,4 @@
-// Roland JV-2080 patch, performance and rhythm set <-> the shared synth model (core/mainlib/common.js).
+// Roland JV-2080 and JV-1080 patch, performance and rhythm set <-> the shared synth model (core/mainlib/common.js).
 //
 // A patch has up to four tones, each a ROM wave (internal INT-A/INT-B, an SR-JV80 board's or a PCM
 // card's) with its own pitch, filter (TVF) and amplifier (TVA) envelopes and two LFOs, plus the
@@ -44,13 +44,38 @@ function jvWaveOf(name) {
 }
 const ALL_INT = [...INT_A_WAVES, ...INT_B_WAVES];
 
-/** B: {patch, perf, rhythm} parameter lists of roland-jv2080.js (params with section and label). */
-export function jvTranslator(B) {
+// Block sizes by object: a patch, performance or rhythm set of one unit is laid over the other's block by block (the
+// JV-1080 has no Clock source and Category in a patch and shorter parts; the rest is byte for byte the same)
+const LAYOUT = {
+  'roland-jv2080': { patch: [74, 129, 129, 129, 129], performance: [68, ...Array(16).fill(26)], rhythm: [12, ...Array(64).fill(58)] },
+  'roland-jv1010': { patch: [74, 129, 129, 129, 129], performance: [66, ...Array(16).fill(25)], rhythm: [12, ...Array(64).fill(58)] },
+  'roland-jv1080': { patch: [72, 129, 129, 129, 129], performance: [64, ...Array(16).fill(19)], rhythm: [12, ...Array(64).fill(58)] },
+};
+
+/**
+ * B: {patch, perf, rhythm} parameter lists (params with section and label) of roland-jv2080.js or a unit with the same data.
+ * unit: that unit's id and name, and efxFirst(type): the values EFX parameters 1-12 start with, if known.
+ */
+export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
+  /** Data kept from a unit of the family, into this unit's layout; values outside this unit's ranges become its nearest. */
+  function restore(kind, params, d, x, r) {
+    const src = fromBase64(x[kind]);
+    const [from, to] = [LAYOUT[x.model]?.[kind], LAYOUT[unit.id][kind]];
+    if (x.model === unit.id || !from) d.set(src.subarray(0, d.length));
+    else {
+      let [a, b] = [0, 0];
+      to.forEach((n, i) => { d.set(src.subarray(a, a + Math.min(n, from[i])), b); a += from[i]; b += n; });
+      const moved = params.filter((p) => { const v = readParam(d, p); const w = clamp(v, p.min, p.max); if (w !== v) writeParam(d, p, w); return w !== v; });
+      if (moved.length) r.approximated.push(`${moved.length} value(s) outside the ${unit.name}'s ranges: ${[...new Set(moved.map((p) => p.label))].slice(0, 4).join(', ')}`);
+    }
+    r.mapped.push(`all ${Math.min(src.length, d.length)} ${kind === 'rhythm' ? 'rhythm set' : kind} bytes (same family: ${x.model})`);
+    return { data: d, report: r };
+  }
   const finder = (params) => {
     const map = new Map(params.map((p) => [`${p.section}|${p.label}`, p]));
     return (section, label) => {
       const p = map.get(`${section}|${label}`);
-      if (!p) throw new Error(`JV-2080: no parameter ${section} ${label}`);
+      if (!p) throw new Error(`${unit.name}: no parameter ${section} ${label}`);
       return p;
     };
   };
@@ -188,6 +213,7 @@ export function jvTranslator(B) {
     if (efx) {
       set('common', 'EFX type', efx.type, `EFX ${efxNames[efx.type]}`);
       set('common', 'EFX mix out send', efx.level * 127);
+      unit.efxFirst?.(efx.type).forEach((v, i) => set('common', `EFX parameter ${i + 1}`, v));
       fitEfx(set, get);
     }
     if (chorus) set('common', 'Chorus level', 127, 'Chorus');
@@ -238,19 +264,14 @@ export function jvTranslator(B) {
       amp: { level: g('common', 'Patch level') / 127, lfo1: s63(t, 'LFO1 level depth'), lfo2: s63(t, 'LFO2 level depth'), env: env4(g, t, 'A'), pan: 'off' },
       lfo: [lfo(1), lfo(2)],
       effects: effectsOf(g, sends),
-      extra: { family: FAMILY, model: MODEL_ID, patch: toBase64(d), match: hashBytes(d.subarray(12)) },
+      extra: { family: FAMILY, model: unit.id, patch: toBase64(d), match: hashBytes(d.subarray(12)) },
     };
   }
 
   function patchFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.patch) {
-      const src = fromBase64(c.extra.patch);
-      d.set(src.subarray(0, d.length));
-      r.mapped.push(`all ${Math.min(src.length, d.length)} patch bytes (same family: ${c.extra.model})`);
-      return { data: d, report: r };
-    }
+    if (c.extra?.family === FAMILY && c.extra.patch) return restore('patch', B.patch, d, c.extra, r);
     const { g, set } = io(PP, d, r);
     const oscs = (c.osc || []).filter((o) => o && o.on !== false);
     if (!oscs.length) oscs.push({ wave: 'saw' });
@@ -312,7 +333,7 @@ export function jvTranslator(B) {
       }
     });
     if (p.target === 'xmod') r.approximated.push('Pitch modulation of cross modulation → the tones\' pitch');
-    if (c.mix?.ring || c.mix?.crossMod) r.dropped.push('Ring and cross modulation (the JV-2080 structures 2-10 ring-modulate tone pairs; not set)');
+    if (c.mix?.ring || c.mix?.crossMod) r.dropped.push('Ring and cross modulation (the structures 2-10 ring-modulate tone pairs; not set)');
 
     const v = c.voice || {};
     if (v.mode) {
@@ -355,18 +376,13 @@ export function jvTranslator(B) {
     return {
       model: COMMON_MODEL, kind: 'performance', keyMode: 'multi', tempo: g('common', 'Tempo'), parts,
       effects: effectsOf((sec, l) => readParam(d, FP(sec, l)), sends),
-      extra: { family: FAMILY, model: MODEL_ID, performance: toBase64(d), match: hashBytes(d.subarray(12)) },
+      extra: { family: FAMILY, model: unit.id, performance: toBase64(d), match: hashBytes(d.subarray(12)) },
     };
   }
   function perfFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.performance) {
-      const src = fromBase64(c.extra.performance);
-      d.set(src.subarray(0, d.length));
-      r.mapped.push(`all ${Math.min(src.length, d.length)} performance bytes (same family: ${c.extra.model})`);
-      return { data: d, report: r };
-    }
+    if (c.extra?.family === FAMILY && c.extra.performance) return restore('performance', B.perf, d, c.extra, r);
     const { set } = io(FP, d, r);
     const parts = (c.parts || []).filter(Boolean);
     const layered = ['single', 'dual', 'layer', 'split', 'velocity-switch'].includes(c.keyMode);
@@ -398,9 +414,9 @@ export function jvTranslator(B) {
       set('p0', 'Key range lower', c.splitPoint, 'Split point'); set('p1', 'Key range upper', c.splitPoint - 1);
     }
     if (parts.some((p) => typeof p.low === 'number' && (p.low > 0 || p.high < 127)) || c.keyMode === 'split') set('common', 'Key range switch', 1);
-    if (parts.length) r.approximated.push('Part patches left to choose (another model\'s program numbers do not apply to the JV-2080)');
+    if (parts.length) r.approximated.push(`Part patches left to choose (another model's program numbers do not apply to the ${unit.name})`);
     if (typeof c.tempo === 'number') set('common', 'Tempo', c.tempo, 'Tempo');
-    if (c.arpeggio?.on) r.dropped.push('Arpeggio (the JV-2080 has none)');
+    if (c.arpeggio?.on) r.dropped.push(`Arpeggio (the ${unit.name} has none)`);
     effectsInto(set, c.effects, r, [], (l) => { const q = FP('common', l); return { dynamic: q.dynamic, data: d, value: readParam(d, q) }; });
     return { data: d, report: tidy(r) };
   }
@@ -422,18 +438,13 @@ export function jvTranslator(B) {
     });
     return {
       model: COMMON_MODEL, kind: 'rhythm', notes,
-      extra: { family: FAMILY, model: MODEL_ID, rhythm: toBase64(d), match: hashBytes(d.subarray(12)) },
+      extra: { family: FAMILY, model: unit.id, rhythm: toBase64(d), match: hashBytes(d.subarray(12)) },
     };
   }
   function rhythmFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.rhythm) {
-      const src = fromBase64(c.extra.rhythm);
-      d.set(src.subarray(0, d.length));
-      r.mapped.push(`all ${Math.min(src.length, d.length)} rhythm set bytes (same family: ${c.extra.model})`);
-      return { data: d, report: r };
-    }
+    if (c.extra?.family === FAMILY && c.extra.rhythm) return restore('rhythm', B.rhythm, d, c.extra, r);
     const { set } = io(RP, d, r);
     const notes = (c.notes || []).filter((x) => x && typeof x.note === 'number');
     for (const k of KEYS) set(`k${k}`, 'Tone switch', 0);

@@ -11,6 +11,7 @@ export const SETTING_DEFAULTS = {
   fontScale: 1,
   density: 'comfortable', // comfortable | compact
   midi: {
+    access: 'auto', // auto (native MIDI where there is one, else Web MIDI) | web
     autoConnect: true,
     defaultInput: '',
     defaultOutput: '',

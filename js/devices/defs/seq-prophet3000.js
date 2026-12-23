@@ -97,6 +97,9 @@ function simulate() {
 const dumpSeen = { header: false }; // the complete dump's step: whether its header came (packets count only after it)
 export default {
   simulate,
+  unitSetup: [
+    { name: 'MIDI MODE 4 - MULTI ROUTING', value: 'a channel for each part', where: 'MIDI (or MASTER), then MODE-4: page p92', need: 'Mode 4 (Multi).', more: 'Set it before choosing Mode 4: with an empty table the unit ignores MIDI until its mode is changed on the panel.' },
+  ],
   coverage: 'Reads and sends the Prophet 3000\'s current range (WAV / AIFF or Head Library samples fitted to the range\'s own rate and length, 16 bits, with a release loop) by Sample Dump as its OS does, selects presets 1-128 by program change, sets its MIDI mode and turns its MIDI receive options on; the range is kept in the Branch Library. Presets, maps, sample settings and names stay on the unit and its disks. Checked by running its OS 2.04A in an emulator.',
   // the editor's own Samples page replaces the generic Sample Dump page (js/devices/generic/module.js)
   sds: false,

@@ -153,6 +153,17 @@ test('groove model: a song flattened, its mutes and tempo changes', () => {
   assert.equal(f.tracks[0].events.length, 4);
 });
 
+test('groove model: stepPattern changes how a step plays, with the step before unchanged', () => {
+  const a = { ...pat(), events: [{ part: 'R', tick: 0, note: 36, vel: 100, gate: 6 }] };
+  const seen = [];
+  const stepPattern = (step, p, prev) => { seen.push([step.fill ?? 0, prev && [prev.step.fill ?? 0, prev.pattern === a]]); return step.fill ? { ...p, events: [{ ...p.events[0], note: 50 }] } : p; };
+  const song = { steps: [{ pattern: 'a', fill: 1 }, { pattern: 'gone' }, { pattern: 'a' }] };
+  const { pattern } = G.flattenSong(song, (k) => ({ a }[k]), { stepPattern });
+  assert.deepEqual(pattern.events.map((e) => [e.tick, e.note]), [[0, 50], [384, 36]]);
+  assert.deepEqual(seen, [[1, null], [0, [0, false]]], 'a step without a pattern is not asked for');
+  assert.deepEqual(G.readSmfTicks(G.songToSmf(song, (k) => ({ a }[k]), { stepPattern }).bytes).tracks[0].events.length, 2);
+});
+
 test('groove pages: a registry the definitions choose from', () => {
   for (const k of ['pattern', 'song', 'pads', 'mixer']) assert.ok(grooveViewKeys().includes(k), k);
   assert.deepEqual(groovePages({}).length, 0, 'no groove: no pages');
@@ -163,4 +174,13 @@ test('groove pages: a registry the definitions choose from', () => {
   registerGrooveView('test-scenes', { label: 'Scenes', order: 25, needs: (gr) => !!gr.scenes, load: async () => ({ view: () => null }) });
   assert.deepEqual(groovePages({ groove: { patterns: {}, songs: {}, scenes: {} } }).map((p) => p.label), ['Pattern', 'Song', 'Scenes'], 'a new kind joins without changing the others');
   assert.throws(() => registerGrooveView('x', {}));
+});
+
+test('groove model: a time signature a MIDI file cannot hold is written with the same bar length, or said', () => {
+  const sigOf = (timeSig) => { const { bytes, report } = G.patternToSmf({ ...pat(), timeSig }); return { bytes: Array.from(bytes), report }; };
+  const meta = (b) => { const i = b.findIndex((x, k) => x === 0xff && b[k + 1] === 0x58); return [b[i + 3], 1 << b[i + 4]]; };
+  for (const [from, to] of [[[4, 4], [4, 4]], [[7, 8], [7, 8]], [[6, 6], [4, 4]], [[9, 12], [3, 4]], [[3, 12], [1, 4]]]) {
+    const r = sigOf(from); assert.deepEqual(meta(r.bytes), to, from.join('/')); assert.ok(!r.report.some((x) => /cannot hold/.test(x)));
+  }
+  assert.ok(sigOf([5, 6]).report.some((x) => /cannot hold 5\/6/.test(x)));
 });

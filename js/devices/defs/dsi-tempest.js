@@ -20,6 +20,7 @@ import { DSI, isIdentityRequest } from './dsi-common.js';
 import { LISTS, SOUND, SAMPLES } from './dsi-tempest-data.js';
 import { ID, NAME_LENGTH, SOUND_SIZE, STREAM_SIZE, ours, isSound, soundFrame, decodeSound, KINDS, nameOf, setName, initSound } from './dsi-tempest-sound.js';
 import * as BEATS from './dsi-tempest-beat.js';
+import { dsiCable } from './unit-setup-common.js';
 
 export { ID, SOUND_SIZE, encodeStream, decodeStream, packStream, unpackStream, isSound, soundFrame, decodeSound, nameOf, setName, initSound } from './dsi-tempest-sound.js';
 
@@ -149,6 +150,7 @@ const soundItem = (m, i) => ({ key: String(i), label: 'Sound', name: nameOf(deco
 
 export default {
   simulate,
+  unitSetup: [{ ...dsiCable('MIDI: Sysex IN+OUT Cable', 'the port in use', 'SYSTEM parameters'), need: 'sending and receiving sounds, beats and projects.' }],
   coverage: 'Edits the Tempest\'s sounds, beats and projects with the ranges, defaults and texts of its own OS 1.5. Sounds: all 127 parameters (four oscillators with the 464 samples by name, both filters, five envelopes with peak hold, two LFOs, the eight mod paths) and the name, sent as a whole sound with each change. Beats: tempo, swing, quantize, time signature, length, scale, compressor and its envelope, delay, beat roll, the 8 Beat FX, the 32-sound mixer with voice assign, chokes, sound types and Note FX, the Beat Events rows, the notes (a step grid like the Tempest\'s Beat Events screen, every note value, MIDI files in and out) and the 32 sounds. Projects: their settings (BPM, swing, quantize, the BPM / Swing / Compression / Distortion sources), the 4 play lists and the 16 beats. The Tempest answers no request: Get waits for its exports; beats and projects are sent whole with a button. Saved files (its Export saved file over MIDI, one file or all of them) are read, and any sound, beat or project can be written into a file in its flash. Keeps them in the Branch Library and the Head Library (a beat\'s sounds and a project\'s beats listed with it).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity,

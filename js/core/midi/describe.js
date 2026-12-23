@@ -11,14 +11,14 @@ export const MANUFACTURERS = {
   15: 'JL Cooper', 16: 'Lowrey', 17: 'Adams-Smith', 18: 'E-mu', 19: 'Harmony Systems', '1A': 'ART', '1B': 'Baldwin',
   '1C': 'Eventide', '1D': 'Inventronics', '1F': 'Clarity', 20: 'Passac', 21: 'Siel', 22: 'Synthaxe', 24: 'Hohner',
   25: 'Twister', 26: 'Solton', 27: 'Jellinghaus', 28: 'Southworth', 29: 'PPG', '2A': 'JEN', '2B': 'SSL', '2C': 'Audio Veritrieb',
-  '2F': 'Elka', 30: 'Dynacord', 31: 'Viscount', 33: 'Clavia', 36: 'Cheetah', 39: 'Soundcraft', '3E': 'Waldorf',
+  '2F': 'Elka', 30: 'Dynacord', 31: 'Viscount', 32: 'Drawmer', 33: 'Clavia', 36: 'Cheetah', 39: 'Soundcraft', '3E': 'Waldorf',
   '3F': 'Quasimidi', 40: 'Kawai', 41: 'Roland', 42: 'Korg', 43: 'Yamaha', 44: 'Casio', 46: 'Kamiya', 47: 'Akai',
   48: 'Victor', 49: 'Mesosha', '4A': 'Hoshino Gakki', '4B': 'Fujitsu', '4C': 'Sony', '4D': 'Nisshin Onpa', '4E': 'TEAC',
   50: 'Matsushita (Technics)', 51: 'Fostex', 52: 'Zoom', 54: 'Matsushita', 55: 'Suzuki', 56: 'Fuji Sound', 57: 'Acoustic Technical Lab',
   '7D': 'Non-commercial', '7E': 'Universal non-real-time', '7F': 'Universal real-time',
   '00 00 0E': 'Alesis', '00 00 10': 'DOD / DigiTech', '00 00 16': 'Opcode', '00 00 1B': 'Peavey', '00 00 29': 'Rocktron',
   '00 00 3B': 'MOTU', '00 00 7F': 'Studiologic', '00 01 05': 'M-Audio / Midiman', '00 01 0C': 'Line 6', '00 20 0C': 'Generalmusic',
-  '00 20 1D': 'Drawmer', '00 20 1F': 'TC Electronic', '00 20 20': 'Doepfer', '00 20 21': 'Creative', '00 20 29': 'Novation',
+  '00 20 1D': 'Orla', '00 20 1F': 'TC Electronic', '00 20 20': 'Doepfer', '00 20 21': 'Creative', '00 20 29': 'Novation',
   '00 20 31': 'Emagic', '00 20 32': 'Behringer', '00 20 33': 'Access',
 };
 

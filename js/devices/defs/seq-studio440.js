@@ -118,6 +118,10 @@ function simulate() {
 const SAMPLE_STEP_TIMEOUT = 1500; // a deleted sound gets no answer: the request is answered at once when it is there
 export default {
   simulate,
+  unitSetup: [
+    { name: 'IN TO', value: 'SOUNDS', where: 'SYSTEM MIDI 1', need: 'playing the pads and MIDI programs from here.', more: 'The 440 goes back to SEQUENCER at every power-on.' },
+    { name: 'MIDI MODE', value: 'POLY or OMNI', where: 'SYSTEM MIDI 1', need: 'playing the pads and MIDI programs from here.' },
+  ],
   coverage: 'Reads and sends the Studio 440\'s 32 samples (WAV / AIFF or Head Library samples at 16, 31 or 42 KHz in 12 bits, with their loop) by Sample Dump as its OS does, plays its pads, pitch keys and MIDI programs, and keeps every sample in the Branch Library. Its sounds\' settings, kits, sequences and songs are not over MIDI (the unit and its disks only). Checked by running its v2.30 OS in an emulator.',
   // the editor's own Samples page replaces the generic Sample Dump page (js/devices/generic/module.js)
   sds: false,

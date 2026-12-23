@@ -533,6 +533,15 @@ pre.ascii-logo {
 .facts { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 8px 18px; font-size: var(--fs-s); margin: 2px 0 4px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
+/* "Set on the unit first" (generic/unit-setup.js) */
+.unit-setup { border-color: color-mix(in oklab, var(--warn) 32%, var(--line)); }
+.unit-setup .card-title wa-icon { color: var(--warn); }
+.unit-setup ul { list-style: none; margin: 0; padding: 0; margin-inline-start: 0; display: grid; gap: 10px; }
+.unit-setup li { margin: 0; }
+.unit-setup-line { display: flex; gap: 4px 8px; align-items: baseline; flex-wrap: wrap; }
+.unit-setup-value { font-weight: 600; padding: 0 7px; border-radius: var(--radius-m); background: color-mix(in oklab, var(--warn) 14%, var(--panel)); }
+.unit-setup-where { font-size: var(--fs-s); }
+.unit-setup-group { font-size: var(--fs-s); font-weight: 600; color: var(--muted); margin-top: 4px; }
 .speed-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .speed-line b { font-size: 1.3rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .card-title { display: flex; align-items: center; gap: 9px; margin-bottom: 2px; }
@@ -929,6 +938,9 @@ button.kit-name:hover { color: var(--accent); text-decoration: underline; }
 .groove-tools { gap: 6px; flex-wrap: wrap; margin: 6px 0; align-items: center; }
 .groove-main { align-items: flex-start; gap: 10px; }
 .groove-parts { display: flex; flex-direction: column; gap: 2px; min-width: 170px; }
+/* the QY700's song tracks and phrases: the name (up to 12 characters) above, the voice below */
+.qy-files .gp-part { grid-template-columns: 1fr auto auto; gap: 0 6px; }
+.qy-files .gp-key { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gp-part { display: grid; grid-template-columns: 2.2em 1fr auto auto; gap: 6px; align-items: center; padding: 3px 6px; border-radius: var(--radius); cursor: pointer; }
 .gp-part.sel { background: var(--panel-2); outline: 1px solid var(--accent); }
 .gp-key { font-weight: 600; }

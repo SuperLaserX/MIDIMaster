@@ -4,6 +4,8 @@
 // def.groove (intdocs/GROOVEBOX_CONTROLS.md §5; every part optional):
 //   pages: ['pattern', 'song', 'pads', 'mixer']   the pages, in order (default: each page whose part is given)
 //   parts: [{ key, label, kind: 'drum' | 'melodic' | 'step', channel }]   the pattern parts (the codec may give others)
+//   kitsLocal: true                              kits() answers from the editor's copy, without MIDI: read again when
+//                                                 another pattern is chosen (a drum map that belongs to the pattern)
 //   kits(kit, api) -> kit | Promise<kit>          a rhythm part's note map, from the device: { key, label, map: [{ note,
 //                                                 sound, pad, label }] } (drum-pads.js padLabel names the rows)
 //   patterns: { label, banks: [[value, label]], count(bank) | n, slotLabel(bank, i), read(api, bank, i) -> pattern,
@@ -17,7 +19,9 @@
 //               Get's tooltip }
 //   songs: { count, slotLabel(i), read(api, i) -> song, write(api, i, song), patternChoices(ctx) -> [[value, label]],
 //            pattern(api, value) -> pattern | Promise (for the song's length and its MIDI file), repeats: [min, max],
-//            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]] }, note,
+//            stepPattern(step, pattern, prev) -> pattern (how a step plays its pattern when the editor plays or
+//            exports the song, e.g. a fill from a beat; prev = { step, pattern } before it, or null),
+//            columns: [{ key, label, options | min, max }], maxSteps, loop: { options: [[value, label]], label (default Loop) }, note,
 //            tempo(api, i, song) -> bpm | null (the song's own tempo), setTempo(api, i, bpm) (the transport's tempo
 //            kept), before(api, i, song) -> Promise (what the unit needs before the editor plays the song: its effects),
 //            slotNote(api, i, song) -> { text, title } | text | null (a word on the song shown beside its steps, e.g.

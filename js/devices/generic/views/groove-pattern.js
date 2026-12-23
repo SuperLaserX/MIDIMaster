@@ -141,7 +141,7 @@ export function view(root, g, def) {
   function setPattern(p, dirty = true) { if (dirty) changed(p); else { ps.pattern = p; ps.dirty = false; } renderMain(); renderTop(); }
   /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops.
    *  chosen: picked by the user (its kit goes to the unit). */
-  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); if (chosen) autoOpen(); }
+  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); if (chosen) autoOpen(); if (gr.kitsLocal) loadKits().then(() => renderMain()); }
   /**
    * A slot the editor can open without the unit (patterns.offline, e.g. a preset from a data ROM file) but does not hold
    * yet (patterns.open gave nothing): read at once, so it needs no Get. An error with `quiet` set (e.g. the file was

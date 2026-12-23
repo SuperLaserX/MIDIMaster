@@ -80,6 +80,11 @@ const XLP = xlDevice({
   // answers 1.01 (no XL+ OS is published: its version is not known)
   family: [0x19, 0x01], member: null, version: [0x01, 0x00, 0x01, 0x00],
   program: PROGRAM, global: GLOBAL, genres: GENRES, initGlobal,
+  unitSetup: [
+    { name: 'SYS EX', value: 'ENABLE', where: 'Full Edit mode, MIDI FLT page', need: 'everything this editor reads and sends.', required: true },
+    { name: 'ROUTING', value: 'not USB only', where: 'Full Edit mode, ROUTING page', need: 'any answer: with USB only the unit ignores its MIDI IN.', required: true, when: 'on the MIDI sockets' },
+    { name: 'PROTECT', value: 'OFF', where: 'Full Edit mode, GLOBAL page', need: 'Store, and sending the global settings.' },
+  ],
   coverage: 'Edits the microKORG XL+ programs (both timbres, vocoder, both master effects, arpeggio) and the global settings with Auto Power Off, the CC map and user scale. Read from and sent to the unit (each change sends one parameter), Store into the 128 programs. The microKORG XL editor under the XL+ model ID, from the XL+ Owner\'s Manual and Korg\'s XL+ Sound Editor; checked against the XL OS in an emulator, not on an XL+.',
 });
 export default XLP.def;

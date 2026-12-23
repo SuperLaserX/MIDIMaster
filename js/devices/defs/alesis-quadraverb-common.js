@@ -636,6 +636,9 @@ export function makeQuadraverb(FW, opt) {
   const dev = (ctx) => (ctx?.channel ?? 0) & 0x0f;
 
   const def = {
+    unitSetup: [
+      { name: 'SYSEX ENABLE', value: 'ON', where: 'MIDI page', need: 'everything this editor reads and sends.', required: true },
+    ],
     coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, each page with the label and value texts its display shows), shows the ${PRESETS.length} factory programs, and sets the MIDI page. Reads and writes the current program, single programs and all 100 at once, and sends each change as you make it. The MIDI page can be sent but not read back. ${opt.emulated ? `Checked against its own ${opt.emulated} firmware in an emulator, not on hardware.` : 'Not checked on hardware.'}`,
     sysex: { manufacturer: [0x00, 0x00, 0x0e], model: opt.model },
     minGap: 20,

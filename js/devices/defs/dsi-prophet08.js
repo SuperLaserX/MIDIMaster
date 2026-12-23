@@ -19,6 +19,7 @@ import {
 } from './dsi-common.js';
 import { voiceToCommon, voiceFromCommon, setterFor } from './dsi-mopho.js';
 import { programList } from '../generic/program-list.js';
+import { dsiSysex, dsiParam } from './unit-setup-common.js';
 
 export const ID = 0x23;
 const progLabel = (b, i) => `${b + 1}-${String(i + 1).padStart(3, '0')}`;
@@ -154,6 +155,7 @@ const ch = (ctx) => (ctx?.channel ?? 0);
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, page 6'), dsiParam('MIDI Parameter Receive', 'All or NRPN', 'GLOBAL, page 4 (MParam Rec)')],
   coverage: 'Edits the Prophet \'08 programs (both layers: every parameter with its value lists, the 4 x 16-step sequencers as step grids, the name), live by NRPN; reads and stores the 256 programs and the globals; keeps them in the Branch Library. From the manuals 1.0 / 1.3 and the Tetra OS\'s reading of the format (the Prophet \'08 OS is encrypted).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
@@ -208,7 +210,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 128 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.1,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
   ],
 };

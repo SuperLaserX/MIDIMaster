@@ -17,34 +17,43 @@ export const MISSING_PORT_HELP = 'The browser looks for MIDI devices when its MI
   + 'Another page or program using MIDI (a web synth, a DAW, MIDI-OX) keeps the browser\'s MIDI running or holds the port: '
   + 'close it, then Rescan ports again.';
 
+/** The same with native MIDI (core/midi/native.js): the list is the system's own. */
+export const MISSING_PORT_HELP_NATIVE = 'Check its cable, power and driver, then Rescan ports.';
+export const missingPortHelp = (transport) => (transport?.native ? MISSING_PORT_HELP_NATIVE : MISSING_PORT_HELP);
+
 /**
  * The Rescan ports button: the transport's own re-scan where it has one (native MIDI, queue row 79), else every
  * MIDIMaster tab leaves MIDI for a moment so the browser scans again (core/midi/rescan.js).
  */
 export const rescanButton = ({ transport = null, small = true } = {}) => h(small ? 'button.btn.small' : 'button.btn', {
   type: 'button',
-  title: 'Look for MIDI devices again (a device connected or switched on after MIDIMaster opened). Every MIDIMaster tab reloads for a moment.',
+  title: `Look for MIDI devices again (a device connected or switched on after MIDIMaster opened).${transport?.native ? '' : ' Every MIDIMaster tab reloads for a moment.'}`,
   onclick: async (ev) => {
     const btn = ev?.currentTarget;
     if (btn) btn.disabled = true;
     try {
       const r = await rescanPorts({ transport });
       if (!r.ok) toast(r.reason, 'warn', 8000);
+      else if (r.how === 'native') { const p = transport.ports(); toast(`${p.inputs.length} inputs, ${p.outputs.length} outputs.`, 'good'); }
     } catch (err) { toast(`Rescan failed: ${err?.message || err}`, 'bad'); } finally { if (btn) btn.disabled = false; }
   },
 }, 'Rescan ports');
+
+/** What to say of the chosen ports when they do not work, or ''. */
+export const linkText = (transport) => (transport?.link === 'lost' ? 'Reconnecting: the device is switched off, or another program uses its port.'
+  : transport?.link === 'missing' ? 'The device is not connected. It is used again when it is back.' : '');
 
 /** The note when no listed port matches the device's own (USB) port names, or null. expect: {input, output} regexes. */
 export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, label = 'the device', transport = null) {
   if (!expect || (!expect.input && !expect.output)) return null;
   const has = (list, re) => !re || list.some((p) => re.test(p.name || ''));
   if (has(inputs, expect.input) && has(outputs, expect.output)) return null;
-  return h('div.row.port-missing-row', shortNote(`No USB port of ${label} is listed. ${MISSING_PORT_HELP}`), rescanButton({ transport }));
+  return h('div.row.port-missing-row', shortNote(`No USB port of ${label} is listed. ${missingPortHelp(transport)}`), rescanButton({ transport }));
 }
 
 /**
  * opts: {transport, input, output, onChange({input, output}) names, onEnable(), label, expect}
- * Shows input/output selects for the shared Web MIDI transport. expect: the device's own port names ({input, output}
+ * Shows input/output selects for the shared MIDI transport. expect: the device's own port names ({input, output}
  * regexes, def.ports): when none is listed, a note says why a port can be missing.
  */
 export function portPicker({ transport, input = '', output = '', onChange, onEnable, label = 'the device', expect = null }) {
@@ -60,7 +69,7 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
     clear(outSel).append(h('option', { value: '' }, '(none)'), ...outputs.map((p) => h('option', { value: p.name }, p.name)));
     inSel.value = transport.input?.name || input || '';
     outSel.value = transport.output?.name || output || '';
-    status.textContent = inputs.length + outputs.length ? '' : 'No MIDI ports found. Connect your interface, then Rescan ports.';
+    status.textContent = inputs.length + outputs.length ? linkText(transport) : 'No MIDI ports found. Connect your interface, then Rescan ports.';
     clear(missing).append(missingPortNote(expect, { inputs, outputs }, label, transport) || '');
   }
 
@@ -83,12 +92,12 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
   function render() {
     clear(wrap);
     if (!transport.supported) {
-      wrap.append(h('div.notice.bad', 'This browser has no Web MIDI. Use Google Chrome or Microsoft Edge, and open MIDIMaster from http://localhost (run start.bat).'));
+      wrap.append(h('div.notice.bad', 'This browser has no Web MIDI. Use Google Chrome or Microsoft Edge, and open MIDIMaster from http://localhost (run start.bat). In other browsers MIDIMaster can open the ports itself once "npm install" has been run in its folder.'));
       return;
     }
     if (!transport.access) {
       wrap.append(h('div.row', h('button.btn.primary', { onclick: enable }, 'Enable MIDI'),
-        h('span.small.muted', 'The browser asks for permission to use MIDI with SysEx.')), status);
+        transport.nativeLink ? null : h('span.small.muted', 'The browser asks for permission to use MIDI with SysEx.')), status);
       return;
     }
     fill();
@@ -101,7 +110,8 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
   }
 
   render();
-  const off = transport.on?.('ports', () => { if (transport.access) fill(); });
-  wrap.destroy = () => off?.();
+  // native: found after the page opened; ready: MIDI started
+  const offs = [transport.on?.('link', () => { if (transport.access) status.textContent = linkText(transport); }), transport.on?.('ports', () => { if (transport.access) fill(); }), transport.on?.('native', render), transport.on?.('ready', render)];
+  wrap.destroy = () => offs.forEach((off) => off?.());
   return wrap;
 }

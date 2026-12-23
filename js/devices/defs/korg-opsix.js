@@ -474,6 +474,11 @@ PROGRAM.generator = {
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'Rx CC', value: 'On', where: 'SHIFT + EFFECT/GLOBAL, MIDI page', need: 'live changes over MIDI.' },
+    { name: 'Rx Prog Chg', value: 'On', where: 'SHIFT + EFFECT/GLOBAL, MIDI page', need: 'Play over MIDI.' },
+    { name: 'USB Network', value: 'RNDIS or NCM', where: 'SHIFT + EFFECT/GLOBAL, SYS page', need: 'the USB link page.', more: 'Korg names RNDIS for Windows and NCM for a Mac; NCM also works on Windows here. Switch the opsix off and on after a change.' },
+  ],
   coverage: 'Edits the opsix over MIDI: the 22 panel parameters (OP1-6 levels and ratios, algorithm, attack, decay/release, cutoff, resonance, FX1-3, glide), read with their display text through MIDI-CI and followed as the opsix changes them; its 500 program names (number + name lists) and program select; sends DX7 banks for the opsix to import; master volume and tuning. The whole program (operators, algorithms incl. user algorithms, filter, EGs, LFOs, effects, arpeggiator, sequencer) is edited from the .op6program / .op6all files Korg\'s apps save, or read from and written to the opsix over its USB link (desktop app or node serve.js: the 500 programs with their categories, the edit buffer, banks into the Head Library, a full .op6all backup, favourites and global settings; writes programs into slots and the edit buffer, Head Library programs, and .op6all / .op6lib / .op6global / .op6favs files, each read back, after a backup kept in the Branch Library): over MIDI the opsix neither sends nor receives programs.',
   sysex: { manufacturer: [0x42], deviceIdDefault: 0 },
   identity: { family: [0x61, 0x01] },

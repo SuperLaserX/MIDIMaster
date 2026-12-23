@@ -18,6 +18,7 @@ import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest, named } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
 import { LISTS, PROGRAM, NAME_DEFAULT, DESCRIPTOR, LIMITS, LAYER_LOAD_NRPNS } from './dsi-prophet12-data.js';
+import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 
 export const ID = 0x2a;
 export const PROGRAM_SIZE = 1024;
@@ -368,6 +369,8 @@ const nameBox = (label, layer) => ({
 
 export default {
   simulate,
+  unitSetup: [dsiSysex('GLOBAL, item 8', 'MIDI SysEx Enable'), dsiCable('MIDI SysEx Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 9'),
+    dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 6'), dsiControl('MIDI Control Enable', 'GLOBAL, item 7')],
   coverage: 'Edits the Prophet 12 programs: both layers, every named byte of the 1024 with the values, ranges and texts of its own OS 1.4.2.3 (oscillators, filters, four envelopes, LFOs, the 16 mod slots, delays, unison, arpeggiator and its locked notes with rests as a step grid, the names), live by NRPN; programs read are upgraded and clamped as the Prophet 12 loads them; reads and stores the 792 programs; the globals; the playlist (4 x 10 sets of 4 programs); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
@@ -440,7 +443,7 @@ export default {
   ],
   fullDump: [
     ...BANKS.flatMap(([b, label]) => Array.from({ length: 99 }, (_, i) => ({ label: `Program ${progLabel(b, i)}`, bytes: () => requestProgram(b, i), expect: 1, timeout: 3000, seconds: 0.2,
-      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, ...(i === 0 ? { entry: label } : {}) }))),
+      accept: (raw) => isProgram(raw) && raw[4] === b && raw[5] === i, entry: label }))),
     { label: 'Globals', bytes: () => requestGlobals(), expect: 1, timeout: 3000, seconds: 0.1, accept: isGlobals },
     { label: 'Playlist', bytes: () => requestPlaylist(), expect: 1, timeout: 3000, seconds: 0.2, accept: isPlaylist },
   ],

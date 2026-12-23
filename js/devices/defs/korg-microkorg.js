@@ -700,6 +700,10 @@ export const GENERATOR = {
 };
 
 export default {
+  unitSetup: [
+    { name: 'System Excl', value: 'E-E', where: 'MIDI FILTER (SHIFT + 4), knob 4', need: 'everything this editor reads and sends.', required: true },
+    { name: 'WRITE PROTECT', value: 'oFF', where: 'SHIFT + 8, knob 1', need: 'Store, and sending the global settings.' },
+  ],
   coverage: 'Edits the microKorg programs: voice, effects, EQ and arpeggio, both timbres and the vocoder, and the global settings. Read from and sent to the microKorg (each change sends the program), Store into the 128 programs, names from one bank dump. Validated in an emulator of the microKorg OS 1.03 (every value and its display text), not on a real microKorg.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 20,

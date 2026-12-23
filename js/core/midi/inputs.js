@@ -133,6 +133,7 @@ export class MidiInputs extends Emitter {
     this.lastSeen = Array(MAX_INPUTS).fill(0);
     this.learn = null; // ({input, channel, cc}) => void: the next controller moved is learned
     this._onState = () => this.reopen();
+    this._onLink = () => this.emit('status');
   }
 
   get slots() { return slotsOf(this.settings.value.inputs); }
@@ -141,12 +142,14 @@ export class MidiInputs extends Emitter {
   attach(access) {
     if (this.access === access) return;
     this.access?.removeEventListener?.('statechange', this._onState);
+    this.access?.removeEventListener?.('link', this._onLink);
     this.access = access;
+    access.addEventListener?.('link', this._onLink); // native: a port was lost or is back
     access.addEventListener?.('statechange', this._onState);
     this.reopen();
   }
 
-  /** Input port names the browser offers. */
+  /** Input port names there are. */
   portNames() { return this.access ? [...this.access.inputs.values()].map((p) => p.name) : []; }
 
   /** 'off' | 'no-midi' | 'missing' | 'open' for slot i. */
@@ -154,7 +157,8 @@ export class MidiInputs extends Emitter {
     const s = this.slots[i];
     if (!s.port || !s.enabled) return 'off';
     if (!this.access) return 'no-midi';
-    return this.ports[i] ? 'open' : 'missing';
+    const p = this.ports[i];
+    return p && !(p.failed && !p.isOpen) ? 'open' : 'missing';
   }
 
   reopen() {
@@ -170,6 +174,7 @@ export class MidiInputs extends Emitter {
       if (!port) return;
       const fn = (e) => this.receive(i, e.data, e.timeStamp);
       port.addEventListener('midimessage', fn);
+      port.open?.()?.catch?.((err) => this.emit('port-busy', port.name, err)); // native MIDI says when a port is taken
       this.ports[i] = port;
       this.handlers[i] = fn;
     });
@@ -193,6 +198,7 @@ export class MidiInputs extends Emitter {
 
   destroy() {
     this.access?.removeEventListener?.('statechange', this._onState);
+    this.access?.removeEventListener?.('link', this._onLink);
     this.access = null;
     this.reopen();
   }

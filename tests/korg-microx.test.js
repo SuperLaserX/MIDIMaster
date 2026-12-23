@@ -514,3 +514,12 @@ test('microX: over DIN a bank\'s names go slot by slot, and a long reply waits a
   assert.ok(M.replyTimeout(api('din', 2900), 64960) > 25000);
   assert.ok(M.replyTimeout(api('usb', 60000), 64960) < 6000, 'USB: its own speed');
 });
+
+test('bank g(d): every number is named after the kit it plays (all 128 read on a microX)', () => {
+  const names = obj('program').slots.names(6);
+  assert.equal(names.length, 128);
+  assert.ok(names.every(Boolean));
+  const starts = names.map((n, i) => (i === 0 || n !== names[i - 1] ? [i, n] : null)).filter(Boolean);
+  assert.deepEqual(starts, [[0, 'STANDARD Kit'], [8, 'ROOM Kit'], [16, 'POWER Kit'], [24, 'ELECTRONIC Kit'], [25, 'ANALOG Kit'],
+    [32, 'JAZZ Kit'], [40, 'BRUSH Kit'], [48, 'ORCHESTRA Kit'], [56, 'SFX Kit'], [64, 'STANDARD Kit']]);
+});

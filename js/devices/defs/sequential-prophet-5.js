@@ -250,6 +250,10 @@ const describe = (raw) => {
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'RECORD switch', value: 'Enable', where: 'on the back panel', need: 'Store.' },
+    { name: 'MIDI program changes', value: 'on', where: 'RECORD + 1', need: 'Play.' },
+  ],
   coverage: 'Edits the Prophet-5 Rev 3 programs (all 24 knobs and 22 switches), reads and stores the 120 programs of a unit with Sequential\'s MIDI kit, makes and reads its cassette tapes (WAV), and keeps them in the Branch Library.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 30,
@@ -298,7 +302,7 @@ export default {
   }],
   fullDump: Array.from({ length: PROGRAMS }, (_, pp) => ({
     label: `Program ${programLabel(pp)}`, bytes: () => requestFrame(pp), expect: 1, timeout: 2000, seconds: 0.1,
-    accept: (raw) => isProgram(raw) && raw[3] === pp, ...(pp % FILE_SIZE === 0 ? { entry: `File ${FILES[pp / FILE_SIZE]}` } : {}),
+    accept: (raw) => isProgram(raw) && raw[3] === pp, entry: `File ${FILES[Math.floor(pp / FILE_SIZE)]}`,
     ...(pp >= FILE_SIZE ? { optional: true, group: 'Files B and C (Rev 3.3)' } : {}),
   })),
   fullDumpPace: 'Each program is asked for in turn (about 0.1 s each). A unit on OS 10.5 answers without F7, which browsers drop, so nothing arrives; OS 10.6 or an interface that closes the message works. Any Rev 3 can put its programs on tape instead (Tape page).',

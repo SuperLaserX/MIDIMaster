@@ -23,8 +23,11 @@ if errorlevel 1 (
 rem VS Code terminals set this, and Electron then runs as plain Node.
 set ELECTRON_RUN_AS_NODE=
 
-if not exist "node_modules\electron-builder\" (
-  echo Installing the build tools...
+set "MISSING="
+if not exist "node_modules\electron-builder\" set "MISSING=1"
+if not exist "node_modules\@julusian\midi\" set "MISSING=1"
+if defined MISSING (
+  echo Installing the build tools and the MIDI module...
   call npm ci
   if errorlevel 1 call npm install
   if errorlevel 1 goto fail

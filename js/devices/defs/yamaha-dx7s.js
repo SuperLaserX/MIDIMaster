@@ -1,6 +1,6 @@
 // Yamaha DX7s: the DX7II-D's voice (VCED + ACED) and performance formats with one voice per
 // performance. Built on the DX7II definition (yamaha-dx7ii.js): the DX7s v1.3 firmware
-// (z:/firmwares/Yamaha DX7S V1.3 ...zip, 32 KB at 8000h) has the same bulk headers ("LM  8973PE",
+// (z:/firmwares/Yamaha/Yamaha DX7S V1.3 ...zip, 32 KB at 8000h) has the same bulk headers ("LM  8973PE",
 // "LM  8973PM", "LM  8973S ", "LM  MCRYE"...), and its receiver (C273) takes the DX7II's parameter-change
 // groups and numbers (18h 0-49h, 19h performance 0-34h and system 40h-53h).
 //

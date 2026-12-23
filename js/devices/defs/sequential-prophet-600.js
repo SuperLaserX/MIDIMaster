@@ -361,7 +361,7 @@ export default {
   }],
   fullDump: [
     ...Array.from({ length: 100 }, (_, i) => ({ label: `Program ${pp2(i)}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
-      accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: 'Programs' } : {}) })),
+      accept: (raw) => isProgram(raw) && raw[3] === i, entry: 'Programs' })),
     { label: 'Sequencer memory', bytes: () => requestFrame(0x7f), expect: 1, timeout: 10000, seconds: 2, accept: (raw) => isSequence(raw) },
   ],
 };

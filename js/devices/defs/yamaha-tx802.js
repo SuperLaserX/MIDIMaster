@@ -1,6 +1,6 @@
 // Yamaha TX802: eight DX7II tone generators (TG1-8, two notes each, 16 in all). Its voices are the
 // DX7II's (VCED + ACED, the same formats; yamaha-dx7ii.js); the performance is its own, mapped from
-// the TX802 v1.5 firmware (XB224, z:/firmwares/Yamaha_TX802_ROM_v1.5.zip; listing re/dx/tx802.lst)
+// the TX802 v1.5 firmware (XB224, z:/firmwares/Yamaha/Yamaha_TX802_ROM_v1.5.zip; listing re/dx/tx802.lst)
 // and the screen texts of its data ROM (XB536, 32 KB, bank-switched at 6000h; strings in
 // re/dx/tx802_xb536_strings.txt). See docs/devices/yamaha-tx802.md. Not yet checked on a TX802.
 //
@@ -671,6 +671,9 @@ const def = buildDX7II({
     def2.objects.push(tgObject(D2.microTuningObject({ name: 'TX802', mtPresets: TX802_MT, userTable: 'internal table' }, ch), ch, 'micro tuning of the TG being edited'));
     def2.objects.push(tgObject(D2.fractionalObject({ name: 'TX802' }, ch), ch, 'fractional scaling of the voice of the TG being edited'));
   },
+  unitSetup: [
+    { name: 'System exclusive device number', value: 'the editor\'s channel, or all', where: 'SYSTEM SETUP, SYSTEM4', need: 'everything this editor reads and sends.', required: true, more: 'Off: the TX802 takes no SysEx.' },
+  ],
   coverage: 'Edits the TX802\'s voices, its eight-TG performance and its voice banks. The DX7II voice editor (the TX802 uses the same voices) with its 64 internal voices, the cartridge and the preset banks in the slot list, the Branch Library, and the TX802\'s own eight-TG performance (TG link, receive channel, voice, detune, volume, output, note limits, note shift, EG forced damp, alternate assign, micro tuning, name) with its MIDI channels page, all with the TX802\'s own screen names; the 64 performance memories in the slot list (Play, Edit and Store through the panel switches, names from the 64 read at once) and the Branch Library, the system setup (with Memory protect off), micro tuning per TG with the TX802\'s own preset tables, and fractional scaling. Checked against the TX802\'s own software running in an emulator, not yet on a real TX802.',
 });
 

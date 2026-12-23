@@ -180,6 +180,10 @@ const patternObject = {
 
 export default {
   simulate,
+  unitSetup: [
+    { name: 'MIDI RX ShortMessage', value: 'On', where: 'Switch on holding FUNC, step 7, then REC to save', need: 'everything this editor plays.', required: true, more: 'On from the factory.' },
+    { name: 'MIDI Clock Src', value: 'Auto', where: 'Switch on holding FUNC, step 6, then REC to save', need: 'Start, Stop and tempo from here.', more: 'Auto from the factory.' },
+  ],
   coverage: 'Plays the volca nubass\'s eleven MIDI knobs (CC 40-50) and its sequencer\'s start and stop, and edits its patterns (steps, notes, transpose, accents, slides, motion of every knob) and writes them into its 16 memories. The nubass has no MIDI OUT: nothing is read back, and its global settings and channel are set on the unit at power-on.',
   // no def.sysex: the SysEx channel (3g) is the MIDI channel, so there is no device ID to show
   minGap: 20,

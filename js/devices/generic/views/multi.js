@@ -38,7 +38,7 @@
 //                                        the whole kit); without it each parameter goes the normal way
 
 import { h, clear, toast, badge } from '../../../core/ui/dom.js';
-import { readParam, writeParam, paramRange, formatParam } from '../../../core/model/memmap.js';
+import { readParam, writeShown, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
 import { lazySelect } from './lazyselect.js';
 import { nameInput } from '../namefield.js';
@@ -59,7 +59,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
 
   function change(p, v) {
     const d = data();
-    if (!writeParam(d, p, v)) return;
+    if (!writeShown(d, p, v, g.ctx)) return;
     const value = readParam(d, p);
     const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
     if (out) sendOut(g, out, `${obj.key}:${p.sendKey || p.key}`);
@@ -83,7 +83,8 @@ export function multiParts(g, obj, { render, openPart = null }) {
       return sel;
     }
     const { min, max } = paramRange(p);
-    const out = h('span.small.muted', p.format ? formatParam(p, value) : '');
+    const text = p.format ? String(formatParam(p, value)) : '';
+    const out = h('span.small.muted', text === String(value) ? '' : text); // not the number twice
     const inp = h('input', {
       type: 'number', min, max, value, title: `${p.label}: ${min}-${max}`, disabled: p.readOnly,
       onchange: () => change(p0, Math.max(min, Math.min(max, Math.round(Number(inp.value) || 0)))),
@@ -113,7 +114,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
     } else {
       for (const [label, v] of Object.entries(kit.values || {})) {
         const p = find(m.section(i), label);
-        if (!p || !writeParam(d, view(p), v)) continue;
+        if (!p || !writeShown(d, p, v, g.ctx)) continue;
         const value = readParam(d, view(p));
         const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
         if (out) sendOut(g, out, `${obj.key}:${p.sendKey || p.key}`);
@@ -170,7 +171,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
       const p = partParams(i, col)[0];
       if (!p) continue;
       const d = data();
-      if (!writeParam(d, p, values[i])) continue;
+      if (!writeShown(d, p, values[i], g.ctx)) continue;
       const out = p.send ? p.send(readParam(d, p), g.ctx, d) : obj.sendParam?.(p, readParam(d, p), d, g.ctx);
       if (out) sendOut(g, out, `${obj.key}:${p.sendKey || p.key}`);
       n++;

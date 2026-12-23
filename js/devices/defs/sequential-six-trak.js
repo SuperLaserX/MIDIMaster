@@ -2,7 +2,7 @@
 // envelopes, LFO) with a six-track sequencer and 100 programs. The panel: a two-digit display, PARAMETER and VALUE
 // numbers, one knob; the 36 program parameters are printed on the panel by number.
 //
-// Everything here comes from the v1.1 ROM (z:/firmwares/Sequential Circuits Six-Trak v1.1.zip, a Z80 image; the
+// Everything here comes from the v1.1 ROM (z:/firmwares/Sequential/Sequential Circuits Six-Trak v1.1.zip, a Z80 image; the
 // omni-off and "(9)" builds hold the same tables) and David Barnhart's parameter chart; docs/devices/
 // sequential-six-trak.md, docs/devices/sequential-six-trak-handoff.md.
 //
@@ -396,7 +396,7 @@ export function trakDefinition(model) {
     requests: [{ label: 'Sequencer memory', bytes: () => requestFrame(0x7f), needs: 'reply' }],
     fullDump: [
       ...Array.from({ length: 100 }, (_, i) => ({ label: `Program ${pp2(i)}`, bytes: () => requestFrame(i), expect: 1, timeout: 3000, seconds: 0.1,
-        accept: (raw) => isProgram(raw) && raw[3] === i, ...(i === 0 ? { entry: model.firstWritable ? 'ROM presets' : 'Programs' } : i === model.firstWritable ? { entry: 'User programs' } : {}) })),
+        accept: (raw) => isProgram(raw) && raw[3] === i, entry: !model.firstWritable ? 'Programs' : i < model.firstWritable ? 'ROM presets' : 'User programs' })),
       { label: 'Sequencer memory', bytes: () => requestFrame(0x7f), expect: 1, timeout: 8000, seconds: 3, accept: isSequence },
     ],
     ...(model.sequences ? {

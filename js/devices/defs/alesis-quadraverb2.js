@@ -974,6 +974,9 @@ async function readSystem(api) {
 }
 const blockLayout = Array.from({ length: N_BLOCKS }, (_, k) => ({ group: `Block ${k + 1}` }));
 export default {
+  unitSetup: [
+    { name: 'SYSTEM EXCLUSIVE RECEIVE', value: 'ON', where: 'MIDI page', need: 'everything this editor reads and sends.', required: true },
+  ],
   coverage: 'Edits the Quadraverb 2\'s programs: the eight blocks (function, type and every EDIT page of all 53 types, each value shown as the display shows it), the MIX levels, MOD 1-8, GEN 1 / 2, the routes, the name and the bypass states; shows the 100 presets; and edits the GLOBAL pages and the MIDI program table. EDIT and MIX page changes and bypass are sent at once; other changes send the whole program. Changes the unit cannot run (too much effect memory, LFOs or a block combination it refuses) are refused as on the unit. Checked against the unit\'s own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x0f },
   minGap: 60,

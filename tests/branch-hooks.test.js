@@ -4,6 +4,8 @@
 //                                    records the SysEx the definition rebuilds from them (a dump that lost its F0)
 //   def.sendQuestion(msgs, ctx)      asked, with Cancel, before the Branch Library sends (views/librarian.js)
 //   library items with data and no msgs open in the editor with their data (views/librarian.js openInEditor)
+//   def.tidySend(msgs, ctx)          the whole list once more before a send (views/librarian.js, sendto.js)
+//   def.answer(raw, ctx)             a reply sent at once, past the queue (generic/module.js)
 //   obj.readNeedsButton              the device tests skip the object's reads (generic/selftest.js, verified.js)
 
 import { test } from 'node:test';
@@ -167,6 +169,36 @@ test('Branch Library: an item with data and no messages opens in the editor with
     assert.deepEqual(sent, []);
     assert.match(toastBox.textContent, /no message of their own/);
   });
+});
+
+test('Branch Library: def.tidySend has the last word on the list that goes out', async () => {
+  const two = { ...entry, bytes: Uint8Array.from([...DUMP, ...DUMP]) };
+  const END = [0xf0, 0x7d, 9, 0xf7];
+  await libraryPage({ tidySend: (msgs, ctx) => [...msgs, [...END.slice(0, 2), 9 + ctx.channel, 0xf7]] }, [two], async ({ root, sent, settle, byText }) => {
+    byText(root, 'button', 'Send selected').click();
+    await settle(10);
+    assert.deepEqual(sent, [DUMP, DUMP, END]);
+  });
+  await libraryPage({ tidySend: () => [] }, [two], async ({ root, sent, settle, byText, toastBox }) => {
+    byText(root, 'button', 'Send selected').click();
+    await settle(10);
+    assert.deepEqual(sent, []); assert.match(toastBox.textContent, /Nothing left to send/);
+  });
+});
+
+test('def.answer: what the unit waits for goes out at once, nothing for other messages, nothing after the page closed', async () => {
+  const { GenericContext } = await import('../js/devices/generic/module.js');
+  const sent = [];
+  const transport = Object.assign(new Emitter(), { input: { name: 'in' }, output: { name: 'out' }, send: (b) => sent.push(Array.from(b)) });
+  const host = {
+    demo: false, transport, useTransport() {}, settings: { on: () => () => {}, value: { midi: { sysexGap: 0, replyTimeout: 500, bytesPerSecond: 3125 } } },
+    device: { value: {}, update(v) { Object.assign(this.value, v); } }, setBusy() {}, error: (e) => { throw e; }, setStatus() {}, setOnline() {}, shell: { real: {} },
+  };
+  const g = new GenericContext(host, { id: 'test', model: 'Test' }, { objects: [], answer: (raw) => (raw[2] === 1 ? [0xf0, 0x7d, 2, 0xf7] : null) });
+  transport.emit('sysex', Uint8Array.of(0xf0, 0x7d, 1, 0xf7)); transport.emit('sysex', Uint8Array.of(0xf0, 0x7d, 5, 0xf7));
+  assert.deepEqual(sent, [[0xf0, 0x7d, 2, 0xf7]]);
+  g.destroy();
+  transport.emit('sysex', Uint8Array.of(0xf0, 0x7d, 1, 0xf7)); assert.equal(sent.length, 1);
 });
 
 // ------------------------------------------------------------ the device tests
