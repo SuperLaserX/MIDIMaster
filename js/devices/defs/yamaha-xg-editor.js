@@ -10,7 +10,7 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /**
  * X: the unit's tables with the core's constants; name: the unit's name in texts; labels: { object key: its label };
- * rest: ms to wait after each answer before the next request (0: none); step: more fields of every dump step;
+ * rest: ms to wait after each answer before the next request (0: none), or a function of the open device that tells them; step: more fields of every dump step;
  * kitOf(msb, pgm, ctx): optional, { name, notes } of a kit in another sound module mode (null: the XG kits); kitTexts: more texts of the drum table
  */
 export function xgEditor({ X, name, labels, rest = 0, step: more = {}, kitOf = null, kitTexts = {} }) {
@@ -20,9 +20,10 @@ export function xgEditor({ X, name, labels, rest = 0, step: more = {}, kitOf = n
     const blocks = X.BLOCKS[key].filter((b) => !b.unread);
     let i = 0;
     for (const b of blocks) {
+      if (b.when && !b.when(X.applyMessages(key, msgs, X.INIT[key](), { answers: true }).data)) { i++; continue; }
       api.g.setBusy?.(1, `Reading ${key === 'drums' ? `drum setup ${b.addr[0] - 0x2f}` : key} (${++i}/${blocks.length})`);
       msgs.push(await api.request(X.xgRequest(api.ctx, b.addr), (raw) => { const m = X.parseXg(raw); return !!m?.bulk && eq(m.addr, b.addr); }, (raw) => Array.from(raw)));
-      if (rest && !api.g.demo) await pause(rest);
+      if (rest && !api.g.demo) await pause(typeof rest === 'function' ? rest(api.g) : rest);
     }
     return X.applyMessages(key, msgs, X.INIT[key](), { answers: true }).data;
   }
@@ -82,7 +83,7 @@ export function xgEditor({ X, name, labels, rest = 0, step: more = {}, kitOf = n
   const partOfSetup = (parts, s) => (parts ? Array.from({ length: X.PARTS }, (_, p) => p).findIndex((p) => parts[p * X.PART_SIZE + 7] === s + 2) : -1);
   function kitMaps(_d, ctx, g) {
     const parts = g?.objectData?.parts;
-    return [0, 1].map((s) => {
+    return Array.from({ length: X.SETUPS ?? 2 }, (_, s) => s).map((s) => {
       const p = partOfSetup(parts, s), o = p * X.PART_SIZE;
       const [msb, pgm] = p < 0 ? [127, 0] : [parts[o + 1], parts[o + 3]];
       const other = kitOf?.(p < 0 ? null : [msb, pgm], ctx);
@@ -97,7 +98,7 @@ export function xgEditor({ X, name, labels, rest = 0, step: more = {}, kitOf = n
   const KIT = {
     label: 'Drum setup', octave: -2,
     maps: kitMaps,
-    columns: X.DRUM_LIST.map(([label, extra], k) => ({ key: k, label, help: extra.help, dims: k === 10 })),
+    columns: (X.DRUM_COLUMNS ?? X.DRUM_LIST.map(([label, extra], k) => [k, label, extra])).map(([k, label, extra]) => ({ key: k, label, help: extra.help, dims: k === 10 })),
     param: (s, k, note) => (note >= X.NOTE_LOW && note <= X.NOTE_HIGH ? drumByPlace.get(X.drumAt(s, note, k)) : null),
     // the first 16 channels are those of the socket the editor is on
     channel: (s, g) => { const p = partOfSetup(g.objectData?.parts, s); const c = p < 0 ? 127 : g.objectData.parts[p * X.PART_SIZE + 4]; return c < 16 ? c : null; },
@@ -122,7 +123,7 @@ export function xgEditor({ X, name, labels, rest = 0, step: more = {}, kitOf = n
   }
 
   const step = (key, b, label) => ({
-    label, group: labels[key], entry: labels[key], seconds: 0.08, expect: 1, retry: 1, timeout: 1500, ...more,
+    label, group: labels[key], entry: labels[key], seconds: 0.08, expect: 1, retry: 1, timeout: 1500, ...more, ...(b.when ? { silentOk: true, retry: 0, timeout: 500 } : {}),
     bytes: (ctx) => X.xgRequest(ctx, b.addr),
     accept: (raw) => { const m = X.parseXg(raw); return !!m?.bulk && eq(m.addr, b.addr); },
   });

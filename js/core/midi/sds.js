@@ -4,8 +4,7 @@
 //   7C wait, 7D cancel, 7E NAK, 7F ACK.
 // It only answers its own SysEx device ID. ROM samples cannot be dumped.
 // SDS multi-byte fields are 7-bit, LEAST significant byte first.
-// For dump requests the K2000 uses bits 0-9 of the sample number as the sample
-// object ID and bits 10-13 as the sub-sample (e.g. the right side of a stereo pair).
+// The sample numbers the K2000 uses: js/devices/kurzweil-k2000/sds-ids.js.
 
 import { waitForSlot, waitUntil } from './schedule.js';
 
@@ -23,8 +22,6 @@ export function rateFromPeriod(periodNs) {
   const std = STANDARD_RATES.find((s) => Math.abs(s - r) <= 2);
   return std ?? Math.round(r);
 }
-
-export function sdsSampleNumber(sampleId, subIndex = 0) { return (sampleId & 0x3ff) | ((subIndex & 0x0f) << 10); }
 
 /** Largest sample an SDS header can describe (21-bit length field). */
 export const SDS_MAX_SAMPLES = 0x1fffff;

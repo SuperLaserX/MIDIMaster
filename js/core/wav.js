@@ -171,3 +171,53 @@ export function parseAiff(buffer) {
   }
   return { sampleRate: comm.rate, channels: chans, frames, loop: null };
 }
+
+/**
+ * An AIFF / AIFF-C file as a WAV with the same samples (8, 16, 24 or 32-bit, or 32-bit float; 8-bit becomes unsigned as
+ * WAV wants it). The sustain loop (INST and MARK chunks) becomes a `smpl` loop.
+ */
+export function aiffToWav(bytes) {
+  const a = parseAiff(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); // checks the file
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (o) => String.fromCharCode(...bytes.subarray(o, o + 4));
+  const chunks = {};
+  for (let p = 12; p + 8 <= bytes.length;) {
+    const size = v.getUint32(p + 4);
+    chunks[tag(p)] = { at: p + 8, size: Math.min(size, bytes.length - p - 8) };
+    p += 8 + size + (size & 1);
+  }
+  const comm = chunks.COMM.at;
+  const bits = v.getUint16(comm + 6);
+  const kind = chunks.COMM.size >= 22 ? tag(comm + 18) : 'NONE';
+  const width = Math.ceil(bits / 8);
+  const n = a.frames * a.channels.length;
+  const from = chunks.SSND.at + 8 + v.getUint32(chunks.SSND.at);
+  const marks = new Map();
+  if (chunks.MARK) {
+    for (let i = 0, p = chunks.MARK.at + 2; i < v.getUint16(chunks.MARK.at) && p + 7 <= bytes.length; i++) { marks.set(v.getUint16(p), v.getUint32(p + 2)); p += 6 + ((bytes[p + 6] + 2) & ~1); }
+  }
+  const inst = chunks.INST;
+  const loop = inst && inst.size >= 14 && v.getUint16(inst.at + 8) ? { start: marks.get(v.getUint16(inst.at + 10)), end: marks.get(v.getUint16(inst.at + 12)) - 1 } : null;
+  const loops = loop && loop.end > loop.start && loop.end < a.frames;
+  const size = n * width;
+  const pad = size & 1;
+  const out = new Uint8Array(44 + size + pad + (loops ? 68 : 0));
+  const w = new DataView(out.buffer);
+  const put = (o, s) => { for (let i = 0; i < 4; i++) out[o + i] = s.charCodeAt(i); };
+  put(0, 'RIFF'); w.setUint32(4, out.length - 8, true); put(8, 'WAVE'); put(12, 'fmt '); w.setUint32(16, 16, true);
+  w.setUint16(20, /^fl32$/i.test(kind) ? 3 : 1, true); w.setUint16(22, a.channels.length, true); w.setUint32(24, a.sampleRate, true);
+  w.setUint32(28, a.sampleRate * a.channels.length * width, true); w.setUint16(32, a.channels.length * width, true); w.setUint16(34, width * 8, true);
+  put(36, 'data'); w.setUint32(40, size, true);
+  const little = kind === 'sowt';
+  for (let i = 0; i < n; i++) {
+    const p = from + i * width;
+    for (let k = 0; k < width; k++) out[44 + i * width + k] = bytes[little ? p + k : p + width - 1 - k];
+    if (width === 1) out[44 + i] ^= 0x80;
+  }
+  if (loops) {
+    const o = 44 + size + pad;
+    put(o, 'smpl'); w.setUint32(o + 4, 60, true); w.setUint32(o + 16, Math.round(1e9 / a.sampleRate), true); w.setUint32(o + 20, 60, true);
+    w.setUint32(o + 36, 1, true); w.setUint32(o + 52, loop.start, true); w.setUint32(o + 56, loop.end, true);
+  }
+  return out;
+}

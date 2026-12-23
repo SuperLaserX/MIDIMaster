@@ -12,6 +12,8 @@ export const CATALOG_FIXES = {
   // the K1rII has an entry of its own below (docs/devices/kawai-k1.md)
   'kawai-k1': { cpu: ['uPD78310'] },
   'kawai-k3': { model: 'K3/K3m', cpu: ['8051'] },
+  'kawai-k11': { cpu: ['TMP90C051F (TLCS-90)'] },
+  'kawai-gmega': { cpu: ['TMP90C051F (TLCS-90)'] },
   'kawai-k4': { model: 'K4', cpu: ['uPD78310'] },
   'kawai-k5': { model: 'K5/K5m', cpu: ['V40 (uPD70208)'] },
   // the scan found MIDI strings only ("Y?"); the v1.02 firmware's MIDI receiver and dumps are mapped
@@ -26,6 +28,12 @@ export const CATALOG_FIXES = {
   'sony-dpsf7': { cpu: ['H8/500'] },
   'sony-dpsm7': { cpu: ['H8/500'] },
   'sony-dpsr7': { cpu: ['H8/500'] },
+  // the scan found no CPU: H8/500 code (docs/devices/sony-hrmp5.md)
+  'sony-hrmp5': { cpu: ['H8/500'] },
+  // the scan found no CPU: F2MC-16L code (docs/devices/sony-dpsv55.md)
+  'sony-dpsv55': { cpu: ['F2MC-16L'] },
+  // the scan guessed a 68000: H8/300H code (docs/devices/sony-dpsv77.md)
+  'sony-dpsv77': { cpu: ['H8/300H'] },
 };
 for (const c of GENERATED) if (CATALOG_FIXES[c.id]) Object.assign(c, CATALOG_FIXES[c.id]);
 
@@ -42,6 +50,10 @@ export const CATALOG_EXTRA = [
   {
     id: 'yamaha-mu10', maker: 'Yamaha', model: 'MU10', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['H8/300H'], archives: ['Yamaha/MU10/Yamaha MU10 (MAME mu10).zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  {
+    id: 'yamaha-mu1000', maker: 'Yamaha', model: 'MU1000', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: ['SH-2 (SH7043)'], archives: ['Yamaha/MU1000/mu1r1_uw.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // the parametric EQ that runs the YDG2030's EPROM: a port tells the OS which of the two it is in
   {
@@ -168,6 +180,22 @@ export const CATALOG_EXTRA = [
   {
     id: 'moog-sub-phatty', maker: 'Moog', model: 'Sub Phatty', type: 'syn', midi: 'Y', sysex: '04 06',
     cpu: ['TMS320F28069'], archives: ['Sub Phatty v2 Update_WIN.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.0.1' }, strings: [],
+  },
+  {
+    id: 'moog-minitaur', maker: 'Moog', model: 'Minitaur', type: 'syn', midi: 'Y', sysex: '04 08',
+    cpu: ['TMS320F28069'], archives: ['Minitaur_v2_1_WIN.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.1.1' }, strings: [],
+  },
+  {
+    id: 'moog-sub-37', maker: 'Moog', model: 'Sub 37 / Subsequent 37', type: 'syn', midi: 'Y', sysex: '04 0C',
+    cpu: ['TMS320F28069'], archives: ['Sub_37_Firmware_v1.2.0_Download_0.zip', 'Subsequent 37 Firmware v1.2.0.zip'], evidence: { added: 'by hand, 2026-12-23; from firmware 1.2.0, the same file for both' }, strings: [],
+  },
+  {
+    id: 'moog-grandmother', maker: 'Moog', model: 'Grandmother', type: 'syn', midi: 'Y', sysex: '04 16',
+    cpu: ['TMS320F28069'], archives: ['Grandmother_Firmware_v1_1_3.syx'], evidence: { added: 'by hand, 2026-12-23; from its firmware 1.1.3' }, strings: [],
+  },
+  {
+    id: 'moog-taurus-3', maker: 'Moog', model: 'Taurus 3', type: 'syn', midi: 'Y', sysex: '04 07',
+    cpu: ['TMS320F28335'], archives: ['TaurusFWUpdate_v2_0_2_5Jul12_WIN.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.0.2' }, strings: [],
   },
   // The Virus TI family: the TI2 OS (an 8051-family uPSD3212 host, two DSP56367) and Virus Control's
   // parameter description, both in the Virus TI Software Suite 5.1.7 (docs/devices/access-virus-ti2.md).
@@ -304,6 +332,15 @@ export const CATALOG_EXTRA = [
     id: 'korg-modwave', maker: 'Korg', model: 'modwave', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['Raspberry Pi CM3 (ARM Cortex-A53, Linux)'], archives: ['korg/modwave/modwave_system_update_2_2_1.zip'], evidence: { added: 'by hand, 2026-12-16' }, strings: [],
   },
+  // The X5D and X5 keyboards: the X5DR's ROM (OS 1.2) runs in all of them and asks its board which it is (docs/devices/korg-x5dr.md).
+  {
+    id: 'korg-x5d', maker: 'Korg', model: 'X5D', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['NEC V25 (x86)'], archives: ['Korg_X5DR_v12.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'korg-x5', maker: 'Korg', model: 'X5', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['NEC V25 (x86)'], archives: ['Korg_X5DR_v12.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The microX (OS 1.05, shared with the X50): SH-3 image read for every parameter (docs/devices/korg-microx.md).
   {
     id: 'korg-microx', maker: 'Korg', model: 'microX', type: 'syn', midi: 'Y', sysex: '42',
@@ -367,14 +404,58 @@ export const CATALOG_EXTRA = [
     id: 'waldorf-pulse-plus', maker: 'Waldorf', model: 'Pulse Plus', type: 'syn', midi: 'Y', sysex: '3E',
     cpu: ['68HC11'], archives: ['Waldorf Pulse Plus v201.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
   },
+  // The Pulse 2 (docs/devices/waldorf-pulse2.md).
+  {
+    id: 'waldorf-pulse2', maker: 'Waldorf', model: 'Pulse 2', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['ColdFire V1'], archives: ['Waldorf/Pulse 2/Pulse2V1_20.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Rocket (docs/devices/waldorf-rocket.md).
+  {
+    id: 'waldorf-rocket', maker: 'Waldorf', model: 'Rocket', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['STM32L1 (ARM Cortex-M3)'], archives: ['Waldorf/Rocket/RocketV1_01.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The RackAttack (docs/devices/waldorf-rackattack.md): a drum synthesizer on the Micro Q's board.
+  {
+    id: 'waldorf-rackattack', maker: 'Waldorf', model: 'RackAttack', type: 'drm', midi: 'Y', sysex: '3E',
+    cpu: ['CPU32'], archives: ['Waldorf/RackAttack/ra103.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Blofeld (docs/devices/waldorf-blofeld.md): desktop and keyboard run one OS.
+  {
+    id: 'waldorf-blofeld', maker: 'Waldorf', model: 'Blofeld', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['DSP56300', 'HCS12'], archives: ['Waldorf/Blofeld/Blofeld_Firmware_V1.25.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Q (keyboard and rack) and the Q+: one data format, two OS images (docs/devices/waldorf-q.md).
+  {
+    id: 'waldorf-q', maker: 'Waldorf', model: 'Q', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['CPU32'], archives: ['Waldorf/Q/qos_302.mid'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'waldorf-qplus', maker: 'Waldorf', model: 'Q+', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['CPU32'], archives: ['Waldorf/Q+/q_plus354.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   {
     id: 'waldorf-protein', maker: 'Waldorf', model: 'Protein', type: 'syn', midi: 'Y', sysex: '3E',
     cpu: ['ESP32-S3 (Xtensa LX7)'], archives: ['Waldorf/Protein/1.03b3/Firmware/Protein Firmware 1.03b3/PROTEIN.UF2'], evidence: { added: 'by hand, 2026-12-21' }, strings: [],
+  },
+  // String machine (docs/devices/waldorf-streichfett.md).
+  {
+    id: 'waldorf-streichfett', maker: 'Waldorf', model: 'Streichfett', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['STM32F3 (Cortex-M4)'], archives: ['Waldorf/Streichfett/Streichfett_Firmware_V1.14.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // String machine with a vocoder (docs/devices/waldorf-stvc.md).
+  {
+    id: 'waldorf-stvc', maker: 'Waldorf', model: 'STVC', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['STM32F4 (Cortex-M4)'], archives: ['Waldorf/STVC/STVC_OS_V1.30.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // The Matrix-6R: the Matrix-6 as a rack, the same OS ROM (docs/devices/oberheim-matrix6.md).
   {
     id: 'oberheim-matrix6r', maker: 'Oberheim', model: 'Matrix-6R', type: 'syn', midi: 'Y', sysex: '10',
     cpu: ['6809'], archives: ['Oberheim - Matrix 6R EPROM Firmware (v2.11).zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // The S2800 runs the EPROMs of the S3000 and S3200 (docs/devices/akai-s3000.md).
+  {
+    id: 'akai-s2800', maker: 'Akai', model: 'S2800', type: 'smp', midi: 'Y', sysex: '47',
+    cpu: ['NEC V53'], archives: ['Akai/Akai S3000 & S3200 OS Firmware EPROMs v2.0 (fixed).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // The VX90: the AX73 as a rack, the same OS (docs/devices/akai-ax73.md).
   {
@@ -425,6 +506,12 @@ export const CATALOG_EXTRA = [
     id: 'boss-sy300', maker: 'Boss', model: 'SY-300', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['Cortex-M4'], archives: ['Boss/SY-300/sy300_sys_v103.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
   },
+  // The Andromeda A6 (docs/devices/alesis-andromeda-a6.md); its OS comes as SysEx and MIDI files.
+  {
+    id: 'alesis-andromeda-a6', maker: 'Alesis', model: 'Andromeda A6', type: 'syn', midi: 'Y', sysex: '00 00 0E',
+    cpu: ['ColdFire (MCF5307)'], archives: ['Alesis/Andromeda A6/a6v14012.zip', 'Alesis/Andromeda A6/a6syxv14001.zip'],
+    evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The HR-16:B: the HR-16 with other voices and an OS that answers over MIDI (docs/devices/alesis-hr16.md).
   {
     id: 'alesis-hr16b', maker: 'Alesis', model: 'HR-16:B', type: 'drm', midi: 'Y', sysex: '00 00 0E',
@@ -466,10 +553,50 @@ export const CATALOG_EXTRA = [
     id: 'kawai-k5000w', maker: 'Kawai', model: 'K5000W', type: 'syn', midi: 'Y', sysex: '40',
     cpu: ['MB91103'], archives: ['Kawai/K5000W/'], evidence: { added: 'by hand, 2026-12-23; from the OS 4.03 update' }, strings: [],
   },
+  // The K2600 and K2600R: the K2500's editor with triples and more algorithms (docs/devices/kurzweil-k2500.md).
+  {
+    id: 'kurzweil-k2600', maker: 'Kurzweil', model: 'K2600', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: [], archives: ['Kurzweil/K2600/'], evidence: { added: 'by hand, 2026-12-23; from the OS 4.11 update' }, strings: [],
+  },
+  // The K1000's family: one operating system in several units, each with its own sounds (docs/devices/kurzweil-k1000.md).
+  {
+    id: 'kurzweil-k1000-os2', maker: 'Kurzweil', model: 'K1000 (OS 2)', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 v2.1 OS & KeyScan EPROM.zip'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.1 EPROMs' }, strings: [],
+  },
+  {
+    id: 'kurzweil-k1200', maker: 'Kurzweil', model: 'K1200', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 Pro76 Chip Data.zip.zip'], evidence: { added: 'by hand, 2026-12-23; from the Pro 76 EPROMs' }, strings: [],
+  },
+  {
+    id: 'kurzweil-1000px', maker: 'Kurzweil', model: '1000PX', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 Pro1 Chip Data.zip.zip'], evidence: { added: 'by hand, 2026-12-23; from the Pro I EPROMs' }, strings: [],
+  },
+  {
+    id: 'kurzweil-1000sx', maker: 'Kurzweil', model: '1000SX', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 Pro2 Chip Data.zip.zip'], evidence: { added: 'by hand, 2026-12-23; from the Pro II EPROMs' }, strings: [],
+  },
+  {
+    id: 'kurzweil-1000hx', maker: 'Kurzweil', model: '1000HX', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 Pro3 Chip Data.zip.zip'], evidence: { added: 'by hand, 2026-12-23; from the Pro III EPROMs' }, strings: [],
+  },
+  {
+    id: 'kurzweil-1000gx', maker: 'Kurzweil', model: '1000GX', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 GX Chip Data.zip.zip'], evidence: { added: 'by hand, 2026-12-23; from its EPROMs' }, strings: [],
+  },
   // The Micro Modular: its own OS file, one slot, one bank (docs/devices/clavia-nordmodular.md).
   {
     id: 'clavia-micromodular', maker: 'Clavia', model: 'Micro Modular', type: 'syn', midi: 'Y', sysex: '33',
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // The Nord Lead 4 and its rack 4R: one OS (docs/devices/clavia-nordlead4.md).
+  {
+    id: 'clavia-nordlead4', maker: 'Clavia', model: 'Nord Lead 4', type: 'syn', midi: 'Y', sysex: '33',
+    cpu: ['ARM'], archives: ['Clavia/Nord Lead 4/'], evidence: { added: 'by hand, 2026-12-23; from the OS 1.32 update' }, strings: [],
+  },
+  // The Nord Lead A1 and its rack A1R: one OS (docs/devices/clavia-nordleada1.md).
+  {
+    id: 'clavia-nordleada1', maker: 'Clavia', model: 'Nord Lead A1', type: 'syn', midi: 'Y', sysex: '33',
+    cpu: ['ARM'], archives: ['Clavia/Nord Lead A1/'], evidence: { added: 'by hand, 2026-12-23; from the OS 1.36 update' }, strings: [],
   },
   // The Nord Electro 2, all models: one OS (docs/devices/clavia-nordelectro2.md).
   {
@@ -486,6 +613,11 @@ export const CATALOG_EXTRA = [
     id: 'arturia-minifreak', maker: 'Arturia', model: 'MiniFreak', type: 'syn', midi: 'Y', sysex: '00 20 6B',
     cpu: ['STM32H7 (Cortex-M7 + M4)'], archives: ['Arturia/MiniFreak/minifreak__5_0_1.mnf'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
   },
+  // The PolyBrute and PolyBrute 12: one plain update archive, one message set (docs/devices/arturia-polybrute.md).
+  {
+    id: 'arturia-polybrute', maker: 'Arturia', model: 'PolyBrute', type: 'syn', midi: 'Y', sysex: '00 20 6B',
+    cpu: ['STM32F4 (Cortex-M4F)'], archives: ['Arturia/PolyBrute/polybrute__3_1_1_1875.pbf'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The DeepMind 12, 6 and 12D: one firmware (encrypted) and one message set (docs/devices/behringer-deepmind12.md).
   {
     id: 'behringer-deepmind-12', maker: 'Behringer', model: 'DeepMind 12/6/12D', type: 'syn', midi: 'Y', sysex: '00 20 32',
@@ -494,6 +626,14 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-jupiter-x', maker: 'Roland', model: 'Jupiter-X / Xm', type: 'syn', midi: 'Y', sysex: '41',
     cpu: [], archives: ['Roland/Jupiter-X/jupiterx_sys_v303.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  {
+    id: 'roland-cm32p', maker: 'Roland', model: 'CM-32P', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/CM-32P/Roland CM-32P (MAME cm32p).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'roland-mt100', maker: 'Roland', model: 'MT-100', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/MT-100/Roland MT-100 (MAME mt100).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   {
     id: 'roland-d05', maker: 'Roland', model: 'D-05', type: 'syn', midi: 'Y', sysex: '41',
@@ -524,5 +664,109 @@ export const CATALOG_EXTRA = [
   {
     id: 'clavia-nordstageex', maker: 'Clavia', model: 'Nord Stage EX', type: 'pno', midi: 'Y', sysex: '33',
     cpu: ['MCF5407'], archives: ['Clavia/Nord Stage/'], evidence: { added: 'by hand, 2026-12-22; from the OS 6.08 update' }, strings: [],
+  },
+  // The Nord Stage 2 and 2 EX: one OS and one program format (docs/devices/clavia-nordstage2.md).
+  {
+    id: 'clavia-nordstage2', maker: 'Clavia', model: 'Nord Stage 2', type: 'pno', midi: 'Y', sysex: '33',
+    cpu: ['MCF5407'], archives: ['Clavia/Nord Stage 2/'], evidence: { added: 'by hand, 2026-12-23; from the OS 3.00 update' }, strings: [],
+  },
+  // The Nord Wave (docs/devices/clavia-nordwave.md).
+  {
+    id: 'clavia-nordwave', maker: 'Clavia', model: 'Nord Wave', type: 'syn', midi: 'Y', sysex: '33',
+    cpu: ['MCF5407'], archives: ['Clavia/Nord Wave/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.14 update' }, strings: [],
+  },
+  // The Nord Electro 3 and 3 HP: one program format, the HP has more in it (docs/devices/clavia-nordelectro3.md).
+  {
+    id: 'clavia-nordelectro3', maker: 'Clavia', model: 'Nord Electro 3', type: 'pno', midi: 'Y', sysex: '33',
+    cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 3/'], evidence: { added: 'by hand, 2026-12-23; from the OS 3.14 update' }, strings: [],
+  },
+  {
+    id: 'clavia-nordelectro3hp', maker: 'Clavia', model: 'Nord Electro 3 HP', type: 'pno', midi: 'Y', sysex: '33',
+    cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 3/'], evidence: { added: 'by hand, 2026-12-23; from the OS 3.16 update' }, strings: [],
+  },
+  // The Nord Electro 4 D, SW73 and HP: one OS and one program format (docs/devices/clavia-nordelectro4.md).
+  {
+    id: 'clavia-nordelectro4', maker: 'Clavia', model: 'Nord Electro 4', type: 'pno', midi: 'Y', sysex: '33',
+    cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 4/'], evidence: { added: 'by hand, 2026-12-23; from the OS 1.22 update' }, strings: [],
+  },
+  // The Boss DS-330's program in a Sound Canvas (docs/devices/roland-sc33.md).
+  {
+    id: 'roland-sc33', maker: 'Roland', model: 'SC-33', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['H8/532'], archives: ['Roland/SC-33'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // Two of the SC-55 generation (docs/devices/roland-sc55.md).
+  {
+    id: 'roland-sc50', maker: 'Roland', model: 'SC-50', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['H8/532'], archives: ['firmware_found/Roland/SC-50'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  {
+    id: 'roland-scb55', maker: 'Roland', model: 'SCB-55', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['H8/532'], archives: ['Roland SCB55_MKII.zip'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // The Proteus 2000's relatives: the models its two OS 2.26 files name by a number in the unit (docs/devices/emu-proteus2000.md).
+  {
+    id: 'emu-proteus1000', maker: 'E-mu', model: 'Proteus 1000', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Proteus 2000/ProteusV2.26OS64Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-b3', maker: 'E-mu', model: 'B-3', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Proteus 2000/ProteusV2.26OS64Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-b3-128', maker: 'E-mu', model: 'B-3 (128 voices)', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-xtremelead1', maker: 'E-mu', model: 'Xtreme Lead-1', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Proteus 2000/ProteusV2.26OS64Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-xtremelead1-128', maker: 'E-mu', model: 'Xtreme Lead-1 (128 voices)', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-mophatt', maker: 'E-mu', model: "Mo'Phatt", type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Proteus 2000/ProteusV2.26OS64Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-mophatt-128', maker: 'E-mu', model: "Mo'Phatt (128 voices)", type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-planetearth', maker: 'E-mu', model: 'Planet Earth', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Proteus 2000/ProteusV2.26OS64Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-planetearth-128', maker: 'E-mu', model: 'Planet Earth (128 voices)', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-virtuoso2000', maker: 'E-mu', model: 'Virtuoso 2000', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-orbit3', maker: 'E-mu', model: 'Orbit-3', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-vintagepro', maker: 'E-mu', model: 'Vintage Pro', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5206e'], archives: ['E-mu/Vintage Pro/ProteusV2.26OS128Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Command Stations and the Proteus 2500: the models their OS 2.00 names by a number in the unit (docs/devices/emu-commandstation.md).
+  {
+    id: 'emu-xl7', maker: 'E-mu', model: 'XL-7', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5307'], archives: ['E-mu/Command Station'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-mp7', maker: 'E-mu', model: 'MP-7', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5307'], archives: ['E-mu/Command Station'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-px7', maker: 'E-mu', model: 'PX-7', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5307'], archives: ['E-mu/Command Station'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'emu-proteus2500', maker: 'E-mu', model: 'Proteus 2500', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: ['MCF5307'], archives: ['E-mu/Command Station'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
 ];

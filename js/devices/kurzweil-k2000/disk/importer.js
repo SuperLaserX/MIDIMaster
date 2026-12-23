@@ -142,10 +142,11 @@ export function assignIds(list, { mode = 'keep', bank = 2, existing = new Map() 
   return ids;
 }
 
-function remapKeymap(data, idMap) {
+/** A keymap with its samples renumbered. to(type, id) -> the new ID, or undefined. */
+export function remapKeymap(data, to) {
   const out = Uint8Array.from(data);
   const km = new Keymap(out);
-  const map = (sid) => idMap.get(keyOf(T.SOUNDBLOCK, sid));
+  const map = (sid) => to(T.SOUNDBLOCK, sid);
   const head = map(km.sampleId);
   if (head !== undefined) put16be(out, 0, head);
   if (km.method & 0x02) {
@@ -160,14 +161,15 @@ function remapKeymap(data, idMap) {
   return out;
 }
 
-function remapProgram(data, idMap) {
+/** A program with its keymaps renumbered. */
+export function remapProgram(data, to) {
   const out = Uint8Array.from(data);
   const p = new Program(out);
   for (const s of p.segments) {
     if (s.tag !== TAG.CAL) continue;
     for (const f of CAL_KEYMAP_FIELDS) {
       const at = s.offset + 1 + f;
-      const n = idMap.get(keyOf(T.KEYMAP, u16be(out, at)));
+      const n = to(T.KEYMAP, u16be(out, at));
       if (n !== undefined) put16be(out, at, n);
     }
   }
@@ -190,6 +192,7 @@ export function buildPlan(items, selected, { mode = 'keep', bank = 2, existing =
     chosen.push(it);
   }
   const idMap = assignIds(chosen, { mode, bank, existing });
+  const to = (type, id) => idMap.get(keyOf(type, id));
   const steps = [];
   const warnings = [];
   for (const it of chosen) {
@@ -203,8 +206,8 @@ export function buildPlan(items, selected, { mode = 'keep', bank = 2, existing =
         const full = completeProgram(data);
         data = full.data;
         if (full.added) notes.push(`${full.added} unused segment${full.added > 1 ? 's' : ''} added with the K2000's defaults`);
-        data = remapProgram(data, idMap);
-      } else if (it.type === T.KEYMAP) data = remapKeymap(data, idMap);
+        data = remapProgram(data, to);
+      } else if (it.type === T.KEYMAP) data = remapKeymap(data, to);
     } catch (err) { skipped.push({ item: it, reason: `could not be prepared (${err.message})` }); continue; }
     if (newId < 200 && REMAPPED_TYPES.has(it.type)) notes.push('ID below 200 shadows a ROM object');
     const replaces = existing.get(it.type)?.has(newId) || false;

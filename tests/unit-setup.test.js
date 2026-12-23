@@ -8,7 +8,7 @@ import { installFakeDom } from './helpers/fakedom.js';
 // Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
-  'oberheim-matrix1000', 'roland-tr-8s', 'roland-srv2000', 'roland-mv1',
+  'oberheim-matrix1000', 'roland-mt32', 'roland-cm32l', 'roland-cm32p', 'roland-tr-8s', 'roland-srv2000', 'roland-mv1',
   'novation-supernova2', 'novation-nova', 'novation-nova2', // Memory protect: a button on the Global page
   'yamaha-tx7', 'yamaha-dx7s', 'yamaha-tx816',
   'sequential-sixtrak', 'sequential-max', 'sequential-prophet600', 'sequential-prophet600-gligli', 'sequential-prophetvs',
@@ -16,9 +16,15 @@ const NONE = new Set([
   'alesis-d4', 'alesis-dm5', 'alesis-dmpro', 'alesis-wedge', 'alesis-midiverb4', 'alesis-microverb4', 'alesis-midiverb3',
   'art-multiverb-alpha2', 'art-multiverb-alpha2-se', 'art-multiverb-alpha-se',
   'arturia-microfreak', // its settings that matter (channels, Knob Send CCs) travel over MIDI
-  'waldorf-microq', // takes changes whatever its Ctl. receive says; every setting is on the Global page
-  'waldorf-pulse', 'waldorf-pulse-plus', // answer to every device ID (7F), nothing to switch on
+  'waldorf-microq', 'waldorf-q', 'waldorf-qplus', // takes changes whatever its Ctl. receive says; every setting is on the Global page
+  'waldorf-pulse', 'waldorf-pulse-plus', 'waldorf-streichfett', // answer to every device ID (7F), nothing to switch on
   'yamaha-db50xg', 'yamaha-db60xg', // boards without a panel
+  'emu-proteus1000', 'emu-b3', 'emu-b3-128', 'emu-xtremelead1', 'emu-xtremelead1-128', 'emu-mophatt',
+  'emu-mophatt-128', 'emu-planetearth', 'emu-planetearth-128', 'emu-virtuoso2000', 'emu-orbit3', 'emu-vintagepro',
+  'emu-xl7', 'emu-mp7', 'emu-px7', 'emu-proteus2500',
+  'emu-proteus2000', // (and the sixteen above) answers to every device ID (7F); its settings are all on the Setup page
+  'roland-scc1', 'roland-scb55', // cards without a panel
+  'korg-ns5r', // no switch for SysEx; memory protect is on the Global page
   'lexicon-lxp15', 'lexicon-lxp1', 'lexicon-lxp5', 'digitech-dsp128plus',
 ]);
 // Known to need an entry, not written yet: take it off when its def.unitSetup exists.

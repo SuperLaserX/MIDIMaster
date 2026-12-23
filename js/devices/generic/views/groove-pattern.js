@@ -61,7 +61,7 @@ export function view(root, g, def) {
   const P = gr.patterns;
   const st = (g.grooveState ??= {});
   const ps = (st.pattern ??= { bank: P.banks[0][0], index: 0, pattern: null, dirty: false, part: null, views: {}, audition: true, gm: false, all: false, kits: {} });
-  const top = h('div.obj-top');
+  const top = h('div.obj-top.groove-top');
   const transportEl = h('div');
   const tools = h('div.row.groove-tools');
   const main = h('div.row.groove-main');

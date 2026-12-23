@@ -15,7 +15,7 @@ import {
 } from './roland-vsynthxt-vc1.js';
 import { LISTS, CHARSET } from './roland-vsynthxt-vc1-fw.js';
 import { vc1Translator } from './roland-vsynthxt-vc1-translate.js';
-import { reverbObject, demoTypes, putType, typeOf, typeName } from './roland-d50-reverb.js';
+import { reverbObject, demoTypes, putType, typeOf, typeName, growing } from './roland-d50-reverb.js';
 import { D05_PRESET_NAMES } from './roland-d05-presets.js';
 import { readMemory, sendMemory, memoryFile, packets, packet, short, isD50, CMD, MEMORY_SIZE } from './roland-d50-memory.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
@@ -217,9 +217,11 @@ export function d50(cfg) {
     const c = copyOf(api.g);
     if (!c) throw new Error(`Press Read ${thing} first: the whole ${thing} is replaced, so the editor sends only what it has read and you have changed.`);
     const lost = many ? 'What the chosen bank holds is lost, and so are edits not stored on the unit.' : 'Anything stored on the unit since then is lost.';
+    const loud = Array.from({ length: 16 }, (_, i) => i).filter((i) => growing(typeOf(c.mem, i))).map((i) => i + 17);
+    const howls = loud.length ? `Reverb type ${loud.join(', ')} never dies away: its sound grows until it howls. ` : '';
     const r = await api.form(`Send ${thing}`, [...(many ? [bankField(c.bank)] : []), {
       key: 'way', label: 'Cables', type: 'select', value: 'both', options: [{ value: 'both', label: 'MIDI IN and OUT connected' }, { value: 'one', label: 'Only to the unit (one way)' }],
-    }], 'Send', `Replaces all 64 patches and reverb types 17-32 ${many ? 'of a user bank ' : ''}on the ${model} with the copy ${many ? `of ${bankName(c.bank)} ` : ''}read at ${clock(c.at)} (changed: ${c.changed.size} patch${c.changed.size === 1 ? '' : 'es'}, ${c.reverbs.size} reverb type${c.reverbs.size === 1 ? '' : 's'}). ${lost} ${cfg.steps.protect}`);
+    }], 'Send', `${howls}Replaces all 64 patches and reverb types 17-32 ${many ? 'of a user bank ' : ''}on the ${model} with the copy ${many ? `of ${bankName(c.bank)} ` : ''}read at ${clock(c.at)} (changed: ${c.changed.size} patch${c.changed.size === 1 ? '' : 'es'}, ${c.reverbs.size} reverb type${c.reverbs.size === 1 ? '' : 's'}). ${lost} ${cfg.steps.protect}`);
     if (!r) return undefined;
     const oneWay = r.way === 'one';
     const bank = many ? Number(r.bank ?? c.bank) : 0;

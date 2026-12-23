@@ -56,7 +56,8 @@ const BY_ROLE = [
   [/^elektron-(machinedrum|monomachine|octatrack|digitakt|digitone|model-?(samples|cycles)|syntakt|analog-?rytm)/, 'groovebox'],
   [/^(teenage-engineering-op|polyend-(tracker|play))/, 'groovebox'],
   [/^(sequential-studio-?440|akai-remix-?16)/, 'groovebox'], // pad samplers with a pattern sequencer
-  [/^(ensoniq-asr-?x|quasimidi-sirius|(emu|e-?mu)-(xl-?7|mp-?7))/, 'groovebox'],
+  [/^(ensoniq-asr-?x|quasimidi-sirius|(emu|e-?mu)-(xl-?7|mp-?7|px-?7))/, 'groovebox'],
+  [/^roland-scc-?1/, 'rompler'], // a Sound Canvas on a PC card, a computer card in the catalog
   // workstations (racks that keep the sequencer too: M1R, EX5R, TQ5, MV-30)
   [/^korg-(m1(?!\d)|m3(?!r)|m50|t[123](?!\d)|01-?w|x3|n[23]64|trinity(?!-?rack)|triton|karma|tr$|oasys|kronos|nautilus|krome)/, 'workstation'],
   [/^yamaha-(ex-?[57]|v-?50|ys-?200|tq-?5|sy-?(55|77|85|99)|w-?[57](?!\d)|motif(?!-?rack)|mox|mo-?[68](?!\d)|montage|modx)/, 'workstation'],
@@ -82,11 +83,12 @@ const BY_SYNTHESIS = [
   [/^korg-(wavestation|wavestate|dw-?[68]000|ex-?8000)/, 'digital'], // wave sequencing and vector; DW: digital waves, analog filters
   [/^sequential-prophet-?vs/, 'digital'], // vector synthesis, analog filters
   [/^behringer-deepmind/, 'analog'],
+  [/^arturia-polybrute/, 'analog'],
   // the user, 2026-12-09: "Please move the Prophet X to sampler": its main sound sources are its two sample
   // instruments (a 150 GB library, user samples from its own tools), the oscillators digital, the filters analog
   [/^sequential-prophet-?xl?$/, 'sampler'],
   [/^casio-(cz|vz)/, 'digital'], // phase distortion
-  [/^roland-(d-?(0?5|10|50|110|550)(?!\d)|mt-?32|cm-?(32|64))/, 'digital'], // LA synthesis
+  [/^roland-(d-?(0?5|10|50|110|550)(?!\d)|mt-?(32|100)|cm-?(32|64)|gr-?50(?!\d))/, 'digital'], // LA synthesis; the GR-50: a guitar synthesizer
   [/^yamaha-(sy-?35|tg-?33)/, 'digital'], // vector synthesis
   [/^ensoniq-(esq-?m|sq-?80-?m)/, 'digital'], // digital waves, analog filters
   [/^(kawai-k[35]|dki-synergy)/, 'digital'], // K3 digital waves; K5, K5000 and the Synergy additive
@@ -96,22 +98,22 @@ const BY_SYNTHESIS = [
   [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
   [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars)/, 'analog'],
   [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident|volca-?nubass)/, 'analog'], // the MS-20, not the MS2000; the volca nubass: a Nutube oscillator
-  [/^(akai-(ax|vx)|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-pulse|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
+  [/^(akai-(ax|vx)|alesis-andromeda|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-(pulse|rocket)|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
   // virtual analog
   [/^access-virus/, 'va'],
   [/^novation-(supernova|nova|k-?station|a-?station|ks-?(\d|rack)|xiosynth|x-?station|ultranova|mininova|peak|summit)/, 'va'],
   [/^roland-(v-?synth|jp-?80[08]0|sh-?(32|201|01)(?!\d)|gaia|system-?[18](?!\d)|jd-?x[ia]|jupiter-?xm?(?![a-z\d])|juno-?x(?![a-z\d]))/, 'va'],
-  [/^(clavia-)?(nord-?(lead|modular)|micro-?modular)/, 'va'],
+  [/^(clavia-)?(nord-?(lead|modular|wave)|micro-?modular)/, 'va'],
   [/^korg-(ms-?2000|microkorg|radias|r3|z1|prophecy|kingkorg)/, 'va'],
   [/^boss-sy-?(200|300|1000)/, 'va'], // guitar synthesizers
-  [/^waldorf-(q(?![a-z])|q-?rack|micro-?q|blofeld|kyra)/, 'va'], // the Q, not the Quantum
+  [/^waldorf-(q(?![a-z])|q-?rack|q-?plus|micro-?q|blofeld|kyra|streichfett|stvc)/, 'va'], // the Q, not the Quantum
   [/^(yamaha-(an-?1x|reface-?cs)|alesis-(micron|ion)|akai-miniak|studiologic-sledge|redsound-)/, 'va'],
   // ROMplers
-  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|fantom-?xr|integra|sound-?canvas|sc-?\d|em-?\d)/, 'rompler'],
+  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|cm-?32p|fantom-?xr|integra|sound-?canvas|scb?-?\d|em-?\d)/, 'rompler'],
   [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|p3|z3|micro-?x|x50)/, 'rompler'], // micro-?x / x50: the microX and the X50 (one OS 1.05; no song sequencer)
   [/^yamaha-(mu|db-?[56]0xg|tg-?(55|100|300|500)(?!\d)|motif-?rack|cs-?[126]x)/, 'rompler'],
-  [/^kurzweil-(k1000|pc|forte)/, 'rompler'],
-  [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|audity|carnaval|proformance)/, 'rompler'],
+  [/^kurzweil-(k1000|k1200|1000[pshg]x|pc|forte)/, 'rompler'],
+  [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|virtuoso|xtreme|audity|carnaval|proformance)/, 'rompler'],
   [/^ensoniq-(sq|vfx|mr)/, 'rompler'], // the SQ-R, VFX and MR Rack (the keyboards with a sequencer are workstations)
   [/^(alesis-(qs|quadrasynth|s4)|kawai-(k1|k4|gmega|gb-?1))/, 'rompler'], // k1: also the K11
   [/^(360-midi-bass|boss-ds-?330|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-spectrum)/, 'rompler'],
@@ -130,6 +132,6 @@ export function deviceFamily(entry) {
   const role = BY_ROLE.find(([re]) => re.test(id))?.[1];
   if (role) return role;
   const type = entry?.type || 'syn';
-  if (type === 'syn') return BY_SYNTHESIS.find(([re]) => re.test(id))?.[1] || 'synth';
+  if (type === 'syn' || type === 'gtr') { const by = BY_SYNTHESIS.find(([re]) => re.test(id))?.[1]; if (by || type === 'syn') return by || 'synth'; } // a guitar unit with a synthesizer in it goes by its synthesis
   return BY_TYPE[type] || 'other';
 }

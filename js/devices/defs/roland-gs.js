@@ -10,6 +10,11 @@
 //
 //   const GS = gsModule({ name, family, tones, kits, kitValues, reverbs, choruses, reverbPresets, chorusPresets, system,
 //                         drumPart, part, tune });
+//   Options, each off unless given (the DS-330's values): voices (28), cutoffMax (72h), bendMin (28h), portamentoCC (40 00 7E),
+//   receiveBank (40 1x 23), voiceLimit (40 01 20 does something), chain (the Sound Canvas message handler: a write longer
+//   than its setting goes on into the next ones, only 40 00 7F 00 resets), fallback: false (a bank without the program is
+//   silent), trimReserve, kitRound (programs below it without a kit take the last kit before them, 0: none), strictKits (a drum part keeps
+//   its kit when a program has none)
 //   GS.objects                          the three objects of a definition (system, parts, drum maps)
 //   GS.memory()                         a module's memory: write(addr, data), read(addr, size) as the module does it
 //                                       (the simulator, .syx files)
@@ -80,17 +85,17 @@ const fromNibbles = (nib) => Uint8Array.from({ length: nib.length >> 1 }, (_, i)
 
 export function gsModule(M) {
   const dev = (ctx) => ctx?.deviceId ?? 0x10;
-  const KIT_BYTES = M.kitValues;
+  const KIT_BYTES = M.kitValues, VOICES = M.voices ?? 28;
 
   // ---------------------------------------------------------------- tones and kits
   const toneName = (bank, pc) => {
     const t = M.tones[pc] ?? [];
     // a bank without the program plays bank & 38h's, else bank 0's (not from bank 64 on, nor for the effect sounds 121-128)
     const find = (b) => t.find(([x]) => x === b)?.[1];
-    return find(bank) ?? (bank < 64 && pc < 0x78 ? find(bank & 0x78) ?? find(0) : null) ?? null;
+    return find(bank) ?? (M.fallback !== false && bank < 64 && pc < 0x78 ? find(bank & 0x78) ?? find(0) : null) ?? null;
   };
   const TONE_OPTIONS = M.tones.flatMap((list, pc) => list.map(([bank, name]) => [bank * 256 + pc, `${String(pc + 1).padStart(3, '0')}${bank ? `-${bank}` : ''} ${name}`]));
-  const kitOf = (pc) => M.kits.find((k) => k.pc === pc) ?? (pc < 0x30 ? M.kits.find((k) => k.pc === (pc & 0x78)) ?? M.kits[0] : null);
+  const kitOf = (pc) => M.kits.find((k) => k.pc === pc) ?? (pc < (M.kitRound ?? 0x30) ? M.kits.find((k) => k.pc === (pc & 0x78)) ?? M.kits[0] : null);
   const kitValues = (pc) => { const k = kitOf(pc); return k ? KIT_BYTES(M.kits.indexOf(k)) : null; };
   const KIT_OPTIONS = M.kits.map((k) => [k.pc, `${String(k.pc + 1).padStart(3, '0')} ${k.name}`]);
   const withNow = (list, v) => (list.some(([x]) => x === v) ? list : [...list, [v, `${String((v & 255) + 1).padStart(3, '0')}${v >> 8 ? `-${v >> 8}` : ''}`]]);
@@ -112,10 +117,11 @@ export function gsModule(M) {
   const SYSTEM = [];
   const sys = (key, label, a, at, extra, wire = byteWire([0x40, 0, a], at)) => SYSTEM.push({ key, label, offset: at, wire, ...extra });
   sys('tune', 'Tune', 0, 0, { size: 2, min: 0x18, max: 0x7e8, format: M.tune, group: 'Master', help: 'The pitch of A4 in Hz.' },
-    { addr: [0x40, 0, 0], len: 4, get: (d) => [d[0] >> 4, d[0] & 15, d[1] >> 4, d[1] & 15], put: (d, v) => { const x = (v[0] << 12) | (v[1] << 8) | (v[2] << 4) | v[3]; if (x >= 0x18 && x <= 0x7e8) { d[0] = x >> 8; d[1] = x & 255; } } });
+    { addr: [0x40, 0, 0], len: 4, get: (d) => [d[0] >> 4, d[0] & 15, d[1] >> 4, d[1] & 15], put: (d, v) => { let x = (v[0] << 12) | (v[1] << 8) | (v[2] << 4) | v[3]; if (M.chain) x = Math.max(0x18, Math.min(0x7e8, x)); if (x >= 0x18 && x <= 0x7e8) { d[0] = x >> 8; d[1] = x & 255; } } });
   sys('volume', 'Level', 4, 2, { min: 0, max: 127, group: 'Master' });
   sys('keyShift', 'Key shift', 5, 5, { min: 0x28, max: 0x58, format: signed(64), group: 'Master', help: 'Semitones, for every part but the drums.' });
   sys('pan', 'Pan', 6, 6, { min: 1, max: 127, format: panText, group: 'Master' });
+  if (M.portamentoCC) sys('portaCC', 'Portamento controller', 0x7e, 3, { control: 'cc', min: 0, max: 127, group: 'Master', help: 'The controller number that names the note a portamento starts from.' });
   const preset = (at, rows) => (d, v) => { rows[v]?.forEach((x, i) => { d[at + i] = x; }); };
   const fx = (key, label, a, at, extra) => sys(key, label, 0, at, extra, byteWire([0x40, 1, a], at));
   fx('revMacro', 'Reverb', 0x30, 0x2a, { options: named(M.reverbs), group: 'Reverb', after: preset(0x2b, M.reverbPresets), help: 'Chooses a reverb and sets all its values.' });
@@ -133,18 +139,23 @@ export function gsModule(M) {
   fx('choRate', 'Rate', 0x3d, 0x37, { min: 0, max: 127, group: 'Chorus' });
   fx('choDepth', 'Depth', 0x3e, 0x38, { min: 0, max: 127, group: 'Chorus' });
   fx('choToRev', 'Send to reverb', 0x3f, 0x39, { min: 0, max: 127, group: 'Chorus' });
-  // the 16 reserves go together; the module drops them when they add up to more than 28
-  const RESERVE = 0x18, VOICES = 28;
+  // the 16 reserves go together; the module drops them when they add up to more than its voices
+  const RESERVE = 0x18;
   const sum = (d) => d.subarray(RESERVE, RESERVE + 16).reduce((a, b) => a + b, 0);
   const reserveWire = blockWire([0x40, 1, 0x10], RESERVE, 16, (v) => v.reduce((a, b) => a + b, 0) <= VOICES);
+  // trimReserve: too many are not refused; blocks F-0 get theirs in that order until none is left
+  if (M.trimReserve) reserveWire.put = (d, v) => { let left = VOICES; for (let b = 15; b >= 0; b--) { d[RESERVE + b] = Math.min(v[b], left); left -= d[RESERVE + b]; } };
   BLOCK_OF_PART.forEach((b, i) => SYSTEM.push({
     key: `reserve${b}`, label: `Part ${i + 1}`, offset: RESERVE + b, min: 0, max: VOICES, group: 'Voice reserve', wire: reserveWire, first: i === 0,
     dynamic: (d) => ({ max: Math.max(d[RESERVE + b], d[RESERVE + b] + VOICES - sum(d)) }),
   }));
   const nameWire = blockWire([0x40, 1, 0], 8, 16);
-  // 40 01 20: kept and answered, but nothing in the module reads it
-  sys('sys20', '40 01 20', 0, 0x28, { min: 0, max: 15, readOnly: true, hidden: true, group: 'Not used' }, byteWire([0x40, 1, 0x20], 0x28));
-  for (const at of [3, 4, 7, 0x29, 0x31, ...Array.from({ length: 14 }, (_, i) => 0x3a + i)]) SYSTEM.push({ key: `spare${at}`, label: `Byte ${at}`, offset: at, readOnly: true, hidden: true, group: 'Not used' });
+  // 40 01 20: a note of blocks 0-n looks for a voice to take only among blocks n-0 (0: every part). The DS-330's own reader of
+  // it is not known: there it is kept and answered only.
+  sys('sys20', M.voiceLimit ? 'Shared voices' : '40 01 20', 0, 0x28, M.voiceLimit
+    ? { options: Array.from({ length: 16 }, (_, n) => [n, n === 0 ? 'All parts' : n === 1 ? 'Parts 10 and 1' : n < 9 ? `Parts 10 and 1-${n}` : `Parts 1-${n < 10 ? 10 : n + 1}`]), group: 'Voice reserve', help: 'New notes of these parts take voices only from each other. No page of the unit shows it.' }
+    : { min: 0, max: 15, readOnly: true, hidden: true, group: 'Not used' }, byteWire([0x40, 1, 0x20], 0x28));
+  for (const at of [...(M.portamentoCC ? [] : [3]), 4, 7, 0x29, 0x31, ...Array.from({ length: 14 }, (_, i) => 0x3a + i)]) SYSTEM.push({ key: `spare${at}`, label: `Byte ${at}`, offset: at, readOnly: true, hidden: true, group: 'Not used' });
 
   const PARTS = [];
   for (let b = 0; b < 16; b++) {
@@ -168,7 +179,7 @@ export function gsModule(M) {
       { addr: [0x40, 0x10 | b, 0x15], len: 1, get: (d) => [rhythmMap(d, b)], put: (d, v) => setRhythm(d, v[0]) });
     p(0x16, 'Key shift', 6, { min: 0x28, max: 0x58, format: signed(64), group: 'Pitch', help: 'Semitones.' });
     p(0x17, 'Fine offset', 7, { min: 8, max: 0xf8, format: (v) => `${v > 128 ? '+' : ''}${((v - 128) / 10).toFixed(1)} Hz`, group: 'Pitch', help: 'Moves every note by the same number of Hz.' },
-      { addr: [0x40, 0x10 | b, 0x17], len: 2, get: (d) => [d[o + 7] >> 4, d[o + 7] & 15], put: (d, v) => { const x = ((v[0] & 15) << 4) | (v[1] & 15); if (x >= 8 && x <= 0xf8) d[o + 7] = x; } });
+      { addr: [0x40, 0x10 | b, 0x17], len: 2, get: (d) => [d[o + 7] >> 4, d[o + 7] & 15], put: (d, v) => { let x = ((v[0] & 15) << 4) | (v[1] & 15); if (M.chain) x = Math.max(8, Math.min(0xf8, x)); if (x >= 8 && x <= 0xf8) d[o + 7] = x; } });
     p(0x19, 'Level', 8, { group: 'Level' });
     p(0x1c, 'Pan', 9, { format: partPanText, group: 'Level', help: 'Rnd: a random place for each note.' });
     p(0x22, 'Reverb', 15, { group: 'Level', help: 'Reverb send.' });
@@ -177,7 +188,9 @@ export function gsModule(M) {
     p(0x1b, 'Velocity offset', 11, { group: 'Keys and velocity' });
     p(0x1d, 'Lowest key', 12, { format: noteText, group: 'Keys and velocity', control: 'list' });
     p(0x1e, 'Highest key', 13, { format: noteText, group: 'Keys and velocity', control: 'list' });
-    TONE_MODIFY.forEach((label, i) => p(0x30 + i, label, 0x10 + i, { min: 0x0e, max: 0x72, format: signed(64), group: 'Tone', help: 'Added to the tone\'s own value.' }));
+    if (M.receiveBank) p(0x23, 'Receive bank select', 0x18, { options: OFFON, control: 'switch', get: (d) => (d[o + 0x18] ? 0 : 1), set: (d, v) => { d[o + 0x18] = v ? 0 : 1; }, group: 'Receive', help: 'CC 0 chooses a variation of the tone.' },
+      { addr: [0x40, 0x10 | b, 0x23], len: 1, get: (d) => [d[o + 0x18] ? 0 : 1], put: (d, v) => { d[o + 0x18] = v[0] ? 0 : 1; } });
+    TONE_MODIFY.forEach((label, i) => p(0x30 + i, label, 0x10 + i, { min: 0x0e, max: i === 2 ? M.cutoffMax ?? 0x72 : 0x72, format: signed(64), group: 'Tone', help: 'Added to the tone\'s own value.' }));
     const scale = blockWire([0x40, 0x10 | b, 0x40], o + 0x1a, 12);
     NOTE_NAMES.forEach((n, i) => p(0x40 + i, `Tuning ${n}`, 0x1a + i, { format: signed(64, ' cent'), group: 'Scale tuning' }, scale));
     for (const [a, label, bit] of RX) {
@@ -186,8 +199,8 @@ export function gsModule(M) {
     }
     p(0x1f, 'CC1 controller', 0x26, { control: 'cc', group: 'Receive', help: 'The controller number the CC1 page answers to.' });
     p(0x20, 'CC2 controller', 0x27, { control: 'cc', group: 'Receive', help: 'The controller number the CC2 page answers to.' });
-    CONTROLLERS.forEach((c, i) => CTL.forEach(([label, extra], k) => p(i * 16 + k, `${c}: ${label}`, 0x28 + i * 12 + CTL_AT[k], { ...extra, group: c, ctl: i }, null, 0x20)));
-    for (const at of [0x18, 0x19, ...CONTROLLERS.map((_, i) => 0x2b + i * 12)]) PARTS.push({ key: `b${id}_x${at.toString(16)}`, label: `Byte ${at}`, offset: o + at, section: `b${id}`, block: b, readOnly: true, hidden: true, group: 'Not used' });
+    CONTROLLERS.forEach((c, i) => CTL.forEach(([label, extra], k) => p(i * 16 + k, `${c}: ${label}`, 0x28 + i * 12 + CTL_AT[k], { ...extra, ...(!k && M.bendMin && i === 1 ? { min: M.bendMin } : {}), group: c, ctl: i }, null, 0x20)));
+    for (const at of [...(M.receiveBank ? [] : [0x18]), 0x19, ...CONTROLLERS.map((_, i) => 0x2b + i * 12)]) PARTS.push({ key: `b${id}_x${at.toString(16)}`, label: `Byte ${at}`, offset: o + at, section: `b${id}`, block: b, readOnly: true, hidden: true, group: 'Not used' });
   }
 
   const DRUMS = [];
@@ -264,6 +277,8 @@ export function gsModule(M) {
   for (const [area, list] of [['system', SYSTEM], ['parts', PARTS], ['drums', DRUMS]]) for (const p of list) if (p.wire) { const a = addrToInt(p.wire.addr); if (!WIRES.has(a)) WIRES.set(a, { area, wire: p.wire, p }); }
   WIRES.set(addrToInt(nameWire.addr), { area: 'system', wire: nameWire, p: null });
   mapNameWire.forEach((w) => WIRES.set(addrToInt(w.addr), { area: 'drums', wire: w, p: null }));
+  // chain: the settings in the order the module's tables have them; 0 where its walk ends
+  const nextOf = (addr) => { const a = addrToInt(addr); for (let i = 1; i < 0x40; i++) { const hit = WIRES.get(a + i); if (hit) return ((a + i) >> 7) === (a >> 7) ? hit : null; } return null; };
   /** The module's memory; write and read work as its message handler does (tests/boss-ds330-emu.test.js). */
   function memory() {
     const mem = { system: systemDefaults(), parts: partsDefaults(), drums: drumsDefaults(), touched: new Set(), mapPc: [0, 0] };
@@ -273,17 +288,26 @@ export function gsModule(M) {
     mem.reset = () => { mem.system = systemDefaults(); mem.parts = partsDefaults(); mem.drums = drumsDefaults(); mem.mapPc = [0, 0]; };
     mem.write = (addr, data) => {
       const [hh, mm, ll] = addr;
-      if (hh === 0x40 && mm === 0 && ll === 0x7f) { if (data[0] !== 0x7f) mem.reset(); return true; }
+      if (hh === 0x40 && mm === 0 && ll === 0x7f) { if (M.chain && data[0]) { mem.system[4] = data[0]; return true; } if (data[0] !== 0x7f) mem.reset(); return true; }
       if (hh === 0x48) {
         fromNibbles(data).forEach((v, i) => { const x = at48((mm * 128 + ll) / 2 + i); if (x) { mem[x[0]][x[1]] = v; mem.touched.add(x[0]); } });
-        for (let b = 0; b < 16; b++) loadKit(b);
+        if (M.chain) { for (let b = 15; b >= 0; b--) { if (M.strictKits && isRhythm(mem.parts, b)) mem.parts[b * PART_SIZE] = 0; loadKit(b); PARTS.find((x) => x.block === b && !x.a && x.mid === 0x10).after(mem.parts); } } // from the last part back: the others on the map follow
+        else for (let b = 0; b < 16; b++) loadKit(b);
         return true;
       }
+      if (hh === 0x49 && M.chain && (ll || mm & 0x60)) return false; // a table is written from its start or its middle
       if (hh === 0x49) { fromNibbles(data).forEach((v, i) => { const x = at49(mm, ll, i); if (x !== null) mem.drums[x] = v; }); mem.touched.add('drums'); return true; }
       const hit = WIRES.get(addrToInt(addr));
       if (!hit || data.length < hit.wire.len) return false;
+      if (M.chain && data.length > hit.wire.len) {
+        if (hit.wire.len > 1) return false; // the settings of several bytes take exactly their size
+        if (hit.area === 'drums') { const cells = mem.drums, k = hit.p; data.forEach((v, i) => { const at = k.offset + i; if (at < (k.map + 1) * MAP_SIZE) cells[at] = k.bits ? (cells[at] & ~(1 << k.shift)) | ((v & 1) << k.shift) : v; }); mem.touched.add('drums'); return true; }
+        for (let i = 0, h = hit; i < data.length && h && h.wire.len === 1; i++) { mem.write(h.wire.addr, [data[i]]); h = nextOf(h.wire.addr); }
+        return true;
+      }
       const { area, wire, p } = hit;
       let v = Array.from(data.slice(0, wire.len));
+      if (M.strictKits && area === 'parts' && p.mid === 0x10 && p.a === 0 && isRhythm(mem.parts, p.block)) { if (!kitOf(v[1])) return true; v[0] = 0; }
       if (p && wire.len === 1) { // out of range: held at the end of the range; a switch takes its bits
         const lo = p.options ? p.options[0][0] : p.min, hi = p.options ? p.options.at(-1)[0] : p.max;
         v = [Math.max(lo, Math.min(hi, v[0]))];

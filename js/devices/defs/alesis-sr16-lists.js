@@ -15,7 +15,7 @@ export function listsPage(root, g, def) {
   const st = S.stateOf(g);
   const bar = batchBar(g, def);
   const body = h('div');
-  const top = h('div.obj-top');
+  const top = h('div.obj-top.groove-top');
   root.append(top, bar, body);
   const changed = () => g.emit('groove-batch', { reload: true });
   const put = (kind, i, bytes) => { S.keep(st, kind, i, bytes); changed(); };

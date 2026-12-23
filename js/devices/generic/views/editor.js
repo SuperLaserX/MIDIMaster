@@ -355,7 +355,9 @@ export function editorView(root, g, params = {}, obj) {
 
   // Inside a card the card's title is not repeated: "Part 1 Receive Channel" in "Part 1" reads
   // "Receive Channel" (the tooltip keeps the full name).
-  const shortLabel = (label, group) => (group && label.length > group.length + 1 && label.startsWith(`${group} `) ? label.slice(group.length + 1) : label);
+  // What is left starts with a capital ("Delay time" in "Delay" reads "Time").
+  const shortLabel = (label, group) => (group && label.length > group.length + 1 && label.startsWith(`${group} `)
+    ? label.slice(group.length + 1).replace(/^[a-z](?=[a-z])/, (c) => c.toUpperCase()) : label);
 
   // The control a parameter gets (core/model/memmap.js controlKind): a list, a list of controller names, a
   // knob (typed values in the shown units), or a typed stored value.
@@ -562,6 +564,7 @@ export function editorView(root, g, params = {}, obj) {
     const name = nf ? null : obj.name?.(data());
     // more than two name boxes (a combo and its parts) get a row of their own under the title and the buttons
     const ownRow = headNames.length > 2;
+    const warned = typeof obj.warning === 'function' ? obj.warning(g.ctx) : obj.warning; // it may say that nothing goes live
     clear(head).append(h('div.row.obj-head',
       h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null, objBadge()),
       ...(ownRow ? [] : headNames.map((f) => nameBox(f, nfs.indexOf(f)))),
@@ -579,9 +582,9 @@ export function editorView(root, g, params = {}, obj) {
     ownRow ? h('div.row.obj-names', headNames.map((f) => nameBox(f, nfs.indexOf(f)))) : null,
     !loaded() && canFetch(obj)
       ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
-        : `Default values shown. Get from device reads the ${obj.label.toLowerCase()}${obj.notLive ? '' : '; changes are sent as you make them'}.`)
+        : `Default values shown. Get from device reads the ${obj.label.toLowerCase()}${obj.notLive || warned ? '' : '; changes are sent as you make them'}.`)
       : null,
-    (() => { const w = typeof obj.warning === 'function' ? obj.warning(g.ctx) : obj.warning; return w ? h('div.notice.warn', h('b', 'Note: '), w) : null; })(),
+    warned ? h('div.notice.warn', h('b', 'Note: '), warned) : null,
     openChoicesNotice(g, obj), // a Head Library translation left choices for later (views/choices.js)
     obj.needs && g.cannot?.(obj.needs) ? h('div.notice.warn', `${g.cannot(obj.needs)} Changes made here are kept in the editor; what the connection carries is still sent.`) : null,
     obj.note ? shortNote(typeof obj.note === 'function' ? obj.note(g.ctx, g) : obj.note) : null);
@@ -837,7 +840,7 @@ export function editorView(root, g, params = {}, obj) {
   // names wait to be confirmed); one bank at a time, in the background (a bank shown while another is read waits for it)
   function autoNames() {
     const s = obj.slots;
-    if (!alive || !autoNamesOn(s) || g.namesJob || !g.connected || g.loadingStandard || g.job || (g.can && !g.can(slotNeeds())) || !canScan(obj, st.bank, g.ctx)) return;
+    if (!alive || !autoNamesOn(s, st.bank) || g.namesJob || !g.connected || g.loadingStandard || g.job || (g.can && !g.can(slotNeeds())) || !canScan(obj, st.bank, g.ctx)) return;
     const names = bankNames(g, obj, st.bank);
     if (names.fixed) return;
     const count = typeof s.count === 'function' ? s.count(st.bank, g.ctx) : s.count;

@@ -83,6 +83,9 @@ test('the channel and the preset in use come from the unit\'s settings', () => {
   o.receive([0xc8, 5], F.initPreset(), c); assert.equal(g[0], 5, 'its own knob');
   assert.equal(o.receive([0xb8, 74, 48], F.initPreset(), c)[0x12], 2);
   assert.equal(o.receive([0xb0, 74, 48], F.initPreset(), c), null);
+  // the module page has a new context for each message: the two halves of a knob still make one value
+  let d = F.initPreset(); for (const m of [[0xb8, 19, 5], [0xb8, 51, 3]]) d = o.receive(m, d, ctx(g)) ?? d;
+  assert.equal((0xffff - ((d[0x4b] << 8) | d[0x4c])) >> 2, (5 << 7) | 3);
 });
 
 test('values as the unit shows them; the Tribute\'s own settings', () => {

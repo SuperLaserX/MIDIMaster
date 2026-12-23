@@ -55,13 +55,12 @@ export const tidy = (t) => String(t).replace(/\s+/g, ' ').trim();
 
 // ------------------------------------------------------------------ how the display writes values
 const fixed = (num, den, dec) => { const p = 10 ** dec; return (Math.floor((num * p * 2 + den) / (2 * den)) / p).toFixed(dec); };
-/** Feet and inches: under 100 feet in 32nds, which the OS takes from tenths of a millimetre by steps of 8 and 7; then in 8ths. */
+/** Feet and inches: under 100 feet in 32nds, which the OS takes from tenths of a millimetre by steps of 8 and 7; then in 8ths.
+ *  It does not carry a full inch: 7 32/32. */
 function feetText(v, fs) {
-  const t = Math.round((v * 3400) / fs), far = t >= 304800, den = far ? 8 : 32;
-  let n;
-  if (far) n = Math.floor((t * 8) / 254 + 0.5); else { const j = (t % 254) - 4; n = 32 * Math.floor(t / 254) + (j < 0 ? 0 : 8 * Math.floor(j / 63) + 1 + Math.min(7, Math.floor((j % 63) / 8))); }
-  const feet = Math.floor(n / (12 * den)), inch = Math.floor(n / den) % 12;
-  return `${feet ? `${feet}' ` : ''}${feet || inch ? `${inch} ` : ''}${n % den}/${den}"`;
+  const t = Math.round((v * 3400) / fs), rest = t % 254, j = rest - 4, inch = Math.floor(t / 254) % 12, feet = Math.floor(t / 3048);
+  const far = t >= 304800, part = far ? `${Math.floor((rest * 8) / 254 + 0.5)}/8` : `${j < 0 ? 0 : 8 * Math.floor(j / 63) + 1 + Math.min(7, Math.floor((j % 63) / 8))}/32`;
+  return `${feet ? `${feet}' ` : ''}${inch || far ? `${inch} ` : ''}${part}"`;
 }
 /** A time in samples as the display shows it with unit 0 word, 1 msec, 2 m (sound in air, 340 m/s), 3 BPM, 4 feet; fs: samples in
  *  a millisecond (48, the DPS-R7 40). */

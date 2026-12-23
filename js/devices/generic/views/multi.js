@@ -278,6 +278,6 @@ export function multiView(root, g, _params = {}, obj) {
   }
 
   render();
-  if (!loaded() && canFetch(obj) && g.connected && !g.loading.has(obj.key) && !g.loadingStandard) fetchObject();
+  if (!loaded() && canFetch(obj) && obj.fetchOnOpen !== false && g.connected && !g.loading.has(obj.key) && !g.loadingStandard) fetchObject();
   return { destroy() { for (const off of offs) off?.(); } };
 }

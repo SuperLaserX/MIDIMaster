@@ -311,6 +311,7 @@ const byteField = (base) => (t, name) => {
   if (name === 'bus') return { offset: o + 10, get: (d) => (d[o + 13] & 1 ? 5 : d[o + 10]), set: (d, v) => { d[o + 10] = v === 5 ? 0 : v; d[o + 13] = (d[o + 13] & 0xfe) | (v === 5 ? 1 : 0); } };
   return { offset: o + BYTE[name], get: (d) => d[o + BYTE[name]], set: (d, v) => { d[o + BYTE[name]] = v; } };
 };
+export const trackField = byteField(0);
 export const TRACKS_EFFECT = 274, SELECTED = 264;
 export function tracksParams(M) {
   const P = [];
@@ -322,22 +323,24 @@ export function tracksParams(M) {
 // a preset: three tracks of 11 bytes and an effect, packed: the bits of a byte lowest first, the bits of a value highest first
 const STREAM = [['volume', 7], ['channel', 4], ['status', 2], ['timbre', 7], ['transpose', 8], ['low', 7], ['high', 7], ['patch', 3], ['midiprog', 7], ['pressure', 2], ['release', 8], ['pan', 8], ['bus', 3], ['sustain', 1]];
 const PRESET_EFFECT = 33;
+export const PACKED_TRACK = 11;
 export const EFFECT_STREAM = [[12, 24, 7], [10, 31, 7], [11, 38, 7], [2, 45, 8], [3, 53, 8], [4, 61, 8], [5, 69, 8], [6, 77, 8], [7, 85, 8], [8, 93, 8], [9, 101, 8]]; // [effect byte, first bit, bits]
 const streamAt = (d, base, at, n) => { let v = 0; for (let i = at; i < at + n; i++) v = (v << 1) | ((d[base + (i >> 3)] >> (i & 7)) & 1); return v; };
 const putStream = (d, base, at, n, v) => { for (let i = 0; i < n; i++) { const b = at + i, m = 1 << (b & 7); if ((v >> (n - 1 - i)) & 1) d[base + (b >> 3)] |= m; else d[base + (b >> 3)] &= ~m; } };
-const bitField = (t, name) => {
-  const base = 11 * t;
+/** The same fields of tracks packed from byte `from` on: a preset's, or those of a sequence's header. */
+export const packedField = (from) => (t, name) => {
+  const base = from + PACKED_TRACK * t;
   if (name === 'program') return { offset: base + 10, get: (d) => d[base + 10], set: (d, v) => { d[base + 10] = v; } };
   let at = 0, n = 0;
   for (const [k, w] of STREAM) { if (k === name) { n = w; break; } at += w; }
   return { offset: base + (at >> 3), get: (d) => streamAt(d, base, at, n), set: (d, v) => putStream(d, base, at, n, v) };
 };
 /** A preset's effect as the 13 bytes a program has, and back. */
-export function presetEffect(d) { const e = new Uint8Array(13); for (const [i, at, n] of EFFECT_STREAM) e[i] = streamAt(d, PRESET_EFFECT, at, n); return e; }
-export function setPresetEffect(d, e) { for (const [i, at, n] of EFFECT_STREAM) putStream(d, PRESET_EFFECT, at, n, e[i]); return d; }
+export function presetEffect(d, from = PRESET_EFFECT) { const e = new Uint8Array(13); for (const [i, at, n] of EFFECT_STREAM) e[i] = streamAt(d, from, at, n); return e; }
+export function setPresetEffect(d, e, from = PRESET_EFFECT) { for (const [i, at, n] of EFFECT_STREAM) putStream(d, from, at, n, e[i]); return d; }
 export function presetParams(M) {
   const P = [];
-  for (let t = 0; t < 3; t++) trackParams(M, P, t, `track${t + 1}`, bitField);
+  for (let t = 0; t < 3; t++) trackParams(M, P, t, `track${t + 1}`, packedField(0));
   // the effect's parameters work on 13 bytes in a row: unpacked for each, packed again after a change
   for (const p of effectParams(M, 0, 'effect', false)) {
     const read = (d) => { const e = presetEffect(d); return p.get ? p.get(e) : readField(e, 0, { byte: p.offset, shift: p.shift ?? 0, bits: p.bits, signed: p.signed }); };

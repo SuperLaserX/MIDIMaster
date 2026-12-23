@@ -19,16 +19,41 @@ export function gsTranslators({ id, name, tones, reverbs, reverbPresets, chorusP
   const P = (b, a) => partParam.get(`${b}:${a}`);
   const S = Object.fromEntries(SYSTEM.map((p) => [p.key, p]));
   const own = (c, key, d) => c?.extra?.family === GS_FAMILY && c.extra[key] && fromBase64(c.extra[key]).length === d.length;
+  // another GS model's bytes: its limits can be wider (filter range, voices), and a unit ignores what is out of its own
+  const hold = (params, d) => {
+    const held = [];
+    for (const p of params) {
+      if (p.options || p.dynamic || p.readOnly || p.text || !(p.max > p.min)) continue;
+      const v = readParam(d, p), to = clamp(v, p.min, p.max);
+      if (num(v) && v !== to) { writeParam(d, p, to); held.push(p.block === undefined ? p.label : `${p.label} (part ${ORDER.indexOf(p.block) + 1})`); }
+    }
+    return held;
+  };
+  const holdReserve = (d) => { // more than the voices there are: the unit drops all 16; the first parts keep theirs
+    let left = S.reserve1?.max ?? 0, cut = false;
+    if (!left) return [];
+    for (const b of ORDER) {
+      const p = S[`reserve${b}`], v = readParam(d, p), to = Math.min(v, left);
+      if (v !== to) { writeParam(d, p, to); cut = true; }
+      left -= to;
+    }
+    return cut ? ['Voice reserve'] : [];
+  };
   const keepAll = (c, key, d, what) => {
     const src = fromBase64(c.extra[key]);
     d.set(src.subarray(0, d.length));
     const r = emptyReport();
     r.mapped.push(`all ${Math.min(src.length, d.length)} ${what} bytes (same family)`);
+    if (c.extra.model !== id) {
+      const held = key === 'parts' ? hold(PARTS, d) : key === 'effects' ? [...hold(SYSTEM, d), ...holdReserve(d)] : [];
+      if (held.length) r.approximated.push(`Held at the ${name}'s limits: ${held.slice(0, 6).join(', ')}${held.length > 6 ? ` and ${held.length - 6} more` : ''}`);
+    }
     return { data: d, report: r };
   };
   const exact = (key, d) => ({ family: GS_FAMILY, model: id, [key]: toBase64(d), match: hashBytes(d) });
   const BY_NAME = new Map();
-  tones.forEach((list, pc) => list.forEach(([bank, n]) => { if (!BY_NAME.has(norm(n))) BY_NAME.set(norm(n), [bank, pc]); }));
+  // a name in several banks: the main tone before a variation or the MT-32 set
+  tones.flatMap((list, pc) => list.map(([bank, n]) => [bank, pc, n])).sort((a, b) => a[0] - b[0]).forEach(([bank, pc, n]) => { if (!BY_NAME.has(norm(n))) BY_NAME.set(norm(n), [bank, pc]); });
 
   // ---------------------------------------------------------------- parts
   function partsToCommon(d) {
@@ -70,7 +95,7 @@ export function gsTranslators({ id, name, tones, reverbs, reverbPresets, chorusP
       set(0x1e, p.high);
       if (num(p.sends?.chorus)) set(0x21, p.sends.chorus * 127);
       if (num(p.sends?.reverb)) set(0x22, p.sends.reverb * 127);
-      for (const [k, a] of MODIFY) if (num(p.modify?.[k])) set(a, 64 + clamp(p.modify[k] * 50, -50, 50));
+      for (const [k, a] of MODIFY) if (num(p.modify?.[k])) set(a, clamp(64 + p.modify[k] * 50, P(b, a).min, P(b, a).max));
     }
     if (kept) r.approximated.push(`${kept} part ${kept === 1 ? 'tone' : 'tones'} left as they were (no ${name} tone of that name)`);
     if (c.arpeggio?.on) r.dropped.push(`Arpeggio (the ${name} has none)`);

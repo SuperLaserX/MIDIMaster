@@ -1,6 +1,6 @@
 // Korg Trinity series: every parameter of programs, combinations, multis, drum kits and global settings. Places, ranges and change
 // numbers from the TR-Rack's own parameter table (OS 1.04), its display texts where it has a page; the program's voice has none
-// on the TR-Rack, so its value names are those of the maker's MIDI document.
+// on the TR-Rack, so its value names are those of the Trinity's screens (OS 2.41).
 
 import { programList } from '../generic/program-list.js';
 import { charRange } from '../generic/namefield.js';
@@ -10,14 +10,19 @@ import * as F from './korg-trinity-fx.js';
 import { MULTISAMPLES, DRUM_SAMPLES } from './korg-trinity-data.js';
 
 const list = (...t) => t.map((x, i) => [i, x]);
+const more = (n, what) => Array.from({ length: n }, (_, i) => `${what} ${i + 1}`);
+/** What differs between the units: the banks a part's program can be in, and the samples (`set`, `drumSet`: how many are in the
+ *  first bank of a sample word; the Trinity's second bank is its own flash memory, whose names it does not tell). */
+export const TRRACK = { banks: 4, samples: MULTISAMPLES, set: 375, drums: DRUM_SAMPLES, drumSet: 259 };
+export const TRINITY = { trinity: true, banks: 5, samples: [...MULTISAMPLES.slice(0, 375), ...more(100, 'Flash multisample')], set: 375, drums: [...DRUM_SAMPLES.slice(0, 258), ...more(200, 'Flash drum sample')], drumSet: 259 };
 const signed = (v) => (v > 0 ? `+${v}` : String(v));
 const three = (v) => String(v).padStart(3, '0');
 
 // ------------------------------------------------------------------ value names
-export const AMS = ['OFF', 'OSC EG', 'Filter EG', 'Amp EG', 'OSC LFO', 'Filter LFO', 'Velocity', 'Note No.', 'Poly After', 'After Touch', 'Joy Stick X (Pitch Bend)', 'Joy Stick +Y (CC 1)', 'Joy Stick -Y (CC 2)', 'Ribbon X (CC 16)', 'Ribbon Z (CC 17)',
-  'Pedal (CC 4)', 'Value Slider (CC 18)', 'CC 19', 'Panel SW1 (CC 80)', 'Panel SW2 (CC 81)', 'Pedal SW (CC 82)', 'CC 83', 'Tempo', 'Filter1 EG', 'Amp1 EG', 'OSC1 LFO', 'Filter1 LFO'];
-export const WAVES = ['Triangle 0', 'Triangle 90', 'Triangle 180', 'Triangle 270', 'Up Saw 0', 'Up Saw 180', 'Down Saw 0', 'Down Saw 180', 'Square 0', 'Square 180', 'Sine 0', 'Sine 180', 'Guitar', 'Random 1', 'Random 2', 'Random 3', 'Random 4', 'Random 5', 'Random 6'];
-export const SCALES = ['Equal Temp', 'Pure Major', 'Pure Minor', 'Arabic', 'Pythagoras', 'Werkmeister', 'Kirnberger', 'Slendro', 'Pelog', 'Octave User', 'Stretch', 'All Range Usr'];
+export const AMS = ['OFF', 'OSC EG', 'Filter EG', 'Amp EG', 'OSC LFO', 'Filter LFO', 'Velocity', 'Note Number', 'Poly After', 'After Touch', 'Joy Stick(X)', 'Joy Stick(+Y)', 'Joy Stick(-Y)', 'Ribbon(X)', 'Ribbon(Z)',
+  'Pedal(CC#04)', 'Value Slider(CC#18)', 'MIDI CC#19', 'SW1(CC#80)', 'SW2(CC#81)', 'Pedal SW(CC#82)', 'MIDI CC#83', 'Tempo', 'Filter EG 1', 'Amp EG 1', 'OSC LFO 1', 'Filter LFO 1'];
+export const WAVES = ['Triangle 0', 'Triangle 90', 'Triangle 180', 'Triangle 270', 'Up Saw 0', 'Up Saw 180', 'Down Saw 0', 'Down Saw 180', 'Rectangle 0', 'Rectangle 180', 'Sine 0', 'Sine 180', 'Guitar', 'Random1', 'Random2', 'Random3', 'Random4', 'Random5', 'Random6'];
+export const SCALES = ['Equal Temperament', 'Pure Major', 'Pure Minor', 'Arabic', 'Pythagoras', 'Werkmeister', 'Kirnberger', 'Slendro', 'Pelog', 'Octave User Scale', 'Stretch', 'All Range User Scale'];
 const KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FILTERS = ['Low Pass', 'High Pass', 'Band Pass', 'Band Reject'];
 export const SLOPES = [0, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 30, 36, 48, 60, 72];
@@ -52,7 +57,7 @@ const CATEGORY_AT = [148, 404, 660, 916];
 export const categories = { names: null };
 export const readCategories = (global) => { categories.names = CATEGORY_AT.map((at) => Array.from({ length: 16 }, (_, i) => text(global, at + 16 * i, 16))); };
 const categoryOptions = (which) => Array.from({ length: 16 }, (_, i) => { const n = categories.names?.[which]?.[i]; return [i, n ? `${String(i + 1).padStart(2, '0')}: ${n}` : String(i + 1).padStart(2, '0')]; });
-const category = (key, label, offset, shift, which, more) => ({ key, label, offset, shift, bits: 4, options: categoryOptions(which), dynamic: () => ({ options: categoryOptions(which) }), ...more });
+export const category = (key, label, offset, shift, which, more) => ({ key, label, offset, shift, bits: 4, options: categoryOptions(which), dynamic: () => ({ options: categoryOptions(which) }), ...more });
 
 // ------------------------------------------------------------------ program
 export const OSC2 = 137; // the second oscillator's block after the first's
@@ -63,17 +68,16 @@ function setMode(d, v) {
   d[17] = (d[17] & ~3) | v;
 }
 export const isDrums = (d) => mode(d) === 2;
-const sampleOptions = MULTISAMPLES.map((n, i) => [i, `${three(i)} ${n}`]);
-/** A multisample's number in the unit's list <-> its word (375, then 40 more in a bank of their own). */
+/** A multisample's number in the unit's list <-> its word (375, then the rest in a bank of their own). */
 export const FIRST_SET = 375;
-const toWord = (n) => (n < FIRST_SET ? n : 0x1000 | (n - FIRST_SET));
-const fromWord = (w) => { const n = w & 0xfff; return Math.max(0, Math.min(MULTISAMPLES.length - 1, (w >> 12) & 7 ? n + FIRST_SET : n)); };
+export const toWord = (n) => (n < FIRST_SET ? n : 0x1000 | (n - FIRST_SET));
+export const fromWord = (w, count = MULTISAMPLES.length) => { const n = w & 0xfff; return Math.max(0, Math.min(count - 1, (w >> 12) & 7 ? n + FIRST_SET : n)); };
 const kitOptions = Array.from({ length: KITS }, (_, i) => [i, kitName(i)]);
 
 // [byte, card, label, kind, page, item(, page and item of oscillator 2 when not page + the usual step)]
 const mod = (at, card, page, item, amount = S99) => [[at, card, 'AMS', SRC, page, item], [at + 1, card, 'AMS Intensity', amount, page, item + 1]];
 const lfo = (at, card, page, step) => [
-  [at, card, 'Waveform', OPT(0, 5, ...WAVES), page, 0], [at + 2, card, 'Frequency', U99, page, 1], [at + 1, card, 'Offset', S99, page, 2], [at, card, 'Start', OPT(5, 2, 'ON', 'OFF', 'BOTH'), page, 3], [at, card, 'Key Sync', ONOFF(7), page, 4],
+  [at, card, 'Waveform', OPT(0, 5, ...WAVES), page, 0], [at + 2, card, 'Frequency', U99, page, 1], [at + 1, card, 'Offset', S99, page, 2], [at, card, 'Start', OPT(5, 2, 'Key On', 'Key Off', 'Both'), page, 3], [at, card, 'Key Sync', ONOFF(7), page, 4],
   [at + 3, card, 'Delay', U99, page, 5], [at + 4, card, 'Fade', S99, page, 6],
   ...(step ? [[at + 5, card, 'Frequency by Keyboard', S99, page, 7], [at + 6, card, 'Frequency by JS +Y', U99, page, 8]] : []),
   ...[[0, 'Frequency AMS', SRC], [1, 'Frequency AMS Intensity', S99]].map(([k, l, x]) => [at + 5 + (step ? 2 : 0) + k, card, l, x, page, (step ? 9 : 7) + k]),
@@ -138,8 +142,9 @@ const sources = (page, item, at) => {
 /** Which parameters a drum program leaves to its kit (the unit ignores them). */
 const DRUMS_IGNORE = new Set(['High Level|2', 'Low Level|2', 'High from Velocity|2']);
 
-function voiceParams() {
+function voiceParams(V) {
   const out = [];
+  const sampleOptions = V.samples.map((n, i) => [i, `${three(i)} ${n}`]);
   for (const o of [0, 1]) {
     for (const [part, rows] of Object.entries(OSC_ROWS)) {
       const section = `${part}${o + 1}`;
@@ -151,8 +156,8 @@ function voiceParams() {
           const a = at + o * OSC2;
           const word = (d) => (d[a] << 8) | d[a + 1];
           out.push(hide({
-            ...base, key: `o${o + 1}ms${k}`, label: `${side} Multisample`, group: 'Multisample', offset: a, size: 2, options: sampleOptions, min: 0, max: MULTISAMPLES.length - 1, romWave: true,
-            get: (d) => (k === 0 && isDrums(d) ? d[a + 1] : fromWord(word(d) & 0x7fff)),
+            ...base, key: `o${o + 1}ms${k}`, label: `${side} Multisample`, group: 'Multisample', offset: a, size: 2, options: sampleOptions, min: 0, max: V.samples.length - 1, romWave: true,
+            get: (d) => (k === 0 && isDrums(d) ? d[a + 1] : fromWord(word(d) & 0x7fff, V.samples.length)),
             set: (d, v) => { const w = (word(d) & 0x8000) | (k === 0 && isDrums(d) ? v : toWord(v)); d[a] = w >> 8; d[a + 1] = w & 255; }, page: 2, item: item + 10 * o,
             dynamic: (d) => (isDrums(d) ? (k ? { hidden: true } : { label: 'Drum Kit', options: kitOptions, min: 0, max: KITS - 1 }) : {}),
           }));
@@ -174,17 +179,21 @@ function voiceParams() {
 const COMMON_ROWS = [
   [17, 'Oscillator', 'Oscillator Mode', { ...OPT(0, 2, 'Single', 'Double', 'Drums'), relayout: true, get: mode, set: setMode }, 2],
   [17, 'Oscillator', 'Assign', { ...OPT(3, 1, 'Poly', 'Mono'), relayout: true }, 3], [17, 'Oscillator', 'Legato', ONOFF(2), 4], [17, 'Oscillator', 'Priority', OPT(5, 2, 'Low', 'High', 'Last'), 5],
-  [17, 'Oscillator', 'Poly Mode', OPT(7, 1, 'Normal', 'Piano'), 6], [17, 'Oscillator', 'Hold', ONOFF(4), 7],
-  [19, 'Scale', 'Scale', OPT(4, 4, ...SCALES), 8], [19, 'Scale', 'Key', OPT(0, 4, ...KEYS), 9], [20, 'Scale', 'Random Pitch', { min: 0, max: 7, options: list('0', '1/64', '1/32', '1/16', '1/8', '1/4', '1/2', '1') }, 10],
+  [17, 'Oscillator', 'Single Trig', ONOFF(7), 6], [17, 'Oscillator', 'Hold', ONOFF(4), 7],
+  [19, 'Scale', 'Scale', OPT(4, 4, ...SCALES), 8], [19, 'Scale', 'Key', OPT(0, 4, ...KEYS), 9], [20, 'Scale', 'Random Pitch', { min: 0, max: 7, random: true }, 10],
 ];
-function commonProgram() {
-  const only = { Legato: (d) => !!(d[17] & 8), Priority: (d) => !!(d[17] & 8), 'Poly Mode': (d) => !(d[17] & 8) };
+/** What the two panel switches do (the Trinity's own list; the TR-Rack has no such switches and no page for it). */
+const SWITCH = (n) => ['JS(X) Lock', 'JS(+Y) Lock', 'JS(-Y) Lock', 'Ribbon(X) Lock', 'Ribbon(Z) Lock', 'After Touch Lock', 'JS & Ribbon Lock', 'Octave Down', 'Octave Up', 'Portamento Off', `Modulation(CC#${79 + n})`];
+const RANDOM = (V) => (V.trinity ? list(...'01234567') : list('0', '1/64', '1/32', '1/16', '1/8', '1/4', '1/2', '1'));
+function commonProgram(V) {
+  const only = { Legato: (d) => !!(d[17] & 8), Priority: (d) => !!(d[17] & 8), 'Single Trig': (d) => !(d[17] & 8) };
   return [
     category('catA', 'Category A', 16, 0, 0, { group: 'Category', section: 'common', page: 1, item: 0 }),
     category('catB', 'Category B', 16, 4, 1, { group: 'Category', section: 'common', page: 1, item: 1 }),
-    ...COMMON_ROWS.map(([offset, group, label, kind, item], i) => ({ key: `c${i}`, section: 'common', label, group, offset, ...kind, page: 1, item, ...(only[label] ? { dynamic: (d) => (only[label](d) ? {} : { hidden: true }) } : {}) })),
+    ...COMMON_ROWS.map(([offset, group, label, kind, item], i) => ({ key: `c${i}`, section: 'common', label, group, offset, ...kind, ...(kind.random ? { options: RANDOM(V) } : {}), page: 1, item, ...(only[label] ? { dynamic: (d) => (only[label](d) ? {} : { hidden: true }) } : {}) })),
     { key: 'osc2vel', section: 'common', group: 'Oscillator', label: 'OSC 2 from Velocity', offset: 18, ...VEL, page: 2, item: 22, dynamic: (d) => (mode(d) === 1 ? {} : { hidden: true }) },
-    { key: 'kept21', section: 'common', group: 'Oscillator', label: 'Reserved', offset: 21, min: 0, max: 255, hidden: true, readOnly: true, generator: false },
+    ...(V.trinity ? [[1, 4, 11], [2, 0, 12]].map(([n, shift, item]) => ({ key: `sw${n}`, section: 'common', group: 'Panel Switch Assign', label: `SW${n}`, offset: 21, ...OPT(shift, 4, ...SWITCH(n)), page: 1, item }))
+      : [{ key: 'kept21', section: 'common', group: 'Oscillator', label: 'Reserved', offset: 21, min: 0, max: 255, hidden: true, readOnly: true, generator: false }]),
     ...['Start Level', 'Attack Time', 'Attack Level', 'Decay Time', 'Release Time', 'Release Level'].map((label, i) => ({ key: `oeg${i}`, section: 'common', group: 'OSC EG', label, offset: 22 + i, ...([1, 3, 4].includes(i) ? U99 : S99), page: 7, item: i })),
     { key: 'oegvel', section: 'common', group: 'OSC EG', label: 'Times by Velocity', offset: 28, ...S99, page: 7, item: 6 },
     { key: 'oegams', section: 'common', group: 'OSC EG', label: 'Times AMS', offset: 29, ...SRC, ...sources(7, 7, 29), page: 7, item: 7 },
@@ -192,7 +201,7 @@ function commonProgram() {
   ];
 }
 
-const nameKeys = (at, key = 'name') => Array.from({ length: 16 }, (_, i) => ({ key: `${key}${i + 1}`, label: `Name ${i + 1}`, group: 'Name', section: 'common', offset: at + i, min: 32, max: 126, format: (v) => String.fromCharCode(v), generator: false, hidden: true, name: true }));
+export const nameKeys = (at, key = 'name') => Array.from({ length: 16 }, (_, i) => ({ key: `${key}${i + 1}`, label: `Name ${i + 1}`, group: 'Name', section: 'common', offset: at + i, min: 32, max: 126, format: (v) => String.fromCharCode(v), generator: false, hidden: true, name: true }));
 
 /** The settings of a slot before its effect's own: what each does, where it is, the item of the config page (+ slot). */
 function slotHead({ prefix, group, section, at, config }) {
@@ -226,21 +235,21 @@ function slotHead({ prefix, group, section, at, config }) {
 export const CONFIG = { size: 0, on: 4, type: 8, pan: 12, width: 16, send1: 20, send2: 24, chain: 28 };
 export const PROGRAM_FX = 305;
 const programSlots = (d) => (isDrums(d) ? 4 : 3);
-function programInserts() {
-  return [0, 1, 2, 3].flatMap((n) => {
-    const at = PROGRAM_FX + F.SLOT * n;
-    const where = (d) => (n < programSlots(d) ? at : null);
-    const others = (d) => { let sum = 0; for (let k = 0; k < programSlots(d); k++) if (k !== n) sum += F.UNITS[d[PROGRAM_FX + F.SLOT * k + F.AT.size] & 3]; return sum; };
+export function programInserts({ fx = PROGRAM_FX, count = 4, slots = programSlots, chained = true } = {}) {
+  return Array.from({ length: count }, (_, i) => i).flatMap((n) => {
+    const at = fx + F.SLOT * n;
+    const where = (d) => (n < slots(d) ? at : null);
+    const others = (d) => { let sum = 0; for (let k = 0; k < slots(d); k++) if (k !== n) sum += F.UNITS[d[fx + F.SLOT * k + F.AT.size] & 3]; return sum; };
     const prefix = `i${n + 1}`;
     const base = { section: 'inserts', group: `Insert ${n + 1}` };
     return [
-      ...slotHead({ prefix, ...base, at: where, config: { size: 'size', sizes: (d) => [0, 1, 2, 3].filter((s) => s === (d[at + F.AT.size] & 3) || F.UNITS[s] + others(d) <= 4), chain: (d) => n < programSlots(d) - 1 } }).map((p) => ({ ...p, slot: n })),
+      ...slotHead({ prefix, ...base, at: where, config: { size: 'size', sizes: (d) => [0, 1, 2, 3].filter((s) => s === (d[at + F.AT.size] & 3) || F.UNITS[s] + others(d) <= 4), chain: (d) => n < slots(d) - 1 } }).filter((p) => chained || p.config !== 'chain').map((p) => ({ ...p, slot: n })),
       ...F.effectParams({ prefix, ...base, where: (d) => (where(d) === null ? null : { base: at, effect: F.effectOf(d, at) }), extra: { slot: n } }),
     ];
   });
 }
 /** Master effects at `at`: item is the number in the master config page. */
-function masterParams(at) {
+export function masterParams(at) {
   const m = [F.master(at, 0), F.master(at, 1)];
   const of = (n) => ({ section: 'master', group: `Master effect ${n + 1}` });
   const out = [0, 1].flatMap((n) => [
@@ -262,7 +271,6 @@ function masterParams(at) {
   ];
 }
 export const PROGRAM_MASTER = 393;
-export const PROGRAM_PARAMS = [...nameKeys(0), ...commonProgram(), ...voiceParams(), ...programInserts(), ...masterParams(PROGRAM_MASTER)];
 export const PROGRAM_SECTIONS = [
   { key: 'common', label: 'Common' }, { key: 'osc1', label: 'OSC 1' }, { key: 'osc2', label: 'OSC 2' }, { key: 'filter1', label: 'Filter 1' }, { key: 'filter2', label: 'Filter 2' }, { key: 'amp1', label: 'Amp 1' }, { key: 'amp2', label: 'Amp 2' },
   { key: 'inserts', label: 'Insert FX' }, { key: 'master', label: 'Master FX' },
@@ -274,6 +282,7 @@ export const PART = 19;
 export const LAYOUT = {
   combi: { at: 0, parts: 8, name: 'Timbre', scale: 'CMB', section: 't', maxInsert: 12 },
   multi: { at: 84, parts: 16, name: 'Track', scale: 'MLT', section: 't', maxInsert: 20 },
+  song: { at: 0, parts: 16, name: 'Track', scale: 'SNG', section: 't', maxInsert: 20 },
 };
 export const partAt = (L, t) => L.at + 236 + PART * t;
 export const POOL = 20;
@@ -307,10 +316,19 @@ function zoneLimits(at, role, kind, width) {
   };
 }
 
-function partParams(L) {
+/** A part's program: the unit's banks; bank S or M (the Solo or MOSS option) has names of its own. */
+function programPick(V) {
+  const values = Array.from({ length: V.banks * COUNT }, (_, v) => v);
+  const base = programList({ object: 'program', values, label: (v) => slotName(v >> 7, v & 127), slot: (v) => [v >> 7, v & 127] });
+  if (V.banks < 5) return base;
+  const own = (ctx) => { const names = ctx?.names; const map = new Map([...(names?.solo ?? []), ...(names?.moss ?? [])]); return map.size ? map : null; };
+  return { ...base, dynamic: (d, ctx) => { const o = base.dynamic(d, ctx).options; const map = own(ctx); return { options: map ? o.map(([v, t]) => { const n = v >= 512 && map.get(`4:${v & 127}`); return [v, n ? `${t} ${String(n).trim()}` : t]; }) : o }; } };
+}
+function partParams(L, V) {
+  const pick = programPick(V);
   const flag = (label, bit, zero, one, items) => ({ label, group: 'MIDI filter', off: 11, shift: bit, bits: 1, options: [[0, zero], [1, one]], ...items });
   const rows = [
-    { label: 'Status', group: 'Part', off: 2, shift: 5, bits: 2, options: list('ON', 'OFF'), id: [2, 2] },
+    { label: 'Status', group: 'Part', off: 2, shift: 5, bits: 2, options: V.trinity ? list('INT', 'OFF', 'EXT') : list('ON', 'OFF'), id: [2, 2] },
     { label: 'Channel', group: 'Part', off: 2, shift: 0, bits: 5, options: [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'Global']], id: [2, 3] },
     { label: 'Level', group: 'Part', off: 3, ...U127, id: [3, 1] },
     { label: 'Pan', group: 'Part', off: 8, min: -1, max: 128, signed: false, format: F.panText, id: [3, 0], special: 'pan' },
@@ -335,9 +353,8 @@ function partParams(L) {
     const sizeAt = (i) => partAt(L, i) + 18;
     return [
       {
-        key: `t${t}program`, label: 'Program', group: 'Part', section, part: t, offset: a, size: 2, min: 0, max: 4 * COUNT - 1, picks: true, generator: false,
-        ...programList({ object: 'program', values: Array.from({ length: 4 * COUNT }, (_, v) => v), label: (v) => slotName(v >> 7, v & 127), slot: (v) => [v >> 7, v & 127] }),
-        get: (d) => ((d[a + 1] & 3) << 7) | (d[a] & 127), set: (d, v) => { d[a] = v & 127; d[a + 1] = v >> 7; },
+        key: `t${t}program`, label: 'Program', group: 'Part', section, part: t, offset: a, size: 2, min: 0, max: V.banks * COUNT - 1, picks: true, generator: false, ...pick,
+        get: (d) => (Math.min(d[a + 1] & 7, V.banks - 1) << 7) | (d[a] & 127), set: (d, v) => { d[a] = v & 127; d[a + 1] = v >> 7; },
       },
       ...rows.map(({ label, group, off, special, id, zone, ...kind }) => ({
         key: `t${t}${label.replace(/ /g, '')}`, label, group, section, part: t, offset: a + off, ...kind, page: 59 + id[0], item: id.length === 3 ? id[1] + 4 * t + id[2] : id[1] + (id[0] === 5 ? 3 + 4 * t : id[0] === 4 ? 3 * t : 4 * t),
@@ -353,7 +370,7 @@ function partParams(L) {
     ];
   }).flat();
 }
-function sharedParams(L, which) {
+function sharedParams(L, which, V) {
   const at = L.at;
   const sizeAt = (i) => partAt(L, i) + 18;
   const pool = at + POOL;
@@ -380,15 +397,13 @@ function sharedParams(L, which) {
     cat('catA', 'Category A', 0, 2, 0), cat('catB', 'Category B', 4, 3, 1),
     { key: 'scale', label: 'Scale', group: 'Scale', section: 'common', offset: at + 17, ...OPT(4, 4, ...SCALES), page: 64, item: 0 },
     { key: 'scalekey', label: 'Key', group: 'Scale', section: 'common', offset: at + 17, ...OPT(0, 4, ...KEYS), page: 64, item: 1 },
-    { key: 'random', label: 'Random Pitch', group: 'Scale', section: 'common', offset: at + 18, min: 0, max: 7, options: list('0', '1/64', '1/32', '1/16', '1/8', '1/4', '1/2', '1'), page: 64, item: 2 },
-    { key: 'ctlA', label: 'Control A', group: 'Kept', section: 'common', offset: at + 19, shift: 0, bits: 4, min: 0, max: 10, page: 67, item: 1, hidden: true, readOnly: true, generator: false },
-    { key: 'ctlB', label: 'Control B', group: 'Kept', section: 'common', offset: at + 19, shift: 4, bits: 4, min: 0, max: 10, page: 67, item: 0, hidden: true, readOnly: true, generator: false },
+    { key: 'random', label: 'Random Pitch', group: 'Scale', section: 'common', offset: at + 18, min: 0, max: 7, options: RANDOM(V), page: 64, item: 2 },
+    ...(V.trinity ? [[1, 4, 0], [2, 0, 1]].map(([n, shift, item]) => ({ key: `sw${n}`, label: `SW${n}`, group: 'Panel Switch Assign', section: 'common', offset: at + 19, ...OPT(shift, 4, ...SWITCH(n)), page: 67, item }))
+      : [['A', 0, 1], ['B', 4, 0]].map(([k, shift, item]) => ({ key: `ctl${k}`, label: `Control ${k}`, group: 'Kept', section: 'common', offset: at + 19, shift, bits: 4, min: 0, max: 10, page: 67, item, hidden: true, readOnly: true, generator: false }))),
     ...inserts, ...masterParams(at + SHARED_MASTER).map((p) => ({ ...p, which })),
   ];
 }
-export const COMBI_PARAMS = [...sharedParams(LAYOUT.combi, 'combi'), ...partParams(LAYOUT.combi)];
 const SEQ = 84 + 540;
-export const MULTI_PARAMS = [...sharedParams(LAYOUT.multi, 'multi'), ...partParams(LAYOUT.multi)];
 export const partSections = (L) => [{ key: 'parts', label: 'MIDI channels' }, { key: 'common', label: 'Common' }, ...Array.from({ length: L.parts }, (_, t) => ({ key: `${L.section}${t}`, label: `${L.name} ${t + 1}` })), { key: 'inserts', label: 'Insert FX' }, { key: 'master', label: 'Master FX' }];
 export const MULTI_SEQUENCER = SEQ;
 
@@ -403,6 +418,17 @@ export const GLOBAL_PARAMS = [
   ...Array.from({ length: 128 }, (_, n) => ({ key: `all${n}`, label: noteName(n), group: `All Range User scale, ${noteName(12 * Math.floor(n / 12))} up`, section: 'scales', offset: 20 + n, ...S99, control: 'number' })),
   ...CATEGORY_AT.flatMap((at, w) => Array.from({ length: 16 }, (_, i) => nameKeys(at + 16 * i, `cat${w}_${i}_`)).flat().map((p) => ({ ...p, section: 'categories' }))),
 ];
+/** The Trinity's: what its pedals do. */
+const pedal = (key, label, offset, more) => ({ key, label, group: 'Pedals', section: 'system', offset, ...more });
+export const TRINITY_GLOBAL_PARAMS = [
+  ...GLOBAL_PARAMS.filter((p) => !/^kept[467]$/.test(p.key)),
+  { key: 'position', label: 'Position', group: 'Pitch', section: 'system', offset: 4, ...OPT(2, 1, 'PostKBD', 'PreTG') },
+  pedal('footswitch', 'Foot Switch', 6, { options: list('OFF', 'Program Up', 'Program Down', 'Song Start/Stop', 'Song Punch In/Out', 'Mod.(CC#82)') }),
+  pedal('switchpol', 'Foot Switch Polarity', 4, OPT(0, 1, '+', '-')),
+  pedal('footpedal', 'Foot Pedal', 7, { options: list('OFF', 'Volume', 'Expression', 'Master Volume', 'Tempo Offset', 'Data Entry', 'Foot Pedal(CC#04)', 'Fx Cnt1(CC#12)', 'Fx Cnt2(CC#13)') }),
+  pedal('sustainpol', 'Sustain Pedal Polarity', 4, OPT(1, 1, '+', '-')),
+  { key: 'kept4', label: 'Byte 4', group: 'Kept', section: 'system', offset: 4, shift: 3, bits: 5, min: 0, max: 31, hidden: true, readOnly: true, generator: false },
+];
 export const CATEGORY_SETS = ['Program category A', 'Program category B', 'Combination category A', 'Combination category B'];
 export const CATEGORY_FIELDS = CATEGORY_SETS.flatMap((card, w) => Array.from({ length: 16 }, (_, i) => nameField(CATEGORY_AT[w] + 16 * i, { label: String(i + 1).padStart(2, '0'), section: 'categories', card, keys: Array.from({ length: 16 }, (_x, k) => `cat${w}_${i}_${k + 1}`) })));
 export const GLOBAL_SECTIONS = [{ key: 'system', label: 'System' }, { key: 'scales', label: 'User scales' }, { key: 'categories', label: 'Categories' }];
@@ -414,8 +440,7 @@ export const kitAt = (note) => 18 + 16 * (note - KIT_FIRST);
 /** A drum sample's number in the unit's list (0: OFF) <-> its word (259, then the rest in a bank of their own). */
 const DRUM_SET = 259;
 export const drumWord = (n) => (n < DRUM_SET ? n : 0x1000 | (n - DRUM_SET));
-const fromDrumWord = (w) => { const n = w & 0xfff; return Math.min(DRUM_SAMPLES.length, (w >> 12) & 7 ? n + DRUM_SET : n); };
-const drumOptions = [[0, 'OFF'], ...DRUM_SAMPLES.map((n, i) => [i + 1, `${three(i + 1)} ${n}`])];
+const fromDrumWord = (w, count) => { const n = w & 0xfff; return Math.min(count, (w >> 12) & 7 ? n + DRUM_SET : n); };
 const kitTune = { min: -120, max: 48, signed: true, format: (v) => `${v < 0 ? '-' : '+'}${(Math.abs(v) / 2).toFixed(1)}` };
 // [column, byte, kind, item of 53]
 const KIT_ROWS = [
@@ -425,7 +450,9 @@ const KIT_ROWS = [
   ['Send 1', 11, U127, 15], ['Send 2', 12, U127, 16], ['Insert', 14, { shift: 0, bits: 3, options: list('OFF', '1', '2', '3', '4') }, 17],
 ];
 export const KIT_COLUMNS = KIT_ROWS.map(([label]) => ({ key: label, label, ...(label === 'Assign' ? { dims: true, help: 'OFF: the key plays the next higher one that is ON' } : {}) }));
-export const KIT_PARAMS = [
+function kitParams(V) {
+  const drumOptions = [[0, 'OFF'], ...V.drums.map((n, i) => [i + 1, `${three(i + 1)} ${n}`])];
+  return [
   ...nameKeys(0),
   { key: 'keys', label: 'Keys', group: 'Kept', section: 'keys', offset: 16, size: 2, min: 0, max: 65535, hidden: true, readOnly: true, generator: false },
   { key: 'kept14', label: 'Spare bits', group: 'Kept', section: 'keys', offset: kitAt(KIT_FIRST) + 14, shift: 3, bits: 3, min: 0, max: 7, hidden: true, readOnly: true, generator: false },
@@ -435,10 +462,24 @@ export const KIT_PARAMS = [
       const a = kitAt(note) + off;
       return {
         key: `k${note}_${item}`, label, column: label, group: noteName(note), section: 'keys', note, item, offset: a,
-        ...(kind === 'sample' ? { size: 2, options: drumOptions, min: 0, max: DRUM_SAMPLES.length, get: (d) => fromDrumWord(((d[a] << 8) | d[a + 1]) & 0x7fff), set: (d, v) => { const w = drumWord(v); d[a] = (d[a] & 0x80) | (w >> 8); d[a + 1] = w & 255; } } : kind),
+        ...(kind === 'sample' ? { size: 2, options: drumOptions, min: 0, max: V.drums.length, get: (d) => fromDrumWord(((d[a] << 8) | d[a + 1]) & 0x7fff, V.drums.length), set: (d, v) => { const w = drumWord(v); d[a] = (d[a] & 0x80) | (w >> 8); d[a + 1] = w & 255; } } : kind),
       };
     });
   }).flat(),
 ];
-export const drumName = (n) => (n ? DRUM_SAMPLES[n - 1] ?? '' : 'OFF');
+}
 export { SIZE, BANKS };
+
+// ------------------------------------------------------------------ the pages of a unit
+/** Every page's parameters for a unit (TRRACK, TRINITY). */
+export const series = (V) => ({
+  V,
+  PROGRAM_PARAMS: [...nameKeys(0), ...commonProgram(V), ...voiceParams(V), ...programInserts(), ...masterParams(PROGRAM_MASTER)],
+  COMBI_PARAMS: [...sharedParams(LAYOUT.combi, 'combi', V), ...partParams(LAYOUT.combi, V)],
+  MULTI_PARAMS: [...sharedParams(LAYOUT.multi, 'multi', V), ...partParams(LAYOUT.multi, V)],
+  SONG_PARAMS: V.trinity ? [...sharedParams(LAYOUT.song, 'multi', V), ...partParams(LAYOUT.song, V)] : null,
+  KIT_PARAMS: kitParams(V),
+  drumName: (n) => (n ? V.drums[n - 1] ?? '' : 'OFF'),
+});
+export const TR = series(TRRACK);
+export const { PROGRAM_PARAMS, COMBI_PARAMS, MULTI_PARAMS, KIT_PARAMS, drumName } = TR;

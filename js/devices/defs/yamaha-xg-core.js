@@ -80,11 +80,22 @@ const n3 = (v) => String(v).padStart(3, '0');
  *   partMore: more part parameters [[address, label, group, extra]...],
  *   fxParam(kind, type, i, list): optional, another answer than the common one for an effect parameter (undefined: the common
  *     one, null: not shown); list(name, lowest) gives the range and texts of a value list (LIST),
+ *   data.MORE_BANKS: optional, more voice banks: { 'MSB/LSB': 'program:name|...' } (the other programs are silent),
  *   sounds(ctx): optional, the voices of the sound module mode the unit is in: { banks: [[value, text]...], voices(msb, lsb, kit),
  *     kits: [[value, text]...] (banks of a drum part) }; null: the XG ones,
- *   tailUnread: true where a request for variation 11-16 is answered with the chorus's values }
+ *   tailUnread: true where a request for variation 11-16 is answered with the chorus's values,
+ *   setups: the number of drum setups (2 where left out), noteBlocks: the blocks of one drum note, [low address, bytes]... (0, 16 where
+ *     left out: they lie one after the other in the data), drumMore: more parameters of a drum note [[its place in the note, label, extra]...],
+ *   partMode: the help of Part Mode,
+ *   blocks: more blocks of an object, or of objects of the unit's own [{ key, addr, size, at }...],
+ *   objects: those objects: { key: { params, init } } }
  */
 export function xgCore(unit) {
+  const SETUPS = unit.setups ?? 2, NOTE_BLOCKS = unit.noteBlocks ?? [[0, 16]];
+  const NOTE_SIZE = NOTE_BLOCKS.reduce((s, [, n]) => s + n, 0), SETUP_SIZE = NOTES * NOTE_SIZE;
+  const noteAt = (s, note, k = 0) => s * SETUP_SIZE + (note - NOTE_LOW) * NOTE_SIZE + k;
+  const noteBlocks = NOTE_BLOCKS.map(([low, size], i) => ({ low, size, k: NOTE_BLOCKS.slice(0, i).reduce((s, [, n]) => s + n, 0) }));
+  const MORE_BLOCKS = unit.blocks ?? [];
   const { EFFECTS, TEXTS, LIST, VOICES, BANKS, SFX_VOICES, DRUM_KITS, SFX_KITS, DRUM_NOTES: NOTE_TEXT, KIT_NOTES, KIT_ROWS, KIT_SETUPS } = unit.data;
 
   // ------------------------------------------------------------------ system
@@ -236,16 +247,18 @@ export function xgCore(unit) {
   // ------------------------------------------------------------------ voices and kits
   const BANK_VOICES = new Map(Object.entries(BANKS).map(([l, s]) => [Number(l), pairs(s)]));
   const SFX = pairs(SFX_VOICES);
-  /** The voice list of a bank: [[program, "001 GrandPno"]...]. A program a normal bank lacks plays the voice of bank 0. */
-  function voiceOptions(msb, lsb) {
+  const EXTRA = new Map(Object.entries(unit.data.MORE_BANKS ?? {}).filter(([k]) => k.includes('/')).map(([k, s]) => [k.split('/').reduce((a, x) => a * 128 + Number(x), 0), pairs(s)]));
+  /** The voice list of a bank: [[program, "001 GrandPno"]...]. A program a normal bank lacks plays the voice of bank 0 (first: other
+   *  names of bank 0, program -> name). */
+  function voiceOptions(msb, lsb, first = null) {
     if (msb === 127 || msb === 126) return Object.entries(msb === 127 ? DRUM_KITS : SFX_KITS).map(([p, n]) => [Number(p), `${n3(Number(p) + 1)} ${n}`]);
-    const own = msb === 0 && lsb ? BANK_VOICES.get(lsb) : null;
-    const name = msb === 64 ? (p) => SFX.get(p) ?? 'Silence' : msb === 0 ? (p) => own?.get(p) ?? VOICES[p] : () => '';
+    const own = msb === 0 && lsb ? BANK_VOICES.get(lsb) : null, extra = EXTRA.get(msb * 128 + lsb);
+    const name = msb === 64 ? (p) => SFX.get(p) ?? 'Silence' : msb === 0 ? (p) => own?.get(p) ?? first?.get(p) ?? VOICES[p] : extra ? (p) => extra.get(p) ?? 'Silence' : () => '';
     return Array.from({ length: 128 }, (_, p) => [p, `${n3(p + 1)} ${name(p)}`.trim()]);
   }
   const voiceName = (msb, lsb, pgm) => (voiceOptions(msb, lsb).find(([p]) => p === pgm)?.[1] ?? `${n3(pgm + 1)}`).slice(4);
   const NORMAL_BANKS = [[0, 'Normal 000'], ...[...BANK_VOICES.keys()].sort((a, b) => a - b).map((l) => [l, `Normal ${n3(l)}`])];
-  const BANK_OPTIONS = [...NORMAL_BANKS, [64 * 128, 'SFX 064'], [127 * 128, 'Drum kits 127'], [126 * 128, 'SFX kits 126']];
+  const BANK_OPTIONS = [...NORMAL_BANKS, ...[...EXTRA.keys()].filter((v) => v < 64 * 128).map((v) => [v, `Bank ${n3(v >> 7)}/${n3(v & 127)}`]), [64 * 128, 'SFX 064'], [127 * 128, 'Drum kits 127'], [126 * 128, 'SFX kits 126']];
   /** Every kit a drum part can play: [{ msb, pgm, name }]. */
   const KITS = [...Object.entries(DRUM_KITS).map(([p, name]) => ({ msb: 127, pgm: Number(p), name })), ...Object.entries(SFX_KITS).map(([p, name]) => ({ msb: 126, pgm: Number(p), name }))];
   const KIT_NAMES = new Map();
@@ -278,7 +291,7 @@ export function xgCore(unit) {
 
   // [address, label, group, extra]
   const PART_LIST = [
-    [0x07, 'Part Mode', 'Voice', { options: PART_MODES, kind: 'reread', relayout: true, help: 'NORMAL: a voice. DRUM: a kit as it is. DRUMS1, DRUMS2: a kit with the settings of drum setup 1 or 2, which can be edited.' }],
+    [0x07, 'Part Mode', 'Voice', { options: PART_MODES, kind: 'reread', relayout: true, help: unit.partMode ?? 'NORMAL: a voice. DRUM: a kit as it is. DRUMS1, DRUMS2: a kit with the settings of drum setup 1 or 2, which can be edited.' }],
     [0x05, 'Mono/Poly', 'Voice', { options: [[0, 'Mono'], [1, 'Poly']] }],
     [0x06, 'Key Assign', 'Voice', unit.keyAssign],
     [0x00, 'Element Reserve', 'Voice', { min: 0, max: 32, kind: 'reread', help: 'Notes kept for this part. The unit lowers a value that takes the sum of all parts over 32.' }],
@@ -336,7 +349,7 @@ export function xgCore(unit) {
         set: (d, v) => { d[o + 1] = v >> 7; d[o + 2] = v & 127; const l = voiceOptions(v >> 7, v & 127); if (!l.some(([x]) => x === d[o + 3])) d[o + 3] = l[0][0]; },
         dynamic: (d, ctx) => {
           const mode = other(ctx), v = bank(d);
-          if (mode) return otherBank(mode, v, o, d);
+          if (mode && !mode.xg) return otherBank(mode, v, o, d);
           return BANK_OPTIONS.some(([x]) => x === v) ? {} : { options: [...BANK_OPTIONS, [v, `Bank ${n3(v >> 7)}/${n3(v & 127)}`]] };
         },
         help: 'The unit takes a bank together with a voice, so the editor sends both.',
@@ -354,24 +367,28 @@ export function xgCore(unit) {
    *  their last instrument as they were). */
   function loadKit(d, s, msb, pgm) {
     (KIT_SETUPS[`${msb}/${pgm}`] ?? KIT_SETUPS['127/0']).split(' ').forEach((r, i) => {
-      if (r !== '-') d.set(Array.from({ length: 16 }, (_, k) => parseInt(KIT_ROWS[Number(r)].slice(k * 2, k * 2 + 2), 16)), drumAt(s, NOTE_LOW + i));
+      if (r !== '-') d.set(Array.from({ length: NOTE_SIZE }, (_, k) => parseInt(KIT_ROWS[Number(r)].slice(k * 2, k * 2 + 2), 16)), noteAt(s, NOTE_LOW + i));
     });
   }
   function drumsInit() {
-    const d = new Uint8Array(2 * DRUM_SIZE);
-    for (const s of [0, 1]) for (let n = NOTE_LOW; n <= NOTE_HIGH; n++) d.set([0x40, 0x40, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0x40, 0x40, 0x40, 0x40, 0x40], drumAt(s, n));
-    loadKit(d, 0, 127, 0); loadKit(d, 1, 127, 0);
+    const d = new Uint8Array(SETUPS * SETUP_SIZE);
+    for (let s = 0; s < SETUPS; s++) {
+      for (let n = NOTE_LOW; n <= NOTE_HIGH; n++) d.set([0x40, 0x40, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0x40, 0x40, 0x40, 0x40, 0x40], noteAt(s, n));
+      loadKit(d, s, 127, 0);
+    }
     return d;
   }
   function drumParams() {
     const out = [];
-    for (let s = 0; s < 2; s++) for (let n = NOTE_LOW; n <= NOTE_HIGH; n++) DRUM_LIST.forEach(([label, extra], k) => {
-      out.push({ key: `d${s}_${n}_${k}`, label, offset: drumAt(s, n, k), min: 0, max: 127, group: `Drum setup ${s + 1}, note ${n}`, addr: [0x30 + s, n, k], ...extra });
-    });
+    const list = [...DRUM_LIST.map(([label, extra], k) => [k, label, extra]), ...(unit.drumMore ?? [])];
+    const low = (k) => { const b = noteBlocks.findLast((x) => x.k <= k); return b.low + k - b.k; };
+    for (let s = 0; s < SETUPS; s++) for (let n = NOTE_LOW; n <= NOTE_HIGH; n++) for (const [k, label, extra] of list) {
+      out.push({ key: `d${s}_${n}_${k}`, label, offset: noteAt(s, n, k), min: 0, max: 127, group: `Drum setup ${s + 1}, note ${n}`, addr: [0x30 + s, n, low(k)], ...extra });
+    }
     return out;
   }
 
-  const PARAMS = { system: SYSTEM, effects: effectParams(), parts: partParams(), drums: drumParams() };
+  const PARAMS = { system: SYSTEM, effects: effectParams(), parts: partParams(), drums: drumParams(), ...Object.fromEntries(Object.entries(unit.objects ?? {}).map(([k, o]) => [k, o.params])) };
 
   /** The message(s) for one changed parameter (its value already in d). */
   function sendParam(p, _v, d, ctx) {
@@ -385,24 +402,29 @@ export function xgCore(unit) {
   }
 
   // ------------------------------------------------------------------ objects as blocks
-  /** Every bulk block of an object: [{ addr, size, at (its place in the data), unread }]. */
+  /** Every bulk block of an object: [{ addr, size, at (its place in the data), unread, when(data): the unit has it only with this data }]. */
   const BLOCKS = {
     system: [{ addr: [0, 0, 0], size: 7, at: 0 }],
     effects: FX_BLOCKS.map(([a, size]) => ({ addr: [2, 1, a], size, at: a, ...(unit.tailUnread ? { unread: a === VAR_TAIL } : {}) })),
     parts: Array.from({ length: PARTS }, (_, p) => PART_BLOCKS.map(([a, size]) => ({ addr: [8, p, a], size, at: p * PART_SIZE + a }))).flat(),
-    drums: [0, 1].flatMap((s) => Array.from({ length: NOTES }, (_, i) => ({ addr: [0x30 + s, NOTE_LOW + i, 0], size: 16, at: drumAt(s, NOTE_LOW + i) }))),
+    drums: Array.from({ length: SETUPS }, (_, s) => Array.from({ length: NOTES }, (_n, i) => noteBlocks.map((b) => ({ addr: [0x30 + s, NOTE_LOW + i, b.low], size: b.size, at: noteAt(s, NOTE_LOW + i, b.k) })))).flat(2),
   };
-  const INIT = { system: systemInit, effects: effectsInit, parts: partsInit, drums: drumsInit };
+  for (const { key, ...b } of MORE_BLOCKS) (BLOCKS[key] ??= []).push(b);
+  const INIT = { system: systemInit, effects: effectsInit, parts: partsInit, drums: drumsInit, ...Object.fromEntries(Object.entries(unit.objects ?? {}).map(([k, o]) => [k, o.init])) };
   /** Where an address lies: { key, at } or null. */
   function placeOf([h, m, l]) {
     if (h === 0 && m === 0 && l < 7) return { key: 'system', at: l };
     if (h === 2 && m === 1 && l < EFFECTS_SIZE) return { key: 'effects', at: l };
     if (h === 8 && m < PARTS) return { key: 'parts', at: m * PART_SIZE + l };
-    if ((h === 0x30 || h === 0x31) && m >= NOTE_LOW && m <= NOTE_HIGH && l < 16) return { key: 'drums', at: drumAt(h - 0x30, m, l) };
-    return null;
+    if (h >= 0x30 && h < 0x30 + SETUPS && m >= NOTE_LOW && m <= NOTE_HIGH) {
+      const b = noteBlocks.find((x) => l >= x.low && l < x.low + x.size);
+      return b ? { key: 'drums', at: noteAt(h - 0x30, m, b.k + l - b.low) } : null;
+    }
+    const b = MORE_BLOCKS.find((x) => x.addr[0] === h && x.addr[1] === m && l >= x.addr[2] && l < x.addr[2] + x.size);
+    return b ? { key: b.key, at: b.at + l - b.addr[2] } : null;
   }
   /** The whole object as bulk dumps. */
-  const objectMessages = (key, d, ctx) => BLOCKS[key].map((b) => xgBulk(ctx, b.addr, Array.from(d.subarray(b.at, b.at + b.size))));
+  const objectMessages = (key, d, ctx) => BLOCKS[key].filter((b) => b.when?.(d) ?? true).map((b) => xgBulk(ctx, b.addr, Array.from(d.subarray(b.at, b.at + b.size))));
   /** Put messages into an object's data. The answer to a request for variation 11-16 holds the chorus's: `answers` skips it. */
   function applyMessages(key, msgs, base, { answers = false } = {}) {
     const d = Uint8Array.from(base);
@@ -427,6 +449,7 @@ export function xgCore(unit) {
   }
 
   return {
+    SETUPS, NOTE_SIZE, DRUM_SIZE: SETUP_SIZE, drumAt: noteAt, DRUM_COLUMNS: [...DRUM_LIST.map(([label, extra], k) => [k, label, extra]), ...(unit.drumMore ?? [])],
     BANK_OPTIONS, BLOCKS, CHANNELS, EFFECT_TYPES, INIT, KITS, PARAMS, PARTS, PART_MODES, SYSTEM, applyMessages, channelText, drumsInit, effectsInit, fxParam, kitNotes, loadKit, loadType, objectMessages, partsInit, placeOf, sendParam, systemInit, typeOf, voiceName, voiceOptions,
   };
 }

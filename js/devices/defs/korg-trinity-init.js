@@ -5,7 +5,7 @@ import * as F from './korg-trinity-fx.js';
 import * as P from './korg-trinity-params.js';
 
 /** The two master effects with their own starting values: multitap or chorus, and a hall. */
-function masters(d, at, returns = [100, 50]) {
+export function masters(d, at, returns = [100, 50]) {
   for (const n of [0, 1]) {
     const m = F.master(at, n);
     d[m.flags] = 0x40 | [4, 4][n]; d[m.pan] = 50; d[m.ret] = returns[n];

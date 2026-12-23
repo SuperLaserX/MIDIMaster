@@ -19,37 +19,44 @@ export const modeOf = (ctx) => ctx?.data?.system?.[MODE_AT] ?? MODE.XG;
 const n3 = (v) => String(v).padStart(3, '0');
 const pairs = (s) => new Map(s.split('|').filter(Boolean).map((x) => { const i = x.indexOf(':'); return [Number(x.slice(0, i)), x.slice(i + 1)]; }));
 const numbered = (names) => names.map((n, p) => [p, `${n3(p + 1)} ${n}`]);
-const TG0 = data.TG_VOICES.split('|');
-const TG_LISTS = new Map(Object.entries(data.TG_BANKS).map(([b, s]) => { const own = pairs(s); return [Number(b), numbered(TG0.map((n, p) => own.get(p) ?? n))]; }));
-TG_LISTS.set(0, numbered(TG0));
-const kitList = (kits) => Object.entries(kits).map(([p, n]) => [Number(p), `${n3(Number(p) + 1)} ${n}`]);
-const TG_KIT_LIST = kitList(data.TG_KITS), CM_KIT_LIST = kitList(data.CM_KITS);
-const CM_LIST = numbered(data.CM_VOICES.split('|')), DOC_LIST = numbered(data.DOC_VOICES.split('|'));
-const TG_BANK_OPTIONS = [...TG_LISTS.keys()].sort((a, b) => a - b).map((b) => [b * 128, b > 125 ? `C/M ${n3(b)}` : `Bank ${n3(b)}`]);
 const plain = Array.from({ length: 128 }, (_, p) => [p, n3(p + 1)]);
-const SOUNDS = {
-  [MODE.TG300B]: { banks: TG_BANK_OPTIONS, kits: [[0, 'Drum kits']], voices: (msb, _l, kit) => (kit ? TG_KIT_LIST : TG_LISTS.get(msb) ?? plain) },
-  [MODE.CM]: { banks: [[127 * 128, 'C/M']], kits: [[0, 'Drum kit']], voices: (_m, _l, kit) => (kit ? CM_KIT_LIST : CM_LIST) },
-  [MODE.DOC]: { banks: [[0, 'DOC']], kits: [[0, 'DOC']], voices: () => DOC_LIST },
-};
+const kitList = (kits) => Object.entries(kits).map(([p, n]) => [Number(p), `${n3(Number(p) + 1)} ${n}`]);
+/** The voices and kits of a unit's other sound module modes, from its tables (the MU15 has TG300B only):
+ *  { SOUNDS: { mode: { banks, kits, voices(msb, lsb, kit) } }, kitOf(part, ctx) }. */
+export function otherModes(data) {
+  const TG0 = data.TG_VOICES.split('|');
+  const TG_LISTS = new Map(Object.entries(data.TG_BANKS).map(([b, s]) => { const own = pairs(s); return [Number(b), numbered(TG0.map((n, p) => own.get(p) ?? n))]; }));
+  TG_LISTS.set(0, numbered(TG0));
+  const TG_KIT_LIST = kitList(data.TG_KITS);
+  const TG_BANK_OPTIONS = [...TG_LISTS.keys()].sort((a, b) => a - b).map((b) => [b * 128, b > 125 ? `C/M ${n3(b)}` : `Bank ${n3(b)}`]);
+  const SOUNDS = { [MODE.TG300B]: { banks: TG_BANK_OPTIONS, kits: [[0, 'Drum kits']], voices: (msb, _l, kit) => (kit ? TG_KIT_LIST : TG_LISTS.get(msb) ?? plain) } };
+  if (data.CM_VOICES) {
+    const CM_KIT_LIST = kitList(data.CM_KITS), CM_LIST = numbered(data.CM_VOICES.split('|')), DOC_LIST = numbered(data.DOC_VOICES.split('|'));
+    SOUNDS[MODE.CM] = { banks: [[127 * 128, 'C/M']], kits: [[0, 'Drum kit']], voices: (_m, _l, kit) => (kit ? CM_KIT_LIST : CM_LIST) };
+    SOUNDS[MODE.DOC] = { banks: [[0, 'DOC']], kits: [[0, 'DOC']], voices: () => DOC_LIST };
+  }
+
+  const NOTE_LISTS = new Map();
+  /** The kit of a drum part in the modes TG300B and C/M (part: [bank MSB, program], null: no part): { name, notes }; XG: null. */
+  function kitOf(part, ctx) {
+    const mode = modeOf(ctx);
+    if (mode !== MODE.TG300B && mode !== MODE.CM) return null;
+    const pgm = part?.[1] ?? (mode === MODE.CM ? 127 : 0);
+    const kits = mode === MODE.CM ? data.CM_KITS : data.TG_KITS;
+    const key = `${mode}/${pgm}`;
+    if (!NOTE_LISTS.has(key)) {
+      const notes = pairs(mode === MODE.CM ? data.CM_NOTES : data.TG_NOTES);
+      if (mode === MODE.TG300B) for (const [n, x] of pairs(data.TG_KIT_NOTES[pgm] ?? '')) if (x) notes.set(n, x); else notes.delete(n);
+      NOTE_LISTS.set(key, [...notes].sort((a, b) => a[0] - b[0]));
+    }
+    return { name: kits[pgm] ?? kits[0] ?? kits[127], notes: NOTE_LISTS.get(key) };
+  }
+  return { SOUNDS, kitOf };
+}
+const { SOUNDS, kitOf: kitOfMode } = otherModes(data);
+export const kitOf = kitOfMode;
 const sounds = (ctx) => SOUNDS[modeOf(ctx)] ?? null;
 export const voicesOf = (mode) => SOUNDS[mode].voices(0, 0, false);
-
-const NOTE_LISTS = new Map();
-/** The kit of a drum part in the modes TG300B and C/M (part: [bank MSB, program], null: no part): { name, notes }; XG: null. */
-export function kitOf(part, ctx) {
-  const mode = modeOf(ctx);
-  if (mode !== MODE.TG300B && mode !== MODE.CM) return null;
-  const pgm = part?.[1] ?? (mode === MODE.CM ? 127 : 0);
-  const kits = mode === MODE.CM ? data.CM_KITS : data.TG_KITS;
-  const key = `${mode}/${pgm}`;
-  if (!NOTE_LISTS.has(key)) {
-    const notes = pairs(mode === MODE.CM ? data.CM_NOTES : data.TG_NOTES);
-    if (mode === MODE.TG300B) for (const [n, x] of pairs(data.TG_KIT_NOTES[pgm] ?? '')) if (x) notes.set(n, x); else notes.delete(n);
-    NOTE_LISTS.set(key, [...notes].sort((a, b) => a[0] - b[0]));
-  }
-  return { name: kits[pgm] ?? kits[0] ?? kits[127], notes: NOTE_LISTS.get(key) };
-}
 
 // ------------------------------------------------------------------ the unit's tables
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -84,15 +91,17 @@ function ownFx(kind, type, i, list) {
   return undefined;
 }
 
-const CORE = xgCore({
-  data, parts: 16, fxParam: ownFx, sounds,
+/** What the MU50's own tone generator is besides its names (the MU15 has the same one). */
+export const TONE = {
+  parts: 16, fxParam: ownFx,
   channelText, channels: CHANNELS, channelHelp: 'The MIDI channel the part receives.',
   noteText,
   keyAssign: { options: [[0, 'Single'], [1, 'Multi']], help: 'What a repeated note does: Single stops the one before, Multi lets it sound on.' },
   partModes: [[0, 'normal'], [1, 'drum'], [2, 'drumS1'], [3, 'drumS2']],
   partMore: PART_MORE,
   systemInit: [0, 4, 0, 0, 127, 0, 64], velocityLimits: [1, 127],
-});
+};
+const CORE = xgCore({ data, sounds, ...TONE });
 export const {
   BANK_OPTIONS, EFFECT_TYPES, KITS, PARTS, PART_MODES, drumsInit, effectsInit, fxParam, kitNotes, loadKit, loadType, partsInit, placeOf,
   systemInit: xgSystemInit, typeOf, voiceName, voiceOptions, objectMessages: xgMessages, BLOCKS, applyMessages, objectMessages,
@@ -100,17 +109,20 @@ export const {
 
 // the drum page shows these as they are stored in the modes TG300B and C/M (their kits' own scale), as +/- in XG
 const RAW_DRUM = new Set(['Pitch Coarse', 'Cutoff Frequency', 'Resonance', 'EG Attack', 'EG Decay1', 'EG Decay2']);
-const drums = CORE.PARAMS.drums.map((p) => (RAW_DRUM.has(p.label) ? { ...p, dynamic: (_d, ctx) => (sounds(ctx) ? { format: String } : {}) } : p));
+const drumsOf = (core, inOtherMode) => core.PARAMS.drums.map((p) => (RAW_DRUM.has(p.label) ? { ...p, dynamic: (_d, ctx) => (inOtherMode(ctx) ? { format: String } : {}) } : p));
 
 // a low note limit set above the high one takes the high one along, and the other way round; a new channel switches the
 // portamento off
-const parts = CORE.PARAMS.parts.map((p) => {
+const partsOf = (core) => core.PARAMS.parts.map((p) => {
   const a = p.addr?.[2];
   if (a === 0x04) return { ...p, after: (d) => { d[p.offset - 4 + 0x67] = 0; } };
   if (a !== 0x0f && a !== 0x10) return p;
   const other = a === 0x0f ? p.offset + 1 : p.offset - 1;
   return { ...p, after: (d, v) => { if (a === 0x0f ? d[other] < v : d[other] > v) d[other] = v; } };
 });
+/** The drum and part parameters of a core with this tone generator; sounds(ctx): not null in another sound module mode than XG. */
+export const toneParams = (core, inOtherMode) => ({ parts: partsOf(core), drums: drumsOf(core, inOtherMode) });
+const { parts, drums } = toneParams(CORE, sounds);
 
 // ------------------------------------------------------------------ model 49: settings
 export const OWN = 0x49;

@@ -18,7 +18,7 @@ const { FIRMWARE, STRUCTS, COMMON, PARAMS, LISTS, FACTORY } = FW;
 export { FIRMWARE, STRUCTS, COMMON, PARAMS, LISTS };
 const { word, setWord, unhex } = M;
 const FAMILY = 'sony-dpsd7';
-export const NAME = 44, DATA = 0x17a, SIZE = DATA + NAME;
+export const NAME = 46, DATA = 0x17a, SIZE = DATA + NAME;
 
 // ------------------------------------------------------------------ the program's format
 export const structOf = (d) => (d[0] >> 2) & 31;
@@ -38,7 +38,7 @@ export function expand(rec) {
     if (i === EQ_BLOCK && h & 0x40) { d.set(DEFAULTS.eq, i); i += 16; } else if (i === PAN_BLOCK && h & 0x100) { d.set(DEFAULTS.pan, i); i += 16; } else if (cut && i >= end - cut && i < end) { d.set(DEFAULTS.tap, i); i += 8; } else d[i++] = rec[at++];
   }
   let n = 0; d.fill(0x20, DATA);
-  while (at < rec.length && rec[at]) { if (rec[at] === 7) { n += rec[at + 1]; at += 2; } else { if (n < NAME) d[DATA + n] = rec[at]; n++; at++; } }
+  while (at < rec.length && rec[at]) { if (rec[at] === 7) { n += rec[at + 1] + 1; at += 2; } else { if (n < NAME) d[DATA + n] = rec[at]; n++; at++; } }
   return at > rec.length ? null : d;
 }
 /** The editor's data as the unit stores it. Only what comes back the same is left out. */
@@ -53,7 +53,7 @@ export function compress(d) {
   for (let i = 2; i < len; i++) if (!((h & 0x40 && i >= EQ_BLOCK && i < EQ_BLOCK + 16) || (h & 0x100 && i >= PAN_BLOCK && i < PAN_BLOCK + 16) || (cut && i >= end - 8 * cut && i < end))) out.push(d[i]);
   const sum = out.reduce((p, x) => p + x, 0) & 0xff;
   let n = NAME; while (n && d[DATA + n - 1] === 0x20) n--;
-  for (let i = 0; i < n;) { let k = i; while (k < n && d[DATA + k] === 0x20) k++; if (k - i > 2) { out.push(7, k - i); i = k; } else out.push(d[DATA + i++] || 0x20); }
+  for (let i = 0; i < n;) { let k = i; while (k < n && d[DATA + k] === 0x20) k++; if (k - i > 2) { out.push(7, k - i - 1); i = k; } else out.push(d[DATA + i++] || 0x20); }
   out.push(0, sum);
   if (out.length & 1) out.push(0);
   return Uint8Array.from(out);
@@ -192,7 +192,7 @@ const program = {
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'delay', label: 'Delay' }, ...taps, { key: 'early', label: 'Early reflections' }, { key: 'cross', label: 'Cross delays' }, { key: 'eq', label: 'EQ' }, { key: 'pan', label: 'Autopan' }, { key: 'control', label: 'MIDI controls' }],
   groupInfo,
-  nameField: K.nameLines(DATA, 22),
+  nameField: K.nameLines(DATA, 23),
   toCommon,
   fromCommon,
 };

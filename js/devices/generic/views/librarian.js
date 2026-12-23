@@ -516,7 +516,7 @@ export function librarianView(root, g) {
         reqBtn = h('button.btn', {
           onclick: () => { if (blocked()) { toast(blocked(), 'warn', 6000); return; } try { record(requestBytes()); } catch (err) { g.error(err, 'Request'); } },
         }, 'Send request and record')),
-      requests.length ? null : h('div.small.muted', 'No dump requests are mapped for this device: start the dump on its panel and use Record a dump.')),
+      requests.length || g.def?.completeDump ? null : h('div.small.muted', 'No dump requests are mapped for this device: start the dump on its panel and use Record a dump.')),
     captureBox,
     openBox,
     list,

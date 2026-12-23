@@ -321,7 +321,7 @@ export default {
   fullDump: [bankA, step('pcm', 'Bank B'), combis, step('kit', 'Drum kit'), step('inst', 'Instruments'), ...expansion],
   objects: [
     single, pcm,
-    { ...combi, namesFrom: ['single', 'pcm', 'kit'] },
+    { ...combi, params: combi.params.map((p) => (p.group === 'Multi' ? { ...p, group: 'Combi' } : p)), namesFrom: ['single', 'pcm', 'kit'] },
     kit, inst,
   ],
 };

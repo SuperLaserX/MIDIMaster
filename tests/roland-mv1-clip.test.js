@@ -118,6 +118,7 @@ test('tracks: channels from the system area, level, pan and EQ from the project,
   const pan = o.params.find((x) => x.key === 't1_pan');
   assert.deepEqual([...d.subarray(8 + 0x36, 8 + 0x38)], [9, 12], 'as the unit took -100');
   assert.equal(readParam(d, pan), -100);
+  assert.deepEqual(send('t2_mute', 0), [0x10, 0, 0x09, 0x0d]);
   assert.deepEqual(send('t2_tx_note', 1), [0x10, 0, 0x09, 0x32]);
   const pad = (t) => o.params.find((x) => x.key === `t${t}_pad4`);
   assert.equal(pad(4).dynamic(d).hidden, false); assert.equal(pad(2).dynamic(d).hidden, true); assert.match(pad(4).label, /46/);
@@ -178,6 +179,42 @@ test('recording: controllers and bend go to the lanes of the clip, others are le
   const part = (await P.read(on(def.simulate()), 5, 0)).parts[0]; const f = groove.record.live.ctl;
   assert.deepEqual(f(part, [0xb5, 80, 7]), { ctl: 'lane1', value: 7 }); assert.deepEqual(f(part, [0xe5, 0, 64]), { ctl: 'bend', value: 0 });
   assert.equal(f(part, [0xb5, 7, 7]), null); assert.equal(f(part, [0xd5, 7]), null);
+});
+
+const LOOP_KEYS = ['level', 'pan', 'delay_send', 'reverb_send', 'chrom', 'fine', 'shift', 'stretch', 'window', 'reverse', 'steps', 'start', 'end'];
+test('looper: read only from a looper clip, each value goes to its own address, name and sample are never sent', async () => {
+  const S = def.simulate(); const o = obj('master'); const api = on(S);
+  const p = (k) => o.params.find((x) => x.key === k);
+  o.target.set('6:0');
+  await assert.rejects(o.fetch(api), /not a looper clip/);
+  assert.equal(o.sendParam(p('level'), 5, o.init(), ctx), null, 'nothing goes to a clip that is not a looper clip');
+  assert.match(o.note(), /Press Get first/);
+  o.target.set('6:15');
+  const d = await o.fetch(api);
+  assert.deepEqual([1, 2, 3, 4].map((n) => p(`ctrl${n}`).format(readParam(d, p(`ctrl${n}`)))), ['Pitch Fine', 'Reverse', 'Reverb Send', 'Delay Send'], 'the names the user read on the unit');
+  assert.equal(p('ctrl1').readOnly, true);
+  assert.equal(o.name(d), 'Demo loop'); assert.equal(readParam(d, p('tempo')), 8333); assert.equal(readParam(d, p('steps')), 16);
+  const clip = clipBase(6, 15) + 16384, loop = (0x40 * 128 + 6 * 17 + 15) * 16384;
+  const want = { level: clip, pan: clip + 1, delay_send: clip + 0x14, reverb_send: clip + 0x15, chrom: loop + 0x12, fine: loop + 0x13, shift: loop + 0x33, stretch: loop + 0x11, window: loop + 0x3a, reverse: loop + 0x15, steps: loop + 0x31, start: loop + 0x1e, end: loop + 0x26, mfx_type: loop + 128 };
+  const val = { level: 103, pan: 5, delay_send: 4, reverb_send: 5, chrom: 5, fine: -100, shift: 400, stretch: 0, window: 4, reverse: 1, steps: 128, start: 70000, end: -8, mfx_type: 77 };
+  for (const k of [...LOOP_KEYS, 'mfx_type']) {
+    writeParam(d, p(k), val[k]); assert.equal(readParam(d, p(k)), val[k], k);
+    const m = o.sendParam(p(k), val[k], d, ctx); assert.equal(m.length, 1); assert.equal(addrToInt(parseDt1(m[0], T.MODEL).addr), want[k], k); S.handle(m[0]);
+  }
+  assert.deepEqual(await o.fetch(api), d);
+  assert.deepEqual(Array.from(d.subarray(0x26, 0x2e)), [15, 15, 15, 15, 15, 15, 15, 8]);
+  for (const x of o.params.filter((y) => y.offset < 60 && (y.offset <= 0x10 || y.key === 'tempo'))) assert.ok(x.readOnly, x.key);
+  await assert.rejects(P.read(api, 6, 15), /Looper page/);
+  o.target.set('5:0');
+});
+
+const LOOPLOG = new URL('../re/roland/mv1/live/looper/states.jsonl', import.meta.url);
+test('looper: the user\'s changes on the unit, one after the other, are read as the values set', { skip: !fs.existsSync(LOOPLOG) }, () => {
+  const o = obj('master'); const all = fs.readFileSync(LOOPLOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x[1] === 'looper clip 1').map((x) => { const d = o.init(); d.set(x[3]); return d; });
+  const say = []; const keys = LOOP_KEYS.slice(4);
+  for (let i = 1; i < all.length; i++) for (const k of keys) { const p = o.params.find((x) => x.key === k); const a = readParam(all[i - 1], p), b = readParam(all[i], p); if (a !== b) say.push(`${k} ${a} ${b}`); }
+  assert.deepEqual(say, ['chrom 0 5', 'fine 0 3', 'shift 100 103', 'stretch 2 1', 'window 0 2', 'reverse 0 1', 'start 0 4', 'end 0 -8', 'steps 16 19', 'steps 19 17']);
+  assert.equal(o.name(all[0]), 'Pure 808');
 });
 
 test('a clip as a MIDI file and back', async () => {
@@ -253,6 +290,16 @@ test('a new project of the unit: every clip not touched since equals Init, byte 
   }
   assert.equal(n, 132);
   for (let t = 0; t < 8; t++) assert.deepEqual([...TRACK.init(t)], Array.from({ length: 60 }, (_, k) => A.get(0x10 * 2097152 + (8 + t) * 128 + k)), `track ${t + 1}`);
+});
+
+test('Tracks: BPM Sync is byte 1Dh of the track, shown for a looper track only', () => {
+  const o = obj('global'); const d = o.init(); const p = o.params.find((x) => x.key === 't6_bpm_sync');
+  assert.equal(p.dynamic(d).hidden, true);
+  d[p.offset - 0x1d + 3] = 2;
+  assert.equal(p.dynamic(d).hidden, false);
+  d[p.offset] = 0;
+  const m = Array.from([o.sendParam(p, 0, d, { deviceId: 0x10 })].flat()[0]);
+  assert.deepEqual(m.slice(8, 13), [0x10, 0, 0x0d, 0x1d, 0]);
 });
 
 const DIR = new URL('../re/roland/mv1/live/backup_2026-12-22/', import.meta.url);

@@ -34,7 +34,7 @@ export function expand(rec) {
   const d = new Uint8Array(SIZE); let at = 0;
   for (const [to, n] of parts(rec)) { if (at + n > rec.length) return null; d.set(rec.subarray(at, at + n), to); at += n; }
   let n = 0; d.fill(0x20, DATA);
-  while (n < NAME && at < rec.length && rec[at]) { if (rec[at] === 7) { n += rec[at + 1]; at += 2; } else d[DATA + n++] = rec[at++]; }
+  while (n < NAME && at < rec.length && rec[at]) { if (rec[at] === 7) { n += rec[at + 1] + 1; at += 2; } else d[DATA + n++] = rec[at++]; }
   return d;
 }
 const core = (d) => [...parts(d).flatMap(([at, n]) => Array.from(d.subarray(at, at + n))), ...Array.from(d.subarray(DATA, SIZE), (c) => c || 0x20)];
@@ -56,7 +56,7 @@ const setName = (d, t) => { M.setNameText(d.subarray(DATA, SIZE), t); return d; 
 
 const K = makeKit({
   model: 'r7', label: 'DPS-R7', full: 1024, fs: 40, area: 0x1da00, div: 2, fw: FW, expand, compress, stored, recordLength, nameOf,
-  kindOf: kindText, guarded: (r) => !!(r[0] & 0x80), genuine, single: 0xfcc4, seconds: 44.5, settle: 45,
+  kindOf: kindText, guarded: (r) => !!(r[0] & 0x80), genuine, single: 0xfcc4, seconds: 44.5, settle: (x, unit) => 45 + (x.kind === 'program' ? (unit.used?.reduce((p, n) => p + n, 0) ?? 0x1da00) / 190 : 0), // a longer or shorter program moves all behind it: 515 ms in a full memory
   scanNote: 'Read names takes 45 seconds: the unit sends all its memories. Edit does that first if it has not been done.', timeUnits: LISTS.timeUnit, demo: [0, 1, 4, 7, 12, 30, 44, 62, 92],
 });
 const { unit, fresh, values: V, midi, system } = K;

@@ -1,76 +1,16 @@
-// Waldorf Micro Q (rack, keyboard): SysEx messages, taken from its own OS 2.23. docs/devices/waldorf-microq.md.
-//
-// F0 3E 10 <device ID, 7F = all> <message> <location, data> <checksum> F7. The checksum is the data added, 7 bits, without the
-// location; the OS looks at it in dumps only, and always takes 7F. Requests and changes have none.
+// Waldorf Micro Q (rack, keyboard): its data, taken from its own OS 2.23; the messages: waldorf-q-protocol.js. docs/devices/waldorf-microq.md.
 
+import { protocol, MULTI, DRUM, instAt, hex, ranges, cleaner, soundCleaner, drumCheckOf } from './waldorf-q-protocol.js';
+
+export { ID, sum7, paramAt, EDIT, partBuffer, BANKS, soundSlot, multiSlot, drumSlot, MULTI, DRUM, INSTRUMENTS, DRUMS, DRUM_FX, DRUM_ARP, instAt, drumAt, ENV_MODES } from './waldorf-q-protocol.js';
 export const SOUND = 383;
-export const MULTI = 384; // 32 bytes, then 22 for each instrument
-export const DRUM = 384; // 32 drums of 9 bytes, two effects, arpeggiator, name
 export const GLOBAL = 200; // the unit uses the first 75
-export const INSTRUMENTS = 16;
-export const DRUMS = 32;
-export const DRUM_FX = 288;
-export const DRUM_ARP = 320;
-export const instAt = (i) => 32 + 22 * i;
-export const drumAt = (i) => 9 * i;
+/** Where things are: in a sound the arpeggiator, name and category; in the settings the program change switch, the channel, the
+ *  device ID, the link of effect 2, the sound and mode of the moment. */
+export const AT = { arp: 311, name: 363, category: 379, rxProgram: 57, channel: 24, id: 25, link: 35, bank: 17, number: 18, inst: 20, mode: 21 };
 
-const HDR = [0xf0, 0x3e, 0x10];
-export const sum7 = (b) => { let s = 0; for (const x of b) s += x; return s & 0x7f; };
-export const ID = {
-  soundReq: 0x00, multiReq: 0x01, drumReq: 0x02, globalReq: 0x04, modeReq: 0x07, sound: 0x10, multi: 0x11, drum: 0x12, global: 0x14, mode: 0x17,
-  soundParam: 0x20, multiParam: 0x21, drumParam: 0x22, globalParam: 0x24,
-};
-const located = (id) => (id >= 0x10 && id < 0x13 ? 2 : 0); // bytes of location before a dump's data
-export const frame = (dev, id, data) => [...HDR, dev, id, ...data, sum7(data.slice(located(id))), 0xf7];
-const plain = (dev, id, data = []) => [...HDR, dev, id, ...data, 0xf7];
-
-const LEN = { 0x10: 2 + SOUND, 0x11: 2 + MULTI, 0x12: 2 + DRUM, 0x14: GLOBAL }; // data between the message number and the checksum
-const BARE = { 0x00: 2, 0x01: 2, 0x02: 2, 0x04: 0, 0x07: 0, 0x17: 1, 0x20: 4, 0x21: 3, 0x22: 4, 0x24: 3 }; // without a checksum
-export const isMicroQ = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x3e && raw[2] === 0x10 && raw.length >= 6 && raw[raw.length - 1] === 0xf7;
-
-/** A whole message with a good checksum: {id, dev, data}, else null. A request may carry a checksum too; the unit's mode answer does. */
-export function parse(raw) {
-  if (!isMicroQ(raw)) return null;
-  const id = raw[4];
-  const n = raw.length - 6;
-  if (id in BARE) return n === BARE[id] || ((id < 8 || id === ID.mode) && n === BARE[id] + 1) ? { id, dev: raw[3], data: raw.slice(5, 5 + BARE[id]) } : null;
-  if (n - 1 !== LEN[id]) return null;
-  const data = raw.slice(5, -2);
-  const sum = raw[raw.length - 2];
-  return [0x7f, sum7(data.slice(located(id))), sum7(data), sum7([...data, id])].includes(sum) ? { id, dev: raw[3], data } : null;
-}
-
-// ------------------------------------------------------------------ places
-export const EDIT = [0x20, 0]; // the edit buffer: of the instrument chosen on the unit, the multi, the drum map
-export const partBuffer = (i) => [0x30, i]; // the sound of an instrument of the multi
-export const BANKS = 'ABCX'; // X: the memory card
-const two = (n) => String(n).padStart(2, '0');
-const three = (n) => String(n).padStart(3, '0');
-/** Places as the display shows them. */
-export const soundSlot = (b, n) => `${BANKS[b]}${three(n + 1)}`;
-export const multiSlot = (b, n) => (b ? `X${two(n + 1)}` : three(n + 1));
-export const drumSlot = (b, n) => `${b ? 'E' : 'D'}${two(n + 1)}`;
-
-const change = (dev, id, p, v, before = []) => plain(dev, id, [...before, p >> 7, p & 127, v]);
-export const M = {
-  soundReq: (dev, at) => plain(dev, ID.soundReq, at),
-  multiReq: (dev, at) => plain(dev, ID.multiReq, at),
-  drumReq: (dev, at) => plain(dev, ID.drumReq, at),
-  globalReq: (dev) => plain(dev, ID.globalReq),
-  modeReq: (dev) => plain(dev, ID.modeReq),
-  sound: (dev, at, d) => frame(dev, ID.sound, [...at, ...cleanSound(d)]),
-  multi: (dev, at, d) => frame(dev, ID.multi, [...at, ...cleanMulti(d)]),
-  drum: (dev, at, d) => frame(dev, ID.drum, [...at, ...cleanDrum(d)]),
-  global: (dev, d) => frame(dev, ID.global, [...cleanGlobal(d)]),
-  /** Bit 0: Multi mode, which also loads the stored multi; the other bits: the instrument the panel edits. */
-  mode: (dev, v) => plain(dev, ID.mode, [v]),
-  soundParam: (dev, i, p, v) => change(dev, ID.soundParam, p, v, [i]),
-  multiParam: (dev, p, v) => change(dev, ID.multiParam, p, v),
-  /** The OS takes a drum map's value from the fourth byte; the third is not looked at. */
-  drumParam: (dev, p, v) => plain(dev, ID.drumParam, [p >> 7, p & 127, v, v]),
-  globalParam: (dev, p, v) => change(dev, ID.globalParam, p, v),
-};
-export const paramAt = (d) => (d[0] << 7) | d[1];
+const clean = {};
+export const { HDR, frame, isOwn, parse, M, modeOf, identity } = protocol({ model: 0x10, sizes: { sound: SOUND, multi: MULTI, drum: DRUM, global: GLOBAL }, clean });
 
 // ------------------------------------------------------------------ values a byte can hold, from the OS's parameter tables
 // smallest-largest ("*n": the same for n bytes)
@@ -97,39 +37,17 @@ const INIT_DRUM = '0263004024407f00000262004025407f00000261004026407f00000260004
   + '7f7f7f7f07007f7f006964647f0100000f407f7f00000f090b000000000000000f0000370404040404040404040404070404040444474447444744474447444744474447496e6974204472756d6d617020312e30';
 const INIT_GLOBAL = '311000000040400000000000000000000000000000000200000001201021000000006401004141414141414141414141414141410602040b0c00000000000000000000000000404000000000000000000000000000000000000000000000000000000000'
   + '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000';
-const hex = (s) => Uint8Array.from(s.match(/../g), (x) => parseInt(x, 16));
 const [S0, M0, D0, G0] = [INIT_SOUND, INIT_MULTI, INIT_DRUM, INIT_GLOBAL].map(hex);
-const table = (text) => text.trim().split(/\s+/).flatMap((t) => {
-  const [, a, b, n] = /^(\d+)-(\d+)(?:\*(\d+))?$/.exec(t).map(Number);
-  return Array.from({ length: n || 1 }, () => [a, b]);
-});
-const [SC, MC, GC] = [SOUND_CHECK, MULTI_CHECK, GLOBAL_CHECK].map(table);
+const [SC, MC, GC] = [SOUND_CHECK, MULTI_CHECK, GLOBAL_CHECK].map(ranges);
 export const soundCheck = (i) => SC[i];
-export const multiCheck = (i) => MC[i < 32 ? i : 32 + ((i - 32) % 22)];
+export const multiCheck = (i) => MC[i < instAt(0) ? i : instAt(0) + ((i - instAt(0)) % 22)];
 export const globalCheck = (i) => GC[i] ?? [0, 127];
-/** A drum map: 32 drums of 9 bytes, then the effects, the arpeggiator and the name, each as in a sound. */
-export const drumCheck = (i) => {
-  if (i < 288) return [[0, 3], [0, 99], [0, 2], [0, 127], [0, 127], [4, 124], [0, 127], [0, 127], [0, 127]][i % 9];
-  return i < DRUM_ARP ? SC[i - DRUM_FX + 128] : SC[i - DRUM_ARP + 311];
-};
-/** The envelope mode bytes: the mode in the low bits, the trigger in bit 5. */
-export const ENV_MODES = [196, 208, 220, 232];
-const inside = (v, [a, b]) => v >= a && v <= b;
-const clean = (size, check, init) => (d) => Uint8Array.from({ length: size }, (_, i) => { const v = (d[i] ?? 0) & 127; return inside(v, check(i)) ? v : init[i]; });
-const plainSound = clean(SOUND, soundCheck, S0);
-export const cleanSound = (d) => { const out = plainSound(d); for (const i of ENV_MODES) out[i] = inside(d[i] & 31, SC[i]) ? d[i] & 0x3f : S0[i]; return out; };
-export const cleanMulti = clean(MULTI, multiCheck, M0);
-export const cleanDrum = clean(DRUM, drumCheck, D0);
-export const cleanGlobal = clean(GLOBAL, globalCheck, G0);
+export const drumCheck = drumCheckOf(soundCheck, AT.arp);
+export const cleanSound = clean.sound = soundCleaner(SOUND, soundCheck, S0);
+export const cleanMulti = clean.multi = cleaner(MULTI, multiCheck, M0);
+export const cleanDrum = clean.drum = cleaner(DRUM, drumCheck, D0);
+export const cleanGlobal = clean.global = cleaner(GLOBAL, globalCheck, G0);
 export const initSound = () => Uint8Array.from(S0);
 export const initMulti = () => Uint8Array.from(M0);
 export const initDrum = () => Uint8Array.from(D0);
 export const initGlobal = () => Uint8Array.from(G0);
-
-/** The identity reply's {version}, or null. */
-export function identity(raw) {
-  if (raw?.[0] !== 0xf0 || raw[1] !== 0x7e) return null;
-  const k = raw.findIndex((x, i) => i > 1 && i < 4 && x === 6 && raw[i + 1] === 2);
-  if (k < 0 || raw[k + 2] !== 0x3e || raw[k + 3] !== 0x10) return null;
-  return { version: String.fromCharCode(...raw.slice(k + 7, k + 11)) };
-}

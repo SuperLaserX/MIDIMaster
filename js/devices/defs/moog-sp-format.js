@@ -2,8 +2,7 @@
 // emulator; names and value texts from Moog's own firmware 2.0 sheets (controllers, shift mode). The unit has no display.
 // Every word and where it comes from: docs/devices/moog-sub-phatty.md.
 
-import { named } from '../../core/model/memmap.js';
-import { codebox, word, u16, put16, percent, curve, ms, readMs, hz, readHz, toControl, fromControl, TYPE, FULL } from './moog-codebox.js';
+import { codebox, word, u16, put16, percent, curve, ms, readMs, hz, readHz, toControl, fromControl, rowsFrom, table, share, around, list, ONOFF, hex2, NAME_LEN, presetName, putName, DIVISIONS, TYPE, FULL } from './moog-codebox.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 export const PRESETS = 128;
@@ -31,38 +30,17 @@ function migrate(d, version) {
 export const box = codebox({ model: 0x06, words: WORDS, globals: GLOBALS, version: VERSION, versionAt: WORDS - 2, presets: PRESETS, migrate });
 export const { M, kindOf, decodePreset, decodeGlobal, decodeMap, decodeMany } = box;
 export const PSIZE = box.bytes, GSIZE = box.gbytes;
-export { TYPE };
-
-// ------------------------------------------------------------------ names: 16 characters, seen in dumps only
-export const NAME_LEN = 16;
-export const presetName = (d) => range(NAME_LEN).map((i) => { const c = u16(d, 1 + i); return c >= 0x20 && c < 0x7f ? String.fromCharCode(c) : c ? ' ' : ''; }).join('').trimEnd();
-export function putName(d, text) {
-  const o = Uint8Array.from(d), t = String(text ?? '');
-  for (let i = 0; i < NAME_LEN; i++) { const c = t.charCodeAt(i); put16(o, 1 + i, c >= 0x20 && c < 0x7f ? c : i < t.length ? 0x20 : 0); }
-  return o;
-}
+export { TYPE, NAME_LEN, presetName, putName, DIVISIONS };
 
 // ------------------------------------------------------------------ preset parameters
 export const G = {
   osc1: 'Oscillator 1', osc2: 'Oscillator 2', mixer: 'Mixer', pitch: 'Pitch and glide', mod: 'Modulation', lfo: 'LFO', filter: 'Filter', fenv: 'Filter envelope', aenv: 'Amplifier envelope', out: 'Output and keyboard', rest: 'Reserved',
 };
-const ONOFF = [[0, 'Off'], [1, 'On']];
 const FEET = ["16'", "8'", "4'", "2'"];
-const list = (options) => ({ options: Array.isArray(options[0]) ? options : named(options), control: 'list' });
-const row = (id, cc, group, label, spec) => [`p${id.toString(16).padStart(2, '0')}`, group, label, { ...word(at(id)), id, cc, ...spec }];
-const knob = (id, cc, group, label, more = percent) => row(id, cc, group, label, { via: 'knob', wide14: cc < 32, control: 'knob', ...more });
-const pick = (id, cc, group, label, options, via, more = {}) => row(id, cc, group, label, { via, max: options.length - 1, ...list(options), ...more });
-const flag = (id, cc, group, label, help) => pick(id, cc, group, label, ONOFF, 64, help ? { help } : {});
+const { knob, pick, flag, hidden, setting: g16 } = rowsFrom(FIRST);
 const time = curve(1, 10000, ms, readMs);
-const share = { format: (v) => `${((v * 200) / FULL).toFixed(1)} %`, parse: (t) => { const x = parseFloat(t); return Number.isFinite(x) ? Math.round((x * FULL) / 200) : null; } };
-const around = (span, unit, digits) => ({
-  format: (v) => { const x = (v * 2 * span) / 16384 - span; return `${x > 0 ? '+' : ''}${x.toFixed(digits)} ${unit}`; },
-  parse: (t) => { const x = parseFloat(t); return Number.isFinite(x) ? Math.max(0, Math.min(FULL, Math.round(((x + span) * 16384) / (2 * span)))) : null; },
-});
 const wave = { ...percent, help: 'From triangle over sawtooth and square to a narrow pulse' };
 const KEYS = 'Middle C = 100 %';
-/** The LFO's clock divisions with MIDI sync, slowest first: MIDI clocks 384 to 1. */
-export const DIVISIONS = ['4 whole', '3 whole', '2 whole', 'Whole + 1/2', 'Whole', '1/2 dotted', 'Whole triplet', '1/2', '1/4 dotted', '1/2 triplet', '1/4', '1/8 dotted', '1/4 triplet', '1/8', '1/16 dotted', '1/8 triplet', '1/16', '1/16 triplet', '1/32', '1/32 triplet', '1/64 triplet'];
 export const divisionOf = (v) => Math.floor(((v >> 7) * 21) / 128);
 const LFO_LOW = [0.01, 0.1, 1];
 const val = (d, id) => u16(d, at(id));
@@ -107,14 +85,12 @@ const ROWS = [
   knob(0x3e, 7, G.out, 'Output level'), flag(0x1b, 88, G.out, 'Release', 'Off: the sound ends with the key'), pick(0x3f, 89, G.out, 'KB octave', ['-2', '-1', '0', '+1', '+2'], 16),
   pick(0x1a, 111, G.out, 'Note priority', ['Low', 'High', 'Last note', 'Global'], 32),
   // kept by the unit itself, or read by no code of the firmware
-  ['slot', G.rest, 'Preset number', { ...word(0, 0xffff), readOnly: true, hidden: true }],
-  ['p1f', G.rest, 'Clock division, from the LFO rate', { ...word(at(0x1f), 0xffff), readOnly: true, hidden: true }],
-  ...[0, 0x1c, 0x22, 0x23, 0x24, 0x2e, ...range(12).map((i) => 0x32 + i), 0x47, 0x4c, 0x4d, 0x4f, 0x52, 0x53, 0x58, 0x5f, ...range(15).map((i) => 0x62 + i)].map((id) => [`p${id.toString(16).padStart(2, '0')}`, G.rest, `Parameter ${id.toString(16).toUpperCase().padStart(2, '0')}`, { ...word(at(id), 0xffff), readOnly: true, hidden: true }]),
-  ['ver', G.rest, 'Preset format', { ...word(WORDS - 2, 0xffff), readOnly: true, hidden: true }], ['sum', G.rest, 'Checksum', { ...word(WORDS - 1, 0xffff), readOnly: true, hidden: true }],
+  hidden('slot', G.rest, 'Preset number', 0), hidden('p1f', G.rest, 'Clock division, from the LFO rate', at(0x1f)),
+  ...[0, 0x1c, 0x22, 0x23, 0x24, 0x2e, ...range(12).map((i) => 0x32 + i), 0x47, 0x4c, 0x4d, 0x4f, 0x52, 0x53, 0x58, 0x5f, ...range(15).map((i) => 0x62 + i)].map((id) => hidden(`p${hex2(id)}`, G.rest, `Parameter ${hex2(id).toUpperCase()}`, at(id))),
+  hidden('ver', G.rest, 'Preset format', WORDS - 2), hidden('sum', G.rest, 'Checksum', WORDS - 1),
 ];
 const SECTION = { [G.osc1]: 'sound', [G.osc2]: 'sound', [G.mixer]: 'sound', [G.pitch]: 'sound', [G.lfo]: 'mod', [G.mod]: 'mod', [G.filter]: 'filter', [G.fenv]: 'filter', [G.aenv]: 'amp', [G.out]: 'amp', [G.rest]: 'amp' };
-const build = (rows, sections) => rows.map(([key, group, label, spec]) => ({ key, group, label, ...(sections ? { section: sections[group] } : {}), ...spec }));
-export const presetParams = build(ROWS, SECTION);
+export const presetParams = table(ROWS, SECTION);
 const live = presetParams.filter((p) => p.cc !== undefined);
 
 /** The unit's own "Initialize preset". */
@@ -169,7 +145,6 @@ export function withControl(d, map, cc, v) {
 
 // ------------------------------------------------------------------ settings
 const PORTS = ['Off', 'DIN', 'USB', 'Both'];
-const g16 = (key, i, id, group, label, options, more = {}) => [key, group, label, { ...word(i, options.length - 1), id, ...list(options), ...more }];
 const CH = range(16).map((i) => String(i + 1));
 const S = { midi: 'MIDI', filter: 'MIDI out', keys: 'Keyboard and panel', load: 'Loading a preset' };
 const G_ROWS = [
@@ -184,9 +159,9 @@ const G_ROWS = [
   g16('uvol', 9, 6, S.load, 'Use preset volume', ONOFF), g16('uwheel', 26, 20, S.load, 'Use preset mod wheel', ONOFF), g16('uoct', 15, 12, S.load, 'Use preset KB octave', ONOFF),
   // trimmed at the factory, or kept by the unit itself
   ...[[0, 'Settings mark'], [2, 'Trim: output level'], [4, 'Current preset'], [8, 'Word 8'], [10, 'Trim: oscillator 1 wave'], [11, 'Trim: oscillator 2 wave'], [12, 'Word 12'], [13, 'Word 13'], [16, 'Word 16'], [23, 'Word 23'], [24, 'Word 24'], [25, 'Word 25'], ...range(132).map((i) => [28 + i, `Panel word ${i}`]),
-    [161, 'Word 161'], [162, 'Word 162'], [164, 'Smooth cutoff controller'], [165, 'Fine tune']].map(([i, label]) => [`g${i}`, G.rest, label, { ...word(i, 0xffff), readOnly: true, hidden: true }]),
+    [161, 'Word 161'], [162, 'Word 162'], [164, 'Smooth cutoff controller'], [165, 'Fine tune']].map(([i, label]) => hidden(`g${i}`, G.rest, label, i)),
 ];
-export const globalParams = build(G_ROWS);
+export const globalParams = table(G_ROWS);
 /** The settings of a unit after its own "Initialize globals". */
 export function initGlobal() {
   const d = new Uint8Array(GSIZE);

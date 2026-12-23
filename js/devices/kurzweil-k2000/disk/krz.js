@@ -22,6 +22,7 @@ export const KURZWEIL_FILE = /\.(krz|k25|k26)$/i;
 export const findKurzweilFiles = (volume, opts) => findFiles(volume, KURZWEIL_FILE, opts);
 import { Program, TAG, segmentLength } from '../model/program.js';
 import { DEFAULT_PROGRAM } from '../model/fwparams.js';
+import { extId } from '../model/types.js';
 
 export function decodeHash(hash) {
   if (hash & 0x8000) {
@@ -30,6 +31,12 @@ export function decodeHash(hash) {
   }
   return { fileType: hash >> 8, id: hash & 255, type: hash >> 8 };
 }
+
+/**
+ * Objects of a file with the IDs the K2000 shows and SysEx uses: a file keeps the OS's 8-bit IDs for types below 128
+ * (effect 48 is effect 200: model/types.js).
+ */
+export const shownIds = (objects) => objects.map((o) => { const id = extId(o.type, o.id); return id < 0 || id === o.id ? o : { ...o, id }; });
 
 /** Object types only the K2500/K2600 understand (KDFX studios/presets, KB3...). */
 export const K2600_ONLY_TYPES = new Set([140, 141, 142, 143, 144, 145, 146, 147]);

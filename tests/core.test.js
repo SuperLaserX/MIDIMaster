@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { encodeBitstream, decodeBitstream, encodeNibbles, decodeNibbles, enc7, dec7, checksum } from '../js/core/bits.js';
 import { build, parse, MSG, decodeScreenText } from '../js/devices/kurzweil-k2000/protocol.js';
 import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
-import { SampleDump, sdsSampleNumber } from '../js/core/midi/sds.js';
+import { SampleDump } from '../js/core/midi/sds.js';
+import { sdsRequestNumber } from '../js/devices/kurzweil-k2000/sds-ids.js';
+import { seedDemo } from '../js/devices/kurzweil-k2000/demo.js';
 import { Program, TAG } from '../js/devices/kurzweil-k2000/model/program.js';
 import { ProgramMap, pageEntries, formatParam, readAt, writeAt, GROUPS, MASTER_DEFAULT_BYTES } from '../js/devices/kurzweil-k2000/model/fwmodel.js';
 import { Keymap } from '../js/devices/kurzweil-k2000/model/keymap.js';
@@ -202,12 +204,14 @@ test('SDS: send packets with handshake and receive a dump', async () => {
   assert.equal(k2.sds.number, 205);
   assert.equal(k2.sds.packets.length, 3);
 
+  seedDemo(k2); // sample 200 is a stereo one in RAM
   k2.sampleData = Int16Array.from([0, 1000, -1000, 32767, -32768, 12345]);
-  const got = await sds.receive(sdsSampleNumber(205, 1));
+  const got = await sds.receive(sdsRequestNumber(200, 1));
   assert.equal(got.samples.length, 6);
   assert.deepEqual([...got.samples], [0, 1000, -1000, 32767, -32768, 12345]);
   assert.equal(got.sampleRate, 44100);
-  assert.equal(sdsSampleNumber(205, 1), 205 | 1024);
+  assert.equal(sdsRequestNumber(205, 1), 204 | 1024);
+  assert.throws(() => sdsRequestNumber(199));
 });
 
 test('keymap parser reads level tables and entries', () => {

@@ -5,8 +5,8 @@ import { h, clear, toast, formDialog, confirmDialog, downloadBlob, pickFiles, sa
 import { T } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
 import { noteName, parseNoteName } from '../model/tables.js';
-import { SampleDump, sdsSampleNumber, sdsTransferSeconds } from '../../../core/midi/sds.js';
-import { sdsNumberForId } from '../sds-ids.js';
+import { SampleDump, sdsTransferSeconds } from '../../../core/midi/sds.js';
+import { sdsNumberForId, sdsRequestNumber } from '../sds-ids.js';
 import { parseWav, floatToInt16, mixToMono, writeWav, resampleLinear } from '../../../core/wav.js';
 import { sleep } from '../../../core/bits.js';
 
@@ -151,7 +151,7 @@ export function samplesView(root, app, params = {}) {
 
   async function receive(sds, id, sub, progress, label) {
     progress(0, `${label}: waiting for the K2000...`);
-    return sds.receive(sdsSampleNumber(id, sub), (f) => progress(f, `${label}: ${Math.round(f * 100)}%`));
+    return sds.receive(sdsRequestNumber(id, sub), (f) => progress(f, `${label}: ${Math.round(f * 100)}%`));
   }
 
   async function downloadOne(hd) {

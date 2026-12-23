@@ -363,6 +363,8 @@ test('reverb types: Roland\'s own 96 by name; the laws give their gains back fro
     for (const s of Rev.DELAY_STEPS) Rev.setPosition(y, s, Rev.position(y, s));
     assert.deepEqual(y, x, names[h]);
     const r = Rev.readReverb(x), d = Rev.readDelay(x);
+    assert.equal(Rev.growing(x), null, names[h]);
+    assert.equal(Rev.reverbLines(x), !!r, names[h]);
     if (r) { reverbs++; Rev.writeReverb(y, r); for (const s of Rev.GAIN_STEPS) assert.ok(Math.abs(Rev.gain(y, s) - Rev.gain(x, s)) <= 4, `${names[h]} ${s}`); }
     if (d) { delays++; Rev.writeDelay(y, d); assert.deepEqual(y, x, names[h]); }
   }

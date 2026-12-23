@@ -13,12 +13,12 @@ const num = (v) => typeof v === 'number' && !Number.isNaN(v);
 export function xgTranslator({ X, family: FAMILY, name, relatives = [] }) {
   const same = (c) => c.extra?.family === FAMILY || relatives.includes(c.extra?.family);
 
-  /** The 32 parts and their voices. */
+  /** The parts and their voices. */
   function partsToCommon(d) {
     const parts = Array.from({ length: X.PARTS }, (_, p) => {
       const g = (a) => d[p * X.PART_SIZE + a];
       return {
-        label: X.partLabel(p), on: g(4) < 32, channel: g(4) < 32 ? g(4) & 15 : null,
+        label: X.partLabel(p), on: g(4) < 64, channel: g(4) < 64 ? g(4) & 15 : null,
         name: X.voiceName(g(1), g(2), g(3)), program: { bank: g(1) * 128 + g(2), number: g(3) },
         level: g(0x0b) / 127, pan: g(0x0e) === 0 ? null : (g(0x0e) - 64) / 63, transpose: g(8) - 64, fine: 0,
         low: g(0x0f), high: g(0x10), rhythm: g(7) > 0,
@@ -34,8 +34,13 @@ export function xgTranslator({ X, family: FAMILY, name, relatives = [] }) {
     const r = emptyReport();
     if (same(c) && c.extra.parts) {
       const src = fromBase64(c.extra.parts);
-      d.set(src.subarray(0, d.length));
-      r.mapped.push(`all ${Math.min(src.length, d.length)} part bytes (same family)`);
+      // XG parts, 16, 32 or 64 of them, and the A/D parts behind them
+      const split = (len) => { const n = len / X.PART_SIZE, ad = n % 16; return [n - ad, ad]; };
+      const [from, fromAd] = split(src.length), [to, toAd] = split(d.length), n = Math.min(from, to), size = X.PART_SIZE;
+      d.set(src.subarray(0, n * size));
+      if (toAd && fromAd) d.set(src.subarray(from * size, (from + Math.min(fromAd, toAd)) * size), to * size);
+      if (from > to) { for (let p = 0; p < n; p++) if (d[p * size + 4] >= to) d[p * size + 4] = 127; r.dropped.push(`Parts ${to + 1}-${from} (${to} parts at most)`); }
+      r.mapped.push(`all ${(n + Math.min(fromAd, toAd)) * size} part bytes (same family)`);
       return { data: d, report: r };
     }
     const parts = (c.parts || []).filter(Boolean);
@@ -138,7 +143,9 @@ export function xgTranslator({ X, family: FAMILY, name, relatives = [] }) {
     return { model: COMMON_MODEL, kind: 'effect', effects, extra: { family: FAMILY, model: FAMILY, effects: toBase64(d), match: hashBytes(d) } };
   }
 
-  const typeNamed = (kind, name) => X.EFFECT_TYPES[kind].find((t) => t[2] === name);
+  // by name, or by number where a unit writes the names in its own way (the MU15: "Hall1")
+  const TYPE_NUMBERS = { 'HALL 1': [1, 0], 'ROOM 1': [2, 0], 'STAGE 1': [3, 0], PLATE: [4, 0], 'CHORUS 1': [0x41, 0], 'CELESTE 1': [0x42, 0], 'FLANGER 1': [0x43, 0], 'DELAY L,R': [6, 0] };
+  const typeNamed = (kind, name) => X.EFFECT_TYPES[kind].find((t) => t[2] === name) ?? X.EFFECT_TYPES[kind].find((t) => t[0] === TYPE_NUMBERS[name][0] && t[1] === TYPE_NUMBERS[name][1]);
   function effectsFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();

@@ -10,8 +10,8 @@ export const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i
 export const list = (texts, first = 0) => texts.map((t, i) => [i + first, t]);
 export const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 export const USERS = 256;
-const CMD = { all: 0x10, users: 0x11, system: 0x12, midi: 0x13, program: 0x14, dumpAll: 0x18, dumpUsers: 0x19, dumpSystem: 0x1a, dumpMidi: 0x1b, dumpProgram: 0x1c };
-const SYS = 0x30, MIDI = 0x102, START = 0x200; // the user memories: an index of 256 words, programs from 0200h
+const CMD = { all: 0x10, users: 0x11, system: 0x12, midi: 0x13, program: 0x14, synth: 0x17, dumpAll: 0x18, dumpUsers: 0x19, dumpSystem: 0x1a, dumpMidi: 0x1b, dumpProgram: 0x1c, dumpSynth: 0x1f, load: 0x28, region: 0x40, readRegion: 0x41, edit: 0x50, buffer: 0x54 };
+const SYS = 0x30, SYNTH = 0x10, START = 0x200; // the user memories: an index of 256 words, programs from 0200h
 const Y = { unitTime: 4, unitLevel: 5, unitQ: 6, clock: 10, name: 16, birth: 32, compare: 35, dial: 36 };
 export const OWN = 127; // the program change the editor sets for the memory it sends to
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -46,13 +46,20 @@ export function keepInRange(d, p, top) {
  *   keeps it, compress by default), recordLength, nameOf, kindOf (text for a program's kind), guarded (record -> protected),
  *   genuine (record -> its sum is right: what a unit answers for an empty memory is rubbish that may look like a program),
  *   single (one memory may be asked for only while the memories end below this address: over it the OS writes into them),
- *   seconds (of the dump of all memories), scanNote, timeUnits, settle (pause after a program), demo (presets) }
+ *   seconds (of the dump of all memories), scanNote, timeUnits, settle(message, unit) (ms the OS needs after a dump, 25), demo (presets),
+ *   live (the M7: it plays a program sent to its edit buffer, takes single values and loads a program by number): { from, to (the
+ *     places in the program that are where the edit buffer has them and may be written one by one), whole(p) (a parameter after which
+ *     the whole program must be sent), pick (the playing program out of the edit buffer as read), buffer (its address and length),
+ *     version (address, text: the only OS whose addresses are known) },
+ *   synth (the F7: its SysEx has one switch of its own, its MIDI settings hold more, SYS.SG settings exist): { receives ([label, bit, help]
+ *     of the switches in byte 2 of the MIDI settings), system (more SYSTEM parameters) } }
  */
 export function makeKit(u) {
-  const { model: MODEL, label: LABEL, full: FULL, fs: FS, area: AREA, div: DIV = 1, expand, compress, stored = compress, recordLength, nameOf } = u, { LISTS, DB, DB_FINE, CHARS, FACTORY, PRESETS } = u.fw;
+  const { live = null, synth = null, model: MODEL, label: LABEL, full: FULL, fs: FS, area: AREA, div: DIV = 1, expand, compress, stored = compress, recordLength, nameOf } = u, { LISTS, DB, DB_FINE, CHARS, FACTORY, PRESETS } = u.fw;
+  const HEAD = synth ? 4 : 2, MIDI = HEAD + 256, SWITCH = synth ? 'system exclusive receive' : 'bulk dump receive';
   const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
   /** What the editor knows of the unit. */
-  const fresh = () => ({ target: 1, midiRead: false, sysRead: false, time: 1, level: 0, q: 0, used: null, records: null, guarded: new Set(), replaced: null });
+  const fresh = () => ({ target: 1, midiRead: false, sysRead: false, synthRead: false, time: 1, level: 0, q: 0, used: null, records: null, guarded: new Set(), replaced: null });
   const unit = fresh();
   const ROMS = PRESETS.map((h) => expand(unhex(h))), ROM = ROMS.length, BYPASS = USERS + ROM, PRESET_NAMES = ROMS.map(nameOf);
   const preset = (n) => Uint8Array.from(ROMS[n]);
@@ -66,6 +73,12 @@ export function makeKit(u) {
   const request = (ch, what) => M.message(MODEL, ch, CMD[what]);
   const systemDump = (ch, d) => M.message(MODEL, ch, CMD.dumpSystem, M.pack(d));
   const midiDump = (ch, d) => M.message(MODEL, ch, CMD.dumpMidi, M.pack(d));
+  const synthDump = (ch, d) => M.message(MODEL, ch, CMD.dumpSynth, M.pack(d));
+  // the live messages (u.live)
+  const loadMessage = (ch, n) => { const [c, l] = cmdOf(CMD.load, n); return M.message(MODEL, ch, c, [l]); };
+  const editMessage = (ch, d, at, n) => { const [c, l] = cmdOf(CMD.edit, at); return M.message(MODEL, ch, c, [l, ...M.pack(d.subarray(at, at + n))]); };
+  const bufferDump = (ch, d) => M.message(MODEL, ch, CMD.buffer, M.pack(compress(d)));
+  const regionRequest = (ch, [at, n]) => M.message(MODEL, ch, CMD.readRegion, [at & 0x7f, (at >> 7) & 0x7f, at >> 14, n & 0x7f, n >> 7]);
   /** All user memories in one message, as the unit lays them out: records[n] is a stored program or null. */
   function usersDump(ch, records) {
     const b = new Uint8Array(2 + AREA); let at = START;
@@ -80,18 +93,32 @@ export function makeKit(u) {
     const { ch, cmd, chars } = f;
     if (cmd >= CMD.program && cmd <= 0x16) return chars.length === 1 ? { kind: 'request', what: 'program', n: ((cmd & 3) << 7) | chars[0], ch } : null;
     if (cmd >= CMD.all && cmd <= CMD.midi) return chars.length ? null : { kind: 'request', what: ['all', 'users', 'system', 'midi'][cmd - CMD.all], ch };
-    if (cmd >= CMD.dumpProgram && cmd <= 0x1f) {
+    if (synth && cmd === CMD.synth) return chars.length ? null : { kind: 'request', what: 'synth', ch };
+    if (cmd >= CMD.dumpProgram && cmd <= (synth ? 0x1e : 0x1f)) {
       const n = ((cmd & 3) << 7) | chars[0], r = M.unpack(chars.slice(1));
       if (n < USERS && r.length > 16 && !u.genuine(r)) return { kind: 'empty', n, ch };
       const d = expand(r);
       return d && n < BYPASS ? { kind: n < USERS ? 'program' : 'preset', n, data: d, ch } : null;
     }
-    const b = cmd >= CMD.dumpUsers && cmd < CMD.dumpProgram ? M.unpack(chars) : null;
+    if (live && cmd >= CMD.load && cmd < CMD.load + 4) return chars.length === 1 ? { kind: 'load', n: ((cmd & 3) << 7) | chars[0], ch } : null;
+    if (live && cmd === CMD.region && chars.length > 3) return { kind: 'region', at: chars[0] | (chars[1] << 7) | (chars[2] << 14), data: M.unpack(chars.slice(3)), ch };
+    if (live && cmd === CMD.readRegion) return chars.length === 5 ? { kind: 'request', what: 'region', at: chars[0] | (chars[1] << 7) | (chars[2] << 14), n: chars[3] | (chars[4] << 7), ch } : null;
+    if (live && cmd >= CMD.edit && cmd < CMD.buffer) return chars.length > 2 ? { kind: 'edit', at: ((cmd & 3) << 7) | chars[0], data: M.unpack(chars.slice(1)), ch } : null;
+    if (live && cmd === CMD.buffer) { const d = expand(M.unpack(chars)); return d ? { kind: 'buffer', data: d, ch } : null; }
+    const b = (cmd >= CMD.dumpUsers && cmd < CMD.dumpProgram) || (synth && (cmd === CMD.dumpAll || cmd === CMD.dumpSynth)) ? M.unpack(chars) : null;
+    if (synth && cmd === CMD.dumpSynth) return b.length === SYNTH ? { kind: 'synth', data: b, ch } : null;
+    if (synth && cmd === CMD.dumpAll) { // one message there; the others send three
+      const at = [SYS, SYS + MIDI, SYS + MIDI + SYNTH];
+      return b.length >= at[2] + 2 + START ? { kind: 'all', system: b.slice(0, at[0]), midi: b.slice(at[0], at[1]), synth: b.slice(at[1], at[2]), ...usersOf(b.subarray(at[2])), ch } : null;
+    }
     if (cmd === CMD.dumpSystem) return b.length === SYS ? { kind: 'system', data: b, ch } : null;
     if (cmd === CMD.dumpMidi) return b.length === MIDI ? { kind: 'midi', data: b, ch } : null;
-    if (cmd !== CMD.dumpUsers || b.length < 2 + START) return null;
+    return cmd === CMD.dumpUsers && b.length >= 2 + START ? { kind: 'users', ...usersOf(b), ch } : null;
+  }
+  /** The end address and the programs of a dump of all memories. */
+  function usersOf(b) {
     const mem = b.subarray(2), records = range(0, USERS - 1).map((i) => { const at = word(mem, 2 * i) * DIV, n = at >= START && at < mem.length ? recordLength(mem, at) : 0; return n ? mem.slice(at, at + n) : null; });
-    return { kind: 'users', end: word(b, 0) * DIV, records, ch };
+    return { end: word(b, 0) * DIV, records };
   }
 
   // ---------------------------------------------------------------- values as the display shows them
@@ -131,9 +158,10 @@ export function makeKit(u) {
   // ---------------------------------------------------------------- playing a memory
   const initMidi = () => unhex(FACTORY.midi), initSystem = () => unhex(FACTORY.system);
   const midiOf = (ctx) => (ctx?.data?.midi?.length === MIDI ? ctx.data.midi : initMidi());
-  const entry = (d, p) => word(d, 2 + 2 * p);
-  /** The program change that plays memory n (cmdOf's numbers); none when the table does not hold it. */
+  const entry = (d, p) => word(d, HEAD + 2 * p);
+  /** The message that plays memory n (cmdOf's numbers): a program change, none when the table does not hold it; live units load by number. */
   function playMessages(n, ctx) {
+    if (live) return [loadMessage(chOf(ctx), n)];
     const p = range(0, 127).find((x) => entry(midiOf(ctx), x) === n);
     return p === undefined ? [] : [[0xc0 | chOf(ctx), p]];
   }
@@ -144,7 +172,7 @@ export function makeKit(u) {
     const out = playMessages(n, ctx), d = ctx?.data?.midi;
     if (out.length || !unit.midiRead || d?.length !== MIDI) return out;
     unit.replaced = { old: replacedEntry(d) ?? entry(d, OWN), now: n };
-    setWord(d, 2 + 2 * OWN, n);
+    setWord(d, HEAD + 2 * OWN, n);
     return [midiDump(chOf(ctx), d), [0xc0 | chOf(ctx), OWN]];
   }
   const note = (m, d) => { const r = stored(d); if (unit.used) { unit.used[m - 1] = r.length; unit.records[m - 1] = r; } unit.guarded[u.guarded(r) ? 'add' : 'delete'](m); };
@@ -160,8 +188,19 @@ export function makeKit(u) {
       `Write "${nameOf(d)}" into memory U${m} of the ${LABEL}${now ? `, which holds "${now}"${unit.guarded.has(m) ? ' and is protected' : ''}` : ', replacing what it holds'}?`,
       left !== null && left <= 0 ? `The unit's memory is too full: ${1 - left} bytes are missing.` : '',
       plays ? '' : unit.midiRead ? `Program change ${OWN + 1}, now ${entryText(entry(midiOf(ctx), OWN), ctx)}, will be set to play it; the MIDI page can put it back.` : 'It will not be played: read the program changes first (MIDI page).',
-      'Bulk dump receive must be on.',
+      `${cap(SWITCH)} must be on.`,
     ].filter(Boolean).join(' ');
+  }
+  /** Changes of the playing program: one value, or all of it. */
+  const editMessages = (p, d, ctx) => (p.span ? [editMessage(chOf(ctx), d, ...p.span)] : live.whole(p) || p.offset < live.from || p.offset >= live.to ? [bufferDump(chOf(ctx), d)] : [...(p.also ? [editMessage(chOf(ctx), d, ...p.also)] : []), editMessage(chOf(ctx), d, p.offset, p.size === 2 ? 2 : 1)]);
+  /** The playing program, read out of the edit buffer; only from the OS whose addresses are known. */
+  async function readBuffer(api) {
+    const get = async (at, n) => (await ask(api, regionRequest(chOf(api.ctx), [at, n]), (y) => y.kind === 'region' && y.at === at && y.data.length >= n, 1500)).data;
+    const text = M.nameText(await get(live.version[0], live.version[1].length));
+    if (text !== live.version[1]) throw new Error(`This unit's software is not ${live.version[1]}: what it plays cannot be read. Open a memory below instead`);
+    const d = live.pick(await get(...live.buffer));
+    if (!d) throw new Error('The unit sent no program');
+    return d;
   }
   const ask = async (api, msg, ok, timeout) => { const r = await api.g.client.request(Uint8Array.from(msg), { match: (_x, raw) => { const y = parse(raw); return !!y && ok(y); }, timeout }); return parse(r.raw ?? r); };
   /** What all memories read tell: their contents, the room taken, which are protected. */
@@ -179,9 +218,16 @@ export function makeKit(u) {
   }
   /** The parts every unit's program object has. */
   const programPart = {
-    notLive: true, namesFrom: ['program', 'midi', 'system'],
-    note: () => `Edited here: the ${LABEL} takes no single parameter changes. Send writes this into memory U${unit.target} and plays it.`,
-    target: {
+    namesFrom: ['program', 'midi', 'system'],
+    ...(live ? {
+      note: () => 'Changes are heard at once. They are lost when the unit loads another program: Store below keeps them.',
+      fetch: readBuffer,
+      sendParam: (p, _v, d, ctx) => editMessages(p, d, ctx),
+    } : {
+      notLive: true,
+      note: () => `Edited here: the ${LABEL} takes no single parameter changes. Send writes this into memory U${unit.target} and plays it.`,
+    }),
+    target: live ? undefined : {
       label: 'Memory', title: `The user memory Send writes (U1-U${USERS})`,
       options: (ctx) => range(1, USERS).map((m) => { const n = userName(m, ctx); return [m, n ? `U${m} ${n}` : `U${m}`]; }),
       value: () => unit.target,
@@ -190,13 +236,13 @@ export function makeKit(u) {
     name: nameOf,
     category: () => 'none',
     patchKinds: ['effect'],
-    sendAll: { label: 'Send', title: `Write this into the memory chosen above (U1-U${USERS}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => programSend(unit.target, d, ctx) },
+    sendAll: live ? { label: 'Send', title: 'Play this on the unit, without storing it', build: (d, ctx) => [bufferDump(chOf(ctx), d)] } : { label: 'Send', title: `Write this into the memory chosen above (U1-U${USERS}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => programSend(unit.target, d, ctx) },
     slots: {
       label: 'Memories', banks: [[0, `Presets P1-P${ROM}`], [1, `User U1-U${USERS}`]],
       count: (bank) => (bank ? USERS : ROM),
       slotLabel: (bank, i) => `${bank ? 'U' : 'P'}${i + 1}`,
       names: (bank) => (bank ? null : PRESET_NAMES),
-      note: (bank) => (bank ? `Edit reads a memory; Store writes the one edited here. ${u.scanNote}` : 'Edit opens a preset here; the unit plays it too if a program change holds it (MIDI page).'),
+      note: (bank) => (bank ? `Edit reads a memory; Store writes the one edited here. ${u.scanNote}` : live ? 'Edit opens a preset here and plays it.' : 'Edit opens a preset here; the unit plays it too if a program change holds it (MIDI page).'),
       writable: (bank) => bank === 1,
       name: nameOf,
       fetch: async (api, bank, i) => {
@@ -214,12 +260,12 @@ export function makeKit(u) {
       storeQuestion: (_bank, i, ctx, d) => storeQuestion(i + 1, d, ctx),
     },
     toSyx: (d, ctx) => programDump(chOf(ctx), unit.target - 1, d),
-    fromSyx: (msgs) => { for (const raw of msgs) { const x = parse(raw); if (x?.kind === 'program' || x?.kind === 'preset') return x.data; const r = x?.kind === 'users' && x.records.find(Boolean); if (r) return expand(r); } return null; },
+    fromSyx: (msgs) => { for (const raw of msgs) { const x = parse(raw); if (['program', 'preset', 'buffer'].includes(x?.kind)) return x.data; const r = x?.records?.find(Boolean); if (r) return expand(r); } return null; },
   };
   /** The name's lines as the display breaks it. */
   const nameLines = (at, width) => [0, 1].map((i) => {
     const line = (d) => d.subarray(at + width * i, at + width * i + width);
-    return { length: width, get: (d) => M.nameText(line(d)).trimEnd(), set: (d, t) => { M.setNameText(line(d), t); return d; }, chars: CHARS + M.SIGN, label: `Name, line ${i + 1}`, help: `The display shows the name in two lines of ${width} characters. ${M.SIGN} stands for a katakana or graphic character of the unit, kept as it is` };
+    return { length: width, get: (d) => M.nameText(line(d)).trimEnd(), set: (d, t) => { M.setNameText(line(d), t); return d; }, ...(live ? { send: (d, ctx) => [bufferDump(chOf(ctx), d)] } : {}), chars: CHARS + M.SIGN, label: `Name, line ${i + 1}`, help: `The display shows the name in two lines of ${width} characters. ${M.SIGN} stands for a katakana or graphic character of the unit, kept as it is` };
   });
 
   // ---------------------------------------------------------------- program changes and the MIDI channel
@@ -233,15 +279,16 @@ export function makeKit(u) {
     params: [
       { key: 'omni', label: 'Omni', group: 'MIDI', section: 'set', offset: 0, options: ON, control: 'switch', help: 'On: program changes, controls and notes are taken on every channel. SysEx always needs the unit\'s own channel' },
       { key: 'channel', label: 'Channel', group: 'MIDI', section: 'set', offset: 1, options: range(0, 15).map((v) => [v, String(v + 1)]), control: 'list', help: 'The unit\'s MIDI channel, for SysEx too. After a change set the same channel on the Connect page' },
-      ...range(0, 127).map((p) => ({ key: `p${p}`, label: `Program change ${p + 1}`, group: `Program changes ${p - (p % 16) + 1}-${p - (p % 16) + 16}`, section: `p${p >> 5}`, offset: 2 + 2 * p, size: 2, ...entryList, help: `What program change ${p + 1} plays: a preset P, a user memory U, or BYPASS` })),
+      ...(synth?.receives ?? []).map(([label, mask, help]) => ({ key: `rx${mask}`, label, group: 'Receive', section: 'set', offset: 2, ...bit(2, mask), options: ON, control: 'switch', help })),
+      ...range(0, 127).map((p) => ({ key: `p${p}`, label: `Program change ${p + 1}`, group: `Program changes ${p - (p % 16) + 1}-${p - (p % 16) + 16}`, section: `p${p >> 5}`, offset: HEAD + 2 * p, size: 2, ...entryList, help: `What program change ${p + 1} plays: a preset P, a user memory U, or BYPASS` })),
     ],
     sections: [{ key: 'set', label: 'Channel' }, ...range(0, 3).map((i) => ({ key: `p${i}`, label: `Program changes ${32 * i + 1}-${32 * i + 32}` }))],
     warning: () => (unit.midiRead ? null : 'These settings have not been read from the unit: changes stay here until Get from device or Send.'),
-    note: (ctx) => { const was = replacedEntry(ctx?.data?.midi); return `A change is stored on the unit at once; bulk dump receive must be on.${was === null ? '' : ` Send set program change ${OWN + 1}: it was ${numberText(was)}.`}`; },
-    actions: [{
+    note: (ctx) => { const was = replacedEntry(ctx?.data?.midi); return `A change is stored on the unit at once; ${SWITCH} must be on.${was === null ? '' : ` Send set program change ${OWN + 1}: it was ${numberText(was)}.`}`; },
+    actions: live ? [] : [{
       label: `Put program change ${OWN + 1} back`, title: 'Send set it to play the memory it wrote; this puts the old entry back on the unit',
       available: (g) => replacedEntry(g?.ctx?.data?.midi) !== null,
-      run: (api) => { const d = Uint8Array.from(api.data), was = replacedEntry(d); if (was === null) return; setWord(d, 2 + 2 * OWN, was); unit.replaced = null; api.setData(d); api.send([midiDump(chOf(api.ctx), d)]); },
+      run: (api) => { const d = Uint8Array.from(api.data), was = replacedEntry(d); if (was === null) return; setWord(d, HEAD + 2 * OWN, was); unit.replaced = null; api.setData(d); api.send([midiDump(chOf(api.ctx), d)]); },
     }],
     fetch: async (api) => { const x = await ask(api, request(chOf(api.ctx), 'midi'), (y) => y.kind === 'midi', 2500); unit.midiRead = true; return x.data; },
     receive: (raw) => { const x = parse(raw); if (x?.kind !== 'midi') return null; unit.midiRead = true; return x.data; },
@@ -263,7 +310,7 @@ export function makeKit(u) {
     key: 'system', mainlib: false, page: 'System', icon: '⚙', label: 'System', size: SYS, cols: 4, autoLoad: true,
     init: initSystem,
     params: [
-      sysList('timeUnit', 'Time', 'Units', Y.unitTime, u.timeUnits, `How times are shown, on the unit and here: samples at ${FS} kHz, milliseconds, metres of sound, quarter notes a minute${u.timeUnits.length > 4 ? ', feet and inches of sound' : ''}`),
+      sysList('timeUnit', 'Time', 'Units', Y.unitTime, u.timeUnits, `How times are shown, on the unit and here: samples at ${FS} kHz, milliseconds${u.timeUnits.length > 2 ? ', metres of sound, quarter notes a minute' : ''}${u.timeUnits.length > 4 ? ', feet and inches of sound' : ''}`),
       sysList('levelUnit', 'Level', 'Units', Y.unitLevel, LISTS.levelUnit, 'How levels are shown, on the unit and here'),
       sysList('qUnit', 'Q', 'Units', Y.unitQ, LISTS.qUnit, 'The width of the parametric band as q or in octaves'),
       sysList('input', 'Input mode', 'Audio', 0, ['stereo', 'mono'], 'stereo or mono input'),
@@ -277,10 +324,11 @@ export function makeKit(u) {
       { key: 'clock', label: 'Clock', group: 'Owner and clock', offset: Y.clock, ...shown((d) => d[Y.clock] * 2 ** 24 + d[Y.clock + 1] * 2 ** 16 + d[Y.clock + 2] * 256 + d[Y.clock + 3], (v) => (v ? `${dateText(Math.floor(v / 2 ** 24), (v >> 16) & 255, (v >> 8) & 255)}, ${v & 255} h` : '--')), help: 'The unit\'s clock when it was read. Every change on this page sets it to this computer\'s time' },
       { key: 'birthMonth', label: 'Birthday, month', group: 'Owner and clock', offset: Y.birth, options: list(MONTHS, 1), control: 'list', help: 'Date of birth: the unit greets its owner that day' },
       { key: 'birthDay', label: 'Birthday, day', group: 'Owner and clock', offset: Y.birth + 1, options: range(1, 31).map((v) => [v, String(v)]), control: 'list', help: 'Date of birth, the day' },
+      ...(synth?.system ?? []),
     ],
     nameField: { length: 15, get: (d) => M.nameText(d.subarray(Y.name, Y.name + 15)).trimEnd(), set: (d, t) => { M.setNameText(d.subarray(Y.name, Y.name + 15), t); return d; }, chars: CHARS + M.SIGN, label: 'User\'s name', help: 'The owner\'s name kept in the unit' },
     warning: () => (unit.sysRead ? null : 'These settings have not been read from the unit: changes stay here until Get from device or Send.'),
-    note: 'A change is stored on the unit at once and sets its clock to this computer\'s time; bulk dump receive must be on.',
+    note: `A change is stored on the unit at once and sets its clock to this computer's time; ${SWITCH} must be on.`,
     fetch: async (api) => { const x = await ask(api, request(chOf(api.ctx), 'system'), (y) => y.kind === 'system', 2500); unit.sysRead = true; return follow(x.data); },
     receive: (raw) => { const x = parse(raw); if (x?.kind !== 'system') return null; unit.sysRead = true; return follow(x.data); },
     sendParam: (_p, _v, d, ctx) => { follow(d); return unit.sysRead ? [systemDump(chOf(ctx), withClock(d))] : []; },
@@ -295,7 +343,7 @@ export function makeKit(u) {
 
   // ---------------------------------------------------------------- demo mode: the unit as its OS acts
   function simulate() {
-    const st = { records: Array(USERS).fill(null), midi: initMidi(), system: initSystem(), playing: USERS, buffer: preset(0), receive: true };
+    const st = { records: Array(USERS).fill(null), midi: initMidi(), system: initSystem(), synth: synth && unhex(FACTORY.synth), playing: USERS, buffer: preset(0), receive: true };
     u.demo.forEach((n, i) => { st.records[i] = stored(preset(n)); }); // a new unit has no user programs: a few presets, to show something
     const free = (n) => AREA - START - st.records.reduce((p, r, i) => p + (r && i !== n ? r.length : 0), 0);
     return {
@@ -309,13 +357,21 @@ export function makeKit(u) {
         }
         const x = parse(b), ch = st.midi[1];
         if (!x || x.ch !== ch) return [];
+        const load = (n) => { const d = n < USERS ? st.records[n] && expand(st.records[n]) : n < BYPASS ? preset(n - USERS) : null; if (d) { st.playing = n; st.buffer = d; } return []; };
+        if (x.kind === 'load') return load(x.n);
+        if (x.kind === 'buffer') { st.buffer = x.data; return []; }
+        if (x.kind === 'edit') { if (x.at + x.data.length <= st.buffer.length) st.buffer.set(x.data, x.at); return []; }
+        if (x.kind === 'region') return [];
         if (x.kind === 'request') {
+          if (x.what === 'region') { const at = [[live.version[0], Array.from(live.version[1], (c) => c.charCodeAt(0))], [live.buffer[0], Array.from(st.buffer)]].find(([a, d]) => a === x.at && d.length >= x.n); return at ? [M.message(MODEL, ch, CMD.region, [x.at & 0x7f, (x.at >> 7) & 0x7f, x.at >> 14, ...M.pack(at[1].slice(0, x.n))])] : []; }
+          if (live && !synth && x.what === 'program' && x.n >= USERS) return []; // its OS then answers nothing more until it is switched off: never asked for
           if (x.what === 'program') return x.n < USERS ? (st.records[x.n] ? [recordDump(ch, x.n, st.records[x.n])] : []) : x.n < BYPASS ? [M.message(MODEL, ch, 0x1e | ((x.n >> 7) & 1), [x.n & 0x7f, ...M.pack(unhex(PRESETS[x.n - USERS]))])] : [];
-          const one = { users: () => usersDump(ch, st.records), system: () => systemDump(ch, st.system), midi: () => midiDump(ch, st.midi) };
+          const one = { users: () => usersDump(ch, st.records), system: () => systemDump(ch, st.system), midi: () => midiDump(ch, st.midi), synth: () => synthDump(ch, st.synth) };
+          if (synth && x.what === 'all') return [M.message(MODEL, ch, CMD.dumpAll, M.pack([...st.system, ...st.midi, ...st.synth, ...M.unpack(usersDump(ch, st.records).slice(5, -1))]))];
           return x.what === 'all' ? [one.system(), one.midi(), one.users()] : [one[x.what]()];
         }
         if (!st.receive) return [];
-        if (x.kind === 'program') { const r = stored(x.data); if (r.length <= free(x.n)) st.records[x.n] = r; } else if (x.kind === 'users') st.records = x.records; else if (x.kind === 'midi') st.midi = Uint8Array.from(x.data); else if (x.kind === 'system') st.system = Uint8Array.from(x.data);
+        if (x.kind === 'program') { const r = stored(x.data); if (r.length <= free(x.n)) st.records[x.n] = r; } else if (x.kind === 'users') st.records = x.records; else if (x.kind === 'midi') { st.midi = Uint8Array.from(x.data); if (synth) st.midi[2] |= 0x10; } else if (x.kind === 'system' || x.kind === 'synth') st[x.kind] = Uint8Array.from(x.data);
         return [];
       },
     };
@@ -325,10 +381,14 @@ export function makeKit(u) {
   function describe(raw) {
     const x = raw?.length ? parse(raw) : null;
     if (!x) return null;
-    if (x.kind === 'request') return `${LABEL} request ${{ program: numberText(x.n), all: 'everything', users: 'all user memories', system: 'system settings', midi: 'MIDI settings' }[x.what]}`;
+    if (x.kind === 'load') return `${LABEL} load ${numberText(x.n)}`;
+    if (x.kind === 'edit') return `${LABEL} change of the playing program at ${x.at}`;
+    if (x.kind === 'region') return `${LABEL} memory contents`;
+    if (x.kind === 'buffer') return `${LABEL} program to play: ${nameOf(x.data)} (${u.kindOf(x.data)})`;
+    if (x.kind === 'request') return `${LABEL} request ${{ region: 'memory contents', program: numberText(x.n), all: 'everything', users: 'all user memories', system: 'system settings', midi: 'MIDI settings', synth: 'synthesizer settings' }[x.what]}`;
     if (x.kind === 'empty') return `${LABEL} memory ${numberText(x.n)} is empty`;
     if (x.kind === 'program' || x.kind === 'preset') return `${LABEL} program ${numberText(x.n)}: ${nameOf(x.data)} (${u.kindOf(x.data)})`;
-    return `${LABEL} ${{ users: `all user memories (${x.records?.filter(Boolean).length} programs)`, system: 'system settings', midi: 'MIDI settings' }[x.kind]}`;
+    return `${LABEL} ${{ all: `everything (${x.records?.filter(Boolean).length} programs and the settings)`, users: `all user memories (${x.records?.filter(Boolean).length} programs)`, system: 'system settings', midi: 'MIDI settings', synth: 'synthesizer settings' }[x.kind]}`;
   }
   function libraryItems(msgs) {
     const items = [], put = (label, name, object, data, raw) => items.push({ key: String(items.length), label, name, object, data, msgs: [Uint8Array.from(raw)] });
@@ -336,10 +396,13 @@ export function makeKit(u) {
       const x = parse(raw);
       if (!x) continue;
       if (x.kind === 'program') put(`Memory ${numberText(x.n)}`, nameOf(x.data), 'program', x.data, raw);
+      else if (x.kind === 'buffer') put('Program', nameOf(x.data), 'program', x.data, raw);
       else if (x.kind === 'preset') put(`Preset ${numberText(x.n)}`, nameOf(x.data), 'program', x.data, raw);
-      else if (x.kind === 'users') x.records.forEach((r, i) => { const d = r && expand(r); if (d) put(`Memory U${i + 1}`, nameOf(d), 'program', d, programDump(x.ch, i, d)); });
+      else if (x.kind === 'users' || x.kind === 'all') x.records.forEach((r, i) => { const d = r && expand(r); if (d) put(`Memory U${i + 1}`, nameOf(d), 'program', d, programDump(x.ch, i, d)); });
       else if (x.kind === 'midi') put('MIDI settings', '', 'midi', x.data, raw);
       else if (x.kind === 'system') put('System', '', 'system', x.data, raw);
+      else if (x.kind === 'synth') put('Synthesizer', '', 'synth', x.data, raw);
+      if (x.kind === 'all') { put('MIDI settings', '', 'midi', x.midi, midiDump(x.ch, x.midi)); put('System', '', 'system', x.system, systemDump(x.ch, x.system)); put('Synthesizer', '', 'synth', x.synth, synthDump(x.ch, x.synth)); }
     }
     return items;
   }
@@ -349,12 +412,18 @@ export function makeKit(u) {
     const wire = bytes.length * 0.32;
     if ((bytes[0] & 0xf0) === 0xc0) return wire + 40;
     const x = parse(bytes);
-    return x ? wire + (x.kind === 'request' ? 5 : u.settle ?? 25) : 0;
+    return x ? wire + (x.kind === 'request' ? 5 : u.settle?.(x, unit) ?? 25) : 0;
   }
   const step = (what, label, entryLabel, timeout, seconds) => ({ label, group: label.toLowerCase(), entry: entryLabel, bytes: (ctx) => request(chOf(ctx), what), expect: 1, timeout, seconds, accept: (raw) => parse(raw)?.kind === what });
   const def = {
     deviceId: false, // its messages carry the MIDI channel only
-    unitSetup: [
+    unitSetup: synth ? [
+      { name: 'System exclusive', value: 'on', where: 'EDIT, SYS.MIDI, receive', need: 'everything this editor reads and sends.', required: true, more: 'It is off each time the unit is switched on.' },
+      { name: 'MIDI ch', value: 'the channel here', where: 'EDIT, SYS.MIDI, MIDI ch', need: 'everything this editor reads and sends, also with omni on.', required: true },
+    ] : live ? [
+      { name: 'MIDI ch', value: 'the channel here', where: 'EDIT, SYS.MIDI, MIDI ch', need: 'everything this editor reads and sends, also with omni on.', required: true },
+      { name: 'Bulk dump receive', value: 'on', where: 'EDIT, SYS.MIDI, bulk dump receive on/off', need: 'Store and every change on the MIDI and System pages.', more: 'It is off each time the unit is switched on.' },
+    ] : [
       { name: 'Bulk dump receive', value: 'on', where: 'EDIT, SYS.MIDI, bulk dump receive on/off', need: 'Send, Store and every change on the MIDI and System pages.', required: true, more: 'It is off each time the unit is switched on.' },
       { name: 'MIDI on/off', value: 'on', where: 'EDIT, SYS.MIDI, MIDI on/off', need: 'program changes: hearing what was sent.', required: true, more: 'It is on each time the unit is switched on.' },
       { name: 'MIDI ch', value: 'the channel here', where: 'EDIT, SYS.MIDI, MIDI ch', need: 'everything this editor reads and sends, also with omni on.', required: true },
@@ -364,21 +433,23 @@ export function makeKit(u) {
     // a preset read from the unit has no place in it to go back to
     skipOnSend: (bytes) => (parse(bytes)?.kind === 'preset' ? 'a preset: the unit takes programs for user memories only' : null),
     requests: [
-      ...(u.single ? [] : [{ label: 'Program (the memory chosen on the Program page)', bytes: (ctx) => programRequest(chOf(ctx), unit.target - 1), timeout: 1500 }]),
+      ...(u.single ? [] : [{ label: live ? 'Program (the memory last opened or stored)' : 'Program (the memory chosen on the Program page)', bytes: (ctx) => programRequest(chOf(ctx), unit.target - 1), timeout: 1500 }]),
       { label: `All user memories (${Math.round(u.seconds)} seconds)`, bytes: (ctx) => request(chOf(ctx), 'users'), timeout: Math.round(u.seconds * 2700) },
       { label: 'MIDI settings', bytes: (ctx) => request(chOf(ctx), 'midi'), timeout: 2500 },
       { label: 'System settings', bytes: (ctx) => request(chOf(ctx), 'system'), timeout: 2500 },
+      ...(synth ? [{ label: 'Synthesizer settings', bytes: (ctx) => request(chOf(ctx), 'synth'), timeout: 2500 }] : []),
     ],
     fullDump: [
       step('users', 'The user memories', `User memories U1-U${USERS}`, Math.round(u.seconds * 2700), u.seconds),
       step('midi', 'The MIDI settings', 'MIDI settings', 2500, 0.2),
       step('system', 'The system settings', 'System settings', 2500, 0.1),
+      ...(synth ? [step('synth', 'The synthesizer settings', 'Synthesizer settings', 2500, 0.1)] : []),
     ],
     isOwn: (raw) => !!parse(raw),
-    recognise: (raw) => { const x = parse(raw); return !!x && x.kind !== 'request' && x.kind !== 'empty'; },
+    recognise: (raw) => { const x = parse(raw); return !!x && !['request', 'empty', 'load', 'edit', 'region'].includes(x.kind); },
     describe,
     libraryItems,
     simulate,
   };
-  return { model: MODEL, single: u.single, unit, fresh, chOf, ROM, ROMS, BYPASS, PRESET_NAMES, preset, programRequest, programDump, usersDump, parse, levelText, values, initMidi, initSystem, playMessages, storeQuestion, withClock, numberText, programPart, nameLines, midi, system, simulate, describe, libraryItems, gapAfter, def };
+  return { model: MODEL, single: u.single, unit, fresh, chOf, ROM, ROMS, BYPASS, PRESET_NAMES, preset, programRequest, programDump, usersDump, synthDump, request, ask, parse, levelText, values, initMidi, initSystem, playMessages, loadMessage, editMessage, bufferDump, regionRequest, storeQuestion, withClock, numberText, programPart, nameLines, midi, system, simulate, describe, libraryItems, gapAfter, def };
 }

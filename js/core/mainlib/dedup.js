@@ -94,6 +94,7 @@ export async function fingerprint(patch, { anyModel = false, sampleHash = null }
   }
   const dev = anyModel ? '' : patch.device.id;
   const n = patch.native || {};
+  if (n.sum) return `${dev}|${kind}|file|${n.sum}`; // a whole file (packs/common.js)
   if (n.syx) return `${dev}|${kind}|syx|${hash(n.syx)}`;
   if (n.objects) return `${dev}|${kind}|krz|${hash(n.objects.map((o) => `${o.type}:${o.data}`).join(','))}|${patch.samples?.length || 0}`;
   if (n.bytes && patch.params && Object.keys(patch.params).length) {

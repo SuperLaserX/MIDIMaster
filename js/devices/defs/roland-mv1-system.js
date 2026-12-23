@@ -48,6 +48,8 @@ export function trackParams({ section, group, prefix, channelAt, blockAt, channe
     offset('pan', 'Pan', 0x36, (v) => (v < 0 ? `L${-v}` : v ? `${v}R` : '0')),
     offset('reverb', 'Reverb Offset', 0x38),
     offset('delay', 'Delay Offset', 0x3a),
+    { ...sw('mute', 'Mute', 0x0d, 1, 'The track stops sounding, sending and receiving'), options: [[1, 'OFF'], [0, 'MUTE']] },
+    { ...sw('bpm_sync', 'BPM Sync', 0x1d, 1, 'Looper track: ON plays its samples at the project\'s tempo, OFF at their own speed'), dynamic: (d) => ({ hidden: d[blockAt + 3] !== 2 }) },
     sw('tx_usb', 'TxUSB MIDI', 0x08, 0, 'The track\'s notes also go out over USB'),
     { ...sw('tx_note', 'Tx Note', 0x32, 2, 'Notes sent out'), options: [[1, 'OFF'], [2, 'ON']] },
     sw('tx_cc', 'Tx CC', 0x33, 0, 'Knobs, motion and pitch bend sent out as controllers'),

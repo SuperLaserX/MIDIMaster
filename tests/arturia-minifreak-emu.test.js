@@ -13,7 +13,7 @@ const FW = 'z:/firmwares/Arturia/MiniFreak/minifreak__5_0_1.mnf';
 const EMU = 'tools/arturia/mnf_emu.py';
 const ok = fs.existsSync(FW) && fs.existsSync(EMU) && spawnSync('python', ['-I', '-c', 'import unicorn']).status === 0;
 const opt = { skip: !ok };
-const sound = def.objects[0];
+const sound = def.objects.find((o) => o.key === 'sound');
 let proc; const waiting = [];
 const call = (q) => new Promise((resolve, reject) => { waiting.push((l) => { const r = JSON.parse(l); if (r.error) reject(new Error(r.error)); else resolve(r); }); proc.stdin.write(`${JSON.stringify(q)}\n`); });
 before(() => { if (!ok) return; proc = spawn('python', ['-I', EMU, FW], { stdio: ['pipe', 'pipe', 'inherit'] }); createInterface({ input: proc.stdout }).on('line', (l) => waiting.shift()?.(l)); });

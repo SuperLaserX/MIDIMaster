@@ -1,5 +1,6 @@
 // Waldorf Micro Q, OS 2.23: the parameters of a sound, a multi, a drum map and the settings, with the unit's own names and texts
-// (tests/waldorf-microq-emu.test.js compares them with the OS). docs/devices/waldorf-microq.md has the bytes.
+// (tests/waldorf-microq-emu.test.js compares them with the OS). docs/devices/waldorf-microq.md has the bytes. What is exported also
+// serves the Q and Q+ (waldorf-q-params.js).
 
 import { named } from '../../core/model/memmap.js';
 import { programList, programChoices } from '../generic/program-list.js';
@@ -13,14 +14,14 @@ const balance = (v) => (v === 64 ? 'mid' : v < 64 ? `F1 ${64 - v}` : `F2 ${v - 6
 const track = (v) => { const p = Math.floor((v - 64) * 3.125); return `${p > 0 ? '+' : ''}${p}%`; };
 const phase = (v) => (v ? `${((v - 1) * 183) >> 6}°` : 'free');
 export const tempo = (v) => String(v < 25 ? 40 + 2 * v : v < 101 ? v + 65 : 5 * v - 335);
-const popup = (v) => (v ? `${(((v * 1256) >> 10) / 10).toFixed(1)}s` : 'off');
+export const popup = (v) => (v ? `${(((v * 1256) >> 10) / 10).toFixed(1)}s` : 'off');
 const SHARE = { 3: '1/64', 6: '1/32', 8: '1/16T', 9: '1/32.', 12: '1/16', 16: '1/8T', 18: '1/16.', 24: '1/8', 32: '1/4T', 36: '1/8.', 48: '1/4', 64: '1/2T', 72: '1/4.', 96: '1/2' };
 const part = (n) => `${n}/192${SHARE[n] ? ` (${SHARE[n]})` : ''}`;
 
-const list = (texts) => ({ options: named(texts) });
-const from = (texts) => ({ min: 0, max: texts.length - 1, format: (v) => texts[v] });
-const count = (n, first = 1) => ({ options: Array.from({ length: n }, (_, i) => [i, String(i + first)]) });
-const TYPE = {
+export const list = (texts) => ({ options: named(texts) });
+export const from = (texts) => ({ min: 0, max: texts.length - 1, format: (v) => texts[v] });
+export const count = (n, first = 1) => ({ options: Array.from({ length: n }, (_, i) => [i, String(i + first)]) });
+export const TYPE = {
   u: { min: 0, max: 127 },
   s: { min: 0, max: 127, format: signed },
   onoff: { ...list(['off', 'on']), control: 'switch' },
@@ -41,19 +42,22 @@ const TYPE = {
   env: list(['ADSR', 'ADS1DS2R', 'One Shot', 'Loop S1S2', 'Loop All']),
   raw: { min: 0, max: 127, generator: false },
 };
-const spec = (t) => (typeof t === 'string' ? TYPE[t] : t);
+const specIn = (types) => (t) => (typeof t === 'string' ? types[t] : t);
+const spec = specIn(TYPE);
 
 // ------------------------------------------------------------------ effects: by type, [value number, name, spec] on the unit's pages
-const LEVEL = { min: 0, max: 127 };
-const POLARITY = [10, 'Polarity', list(['positive', 'negative'])];
-const SPEED = [2, 'Speed', LEVEL];
-const DEPTH = [3, 'Depth', LEVEL];
+export const LEVEL = { min: 0, max: 127 };
+export const POLARITY = [10, 'Polarity', list(['positive', 'negative'])];
+export const SPEED = [2, 'Speed', LEVEL];
+export const DEPTH = [3, 'Depth', LEVEL];
 const FEEDBACK = [6, 'Feedback', LEVEL];
-const surround = (time) => [
+export const surround = (time) => [
   [2, 'Delay', from(time)], [3, 'Feedback', from(FEEDBACKS)], [4, 'LFE LP', from(CUTS)], [5, 'Input HP', from(CUTS)],
   [7, 'FSL V.', LEVEL, 'Front left'], [6, 'Delay ML', from(TAPS)], [9, 'FSR V.', LEVEL, 'Front right'], [8, 'Delay MR', from(TAPS)], [11, 'CntrS V.', LEVEL, 'Center'], [10, 'Delay S2L', from(TAPS)],
   [13, 'RearSL V.', LEVEL, 'Rear left'], [12, 'Delay S1L', from(TAPS)], [15, 'RearSR V.', LEVEL, 'Rear right'], [14, 'Delay S1R', from(TAPS)],
 ];
+export const delay = (feedback) => ['Delay', [[9, 'Clocked', TYPE.onoff], [12, 'Length', list(NOTES), '', (d, b) => d[b + 9]], [5, 'Length', from(TIMES), '', (d, b) => !d[b + 9]],
+  [4, 'Tempo', { min: 0, max: 127, format: (v) => (v ? tempo(v) : 'internal') }, 'Internal: the tempo of the sound or multi', (d, b) => d[b + 9]], feedback, POLARITY, [7, 'Cutoff', LEVEL], [11, 'Auto Pan', TYPE.onoff]]];
 export const EFFECTS = [
   ['Bypass', []],
   ['Chorus', [SPEED, DEPTH, [5, 'Delay', LEVEL]]],
@@ -63,27 +67,27 @@ export const EFFECTS = [
   ['Five FX', [[6, 'Sample & Hold', from(RATES)], [7, 'Overdrive', LEVEL], [9, 'Ring Mod', LEVEL], [8, 'Source', list(SIGNALS)], [5, 'Chor/Dlay', LEVEL], SPEED, DEPTH, [4, 'Delay', LEVEL]]],
   ['Vocoder', [[2, 'Bands', count(24, 2)], [3, 'Analysis Signal', list(SIGNALS)], [4, 'A.Lo Frq', from(CUTS)], [5, 'A.Hi Frq', from(CUTS)], [6, 'S. Offset', from(OFFSETS)], [7, 'Hi Offset', from(OFFSETS)],
     [8, 'Bandwidth', TYPE.s], [9, 'Resonance', TYPE.s], [10, 'Attack', LEVEL], [11, 'Decay', LEVEL], [12, 'EQ Low Band Level', TYPE.s], [13, 'EQ Middle', count(25), 'Band'], [14, 'Mid Level', TYPE.s], [15, 'EQ High Band Level', TYPE.s]]],
-  ['Delay', [[9, 'Clocked', TYPE.onoff], [12, 'Length', list(NOTES), '', (d, b) => d[b + 9]], [5, 'Length', from(TIMES), '', (d, b) => !d[b + 9]],
-    [4, 'Tempo', { min: 0, max: 127, format: (v) => (v ? tempo(v) : 'internal') }, 'Internal: the tempo of the sound or multi', (d, b) => d[b + 9]], FEEDBACK, POLARITY, [7, 'Cutoff', LEVEL], [11, 'Auto Pan', TYPE.onoff]]],
+  delay(FEEDBACK),
   ['Reverb', [[8, 'HighPass', LEVEL], [7, 'Lowpass', LEVEL], [5, 'Predelay', from(PREDELAYS)], [9, 'Diffusion', LEVEL], [2, 'Size', from(ROOMS)], [3, 'Shape', LEVEL], [4, 'Decay', LEVEL], [10, 'Damping', LEVEL]]],
   ['5.1 Delay', surround(TIMES)],
   ['5.1 D.Clk', surround(NOTES)],
 ];
 /** Value n of the effect whose type byte is at b. */
-const fxValue = (b, n) => ({
+const fxValue = (effects, b, n) => ({
   ...TYPE.raw, dynamic: (d) => {
-    const p = EFFECTS[d[b]]?.[1].find((x) => x[0] === n && (!x[4] || x[4](d, b)));
+    const p = effects[d[b]]?.[1].find((x) => x[0] === n && (!x[4] || x[4](d, b)));
     return p ? { hidden: false, label: p[1], options: undefined, format: undefined, ...p[2], help: p[3] || '' } : { hidden: true };
   },
 });
-/** The rows of effect 1 or 2 at byte b. */
-const effect = (b, two, mix = `FX${two ? 2 : 1} Mix`) => [
-  [b, 'Type', list(EFFECTS.slice(0, two ? 11 : 7).map((e) => e[0]))], [b + 1, mix, 'u'],
-  ...Array.from({ length: 14 }, (_, i) => [b + 2 + i, `Value ${i + 1}`, fxValue(b, i + 2)]),
+/** The rows of effect 1 or 2 at byte b; types: the numbers it can have in effects. */
+export const effectRows = (effects, types, b, mix) => [
+  [b, 'Type', { options: types.map((t) => [t, effects[t][0]]) }], [b + 1, mix, 'u'],
+  ...Array.from({ length: 14 }, (_, i) => [b + 2 + i, `Value ${i + 1}`, fxValue(effects, b, i + 2)]),
 ];
+const effect = (b, two, mix = `FX${two ? 2 : 1} Mix`) => effectRows(EFFECTS, Array.from({ length: two ? 11 : 7 }, (_, i) => i), b, mix);
 
 // ------------------------------------------------------------------ the arpeggiator at byte b (311 in a sound)
-const arp = (b) => [
+export const arp = (b) => [
   [b, 'Arp Mode', list(['off', 'on', 'One Shot', 'Hold'])], [b + 1, 'Pattern', list(['off', 'User', ...Array.from({ length: 15 }, (_, i) => String(i + 1))])], [b + 2, 'Max.Notes', count(16)],
   [b + 3, 'Clock', { min: 0, max: 127, format: (v) => part(v + 3) }], [b + 4, 'Length', { min: 0, max: 127, format: (v) => (v === 127 ? 'Legato' : part(v + 1)) }], [b + 5, 'Oct.Range', count(10)],
   [b + 6, 'Direction', list(['Up', 'Down', 'Alt Up', 'Alt Down'])], [b + 7, 'SortOrder', list(['as played', 'reversed', 'Num Lo>Hi', 'Num Hi>Lo', 'Vel Lo>Hi', 'Vel Hi>Lo'])],
@@ -95,61 +99,70 @@ const STEP = ['* normal', 'off', '- previous note', '< first note', '> last note
 const ACCENT = ['silent', '-3', '-2', '-1', '0', '+1', '+2', '+3'];
 const TIMING = ['? random', '-3', '-2', '-1', '0', '+1', '+2', '+3'];
 const LENGTHS = ['legato', '-3', '-2', '-1', '0', '+1', '+2', '+3'];
-const bits = (offset, mask, shift) => ({ offset, get: (d) => (d[offset] & mask) >> shift, set: (d, v) => { d[offset] = (d[offset] & ~mask) | ((v << shift) & mask); } });
+export const bits = (offset, mask, shift) => ({ offset, get: (d) => (d[offset] & mask) >> shift, set: (d, v) => { d[offset] = (d[offset] & ~mask) | ((v << shift) & mask); } });
 const STEP_ROWS = [
   ['Note', 'step', STEP, 0, 0x70, 4], ['Accent', 'acc', ACCENT, 0, 0x07, 0], ['Glide', 'gli', ['off', 'on'], 0, 0x08, 3], ['Timing', 'tim', TIMING, 16, 0x07, 0], ['Steplen', 'len', LENGTHS, 16, 0x70, 4],
 ];
-const steps = (b) => STEP_ROWS.flatMap(([label, key, texts, at, mask, shift]) => Array.from({ length: 16 }, (_, i) => ({
+export const steps = (b) => STEP_ROWS.flatMap(([label, key, texts, at, mask, shift]) => Array.from({ length: 16 }, (_, i) => ({
   key: `${key}${i + 1}`, section: 'arp', group: 'User pattern', label: `Step ${i + 1} ${label}`, options: named(texts), ...(key === 'gli' ? { control: 'switch' } : {}), ...bits(b + 16 + at + i, mask, shift), dynamic: (d) => ({ hidden: i > d[b + 12] }),
 })));
-const stepLayout = { group: 'User pattern', wide: true, rows: Array.from({ length: 16 }, (_, i) => ({ label: `Step ${i + 1}`, keys: STEP_ROWS.map(([, key]) => `${key}${i + 1}`) })) };
-const STEP_NOTE = 'Played with Pattern "User". Accent, Timing and Steplen: steps of the arrows on the display, 0 = the middle.';
+export const stepLayout = { group: 'User pattern', wide: true, rows: Array.from({ length: 16 }, (_, i) => ({ label: `Step ${i + 1}`, keys: STEP_ROWS.map(([, key]) => `${key}${i + 1}`) })) };
+export const STEP_NOTE = 'Played with Pattern "User". Accent, Timing and Steplen: steps of the arrows on the display, 0 = the middle.';
 
 // ------------------------------------------------------------------ a sound: [byte, label, type or spec, help]
-const osc = (b, n) => [
-  [b + 7, 'Shape', list(['Osc off', 'Pulse', 'Saw', 'Triangle', 'Sine', ...(n < 3 ? ['Alt1 Waves', 'Alt2 Waves'] : [])])], [b, 'Octave', 'oct'], [b + 1, 'Semi', 'semi'], [b + 2, 'Detune', 's'], [b + 3, 'BendRg', 'bend'], [b + 4, 'Keytrk', 'track'],
+const SHAPES = ['Pulse', 'Saw', 'Triangle', 'Sine', 'Alt1 Waves', 'Alt2 Waves'];
+export const osc = (b, n, before = ['Osc off']) => [
+  [b + 7, 'Shape', list([...before, ...SHAPES.slice(0, n < 3 ? 6 : 4)])], [b, 'Octave', 'oct'], [b + 1, 'Semi', 'semi'], [b + 2, 'Detune', 's'], [b + 3, 'BendRg', 'bend'], [b + 4, 'Keytrk', 'track'],
   [b + 8, 'Pwidth', 'u'], [b + 9, 'PWMSrc', 'fast'], [b + 10, 'PWM', 's'], [b + 5, 'FM Src', 'fm'], [b + 6, 'FM Amt', 'u'], ...(n < 3 ? [[b + 11, 'Frq.divide', 'div', 'Suboscillator'], [b + 12, 'Sub Vol', 'u']] : []), ...(n === 2 ? [[49, 'O2 Sync', 'onoff']] : []),
 ];
-const filter = (b, n) => [
+export const filter = (b, n, routing = list(['Parallel', 'Serial'])) => [
   [b, 'Type', 'filter'], [b + 1, 'Cutoff', 'u'], [b + 3, 'Resonance', 'u'], [b + 4, 'Drive', 'u'], [b + 9, 'Keytrk', 'track'], [b + 10, 'EnvAmt', 's'], [b + 11, 'VelAmt', 's'], [b + 12, 'ModSrc', 'fast'], [b + 13, 'Mod', 's'], [b + 14, 'FM Src', 'fm'],
-  [b + 15, 'FM Amt', { min: 0, max: 127, format: (v) => (v ? String(v) : 'off') }], [b + 16, 'Pan', 'pan'], [b + 17, 'PanSrc', 'fast'], [b + 18, 'PanMod', 's'], ...(n === 2 ? [[117, 'Routing', list(['Parallel', 'Serial'])]] : []),
+  [b + 15, 'FM Amt', { min: 0, max: 127, format: (v) => (v ? String(v) : 'off') }], [b + 16, 'Pan', 'pan'], [b + 17, 'PanSrc', 'fast'], [b + 18, 'PanMod', 's'], ...(n === 2 ? [[117, 'Routing', routing]] : []),
 ];
-const lfo = (b, n) => [
+export const lfo = (b, n) => [
   [b, 'Shape', list(['Sine', 'Triangle', 'Square', 'Saw', 'Random', 'S&H'])], [b + 1, 'Speed', { min: 0, max: 127, dynamic: (d) => ({ format: d[b + 4] ? (v) => CLOCKED[v >> 1] : undefined }) }], [b + 4, 'Clocked', 'onoff'], [b + 3, 'Sync', 'onoff', 'All voices together'],
   [b + 5, 'Startphase', 'phase'], [b + 6, 'Delay', 'u'], [b + 7, 'Fade', 's'], [b + 10, 'Keytrack', 'track'],
 ].map((r) => [...r.slice(0, 3), r[3] || '', n]);
-const env = (b, trig, note) => [
+export const env = (b, trig, note) => [
   [b, 'Mode', { ...TYPE.env, ...bits(b, 0x1f, 0) }], [`t${b}`, trig, { ...list(['Normal', 'Single']), ...bits(b, 0x60, 5), whole: true }, note], [b + 3, 'Attack', 'u'],
   [b + 4, 'A-Level', { ...TYPE.u, dynamic: (d) => ({ hidden: !(d[b] & 0x1f) }) }], [b + 5, 'Decay', 'u'], [b + 6, 'Sustain', 'u'],
   [b + 7, 'Decay2', { ...TYPE.u, dynamic: (d) => ({ hidden: !(d[b] & 0x1f) }) }], [b + 8, 'Sustain2', { ...TYPE.u, dynamic: (d) => ({ hidden: !(d[b] & 0x1f) }) }], [b + 9, 'Release', 'u'],
 ];
 const NOT_ON_PANEL = [54, 69, 73, 74, 82, 83, 84, 85, 102, 103, 104, 105, 168, 169, 180, 181, 192, 193, 197, 209, 221, 233];
-const FEED = list(['Noise', 'ExtLeft', 'ExtRight', 'ExtL+R']);
+const NOT_ON_PANEL_NAMES = {
+  54: 'Tscale', 69: 'N/E Col', 73: 'Ring Src1', 74: 'Ring Src2', 82: 'F1 Curve', 83: 'F1 Extra1', 84: 'F1 Extra2', 85: 'F1 Extra3', 102: 'F2 Curve', 103: 'F2 Extra1', 104: 'F2 Extra2', 105: 'F2 Extra3',
+  168: 'LFO1 Humanize', 169: 'LFO1 Symmetry', 180: 'LFO2 Humanize', 181: 'LFO2 Symmetry', 192: 'LFO3 Humanize', 193: 'LFO3 Symmetry', 197: 'FE Temposcale', 209: 'AE Temposcale', 221: 'E3 Temposcale', 233: 'E4 Temposcale',
+};
+export const notOnPanel = () => NOT_ON_PANEL.map((b) => [b, NOT_ON_PANEL_NAMES[b], b === 54 || b === 73 || b === 74 ? { ...TYPE.raw, max: 5 } : 'raw']);
+export const FEED = list(['Noise', 'ExtLeft', 'ExtRight', 'ExtL+R']);
+export const MIXER = [[61, 'O1 Level', 'u'], [62, 'O1 Bal.', 'balance'], [63, 'O2 Level', 'u'], [64, 'O2 Bal.', 'balance'], [65, 'O3 Level', 'u'], [66, 'O3 Bal.', 'balance'], [71, 'Ringmod', 'u', 'Oscillators 1 and 2'], [72, 'Ring Bal', 'balance'],
+  [67, 'N/E Mix', 'u', 'Noise or external signal'], [68, 'N/E Bal', 'balance'], [75, 'N/E Select F1', FEED, 'What goes to filter 1'], [76, 'N/E Select F2', FEED, 'What goes to filter 2']];
+/** The modulations: fast ones at byte f, standard ones at s, modifiers at m; the fast ones have the first n destinations. */
+export const matrix = (f, s, m, destinations, n) => [
+  ['matrix', 'Fast', Array.from({ length: 8 }, (_, i) => [[f + 3 * i, `M${i + 1}F Src.`, 'fast'], [f + 1 + 3 * i, `M${i + 1}F Dest.`, list(destinations.slice(0, n))], [f + 2 + 3 * i, `M${i + 1}F Amount`, 's']]).flat()],
+  ['matrix', 'Standard', Array.from({ length: 8 }, (_, i) => [[s + 3 * i, `M${i + 1}S Src.`, 'src'], [s + 1 + 3 * i, `M${i + 1}S Dest.`, list(destinations)], [s + 2 + 3 * i, `M${i + 1}S Amount`, 's']]).flat()],
+  ...[0, 1, 2, 3].map((i) => [m + 4 * i, i]).map(([b, i]) => ['matrix', `Modifier ${i + 1}`, [[b, 'Src1', 'src'], [b + 2, 'Oper.', list(['+', '-', '*', 'AND', 'OR', 'XOR', 'MAX', 'min'])], [b + 1, 'Source 2', 'src2'],
+    [b + 3, 'Constant', { ...TYPE.s, dynamic: (d) => ({ hidden: d[b + 1] > 0 }) }]]]),
+];
 export const GROUPS = [
   ['osc', 'Oscillator 1', osc(1, 1)], ['osc', 'Oscillator 2', osc(17, 2)], ['osc', 'Oscillator 3', osc(33, 3)],
   ['osc', 'Pitch', [[50, 'Pitch Src', 'fast'], [51, 'Pitch Mod', 's']]],
   ['osc', 'Glide', [[53, 'Glide', 'onoff'], [56, 'GlideMode', list(['Porta', 'F. Porta', 'Glissando', 'F. Gliss']), 'F.: only when notes are tied'], [57, 'Rate', 'u']]],
   ['osc', 'Voices', [['alloc', 'Mode', { ...list(['Poly', 'Mono']), ...bits(58, 0x07, 0) }], ['uni', 'Unisono', { ...list(['off', 'Dual', '3', '4', '5', '6']), ...bits(58, 0x70, 4) }], [59, 'Unisono Detune', 'u']]],
-  ['mix', 'Mixer', [[61, 'O1 Level', 'u'], [62, 'O1 Bal.', 'balance'], [63, 'O2 Level', 'u'], [64, 'O2 Bal.', 'balance'], [65, 'O3 Level', 'u'], [66, 'O3 Bal.', 'balance'], [71, 'Ringmod', 'u', 'Oscillators 1 and 2'], [72, 'Ring Bal', 'balance'],
-    [67, 'N/E Mix', 'u', 'Noise or external signal'], [68, 'N/E Bal', 'balance'], [75, 'N/E Select F1', FEED, 'What goes to filter 1'], [76, 'N/E Select F2', FEED, 'What goes to filter 2']]],
+  ['mix', 'Mixer', MIXER],
   ['filter', 'Filter 1', filter(77, 1)], ['filter', 'Filter 2', filter(97, 2)],
   ['amp', 'Amplifier', [[121, 'Volume', 'u'], [122, 'Amp Vel', 's'], [123, 'AmpModSrc', 'fast'], [124, 'AmpMod', 's']]],
   ['amp', 'Effect 1', effect(128, false)], ['amp', 'Effect 2', effect(144, true)],
   ['env', 'Filter envelope', env(196, 'Trig FE')], ['env', 'Amplifier envelope', env(208, 'Trig AE', 'In Mono only')], ['env', 'Envelope 3', env(220, 'Trig E3')], ['env', 'Envelope 4', env(232, 'Trig E4', 'In Mono only')],
   ['lfo', 'LFO 1', lfo(160)], ['lfo', 'LFO 2', lfo(172)], ['lfo', 'LFO 3', lfo(184)],
-  ['matrix', 'Fast', Array.from({ length: 8 }, (_, i) => [[261 + 3 * i, `M${i + 1}F Src.`, 'fast'], [262 + 3 * i, `M${i + 1}F Dest.`, list(DESTINATIONS.slice(0, 31))], [263 + 3 * i, `M${i + 1}F Amount`, 's']]).flat()],
-  ['matrix', 'Standard', Array.from({ length: 8 }, (_, i) => [[285 + 3 * i, `M${i + 1}S Src.`, 'src'], [286 + 3 * i, `M${i + 1}S Dest.`, list(DESTINATIONS)], [287 + 3 * i, `M${i + 1}S Amount`, 's']]).flat()],
-  ...[1, 2, 3, 4].map((n, i) => ['matrix', `Modifier ${n}`, [[245 + 4 * i, 'Src1', 'src'], [247 + 4 * i, 'Oper.', list(['+', '-', '*', 'AND', 'OR', 'XOR', 'MAX', 'min'])], [246 + 4 * i, 'Source 2', 'src2'],
-    [248 + 4 * i, 'Constant', { ...TYPE.s, dynamic: (d) => ({ hidden: d[246 + 4 * i] > 0 }) }]]]),
+  ...matrix(261, 285, 245, DESTINATIONS, 31),
   ['arp', 'Arpeggiator', arp(311)],
-  ['more', 'Not on the panel', NOT_ON_PANEL.map((b) => [b, {
-    54: 'Tscale', 69: 'N/E Col', 73: 'Ring Src1', 74: 'Ring Src2', 82: 'F1 Curve', 83: 'F1 Extra1', 84: 'F1 Extra2', 85: 'F1 Extra3', 102: 'F2 Curve', 103: 'F2 Extra1', 104: 'F2 Extra2', 105: 'F2 Extra3',
-    168: 'LFO1 Humanize', 169: 'LFO1 Symmetry', 180: 'LFO2 Humanize', 181: 'LFO2 Symmetry', 192: 'LFO3 Humanize', 193: 'LFO3 Symmetry', 197: 'FE Temposcale', 209: 'AE Temposcale', 221: 'E3 Temposcale', 233: 'E4 Temposcale',
-  }[b], b === 54 || b === 73 || b === 74 ? { ...TYPE.raw, max: 5 } : 'raw'])],
+  ['more', 'Not on the panel', notOnPanel()],
 ];
 export const SECTIONS = [['osc', 'Oscillators'], ['mix', 'Mixer'], ['filter', 'Filters'], ['env', 'Envelopes'], ['lfo', 'LFOs'], ['matrix', 'Modulation'], ['amp', 'Amp, effects'], ['arp', 'Arpeggiator'], ['more', 'More']].map(([key, label]) => ({ key, label }));
 const slotRows = (b, l) => Array.from({ length: 8 }, (_, i) => ({ label: `M${i + 1}${l}`, keys: [0, 1, 2].map((k) => `s${b + 3 * i + k}`) }));
-export const LAYOUT = [...GROUPS.map(([, group]) => (group === 'Fast' ? { group, rows: slotRows(261, 'F') } : group === 'Standard' ? { group, rows: slotRows(285, 'S') } : { group })), stepLayout];
+export const layoutOf = (groups, f, s) => [...groups.map(([, group]) => (group === 'Fast' ? { group, rows: slotRows(f, 'F') } : group === 'Standard' ? { group, rows: slotRows(s, 'S') } : { group })), stepLayout];
+export const LAYOUT = layoutOf(GROUPS, 261, 285);
 const envelope = (b) => ({
   envelope: (_ps, d) => (d[b] & 0x1f ? { times: [3, 5, 7, 9].map((o) => `s${b + o}`), levels: [`s${b + 4}`, `s${b + 6}`, `s${b + 8}`, 0], start: 0, sustain: 2 } : { times: [3, 5, 9].map((o) => `s${b + o}`), levels: [1, `s${b + 6}`, 0], start: 0, sustain: 1 }),
 });
@@ -160,17 +173,17 @@ export const GROUP_INFO = {
   ...Object.fromEntries(['Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'LFO 1', 'LFO 2', 'LFO 3'].map((g) => [g, { envelope: false }])),
 };
 
-const rowParams = (prefix, section, group, rows) => rows.map(([at, label, type, help]) => ({
-  key: `${prefix}${at}`, ...(typeof at === 'number' ? { offset: at } : {}), section, group, label, ...spec(type), ...(help ? { help } : {}),
+export const rowParams = (prefix, section, group, rows, types = TYPE) => rows.map(([at, label, type, help]) => ({
+  key: `${prefix}${at}`, ...(typeof at === 'number' ? { offset: at } : {}), section, group, label, ...specIn(types)(type), ...(help ? { help } : {}),
 }));
-const nameChars = (at, n, section) => Array.from({ length: n }, (_, i) => ({ key: `name${i + 1}`, offset: at + i, section, group: 'Name', label: `Character ${i + 1}`, min: 32, max: 127, hidden: true }));
+export const nameChars = (at, n, section) => Array.from({ length: n }, (_, i) => ({ key: `name${i + 1}`, offset: at + i, section, group: 'Name', label: `Character ${i + 1}`, min: 32, max: 127, hidden: true }));
 const unused = (size, section, params, prefix) => {
   const seen = new Set(params.flatMap((p) => (p.picks ? [p.offset, p.offset + 1] : [p.offset])));
   return Array.from({ length: size }, (_, i) => i).filter((i) => !seen.has(i)).map((offset) => ({ key: `${prefix}${offset}`, offset, section, group: 'Not used', label: `Byte ${offset}`, min: 0, max: 127, readOnly: true, hidden: true, generator: false }));
 };
-const whole = (size, section, params, prefix) => [...params, ...unused(size, section, params, prefix)];
+export const whole = (size, section, params, prefix) => [...params, ...unused(size, section, params, prefix)];
 
-export const CATEGORY = 379;
+const CATEGORY = 379;
 export const SOUND_PARAMS = whole(383, 'more', [
   ...GROUPS.flatMap(([section, group, rows]) => rowParams('s', section, group, rows)), ...steps(311), ...nameChars(363, 16, 'more'),
   ...Array.from({ length: 4 }, (_, i) => ({ key: `cat${i + 1}`, offset: CATEGORY + i, section: 'more', group: 'Name', label: `Category ${i + 1}`, min: 32, max: 127, hidden: true })),
@@ -178,30 +191,32 @@ export const SOUND_PARAMS = whole(383, 'more', [
 
 // ------------------------------------------------------------------ lists of sounds and drum maps: value = bank * 100 + number
 const at = (v) => [Math.floor(v / 100), v % 100];
-const SOUND_LIST = { object: 'sound', count: 400, label: (v) => soundSlot(...at(v)), slot: at };
+export const SOUND_LIST = { object: 'sound', count: 400, label: (v) => soundSlot(...at(v)), slot: at };
 const DRUM_LIST = { object: 'drum', values: Array.from({ length: 30 }, (_, i) => (i < 20 ? 400 + i : 480 + i)), label: (v) => drumSlot(Math.floor(v / 100) - 4, v % 100), slot: (v) => [Math.floor(v / 100) - 4, v % 100] };
-const pick = (b) => ({ get: (d) => 100 * d[b] + d[b + 1], set: (d, v) => { [d[b], d[b + 1]] = at(v); }, picks: true });
-const withDrums = (ctx) => [...programChoices(ctx, SOUND_LIST), ...programChoices(ctx, DRUM_LIST)];
+export const pick = (b) => ({ get: (d) => 100 * d[b] + d[b + 1], set: (d, v) => { [d[b], d[b + 1]] = at(v); }, picks: true });
+export const withDrums = (ctx) => [...programChoices(ctx, SOUND_LIST), ...programChoices(ctx, DRUM_LIST)];
 
 // ------------------------------------------------------------------ multi
-const cc = (offset, prefix) => ({ min: 0, max: prefix === 'g' ? 120 : 121, control: 'cc', ...(prefix === 'g' ? {} : { format: (v) => (v === 121 ? 'global' : String(v)) }) });
-const CTRL = ['Control W', 'Control X', 'Control Y', 'Control Z'];
-const key = { min: 0, max: 127, format: keyName, control: 'list' };
-const inst = (b) => [
-  [7, 'Status', list(['off', 'Midi', 'Keybrd', 'Keyb+Midi']), 'Keybrd, Keyb+Midi: the keyboard model only'],
+export const cc = (offset, prefix) => ({ min: 0, max: prefix === 'g' ? 120 : 121, control: 'cc', ...(prefix === 'g' ? {} : { format: (v) => (v === 121 ? 'global' : String(v)) }) });
+export const CTRL = ['Control W', 'Control X', 'Control Y', 'Control Z'];
+export const key = { min: 0, max: 127, format: keyName, control: 'list' };
+const STATUS = [7, 'Status', list(['off', 'Midi', 'Keybrd', 'Keyb+Midi']), 'Keybrd, Keyb+Midi: the keyboard model only'];
+/** The rows of an instrument at byte b, by their place in it. */
+export const instrument = (b) => [
   [2, 'Channel', { options: [[0, 'global'], [1, 'omni'], ...Array.from({ length: 16 }, (_, c) => [c + 2, String(c + 1)])] }],
   [0, 'Sound', { ...pick(b), options: withDrums(null), dynamic: (_d, ctx) => ({ options: withDrums(ctx) }) }, 'D, E: a drum map; one instrument of a multi can have one'],
   [3, 'Volume', 'u'], [8, 'Panning', 'pan'], [9, 'PanMod', list(['off', 'on', 'inverse'])], [6, 'Output', list(['Main Out', 'Sub Out1', 'Sub Out2', 'FX1', 'FX2', 'FX3', 'FX4', 'Aux']), 'FX1-4: the effects of instruments 1-4'],
   [4, 'Transpose', { min: 16, max: 112, format: signed, unit: ' st' }], [5, 'Detune', 's'], [14, 'LowKey', key], [15, 'HighKey', key], [12, 'LowVelo', { min: 1, max: 127 }], [13, 'HiVelo', { min: 1, max: 127 }],
 ];
-const multiKnown = [
+/** The parameters of a multi; rows(b): those of the instrument at byte b. */
+export const multiParams = (rows) => whole(MULTI, 'common', [
   { key: 'm0', offset: 0, section: 'common', group: 'Multi', label: 'Multi Volume', ...TYPE.u }, { key: 'm5', offset: 5, section: 'common', group: 'Multi', label: 'Multi Tempo', ...TYPE.tempo },
   ...CTRL.map((label, i) => ({ key: `m${1 + i}`, offset: 1 + i, section: 'common', group: 'Controllers', label, ...cc(1 + i, 'm') })), ...nameChars(16, 16, 'common'),
-  ...Array.from({ length: INSTRUMENTS }, (_, i) => inst(instAt(i)).map(([o, label, type, help]) => ({
-    key: `i${i}_${o}`, offset: instAt(i) + o, section: `inst${i}`, group: o === 4 || o === 5 ? 'Tune' : o >= 12 ? 'Range' : 'Instrument', label, ...spec(type), ...(help ? { help } : {}),
+  ...Array.from({ length: INSTRUMENTS }, (_, i) => rows(instAt(i)).map(([o, label, type, help, group]) => ({
+    key: `i${i}_${o}`, offset: instAt(i) + (typeof o === 'number' ? o : 0), section: `inst${i}`, group: group ?? (o === 4 || o === 5 ? 'Tune' : o >= 12 ? 'Range' : 'Instrument'), label, ...spec(type), ...(help ? { help } : {}),
   }))).flat(),
-];
-export const MULTI_PARAMS = whole(MULTI, 'common', multiKnown, 'm');
+], 'm');
+export const MULTI_PARAMS = multiParams((b) => [STATUS, ...instrument(b)]);
 
 // ------------------------------------------------------------------ drum map
 const DRUM_SECTIONS = 4;
@@ -211,18 +226,22 @@ const drum = (b) => [
   [b, 'Sound', { ...pick(b), ...programList(SOUND_LIST) }], [b + 4, 'Key', key], [b + 6, 'Volume', 'u'], [b + 3, 'Pan', 'pan'], [b + 2, 'Output', list(['Main Out', 'Sub Out1', 'Sub Out2'])],
   [b + 5, 'Transpose', { min: 4, max: 124, format: signed, unit: ' st' }],
 ];
-export const DRUM_PARAMS = whole(DRUM, 'arp', [
+/** The parameters of a drum map; effect(b, two): the rows of an effect; more: others. */
+export const drumParams = (effect, more = []) => whole(DRUM, 'arp', [
   ...Array.from({ length: DRUMS }, (_, i) => rowParams('d', drumSection(i), `Drum #${String(i + 1).padStart(2, '0')}`, drum(drumAt(i)))).flat(),
-  ...rowParams('d', 'amp', 'Effect 1', effect(DRUM_FX, false)), ...rowParams('d', 'amp', 'Effect 2', effect(DRUM_FX + 16, true)), ...rowParams('d', 'arp', 'Arpeggiator', arp(DRUM_ARP)), ...steps(DRUM_ARP), ...nameChars(368, 16, 'arp'),
+  ...rowParams('d', 'amp', 'Effect 1', effect(DRUM_FX, false)), ...rowParams('d', 'amp', 'Effect 2', effect(DRUM_FX + 16, true)), ...rowParams('d', 'arp', 'Arpeggiator', arp(DRUM_ARP)), ...steps(DRUM_ARP), ...nameChars(368, 16, 'arp'), ...more,
 ], 'd');
-export const DRUM_LAYOUT = [...new Set(DRUM_PARAMS.filter((p) => !p.hidden && p.group !== 'User pattern').map((p) => p.group))].map((group) => ({ group })).concat(stepLayout);
+export const DRUM_PARAMS = drumParams(effect);
+export const drumLayout = (params) => [...new Set(params.filter((p) => !p.hidden && p.group !== 'User pattern').map((p) => p.group))].map((group) => ({ group })).concat(stepLayout);
+export const DRUM_LAYOUT = drumLayout(DRUM_PARAMS);
 
 // ------------------------------------------------------------------ settings
-const CURVES = ['exp 2', 'exp 1', 'linear', 'log 1', 'log 2'];
-const FIXED = ['fix 32', 'fix 64', 'fix 100', 'fix 127'];
+export const CURVES = ['exp 2', 'exp 1', 'linear', 'log 1', 'log 2'];
+export const FIXED = ['fix 32', 'fix 64', 'fix 100', 'fix 127'];
 const KEYS = 'Keyboard model';
 const PROGRAM = list(['off', 'Number', 'Nmb.+Bank']);
-const g = (offset, group, label, type, help) => ({ key: `g${offset}`, offset, group, label, ...spec(type), ...(help ? { help } : {}) });
+export const setting = (offset, group, label, type, help) => ({ key: `g${offset}`, offset, group, label, ...spec(type), ...(help ? { help } : {}) });
+const g = setting;
 export const GLOBAL_PARAMS = whole(200, undefined, [
   g(34, 'Sound', 'MasterVolume', 'u'), g(5, 'Sound', 'Tuning', { min: 54, max: 74, format: (v) => String(v + 376), unit: ' Hz' }), g(6, 'Sound', 'Transpose', 'semi'),
   g(33, 'Audio in', 'Input Gain', count(4)), g(58, 'Audio in', 'Mix In to', list(['Main out', 'Sub out 1', 'Sub out 2', 'Inst.1 FX', 'Inst.2 FX', 'Inst.3 FX', 'Inst.4 FX', 'FX2 wet'])), g(59, 'Audio in', 'Mix Level', 'u'),

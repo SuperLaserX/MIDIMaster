@@ -1,10 +1,10 @@
-// The sequencer memory of the Ensoniq SQ-1, SQ-2 and KS-32, and the presets of the SQ-R, as their OS keeps and dumps it
+// The sequencer memory of the Ensoniq SQ-1, SQ-2, KS-32 and KT-76, and the presets of the SQ-R, as their OS keeps and dumps it
 // (docs/devices/ensoniq-sq1.md, "Sequencer"): read from sequences recorded in the emulated units.
 //
-// A dump of everything: [data block][header block][tail of 21 bytes].
+// A dump of everything: [data block][header block][tail of 21 bytes, the KT-76: 22].
 //   tail         word the current place, long the data block's length, then 15 bytes of the sequencer's settings
-//   data block   long the free space, long 21, 100 longs: where each place's data starts (0: empty); the data
-//   header block long its length, FFFF D9D2, 100 words: where each place's header starts (0: empty); headers of 168 bytes
+//   data block   long the free space, long the tail's length, 100 longs: where each place's data starts (0: empty); the data
+//   header block long its length, FFFF D9D2 (the KT-76: FFFF EA7A), 100 words: where each place's header starts (0: empty); headers of 168 bytes
 // Places 00-69 hold presets (no notes) and sequences, 70-99 songs. The SQ-R holds presets in 00-79.
 // One place's data: long its length, 11 longs: where the length track, tracks 1-8, a spare one and the song track start.
 // A track: long its length (with itself), events, 80E9. 96 ticks a beat. An event starts with a word: 80h | ticks to the
@@ -27,19 +27,20 @@ const words = (...x) => x.flatMap((v) => [(v >> 8) & 255, v & 255]);
 export const placeLabel = (n) => String(n).padStart(2, '0');
 
 // ------------------------------------------------------------------ the whole memory
-/** A dump of everything -> { places: [{ data, header } | null] x 100, tail, room } (room: what the data may grow to). */
+const tailOf = (mem) => (l(mem, 4) === TAIL + 1 ? TAIL + 1 : TAIL);
+/** A dump of everything -> { places: [{ data, header } | null] x 100, tail, mark, room } (mark: the header block's second long; room: what the data may grow to). */
 export function splitMemory(mem) {
   const bad = (why) => new Error(`This is not a whole sequencer memory (${why}).`);
   if (mem.length < DATA_FIRST + HEADERS_FIRST + TAIL) throw bad('too short');
-  const tail = mem.slice(mem.length - TAIL), size = l(tail, 2);
-  if (size < DATA_FIRST || size + HEADERS_FIRST + TAIL > mem.length || l(mem, size) !== mem.length - TAIL - size) throw bad('its lengths do not agree');
+  const end = mem.length - tailOf(mem), tail = mem.slice(end), size = l(tail, 2);
+  if (size < DATA_FIRST || size + HEADERS_FIRST > end || l(mem, size) !== end - size) throw bad('its lengths do not agree');
   const places = Array.from({ length: PLACES }, (_, n) => {
     const at = l(mem, 8 + 4 * n), head = w(mem, size + 8 + 2 * n);
     if (!at && !head) return null;
-    if (!at || !head || at + 4 > size || at + l(mem, at) > size || size + head + HEADER > mem.length - TAIL) throw bad(`place ${placeLabel(n)} is damaged`);
+    if (!at || !head || at + 4 > size || at + l(mem, at) > size || size + head + HEADER > end) throw bad(`place ${placeLabel(n)} is damaged`);
     return { data: mem.slice(at, at + l(mem, at)), header: mem.slice(size + head, size + head + HEADER) };
   });
-  return { places, tail, room: l(mem, 0) + size };
+  return { places, tail, mark: l(mem, size + 4), room: l(mem, 0) + size };
 }
 
 /** Back to a dump: the places in number order, every pointer, length and number written anew. */
@@ -57,15 +58,15 @@ export function joinMemory(p) {
   });
   const size = DATA_FIRST + data.length;
   if (size > p.room) throw new Error('This does not fit into the unit\'s memory.');
-  setL(a, 0, p.room - size); setL(a, 4, TAIL);
-  setL(b, 0, HEADERS_FIRST + heads.length); setL(b, 4, 0xffffd9d2);
+  setL(a, 0, p.room - size); setL(a, 4, p.tail.length);
+  setL(b, 0, HEADERS_FIRST + heads.length); setL(b, 4, p.mark ?? 0xffffd9d2);
   const tail = Uint8Array.from(p.tail);
   setL(tail, 2, size);
   if (!p.places[w(tail, 0)]) setW(tail, 0, Math.max(0, p.places.findIndex(Boolean)));
   return Uint8Array.from([...a, ...data, ...b, ...heads, ...tail]);
 }
 /** What the unit says before a dump of everything, and wants before it takes one: the data block's length, the places. */
-export const memorySize = (mem) => [...mem.slice(mem.length - TAIL + 2, mem.length - TAIL + 6), countPlaces(mem)];
+export const memorySize = (mem) => [...mem.slice(mem.length - tailOf(mem) + 2, mem.length - tailOf(mem) + 6), countPlaces(mem)];
 const countPlaces = (mem) => { let n = 0; for (let i = 0; i < PLACES; i++) if (l(mem, 8 + 4 * i)) n++; return n; };
 /** ... and before one place: its data's length, 0 a preset or sequence / 1 a song. */
 export const placeSize = (x) => [...x.data.slice(0, 4), x.header[1] & 1];

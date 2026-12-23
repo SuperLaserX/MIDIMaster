@@ -64,7 +64,7 @@ test('Single mode: a tone from the list plays, is changed and stored', async () 
   assert.ok(sent.length > 3);
   // in Multi mode the unit is silent: the error says why
   sim.state.multi = true;
-  await assert.rejects(() => o.fetch(api), /Single mode only/);
+  await assert.rejects(() => o.fetch(api), /DS-330 sends this in Single mode/);
 });
 
 test('settings: stored and applied; the master tune the unit sends short is mended', async () => {

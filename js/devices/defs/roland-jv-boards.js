@@ -1,7 +1,8 @@
 // Patch names and counts of SR-JV80 expansion boards, for every unit that takes them (roland-jv-gen2.js, roland-jv-family.js,
 // roland-xv.js). The built-in lists come from one ROM of each board, but boards with the same number exist with other
-// patches: a House, a Techno and a Special FX board in a JV-2080 held 256 each, not 156, 255 and 204. Names read from the
-// unit therefore win over the built-in list, and a board found to differ shows no built-in name any more.
+// patches: a House, a Techno and a Special FX board in a JV-2080 held 256 each, not 156, 255 and 204. Those three are built in
+// too (roland-srjv80-other.js) and found by comparing. Names read from the unit win over the built-in list, and a board that
+// fits neither list shows no built-in name any more.
 //
 // Kept in the device settings, by SysEx device ID as the other names are (generic/namecache.js):
 //   jvBoardOwn: {[device ID]: {[board]: {names: [name | null], count: n | null} | null}}   an entry: the board differs
@@ -10,6 +11,7 @@
 // The waves of the three boards above have the numbers of the built-in lists, so wave names stay as they are.
 
 import { saveSlotNames } from '../generic/namecache.js';
+import { SRJV80_OTHER } from './roland-srjv80-other.js';
 
 const MAX = 256; // two banks of 128
 const same = (a, b) => String(a ?? '').trimEnd() === String(b ?? '').trimEnd();
@@ -88,13 +90,19 @@ export function boardLists(roms, builtIn = []) {
     const o = own(id, api.ctx);
     if (o && whole(o) && o.names.length && await fits(o.names)) return null;
     if (await fits(rom(id))) { if (o) save(api, id, null); return o ? 'back' : null; }
+    const other = SRJV80_OTHER[id];
+    if (other && await fits(other)) { save(api, id, { names: [...other], count: other.length }); return null; } // its names are known
     if (o && !whole(o)) return null; // still to be read
-    save(api, id, { names: [], count: null });
+    save(api, id, { names: [], count: null, ...(other ? { compared: true } : {}) });
     return 'differs';
   }
 
   /** Compare the board in slot k now? When connecting only a board that is new in its slot; with Find boards always. */
-  const due = (api, k, id) => !api.quiet || api.ctx.settings?.jvBoardsChecked?.[api.ctx.deviceId]?.[k] !== id;
+  const due = (api, k, id) => {
+    if (!api.quiet || api.ctx.settings?.jvBoardsChecked?.[api.ctx.deviceId]?.[k] !== id) return true;
+    const o = own(id, api.ctx);
+    return !!(o && !o.names.length && !o.compared && SRJV80_OTHER[id]); // marked as different before its other list was built in
+  };
   const checked = (api, boards) => api.g.host.device.update({ jvBoardsChecked: { ...api.ctx.settings?.jvBoardsChecked, [api.ctx.deviceId]: [...boards] } });
 
   /** For the memory list, while names are missing: one line, the rest behind "More" (dom.js shortNote). */

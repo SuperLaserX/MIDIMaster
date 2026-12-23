@@ -254,6 +254,7 @@ export default {
   linkNeeds: { reply: 'the USB connection' },
   status: (g) => { follow(g); return []; },
   describe: (raw) => { const m = X.parse(raw); return m ? `MicroFreak ${TEXT[m.cmd]?.(m.data, m) ?? 'message'}` : null; },
+  prefer: (msgs) => { const w = X.whose(msgs); return w === 'microfreak' ? 2 : w ? 0 : 1; }, // the PolyBrute has the same frame
   recognise: isDump, isOwn: isDump, isRequest: (raw) => REQUESTS.has(X.parse(raw)?.cmd),
   identity: (raw) => raw[5] === 0x00 && raw[6] === 0x20 && raw[7] === 0x6b && raw[8] === 0x06 && raw[10] === 0x06 && raw[11] === 0x01,
   libraryItems,

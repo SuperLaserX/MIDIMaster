@@ -1,4 +1,4 @@
-// Boss DS-330, Single mode: Head Library translators (intdocs/HEAD_LIBRARY.md). A tone (a ROM tone, an optional LOW or
+// Boss DS-330 and Roland SC-33, Single mode: Head Library translators (intdocs/HEAD_LIBRARY.md). A tone (a ROM tone, an optional LOW or
 // SUB tone, FAT, reverb, chorus and offsets to the tone's own filter and envelope) as a patch; the drum set's level and
 // effects as effects. The filter, resonance and envelope values are offsets of -50..+50: 0.5 is the tone's own.
 
@@ -6,7 +6,6 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { clamp, tidy, hashBytes, nearestName, placeFeature } from './translate-helpers.js';
 
-const ID = 'boss-ds330';
 const num = (v) => typeof v === 'number' && !Number.isNaN(v);
 const REL = (v) => (v - 14) / 100; // 0Eh-72h -> 0..1
 const toRel = (u) => clamp(14 + u * 100, 14, 114);
@@ -14,7 +13,7 @@ const toRel = (u) => clamp(14 + u * 100, 14, 114);
 const WAVES = [['saw', 'Saw Wave'], ['square', 'Square Wave'], ['sine', 'Sine Wave']];
 const ENV = [['attack', 33], ['decay', 34], ['release', 35]];
 
-export function ds330Translators({ D, toneDefault, toneName, variationName }) {
+export function drSynthTranslators({ id: ID, name: NAME, D, toneDefault, toneName, variationName }) {
   // every tone the module has: [program, variation, name]
   const ALL = D.TONES.flatMap((_, pc) => D.VARIATIONS[pc].map((_v, v) => [pc, v, variationName(pc, v)]));
   const NAMES = ALL.map(([, , n]) => n);
@@ -112,7 +111,7 @@ export function ds330Translators({ D, toneDefault, toneName, variationName }) {
     d[5] = sub ? 2 : 0;
     if (sub) { [d[3], d[38]] = sub; d[4] = num(osc[1].level) ? clamp(osc[1].level * 127, 0, 127) : 100; say('SUB tone', osc[1].wave, sub); }
     if (osc.length > 2) r.dropped.push(`Oscillators 3-${osc.length} (a tone and a SUB tone at most)`);
-    if (osc.some((o) => num(o.coarse) && o.coarse !== 0)) r.dropped.push('Oscillator tuning (the DS-330 layers tones at the same pitch)');
+    if (osc.some((o) => num(o.coarse) && o.coarse !== 0)) r.dropped.push(`Oscillator tuning (the ${NAME} layers tones at the same pitch)`);
     const v = c.voice ?? {};
     if (v.mode) { d[24] = v.mode === 'poly' ? 1 : 0; r.mapped.push('Mono / poly'); }
     if (v.portamento) { d[29] = v.portamento.on ? 1 : 0; if (num(v.portamento.time)) d[30] = clamp(v.portamento.time * 127, 0, 127); r.mapped.push('Portamento'); }

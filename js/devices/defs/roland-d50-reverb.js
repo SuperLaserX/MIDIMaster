@@ -5,6 +5,7 @@
 // reverb or a pair of delays, and the laws that give Roland's own values: docs/devices/roland-d50.md.
 
 import { REVERB, REVERB_SIZE, MODEL, dt1s, parse } from './roland-vsynthxt-vc1.js';
+import { shortNote } from '../../core/ui/dom.js';
 import { addrToInt } from '../../core/midi/roland.js';
 
 export const TYPE_BYTES = REVERB_SIZE / 2;
@@ -58,7 +59,6 @@ function damping(h) {
   for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (lowpass(m) > h) lo = m; else hi = m; }
   return (lo + hi) / 2;
 }
-const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
 /** {decay, high, early, diffusion, predelay} of a reverb type (seconds, seconds, 1 = Roland's, 0-1, samples), or null for another kind. */
 export function readReverb(x) {
@@ -69,38 +69,44 @@ export function readReverb(x) {
   if (ap < 0 || DIFFUSION.some(([s, sign]) => G(s) !== sign * ap)) return null;
   const lines = COMBS.map(([w, r, , fb, a, p, o1, o2]) => ({ n: P(r) - P(w), g: -G(fb) / ONE, a: G(a), p: G(p), same: G(o1) === G(o2) }));
   if (lines.some((l) => l.n < 8 || l.g <= 0 || l.g >= 1 || !l.same || Math.abs(l.a + l.p - ONE) > 1)) return null;
-  const rts = lines.map((l) => (-3 * l.n) / RATE / Math.log10(l.g));
-  const decay = (-3 * lines.reduce((n, l) => n + l.n, 0)) / RATE / lines.reduce((n, l) => n + Math.log10(l.g), 0);
-  if (Math.max(...rts) - Math.min(...rts) > decay * 0.15) return null;
+  const ns = lines.map((l) => l.n);
+  const decay = decayOf(ns, lines.map((l) => l.g * ONE));
+  if (Number.isNaN(decay)) return null;
   if (P(PREDELAY) >= P(21) || EARLY.some(([s]) => P(s) >= P(21))) return null;
-  const loss = mean(lines.map((l) => -Math.log10(lowpass(l.p / ONE)) / l.n)); // of the damping, at HIGH, per sample
-  const high = 1 / (1 / decay + (loss * RATE) / 3);
-  const fall = earlyFall(x, decay);
-  const early = mean(EARLY.map(([, s, share], i) => Math.abs(G(s) / share) / fall ** (i + 1))) / ONE / EARLY_FULL;
+  const high = highOf(ns, lines.map((l) => l.p), decay);
+  const early = earlyOf(x, decay, EARLY.map(([, g]) => G(g)));
   return { decay, high, early, diffusion: ap / ONE, predelay: P(PREDELAY) };
 }
 /** From one early reflection to the next: twice the decay of the reverb, over a time step that grows with the size. */
 const earlyFall = (x, decay) => perSample(decay) ** (2 * EARLY_STEP * (position(x, 40) / 455));
 
-/** Decay times into a reverb type: feedback, damping, comb outputs, input and early reflections by Roland's laws. */
-function setDecay(x, decay, high, early) {
-  const keep = Math.min(1, perSample(high) / perSample(decay));
-  const gs = COMBS.map(([w, r, , fb, a, p]) => {
-    const n = position(x, r) - position(x, w);
-    const g = Math.min(ONE - 1, Math.round(ONE * perSample(decay) ** n));
-    const d = ONE * damping(keep ** n);
-    const lp = d < 1 ? Math.max(1 / 1024, d) : Math.round(d);
-    setGain(x, fb, -g); setGain(x, p, lp); setGain(x, a, lp < 1 ? ONE - 1 : ONE - lp);
-    return g / ONE;
-  });
+const feedback = (n, decay) => Math.min(ONE - 1, Math.round(ONE * perSample(decay) ** n));
+/** The damping 1 - a (2048 = 1) of a comb of n samples: Roland's metallic types have it below 1 too. */
+function dampingOf(n, decay, high) {
+  const d = ONE * damping(Math.min(1, perSample(high) / perSample(decay)) ** n);
+  return d < 1 ? Math.max(1 / 1024, Math.round(d * 1024) / 1024) : Math.round(d);
+}
+const lengths = (x) => COMBS.map(([w, r]) => position(x, r) - position(x, w));
+
+/** Decay time into a reverb type: feedbacks, comb outputs, input and early reflections by Roland's laws. */
+function setDecay(x, decay, early) {
+  const gs = lengths(x).map((n, i) => { const g = feedback(n, decay); setGain(x, COMBS[i][3], -g); return g / ONE; });
   const g0 = gs[5];
   COMBS.forEach(([, , , , , , o1, o2], i) => { const v = Math.round(ONE * Math.sqrt((1 + gs[i]) / (1 + g0))); setGain(x, o1, v); setGain(x, o2, v); });
   setGain(x, INPUT, Math.round(ONE * 0.5 * (g0 < 0.9 ? (1 - g0) ** 0.25 : 10 ** 0.25 * Math.sqrt(1 - g0))));
   setEarly(x, early, decay);
 }
-function setEarly(x, level, decay) {
+function setHigh(x, decay, high) {
+  lengths(x).forEach((n, i) => {
+    const p = high >= decay ? 0 : dampingOf(n, decay, high);
+    setGain(x, COMBS[i][5], p); setGain(x, COMBS[i][4], p < 1 ? ONE - Math.ceil(p) : ONE - p);
+  });
+}
+const earlyGains = (x, level, decay) => { const fall = earlyFall(x, decay); return EARLY.map(([, , share], i) => Math.round(ONE * EARLY_FULL * level * share * fall ** (i + 1))); };
+function setEarly(x, level, decay) { earlyGains(x, level, decay).forEach((v, i) => setGain(x, EARLY[i][1], v)); }
+function earlyOf(x, decay, gains) {
   const fall = earlyFall(x, decay);
-  EARLY.forEach(([, s, share], i) => setGain(x, s, Math.round(ONE * EARLY_FULL * level * share * fall ** (i + 1))));
+  return gains.reduce((n, v) => n + Math.abs(v), 0) / (ONE * EARLY_FULL * EARLY.reduce((n, [, , share], i) => n + Math.abs(share) * fall ** (i + 1), 0));
 }
 /** Change some of what readReverb gives; the high decay keeps its share of the decay unless it is given. */
 export function writeReverb(x, to) {
@@ -108,11 +114,67 @@ export function writeReverb(x, to) {
   if (!now) return false;
   if (to.predelay !== undefined) setPosition(x, PREDELAY, Math.max(2, Math.min(position(x, 21) - 1, Math.round(to.predelay))));
   if (to.diffusion !== undefined) DIFFUSION.forEach(([s, sign]) => setGain(x, s, sign * Math.round(ONE * to.diffusion)));
-  if (to.decay !== undefined || to.high !== undefined) {
-    const decay = to.decay ?? now.decay;
-    setDecay(x, decay, Math.min(decay, to.high ?? (now.high / now.decay) * decay), to.early ?? now.early);
-  } else if (to.early !== undefined) setEarly(x, to.early, now.decay);
+  const decay = to.decay ?? now.decay;
+  if (to.decay !== undefined) setDecay(x, decay, to.early ?? now.early);
+  else if (to.early !== undefined) setEarly(x, to.early, decay);
+  if (to.decay !== undefined || to.high !== undefined) setHigh(x, decay, Math.min(decay, to.high ?? (now.high / now.decay) * decay));
   return true;
+}
+
+// The gains are whole numbers of 1/2048: with short combs or long decays not every hundredth of a second exists. The
+// controls therefore step through the values a type can hold, each of which reads back as itself.
+/** Of the wanted values those that are nearest to what `kept` says is left of them. */
+function steps(wanted, kept) {
+  const out = [];
+  let off = 0;
+  for (const v of wanted) {
+    const d = Math.abs(kept(v) - v);
+    if (!(d < v * 0.2 || d === 0)) continue;
+    if (out.length && v - out.at(-1) <= 2 * Math.max(d, off) * 1.01) continue;
+    out.push(v); off = d;
+  }
+  return out;
+}
+const SECONDS = [[2, 0.01], [5, 0.02], [10, 0.1], [20, 0.5], [65, 1]].reduce((out, [to, by]) => { while (out.at(-1) < to - by / 2) out.push(Math.round((out.at(-1) + by) * 100) / 100); return out; }, [0.05]);
+const cache = new Map();
+function cached(key, make) {
+  if (!cache.has(key)) { if (cache.size > 60) cache.clear(); cache.set(key, make()); }
+  return cache.get(key);
+}
+const decayOf = (ns, gs) => {
+  if (gs.some((g) => g < 1 || g >= ONE)) return NaN;
+  const rts = ns.map((n, i) => (-3 * n) / RATE / Math.log10(gs[i] / ONE));
+  const all = (-3 * ns.reduce((a, b) => a + b, 0)) / RATE / gs.reduce((a, g) => a + Math.log10(g / ONE), 0);
+  return Math.max(...rts) - Math.min(...rts) > all * 0.15 ? NaN : all;
+};
+const highOf = (ns, ps, decay) => 1 / (1 / decay - (ps.reduce((a, p) => a + Math.log10(lowpass(p / ONE)), 0) / ns.reduce((a, b) => a + b, 0)) * RATE / 3);
+export function decaySteps(x) {
+  const ns = lengths(x);
+  return cached(`d${ns}`, () => steps(SECONDS.filter((v) => v >= 0.1), (v) => decayOf(ns, ns.map((n) => feedback(n, v)))));
+}
+export function highSteps(x) {
+  const ns = lengths(x), { decay } = readReverb(x);
+  return cached(`h${ns}/${decay}`, () => {
+    const list = steps(SECONDS.filter((v) => v < decay * 0.995), (v) => highOf(ns, ns.map((n) => dampingOf(n, decay, v)), decay));
+    while (list.length && decay - list.at(-1) <= 2.02 * Math.abs(highOf(ns, ns.map((n) => dampingOf(n, decay, list.at(-1))), decay) - list.at(-1))) list.pop();
+    return [...list, decay]; // no damping at all
+  });
+}
+export function earlySteps(x) {
+  const { decay } = readReverb(x);
+  return cached(`e${position(x, 40)}/${decay}`, () => steps(Array.from({ length: 201 }, (_, i) => i / 100), (v) => earlyOf(x, decay, earlyGains(x, v, decay))));
+}
+const nearest = (list, v) => list.reduce((best, w, i) => (Math.abs(w - v) < Math.abs(list[best] - v) ? i : best), 0);
+
+/** The lines lie as in a reverb, whatever its gains are. */
+export const reverbLines = (x) => position(x, 61) === END && JOINS.every(([a, b]) => position(x, a) === position(x, b) + 1);
+/** The part of a type that feeds itself with a gain of 1 or more, so that its sound never dies away, or null. */
+export function growing(x) {
+  const G = (s) => Math.abs(gain(x, s));
+  for (const [i, [, , , fb, a, p]] of COMBS.entries()) if (G(p) >= ONE || G(fb) * G(a) >= (ONE - G(p)) * ONE && G(fb) > 0) return `comb ${i + 1} (step ${fb})`;
+  const ap = reverbLines(x) && DIFFUSION.find(([s]) => G(s) >= ONE);
+  if (ap) return `an allpass (step ${ap[0]})`;
+  return readDelay(x) && G(5) * G(25) >= ONE * ONE ? 'the delay (steps 5 and 25)' : null;
 }
 
 /** A reverb type from the lengths of its lines (samples), by the same laws. */
@@ -134,7 +196,7 @@ export function buildReverb({ combs, allpasses, size, predelay, decay, high, dif
   for (const s of [2, 5, 9]) setGain(x, s, ONE);
   setGain(x, 3, level3);
   DIFFUSION.forEach(([s, sign]) => setGain(x, s, sign * Math.round(ONE * diffusion)));
-  setDecay(x, decay, high, early);
+  setDecay(x, decay, early); setHigh(x, decay, Math.min(decay, high));
   return x;
 }
 
@@ -322,13 +384,25 @@ function pageParams() {
     set: (x, v) => { write(x, { [name]: v / k }); },
     dynamic: (x) => { const v = x && read(x); return { hidden: !v || (/^time/.test(name) && !v.apart), ...(o.limits && v ? o.limits(x, v) : {}) }; },
   });
-  const sec = (v) => `${(v / 100).toFixed(2)} s`, milli = (v) => `${(v / 32).toFixed(1)} ms`, pct = (v) => `${v} %`;
+  // a control whose places are the values the type can hold
+  const stepped = (key, label, name, list, show, parseText, help) => add({
+    key, label, group: 'Reverb', min: 0, max: 600, help, format: String,
+    get: (x) => { const v = readReverb(x); return v ? nearest(list(x), v[name]) : 0; },
+    set: (x, i) => { if (readReverb(x)) { const l = list(x); writeReverb(x, { [name]: l[Math.min(i, l.length - 1)] }); } },
+    dynamic: (x) => {
+      if (!x || !readReverb(x)) return { hidden: true };
+      const l = list(x);
+      return { hidden: false, max: l.length - 1, format: (i) => show(l[Math.min(i, l.length - 1)]), parse: (t) => { const v = parseText(t); return v === null ? null : nearest(l, v); } };
+    },
+  });
+  const typedNumber = (unit, k) => (t) => { const m = new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s*(?:${unit})?$`, 'i').exec(t.trim()); return m ? Number(m[1].replace(',', '.')) * k : null; };
+  const sec = (v) => `${v.toFixed(2)} s`, milli = (v) => `${(v / 32).toFixed(1)} ms`, pct = (v) => `${v} %`;
   const typedMs = (t) => { const m = /^(\d+(?:[.,]\d+)?)\s*(ms|s)?$/i.exec(t.trim()); return m ? Number(m[1].replace(',', '.')) * (/^s$/i.test(m[2] || '') ? 32000 : 32) : null; };
   const reverb = (key, label, name, k, o) => view(key, label, 'Reverb', readReverb, writeReverb, name, k, o);
-  reverb('rvDecay', 'Decay', 'decay', 100, { min: 10, max: 6500, format: sec, help: 'The time the reverb takes to fall by 60 dB. The high decay follows.' });
-  reverb('rvHigh', 'High decay', 'high', 100, { min: 5, max: 6500, format: sec, help: 'The same at 7 kHz: shorter is darker. Never longer than Decay.', limits: (_x, v) => ({ max: Math.max(6, Math.round(v.decay * 100)) }) });
-  reverb('rvPre', 'Pre-delay', 'predelay', 1, { min: 2, max: 16000, format: milli, parse: typedMs, help: 'The time before the reverb starts; the early reflections are not moved.', limits: (x) => ({ max: position(x, 21) - 1 }) });
-  reverb('rvEarly', 'Early reflections', 'early', 100, { min: 0, max: 200, format: pct, help: '100 %: the level in all of Roland\'s own types.' });
+  stepped('rvDecay', 'Decay', 'decay', decaySteps, sec, typedNumber('s', 1), 'The time the reverb takes to fall by 60 dB. The high decay follows. It steps through the times this type can hold.');
+  stepped('rvHigh', 'High decay', 'high', highSteps, sec, typedNumber('s', 1), 'The same at 7 kHz: shorter is darker. Never longer than Decay.');
+  reverb('rvPre', 'Pre-delay', 'predelay', 1, { min: 2, max: 16383, format: milli, parse: typedMs, help: 'The time before the reverb starts; the early reflections are not moved.', limits: (x) => ({ max: position(x, 21) - 1 }) });
+  stepped('rvEarly', 'Early reflections', 'early', earlySteps, (v) => pct(Math.round(v * 100)), typedNumber('%', 0.01), '100 %: the level in all of Roland\'s own types.');
   reverb('rvDiff', 'Diffusion', 'diffusion', 100, { min: 0, max: 78, format: pct, help: 'How dense the reverb starts.' });
   const delay = (key, label, name, k, o) => view(key, label, 'Delay', readDelay, writeDelay, name, k, o);
   const time = { min: 32, max: 16200, format: milli, parse: typedMs };
@@ -337,9 +411,8 @@ function pageParams() {
   delay('dlTime2', 'Time 2', 'time2', 1, { ...time, limits: (_x, v) => ({ max: SECOND_END - v.time1 - 13 }) });
   delay('dlGain2', 'Gain 2', 'gain2', 1000, { min: 0, max: 995, format: (v) => pct(v / 10), help: 'The level of each pass through delay 2.' });
   // what a step does is known in a reverb only: there it names the field
-  const named = (roles, s) => (x) => (roles.has(s) && x && readReverb(x) ? { label: `${roles.get(s)} (${s})` } : {});
+  const named = (roles, s) => (x) => (roles.has(s) && x && reverbLines(x) ? { label: `${roles.get(s)} (${s})` } : {});
   for (const s of DELAY_STEPS) add({ key: `d${s}`, label: `Step ${s}`, section: 'expert', group: 'Delay positions', control: 'number', min: 0, max: 16383, format: milli, help: `Step ${s} of the reverb chip's program.`, dynamic: named(ROLES, s), get: (x) => position(x, s), set: (x, v) => setPosition(x, s, v) });
-  // a comb feedback of 1.0 or more would grow without end: Roland's stay below, and so do the controls above
   for (const s of GAIN_STEPS) add({ key: `g${s}`, label: `Step ${s}`, section: 'expert', group: 'Gains', control: 'number', min: -2048, max: 2048, format: (v) => (v / ONE).toFixed(3), help: `Step ${s} of the reverb chip's program. 2048 is a gain of 1.`, dynamic: named(GAIN_ROLES, s), get: (x) => Math.round(gain(x, s)), set: (x, v) => setGain(x, s, v) });
   return out;
 }
@@ -352,7 +425,11 @@ export function reverbObject({ model, thing, copyOf, copyIn, missing, channelOf,
     sections: [{ key: 'main', label: 'Reverb type' }, { key: 'expert', label: 'Expert' }],
     name: typeName, actions,
     note: `The ${model} takes reverb types only with its whole ${thing}: Read ${thing}, edit a type, Store it, Send ${thing}. The change is heard after that.`,
-    warning: (ctx) => { const x = ctx.data?.reverb; return x && !readReverb(x) && !readDelay(x) ? 'A gate or another kind of type: only its raw values can be edited, under Expert.' : null; },
+    warning: (ctx) => {
+      const x = ctx.data?.reverb, loop = x && growing(x);
+      if (loop) return shortNote(`This type never dies away: ${loop} has a gain of 1 or more: the sound grows until it howls. Lower the gain below 2048 under Expert before you Store and Send ${thing}. It can be loud: turn the volume down if the unit already has it.`);
+      return x && !readReverb(x) && !readDelay(x) ? 'A gate or another kind of type: only its raw values can be edited, under Expert.' : null;
+    },
     toSyx: (x, ctx) => toSyx(x, channelOf(ctx)), fromSyx,
     slots: {
       label: 'Reverb types', banks: [[0, 'In the copy']], count: 16, writable: (_b, ctx) => !!copyIn(ctx), slotLabel: (_b, i) => String(17 + i), name: typeName, namesOnOpen: false,
@@ -360,7 +437,7 @@ export function reverbObject({ model, thing, copyOf, copyIn, missing, channelOf,
       scanBank: async (api, _b, onName) => { const c = copyOf(api.g); if (!c) throw missing(); for (let i = 0; i < 16; i++) onName(i, typeName(typeOf(c.mem, i))); },
       scanNote: () => '',
       store: (_b, i, ctx, x) => { const c = copyIn(ctx); if (!c) throw missing(); putType(c.mem, i, x); c.reverbs.add(i); return []; },
-      storeQuestion: (_b, i) => `Put this type into the copy as ${17 + i}? The unit is not changed until Send ${thing}.`,
+      storeQuestion: (_b, i, _ctx, x) => `${x && growing(x) ? 'This type never dies away: its sound grows until it howls. ' : ''}Put this type into the copy as ${17 + i}? The unit is not changed until Send ${thing}.`,
       note: (_b, ctx) => (copyIn(ctx) ? `To copy a type: Edit it, then Store it in another place. All patches ${thing === 'memory' ? '' : 'of the bank '}set to that number then use it.` : `Press Read ${thing} first.`),
     },
   };

@@ -2,12 +2,12 @@
 // Kurzweil disk and CD images (.iso, .bin + .cue, .img), then send them to the K2000.
 
 import { h, clear, toast, confirmDialog, pickFiles } from '../../../core/ui/dom.js';
-import { T, typeName } from '../model/types.js';
+import { T, TYPE_BY_ID, typeName } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
 import { BlobSource } from '../../../core/disk/source.js';
 import { openImage, IMAGE_FILE, CUE_FILE } from '../../../core/disk/image.js';
 import { parseCue, firstDataTrack } from '../../../core/disk/cue.js';
-import { readKrz, readAudio, findKurzweilFiles, KURZWEIL_FILE } from '../disk/krz.js';
+import { readKrz, shownIds, readAudio, findKurzweilFiles, KURZWEIL_FILE } from '../disk/krz.js';
 import { describeObjects, closure, buildPlan, createImportJob } from '../disk/importer.js';
 import { buildDemoKrz } from '../demo.js';
 
@@ -220,7 +220,8 @@ From the Head Library` },
     renderSources();
     renderDetail();
     try {
-      const krz = src.parsed || (await readKrz(src));
+      let krz = src.parsed;
+      if (!krz) { krz = await readKrz(src); krz.objects = shownIds(krz.objects); }
       const items = describeObjects(krz);
       // Start with everything that can be imported selected.
       const selected = new Set(items.filter((i) => i.status === 'ok').map((i) => i.key));
@@ -229,15 +230,19 @@ From the Head Library` },
       if (session.current?.key === key) session.current = { key, label, error: err.message, sourceId };
     }
     renderDetail();
-    if (app.online && !session.existing) checkK2000();
+    if (app.online && unchecked()) checkK2000();
   }
+
+  /** The types of the open file whose IDs in the K2000's RAM are not known yet. */
+  const fileTypes = () => [...new Set((session.current?.items || []).map((i) => i.type))].filter((t) => TYPE_BY_ID[t]);
+  const unchecked = () => !session.existing || fileTypes().some((t) => !session.existing.has(t));
 
   async function checkK2000() {
     if (!app.online) { toast('Connect to the K2000 first', 'warn'); return; }
     try {
       const existing = new Map();
-      for (const type of [T.PROGRAM, T.KEYMAP, T.SOUNDBLOCK, T.SETUP, T.EFFECT]) {
-        const list = await app.client.dirBank(type, 127, true);
+      for (const type of new Set([T.PROGRAM, T.KEYMAP, T.SOUNDBLOCK, T.SETUP, ...fileTypes()])) {
+        const list = await app.client.dirAll(type, true); // 8-bit ID types bank by bank
         existing.set(type, new Set(list.filter((m) => m.inRam !== false).map((m) => m.id)));
         for (const m of list) session.existingNames.set(`${type}:${m.id}`, m.objName);
       }
@@ -412,7 +417,8 @@ From the Head Library` },
 
   async function start(plan, cur) {
     if (!app.online) { toast('Connect to the K2000 first', 'warn'); return; }
-    if (!session.existing) await checkK2000();
+    if (unchecked()) await checkK2000();
+    if (unchecked()) return; // what would be replaced is not known; checkK2000 has shown why
     const fresh = buildPlan(cur.items, cur.selected, { ...session.options, existing: session.existing || new Map() });
     const free = app.memory ? app.memory.sampleFreeK * 1024 : Infinity;
     if (fresh.audioBytes > free && !(await confirmDialog('Not enough sample RAM', `The audio needs ${fmtBytes(fresh.audioBytes)} but the K2000 reports ${fmtBytes(free)} free. Samples that do not fit will fail. Send anyway?`, 'Send anyway', true))) return;

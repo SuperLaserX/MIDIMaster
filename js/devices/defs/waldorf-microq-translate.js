@@ -7,8 +7,12 @@ import { COMMON_MODEL, emptyReport, unit, fromUnit, bipolar, fromBipolar } from 
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes, clamp } from './translate-helpers.js';
 import { SOUND, MULTI, DRUM, INSTRUMENTS, DRUMS, instAt, drumAt, soundSlot, cleanSound, cleanMulti, cleanDrum, initSound, initMulti, initDrum } from './waldorf-microq-codec.js';
+import { soundToMicroQ, multiToMicroQ, drumToMicroQ } from './waldorf-q-convert.js';
 
 export const FAMILY = 'waldorf-microq';
+export const Q_FAMILY = 'waldorf-q'; // the Q and Q+: waldorf-q-translate.js
+/** The Q's data as the Micro Q's: {data, report}. */
+const fromQ = (r, what, { data, lost }) => { r.mapped.push(`the whole ${what} (a Q's)`); r.dropped.push(...lost); return { data, report: r }; };
 const SHAPES = [null, 'pulse', 'saw', 'triangle', 'sine', 'rom:Alt1 Waves', 'rom:Alt2 Waves'];
 const SHAPE_FROM = { pulse: 1, square: 1, saw: 2, supersaw: 2, triangle: 3, 'triangle-mod': 3, sine: 4 };
 const LFO_WAVES = ['sine', 'triangle', 'square', 'saw', 'random', 'sample-hold'];
@@ -67,6 +71,7 @@ export function soundToCommon(d) {
 
 export function soundFromCommon(c, base) {
   const r = emptyReport();
+  if (c?.extra?.family === Q_FAMILY && c.extra.sound) return fromQ(r, 'sound', soundToMicroQ(fromBase64(c.extra.sound)));
   if (c?.extra?.family === FAMILY && c.extra.sound) {
     r.mapped.push('the whole sound (the same instrument)');
     return { data: cleanSound(fromBase64(c.extra.sound)), report: r };
@@ -185,6 +190,7 @@ export function multiToCommon(d) {
 
 export function multiFromCommon(c, base) {
   const r = emptyReport();
+  if (c?.extra?.family === Q_FAMILY && c.extra.multi) return fromQ(r, 'multi', multiToMicroQ(fromBase64(c.extra.multi)));
   if (c?.extra?.family === FAMILY && c.extra.multi) {
     r.mapped.push('the whole multi (the same instrument)');
     return { data: cleanMulti(fromBase64(c.extra.multi)), report: r };
@@ -222,6 +228,7 @@ export function drumToCommon(d) {
 
 export function drumFromCommon(c, base) {
   const r = emptyReport();
+  if (c?.extra?.family === Q_FAMILY && c.extra.drum) return fromQ(r, 'drum map', drumToMicroQ(fromBase64(c.extra.drum)));
   if (c?.extra?.family === FAMILY && c.extra.drum) {
     r.mapped.push('the whole drum map (the same instrument)');
     return { data: cleanDrum(fromBase64(c.extra.drum)), report: r };

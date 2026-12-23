@@ -17,6 +17,10 @@ const TYPES = {
 // what the app's own pages may use: Web MIDI with SysEx, the folder the Head Library lives in (File
 // System Access API), and copying to the clipboard
 const ALLOWED = new Set(['midi', 'midiSysex', 'fileSystem', 'clipboard-sanitized-write']);
+// USB units the pages talk to themselves (WebUSB: js/core/link/webusb.js): exactly these, and no other USB device
+const USB_UNITS = [{ vendorId: 0x1c75, productId: 0x0602 }]; // Arturia MiniFreak
+const usbUnit = (d) => USB_UNITS.some((u) => u.vendorId === d?.vendorId && u.productId === d?.productId);
+const ourOrigin = (o) => o === ORIGIN || o === `${ORIGIN}/`;
 const ours = (url) => typeof url === 'string' && url.startsWith(`${ORIGIN}/`);
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
@@ -60,7 +64,9 @@ app.whenReady().then(async () => {
   });
   // the app's own pages get MIDI, file and clipboard access; nothing else, and nothing for other origins
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done, details) => done(ALLOWED.has(permission) && ours(details.requestingUrl || `${details.requestingOrigin || ''}/`)));
-  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => ALLOWED.has(permission) && String(origin).startsWith(ORIGIN));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => (permission === 'usb' ? ourOrigin(origin) : ALLOWED.has(permission) && String(origin).startsWith(ORIGIN)));
+  session.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'usb' && ourOrigin(d.origin) && usbUnit(d.device));
+  session.defaultSession.on('select-usb-device', (ev, details, done) => { ev.preventDefault(); const d = ours(details.frame?.url) ? details.deviceList.find(usbUnit) : null; if (d) done(d.deviceId); else done(); });
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),

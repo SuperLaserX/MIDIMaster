@@ -9,13 +9,14 @@
 // sample area made of the WAVs), which the Disk Import page sends like a file from disk: objects
 // over SysEx, audio by Sample Dump (see importer.js).
 
-import { makePatch, toBase64, fromBase64, newId } from '../../../core/mainlib/format.js';
+import { makePatch, toBase64, newId } from '../../../core/mainlib/format.js';
 import { categorize } from '../../../core/mainlib/categories.js';
 import { deviceTypes } from '../../../core/mainlib/devicetypes.js';
-import { parseWav, writeWav } from '../../../core/wav.js';
+import { writeWav } from '../../../core/wav.js';
 import { T, typeName } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
-import { programKeymaps, keymapSamples } from './importer.js';
+import { programKeymaps, keymapSamples, remapKeymap, remapProgram } from './importer.js';
+import { joinPatches } from './join.js';
 import { programSettings } from '../model/programpages.js';
 import { programToCommon, patchContext } from '../model/translate.js';
 import { SMALL_KINDS, objectSettings } from '../model/smallobjects.js';
@@ -75,7 +76,7 @@ export function k2000Patch(entry, { name, kind, file = '', slot = '', objs, samp
     category: categorize(name),
     source: { file, slot },
     settings,
-    native: { object: 'krz', objects: objs.map((o) => ({ type: o.type, id: o.id, name: o.name, data: toBase64(o.data) })) },
+    native: { object: 'krz', ids: 'shown', objects: objs.map((o) => ({ type: o.type, id: o.id, name: o.name, data: toBase64(o.data) })) },
     ...(common ? { common } : {}),
     samples,
   });
@@ -104,57 +105,14 @@ export function k2000Sample(pcm, { rate, name, soundblock, lo, source = '', loop
   };
 }
 
-/**
- * A Kurzweil file in memory, as readKrz() returns it, from Head Library K2000 patches.
- * getSample(id) -> {bytes} | null reads a sample's WAV.
- */
-export async function krzFromPatches(patches, getSample, name = 'Head Library') {
-  const objects = [];
-  const seen = new Set();
-  const pieces = [];
-  const warnings = [];
-  for (const p of patches) {
-    for (const o of p.native?.objects || []) {
-      const k = `${o.type}:${o.id}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      objects.push({ type: o.type, id: o.id, name: o.name, data: fromBase64(o.data) });
-    }
-    for (const s of p.samples || []) {
-      if (!s.words) continue;
-      const smp = await getSample(s.id);
-      if (!smp) { warnings.push(`The audio of "${s.name || s.id}" is not reachable.`); continue; }
-      const w = parseWav(smp.bytes.buffer.slice(smp.bytes.byteOffset, smp.bytes.byteOffset + smp.bytes.byteLength));
-      const f = w.channels[0];
-      const pcm = new Int16Array(f.length);
-      for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(f[i] * 32768)));
-      pieces.push({ lo: s.words[0], pcm });
-    }
-  }
-  const words = pieces.reduce((n, x) => Math.max(n, x.lo + x.pcm.length), 0);
-  const size = words * 2;
-  // A sparse sample area: big-endian 16-bit words, as in a Kurzweil file.
-  const source = {
-    name, size,
-    async read(offset, len) {
-      const out = new Uint8Array(Math.max(0, Math.min(len, size - offset)));
-      const w0 = Math.floor(offset / 2);
-      const w1 = Math.floor((offset + out.length) / 2);
-      for (const x of pieces) {
-        const a = Math.max(w0, x.lo);
-        const b = Math.min(w1, x.lo + x.pcm.length);
-        for (let w = a; w < b; w++) {
-          const v = x.pcm[w - x.lo];
-          const o = w * 2 - offset;
-          if (o >= 0 && o < out.length) out[o] = (v >> 8) & 255;
-          if (o + 1 >= 0 && o + 1 < out.length) out[o + 1] = v & 255;
-        }
-      }
-      return out;
-    },
-  };
-  return { name, size, source, sampleOffset: 0, audioBytes: size, osVersion: 0, format: 0, objects, warnings };
-}
+/** A Kurzweil file in memory, as readKrz() returns it, from Head Library K2000 patches (join.js). getSample(id) -> {bytes} | null. */
+export const krzFromPatches = (patches, getSample, name = 'Head Library') => joinPatches(patches, getSample, name, {
+  order: [T.KEYMAP, T.PROGRAM],
+  follow: (o, to) => (o.type === T.KEYMAP ? remapKeymap : remapProgram)(o.data, to),
+  followed: new Set([T.SOUNDBLOCK, T.KEYMAP, T.PROGRAM]),
+  loose: new Set([T.SETUP, T.SONG, T.QABANK]),
+  typeText: typeName,
+});
 
 /**
  * A program on the K2000 with the RAM keymaps and soundblocks it uses, as a Head Library patch.

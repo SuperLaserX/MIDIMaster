@@ -2,7 +2,8 @@
 // Header: baseId(2) numHeaders-1(2) offsetToFirstHeader(2, =8 from its own field)
 //         flags(1, bit0 = stereo pair) pad(1) copyId(2) pad(2)
 // Sample header ("soundfilehead"), 32 bytes:
-//   0 rootKey  1 flags (0x80 = one-shot/not looped, 0x40 = RAM data)  2 volAdjust (s8, 0.5 dB)
+//   0 rootKey  1 flags (0x80 = one-shot/not looped, 0x70 = RAM data: 0x30 in a sample received by Sample Dump, 0x70 in
+//   files; the OS sends a sample only with both bits of 0x30, 0x17C2AA)  2 volAdjust (s8, 0.5 dB)
 //   3 altVolAdjust  4 maxPitch(s16, cents)  6 nameOffset(s16, from this field)
 //   8 start(s32 words)  12 altStart  16 loopStart  20 end (inclusive)  24 envOffset  26 altEnvOffset
 //   28 period (s32 ns per sample)
@@ -35,7 +36,7 @@ export class Soundblock {
       const h = {
         index: i, offset: o,
         rootKey: d[o], flags: d[o + 1],
-        looped: !(d[o + 1] & 0x80), inRam: !!(d[o + 1] & 0x40),
+        looped: !(d[o + 1] & 0x80), inRam: !!(d[o + 1] & 0x70),
         volAdjust: toS8(d[o + 2]) / 2, altVolAdjust: toS8(d[o + 3]) / 2,
         maxPitch: s16be(d, o + 4),
         start: s32be(d, o + 8), altStart: s32be(d, o + 12), loopStart: s32be(d, o + 16), end: s32be(d, o + 20),

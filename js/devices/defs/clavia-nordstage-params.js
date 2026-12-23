@@ -3,6 +3,7 @@
 import * as D from './clavia-nordstage-data.js';
 import * as T from './clavia-nordstage-texts.js';
 import { getBits, setBits } from './clavia-nord-dump.js';
+import { programList } from '../generic/program-list.js';
 
 const { range } = D;
 const named = (list) => list.map((l, i) => [i, l]);
@@ -231,7 +232,7 @@ function programParams() {
   ['Organ', 'Piano', 'Synth'].forEach((l, i) => PANELS.forEach((p, k) => add('common', `1:${11 + 3 * k + i}`, `out${l}${p}`, `${l} ${p}`, G.out, { ...ROUTES, ...(l === 'Organ' && k ? { help: 'The unit uses one output for both organs, that of panel A' } : {}) })));
   PANELS.forEach((p, k) => {
     add('common', `1:${7 + 2 * k}`, `soundBank${p}`, `Bank ${p}`, G.sounds, { options: named(BANKS) });
-    add('common', `1:${8 + 2 * k}`, `sound${p}`, `Sound ${p}`, G.sounds, { options: range(99).map((i) => [i, String(i + 1)]), help: 'The number the unit shows: where the synth settings came from' });
+    add('common', `1:${8 + 2 * k}`, `sound${p}`, `Sound ${p}`, G.sounds, { control: 'list', ...programList({ object: 'sound', count: 99, label: (v) => String(v + 1), bankOf: (d) => D.read(d, 'P', `1:${7 + 2 * k}`) }), help: 'The number the unit shows: where the synth settings came from' });
   });
   add('common', '8:4', 'rotorOn', 'Mode', G.rotor, lamp);
   add('common', '8:0', 'rotorSource', 'Source', G.rotor, SOURCES);

@@ -7,7 +7,7 @@ import * as P from '../js/devices/defs/arturia-minifreak-params.js';
 import { TABLES, OSC1, OSC2, FX } from '../js/devices/defs/arturia-minifreak-data.js';
 import { formatParam, readParam, writeShown } from '../js/core/model/memmap.js';
 
-const sound = def.objects[0];
+const sound = def.objects.find((o) => o.key === 'sound');
 const ctx = { channel: 3, data: {}, names: {} };
 const p = (k) => P.PARAMS.find((x) => x.key === k);
 const now = (d, k) => ({ ...p(k), ...(p(k).dynamic?.(d, ctx) ?? {}) });

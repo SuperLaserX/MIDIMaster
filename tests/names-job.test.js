@@ -35,6 +35,8 @@ test('names job: on by default for a bank dump or a name read that asks nothing 
   assert.equal(autoNamesOn({ scanBank() {}, scanNote: 'Takes a minute' }), false, 'a read that asks first');
   assert.equal(autoNamesOn({ scanBank() {}, namesOnOpen: false }), false);
   assert.equal(autoNamesOn(null), false);
+  const some = { scanBank() {}, scanNote: () => 'x', namesOnOpen: (b) => !b };
+  assert.deepEqual([0, 2].map((b) => autoNamesOn(some, b)), [true, false], 'per bank');
 });
 
 test('names job: a bank dump in the background, progress events, names kept, one job at a time', async () => {

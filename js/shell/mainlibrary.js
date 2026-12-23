@@ -5,6 +5,7 @@
 
 import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, keepScroll } from '../core/ui/dom.js';
 import { importFiles, importSysex, IMPORTABLE } from '../core/mainlib/importers.js';
+import { originalFile } from '../core/mainlib/packs/index.js';
 import { fromBase64, niceName, deviceRef } from '../core/mainlib/format.js';
 import { findDuplicates, applyDedup, addKnown, skipKnown } from '../core/mainlib/dedup.js';
 import { sameDevice } from '../core/mainlib/compatible.js';
@@ -444,7 +445,7 @@ export function mainLibraryView(root, shell) {
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data; choosing one also keeps its SysEx that no editor reads as its data, and gives a new sub-library that device.';
     clear(controls).append(
-      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.json,.j8k,.pat,.pfm,.op6program,.op6all,.op6lib,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
+      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Choose a folder...') : null,
       into, split, dev,
       h('span.grow'));
@@ -452,7 +453,7 @@ export function mainLibraryView(root, shell) {
   }
   function renderImport() {
     renderImportControls();
-    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .json, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
+    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', guard(async (e) => {
@@ -858,6 +859,7 @@ export function mainLibraryView(root, shell) {
         h('button.btn.small', { onclick: guard(() => moveOne(row), 'Move') }, 'Move to...'),
         h('button.btn.small', { onclick: () => downloadBlob(JSON.stringify(patch, null, 1), `${safeFileName(patch.name)}.json`, 'application/json') }, 'JSON'),
         patch.native?.bytes || patch.native?.syx ? h('button.btn.small', { title: 'The patch as SysEx for its device', onclick: guard(() => exportSyx(patch), 'Export') }, '.syx') : null,
+        patch.native?.gz ? h('button.btn.small', { title: 'Save the file it came from, unchanged', onclick: guard(async () => downloadBlob(await originalFile(patch, async (id) => (await lib.getSample(row.sub, id))?.bytes), patch.native.file, 'application/octet-stream'), 'Export') }, 'Original file') : null,
         h('button.btn.small.danger', { onclick: guard(async () => { if (await confirmDialog('Delete', `Delete "${patch.name}"?`, 'Delete', true)) await lib.deletePatch(row.sub, row.id); }, 'Delete') }, 'Delete')),
       h('div.ml-kv', info.flatMap(([k, v]) => [h('span.muted', k), h('span', v)])),
       h('div.col',

@@ -1,10 +1,13 @@
-// Demo mode: a TR-Rack in memory, answering as its own program does (tests/korg-trrack-emu.test.js).
+// Demo mode: a TR-Rack or a Trinity (OS 3.11, flash and MOSS options) in memory, answering as their own programs do
+// (tests/korg-trrack-emu.test.js, tests/korg-trinity-emu.test.js).
 
 import * as X from './korg-trinity-codec.js';
 import * as F from './korg-trinity-fx.js';
 import * as P from './korg-trinity-params.js';
 import * as I from './korg-trinity-init.js';
-import { applyChange, kitParam, EDIT_MODE } from './korg-trinity-edit.js';
+import * as S from './korg-trinity-song.js';
+import { VOICES } from './korg-trinity-voice.js';
+import { applyChange, kitParam, listsOf, EDIT_MODE } from './korg-trinity-edit.js';
 import { writeParam } from '../../core/model/memmap.js';
 import { MULTISAMPLES, DRUM_SAMPLES } from './korg-trinity-data.js';
 
@@ -46,24 +49,56 @@ function demoKit(n) {
   return d;
 }
 
-export function simulate() {
+const VOICE_NAMES = { solo: 'Lead', moss: 'Bass' };
+function demoVoice(kind, n) {
+  const d = VOICES[kind].init();
+  X.putText(d, 0, 16, `${VOICE_NAMES[kind]} ${n + 1}`);
+  VOICES[kind].put(d, kind === 'solo' ? 0x23 : 0x41, kind === 'solo' ? 3 : 4, 20 + ((n * 7) % 75));
+  return d;
+}
+function demoSongs() {
+  return ['Demo Song', 'Ballad', 'Night Drive'].map((name, n) => {
+    const data = S.newSong();
+    X.putText(data, 0, 16, name); data[541] = 96 + 12 * n;
+    for (let t = 0; t < 4; t++) { const a = P.partAt(P.LAYOUT.song, t); d8(data, a, 4 * t + n, t % 4); }
+    return { n, data };
+  });
+}
+const d8 = (d, a, program, bank) => { d[a] = program; d[a + 1] = bank; };
+
+/** pages: the unit's (P.series); trinity: with songs and `option`, the kind of its fifth program bank. */
+export function simulate({ pages = P.TR, trinity = false, option = 'moss' } = {}) {
   const list = (n, make) => Array.from({ length: n }, (_, i) => make(i));
   const st = { channel: 0, mode: MODE.program, protect: 0, programs: list(512, demoProgram), combis: list(512, demoCombi), kits: list(X.KITS, demoKit), multi: I.initMulti(), global: I.initGlobal() };
+  const lists = listsOf(pages);
+  Object.assign(st, { kind: 'program', option, bankChange: true, select: 0, voice: VOICES[option].init(), voices: trinity ? list(X.COUNT, (i) => demoVoice(option, i)) : [], songs: trinity ? S.writeMemory(demoSongs()) : null });
+  const banks = () => (!trinity ? 1 : st.option === 'solo' ? 3 : 5);
   st.program = Uint8Array.from(st.programs[0]); st.combi = Uint8Array.from(st.combis[0]);
   for (let t = 0; t < 4; t++) st.multi[P.partAt(P.LAYOUT.multi, t)] = t;
   const cut = (a, [from, n]) => { const parts = a.slice(from, from + n); const out = new Uint8Array(parts.reduce((s, x) => s + x.length, 0)); let at = 0; for (const x of parts) { out.set(x, at); at += x.length; } return out; };
   const span = (m) => (m.kind === 0 ? [0, 512] : m.kind === 1 ? [128 * m.bank, 128] : [128 * m.bank + m.n, 1]);
 
+  const buffer = () => (st.kind === 'program' ? 'program' : 'voice');
+
   function handle(raw) {
     const ch = st.channel;
-    if (raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 1) return [[0xf0, 0x7e, ch, 6, 2, 0x42, X.FAMILY_ID, 0, 0x20, 0, 4, 0, 1, 0, 0xf7]];
-    if ((raw[0] & 0xf0) === 0xc0 && st.mode === MODE.program) { st.program = Uint8Array.from(st.programs[raw[1]]); return null; }
+    if (raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 1) return [[0xf0, 0x7e, ch, 6, 2, 0x42, X.FAMILY_ID, 0, ...(trinity ? [0, 0, st.option === 'solo' ? 0x5e : 5, 0, st.option === 'solo' ? 0x18 : 0x1f] : [0x20, 0, 4, 0, 1]), 0, 0xf7]];
+    if ((raw[0] & 0xf0) === 0xb0) { if (raw[1] === 32 && st.bankChange) st.select = raw[2]; return null; }
+    if ((raw[0] & 0xf0) === 0xc0 && st.mode === MODE.program) {
+      if (trinity && st.select === X.OPTION_BANK) { st.voice = Uint8Array.from(st.voices[raw[1]]); st.kind = st.option; } else { st.program = Uint8Array.from(st.programs[128 * (st.select & 3) + raw[1]]); st.kind = 'program'; }
+      return trinity ? [X.frame(st.channel, FN.ok)] : null;
+    }
     const m = X.parse(raw);
     if (!m || m.ch !== ch) return null;
     const ok = [X.frame(ch, FN.ok)];
     const no = (code) => [X.frame(ch, FN.error, code)];
     const store = (which, size, bit) => {
       if (st.protect & bit) return no(0);
+      if (m.bank > 3) {
+        if (!trinity || which !== 'programs' || m.bank !== X.OPTION_BANK) return no(1);
+        for (const r of X.records(m, X.SIZE.solo)) st.voices[r.n] = Uint8Array.from(r.data);
+        return ok;
+      }
       const recs = X.records(m, size);
       if (!recs.length) return no(1);
       for (const r of recs) st[which][128 * r.bank + r.n] = Uint8Array.from(r.data);
@@ -72,17 +107,24 @@ export function simulate() {
     switch (m.fn) {
       case FN.modeReq: return [X.frame(ch, FN.mode, st.mode, 0, 2, st.protect)];
       case FN.setMode: if (m.mode > 5) return no(1); st.mode = m.mode; return ok;
-      case FN.programReq: return [M.program(ch, st.program)];
+      case FN.programReq: return [M[st.kind](ch, st[buffer()])];
       case FN.combiReq: return [M.combi(ch, st.combi)];
-      case FN.multiReq: return [M.multi(ch, st.multi)];
+      case FN.multiReq: return [M.multi(ch, trinity ? st.songs : st.multi)];
       case FN.globalReq: return [M.global(ch, st.global)];
-      case FN.programsReq: return [X.frame(ch, FN.programs, 1, m.body[0], m.n, 0, X.pack(cut(st.programs, span(m))))];
+      case FN.programsReq:
+        if (m.kind && m.bank > 3) return trinity && m.bank === X.OPTION_BANK ? [X.frame(ch, FN.programs, banks(), m.body[0], m.n, 0, X.pack(cut(st.voices, m.kind === 1 ? [0, X.COUNT] : [m.n, 1])))] : no(1);
+        return [X.frame(ch, FN.programs, 1, m.body[0], m.n, 0, X.pack(cut(st.programs, span(m))))];
       case FN.combisReq: return [X.frame(ch, FN.combis, 1, m.body[0], m.n, 0, X.pack(cut(st.combis, span(m))))];
       case FN.kitReq: return [X.frame(ch, FN.kit, 1, m.body[0], 0, X.pack(cut(st.kits, m.kind ? [m.n, 1] : [0, X.KITS])))];
-      case FN.allReq: return [X.frame(ch, FN.all, 1, 0, X.pack(cut([st.global, ...st.kits, ...st.combis, ...st.programs, st.multi], [0, 1050])))];
-      case FN.program: st.program = m.data; return ok;
+      case FN.allReq:
+        if (trinity) return [M.allTrinity(ch, banks(), st.songs.length, cut([st.global, ...st.kits, ...st.combis, ...st.programs, ...st.voices, st.songs], [0, 1200]))];
+        return [X.frame(ch, FN.all, 1, 0, X.pack(cut([st.global, ...st.kits, ...st.combis, ...st.programs, st.multi], [0, 1050])))];
+      case FN.program:
+        if (m.type && !(trinity && st.option === 'solo')) return no(1);
+        st[m.type ? 'voice' : 'program'] = m.data; return ok; // which kind plays is chosen by selecting a program only
+      case FN.moss: if (!trinity || st.option !== 'moss') return [X.frame(ch, FN.format, 1)]; st.voice = m.data; return ok;
       case FN.combi: st.combi = m.data; return ok;
-      case FN.multi: st.multi = m.data; return ok;
+      case FN.multi: if (trinity) { if (st.protect & 4) return no(0); st.songs = m.data; } else st.multi = m.data; return ok;
       case FN.global: st.global = m.data; return ok;
       case FN.programs: return store('programs', X.SIZE.program, 1);
       case FN.combis: return store('combis', X.SIZE.combi, 2);
@@ -90,9 +132,9 @@ export function simulate() {
       case FN.programWrite: if ((st.mode | 1) !== 3) return [X.frame(ch, FN.writeError, 2)]; st.programs[128 * m.bank + m.n] = Uint8Array.from(st.program); return [X.frame(ch, FN.written)];
       case FN.combiWrite: if (st.mode > 1) return [X.frame(ch, FN.writeError, 2)]; st.combis[128 * m.bank + m.n] = Uint8Array.from(st.combi); return [X.frame(ch, FN.written)];
       case FN.param: {
-        const kind = st.mode === EDIT_MODE.program ? 'program' : st.mode === EDIT_MODE.combi ? 'combi' : null;
+        const kind = st.mode === EDIT_MODE.program ? st.kind : st.mode === EDIT_MODE.combi ? 'combi' : null;
         if (!kind || m.mode !== st.mode) return no(2);
-        return applyChange(kind, st[kind], m) ? ok : no(1);
+        return applyChange(kind, st[kind === 'combi' ? 'combi' : buffer()], m, lists) ? ok : no(1);
       }
       case FN.kitParam: {
         if (st.mode !== MODE.global) return no(2);

@@ -11,11 +11,12 @@ import { link, frame, body, command, isSq, sameMemory, initPreset, TYPE } from '
 import { trackSound, keyName, pct, romNames, FIRST_TRACK, TRACK, STATUS, INTERNAL, ROM } from './ensoniq-sq-params.js';
 import * as Q from './ensoniq-sq-sequences.js';
 
+const saveFor = (to) => (mem) => [...command(to, 7, ...Q.memorySize(mem)), ...frame(to, TYPE.places, mem)];
 /** What the page needs to know of the SQ-1's memory: the format, where a header has what, the sounds, the words. */
-const SQ = {
+export const SQ = {
   Q, link, sameMemory, bars: 0x12, beats: 0x14, tempo: 0x1e, name: 16, blank: Q.NO_DATA,
   sequences: [0, Q.FIRST_SONG], songs: [Q.FIRST_SONG, Q.PLACES], replaces: 'preset, sequence and song',
-  save: (mem) => [...command(0, 7, ...Q.memorySize(mem)), ...frame(0, TYPE.places, mem)],
+  save: saveFor(0), saveFor,
   find: (msgs) => { const m = msgs.find((x) => isSq(x, TYPE.places)); return m ? body(m) : null; },
   header: (name, song, M) => { const y = initPreset(name, M); if (song) { y[1] = 0x1b; y[0x1e] = 0; } return y; },
   statuses: STATUS,
@@ -32,8 +33,8 @@ const SQ = {
   firstSound: `${1}:0`, // ROM 00
   volume: { max: 99, show: pct, value: (v) => Math.min(127, Math.ceil((v * 128 - 32) / 100)) },
   sounds(g, M, now) {
-    const rom = romNames(M), [b, n] = now.split(':').map(Number);
-    return [...(b > 1 ? [['', [[now, `CARD ${b === 2 ? 'A' : 'B'} ${Q.placeLabel(n)}`]]]] : []), ['Internal', programChoices(g.ctx, { object: 'program', count: INTERNAL }).map(([v, l]) => [`0:${v}`, `INT ${l}`])], ['ROM', Array.from({ length: ROM }, (_, v) => [`1:${v}`, `ROM ${Q.placeLabel(v)} ${rom[v]}`])]];
+    const { romNames: names, INTERNAL_ROM = INTERNAL } = M.P ?? { romNames }, rom = names(M), [b, n] = now.split(':').map(Number);
+    return [...(b > 1 ? [['', [[now, `CARD ${b === 2 ? 'A' : 'B'} ${Q.placeLabel(n)}`]]]] : []), ['Internal', programChoices(g.ctx, { object: 'program', count: INTERNAL }).map(([v, l]) => [`0:${v}`, `INT ${l}`]).concat(rom.slice(INTERNAL, INTERNAL_ROM).map((x, i) => [`0:${INTERNAL + i}`, `INT ${INTERNAL + i} ${x}`]))], ['ROM', Array.from({ length: ROM }, (_, v) => [`1:${v}`, `ROM ${Q.placeLabel(v)} ${rom[v]}`])]];
   },
 };
 const states = new Map(); // per model: { parts, from, dirty, open }
@@ -51,7 +52,8 @@ export function toSmf(x, K = SQ) {
       if (e.kind === 'note') out.push({ tick: e.tick, bytes: [0x90 | ch, e.note, Math.max(1, e.velocity)] }, { tick: e.tick + Math.max(1, e.length), bytes: [0x80 | ch, e.note, 64] });
       else if (e.kind === 'key pressure') out.push({ tick: e.tick, bytes: [0xa0 | ch, e.note, e.value] });
       else if (e.kind === 'controller' && e.type === 0xb0) out.push({ tick: e.tick, bytes: [0xe0 | ch, 0, e.value & 0x7f] });
-      else if (e.kind === 'controller' && Q.CONTROL_CC[e.type]) out.push({ tick: e.tick, bytes: [0xb0 | ch, Q.CONTROL_CC[e.type], e.value & 0x7f] });
+      else if (e.kind === 'controller' && e.type === Q.PRESSURE) out.push({ tick: e.tick, bytes: [0xd0 | ch, e.value & 0x7f] });
+      else if (e.kind === 'controller' && Q.CONTROL_CC[e.type] !== undefined) out.push({ tick: e.tick, bytes: [0xb0 | ch, Q.CONTROL_CC[e.type], e.value & 0x7f] });
       else if (e.kind === 'controller' && e.type === 0xd9) out.push({ tick: e.tick, bytes: [0xc0 | ch, e.value & 0x7f] });
     }
     return out.sort((a, b) => a.tick - b.tick || (a.bytes[0] >> 4) - (b.bytes[0] >> 4)); // at one tick the note offs go first
@@ -186,7 +188,7 @@ export function sequencesView(root, g, M, { changed: told = () => {}, kind: K = 
     const x = S.parts.places[n], seq = Q.decodePlace(x);
     return h('div.card',
       h('div.card-head', h('h2.grow', `${kindOf(x)} ${placeName(n)}`), nameBox(n),
-        seq.notes.length ? h('button.btn.small', { onclick: () => downloadBlob(toSmf(x), `${safeFileName(`${M.name} ${placeName(n)} ${seq.name}`)}.mid`, 'audio/midi') }, 'Export MIDI file') : null,
+        seq.notes.length ? h('button.btn.small', { onclick: () => downloadBlob(toSmf(x, K), `${safeFileName(`${M.name} ${placeName(n)} ${seq.name}`)}.mid`, 'audio/midi') }, 'Export MIDI file') : null,
         h('button.btn.small', { onclick: () => importInto(n) }, 'Import MIDI file'),
         h('button.btn.small', { title: `Adds it to the ${M.name}; nothing there is replaced`, onclick: () => sendOne(n) }, 'Send into a free place'), remove(n)),
       h('div.row', h('label.field', h('span', 'Tempo'), num(seq.tempo, 25, 250, 'Tempo', (v) => header(n, (y) => { y[K.tempo] = v; }))),
@@ -198,7 +200,7 @@ export function sequencesView(root, g, M, { changed: told = () => {}, kind: K = 
   }
   function songCard(n) {
     const x = S.parts.places[n], steps = Q.decodeSong(x);
-    const put = (list) => { S.parts.places[n] = { ...x, data: Q.encodeSong(list) }; changed(); };
+    const put = (list) => { S.parts.places[n] = { ...x, data: Q.encodeSong(list, x.data) }; changed(); };
     const set = (i, y) => put(steps.map((s, k) => (k === i ? { ...s, ...y } : s)));
     const playable = S.parts.places.map((p, i) => (p && !Q.isSong(p) && Q.hasNotes(p) ? i : null)).filter((i) => i !== null);
     const label = (i) => `${placeName(i)} ${S.parts.places[i] ? Q.headerName(S.parts.places[i].header) : '(empty)'}`;

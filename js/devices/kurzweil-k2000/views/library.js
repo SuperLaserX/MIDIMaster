@@ -3,7 +3,8 @@
 
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, splitSysex, concatBytes, safeFileName } from '../../../core/ui/dom.js';
 import { sleep } from '../../../core/bits.js';
-import { SampleDump, sdsSampleNumber } from '../../../core/midi/sds.js';
+import { SampleDump } from '../../../core/midi/sds.js';
+import { sdsRequestNumber } from '../sds-ids.js';
 import { chooseSub, translationView } from '../../../core/ui/mainlib.js';
 import { objectFromPatch } from '../../patches.js';
 import { TYPES, TYPE_BY_ID, T, typeName, maxId, validId, firstFreeId } from '../model/types.js';
@@ -139,7 +140,7 @@ export function libraryView(root, app) {
       app.exclusive = true; // keeps the front panel from polling during the transfer
       try {
         say(`${label}: waiting for the K2000...`);
-        return await sds.receive(sdsSampleNumber(sid, index), (f) => say(`${label}: ${Math.round(f * 100)}%`));
+        return await sds.receive(sdsRequestNumber(sid, index), (f) => say(`${label}: ${Math.round(f * 100)}%`));
       } catch (err) { app.error(err, `Sample ${sid}`); return null; } finally { app.exclusive = false; await sleep(200); }
     } : null;
     try {

@@ -9,6 +9,7 @@
 export const COMPATIBLE = [
   ['roland-jp8000', 'roland-jp8080'],
   ['korg-m1', 'korg-m1r'],
+  ['korg-x5dr', 'korg-x5d'], // one OS, the same records and sounds: docs/devices/korg-x5dr.md
   ['yamaha-dx7', 'yamaha-tx7', 'yamaha-dx5', 'yamaha-dx9', 'yamaha-tx816'],
   ['yamaha-dx7ii', 'yamaha-dx7s', 'yamaha-tx802'],
   ['yamaha-dx100', 'yamaha-dx11', 'yamaha-dx21', 'yamaha-tx81z'],
@@ -16,11 +17,17 @@ export const COMPATIBLE = [
   ['casio-cz101', 'casio-cz1000', 'casio-cz5000', 'casio-cz230s'],
   ['kawai-k4', 'kawai-k4r'],
   ['kawai-k1', 'kawai-k1r2'],
+  ['kawai-k11', 'kawai-gmega'], // the same singles, drum sounds, kits and sections: docs/devices/kawai-k11.md
   ['akai-ax73', 'akai-vx90'],
   ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
   ['yamaha-ys200', 'yamaha-tq5'],
   ['waldorf-microwave2', 'waldorf-microwavext'],
+  ['waldorf-q', 'waldorf-qplus'], // the same data in both systems: docs/devices/waldorf-q.md
   ['roland-d50', 'roland-d550', 'roland-d05'],
+  ['roland-d110', 'roland-d10', 'roland-d20'], // the same waves, tones, timbres and rhythm sounds; the D-20's preset tones have the same names and numbers, voiced a little differently
+  ['roland-mt32', 'roland-cm32l', 'roland-mt100'], // the same tones and parts; the D-110 has other waves and goes through its translator
+  ['roland-sc55', 'roland-sc155'], // the same tones, kits and limits: docs/devices/roland-sc55.md
+  ['roland-scc1', 'roland-scb55'], // the same tones and kits; 24 and 28 voices, so loading still goes through their translator
   ['asm-hydrasynth-explorer', 'asm-hydrasynth-desktop', 'asm-hydrasynth-keyboard', 'asm-hydrasynth-deluxe'], // one patch format
 ];
 

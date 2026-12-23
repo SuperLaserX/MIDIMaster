@@ -229,6 +229,19 @@ export function textOf(id, v, get = () => 0) {
   return FORMAT[id] ? FORMAT[id](v, get) : tenth(v);
 }
 
+/** Whose messages these are: the PolyBrute uses the same frame, with a shorter preset message and no wavetables; null when they do not tell. */
+export function whose(msgs) {
+  let settings = null;
+  for (const raw of msgs) {
+    const m = parse(raw);
+    if (!m) continue;
+    if (m.cmd === 0x52) return m.data.length === 3 ? 'polybrute' : 'microfreak';
+    if (m.cmd === 0x40 || (m.cmd >= 0x54 && m.cmd <= 0x5b)) return 'microfreak';
+    if (m.cmd === 0x42) settings = m.dev === 0x7f ? 'polybrute' : 'microfreak'; // as each editor writes them
+  }
+  return settings;
+}
+
 // ------------------------------------------------------------------ transfers
 /**
  * Read a block transfer: the message that opens it, then each block asked for when the one before is in; limit: only the

@@ -8,8 +8,11 @@
 //                     with their keymaps and soundblocks, as from a .krz file (the sample audio is not in SysEx).
 //   .mid .midi        the SysEx inside a Standard MIDI File, as above
 //   .krz .k25 .k26    Kurzweil object files: each program with its keymaps and soundblocks; the
-//                     sample audio becomes WAV files
-//   .wav              a sample
+//                     sample audio becomes WAV files. Files and SysEx of the K2500 and K2600 go to
+//                     their own editors (devices/defs/kurzweil-k2500-import.js decides)
+//   .wav .aif .aiff   a sample (AIFF is kept as WAV, its samples unchanged)
+//   .qpat .qpre .wtrs .map, .pro .pgdata .wt, W3_MSAMPLE .bin   factory packs of the Waldorf Quantum / Iridium and the
+//                     3rd Wave (packs/): patches with the samples and wavetables they use, the whole file kept
 //   .json             Head Library patch files (one, or an array)
 //   .j8k              SysEx (JP-8000/8080 plug-in banks), as .syx
 //   other formats     a definition's readFile(name, bytes) hook (the JP-8000's WinJPLib .pat/.pfm, the
@@ -31,14 +34,15 @@ import { DEVICES, DEF_IDS, loadDef, getDevice } from '../../devices/registry.js'
 import { patchFromObject, dataPatch } from '../../devices/patches.js';
 import { makePatch, isPatch, newId } from './format.js';
 import { categorize } from './categories.js';
-import { parseWav } from '../wav.js';
+import { parseWav, aiffToWav } from '../wav.js';
 import { BlobSource, BytesSource } from '../disk/source.js';
 import { isZip } from '../disk/zip.js';
+import { PackSet, PACK_FILE, importPackFile, isMultisample, packOrder } from './packs/index.js';
 
-export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip|iso|bin|img|ima|cue)$/i;
-const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|zip)$/i;
+export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|zip|iso|bin|img|ima|cue)$/i;
+const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|json|j8k|pat|pfm|ptn|p00|p02|p10|op6program|op6all|op6lib|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
@@ -73,7 +77,7 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
   // Kurzweil K2000 objects (its own module, no definition): programs with their keymaps and soundblocks
   const k2 = msgs.filter(isK2Write);
   if (k2.length) {
-    const r = await importK2Sysex(k2, file);
+    const r = await importK2Sysex(k2, file, hint);
     patches.push(...r.patches);
     report.push(...r.report);
     msgs = msgs.filter((m) => !isK2Write(m));
@@ -262,7 +266,7 @@ const isK2Write = (m) => m.length > 8 && m[0] === 0xf0 && m[1] === 0x07 && m[3] 
 const isK2Reply = (m) => m.length >= 6 && m[0] === 0xf0 && m[1] === 0x07 && m[3] === 0x78 && m[4] !== 0x09 && m[4] !== 0x01;
 
 /** Head Library patches from K2000 WRITE messages: the objects as a .krz file holds them, without sample audio. */
-async function importK2Sysex(msgs, file) {
+async function importK2Sysex(msgs, file, hint = null) {
   const { parse } = await import('../../devices/kurzweil-k2000/protocol.js');
   const { describeObjects } = await import('../../devices/kurzweil-k2000/disk/importer.js');
   const objects = [];
@@ -272,21 +276,32 @@ async function importK2Sysex(msgs, file) {
     if (!p?.data || !p.checksumOk) { bad++; continue; }
     objects.push({ type: p.type, id: p.id, name: p.objName, data: p.data });
   }
+  // the K2500 and K2600 send the same messages: what is theirs goes to their own editors
+  const { splitUnits, importObjects } = await import('../../devices/defs/kurzweil-k2500-import.js');
+  const { unit, own, plain } = splitUnits(objects, { file, hint });
+  const theirs = unit ? await importObjects(unit, { objects: own, sampleOffset: 0, size: Infinity, warnings: bad && !plain.length ? [`${bad} damaged message(s) left out.`] : [] }, file, { audio: false }) : { patches: [], report: [] };
+  if (unit && !plain.length) return { patches: theirs.patches, report: theirs.report };
   // no sample audio in SysEx (it goes by Sample Dump): every soundblock is kept as its header, never "missing"
-  const items = describeObjects({ objects, sampleOffset: 0, size: Infinity, warnings: [] });
+  const items = describeObjects({ objects: plain, sampleOffset: 0, size: Infinity, warnings: [] });
   const patches = [];
   const { programs } = await k2Patches(items, file, async () => [], patches);
   const entry = getDevice('kurzweil-k2000');
   const note = [bad ? `${bad} damaged message(s) left out` : '', items.some((i) => i.audio && !i.audio.romOnly) ? 'RAM sample audio is not in SysEx: send it by Sample Dump' : ''].filter(Boolean).join('; ');
-  return { patches, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length }, ...(note ? { note } : {}) }] };
+  return { patches: [...patches, ...theirs.patches], report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length }, ...(note ? { note } : {}) }, ...theirs.report] };
 }
 
 async function importKrz(src, file, opts = {}) {
-  const { readKrz, readAudio } = await import('../../devices/kurzweil-k2000/disk/krz.js');
+  const { readKrz, readAudio, shownIds } = await import('../../devices/kurzweil-k2000/disk/krz.js');
   const { describeObjects, soundblockRanges } = await import('../../devices/kurzweil-k2000/disk/importer.js');
   const { k2000Sample } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
   const { Soundblock } = await import('../../devices/kurzweil-k2000/model/soundblock.js');
   const krz = await readKrz(src);
+  // the K2500 and K2600 write the same files: what is theirs goes to their own editors
+  const { splitUnits, importObjects } = await import('../../devices/defs/kurzweil-k2500-import.js');
+  const { unit, own, plain } = splitUnits(krz.objects, { file, hint: opts.device || opts.hint });
+  const theirs = unit ? await importObjects(unit, { ...krz, objects: own, warnings: plain.length ? [] : krz.warnings }, file, opts) : { patches: [], samples: [], streamed: 0, report: [] };
+  if (unit && !plain.length) return theirs;
+  krz.objects = shownIds(plain);
   const items = describeObjects(krz);
   const entry = getDevice('kurzweil-k2000');
   const patches = [];
@@ -309,11 +324,11 @@ async function importKrz(src, file, opts = {}) {
     return out;
   }
   const { programs } = await k2Patches(items, file, samplesOf, patches);
-  return { patches, samples, streamed, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length, samples: samples.length + streamed }, note: krz.warnings.join(' ') || undefined }] };
+  return { patches: [...patches, ...theirs.patches], samples: [...samples, ...theirs.samples], streamed: streamed + theirs.streamed, report: [{ file, device: entry.model, counts: { program: programs.length, other: patches.length - programs.length, samples: samples.length + streamed }, note: krz.warnings.join(' ') || undefined }, ...theirs.report] };
 }
 
 // ------------------------------------------------------------------ WAV and JSON
-function importWav(bytes, file) {
+async function importWav(bytes, file, { onSample, pack } = {}) {
   const w = parseWav(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   const id = newId();
   const name = file.replace(/\.[^.]+$/, '');
@@ -327,13 +342,16 @@ function importWav(bytes, file) {
     Tempo: `${vs.tempo.toFixed(2)} BPM`, Start: String(vs.start), End: String(vs.end),
     Variphrase: vs.encoded ? `encoded (type A0${vs.encodeType}${vs.events ? `, ${vs.events} events` : ''})` : 'not encoded',
   } : {};
+  const ref = { id, file: `samples/${id}.wav`, name, rate: w.sampleRate };
+  if (pack?.active) pack.addAudio(file, ref); // the patches of a pack find their samples by path
+  if (onSample) await onSample({ id, bytes, info });
   return {
     patches: [makePatch({
       name, kind: 'sample', device: { id: 'sample', maker: '', model: 'Sample', types: ['Sample'] }, category: categorize(name),
       source: { file }, settings: { Sample: { Rate: `${w.sampleRate} Hz`, Channels: String(info.channels), Length: `${(info.frames / w.sampleRate).toFixed(2)} s`, Loop: w.loop ? `${w.loop.start}-${w.loop.end}` : 'none', ...vsSettings } },
-      samples: [{ id, file: `samples/${id}.wav`, name, rate: w.sampleRate }],
+      samples: [ref],
     })],
-    samples: [{ id, bytes, info }],
+    samples: onSample ? [] : [{ id, bytes, info }], streamed: onSample ? 1 : 0,
     report: [{ file, device: 'Sample', counts: { sample: 1 } }],
   };
 }
@@ -349,7 +367,9 @@ async function importOne(name, getBytes, src, opts) {
   const lower = name.toLowerCase();
   if (/\.(krz|k25|k26)$/.test(lower)) return importKrz(src || new BytesSource(await getBytes(), name), name, opts);
   const bytes = await getBytes();
-  if (/\.wav$/.test(lower)) return importWav(bytes, name);
+  if (/\.wav$/.test(lower)) return importWav(bytes, name, opts);
+  if (/\.aiff?$/.test(lower)) return importWav(aiffToWav(bytes), name, opts);
+  if (PACK_FILE.test(lower) || isMultisample(bytes)) return importPackFile(name, bytes, opts.pack, opts);
   if (/\.json$/.test(lower)) return importJson(bytes, name);
   if (/\.zip$/.test(lower) || isZip(bytes)) return importZip({ name, bytes }, opts);
   const sx = { file: name, hint: opts.hint, device: opts.device };
@@ -365,24 +385,42 @@ async function importOne(name, getBytes, src, opts) {
 /** Every importable file in a ZIP archive. */
 async function importZip(f, opts, depth = 0) {
   const { readZip } = await import('../disk/zip.js');
-  const zip = await readZip(f.blob ? new BlobSource(f.blob, f.name) : new BytesSource(f.bytes, f.name));
+  const zip = await readZip(f.src || (f.blob ? new BlobSource(f.blob, f.name) : new BytesSource(f.bytes, f.name)));
   const files = zip.entries.filter((e) => !e.dir && !/(^|\/)__MACOSX\//.test(e.name) && !/(^|\/)\._/.test(e.name));
-  const usable = files.filter((e) => INSIDE_ZIP.test(e.name) && (depth < 1 || !/\.zip$/i.test(e.name)));
+  const wanted = [];
+  for (const e of files) {
+    if (INSIDE_ZIP.test(e.name)) { if (depth < 1 || !/\.zip$/i.test(e.name)) wanted.push(e); }
+    // a .bin inside is a 3rd Wave multisample when it says so; other .bin files (firmware...) stay out
+    else if (/\.bin$/i.test(e.name) && e.size > 48 && e.size < 1 << 26 && isMultisample(await zip.read(e).catch(() => new Uint8Array(0)))) wanted.push(e);
+  }
+  // a pack's samples are read before the patches that use them
+  const packed = wanted.some((e) => PACK_FILE.test(e.name));
+  const usable = packed ? packOrder(wanted) : wanted;
+  if (packed) opts.pack.active = true;
+  const trail = opts.pack.trail;
   const out = { patches: [], samples: [], report: [{ file: f.name, note: `ZIP archive: ${usable.length} importable of ${files.length} file(s)` }] };
   for (const [i, e] of usable.entries()) {
     const path = `${f.name}/${e.name}`;
     const base = e.name.split('/').pop();
     opts.onProgress?.(`${f.name}: ${e.name} (${i + 1}/${usable.length})`);
+    opts.pack.where = { archive: f.name, path: e.name };
+    opts.pack.trail = `${trail}/${path}`;
     try {
+      if (/\.zip$/i.test(base)) { // never held in memory whole: archives in archives can be gigabytes
+        const r = await importZip({ name: base, src: await zip.source(e) }, opts, depth + 1);
+        for (const p of r.patches) p.source = { ...p.source, file: `${path}/${p.source.file.split('/').slice(1).join('/')}` };
+        merge(out, { ...r, report: r.report.map((x) => ({ ...x, file: x.file.startsWith(base) ? `${path}${x.file.slice(base.length)}` : path })) });
+        continue;
+      }
       const bytes = await zip.read(e);
       let r;
-      if (/\.zip$/i.test(base)) r = await importZip({ name: base, bytes }, opts, depth + 1);
-      else if (/\.(iso|img|ima)$/i.test(base)) r = await importImage({ name: base, blob: new Blob([bytes]) }, null, opts);
+      if (/\.(iso|img|ima)$/i.test(base)) r = await importImage({ name: base, blob: new Blob([bytes]) }, null, opts);
       else r = await importOne(base, async () => bytes, new BytesSource(bytes, base), opts);
       for (const p of r.patches) p.source = { ...p.source, file: `${path}${p.source.file && p.source.file !== base ? `/${p.source.file.split('/').slice(1).join('/')}` : ''}`.replace(/\/$/, '') };
       merge(out, { ...r, report: r.report.map((x) => ({ ...x, file: path })) });
     } catch (err) { out.report.push({ file: path, error: err.message }); }
   }
+  opts.pack.trail = trail;
   return out;
 }
 
@@ -405,7 +443,9 @@ async function importImage(f, cueText, opts) {
 
 /** Import files ([{name, blob}] or Files). A .cue is paired with the .bin it names. */
 export async function importFiles(files, opts = {}) {
-  const list = [...files].map((f) => (isBlob(f) ? { name: f.name, blob: f } : f));
+  let list = [...files].map((f) => (isBlob(f) ? { name: f.name, blob: f } : f));
+  opts = { ...opts, pack: new PackSet() }; // the samples and wavetables a factory pack's files share
+  if (list.some((f) => PACK_FILE.test(f.name))) { opts.pack.active = true; list = packOrder(list); }
   const cues = list.filter((f) => /\.cue$/i.test(f.name));
   const out = { patches: [], samples: [], report: [] };
   const used = new Set();
@@ -421,8 +461,10 @@ export async function importFiles(files, opts = {}) {
   for (const [i, f] of list.entries()) {
     if (used.has(f)) continue;
     opts.onProgress?.(`${f.name} (${i + 1}/${list.length})`);
+    opts.pack.where = { archive: '', path: f.path || f.name };
+    opts.pack.trail = f.path || f.name;
     try {
-      if (/\.(iso|img|ima)$/i.test(f.name) || (/\.bin$/i.test(f.name) && (f.blob?.size || 0) > 1 << 20)) merge(out, await importImage(f, null, opts));
+      if (/\.(iso|img|ima)$/i.test(f.name) || (/\.bin$/i.test(f.name) && (f.blob?.size || 0) > 1 << 20 && !isMultisample(new Uint8Array(await f.blob.slice(0, 16).arrayBuffer())))) merge(out, await importImage(f, null, opts));
       else if (/\.zip$/i.test(f.name)) merge(out, await importZip(f.blob ? f : { name: f.name, bytes: Uint8Array.from(f.bytes) }, opts));
       else if (IMPORTABLE.test(f.name)) merge(out, await importOne(f.name, () => bytesOf(f), f.blob ? new BlobSource(f.blob, f.name) : null, opts));
       else out.report.push({ file: f.name, error: 'not a format the Head Library reads yet' });

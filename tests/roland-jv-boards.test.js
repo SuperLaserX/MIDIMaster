@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SRJV80_BOARDS as B } from '../js/devices/defs/roland-srjv80.js';
+import { SRJV80_OTHER } from '../js/devices/defs/roland-srjv80-other.js';
 import { boardLists } from '../js/devices/defs/roland-jv-boards.js';
 import { GenericContext } from '../js/devices/generic/module.js';
 import { objectApi, readBankNames, bankNames, canScan } from '../js/devices/generic/objects.js';
@@ -186,3 +187,20 @@ test('boardLists: shorter boards, ends and boards without a list', async () => {
   assert.equal(await L.check(api, 7, on(Array.from({ length: 200 }, (_, i) => `P${i}`))), 'back');
   assert.equal(L.count(7, api.ctx), 200);
 });
+
+for (const marked of [false, true]) {
+  test(`jv2080: the other House, Techno and Special FX boards are known${marked ? ', also when marked as different before' : ''}: names at once, nothing to read`, async () => {
+    const boards = [19, 11, 15, 5, 0, 0, 0, 0];
+    const value = marked ? { jvBoardOwn: { 16: { 19: { names: [], count: null }, 11: { names: [], count: null }, 15: { names: [], count: null } } }, jvBoardsChecked: { 16: boards } } : {};
+    const e = await editor('jv2080', (sim) => { sim.boards.splice(0, 8, ...boards); Object.assign(sim.held, SRJV80_OTHER); }, value);
+    assert.equal(e.g.ctx.deviceId, 16);
+    const { slots } = e.patch;
+    for (const [k, id] of [[0, 19], [1, 11], [2, 15]]) for (const h of [0, 1]) {
+      const b = at(e.T, `XP-${'ABC'[k]} ${h ? '129-256' : '1-128'}`);
+      assert.deepEqual(slots.names(b, e.g.ctx), SRJV80_OTHER[id].slice(h * 128, h * 128 + 128));
+      assert.ok(!canScan(e.patch, b, e.g.ctx));
+      assert.doesNotMatch(slots.note(b, e.g.ctx) || '', /press Read names/);
+    }
+    assert.deepEqual([e.errors, e.toasts.filter((t) => /Read names/.test(t))], [[], []]);
+  });
+}

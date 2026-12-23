@@ -286,7 +286,7 @@ test('a D-550 or D-05 patch from the Head Library: exact in a D-50, with one lin
   assert.deepEqual([load(d550, d550._test.init(), d05).mode, load(d05, d05._test.init(), d550).mode], ['native', 'native']);
 });
 
-const { TYPE_BYTES, DELAY_STEPS, GAIN_STEPS, startType, readReverb, readDelay, writeDelay, setGain, setPosition, gain, typeOf, typeName } = await import('../js/devices/defs/roland-d50-reverb.js');
+const { TYPE_BYTES, DELAY_STEPS, GAIN_STEPS, startType, readReverb, readDelay, writeDelay, setGain, setPosition, gain, typeOf, typeName, growing } = await import('../js/devices/defs/roland-d50-reverb.js');
 const revObj = (def) => def.objects[1];
 const byKey = (def, k) => revObj(def).params.find((p) => p.key === k);
 /** A delay type of our own: two lines of 300 and 200 ms. */
@@ -330,7 +330,7 @@ test('reverb types: every control keeps a reverb a reverb and a delay a delay, a
         const x = start();
         writeParam(x, p, v);
         assert.ok(read(x), `${k} ${v}`);
-        assert.ok(Math.abs(readParam(x, p) - Math.min(v, p.dynamic(x).max ?? v)) <= Math.max(1, v * 0.03), `${k} ${v}: ${readParam(x, p)}`);
+        assert.equal(readParam(x, p), Math.min(v, p.dynamic(start()).max ?? v), k);
         for (const s of [94, 87, 82, 79, 72, 70, ...(read === readDelay ? [5, 25] : [])]) assert.ok(Math.abs(gain(x, s)) < 2048, `${k} ${v}`);
       }
     }
@@ -352,7 +352,7 @@ test('reverb types: edited in the copy of the memory, copied to another place, s
     const mem = copyOf(g).mem.slice();
     assert.match(g.slotNames.reverb.get('0:0'), /^Reverb/);
     const x = await obj.slots.fetch(api, 0, 2);
-    writeParam(x, byKey(def, 'rvDecay'), 420);
+    writeParam(x, byKey(def, 'rvDecay'), 300);
     assert.deepEqual(copyOf(g).mem, mem, 'an edit alone changes nothing');
     assert.deepEqual(obj.slots.store(0, 9, g.ctx, x), []);
     assert.deepEqual(await obj.slots.fetch(api, 0, 9), x);
@@ -372,4 +372,41 @@ test('reverb types: edited in the copy of the memory, copied to another place, s
     assert.equal(obj.fromSyx(splitSysex(Uint8Array.from(patchOf(def).toSyx(def._test.init(), ctx)))), null);
     g.destroy();
   }
+});
+
+test('reverb types: every place of a control is what is stored, and a typed time finds it', () => {
+  for (const k of ['rvDecay', 'rvHigh', 'rvEarly', 'rvDiff']) {
+    const p = byKey(d50, k), max = p.dynamic(startType()).max ?? p.max;
+    for (let v = p.min; v <= max; v += 3) { const x = startType(); writeParam(x, p, v); assert.equal(readParam(x, p), v, k); }
+  }
+  const decay = byKey(d50, 'rvDecay').dynamic(startType());
+  assert.equal(decay.format(decay.parse('1.23 s')), '1.23 s');
+  assert.equal(decay.parse('long'), null);
+});
+
+test('reverb types: a loop that grows is said on the page, at Store and at Send', async () => {
+  const obj = revObj(d50), warn = (x) => { const w = obj.warning({ data: { reverb: x } }); return w && (w.textContent ?? String(w)); };
+  assert.equal(growing(startType()), null);
+  assert.equal(warn(startType()), null);
+  assert.equal(growing(delayType()), null);
+  assert.match(warn(new Uint8Array(TYPE_BYTES)), /raw values/);
+  for (const [s, v, what] of [[87, -2048, 'comb 2 (step 87)'], [94, 2048, 'comb 1 (step 94)'], [84, 2048, 'comb 2 (step 87)'], [7, -2048, 'an allpass (step 7)']]) {
+    const x = startType(); setGain(x, s, v);
+    if (s === 84) setGain(x, 87, -2000);
+    assert.equal(growing(x), what, `step ${s}`);
+    assert.match(warn(x), /never dies away/);
+    assert.equal(byKey(d50, 'g87').dynamic(x).label, 'Comb 2 feedback (87)', 'the field to lower keeps its name');
+    assert.match(obj.slots.storeQuestion(0, 3, ctx, x), /howls/);
+  }
+  const d = delayType(); setGain(d, 5, 2048); assert.equal(growing(d), null); setGain(d, 25, 2048); assert.equal(growing(d), 'the delay (steps 5 and 25)');
+  const { g, api, def } = await connect('roland-d50');
+  await def._test.readAction(api);
+  const asked = [];
+  api.form = async (...a) => { asked.push(a[3]); return null; };
+  await def._test.sendAction(api);
+  const x = startType(); setGain(x, 87, -2048);
+  obj.slots.store(0, 3, g.ctx, x);
+  await def._test.sendAction(api);
+  assert.deepEqual(asked.map((t) => /^Reverb type 20 never dies away/.test(t)), [false, true]);
+  g.destroy();
 });

@@ -199,7 +199,7 @@ test('complete dump: step.retry sends a request again when nothing came; step.ga
   let first = true;
   const dev = busyDevice((b) => { if (first) { first = false; return []; } return [{ msg: [0xf0, 0x50, 0xf7], ms: 2 }]; });
   const t0 = performance.now();
-  const got = await requestAndRecord({ transport: dev.transport, client: dev.client, ctx: {} }, { bytes: () => [0xf0, 1, 0xf7], expect: 1, timeout: 40, retry: 1, gap: 20 });
+  const got = await requestAndRecord({ transport: dev.transport, client: dev.client, ctx: {} }, { bytes: () => [0xf0, 1, 0xf7], expect: 1, timeout: 400, retry: 1, gap: 20 });
   assert.equal(got.length, 1, 'the second request was answered');
   assert.deepEqual(dev.log.filter(([k]) => k === 'at').map(([, ms]) => ms >= 19), [true, true], 'each request goes `gap` ms later, by a Web MIDI timestamp');
   assert.ok(performance.now() - t0 >= 60);

@@ -12,7 +12,7 @@ export function view(root, g, def) {
   const kinds = def.groove.pads;
   const st = (g.grooveState ??= {});
   const ps = (st.pads ??= { kind: 0, set: 0, data: {}, dirty: {}, pad: 0 });
-  const top = h('div.obj-top');
+  const top = h('div.obj-top.groove-top');
   const body = h('div');
   const bar = def.groove.batch ? batchBar(g, def) : null;
   root.append(top, ...(bar ? [bar] : []), body);

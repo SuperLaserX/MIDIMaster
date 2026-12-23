@@ -4,7 +4,8 @@
 import { Emitter } from '../../core/emitter.js';
 import { build, parse, MSG } from './protocol.js';
 import { enc7, put32be } from '../../core/bits.js';
-import { sdsIdForNumber } from './sds-ids.js';
+import { sdsIdForNumber, sdsRequested } from './sds-ids.js';
+import { Soundblock } from './model/soundblock.js';
 import { T, shortIds, intId } from './model/types.js';
 
 /** The objects a bank request covers: bank 127 is every bank, but for the types with 8-bit IDs the K2000 starts after
@@ -222,6 +223,9 @@ export class MockK2000 extends Emitter {
       }
     } else if (sub === 0x03) {
       const number = d[4] | (d[5] << 7);
+      const { id, part } = sdsRequested(number); // as the firmware: no answer without audio in RAM
+      const o = this.get(134, id);
+      if (!o?.inRam || !new Soundblock(o.data).headers[part]?.inRam) return;
       const samples = this.sampleData || new Int16Array([0, 1000, -1000, 32767, -32768]);
       const lsb = (v, n) => Array.from({ length: n }, (_, i) => Math.floor(v / 128 ** i) & 0x7f);
       this.reply([0xf0, 0x7e, this.dev, 0x01, ...lsb(number, 2), 16, ...lsb(22676, 3), ...lsb(samples.length, 3), ...lsb(0, 3), ...lsb(samples.length - 1, 3), 0x7f, 0xf7]);

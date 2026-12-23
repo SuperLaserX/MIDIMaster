@@ -1,0 +1,488 @@
+// The E-mu Proteus 2000 family (OS 2.26, ColdFire): one OS for the 128-voice and one for the 64-voice units; a number in the unit
+// says which model it is. Everything here was read from that OS, run in an emulator (tools/emu/p2k/board.mjs), and the editor's own
+// messages were checked through it (check_editor.mjs). See docs/devices/emu-proteus2000.md. No unit was connected.
+//
+// SysEx F0 18 0F <device ID, 7F: all> 55 <command> ... F7; a value is 14 bits (signed), low seven bits first:
+//   01 n (id value)...   sets parameters, n: the pairs of bytes (2 for one parameter); 02 n id...  asks for them (answered with 01)
+//   09 / 0A              what the unit holds: user presets; ID, presets and instruments of each sound ROM
+//   0B / 0C type n rom   the name of a preset (1), instrument (2), arpeggiator pattern (3), the setup (4) or a riff (6)
+//   10 / 11              a preset: 11 04 n rom is answered with 10 03 (header: number, sizes, ROM ID) and seven 10 04 <packet> <up to
+//                        244 bytes> <sum>; -1 is the edit buffer (the preset of the basic channel). The unit waits parameter 405 (300
+//                        ms) between them, so a read sets it to 0 and back. An 10 sent to a user preset is stored there at once.
+//   16 / 17 program map; 18 / 19 arpeggiator pattern; 1A / 1B the display; 1C / 1D the setup; 2C from to: copies a multisetup (-1: now)
+// - User tunings are MIDI tuning standard bulk dumps (F0 7E id 08 01 n); 7F as their check byte is always taken.
+// - The unit takes some 17 requests at once and drops the rest, so names and presets are asked for a few at a time.
+// The Command Stations (M.cs: OS 2.00; docs/devices/emu-commandstation.md) speak the same, with these differences:
+//   60 / 61              the setup in groups of numbers: 61 00 01 00 00 00 00 00 is answered with 60, and 60 sets it (a wrong sum: ignored;
+//                        7F as the sum: always taken). A recall of a multisetup takes 0.6 s
+//   138                  is not a channel's ROM ID here but that of the preset 897 chooses; 130 changes a channel's preset within the ROM
+//                        it has. A preset of another ROM is chosen with bank select (controller 0: ROM ID, 32: number / 128) and a
+//                        program change, or with the setup, which holds the ROM IDs of all channels
+//   0C types 7 and 8     the names of patterns and songs; a missing one is "Empty Sequence"
+//   2D / 2E from to rom  copies a pattern or song into a user one. An empty source, and -1 as the source, ERASE the destination:
+//                        the editor asks for the source's name first
+//   01 of 4222 and 4231  chooses the song or pattern; what a pattern holds has no message. No 1A / 1B; eight packets of 242 bytes a preset
+import { charRange } from '../generic/namefield.js';
+import { writeParam } from '../../core/model/memmap.js';
+import { p2kTranslator } from './emu-p2k-translate.js';
+import * as P from './emu-p2k-params.js';
+
+export const CMD = { set: 1, ask: 2, config: 9, askConfig: 0x0a, name: 0x0b, askName: 0x0c, preset: 0x10, askPreset: 0x11, map: 0x16, askMap: 0x17, pattern: 0x18, askPattern: 0x19, lcd: 0x1a, askLcd: 0x1b, setup: 0x1c, askSetup: 0x1d, copySetup: 0x2c, copyPattern: 0x2d, copySong: 0x2e, group: 0x60, askGroup: 0x61, error: 0x70 };
+export const NAME = { preset: 1, instrument: 2, pattern: 3, setup: 4, riff: 6, seq: 7, song: 8 };
+const w14 = (v) => [v & 127, (v >> 7) & 127], n14 = (a, b) => { const v = (a & 127) | ((b & 127) << 7); return v > 8191 ? v - 16384 : v; };
+const latin = (b) => String.fromCharCode(...b), PACKET = 244, packetOf = (size) => (size > P.PRESET_SIZE ? 242 : PACKET);
+export const PACKETS = Math.ceil(P.PRESET_SIZE / PACKET), BASIC_DELAY = 300;
+
+// ------------------------------------------------------------------ messages
+export const message = (dev, cmd, ...data) => Uint8Array.from([0xf0, 0x18, 0x0f, dev & 127, 0x55, cmd, ...data, 0xf7]);
+export const isP2k = (m, cmd) => m?.length > 6 && m[0] === 0xf0 && m[1] === 0x18 && m[2] === 0x0f && m[4] === 0x55 && (cmd === undefined || m[5] === cmd);
+export const setMessage = (dev, pairs) => message(dev, CMD.set, 2 * pairs.length, ...pairs.flatMap(([n, v]) => [...w14(n), ...w14(v)]));
+/** The parameters a message 01 sets, as [number, value]. */
+export const pairsOf = (m) => { const out = []; for (let i = 7; i + 3 < m.length; i += 4) out.push([n14(m[i], m[i + 1]), n14(m[i + 2], m[i + 3])]); return out; };
+const sum = (d) => ~d.reduce((a, b) => a + b, 0) & 127;
+const SIZES = (n) => [n, 0, n > P.PRESET_SIZE ? 56 : 52, 19, 16, 20, 4, 31, 3, 10, 42, 72];
+/** A whole preset for user preset n, or -1 for the edit buffer. */
+export const presetMessages = (dev, n, data, d = P.presetOut(data), each = packetOf(d.length)) => [
+  message(dev, CMD.preset, 3, ...w14(n), ...SIZES(d.length).flatMap(w14), 0, 0),
+  ...Array.from({ length: PACKETS }, (_, i) => { const x = d.subarray(i * each, Math.min(d.length, (i + 1) * each)); return message(dev, CMD.preset, 4, ...w14(i + 1), ...x, sum(x)); }),
+];
+export const isHeader = (m) => isP2k(m, CMD.preset) && (m[6] === 3 || m[6] === 1) && m.length === 36 && [P.PRESET_SIZE, P.presetSize({ cs: true })].includes(n14(m[9], m[10]));
+export const isPacket = (m) => isP2k(m, CMD.preset) && (m[6] === 4 || m[6] === 2) && m.length > 11 && sum(m.subarray(9, m.length - 2)) === m[m.length - 2];
+const isPresetPart = (m) => isHeader(m) || isPacket(m);
+export const headerOf = (m) => ({ n: n14(m[7], m[8]), rom: n14(m[33], m[34]) });
+/** The presets of a list of messages: { n, rom, data, msgs }; one with a missing or damaged part is left out. M: as that
+ * model has them (own: it came from its kind of unit). */
+export function presetsOf(msgs, M = null) {
+  const out = []; let cur = null;
+  for (const m of msgs) {
+    if (isHeader(m)) cur = { ...headerOf(m), data: new Uint8Array(n14(m[9], m[10])), msgs: [m] };
+    else if (cur && isPacket(m)) {
+      const i = n14(m[7], m[8]) - 1, x = m.subarray(9, m.length - 2), size = cur.data.length, each = packetOf(size);
+      if (i !== cur.msgs.length - 1 || i * each + x.length > size) { cur = null; continue; }
+      cur.data.set(x, i * each); cur.msgs.push(m);
+      if (cur.msgs.length === PACKETS + 1) { if (each * (PACKETS - 1) + x.length === size) { const d = P.presetIn(cur.data); out.push({ ...cur, data: M ? P.fitPreset(M, d) : d, own: !M || size === P.presetSize(M) }); } cur = null; }
+    }
+  }
+  return out;
+}
+export const body = (m) => Uint8Array.from(m.subarray(6, m.length - 1));
+const tuningMessage = (dev, t, d) => Uint8Array.from([0xf0, 0x7e, dev & 127, 8, 1, t, ...[...`User Tuning ${String(t).padStart(3, '0')} `].map((c) => c.charCodeAt(0)), ...d.subarray(t * P.TUNING_SIZE, (t + 1) * P.TUNING_SIZE), 0x7f, 0xf7]);
+const isTuning = (m, t) => m?.length === 408 && m[1] === 0x7e && m[3] === 8 && m[4] === 1 && m[5] < P.TUNINGS && (t === undefined || m[5] === t);
+const tuningFrom = (msgs, d) => { for (const m of msgs) d.set(m.subarray(22, 22 + P.TUNING_SIZE), m[5] * P.TUNING_SIZE); return d; };
+/** The answer to 0A: user presets and the sound ROMs. */
+export function readConfig(m) {
+  const user = n14(m[7], m[8]), roms = [], n = m[7 + m[6]] ?? 0, each = m[8 + m[6]];
+  if (m.length > 9 + m[6]) for (let i = 0; i < n; i++) { const o = 9 + m[6] + i * each; if (o + 5 < m.length) roms.push({ id: n14(m[o], m[o + 1]), presets: n14(m[o + 2], m[o + 3]), instruments: n14(m[o + 4], m[o + 5]) }); }
+  return { user, roms };
+}
+const isName = (m, type, n, rom) => isP2k(m, CMD.name) && (m.length === 28 || m.length === 24) && m[6] === type && n14(m[7], m[8]) === n && n14(m[9], m[10]) === rom;
+/** A Command Station names an arpeggiator pattern with 12 characters, and answers with an error past a ROM's last riff. */
+const isNoName = (m, type) => isP2k(m, CMD.error) && m[6] === CMD.askName && m[8] === type;
+/** The text of a name, null past the last one of a ROM. */
+const nameOf = (m) => { if (!isP2k(m, CMD.name)) return null; const s = latin(m.subarray(11, m.length - 1)).replace(/\0/g, ''); return s && !/^\(not inst/.test(s) ? s.trimEnd() : null; };
+/** The 48 characters of the display's message. */
+export const lcdText = (m) => latin(m.subarray(m.length - 49, m.length - 1));
+/** What the main screen tells: "V127 P00 A:P" has the arpeggiators, "Vol127 Pan00" has none; the ROM's own name is at its end. */
+export function readScreen(text) {
+  const m = /^Ch?(\d\d)([AB]?) (?:V\d{3} P\S+ +(A:)|Vol\d)/.exec(text);
+  return m ? { channel: Number(m[1]) - 1 + (m[2] === 'B' ? 16 : 0), arp: !!m[3], rom: text.slice(19, 24).trim() } : null;
+}
+
+// ------------------------------------------------------------------ demo mode and tests: a unit with a made-up sound ROM
+const DEMO = ['syn:Saw Wave', 'syn:Square Wave', 'syn:Sine Wave', 'syn:Triangle', 'syn:Noise', 'key:Demo Piano', 'key:Demo E.Piano', 'org:Demo Organ', 'str:Demo Strings', 'vox:Demo Choir', 'brs:Demo Brass', 'bas:Demo Bass', 'gtr:Demo Guitar', 'win:Demo Flute', 'bel:Demo Bell', 'kit:Demo Drums'];
+/** What a unit holds before it was read, and what the demo unit has: names of our own, no E-mu sounds. */
+export const demoLayout = (id, cs) => ({ demo: true, user: 512, delay: BASIC_DELAY, roms: [{ id, presets: 128, instruments: DEMO, arps: ['Demo Up', 'Demo Down'], riffs: ['Demo Riff 1', 'Demo Riff 2'], ...(cs ? { patterns: ['Demo ROM 1', 'Demo ROM 2'], songs: ['Demo ROM song'] } : {}) }] });
+function simulate(M, params) {
+  const L = M.layout, rom = L.roms[0], find = new Map(params.map((p) => [`${p.num},${p.layer ?? ''}`, p]));
+  const sound = (name, i) => { const d = P.initPreset(M, name); P.setPv(d, 1409, i % DEMO.length, 0); if (i % 3 === 1) { P.setPv(d, 1410, -6, 1); P.setPv(d, 1409, (i * 5 + 3) % DEMO.length, 1); } if (i % 4 === 2) { P.setPv(d, 1537, 0, 0); P.setPv(d, 1538, 90 + (i % 8) * 10, 0); P.setPv(d, 1539, 30, 0); } return d; };
+  const cs = !!M.cs, PATTERNS = cs ? Array.from({ length: P.USER_PATTERNS }, (_, i) => (i < 3 ? `Demo pattern ${i + 1}` : P.EMPTY)) : [], SONGS = cs ? Array.from({ length: P.USER_SONGS }, (_, i) => (i ? P.EMPTY : 'Demo song')) : [];
+  const st = {
+    seqs: [PATTERNS, SONGS], seq: P.initSeq(), user: Array.from({ length: 512 }, (_, i) => sound(i < 128 ? `${DEMO[i % 16].slice(0, 3)}:Demo ${String(i).padStart(3, '0')}` : '   :default', i)), rom: Array.from({ length: rom.presets }, (_, i) => sound(`${DEMO[i % 16].slice(0, 3)}:ROM ${String(i).padStart(3, '0')}`, i)),
+    setup: P.initSetup(M), setups: [], map: P.initMap(), tunings: P.initTunings(), patterns: Array.from({ length: 100 }, (_, i) => P.setPatternName(P.initPattern(), i ? 'Blank' : 'Demo pattern')), sel: { 897: OFF, 898: 0, 129: 0, 769: 0, 770: 0, ...(cs ? { 138: 0 } : {}) }, select: [0, 0], edit: null, screen: null, id: 0,
+  };
+  st.setups = Array.from({ length: 64 }, (_, i) => P.setSetupName(Uint8Array.from(st.setup), i ? 'User Setup' : 'Demo setup')); st.patterns.forEach((d, i) => P.setWordAt(d, 0, i));
+  const OFFSET = (n, i) => P.setupAt(M, n, i), sget = (n, i) => P.wordAt(st.setup, OFFSET(n, i)), bank = (r) => (r === 0 ? st.user : r === rom.id ? st.rom : []), basic = () => sget(139);
+  const load = () => { st.edit = Uint8Array.from(bank(sget(138, basic()))[sget(130, basic())] ?? P.initPreset(M, '(not installed)')); }; load();
+  const target = () => (st.sel[897] < 0 ? st.edit : st.user[st.sel[897]]);
+  const index = (n) => (n >= 130 && n <= 138 ? st.sel[129] : (n >= 160 && n <= 181 ? st.sel[898] : undefined)), isPreset = (n) => n > 898 && n < 2000;
+  const seqAt = (n) => (cs ? P.SEQ_NUMBERS.indexOf(n) : -1);
+  const get = (n) => { if (n in st.sel) return st.sel[n]; if (seqAt(n) >= 0) return P.wordAt(st.seq, 2 * seqAt(n)); if (n >= 771 && n <= 787) { const d = st.patterns[st.sel[769]]; return n < 783 ? d[P.PATTERN_NAME + n - 771] : n === 783 ? P.wordAt(d, P.PATTERN_LOOP) : P.wordAt(d, P.PATTERN_DATA + 8 * st.sel[770] + 2 * (n - 784)); } if (isPreset(n)) return n < 915 ? target()[n - 899] : P.pv(target(), n, n > 1408 ? st.sel[898] : undefined); return OFFSET(n, index(n)) < 0 ? 0 : sget(n, index(n)); };
+  const set = (n, v) => {
+    if (n in st.sel) { st.sel[n] = v; return; }
+    if (seqAt(n) >= 0) { P.setWordAt(st.seq, 2 * seqAt(n), v); return; }
+    if (n >= 771 && n <= 787) { const d = st.patterns[st.sel[769]]; if (n < 783) d[P.PATTERN_NAME + n - 771] = v; else P.setWordAt(d, n === 783 ? P.PATTERN_LOOP : P.PATTERN_DATA + 8 * st.sel[770] + 2 * (n - 784), v); return; }
+    if (isPreset(n)) {
+      const d = target(), k = n > 1408 ? st.sel[898] : undefined; if (!d) return;
+      if (n < 915) { d[n - 899] = n === 902 ? 58 : v; return; }
+      const p = find.get(`${n},${k ?? ''}`); if (p?.rom === undefined && p && !p.options) writeParam(d, p, v); else P.setPv(d, n, v, k);
+      p?.after?.(d, v);
+      return;
+    }
+    const o = OFFSET(n, index(n)); if (o < 0 || n === 388) return;
+    if (n === 138 && v !== sget(138, st.sel[129])) P.setWordAt(st.setup, OFFSET(130, st.sel[129]), 0);
+    P.setWordAt(st.setup, o, v);
+    if (n === 139 || ((n === 130 || n === 138) && st.sel[129] === basic())) load();
+  };
+  const named = (type, n, r) => { const R = r === rom.id ? rom : null; if (cs && (type === NAME.seq || type === NAME.song)) return (r ? R?.[type === NAME.seq ? 'patterns' : 'songs'] : st.seqs[type - NAME.seq])?.[n] ?? P.EMPTY; if (type === NAME.setup) return P.setupName(st.setup); if (type === NAME.preset) return bank(r)[n] ? latin(bank(r)[n].subarray(0, 16)) : '(not installed)'; if (type === NAME.pattern) return r ? R?.arps[n] ?? '(not instld)' : st.patterns[n] ? P.patternName(st.patterns[n]) : '(not instld)'; return (type === NAME.riff ? R?.riffs : R?.instruments)?.[n] ?? ''; };
+  return {
+    state: st,
+    handle(raw) {
+      const m = Uint8Array.from(raw), id = st.id, tuned = (n) => { const x = tuningMessage(id, n, st.tunings); return x; };
+      if (m[0] === 0xf0 && m[1] === 0x7e && (m[2] === id || m[2] === 0x7f)) {
+        if (m[3] === 6 && m[4] === 1) return [Uint8Array.from([0xf0, 0x7e, id, 6, 2, 0x18, 4, 4, M.number, 0, ...(cs ? [0x32, 0x2e, 0x30, 0x30] : [0x32, 0x2e, 0x32, 0x36]), 0xf7])];
+        if (m[3] === 8 && m[4] === 0) return m[6 - 1] < P.TUNINGS ? [tuned(m[5])] : [];
+        if (isTuning(m)) { tuningFrom([m], st.tunings); return []; }
+        return null;
+      }
+      if (m[0] === 0xf0 && m[1] === 0x7f && m[3] === 8 && m[4] === 2) { for (let i = 0; i < m[6]; i++) { const [k, a, b] = m.subarray(7 + 4 * i, 10 + 4 * i); st.tunings.set([a, b & 0x7e, 0], m[5] * P.TUNING_SIZE + 3 * k); } return []; }
+      if (cs && (m[0] & 0xf0) === 0xb0) { if (m[1] === 0) st.select[0] = m[2]; if (m[1] === 32) st.select[1] = m[2]; return []; }
+      if (cs && (m[0] & 0xf0) === 0xc0 && (st.select[0] || st.select[1])) { const c = m[0] & 15; if (sget(137, c)) { P.setWordAt(st.setup, OFFSET(138, c), st.select[0]); P.setWordAt(st.setup, OFFSET(130, c), 128 * st.select[1] + m[1]); if (c === basic()) load(); } return []; }
+      if ((m[0] & 0xf0) === 0xc0) { const c = m[0] & 15, o = 2 * m[1]; if (sget(137, c)) { P.setWordAt(st.setup, OFFSET(130, c), P.wordAt(st.map, o)); P.setWordAt(st.setup, OFFSET(138, c), P.wordAt(st.map, 256 + o)); if (c === basic()) load(); } return []; }
+      if (!isP2k(m)) return null;
+      if (m[3] !== id && m[3] !== 0x7f) return [];
+      const a = (i) => n14(m[i], m[i + 1]);
+      switch (m[5]) {
+        case CMD.set: for (const [n, v] of pairsOf(m)) set(n, v); return [];
+        case CMD.ask: { const l = []; for (let i = 7; i + 1 < m.length - 1; i += 2) l.push([a(i), get(a(i))]); return cs ? l.map((x) => setMessage(id, [x])) : [setMessage(id, l)]; }
+        case CMD.askConfig: return [message(id, CMD.config, 2, ...w14(L.user), L.roms.length, 6, ...L.roms.flatMap((r) => [r.id, r.presets, r.instruments.length].flatMap(w14)))];
+        case CMD.askName: { const s = named(m[6], a(7), a(9)), width = cs && m[6] === NAME.pattern ? 12 : 16; if (cs && !s) return [message(id, CMD.error, m[5], 0, m[6], 0)]; return [message(id, CMD.name, m[6], ...w14(a(7)), ...w14(a(9)), ...[...s.padEnd(width, s ? ' ' : '\0').slice(0, width)].map((c) => c.charCodeAt(0)))]; }
+        case CMD.askPreset: { const n = a(7), d = n < 0 ? st.edit : bank(a(9))[n] ?? P.initPreset(M, '(not installed)'), l = presetMessages(id, n, d); l[0].set(w14(a(9)), 33); return l; }
+        case CMD.preset: { if (isHeader(m)) st.parts = [m]; else if (st.parts) st.parts.push(m); const x = presetsOf(st.parts ?? [])[0]; if (x) { if (x.n < 0) st.edit = x.data; else if (x.n < 512) st.user[x.n] = x.data; st.parts = null; } return []; }
+        case CMD.askMap: return [message(id, CMD.map, ...st.map)];
+        case CMD.map: st.map = body(m); return [];
+        case CMD.askPattern: { const n = a(6), r = a(8), d = Uint8Array.from(st.patterns[r ? 0 : n] ?? P.initPattern()); P.setWordAt(d, 0, n); P.setWordAt(d, 276, r); return [message(id, CMD.pattern, ...d)]; }
+        case CMD.pattern: { const d = body(m); if (P.wordAt(d, 0) < 100) st.patterns[P.wordAt(d, 0)] = d; return []; }
+        case CMD.askGroup: if (!cs) return []; P.setWordAt(st.setup, OFFSET(388), id); return [message(id, CMD.group, ...P.csSetup(st.setup))];
+        case CMD.group: { const d = body(m); if (cs && P.isCsSetup(d)) { st.setup = P.csSetup(d); load(); } return []; }
+        case CMD.copyPattern: case CMD.copySong: { if (!cs) return []; const type = m[5] === CMD.copyPattern ? NAME.seq : NAME.song, list = st.seqs[type - NAME.seq]; if (a(8) >= 0 && a(8) < list.length) list[a(8)] = a(6) < 0 ? P.EMPTY : named(type, a(6), a(10)); return []; }
+        case CMD.askLcd: { if (cs) return []; const c = basic(), name = P.presetName(st.edit), v = String(sget(131, c)).padStart(3, '0'); const s = `C${P.channelName(M, c)} ${M.arp ? `V${v} P00 A:P` : `Vol${v} Pan00`}`.padEnd(19) + (sget(138, c) ? 'DEMO' : 'User'); return [message(id, CMD.lcd, 1, 2, 24, 8, 0, ...[...(s.padEnd(24) + `000 ${name}`.padEnd(24))].map((x) => x.charCodeAt(0)))]; }
+        case CMD.askSetup: if (cs) return []; P.setWordAt(st.setup, OFFSET(388), id); return [message(id, CMD.setup, ...st.setup)];
+        case CMD.setup: { const d = body(m); if (d.length === st.setup.length) { st.setup = d; load(); } return []; }
+        case CMD.copySetup: { const from = a(6), to = a(8), d = Uint8Array.from(from < 0 ? st.setup : st.setups[from]); if (to < 0) { st.setup = d; P.setWordAt(d, OFFSET(279), from); load(); } else if (to < 63) st.setups[to] = d; return []; }
+        default: return [];
+      }
+    },
+  };
+}
+const OFF = P.OFF;
+
+// ------------------------------------------------------------------ the definition of one model
+const WHAT = { 1: 'parameters', 2: 'request: parameters', 3: 'parameter range', 4: 'request: parameter range', 9: 'sound ROMs', 10: 'request: sound ROMs', 11: 'name', 12: 'request: name', 16: 'preset', 17: 'request: preset', 22: 'program map', 23: 'request: program map', 24: 'arpeggiator pattern', 25: 'request: arpeggiator pattern', 26: 'display', 27: 'request: display', 28: 'setup', 29: 'request: setup', 44: 'copy: multisetup', 45: 'copy: pattern', 46: 'copy: song', 96: 'setup', 97: 'request: setup', 112: 'error' };
+
+/**
+ * M: { id, name, number (the unit's model number), numbers (all it answers with), channels (32 or 16), digital, arp (true: the arpeggiator
+ * and beats pages; false: not on this model, shown only if the unit's display has them), rom (ID of its own sound ROM), doc }.
+ */
+export function p2kDevice(M) {
+  M.layout = demoLayout(M.rom, M.cs); M.numbers ??= [M.number];
+  let known = M.layout; // what the unit connected last holds: a complete dump's steps have no other way to know
+  M.known = () => known;
+  const dev = (ctx) => (ctx?.deviceId ?? 0x7f) & 127, lay = (ctx) => P.layoutOf(M, ctx);
+  const params = P.presetParams(M), setup = P.setupParams(M), map = P.mapParams(M), tuning = P.tuningParams(), pattern = P.patternParams();
+  const TR = p2kTranslator(M, params), groups = (list) => [...new Set(list.filter((p) => !p.hidden).map((p) => p.group))];
+  const isSetup = (m) => m?.length === P.setupSize(M) + 7 && (M.cs ? isP2k(m, CMD.group) && P.isCsSetup(body(m)) : isP2k(m, CMD.setup)),
+    setupBody = (m) => (M.cs ? P.csSetup(body(m)) : body(m)), askSetup = (ctx) => (M.cs ? message(dev(ctx), CMD.askGroup, 0, 1, 0, 0, 0, 0, 0) : message(dev(ctx), CMD.askSetup)), presetsIn = (msgs) => presetsOf(msgs, M),
+    isMap = (m) => isP2k(m, CMD.map) && m.length === P.MAP_SIZE + 7, isPattern = (m) => isP2k(m, CMD.pattern) && m.length === P.PATTERN_SIZE + 7;
+
+  // -------------------------------------------------------------- reading
+  const ask = async (api, bytes, match, timeout = 3000) => { const r = await api.g.client.request(bytes, { match: (_m, raw) => match(raw), timeout }); return Uint8Array.from(r.raw ?? r); };
+  const get = async (api, n) => pairsOf(await ask(api, message(dev(api.ctx), CMD.ask, 1, ...w14(n)), (raw) => isP2k(raw, CMD.set) && pairsOf(raw)[0]?.[0] === n, 1500))[0][1];
+  const delaySet = (ctx, v) => setMessage(dev(ctx), [[405, v]]);
+  const askPreset = (ctx, n, rom = 0) => message(dev(ctx), CMD.askPreset, 4, ...w14(n), ...w14(rom));
+  /** A preset, with the unit's pause between its parts taken out for the read and put back. */
+  async function readPreset(api, n, rom = 0) {
+    const c = api.g.client, back = lay(api.ctx).delay ?? BASIC_DELAY;
+    if (back) await c.send(delaySet(api.ctx, 0));
+    try {
+      const r = await c.request(askPreset(api.ctx, n, rom), { collect: (_m, raw) => isPresetPart(raw), complete: (l) => l.length > PACKETS, timeout: 4000 }), got = presetsIn(r.messages.map((m) => Uint8Array.from(m.raw ?? m)));
+      const x = got.find((p) => p.n === n && p.rom === rom);
+      if (!x) throw new Error('The preset came incomplete.');
+      return x.data;
+    } finally { if (back) await c.send(delaySet(api.ctx, back)); }
+  }
+  const readSetup = async (api) => setupBody(await ask(api, askSetup(api.ctx), isSetup));
+  /** Names of one kind, sixteen questions at a time; ends at the last one the ROM has. */
+  async function readNames(api, type, rom, from, count, onName = () => {}) {
+    const out = [];
+    for (let n = from; n < from + count; n += 16) {
+      const k = Math.min(16, from + count - n), got = new Array(k).fill(undefined), one = (i) => ask(api, message(dev(api.ctx), CMD.askName, type, ...w14(n + i), ...w14(rom)), (raw) => isName(raw, type, n + i, rom) || isNoName(raw, type), 2000);
+      const l = await Promise.all(Array.from({ length: k }, (_, i) => one(i).catch(() => one(i))));
+      for (let i = 0; i < k; i++) { got[i] = nameOf(l[i]); if (got[i] === null || (rom && type >= NAME.seq && got[i] === P.EMPTY)) return out; out.push(got[i]); onName(n + i, got[i]); }
+    }
+    return out;
+  }
+  const nameBank = async (api, b, onName) => { const { rom, from } = P.bankParts(b); await readNames(api, NAME.preset, rom, from, P.countOf(lay(api.ctx), b), (n, name) => onName(n - from, name)); };
+  /** What the unit holds: its sound ROMs with the names of everything in them (kept, and read again only when the ROMs change). */
+  async function learn(api) {
+    const g = api.g, conf = readConfig(await ask(api, message(dev(api.ctx), CMD.askConfig), (raw) => isP2k(raw, CMD.config))), old = lay(api.ctx);
+    const kept = (r) => (old.demo ? null : old.roms.find((x) => x.id === r.id && x.presets === r.presets && x.instruments.length === r.instruments));
+    let l = { user: conf.user, arp: old.demo ? undefined : old.arp, delay: BASIC_DELAY, roms: [] }; const fresh = [];
+    try { l.delay = await get(api, 405) || 0; } catch { /* its usual pause */ }
+    if (!M.cs) try {
+      const s = readScreen(lcdText(await ask(api, message(dev(api.ctx), CMD.askLcd, 1), (raw) => isP2k(raw, CMD.lcd), 1500)));
+      if (s) { l.arp = s.arp; if (s.rom && !/^(User|\?+)$/.test(s.rom)) { // (????: a ROM the unit has not)
+          await g.client.send(setMessage(dev(api.ctx), [[129, s.channel]])); l.screenRom = [await get(api, 138), s.rom]; } }
+    } catch { /* another page is shown, or nothing came */ }
+    for (const r of conf.roms) {
+      const was = kept(r), named = l.screenRom?.[0] === r.id ? l.screenRom[1] : was?.name ?? old.roms.find((x) => x.id === r.id)?.name;
+      if (!was) fresh.push(r.id);
+      l.roms.push({ id: r.id, presets: r.presets, ...(named ? { name: named } : {}), instruments: was?.instruments ?? await readNames(api, NAME.instrument, r.id, 0, r.instruments), arps: was?.arps ?? await readNames(api, NAME.pattern, r.id, 0, 1024), riffs: was?.riffs ?? await readNames(api, NAME.riff, r.id, 0, 1024),
+        ...(M.cs ? { patterns: was?.patterns ?? await readNames(api, NAME.seq, r.id, 0, 2048), songs: was?.songs ?? await readNames(api, NAME.song, r.id, 0, 2048) } : {}) });
+    }
+    delete l.screenRom; known = l; g.host?.device?.update?.({ p2k: l });
+    for (const [b] of P.banksOf(l)) { const { rom } = P.bankParts(b); if (!rom || fresh.includes(rom)) await nameBank(api, b, (i, name) => g.setSlotName?.('preset', b, i, name)); }
+    if (P.hasArp(M, api.ctx)) await readNames(api, NAME.pattern, 0, 0, 100, (n, name) => g.setSlotName?.('pattern', 0, n, name));
+    g.emit?.('names', 'preset');
+  }
+
+  // -------------------------------------------------------------- sending
+  const loaded = (ctx, key) => !!ctx?.loaded?.has?.(key), setupOf = (ctx) => (loaded(ctx, 'setup') ? ctx.data?.setup : null);
+  const basic = (ctx) => { const d = setupOf(ctx); return d ? P.sv(M, d, 139) : ctx?.channel ?? 0; };
+  const pairs = (p, v, d) => (p.rom === undefined ? [[p.num, v]] : v < 0 ? [[p.num, OFF]] : [[p.rom, P.refRom(v)], [p.num, P.refNum(v)]]); // (a new ROM ID puts the number to 0, so it goes first)
+  const editTo = (ctx, p, l) => setMessage(dev(ctx), [[897, OFF], ...(p?.layer === undefined ? [] : [[898, p.layer]]), ...l]);
+  /** Play: chooses a preset on the basic channel. A Command Station takes the ROM from bank select, on its first MIDI input (channels 1-16)
+   * with program changes on; bank 0, 0 would go through the program map, so a user preset is reached through 128. For 01B-16B: the setup. */
+  const choose = (ctx, b, i) => {
+    const { rom, from } = P.bankParts(b), n = from + i, c = basic(ctx); if (!M.cs) return setMessage(dev(ctx), [[129, c], [138, rom], [130, n]]);
+    if (c > 15) { const d = Uint8Array.from(setupOf(ctx)); P.setWordAt(d, P.setupAt(M, 138, c), rom); P.setWordAt(d, P.setupAt(M, 130, c), n); return [setupMessage(ctx, d)]; }
+    const bank = (msb, lsb, pc) => [Uint8Array.of(0xb0 | c, 0, msb), Uint8Array.of(0xb0 | c, 32, lsb), Uint8Array.of(0xc0 | c, pc)];
+    return [setMessage(dev(ctx), [[129, c], [135, 1], [137, 1]]), ...(rom ? bank(rom, n >> 7, n & 127) : [...bank(0, 1, 0), setMessage(dev(ctx), [[129, c], [130, n]])])];
+  };
+  /** The setup as the unit takes it, with the device ID this editor talks to (the message would change it). */
+  const setupMessage = (ctx, d) => { const x = Uint8Array.from(d.subarray(0, P.setupSize(M))), had = setupOf(ctx); P.setWordAt(x, P.setupAt(M, 388), dev(ctx) < 0x7f ? dev(ctx) : had ? P.sv(M, had, 388) : P.sv(M, x, 388)); return message(dev(ctx), M.cs ? CMD.group : CMD.setup, ...x); };
+  const putBack = (api, d) => api.g.client.send(message(dev(api.ctx), M.cs ? CMD.group : CMD.setup, ...d));
+  const copySetup = (ctx, from, to) => message(dev(ctx), CMD.copySetup, ...w14(from), ...w14(to));
+  const patternMessage = (ctx, n, d) => { const x = Uint8Array.from(d); P.setWordAt(x, 0, n); P.setWordAt(x, 276, 0); return message(dev(ctx), CMD.pattern, ...x); };
+  const oneNote = (ctx, d, t, n) => Uint8Array.from([0xf0, 0x7f, dev(ctx), 8, 2, t, 1, n, ...d.subarray(t * P.TUNING_SIZE + 3 * n, t * P.TUNING_SIZE + 3 * n + 3), 0xf7]);
+
+  // -------------------------------------------------------------- pages
+  const two = (n) => String(n).padStart(2, '0'), key = (layer, n) => (layer === undefined ? `p${n}` : `l${layer + 1}.${n}`);
+  const cordRows = (n, base, layer) => Array.from({ length: n }, (_, i) => ({ label: two(i + 1), keys: [0, 1, 2].map((k) => key(layer, base + 3 * i + k)), cols: ['Source', 'Destination', 'Amount'] }));
+  const fades = (layer) => [['Key', 1413], ['Velocity', 1417], ['Realtime', 1421]].map(([label, b]) => ({ label, keys: [0, 1, 2, 3].map((i) => key(layer, b + i)), cols: ['Low', 'Low fade', 'High', 'High fade'] }));
+  const envelope = (base) => (ps) => { const k = ps[0]?.layer; return k === undefined || ps.length < 12 ? false : { times: P.PLAYED.map((i) => key(k, base + 2 * i)), levels: P.PLAYED.map((i) => key(k, base + 1 + 2 * i)), start: 0, sustain: 3, bipolar: base !== 1794 }; };
+  const LAYERS = Array.from({ length: P.LAYERS }, (_, k) => k);
+  /** The layer whose tab is open is not known to an action: a small form asks. */
+  const layerForm = (api, title) => { const options = LAYERS.map((k) => ({ value: String(k), label: `Layer ${k + 1}` })); return api.form(title, [{ key: 'from', label: 'Layer', type: 'select', value: '0', options }, { key: 'to', label: title.startsWith('Swap') ? 'With' : 'Over', type: 'select', value: '1', options }], title.split(' ')[0]); };
+  const presetBanks = (ctx) => P.banksOf(lay(ctx));
+  const NO_ARPS = 'This unit\'s menus have no arpeggiator: its patterns are not played.';
+
+  const objects = [
+    {
+      key: 'preset', page: 'Preset', icon: '◆', label: 'Preset', size: P.presetSize(M), init: () => P.initPreset(M), autoLoad: true, fetch: (api) => readPreset(api, OFF),
+      params, cols: 4, sections: P.SECTIONS, namesFrom: ['preset', 'pattern'],
+      layout: groups(params).map((group) => {
+        const c = /^PatchCords (\d)/.exec(group);
+        return c ? { group, wide: true, rows: cordRows(P.CORDS, 1921, Number(c[1]) - 1) } : /^Crossfade/.test(group) ? { group, wide: true, rows: fades(Number(group.at(-1)) - 1) } : group === 'Preset cords' ? { group, wide: true, rows: cordRows(P.PRESET_CORDS, 931) } : { group };
+      }),
+      groupInfo: { ...Object.fromEntries(P.ENVELOPES.map(([, base, g]) => [g, { envelope: envelope(base) }])), ...Object.fromEntries(LAYERS.map((k) => [`Crossfade ranges ${k + 1}`, { note: 'Low and high ends, each with the width of its fade. Realtime: the RTXfade cord moves it.' }])) },
+      sendParam: (p, v, d, ctx) => editTo(ctx, p, pairs(p, v, d)),
+      name: P.presetName, setName: P.setPresetName,
+      // (the unit keeps a colon as the fourth character, whatever is sent)
+      nameField: [['Name', 4, 12, 'Up to 12 characters'], ['Category', 0, 3, 'Three characters shown before the name, such as key, bas, syn or kit']].map(([label, from, length, help]) => ({
+        label, length, help, chars: charRange(32, 126), get: (d) => latin(d.subarray(from, from + length)).trimEnd(), set: (d, name) => { for (let i = 0; i < length; i++) d[from + i] = name.charCodeAt(i) || 32; d[3] = 58; return d; },
+        send: (d, ctx) => editTo(ctx, null, Array.from({ length }, (_, i) => [899 + from + i, d[from + i]])),
+      })),
+      warning: (ctx) => { const d = setupOf(ctx), c = d ? P.sv(M, d, 139) : null; return d && P.sv(M, d, 385) && (c & 15) !== ctx.channel ? `The unit edits the preset of its channel ${P.channelName(M, c)}, the editor plays channel ${ctx.channel + 1}. Set Basic channel on the Setup page.` : null; },
+      note: 'The preset of the channel the display shows. Changes are heard at once and lost when another preset is chosen: use Store.',
+      sendAll: { label: 'Send to edit buffer', title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => presetMessages(dev(ctx), OFF, d) },
+      toSyx: (d, ctx) => presetMessages(dev(ctx), 0, d), fromSyx: (msgs) => presetsIn(msgs)[0]?.data ?? null,
+      actions: [
+        { label: 'Init', title: 'One layer with the unit\'s own default values', run: (api) => api.setData(P.initPreset(M)) },
+        ...[['Copy layer', false], ['Swap layers', true]].map(([label, swap]) => ({
+          label, title: swap ? 'Two layers change places' : 'One layer over another',
+          run: async (api) => {
+            const x = await layerForm(api, label); if (!x || Number(x.from) === Number(x.to)) return;
+            const d = Uint8Array.from(api.data), [a, n] = P.layerRange(Number(x.from)), [b] = P.layerRange(Number(x.to)), A = d.slice(a, a + n), B = d.slice(b, b + n);
+            d.set(A, b); if (swap) d.set(B, a); api.setData(d);
+          },
+        })),
+      ],
+      slots: {
+        label: 'Presets', banks: presetBanks, count: (b, ctx) => P.countOf(lay(ctx), b) || 128, slotLabel: (b, i) => P.presetLabel(P.bankParts(b).from + i), name: P.presetName,
+        fetch: (api, b, i) => { const { rom, from } = P.bankParts(b); return readPreset(api, from + i, rom); },
+        scanBank: nameBank, namesOnOpen: false,
+        recall: (b, i, ctx) => choose(ctx, b, i),
+        writable: (b) => P.bankParts(b).rom === 0,
+        store: (b, i, ctx, d) => [...presetMessages(dev(ctx), P.bankParts(b).from + i, d), choose(ctx, b, i)].flat(),
+        stored: async (api, b, i, d) => { const back = await readPreset(api, P.bankParts(b).from + i); return back.every((x, k) => x === d[k]); },
+        note: 'Numbered as on the unit, 128 to a bank. Play chooses the preset on the basic channel.',
+      },
+      generator: { exclude: ['Link 1', 'Link 2'], parts: [{ key: 'common', label: 'Preset, effects, arpeggiator', sections: ['common', 'fx', 'arp'] }, ...LAYERS.map((k) => ({ key: `l${k + 1}`, label: `Layer ${k + 1}`, sections: [`l${k + 1}`, `c${k + 1}`] }))] },
+      toCommon: TR.toCommon, fromCommon: TR.fromCommon,
+    },
+    {
+      key: 'setup', page: 'Setup', icon: '⚙', label: 'Setup', size: P.setupSize(M), init: () => P.initSetup(M), autoLoad: true, fetch: readSetup, mainlib: false, generator: false,
+      params: setup, cols: 4, namesFrom: ['preset', 'pattern', ...(M.cs ? ['seq'] : [])], sections: P.setupSections(M), layout: groups(setup).map((group) => ({ group })),
+      groupInfo: { 'Beats mode': { note: 'Which triggers and channels play the beats, for presets or the master whose Beats are on.' } },
+      // (Command Station: a channel's preset from another ROM can only go with the whole setup)
+      sendParam: (p, v, d, ctx, from) => (M.cs && p.num === 130 && !(from && P.sv(M, from, 138, p.index) === P.refRom(v)) ? setupMessage(ctx, d) : setMessage(dev(ctx), [...(p.index === undefined ? [] : [[p.num < 139 ? 129 : 898, p.index]]), ...(M.cs && p.num === 130 ? [[130, P.refNum(v)]] : pairs(p, v, d))])),
+      name: P.setupName, setName: P.setSetupName, nameField: { length: 16, get: P.setupName, set: P.setSetupName, chars: charRange(32, 126), help: 'Up to 16 characters. Kept with the multisetup.', send: (d, ctx) => setMessage(dev(ctx), P.setupChars(d).map((at, i) => [142 + i, d[at]])) },
+      sendAll: { label: 'Send', title: 'Send all settings and channels; the unit keeps them at once', build: (d, ctx) => setupMessage(ctx, d) },
+      toSyx: (d, ctx) => setupMessage(ctx, d), fromSyx: (msgs) => { const m = msgs.find(isSetup); return m ? setupBody(m) : null; },
+      note: 'Master, MIDI and channel settings. The unit keeps each change at once; Store puts all of them into a multisetup.',
+      slots: {
+        label: 'Multisetups', banks: [[0, 'User 00-62'], [1, 'Factory 63']], count: (b) => (b ? 1 : 63), slotLabel: (b, i) => two(b * 63 + i), name: P.setupName,
+        // a multisetup is read by recalling it: the settings of now are put back after it
+        fetch: async (api, b, i) => { const now = await readSetup(api); try { await api.g.client.send(copySetup(api.ctx, b * 63 + i, OFF)); return await readSetup(api); } finally { await putBack(api, now); } },
+        scanBank: async (api, b, onName) => {
+          const now = await readSetup(api);
+          try { for (let i = 0; i < (b ? 1 : 63); i++) { await api.g.client.send(copySetup(api.ctx, b * 63 + i, OFF)); onName(i, nameOf(await ask(api, message(dev(api.ctx), CMD.askName, NAME.setup, 0, 0, 0, 0), (raw) => isP2k(raw, CMD.name) && raw[6] === NAME.setup)) ?? ''); } } finally { await putBack(api, now); }
+        },
+        scanNote: () => 'The unit has to recall each multisetup to tell its name. The settings it has now are put back after that. Stop playing first.', namesOnOpen: false,
+        recall: (b, i, ctx) => copySetup(ctx, b * 63 + i, OFF), writable: (b) => b === 0,
+        store: (b, i, ctx, d) => [setupMessage(ctx, d), copySetup(ctx, OFF, i)],
+        note: 'Play recalls the multisetup, which replaces the settings of now. Then use Get from device.',
+      },
+      multi: {
+        page: 'MIDI channels', label: 'Channels', count: M.channels, section: (i) => `ch${i}`, partLabel: (i) => `Channel ${P.channelName(M, i)}`,
+        get columns() { return [{ label: 'MIDI', params: ['MIDI'], role: 'on' }, { label: 'Preset', params: ['Preset'], role: 'patch' }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Mix output', params: ['Mix output'] }, ...(known.arp ?? M.arp ? [{ label: 'Arp', params: ['Arp'] }] : []), { label: 'Program change', params: ['Program change'] }]; },
+        mode: { param: 'Mode', value: 2, note: 'The channels play their own presets only in multi mode.', button: 'Set MIDI mode to multi' },
+      },
+    },
+    {
+      key: 'map', page: 'Program map', icon: '⇄', label: 'Program map', size: P.MAP_SIZE, init: P.initMap, params: map.map((p) => ({ ...p, sendKey: 'all' })), cols: 4, mainlib: false, generator: false, namesFrom: ['preset'],
+      sections: P.QUARTERS, layout: groups(map).map((group) => ({ group })),
+      request: (ctx) => message(dev(ctx), CMD.askMap), match: isMap, decode: body,
+      sendParam: (p, v, d, ctx) => (loaded(ctx, 'map') ? message(dev(ctx), CMD.map, ...d) : []),
+      warning: (ctx) => (loaded(ctx, 'map') ? null : 'Get from device first: a change sends the whole map.'),
+      toSyx: (d, ctx) => message(dev(ctx), CMD.map, ...d), fromSyx: (msgs) => { const m = msgs.find(isMap); return m ? body(m) : null; },
+      sendAll: { label: 'Send', title: 'Send the whole map; the unit keeps it at once', build: (d, ctx) => message(dev(ctx), CMD.map, ...d) },
+      note: 'Which preset each MIDI program number chooses while the bank (controller 32) is 0. The unit keeps each change at once.',
+      actions: [{ label: 'One to one', title: 'Program 0 chooses user preset 0, and so on', run: (api) => api.setData(P.initMap()) }],
+    },
+    {
+      key: 'tuning', page: 'User tunings', icon: '♯', label: 'User tunings', size: P.TUNINGS * P.TUNING_SIZE, init: P.initTunings, params: tuning, mainlib: false, generator: false,
+      fetch: async (api) => { const d = P.initTunings(); for (let t = 0; t < P.TUNINGS; t++) tuningFrom([await ask(api, Uint8Array.from([0xf0, 0x7e, dev(api.ctx), 8, 0, t, 0xf7]), (raw) => isTuning(raw, t))], d); return d; },
+      sendParam: (p, v, d, ctx) => oneNote(ctx, d, p.t, p.n),
+      sendAll: { label: 'Send', title: 'Send all twelve tables; the unit keeps them at once', build: (d, ctx) => Array.from({ length: P.TUNINGS }, (_, t) => tuningMessage(dev(ctx), t, d)) },
+      toSyx: (d, ctx) => Array.from({ length: P.TUNINGS }, (_, t) => tuningMessage(dev(ctx), t, d)), fromSyx: (msgs) => { const l = msgs.filter((m) => isTuning(m)); return l.length ? tuningFrom(l, P.initTunings()) : null; },
+      kit: {
+        label: 'Keys', octave: -2, keepOrder: true, columns: [{ key: 'k', label: 'Sounds as' }, { key: 'f', label: 'Fine', help: '1/64 of a semitone' }],
+        maps: () => Array.from({ length: P.TUNINGS }, (_, t) => ({ key: t, label: `User ${t + 1}`, kit: { label: '', notes: Array.from({ length: 128 }, (_x, n) => ({ note: n, label: P.keyName(n) })) } })),
+        param: (t, col, note) => tuning[2 * (t * 128 + note) + (col === 'f' ? 1 : 0)], channel: (_m, g) => g.ctx.channel,
+      },
+      note: 'For presets whose Keyboard tuning is User1 to User12. The unit keeps each change at once.',
+      actions: [{ label: 'All equal', title: 'Every key of the twelve tables at its own pitch', run: (api) => api.setData(P.initTunings()) }],
+    },
+    {
+      key: 'pattern', page: 'Arp patterns', icon: '♫', label: 'Arpeggiator pattern', size: P.PATTERN_SIZE, init: P.initPattern, params: pattern, cols: 4, mainlib: false, generator: false,
+      fetch: async (api) => body(await ask(api, message(dev(api.ctx), CMD.askPattern, ...w14(P.wordAt(api.data ?? P.initPattern(), 0)), 0, 0), isPattern)),
+      layout: groups(pattern).map((group) => { const m = /^Steps (\d\d)/.exec(group); return m ? { group, wide: true, rows: Array.from({ length: 16 }, (_, i) => ({ label: two(Number(m[1]) + i), keys: [0, 1, 2, 3].map((k) => `s${Number(m[1]) - 1 + i}.${k}`), cols: ['Key', 'Velocity', 'Duration', 'Repeat'] })) } : { group }; }),
+      name: P.patternName, setName: P.setPatternName, nameField: { length: 12, get: P.patternName, set: P.setPatternName, chars: charRange(32, 126), help: 'Up to 12 characters', send: (d, ctx) => (patternIsLive(d, ctx) ? setMessage(dev(ctx), [[769, P.wordAt(d, 0)], ...Array.from({ length: 12 }, (_, i) => [771 + i, d[P.PATTERN_NAME + i]])]) : null) },
+      // (the messages change the stored user pattern itself: there is no edit buffer)
+      sendParam: (p, v, d, ctx) => (patternIsLive(d, ctx) ? setMessage(dev(ctx), [[769, P.wordAt(d, 0)], ...(p.step === undefined ? [] : [[770, p.step]]), [p.num, v]]) : []),
+      warning: (ctx) => { const d = ctx?.data?.pattern; return !P.hasArp(M, ctx) ? NO_ARPS : !loaded(ctx, 'pattern') ? 'Get a pattern from the unit first, or use Store: changes are sent only to a user pattern that was read.' : d && P.wordAt(d, 276) ? 'A ROM pattern: use Store to keep it as a user pattern.' : null; },
+      note: 'Up to 32 steps. A user pattern changes in the unit at once; there is no edit buffer.',
+      sendAll: { label: 'Send', title: 'Write the pattern into the user pattern it was read from', question: (d) => `Write "${P.patternName(d)}" into user pattern ${P.wordAt(d, 0)}?`, build: (d, ctx) => patternMessage(ctx, P.wordAt(d, 0), d) },
+      toSyx: (d, ctx) => patternMessage(ctx, P.wordAt(d, 0), d), fromSyx: (msgs) => { const m = msgs.find(isPattern); return m ? body(m) : null; },
+      slots: {
+        label: 'Patterns', banks: (ctx) => [[0, 'User'], ...lay(ctx).roms.filter((r) => r.arps?.length).map((r) => [r.id, P.romName(lay(ctx), r.id)])], count: (b, ctx) => (b ? lay(ctx).roms.find((r) => r.id === b)?.arps.length ?? 100 : 100), slotLabel: (b, i) => String(i).padStart(3, '0'), name: P.patternName,
+        fetch: async (api, b, i) => body(await ask(api, message(dev(api.ctx), CMD.askPattern, ...w14(i), ...w14(b)), (raw) => isPattern(raw) && n14(raw[6], raw[7]) === i)),
+        scanBank: async (api, b, onName) => { await readNames(api, NAME.pattern, b, 0, 100, onName); }, namesOnOpen: false, writable: (b) => b === 0,
+        store: (b, i, ctx, d) => { P.setWordAt(d, 0, i); P.setWordAt(d, 276, 0); return patternMessage(ctx, i, d); },
+        stored: async (api, b, i, d) => { const back = body(await ask(api, message(dev(api.ctx), CMD.askPattern, ...w14(i), 0, 0), (raw) => isPattern(raw) && n14(raw[6], raw[7]) === i)); return back.every((x, k) => x === d[k] || k === P.PATTERN_LOOP || k === P.PATTERN_LOOP + 1); },
+      },
+      actions: [{ label: 'Clear', title: 'One step, then the end', run: (api) => { const d = P.initPattern(); if (api.data) { d.set(api.data.subarray(0, 2), 0); d.set(api.data.subarray(276, 278), 276); } api.setData(d); } }],
+    },
+    ...(M.cs ? [sequencer()] : []),
+  ];
+  /** Patterns and songs: listed, chosen and copied; what is in them has no message. */
+  function sequencer() {
+    const METER = [4245, 4251, 4252];
+    const bankOf = (ctx, i, song) => P.seqBanks(lay(ctx)).map(([b]) => b).filter((b) => P.seqBankParts(b).song === song).find((b) => { const n = P.seqNumber(lay(ctx), b, 0); return i >= n && i < n + P.seqCount(lay(ctx), b); });
+    const nameAt = async (api, song, rom, n) => nameOf(await ask(api, message(dev(api.ctx), CMD.askName, song ? NAME.song : NAME.seq, ...w14(n), ...w14(rom)), (raw) => isName(raw, song ? NAME.song : NAME.seq, n, rom), 2000));
+    const choice = (p, d, ctx) => ({ ...p, ...(p.dynamic?.(d, ctx) ?? {}) }).options;
+    async function copy(api, song) {
+      const what = song ? 'song' : 'pattern', d = api.data, l = lay(api.ctx), p = seq.find((x) => x.num === (song ? 4222 : 4231)), all = choice(p, d, api.ctx).map(([v, t]) => ({ value: String(v), label: t })), user = song ? P.USER_SONGS : P.USER_PATTERNS;
+      const x = await api.form(`Copy ${what}`, [{ key: 'from', label: 'From', type: 'select', value: String(p.get(d)), options: all }, { key: 'to', label: 'To', type: 'select', value: '0', options: all.slice(0, user) }], 'Copy'); if (!x) return;
+      const from = Number(x.from), to = Number(x.to), b = bankOf(api.ctx, from, song); if (b === undefined || from === to || !(to >= 0 && to < user)) return;
+      const { rom, from: base } = P.seqBankParts(b), n = base + from - P.seqNumber(l, b, 0), name = await nameAt(api, song, rom, n), old = await nameAt(api, song, 0, to);
+      if (!name || name === P.EMPTY) { api.toast(`That ${what} is empty: copying it would erase user ${what} ${P.presetLabel(to)}.`, 'warn', 6000); return; } // (it would: seen in the emulator)
+      if (old !== P.EMPTY && !(await api.confirm(`Copy ${what}`, `Copy "${name}" over user ${what} ${P.presetLabel(to)} "${old}"?`, 'Copy', true))) return;
+      await api.g.client.send(message(dev(api.ctx), song ? CMD.copySong : CMD.copyPattern, ...w14(n), ...w14(to), ...w14(rom)));
+      const now = await nameAt(api, song, 0, to); api.g.setSlotName?.('seq', P.seqBankOf(song, 0, to), to & 127, now ?? ''); api.g.emit?.('names', 'seq');
+      api.toast(now === name ? `Copied to user ${what} ${P.presetLabel(to)}` : `The unit did not copy the ${what}: is its memory full?`, now === name ? 'good' : 'warn', 4000);
+    }
+    const seq = P.seqParams();
+    return {
+      key: 'seq', page: 'Sequencer', icon: '▶', label: 'Sequencer', size: P.SEQ_SIZE, init: P.initSeq, params: seq, cols: 4, mainlib: false, generator: false, namesFrom: ['seq'], layout: groups(seq).map((group) => ({ group })),
+      fetch: async (api) => { const d = P.initSeq(); for (const [i, n] of P.SEQ_NUMBERS.entries()) P.setWordAt(d, 2 * i, await get(api, n)); return d; },
+      // (the unit fits the length to a new meter and the meter to a new length: they are asked for again, and receive takes the answer)
+      sendParam: (p, v, d, ctx) => [setMessage(dev(ctx), [[p.num, v]]), ...(METER.includes(p.num) ? [message(dev(ctx), CMD.ask, METER.length, ...METER.flatMap(w14))] : [])],
+      receive: (raw, data) => {
+        if (!isP2k(raw, CMD.set)) return null;
+        const l = pairsOf(raw).filter(([n]) => P.SEQ_NUMBERS.includes(n)); if (!l.length) return null;
+        const d = Uint8Array.from(data); l.forEach(([n, v]) => P.setWordAt(d, 2 * P.SEQ_NUMBERS.indexOf(n), v)); return d;
+      },
+      groupInfo: { Pattern: { note: 'Of the pattern being edited: save it on the unit to keep them.' } },
+      note: 'Choose and copy patterns and songs. Their notes cannot be read or written over MIDI. Choosing another pattern loses one that was not saved on the unit.',
+      actions: [
+        { label: 'Start', title: 'MIDI start (External start / stop on the Setup page must be accepted)', run: (api) => api.send(Uint8Array.of(0xfa)) }, { label: 'Stop', title: 'MIDI stop', run: (api) => api.send(Uint8Array.of(0xfc)) },
+        { label: 'Copy pattern', title: 'A ROM or user pattern into a user pattern', run: (api) => copy(api, false) }, { label: 'Copy song', title: 'A ROM or user song into a user song', run: (api) => copy(api, true) },
+      ],
+      slots: {
+        label: 'Patterns and songs', banks: (ctx) => P.seqBanks(lay(ctx)), count: (b, ctx) => P.seqCount(lay(ctx), b), slotLabel: (b, i) => P.presetLabel(P.seqBankParts(b).from + i), writable: () => false, namesOnOpen: true,
+        names: (b, ctx) => { const { rom, from, song } = P.seqBankParts(b); return rom ? (lay(ctx).roms.find((r) => r.id === rom)?.[song ? 'songs' : 'patterns'] ?? []).slice(from, from + 128) : null; },
+        scanBank: async (api, b, onName) => { const { song, rom, from } = P.seqBankParts(b); await readNames(api, song ? NAME.song : NAME.seq, rom, from, P.seqCount(lay(api.ctx), b), (n, name) => onName(n - from, name)); },
+        recall: (b, i, ctx) => setMessage(dev(ctx), [[P.seqBankParts(b).song ? 4222 : 4231, P.seqNumber(lay(ctx), b, i)]]),
+        note: 'Play chooses it on the unit; Start plays. A song is heard in song mode.',
+      },
+    };
+  }
+  function patternIsLive(d, ctx) { return loaded(ctx, 'pattern') && P.wordAt(d, 276) === 0 && P.wordAt(d, 0) < 100; }
+
+  return {
+    simulate: () => simulate(M, params),
+    restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); },
+    identity: (raw) => raw[5] === 0x18 && raw[6] === 4 && raw[7] === 4 && M.numbers.includes(raw[8]),
+    coverage: `Edits every parameter of the ${M.name}'s presets and layers, the master, MIDI and channel settings with their 64 multisetups, the program map, the user tunings, ${M.cs ? 'the arpeggiators, beats and user arpeggiator patterns, the keys, trigger buttons and knobs; lists, chooses and copies patterns and songs;' : 'and the arpeggiators, beats and user patterns where the unit has them;'} reads, names and stores the presets, and lists the instruments of the sound ROMs the unit holds. ${M.doc}`,
+    sysex: { manufacturer: [0x18], deviceIdDefault: 0x7f, deviceIdMax: 0x7f },
+    minGap: 5,
+    gapAfter: (b) => (isPacket(b) && b.length < 240 ? 60 : isP2k(b, CMD.group) ? 400 : isP2k(b, CMD.copyPattern) || isP2k(b, CMD.copySong) ? 300 : M.cs && isP2k(b, CMD.copySetup) ? 700 : M.cs && isP2k(b, CMD.set) && [4245, 4251, 4252].includes(n14(b[7], b[8])) ? 150 : isP2k(b, CMD.copySetup) || isP2k(b, CMD.setup) ? 100 : isP2k(b, CMD.pattern) || isP2k(b, CMD.map) || isTuning(b) ? 40 : 0),
+    deviceIds: [M.id],
+    recognise: (raw) => isP2k(raw) && (![CMD.setup, CMD.group].includes(raw[5]) || isSetup(raw)), // (presets are the same in every model; the setups of 16 and 32 channels are not)
+    describe(raw) {
+      if (isTuning(raw)) return `E-mu ${M.name} user tuning ${raw[5] + 1}`;
+      if (!isP2k(raw)) return null;
+      return `E-mu ${M.name} ${WHAT[raw[5]] ?? `message ${raw[5]}`}${isHeader(raw) ? ` ${P.romName(known, headerOf(raw).rom)} ${headerOf(raw).n < 0 ? 'edit buffer' : P.presetLabel(headerOf(raw).n)}` : isPacket(raw) ? ` part ${n14(raw[7], raw[8])}${n14(raw[7], raw[8]) === 1 ? ` "${latin(raw.subarray(9, 25)).trimEnd()}"` : ''}` : ''}`;
+    },
+    connectTasks: [{ label: 'Reading sound ROMs and names', run: learn }],
+    objects,
+    libraryItems: (msgs, ctx) => {
+      const out = presetsIn(msgs).map((x, k) => ({ key: `p${k}`, label: `Preset ${P.romName(known, x.rom)} ${x.n < 0 ? 'edit buffer' : P.presetLabel(x.n)}`, name: P.presetName(x.data), object: 'preset', data: x.data, msgs: x.rom || x.n < 0 || !x.own ? presetMessages(dev(ctx), x.rom ? OFF : x.n, x.data) : x.msgs }));
+      msgs.forEach((m, k) => {
+        if (isSetup(m)) out.push({ key: `s${k}`, label: 'Setup', name: P.setupName(setupBody(m)), object: 'setup', data: setupBody(m), msgs: [m] });
+        else if (isMap(m)) out.push({ key: `m${k}`, label: 'Program map', name: '', object: 'map', data: body(m), msgs: [m] });
+        else if (isPattern(m)) out.push({ key: `a${k}`, label: `Pattern ${String(n14(m[6], m[7])).padStart(3, '0')}`, name: P.patternName(body(m)), object: 'pattern', data: body(m), msgs: [m] });
+      });
+      const t = msgs.filter((m) => isTuning(m)); if (t.length) out.push({ key: 'tuning', label: 'User tunings', name: '', object: 'tuning', data: tuningFrom(t, P.initTunings()), msgs: t });
+      return out;
+    },
+    get fullDump() {
+      const l = known, delay = l.delay ?? BASIC_DELAY, EACH = 8;
+      return [
+        ...P.banksOf(l).flatMap(([b, label]) => {
+          const { rom, from } = P.bankParts(b), count = P.countOf(l, b), entry = `Presets ${label}`;
+          return Array.from({ length: Math.ceil(count / EACH) }, (_, k) => {
+            const n = from + k * EACH, each = Math.min(EACH, from + count - n);
+            return { label: `Presets ${P.romName(l, rom)} ${P.presetLabel(n)}-${P.presetLabel(n + each - 1)}`, entry, bytes: (ctx) => [...(delay ? [delaySet(ctx, 0)] : []), ...Array.from({ length: each }, (_x, i) => askPreset(ctx, n + i, rom)), ...(delay ? [delaySet(ctx, delay)] : [])], expect: each * (PACKETS + 1), timeout: 4000, seconds: 0.6 * each, accept: isPresetPart, ...(rom ? { group: 'ROM presets', optional: true } : {}) };
+          });
+        }),
+        { label: 'Setup', bytes: askSetup, expect: 1, timeout: 3000, seconds: 0.5, accept: isSetup },
+        { label: 'Program map', bytes: (ctx) => message(dev(ctx), CMD.askMap), expect: 1, timeout: 3000, seconds: 0.3, accept: isMap },
+        ...Array.from({ length: P.TUNINGS }, (_, t) => ({ label: `User tuning ${t + 1}`, entry: 'User tunings', bytes: (ctx) => Uint8Array.from([0xf0, 0x7e, dev(ctx), 8, 0, t, 0xf7]), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isTuning(raw, t) })),
+        ...(P.hasArp(M, { settings: { p2k: l } }) ? Array.from({ length: 13 }, (_, k) => { const n = 8 * k, each = Math.min(8, 100 - n); return { label: `Arp patterns ${two(n)}-${two(n + each - 1)}`, entry: 'Arp patterns', bytes: (ctx) => Array.from({ length: each }, (_x, i) => message(dev(ctx), CMD.askPattern, ...w14(n + i), 0, 0)), expect: each, timeout: 3000, seconds: 0.1 * each, accept: isPattern }; }) : []),
+      ];
+    },
+    requests: [
+      { label: 'Sound ROMs held', bytes: (ctx) => message(dev(ctx), CMD.askConfig) }, { label: 'Edit buffer', bytes: (ctx) => askPreset(ctx, OFF) },
+      { label: 'Setup', bytes: askSetup }, { label: 'Program map', bytes: (ctx) => message(dev(ctx), CMD.askMap) }, ...(M.cs ? [] : [{ label: 'Display', bytes: (ctx) => message(dev(ctx), CMD.askLcd, 1) }]),
+    ],
+    midiNotes: [
+      `The SysEx device ID is MIDI SYSEX DEVICE ID on the unit (000-126); ALL (127) reaches every unit.${M.channels > 16 ? ' Channels 01A-16A are the first MIDI input, 01B-16B the second.' : ''}`,
+      `A program change chooses a preset through the program map while the bank is 0. Controller 32 = n chooses preset 128 x n + program.${M.cs ? ' Controller 0 is the ID of the sound ROM, 0: the user presets.' : ''}`,
+      `Volume is controller 7, pan controller 10, expression controller 11. Controllers A-${M.cs ? 'P' : 'L'} have the numbers set on the Setup page.`,
+    ],
+    _model: M,
+  };
+}

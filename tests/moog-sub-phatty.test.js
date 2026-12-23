@@ -98,6 +98,9 @@ test('channels come from the unit\'s settings', () => {
   assert.deepEqual(o.slots.recall(0, 42, c), [[0xc6, 42]]);
   assert.equal(u16(o.receive([0xb8, 19, 5], F.initPreset(), c), 17 + 0x13), 5 << 7);
   assert.equal(o.receive([0xb6, 19, 5], F.initPreset(), c), null);
+  // the module page has a new context for each message: the two halves of a knob still make one value
+  let d = F.initPreset(); for (const m of [[0xb8, 19, 5], [0xb8, 51, 3]]) d = o.receive(m, d, ctx({ global: g })) ?? d;
+  assert.equal(u16(d, 17 + 0x13), (5 << 7) | 3);
 });
 
 test('settings go one by one, a tuning scale is loaded as well, trims never', () => {

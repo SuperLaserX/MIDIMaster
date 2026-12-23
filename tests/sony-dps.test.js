@@ -80,7 +80,7 @@ test('DPS-D7: names keep the characters only the display has', () => {
   const d = D.preset(0); d[D.DATA + 3] = 0xb1;
   assert.equal(line1.get(d)[3], M.SIGN);
   const t = line1.get(d); line1.set(d, `X${t.slice(1)}`); assert.equal(d[D.DATA + 3], 0xb1);
-  setNameTo(d, 'a'.repeat(60)); line1.set(d, 'Two'); assert.deepEqual([line1.get(d), line2.get(d), D.nameOf(d)], ['Two', 'a'.repeat(22), `Two ${'a'.repeat(22)}`]);
+  setNameTo(d, 'a'.repeat(60)); line1.set(d, 'Two'); assert.deepEqual([line1.get(d), line2.get(d), D.nameOf(d)], ['Two', 'a'.repeat(23), `Two ${'a'.repeat(23)}`]);
   setNameTo(d, ''); assert.equal(line1.get(d) + line2.get(d), ''); assert.equal(D.nameOf(d), D.STRUCTS[D.structOf(d) - 1][0]);
   const s = system.init(); system.nameField.set(s, 'Studio B'); assert.equal(system.nameField.get(s), 'Studio B');
 });

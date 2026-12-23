@@ -520,14 +520,14 @@ pre.ascii-logo {
 .dev-family-head { font-size: var(--fs-s); font-weight: 600; color: var(--muted); margin: 0 0 10px; display: flex; align-items: baseline; gap: 6px; text-transform: none; }
 
 /* ---------------------------------------------------------- device Connect page (views/intro.js) */
-.intro { display: grid; grid-template-columns: auto minmax(260px, 1fr); gap: 28px; align-items: center; margin-bottom: 22px; }
-.intro-logo { padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); }
+.intro { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: center; margin-bottom: 22px; }
+.intro-logo { max-width: 100%; box-sizing: border-box; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); }
 .intro-logo pre.ascii-logo { font-size: 9.5px; line-height: 1.05; }
-.intro-text { gap: 10px; }
+.intro-text { gap: 10px; flex: 1 1 380px; min-width: 0; } /* goes below a logo too wide to leave it room */
 .intro-text .eyebrow { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .1em; font-weight: 600; color: var(--muted); }
 .intro-text h1 { font-size: 2rem; margin: 0; }
 .intro-text .notice { margin: 0; }
-@container (max-width: 900px) { .intro { grid-template-columns: 1fr; } }
+
 .intro-status { display: flex; flex-direction: column; gap: 8px; max-width: 90ch; }
 .intro-status .badge, .intro-status > wa-badge { align-self: flex-start; }
 .facts { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 8px 18px; font-size: var(--fs-s); margin: 2px 0 4px; }
@@ -935,15 +935,18 @@ button.kit-name:hover { color: var(--accent); text-decoration: underline; }
 
 /* ---- groovebox controls (queue row 56: js/core/ui/drumgrid.js, pianoroll.js, eventlist.js, automation.js,
    transport.js, songlist.js, padgrid.js; js/devices/generic/views/groove-*.js) ---- */
+.groove-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.groove-top > h2 { flex: 1 0 100%; margin: 0; }
+:is(.groove-top, .groove-tools, .transport, .groove-editor > .tabs) > label.small { display: inline-flex; align-items: center; gap: 5px; margin: 0 4px; white-space: nowrap; }
 .groove-tools { gap: 6px; flex-wrap: wrap; margin: 6px 0; align-items: center; }
 .groove-main { align-items: flex-start; gap: 10px; }
 .groove-parts { display: flex; flex-direction: column; gap: 2px; min-width: 170px; }
 /* the QY700's song tracks and phrases: the name (up to 12 characters) above, the voice below */
 .qy-files .gp-part { grid-template-columns: 1fr auto auto; gap: 0 6px; }
 .qy-files .gp-key { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gp-part { display: grid; grid-template-columns: 2.2em 1fr auto auto; gap: 6px; align-items: center; padding: 3px 6px; border-radius: var(--radius); cursor: pointer; }
+.gp-part { display: grid; grid-template-columns: minmax(2.2em, max-content) 1fr auto auto; gap: 6px; align-items: center; padding: 3px 6px; border-radius: var(--radius); cursor: pointer; }
 .gp-part.sel { background: var(--panel-2); outline: 1px solid var(--accent); }
-.gp-key { font-weight: 600; }
+.gp-key { font-weight: 600; white-space: nowrap; }
 .groove-editor { min-width: 0; }
 .groove-scroll { overflow: auto; max-height: 62vh; margin-top: 6px; }
 .groove-motion { margin-top: 8px; }

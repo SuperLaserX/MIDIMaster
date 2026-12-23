@@ -37,7 +37,7 @@ const at = (base, section, group) => (key, label, offset, more) => ({ key, label
 const amount = (def = 0, more = {}) => ({ min: 0, max: 127, default: def, ...more });
 const offset64 = { bias: 64, min: -64, max: 63, format: plus };
 /** Signed without an offset: a negative value is shown, but only 0 and up can be chosen here. */
-const signed = (lo, hi, unit = '') => ({
+export const signed = (lo, hi, unit = '') => ({
   signed: true, bits: 7, min: lo, max: hi, relayout: true, negative: true, control: 'list', help: 'Negative values can only be set on the MV-1',
   options: Array.from({ length: hi + 1 }, (_, v) => [v, `${plus(v)}${unit}`]),
 });
@@ -56,7 +56,7 @@ const retune = (d) => { const type = d[PART + 0x1b]; if (type > 0 && type < 9) s
 const OFF_ON = { options: list(['OFF', 'ON']), control: 'switch' };
 export const LANES = 8;
 const LANE_CC = [[255, 'None'], ...Array.from({ length: 120 }, (_, n) => [n, n >= 80 && n < 84 ? `CTRL ${n - 79} (CC ${n})` : ccName(n) === `CC ${n}` ? `CC ${n}` : `CC ${n} ${ccName(n)}`]), [120, 'Channel pressure']];
-const withNegative = (p) => (p.negative ? { ...p, dynamic: (d) => { const v = toSigned(d[p.offset]); return v < 0 ? { options: [[v, `${v} (set on the MV-1)`], ...p.options] } : {}; } } : p);
+export const withNegative = (p) => (p.negative ? { ...p, dynamic: (d) => { const v = toSigned(d[p.offset]); return v < 0 ? { options: [[v, `${v} (set on the MV-1)`], ...p.options] } : {}; } } : p);
 const toSigned = (b) => (b > 63 ? b - 128 : b);
 
 const seq = at(SEQ, 'clip', 'Sequence');
@@ -119,7 +119,7 @@ const KNOB_TARGETS = [...PARAMS.filter((p) => p.offset >= PART && p.offset < SEQ
   const o = p.offset - PART;
   return [0x2000 + (o >= 0x209 ? 0xa1 - 0x209 + Math.min(o, 0x20d) + (o > 0x20d ? 1 : 0) : o < 0x0a ? o + 1 : o), p.section === 'tune' && !/^tune_[tk]/.test(p.key) ? `Tune ${p.label}` : p.section === 'tune' && p.key === 'tune_key' ? 'Tuning Key' : p.label];
 })].sort((a, b) => a[0] - b[0]);
-const knobName = (id) => KNOB_TARGETS.find(([v]) => v === id)?.[1] ?? null;
+export const knobName = (id) => KNOB_TARGETS.find(([v]) => v === id)?.[1] ?? null;
 PARAMS.push(...[0, 1, 2, 3].map((n) => {
   const p = { ...at(PART, 'clip', 'Knobs')(`ctrl${n + 1}`, `CTRL ${n + 1}`, 0x29 + 60 * n, { control: 'list', default: 0x2014, help: 'What the knob changes on this clip' }), size: undefined, nibbles: 4, options: KNOB_TARGETS };
   const id = (d) => d.subarray(p.offset, p.offset + 4).reduce((v, b) => v * 16 + b, 0);

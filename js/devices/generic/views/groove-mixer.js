@@ -32,7 +32,7 @@ export function view(root, g, def) {
   const st = (g.grooveState ??= {});
   st.solo ??= null;
   const body = h('div.groove-mixer');
-  const head = h('div.obj-top');
+  const head = h('div.obj-top.groove-top');
   root.append(head, body);
   const spec = typeof def.groove.mixer === 'string' ? { object: def.groove.mixer } : def.groove.mixer;
   const obj = def.objects.find((o) => o.key === spec.object);

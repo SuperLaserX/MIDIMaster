@@ -14,6 +14,7 @@ import { zencoreViews } from './zencore-views.js';
 import { zencoreSim } from './zencore-sim.js';
 import * as C from './roland-mv1-clip.js';
 import * as SG from './roland-mv1-song.js';
+import { looperClip, typeOf, sampleName, LOOPER } from './roland-mv1-looper.js';
 import { SYSTEM, TRACK, trackParams, SYSTEM_START } from './roland-mv1-system.js';
 
 const MODEL = [0, 0, 0, 0x6f];
@@ -178,7 +179,7 @@ const tracksObject = {
   note: 'Level, pan, EQ and the MIDI switches belong to the loaded project: save it on the MV-1 to keep a change. The MIDI channels are system settings.',
   multi: {
     label: 'Tracks', count: TRACKS.length, section: (i) => `t${i + 1}`, partLabel: (i) => TRACKS[i],
-    columns: [{ label: 'Channel', params: ['Channel'], role: 'channel' }, { label: 'Level', params: ['Track Level'], role: 'level' }, { label: 'Pan', params: ['Pan'], role: 'pan' }, { label: 'TxUSB MIDI', params: ['TxUSB MIDI'] }],
+    columns: [{ label: 'Channel', params: ['Channel'], role: 'channel' }, { label: 'Level', params: ['Track Level'], role: 'level' }, { label: 'Pan', params: ['Pan'], role: 'pan' }, { label: 'TxUSB MIDI', params: ['TxUSB MIDI'] }, { label: 'Mute', params: ['Mute'], role: 'mute' }],
     note: 'Notes on a track\'s channel play the clip selected on it. The channels are system settings: they apply to every project.',
   },
 };
@@ -225,6 +226,33 @@ const clipObject = {
   fromSyx: (msgs) => { const r = Z.fromSyx(C.SETTINGS, msgs, (a) => { const n = Math.floor((a - CLIP.base) / CLIP.step); return n >= 0 && n < CLIP.count && (a - CLIP.base) % CLIP.step < 3 * BB ? CLIP.base + n * CLIP.step : null; }); return r?.complete ? r.data : null; },
 };
 
+// ------------------------------------------------------------------ looper clips (INST1 and INST2)
+const LOOP_TRACKS = [5, 6];
+const LOOP = looperClip(Z, (n) => CLIP.base + n * CLIP.step, (n) => at(0x40) + n * BB);
+const loopTarget = { track: 5, i: 0, read: new Set() }; // read: clips read as looper clips; only these are changed
+const loopN = () => loopTarget.track * PER + loopTarget.i;
+const looperObject = {
+  key: 'master', page: 'Looper', icon: '↻', label: 'Looper', cols: 3, autoLoad: false, fetchOnOpen: false, needs: 'sysex', mainlib: false,
+  size: LOOP.size, init: LOOP.init, params: LOOP.params, name: sampleName,
+  sections: [{ key: 'looper', label: 'Looper' }, { key: 'mfx', label: 'MFX' }],
+  target: {
+    label: 'Edit', title: 'A looper clip of the loaded project', value: () => `${loopTarget.track}:${loopTarget.i}`,
+    options: () => LOOP_TRACKS.flatMap((t) => Array.from({ length: 16 }, (_, i) => [`${t}:${i}`, clipName(t, i)])),
+    set: (v) => { [loopTarget.track, loopTarget.i] = String(v).split(':').map(Number); },
+  },
+  note: () => (loopTarget.read.has(loopN()) ? 'Part of the loaded project: save it on the MV-1 to keep a change. Samples stay on the MV-1. Pitch Chrom can only be set below 0 there.'
+    : 'Press Get first: changes are only sent to a clip read as a looper clip. Track Settings on the MV-1 make INST 1 or 2 a looper track.'),
+  fetch: async (api) => {
+    const n = loopN();
+    const d = await Z.read(api.g.client, api.ctx.deviceId, LOOP.layout(n), 0);
+    if (typeOf(d) !== LOOPER) { loopTarget.read.delete(n); throw new Error(`${TRACK_CLIP(n)} is not a looper clip with a sample. Nothing was changed.`); }
+    loopTarget.read.add(n);
+    return d;
+  },
+  sendParam: (p, v, data, ctx) => (loopTarget.read.has(loopN()) ? Z.change(ctx.deviceId, LOOP.layout(loopN()), 0, p, data) : null),
+  receive: (raw, data) => { const d = Uint8Array.from(data); return Z.place(LOOP.layout(loopN()), 0, raw, d) ? d : null; },
+};
+
 const PLAY_TRACKS = TRACKS.slice(0, 7);
 const channelOf = (api, t) => { const d = api?.data?.('global'); return d ? d[t] & 15 : t; };
 const partOf = (t, i, ch = t) => ({ key: `t${t + 1}`, label: PLAY_TRACKS[t], channel: ch, kit: `${t}:${i}` });
@@ -233,7 +261,7 @@ const readMotion = (api, base, steps) => Z.read(api.client, api.ctx.deviceId, C.
 async function readClip(api, t, i, { motion = false } = {}) {
   const dev = api.ctx.deviceId; const base = clipBase(t, i);
   const settings = await Z.read(api.client, dev, C.SETTINGS, base);
-  if (settings[C.TYPE] > 1 && settings[C.TYPE] !== 0x7f) throw new Error(`${clipName(t, i)} is a looper clip: it has no notes.`);
+  if (settings[C.TYPE] > 1 && settings[C.TYPE] !== 0x7f) throw new Error(`${clipName(t, i)} is a looper clip: it has no notes. The Looper page has its settings.`);
   const phrase = await Z.read(api.client, dev, C.PHRASE, base);
   return { settings, phrase, ...(motion ? { motion: await readMotion(api, base, C.stepLength(settings)) } : {}) };
 }
@@ -492,6 +520,16 @@ function simulate() {
       : t === 4 ? [0, 3, 6, 8, 11, 14].map((s, k) => ({ tick: s * 100, note: [36, 36, 39, 36, 43, 41][k], vel: 100, gate: k === 3 ? 250 : 80 })) : [0, 8].map((s) => ({ tick: s * 100, note: 60, vel: 100, gate: 100 }));
     S.addObject(C.PHRASE, clipBase(t, i), C.eventsToPhrase(events, 16, C.emptyPhrase()));
   }
+  // every clip has a looper block; INST2 16 is a looper clip with a sample
+  for (const t of LOOP_TRACKS) for (let i = 0; i < 16; i++) {
+    const n = t * PER + i, d = LOOP.init(), L = LOOP.layout(n), sample = t === 6 && i === 15;
+    if (sample) { setName(d, 'Demo loop'); d[0x10] = 1; d.set([2, 0, 8, 13], 0x1a); }
+    for (const b of L.blocks.slice(0, 2)) S.add(b.addr, d.subarray(b.off, b.off + b.size));
+    if (!sample) continue;
+    const s = setName(C.initSettings(0x7f, 6), ''); s[C.TYPE] = LOOPER;
+    for (const b of L.blocks.filter((x) => /^ctrl/.test(x.key))) s.set(d.subarray(b.off, b.off + b.size), C.SETTINGS.byKey.get(b.key).offset);
+    S.addObject(C.SETTINGS, CLIP.base + n * CLIP.step, s);
+  }
   // the motion of a clip is added when it is first asked for: 256 blocks a clip
   const L = C.motionLayout(C.STEPS); const have = new Set(); const answer = S.handle;
   S.handle = (m) => {
@@ -508,7 +546,7 @@ function simulate() {
 }
 
 export default {
-  coverage: 'Edits the MV-1\'s ZEN-Core tones and drum kits: those of the loaded project\'s clips and the 64 user tones and 64 user drum kits. Edits the project\'s clips (notes, motion and settings), sections, song order, tempo, tracks and effects, and the system\'s MIDI settings. Looper and vocal data are only in complete dumps.',
+  coverage: 'Edits the MV-1\'s ZEN-Core tones and drum kits: those of the loaded project\'s clips and the 64 user tones and 64 user drum kits. Edits the project\'s clips (notes, motion and settings), sections, song order, tempo, tracks and effects, and the system\'s MIDI settings. Edits looper clips (settings and MFX, not the samples). Vocal data is only in complete dumps.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 30,
   speedTest: { only: true, read: { dump: 'tone' } }, // requests only: a write would change the project or the user memory
@@ -518,9 +556,9 @@ export default {
   objects: [
     soundObject('tone', 1, { key: 'tone', page: 'Tone', icon: '◆', label: 'Tone', autoLoad: true }),
     soundObject('kit', 4, { key: 'kit', page: 'Drum kit', icon: '▦', label: 'Drum kit' }),
-    clipObject, tracksObject, projectObject, systemObject,
+    clipObject, looperObject, tracksObject, projectObject, systemObject,
   ],
   groove,
 };
 
-export const _test = { Z, TR, V, MODEL, AREAS, requests, slotAddress, owner, covered, repairDump, instName, skipOnSend, link, C, TRK, SYSTEM, SYSTEM_START, groove, clipBase, clipTarget, FX, FX_BASE };
+export const _test = { LOOP, loopTarget, Z, TR, V, MODEL, AREAS, requests, slotAddress, owner, covered, repairDump, instName, skipOnSend, link, C, TRK, SYSTEM, SYSTEM_START, groove, clipBase, clipTarget, FX, FX_BASE };

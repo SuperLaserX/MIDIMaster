@@ -31,7 +31,7 @@ export function view(root, g, def) {
   const S = def.groove.songs;
   const st = (g.grooveState ??= {});
   const ss = (st.song ??= { index: 0, song: null, dirty: false, patterns: new Map() });
-  const top = h('div.obj-top');
+  const top = h('div.obj-top.groove-top');
   const transportEl = h('div');
   const body = h('div');
   const bar = def.groove.batch ? batchBar(g, def) : null;

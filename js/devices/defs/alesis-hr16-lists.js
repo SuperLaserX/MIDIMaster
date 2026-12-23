@@ -12,7 +12,7 @@ export function listsPage(root, g, def, k) {
   const st = S.stateOf(g);
   const bar = batchBar(g, def);
   const body = h('div');
-  const top = h('div.obj-top');
+  const top = h('div.obj-top.groove-top');
   root.append(top, bar, body);
   const put = (what, i, bytes) => { S.keep(st, what, i, bytes); g.emit('groove-batch', { reload: true }); };
   const itemAt = (what, i) => (what === 'patterns' ? S.patternAt(st, i) : S.songAt(st, i));

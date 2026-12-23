@@ -20,7 +20,7 @@ export const favoriteAt = (sys, i) => { const v = new DataView(sys.buffer, sys.b
 export function putFavorite(sys, i, f) { const d = Uint8Array.from(sys), v = new DataView(d.buffer); [f.kind, f.bank, f.no, f.gfxOn, f.gfxBank, f.gfxNo].forEach((x, k) => v.setInt32(4 * (31 + 80 * k + i), x, true)); return d; }
 
 export function listsPage(root, g, def) {
-  const st = S.stateOf(g), bar = batchBar(g, def), top = h('div.obj-top'), body = h('div');
+  const st = S.stateOf(g), bar = batchBar(g, def), top = h('div.obj-top.groove-top'), body = h('div');
   root.append(top, bar, body);
   let gone = false;
   const changed = () => g.emit('groove-batch', { reload: true });

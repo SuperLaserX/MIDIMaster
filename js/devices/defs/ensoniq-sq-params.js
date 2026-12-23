@@ -11,29 +11,29 @@ import { WAVES, CLASS_START, EXPANSION, ROM_NAMES } from './ensoniq-sq-fw.js';
 export const PROGRAM_SIZE = 204, INTERNAL = 80, ROM = 100, VOICE = 59, ZONES = 17, ZONE = 10;
 const ALGORITHM = 203, EFFECT = 193, HEADER_EFFECT = 0x98;
 export const isDrum = (d) => !(d[ALGORITHM] & 0xe0);
-const s8 = (v) => (v << 24) >> 24;
-const list = (names) => names.map((n, i) => [i, n]);
-const OFF_ON = [[0, 'OFF'], [1, 'ON']];
+export const s8 = (v) => (v << 24) >> 24;
+export const list = (names) => names.map((n, i) => [i, n]);
+export const OFF_ON = [[0, 'OFF'], [1, 'ON']];
 
 // ------------------------------------------------------------------ how the units show a value
 /** 0-127 shown as 0-99 (15 and 79 round up, as on the units). */
 export const pct = (v) => ((v * 100 + 32) >> 7) + (v % 64 === 15 ? 1 : 0);
-const sign = (v) => (v > 0 ? `+${v}` : String(v));
+export const sign = (v) => (v > 0 ? `+${v}` : String(v));
 const spct = (v) => sign(v < 0 ? -pct(Math.min(127, -v)) : pct(v));
 const nib = (v) => [0, 6, 13, 19, 26, 33, 40, 46, 53, 59, 66, 72, 79, 86, 93, 99][v];
-const near = (show, min, max) => (t) => {
+export const near = (show, min, max) => (t) => {
   const want = Number(String(t).replace(/[^-\d.]/g, ''));
   let best = min;
   for (let v = min; v <= max; v++) if (Math.abs(parseInt(show(v), 10) - want) < Math.abs(parseInt(show(best), 10) - want)) best = v;
   return best;
 };
 const shown = (show, min, max) => ({ min, max, format: (v) => String(show(v)), parse: near((v) => String(show(v)), min, max) });
-const PCT = { bits: 7, ...shown(pct, 0, 127) }; // 0-127 as 0-99
-const TIME = { bits: 7, min: 0, max: 99 };
-const SPCT = { signed: true, bits: 8, ...shown(spct, -127, 127) }; // -127..127 as -99..+99
-const RAW99 = { signed: true, bits: 8, min: -99, max: 99, format: sign };
-const NIB = { bits: 4, ...shown(nib, 0, 15) };
-const SNIB = { signed: true, bits: 4, ...shown((v) => sign(v * 14), -7, 7) };
+export const PCT = { bits: 7, ...shown(pct, 0, 127) }; // 0-127 as 0-99
+export const TIME = { bits: 7, min: 0, max: 99 };
+export const SPCT = { signed: true, bits: 8, ...shown(spct, -127, 127) }; // -127..127 as -99..+99
+export const RAW99 = { signed: true, bits: 8, min: -99, max: 99, format: sign };
+export const NIB = { bits: 4, ...shown(nib, 0, 15) };
+export const SNIB = { signed: true, bits: 4, ...shown((v) => sign(v * 14), -7, 7) };
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 /** Key names as the units count: A0 (21) to C8 (108), middle C is C4. */
 export const keyName = (n) => `${NOTES[n % 12]}${Math.floor(n / 12) - 1}`;
@@ -68,9 +68,9 @@ const DEST = {
 };
 
 // ------------------------------------------------------------------ pieces
-const hide = (shows) => ({ dynamic: (d) => ({ hidden: !shows(d) }) });
+export const hide = (shows) => ({ dynamic: (d) => ({ hidden: !shows(d) }) });
 /** Octave and semitone of one signed byte, as the unit's two fields. */
-function pitchPair(offset, key, group, shows, more = {}) {
+export function pitchPair(offset, key, group, shows, more = {}) {
   const get = (d) => s8(d[offset]), put = (d, v) => { d[offset] = v & 255; };
   return [
     { key: `${key}oct`, group, label: 'Octave', min: -4, max: 4, format: sign, offset, ...more, get: (d) => Math.trunc(get(d) / 12), set: (d, v) => put(d, v * 12 + (get(d) % 12)), ...shows },
@@ -127,12 +127,13 @@ function effectFields() {
     [but(10), 'by', 4, { bits: 4, options: list(FX_SOURCES) }], [but(10), 'Amount', 5, SPCT],
   ];
 }
-/** The effect of a program (at 193) or a preset (at 98h): one parameter per field, shown for its algorithms only. */
-function effectParams(names, base, section) {
+/** The effect of a program (at 193) or a preset (at 98h): one parameter per field, shown for its algorithms only. `starts`: the
+ * ten bytes an effect begins with. */
+export function effectParams(names, base, section, fields = effectFields(), starts = null) {
   const at = base + ALGORITHM - EFFECT, algorithm = (d) => d[at] & 31;
-  const fields = effectFields();
   // The effects share their bytes: what another left beyond a field's range goes to the nearest value in it
   const choose = (d, a) => {
+    if (starts && algorithm(d) !== a) d.set(starts[a], base); // the KT-76's panel does so too
     d[at] = (d[at] & 0xe0) | a;
     for (const [algorithms, , o, x] of fields) {
       if (!algorithms.includes(a)) continue;
@@ -149,7 +150,7 @@ function effectParams(names, base, section) {
 
 // ------------------------------------------------------------------ programs
 export const ENV_STAGES = ['Initial level', 'Peak level', 'Break level', 'Sustain level', 'Attack time', 'Decay 1 time', 'Decay 2 time', 'Release time'];
-const CURVES = list(['QUIKRISE', 'CONVEX', 'LINEAR', 'CONCAVE']);
+export const CURVES = list(['QUIKRISE', 'CONVEX', 'LINEAR', 'CONCAVE']);
 const BUS = list(['DRY', 'FX1', 'FX2']);
 
 export function programParams(M) {
@@ -276,18 +277,25 @@ export const STATUS = ['BOTH', 'LOCAL', 'MIDI', '*EXT*'];
 const NONE = 4;
 export const trackSound = (h, t) => { const o = FIRST_TRACK + TRACK * t; return h[o] === 255 && h[o + 1] === 255 ? null : { bank: h[o] >> 6, number: h[o + 1] }; };
 
+/** How a track's values are kept and shown; the KT-76 has its own (ensoniq-kt76-params.js). */
+const TRACK_KINDS = {
+  volume: PCT, timbre: PCT, keys: KEYS, internal: INTERNAL, outputs: ['DRY', 'FX1', 'FX2', 'VOICE', 'CONTROL'],
+  pan: { ...SPCT, min: -128, format: (x) => (x === -128 ? 'SOUND' : spct(x)), parse: (x) => (/s/i.test(x) ? -128 : near(spct, -127, 127)(x)), help: 'All the way down: SOUND, the sound\'s own panning.' },
+  sustain: () => ({ offset: 9, shift: 7, bits: 1, options: OFF_ON }),
+  program: () => ({ offset: 9, bits: 7, options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]) }),
+};
 /** Where a bank (0 INT, 1 ROM) of a program number is among the editor's slots. */
 const soundSlot = (bank) => (v) => (bank === 0 ? (v < INTERNAL ? [0, v] : null) : bank === 1 ? [1, v] : null);
-export function presetParams(M) {
+export function presetParams(M, K = TRACK_KINDS, effects = effectParams(EFFECTS[M.effects], HEADER_EFFECT, 'effect'), names1 = romNames(M)) {
   // a rack has no sequencer: nothing there shows or takes the tempo
   const P = M.rack ? [] : [{ key: 'tempo', section: 'preset', group: 'Preset', label: 'Tempo', offset: 0x1e, min: 25, max: 250 }];
-  const rom = new Map(romNames(M).map((n, i) => [`1:${i}`, n]));
+  const rom = new Map(names1.flatMap((n, i) => [[`1:${i}`, n], ...(K.internal > INTERNAL && i >= INTERNAL ? [[`0:${i}`, n]] : [])]));
   for (let t = 0; t < TRACKS; t++) {
     const o = FIRST_TRACK + TRACK * t, section = `track${t + 1}`, group = `Track ${t + 1}`;
     const add = (key, label, spec) => P.push({ key: `t${t + 1}${key}`, section, group, label, ...spec, offset: spec.offset > 13 ? spec.offset : o + spec.offset });
     const used = (d) => trackSound(d, t) !== null;
     const bankNow = (d) => trackSound(d, t)?.bank ?? 0;
-    const numbers = [INTERNAL, ROM, ROM, ROM].map((count, bank) => ({ count, slot: soundSlot(bank) }));
+    const numbers = [K.internal, ROM, ROM, ROM].map((count, bank) => ({ count, slot: bank ? soundSlot(bank) : (v) => [0, v] }));
     add('on', 'Track on', { offset: 2 + t, shift: 7, bits: 1, options: OFF_ON });
     P.at(-1).offset = 2 + t;
     add('bank', 'Sound bank', { offset: 0, options: [[0, 'INT'], [1, 'ROM'], [2, 'CARD A'], [3, 'CARD B'], [NONE, 'Not used']], get: (d) => trackSound(d, t)?.bank ?? NONE,
@@ -295,27 +303,27 @@ export function presetParams(M) {
         if (v === NONE) { d[o] = d[o + 1] = 255; return; }
         if (!used(d)) d[o] = d[o + 1] = 0;
         d[o] = (d[o] & 0x3f) | (v << 6);
-        if (v === 0 && d[o + 1] >= INTERNAL) d[o + 1] = 0;
+        if (v === 0 && d[o + 1] >= K.internal) d[o + 1] = 0;
       } });
     const names = (ctx) => { const m = new Map(rom); for (const [k, v] of ctx?.names?.program ?? []) if (v) m.set(k, v); return m; };
     const base = programList({ object: 'program', count: ROM });
     add('sound', 'Sound', { offset: 1, options: base.options, get: (d) => trackSound(d, t)?.number ?? 0, set: (d, v) => { if (used(d)) d[o + 1] = v; },
       dynamic: (d, ctx) => ({ hidden: !used(d), options: programList({ object: 'program', ...numbers[bankNow(d)], names: names(ctx) }).options }) });
     if (M.rack) add('msb', 'MIDI bank', { offset: 0, min: 0, max: 63, input: 'number', get: (d) => (used(d) ? d[o] & 0x3f : 0), set: (d, v) => { if (used(d)) d[o] = (d[o] & 0xc0) | v; }, ...hide(used) });
-    add('volume', 'Volume', { offset: 2, ...PCT });
-    add('pan', 'Pan', { offset: 3, ...SPCT, min: -128, format: (x) => (x === -128 ? 'SOUND' : spct(x)), parse: (x) => (/s/i.test(x) ? -128 : near(spct, -127, 127)(x)), help: 'All the way down: SOUND, the sound\'s own panning.' });
-    add('timbre', 'Timbre', { offset: 4, ...PCT });
+    add('volume', 'Volume', { offset: 2, ...K.volume });
+    add('pan', 'Pan', { offset: 3, ...K.pan });
+    add('timbre', 'Timbre', { offset: 4, ...K.timbre });
     add('release', 'Release', { offset: 5, signed: true, bits: 8, min: -64, max: 63, format: sign, help: 'Added to the sound\'s release times.' });
     P.push(...pitchPair(o + 11, `t${t + 1}`, group, {}, { section }));
-    add('low', 'Key low', { offset: 10, options: KEYS });
-    add('high', 'Key high', { offset: 12, options: KEYS });
-    add('output', 'Output', { offset: 7, options: list(['DRY', 'FX1', 'FX2', 'VOICE', 'CONTROL']), help: 'VOICE: each voice goes to its own bus. CONTROL: the track that plays the effect\'s controllers.' });
+    add('low', 'Key low', { offset: 10, options: K.keys });
+    add('high', 'Key high', { offset: 12, options: K.keys });
+    add('output', 'Output', { offset: 7, options: list(K.outputs), help: 'VOICE: each voice goes to its own bus. CONTROL (CONTRL-FX): the track that plays the effect\'s controllers.' });
     add('channel', 'MIDI channel', { offset: 8, bits: 4, options: Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]) });
     add('status', 'Status', { offset: 8, shift: 4, bits: 2, options: list(STATUS), help: 'LOCAL: the unit\'s own voices; MIDI: MIDI out; BOTH' });
     add('pressure', 'Pressure', { offset: 8, shift: 6, bits: 2, options: list(['NONE', 'KEY', 'CHANNEL']) });
-    add('sustain', 'Sustain pedal', { offset: 9, shift: 7, bits: 1, options: OFF_ON });
-    add('midiprog', 'MIDI program', { offset: 9, bits: 7, options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]) });
+    add('sustain', 'Sustain pedal', K.sustain(o));
+    add('midiprog', 'MIDI program', K.program(o));
   }
-  P.push(...effectParams(EFFECTS[M.effects], HEADER_EFFECT, 'effect'));
+  P.push(...effects);
   return P;
 }

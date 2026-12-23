@@ -50,7 +50,7 @@ export function stage({ model, ex, os }) {
   const controller = (raw, ctx) => { const n = PANELS.findIndex((p) => raw[0] === (0xb0 | channelOf(ctx, p))); return PANELS[n] ?? null; };
 
   const program = {
-    key: 'program', page: 'Program', icon: '♫', label: 'Program', size: D.SIZE, init: D.initProgram, params: PROGRAM, cols: 3, autoLoad: true, sections: SECTIONS, layout: LAYOUT, groupInfo: GROUP_INFO,
+    key: 'program', namesFrom: ['sound'], page: 'Program', icon: '♫', label: 'Program', size: D.SIZE, init: D.initProgram, params: PROGRAM, cols: 3, autoLoad: true, sections: SECTIONS, layout: LAYOUT, groupInfo: GROUP_INFO,
     name: D.nameOf, nameField: nameField((d, ctx) => editProgram(ctx, d)),
     note: 'Changes are heard at once; use Store to keep them.',
     request: (ctx) => D.askProgram(idOf(ctx)), match: isEdit, decode: D.decode,
@@ -135,8 +135,9 @@ export function stage({ model, ex, os }) {
     sysex: { manufacturer: [0x33], model: D.MODEL, deviceIdDefault: 0x7f },
     identity: false, // the OS answers no identity request
     minGap: 5,
-    // the OS lost nothing at full MIDI speed in the emulator, where the sound engine never keeps it waiting: some room for that
-    gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 300 : b[0] !== 0xf0 ? 0 : D.isProgram(b) ? 150 : D.isSound(b) ? 60 : 0),
+    // measured in the emulator: a program change that follows another within 0.4 s is held back until then, and would undo
+    // what was sent in between; dumps are lost at no speed (70 to 100 ms each), with some room for a slower unit
+    gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 450 : b[0] !== 0xf0 ? 0 : D.isProgram(b) ? 150 : D.isSound(b) ? 60 : 0),
     unitSetup: [
       { name: 'MIDI Panel A, Channel', value: 'as on this page', where: 'SHIFT + PROGRAM 3 (MIDI), then PAGE', need: 'live edits and Play.' },
       { name: 'MIDI Panel B, Channel', value: 'the next channel', where: 'the same page, with PANEL B', need: 'live edits of panel B.', more: 'The unit comes with panel A on channel 1 and panel B on channel 2.' },

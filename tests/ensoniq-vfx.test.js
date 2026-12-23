@@ -153,10 +153,77 @@ test('the simulator answers the editor: reads, live edits, Store, dumps, Branch 
     await C.storePreset({ g }, def._model, 13, q);
     assert.deepEqual([C.presetIn(sim.state.presets, 13)[10], C.presetIn(sim.state.presets, 12)[10]], [44, 12]);
     assert.deepEqual(sent.map((x) => x[5]), [0, 5, 0]);
+    // VFX-SD 1.33: a program through the whole bank
+    sent.length = 0; const w = prog.init(); P.setProgramName(w, 'BY BANK');
+    await C.storeByBank({ g }, def._model, 7, w);
+    assert.deepEqual([P.programName(C.programIn(sim.state.bank, 7)), sent.map((x) => x[5])], ['BY BANK', [0, 3, 0]]);
+    assert.equal(prog.actions.some((a) => a.label === 'Store by bank…'), m === 'vfxsd');
     g.client.request = async () => { throw new Error('no reply'); }; sent.length = 0;
     await assert.rejects(C.storePreset({ g }, def._model, 13, q));
     assert.equal(sent.length, 0, 'nothing is written to a unit that cannot be read');
+    await assert.rejects(C.storeByBank({ g }, def._model, 7, prog.init()));
+    assert.equal(sent.length, 0, 'nor the programs');
   }
+});
+
+test('SD-1 sequences: read, sent, one added; built from notes; a unit without the software is told apart', async () => {
+  const Q = await import('../js/devices/defs/ensoniq-vfx-sequences.js'), V = await import('../js/devices/defs/ensoniq-vfx-sequences-view.js');
+  const def = await load('sd1'), sim = def.simulate(), tell = (b) => asList(sim.handle(Uint8Array.from(b))).map((x) => Uint8Array.from(x));
+  const g = { demo: true, ctx, client: { request: async (b, o) => ({ raw: tell(b).find((x) => o.match(null, x)) }), send: async (b) => { tell(b); } } }, u = C.link(g);
+  const mem = await u.memory(), parts = Q.splitMemory(mem);
+  assert.deepEqual(Q.joinMemory(parts), mem);
+  assert.deepEqual([Q.decodePlace(parts.places[1]).name, Q.decodePlace(parts.places[1]).notes.length, Q.decodeSong(parts.places[0]).length], ['DEMO GROOVE', 22, 2]);
+  const x = V.withNotes({ header: C.initHeader('NEW'), data: Q.buildData([], 0) }, [{ start: 0, end: 90, note: 60, velocity: 100, track: 2 }, { start: 400, end: 2000, note: 200, velocity: 3, track: 0 }], 99);
+  parts.places[59] = x; await u.writeMemory(Q.joinMemory(parts));
+  await u.addPlace(x);
+  const now = Q.splitMemory(await u.memory()).places, q = Q.decodePlace(now[59]);
+  assert.deepEqual([q.tempo, q.bars, q.ticks, q.notes.length, q.ok], [99, 2, 768, 2, true]);
+  assert.deepEqual(now[2].data, x.data);
+  assert.equal(P.packedField(Q.TRACKS_AT)(2, 'program').get(now[59].header), 120);
+  assert.ok(V.toSmf(x).length > 40);
+  const dump = def.fullDump.at(-1), got = tell(dump.bytes(ctx)); assert.ok(got.every(dump.accept) && dump.expect(got));
+  assert.equal(def.libraryItems(got).length, 5);
+  assert.throws(() => Q.splitMemory(mem.subarray(1)));
+  assert.equal(def.pages[0].key, 'sequences'); assert.equal((await load('vfxsd')).pages[0].key, 'sequences'); assert.equal((await load('vfx')).pages, undefined);
+  g.demo = false; g.client.request = async () => ({ raw: C.command(0, 0x0c, 0, 0, 0, 0) });
+  await assert.rejects(u.memory(), /not loaded/);
+});
+
+test('VFX-SD sequences: its own version, controllers and memory; a song of the unit; what it cannot take is changed on the way', async () => {
+  const Q = await import('../js/devices/defs/ensoniq-vfx-sequences.js'), V = await import('../js/devices/defs/ensoniq-vfx-sequences-view.js');
+  const def = await load('vfxsd'), M = def._model, sd1 = (await load('sd1'))._model, sim = def.simulate(), sent = [];
+  const tell = (b) => { sent.push(Uint8Array.from(b)); return asList(sim.handle(Uint8Array.from(b))).map((x) => Uint8Array.from(x)); };
+  const g = { demo: true, ctx, client: { request: async (b, o) => ({ raw: tell(b).find((x) => o.match(null, x)) }), send: async (b) => { tell(b); } } }, u = C.link(g, M);
+  const mem = await u.memory(), parts = Q.splitMemory(mem), song = parts.places[0];
+  assert.equal(parts.room, 299008); assert.deepEqual(Q.joinMemory(parts), mem);
+  assert.deepEqual([...C.initHeader('A', false, M).subarray(Q.MADE_BY)], [2, 10]); assert.deepEqual([...C.initHeader('A').subarray(Q.MADE_BY)], [4, 10]);
+  assert.match(JSON.stringify(def.unitSetup), /2\.00/);
+  // without the memory expansion: 102400 bytes
+  const small = { ...parts, room: 102400, places: new Array(60).fill(null) }, big = (n) => ({ header: parts.places[1].header, data: new Uint8Array(n) });
+  small.places[0] = big(102400 - 12 - 240); assert.equal(Q.splitMemory(Q.joinMemory({ ...small, places: parts.places })).room, 102400); Q.joinMemory(small);
+  small.places[0] = big(102400 - 12 - 240 + 1); assert.throws(() => Q.joinMemory(small), /does not fit/);
+  // the units leave a song track's length at 6: the steps still show, and an edit keeps the song's own tracks
+  const at = 4 + 4 * 14, data = Uint8Array.from(song.data), i = (data[at + 2] << 8) | data[at + 3]; data.set([0, 0, 0, 6], i);
+  assert.equal(Q.decodeSong({ ...song, data }).length, 2); assert.equal(Q.decodePlace({ ...song, data }).ok, true);
+  const seq = V.withNotes({ header: C.initHeader('N', false, M), data: Q.buildData([], 0) }, [{ start: 0, end: 90, note: 60, velocity: 100, track: 2 }], 120);
+  const own = { header: song.header, data: Q.encodeSong([{ place: 1, repeats: 3, transpose: -2, tracks: 'PPPPPPPPPPPP' }], seq.data) };
+  assert.deepEqual(Q.decodePlace(own).notes.map((x) => x.note), [60]); assert.deepEqual(Q.decodeSong(own).map((x) => [x.repeats, x.transpose]), [[3, -2]]);
+  // the controllers of the two units
+  const a = Q.forModel(M), b = Q.forModel(sd1);
+  assert.deepEqual([0xb1, 0xbb, 0xbc, 0xbd, 0xbe].map((t) => a.CONTROL_CC[t]), [1, 100, 101, 6, undefined]);
+  assert.deepEqual([0xb1, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf].map((t) => b.CONTROL_CC[t]), [1, 0, 10, 100, 101, 6]);
+  assert.deepEqual([a.controlName(0xbb), b.controlName(0xbb)], ['RPN LSB', 'Bank select']);
+  // a sequence from an SD-1, with an effect that would hang the unit and a sound it has not
+  const track = [0, 0, 0, 26, 0x80, 0xbb, 0, 5, 0x81, 0xbc, 0, 6, 0x82, 0xbd, 0, 7, 0x83, 0xbf, 0, 8, 0x80, 0x20, 0x7c, 20, 0x80, 0xe9], d = new Uint8Array(64 + track.length);
+  d.set([0, 0, 0, d.length]); d.set([0, 0, 0, 64], 8); d.set(track, 64);
+  const header = C.initHeader('FROM SD-1', false, sd1), fx = Uint8Array.from(P.effectDefaults(10)); fx[4] = 0xff; P.setPresetEffect(header, fx, Q.HEADER_EFFECT); P.packedField(Q.TRACKS_AT)(1, 'program').set(header, 239);
+  sent.length = 0; await u.addPlace({ header, data: d });
+  const got = Q.splitPlace(C.body(sent.at(-1)));
+  assert.deepEqual([...got.data.subarray(68, 84)], [0x80, 0xe6, 0, 0, 0x80, 0xe6, 0, 1, 0x82, 0xbb, 0, 7, 0x83, 0xbd, 0, 8]);
+  assert.deepEqual([...got.data.subarray(84)], track.slice(20)); assert.deepEqual([...got.header.subarray(Q.MADE_BY)], [2, 10]);
+  assert.equal(P.packedField(Q.TRACKS_AT)(1, 'program').get(got.header), P.NONE); assert.equal(P.hangs(M, P.presetEffect(got.header, Q.HEADER_EFFECT), 0), false);
+  assert.equal(Q.forVfxsd(M, got), got, 'nothing left to change');
+  sent.length = 0; await C.link(g, sd1).addPlace({ header, data: d }); assert.deepEqual(Q.splitPlace(C.body(sent.at(-1))).data, d, 'an SD-1 gets it as it is');
 });
 
 test('presets and tracks: programs as numbers and names, the same settings in bits and in bytes', async () => {

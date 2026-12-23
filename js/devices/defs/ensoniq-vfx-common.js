@@ -10,21 +10,23 @@
 //   page. So the button of the PITCH page, a single one, goes first, then for the effect the page's own (page + 16h).
 // - Only known buttons are pressed: some other numbers stop the VFX, and so does the button of effect page 2 or 3 pressed while
 //   that page shows (it goes past the last one): hence PITCH before it. Command 0D stops an SD-1 with no sequencer loaded.
-// - Sequences need the sequencer software from disk, which the firmware does not hold: they are not handled.
+// - Sequences need the sequencer software, which the SD models load from a disk (an SD-1's 4.10 and a VFX-SD's 2.10 were run). 0B and 0C + a size say that
+//   one sequence (type 09) or all (0A) follow, answered 01 04; 0D and 0E ask for them: the unit says the size, then sends.
 import { charRange } from '../generic/namefield.js';
 import { writeParam } from '../../core/model/memmap.js';
 import { vfxTranslator } from './ensoniq-vfx-translate.js';
 import * as P from './ensoniq-vfx-params.js';
+import * as Q from './ensoniq-vfx-sequences.js';
 
 export const { PROGRAM_SIZE, INTERNAL, PRESET_SIZE, PRESETS, TRACKS_SIZE } = P;
 export const MODELS = {
   vfx: { id: 'ensoniq-vfx', name: 'VFX', member: 0, version: [2, 30], checked: '2.10b and 2.30', mixLimit: true, effects: 23, waves: 109, classes: 10, programs: 180, lastEffect: ' A VFX with software 2.10 does not have the last one: it refuses a program with it, and a preset or tracks keep the effect the unit had.' },
-  vfxsd: { id: 'ensoniq-vfxsd', name: 'VFX-SD', member: 0, version: [2, 0], checked: '1.33 and 2.00', mixLimit: true, effects: 23, waves: 109, classes: 10, programs: 180, aux: true, spaces: true },
-  sd1: { id: 'ensoniq-sd1', name: 'SD-1', member: 3, version: [4, 10], checked: '3.00B, 4.02 and 4.10', effects: 27, waves: 168, classes: 16, programs: 240, aux: true, minimod: true, map: true },
+  vfxsd: { id: 'ensoniq-vfxsd', name: 'VFX-SD', member: 0, version: [2, 0], checked: '1.33 and 2.00, sequencer 2.10', sequencer: '2.10', madeBy: [2, 10], sequencerNote: 'Version 2.10 of the disk needs software 2.00 in the unit: 1.33 refuses it.', mixLimit: true, effects: 23, waves: 109, classes: 10, programs: 180, aux: true, spaces: true, lastEffect: ' A VFX-SD with software 1.33 does not have the last one, and needs "Store by bank" in place of Store.' },
+  sd1: { id: 'ensoniq-sd1', name: 'SD-1', member: 3, version: [4, 10], checked: '3.00B, 4.02 and 4.10', effects: 27, waves: 168, classes: 16, programs: 240, aux: true, minimod: true, map: true, sequencer: '4.10', madeBy: [4, 10] },
 };
 
 // ------------------------------------------------------------------ messages
-export const TYPE = { command: 0, answer: 1, program: 2, programs: 3, preset: 4, presets: 5, tracks: 0x0b };
+export const TYPE = { command: 0, answer: 1, program: 2, programs: 3, preset: 4, presets: 5, place: 9, places: 0x0a, tracks: 0x0b };
 export const nybbles = (bytes) => { const o = new Array(bytes.length * 2); for (let i = 0; i < bytes.length; i++) { o[2 * i] = bytes[i] >> 4; o[2 * i + 1] = bytes[i] & 15; } return o; };
 export function body(raw) {
   const out = new Uint8Array(Math.max(0, (raw.length - 7) >> 1));
@@ -40,12 +42,15 @@ export const isBank = sized(TYPE.programs, PROGRAM_SIZE * INTERNAL);
 export const isPreset = sized(TYPE.preset, PRESET_SIZE);
 export const isPresets = sized(TYPE.presets, PRESET_SIZE * PRESETS);
 export const isTracks = sized(TYPE.tracks, TRACKS_SIZE);
+export const isSize = (raw, cmd) => isVfx(raw, TYPE.command) && body(raw)[0] === cmd;
 const RELEASE = 0x60, WRITE = 0x3e, SOFT = 0x10, PAGE = 0x16;
 export const button = (ch, code) => command(ch, 0, code);
 export const programFrame = (ch, d) => frame(ch, TYPE.program, d.subarray(0, PROGRAM_SIZE));
 /** What goes to a VFX or VFX-SD with nothing in it that hangs the unit (see safeEffect in ensoniq-vfx-params.js). */
 export function safe(M, type, data) {
   if (!M.mixLimit) return data;
+  if (type === TYPE.place) return Q.placeBytes(Q.forVfxsd(M, Q.splitPlace(data)));
+  if (type === TYPE.places) { const p = Q.splitMemory(data), places = p.places.map((x) => x && Q.forVfxsd(M, x)); return places.some((x, i) => x !== p.places[i]) ? Q.joinMemory({ ...p, places }) : data; }
   const out = Uint8Array.from(data);
   if (type === TYPE.tracks) return P.safeEffect(M, out, P.TRACKS_EFFECT);
   if (type === TYPE.program || type === TYPE.programs) for (let o = 0; o < out.length; o += PROGRAM_SIZE) P.safeEffect(M, out, o + P.EFFECT);
@@ -79,6 +84,7 @@ export function pauseAfter(b) {
     case TYPE.preset: return 200;
     case TYPE.presets: return 400;
     case TYPE.tracks: return 250;
+    case TYPE.place: case TYPE.places: return 3000;
     default: return 0;
   }
 }
@@ -109,15 +115,49 @@ async function busy(api, text, run) {
 }
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /** What the pages and actions do with a unit: g is the editor's own object ({ client, ctx, demo, ... }). */
-export function link(g) {
+export function link(g, M = MODELS.sd1) {
   const ch = () => (g.ctx?.deviceId ?? 0) & 15;
-  const ask = async (cmd, match, timeout) => { const r = await g.client.request(command(ch(), cmd), { match: (_m, raw) => match(raw), timeout }); return body(r.raw ?? r); };
+  const request = async (msg, match, timeout) => { const r = await g.client.request(msg, { match: (_m, raw) => match(raw), timeout }); return r.raw ?? r; };
+  const ask = async (cmd, match, timeout) => body(await request(command(ch(), cmd), match, timeout));
+  /** The size, the answer to go on, then the data (the demo unit sends size and data together). A unit without its sequencer software is silent. */
+  async function read(cmd, size, type) {
+    const first = await request(command(ch(), cmd), (raw) => (!g.demo && isSize(raw, size)) || isVfx(raw, type), 8000);
+    if (isVfx(first, type)) return body(first);
+    const n = body(first);
+    if (!n.subarray(1, 5).some(Boolean)) { await sleep(500); throw new Error('The sequencer software is not loaded: load SEQUENCER-OS from its disk on the unit.'); } // it says 0 and sends an empty dump
+    const d = body(await request(frame(ch(), TYPE.answer, [4]), (raw) => isVfx(raw, type), 20000 + ((n[2] << 16) + (n[3] << 8) + n[4]) * 0.8));
+    if (!g.demo) await sleep(500);
+    return d;
+  }
+  async function write(size, sizeBytes, type, bytes) {
+    const a = body(await request(command(ch(), size, ...sizeBytes), (raw) => isVfx(raw, TYPE.answer), 5000));
+    if (a[0] !== 4) throw new Error('The unit has no room for it, or its sequencer software is not loaded.');
+    if (!g.demo) await sleep(100);
+    await g.client.send(frame(ch(), type, bytes)); await g.client.drain?.();
+  }
   return {
+    memory: async () => { const d = await read(0x0e, 0x0c, TYPE.places); Q.splitMemory(d); return d; },
+    writeMemory: (mem) => write(0x0c, Q.memorySize(mem), TYPE.places, safe(M, TYPE.places, mem)), // (its size stays)
+    addPlace: (x) => write(0x0b, Q.placeSize(x), TYPE.place, safe(M, TYPE.place, Q.placeBytes(x))),
     programs: () => ask(9, isBank, 40000), presets: () => ask(0x0a, isPresets, 6000),
     writePrograms: async (all) => { await g.client.send(frame(ch(), TYPE.programs, all)); await g.client.drain?.(); if (!g.demo) await sleep(1000); },
     writePresets: async (all) => { await g.client.send(frame(ch(), TYPE.presets, all)); await g.client.drain?.(); if (!g.demo) await sleep(300); },
   };
 }
+/** Two sequencer memories hold the same sequences and songs. */
+export function sameMemory(a, b) {
+  const text = (m) => JSON.stringify(Q.splitMemory(m).places.map((x) => x && [Array.from(x.data), Array.from(x.header.subarray(0, Q.MADE_BY - 3))]));
+  return text(a) === text(b);
+}
+/** The header of an empty sequence or song, as the unit makes it. */
+export function initHeader(name, song = false, M = MODELS.sd1) {
+  const h = new Uint8Array(Q.HEADER), field = P.packedField(Q.TRACKS_AT);
+  h[1] = song ? 1 : 2; h[Q.BARS + 1] = song ? 0 : 1; h[16] = 4; h[17] = 2; h[Q.TEMPO] = song ? 0 : 120; h[27] = 255;
+  for (let t = 0; t < Q.TRACKS; t++) { for (const [k, v] of Object.entries({ ...TRACK_INIT, pan: 255, status: 1, channel: t, midiprog: t, pressure: t ? 1 : 2, program: t ? P.NONE : 0 })) field(t, k).set(h, v); Q.setTrackOn(h, t, true); }
+  h[Q.HEADER_SELECTED] = 1; P.setPresetEffect(h, effectAtStart(), Q.HEADER_EFFECT); h.set(M.madeBy, Q.MADE_BY);
+  return Q.setHeaderName(h, name);
+}
+
 /** Preset d into place n: reads all 20, changes one, writes them and reads them back. */
 export async function storePreset(api, M, n, d) {
   const u = link(api.g), all = await u.presets(); // nothing is written to a unit that cannot be read
@@ -140,6 +180,16 @@ export async function storeByBank(api, M, n, d) {
 }
 
 // ------------------------------------------------------------------ demo mode and tests
+function demoMemory(M) {
+  const places = new Array(Q.PLACES).fill(null), notes = [], field = P.packedField(Q.TRACKS_AT);
+  const named = (name, song) => { const h = initHeader(name, song, M); [9, 14, 20].forEach((n, t) => field(t, 'program').set(h, n)); return h; };
+  for (let i = 0; i < 16; i++) notes.push({ start: i * 48, end: i * 48 + 40, note: 36 + [0, 12, 7, 12, 3, 12, 10, 7][i % 8], velocity: i % 4 ? 80 : 110, track: 0 });
+  for (let b = 0; b < 2; b++) for (const n of [60, 63, 67]) notes.push({ start: b * 384, end: b * 384 + 300, note: n + 5 * b, velocity: 80, track: 1 });
+  places[1] = { header: named('DEMO GROOVE'), data: Q.buildData(notes, 768) };
+  places[1].header[Q.BARS + 1] = 2;
+  places[0] = { header: named('DEMO SONG', true), data: Q.encodeSong([{ place: 1, repeats: 2, transpose: 0, tracks: 'PPPPPPPPPPPP' }, { place: 1, repeats: 2, transpose: 5, tracks: 'TTPPPPPPPPPP' }]) };
+  return Q.joinMemory({ front: new Uint8Array(0), places, tail: Uint8Array.from([0, 1, 0, 0, 0, 0, 127, 0, 2, 0, 2, 2, 2, 1, 1, 0, 1, 0, 0, 0, 0]), room: 299008 });
+}
 function simulate(M, params, starts) {
   const bank = new Uint8Array(PROGRAM_SIZE * INTERNAL);
   const wave = params.find((p) => p.key === 'v1wave');
@@ -155,6 +205,7 @@ function simulate(M, params, starts) {
   for (let n = 0; n < PRESETS; n++) { const d = starts.preset(); d[10] = n; d[21] = n + 6; presets.set(d, n * PRESET_SIZE); }
   const st = { bank, presets, edit: programIn(bank, 0), preset: presetIn(presets, 0), tracks: starts.tracks(), held: [], sound: 0 };
   for (let t = 0; t < 4; t++) st.tracks[P.TRACK * t] = t;
+  if (M.sequencer) { st.memory = demoMemory(M); st.size = 0; }
   const press = (c) => {
     if (c === WRITE + RELEASE) { if (st.held[0] === WRITE && st.held[1] < 10 && st.held[2] >= SOFT) st.bank.set(st.edit, (st.held[1] * 6 + st.held[2] - SOFT) * PROGRAM_SIZE); st.held = []; } else if (c >= RELEASE) st.held = []; else st.held.push(c);
   };
@@ -180,9 +231,16 @@ function simulate(M, params, starts) {
         if (x[0] === 7) return [frame(0, TYPE.tracks, st.tracks)];
         if (x[0] === 9) return [frame(0, TYPE.programs, st.bank)];
         if (x[0] === 0x0a) return [frame(0, TYPE.presets, st.presets)];
+        if (M.sequencer && (x[0] === 0x0b || x[0] === 0x0c)) { st.size = x[0]; return [frame(0, TYPE.answer, [4])]; }
+        if (M.sequencer && x[0] === 0x0e) return [command(0, 0x0c, ...Q.memorySize(st.memory)), frame(0, TYPE.places, st.memory)];
         return [];
       }
       if (isProgram(d)) st.edit = x; else if (isBank(d)) st.bank = x; else if (isPreset(d)) st.preset = x; else if (isPresets(d)) st.presets = x; else if (isTracks(d)) st.tracks = x;
+      else if (d[5] === TYPE.places && st.size === 0x0c) { st.memory = x; st.size = 0; } else if (d[5] === TYPE.place && st.size === 0x0b) {
+        const p = Q.splitMemory(st.memory), n = p.places.findIndex((y) => !y);
+        if (n >= 0) { p.places[n] = Q.splitPlace(x); st.memory = Q.joinMemory(p); }
+        st.size = 0;
+      }
       return [];
     },
   };
@@ -238,10 +296,11 @@ export function vfxDevice(model) {
 
   return {
     simulate: () => simulate(M, params, starts),
-    coverage: `Edits every parameter of the ${M.name}'s programs and effects, pitch tables${M.map ? ' and drum maps' : ''}, its presets and its 12 tracks; reads, names and stores the 60 programs and 20 presets. Not covered: ${M.id === 'ensoniq-vfx' ? '' : 'sequences and songs (their software is on the unit\'s own disk), '}the MASTER and MIDI settings, which the unit does not send. Checked by running the ${M.name}'s own software (${M.checked}) in an emulator, not on a unit.`,
+    coverage: `Edits every parameter of the ${M.name}'s programs and effects, pitch tables${M.map ? ' and drum maps' : ''}, its presets and its 12 tracks; reads, names and stores the 60 programs and 20 presets${M.sequencer ? '; reads and writes the 60 sequences and songs, with notes from and to MIDI files' : ''}. Not covered: the MASTER and MIDI settings, which the unit does not send. Checked by running the ${M.name}'s own software (${M.checked}) in an emulator, not on a unit.`,
     unitSetup: [
       { name: 'SYS-EX', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'everything: the unit takes no SysEx otherwise.', required: true, more: 'It is OFF when the unit is reset.' },
       { name: 'PROG-CHG', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'choosing programs from the editor.' },
+      ...(M.sequencer ? [{ name: 'SEQUENCER-OS', value: 'loaded', where: 'STORAGE, DISK, LOAD, TYPE = SEQUENCER-OS, with the unit\'s own disk', need: 'the Sequences page. Everything else works without it.', ...(M.sequencerNote ? { more: M.sequencerNote } : {}) }] : []),
     ],
     sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
     minGap: 40,
@@ -347,6 +406,14 @@ export function vfxDevice(model) {
         },
       }),
     ],
+    ...(!M.sequencer ? {} : { pages: [{
+      key: 'sequences', label: 'Sequences', icon: '♫',
+      view: (root, g) => {
+        let v = null;
+        import('./ensoniq-vfx-sequences-view.js').then((m) => { v = m.sequencesView(root, g, M); }).catch((err) => g.error(err, 'Sequences page'));
+        return { destroy: () => v?.destroy?.() };
+      },
+    }] }),
     libraryItems: (msgs) => msgs.flatMap((m, k) => {
       if (isProgram(m)) { const d = body(m); return [{ key: `p${k}`, label: 'Program', name: P.programName(d), object: 'program', data: d, msgs: loadFrames(m[4], M, safe(M, TYPE.program, d)) }]; }
       if (isBank(m)) {
@@ -361,12 +428,19 @@ export function vfxDevice(model) {
           ...Array.from({ length: PRESETS }, (_, n) => { const d = presetIn(all, n); return { key: `s${k}.${n}`, label: `Preset ${presetPlace(n)}`, name: presetText(null, d), object: 'preset', data: d, msgs: [dump(m[4], TYPE.preset, d)] }; })];
       }
       if (isTracks(m)) return [{ key: `t${k}`, label: 'The 12 tracks (replaces them)', name: '', object: 'tracks', data: body(m), msgs: [dump(m[4], TYPE.tracks, body(m))] }];
+      const one = (x, key, where) => ({ key, label: `${Q.isSong(x) ? 'Song' : 'Sequence'}${where}`, name: Q.headerName(x.header), msgs: [command(m[4], 0x0b, ...Q.placeSize(x)), dump(m[4], TYPE.place, Q.placeBytes(x))] });
+      if (M.sequencer) try {
+        if (isVfx(m, TYPE.places)) { const mem = body(m); return [{ key: `q${k}`, label: 'All sequences and songs (replaces them)', name: '', msgs: [command(m[4], 0x0c, ...Q.memorySize(mem)), dump(m[4], TYPE.places, mem)] }, ...Q.splitMemory(mem).places.flatMap((x, n) => (x ? [one(x, `q${k}.${n}`, ` ${Q.placeLabel(n)}`)] : []))]; }
+        if (isVfx(m, TYPE.place)) return [one(Q.splitPlace(body(m)), `q${k}`, '')];
+      } catch { /* a damaged dump: nothing to offer */ }
       return [];
     }),
     fullDump: [
       { label: 'Programs', bytes: (ctx) => command(chOf(ctx), 9), expect: 1, timeout: 40000, seconds: 21, accept: isBank },
       { label: 'Presets', bytes: (ctx) => command(chOf(ctx), 0x0a), expect: 1, timeout: 8000, seconds: 1, accept: isPresets },
       { label: 'Tracks', bytes: (ctx) => command(chOf(ctx), 7), expect: 1, timeout: 5000, seconds: 1, accept: isTracks },
+      // the unit says the size first and, unanswered, sends the data by itself
+      ...(M.sequencer ? [{ label: 'Sequences and songs', bytes: (ctx) => command(chOf(ctx), 0x0e), expect: (got) => got.some((r) => isVfx(r, TYPE.places)), timeout: 260000, seconds: 20, accept: (raw) => isSize(raw, 0x0c) || isVfx(raw, TYPE.places) }] : []),
     ],
     requests: [
       { label: 'Current program', bytes: (ctx) => command(chOf(ctx), 5) },
@@ -374,6 +448,7 @@ export function vfxDevice(model) {
       { label: 'The 12 tracks', bytes: (ctx) => command(chOf(ctx), 7) },
       { label: 'All 60 programs', bytes: (ctx) => command(chOf(ctx), 9) },
       { label: 'All 20 presets', bytes: (ctx) => command(chOf(ctx), 0x0a) },
+      ...(M.sequencer ? [{ label: 'All sequences and songs', bytes: (ctx) => command(chOf(ctx), 0x0e) }] : []),
     ],
     midiNotes: [
       'The SysEx device ID is the base channel less one: set both to the unit\'s BASE-CHAN.',
