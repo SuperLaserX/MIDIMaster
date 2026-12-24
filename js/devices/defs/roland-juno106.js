@@ -63,7 +63,7 @@ const patch = {
     names: () => null, scanBank: scan, scanNote: (b) => `After this, on the ${NAME}: ${readSteps(b)}.`,
     fetch: fetchPatch,
     recall: (b, i, ctx) => [0xc0 | chOf(ctx), PER * b + i],
-    note: () => `Patches have no names. ${NAME} patches are read as you choose them on its panel, and each is kept here.`,
+    note: () => `Patches have no names. ${NAME} patches are read as you select them on its panel, and each is kept here.`,
   },
   ...T.translator('roland-juno106'),
 };
@@ -108,14 +108,14 @@ function libraryItems(msgs) {
 
 export default {
   simulate,
-  coverage: `Edits every slider and switch of the sound, live, and sends whole sounds. The ${NAME} answers no requests: it sends a patch when you choose it on the panel, and the editor listens. Patches are stored with its WRITE button only. From its own operating system; checked against that running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits every slider and switch of the sound, live, and sends whole sounds. The ${NAME} answers no requests: it sends a patch when you select it on the panel. To store a patch, press WRITE on the unit. Checked with its own OS in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x41] },
   deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request or a data request
   deviceIds: compatibleIds('roland-juno106'),
   gapAfter: (b) => (b[0] === 0xf0 ? (b.length > 12 ? 30 : 5) : (b[0] & 0xf0) === 0xc0 ? 20 : 0),
   unitSetup: [
     { name: 'MIDI FUNCTION', value: 'III', where: 'The switch on the back', required: true, need: 'everything this editor does.' },
-    { name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold MIDI CH, press BANK 1-8 (channel 1-8) or PATCH NUMBER 1-8 (channel 9-16)', required: true, need: 'everything this editor does.', more: `It is channel 1 again each time the ${NAME} is switched on.` },
+    { name: 'MIDI channel', value: 'the channel selected here', where: 'Hold MIDI CH, press BANK 1-8 (channel 1-8) or PATCH NUMBER 1-8 (channel 9-16)', required: true, need: 'everything this editor does.', more: `It is channel 1 again each time the ${NAME} is switched on.` },
     { name: 'MEMORY PROTECT', value: 'OFF', where: 'The switch on the back', need: 'storing patches with WRITE.' },
   ],
   recognise: (raw) => !!parse(raw), isOwn: T.isOwn, isRequest: () => false,
@@ -125,7 +125,7 @@ export default {
   sendQuestion: (msgs) => { const n = msgs.filter((m) => parse(m)?.op === 'whole').length; return n > 1 ? `The ${NAME} stores nothing over MIDI: of these ${n} sounds it plays only the last. To store one, send it alone, then use WRITE on the ${NAME}. Go on?` : null; },
   objects: [patch],
   midiNotes: [
-    'Program change 1-64 chooses patches A11-A88, 65-128 B11-B88 (MIDI FUNCTION II and III).',
+    'Program change 1-64 selects patches A11-A88, 65-128 B11-B88 (MIDI FUNCTION II and III).',
     'Controllers 1 modulation (II and III), 64 hold; pitch bend (II and III); 123 all notes off.',
     'After switching on it plays the notes of every channel, until a channel is set on its panel.',
     'It has no velocity and no aftertouch.',

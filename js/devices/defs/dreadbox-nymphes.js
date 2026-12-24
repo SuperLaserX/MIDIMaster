@@ -313,7 +313,7 @@ export default {
     { name: 'CC In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 5, LFO RATE slider', need: 'live changes.' },
     { name: 'PROGRAM CHANGE In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 6, LFO RATE slider', need: 'Play.' },
   ],
-  coverage: 'Edits the Nymphes presets (every slider, the play and LFO modes, the reverb, the four modulation sources with their depths on every slider, LFO 2 and the reverb, and the eight chords), reads all 98 presets in one dump over USB, loads and stores them, and keeps them in the Branch Library.',
+  coverage: 'Edits the Nymphes presets: every slider, play and LFO modes, reverb, the four modulation sources, the eight chords. Reads all 98 presets in one dump over USB; loads and stores them. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,
   link,

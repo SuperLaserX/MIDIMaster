@@ -75,7 +75,7 @@ export function settingsView(root, shell) {
     const { inputs, outputs } = t.ports();
     const mk = (list, key) => {
       const sel = h('select', { onchange: () => s.update({ midi: { [key]: sel.value } }) },
-        h('option', { value: '' }, '(choose per device)'), ...list.map((p) => h('option', { value: p.name, selected: p.name === v().midi[key] }, p.name)));
+        h('option', { value: '' }, '(select per device)'), ...list.map((p) => h('option', { value: p.name, selected: p.name === v().midi[key] }, p.name)));
       return sel;
     };
     portsBox.append(h('div.row',

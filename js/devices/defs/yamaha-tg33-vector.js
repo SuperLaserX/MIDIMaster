@@ -54,7 +54,7 @@ function dragWith(e, move, end) {
  *  `whole`: it has no parameter changes, so every change goes as the voice. */
 const TG33 = {
   name: 'TG33', kinds: KINDS, readVector, vectorWrites, bank: 0, slot: (i) => voiceSlot(0, i), memory: (g) => g.tg33Voices, seconds: 15, whole: false,
-  preset: { title: 'For a preset voice: choose it on the TG33, then read it here', label: 'Read its edit buffer (a preset chosen on the TG33)' },
+  preset: { title: 'For a preset voice: select it on the TG33, then read it here', label: 'Read its edit buffer (a preset chosen on the TG33)' },
 };
 
 export function vectorView(root, g, _params, U = TG33) {
@@ -499,7 +499,7 @@ export function vectorView(root, g, _params, U = TG33) {
     const learnY = (x) => ({ input, cc }) => {
       if (input === x.input && cc === x.cc) { inputs.learn = learnY(x); return; } // still the X controller
       const y = { input, cc };
-      status.textContent = `X: CC ${x.cc}, Y: CC ${y.cc}. Recording for up to 30 s: choose Stop recording to end it.`;
+      status.textContent = `X: CC ${x.cc}, Y: CC ${y.cc}. Recording for up to 30 s: select Stop recording to end it.`;
       const to = (v) => Math.round((v / 127) * 2 * RANGE - RANGE);
       st.rec.off = inputs.on('activity', (slot, d) => {
         if (!st.rec || (d[0] & 0xf0) !== 0xb0) return;

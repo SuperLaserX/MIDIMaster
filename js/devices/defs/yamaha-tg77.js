@@ -21,7 +21,7 @@ const live = (kind) => { const send = F.sendParam(kind); return (p, v, d, ctx) =
 async function read(api, kind, from = F.INTERNAL, no = 0) {
   const r = await api.g.client.request(Uint8Array.from(F.askDump(api.ctx, kind, from, no)), { match: (_m, raw) => { const x = F.open(raw); return !!x && !x.add && x.id === F.idOf(kind) && (kind === 'system' || (x.from === from && x.no === no)); }, timeout: TIMEOUT });
   const x = F.open(r.raw ?? r);
-  if (!x?.kind) throw new Error(`The ${NAMES[kind].toLowerCase()} came in a form this editor doesn't know`);
+  if (!x?.kind) throw new Error(`The ${NAMES[kind].toLowerCase()} came in a form this editor does not know`);
   return x;
 }
 const FROM = [F.INTERNAL, F.PRESET1, F.PRESET2];
@@ -62,7 +62,7 @@ const slots = (kind, { banks, count, first = () => 0, slotLabel, nameAt = 1, nam
     track(api.ctx, kind, bank ? null : i, x.data);
     return x.data;
   },
-  ...(kind === 'voice' ? { storeQuestion: (_bank, i, _ctx, d) => (F.fits(d, i) ? null : `${slotLabel(0, i)} can't hold a voice with four elements: only ID01 to ID16 do. Nothing will be stored.`) } : {}),
+  ...(kind === 'voice' ? { storeQuestion: (_bank, i, _ctx, d) => (F.fits(d, i) ? null : `${slotLabel(0, i)} cannot hold a voice with four elements: only ID01 to ID16 do. Nothing will be stored.`) } : {}),
   store: (_bank, i, ctx, d) => { if (kind === 'voice' && !F.fits(d, i)) return []; track(ctx, kind, i, d); return [F.protectOff(ctx), F.dumpMsg(ctx, kind, F.INTERNAL, first(0) + i, d)]; },
   stored: async (api, _bank, i, d) => { const x = await read(api, kind, F.INTERNAL, first(0) + i), held = (b) => F.dumpMsg(null, kind, 0, 0, b); return x.kind === kind && same(held(x.data), held(d)); },
   note: () => note,
@@ -112,7 +112,7 @@ const VOICE = {
   params: F.VOICE_PARAMS, sendParam: live('voice'), sections: F.VOICE_SECTIONS, sectionLabel: 'Page', galleries: [0, 1, 2, 3].map(gallery),
   layout: GROUPS.map((group) => (group === 'Controllers' ? { group, wide: true, rows: F.CONTROL_ROWS.map(([label, at]) => ({ label, keys: [`c${at}`, `c${at}r`] })) } : { group })), groupInfo,
   name: F.nameOf, setName: F.setName, nameField: nameField('Voice name', 1, 10, nameLive('voice', 1, 10)),
-  note: 'Press VOICE on the TG77 first: changes go to what plays. Get reads the memory chosen last on this page. Four-element voices are stored only in ID01 to ID16.', sendAll: send('voice'), ...fileOf('voice'), receive: receive('voice'),
+  note: 'Press VOICE on the TG77 first: changes go to what plays. Get reads the memory selected last on this page. Four-element voices are stored only in ID01 to ID16.', sendAll: send('voice'), ...fileOf('voice'), receive: receive('voice'),
   slots: slots('voice', { banks: F.BANKS, count: 64, slotLabel: F.voiceNumber }),
   toCommon: TR.voiceToCommon, fromCommon: TR.voiceFromCommon,
 };
@@ -183,7 +183,7 @@ function libraryItems(msgs) {
 const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && ((!!F.open(raw) && !F.open(raw).add) || F.parseChange(raw)?.group !== undefined);
 
 export default {
-  coverage: 'Edits the TG77 live: voices of one, two or four AFM and AWM elements, with the six operators, 45 algorithms, filters, envelopes and the four effects; drum sets, multis, pan tables, micro tunings and the system settings; the 64 voice and 16 multi memories. Every setting is checked with its own EPROM program. Its dumps have the form an SY99 takes from the older units; how it sounds and its pauses are not known.',
+  coverage: 'Edits the TG77 live: voices of one, two or four AFM and AWM elements, drum sets, multis, pan tables, micro tunings, system settings; the 64 voice and 16 multi memories. Checked with its own EPROM program. Its dumps have the form an SY99 takes from the older units. Not known: how it sounds, its pauses.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 10, gapAfter: F.gapAfter,
   unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, MIDI (F2), 01 Channel Set, Dev (F3)', need: 'everything this editor does.', required: true, more: 'Number 1 is SysEx device ID 0 here. off: the TG77 neither answers nor takes a change.' }],
   recognise: isOwn, isOwn,

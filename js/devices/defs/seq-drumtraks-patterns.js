@@ -177,7 +177,7 @@ export function patternsPage(root, g) {
       { style: `height:${RH}px; line-height:${RH}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis` })));
     return h('div.col',
       h('div.row', { style: 'align-items:flex-start; gap:8px; flex-wrap:nowrap' }, labels, h('div', { style: 'overflow-x:auto; flex:1; min-width:0' }, el)),
-      between ? h('p.small.muted', `${between} note${between > 1 ? 's fall' : ' falls'} between the steps of this grid (drawn narrower): choose a finer grid to edit ${between > 1 ? 'them' : 'it'}, or pick ${between > 1 ? 'them' : 'it'} in the list.`) : null);
+      between ? h('p.small.muted', `${between} note${between > 1 ? 's fall' : ' falls'} between the steps of this grid (drawn narrower): select a finer grid to edit ${between > 1 ? 'them' : 'it'}, or pick ${between > 1 ? 'them' : 'it'} in the list.`) : null);
   }
 
   const sel = (value, options, onchange, attrs = {}) => h('select', { ...attrs, onchange: (ev) => onchange(ev.target.value) }, options.map(([v, t]) => h('option', { value: String(v), selected: String(v) === String(value) }, t)));
@@ -235,7 +235,7 @@ export function patternsPage(root, g) {
       h('div.row.obj-head', { style: 'flex-wrap:wrap; gap:8px' },
         h('h1.grow', 'Patterns'),
         h('label.row', h('span.muted', 'Pattern'), sel(st.n, Array.from({ length: D.USER }, (_, k) => [k, `${pp2(k)} (${patternSummary(parsed.patterns[k])})`]), (v) => { st.n = Number(v); st.sel = null; render(); })),
-        h('label.row', { title: 'The grid\'s step (the pattern\'s own ERROR CORRECT value until another is chosen)' }, h('span.muted', 'Grid'),
+        h('label.row', { title: 'The grid\'s step (the pattern\'s own ERROR CORRECT value until another is selected)' }, h('span.muted', 'Grid'),
           sel(resIndex, D.ERROR_CORRECT.map((t, i) => [i, t]), (v) => { st.res = Number(v); render(); })),
         ...memoryButtons(g)),
       shortNote(`Pattern ${pp2(st.n)} of the Drumtraks's memory: ${patternSummary(p)}. Changes stay here until you send (the Drumtraks takes all patterns and songs at once). MIDI files: 24 ticks a quarter note, channel 10, the drums on the keys the Drumtraks sends (36 Bass, 40 Snare ...).`),

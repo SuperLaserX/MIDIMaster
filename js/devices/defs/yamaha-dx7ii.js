@@ -483,7 +483,7 @@ const def = buildDX7II({
   unitSetup: [
     { name: 'Device number', value: 'the editor\'s channel', where: 'MIDI > Device number', need: 'everything this editor reads and sends.', required: true, more: 'Off: the DX7II takes no SysEx.' },
   ],
-  coverage: 'Edits the DX7II\'s voices, performances, system setup, micro tunings and fractional scaling. Every voice parameter with all of the additional voice settings (scaling mode, Ams 0-7, pitch EG range / velocity / rate scaling, LFO mode, key mode, unison, random pitch, pitch bend, portamento, six controllers), the performance (voice mode, voices A and B, balance, detune, split, note shift, micro tuning, sliders, foot switches, PAN and PAN EG), the system setup (MIDI pages, cartridge banks, master tuning, program change table), micro tuning (edit buffer, user tables and the preset tables) and fractional scaling, the PAN button, and the internal voices with their additional settings, all with the DX7II\'s own names, value lists, ranges and initial values. Checked against the DX7II\'s own software running in an emulator, not yet on a real DX7II.',
+  coverage: 'Edits the DX7II\'s voices with the additional voice settings, performances, system setup, micro tunings and fractional scaling, with the DX7II\'s own names and ranges. Checked with its own OS in an emulator, not on hardware.',
 });
 
 export const _test = { acedParams, pcedParams, isPced, PE };

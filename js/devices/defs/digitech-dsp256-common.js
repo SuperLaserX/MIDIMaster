@@ -479,7 +479,7 @@ export function makeDsp256(FW, opt) {
     unitSetup: [
       { name: 'MIDI Channel', value: '1-16, the editor\'s channel', where: 'Utility page', need: 'Get: on NONE or OMNI the unit does not answer.', required: true },
     ],
-    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations with every edit page and the value texts its display shows; the title), its 128 user programs, its configuration memories and its utility settings (MIDI channel, program map, the Linked to CC controller of each named parameter, transmit program change, LCD contrast, the foot controller switch functions and patches), and shows the 128 factory presets. Reads and writes the unit\'s whole memory, writes single programs ${RING_BUG ? '(as the memory up to that program: its single-program message is unsafe) ' : ''}and loads them with a program change. Validated in an emulator of its OS, not on hardware.`,
+    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, every edit page), its 128 user programs, configuration memories and utility settings. Shows the 128 factory presets. Reads and writes the whole memory; writes single programs ${RING_BUG ? '(as the memory up to that program: its single-program message is unsafe) ' : ''}and loads them with a program change. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x00, 0x10], model: LAYOUT.model },
     minGap: 20,
     gapAfter,
@@ -536,8 +536,8 @@ export function makeDsp256(FW, opt) {
           value: () => unit.target, set: (v) => { unit.target = Number(v); },
         },
         note: RING_BUG
-          ? 'The unit cannot take edits to the program it is playing: each change writes the memory up to the user program chosen above (titles and programs, from the copy read with Get) and loads it with a program change, so it is heard: about 1.3 s for user program 1, up to 3 s for 128. Get reads the whole memory (about 4 s) and takes that program from it.'
-          : 'The unit cannot take edits to the program it is playing: each change writes the whole program into the user program chosen above and loads it with a program change, so it is heard. Get reads the whole memory (about 4 s) and takes that program from it.',
+          ? 'The unit cannot take edits to the program it is playing: each change writes the memory up to the user program selected above (titles and programs, from the copy read with Get) and loads it with a program change, so it is heard: about 1.3 s for user program 1, up to 3 s for 128. Get reads the whole memory (about 4 s) and takes that program from it.'
+          : 'The unit cannot take edits to the program it is playing: each change writes the whole program into the user program selected above and loads it with a program change, so it is heard. Get reads the whole memory (about 4 s) and takes that program from it.',
         toSyx: (data, ctx) => programMessage(unit.target, data, chOf(ctx)),
         fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'program') return m.data; if (m?.kind === 'all') return programFromDump(m.data, unit.target); } return null; },
         sendAll: {
@@ -550,7 +550,7 @@ export function makeDsp256(FW, opt) {
         // editor and as a Branch Library entry; leaving asks whether to keep the result or put the program back)
         generator: fxGenerator({
           params: programParams, alg: 'config',
-          note: `The ${NAME} plays a program only from its memory: Play writes the result into the user program chosen on the Program page. That program is read and kept first (also in the Branch Library); leaving the page asks whether to keep the result or put it back.`,
+          note: `The ${NAME} plays a program only from its memory: Play writes the result into the user program selected on the Program page. That program is read and kept first (also in the Branch Library); leaving the page asks whether to keep the result or put it back.`,
           playInto: {
             slot: () => (unit.target < 128 ? unit.target : null),
             bank: 0,
@@ -563,7 +563,7 @@ export function makeDsp256(FW, opt) {
         }),
         galleries: [{
           key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
-          note: 'The blocks of each configuration, in the order of its name. Choosing one switches the program to it as the panel does: the configuration\'s memory gives the other values.',
+          note: 'The blocks of each configuration, in the order of its name. Selecting one switches the program to it as the panel does: the configuration\'s memory gives the other values.',
           label: (v) => `${v} ${CONFIGS[v].name}`,
           draw: drawBlocks,
         }],

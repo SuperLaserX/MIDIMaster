@@ -13,5 +13,5 @@ export default la({
     { name: 'Exclu Unit#', value: '17', where: 'SYSTEM, then GROUP up three times', need: 'everything this editor reads and sends.', required: true, more: '17 from the factory: device ID 10 (hex). For another number set the device ID on this page to it.' },
   ],
   systemNote: 'Memory protect, control channel, exclusive unit number and overflow are only on the unit (SYSTEM).',
-  coverage: 'Edits the D-110\'s tones, timbres, patches, rhythm setup and tuning, with the ranges and texts of its own OS (1.13). Reads and writes the internal memory; a memory card is reached from the unit\'s panel only.',
+  coverage: 'Edits the D-110\'s tones, timbres, patches, rhythm setup and tuning (OS 1.13). Reads and writes the internal memory. Not covered: a memory card (panel only). Checked with its own OS in an emulator, not on hardware.',
 });

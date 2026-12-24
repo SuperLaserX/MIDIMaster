@@ -81,7 +81,7 @@ const slots = (kind, { label, count, first = 0, names, slotLabel, nameAt = 1, pa
   recall: (bank, i, ctx) => { readAgain(ctx, page()); return choose(kind, bank, first + i, ctx); },
   store: (_bank, i, ctx, d) => [F.protectOff(ctx), F.dumpMsg(ctx, kind, F.INTERNAL, first + i, d)],
   stored: async (api, _bank, i, d) => same((await read(api, kind, F.INTERNAL, first + i)).data, d),
-  note: () => 'Edit reads a memory into this page. Play chooses it on the unit and reads it from there. Store switches the unit\'s Bulk Protect off.',
+  note: () => 'Edit reads a memory into this page. Play selects it on the unit and reads it from there. Store switches the unit\'s Bulk Protect off.',
 });
 
 const envelope = (rates, levels, more) => (ps) => { const k = (n) => ps.find((p) => p.label === n)?.key, all = [...rates, ...levels.filter((l) => typeof l === 'string')]; return all.every(k) ? { rates: rates.map(k), levels: levels.map((l) => (typeof l === 'string' ? k(l) : l)), ...more(k) } : false; };
@@ -170,7 +170,7 @@ export function sy55Unit(tg) {
   const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && (!!F.parseDump(raw) || F.parseChange(raw)?.group !== undefined);
 
   return {
-    coverage: `Edits the ${model} live: voices of one, two or four elements with both filters, envelopes, LFO and level scaling, drum sets, multis, the 34 effects and the system settings; the 64 voice and 16 multi memories.`,
+    coverage: `Edits the ${model} live: voices of one, two or four elements, drum sets, multis, the 34 effects and the system settings; the 64 voice and 16 multi memories. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false,
     minGap: 5, gapAfter: F.gapAfter,
     unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: tg ? 'UTILITY, MIDI, Device#' : 'UTILITY, job 09, MIDI Device#', need: 'everything this editor does.', required: true, more: `off: the ${model} neither answers nor takes a change.` }],

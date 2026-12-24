@@ -62,7 +62,7 @@ export function nanoDef(o) {
     deviceId: false, sds: false, identity: false,
     unitSetup: [
       { name: 'MIDI In', value: 'the channel of this connection, or Omni', need: 'playing and controllers from here.', more: 'Omni is the start value. On the settings page of the unit.' },
-      { name: 'MIDI ProgChg', value: 'On', need: 'choosing presets from the editor.', more: 'It is Off at first.' },
+      { name: 'MIDI ProgChg', value: 'On', need: 'selecting presets from the editor.', more: 'It is Off at first.' },
     ],
     describe: () => null, recognise: () => false, isOwn: () => false, isRequest: () => false, libraryItems: () => [], simulate,
     pages: [

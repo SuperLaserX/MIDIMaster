@@ -249,7 +249,7 @@ for (const b of EFFECT) {
       more.set = (d, v) => { put16(d, w, v); fillVoices(d); };
       more.send = (_v, ctx, d) => [w, ...range(voicesOf(d)).map((v) => wordOf(d, 192 + v))].map((x) => change(ctx, d, x));
     }
-    else if (p >= 192 && p <= 195) { const v = p - 192; Object.assign(more, { options: [...INTERVALS, [USER, 'USER']], get: (d) => (voicesOf(d) > v && isUser(d, v) ? USER : get16(d, w)), set: (d, x) => { if (x === USER) return; put16(d, w, x); fillVoice(d, v); }, help: 'In the key. USER: the notes chosen under User scale' }); }
+    else if (p >= 192 && p <= 195) { const v = p - 192; Object.assign(more, { options: [...INTERVALS, [USER, 'USER']], get: (d) => (voicesOf(d) > v && isUser(d, v) ? USER : get16(d, w)), set: (d, x) => { if (x === USER) return; put16(d, w, x); fillVoice(d, v); }, help: 'In the key. USER: the notes selected under User scale' }); }
     const dynamic = (d) => { const n = now(d); if (!n.hidden && p >= 192 && p <= 195) n.options = more.options; return n; };
     add({ key: first, label: s.label, section: p === 239 ? 'patch' : b, group: cardOf(b, p), ...at(w), ...view(s), min: lo, max: hi, ...(s.relayout ? { relayout: true } : {}), ...(p === 86 || p === 182 || NOTE_OF[p] ? { relayout: true } : {}), help: HELP[p] || undefined, ...more, dynamic });
   }

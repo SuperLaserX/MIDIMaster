@@ -16,7 +16,7 @@ const ANSWERS = 'everything: with another setting the unit does not answer.';
 export const setupItems = ({ io = true, thru = 'MIDI Out', where, long = false }) => [
   ...(io ? [{ name: 'I/O', value: 'MIDI', where: where?.io, need: ANSWERS, required: true, when: 'on the MIDI sockets', more: 'The other choices give the connection to the computer (serial) port.' }] : []),
   { name: thru, value: 'OUT', where: where?.out, need: ANSWERS, required: true },
-  { name: long ? 'MIDI PRG SEL' : 'MIDI PrgSl', value: 'ON', need: 'choosing presets.' },
+  { name: long ? 'MIDI PRG SEL' : 'MIDI PrgSl', value: 'ON', need: 'selecting presets.' },
 ].map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)));
 
-export const coverage = (name, { keyboard, count }) => `Edits the ${name}'s programs (four sounds from its ${count} by name, each a keyboard sound or ten drums, with filter, three LFOs, three envelopes and six modulations; the five effect configurations), its mixes of 16 channels and its global settings${keyboard ? ', keyboard included' : ''}. All presets by name; User programs and mixes read, stored and backed up. Sounds on cards show as numbers.`;
+export const coverage = (name, { keyboard, count }) => `Edits the ${name}'s programs (four sounds from its ${count} by name), mixes and global settings${keyboard ? ', keyboard included' : ''}. Reads, stores and backs up User programs and mixes. Sounds on cards show as numbers. Checked with its own OS in an emulator, not on hardware.`;

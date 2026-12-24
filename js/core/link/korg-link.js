@@ -82,7 +82,7 @@ function errorOf(data, what) {
     rpcz: `The unit answered with an error: ${data.status || ''} ${data.text || ''}`.trim(),
     'no-answer': `No answer on the USB link${data.why ? `: ${data.why}` : ''}.`,
     'no-adapter': 'No USB network adapter: check the cable and the unit\'s "USB Network" setting.',
-    'not-korg': 'The device at this address is not a Korg instrument on this link.',
+    'not-korg': 'The unit at this address is not a Korg unit on this link.',
     busy: 'Too many open link sessions.',
     mismatch: `The unit reads back otherwise than it was sent${data.why ? ` (${data.why})` : ''}.`,
     result: `The unit did not take it${data.why ? `: ${data.why}` : ''}.`,

@@ -84,8 +84,8 @@ const def = {
   // 209: longest when the instrument changes) and doubled or more for a slower unit
   gapAfter: (b) => (b[0] !== 0xf0 ? ((b[0] & 0xf0) === 0xc0 ? 400 : 0) : b[4] === D.STORE ? 100 : b[4] === D.EDIT ? 400 : 0),
   unitSetup: [
-    { name: 'MIDI CH', value: 'as on this page', where: 'SHIFT + PROGRAM 1, then UP or DOWN', need: 'live edits and Play.' },
-    { name: 'MEM LOCK', value: 'OF', where: 'SHIFT + PROGRAM 5, then DOWN', need: 'storing.', more: 'The manual asks for it. OS 3.04 stores either way.' },
+    { name: 'MIDI CH', value: 'as on this page', where: 'SHIFT + PROGRAM 1, then {up} UP or {down} DOWN', need: 'live edits and Play.' },
+    { name: 'MEM LOCK', value: 'OF', where: 'SHIFT + PROGRAM 5, then {down} DOWN', need: 'storing.', more: 'The manual asks for it. OS 3.04 stores either way.' },
   ],
   panelDump: { text: `${DUMP.replace('On the unit hold', 'hold')}, press UP until the display shows AL, then press STORE`, quiet: 3000, expect: D.COUNT },
   recognise: D.isProgram,
@@ -109,6 +109,6 @@ const def = {
   objects: [program],
   requests: [{ label: 'OS version', bytes: () => D.askVersion(), needs: 'reply' }],
   usage: 'Use the MIDI sockets: the USB port only loads pianos.',
-  coverage: 'Edits every value of a Nord Electro 2 program live and stores programs into A1 to F8, for OS 3.04. The unit sends programs only from its own Dump menu, and the editor says how. The system settings (tuning, key click, pedals) are not reachable over MIDI. Checked against the unit\'s own OS in an emulator.',
+  coverage: 'Edits every value of a Nord Electro 2 program live and stores programs into A1 to F8, for OS 3.04. The unit sends programs only from its own Dump menu: the editor says how. Not covered: system settings (tuning, key click, pedals). Checked with its own OS in an emulator, not on hardware.',
 };
 export default def;

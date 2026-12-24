@@ -185,7 +185,7 @@ export function k2500Params(D, u = {}) {
     '96.0': 'Preset: the program starts with the drawbars set here. Live: it starts where the drawbars were last moved.', '98.1': 'With TypeA, values of 8.0dB and more can play wrong.',
     '97.4': WIDTH, '97.7': WIDTH, '97.10': WIDTH, '97.11': WIDTH,
     '100.3': 'One step moves the click by half a semitone.', '100.6': 'While keys are held, a new key clicks again only once the last click has faded below this level.', '100.7': 'Hard: notes start without a ramp. PercHard: only the percussion does.', '100.8': 'Hard: notes stop without a ramp.',
-    '102.0': 'Moves all wheels.', '104.2': '+MIDI: the MIDI pan at the moment the program is chosen.',
+    '102.0': 'Moves all wheels.', '104.2': '+MIDI: the MIDI pan at the moment the program is selected.',
     ...Object.fromEntries([2, 5, 8, 11, 14, 17].map((n) => [`93.${n}`, FUNCTION])),
   };
   const byte = (key, at, o) => ({ key, ...o, get: (d) => d[at(d)] << 24 >> 24, set: (d, v) => { d[at(d)] = v & 255; } });

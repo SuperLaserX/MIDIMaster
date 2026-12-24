@@ -291,7 +291,7 @@ export function mc303Preview({ back = null, done = null, wait = sleep, modeWait 
       if (c.canHear === false || !c.request) await wait(modeWait);
       else {
         const t = await waitMode(c, dev, 'GS', { wait, now });
-        if (t == null) throw new Error('The MC-303 did not answer in its Sound Module mode. Check that its MIDI OUT reaches the input chosen on the Connect page, then press Stop (it puts the MC-303 back) and Play again.');
+        if (t == null) throw new Error('The MC-303 did not answer in its Sound Module mode. Check that its MIDI OUT reaches the input selected on the Connect page, then press Stop (it puts the MC-303 back) and Play again.');
         stats.enter = t;
       }
       if (!current()) return true;

@@ -249,7 +249,7 @@ export function w01Def({ name, members, os = 62, pro = false, unitSetup, coverag
     name: () => P.KITS[unit.kit],
     fetch: async (api) => { await readKits(api); return kitOf(unit.kit); },
     sendParam: (_p, _v, d, ctx) => sendKits(d, ctx),
-    sendAll: { label: 'Send', title: 'Replace the kit in the unit', build: (d, ctx) => sendKits(d, ctx) },
+    sendAll: { memory: true, label: 'Send', title: 'Replace the kit in the unit', build: (d, ctx) => sendKits(d, ctx) },
     /** The message holds all kits; one opened without a unit is in it four times. */
     toSyx: (d, ctx) => { const all = unit.kits ? Uint8Array.from(unit.kits) : Uint8Array.from([...d, ...d, ...d, ...d]); all.set(d, SIZE.kit * unit.kit); return M.kits(ch(ctx), all); },
     fromSyx: (msgs) => { const d = first([FN.kits], SIZE.kits)(msgs); return d ? d.slice(SIZE.kit * unit.kit, SIZE.kit * (unit.kit + 1)) : null; },

@@ -434,7 +434,7 @@ export async function restoreAll(io, b, { ch = 0, half = 0x40000, status = () =>
     const hf = halfOf(n);
     const len = memLen(src);
     const limit = (hf + 1) * half;
-    if (top[hf] + len > limit) throw new Error(`Sound ${n + 1} does not fit: half ${hf ? 'B' : 'A'} holds ${half} words (choose the memory size on the Samples page).`);
+    if (top[hf] + len > limit) throw new Error(`Sound ${n + 1} does not fit: half ${hf ? 'B' : 'A'} holds ${half} words (select the memory size on the Samples page).`);
     const words = new Uint16Array(len).fill(0x800);
     words.set(b.words[n].subarray(0, len));
     status(`Sound ${n + 1}: making room`);

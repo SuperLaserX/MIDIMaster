@@ -43,7 +43,7 @@ export async function editMapping(shell, m0, { params = null, deviceName = '', l
     };
   };
   const learn = h('button.btn.small', {
-    title: 'Move a knob, fader or button on a controller: its CC number, input and channel are filled in',
+    title: 'Move a knob, fader or button on a controller. MIDIMaster fills in its CC number, input and channel.',
     onclick: startLearn,
   }, 'Learn');
   if (learnNow) startLearn();
@@ -68,7 +68,7 @@ export async function editMapping(shell, m0, { params = null, deviceName = '', l
         drawTarget();
       }),
       row.length ? h('div.row', row) : null,
-      t.type === 'function' ? h('div.small.muted', 'Each device finds its own parameter for the function (shown on its Input mappings page); a device mapping can name another.') : null);
+      t.type === 'function' ? h('div.small.muted', 'Each device finds its own parameter for the function and shows it on its Input mappings page. A device mapping can name another parameter.') : null);
   };
   drawTarget();
   const ok = await dialog(m0 && !learnNow ? 'Edit mapping' : 'New mapping', h('div.col',
@@ -105,7 +105,7 @@ export function mappingTable(shell, { list, save, params = null, deviceName = ''
           const e = await editMapping(shell, null, { params, deviceName });
           if (!e) return;
           const clash = list().find((x) => x.cc === e.cc && x.input === e.input && x.channel === e.channel);
-          if (clash) toast(`That controller was mapped already (${targetText(clash.target)}); the new mapping replaces it.`, 'info', 5000);
+          if (clash) toast(`That controller was already mapped (${targetText(clash.target)}). The new mapping replaces it.`, 'info', 5000);
           save([...list().filter((x) => x !== clash), e]);
           draw();
         },

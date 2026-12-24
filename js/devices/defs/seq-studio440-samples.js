@@ -45,7 +45,7 @@ export function samplesPage(root, g) {
 
   async function job(title, fn) {
     if (st.busy) { toast('A transfer is already running.', 'warn'); return null; }
-    if (!g.connected || !g.transport?.input || !g.transport?.output) { toast('Choose both MIDI ports on the Connect page first: samples need both cables.', 'warn'); return null; }
+    if (!g.connected || !g.transport?.input || !g.transport?.output) { toast('Select both MIDI ports on the Connect page first: samples need both cables.', 'warn'); return null; }
     st.busy = true; st.cancel = false;
     await g.client.drain?.();
     g.host.exclusive = true;
@@ -109,7 +109,7 @@ export function samplesPage(root, g) {
     const r = await formDialog(`Send ${title} to sound ${label(n)}`, [
       { key: 'rate', label: 'Sample rate on the 440', type: 'select', value: String(nearestRate(fileRate)), options: RATES.map((x) => ({ value: String(x.rate), label: `${x.text} (${x.hz} Hz, about ${Math.ceil(sdsSeconds(Math.round(f32.length * (x.hz / fileRate))))} s to send)` })) },
       { key: 'loop', label: 'Loop', type: 'select', value: loop ? 'f' : 'off', options: [{ value: 'off', label: 'LOOP OFF' }, ...(loop ? [{ value: 'f', label: 'RELEASE --> --> (forward)' }, { value: 'b', label: 'RELEASE <---> (back and forth)' }] : [])] },
-    ], 'Send', `${f32.length} frames at ${fileRate} Hz${loop ? `, a loop ${loop.start}-${loop.end}` : ''}. The sample becomes 12-bit; whatever sound ${label(n)} holds now is deleted first, and the new one starts with the 440's default settings and the name "MIDIdata".`);
+    ], 'Send', `${f32.length} frames at ${fileRate} Hz${loop ? `, a loop ${loop.start}-${loop.end}` : ''}. The sample becomes 12-bit. Sound ${label(n)} is deleted first; the new one starts with the 440's default settings and the name "MIDIdata".`);
     if (!r) return;
     const rate = rateOf(Number(r.rate));
     const ratio = rate.hz / fileRate;
@@ -180,7 +180,7 @@ export function samplesPage(root, g) {
 
   root.append(
     h('h1', 'Samples'),
-    h('div.sub', { title: 'Sample Dump with the 440\'s handshake: about 2 seconds for a second of 31 KHz sound. The 440 sends the START to END of the parameter set ALT PARAMS selects; a sample it receives replaces the sound in that slot and starts with default settings and the name "MIDIdata". Its sequencer must be stopped, and its "Rcv samp number" option (SYSTEM MIDI 2) must be "from dump header" (the default) for a sample to go into the sound chosen here.' },
+    h('div.sub', { title: 'Sample Dump with the 440\'s handshake: about 2 seconds for a second of 31 KHz sound. The 440 sends the START to END of the parameter set ALT PARAMS selects; a sample it receives replaces the sound in that slot and starts with default settings and the name "MIDIdata". Its sequencer must be stopped, and its "Rcv samp number" option (SYSTEM MIDI 2) must be "from dump header" (the default) for a sample to go into the sound selected here.' },
       'The 32 sounds\' samples: read them, save them as WAV, send WAV / AIFF files or Head Library samples into them. Both MIDI cables are needed; the MIDI channel is the 440\'s MIDI IN channel.'),
     h('div.card.col', h('div.row', h('button.btn.primary', { onclick: scan }, 'Read the 32 sounds')),
       h('div.small.muted', 'Only the samples travel over MIDI: the sounds\' other settings, names, kits and sequences stay on the 440 and its disks.')),

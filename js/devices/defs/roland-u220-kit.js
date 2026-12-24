@@ -6,6 +6,8 @@
 //   without a word, so a store is read back.
 // - A patch holds only the numbers of its timbres and its rhythm set (a keyboard patch those of its chords). The block of a patch does
 //   not load them; sending a number does, also one that did not change.
+// - The U-20 loads a number from the memory its patch was chosen from, internal or RAM card (a program change on the control
+//   channel or its panel choose; a block does not). It does not tell which over MIDI.
 import * as U from './roland-u220-data.js';
 import { makeTranslator } from './roland-u220-translate.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
@@ -20,7 +22,6 @@ export function make(kind) {
   const MENU = u220 ? 'EDIT > Setup > MIDI' : 'EDIT > Setup > MIDI > Common';
   const SILENT = `The ${NAME} does not answer. Set Rx SysEx to On (${MENU}).`, NO_CARD = 'The RAM card does not answer. Is it in the U-20?';
   let timbre = 0, chord = 0; // the ones the Timbre and Chord pages edit
-  const live = { g: null }; // the connected unit
   const has = (ctx, key) => !!(ctx?.data?.[key] && ctx.loaded?.has(key)), stale = (ctx, key) => ctx?.loaded?.delete?.(key);
   const nOf = (key) => (key === 'patch' ? timbre : key === 'chord' ? chord : 0);
   const byKey = (key, k) => O[key].params.find((p) => p.key === k);
@@ -30,7 +31,6 @@ export function make(kind) {
   /** The setup; it also finds the unit's SysEx device ID. */
   async function readSetup(api) {
     const { g } = api, first = devOf(g.ctx);
-    live.g = g;
     for (const dev of [first, ...Array.from({ length: 32 }, (_, i) => (i + 16) & 31).filter((d) => d !== first)]) {
       let d;
       try { d = U.unnib(await readBlock(g.client, U.MODEL, dev, [0, 0, 0], 2 * O.system.size, { timeout: dev === first ? 900 : 200, quiet: 300, retries: 0 })); } catch { continue; }
@@ -62,11 +62,24 @@ export function make(kind) {
       return L.oneMsg(devOf(ctx), key, p, d, nOf(key));
     };
   }
+  /** U-20: a stored sound patch chosen by program change, as on its panel: it loads the timbres and the rhythm set, and later numbers,
+   *  from the same memory. False when that did not work: control channel Off or also a part's (its timbre would change), no reply. */
+  async function chosen(api, key, bank, i, d) {
+    const ctx = api.g.ctx;
+    if (key !== 'performance' || !has(ctx, 'system')) return false;
+    const ch = readParam(ctx.data.system, byKey('system', 'ctrl'));
+    if (ch > 15 || [...PARTS.map((p) => `p${p}_ch`), 'r_ch'].some((k) => readParam(d, byKey(key, k)) === ch)) return false;
+    try {
+      await api.g.client.send(Uint8Array.from([0xc0 | ch, i + 64 * bank]));
+      const now = O[key].clean(await readBytes(api, O[key].live[0], O[key].size));
+      return now.every((v, k) => v === d[k]);
+    } catch { return false; }
+  }
   /** Plays a stored patch: with its own timbres and rhythm set (chords) from the memory it lies in. */
   async function play(api, key, bank, i) {
     const d = O[key].clean(await readPlace(api, key, bank, i)), ctx = api.g.ctx;
-    if (!bank) api.send(whole(ctx, key, d));
-    else {
+    if (u220) api.send(whole(ctx, key, d));
+    else if (!(await chosen(api, key, bank, i, d))) {
       const parts = [];
       for (const [k, other, n] of LOADS[key] ?? []) parts.push([other, n, O[other].clean(await readPlace(api, other, bank, readParam(d, byKey(key, k))))]);
       api.send([...L.liveMsgs(devOf(ctx), key, d, nOf(key)), ...parts.flatMap(([other, n, x]) => L.liveMsgs(devOf(ctx), other, x, n))]);
@@ -83,7 +96,7 @@ export function make(kind) {
     return {
       key, page, label: page, size: o.size, init: o.init, params: o.params, cols: 2,
       fetch: (api) => readLive(api, key), sendParam: sendParam(key),
-      sendAll: { label: 'Send', title: `Play it on the ${NAME} without storing it${LOADS[key] ? key === 'keyboard' ? '. Its chords are loaded from the memory by their numbers' : '. Its timbres and rhythm set are loaded from the memory by their numbers' : ''}`, build: (d, ctx) => { loaded(ctx, key); return whole(ctx, key, o.clean(d)); } },
+      sendAll: { label: 'Send', title: `Play it on the ${NAME} without storing it${LOADS[key] ? `. Its ${key === 'keyboard' ? 'chords are' : 'timbres and rhythm set are'} loaded from the memory by their numbers` : ''}`, build: (d, ctx) => { loaded(ctx, key); return whole(ctx, key, o.clean(d)); } },
       receive: (raw, d) => L.apply(L.parse(raw), d, key, nOf(key)),
       toSyx: (d, ctx) => L.liveMsgs(devOf(ctx), key, o.clean(d), nOf(key)),
       fromSyx: (msgs) => libraryItems(msgs).find((x) => x.object === key)?.data ?? null,
@@ -112,7 +125,7 @@ export function make(kind) {
       note: u220 ? 'Parts on the same channel play together. Program changes on a part\'s channel choose its timbre, on the Rx Control Ch (Setup page) the patch.' : 'Parts on the same channel play together. Program changes on a part\'s channel choose its timbre, on the Rx Control Ch (Sound) the sound patch.',
     },
     linkedParts: { object: 'patch', target: (role) => { const n = Number(/\d/.exec(String(role))?.[0]) - 1; return PARTS.includes(n) ? String(n) : null; } },
-    note: 'Six timbres and a rhythm set, by their numbers. Changes are heard at once and stay out of the memory until you store them.',
+    note: `Six timbres and a rhythm set, by their numbers. Changes are heard at once and stay out of the memory until you store them.${u220 ? '' : ' With a card patch chosen on the U-20, the numbers are those of the card.'}`,
     toCommon: TR.patchToCommon, fromCommon: TR.patchFromCommon,
   });
   const onePart = object('patch', 'Timbre', 'timbre', 'Timbres', {
@@ -131,14 +144,11 @@ export function make(kind) {
   });
   rhythm.slots.autoNames = [0];
 
-  /** The unit listens to its new device ID from now on. */
-  function follow(dev) { const g = live.g; if (g && devOf(g.ctx) !== dev) g.deviceId = dev; }
-  const setupParams = O.system.params.map((p) => (p.key === 'dev' ? { ...p, after: (_d, v) => { follow(v); } } : p));
   const system = object('system', 'Setup', 'setup', '', {
-    icon: '\u2699', autoLoad: true, params: setupParams, fetch: readSetup,
-    note: `Kept at once. Rx SysEx stays On: without it the ${NAME} takes nothing from here.`,
+    icon: '\u2699', autoLoad: true, fetch: readSetup,
+    note: `Kept at once. The ${NAME} takes its SysEx Device ID and Rx SysEx from its panel only.`,
     sendParam: (_p, _v, d, ctx) => L.setupMsg(devOf(ctx), O.system.clean(d)),
-    sendAll: { label: 'Send', title: `Replace the setup of the ${NAME}`, build: (d, ctx) => { const x = O.system.clean(d), dev = x[5] & 31; if (dev !== devOf(ctx)) setTimeout(() => follow(dev), 0); return L.setupMsg(devOf(ctx), x); } },
+    sendAll: { label: 'Send', title: `Replace the setup of the ${NAME}`, build: (d, ctx) => L.setupMsg(devOf(ctx), O.system.clean(d)) },
     toSyx: (d, ctx) => L.setupMsg(devOf(ctx), O.system.clean(d)),
   });
   const only = [];
@@ -153,7 +163,7 @@ export function make(kind) {
   } else {
     only.push(object('keyboard', 'Keyboard patch', 'keyboard patch', 'Keyboard patches', {
       icon: '\u2328', autoLoad: true, namesFrom: ['chord'], layout: ['Keys', 'Chords', 'Arpeggio', 'MIDI', 'Controllers'].map((group) => ({ group })),
-      note: 'What the U-20\'s own keys, pedals and controls send. Changes stay out of the memory until you store them.', mainlib: false,
+      note: 'What the U-20\'s own keys, pedals and controls send. Changes stay out of the memory until you store them. With a card keyboard patch chosen on the U-20, the chord numbers are those of the card.', mainlib: false,
     }), object('chord', 'Chords', 'chord', 'Chords', {
       icon: '\u266b', layout: U.chordLayout, mainlib: false,
       target: { label: 'Edit', title: 'The chord this page shows and changes', value: () => String(chord), options: () => [['0', 'Chord 1'], ['1', 'Chord 2']], set: (v) => { chord = Number(v) || 0; } },
@@ -242,8 +252,9 @@ export function make(kind) {
     }
     at('system', true, 0).set(O.system.init());
     if (u220) at('map', true, 0).set(O.map.init());
-    const load = (key, k, d) => { for (const [f, other, n] of LOADS[key] ?? []) if (!k || k === f) at(other, true, n).set(get(other, 0, readParam(d, byKey(key, f)))); };
-    const choose = (key, i) => { const d = get(key, 0, i); at(key, true, 0).set(d); load(key, null, d); };
+    const from = { performance: 0, keyboard: 0 }; // the memory the patch being played was chosen from: its numbers load from there
+    const load = (key, k, d) => { for (const [f, other, n] of LOADS[key] ?? []) if (!k || k === f) at(other, true, n).set(get(other, from[key], readParam(d, byKey(key, f)))); };
+    const choose = (key, i, bank = 0) => { const d = get(key, bank, i); from[key] = bank; at(key, true, 0).set(d); load(key, null, d); };
     choose('performance', 0);
     if (!u220) choose('keyboard', 0);
     const setup = () => at('system', true, 0);
@@ -251,7 +262,12 @@ export function make(kind) {
       state: { ...st, at, put, get, setup, noCard: false },
       handle(b) {
         const s = setup(), dev = s[5] & 31;
-        if ((b[0] & 0xf0) === 0xc0) { if ((b[0] & 15) === readParam(s, byKey('system', 'ctrl')) && b[1] < 64) choose('performance', b[1]); return []; }
+        if ((b[0] & 0xf0) === 0xc0) { // 1-64 internal; the U-20: 65-128 on its RAM card
+          const ch = b[0] & 15, n = b[1], there = n < 64 || (!u220 && !this.state.noCard);
+          if (there && ch === readParam(s, byKey('system', 'ctrl'))) choose('performance', n & 63, n >> 6);
+          if (there && !u220 && ch === readParam(s, byKey('system', 'kbCtrl'))) choose('keyboard', n & 63, n >> 6);
+          return [];
+        }
         if (b[0] !== 0xf0) return null;
         if (!U.isOwn(b) || b[2] !== dev || !(s[5] & 0x20)) return [];
         if (b[4] === 0x11) {
@@ -262,7 +278,12 @@ export function make(kind) {
         }
         const x = L.parse(b);
         if (!x) return [];
-        if (x.kind === 'block') { if (!(x.bank && this.state.noCard)) at(x.key, x.live, x.live ? x.n : x.bank).set(x.data, x.at); return []; }
+        if (x.kind === 'block') {
+          const keep = s[5]; // its device ID and Rx SysEx are the panel's
+          if (!(x.bank && this.state.noCard)) at(x.key, x.live, x.live ? x.n : x.bank).set(x.data, x.at);
+          s[5] = keep;
+          return [];
+        }
         const d = at(x.key, true, x.n);
         d.set(L.apply(x, d, x.key, x.n));
         for (const { p } of x.items ?? []) load(x.key, p.key, d);
@@ -283,22 +304,31 @@ export function make(kind) {
       { name: 'Rx SysEx', value: 'On', where: MENU, required: true, need: 'everything this editor does.', more: 'The SysEx Device ID is 17 from the factory. The editor finds another one by itself.' },
       ...(u220 ? [] : [{ name: 'Write protect switch of the RAM card', value: 'Off', where: 'on the card', need: 'storing on the card.' }]),
     ],
-    // After a program change that loads a patch the unit does not read MIDI for about 0.3 s (U-220) or 0.35 s (U-20); what comes sooner
-    // can overflow its buffer ("MIDI Buffer Full!").
-    // The time a message needs once it is there: a new timbre, rhythm set or chord is copied and its tones are looked up. Edits
-    // that follow wait in the unit's buffer, so these are for the order of things heard, not for the data.
+    // The unit's MIDI buffer holds 256 bytes, and there are times it does not read it ("MIDI Buffer Full!" when it runs over, and
+    // what came is lost):
+    // - about 0.3 s (U-220) or 0.35 s (U-20) after a program change that loads a patch;
+    // - about 80 ms (U-220) or 100 ms (U-20) after every message it sends (a reply, each message of a dump). A block is 138 bytes: the
+    //   pause after a block keeps a second one from filling the buffer in that time;
+    // - a block that comes while it prepares a reply is lost: nothing follows a request for 60 ms;
+    // - after the rhythm set being played was read or written in blocks, it looks up the tones of all 64 keys: 0.2 s after the last
+    //   such message, for 0.55 s (U-220) or 0.7 s (U-20). Each block of it waits that out, and so does what follows a read of it.
+    // Single settings are small and wait in the buffer. A new timbre, rhythm set or chord is copied and its tones are looked up: the
+    // pauses after those are for the order of things heard, not for the data.
     gapAfter: (b, ctx) => {
       if (has(ctx, 'system') && b[0] === (0xc0 | readParam(ctx.data.system, byKey('system', 'ctrl')))) return 700;
-      if (!U.isOwn(b) || b[4] !== 0x12) return 0;
+      if (!U.isOwn(b)) return 0;
+      const played = b[5] === 0 && b[6] === 0x20, lookUp = u220 ? 900 : 1050; // 00 20 xx: the rhythm set being played
+      if (b[4] === 0x11) return played ? Math.ceil(addrToInt(Array.from(b.slice(8, 11))) / U.BLOCK) * (u220 ? 130 : 165) + lookUp : 60;
+      if (b[4] !== 0x12) return 0;
       const x = L.parse(b);
-      if (x?.kind !== 'one') return 15;
+      if (x?.kind !== 'one') return played ? lookUp : u220 ? 25 : 60;
       const k = LOADS[x.key]?.find(([f]) => f === x.items[0].p.key);
       return !k ? 3 : k[1] === 'rhythm' ? 100 : 40;
     },
     isOwn: U.isOwn, recognise: usable, describe, libraryItems, requests, fullDump,
     isRequest: (raw) => U.isOwn(raw) && raw[4] === 0x11,
     skipOnSend: (raw) => (!U.isOwn(raw) || usable(raw) ? null : raw[4] === 0x11 ? 'request' : `not a ${NAME} setting`),
-    /** For this unit's device ID; the setup keeps the ID in use and Rx SysEx On; patches of the other unit get this one's velocities and outputs. */
+    /** For this unit's device ID (a setup holds the one in use: the unit keeps its own anyway); patches of the other unit get this one's velocities and outputs. */
     rewriteOnSend: (raw, ctx) => {
       const x = L.parse(raw), dev = devOf(ctx), addr = Array.from(raw.slice(5, 8));
       if (!x) return null;
@@ -315,10 +345,10 @@ export function make(kind) {
     },
     objects: [performance, onePart, rhythm, ...only, system],
     midiNotes: [
-      `Program changes on the Rx Control Ch${u220 ? '' : ' (Sound)'} choose patches 1-64${u220 ? ', straight or through a program map' : ', on the Rx Control Ch (Kybd) keyboard patches'}.`,
+      u220 ? 'Program changes on the Rx Control Ch choose patches 1-64, straight or through a program map.' : 'Program changes on the Rx Control Ch (Sound) choose sound patches, on the Rx Control Ch (Kybd) keyboard patches: 1-64 internal, 65-128 on the RAM card.',
       'Program changes on a part\'s channel choose its timbre, on the rhythm part\'s channel the rhythm set.',
       'Controllers 1 modulation, 7 volume, 10 pan, 64 hold, those the patch gives to its three parameters, and aftertouch, channel and polyphonic.',
     ],
-    _test: { L, live, readSetup, readPlace, setTimbre: (n) => { timbre = n; }, setChord: (n) => { chord = n; } },
+    _test: { L, readSetup, readPlace, setTimbre: (n) => { timbre = n; }, setChord: (n) => { chord = n; } },
   };
 }

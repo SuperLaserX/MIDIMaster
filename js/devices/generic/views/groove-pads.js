@@ -25,7 +25,7 @@ export function view(root, g, def) {
   const setLabel = (i) => K().setLabel?.(i) ?? `${K().label} ${String(i + 1).padStart(2, '0')}`;
 
   async function get() {
-    if (pendingHere() && !(await confirmDialog('Get', 'Your edits to this set are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
+    if (pendingHere() && !(await confirmDialog('Get', 'Your edits to this set are not sent, and a read loses them. Read it from the unit anyway?', 'Read'))) return;
     try {
       ps.data[key()] = await grooveRead(g, def, setLabel(ps.set), (a) => K().read(a, ps.set));
       ps.dirty[key()] = false;
@@ -62,7 +62,7 @@ export function view(root, g, def) {
       pendingHere() ? h('span.badge.warn', 'not sent') : null,
       k.note ? h('span.small.muted', { title: k.note }, 'ⓘ') : null);
     const d = cur();
-    if (!d) { body.append(h('p.muted', `Press Get to read ${setLabel(ps.set)} from the unit.`)); return; }
+    if (!d) { body.append(h('p.muted', `Click Get to read ${setLabel(ps.set)} from the unit.`)); return; }
     const targets = k.targets(g.ctx);
     const label = (v) => targets.find(([x]) => x === v)?.[1] ?? '—';
     body.append(padGrid({

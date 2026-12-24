@@ -145,7 +145,7 @@ const patch = {
   key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: SIZE, autoLoad: true, cols: 3, generator: true, patchKinds: ['effect'],
   init: () => P.blank(), params: P.PARAMS, sections: P.SECTIONS, name: nameOf, setName, nameField, category: () => 'none', toCommon, fromCommon,
   fetch: (api) => fetchPatch(api, TEMP),
-  note: 'Changes are heard at once. Store keeps them: they are lost when another patch is chosen.',
+  note: 'Changes are heard at once. Store keeps them: they are lost when another patch is selected.',
   groupInfo: {
     Chain: { note: 'The guitar goes through the effects in this order.', draw: drawChain, wide: true },
     '3BAND EQ': { eq: { range: 20, bands: [{ type: 'lowshelf', freq: 100, gain: 'eq_1', label: 'Low' }, { type: 'peak', freq: 'eq_2', q: 'eq_4', gain: 'eq_3', label: 'Mid' }, { type: 'highshelf', freq: 10000, gain: 'eq_5', label: 'High' }] } },
@@ -180,7 +180,7 @@ export default {
     { name: 'MIDI DEVICE ID', value: '1', where: 'TUNER/UTILITY, then PARAMETER > to MIDI DEVICE ID', need: 'every message of this editor.', required: true, more: '1 from the factory: SysEx device ID 0 on this page. For another number, set one less here.' },
     { name: LOAD, value: 'on the display', where: `TUNER/UTILITY, then PARAMETER > to ${LOAD}`, need: 'storing patches and sending the system settings.', more: 'The GX-700 writes to its memories only while it shows this page. Everything else works on every page. PLAY leaves it.' },
   ],
-  coverage: 'Edits every setting the GX-700 (OS 1.10) stores: the thirteen effects with their order, the four control assigns, the system settings and the program map. Reads the presets.',
+  coverage: 'Edits every setting the GX-700 (OS 1.10) stores: the thirteen effects with their order, the four control assigns, the system settings and the program map. Reads the presets. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0 },
   speedTest: { target: { object: 'patch', label: 'Patch being played' } },
   describe, libraryItems, simulate,

@@ -18,8 +18,8 @@ export function harmful(b) {
   return p.cmd === CMD.param && (p.words[3] === 0x80a || p.words[3] >> 8 === 0x0c) ? 'can stop the unit' : null;
 }
 export default samplerDef({
-  name: 'ASR-10', P, X, T, simulate, harmful, errors: ERRORS, makeTable: 'Edit, Layer, Command, EDIT PITCH TABLE', system: { enterKey: 60 },
-  coverage: 'Edits every setting of the ASR-10\'s wavesamples, layers with their key zones, pitch tables, instruments with their patches, the bank effect (any effect, as the unit names it), the tracks of the loaded instruments, system and sequencer settings. Not covered: sample data, creating and deleting, pitch tables that no layer plays, sequences, and four settings that only the panel reaches (transmit on, basechan pressure, MIDI controllers, song ATRK rec).',
+  name: 'ASR-10', P, X, T, simulate, harmful, errors: ERRORS, floppy: 3200, makeTable: 'Edit, Layer, Command, EDIT PITCH TABLE', system: { enterKey: 60 },
+  coverage: 'Edits every setting of the ASR-10\'s wavesamples, layers, pitch tables, instruments, the bank effect, tracks, system and sequencer. The Disk samples page takes samples from disk images as WAV files, and back. Not covered: samples over MIDI, creating and deleting, pitch tables that no layer plays, sequences, four panel-only settings (transmit on, basechan pressure, MIDI controllers, song ATRK rec). Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
     { name: 'OS', value: '3.53, the last one', where: 'started from its disk', need: 'reading sounds: the older OS 1.61 did not send them in our checks.' },
     { name: 'MIDI SYS-EX', value: 'ON', where: 'Edit, System•MIDI', need: 'everything. It is OFF from the factory.' },

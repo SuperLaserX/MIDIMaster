@@ -113,7 +113,7 @@ export function samplesPage(root, g) {
 
   async function job(title, fn) {
     if (st.busy) { toast('A transfer is already running.', 'warn'); return null; }
-    if (!g.connected || !g.transport?.on) { toast('Choose both MIDI ports on the Connect page first: samples need both cables.', 'warn'); return null; }
+    if (!g.connected || !g.transport?.on) { toast('Select both MIDI ports on the Connect page first: samples need both cables.', 'warn'); return null; }
     st.busy = true; st.cancel = false;
     await g.client.drain?.();
     g.host.exclusive = true;

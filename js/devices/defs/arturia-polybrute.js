@@ -231,14 +231,14 @@ export default {
   // the unit writes its flash after each part of a preset, loads a preset in under 0.4 s, and its MIDI buffer holds 4096 bytes
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 400 : X.parse(b)?.cmd === 0x17 && b[5] === 0x7f ? 400 : 0),
   simulate,
-  coverage: 'Edits every value of a preset: both sounds, the 32 by 12 matrix, effects, the 64-step sequence and the matrix arp; reads and stores the 768 presets and sets the unit\'s settings.',
+  coverage: 'Edits every value of a preset: both sounds, the 32 by 12 matrix, effects, the 64-step sequence and the matrix arp. Reads and stores the 768 presets. Sets the unit\'s settings. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x20, 0x6b], deviceIdDefault: 0x7f },
   deviceId: false,
   ports: { input: SECOND, output: SECOND },
   link: ({ input, output }) => {
     const model = /poly ?brute ?12/i.test(output) ? 12 : NAMES.test(output) ? 6 : undefined;
     if (SECOND.test(output) && SECOND.test(input)) return { key: 'usb', label: 'USB, second port', can: ['sysex', 'nrpn', 'cc', 'notes', 'reply'], gap: 8, model, note: 'Everything works here.' };
-    if (NAMES.test(output)) return { key: 'usb1', label: 'USB, first port', can: ['sysex', 'cc', 'pc', 'notes', ...(SECOND.test(input) ? ['reply'] : [])], gap: 8, model, note: 'Choose the unit\'s second USB port (VST, or MIDIIN2 / MIDIOUT2) for both directions: only there every change plays at once.' };
+    if (NAMES.test(output)) return { key: 'usb1', label: 'USB, first port', can: ['sysex', 'cc', 'pc', 'notes', ...(SECOND.test(input) ? ['reply'] : [])], gap: 8, model, note: 'Select the unit\'s second USB port (VST, or MIDIIN2 / MIDIOUT2) for both directions: only there every change plays at once.' };
     return { key: 'din', label: 'MIDI', can: ['cc', 'pc', 'notes'], note: 'The knobs\' controllers and Play work. Reading, storing and every other change need USB. A change to Sound A or B turns the Morph to that sound.' };
   },
   linkNeeds: { reply: 'the unit\'s second USB port', sysex: 'the USB connection', nrpn: 'the unit\'s second USB port', pc: 'the MIDI sockets or the first USB port' },

@@ -17,7 +17,7 @@ const { def, _test } = muEditor({
   relatives: ['yamaha-mu80', 'yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'],
   identity: [0x37, 0x02, 0, 0, 0, 1],
   drumTime: '9 minutes (5 with DumpIntrval 50)', drumsOnOpen: false,
-  unitSetup: [{ name: 'DumpIntrval', value: '50', where: 'UTIL, SYSTEM, ENTER, then SELECT +; or the System page here', need: 'quick reading.', more: 'As delivered (150) the MU90 pauses three times as long after every answer.' }],
+  unitSetup: [{ name: 'DumpIntrval', value: '50', where: 'UTIL, SYSTEM, {enter} ENTER, then SELECT +; or the System page here', need: 'quick reading.', more: 'As delivered (150) the MU90 pauses three times as long after every answer.' }],
 });
 export default def;
 export { _test };

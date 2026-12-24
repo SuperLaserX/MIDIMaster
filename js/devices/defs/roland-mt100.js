@@ -19,9 +19,9 @@ const def = la({
   reverbHelp: 'Types 5 to 8 and OFF are in the unit\'s software but not in Roland\'s manual.',
   prefer: () => 0.7,
   systemNote: 'The MT-100 keeps nothing you send when it is switched off: use Send everything after switching it on.',
-  coverage: 'Edits the tones, patches, eight parts, rhythm setup and system settings of the MT-100\'s sound board, with the ranges of its own OS (2.0.3). Its sequencer and songs are not part of the editor. The unit cannot send its settings and forgets them at power off: keep your sounds as files or in the Head Library.',
+  coverage: 'Edits the tones, patches, eight parts, rhythm setup and system settings of the MT-100\'s sound board (OS 2.0.3). Not covered: sequencer, songs. The unit cannot send its settings and forgets them at power off: keep your sounds as files or in the Head Library. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
-    { name: 'THRU', value: 'ON', where: 'Hold STOP and press BEAT/MEAS, then FWD to THRU', need: 'everything this editor sends.', required: true, more: 'ON from the factory. The sequencer in the MT-100 passes MIDI IN on to the sounds.' },
+    { name: 'THRU', value: 'ON', where: 'Hold {stop} STOP and press BEAT/MEAS, then FWD to THRU', need: 'everything this editor sends.', required: true, more: 'ON from the factory. The sequencer in the MT-100 passes MIDI IN on to the sounds.' },
     { name: 'EXCL', value: 'ON', where: 'In the same list', need: 'everything but notes and program changes.', required: true, more: 'ON from the factory. OFF cuts the start and end off SysEx messages.' },
   ],
 });

@@ -193,7 +193,7 @@ export function demoPreset(name = 'Demo kit', k = 0) {
 export const NAME_LONG = 31;
 const def = nanoDef({
   F, P, id: ID, unit: 'Razzmatazz', ext: '.nnr', settings: 'nanobox-razzmatazz.xml', demo: () => ({ presets: ['Demo kit', 'Demo kit 2', 'Demo song'].map(demoPreset), waves: WAVES }),
-  coverage: 'Presets (.nnr files on the Razzmatazz\'s SD card): 8 pads with every setting of their drum model, oscillators, sample, filters, envelopes, LFO, voice effects and modulations, 16 patterns with automation, the three effects and the MIDI map; and its settings file. The Razzmatazz sends and takes no presets over MIDI. Live over MIDI: playing pads, mapped controllers, clock, choosing presets. Not included: recording and WAV files.',
+  coverage: 'Edits presets and the settings file on the Razzmatazz\'s SD card: the unit sends and takes no presets over MIDI. Live over MIDI: pads, mapped controllers, clock, presets. Not covered: recording, WAV files. Checked with its own OS in an emulator, not on hardware.',
   preset: {
     params: PARAMS, layout: LAYOUT, kit: kitGrid,
     sections: [['pads', 'Pads'], ['pad', 'Pad'], ['osc', 'Oscillators'], ['filt', 'Filters, FX'], ['env', 'Envelopes, LFO'], ['mods', 'Modulations'], ['patterns', 'Pattern setup'], ['fx', 'Effects'], ['main', 'Preset Config'], ['map', 'MIDI map']].map(([key, label]) => ({ key, label })),

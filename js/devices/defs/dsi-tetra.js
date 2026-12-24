@@ -246,7 +246,7 @@ const nameBox = (label, at, nrpnAt) => ({
 export default {
   simulate,
   unitSetup: [dsiSysex('Hold MODE for the Global menu'), dsiParam('MIDI Parameter Receive', 'All or NRPN', 'Hold MODE for the Global menu')],
-  coverage: 'Edits the Tetra programs (both layers: every parameter with the OS\'s value lists, the 4 x 16-step sequencers as step grids, the name) and combos (four parts, the combo and part names), live by NRPN; the 20 globals; reads and stores the 512 programs and 128 combos; the MIDI channels page for Multi Mode; keeps them in the Branch Library. Every byte, range and value text traced in the Tetra Main OS 1.5 (no unit).',
+  coverage: 'Edits the Tetra programs (both layers, the 4 x 16-step sequencers as step grids, the name) and combos, live. Reads and stores the 512 programs and 128 combos. Also the 20 globals and a MIDI channels page for Multi Mode. Checked with its own OS 1.5 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity: IDENT.describeIdentity,

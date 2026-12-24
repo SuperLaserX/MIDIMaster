@@ -50,7 +50,7 @@ const ROWS = [
   [63, 'sync', G.osc, 'Sync', SW, 16], [64, 'resolution', G.osc, 'Resolution', { options: texts('6 bit', '7 bit', '8 bit', '10 bit', '12 bit') }, 16],
   [69, 'mgSelect', G.oscMg, 'Select', { options: WHICH, help: 'The oscillators with vibrato.' }, 17], [70, 'mgFreq', G.oscMg, 'Frequency', to(31), 17], [71, 'mgInt', G.oscMg, 'Intensity', to(15), 17], [72, 'mgDelay', G.oscMg, 'Delay', to(15), 17],
   [73, 'abSelect', G.bend, 'Select', { options: WHICH, help: 'The oscillators that slide into their pitch.' }, 18], [74, 'abPolarity', G.bend, 'Polarity', { options: texts('Down', 'Up') }, 18],
-  [2, 'abInt', G.bend, 'Intensity', to(127), 19], [75, 'abTime', G.bend, 'Time', to(31), 19],
+  [2, 'abInt', G.bend, 'Intensity', to(127, { help: 'Two steps are a semitone. Down above the range limit shows ":W" on the unit.' }), 19], [75, 'abTime', G.bend, 'Time', to(31), 19],
   [3, 'noise', G.noise, 'Level', to(63), 21],
   [4, 'vcfMode', G.vcf, 'Mode', { options: texts('12 dB', '24 dB') }, 31], [5, 'vcfPolarity', G.vcf, 'EG Polarity', { options: texts('-', '+') }, 31],
   [6, 'cutoff', G.vcf, 'Cutoff', to(127), 32], [7, 'egInt', G.vcf, 'EG Intensity', to(63), 32], [8, 'reso', G.vcf, 'Resonance', to(63), 33], [9, 'track', G.vcf, 'Keyboard Track', to(63), 33],
@@ -66,7 +66,7 @@ const ROWS = [
   [77, 'velSwitch', G.vel, 'Multisound Change', { options: [[0, 'Off'], ...upTo(31).map((i) => [i + 1, two(i + 1)])], control: 'list', help: 'From this velocity up, OSC 1 plays the multisound of OSC 2.' }, 46],
   [36, 'atMg', G.touch, 'OSC MG', to(15, { help: 'Vibrato.' }), 51], [38, 'atVcfMode', G.touch, 'VCF Mode', { options: texts('MG Mod', 'Cutoff') }, 52], [37, 'atVcf', G.touch, 'VCF', to(15), 52], [39, 'atVca', G.touch, 'VCA Level', to(15), 53],
   [40, 'bendRange', G.joy, 'Pitch Bend Range', to(12, { help: 'Semitones.' }), 61], [41, 'bendVcf', G.joy, 'VCF Sweep', SW, 62],
-  [62, 'bendLimit', G.joy, 'Range Limit', to(12, { readOnly: true, generator: false, help: 'Set by the DSS-1 from the two multisounds. A range above it shows ":Warning" on the unit.' }), 61],
+  [62, 'bendLimit', G.joy, 'Range Limit', to(127, { readOnly: true, generator: false, help: 'Semitones. Set by the DSS-1 from the two multisounds. A range above it shows ":Warning" on the unit.' }), 61],
   [78, 'assign', G.kbd, 'Assign Mode', { options: texts('Poly 2', 'Poly 1', 'Unison') }, 63],
   [76, 'uniDetune', G.kbd, 'Unison Detune', to(7, { format: (v) => two(v + 1), parse: (t) => Number.parseInt(t, 10) - 1 }), 64], [79, 'uniVoices', G.kbd, 'Unison Voices', { options: texts('2', '4', '6', '8') }, 64],
   [42, 'bass', G.eq, 'Bass', { min: -4, max: 8, bias: 4 }, 65], [43, 'treble', G.eq, 'Treble', { min: -4, max: 8, bias: 4 }, 65],
@@ -79,8 +79,16 @@ export const PARAMS = ROWS.map(([offset, key, group, label, more, page]) => ({ k
 export const BY_KEY = new Map(PARAMS.map((p) => [p.key, p]));
 /** The number of a value in message 41: the dump's place, less the second byte of the two delay times. */
 export const numberOf = (offset) => (offset < 47 ? offset : offset < 54 ? offset - 1 : offset - 2);
-/** The values message 41 stores without telling the sound: DDL-2 Mod Invert and Unison Detune (the panel does both). */
-export const DEAF = new Set([59, 76]);
+/** The values message 41 stores without telling the sound: DDL-2 Time (the unit sends its voices DDL-2 Feedback in its place: bank 1 3BD6 counts
+ * the number up before it keeps it), DDL-2 Mod Invert and Unison Detune (no branch at 3C29). The editor sends the whole program for these. */
+export const DEAF = new Set([53, 59, 76]);
+/** How long the unit is busy with a single change, in ms, by its number (from the emulated unit, with a margin): after Assign Mode and Unison
+ * Voices its voice program clears its tables with the serial interrupt masked (D319) and loses the bytes that arrive then; a multisound
+ * takes it 80 ms; it mutes a delay for 30 ms when its time, feedback or level changes. */
+export const BUSY = { 0x4c: 20, 0x4d: 30, 0x3a: 100, 0x3b: 100, 0x2e: 40, 0x2f: 40, 0x30: 40, 0x35: 40, 0x36: 40 };
+/** After-touch to the VCF: the unit's voices hold one amount for each mode, and a single change of either setting clears the other mode's
+ * amount (b8 875E). Both settings go, the one that follows the mode last: [first, last] offsets. */
+export const touchOrder = (d) => (d[38] ? [37, 38] : [38, 37]);
 /** The highest value of each of the 80 bytes that the unit's own pages give. */
 export const TOP = (() => {
   const t = new Array(VALUES).fill(0);
@@ -88,7 +96,15 @@ export const TOP = (() => {
   t[1] = 100; t[47] = t[54] = 3;
   return t;
 })();
-const NAME_OK = (c) => (c >= 32 && c < 127 ? c : 32);
+// Names: the display's own characters (an HD44780: 5C is the yen sign, 7E and 7F are arrows). The unit's name entry (bank 1, 7818 and
+// 93F6) reaches 20h-7Fh and turns * ? " into spaces, so the name box leaves those three out; what the unit holds is kept as it is.
+const SHOWN = { 0x5c: '¥', 0x7e: '→', 0x7f: '←' }, BACK = new Map(Object.entries(SHOWN).map(([c, ch]) => [ch, Number(c)]));
+const NAME_OK = (c) => (c >= 32 && c < 128 ? c : 32);
+const textOf = (bytes) => Array.from(bytes, (c) => SHOWN[c] ?? String.fromCharCode(NAME_OK(c))).join('').trimEnd();
+const codesOf = (text) => { const t = [...String(text ?? '')]; return Array.from({ length: NAME_LEN }, (_, i) => (i < t.length ? NAME_OK(BACK.get(t[i]) ?? t[i].charCodeAt(0)) : 32)); };
+/** The characters of the name box. */
+export const CHARS = Array.from({ length: 96 }, (_, i) => 32 + i).filter((c) => !'*?"'.includes(String.fromCharCode(c))).map((c) => SHOWN[c] ?? String.fromCharCode(c)).join('');
+export const NAME_HELP = 'Up to 8 characters. The DSS-1 has no * ? and ".';
 /** The 80 values the unit's pages can hold and 8 characters: it checks nothing it is sent. */
 export function tidy(d) {
   const e = new Uint8Array(SIZE);
@@ -98,13 +114,17 @@ export function tidy(d) {
   for (let i = 0; i < NAME_LEN; i++) e[NAME_AT + i] = NAME_OK(d[NAME_AT + i] ?? 32);
   return e;
 }
-export const nameOf = (d) => String.fromCharCode(...Array.from(d.subarray ? d.subarray(NAME_AT, SIZE) : d.slice(NAME_AT, SIZE), NAME_OK)).trimEnd();
-export const withName = (d, text) => { const e = Uint8Array.from(d); for (let i = 0; i < NAME_LEN; i++) e[NAME_AT + i] = NAME_OK(text.charCodeAt(i) || 32); return e; };
+export const nameOf = (d) => textOf(Array.from(d).slice(NAME_AT, SIZE));
+export const withName = (d, text) => { const e = Uint8Array.from(d); e.set(codesOf(text), NAME_AT); return e; };
 export function initProgram() {
   const d = new Uint8Array(SIZE), put = (o) => { for (const [k, v] of Object.entries(o)) { const p = BY_KEY.get(k); if (p.set) p.set(d, v); else d[p.offset] = v + (p.bias || 0); } };
   put({ oct1: 1, oct2: 1, mix: 100, resolution: 4, cutoff: 127, fb: 63, fs: 63, fu: 63, level: 63, ad: 63, ab: 63, as: 63, au: 63, mgFreq: 18, fmgFreq: 44, bendRange: 2, bass: 0, treble: 0, mgA: 20, mgB: 20, time1: 200, time2: 200, assign: 1, uniVoices: 3, bendLimit: 12 });
   return withName(d, 'INIT');
 }
+/** What the unit warns of, from the range limit it keeps in byte 62 (12 less the higher "highest key shift" of the two multisounds):
+ *  ":Warning" on page F61 when the pitch bend range is above it, ":W" on F19 when Auto Bend starts above the pitch by more. */
+export const rangeWarning = (d) => d[40] > d[62];
+export const bendWarning = (d) => d[74] === 0 && (d[2] >> 1) > d[62];
 /** Equal programs: the range limit is the unit's own. */
 export const sameSound = (a, b) => !!a && !!b && a.length >= VALUES && b.length >= VALUES && upTo(VALUES).every((i) => i === 62 || a[i] === b[i]);
 
@@ -116,6 +136,12 @@ const KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const keyName = (v) => `${KEYS[v % 12]}${Math.floor(v / 12) - 1}`;
 const NOTES = upTo(128).map((v) => [v, keyName(v)]);
 const word = (at) => ({ min: 0, max: WORDS - 1, input: 'number', get: (d) => d[at] | (d[at + 1] << 8) | (d[at + 2] << 16), set: (d, v) => { d[at] = v & 255; d[at + 1] = (v >> 8) & 255; d[at + 2] = (v >> 16) & 255; } });
+/** A number of 3 bytes of a multisound, the low one first. */
+export const word24 = (d, at) => d[at] | (d[at + 1] << 8) | (d[at + 2] << 16);
+export const putWord24 = (d, at, v) => { d[at] = v & 255; d[at + 1] = (v >> 8) & 255; d[at + 2] = (v >> 16) & 255; };
+/** Start and loop start are kept from the multisound's first word; the unit's pages show them from the sound's own (less the sizes of those before it). */
+const before = (d, i) => { let n = 0; for (let k = 0; k < i; k++) n += word24(d, SOUND_AT + k * SOUND_SIZE + 5); return n; };
+const place = (at, i) => ({ ...word(at), get: (d) => Math.max(0, word24(d, at) - before(d, i)), set: (d, v) => putWord24(d, at, Math.min(0xffffff, v + before(d, i))) });
 export const soundsOf = (d) => Math.min(SOUNDS, d[11] & 0x1f);
 /** As the unit does when a key assignment is entered (its page F3): the highest shift up of any sound, less what its rate allows. */
 export function highestShift(d) {
@@ -133,11 +159,11 @@ const soundParams = (i) => {
     { key: `tune${i}`, label: 'Tune', offset: at + 2, min: -63, max: 63, bias: 64, help: 'Page F2.' },
     { key: `level${i}`, label: 'Level', offset: at + 3, min: 1, max: 64, help: 'Page F2.' },
     { key: `cutoff${i}`, label: 'Cutoff', offset: at + 4, min: 1, max: 64, help: 'Page F2.' },
-    { key: `start${i}`, label: 'Sound Start', offset: at + 8, ...word(at + 8), help: 'In words, from the sound\'s place in the memory. Page F4.' },
+    { key: `start${i}`, label: 'Sound Start', offset: at + 8, ...place(at + 8, i), help: 'In words, from the first word of the sound. Page F4.' },
     { key: `length${i}`, label: 'Sound Length', offset: at + 11, ...word(at + 11), help: 'In words. Page F4.' },
-    { key: `loopStart${i}`, label: 'Loop Start', offset: at + 14, ...word(at + 14), help: 'In words. Page F6.' },
+    { key: `loopStart${i}`, label: 'Loop Start', offset: at + 14, ...place(at + 14, i), help: 'In words, from the first word of the sound. Page F6.' },
     { key: `loopLength${i}`, label: 'Loop Length', offset: at + 17, ...word(at + 17), help: 'In words. Page F6.' },
-    { key: `address${i}`, label: 'Memory Address', offset: at + 5, ...word(at + 5), readOnly: true, generator: false, help: 'Where the sound\'s words begin in the wave memory.' },
+    { key: `size${i}`, label: 'Memory Size', offset: at + 5, ...word(at + 5), readOnly: true, generator: false, help: 'The words the sound takes in the wave memory. The sounds stand one behind the other.' },
     { key: `rate${i}`, label: 'Sampling Frequency', offset: at + 20, options: RATES.map((r, v) => [v, `${r} kHz`]), shift: 0, bits: 2, readOnly: true, generator: false, help: 'As it was recorded.' },
   ].map((p) => ({ size: 1, group, section, ...p, ...hide }));
 };
@@ -149,12 +175,12 @@ export const MS_PARAMS = [
   { key: 'shift', group: 'Multisound', section: 'ms', label: 'Highest Key Shift', offset: 12, size: 1, min: 0, max: 127, readOnly: true, generator: false, help: 'Semitones. Follows the keys of the sounds. It lowers the range limit of pitch bend.' },
   ...upTo(SOUNDS).flatMap(soundParams),
 ];
-export const msName = (d) => String.fromCharCode(...Array.from(d.subarray(0, NAME_LEN), NAME_OK)).trimEnd();
-export const withMsName = (d, text) => { const e = Uint8Array.from(d); for (let i = 0; i < NAME_LEN; i++) e[i] = NAME_OK(text.charCodeAt(i) || 32); return e; };
+export const msName = (d) => textOf(Array.from(d).slice(0, NAME_LEN));
+export const withMsName = (d, text) => { const e = Uint8Array.from(d); e.set(codesOf(text), 0); return e; };
 /** A multisound with one sound across the keyboard: only to show the page before anything is read. */
 export function initMultisound() {
   const d = new Uint8Array(MS_SIZE); d.set(withMsName(d, 'NO-NAME').subarray(0, NAME_LEN)); d[11] = 1;
-  d.set([127, 60, 64, 64, 64], SOUND_AT);
+  d.set([127, 60, 64, 64, 64], SOUND_AT); d[12] = highestShift(d);
   return d;
 }
 /** The bytes of a multisound that count: its head and the sounds it has. */
@@ -195,23 +221,30 @@ export const M = {
   /** The list of multisounds: [{name, words}], at most 16. It sets how many the unit counts. */
   setList: (ctx, entries) => {
     if (entries.length > MULTISOUNDS) throw new Error('The DSS-1 holds 16 multisounds.');
-    const body = [entries.length, ...entries.flatMap((e) => [...Array.from({ length: NAME_LEN }, (_, i) => NAME_OK(e.name.charCodeAt(i) || 32)), ...word3(e.words)])];
+    const body = [entries.length, ...entries.flatMap((e) => [...codesOf(e.name), ...word3(e.words)])];
     return msg(ctx, 0x45, ...body, sum(body));
   },
   /** Words start to end - 1 of the wave memory: at most 262143 a message. */
   pcm: (ctx, start, end) => { if (!(start >= 0 && end >= start && end <= WORDS && end - start < WORDS)) throw new Error('The wave memory is 262144 words.'); return msg(ctx, 0x14, ...word3(start), ...word3(end)); },
+  /** Writes words (14 bits each, the unit keeps the upper 12) from `start`. It counts them and checks the sum; beyond the memory is never sent. */
+  wave: (ctx, start, values) => {
+    const n = values.length; if (!(start >= 0 && n > 0 && n < WORDS && start + n <= WORDS)) throw new Error('The wave memory is 262144 words.');
+    const body = [...word3(start), ...word3(start + n)]; for (const v of values) body.push(v & 127, (v >> 7) & 127);
+    return msg(ctx, 0x43, ...body, sum(body));
+  },
 };
 /** Ours by maker and model: the unit answers on its transmit channel, which may be another than the one it listens on. */
 export const isOurs = (b) => !!b && b[0] === 0xf0 && b[1] === 0x42 && (b[2] & 0xf0) === 0x30 && b[3] === MODEL && b[b.length - 1] === 0xf7;
 const FIXED = { 0x10: 7, 0x11: 7, 0x12: 6, 0x13: 6, 0x14: 18, 0x15: 7, 0x16: 6, 0x17: 6, 0x21: 6, 0x22: 6, 0x23: 6, 0x24: 6, 0x42: 7, 0x46: 6 + PROGRAMS * NAME_LEN };
 const clean = (b, from, to2) => { for (let i = from; i < to2; i++) if (b[i] > 127) return false; return true; };
-/** What a message is, by its function, length and sum; null for anything else. 0: the answer to "which model". */
+/** What a message is, by its function, length, numbers and sum; null for anything else (the unit checks none of these: such a
+ *  message must never reach it). 0: the answer to "which model". */
 export function fnOf(b) {
   if (!isOurs(b)) return null;
   if (b.length === 5) return 0;
   const fn = b[4], n = b.length;
   if (!clean(b, 5, n - 1)) return null;
-  if (FIXED[fn]) return FIXED[fn] === n ? fn : null;
+  if (FIXED[fn]) return FIXED[fn] === n && !((fn === 0x10 || fn === 0x11) && b[5] >= PROGRAMS) && !(fn === 0x15 && b[5] >= MULTISOUNDS) ? fn : null;
   if (fn === 0x40) return n === 6 + VALUES || n === 6 + SIZE ? fn : null;
   if (fn === 0x41) return n === 8 || (n === 9 && (b[5] === 0x2e || b[5] === 0x34)) ? fn : null;
   const summed = () => sum(b.slice(5, n - 2)) === b[n - 2];
@@ -226,8 +259,8 @@ export const isList = (b) => fnOf(b) === 0x45;
 export const isMs = (b) => fnOf(b) === 0x44;
 /** A program from message 40: the unit's own has no name (blank here), ours has. */
 export const soundOf = (b, name = null) => { const d = tidy(b.length === 6 + SIZE ? b.slice(5, 5 + SIZE) : b.slice(5, 5 + VALUES)); return name === null ? d : withName(d, name); };
-export const namesOf = (b) => upTo(PROGRAMS).map((i) => String.fromCharCode(...Array.from(b.slice(5 + i * NAME_LEN, 5 + (i + 1) * NAME_LEN), NAME_OK)).trimEnd());
-export const listOf = (b) => upTo(b[5]).map((i) => { const at = 6 + i * 14, w = [0, 1, 2].map((k) => join(b[at + 8 + 2 * k], b[at + 9 + 2 * k])); return { name: String.fromCharCode(...Array.from(b.slice(at, at + NAME_LEN), NAME_OK)).trimEnd(), words: w[0] | (w[1] << 8) | (w[2] << 16) }; });
+export const namesOf = (b) => upTo(PROGRAMS).map((i) => textOf(Array.from(b).slice(5 + i * NAME_LEN, 5 + (i + 1) * NAME_LEN)));
+export const listOf = (b) => upTo(b[5]).map((i) => { const at = 6 + i * 14, w = [0, 1, 2].map((k) => join(b[at + 8 + 2 * k], b[at + 9 + 2 * k])); return { name: textOf(Array.from(b).slice(at, at + NAME_LEN)), words: w[0] | (w[1] << 8) | (w[2] << 16) }; });
 /** { number, data } from message 44: the unit's own 349 bytes, blank after the sounds it has. */
 export function msOf(b) {
   const d = new Uint8Array(MS_SIZE), count = b[20] & 0x1f;
@@ -242,6 +275,10 @@ export function msOf(b) {
   }
   return { number: b[5], data: d };
 }
+/** The words of message 43, 14 bits each. */
+export const wordsIn = (b) => Uint16Array.from({ length: (b.length - 19) >> 1 }, (_, i) => b[17 + 2 * i] | (b[18 + 2 * i] << 7));
+/** A file's name as a name of the unit. */
+export const plainName = (text) => String(text).normalize('NFKD').toUpperCase().replace(/[^ -~]|[*?"]/g, '').trim().slice(0, NAME_LEN).trim();
 export const progName = (n) => two(n + 1);
 export const msLabel = (n) => two(n + 1);
 /** The text of a single change, for the monitor. */

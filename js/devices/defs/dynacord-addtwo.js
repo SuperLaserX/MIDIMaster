@@ -13,15 +13,15 @@ const demo = () => ['DEMO KIT', 'DEMO LOW', 'DEMO HIGH'].map((n, i) => {
 });
 export default dynacord(M, {
   ids: ['dynacord-addtwo'], NAME: 'Add Two', unit: 'Dynacord ADD-two', thing: 'drum', long: 1, scan: 20, demo,
-  coverage: 'Edits every setting of the 16 channels of a mix and its drums, live; tuning, MIDI, pad, pedal and curve settings, the chain, and the name, tuning and loops of samples. Reads, stores with a check and dumps the 50 mixes. Needs software 2.00. Sample contents and disks are left alone. From its own operating system; checked against that running in an emulator, never on a unit.',
+  coverage: 'Edits the 16 channels of a mix and its drums, live; tuning, MIDI, pad, pedal and curve settings, the chain, sample names, tuning and loops. Reads, stores with a check and dumps the 50 mixes. Needs software 2.00. Samples as WAV files, both ways. Not covered: disks. Checked with its own OS in an emulator, not on hardware.',
   initTitle: 'Four drums on the built-in sine wave', copyToo: 'Pad, pedal, MIDI channel and keys too', leave: /\.(pad|pedal|midi|low|high|mute)$/,
   columns: { before: [{ label: 'Pad', params: ['Pad trigger'] }], after: ['Low key', 'High key', 'Volume', 'Pan', 'Mute'] },
   what: { [M.CMD.askPads]: 'request: pad settings', [M.CMD.pads]: 'pad settings' },
   times: { choose: 210, mix: 210, one: 25, all: 175, sound: 15 }, // measured 184-203, 203, 21, 170, 12
   versions: 'Its page DYNACORD ADD-two, VERSION shows it. 1.13 and 1.22 know no editor messages, only the MIDI sample dump.',
   midiNotes: [
-    'Notes play the channels on their MIDI channel between Low key and High key; Controller A and B and the pedals are chosen on the Settings page.',
-    'Program change 0-50 chooses mixes 00-50 (00 is a blank one); with Chain mode on it chooses a step of the chain.',
-    'Samples go in and out as MIDI sample dumps while the unit shows REQUEST SAMPLE or SEND SAMPLE.',
+    'Notes play the channels on their MIDI channel between Low key and High key; Controller A and B and the pedals are selected on the Settings page.',
+    'Program change 0-50 selects mixes 00-50 (00 is a blank one); with Chain mode on it selects a step of the chain.',
+    'Samples go in and out as MIDI sample dumps while the unit shows REQUEST SAMPLE with NORM.',
   ],
 });

@@ -69,7 +69,7 @@ const FIELDS = [
   [0x03, 'tone', 'Tone', G.bas, 1, 0, 8, { options: ALL_TONES }],
   [0x00, 'out', 'Output Asgn', G.bas, 11, 5, 3, { options: outputs(0), help: 'The number in brackets: how many voices this output has in the patch\'s output mode.' }],
   [0x01, 'ch', 'MIDI Rcv. Ch', G.bas, 2, 0, 4, { options: CHANNELS }],
-  [0x15, 'pgm', 'Pgm Change', G.bas, 11, 3, 1, { options: ONOFF, default: 1, help: 'ON: a program change on this part\'s channel chooses its tone, through the map below.' }],
+  [0x15, 'pgm', 'Pgm Change', G.bas, 11, 3, 1, { options: ONOFF, default: 1, help: 'ON: a program change on this part\'s channel selects its tone, through the map below.' }],
   [0x16, 'map', 'Pgm~Tone Map', G.bas, 11, 0, 3, { options: upTo(6).map((i) => [i, String(i + 1)]) }],
   [0x05, 'lo', 'Key Range Lo', G.bas, 3, 0, 8, { options: KEYS }],
   [0x06, 'hi', 'Key Range Hi', G.bas, 4, 0, 8, { options: KEYS, default: 127 }],
@@ -111,7 +111,7 @@ export const patchParams = [...COMMON, ...PARTS.flatMap((p) => FIELDS.map((f) =>
 const bit = (key, label, group, n, more) => make(key, label, group, 0, n, 1, { options: ONOFF, default: 1, ...more });
 export const setupParams = [
   make('tune', 'Mst. Tune', 'Tuning', 2, 0, 8, { signed: true, min: -99, max: 99, format: signed, help: 'Cents' }),
-  make('ctrl', 'Ctrl Channel', 'MIDI', 1, 0, 8, { options: CHANNELS, default: 15, help: 'Program changes here choose patches 1-64. It is also the unit\'s SysEx device number (one less).' }),
+  make('ctrl', 'Ctrl Channel', 'MIDI', 1, 0, 8, { options: CHANNELS, default: 15, help: 'Program changes here select patches 1-64. It is also the unit\'s SysEx device number (one less).' }),
   bit('cc', 'Ctrl Change', 'MIDI', 1), bit('pc', 'Pgm Change', 'MIDI', 2), bit('cp', 'Ch Pressure', 'MIDI', 3), bit('pp', 'Poly Press', 'MIDI', 6), bit('pb', 'Pitch Bender', 'MIDI', 4),
   bit('protect', 'Mem. Protect', 'Memory', 0, { default: 0, help: 'ON: the U-110 refuses new patches. Storing from here switches it off.' }),
   make('contrast', 'LCD Contrast', 'Display', 11, 0, 8, { ...amount(15), default: 10 }),

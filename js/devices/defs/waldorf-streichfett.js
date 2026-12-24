@@ -163,7 +163,7 @@ const labelOf = (raw) => {
 };
 
 export default {
-  coverage: 'Edits every value of a Streichfett sound (strings, Solo, balance, effects, vibrato), reads and stores the 12 sounds, and edits the settings, for OS 1.14.',
+  coverage: 'Edits every value of a Streichfett sound and the settings, for OS 1.14. Reads and stores the 12 sounds. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], model: 0x19, deviceIdDefault: 0x7f },
   identity: (raw) => raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x3e && raw[6] === 0x19,
   minGap: 20,

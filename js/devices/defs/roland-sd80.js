@@ -10,7 +10,7 @@ const { def, _test } = sd({
     { name: 'Sys.EX Device ID', value: '17', where: 'SYSTEM page', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
     { name: 'Inst Startup', value: 'NATIVE', where: 'SYSTEM page', need: 'starting in the mode this editor works in.', more: 'Otherwise the editor switches the unit to Native mode when it connects.' },
   ],
-  coverage: 'Edits the SD-80\'s Native mode: the 32 parts, their patches and rhythm sets, 128 user patches, 16 user rhythm sets, all effects and the system settings. Checked with the unit\'s own OS 1.01 in an emulator, not on hardware. GS and XG settings are not covered.',
+  coverage: 'Edits the SD-80\'s Native mode: the 32 parts, their patches and rhythm sets, 128 user patches, 16 user rhythm sets, all effects and the system settings. Not covered: GS and XG settings. Checked with its own OS 1.01 in an emulator, not on hardware.',
 });
 
 export default def;

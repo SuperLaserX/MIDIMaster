@@ -677,12 +677,14 @@ export default {
     { name: 'PROGRAM MEMORY PROTECT', value: 'Internal: OFF', where: 'GLOBAL, F 6-1', need: 'storing programs.' },
     { name: 'COMBINATION MEMORY PROTECT', value: 'Internal: OFF', where: 'GLOBAL, F 6-2', need: 'storing combinations.' },
   ],
-  coverage: 'Edits the M1\'s programs, combinations, global settings and drum kits. Every setting is named and shown as the M1 shows it (including the effect pages of each effect type and the M1 keyboard\'s damper polarity). Read from and sent to the M1, and checked on an M1R. The program and combination memories with their names, Store, card banks, and a MIDI channel page for MULTI combinations.',
+  coverage: 'Edits the M1\'s programs, combinations (MIDI channels page for MULTI), global settings and drum kits. Reads and stores the program and combination memories; card banks too. Checked on an M1R.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 30,
   // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer
   speedTest: { target: { object: 'program', label: 'Program edit buffer', whole: true } },
   describe,
+  // a reply that says no to a request (write error, data load error, message format error): not data (fulldump.js)
+  refusal: (raw) => (isM1(raw) && raw.length <= 8 && [0x22, 0x24, 0x26].includes(raw[4]) ? NAMES[raw[4]] : null),
   // Head Library import: the M1/M1R messages this definition reads (both models share it).
   recognise: (raw) => isM1(raw),
   deviceIds: ['korg-m1', 'korg-m1r'],

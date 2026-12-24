@@ -178,7 +178,7 @@ export const MULTI_SECTIONS = [{ key: 'fx', label: 'Effects' }, ...each(16, (n) 
 // ---- pan tables, system
 export const PAN_PARAMS = F.PAN_PARAMS;
 const SHOWN = new Set(['tune', 'trans', 'curve', 'confirm', 'rx', 'notes', 'prog', 'protect', 'dev']);
-export const SYSTEM_PARAMS = F.systemParams(true).filter((x) => SHOWN.has(x.key)).map((x) => (x.key === 'prog' ? p('prog', 'Program Change', 'MIDI', x.offset, { options: list(['off', 'normal', 'direct', 'table']), help: 'table: the unit\'s own list says what each program chooses. Edit that on the unit.' }) : x));
+export const SYSTEM_PARAMS = F.systemParams(true).filter((x) => SHOWN.has(x.key)).map((x) => (x.key === 'prog' ? p('prog', 'Program Change', 'MIDI', x.offset, { options: list(['off', 'normal', 'direct', 'table']), help: 'table: the unit\'s own list says what each program selects. Edit that on the unit.' }) : x));
 /** The system settings the unit shows, as single messages: the others, the length of its own dump and the device number stay out. */
 export const systemMsgs = (ctx, d) => [F.protectOff(ctx), ...each(40, (i) => i), ...SYSTEM_PARAMS.map((x) => x.offset)].map((at) => (Array.isArray(at) ? at : at === F.DEVICE_AT || at === F.PROTECT_AT ? null : F.change(ctx, 0x0f, 0, at, d[at]))).filter(Boolean);
 

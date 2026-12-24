@@ -260,7 +260,7 @@ const filesOf = ({ name: UNIT, extensions, countText, readDisk, nameIn, dump, fi
   identify: (bytes, name) => { const all = readDisk(bytes); return all ? { name: String(name || '').replace(/\.[^.]*$/, ''), notes: countText(all) } : null; },
   patches: (bytes) => (readDisk(bytes) || []).map((x) => ({ object: x.object, name: nameIn(x), data: x.data })),
   actions: fileBanks.map((bank) => ({
-    label: `As SysEx for ${letterOf(bank)}`, title: `Adds an entry with these sounds as messages for bank ${letterOf(bank)} (everything but singles: its own numbers), to open, choose from and send`,
+    label: `As SysEx for ${letterOf(bank)}`, title: `Adds an entry with these sounds as messages for bank ${letterOf(bank)} (everything but singles: its own numbers), to open, select from and send`,
     run: async (api, entry) => {
       const all = readDisk(entry.bytes);
       if (!all) throw new Error(`No ${UNIT} sounds in this file.`);
@@ -404,7 +404,7 @@ export function k5000Definition(u) {
     ...(u.chosen ? { play: async (api, bank, i) => { state[object] = { bank, slot: i }; api.send(choose(object, bank, i, api.ctx)); await u.chosen(api, object); } } : {}),
     recall: (bank, i, ctx) => { state[object] = { bank, slot: i }; return choose(object, bank, i, ctx); },
     store: (bank, i, ctx, d) => { state[object] = { bank, slot: i }; return [dump(object, bank, i, d, ctx), ...(u.chosen ? [] : choose(object, bank, i, ctx))]; },
-    note: `Edit reads the ${object === 'multi' ? small(WORD) : object} and chooses it on the ${UNIT}; an edit there is lost unless written. ${LASTS}`,
+    note: `Edit reads the ${object === 'multi' ? small(WORD) : object} and selects it on the ${UNIT}; an edit there is lost unless written. ${LASTS}`,
   });
   const common = (object) => ({
     size: object === 'multi' ? MULTI : SINGLE, params: P[object], init: INIT[object], name: nameOf(object), setName: setName(object), cols: 3, receive: receive(object),
@@ -451,13 +451,13 @@ export function k5000Definition(u) {
   const wtSingle = (x, s = 0) => { const d = initSingle(); d[51] = Math.max(2, s + 1); d[srcAt(s) + 28] = 4; d[srcAt(s) + 29] = 0; return wtInto(d, s, x); };
 
   return {
-    coverage: 'Edits the K5000S\'s and K5000R\'s singles and multis: every value of every page, in the unit\'s own words, banks A, D, E and F, and their disk files. Changes are heard at once. System settings, the arpeggiator and the disk are used on the unit: it has no messages for them. Checked with the unit\'s own OS in an emulator.',
+    coverage: 'Edits the K5000S\'s and K5000R\'s singles and multis, live: every value of every page, banks A, D, E and F, and their disk files. Not covered: system settings, the arpeggiator, the disk (no messages). Checked with its own OS in an emulator, not on hardware.',
     sysex: { manufacturer: [0x40], deviceIdDefault: 0 },
     unitSetup: [
       { name: 'Exclusive (Receive)', value: 'ON', where: 'SYSTEM, F5 (MIDI), F8 (More)', need: 'everything this editor reads and sends.', required: true },
       { name: 'Unit CH', value: 'the device ID set here, plus 1', where: 'SYSTEM, F5 (MIDI)', need: 'everything this editor reads and sends.', required: true, more: 'Device ID 0 is channel 1.' },
-      { name: 'Program (Receive)', value: 'ON', where: 'SYSTEM, F5 (MIDI), F8 (More)', need: 'choosing sounds from here.' },
-      { name: 'EDIT', value: 'open', where: 'Press EDIT', when: 'while drawing harmonics', need: 'hearing changes to the soft and loud harmonics.', more: 'On its play page the K5000 ignores them; every other change is taken there too. Choosing another sound from here closes EDIT: press it again. Store needs no page.' },
+      { name: 'Program (Receive)', value: 'ON', where: 'SYSTEM, F5 (MIDI), F8 (More)', need: 'selecting sounds from here.' },
+      { name: 'EDIT', value: 'open', where: 'Press EDIT', when: 'while drawing harmonics', need: 'hearing changes to the soft and loud harmonics.', more: 'On its play page the K5000 ignores them; every other change is taken there too. Selecting another sound from here closes EDIT: press it again. Store needs no page.' },
       { name: 'Protect', value: 'OFF', where: 'SYSTEM, F6 (SYS)', need: 'storing into banks E and F.' },
     ],
     minGap: 0, // DIN MIDI only; the OS keeps up with messages at full speed (check_k5000.mjs)
@@ -534,8 +534,8 @@ export function k5000Definition(u) {
         },
         sendParam,
         nameField: { ...NAME, get: nameOf('single'), set: setName('single'), send: (d, ctx, before) => together(nameMessages(d, ctx, before)) },
-        sendAll: { label: `Send to ${UNIT}`, title: `Play it on the ${UNIT} without storing it: 2 to 30 seconds, by its additive sources. Choose a single and open EDIT on it first, or ${u.playPage ? 'some values' : 'the soft and loud harmonics'} are ignored`, build: playSingle },
-        note: `Choose a single below to edit it: the ${UNIT} cannot send the sound being played. Changes are heard at once${u.playPage ? '' : '; for the soft and loud harmonics, press EDIT on the unit after choosing'}. Store keeps them.`,
+        sendAll: { label: `Send to ${UNIT}`, title: `Play it on the ${UNIT} without storing it: 2 to 30 seconds, by its additive sources. Select a single and open EDIT on it first, or ${u.playPage ? 'some values' : 'the soft and loud harmonics'} are ignored`, build: playSingle },
+        note: `Select a single below to edit it: the ${UNIT} cannot send the sound being played. Changes are heard at once${u.playPage ? '' : '; for the soft and loud harmonics, press EDIT on the unit after selecting'}. Store keeps them.`,
         actions: [{ label: 'Init', title: 'The unit\'s own empty single with its two sources on, into the editor. Send plays it', run: async (api) => { api.setData(initSingle()); } }],
         toCommon: TR.singleToCommon, fromCommon: TR.singleFromCommon,
       },
@@ -545,7 +545,7 @@ export function k5000Definition(u) {
         groupInfo: { GEQ: { envelope: false } },
         sendParam: (p, v, d, ctx) => together(multiMessages(p, v, d, ctx)),
         nameField: { ...NAME, get: nameOf('multi'), set: setName('multi'), send: (d, ctx, before) => together(range(39, 8).filter((o) => !before || before[o] !== d[o]).flatMap((o) => multiByte(d, o, ctx))) },
-        sendAll: { label: `Send to ${UNIT}`, title: `Play it on the ${UNIT} without storing it. Choose a ${word} on it first${u.channels === false ? '' : '; the sections\' channels follow only with Store'}`, build: (d, ctx) => together(loadMulti(d, ctx)) },
+        sendAll: { label: `Send to ${UNIT}`, title: `Play it on the ${UNIT} without storing it. Select a ${word} on it first${u.channels === false ? '' : '; the sections\' channels follow only with Store'}`, build: (d, ctx) => together(loadMulti(d, ctx)) },
         ...(u.channels === false ? {} : { multi: {
           page: 'MIDI channels', label: 'Sections', count: SECTIONS, section: (n) => `p${n + 1}`, partLabel: (n) => `Section ${n + 1}`,
           columns: [
@@ -554,7 +554,7 @@ export function k5000Definition(u) {
           ],
           note: 'Each section plays its single on its own channel. A changed channel is heard after Store on the Multi page, everything else at once.',
         } }),
-        note: `Choose a ${word} below to edit it: the ${UNIT} cannot send the one being played. Changes are heard at once${u.channels === false ? '' : ', a section\'s channel after Store'}. Store keeps them.`,
+        note: `Select a ${word} below to edit it: the ${UNIT} cannot send the one being played. Changes are heard at once${u.channels === false ? '' : ', a section\'s channel after Store'}. Store keeps them.`,
         actions: [{ label: 'Init', title: `Four sections with single A001${u.channels === false ? '' : ' on channels 1 to 4'}, into the editor`, run: async (api) => { api.setData(INIT.multi()); } }],
         toCommon: TR.multiToCommon, fromCommon: TR.multiFromCommon,
       },

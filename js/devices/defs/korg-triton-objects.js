@@ -239,7 +239,7 @@ export const objectsFor = perModel((MODEL) => {
   const perfParams = (moss) => PERF.map(([label, min, max], i) => ({
     key: `pe${i}`, label, section: 'Play', group: 'Performance Editor', offset: 0, min, max, perf: i, generator: false,
     format: (v) => specText(`${min}~${max}\t%+03d,v`, v, min), get: () => perf.values[i], set: (_d, v) => { perf.values[i] = v; },
-    help: 'Moves the program\'s own values, as PROG 1.1 P.Edit does; back to 0 when another program is chosen',
+    help: 'Moves the program\'s own values, as PROG 1.1 P.Edit does; back to 0 when another program is selected',
     send: (v, ctx) => [...enterMode(ctx, 2), msg.param(ctx, 2, 0, i, v), msg.programRequest(ctx)],
   })).filter((p) => !(moss && p.perf === 1)); // Pitch Stretch: PCM programs only
   const DRUMS_UNUSED = /^(High MS Bank|Low MS Bank|Low Multisample|Low Start Offset|Low Reverse|Low Level|Velocity SW L->H)$/;
@@ -354,7 +354,7 @@ export const objectsFor = perModel((MODEL) => {
     return [...rows, {
       key: 'mewave', label: 'WAVE file', section: 'Audio tracks', group: 'Audio Track', offset: WAVE_PATH, size: 1, min: 0, max: 255, sg: -1, readOnly: true, generator: false,
       get: (d) => d[WAVE_PATH], set: () => {}, dynamic: (d) => ({ options: null, format: () => file(d) || 'none' }),
-      help: `The file the song's audio tracks play, on the ${model.name}'s disk (chosen on the unit)`,
+      help: `The file the song's audio tracks play, on the ${model.name}'s disk (selected on the unit)`,
     }];
   }
   function soundParams(object, model = MODEL) {
@@ -466,7 +466,7 @@ export const objectsFor = perModel((MODEL) => {
       columns: [...model.data.KIT_KEY.map((r) => ({ key: r[0], label: r[0] })), ...spare.map((c) => ({ key: c, label: c, help: `No ${model.name} page shows this: kept as read` }))],
       param: (_m, col, note) => by.get(note)?.get(col) || null,
       channel: (_m, g) => (g.ctx?.deviceId ?? 0) & 15,
-      playTitle: `Plays the note on the global channel, with the program or combination the ${model.name} has selected (choose one that uses this kit)`,
+      playTitle: `Plays the note on the global channel, with the program or combination the ${model.name} has selected (select one that uses this kit)`,
       keepOrder: false,
       note: BOARDS ? 'Each change reaches the kit at once. The names of samples on EXB-PCM boards are on the boards: they show as numbers.' : 'Each change reaches the kit at once. Samples in RAM show as numbers.',
     };

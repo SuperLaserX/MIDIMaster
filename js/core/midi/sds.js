@@ -95,7 +95,8 @@ export class SampleDump {
 
   /**
    * Send a mono Int16 sample to the K2000.
-   * opts: {number, sampleRate, loopStart, loopEnd, loop, onProgress}
+   * opts: {number, sampleRate, loopStart, loopEnd, loop, alternate, onProgress, strict}
+   * strict: a text: throw it when the unit does not answer (else the packets go out without its answers)
    */
   async send(samples, opts) {
     const { number, sampleRate, onProgress } = opts;
@@ -106,13 +107,14 @@ export class SampleDump {
     this.cancelled = false;
 
     const isHandshake = (raw) => [SUB.ACK, SUB.NAK, SUB.WAIT, SUB.CANCEL].includes(raw[3]);
-    this.t.send(buildHeader(this.dev, number, 16, periodNs, samples.length, loopStart, loopEnd, loop ? 0x00 : 0x7f));
+    this.t.send(buildHeader(this.dev, number, 16, periodNs, samples.length, loopStart, loopEnd, loop ? (opts.alternate ? 0x01 : 0x00) : 0x7f));
     // Allow the K2000 time to allocate memory; it replies ACK or NAK/CANCEL.
     let reply = await this._waitUniversal(isHandshake, 4000);
     // EOS always answers WAIT first, then ACK
     if (reply?.[3] === SUB.WAIT) reply = await this._waitUniversal((r) => [SUB.ACK, SUB.NAK, SUB.CANCEL].includes(r[3]), 30000);
+    if (!reply && opts.strict) throw new Error(opts.strict);
     let openLoop = !reply;
-    if (reply && (reply[3] === SUB.CANCEL || reply[3] === SUB.NAK)) throw new Error('The device rejected the sample header (memory full or bad sample number).');
+    if (reply && (reply[3] === SUB.CANCEL || reply[3] === SUB.NAK)) throw new Error('The unit rejected the sample header (memory full or bad sample number).');
 
     const packets = Math.ceil(samples.length / 40);
     let p = 0;
@@ -128,10 +130,11 @@ export class SampleDump {
       } else {
         this.t.send(buildPacket(this.dev, p & 0x7f, samples, p * 40));
         reply = await this._waitUniversal(isHandshake, 2000);
+        if (!reply && opts.strict) throw new Error(opts.strict);
         if (!reply) { openLoop = true; } else if (reply[3] === SUB.WAIT) {
           reply = await this._waitUniversal((r) => [SUB.ACK, SUB.NAK, SUB.CANCEL].includes(r[3]), 30000);
         }
-        if (reply && reply[3] === SUB.CANCEL) throw new Error('The device cancelled the transfer.');
+        if (reply && reply[3] === SUB.CANCEL) throw new Error('The unit cancelled the transfer.');
         if (reply && reply[3] === SUB.NAK) {
           if (++retries > 5) throw new Error(`Packet ${p} failed repeatedly.`);
           continue;
@@ -151,7 +154,7 @@ export class SampleDump {
     const headerP = this._waitUniversal((r) => r[3] === SUB.HEADER, 5000);
     this.t.send(Uint8Array.from([0xf0, 0x7e, this.dev, SUB.REQUEST, ...lsb7(number, 2), 0xf7]));
     const h = await headerP;
-    if (!h) throw new Error('No dump header received. ROM samples cannot be dumped; check the sample ID and device ID.');
+    if (!h) throw new Error('No dump header received. ROM samples cannot be dumped. Check the sample ID and the device ID.');
     const bits = h[6];
     const periodNs = readLsb7(h, 7, 3);
     const length = readLsb7(h, 10, 3);

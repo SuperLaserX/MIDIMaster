@@ -14,10 +14,10 @@ export const drumName = text(368);
 
 export default qFamily({
   X, P, translate, simulate: () => simulate(), name: 'Micro Q',
-  coverage: 'Edits every sound, multi, drum map and setting; reads, opens and stores the 300 sounds, 100 multis and 20 drum maps, and those on a memory card.',
+  coverage: 'Edits every sound, multi, drum map and setting. Reads and stores the 300 sounds, 100 multis and 20 drum maps, and those on a memory card. Checked with its own OS in an emulator, not on hardware.',
   identity: (raw) => !!X.identity(raw),
   tidy: 'After about 280 stores the unit tidies its memory ("Reorganizing Memory"): that store takes 15 seconds.',
-  sharing: 'Choosing a sound loads the stored sounds of all instruments again.',
+  sharing: 'Selecting a sound loads the stored sounds of all instruments again.',
   multiNote: 'Instruments 1-4 use the effects of their sounds, 5-16 share effect 2 (Global page).',
   // effect 1 of instruments 1-4, effect 2 of the linked instrument
   effectAlone: (i, p, link) => (p < 144 ? i < 4 : i === link - 1),

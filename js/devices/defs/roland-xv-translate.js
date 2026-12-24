@@ -38,15 +38,21 @@ function find(name, jv80 = true) {
 
 /**
  * B: {patch, performance, rhythm} as built in roland-xv.js; unit: {id, name, parts}. A unit of another family with these blocks also
- * gives family, waves ({id: its wave group ID, names, synth: {shared wave id: its name}}) and rhythmBanks (bank MSBs of rhythm sets).
+ * gives family, waves ({id: its wave group ID, names, synth: {shared wave id: its name}}; with more than one group also at(i): [type, id,
+ * number] of names[i], and nameOf(type, id, number)) and rhythmBanks (bank MSBs of rhythm sets). Effects of its own: mfx ({kind of effect:
+ * its number}), chorus ({rate, rateMax, depth}: parameter numbers) and delay ({time: [numbers], off: [the sync switches], feedback});
+ * partCount: how many parts (32); sameBlocks: the units of this family have the same blocks and effects and differ in their wave lists, so the
+ * names of the waves are kept too and looked up again on the other unit.
  */
 export function xvTranslator(B, unit) {
   const family = unit.family ?? FAMILY;
   const rom = unit.waves;
+  const kinds = unit.mfx ?? { ...MFX, overdrive: 2, distortion: 3 };
+  const [CH, DL] = [unit.chorus ?? { rate: 1, rateMax: 125, depth: 2 }, unit.delay ?? { time: [1, 2, 3], off: [], feedback: 4 }];
   const synth = rom && Object.entries(rom.synth).map(([id, label]) => ({ value: rom.names.indexOf(label) + 1, label, id }));
   const waveOf = (g, s, k) => {
     const [type, id, n] = [g(s, k.type), g(s, k.id), g(s, k.l)];
-    const name = !rom ? waveName(type, id, n) : type === 0 && id === rom.id ? rom.names[n - 1] : null;
+    const name = !rom ? waveName(type, id, n) : rom.nameOf ? rom.nameOf(type, id, n) : type === 0 && id === rom.id ? rom.names[n - 1] : null;
     const plain = !name || type !== 0 ? null : rom ? synth.find((f) => f.label === name)?.id : ownFeature('osc-wave', name, JV);
     return name ? plain || `rom:${name}` : `xv-wave:${type}-${id}-${n}`;
   };
@@ -62,11 +68,37 @@ export function xvTranslator(B, unit) {
     g: (s, l) => readParam(d, P(s, l)),
     set: (s, l, v, what) => { if (v === undefined || v === null || Number.isNaN(v)) return; put(d, P(s, l), Math.round(v)); if (what) r.mapped.push(what); },
   });
-  const keep = (kind, d) => ({ family, model: unit.id, [kind]: toBase64(d), sizes: B[kind].parts.map((p) => p.size), match: hashBytes(d.subarray(12)) });
+  const keep = (kind, d) => ({ family, model: unit.id, [kind]: toBase64(d), sizes: B[kind].parts.map((p) => p.size), match: hashBytes(d.subarray(12)), ...(unit.sameBlocks ? { waves: waveNames(kind, d) } : {}) });
+  /** The wave numbers of a sound with their type and group: [[type, id, number parameters]]. */
+  function wavesOf(kind) {
+    const out = [], now = {};
+    for (const p of B[kind].params) { if (p.wave === 'number') out.push([now.type, now.id, p]); else if (p.wave) now[p.wave] = p; }
+    return out;
+  }
+  const waveNames = (kind, d) => Object.fromEntries(wavesOf(kind).flatMap(([t, i, p]) => { const name = rom.nameOf(readParam(d, t), readParam(d, i), readParam(d, p)); return name ? [[p.offset, name]] : []; }));
+  /** Data of a relative with the same blocks: its waves by name; samples are only in the unit they were made on. */
+  function fromRelative(kind, d, x, r) {
+    d.set(fromBase64(x[kind]).subarray(0, d.length));
+    for (const [t, i, p] of wavesOf(kind)) {
+      if (!readParam(d, p)) continue;
+      const type = readParam(d, t);
+      if (type === 1) continue; // a board: the same on both
+      const name = x.waves?.[p.offset];
+      const n = name ? nearestName(name, rom.names) : -1;
+      if (n < 0) { put(d, t, 0); put(d, i, rom.id); put(d, p, 0); r.dropped.push(name ? `Wave ${name} (not in the ${unit.name})` : 'Samples (they are only in the unit they were made on)'); continue; }
+      const [, id, number] = rom.at(n);
+      put(d, i, id); put(d, p, number);
+      if (rom.names[n] !== name) r.approximated.push(`Wave ${name} → ${rom.names[n]}`);
+    }
+    for (const p of B[kind].params) { if (p.fxSlot !== undefined) continue; const v = readParam(d, p); const w = clamp(v, p.min, p.max); if (w !== v) { put(d, p, w); if (!p.hidden) r.approximated.push(`${p.label} ${v} → ${w}`); } }
+    if (kind === 'performance') r.approximated.push('The parts keep their bank and program numbers: other sounds may lie there');
+    r.dropped = [...new Set(r.dropped)]; r.approximated = [...new Set(r.approximated)];
+  }
   /** Data kept from an XV into this one's blocks; values this unit does not have become its nearest. */
   function restore(kind, d, x, r) {
     const src = fromBase64(x[kind]);
     if (x.model === unit.id) d.set(src.subarray(0, d.length));
+    else if (unit.sameBlocks) fromRelative(kind, d, x, r);
     else {
       let a = 0;
       const sizes = x.sizes || [];
@@ -113,7 +145,7 @@ export function xvTranslator(B, unit) {
     if (rom && !t) {
       const i = named ? nearestName(named[1], rom.names) : -1;
       if (i >= 0 && rom.names[i] !== named[1]) r.approximated.push(`Wave ${named[1]} → ${rom.names[i]}`);
-      t = [0, rom.id, i >= 0 ? i + 1 : placeFeatureReported(r, choices ?? [], `OSC ${n} wave`, 'osc-wave', w, synth, 'saw', { apply: (d, v, init) => put(d, P(s, k.l), v === null ? readParam(init, P(s, k.l)) : v) })];
+      t = i >= 0 && rom.at ? rom.at(i) : [0, rom.id, i >= 0 ? i + 1 : placeFeatureReported(r, choices ?? [], `OSC ${n} wave`, 'osc-wave', w, synth, 'saw', { apply: (d, v, init) => put(d, P(s, k.l), v === null ? readParam(init, P(s, k.l)) : v) })];
     }
     if (!t && named) {
       t = find(named[1]);
@@ -138,8 +170,8 @@ export function xvTranslator(B, unit) {
     const slot = (kind, i) => readParam(d, P('mfx', `${FX[kind].name} parameter ${i}`));
     const out = {};
     if (sends.mfx && g('MFX type')) out.modulation = { type: mfxName(g('MFX type')), level: Math.max(g('MFX dry send'), g('MFX chorus send'), g('MFX reverb send')) / 127 };
-    if (sends.chorus && g('Chorus type') === 1) out.chorus = { type: 'Chorus', level: (g('Chorus level') / 127) * sends.chorus, rate: slot('chorus', 1) / 125, depth: slot('chorus', 2) / 127 };
-    if (sends.chorus && g('Chorus type') === 2) out.delay = { type: 'panning-lr', time: Math.min(1, slot('chorus', 1) / 1000), feedback: Math.max(0, (slot('chorus', 4) - 49) / 49), level: (g('Chorus level') / 127) * sends.chorus };
+    if (sends.chorus && g('Chorus type') === 1) out.chorus = { type: 'Chorus', level: (g('Chorus level') / 127) * sends.chorus, rate: slot('chorus', CH.rate) / CH.rateMax, depth: slot('chorus', CH.depth) / 127 };
+    if (sends.chorus && g('Chorus type') === 2) out.delay = { type: 'panning-lr', time: Math.min(1, slot('chorus', DL.time[0]) / 1000), feedback: Math.max(0, (slot('chorus', DL.feedback) - 49) / 49), level: (g('Chorus level') / 127) * sends.chorus };
     const rt = g('Reverb type');
     if (sends.reverb && rt) {
       const kind = rt === 1 ? REVERBS[slot('reverb', 1)] : ['', '', 'SRV ROOM', 'SRV HALL', 'SRV PLATE', 'GM2'][rt];
@@ -164,8 +196,8 @@ export function xvTranslator(B, unit) {
       const kind = effectKind(mod.type);
       // by this unit's name or the XV-5050's
       const named = String(mod.type || '').toUpperCase();
-      const exact = fxTypes(model, 'mfx').findIndex((t, i) => i && (mfxName(i) === named || bare(fxTypes('5050', 'mfx')[t.from].name).toUpperCase() === named));
-      const t = exact > 0 ? exact : kind === 'distortion' ? (/DIST|FUZZ/i.test(mod.type) ? 3 : 2) : MFX[kind];
+      const exact = fxTypes(model, 'mfx').findIndex((t, i) => i && (mfxName(i) === named || (!unit.mfx && bare(fxTypes('5050', 'mfx')[t.from].name).toUpperCase() === named)));
+      const t = exact > 0 ? exact : kind === 'distortion' ? (/DIST|FUZZ/i.test(mod.type) ? kinds.distortion : kinds.overdrive) : kinds[kind];
       if (t) { type('mfx', t); e('MFX dry send', mod.level * 127); mfx = 1; if (exact > 0) r.mapped.push(`MFX ${mfxName(t)}`); else r.approximated.push(`Effect ${mod.type} → MFX ${mfxName(t)} (its parameters at their first values)`); } else { chorus = Math.max(chorus, mod.level); r.mapped.push(`Effect ${mod.type} → chorus`); }
     }
     const [rv, dl] = [fx?.reverb, fx?.delay];
@@ -182,14 +214,14 @@ export function xvTranslator(B, unit) {
     }
     if (chorus) {
       type('chorus', 1); e('Chorus level', 127, 'Chorus');
-      if (fx.chorus?.rate !== undefined) e('Chorus parameter 1', fx.chorus.rate * 125);
-      if (fx.chorus?.depth !== undefined) e('Chorus parameter 2', fx.chorus.depth * 127);
+      if (fx.chorus?.rate !== undefined) e(`Chorus parameter ${CH.rate}`, fx.chorus.rate * CH.rateMax);
+      if (fx.chorus?.depth !== undefined) e(`Chorus parameter ${CH.depth}`, fx.chorus.depth * 127);
     }
     if (dl?.level > 0) {
       if (!chorus) {
         type('chorus', 2); e('Chorus level', 127, 'Delay (chorus type DELAY)'); chorus = dl.level;
-        if (dl.time !== undefined) for (const k of [1, 2, 3]) e(`Chorus parameter ${k}`, dl.time * 1000);
-        if (dl.feedback !== undefined) e('Chorus parameter 4', 49 + dl.feedback * 49);
+        if (dl.time !== undefined) { for (const k of DL.off) e(`Chorus parameter ${k}`, 0); for (const k of DL.time) e(`Chorus parameter ${k}`, dl.time * 1000); }
+        if (dl.feedback !== undefined) e(`Chorus parameter ${DL.feedback}`, 49 + dl.feedback * 49);
       } else if (!reverb) {
         type('reverb', 1); e('Reverb parameter 1', 6); e('Reverb level', 127, 'Delay (reverb type DELAY)'); reverb = dl.level;
         if (dl.time !== undefined) e('Reverb parameter 2', dl.time * 127);
@@ -311,7 +343,7 @@ export function xvTranslator(B, unit) {
   const setCategory = (d, id) => { const n = CATEGORIES.findIndex(([k]) => k === id); if (n > 0) put(d, PP('common', 'Category'), n); };
 
   // ------------------------------------------------------------ performance
-  const PARTS = Array.from({ length: 32 }, (_, i) => `p${i}`);
+  const PARTS = Array.from({ length: unit.partCount ?? 32 }, (_, i) => `p${i}`);
   const isRhythm = (bank) => (unit.rhythmBanks ?? [86, 88, 90, 92, 120]).includes(bank >> 7);
   function perfToCommon(d) {
     const { g } = io(FP, d);

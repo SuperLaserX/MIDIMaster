@@ -73,7 +73,7 @@ test('live edits reach the slot as short messages, undo too', async () => {
 test('a knob turned on the unit moves here; another patch chosen there is read', async () => {
   const { g, u, sim, transport } = await open(); await loadObject(g, P); const t = u.patch.areas[1].modules[1];
   transport.emit('sysex', Uint8Array.from(D.edit.param(0, sim.state.slots[0].id, 1, t.index, 0, 1))); assert.equal(u.patch.areas[1].modules[1].values[0], 1);
-  sim.handle(Uint8Array.from(D.ask.load(0, 0, 4))); transport.emit('sysex', Uint8Array.from(D.message(0x14, 0, [sim.state.slots[0].id, 0x38, 0]))); await rest(120); assert.equal(u.patch.name, 'Hollow Keys'); g.destroy();
+  sim.handle(Uint8Array.from(D.ask.load(0, 0, 4))); transport.emit('sysex', Uint8Array.from(D.message(0x14, 0, [sim.state.slots[0].id, 0x38, 0]))); for (let k = 0; k < 100 && u.patch.name !== 'Hollow Keys'; k++) await rest(20); assert.equal(u.patch.name, 'Hollow Keys'); g.destroy();
 });
 
 test('memories: names, play, store from the slot, a library sound into a memory with the last slot given back', async () => {

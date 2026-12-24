@@ -125,7 +125,7 @@ export const PRESET = [
   oscKnob(1, 0), oscKnob(3, 1), oscKnob(5, 2),
   base(0x009, 'sound', 'Oscillator', 'Sample', {
     options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1).padStart(3, '0')]), get: (d) => word(d, PARAM.get(9).offset) >> 8, set: (d, v) => { put(d, PARAM.get(9).offset, (v << 8) | (v << 1)); if (sampleMarks.has(v)) put(d, PARAM.get(0x70b).offset, sampleMarks.get(v)); },
-    after: (_d, v) => (sampleMarks.has(v) ? null : 'Use Read sample names, then choose it again: without its mark a stored preset does not find the sample.'),
+    after: (_d, v) => (sampleMarks.has(v) ? null : 'Use Read sample names, then select it again: without its mark a stored preset does not find the sample.'),
     dynamic: (d, ctx) => ({ hidden: !SAMPLE(d), options: programChoices(ctx, { object: 'sample', count: 128, label: (v) => String(v + 1).padStart(3, '0') }) }),
     help: 'A preset finds its sample by a mark that comes with the names: use Read sample names first',
   }),

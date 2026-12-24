@@ -220,7 +220,7 @@ export const meterOf = (v) => ({ num: (v >> 3) + 1, den: { 4: 4, 2: 8, 1: 16 }[v
 export const meterByte = ({ num, den }) => ((num - 1) << 3) | { 4: 4, 8: 2, 16: 1 }[den];
 export const meterTicks = (v) => { const m = meterOf(v); return (m.num * PPQ * 4) / m.den; };
 
-function readSteps(b, codeLength, at = 0) {
+export function readSteps(b, codeLength, at = 0) {
   const items = [];
   if (!b.length) return { items, total: 0, size: 0 };
   if (b[at] !== 0xf0) throw new Error('This is not a QY700 track.');
@@ -236,7 +236,7 @@ function readSteps(b, codeLength, at = 0) {
   }
   return { items, total: pos, size: o + 1 - at };
 }
-function writeSteps(items, total) {
+export function writeSteps(items, total) {
   const o = [0xf0, 0x00];
   let pos = 0;
   const rest = (n) => { while (n > 2047) { o.push(0xcf, 0x7f); n -= 2047; } if (n > 0) o.push(0xc0 | (n >> 7), n & 127); };

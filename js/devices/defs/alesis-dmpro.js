@@ -130,7 +130,7 @@ const kitGrid = {
     key: 'kit', label: `${P.noteText(P.FIRST_NOTE)} to ${P.noteText(P.FIRST_NOTE + PADS - 1)}`, title: 'The 64 notes of a kit: always the same',
     kit: { label: kitName(d), title: 'The kit in the edit buffer', notes: Array.from({ length: PADS }, (_, i) => { const u = usedBy(d, i); return { note: P.FIRST_NOTE + i, label: drumText(padGet(d, i, 'group'), padGet(d, i, 'drum'), ctx), title: u.length ? `Played by ${u.join(', ')}` : '' }; }) },
   }],
-  columns: [column('group'), column('drum', { help: 'The drum\'s number and name. A drum changed on the Drum page and not stored is lost when another is chosen here' }), column('on', { dims: true }), column('vol', { help: '00-99' }), column('pan'), column('tune'), column('out'), column('fxlevel', { help: '00-99' }), column('fxbus'), column('mute'), column('link')],
+  columns: [column('group'), column('drum', { help: 'The drum\'s number and name. A drum changed on the Drum page and not stored is lost when another is selected here' }), column('on', { dims: true }), column('vol', { help: '00-99' }), column('pan'), column('tune'), column('out'), column('fxlevel', { help: '00-99' }), column('fxbus'), column('mute'), column('link')],
   param: (_key, col, note) => paramByKey.get(`p${note - P.FIRST_NOTE + 1}.${col}`),
   channel: (_m, g) => (g?.loadedKeys?.has?.('setup') ? g.objectData.setup[0] & 15 : g?.channel ?? 0),
   playTitle: 'Play a drum on the DM Pro when its name is clicked (on the basic channel)',
@@ -375,7 +375,7 @@ const step = (label, op, n, answer, entry, seconds) => ({ label, bytes: () => ms
 const NAME_HELP = (n) => `${n} characters: letters, digits, spaces and signs`;
 
 const def = {
-  coverage: 'Edits the DM Pro\'s kits (64 drums from its 1536 presets and 128 User drums by name, each with its level, pan, tuning, output, effect send, mute group, link and MIDI channel; the notes of 16 triggers; reverb, overdrive, delay, pitch effect and equalizer), its drums (four sounds each, with filter, three envelopes and two modulations), the four trigger setups and the MIDI settings. Sounds show by number and a drum that uses them: their names are in the unit\'s sound memory. Drums, sounds and sequences on cards are not read.',
+  coverage: 'Edits the DM Pro\'s kits, drums, trigger setups and MIDI settings. Sounds show by number: their names are in the unit\'s sound memory. Not covered: drums, sounds and sequences on cards. Checked with its own OS 2.00 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x19 },
   deviceId: false,
   minGap: 20,
@@ -398,7 +398,7 @@ const def = {
         page: 'MIDI channels', label: 'Drums', count: PADS,
         section: (i) => `pad${i + 1}`, partLabel: (i) => P.noteText(P.FIRST_NOTE + i),
         channels: PAD.chan.spec.options,
-        note: 'Every drum answers one note. BASIC: on the unit\'s basic channel (Setup page); 01-16: on a channel of its own, where program changes choose the drum.',
+        note: 'Every drum answers one note. BASIC: on the unit\'s basic channel (Setup page); 01-16: on a channel of its own, where program changes select the drum.',
         columns: [{ label: 'On', params: ['On'], role: 'on' }, { label: 'Drum', params: ['Group', 'Drum'], role: 'patch' }, { label: 'Channel', params: ['Channel'], role: 'channel' }, { label: 'MIDI in', params: ['MIDI in'] }, { label: 'MIDI out', params: ['MIDI out'] }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Output', params: ['Output'] }],
       },
       name: kitName, setName: (d, n) => { setKitName(d, n); },
@@ -439,14 +439,14 @@ const def = {
       category: T.drumCategory,
       patchKinds: ['program'],
       toCommon: T.drumToCommon, fromCommon: T.drumFromCommon,
-      note: 'Changes go to the edit buffer of the chosen note. Store keeps the drum in the User group; to use it, choose USR and its number on the Kit page. A User drum plays in every kit that has its number.',
-      sendAll: { label: 'Send to edit buffer', title: 'Sends the drum to the chosen note; it is not stored', build: (d) => msg.dump(0x02, unit.pad, d) },
+      note: 'Changes go to the edit buffer of the selected note. Store keeps the drum in the User group; to use it, select USR and its number on the Kit page. A User drum plays in every kit that has its number.',
+      sendAll: { label: 'Send to edit buffer', title: 'Sends the drum to the selected note; it is not stored', build: (d) => msg.dump(0x02, unit.pad, d) },
       toSyx: (d) => msg.dump(0x02, 0, d),
       fromSyx: (msgs) => { const m = msgs.find((x) => isDump(x, 0x00) || isDump(x, 0x02)); return m ? body(m) : null; },
       slots: {
         label: 'Drums', banks: [[USER, 'User'], ...P.DRUM_GROUPS.slice(0, USER).map(([t, w], g) => [g, `${t} ${w}`])], count: DRUMS, slotLabel: (_b, i) => pp3(i),
         names: (b) => PRESETS[b] ?? null,
-        note: 'Play puts the drum on the chosen note of the kit. Edit reads it there too and puts the note\'s own drum back.',
+        note: 'Play puts the drum on the selected note of the kit. Edit reads it there too and puts the note\'s own drum back.',
         writable: (b) => b === USER,
         name: drumName,
         namesOnOpen: true,
@@ -492,7 +492,7 @@ const def = {
   midiNotes: [
     'Notes 33 (A0) to 96 (C6), one for each drum of the kit, on the basic channel or the drum\'s own.',
     'Program change 0-63 on the basic channel loads a kit (Receive program change ON).',
-    'A drum with its own channel: bank select CC 0 (0-11 the preset groups AKk to Chr, 12 User), then program change 0-127, chooses the drum.',
+    'A drum with its own channel: bank select CC 0 (0-11 the preset groups AKk to Chr, 12 User), then program change 0-127, selects the drum.',
     'CC 1, 7, 64 and the pitch wheel; controllers A-D and the two pedals by the numbers on the Setup page.',
   ],
 };

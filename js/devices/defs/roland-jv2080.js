@@ -26,7 +26,7 @@ const { def, _test } = jvGen2({
     { name: 'Rx Sys.Excl', value: 'ON', where: 'SYSTEM, F3 (MIDI): MIDI Param 1 page', need: 'everything this editor reads and sends.', required: true },
     { name: 'User Memory Protect, System Exclusive Message', value: 'OFF', where: 'UTILITY, F5 (Protect)', need: 'Store.' },
   ],
-  coverage: 'Edits the JV-2080\'s patches, performances, rhythm sets and system settings, read from and written to the unit. Every parameter has the JV-2080\'s own ranges, defaults, names and option lists (EFX parameters named for each EFX type); the JV-1080 / XP-80 settings carry the names of Roland\'s owner\'s manual. Patch, performance and rhythm memories, the preset names, rhythm sets on part 10 (presets and expansion boards), expansion boards and bank select. Checked on a JV-2080.',
+  coverage: 'Edits the JV-2080\'s patches, performances, rhythm sets and system settings. Reads and writes the patch, performance and rhythm memories. Also expansion boards and bank select. Checked on a JV-2080.',
 });
 
 export default def;

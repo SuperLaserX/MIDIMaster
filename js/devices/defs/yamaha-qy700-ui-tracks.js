@@ -9,28 +9,28 @@ import { ctlOfMessage, ctlLabel } from '../kurzweil-k2000/model/songgroove.js';
 import * as F from './yamaha-qy700-files.js';
 import * as S from './yamaha-qy700-setup.js';
 import * as W from './yamaha-qy700-work.js';
-import * as X from './yamaha-qy700-xg.js';
+import * as QY700_XG from './yamaha-qy700-xg.js';
 import { eventMessages } from './yamaha-qy700-smf.js';
 import { DRUM_GROUPS, GROOVES } from './yamaha-qy700-data.js';
 import { work, mark, card, field, select, number, table, setupNumber, setupSelect, setupBit } from './yamaha-qy700-ui.js';
 
-const PS = X.PART_SIZE;
+const X = QY700_XG, PS = X.PART_SIZE;
 const PLAYS = 'The editor plays on the QY700\'s own parts over MIDI: it gives the parts these voices first and puts the parts back at Stop.';
 
 // ---- The editor plays ---------------------------------------------------------------------------------------------
-/** The blocks of a part as bulk dumps. */
-const partBlocks = (parts, p, ctx) => X.objectMessages('parts', parts, ctx).slice(p * 2, p * 2 + 2);
 /**
  * What the parts play, given for the time the editor plays. sounds(live parts) -> { parts (the parts' data), used: [part] }.
  * A kit plays in mode DRUM, so the two drum setups stay as they are; a part that was on one loads its kit there again when it
- * is put back, so that setup goes back too.
+ * is put back, so that setup goes back too. X: the unit's XG tables (the QY70 uses this too).
  */
-export function previewOf(g, sounds) {
+export function previewOf(g, sounds, X = QY700_XG, note = PLAYS) {
   const obj = (key) => g.def.objects.find((o) => o.key === key);
   const live = async (key) => (g.objectData[key] && g.loadedKeys.has(key) ? g.objectData[key] : loadObject(g, obj(key)));
+  /** The blocks of a part as bulk dumps. */
+  const partBlocks = (parts, p, ctx) => X.objectMessages('parts', parts, ctx).slice(p * 2, p * 2 + 2);
   let back = null;
   return {
-    label: 'Editor plays', note: PLAYS, preparing: 'Giving the parts their voices',
+    label: 'Editor plays', note, preparing: 'Giving the parts their voices',
     channel: (part) => part.channel ?? null,
     knob: (_part, ctl, _value, ch, e) => (e.ctl === 'sysex' || e.ctl === 'code' ? [] : eventMessages(W.fromGroove(e), ch)),
     async prepare(api, _pattern, { current }) {
@@ -58,32 +58,32 @@ export function previewOf(g, sounds) {
 }
 
 // ---- The note editors ---------------------------------------------------------------------------------------------
-const LABELS = { param: 'RPN / NRPN data', sysex: 'SysEx', code: 'Other QY700 event' };
+const LABELS = { param: 'RPN / NRPN data', sysex: 'SysEx', code: 'Other event' };
 /** The controllers a part uses, as lanes. */
 function lanesOf(p, part) {
   const used = new Set([1]);
   for (const e of p?.events ?? []) if (e.part === part?.key && e.ctl !== undefined && !['prog', 'poly', 'param', 'sysex', 'code', 0, 32].includes(e.ctl)) used.add(e.ctl);
   return [...used].sort((a, b) => (typeof a === 'string') - (typeof b === 'string') || (a > b ? 1 : -1)).map((k) => ({ key: k, label: ctlLabel(k), min: 0, max: k === 'bend' ? 16383 : 127 }));
 }
-/** def.groove for one song or phrase. */
-export function grooveOf(g, { label, open, keep, sounds, maxBars = 999 }) {
+/** def.groove for one song or phrase. unit: the tables and texts of another unit with the same tracks (the QY70). */
+export function grooveOf(g, { label, open, keep, sounds, maxBars = 999, unit = {} }) {
   return { groove: {
     ppq: F.PPQ,
     patterns: { label: 'Events', banks: [['x', label]], count: 1, slotLabel: () => label, embedded: true, window: { bars: 8 }, open, keep: (_api, _bank, _i, p) => keep(p), writable: () => true,
       lengths: (p) => { const n = Math.ceil(p.length / barTicks(p)); return Array.from({ length: Math.min(maxBars, Math.max(64, n + 32)) }, (_, i) => [i + 1, `${i + 1} measure${i ? 's' : ''}`]); } },
-    kits: (kit) => W.kitMap(kit),
-    transport: { tempo: { min: 25, max: 300 }, unit: false, clock: 'none', note: `${PLAYS} Tracks to parts 17-32 and to MIDI OUT are silent here; play effects and patterns play only on the QY700.` },
-    preview: previewOf(g, sounds),
+    kits: (kit) => (unit.kitMap ?? W.kitMap)(kit),
+    transport: { tempo: { min: 25, max: 300 }, unit: false, clock: 'none', note: unit.note ?? `${PLAYS} Tracks to parts 17-32 and to MIDI OUT are silent here; play effects and patterns play only on the QY700.` },
+    preview: previewOf(g, sounds, unit.X, unit.plays),
     motion: { controls: lanesOf },
     ctlLabel: (k) => LABELS[k] ?? ctlLabel(k),
     ctlRange: (k) => (k === 'bend' ? { min: 0, max: 16383 } : null),
     record: { live: { ctl: (_part, b) => ctlOfMessage(b), note: 'Notes and controllers go into the track.' }, trRec: true, tracker: true },
   } };
 }
-/** The editors as an element; what is chosen in them (track, view, measures) is kept with `key`. */
-export function groovePane(g, key, gr) {
-  const w = work(g), before = g.grooveState, st = w.grooves.get(key) ?? {}, el = h('div');
-  w.grooves.set(key, st);
+/** The editors as an element; what is chosen in them (track, view, measures) is kept with `key` in `kept`. */
+export function groovePane(g, key, gr, kept = work(g).grooves) {
+  const before = g.grooveState, st = kept.get(key) ?? {}, el = h('div');
+  kept.set(key, st);
   if (st.pattern) { st.pattern.pattern = null; st.pattern.kits = {}; }
   g.grooveState = st;
   const v = grooveView(el, g, gr);

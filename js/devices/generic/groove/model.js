@@ -314,7 +314,7 @@ export function patternToSmf(p, { kits = {}, gm = false, cc = null, skipMuted = 
     if (missed.size) {
       const map = kits[part.kit]?.map ?? [];
       const names = [...missed].sort((a, b) => a - b).map((n) => { const m = map.find((x) => x.note === n); return m ? `${n} ${m.label ?? m.sound ?? ''}`.trim() : String(n); });
-      report.push(`Part ${part.label ?? part.key}: no General MIDI drum for ${names.join(', ')}; kept as the device's notes.`);
+      report.push(`Part ${part.label ?? part.key}: no General MIDI drum for ${names.join(', ')}; kept as the notes of the unit.`);
     }
     if (ctlSkipped) report.push(`Part ${part.label ?? part.key}: ${ctlSkipped} knob events have no MIDI controller and were left out.`);
     // an off before an on at one tick: offs first, so a repeated note is not cut

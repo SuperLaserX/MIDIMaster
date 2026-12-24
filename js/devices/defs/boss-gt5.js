@@ -191,7 +191,7 @@ const patch = {
   key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: SIZE, autoLoad: true, cols: 3, generator: true, patchKinds: ['effect'],
   init: () => P.blank(), params: P.PARAMS, sections: P.SECTIONS, name: (d) => nameOf(d), setName: (d, t) => setName(d, t), nameField, category: () => 'none', toCommon, fromCommon,
   fetch: (api) => fetchTemp(api),
-  note: 'Effects are heard as you change them. Store keeps them: they are lost when another patch is chosen.',
+  note: 'Effects are heard as you change them. Store keeps them: they are lost when another patch is selected.',
   groupInfo: {
     'Effect Chain': { note: 'The guitar goes through the effects in this order.', draw: drawChain, wide: true },
     Equalizer: { eq: bands('eq', 0x130) }, 'EXP PEDAL': { note: CONTROL }, 'CTL PEDAL': { note: CONTROL },
@@ -254,7 +254,7 @@ export default {
     { name: 'MIDI Map Select', value: 'Fix', where: 'UTILITY until 4.MIDI, then PARAMETER > to MIDI Map Select', need: 'opening and playing patches from here.', more: 'Fix from the factory. With Prog, program changes go through the program map.' },
     { name: 'MIDI Omni Mode', value: 'Omni On', where: 'UTILITY until 4.MIDI, then PARAMETER > to MIDI Omni Mode', need: 'opening and playing patches from here.', more: 'On from the factory. With Omni Off, set the channel of this page to MIDI RX Channel.' },
   ],
-  coverage: 'Needs OS 1.07: a GT-5 with OS 1.03 stops at the first read, until it is switched off. Edits every setting stored: the effects with their order, pedals and eight assigns, quick settings, custom overdrives and preamps, scales, system settings and the program map. Loads the presets.',
+  coverage: 'Needs OS 1.07: a GT-5 with OS 1.03 stops at the first read, until it is switched off. Edits every stored setting: effects and their order, pedals, assigns, quick settings, custom overdrives and preamps, scales, system settings, program map. Loads the presets. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0 },
   speedTest: { target: { object: 'patch', label: 'Patch being played' } },
   describe, libraryItems, simulate, isOwn,

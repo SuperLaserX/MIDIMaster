@@ -29,7 +29,7 @@ export function programParams(cur, mpc) {
   const out = [
     { key: 'type', section: 'common', group: 'Program', label: 'Type', offset: P.at(3), size: 1, readOnly: true, options: [[0, 'KEYGROUP'], [1, 'DRUM']], get: (d) => g16(d, P.at(3)), set: () => {}, ...once, help: 'DRUM: a keygroup for each of the 128 notes. Change it with Change type' },
     { key: 'count', section: 'common', group: 'Program', label: 'Keygroups', offset: 0, size: 1, readOnly: true, options: Array.from({ length: 129 }, (_, i) => [i, String(i)]), get: (d) => X.kgCount(d), set: () => {}, ...once },
-    I('Program', 'number', 'Program number', 0x08, { options: L.NUMBER, ...listed, help: 'The program change that chooses it' }),
+    I('Program', 'number', 'Program number', 0x08, { options: L.NUMBER, ...listed, help: 'The program change that selects it' }),
     I('Program', 'group', 'Group', 0x01, { min: 0, max: 127, ...num, help: 'Yours to sort programs by' }),
     I('Program', 'xfade', 'Keygroup X-fade', 0x0a, { ...SW, ...once, dyn: noDrum, help: 'Keygroups that share keys fade into one another' }), I('Program', 'xcurve', 'X-fade curve', 0x0b, { options: L.CURVE, ...once }),
     I('Level', 'level', 'Level', 0x0c, LEVEL), I('Level', 'levelCurve', 'Curve', 0x0d, { options: L.list(['LIN', 'LOG']), ...once }), I('Level', 'poly', 'Polyphony', 0x10, { min: 1, max: 64, ...once }), I('Level', 'reassign', 'Reassignment', 0x11, { options: L.list(['QUIETEST', 'OLDEST']), ...once, help: 'The note that gives up its voice' }),
@@ -128,7 +128,7 @@ export function multiParams(cur, mpc, links) {
     ];
   };
   return [
-    I('Multi', 'number', 'Number', 0x08, { options: L.NUMBER, ...listed, help: 'The bank or program change that chooses it' }), I('Multi', 'select', 'Multi Select', 0x02, { options: L.list(['OFF', 'BANK', 'PROG CHANGE']), help: 'What chooses multis over MIDI' }), I('Multi', 'selectCh', 'Channel', 0x03, { options: L.CH32, ...listed, dyn: (d) => ({ hidden: !g16(d, M.at(0x02)) }) }),
+    I('Multi', 'number', 'Number', 0x08, { options: L.NUMBER, ...listed, help: 'The bank or program change that selects it' }), I('Multi', 'select', 'Multi Select', 0x02, { options: L.list(['OFF', 'BANK', 'PROG CHANGE']), help: 'What selects multis over MIDI' }), I('Multi', 'selectCh', 'Channel', 0x03, { options: L.CH32, ...listed, dyn: (d) => ({ hidden: !g16(d, M.at(0x02)) }) }),
     I('Multi', 'group', 'Group', 0x01, { min: 0, max: 127, ...num }), { key: 'parts', section: 'common', group: 'Multi', label: 'Parts', offset: 0, size: 1, readOnly: true, options: Array.from({ length: 129 }, (_, i) => [i, String(i)]), get: X.partCount, set: () => {}, ...once },
     I('Total EQ', 'eqOn', 'EQ', 0x31, SW), eq('eqOut', 'Output', 0x30, { options: L.list(['1 (MASTER)', '2', '3', '4']) }), eq('eqLoF', 'Low freq', 0x32, hz(20, 500)), eq('eqLoG', 'Low gain', 0x33, gain), eq('eqMidF', 'Mid freq', 0x34, hz(500, 4000)), eq('eqMidG', 'Mid gain', 0x35, gain), eq('eqHiF', 'High freq', 0x36, hz(4000, 9999)), eq('eqHiG', 'High gain', 0x37, gain),
     ...[0, 1, 2, 3].flatMap(effect), ...Array.from({ length: links }, (_, q) => link(q)).flat(),

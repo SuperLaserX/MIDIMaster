@@ -249,7 +249,7 @@ function songParams() {
   P(3, 'tempo', 'Tempo', 'Song', { min: 30, max: 240, get: tempoOf, set: setTempo, options: seq(211, (i) => [i + 30, String(i + 30)]) });
   P(1, 'beat', 'Time', 'Song', { max: 27, options: BEATS.map(([n, d], i) => [i, `${n}/${d}`]) });
   for (let i = 0; i < 8; i++) P(SONG_NAME + i, `name${i + 1}`, `Name character ${i + 1}`, 'Song', { max: 127, hidden: true });
-  P(0, 'setup', 'Own setup', 'Sound', { max: 1, options: OFFON, relayout: true, help: 'on: choosing the song on the V50 asks "with SETUP ?" (this sound and rhythm come with it) or "Song only ?".' });
+  P(0, 'setup', 'Own setup', 'Sound', { max: 1, options: OFFON, relayout: true, help: 'on: selecting the song on the V50 asks "with SETUP ?" (this sound and rhythm come with it) or "Song only ?".' });
   const own = (more) => (d, ctx) => (d[0] ? more?.(d, ctx) ?? {} : { hidden: true });
   P(20, 'mode', 'Mode', 'Sound', { max: 1, options: opts(['SINGLE', 'PERFORMANCE']), relayout: true, dynamic: own() });
   P(21, 'bank', 'Bank', 'Sound', { max: 2, options: opts(['INT', 'CARD', 'PRESET']), relayout: true, dynamic: own() });

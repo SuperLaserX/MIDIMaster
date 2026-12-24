@@ -147,7 +147,7 @@ function soundParams() {
       M('dest', 'Destination', 0x4e, destination(0x4e + k)),
       M('vel', 'Velocity', 0x5a, { ...SIGNED, help: MOD_HELP }),
       M('at', 'Aftertouch', 0x5e, { ...SIGNED, help: MOD_HELP }),
-      M('ctl', 'Controller', 0x62, { ...SIGNED, help: `The controller chosen on the Utilities page. ${MOD_HELP}` }),
+      M('ctl', 'Controller', 0x62, { ...SIGNED, help: `The controller selected on the Utilities page. ${MOD_HELP}` }),
       M('wheel', 'Mod wheel', 0x66, { ...SIGNED, help: MOD_HELP }),
       M('key', 'Key scaling', 0x56, { ...SIGNED, help: 'How much the keys beyond the break key change it' }),
       M('brk', 'Break key', 0x52, { options: KEYS, get: (d) => Math.min(127, Math.abs(brk(d))), set: (d, v) => { d[D + 0x52 + k] = (brk(d) < 0 ? -v : v) & 0xff; } }),
@@ -316,7 +316,7 @@ const groupSlots = {
     return [off, X.dump(X.TYPE.group, d, i, ctx), X.selectGroup(i, ctx)];
   },
   stored: async (api, _b, i, data) => same((await ask(api, X.TYPE.group, i)).items[0].data, X.tidyGroup(data)),
-  note: `Edit reads the group and chooses it on the ${MODEL}. What was changed in the group before is lost unless stored.`,
+  note: `Edit reads the group and selects it on the ${MODEL}. What was changed in the group before is lost unless stored.`,
 };
 
 // ------------------------------------------------------------------ dumps
@@ -417,7 +417,7 @@ const sound = {
   layout: [{ group: 'Algorithm' }, { group: 'Pitches' }, { group: 'Waves' }, { group: 'Envelope', wide: true }, { group: 'Goes to' }, { group: 'LFO 1' }, { group: 'LFO 2' }, ...upTo(4).map((k) => ({ group: `Modulation ${k + 1}` }))],
   galleries: [{ key: 'algorithms', page: 'Algorithms', icon: '⌗', param: 'alg', after: 'sound', label: (v) => `${v + 1} ${ALGORITHMS[v].name}`, draw: ({ value }) => algorithmGraph(value),
     note: 'What is modulated by what: FM moves the frequency, PM the phase, RM multiplies. The marked ones are heard.' }],
-  warning: (ctx) => (ctx?.data?.sound && liveSlot(stateOf(ctx), ctx.data.sound) !== null ? null : 'Not sent yet: Store this sound into a user sound to hear it, or choose one with Edit below.'),
+  warning: (ctx) => (ctx?.data?.sound && liveSlot(stateOf(ctx), ctx.data.sound) !== null ? null : 'Not sent yet: Store this sound into a user sound to hear it, or select one with Edit below.'),
   badge: (g) => {
     const d = g.objectData?.sound;
     const slot = d ? liveSlot(stateOf(g.ctx), d) : null;
@@ -489,7 +489,7 @@ const util = {
 
 const S = (n) => `Utilities: the item that shows ${n}`;
 export default {
-  coverage: `Edits the ${MODEL}'s 20 user sounds, its 20 groups of eight parts, the program change table and the utilities. The unit shows only numbers, so the names here say what its OS does with each value. Checked with OS 1.4 in an emulator.`,
+  coverage: `Edits the ${MODEL}'s 20 user sounds, its 20 groups of eight parts, the program change table and the utilities. The unit shows only numbers: the names here say what its OS does with each value. Checked with its own OS 1.4 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x00, 0x20, 0x08], deviceIdDefault: 0 },
   identity: false,
   unitSetup: [

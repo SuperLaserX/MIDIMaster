@@ -170,13 +170,26 @@ export const MAP = {
 
 const rawAt = (d, c, n) => { if (n === 1) return d[c] & 0x7f; let v = 0; for (let i = 0; i < n; i++) v = v * 16 + (d[c + i] & 15); return v; };
 const putRaw = (d, c, n, v) => { if (n === 1) { d[c] = v & 0x7f; return; } let x = v >>> 0; for (let i = n - 1; i >= 0; i--) { d[c + i] = x & 15; x >>>= 4; } };
+/**
+ * OSC2 Coarse Tune (the osc2 group's biased value) is the one patch value whose zero point belongs to the engine: a
+ * PLUG-OUT that gives its own range there (JUPITER-8 "Sub Range" -36..36, JX-3P "Tune" -128..127) stores value - its
+ * minimum, every other engine value + 11 as the OS catalog says. By model id; tests/roland-system8-sd.test.js checks
+ * the table against the engines' own records. Proof for the JUPITER-8: raw 36 is word 0 in the unit's own backup, and
+ * a RESTORE of a file made with 11 came back 25 higher (2026-12-24).
+ */
+export const OSC2_TUNE_ZERO = { 6: 36, 8: 128 };
+const OSC2_TUNE = MAP.PAT.rows.filter((r) => r.bias === 11);
+if (OSC2_TUNE.length !== 1) throw new Error('SYSTEM-8: OSC2 Coarse Tune is not the one patch value with bias 11');
+const PAT_BY_MODEL = Object.fromEntries(Object.entries(OSC2_TUNE_ZERO).map(([m, zero]) => [m, { ...MAP.PAT, rows: MAP.PAT.rows.map((r) => (r === OSC2_TUNE[0] ? { ...r, bias: zero } : r)) }]));
+/** The map of the PAT struct for an engine (model id; none = the SYSTEM-8's own). */
+const patMap = (model) => PAT_BY_MODEL[model] || MAP.PAT;
+
 function toWords(map, d, out, at) {
   const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
   for (const { o, c, n, bias } of map.rows) {
     const r = rawAt(d, c, n);
     let v = bias === null ? r : r - bias;
-    // a biased value is signed in its nibbles: an engine may go past the catalog range (a JUPITER-8 OSC2 Coarse Tune
-    // of -12 is FFh with bias 11, +12 is 17h; the unit's own backup holds FFFFFFF4h and 0000000Ch there)
+    // a biased value is signed in its nibbles
     const bits = n === 1 ? 7 : 4 * n;
     if (bias !== null && v >= 2 ** (bits - 1)) v -= 2 ** bits;
     dv.setUint32(at + o, v >>> 0, true);
@@ -187,18 +200,19 @@ function fromWords(map, b, at, d) {
   for (const { o, c, n, bias } of map.rows) { const v = dv.getInt32(at + o, true); putRaw(d, c, n, bias === null ? v : v + bias); }
 }
 
-/** A sound in the editor's data (patch + patch2 + patch3, 20195 bytes) as the OS keeps it (PAT + PAT2 + PAT3, 16808). */
-export function soundToInternal(d) {
+/** A sound in the editor's data (patch + patch2 + patch3, 20195 bytes) as the OS keeps it (PAT + PAT2 + PAT3, 16808).
+ *  `model`: the engine the sound is for (its id; see OSC2_TUNE_ZERO). */
+export function soundToInternal(d, model = 0) {
   const out = new Uint8Array(PATS);
-  toWords(MAP.PAT, d, out, 0);
+  toWords(patMap(model), d, out, 0);
   toWords(MAP.PAT2, d, out, SIZE.PAT);
   toWords(MAP.PAT3, d, out, SIZE.PAT + SIZE.PAT2);
   return out;
 }
 /** The reverse; `init` gives the bytes no word covers (none: every byte is a parameter or a reserved word). */
-export function internalToSound(b, init = null) {
+export function internalToSound(b, init = null, model = 0) {
   const d = init ? Uint8Array.from(init) : new Uint8Array(FULL_SIZE);
-  fromWords(MAP.PAT, b, 0, d);
+  fromWords(patMap(model), b, 0, d);
   fromWords(MAP.PAT2, b, SIZE.PAT, d);
   fromWords(MAP.PAT3, b, SIZE.PAT + SIZE.PAT2, d);
   return d;
@@ -229,7 +243,7 @@ export function patchFile(items) {
   const names = new Uint8Array(items.length * 16);
   const plg = new Uint8Array(items.length * 32);
   items.forEach((it, i) => {
-    const p = soundToInternal(it.data);
+    const p = soundToInternal(it.data, it.engine.model);
     pats.set(p, i * PATS);
     names.set(nameWords(p, PAT_NAME_AT), i * 16);
     plg.set(plgRecord(it.engine), i * 32);
@@ -241,14 +255,18 @@ export function readPatchFile(bytes, init = null) {
   const f = readFile(bytes);
   const ch = Object.fromEntries(f.chunks.map((c) => [c.tag, c]));
   if (f.magic !== 'S8P ' || !ch.PATs) throw new Error('not a SYSTEM-8 patch export (.s8p)');
-  return Array.from({ length: ch.PATs.count }, (_, i) => ({
-    name: ascii(ch.NAME?.data.subarray(i * 16, i * 16 + 16) ?? []),
-    engine: ch['PLG '] ? plgOf(ch['PLG '].data.subarray(i * 32, i * 32 + 32)) : null,
-    data: internalToSound(ch.PATs.data.subarray(i * PATS, (i + 1) * PATS), init),
-  }));
+  return Array.from({ length: ch.PATs.count }, (_, i) => {
+    const engine = ch['PLG '] ? plgOf(ch['PLG '].data.subarray(i * 32, i * 32 + 32)) : null;
+    return {
+      name: ascii(ch.NAME?.data.subarray(i * 16, i * 16 + 16) ?? []),
+      engine,
+      data: internalToSound(ch.PATs.data.subarray(i * PATS, (i + 1) * PATS), init, engine?.model),
+    };
+  });
 }
 
-/** A .s8f file: items [{perf (2709 bytes), upper, lower (sounds, 20195 bytes)}]: each performance with the two
+/** A .s8f file: items [{perf (2709 bytes), upper, lower (sounds, 20195 bytes), upperModel, lowerModel (their engines'
+ *  model ids; none = the SYSTEM-8)}]: each performance with the two
  *  patches it plays (the OS writes the patches its parts point at). */
 export function perfFile(items) {
   if (!items.length || items.length > 255) throw new Error('a performance file holds 1-255 performances');
@@ -257,8 +275,8 @@ export function perfFile(items) {
   items.forEach((it, i) => {
     const p = perfToInternal(it.perf);
     prfs.set(p, i * PRFS);
-    prfs.set(soundToInternal(it.upper), i * PRFS + SIZE.PRF);
-    prfs.set(soundToInternal(it.lower), i * PRFS + SIZE.PRF + PATS);
+    prfs.set(soundToInternal(it.upper, it.upperModel), i * PRFS + SIZE.PRF);
+    prfs.set(soundToInternal(it.lower, it.lowerModel), i * PRFS + SIZE.PRF + PATS);
     names.set(nameWords(p, PRF_NAME_AT), i * 16);
   });
   return buildFile('S8F ', [{ tag: 'NAME', count: items.length, size: 16, data: names }, { tag: 'PRFs', count: items.length, size: PRFS, data: prfs }]);
@@ -278,15 +296,16 @@ export function readPerfFile(bytes, { perfInit = null, soundInit = null } = {}) 
   });
 }
 
-/** A backup for UTILITY: RESTORE holding the 256 patches (4 slots x 64, slot by slot) and, when given, the 64
+/** `models`: the model ids of the engines in the four slots (an empty slot: 0). A backup for UTILITY: RESTORE holding the 256 patches (4 slots x 64, slot by slot) and, when given, the 64
  *  performances. Without the SYSTEM settings (the SYSTEM-8 keeps them out of reach of MIDI): the OS's restore takes
  *  the chunks a file has (FUN_6000B2D0) and leaves the rest of its memory as it is. */
-export function backupFile({ sounds, perfs = null }) {
+export function backupFile({ sounds, models, perfs = null }) {
   if (sounds.length !== 256) throw new Error('a backup holds the 256 patches of the four slots');
+  if (models?.length !== 4) throw new Error('a backup needs the engine of each of the four slots');
   if (perfs && perfs.length !== 64) throw new Error('a backup holds the 64 performances');
   const pat = new Uint8Array(256 * SIZE.PAT); const pat2 = new Uint8Array(256 * SIZE.PAT2); const pat3 = new Uint8Array(256 * SIZE.PAT3);
   sounds.forEach((d, i) => {
-    const p = soundToInternal(d);
+    const p = soundToInternal(d, models[i >> 6]);
     pat.set(p.subarray(0, SIZE.PAT), i * SIZE.PAT);
     pat2.set(p.subarray(SIZE.PAT, SIZE.PAT + SIZE.PAT2), i * SIZE.PAT2);
     pat3.set(p.subarray(SIZE.PAT + SIZE.PAT2), i * SIZE.PAT3);
@@ -300,17 +319,19 @@ export function backupFile({ sounds, perfs = null }) {
   chunks.push({ tag: 'PAT ', count: 256, size: SIZE.PAT, data: pat }, { tag: 'PAT2', count: 256, size: SIZE.PAT2, data: pat2 }, { tag: 'PAT3', count: 256, size: SIZE.PAT3, data: pat3 });
   return buildFile('SYS8', chunks);
 }
-/** What a backup file holds: {sounds (256 or null), perfs (64 or null), tags}. */
-export function readBackupFile(bytes, { perfInit = null, soundInit = null } = {}) {
+/** What a backup file holds: {sounds (256 or null), perfs (64 or null), tags}. The engines of the slots come from its
+ *  PLG chunk (the unit's own files have one) or `models`. */
+export function readBackupFile(bytes, { perfInit = null, soundInit = null, models = null } = {}) {
   const f = readFile(bytes);
   if (f.magic !== 'SYS8') throw new Error('not a SYSTEM-8 backup (.bin)');
   const ch = Object.fromEntries(f.chunks.map((c) => [c.tag, c]));
+  const of = ch['PLG '] ? [0, 1, 2, 3].map((i) => plgOf(ch['PLG '].data.subarray(i * 32, i * 32 + 32)).model) : models || [0, 0, 0, 0];
   const sounds = ch['PAT '] && ch.PAT2 && ch.PAT3 ? Array.from({ length: 256 }, (_, i) => {
     const p = new Uint8Array(PATS);
     p.set(ch['PAT '].data.subarray(i * SIZE.PAT, (i + 1) * SIZE.PAT), 0);
     p.set(ch.PAT2.data.subarray(i * SIZE.PAT2, (i + 1) * SIZE.PAT2), SIZE.PAT);
     p.set(ch.PAT3.data.subarray(i * SIZE.PAT3, (i + 1) * SIZE.PAT3), SIZE.PAT + SIZE.PAT2);
-    return internalToSound(p, soundInit);
+    return internalToSound(p, soundInit, of[i >> 6]);
   }) : null;
   const perfs = ch['PRF '] ? Array.from({ length: 64 }, (_, i) => internalToPerf(ch['PRF '].data.subarray(i * SIZE.PRF, (i + 1) * SIZE.PRF), perfInit)) : null;
   return { sounds, perfs, tags: f.chunks.map((c) => c.tag) };
@@ -356,9 +377,9 @@ export async function saveToCard(kind, name, bytes, { pick, confirm, download } 
 
 /** Plain-language steps for the unit, per file kind. */
 export const UNIT_STEPS = {
-  patch: 'On the SYSTEM-8: press PATCH, then MENU > UTILITY > IMPORT, set Src to EXPORT, press ENTER, choose the file, press the model button the patch is for (SYSTEM-8 or PLUG-OUT 1-3), choose the patch, press ENTER twice. This loads one patch into the edit buffer only: press WRITE to keep it, then import the next one.',
-  perform: 'On the SYSTEM-8: press PERFORMANCE, then MENU > UTILITY > IMPORT, set Src to EXPORT, choose the file and the performance, press ENTER twice, then WRITE. The performance brings only its settings: import its two patches in patch mode (Src EXPORT (Perf), same file) and WRITE them into the numbers the performance uses.',
-  backup: 'Not offered: a RESTORE of these files is untested on the unit. (MENU > UTILITY > RESTORE would replace every patch of the four slots and the performances; the SYSTEM settings stay.)',
+  patch: 'On the SYSTEM-8: press PATCH, then MENU > UTILITY > IMPORT, set Src to EXPORT, press ENTER, select the file, press the model button the patch is for (SYSTEM-8 or PLUG-OUT 1-3), select the patch, press ENTER twice. This loads one patch into the edit buffer only: press WRITE to keep it, then import the next one.',
+  perform: 'On the SYSTEM-8: press PERFORMANCE, then MENU > UTILITY > IMPORT, set Src to EXPORT, select the file and the performance, press ENTER twice, then WRITE. The performance brings only its settings: import its two patches in patch mode (Src EXPORT (Perf), same file) and WRITE them into the numbers the performance uses.',
+  backup: 'On the SYSTEM-8: select MENU > UTILITY > RESTORE and this file. RESTORE replaces every patch and performance on the unit, and keeps them after power off. The SYSTEM settings do not change. The same PLUG-OUTs must be in the same slots as now.',
 };
 
 // ------------------------------------------------------------------ reading from the unit inside a job
@@ -453,12 +474,13 @@ export async function saveAction(api, opts) {
     if (canRead) for (const s of slots) choices.push({ value: `read:${s}`, label: `All 64 patches of ${SLOT_NAME[s]} (read from the SYSTEM-8, about 10 seconds)` });
     banks.forEach((b, i) => { if (slots.includes(b.slot)) choices.push({ value: `lib:${i}`, label: `All 64 patches of ${SLOT_NAME[b.slot]} from "${b.entry.name}"` }); });
   }
-  // no RESTORE file here: backupFile is written and checked, but a RESTORE of it is untested on the unit
+  // the one way to keep whole banks without a WRITE per patch (checked on the unit over a power cycle, 2026-12-24)
+  if (canRead) choices.push({ value: 'all', label: 'Everything, for RESTORE: all 256 patches and 64 performances (read from the SYSTEM-8, about 1 minute)' });
   const fields = [{ key: 'what', label: 'What', type: 'select', value: choices[0].value, options: choices }];
   if (page === 'plugout') fields.push({ key: 'engine', label: 'The patch on this page is for', type: 'select', value: '', options: [{ value: '', label: 'the PLUG-OUT now in its slot (asks the SYSTEM-8)' }, ...opts.engines.map((e, i) => ({ value: String(i), label: e.name }))] });
   fields.push({ key: 'name', label: 'File name (up to 12 letters, digits, _ or -)', type: 'text', value: '', maxlength: 12 });
   const pickForm = await api.form('Save to SD card', fields, 'Next',
-    'Writes a file the SYSTEM-8 can load from its SD card. You choose the card (or any folder) next. On the unit, IMPORT loads one patch at a time into the edit buffer; it is kept only after WRITE on the unit.');
+    `Writes a file the SYSTEM-8 can load from its SD card. You select the card (or any folder) next. On the unit, IMPORT loads one patch at a time; press WRITE to keep it.${canRead ? ' RESTORE of "Everything" keeps all patches and performances in one step.' : ''}`);
   if (!pickForm) return null;
   const what = pickForm.what;
   const dev = devOf(api);
@@ -496,7 +518,9 @@ export async function saveAction(api, opts) {
       const parts = await readJob('Reading the patches of the performances', `${want.length} patches the performances play.`, soundReads(want), (i) => { const w = want[Math.floor(i / 3)]; return `${SLOT_NAME[w.slot]} ${BANK(w.patch)}`; });
       if (!parts) return null;
       const by = new Map(joinSounds(parts).map((d, i) => [`${want[i].slot}:${want[i].patch}`, d]));
-      items = perfs.map((perf) => { const [u, l] = partsOf(perf); return { perf, upper: by.get(`${u.slot}:${u.patch}`), lower: by.get(`${l.slot}:${l.patch}`) }; });
+      const slots = want.some((w) => w.slot) ? (await readSlots(api)).slots : [];
+      const modelOf = (s) => (s ? slots[s]?.model || 0 : 0);
+      items = perfs.map((perf) => { const [u, l] = partsOf(perf); return { perf, upper: by.get(`${u.slot}:${u.patch}`), lower: by.get(`${l.slot}:${l.patch}`), upperModel: modelOf(u.slot), lowerModel: modelOf(l.slot) }; });
     } else {
       const none = initSound(); for (let i = 0; i < 16; i++) { const c = 'NOT INCLUDED    '.charCodeAt(i); none[0x80 + 2 * i] = c >> 4; none[0x81 + 2 * i] = c & 15; }
       items = perfs.map((perf) => ({ perf, upper: none, lower: none }));
@@ -505,6 +529,18 @@ export async function saveAction(api, opts) {
     const first = readPerfFile(bytes)[0].name;
     base = pickForm.name || (items.length === 1 ? first : 'sys8_prf');
     summary = items.length === 1 ? `"${first}"${canRead ? ' with its two patches' : ' (without its patches)'}` : `${items.length} performances with their patches`;
+  } else if (what === 'all') {
+    kind = 'backup';
+    const { slots } = await readSlots(api);
+    const perfs = await readJob('Reading the performances', 'The 64 performances for the SD card.', Array.from({ length: 64 }, (_, n) => ({ base: M.perfAddr(n), st: S_PERF })), (i) => `performance ${BANK(i)}`);
+    if (!perfs) return null;
+    const where = Array.from({ length: 256 }, (_, i) => ({ slot: i >> 6, patch: i & 63 }));
+    const parts = await readJob('Reading all patches', 'The 256 patches of the SYSTEM-8 and PLUG-OUT 1-3 for the SD card.', soundReads(where), (i) => { const w = where[Math.floor(i / 3)]; return `${SLOT_NAME[w.slot]} ${BANK(w.patch)}`; });
+    if (!parts) return null;
+    bytes = backupFile({ sounds: joinSounds(parts), perfs, models: [0, 1, 2, 3].map((s) => (slots[s] && !slots[s].empty ? slots[s].model : 0)) });
+    base = pickForm.name || 'mm_backup';
+    const names = [1, 2, 3].map((s) => `PLUG-OUT ${s}: ${slots[s] && !slots[s].empty ? slots[s].name : 'empty'}`).join(', ');
+    summary = `All 256 patches and 64 performances (${names})`;
   } else return null;
   const problems = osCheck(bytes, kind);
   if (problems.length) throw new Error(`The file did not pass the SYSTEM-8's own checks: ${problems.join('; ')}`);
@@ -529,7 +565,7 @@ async function engineFor(api, { page, slot, what, bank, chosen, canRead, opts })
   if (page === 'plugout' && what === 'page' && chosen !== '' && chosen !== undefined) return opts.engines[Number(chosen)];
   if (!canRead) {
     if (opts.engine) return opts.engine;
-    throw new Error('Choose the PLUG-OUT the patch is for (the SYSTEM-8 is not connected to ask it).');
+    throw new Error('Select the PLUG-OUT the patch is for (the SYSTEM-8 is not connected to ask it).');
   }
   const u = await readSlots(api);
   let s = slot;

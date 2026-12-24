@@ -72,7 +72,7 @@ test('install: a missing flow-control reply stops at once (power-cycle message, 
   sim.state.hangAfter = 63;
   const r = await startTransfer(g, { title: 'Install', run: (io) => I.installPlugout(io, c, 3, { listen: (fn) => g.transport.on('sysex', fn), sendRaw: g.transport.send, ...FAST }) });
   assert.equal(r, null);
-  assert.match(errors[0].message, /the SYSTEM-8 did not answer: power-cycle it, then install again/);
+  assert.match(errors[0].message, /the SYSTEM-8 did not answer: switch it off and on, then install again/);
   assert.equal(sentTo(sent, I.ADDR.flow).length, 2, 'no second try');
   assert.equal(sent.filter((m) => (addr(m) & ~0x7f) === I.ADDR.data || (addr(m) & ~0x7f) === I.ADDR.fill).length, 63, 'nothing after the unanswered query');
   assert.equal(sentTo(sent, I.ADDR.end).length, 0);
@@ -151,4 +151,22 @@ test('the Roland JUNO-106 1.07 container installs into slot 3 of the simulator (
   assert.ok(r);
   assert.deepEqual(sim.state.slots[3], { model: 7, version: 0x107, name: 'JUNO-106' });
   assert.equal(sent.filter((m) => (addr(m) >>> 21) === 0x70).length, 1 + 4096 + 128 + 1 + 1);
+});
+
+test('a unit that answers no query before the install: the text names the port check and off and on', async () => {
+  const { g, api } = device();
+  g.client.request = async () => ({ messages: [] });
+  await assert.rejects(I.readSlots(api), /The SYSTEM-8 did not answer\. Check that input and output are SYSTEM-8 CTRL\. If they are, switch the SYSTEM-8 off and on \(no reply to 70 /);
+});
+
+// after an install of another PLUG-OUT without a patch bank: tests/roland-system8-presets.test.js (the warning, the
+// basic sound in the temporary patch, the offer of patches)
+test('the toast after an install of the same PLUG-OUT again names the slot and nothing else', async () => {
+  const { sim, api, choices, toasts } = device();
+  sim.state.slots[3] = { model: 8, version: 0x100, name: 'JX-3P' };
+  const entry = { name: 'a', notes: '', bytes: buildContainer({ slot: 3, name: 'JX-3P', model: 8, version: 0x101 }) };
+  choices.form = { slot: '3', bank: '' };
+  assert.ok(await I.installAction(api, entry, FAST));
+  assert.equal(toasts.at(-1), 'PLUG-OUT 3 now holds JX-3P 1.01.');
+  assert.equal(sim.state.slots[3].model, 8);
 });

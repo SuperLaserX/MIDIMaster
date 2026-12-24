@@ -247,7 +247,7 @@ export function programParams(M) {
   if (M.map) for (let i = 0; i < MAP_KEYS[1]; i++) {
     const n = MAP_KEYS[0] + i, at = 21 * i, group = `Drum ${keyName(n)}`, name = keyName(n), own4 = (d) => d[TABLE] === 2 && bitsAt(d, TABLE_AT, at + 6, 3) < 4;
     table(2, `dw${n}`, n, at, 6, 'map', group, `${name} wave`, { options: list(MAP_WAVES), dynamic: (d) => ({ hidden: d[TABLE] !== 2, ...(own4(d) ? { options: MAP_WAVES.map((x, w) => [w, `*-VOICE-* (${x})`]) } : {}) }) });
-    table(2, `dv${n}`, n, at + 6, 3, 'map', group, `${name} voice`, { options: list([...SELECTS, 'D1', 'D2', 'D3', 'D4']), help: 'D1 to D4: voice 1 to 4 with the wave chosen here. OO, O*, *O, **: the voices of that patch select with their own waves.' });
+    table(2, `dv${n}`, n, at + 6, 3, 'map', group, `${name} voice`, { options: list([...SELECTS, 'D1', 'D2', 'D3', 'D4']), help: 'D1 to D4: voice 1 to 4 with the wave selected here. OO, O*, *O, **: the voices of that patch select with their own waves.' });
     table(2, `dl${n}`, n, at + 9, 4, 'map', group, `${name} volume`, { min: 0, max: 15 });
     table(2, `dp${n}`, n, at + 13, 5, 'map', group, `${name} pitch`, { min: -16, max: 15, format: sign, get: (d) => (bitsAt(d, TABLE_AT, at + 13, 5) << 27) >> 27, set: (d, v) => putBits(d, TABLE_AT, at + 13, 5, v & 31) });
     table(2, `da${n}`, n, at + 18, 3, 'map', group, `${name} pan`, { options: list(['*VOICE*', 'L------', '-L-----', '--L----', '---C---', '----R--', '-----R-', '------R']) });

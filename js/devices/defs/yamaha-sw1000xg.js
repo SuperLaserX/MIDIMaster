@@ -146,9 +146,9 @@ const unit = xgBoard({
   id: ID, name: NAME, modes: [MODE.TG300], tables, translator, simulate, libraryItems, noteOf,
   connection: 'A MIDI port of the card\'s own Windows driver',
   note: 'Its first port reaches parts on channels A01-A16, the second B01-B16, the third only passes on to the card\'s MIDI OUT. From another computer: into its MIDI IN socket, passed on by software on the computer that holds the card.',
-  coverage: 'Edits the SW1000XG live: system and settings, the effects with every type\'s parameters (reverb, chorus, variation, two insertion effects, EQ), the 32 parts (MIDI channels page and mixer), the two A/D parts and the four drum setups, with every voice and kit by name in the sound module modes XG and TG300B. Nothing is read back: the card gives its data only to its own driver.',
+  coverage: 'Edits the SW1000XG live: system, effects, the 32 parts (MIDI channels page, mixer), the A/D parts and the drum setups. Nothing is read back: the card gives its data only to its own driver. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
-    { name: 'MIDI port', value: 'the driver\'s first', when: 'choosing the MIDI output', where: 'the card\'s driver has three MIDI outputs of 16 channels', need: 'parts 1-16 to play from here.', more: 'The second plays parts 17-32, the third is the card\'s MIDI OUT. Close other programs that use the card\'s MIDI ports: each can be open in one program only.' },
+    { name: 'MIDI port', value: 'the driver\'s first', when: 'selecting the MIDI output', where: 'the card\'s driver has three MIDI outputs of 16 channels', need: 'parts 1-16 to play from here.', more: 'The second plays parts 17-32, the third is the card\'s MIDI OUT. Close other programs that use the card\'s MIDI ports: each can be open in one program only.' },
   ],
   recognise: (raw) => { const x = M.parseXg(raw); return x ? !!M.placeOf(x.addr) : ownItem(raw); },
   isOwn: (raw) => M.isXg(raw) || (M.isOwn(raw) && raw[3] === M.OWN),

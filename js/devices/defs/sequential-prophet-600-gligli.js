@@ -35,10 +35,10 @@ const CP_AT = (cp) => (cp < 25 ? 5 + 2 * cp : 78 + 2 * (cp - 25));
 const SP_AT = (sp) => (sp < 23 ? 55 + sp : 88 + (sp - 23));
 // continuousParameter_t: [key, label, group, help] (help: the knob or keypad that sets it, from ui.c / synth.c)
 const CONT = [
-  ['freqA', 'Frequency', 'Oscillator A', 'The Osc A Frequency knob. Its top 6 bits are semitones (0-63); Osc Pitch Mode chooses free, semitone or octave steps.'],
+  ['freqA', 'Frequency', 'Oscillator A', 'The Osc A Frequency knob. Its top 6 bits are semitones (0-63); Osc Pitch Mode selects free, semitone or octave steps.'],
   ['volA', 'Level', 'Oscillator A', 'The Mixer knob sets oscillator A\'s level in 2.0. Half way is the normal level; above it overdrives the filter input.'],
   ['aPW', 'Pulse Width', 'Oscillator A', 'The Osc A Pulse Width knob.'],
-  ['freqB', 'Frequency', 'Oscillator B', 'The Osc B Frequency knob. Its top 6 bits are semitones (0-63); Osc Pitch Mode chooses free, semitone or octave steps.'],
+  ['freqB', 'Frequency', 'Oscillator B', 'The Osc B Frequency knob. Its top 6 bits are semitones (0-63); Osc Pitch Mode selects free, semitone or octave steps.'],
   ['volB', 'Level', 'Oscillator B', 'The Glide knob sets oscillator B\'s level in 2.0. Half way is the normal level; above it overdrives the filter input.'],
   ['bPW', 'Pulse Width', 'Oscillator B', 'The Osc B Pulse Width knob.'],
   ['freqBFine', 'Fine', 'Oscillator B', 'The Fine knob: 128 is in tune with A; lower is flat, higher sharp.'],
@@ -472,7 +472,7 @@ async function storeOriginals(api, progs) {
 
 const def = {
   simulate,
-  coverage: 'Edits the presets of GliGli\'s Prophet-600 firmware 2.0 (every knob, switch and keypad parameter, the chord), stores them, plays them live by controllers, reads the presets the unit dumps from its panel, and imports the original Prophet-600 programs.',
+  coverage: 'Edits the presets of GliGli\'s Prophet-600 firmware 2.0 (every knob, switch and keypad parameter, the chord), live by controllers, and stores them. Reads the presets the unit dumps from its panel. Imports the original Prophet-600 programs. Checked with that firmware in an emulator, not on hardware.',
   sysex: { manufacturer: ID, deviceIdDefault: 0 },
   minGap: 20,
   // the unit writes flash with interrupts off after a stored preset (two 4.5 ms steps; a program change or a mode

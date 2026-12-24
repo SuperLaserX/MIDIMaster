@@ -301,7 +301,7 @@ const effect = {
   name: nameOf,
   category: () => 'none',
   patchKinds: ['effect'],
-  sendAll: { label: 'Send', title: `Write this into the memory chosen above (U1-U${MEMORIES}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
+  sendAll: { label: 'Send', title: `Write this into the memory selected above (U1-U${MEMORIES}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
   slots: {
     label: 'Memories', banks: [[0, `Presets P1-P${ROM}`], [1, `User U1-U${MEMORIES}`]],
     count: (bank) => (bank ? MEMORIES : ROM),
@@ -630,7 +630,7 @@ function gapAfter(bytes) {
 const requestStep = (kind, n, label, group, entry, is, seconds) => ({ label, group, entry, bytes: (ctx) => M.request(chOf(ctx), kind, n), expect: 1, timeout: 3000, seconds, accept: (raw) => { const x = M.parse(raw); return !!x && is(x); } });
 
 const def = {
-  coverage: `Edits the SPX990's memories (all 36 main effects, the first and the last effect with every type, every name and value text its display shows, balance, BYPASS, what the two controllers move, the title), reads and writes the 100 user memories, plays any memory, and edits the user scales of the pitch effects, the program change tables A-D, the MIDI channels, controllers and foot switch. The unit takes no single parameter changes: Send writes a memory and plays it. Input mode, memory protect and the memory card are used on the unit only. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the SPX990's memories, user scales, program change tables and MIDI settings; reads and writes the 100 user memories. The unit takes no single changes: Send writes a memory and plays it. Not covered: input mode, memory protect, memory card. Checked with its own OS (V${FIRMWARE.version}) in an emulator, not on hardware.`,
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // and it answers no identity request (checked in the emulator)
   unitSetup: [

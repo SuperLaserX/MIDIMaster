@@ -309,7 +309,7 @@ export function p2kDevice(M) {
         send: (d, ctx) => editTo(ctx, null, Array.from({ length }, (_, i) => [899 + from + i, d[from + i]])),
       })),
       warning: (ctx) => { const d = setupOf(ctx), c = d ? P.sv(M, d, 139) : null; return d && P.sv(M, d, 385) && (c & 15) !== ctx.channel ? `The unit edits the preset of its channel ${P.channelName(M, c)}, the editor plays channel ${ctx.channel + 1}. Set Basic channel on the Setup page.` : null; },
-      note: 'The preset of the channel the display shows. Changes are heard at once and lost when another preset is chosen: use Store.',
+      note: 'The preset of the channel the display shows. Changes are heard at once and lost when another preset is selected: use Store.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => presetMessages(dev(ctx), OFF, d, M) },
       toSyx: (d, ctx) => presetMessages(dev(ctx), 0, d, M), fromSyx: (msgs) => presetsIn(msgs)[0]?.data ?? null,
       actions: [
@@ -331,7 +331,7 @@ export function p2kDevice(M) {
         writable: (b) => P.bankParts(b).rom === 0,
         store: (b, i, ctx, d) => [...presetMessages(dev(ctx), P.bankParts(b).from + i, d, M), choose(ctx, b, i)].flat(),
         stored: async (api, b, i, d) => { const back = await readPreset(api, P.bankParts(b).from + i); return back.every((x, k) => x === d[k]); },
-        note: 'Numbered as on the unit, 128 to a bank. Play chooses the preset on the basic channel.',
+        note: 'Numbered as on the unit, 128 to a bank. Play selects the preset on the basic channel.',
       },
       generator: { exclude: ['Link 1', 'Link 2'], parts: [{ key: 'common', label: 'Preset, effects, arpeggiator', sections: ['common', 'fx', 'arp'] }, ...LAYERS.map((k) => ({ key: `l${k + 1}`, label: `Layer ${k + 1}`, sections: [`l${k + 1}`, `c${k + 1}`] }))] },
       toCommon: TR.toCommon, fromCommon: TR.fromCommon,
@@ -373,8 +373,8 @@ export function p2kDevice(M) {
       warning: (ctx) => (loaded(ctx, 'map') ? null : 'Get from device first: a change sends the whole map.'),
       toSyx: (d, ctx) => message(dev(ctx), CMD.map, ...d), fromSyx: (msgs) => { const m = msgs.find(isMap); return m ? body(m) : null; },
       sendAll: { label: 'Send', title: 'Send the whole map; the unit keeps it at once', build: (d, ctx) => message(dev(ctx), CMD.map, ...d) },
-      note: 'Which preset each MIDI program number chooses while the bank (controller 32) is 0. The unit keeps each change at once.',
-      actions: [{ label: 'One to one', title: 'Program 0 chooses user preset 0, and so on', run: (api) => api.setData(P.initMap()) }],
+      note: 'Which preset each MIDI program number selects while the bank (controller 32) is 0. The unit keeps each change at once.',
+      actions: [{ label: 'One to one', title: 'Program 0 selects user preset 0, and so on', run: (api) => api.setData(P.initMap()) }],
     },
     {
       key: 'tuning', page: 'User tunings', icon: '♯', label: 'User tunings', size: P.TUNINGS * P.TUNING_SIZE, init: P.initTunings, params: tuning, mainlib: false, generator: false,
@@ -441,7 +441,7 @@ export function p2kDevice(M) {
         const d = Uint8Array.from(data); l.forEach(([n, v]) => P.setWordAt(d, 2 * P.SEQ_NUMBERS.indexOf(n), v)); return d;
       },
       groupInfo: { Pattern: { note: 'Of the pattern being edited: save it on the unit to keep them.' } },
-      note: 'Choose and copy patterns and songs. Their notes cannot be read or written over MIDI. Choosing another pattern loses one that was not saved on the unit.',
+      note: 'Select and copy patterns and songs. Their notes cannot be read or written over MIDI. Selecting another pattern loses one that was not saved on the unit.',
       actions: [
         { label: 'Start', title: 'MIDI start (External start / stop on the Setup page must be accepted)', run: (api) => api.send(Uint8Array.of(0xfa)) }, { label: 'Stop', title: 'MIDI stop', run: (api) => api.send(Uint8Array.of(0xfc)) },
         { label: 'Copy pattern', title: 'A ROM or user pattern into a user pattern', run: (api) => copy(api, false) }, { label: 'Copy song', title: 'A ROM or user song into a user song', run: (api) => copy(api, true) },
@@ -451,7 +451,7 @@ export function p2kDevice(M) {
         names: (b, ctx) => { const { rom, from, song } = P.seqBankParts(b); return rom ? (lay(ctx).roms.find((r) => r.id === rom)?.[song ? 'songs' : 'patterns'] ?? []).slice(from, from + 128) : null; },
         scanBank: async (api, b, onName) => { const { song, rom, from } = P.seqBankParts(b); await readNames(api, song ? NAME.song : NAME.seq, rom, from, P.seqCount(lay(api.ctx), b), (n, name) => onName(n - from, name)); },
         recall: (b, i, ctx) => setMessage(dev(ctx), [[P.seqBankParts(b).song ? 4222 : 4231, P.seqNumber(lay(ctx), b, i)]]),
-        note: 'Play chooses it on the unit; Start plays. A song is heard in song mode.',
+        note: 'Play selects it on the unit; Start plays. A song is heard in song mode.',
       },
     };
   }
@@ -461,7 +461,7 @@ export function p2kDevice(M) {
     simulate: () => simulate(M, params),
     restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); },
     identity: (raw) => raw[5] === 0x18 && raw[6] === 4 && raw[7] === 4 && M.numbers.includes(raw[8]),
-    coverage: `Edits every parameter of the ${M.name}'s presets and layers, the master, MIDI and channel settings with their ${P.userSetups(M) + 1} multisetups, the program map, the user tunings, ${M.cs ? 'the arpeggiators, beats and user arpeggiator patterns, the keys, trigger buttons and knobs; lists, chooses and copies patterns and songs;' : M.a2k ? 'the arpeggiators and user arpeggiator patterns;' : 'and the arpeggiators, beats and user patterns where the unit has them;'} reads, names and stores the presets, and lists the instruments of the sound ROMs the unit holds. ${M.doc}`,
+    coverage: `Edits every parameter of the ${M.name}'s presets and layers, the master, MIDI and channel settings (${P.userSetups(M) + 1} multisetups), the program map, user tunings${M.cs ? ', arpeggiators, beats, keys, trigger buttons and knobs. Lists, selects and copies patterns and songs' : M.a2k ? ' and arpeggiators' : ' and, where the unit has them, arpeggiators and beats'}. Reads, names and stores the presets. ${M.doc} Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x18], deviceIdDefault: 0x7f, deviceIdMax: 0x7f },
     minGap: 5,
     gapAfter: (b) => (isPacket(b) && b.length < 240 ? 60 : isP2k(b, CMD.group) ? 400 : isP2k(b, CMD.copyPattern) || isP2k(b, CMD.copySong) ? 300 : M.cs && isP2k(b, CMD.copySetup) ? 700 : M.cs && isP2k(b, CMD.set) && [4245, 4251, 4252].includes(n14(b[7], b[8])) ? 150 : isP2k(b, CMD.copySetup) || isP2k(b, CMD.setup) ? 100 : isP2k(b, CMD.pattern) || isP2k(b, CMD.map) || isTuning(b) ? 40 : 0),
@@ -506,7 +506,7 @@ export function p2kDevice(M) {
     ],
     midiNotes: [
       `The SysEx device ID is MIDI SYSEX DEVICE ID on the unit (000-126); ALL (127) reaches every unit.${M.channels > 16 ? ' Channels 01A-16A are the first MIDI input, 01B-16B the second.' : ''}`,
-      `A program change chooses a preset through the program map while the bank is 0. Controller 32 = n chooses preset 128 x n + program.${M.cs || M.a2k ? ' Controller 0 is the ID of the sound ROM, 0: the user presets.' : ''}`,
+      `A program change selects a preset through the program map while the bank is 0. Controller 32 = n selects preset 128 x n + program.${M.cs || M.a2k ? ' Controller 0 is the ID of the sound ROM, 0: the user presets.' : ''}`,
       `Volume is controller 7, pan controller 10, expression controller 11. Controllers A-${M.cs ? 'P' : 'L'} have the numbers set on the Setup page.`,
     ],
     _model: M,

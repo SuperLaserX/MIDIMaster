@@ -284,7 +284,7 @@ export function thirdWave({ model, name, parts, voices, outputs, poly, desktop }
       { name: 'MIDI Sysex Enable', value: 'on', where: AT, need: 'reading and storing programs.', required: true },
       { name: 'MIDI Param Receive', value: 'NRPN', where: AT, need: 'hearing changes made here at once.', required: true },
       { name: 'MIDI In Cable, MIDI Out Cable', value: 'the connection you use, or both', where: AT, need: 'messages to and from the unit.', required: true, more: 'USB alone moves large data such as wavetables fastest.' },
-      { name: 'MIDI In Channel', value: 'the channel chosen here', where: AT, need: 'single changes and program changes.', required: true },
+      { name: 'MIDI In Channel', value: 'the channel selected here', where: AT, need: 'single changes and program changes.', required: true },
       { name: 'MIDI Param Send', value: 'NRPN', where: AT, need: 'the page to follow the unit\'s knobs.' },
     ],
     describe, recognise: isDump, isOwn: isDump, isRequest: (raw) => REQUESTS.has(X.idOf(raw)),

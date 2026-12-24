@@ -241,7 +241,7 @@ export function sd(cfg) {
     if (kind) {
       const bank = await read(api, PART[target[kind]].address + 4, 3);
       const is = kindOfBank(bank[0]);
-      if (is !== kind) throw new Error(`Part ${target[kind] + 1} holds ${is === 'rhythm' ? 'a rhythm set' : is ? 'a patch' : 'no sound'}. Choose another part under Edit, or load a ${kind === 'patch' ? 'patch' : 'rhythm set'} from the list.`);
+      if (is !== kind) throw new Error(`Part ${target[kind] + 1} holds ${is === 'rhythm' ? 'a rhythm set' : is ? 'a patch' : 'no sound'}. Select another part under Edit, or load a ${kind === 'patch' ? 'patch' : 'rhythm set'} from the list.`);
     }
     const out = defaults(built);
     for (const part of built.parts) out.set(await read(api, built.rebase(part.address), part.size), part.offset);
@@ -529,7 +529,7 @@ export function sd(cfg) {
           ],
           note: `The ${N} plays all 32 parts at once in Native mode. A Rhythm bank gives a part a rhythm set. ${KEEP_PERF}`,
         },
-        note: 'The 32 parts and the effects they share. To edit the sound of a part, choose the part under Edit on the Patch or Rhythm set page.',
+        note: 'The 32 parts and the effects they share. To edit the sound of a part, select the part under Edit on the Patch or Rhythm set page.',
       },
       {
         key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', autoLoad: true, ...syx(patchBuilt, 'patch'),

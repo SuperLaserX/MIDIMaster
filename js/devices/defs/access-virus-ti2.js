@@ -260,7 +260,7 @@ function reservedByte(o) {
   if (old) return { ...p, label: `${old[1]} (formats 8-9)`,
     help: `Page ${pageIndex(o)}: where older sounds (formats 8 and 9) kept ${old[1]}. The Virus moves the value to its current place when such a sound arrives and leaves this one as it was; not a setting of current sounds.` };
   if (o < 128 && (STANDARD_CC[o] || cc === '')) return { ...p, label: `Controller ${o}${cc ? ` (${cc})` : ''}`,
-    help: `Page A ${o} is MIDI controller ${o}${cc ? ` ("${cc}" on the Virus)` : ''}: ${OS.SINGLE[o].length || STANDARD_CC[o] ? 'a performance control' : 'not a setting'}, not part of the sound. Older sounds stored the controller's value here (e.g. 127 for Expression); the Virus keeps it as it is.` };
+    help: `Page A ${o} is MIDI controller ${o}${cc ? ` ("${cc}" on the Virus)` : ''}: ${OS.SINGLE[o].length || STANDARD_CC[o] ? 'a performance control' : 'not a setting'}, not part of the sound. Older sounds stored the controller's value here (for example 127 for Expression); the Virus keeps it as it is.` };
   return { ...p, label: `Reserved (${pageIndex(o)})`,
     help: `Page ${pageIndex(o)}: not a sound setting on the TI2 (no screen shows it and the Virus ignores changes to it).${o === 128 ? ' The Virus puts 64 here when it converts an older sound (format 8 or 9).' : ''} 0 in current sounds; older sounds may carry a value, which the Virus keeps.` };
 }
@@ -884,7 +884,7 @@ export function tiLink({ input = '', output = '' } = {}) {
       : { key: 'usb-out', label: 'USB ("Virus TI Synth") without its input', short: 'USB, answers not read', can: LINK_SEND, note: `Messages reach the Virus on "Virus TI Synth", but it answers on the input "Virus TI Synth"${input ? `, not on "${input}"` : ''}: reading needs that input.` };
   } else if (MIDI_PORT.test(output)) {
     l = { key: 'thru', label: '"Virus TI MIDI" (the Virus\'s MIDI Out socket)', short: 'Not the synth', can: [],
-      note: '"Virus TI MIDI" is the Virus\'s MIDI In and Out sockets used as a USB MIDI interface: what is sent to it leaves the MIDI Out socket and never reaches the synth. Choose "Virus TI Synth" as input and output.' };
+      note: '"Virus TI MIDI" is the Virus\'s MIDI In and Out sockets used as a USB MIDI interface: what is sent to it leaves the MIDI Out socket and never reaches the synth. Select "Virus TI Synth" as input and output.' };
   } else {
     const answers = !!input && !SYNTH_PORT.test(input) && !MIDI_PORT.test(input);
     l = answers
@@ -922,7 +922,7 @@ const findMulti = (part, ci) => multiParams_.find((p) => p.part === part && p.pa
 
 const DEF = {
   unitSetup: VIRUS_TI_SETUP,
-  coverage: 'Edits the Virus\'s singles, multis, global settings and remote templates. Singles have all 388 parameters (3 oscillators with the HyperSaw, wavetable and grain / formant models, filters, 4 envelopes, 3 LFOs, 6 assign slots, effects, arpeggiator with its user pattern, vocoder and inputs); the multi has 16 parts (bank, patch, channel, key range, volume, pan, output and switches) and a MIDI channels page; the global settings can be sent but not read. RAM and ROM single banks with their names (older ROM sounds shown as the Virus plays them), the RAM multis, Store to RAM, the 32 remote templates (knob names, value ranges, MIDI strings and channel switch; Virus Control .vrt files can be imported), the Branch Library and Head Library. Value lists show the TI2\'s own screen texts in its order. Values the Virus has no setting for are kept read-only, so a backup restores exactly.',
+  coverage: 'Edits the Virus\'s singles, multis (MIDI channels page) and the 32 remote templates. Reads the RAM and ROM banks, stores to RAM. Sends the global settings; the Virus cannot send them back. Checked on a Virus TI2.',
   sysex: { manufacturer: [0x00, 0x20, 0x33], model: 0x01, deviceIdDefault: OMNI },
   minGap: 20,
   ...TI_CONNECTION,
@@ -963,8 +963,8 @@ const DEF = {
       },
       sendParam: (p, _v, data, ctx) => sendSingleParam(ctx, p.offset, data[p.offset]),
       receive: singleReceiver(() => unit.part),
-      note: 'Each change is sent to the edit buffer chosen above, so it is heard at once. Store writes the single into a RAM slot.',
-      sendAll: { label: 'Send to Virus', title: 'Send the whole single into the chosen edit buffer', needs: 'sysex', build: (data, ctx) => msg.single(ctx, 0, unit.part, data) },
+      note: 'Each change is sent to the edit buffer selected above, so it is heard at once. Store writes the single into a RAM slot.',
+      sendAll: { label: 'Send to Virus', title: 'Send the whole single into the selected edit buffer', needs: 'sysex', build: (data, ctx) => msg.single(ctx, 0, unit.part, data) },
       toSyx: (data, ctx) => [msg.single(ctx, 0, SINGLE_PART, data)],
       fromSyx: (msgs) => { const m = msgs.find((x) => cmdOf(x) === 0x10); return m ? upgradeSingle(singleFrom(m)) : null; },
       toCommon: (d) => TR.singleToCommon(d),
@@ -983,7 +983,7 @@ const DEF = {
         namesOnOpen: true, // a bank's names are read the first time it is shown (about 2 minutes, in the background)
         store: (bank, i, ctx, data) => msg.single(ctx, bank, i, data),
         writable: (bank) => bank >= 1 && bank <= 4,
-        note: (bank) => `Play reads the single and sends it into the edit buffer chosen above. Read names reads the whole bank: the Virus sends about one single a second, so a bank takes some two minutes.${bank > 4 ? ' ROM banks cannot be written.' : ' Store writes into this RAM slot (Memory Protect must be Disabled).'}`,
+        note: (bank) => `Play reads the single and sends it into the edit buffer selected above. Read names reads the whole bank: the Virus sends about one single a second, so a bank takes some two minutes.${bank > 4 ? ' ROM banks cannot be written.' : ' Store writes into this RAM slot (Memory Protect must be Disabled).'}`,
       },
     }),
     withDinWarning({
@@ -1041,17 +1041,17 @@ const DEF = {
       nameField: { ...virusNameField(32 * TEMPLATE_NAME_RECORD, 16, 'template'), keys: ['t_name'] },
       fetch: (api) => fetchTemplate(api, unit.template),
       target: {
-        label: 'Template', title: 'Which of the 32 remote templates to read (the global Remote Patch chooses the one Remote mode uses)',
+        label: 'Template', title: 'Which of the 32 remote templates to read (the global Remote Patch selects the one Remote mode uses)',
         options: () => REMOTE_TEMPLATES.map((tt) => [tt, templateLabel(tt)]), value: () => unit.template, set: (v) => { unit.template = Number(v); },
       },
       sections: [{ key: 'template', label: 'Template' }, ...PANEL_AREAS.map(([key, label]) => ({ key, label }))],
-      note: 'In Remote mode each panel knob sends its record\'s MIDI string (* = the knob\'s value) over its value range and the display shows its name; Master Volume stays the volume (its record holds the template name). Get from device reads the chosen template (a few seconds). Changes stay in the editor until "Write to the Virus" sends the 32 knob records into the chosen template on the Virus.',
+      note: 'In Remote mode each panel knob sends its record\'s MIDI string (* = the knob\'s value) over its value range and the display shows its name; Master Volume stays the volume (its record holds the template name). Get from device reads the selected template (a few seconds). Changes stay in the editor until "Write to the Virus" sends the 32 knob records into the selected template on the Virus.',
       toSyx: (d, ctx) => templateWrite(ctx, unit.template, d),
       fromSyx: (msgs) => templateFromFile(msgs, unit.template),
       actions: [
         { label: 'Edit knob...', title: 'Change a knob\'s name and MIDI string (the value range and byte 11 are changed in the cards)', run: (api) => editTemplateKnob(api) },
         { label: 'Import .vrt...', title: 'Load a Virus Control remote template file (*.vrt); its knob behaviours are converted to the Virus\'s own range types', run: (api) => importVrt(api) },
-        { label: 'Write to the Virus', title: 'Send the 32 knob records into the chosen template on the Virus', needs: 'sysex', run: (api) => writeTemplate(api) },
+        { label: 'Write to the Virus', title: 'Send the 32 knob records into the selected template on the Virus', needs: 'sysex', run: (api) => writeTemplate(api) },
       ],
     }),
   ],

@@ -536,7 +536,7 @@ export function linkPage(root, g) {
 
   clear(root).append(
     h('div.row.obj-head', h('h1.grow', 'USB link'), headBtns),
-    shortNote('Reads and writes the opsix over its USB network link, as Korg\'s Sound Librarian does: programs, the edit buffer, favourites and global settings. Before the first write, everything on the opsix is read and kept in the Branch Library; each write is read back and compared. Branch Library files (Send to the opsix...) and the Program page (Send to edit buffer, Write to slot...) write too. Sent favourites and settings are saved on the opsix at once. While the Program page shows "Live", it edits the opsix\'s edit buffer as you change it.'),
+    shortNote('Reads and writes the opsix over its USB network link: programs, the edit buffer, favourites and global settings. Before the first write, everything on the opsix is read and kept in the Branch Library; each write is read back and compared. Branch Library files (Send to the opsix...) and the Program page (Send to edit buffer, Write to slot...) write too. Sent favourites and settings are saved on the opsix at once. While the Program page shows "Live", it edits the opsix\'s edit buffer as you change it.'),
     statusBox, listBox, favBox, globalBox);
   const offs = [L.on('change', () => renderAll()), g.on('job', () => { if (!gone) renderHead(); })];
   renderAll();

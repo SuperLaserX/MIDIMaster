@@ -319,7 +319,7 @@ const pp2 = (i) => String(i).padStart(2, '0');
 export default {
   credits: 'With ideas and concepts adopted from Vector Surgeon. Thanks to its maker, Jason Proctor.',
   simulate,
-  coverage: 'Edits the Prophet VS programs (every parameter and routing switch, with live NRPN changes both ways, envelope graphs, the mix envelope on the joystick square, Vector Surgeon\'s tools), the 32 user waves (drawn, imported, sent whole or one at a time by sample dump), the bank (arranged, sent, the cartridge read) and Vary (100 programs made from one); keeps them in the Branch Library. Checked by running the v1.2 OS in an emulator.',
+  coverage: 'Edits the Prophet VS programs (every parameter, live both ways), the 32 user waves (draw, import, send by sample dump) and the bank; reads the cartridge. Vary makes 100 programs from one. Checked with its own OS v1.2 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): its edit buffer cannot be read, so the test writes internal program 99 (the
@@ -386,7 +386,7 @@ export default {
         },
       }],
       warning: () => 'Live changes turn the VS\'s MIDI receive options on (F0 01 7E F7). Split point, chorus and arpeggiator rate go only with Send.',
-      sendAll: { label: 'Send (writes program 99 and selects it)', build: (data, ctx) => [programFrame(data, 99), [0xc0 | ((ctx?.channel ?? 0) & 15), 99]] },
+      sendAll: { memory: true, label: 'Send (writes program 99 and selects it)', build: (data, ctx) => [programFrame(data, 99), [0xc0 | ((ctx?.channel ?? 0) & 15), 99]] },
       toSyx: (data) => programFrame(data, 99),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m)) return decodeProgram(m).data; return null; },
       slots: {

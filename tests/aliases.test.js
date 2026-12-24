@@ -27,6 +27,7 @@ test('Alias table: every maker\'s name finds its feature, and each device gets i
   assert.equal(nameFor('osc-wave', 'supersaw', 'access-virus-ti2'), 'HyperSaw');
   assert.equal(nameFor('osc-wave', 'supersaw', 'roland-jp8080'), 'SUPER SAW');
   assert.equal(nameFor('osc-wave', 'supersaw', 'roland-vsynth-xt'), 'SUPER-SAW');
+  assert.equal(nameFor('osc-wave', 'supersaw', 'roland-vsynth'), 'SUPER-SAW', 'the keyboard has the XT\'s names');
   assert.equal(nameFor('osc-wave', 'supersaw', 'roland-vsynth-xt-vc1'), 'Super saw', 'the VC-1 is not named like the V-Synth');
   assert.equal(nameFor('filter-type', 'lpf', 'roland-vsynth-xt-vc1'), 'TVF');
   assert.equal(nameFor('osc-wave', 'pulse', 'roland-system8-jupiter8'), 'PWM', 'a plug-out\'s own name');

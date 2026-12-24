@@ -102,7 +102,7 @@ const scales = tuningParams.filter((p) => p.key !== 'root');
 const readPreset = (api, n) => api.request(M.request(1, n), isSlot(n), decodePreset);
 
 export default {
-  coverage: 'Edits every value of a Sub 37 or Subsequent 37 preset with its 64 sequencer steps, the settings and controller numbers, sends tuning scales, reads and stores the 256 presets, for firmware 1.2. Checked against the unit\'s own firmware in an emulator, not on hardware.',
+  coverage: 'Edits every value of a Sub 37 or Subsequent 37 preset with its 64 sequencer steps, the settings and controller numbers, for firmware 1.2. Sends tuning scales. Reads and stores the 256 presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x0c },
   deviceId: false,
   identity: ours,

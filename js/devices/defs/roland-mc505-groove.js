@@ -168,7 +168,7 @@ export function patternGroove(cfg) {
       writable: () => true, keep, write: async (api, b, i, p) => { keep(api, b, i, p); return (await send(api)) ?? []; },
       grids: [[6, '1/64'], [12, '1/32'], [24, '1/16'], [16, '1/16 triplet'], [32, '1/8 triplet'], [48, '1/8'], [96, '1/4']], lengths: upTo(32).map((i) => [i + 1, `${i + 1} measure${i ? 's' : ''}`]),
       limits: { velocity: [1, 127], maxGate: 0xffff }, noteFields: [{ key: 'offVel', label: 'Note-off velocity', min: 0, max: 127, default: 64 }],
-      note: () => `MIDI reaches the pattern in use only: choose another one on the ${N}, then Get. Songs, pattern sets and RPS sets are not on MIDI.`,
+      note: () => `MIDI reaches the pattern in use only: select another one on the ${N}, then Get. Songs, pattern sets and RPS sets are not on MIDI.`,
     },
     motion: { controls: (_pattern, part) => ((part?.key ?? part) === 'M' ? MUTES : LANES) },
     ctlLabel: (ctl) => lane(ctl)?.label ?? (typeof ctl === 'number' ? `CC ${ctl}` : ctl === 'program' ? 'Program' : /^poly/.test(ctl) ? `Aftertouch of key ${NOTE(Number(ctl.slice(4)))}` : ctl === 'codef0' ? 'SysEx' : 'Other event'),

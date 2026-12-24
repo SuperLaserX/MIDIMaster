@@ -191,7 +191,7 @@ const params = [
 const GROUPS = [...new Set(params.map((p) => p.group))];
 const groupInfo = {
   ...Object.fromEntries(GROUPS.map((g) => [g, { envelope: false }])),
-  Effects: { note: 'Only the chosen effects have a card below.', envelope: false },
+  Effects: { note: 'Only the selected effects have a card below.', envelope: false },
   Filter: { note: 'For the De-Ess and the gate\'s key (IntFiltr, ExtFiltr). The M500 shows a bar on a 100 Hz - 35 kHz scale, no numbers.', envelope: false },
 };
 /** Every value inside the range its page gives it, the chain by the rules, the check byte right. */
@@ -675,7 +675,7 @@ const step = (t, label, group, entry, expect = 1) => ({
 });
 
 export default {
-  coverage: `Edits the M500's patches (De-Ess, Gate with recorded envelopes, Expand, Comp, Limit, Pan, Fade, filter, links, MIDI triggers), its 16 recorded envelopes and its settings, with the names and values its display shows. Edits are made here and sent as whole patches. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the M500's patches (De-Ess, Gate, Expand, Comp, Limit, Pan, Fade, filter, links, MIDI triggers), its 16 recorded envelopes and its settings. Edits are sent as whole patches. Checked with its own OS v${FIRMWARE.version} in an emulator, not on hardware.`,
   unitSetup: [
     { name: 'DEVICE', value: 'Ch 1 (or Omni), not Off', where: 'MIDI key, last page', need: 'everything this editor reads and sends.', more: 'With another number, set the SysEx device ID here to that number minus 1.', required: true },
     { name: 'MEMORY PROTECT', value: 'Off', where: 'PATCH key, last page', need: 'storing patches 1-50.' },

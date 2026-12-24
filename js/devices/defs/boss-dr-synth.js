@@ -48,7 +48,7 @@ export function drSynth(cfg) {
     id: cfg.id, name: NAME, tones: D.TONES, kits: D.KITS, kitValues: (i) => fromBase64(D.KIT_VALUES[i]),
     reverbs: D.REVERBS, choruses: CHORUSES, reverbPresets: D.REVERB_PRESETS, chorusPresets: D.CHORUS_PRESETS,
     system: hexBytes(D.GS_SYSTEM), drumPart: hexBytes(D.GS_DRUM_PART), part: hexBytes(D.GS_PART), tune: tuneText,
-    multiNote: 'For Multi mode. Choosing a drum part\'s kit loads the kit\'s own values into its drum map.',
+    multiNote: 'For Multi mode. Selecting a drum part\'s kit loads the kit\'s own values into its drum map.',
     partsNote: 'The 16 parts of Multi mode (GS).', ...cfg.gs,
   });
 
@@ -148,7 +148,7 @@ export function drSynth(cfg) {
     { key: 'keyShift', label: 'Key shift', offset: S0 + 4, min: 0x28, max: 0x58, format: offset64, group: 'Settings', section: 'settings', help: 'KEY Shift, in semitones.' },
     { key: 'prgRx', label: 'Receive program change', offset: S0 + 5, options: OFFON, control: 'switch', group: 'Settings', section: 'settings', help: 'PRG RX.' },
     { key: 'volRx', label: 'Receive volume', offset: S0 + 6, options: OFFON, control: 'switch', group: 'Settings', section: 'settings', help: 'VOL RX.' },
-    ...Array.from({ length: 16 }, (_, g) => ({ key: `last${g}`, label: `Group ${g + 1}`, offset: S0 + 7 + g, options: TONE_LIST.slice(g * 8, g * 8 + 8).map(([i, l]) => [i & 7, l]), group: 'Tone each group recalls', section: 'settings', help: `The tone the ${NAME} goes to when this group is chosen on its panel.` })),
+    ...Array.from({ length: 16 }, (_, g) => ({ key: `last${g}`, label: `Group ${g + 1}`, offset: S0 + 7 + g, options: TONE_LIST.slice(g * 8, g * 8 + 8).map(([i, l]) => [i & 7, l]), group: 'Tone each group recalls', section: 'settings', help: `The tone the ${NAME} goes to when this group is selected on its panel.` })),
     ...Array.from({ length: 128 }, (_, p) => ({ key: `map${p}`, label: `Program ${p + 1}`, offset: p, options: TONE_LIST, group: `Programs ${(p & ~15) + 1}-${(p | 15) + 1}`, section: 'map', help: 'MAP: the tone this program change selects.' })),
   ];
   function setupDefault() {
@@ -384,7 +384,7 @@ export function drSynth(cfg) {
           fetch: play, play, writable: () => true,
           store: (_b, i, ctx, data) => storeMessage(i, data, ctx),
           storeQuestion: (_b, i, _ctx, data) => `Store these settings in tone ${toneNo(i)}?${data[39] === i ? '' : ` They were made for ${toneNo(data[39])} ${toneName(data)}; tone ${toneNo(i)} always plays ${D.TONES[i][0][1]}.`}`,
-          note: () => 'Each tone keeps its own settings. A stored change is heard the next time the tone is chosen.',
+          note: () => 'Each tone keeps its own settings. A stored change is heard the next time the tone is selected.',
         },
         toSyx: toneMessage, fromSyx: toneFrom,
         toCommon: TR.toneToCommon, fromCommon: TR.toneFromCommon,
@@ -399,7 +399,7 @@ export function drSynth(cfg) {
         sendParam: (p, v, _d, ctx) => set([0x23, 0, p.offset], [v], ctx),
         ...singleObject,
         note: `${SINGLE_NOTE} The ${NAME} plays with new values from the next button pressed on it in drum mode.`,
-        sendAll: { label: `Send to ${NAME}`, build: drumMessage }, toSyx: drumMessage, fromSyx: drumFrom,
+        sendAll: { memory: true, label: `Send to ${NAME}`, build: drumMessage }, toSyx: drumMessage, fromSyx: drumFrom,
         toCommon: TR.drumToCommon, fromCommon: TR.drumFromCommon,
       },
       {

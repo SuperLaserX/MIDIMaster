@@ -26,7 +26,7 @@ export function programParams(cur) {
       : [I(G, 'lfo2Retrig', 'LFO Re-trigger', 0x55, SW, 2), I(G, 'lfo2Clock', 'MIDI CLOCK', 0x5e, { ...SW, help: 'ON: it follows the MIDI clock' }, 2), I(G, 'lfo2Div', 'Clock Division', 0x5f, { options: L.DIVISION, ...listed, dyn: clocked(true) }, 2)]),
     ...pair(`${G} modulation`, `${x}RateMod`, 'Rate Mod', 0x56, 0x57, n), ...pair(`${G} modulation`, `${x}DelayMod`, 'Delay Mod', 0x58, 0x59, n), ...pair(`${G} modulation`, `${x}DepthMod`, 'Depth Mod', 0x5a, 0x5b, n)]; };
   return [
-    I('Program', 'number', 'Program number', 0x0a, { options: L.NUMBER, ...listed, help: 'The program change that chooses it' }), { key: 'count', section: 'common', group: 'Program', label: 'Keygroups', offset: 0, size: 1, readOnly: true, options: Array.from({ length: X.MAX_KG + 1 }, (_, i) => [i, String(i)]), get: X.kgCount, set: () => {}, ...once }, I('Program', 'xfade', 'Kgrp Xfade', 0x0d, { ...SW, ...once, help: 'Keygroups that share keys fade into one another' }),
+    I('Program', 'number', 'Program number', 0x0a, { options: L.NUMBER, ...listed, help: 'The program change that selects it' }), { key: 'count', section: 'common', group: 'Program', label: 'Keygroups', offset: 0, size: 1, readOnly: true, options: Array.from({ length: X.MAX_KG + 1 }, (_, i) => [i, String(i)]), get: X.kgCount, set: () => {}, ...once }, I('Program', 'xfade', 'Kgrp Xfade', 0x0d, { ...SW, ...once, help: 'Keygroups that share keys fade into one another' }),
     I('Output', 'loudness', 'Loudness', 0x20, PCT), I('Output', 'velSens', 'Velocity Sens', 0x21, BI),
     ...two((n) => pair('Amp modulation', `amp${n}`, `Amp Mod ${n}`, 0x22, 0x23, n)), ...three((n) => pair('Pan modulation', `pan${n}`, `Pan Mod ${n}`, 0x24, 0x25, n)),
     I('Tune', 'semi', 'Semitone Tune', 0x30, SEMI), I('Tune', 'fine', 'Fine Tune', 0x31, FINE), I('Tune', 'scale', 'Tune Template', 0x32, { options: L.SCALES, ...once }), I('Tune', 'scaleKey', 'Key', 0x34, { options: L.list(L.NOTES), ...once }),
@@ -77,7 +77,7 @@ export function multiParams(cur) {
     ];
   };
   return [
-    { key: 'number', section: 'common', group: 'Multi', label: 'Number', ...val(X.NUMBER_AT), options: L.NUMBER, ...listed, sendKey: 'number', io: { item: 0x31 }, help: 'The bank or program change that chooses it' },
+    { key: 'number', section: 'common', group: 'Multi', label: 'Number', ...val(X.NUMBER_AT), options: L.NUMBER, ...listed, sendKey: 'number', io: { item: 0x31 }, help: 'The bank or program change that selects it' },
     { key: 'parts', section: 'common', group: 'Multi', label: 'Parts', offset: 0, size: 1, readOnly: true, options: X.PARTS.map((n) => [n, String(n)]), get: X.partCount, set: () => {}, ...once, help: 'Chosen when a multi is made' },
     { key: 'board', section: 'common', group: 'Multi', label: 'Effects board', ...val(X.BOARD_AT), readOnly: true, options: [[0, 'Not fitted'], [1, 'Fitted']], set: () => {}, ...once },
     ...X.SLOTS.flatMap((slots, c) => [{ key: `mute${c}`, section: 'common', group: 'FX STATUS', label: ['FX1/RV1', 'FX2/RV2', 'RV 3', 'RV 4'][c], ...val(X.muteAt(c)), options: [[0, 'Sounds'], [1, 'Muted']], control: 'switch', sendKey: `mute${c}`, io: { c, item: 0x20 }, ...once, dynamic: (d) => ({ hidden: !board(d) }), help: 'Counts for every multi' }, ...Array.from({ length: slots }, (_, s) => effect(c, s)).flat()]),
@@ -112,7 +112,7 @@ const FACTS = ['model', 'version', 'sub', 'wave', 'cpu', 'total', 'free'], M0 = 
 export const SETUP_SIZE = I0 + 4 * FACTS.length, modeAt = X.NAME, lockAt = X.NAME + 2, midiAt = (i) => M0 + 2 * i, filterAt = (type, ch) => F0 + 2 * (32 * type + ch), factAt = (k) => I0 + 4 * FACTS.indexOf(k);
 /** The settings of section 04, in the order of their items (01-05). It takes them, but does not tell them. */
 export const MIDI_ITEMS = [
-  { key: 'progChange', label: 'Program Change', options: L.OFFON, help: 'Whether program changes are followed' }, { key: 'multiSelect', label: 'Multi Select', options: L.list(['OFF', 'PROG CHANGE', 'BANK']), help: 'What chooses multis over MIDI' }, { key: 'multiCh', label: 'Multi Slct Ch', options: L.CH32 },
+  { key: 'progChange', label: 'Program Change', options: L.OFFON, help: 'Whether program changes are followed' }, { key: 'multiSelect', label: 'Multi Select', options: L.list(['OFF', 'PROG CHANGE', 'BANK']), help: 'What selects multis over MIDI' }, { key: 'multiCh', label: 'Multi Slct Ch', options: L.CH32 },
   { key: 'extApm', label: 'Ext APM Cont', options: Array.from({ length: 128 }, (_, i) => [i, String(i)]), help: 'The controller behind the source EXTERNAL' }, { key: 'touchType', label: 'Aftertouch', options: L.list(['CHANNEL', 'POLYPHONIC']) },
 ];
 export function setupParams() {

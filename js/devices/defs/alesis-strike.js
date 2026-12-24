@@ -99,7 +99,7 @@ const KIT_KIND = 'strike-kit';
 const cardPage = { key: 'strike-card', label: 'Card', icon: '▤', view: (root, g) => { if (g.demo && !C.cardOf(g)) C.setCard(g, demoCard()); return C.cardPage(root, g, def); } };
 
 const def = {
-  coverage: 'Kits: edits the kit files on the Strike\'s SD card (24 pads with two layers from its 1902 instruments and your own, sends, reverb, two effects, compressor, equalizer and what each pad sends over MIDI). The Strike sends and takes no kits over MIDI. Trigger setup: live, all 22 inputs and the hi-hat pedal. Checked with routines of its own OS 1.50 in an emulator, not yet on a real Strike.',
+  coverage: 'Edits the kit files on the Strike\'s SD card: the unit sends and takes no kits over MIDI. Trigger setup: live, all 22 inputs and the hi-hat pedal. Checked with routines of its own OS 1.50 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x48 },
   deviceId: false,
   identity: (raw) => raw[5] === 0x00 && raw[6] === 0x00 && raw[7] === 0x0e && raw[8] === 0x00 && raw[9] === 0x00 && raw[10] === 0x48,
@@ -138,7 +138,7 @@ const def = {
       nameField: { ...C.NAME_FIELD, get: F.kitName, set: F.setKitName },
       category: () => 'drums', patchKinds: ['rhythm'],
       toCommon: T.kitToCommon, fromCommon: T.kitFromCommon,
-      note: 'A kit is a file on the Strike\'s SD card: changes are heard after it is saved to the card and the kit is chosen again on the Strike.',
+      note: 'A kit is a file on the Strike\'s SD card: changes are heard after it is saved to the card and the kit is selected again on the Strike.',
       actions: [
         { label: 'Save to card', title: 'Into a folder of the card, read back to check', run: saveCard },
         { label: 'Open kit file', title: 'A single .skt file', run: openFile },
@@ -159,7 +159,7 @@ const def = {
       fromSyx: (msgs) => { const m = msgs.find(F.isSetup); return m ? F.setupOf(m) : null; },
     },
   ],
-  midiNotes: ['Card as a USB drive: SysEx 0E, repeated every 3 s while it is on (untested on a real Strike).', 'Trigger setup: SysEx both ways, sent by the Strike only from its SYSEX page.', 'Kits: files on the SD card. Program changes choose a kit of the folder shown on the Strike; CC 118 and 119 step to the next and previous one.'],
+  midiNotes: ['Card as a USB drive: SysEx 0E, repeated every 3 s while it is on (untested on a real Strike).', 'Trigger setup: SysEx both ways, sent by the Strike only from its SYSEX page.', 'Kits: files on the SD card. Program changes select a kit of the folder shown on the Strike; CC 118 and 119 step to the next and previous one.'],
 };
 export default def;
 export const _test = { KIT_PARAMS, TRIGGER_PARAMS, newKit, demoCard, saveCard, saveFile, openFile, fetchTriggers, sendTriggers };

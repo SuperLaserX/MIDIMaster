@@ -525,7 +525,7 @@ const kitObject = {
     { label: 'Write kit', needs: 'sysex', title: 'Save the kit on the TR-8S (WRITE: what the page edited stays after power off). The current kit and pattern stay as they were', run: (api) => writeKit(api, unit.kit) },
     { label: 'Select on the TR-8S', needs: 'sysex', title: 'Make this kit the current kit on the unit (the pads and the sequencer play it)', run: (api) => api.send(J.selectKit(unit.kit, devOf(api.ctx))) },
   ],
-  sendAll: { label: 'Send kit', needs: 'sysex', title: 'Send the whole kit into the kit chosen above (working memory: Write kit saves it)', build: (d, ctx) => M.areaDt1s(KIT, unit.kit, d, devOf(ctx)) },
+  sendAll: { label: 'Send kit', needs: 'sysex', title: 'Send the whole kit into the kit selected above (working memory: Write kit saves it)', build: (d, ctx) => M.areaDt1s(KIT, unit.kit, d, devOf(ctx)) },
   toSyx: (d, ctx) => M.areaDt1s(KIT, unit.kit, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(KIT, msgs),
   toCommon: KIT_TR.toCommon,
@@ -562,7 +562,7 @@ const patternObject = {
     { label: 'Write pattern', needs: 'sysex', title: 'Save the pattern on the TR-8S (WRITE: what the pages edited stays after power off). The unit saves the current pattern, so the editor selects it for the moment and puts the current pattern and kit back', run: (api) => writePattern(api, unit.pattern) },
     { label: 'Get all patterns', needs: 'sysex', title: 'Read every pattern into the editor (names for the lists; the Pattern page opens them without Get). About 30 s in the background; ✕ on the status bar stops it', run: (api) => { startPatternRead(api.g); } },
   ],
-  sendAll: { label: 'Send pattern', needs: 'sysex', title: 'Send the whole pattern (settings and steps) into the pattern chosen above (working memory: Write pattern saves it)', build: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)) },
+  sendAll: { label: 'Send pattern', needs: 'sysex', title: 'Send the whole pattern (settings and steps) into the pattern selected above (working memory: Write pattern saves it)', build: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)) },
   toSyx: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(PTN, msgs),
   ...sameFamily('pattern', 'Pattern', () => M.areaDefaults(PTN)),
@@ -601,7 +601,7 @@ const systemObject = {
   groupInfo: { Reserved: { table: true }, [P.HIDDEN_GROUP]: { note: 'Settings no OS 3.00 screen shows: kept as the unit has them.' } },
   toSyx: (d, ctx) => M.areaDt1s(SYS, 0, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(SYS, msgs),
-  note: 'Changes are lost at power off until saved on the TR-8S: [WRITE], [VALUE] to System, [ENTER], OK, [ENTER]. No MIDI message saves the system settings (checked on the unit, session 5; with UTILITY Auto Save ON the unit saves them when turned off). The category names (USER01-32, edited on the Samples page) are saved the same way. Reference manual p. 18.',
+  note: 'Changes are lost at power off until saved on the TR-8S: [WRITE], [VALUE] to System, [ENTER], OK, [ENTER]. No MIDI message saves the system settings (with UTILITY Auto Save ON the unit saves them when turned off). The category names (USER01-32, edited on the Samples page) are saved the same way. Reference manual p. 18.',
 };
 
 const stateParams = P.stateParams();
@@ -786,7 +786,7 @@ const fullDumpPace = 'Kits take about 19 s, patterns about 71 s (each pattern is
  */
 let samplesRead = null;
 async function completeDump(g, { standard }) {
-  if (!g.connected && !g.demo) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; }
+  if (!g.connected && !g.demo) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; }
   if (!g.can?.('sysex')) { toast(g.cannot?.('sysex') || 'The complete dump needs TR-8S CTRL (USB) as input and output.', 'warn', 6000); return; }
   stopPatternRead();
   await ptnRead.finished?.catch?.(() => null);
@@ -935,7 +935,7 @@ function libraryItems(msgs) {
 const isOwn = (raw) => !!S.parse(raw);
 
 export default {
-  coverage: 'Kits (every parameter of the 11 instruments, their tones and INST FX, the kit\'s reverb, delay, MASTER FX, EXT IN, LFO, CTRL, outputs and mutes), pattern settings and steps (the groove Pattern page: velocity, sub steps, probability, ALT, accent, last steps; motion kept and shown as lanes), the system (UTILITY) and the panel state, the Mixer, Play / Stop, the complete dump, Head Library items and a kit translator; Samples: the 400 user sample slots over USB (list, play, edit, export, delete, import of many files at once, put on a kit).',
+  coverage: 'Edits kits (11 instruments, tones, effects), patterns (steps and settings; motion shown as lanes), the system and the Mixer. Samples: the 400 user slots over USB (list, play, edit, import, export, delete). Checked on hardware.',
   credits: 'With ideas and concepts adopted from Roland\'s TR Editor. Thanks to Roland.',
   sysex: { manufacturer: [0x41], model: S.MODEL, deviceIdDefault: S.DEV },
   identity: { family: [0x45, 0x03] },

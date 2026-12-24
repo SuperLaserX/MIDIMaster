@@ -216,7 +216,7 @@ const mixer = {
   note: (ctx) => `${ctx?.loaded?.has?.('mixer') ? '' : `Get from device, then ${MIX_STEPS} on the MPC60. `}The mixer of the sequence in use; it is saved to disk with the sequence. Changes are heard outside its Midi sample dump page.`,
   receive: (raw, d) => (isMix(raw) ? mixerOf([raw], d) : null),
   sendParam: (p, v, d) => mixOut(p.offset, d[p.offset]),
-  sendAll: { label: 'Send', title: 'Send the whole mixer to the sequence in use', build: (d) => Array.from(d).flatMap((v, i) => mixOut(i, v)) },
+  sendAll: { memory: true, label: 'Send', title: 'Send the whole mixer to the sequence in use', build: (d) => Array.from(d).flatMap((v, i) => mixOut(i, v)) },
   actions: [{ label: 'Check', title: `Compare with the MPC60: ${MIX_STEPS} on it. What did not arrive is sent again`, run: checkMixer }],
   toSyx: (d) => mixerMsgs(d), fromSyx: (l) => mixerOf(l), toCommon: mixerToCommon, fromCommon: mixerFromCommon,
 };
@@ -299,7 +299,7 @@ const soundStep = (n) => ({
 
 const outPage = 'MIDI, 2: External drum triggering, drums chan', mixPage = 'SOUNDS, 8: Mixer/hihat/other';
 export default {
-  coverage: 'Edits volume, pan, echo volume and tuning of the 32 drums; reads and sends the 34 sounds, WAV files too; reads and sends the settings it keeps for ME-35T triggers. Sequences, songs and other settings go to its disk only. Checked against its own OS 2.12 and 2.14 running in an emulator, not yet on a real MPC60.',
+  coverage: 'Edits volume, pan, echo volume and tuning of the 32 drums. Reads and sends the 34 sounds, WAV files too, and the settings for ME-35T triggers. Not covered: sequences, songs, other settings (disk only). Checked with its own OS 2.12 and 2.14 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x47] },
   deviceId: false, identity: false, // it hears any channel byte and does not answer an identity request
   sds: false, // the Sounds page has it

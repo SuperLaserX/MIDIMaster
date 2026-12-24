@@ -98,7 +98,7 @@ export function k1000Definition(u) {
     const job = await ask(api, type, { id }, 6000), o = job.objects[0];
     if (!o) throw new Error(`The ${UNIT} has no ${typeText(type)} ${id}.`);
     const d = fits(type, o.data) ? readObject(type, o.data) : null;
-    if (!d) throw new Error(type === T.MASTER && !fits(type, o.data) ? `This unit has ${OLD ? 'a newer' : 'an older'} operating system. Choose its other entry on the front page.` : `${typeText(type)} ${id} is not laid out as this editor knows it.`);
+    if (!d) throw new Error(type === T.MASTER && !fits(type, o.data) ? `This unit has ${OLD ? 'a newer' : 'an older'} operating system. Select its other entry on the front page.` : `${typeText(type)} ${id} is not laid out as this editor knows it.`);
     return { d: setId(d, id), ram: o.ram };
   }
   async function fetchId(api, key, id) {
@@ -127,7 +127,7 @@ export function k1000Definition(u) {
       ...(type === T.PROGRAM ? { recall: (bank, i, ctx) => choose(slotId(type, bank, i), ctx) } : {}),
       store: (bank, i, ctx, d) => { const id = slotId(type, bank, i), out = write(type, id, d, ctx); setLive(key, type, id, d); return [...out, C.packet(dev(ctx), out.length - 4, C.op(C.OP.ASK, type, id)), ...(type === T.PROGRAM ? choose(id, ctx) : [])]; },
       storeQuestion: (bank, i, ctx) => { const id = slotId(type, bank, i), n = PAR.nameFor(type, id, ctx), rom = PAR.N[type]?.[id] !== undefined; return `Store as ${word} ${id}? ${n ? `This replaces "${n}"${rom ? '; deleting it brings the factory\'s own back' : ''}.` : 'The place is free.'} From then on, changes here are changes there.`; },
-      note: `The number is the unit's object ID${type === T.PROGRAM && !OLD ? ', after the stroke the program number that calls it up' : ''}. A ${low} in RAM changes as you edit; one in ROM only here, until you store it.${type === T.PROGRAM ? (OLD ? ' Programs above 128 cannot be chosen from here while the unit\'s RxPMap is Direct.' : ' IDs 157 to 255 get a program number of their own.') : ''}`,
+      note: `The number is the unit's object ID${type === T.PROGRAM && !OLD ? ', after the stroke the program number that calls it up' : ''}. A ${low} in RAM changes as you edit; one in ROM only here, until you store it.${type === T.PROGRAM ? (OLD ? ' Programs above 128 cannot be selected from here while the unit\'s RxPMap is Direct.' : ' IDs 157 to 255 get a program number of their own.') : ''}`,
     };
   };
   const receive = (key) => (raw) => {
@@ -165,7 +165,7 @@ export function k1000Definition(u) {
       const out = [...C.opening(dev(api.ctx)), C.packet(dev(api.ctx), 0, C.op(C.OP.DELETE, type, L.id))], last = out.pop(); let kept = false;
       for (const m of out) api.g.client.send(Uint8Array.from(m)).catch(() => {});
       await api.g.client.request(Uint8Array.from(last), { match: (_m, raw) => { const m = packetOf(raw); if (m?.op !== C.OP.DELETED || m.id !== L.id) return false; kept = m.size > 0 && inRam(m); return true; }, timeout: 2000 });
-      if (kept) { toast(`${typeText(type)} ${L.id} is in use on the unit${type === T.PROGRAM ? ': choose another program there on every channel that plays it' : ''}. It was not deleted.`, 'warn', 8000); return; }
+      if (kept) { toast(`${typeText(type)} ${L.id} is in use on the unit${type === T.PROGRAM ? ': select another program there on every channel that plays it' : ''}. It was not deleted.`, 'warn', 8000); return; }
       if (type === T.PROGRAM && rom) api.send(choose(L.id, api.ctx));
       L.ram = false; PAR.learn(type, L.id, rom ? PAR.N[type][L.id] : null); api.g.setSlotName?.(key, ...slotOf(type, L.id), rom ? PAR.N[type][L.id] : '(empty)'); api.g.emit?.('badge', key);
     },
@@ -234,7 +234,7 @@ export function k1000Definition(u) {
       toCommon: TR.toCommon, fromCommon: TR.fromCommon,
     }),
     [T.SETUP]: () => small(T.SETUP, 'Performance Setup', '▤', PAR.setupParams(), [{ key: 'common', label: 'Common' }, { key: 'z2', label: ZONES[2] }, { key: 'z0', label: ZONES[0] }, { key: 'z1', label: ZONES[1] }], {
-      namesFrom: ['program', 'setup'], note: 'What the keyboard and its controllers play and send. Setup 0 "(current)" is the one in use; Master, PSet chooses another.',
+      namesFrom: ['program', 'setup'], note: 'What the keyboard and its controllers play and send. Setup 0 "(current)" is the one in use; Master, PSet selects another.',
     }),
     [T.LIST]: () => small(T.LIST, 'Program List', '☰', PAR.listParams(), ofFour(5, 20, (n) => `${threeDigits(n)}-${threeDigits(n + 19)}`), { namesFrom: ['program'], note: 'A hundred programs under numbers of your own. Lists 1 to 10 make the program numbers 000 to 999: list 6, entry 12 is program 512.' }),
     [T.BINS]: () => small(T.BINS, 'Bin Map', '▦', PAR.binParams(), main(T.BINS), { namesFrom: ['program', 'velocity', 'pressure', 'intonation', 'setup'], note: 'What each bin button calls up.' }),
@@ -257,8 +257,8 @@ export function k1000Definition(u) {
     sysex: { manufacturer: [0x07], deviceIdDefault: 0 }, identity: { family: u.identity.slice(0, 2), model: u.identity.slice(2, 4) },
     unitSetup: [
       { name: 'MIDI SysX ID', value: 'the device ID set here', where: 'Master menu', need: 'everything this editor reads and sends.', required: true, more: 'The factory setting is 0. The unit names itself without its ID, so this editor cannot find a wrong one by itself.' },
-      ...(OLD ? [{ name: 'RxPMap', value: 'Direct', where: 'Master menu', need: 'choosing programs from here.' }]
-        : [{ name: 'Recv Prg Chg', value: 'Ext', where: 'Master menu', need: 'choosing programs from here.', more: 'The unit then takes program changes 100 to 109 as the hundreds of the program number.' }]),
+      ...(OLD ? [{ name: 'RxPMap', value: 'Direct', where: 'Master menu', need: 'selecting programs from here.' }]
+        : [{ name: 'Recv Prg Chg', value: 'Ext', where: 'Master menu', need: 'selecting programs from here.', more: 'The unit then takes program changes 100 to 109 as the hundreds of the program number.' }]),
     ],
     minGap: 1,
     link: () => ({ key: 'din', label: 'MIDI', gap: 1 }), // the pace is gapAfter's

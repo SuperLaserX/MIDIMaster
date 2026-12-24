@@ -96,7 +96,7 @@ const slots = (kind, count, page) => {
     recall: (bank, i, ctx) => { readAgain(ctx, page()); return choose(kind, bank, i, ctx); },
     store: (bank, i, ctx, d) => [F.protectOff(ctx), F.dumpMsg(ctx, kind, banks[bank][3], i, d)],
     stored: async (api, bank, i, d) => same(await read(api, kind, banks[bank][3], i), F.asDumped(kind, d)),
-    note: () => `Edit reads a memory into this page${own < banks.length ? '; a preset is chosen on the unit first' : ''}. Play chooses it on the unit and reads it from there. Store switches the unit's Bulk Protect off.`,
+    note: () => `Edit reads a memory into this page${own < banks.length ? '; a preset is selected on the unit first' : ''}. Play selects it on the unit and reads it from there. Store switches the unit's Bulk Protect off.`,
   };
 };
 
@@ -114,7 +114,7 @@ const VOICE = {
   layout: [...['Voice', 'Wave', 'LFO', 'Amplitude EG', 'Level scaling', 'Pitch EG', 'Filter', 'Filter EG', 'Filter scaling', 'Controllers', 'Free controllers'].map((group) => ({ group })), ...F.EFFECT_LAYOUT],
   groupInfo: {
     ...FX_INFO, 'Amplitude EG': { envelope: ampEg }, 'Pitch EG': { envelope: pitchEg }, 'Filter EG': { envelope: filterEg }, 'Level scaling': { note: 'Volume over the keyboard: an offset at each of four notes, a line between them.' }, 'Filter scaling': { note: 'Cutoff over the keyboard.' },
-    Controllers: { note: 'MC1 and MC2 are two MIDI controllers, chosen on the System page (at first modulation wheel and foot controller).' }, 'Free controllers': { note: 'MC3 and MC4 move any one setting of the voice, between a minimum and a maximum.' },
+    Controllers: { note: 'MC1 and MC2 are two MIDI controllers, selected on the System page (at first modulation wheel and foot controller).' }, 'Free controllers': { note: 'MC3 and MC4 move any one setting of the voice, between a minimum and a maximum.' },
   },
   name: F.nameOf, setName: F.setName, nameField: nameField('voice'), note: 'Live over MIDI: a change here brings the unit into its Voice mode. Store keeps the voice.', sendAll: sendAll('voice'), ...fileOf('voice'), receive: receive('voice'),
   slots: slots('voice', 63, () => VOICE), toCommon: TR.voiceToCommon, fromCommon: TR.voiceFromCommon,
@@ -170,7 +170,7 @@ const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && (!!F.parseDum
 const each = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
 export default {
-  coverage: 'Edits the TG500 live: voices with filter, envelopes, LFO and controllers, drum sets, performances of four voices, multis, both effects with all 90 types and the system settings; the internal memories, and the presets by choosing them.',
+  coverage: 'Edits the TG500 live: voices, drum sets, performances of four voices, multis, both effects (all 90 types) and the system settings; the internal memories, and the presets by selecting them. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 4, gapAfter: F.gapAfter,
   unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, 3:MIDI, 3-1:Parameter, DevNo', need: 'everything this editor does.', required: true, more: 'off: the TG500 neither answers nor takes a change.' }],
   recognise: isOwn, isOwn,

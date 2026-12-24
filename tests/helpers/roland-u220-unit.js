@@ -33,12 +33,12 @@ export const list = (m) => (!m ? [] : Array.isArray(m[0]) || m[0] instanceof Uin
 export const random = (o) => { const d = o.init(); for (const p of o.params) { const v = values(p); if (p.label === 'Voice Reserve') writeParam(d, p, rnd(5)); else writeParam(d, p, v[rnd(v.length)]); } return o.key === 'chord' ? o.fromSyx(bytes(o.toSyx(d, context()))) : d; };
 export const same = (a, b, msg = 'the unit holds what the editor shows') => assert.deepEqual(Array.from(a), Array.from(b), msg);
 export const sysexOf = (out) => { const r = []; let c = null; for (const b of out) { if (b === 0xfe) continue; if (b === 0xf0) c = []; c?.push(b); if (b === 0xf7 && c) { r.push(Uint8Array.from(c)); c = null; } } return r; };
-/** Where the OS keeps what is played, and its memory (battery RAM from 10000h on; the RAM card has the same order from 0). */
+/** Where the OS keeps what is played, and its memory (battery RAM from 10000h on; the RAM card has the same places). */
 export const LIVE = { system: (u) => (u ? 0x13e0 : 0x1400), performance: () => 0x1430, patch: (_u, n) => 0x1480 + 32 * n, rhythm: () => 0x1540, keyboard: () => 0x1400, chord: (_u, n) => 0x1a80 + 112 * n };
 export const STORE = { u220: { performance: 0x3000, patch: 0x4400, rhythm: 0x5400, map: 0x2800 }, u20: { keyboard: 0x2800, chord: 0x3000, performance: 0x3380, patch: 0x4780, rhythm: 0x5780 } };
 export const live = (m, key, size, n = 0) => (key === 'map' ? m.ram.slice(0x2800, 0x2800 + size) : m.bytes(LIVE[key](m.kind === 'u20', n), size));
 /** Place i of `key` in the unit's memory (bank 1: the U-20's RAM card). */
-export const place = (m, o, bank, i) => { const at = STORE[m.kind][o.key] + i * o.size; return bank ? m.ramCard.slice(at - 0x2800, at - 0x2800 + o.size) : m.ram.slice(at, at + o.size); };
+export const place = (m, o, bank, i) => { const at = STORE[m.kind][o.key] + i * o.size; return (bank ? m.ramCard : m.ram).slice(at, at + o.size); };
 /** Runs on until the unit has taken what was sent (its display work comes first at times). */
 export function settled(m, o, n, d) { for (let i = 0; i < 400 && live(m, o.key, o.size, n).some((x, k) => x !== d[k]); i++) m.ms(10); }
 /** The value of the item open on the display, until it reads `want` (it blinks). */
@@ -60,7 +60,7 @@ export function itemOf(m, key, p) {
 }
 /** The unit's memory filled as the demo unit's: sounds of our own under every number, on the RAM card too. */
 export function fill(m, def) {
-  const sim = def.simulate().state, u = m.kind; def._test.L.areas.forEach((a, i) => { if (a.key === 'map' || !a.live) { const at = STORE[u][a.key]; if (a.bank) m.ramCard?.set(sim.area[i], at - 0x2800); else m.ram.set(sim.area[i], at); } });
+  const sim = def.simulate().state, u = m.kind; def._test.L.areas.forEach((a, i) => { if (a.key === 'map' || !a.live) { const at = STORE[u][a.key]; (a.bank ? m.ramCard : m.ram)?.set(sim.area[i], at); } });
   return sim;
 }
 export const nameAt = (m, at) => U.getName(m.bytes(at, 12));
@@ -89,3 +89,119 @@ export function app(u, def) {
   return { t, g, client, send, api, said, settle, load, stop: () => { t.stop(); client.dispose?.(); } };
 }
 export { U, u220, u20, readParam, writeParam };
+
+// ------------------------------------------------------------------ the memory
+export const clean = (def, key, d) => (key === 'system' ? Uint8Array.from(d) : def._test.L.objects[key].clean(d));
+const END = { u220: 0x6040, u20: 0x63c0 };
+/** All the places of the unit's memory (bank 1: the U-20's RAM card). */
+export const memory = (m, bank = 0) => (bank ? m.ramCard : m.ram).slice(0x2800, END[m.kind]);
+/** Where place i of `key` lies in `memory`. */
+export const inMemory = (m, key, i, size) => STORE[m.kind][key] - 0x2800 + i * size;
+/** The unit on SysEx Device ID dev + 1, as its panel sets it (no message does). */
+export function moveTo(m, dev) { const at = LIVE.system(m.kind === 'u20') - 0x1000 + 5; m.fixed[at] = (m.fixed[at] & ~31) | dev; m.ms(50); }
+/** Other sounds under every number: every setting anywhere in its range, a name of its own. */
+export function scramble(m, def) {
+  const L = def._test.L;
+  for (const a of L.areas) {
+    const o = obj(def, a.key), at = STORE[m.kind][a.key]; if (a.key === 'map') m.ram.set(clean(def, 'map', random(o)), at);
+    if (a.live || (a.bank && !m.ramCard)) continue;
+    for (let i = 0; i * o.size < a.bytes; i++) (a.bank ? m.ramCard : m.ram).set(clean(def, a.key, U.withName(random(o), `${a.bank ? 'C' : 'I'}${a.key.slice(0, 4)} ${i + 1}`)), at + i * o.size);
+  }
+}
+/** What the messages of a dump hold, by area of the layout. */
+export function held(def, msgs) {
+  const L = def._test.L, out = new Map();
+  for (const raw of msgs) { const x = L.parse(raw); assert.equal(x?.kind, 'block'); const k = L.areas.findIndex((a) => a.key === x.key && !!a.live === x.live && (x.live ? a.n === x.n : a.bank === x.bank)); if (!out.has(k)) out.set(k, new Uint8Array(L.areas[k].bytes)); out.get(k).set(x.data, x.at); }
+  return out;
+}
+/** The same area in the unit. */
+export const areaOf = (m, a) => (a.live ? live(m, a.key, a.bytes, a.n) : (a.bank ? m.ramCard : m.ram).slice(STORE[m.kind][a.key], STORE[m.kind][a.key] + a.bytes));
+
+// ------------------------------------------------------------------ the unit as it stands, kept and brought back
+export function snapshot(m) {
+  const c = {}, u = {};
+  for (const k of Object.keys(m.cpu)) { const v = m.cpu[k]; if (k !== 'bus' && typeof v !== 'function') c[k] = structuredClone(v); }
+  for (const k of Object.keys(m)) if (!['cpu', 'rom', 'pcm', 'cards', 'seen', 'log', 'odd'].includes(k) && typeof m[k] !== 'function') u[k] = structuredClone(m[k]);
+  return { c, u, asked: m.chip.asked };
+}
+export function restore(m, s) { for (const k in s.c) m.cpu[k] = structuredClone(s.c[k]); for (const k in s.u) m[k] = structuredClone(s.u[k]); m.chip.asked = s.asked; }
+
+// ------------------------------------------------------------------ checks both units share
+const CALLED = { 'Output Asgn': 'Asgn', Lvl: 'Lvl', 'Chord 1': 'Chord', 'Env A': 'Env', 'Env D': 'Env', 'Env S': 'Env', 'Env R': 'Env', 'Velo Offset': 'Offset', 'Velo Sens': 'Sens', 'Bender Range down': 'Bender Range', 'Bender Range up': 'Bender Range', 'Rhythm Set': 'Rhythm', Assign: 'Assign' };
+const LATE = /_(rxVol|rxPan|rxHold|boost)$/; // settings that OS 1.03 does not have
+const NO_PAGE = ['Arpeggio button', 'Chord 2', 'Chord 2 KeyOffset', 'Chord 2 Retrig', 'Chord button', 'Transpose button'];
+const squash = (t) => t.toLowerCase().replace(/lvl/g, 'level').replace(/[^a-z0-9]/g, '');
+/** Every setting of every page: sent as the editor sends it, found in the unit's memory, read from its display. */
+export async function everySetting(v) {
+  const m = await unit(v), def = defOf(v), ctx = context(), full = v === '1.02' || v === '3.03', none = [];
+  for (const o of def.objects) {
+    if (o.key === 'map' || o.key === 'chord') continue;
+    const n = o.key === 'patch' ? 3 : 0, key = 37; o.target?.set(String(n)); let d = random(o); if (o.key === 'system') { writeParam(d, byKey(o, 'dev'), 16); d[5] |= 0x20; }
+    if (o.key === 'patch' || o.key === 'rhythm') for (const p of o.params) if (p.label === 'Card') writeParam(d, p, 0);
+    m.midi(list(o.toSyx(d, ctx)), { gap: 30, quiet: 400 }); same(live(m, o.key, o.size, n), d, `the whole ${o.label}`);
+    for (const p of o.params) {
+      if (o.key === 'rhythm' && p.section !== 'common' && p.a2 !== key) continue;
+      if (p.part !== undefined && p.part !== (p.at & 15) % 6) continue; if (v === '1.03' && LATE.test(p.key)) { none.push(p.label); continue; } // each setting on some part; all of them are in the whole patch above
+      const x = itemOf(m, o.key, p), all = p.key === 'dev' ? [16] : p.dynamic && p.reserve ? values({ ...p, ...p.dynamic(d) }) : values(p), some = few(all, full ? 20 : 3).slice(full ? 0 : -2);
+      if (!x) none.push(p.label);
+      m.fixed[0x2dc] = o.key === 'patch' ? n : p.part ?? 0; m.fixed[0x2de] = key - U.FIRST;
+      for (const y of some) {
+        const old = readParam(d, p); d = d.slice(); writeParam(d, p, y); m.midi(list(o.sendParam(p, y, d, ctx)), { quiet: 10 }); settled(m, o, n, d); same(live(m, o.key, o.size, n), d, `${o.key} ${p.key} ${y}`);
+        // nobody sees more reserve than is left
+        if (x && !(p.key === 'vSens' && v === '1.03' && !y) && !(p.label === 'Card' && y) && !['timbre', 'set'].includes(p.key.split('_')[1])) { let l = shown(m, x[0], text(p, y)); if (l !== true) { m.midi(list(o.sendParam(p, y, d, ctx)), { quiet: 300 }); l = shown(m, x[0], text(p, y)); } // a page opened from outside may take a turn of the value dial
+          assert.equal(l, true, `${p.key} ${p.label} ${text(p, y)}: ${l}`); const label = CALLED[p.label] ?? p.label.replace(/ (control|moves)$/, '').replace(/ (Lo|Hi)$/, '').replace(/^(Chord \d|Arpeggio) /, ''); if (full && !['Card', 'Tone', 'Timbre', 'Chorus', 'Reverb'].includes(p.label)) assert.ok(squash(x[1].label + x[1].top).includes(squash(label.replace(/ \(.*/, ''))), `${label}: ${x[1].label}`); }
+        if (p.label === 'Voice Reserve') { writeParam(d, p, old); m.midi(list(o.sendParam(p, old, d, ctx)), { quiet: 15 }); }
+      }
+    }
+    o.target?.set('0');
+  }
+  // the three buttons and the second chord of a keyboard patch have no page (Chord 2 shares that of chord 1); OS 1.03 has fewer pages
+  assert.deepEqual([...new Set(none)].sort(), v === '3.03' ? NO_PAGE : v === '1.03' ? [...NO_PAGE, 'Boost', 'Rx Hold', 'Rx Pan', 'Rx Volume'].sort() : []);
+}
+/** The names of the tones, internal and of two cards, on the display; a number of a patch loads from the memory, also one that stays. */
+export async function tonesAndNumbers(v, t) {
+  const all = cardsHere([5, 8]), m = await unit(v, all, false), def = defOf(v), T = obj(def, 'patch'), ctx = context(); if (all.length < 2) t.diagnostic('cards missing');
+  let d = T.init(); const media = byKey(T, 'media'), tone = byKey(T, 'tone'); fill(m, def); m.midi(T.toSyx(d, ctx), { quiet: 300 });
+  const item = itemOf(m, 'patch', tone)[0];
+  for (const c of [0, ...all]) for (let n = 0; n < U.tonesOf(c).length; n++) {
+    d = d.slice(); writeParam(d, media, c); writeParam(d, tone, n); m.midi([T.sendParam(media, c, d, ctx), T.sendParam(tone, n, d, ctx)], { gap: 5, quiet: 60 }); settled(m, T, 0, d);
+    assert.equal(reads(m, item, U.toneLabel(c, n)), true, U.toneLabel(c, n));
+  }
+  const P = obj(def, 'performance'), L = def._test.L; d = P.init(); m.midi(P.toSyx(d, ctx), { gap: 15, quiet: 300 });
+  for (const n of [0, 77, 127]) { const p = byKey(P, 'p0_timbre'); writeParam(d, p, n); m.midi([P.sendParam(p, n, d, ctx)], { quiet: 200 }); assert.equal(nameAt(m, 0x1480), U.TONES[n]); assert.equal(reads(m, itemOf(m, 'performance', p)[0], `${L.placeLabel.patch(0, n).replace('I-', '')}:${U.TONES[n]}`), true); }
+  m.midi([U.write(16, [0x10, 0x10, 0x1a], [5])], { quiet: 60 }); assert.equal(m.bytes(0x148f, 1)[0], 5); m.midi([P.sendParam(byKey(P, 'p0_timbre'), 127, d, ctx)], { quiet: 200 }); assert.equal(m.bytes(0x148f, 1)[0], 127);
+  for (const n of [3, 1]) { const p = byKey(P, 'r_set'); writeParam(d, p, n); m.midi([P.sendParam(p, n, d, ctx)], { quiet: 300 }); assert.equal(nameAt(m, 0x1540), `Demo kit ${n + 1}`); assert.equal(reads(m, itemOf(m, 'performance', p)[0], `${n + 1}:Demo kit ${n + 1}`), true); }
+}
+/** A note with wheel, bender and both aftertouches: all the sound chip and the effects are given for it. */
+export function heard(m, ch, n) {
+  m.log = []; m.midi([[0x90 | ch, n, 100], [0xb0 | ch, 1, 90], [0xe0 | ch, 0, 100], [0xd0 | ch, 80], [0xa0 | ch, n, 70]], { quiet: 250 }); m.midi([[0x80 | ch, n, 0]], { quiet: 150 });
+  const r = `${m.log.map((x) => x.join(':')).join(' ')}|${m.fx.join()}`; m.log = null; return r;
+}
+/** The bits of bytes from..to of an object that none of its settings holds: [byte, bit]. */
+export function freeBits(o, from, to) {
+  const used = new Set(); for (const p of o.params) for (let b = 0; b < (p.bits ?? 8); b++) used.add(p.offset * 8 + (p.shift ?? 0) + b);
+  const out = []; for (let i = from; i < to; i++) for (let b = 0; b < 8; b++) if (!used.has(i * 8 + b)) out.push([i, b]);
+  return out;
+}
+/** No free bit of patch, timbre or rhythm set changes what is heard; a bit of a setting does (the check can tell). Each change goes in
+ *  over MIDI, as the unit works out part of a sound when it takes the data: the same messages but for that bit, the note at the same moment. */
+export async function freeBitsAreSilent(v) {
+  const m = await unit(v), def = defOf(v), ctx = context(), L = def._test.L, [P, T, R] = ['performance', 'patch', 'rhythm'].map((k) => obj(def, k)); fill(m, def);
+  // all six parts on channel 1, each with a moving timbre; the rhythm part on 10
+  const d = P.init(); for (const p of U.PARTS) { writeParam(d, byKey(P, `p${p}_ch`), 0); writeParam(d, byKey(P, `p${p}_reserve`), 4); } m.midi(list(P.toSyx(d, ctx)), { gap: 15, quiet: 300 });
+  const timbres = U.PARTS.map((p) => { const t = T.init(); for (const q of T.params) if (/^(cp|pp|auto|rate|depth|mod|detune|velo)/.test(q.key) && !q.options) { const l = values(q); writeParam(t, q, l[(l.length * 2) / 3 | 0]); } writeParam(t, byKey(T, 'tone'), 64 + p); m.midi(L.liveMsgs(16, 'patch', t, p), { gap: 15, quiet: 100 }); return t; });
+  m.ms(500); const from = m.cpu.states; m.ms(100); const perMs = (m.cpu.states - from) / 100, s = snapshot(m), t0 = m.cpu.states, key = 36, inst = U.instAt(key - U.FIRST), set = live(m, 'rhythm', U.RHYTHM);
+  const after = (msgs, ch, note) => { restore(m, s); if (msgs.length) m.midi(msgs, { gap: 15, quiet: 20 }); m.cpu.run(t0 + 400 * perMs - m.cpu.states); return heard(m, ch, note); };
+  const flips = (name, o, data, send, bits, ch, note, control) => {
+    const first = after(send(data), ch, note); assert.ok(first.length > 200, `${name}: something sounds`); assert.equal(after(send(data), ch, note), first, `${name}: the same twice`);
+    const flip = (i, b) => { const e = data.slice(); e[i] ^= 1 << b; return after(send(e), ch, note); }, loud = bits.filter(([i, b]) => flip(i, b) !== first).map(([i, b]) => `${i}.${b}`);
+    assert.deepEqual(loud, [], `${name}: free bits that change the sound`);
+    const c = byKey(o, control); assert.notEqual(flip(c.offset, (c.shift ?? 0) % 8 + 2), first, `${name}: a bit of ${c.label} is heard`);
+    return bits.length;
+  };
+  return [
+    flips('patch', P, d, (e) => L.liveMsgs(16, 'performance', e), freeBits(P, 12, 78), 0, 60, 'p3_level'), // bytes 78 and 79: the "V3" of a patch
+    ...[0, 5].map((p) => flips(`timbre ${p + 1}`, T, timbres[p], (e) => L.liveMsgs(16, 'patch', e, p), freeBits(T, 12, U.TIMBRE), 0, 60, 'level')),
+    flips('rhythm set', R, set, (e) => [...U.blocks(16, [0, 0x20, 0], e.slice(0, 14)), ...U.blocks(16, U.offsetAddr([0, 0x20, 0], inst), e.slice(inst, inst + U.INST))], [...freeBits(R, 12, 14), ...freeBits(R, inst, inst + U.INST)], 9, key, `k${key}_level`),
+  ];
+}

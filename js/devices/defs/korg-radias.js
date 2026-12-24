@@ -112,7 +112,7 @@ const program = {
   groupInfo: {
     ...EGS, 'Formant Hold': { note: 'What E.F. Sens at its highest setting holds; not on the unit\'s display.' },
     'Drum Kit': { note: 'The Drum Timbre plays this kit in place of its own sound.' },
-    'Audio Trigger': { note: 'Audio at the chosen input plays these notes.' },
+    'Audio Trigger': { note: 'Audio at the selected input plays these notes.' },
     'Virtual Patches': { wide: true }, Bands: { wide: true },
     'Arpeggio Steps': { note: STEP, steps: { lanes: { '': 'Play', Gate: 'Gate %', Velocity: 'Velocity' }, end: 'a_71_3' } },
     ...Object.fromEntries([1, 2].flatMap((q) => [
@@ -203,7 +203,7 @@ const motion = {
     label: 'Steps shown', title: 'The 16 steps in the grid', value: () => unit.first, set: (v) => { unit.first = Number(v); unit.moved = true; },
     options: () => range(COUNT.steps / WINDOW, (i) => i * WINDOW).filter((s) => s < Math.max(1, C.stepsOf(unit.api?.g.objectData?.motion ?? [255, 255])) || s === unit.first).map((s) => [s, `${s + 1}-${s + WINDOW}`]),
   },
-  groupInfo: { Motion: { draw: drawMotion, wide: true }, 'Band Levels': { note: 'Each step sets the level (0-255) of the vocoder\'s 16 bands. Choose which steps to see with Steps shown.', steps: { lanes: Object.fromEntries(range(16, (b) => [`Band ${b + 1}`, `Band ${b + 1}`])), end: () => WINDOW } } },
+  groupInfo: { Motion: { draw: drawMotion, wide: true }, 'Band Levels': { note: 'Each step sets the level (0-255) of the vocoder\'s 16 bands. Select which steps to see with Steps shown.', steps: { lanes: Object.fromEntries(range(16, (b) => [`Band ${b + 1}`, `Band ${b + 1}`])), end: () => WINDOW } } },
   name: () => motionName(unit.motion),
   fetch: (api) => inTurn(async () => {
     const held = api.g.objectData?.motion; if (unit.moved && held) { unit.moved = false; return held; } // only other steps to see
@@ -327,7 +327,7 @@ export default {
     { name: 'Routing', value: 'USB+MIDI or MIDI', where: 'GLOBAL, page P04 MIDI', need: 'any answer on the MIDI sockets.', required: true, when: 'on the MIDI sockets' },
     { name: 'Protect', value: 'Off', where: 'GLOBAL, page P02 MEMORY', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits every program (four timbres, vocoder, effects, arpeggiator, both step sequencers), the 32 drum kits, 16 formant motions, all templates and the global settings; reads, stores and dumps them.',
+  coverage: 'Edits every program (four timbres, vocoder, effects, arpeggiator, both step sequencers), the 32 drum kits, 16 formant motions, all templates and the global settings; reads, stores and dumps them. Checked with its own OS in an emulator, not on hardware.',
   gapAfter: (b) => { const m = C.parse(b); return !m ? 0 : m.fn === FN.template || m.fn === FN.global ? 500 : DUMPS.has(m.fn) || WRITES.has(m.fn) ? 150 : m.fn === FN.setMode ? 200 : m.fn === FN.change && FX_TYPE.has(`${m.id}/${m.sub}`) ? 200 : 0; },
   simulate,
   sysex: { manufacturer: [0x42], model: [C.ID], deviceIdDefault: 0 },

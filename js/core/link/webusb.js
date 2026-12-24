@@ -51,7 +51,7 @@ export class UsbPort extends Emitter {
     if (!d) {
       if (!ask) throw new UsbError('not-allowed', 'The unit is not connected, or not allowed yet.');
       try { d = await this.usb.requestDevice({ filters: [{ vendorId: this.vendorId, productId: this.productId }] }); } catch (err) {
-        throw err?.name === 'NotFoundError' ? new UsbError('none', 'No unit was chosen.') : err?.name === 'SecurityError' ? new UsbError('not-allowed', 'Click the button to choose the unit.') : err;
+        throw err?.name === 'NotFoundError' ? new UsbError('none', 'No unit was chosen.') : err?.name === 'SecurityError' ? new UsbError('not-allowed', 'Click the button to select the unit.') : err;
       }
     }
     if (!this.mine(d)) throw new UsbError('none', 'That is another unit.');

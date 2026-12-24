@@ -122,7 +122,7 @@ const VOICE = {
     recall: (_b, i, ctx) => { readAgain(ctx, 400); return [0xc0 | ctx.channel, i]; },
     store: (_b, i, ctx, d) => F.dumpMsg(ctx, F.addressOf.voice(i), d),
     stored: async (api, _b, i, d) => same(await read(api, F.addressOf.voice(i)), d),
-    note: () => 'Edit reads a memory into this page; Send to AN1x plays it. Play chooses the voice on the unit and reads it from there. Store does not change what plays.',
+    note: () => 'Edit reads a memory into this page; Send to AN1x plays it. Play selects the voice on the unit and reads it from there. Store does not change what plays.',
   },
   toCommon: TR.toCommon, fromCommon: TR.fromCommon,
 };
@@ -131,7 +131,7 @@ const PATTERN = {
   key: 'pattern', page: 'Step patterns', icon: '▦', label: 'Step pattern', size: F.SEQ_SIZE, notLive: true, mainlib: false,
   init: F.patternInit, fetch: (api) => read(api, F.addressOf.pattern(0)), params: F.PATTERN_PARAMS,
   layout: [{ group: 'Pattern' }, { group: 'Steps', wide: true }], groupInfo: { Steps: STEPS },
-  note: 'The 128 user patterns. Store keeps one; voices choose them by key (Keyboard Mode "select").',
+  note: 'The 128 user patterns. Store keeps one; voices select them by key (Keyboard Mode "select").',
   sendAll: { label: 'Put into the voice', title: 'Make it the pattern of the voice that plays now', build: (d, ctx) => F.dumpMsg(ctx, F.BLOCKS[3][0], d) },
   actions: [{ label: 'Take from the voice', title: 'Copy the pattern of the voice that plays now to this page', needs: 'reply', run: async (api) => { try { api.setData(await read(api, F.BLOCKS[3][0])); } catch (err) { api.g.error?.(err, 'Read the pattern'); } } }],
   toSyx: (d, ctx) => F.dumpMsg(ctx, F.addressOf.pattern(0), d),
@@ -189,7 +189,7 @@ const neverSend = (raw) => (raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && (raw[2] 
 const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && raw[3] === F.MODEL && (raw[2] & 0xf0) < 0x20 && (!!F.parseDump(raw) || !!F.parseChange(raw));
 
 export default {
-  coverage: 'Edits the AN1x live: voices with both scenes (VCOs, filter, envelopes, LFOs, control matrix), effects, Free EG, arpeggio and step sequencer, the 128 voice memories, the 128 user patterns and the system settings.',
+  coverage: 'Edits the AN1x live: voices with both scenes, effects, Free EG, arpeggio and step sequencer, the 128 voice memories, the 128 user patterns and the system settings. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 },
   minGap: 5, gapAfter: F.gapAfter,
   unitSetup: [

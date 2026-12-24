@@ -261,10 +261,10 @@ export function sqDevice(model) {
 
   return {
     simulate: () => simulate(M),
-    coverage: `Edits every parameter of the ${M.name}'s standard and drum sounds and their effects, and its presets; reads, names and stores the 80 programs${M.rack ? ' and 80 presets' : '; reads, edits and sends its sequences and songs, with MIDI files in and out'}. The system settings do not travel over MIDI. Checked by running the ${M.name}'s own software (${M.checked}) in an emulator, not on a unit.`,
+    coverage: `Edits every parameter of the ${M.name}'s standard and drum sounds, their effects and its presets. Reads, names and stores the 80 programs${M.rack ? ' and 80 presets' : '; reads, edits and sends its sequences and songs, with MIDI files'}. Not covered: system settings (not over MIDI). Checked with its own OS (${M.checked}) in an emulator, not on hardware.`,
     unitSetup: M.setup ?? [
-      { name: 'System Excl', value: 'ON', where: M.rack ? 'System button, then the Left / Right arrows' : 'MIDI pages, with Base Channel', need: 'everything: the unit takes no SysEx otherwise.', required: true, more: 'It is OFF when the unit is reset, and cannot be set over MIDI.' },
-      { name: 'Prog Change', value: 'ON', where: M.rack ? 'System button, then the Left / Right arrows' : 'MIDI pages, with Base Channel', need: 'choosing sounds from the editor.', more: 'ON when the unit is reset.' },
+      { name: 'System Excl', value: 'ON', where: M.rack ? 'System button, then the {left} Left / {right} Right arrows' : 'MIDI pages, with Base Channel', need: 'everything: the unit takes no SysEx otherwise.', required: true, more: 'It is OFF when the unit is reset, and cannot be set over MIDI.' },
+      { name: 'Prog Change', value: 'ON', where: M.rack ? 'System button, then the {left} Left / {right} Right arrows' : 'MIDI pages, with Base Channel', need: 'selecting sounds from the editor.', more: 'ON when the unit is reset.' },
     ],
     sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
     minGap: 20,
@@ -322,7 +322,7 @@ export function sqDevice(model) {
           recall: (b, i, ctx) => choose(ctx, b, i),
           ...(M.rack ? {} : { store: (_b, i, ctx, d) => forget(storeFrames(chOf(ctx), i, d)) }),
           writable: (b) => !M.rack && !b,
-          note: (b) => (b ? 'In ROM: Edit opens one here, Play chooses it on the unit.' : M.rack ? 'Edit opens a sound here. To write one use Store… above.' : 'Store presses the unit\'s own buttons over MIDI: leave its panel alone meanwhile.'),
+          note: (b) => (b ? 'In ROM: Edit opens one here, Play selects it on the unit.' : M.rack ? 'Edit opens a sound here. To write one use Store… above.' : 'Store presses the unit\'s own buttons over MIDI: leave its panel alone meanwhile.'),
         },
         generator: true,
         toCommon: TR.toCommon, fromCommon: TR.fromCommon,
@@ -351,7 +351,7 @@ export function sqDevice(model) {
             },
           }]),
           {
-            label: 'Store…', title: 'Write it into the place you choose', needs: ['sysex', 'pauses'],
+            label: 'Store…', title: 'Write it into the place you select', needs: ['sysex', 'pauses'],
             run: async (api) => {
               const f = await api.form(`Store "${Q.headerName(api.data)}"`, [{ key: 'n', label: 'Place', type: 'select', value: 0, options: storeChoice(api.g.slotNames?.preset, 0, presetPlaces) }], 'Store',
                 `This replaces the preset in that place${M.rack ? '' : ' (the tracks and effect of a sequence there; its notes stay)'}. The ${M.name} takes its whole ${M.rack ? 'preset' : 'sequencer'} memory at once, so the editor reads it, changes this place, writes it back and checks it. If the first read fails, nothing is written.${M.rack ? '' : ' Stop the sequencer first.'}`);
@@ -422,7 +422,7 @@ export function sqDevice(model) {
     ],
     midiNotes: M.midiNotes ?? [
       'The SysEx device ID is the base channel less one: set both to the unit\'s base channel.',
-      'Program changes 1-100 choose a sound; 125 to 128 choose its bank: internal, ROM, card A, card B.',
+      'Program changes 1-100 select a sound; 125 to 128 select its bank: internal, ROM, card A, card B.',
     ],
     _model: M,
   };

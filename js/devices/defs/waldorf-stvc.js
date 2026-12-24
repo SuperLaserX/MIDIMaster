@@ -247,7 +247,7 @@ const labelOf = (raw) => {
 const isUsb = (s) => /stvc/i.test(s || '');
 
 export default {
-  coverage: 'Edits every value of an STVC sound (strings, Solo, balance, effects, vocoder, the five tweaks, name) and the System settings, and stores the 126 sounds, for OS 1.30. The unit has no dump requests: it sends its sounds and settings from its own System menu, over USB, and the editor says how.',
+  coverage: 'Edits every value of an STVC sound and the System settings, and stores the 126 sounds, for OS 1.30. The unit has no dump requests: it sends its sounds and settings from its own System menu, over USB; the editor says how. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], model: 0x1e, deviceIdDefault: 0x7f },
   identity: (raw) => raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x3e && raw[6] === 0 && raw[7] === 0x1e,
   minGap: 20,
@@ -259,7 +259,7 @@ export default {
     : { key: 'din', label: `MIDI ("${output || ''}")`, short: 'DIN', can: isUsb(input) ? ['sysex', 'cc', 'pc', 'notes', 'reply'] : ['sysex', 'cc', 'pc', 'notes'], note: 'The STVC sends its dumps over USB only. Storing is slower over the MIDI sockets.' }),
   linkNeeds: { reply: 'the STVC\'s USB port as the input' },
   unitSetup: [
-    { name: 'MIDI CHANNEL', value: 'omni, or the channel chosen here', where: 'Hold Tweak and press A', need: 'live edits and Play.' },
+    { name: 'MIDI CHANNEL', value: 'omni, or the channel selected here', where: 'Hold Tweak and press A', need: 'live edits and Play.' },
   ],
   panelDump: { text: 'hold Tweak and press A, go to Action... with the + button, turn the dial to "Dump all sounds?" and press Yes (+). When it is done (20 s) do the same with "Dump Globals?"', quiet: 30000, expect: COUNT + 1 },
   recognise: (raw) => kindOf(raw) !== null,

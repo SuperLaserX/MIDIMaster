@@ -107,9 +107,9 @@ export function tabs(g, key, list, onPick) {
   if (!list.some(([k]) => k === w.tabs[key])) w.tabs[key] = list[0][0];
   return h('div.tabs', list.map(([k, l]) => h(`button${w.tabs[key] === k ? '.active' : ''}`, { onclick: () => { w.tabs[key] = k; onPick(); } }, l)));
 }
-/** Bank and voice of a part: set(msb, lsb, pgm). */
-export function voicePick(v, set, label = '') {
-  const banks = X.BANK_OPTIONS, list = X.voiceOptions(v.msb, v.lsb);
+/** Bank and voice of a part: set(msb, lsb, pgm). lists: the banks and voices of another unit. */
+export function voicePick(v, set, label = '', lists = { banks: X.BANK_OPTIONS, voices: X.voiceOptions }) {
+  const { banks } = lists, list = lists.voices(v.msb, v.lsb);
   return h('span.row', select(banks, v.msb * 128 + v.lsb, (b) => set(b >> 7, b & 127, v.pgm), { 'aria-label': `${label} bank` }),
     select(list, v.pgm, (p) => set(v.msb, v.lsb, p), { 'aria-label': `${label} voice` }));
 }

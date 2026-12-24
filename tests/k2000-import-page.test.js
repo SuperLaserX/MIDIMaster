@@ -26,6 +26,7 @@ test('a velocity map in RAM is not replaced without a question, nor when the uni
     send(); assert.ok(await waitFor(() => !!openDialog())); await answer('Replace');
     assert.ok(await waitFor(() => k2.get(104, 200).name === 'New' && /1 of 1 sent/.test(root.textContent)));
     assert.deepEqual(errors, []);
+    await new Promise((r) => setTimeout(r, 300)); // the page looks at the unit once more after a send
   } finally { restore(); }
 });
 

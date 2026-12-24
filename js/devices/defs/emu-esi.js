@@ -121,7 +121,7 @@ const pages = [{
     const st = { drives: null, drive: null, banks: null, bank: null, presets: null, samples: null, read: false };
     const mem = (key) => [...(g.slotNames?.[key] || [])].map(([k, name]) => ({ n: Number(k.split(':')[1]), name })).sort((a, b) => a.n - b.n);
     async function run(what, f) {
-      if (busy) return; if (!g.connected && !g.demo) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; }
+      if (busy) return; if (!g.connected && !g.demo) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; }
       busy = true; g.setBusy?.(1, what);
       try { await f(); } catch (e) { if (!gone) g.error(e, what); } finally { busy = false; g.setBusy?.(0); if (!gone) render(); }
     }
@@ -130,7 +130,7 @@ const pages = [{
     const openDrive = (n) => run('Reading the banks', async () => { st.drive = n; st.banks = st.bank = null; st.banks = await askNames(g, KIND.banks, n); });
     const openBank = (n) => run('Reading the bank', async () => { st.bank = n; st.presets = st.samples = null; st.presets = await askNames(g, KIND.presets, st.drive, n); st.samples = await askNames(g, KIND.samples, st.drive, n); });
     function choose({ n, name }) {
-      if (!g.connected && !g.demo) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; }
+      if (!g.connected && !g.demo) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; }
       for (const m of presetMsgs(g.channel & 15, n)) g.client.send(Uint8Array.from(m)).catch((e) => g.error(e, 'Send'));
       toast(`Preset ${num3(n)} ${name} on channel ${(g.channel & 15) + 1}.`, 'info', 2500);
     }
@@ -232,15 +232,15 @@ function describe(b) {
 
 const def = {
   sdsFirst: 1,
-  coverage: 'Sets the preset, volume and pan of the 16 MIDI Mix channels and the volume, reads the names of the presets and samples in memory and on the disks, and sends and receives samples. The ESI\'s OS has no message for the settings inside a preset or a sample: those stay on its panel. Checked against its own OS (1.04 to 3.02) running in an emulator, not yet on a real ESI.',
+  coverage: 'Sets the preset, volume and pan of the 16 MIDI Mix channels. Reads preset and sample names. Sends and receives samples. Not covered: the settings inside a preset or a sample (no message; panel only). Checked with its own OS (1.04 to 3.02) in an emulator, not on hardware.',
   sysex: { manufacturer: [0x18], deviceIdDefault: 5 },
   identity: false, // it does not answer the identity request
   minGap: 5,
   unitSetup: [
     { name: 'Multimode', value: 'On', where: 'The panel button whose page starts with "MIDI Channel: 01"', need: 'the MIDI Mix page: a preset for each channel.', required: true, more: 'Master, 9, 6, Boot in Multi: yes makes it start that way.' },
-    { name: 'Rcv Prog Change', value: 'on', where: 'Master, 9 MIDI, 2 MIDI Globals', need: 'choosing presets from here.', required: true, more: 'On as it comes. OS 1.04 has no such setting: it always takes them.' },
+    { name: 'Rcv Prog Change', value: 'on', where: 'Master, 9 MIDI, 2 MIDI Globals', need: 'selecting presets from here.', required: true, more: 'On as it comes. OS 1.04 has no such setting: it always takes them.' },
     { name: 'MIDI volume & pan to MIDI Mix', value: 'yes', where: 'Master, 9 MIDI, 5 MIDI Volume/Pan', need: 'volume and pan of the channels.', more: 'Yes as it comes.' },
-    { name: 'Magic Preset', value: 'Off', where: 'Master, 9 MIDI, 3 MIDI Load Bank', need: 'choosing presets safely.', required: true, more: 'Off as it comes. When set, that preset number followed by another loads a bank from disk over the memory.' },
+    { name: 'Magic Preset', value: 'Off', where: 'Master, 9 MIDI, 3 MIDI Load Bank', need: 'selecting presets safely.', required: true, more: 'Off as it comes. When set, that preset number followed by another loads a bank from disk over the memory.' },
     { name: 'SCSI ID of the ESI', value: 'The device ID on this page (5)', where: 'Master, 7 Disk Utilities, 0 SCSI Setup', need: 'names and volume.', more: 'The ESI answers only to its own SCSI ID. It is 5 as it comes.' },
   ],
   recognise: (b) => isUnit(b) && b[4] === 0x12,
@@ -251,7 +251,7 @@ const def = {
   objects: [mix], pages,
   midiNotes: [
     'Notes 21-108, velocity, pitch bend, pressure, CC 1, 4, 5, 6 (Mod, Pedal, MIDI A, MIDI B as it comes), CC 64 and 65 (footswitches), CC 120, 121, 123.',
-    'CC 32 (0 or 1) and a program change choose presets 000-255.',
+    'CC 32 (0 or 1) and a program change select presets 000-255.',
   ],
 };
 def._test = { simulate, mixMsgs, toCommon, fromCommon };

@@ -148,8 +148,8 @@ const OSC1_CONTROLS = [
     ['LFO 1 X-Mod', 'Control 2: how deeply LFO 1 modulates the cross modulation depth.']],
   [['Waveform', 'Control 1: the waveform.'],
     ['LFO 1 Mod', 'Control 2: how deeply LFO 1 modulates the waveform set by Control 1.']],
-  [['Control 1', 'No effect with DWGS: the DWGS list chooses the wave.'],
-    ['Control 2', 'No effect with DWGS: the DWGS list chooses the wave.']],
+  [['Control 1', 'No effect with DWGS: the DWGS list selects the wave.'],
+    ['Control 2', 'No effect with DWGS: the DWGS list selects the wave.']],
   [['LPF Cutoff', 'Control 1: the cutoff of the noise\'s own low-pass filter (24 tunes the resonance to the played pitch).'],
     ['Resonance', 'Control 2: the resonance of the noise\'s low-pass filter.']],
   [['In 1/2 Balance', 'Control 1: the balance of AUDIO IN 1 and 2 (127 only IN 1, 0 only IN 2).'],
@@ -766,7 +766,7 @@ function motionGrid(t) {
   const lane = (s, kind) => PROGRAM.filter((p) => p.timbre === t && p.seqLane === s && kind(p));
   return {
     wide: true,
-    note: 'Three lanes of 16 steps, each moving the knob chosen in its header (Pitch: -24 to +24 semitones, Step Length: -6 to +6, other knobs -63 to +63 around the knob position). Steps after Last Step are not played.',
+    note: 'Three lanes of 16 steps, each moving the knob selected in its header (Pitch: -24 to +24 semitones, Step Length: -6 to +6, other knobs -63 to +63 around the knob position). Steps after Last Step are not played.',
     pattern: ({ data }) => ({
       length: 16, end: ((data[base + 53] >> 4) & 15) + 1, stepLabel: (i) => String(i + 1),
       lanes: [0, 1, 2].map((s) => {
@@ -833,7 +833,7 @@ export default {
     { name: 'SystemEx', value: 'ENA', where: 'GLOBAL, MIDI FILTER page', need: 'everything this editor reads and sends.', required: true },
     { name: 'Protect', value: 'OFF', where: 'GLOBAL, MEMORY page', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits the MS2000 programs: common settings, effects, EQ and arpeggio, both timbres with their motion sequences, and the vocoder. Read from and sent to the MS2000 (each change at once), Store into the 128 program memories, names from one bank dump. Checked on an MS2000R.',
+  coverage: 'Edits the MS2000 programs: both timbres with their motion sequences, vocoder, effects, EQ, arpeggio. Each change is sent at once. Stores into the 128 program memories; names come from one bank dump. Checked on an MS2000R.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 20,
   describe,

@@ -16,7 +16,7 @@ function demo(F, P) {
 }
 const it = nanoSynth({
   id: '1010music-fireball', unit: 'Fireball', mark: 2, ext: '.nnf', settings: 'nanobox-fireball.xml', TEXTS, CELLS, DESTS, osc: 'wavetable', oscNames: ['WT1', 'WT2'], fileLabel: 'Wavetable', start: 'Factory\\AEAHOHOOo.wav', demo,
-  coverage: 'Presets (.nnf files on the Fireball\'s SD card): both wavetable oscillators, the wave oscillator, filters, envelopes, LFOs, the step sequence, modulations, both effects, unison, X/Y pad and keyboard; and its settings file. The Fireball sends and takes no presets over MIDI. Live over MIDI: X and Y, assigned controllers, choosing presets. Not included: recording and WAV files.',
+  coverage: 'Edits presets and the settings file on the Fireball\'s SD card: the unit sends and takes no presets over MIDI. Live over MIDI: X and Y, assigned controllers, presets. Not covered: recording, WAV files. Checked with its own OS in an emulator, not on hardware.',
 });
 export default it.def;
 export const _test = it;

@@ -223,7 +223,7 @@ const groove = {
     tempo: { min: 20, max: 240, step: 1 },
     ready: (api) => { const d = settingsIn(api.g.ctx), want = api.g.ctx.link?.key === 'din' ? 1 : 2; if (d && d[G.clockSource] !== want) { api.toast(`Set Clock source to ${want === 1 ? 'MIDI' : 'USB'} on the Settings page: the ${NAME} ignores Start now.`, 'warn', 7000); return false; } return true; },
     start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc], clock: 'always',
-    unitNote: `The ${NAME} plays the pattern or song chosen on it, as it holds it, at the tempo here. It needs Clock source on USB (or MIDI).`,
+    unitNote: `The ${NAME} plays the pattern or song selected on it, as it holds it, at the tempo here. It needs Clock source on USB (or MIDI).`,
   },
   batch: {
     pending, send: sendChanges, refresh: readAll, sendLabel: 'Send changes', refreshLabel: 'Get all',
@@ -267,7 +267,7 @@ const fullDump = [
 
 const def = {
   simulate,
-  coverage: `Edits every pattern, song and setting of an ${NAME} with OS 2.0. Its sounds are analog knobs and not on MIDI, only the filter cutoff is. From its OS 2.0.6, checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits every pattern, song and setting of an ${NAME} with OS 2.0. Not covered: its sounds (analog knobs, not on MIDI; only the filter cutoff is). Checked with its own OS 2.0.6 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x00, 0x20, 0x32], deviceIdDefault: 0 },
   identity: false,
   ports: { input: USB, output: USB },

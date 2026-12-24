@@ -41,7 +41,7 @@ export function samplesPage(root, K, params = {}, { def } = {}) {
     info.textContent = mem ? `${mem.sampleFreeK} KB of sample memory free` : '';
     for (const p of [...st.picked]) if (!st.items.some((i) => i.id === p)) st.picked.delete(p);
     drawList(); list.scrollTop = top;
-    if (id !== null && st.items.some((i) => i.id === id)) await open(id); else { st.id = null; st.block = null; clear(detail).append(h('div.empty', 'Choose a sample.')); }
+    if (id !== null && st.items.some((i) => i.id === id)) await open(id); else { st.id = null; st.block = null; clear(detail).append(h('div.empty', 'Select a sample.')); }
   });
   function drawList() {
     const f = filter.value.trim().toLowerCase(), top = list.scrollTop, rows = st.items.filter((i) => !f || i.name.toLowerCase().includes(f) || String(i.id).startsWith(f));

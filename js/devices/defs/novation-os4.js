@@ -287,7 +287,6 @@ export function buildOS4(V) {
   // the memory slots: the banks the unit reads, stores and selects over MIDI (the Nova also C-D and performance B)
   const progSlots = { label: 'Programs', banks: V.midiProgBanks ?? V.progBanks, count: 128, slotLabel: (b, i) => `${progLetter(b)}${num(i)}`, name: nameOf };
   const perfSlots = { label: 'Performances', banks: V.midiPerfBanks ?? V.perfBanks, count: 128, slotLabel: (b, i) => `${perfLetter(b)}${num(i)}`, name: nameOf };
-  const UNVERIFIED = `Built from the ${V.name}'s system software (OS 4.1) and checked against it in an emulator; not checked on a ${V.name} (none was available).`;
   const partSections = Array.from({ length: 8 }, (_, i) => ({ key: `part${i}`, label: i < V.parts ? `Part ${i + 1}` : `Part ${i + 1} (unused)` }));
 
   // Arpeggio patterns: the SuperNova II's 194-byte format (same receivers and lengths: 0A/0C 204
@@ -323,7 +322,7 @@ export function buildOS4(V) {
     params: SN2PAT.params.map((p) => (p.label === 'Pattern number' ? { ...p, help: PATNUM_HELP } : p)),
     fetch: (api) => fetchPattern(api, msg.patternRequest(api.ctx), 0x0a),
     sendParam: (_p, _v, d, ctx) => msg.pattern(ctx, d),
-    note: `Changes go to the pattern edit buffer, which the arpeggiator plays when a program or part uses this user pattern. Store writes it into user bank U (Memory protect Off). ${UNVERIFIED}`,
+    note: `Changes go to the pattern edit buffer, which the arpeggiator plays when a program or part uses this user pattern. Store writes it into user bank U (Memory protect Off).`,
     sendAll: { label: `Send to ${V.name}`, title: 'Send the pattern into the pattern edit buffer', build: (d, ctx) => msg.pattern(ctx, d) },
     toSyx: (d, ctx) => [msg.pattern(ctx, d)],
     fromSyx: (msgs) => { const m = first(msgs, [0x0a, 0x0c]); return m ? patternOf(m) : null; },
@@ -342,7 +341,7 @@ export function buildOS4(V) {
 
   const def = {
     unitSetup: V.unitSetup,
-    coverage: `Edits the ${V.name}'s programs, performances, arpeggio patterns and global settings. Programs (oscillators, mixer, LFOs, envelopes, filter, voice, arpeggiator, effects), performances (${V.parts} parts, MIDI channels page${V.vocoder ? ', vocoder' : ''}), the user patterns and global settings; memories with their names and the complete dump. ${UNVERIFIED}`,
+    coverage: `Edits the ${V.name}'s programs, performances (${V.parts} parts, MIDI channels page${V.vocoder ? ', vocoder' : ''}), user arpeggio patterns and global settings. Reads and stores the memories with their names. Checked with its own OS 4.1 in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: V.model, deviceIdDefault: 0x7f },
     minGap: 40,
     // Measure speed (generic/speedtest.js): every change is the whole program sent to the current part
@@ -356,7 +355,7 @@ export function buildOS4(V) {
         sections: [{ key: 'osc', label: 'Oscillators' }, { key: 'mix', label: 'Mixer' }, { key: 'lfo', label: 'LFOs' }, { key: 'env', label: 'Envelopes' }, { key: 'filter', label: 'Filter' }, { key: 'voice', label: 'Voice' }, { key: 'arp', label: 'Arpeggiator' }, { key: 'fx', label: 'Effects' }],
         groupInfo: { Reserved: { note: 'Values this model does not use. Kept so a backup restores exactly.', table: true } },
         sendParam: (_p, _v, d, ctx) => msg.program(ctx, d),
-        note: `Every change sends the program to the edit buffer, so it is heard at once. ${UNVERIFIED}`,
+        note: `Every change sends the program to the edit buffer, so it is heard at once.`,
         sendAll: { label: `Send to ${V.name}`, build: (d, ctx) => msg.program(ctx, d) },
         toSyx: (d, ctx) => [msg.program(ctx, d)],
         fromSyx: (msgs) => { const m = first(msgs, [0x00, 0x02]); return m ? programOf(m) : null; },
@@ -382,7 +381,7 @@ export function buildOS4(V) {
         sections: [{ key: 'common', label: 'Common' }, ...partSections],
         groupInfo: { Reserved: { note: 'Values this model does not use. Kept so a backup restores exactly.', table: true } },
         sendParam: (_p, _v, d, ctx) => msg.performance(ctx, d),
-        note: `Every change sends the performance to the edit buffer. ${UNVERIFIED}`,
+        note: `Every change sends the performance to the edit buffer.`,
         sendAll: { label: `Send to ${V.name}`, build: (d, ctx) => msg.performance(ctx, d) },
         toSyx: (d, ctx) => msg.performance(ctx, d),
         fromSyx: (msgs) => { const m = first(msgs, [0x05, 0x07]); return m ? performanceOf(m, first(msgs, [0x1b, 0x1c])) : null; },
@@ -420,7 +419,7 @@ export function buildOS4(V) {
         init: initGlobal, fetch: fetchGlobal, params: finish(globalParams(V), 'g', 'global'), cols: 3,
         sections: [{ key: 'global', label: 'Settings' }, { key: 'map', label: 'Program change map' }],
         groupInfo: { 'Program change map': { table: true, wide: true }, Reserved: { note: 'Values this model does not use. Kept so a backup restores exactly.', table: true } },
-        note: `Changes here are not sent as you make them, because sending global settings writes them into memory: use Write global settings (Memory protect Off). ${UNVERIFIED}`,
+        note: `Changes here are not sent as you make them, because sending global settings writes them into memory: use Write global settings (Memory protect Off).`,
         actions: [
           // message 15 byte 2 (breath mode) lands in the breath sensing byte (the receiver bug of the SuperNova II, 1C454; seen
           // in the emulated Nova OS 4.1 and SuperNova OS 4.1): on the Nova breath sensing and mode are set again by NRPN
@@ -433,7 +432,7 @@ export function buildOS4(V) {
             { label: 'Memory protect on', title: 'Turn memory protect on. In performance mode it works only when a part listens on the global channel', run: async (api) => api.send(msg.memoryProtect(api.ctx, true)) },
           ] : []),
           ...(V.copyBanks ? [{ label: 'Copy banks', title: 'Adds program banks C-D and performance bank B, filled with copies of A-B and performance bank A (once)', run: async (api) => {
-            if (await api.confirm('Copy banks', 'This adds program banks C-D and performance bank B to a Nova that does not have them yet, filled with copies of program banks A-B and performance bank A. A Nova that has them already ignores it. Continue?', 'Copy', true)) api.send(msg.copyBanks(api.ctx));
+            if (await api.confirm('Copy banks', 'This adds program banks C-D and performance bank B to a Nova that does not have them. They start as copies of program banks A-B and performance bank A. A Nova that has them ignores it. Continue?', 'Copy', true)) api.send(msg.copyBanks(api.ctx));
           } }] : []),
         ],
         toSyx: (d, ctx) => msg.global(ctx, d),

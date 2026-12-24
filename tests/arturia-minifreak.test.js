@@ -78,5 +78,5 @@ test('translator: itself whole, others by what MIDI reaches', () => {
   const c = sound.toCommon(d); delete c.extra;
   const back = sound.fromCommon(c, sound.init());
   for (const k of ['cutoff', 'reso', 'envamt', 'attack', 'decay', 'sustain', 'release', 'glide', 'lfo1rate', 'lfo2rate', 'volume1']) assert.ok(Math.abs(back.data[P.AT[k]] - d[P.AT[k]]) <= 1, `${k} ${back.data[P.AT[k]]} ${d[P.AT[k]]}`);
-  assert.ok(back.report.dropped.some((x) => /choose the type on the unit/.test(x)));
+  assert.ok(back.report.dropped.some((x) => /select the type on the unit/.test(x)));
 });

@@ -175,7 +175,7 @@ const patch = {
   key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: SIZE, autoLoad: true, cols: 3, generator: true, patchKinds: ['effect'],
   init: () => P.blank(), params: P.PARAMS, sections: P.SECTIONS, name: nameOf, setName, nameField, category: () => 'none', toCommon, fromCommon,
   fetch: (api) => fetchPatch(api, TEMP),
-  note: 'Changes are heard at once. Store keeps them: they are lost when another patch is chosen.',
+  note: 'Changes are heard at once. Store keeps them: they are lost when another patch is selected.',
   groupInfo: {
     Chain: { note: 'Dashed: off.', draw: drawChain, wide: true }, EQ: { draw: drawEq, wide: true },
     ...Object.fromEntries(['Modulation', 'Delay', 'RSS'].map((n) => [n, { note: 'Another type starts with its own settings.' }])),
@@ -209,7 +209,7 @@ export default {
   keyboard: false, // an effects unit: notes only move a control assigned to them
   identity: false,
   unitSetup: [{ name: 'MIDI DEVICE ID', value: '1', where: 'UTILITY, then PARAMETER > to MIDI DEVICE ID', need: 'every message of this editor.', required: true, more: '1 from the factory: SysEx device ID 0 on this page. For another number, set one less here.' }],
-  coverage: 'Edits every setting the SX-700 (OS 1.02) stores: the 19 algorithms, five effects with all their types, harmonist scales, three controls, the system settings and the program map. Reads the presets.',
+  coverage: 'Edits every setting the SX-700 (OS 1.02) stores: the 19 algorithms, five effects with all their types, harmonist scales, three controls, the system settings and the program map. Reads the presets. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0 },
   speedTest: { target: { object: 'patch', label: 'Patch being played' } },
   describe, libraryItems, simulate,

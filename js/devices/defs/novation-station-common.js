@@ -307,7 +307,7 @@ export function stationDefinition({ id, name, model, version, kbd, unitSetup }) 
   };
   let nrpn = -1;
   return {
-    coverage: `Edits every value of an ${kbd ? 'K-Station' : 'A-Station'} program and the global settings, reads and stores the 400 programs, for OS 2.1. Checked against the unit's own OS in an emulator, not on hardware.`.replace('an K', 'a K'),
+    coverage: `Edits every value of ${kbd ? 'a K-Station' : 'an A-Station'} program and the global settings, for OS 2.1. Reads and stores the 400 programs. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model, deviceIdDefault: 0x7f },
     unitSetup,
     minGap: 20,

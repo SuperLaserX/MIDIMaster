@@ -510,7 +510,7 @@ export default {
     { name: 'VC-1 mode', value: 'on', where: 'V-CARD, then touch VC-1 (D-50)', need: 'everything this editor reads and sends.', required: true },
     { name: 'Exclusive', value: 'On', where: 'MODE, SYSTEM, MIDI', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
   ],
-  coverage: 'Edits the patches of the XT\'s VC-1 ("D-50") engine. Every setting of the D-50 patch (patch, upper and lower tone common, four partials) with the XT\'s own ranges, names and value displays, plus the VC-1\'s six extra patch settings; the patch being played, the 64 patches of the current bank and its reverb types 17-32 (each type with its own page of settings). D-50 SysEx files and the XT bank files VC1_I1-I8.P10 import as VC-1 patches; the current bank saves as a .P10 file.',
+  coverage: 'Edits the patches of the XT\'s VC-1 ("D-50") engine: every D-50 patch setting plus the six VC-1 extras, the 64 patches of the current bank and its reverb types 17-32. Imports D-50 SysEx files and VC1_I1-I8.P10 bank files; saves the bank as a .P10 file. Checked on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x00 },
   minGap: 30,
   // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch

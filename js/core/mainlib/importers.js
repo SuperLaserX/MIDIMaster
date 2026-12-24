@@ -51,18 +51,35 @@ const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
 const bytesOf = async (f) => (f.blob ? new Uint8Array(await f.blob.arrayBuffer()) : Uint8Array.from(f.bytes));
 
 // ------------------------------------------------------------------ SysEx
+/** How many definitions are loaded at the same time: the browser fetches their files side by side (the first import
+ *  of a session, measured in Chrome from the local server: one by one 19 s, 128 at a time 12 to 14 s; the rest is the
+ *  reading of some 530 definitions, which only an index of what each one recognises would spare). */
+const DEF_BATCH = 128;
 let defsCache = null;
-async function mappedDefs() {
+let defsLoading = null;
+/**
+ * The definitions that recognise SysEx: [{id, def}] in the order of DEF_IDS, a definition shared by several ids once,
+ * under the first of them (the best fit of a message depends on both). They are loaded together in batches.
+ */
+export async function mappedDefs() {
   if (defsCache) return defsCache;
-  const seen = new Map();
-  for (const id of DEF_IDS) {
-    const def = await loadDef(id);
-    if (!def?.recognise) continue;
-    if ([...seen.values()].some((x) => x.def === def)) continue; // M1 and M1R share one definition
-    seen.set(id, { id, def });
-  }
-  defsCache = [...seen.values()];
-  return defsCache;
+  // callers that come while it loads (two imports started together) wait for the same load
+  defsLoading ??= (async () => {
+    const defs = [];
+    for (let i = 0; i < DEF_IDS.length; i += DEF_BATCH) defs.push(...await Promise.all(DEF_IDS.slice(i, i + DEF_BATCH).map((id) => loadDef(id))));
+    const seen = new Map();
+    const taken = new Set();
+    for (const [k, id] of DEF_IDS.entries()) {
+      const def = defs[k];
+      if (!def?.recognise) continue;
+      if (taken.has(def)) continue; // M1 and M1R share one definition
+      taken.add(def);
+      seen.set(id, { id, def });
+    }
+    defsCache = [...seen.values()];
+    return defsCache;
+  })().finally(() => { defsLoading = null; });
+  return defsLoading;
 }
 
 /**
@@ -97,6 +114,10 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
   // requests (a device's own RQ1, identity requests) are not data: e.g. echoed back by MIDI thru
   const requests = msgs.filter((m) => (m[1] === 0x7e && m[3] === 0x06) || defs.some((d) => d.def.isRequest?.(m)));
   if (requests.length) { msgs = msgs.filter((m) => !requests.includes(m)); report.push({ file, note: `${requests.length} request message(s) left out` }); }
+  // replies in which a unit refuses a request (def.refusal: wrong mode, a request it does not know) are not data
+  // either (an older dump may hold one)
+  const refusals = msgs.filter((m) => defs.some((d) => { try { return !!d.def.refusal?.(m, {}); } catch { return false; } }));
+  if (refusals.length) { msgs = msgs.filter((m) => !refusals.includes(m)); report.push({ file, note: `${refusals.length} message(s) in which the unit refuses a request left out` }); }
   const claimants = msgs.map((m) => defs.filter((d) => reads(d, m)));
   const groups = new Map(); // claimant set key -> messages
   msgs.forEach((m, i) => {
@@ -111,7 +132,7 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
       const scored = cands.map((d) => ({ d, s: d.def.prefer ? d.def.prefer(gm) : 1 })).sort((a, b) => b.s - a.s || (b.d.id === hint) - (a.d.id === hint));
       best = scored[0].d;
       const tied = scored.filter((x) => x.s === scored[0].s).map((x) => x.d);
-      if (tied.length > 1 && best.id !== hint) report.push({ file, note: `${gm.length} message(s) fit ${tied.map((d) => getDevice(d.id).model).join(' and ')} equally; read as ${getDevice(best.id).model}. If that is wrong, choose the device under 'from:' and import again.` });
+      if (tied.length > 1 && best.id !== hint) report.push({ file, note: `${gm.length} message(s) fit ${tied.map((d) => getDevice(d.id).model).join(' and ')} equally; read as ${getDevice(best.id).model}. If that is wrong, select the device under 'from:' and import again.` });
     }
     if (!byDef.has(best.id)) byDef.set(best.id, []);
     byDef.get(best.id).push(...gm);

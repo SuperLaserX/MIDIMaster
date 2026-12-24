@@ -78,7 +78,7 @@ export const samplesPage = (tools) => (root, g) => {
 
   async function job(title, fn) {
     if (st.busy) { toast('A transfer is already running.', 'warn'); return null; }
-    if (!g.connected) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return null; }
+    if (!g.connected) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return null; }
     st.busy = true; st.stop = false; box.hidden = false; progress(0, title);
     try { return await fn(); } catch (err) { g.error(err, title); return null; } finally { st.busy = false; box.hidden = true; }
   }
@@ -153,7 +153,7 @@ export const samplesPage = (tools) => (root, g) => {
   }
   function render() {
     const count = known.counts ? countOf(S) : 0;
-    clear(slotBox).append(count ? h('div.row.wrap', h('label.field', 'Multisample', h('select', { onchange: (e) => open(Number(e.target.value)) }, ...(st.samples ? [] : [h('option', { value: '' }, 'Choose a slot')]), ...Array.from({ length: count }, (_, i) => h('option', { value: String(i), selected: st.samples && i === st.slot }, `${label(i)} ${nameOf(i)}`))))) : h('div.small.muted', known.counts ? 'No multisamples yet.' : 'Connect the unit to see its multisamples.'));
+    clear(slotBox).append(count ? h('div.row.wrap', h('label.field', 'Multisample', h('select', { onchange: (e) => open(Number(e.target.value)) }, ...(st.samples ? [] : [h('option', { value: '' }, 'Select a slot')]), ...Array.from({ length: count }, (_, i) => h('option', { value: String(i), selected: st.samples && i === st.slot }, `${label(i)} ${nameOf(i)}`))))) : h('div.small.muted', known.counts ? 'No multisamples yet.' : 'Connect the unit to see its multisamples.'));
     clear(detail);
     if (!st.samples) return;
     detail.append(h('div.row.wrap', h('button.btn', { onclick: rename }, 'Rename'), h('button.btn', { onclick: saveWavs, title: 'Reads the audio from the unit' }, 'Save as WAV files')),
@@ -210,7 +210,7 @@ export const screenPage = ({ M, ask }) => (root, g) => {
   let busy = false;
   async function read() {
     if (busy) return;
-    if (!g.connected) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; }
     busy = true;
     try { for (const [k, x] of out.entries()) x.el.textContent = (await ask(g, M.screenReq(k), (m) => m.id === C.screen[k])).text; } catch (err) { g.error(err, 'Unit display'); } finally { busy = false; }
   }

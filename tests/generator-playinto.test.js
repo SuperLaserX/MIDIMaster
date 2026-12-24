@@ -92,7 +92,7 @@ for (const [id, model, path] of MODELS) {
 
     // ------------------------------------------------------------------ Play: backup, then the write
     const { root, view } = await page(g, obj);
-    assert.match(root.textContent, /Play writes into user program 12, chosen on the Program page/);
+    assert.match(root.textContent, /Play writes into user program 12, selected on the Program page/);
     await generate(root);
     const titleOf = (d) => obj.slots.name(d);
     const childData = async (i) => {
@@ -249,7 +249,9 @@ test('Program page: Store and Write and load name the user program and what it h
     // Store in the slot list (user program 8)
     sent.length = 0;
     const row = root.findAll((e) => e.tagName === 'TR' && e.findAll((x) => x.tagName === 'TD')[0]?.textContent === (id === 'digitech-dsp128plus' ? 'P  8' : '8'))[0];
-    row.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Store')[0].click();
+    // the slot list has one action row: select the slot, then Store
+    row.click();
+    root.findAll((e) => e.classList.contains('slots'))[0].findAll((e) => e.tagName === 'BUTTON' && e.textContent.startsWith('Store in'))[0].click();
     await settle(2);
     assert.match(openDialog()?.textContent || '', /into user program 8.*It replaces the program it holds now|into user program 8.*It replaces ".*", which it holds now/s);
     await answer('Cancel');

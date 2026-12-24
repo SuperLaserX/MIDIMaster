@@ -15,7 +15,7 @@ const def = drumModule({
     foot: ['HI HAT PEDAL', 'DRUMSET ADVANCE'],
     pchg: 'Prog change', ctrl: 'Controllers', thruHelp: 'Pass what comes in on to MIDI Out', dot: ' (the dot on the display)',
   },
-  coverage: 'Edits the D4\'s drum sets (61 notes, each with one of its 501 voices by name, volume, pan, pitch, output and mode; root, trigger and footswitch notes), its trigger setup, program change table and MIDI settings. Reads, loads and stores its 21 sets. Every value was checked against the D4\'s own OS v1.04.',
+  coverage: 'Edits the D4\'s drum sets (61 notes, each with one of its 501 voices by name), trigger setup, program change table and MIDI settings. Reads, loads and stores its 21 sets. Checked on a D4 (OS v1.04).',
   midiNotes: [
     'Notes: the set\'s 61 notes from its root note, with velocity.',
     'Program change 0-127 loads the drum set its program change table gives (Prog change ON).',

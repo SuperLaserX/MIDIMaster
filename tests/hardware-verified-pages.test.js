@@ -42,9 +42,9 @@ test('front page: the tag on verified cards with who / when / how, none on other
     const m1r = tagOf(card('M1R'))[0];
     assert.match(m1r.getAttribute('title'), /^Checked on Sam's M1R \(device tests\), 2027-01-05/);
     for (const model of ['M1', 'JV-2080', 'Virus TI2']) assert.equal(tagOf(card(model)).length, 0, `${model}: not on this list`);
-    // the badge sits with the other tags, after the editor level
+    // the badge sits with the other tags; a full editor has no tag of its own on a card (marks are for exceptions)
     const badges = s8.findAll((e) => e.classList.contains('dev-badges'))[0].childNodes.map((b) => b.textContent);
-    assert.deepEqual(badges.slice(0, 2), ['Full editor', 'Hardware verified']);
+    assert.deepEqual(badges, ['Hardware verified']);
     assert.equal(tagOf(root).length, 2, 'only the two listed devices');
     // the filter: only the verified devices
     const status = root.findAll((e) => e.tagName === 'SELECT').find((s) => s.findAll((o) => o.tagName === 'OPTION' && o.value === 'verified').length);

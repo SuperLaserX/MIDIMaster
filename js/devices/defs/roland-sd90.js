@@ -10,7 +10,7 @@ const { def, _test } = sd({
     { name: 'SysEx.DevID', value: '17', where: 'SYSTEM page', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
     { name: 'INST StartUp', value: 'Native', where: 'SYSTEM page, then save', need: 'starting in the mode this editor works in.', more: 'Otherwise the editor switches the unit to Native mode when it connects.' },
   ],
-  coverage: 'Edits the SD-90\'s Native mode: the 32 parts, their patches and rhythm sets, all effects, the system settings and the audio mixer with its effect (AFX). Checked with the unit\'s own OS 1.03 in an emulator, not on hardware. GS and XG settings are not covered.',
+  coverage: 'Edits the SD-90\'s Native mode: the 32 parts, their patches and rhythm sets, all effects, the system settings and the audio mixer with its effect (AFX). Not covered: GS and XG settings. Checked with its own OS 1.03 in an emulator, not on hardware.',
 });
 
 export default def;

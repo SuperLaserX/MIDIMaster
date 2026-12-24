@@ -171,7 +171,7 @@ export default {
   unitSetup: [
     { name: 'Received notes', value: 'on', where: 'ENTER + 5 (switches them off and on)', need: 'playing its sounds and setting the mix from here.' },
   ],
-  coverage: 'Reads and sends the Drumtraks\'s whole program (its 99 patterns and 99 songs, as its program dump carries them), edits every pattern (time signature, measures, error correct, swing, every note with its accent, volume and tuning) and song (initial tempo, pattern, volume and tempo steps), sets each instrument\'s volume and tuning, plays its drums, and keeps the program in the Branch Library. Checked by running its v0.5 OS in an emulator.',
+  coverage: 'Reads and sends the Drumtraks\'s whole program: 99 patterns and 99 songs. Edits every pattern and song and each instrument\'s volume and tuning; plays its drums. Checked with its own OS v0.5 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x01] },
   recognise: (raw) => D.isDump(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && [0x00, 0x06, 0x7f].includes(raw[2]),
@@ -197,7 +197,7 @@ export default {
       notLive: true,
       request: () => D.REQUEST, match: (raw) => D.isDump(raw), decode: (raw) => D.decodeDump(raw),
       warning: () => 'The Drumtraks sends and takes all its patterns and songs at once (about 5 seconds). Edit them on the Patterns and Songs pages; Send replaces everything on the unit, which then restarts. Stop it first.',
-      sendAll: { label: 'Send all patterns and songs (replaces them, the Drumtraks restarts)', build: (data) => { if (!D.parseMemory(data).valid) throw new Error('This memory would not pass the Drumtraks\'s check: it would clear itself.'); return D.dumpFrame(data); } },
+      sendAll: { memory: true, label: 'Send all patterns and songs (replaces them, the Drumtraks restarts)', build: (data) => { if (!D.parseMemory(data).valid) throw new Error('This memory would not pass the Drumtraks\'s check: it would clear itself.'); return D.dumpFrame(data); } },
       toSyx: (data) => D.dumpFrame(data),
       fromSyx: (msgs) => { for (const m of msgs) if (D.isDump(m)) return D.decodeDump(m); return null; },
       toCommon: memToCommon, fromCommon: memFromCommon,

@@ -10,5 +10,5 @@ export default pc2Definition({
   banks: ['Primary', 'User', 'Orchestra', 'Expansion', 'Gen.MIDI', 'Empty', 'Secondary', 'GM Drum'],
   controllers: [['Wheel 1 Up'], ['Wheel 1 Down'], ['Wheel 2'], ['MPressure'], ['Knob A'], ['Knob B'], ['Knob C'], ['Knob D'], ['Pedal 1'], ['Pedal 2', false], ['Breath', false], ['Ribbon 1'], ['Ribbon 2'], ['Ribbon 3']],
   switches: [['Button SW1'], ['Button SW2'], ['Switch 3', false], ['Button SW3'], ['Button SW4'], ['SwitchPdl 1'], ['SwitchPdl 2'], ['SwitchPdl 3', false]],
-  coverage: 'Edits the PC1X\'s programs with every layer, setups with their four zones and arpeggiators, effects, stored effects, category buttons, velocity and pressure maps, and the global, MIDI and channel settings, in the unit\'s own words (OS 2.02).',
+  coverage: 'Edits the PC1X\'s programs (every layer), setups with their four zones and arpeggiators, effects, category buttons, velocity and pressure maps, and the global, MIDI and channel settings (OS 2.02). Checked with its own OS in an emulator, not on hardware.',
 });

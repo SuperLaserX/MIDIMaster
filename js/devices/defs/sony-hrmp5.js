@@ -355,7 +355,7 @@ async function toBorrow(api) {
 function readPlaying(api) { return (unit.reading ??= borrow(api).finally(() => { unit.reading = null; })); }
 async function borrow(api) {
   const silent = (err) => { if (err?.cancelled) throw err; throw new Error(unit.owed ? `The unit stopped answering. ${owedText()} ${later}` : NOT_READY, { cause: err }); };
-  if (unit.owed) { let done; try { done = await giveBack(api); } catch (err) { silent(err); } if (!done) throw new Error(`${owedText()} ${unit.owed?.stale ? 'Choose Put it back or Leave it as it is first.' : 'The unit does not take it back.'}`); }
+  if (unit.owed) { let done; try { done = await giveBack(api); } catch (err) { silent(err); } if (!done) throw new Error(`${owedText()} ${unit.owed?.stale ? 'Select Put it back or Leave it as it is first.' : 'The unit does not take it back.'}`); }
   let place; try { place = await toBorrow(api); } catch (err) { silent(err); } // nothing is changed in a unit that does not answer
   owe(api, { ...place, lent: null });
   api.send([copy(chOf(api.ctx), EDIT, place.n)]);
@@ -420,7 +420,7 @@ const program = {
     send: (d, ctx) => writes(chOf(ctx), d, NAME, CHARS),
     help: 'Up to 21 characters. The unit shows the first 15 as the name; the last 6 usually say what the pedal moves',
   },
-  note: 'Get from device puts a copy of the playing program into an empty user program for a moment (U100 if none is empty), then puts back what was there. The unit sends its user programs only, so there is no other way to read what plays. This happens only when you press Get from device. What the place held is read first, written back and compared; if the cable is pulled meanwhile, MIDIMaster keeps it and puts it back when the unit answers again. Changes are heard at once. They are lost when the unit loads another program: Store below keeps them.',
+  note: 'Get from device copies the playing program into an empty user program for a moment (U100 if none is empty), then puts back what was there. The unit sends its user programs only, and only Get from device does this. The place is read first, written back and compared; if the cable is pulled meanwhile, MIDIMaster keeps it and puts it back when the unit answers again. Changes are heard at once. They are lost when the unit loads another program: Store below keeps them.',
   warning: () => (unit.owed && !unit.reading ? `${owedText()} ${unit.timer ? later : 'Put it back, or save it as a file.'}` : null),
   actions: [
     { label: 'Put it back', title: 'Write what the borrowed user program held before', available: () => !!unit.owed && !unit.reading, run: async (api) => { const { n } = unit.owed; owe(api, { ...unit.owed, stale: false }); let done = false; try { done = await giveBack(api); } catch (err) { throw new Error(`${owedText()} ${NOT_READY}`, { cause: err }); } if (!done) throw new Error(`${owedText()} The unit does not take it back.`); api.toast?.(`U${n + 1} is as it was.`, 'good'); api.refresh?.(); } },
@@ -650,7 +650,7 @@ const step = (n) => ({ label: `User program U${n + 1}`, group: 'user programs', 
 export default withFirmware(withUnitPresets({
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // it does not answer an identity request
-  coverage: 'Edits what the HR-MP5 plays, heard at once: the 29 types of effect 1, the 20 of effect 2 and the two equalizers with every parameter, name and value text its EDIT pages show, the five structures, levels, the two pedals and four MIDI controllers, name and picture. Reads the playing program, reads and writes the 100 user programs, reads the 100 presets once you load them on the unit, or from its firmware. System page: the program change table, what is received, display, tuner, clock. Set on the unit only: MIDI channel, omni, Direct Level Mode, the pedal\'s range.',
+  coverage: 'Edits what the HR-MP5 plays, heard at once; reads and writes the 100 user programs; the System page. Presets: read once you load them on the unit, or from its firmware. Not covered: MIDI channel, omni, Direct Level Mode, the pedal\'s range. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
     { name: 'MIDI Bulk Receive', value: 'shown on the display', where: 'SYSTEM, MIDI1, B-Rx', need: 'everything this editor reads and sends.', required: true, more: 'Leave the unit on this page while you edit; it goes on working as usual, but takes no program changes. EXIT leaves it.' },
     { name: 'MIDI channel', value: 'the channel here', where: 'SYSTEM, MIDI1', need: 'everything this editor reads and sends, also with omni on.', required: true },

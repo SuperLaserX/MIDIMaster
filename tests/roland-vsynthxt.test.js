@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import def, { _test, MODEL, A, userPatch, fxSlot } from '../js/devices/defs/roland-vsynthxt.js';
+import def, { _test, MODEL, A, userPatch, fxSlot, blockChange, patchBuilt } from '../js/devices/defs/roland-vsynthxt.js';
 import { P, E, FX, FX_BLOCKS, MUSICAL, CATEGORIES } from '../js/devices/defs/roland-vsynthxt-fw.js';
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 import { splitSysex } from '../js/core/midi/describe.js';
@@ -304,4 +304,52 @@ test('V-Synth XT: user samples (WAV with the V-Synth chunks) keep their key, tem
     const rw = parseWav(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
     assert.deepEqual([rw.vsynth.originalKey, rw.vsynth.tempo, rw.vsynth.end, rw.frames], [60, 118.183, 19918, 19918], 'the sample recorded on the unit');
   }
+});
+
+test('V-Synth XT: lists that are not even steps (the OS\'s display routine)', () => {
+  const texts = (p) => p.options.map(([, t]) => t);
+  const slots = (kind) => { const [a, b] = FX_BLOCKS[kind], out = []; for (let t = 0; t < b - a; t++) for (let n = 1; n <= 32; n++) { const s = fxSlot(kind, n, t); if (!s.hidden) out.push(s); } return out; };
+  const all = Object.keys(FX_BLOCKS).flatMap(slots);
+  const Q = ['0.5', '0.7', '1.0', '2.0', '4.0', '8.0'], HI = ['2000', '4000', '5000', '6300', '8000', '10000', '12500', '16000', '20000'].map((x) => `${x} Hz`);
+  const CUT = ['160', '200', '250', '315', '400', '500', '630', '800', '1000', '1250', '1600', '2000', '2500', '3150', '4000', '5000', '6300', '8000', '10000', '12500', '15000'];
+  const named = (re) => all.filter((s) => re.test(s.label));
+  for (const n of [1, 2]) assert.deepEqual(texts(system.params.find((p) => p.name === `EQ Mid ${n} Q`)), Q);
+  assert.deepEqual(texts(system.params.find((p) => p.name === 'EQ Hi Freq')), HI);
+  const q = named(/: .*Mid.* Q$/), hi = named(/: (Ps )?Hi Freq$/), pre = [...slots('mfx'), ...slots('chorus')].filter((x) => /: Pre Dly (Time|Dev)$/.test(x.label)), cut = named(/^(ROOM|HALL|PLATE|GARAGE).*: (Xover|Post HC) Freq$/), hpf = named(/XoverHPF$|Co HPF Freq$/);
+  assert.ok(q.length > 10 && hi.length > 20 && pre.length > 10 && cut.length > 8 && hpf.length > 10, `${[q, hi, pre, cut, hpf].map((x) => x.length)}`);
+  for (const s of q) assert.deepEqual(texts(s), Q, s.label);
+  for (const s of hi) assert.deepEqual(texts(s), HI, s.label);
+  for (const s of cut) assert.deepEqual(texts(s), [...CUT.map((x) => `${x} Hz`), 'THRU'], s.label);
+  for (const s of hpf) assert.deepEqual(texts(s).slice(0, 5), ['THRU', '50 Hz', '63 Hz', '80 Hz', '100 Hz'], s.label);
+  for (const s of pre) assert.deepEqual([0, 1, 50, 51, 100].map((v) => texts(s)[v]), ['0.0 ms', '0.1 ms', '5.0 ms', '5.5 ms', '50.0 ms'], s.label);
+  // note values carry no unit
+  for (const s of all) for (const [, t] of s.options || []) assert.ok(!/^(1\/\d+[T.]?|1\.) (Hz|ms)$/.test(t), `${s.label}: ${t}`);
+});
+
+test('V-Synth XT: a block\'s changed span in DT1s of 128 bytes at most, no value cut in two', () => {
+  const ctx = { deviceId: 0x10 }, base = A('10 00 00 00');
+  let cuts = 0;
+  for (const pt of patchBuilt.parts.filter((x) => x.size > 128 && /^(m|e0|e15)$/.test(x.key))) {
+    const inside = patchBuilt.params.filter((p) => p.offset >= pt.offset && p.offset < pt.offset + pt.size);
+    // from every value of the block to its last one
+    for (const first of inside) {
+      const from = patch.init(), to = Uint8Array.from(from);
+      for (const p of inside) if (p.offset >= first.offset) for (let i = 0; i < (p.nibbles || 1); i++) to[p.offset + i] ^= 1;
+      const msgs = blockChange(patchBuilt, base, first, ctx, to, from);
+      if (!msgs) continue;
+      const back = Uint8Array.from(from);
+      for (const m of msgs) {
+        const at = pt.offset + (m[8] * 128 + m[9]) - (Math.floor(pt.at / 128) % 128 * 128 + pt.at % 128), data = m.slice(10, -2);
+        assert.ok(data.length <= 128, `${pt.key}: ${data.length} bytes`);
+        for (const p of inside) {
+          const n = [...Array(p.nibbles || 1).keys()].filter((i) => p.offset + i >= at && p.offset + i < at + data.length).length;
+          assert.ok(n === 0 || n === (p.nibbles || 1), `${pt.key} from ${first.name}: ${p.name} is cut`);
+        }
+        back.set(data, at);
+      }
+      assert.deepEqual(back, to, `${pt.key} from ${first.name}`);
+      if (msgs.length > 1) cuts++;
+    }
+  }
+  assert.ok(cuts > 20, `${cuts} spans in two messages`);
 });

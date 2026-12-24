@@ -32,7 +32,7 @@ function portIo(g) {
   };
 }
 
-const NO_RANGE = 'The Prophet 3000 has no sample to send: load or record a preset first, and choose a range on the unit.';
+const NO_RANGE = 'The Prophet 3000 has no sample to send: load or record a preset first, and select a range on the unit.';
 
 export function samplesPage(root, g) {
   const st = { head: undefined, cancel: false, busy: false };
@@ -44,7 +44,7 @@ export function samplesPage(root, g) {
 
   async function job(title, fn) {
     if (st.busy) { toast('A transfer is already running.', 'warn'); return null; }
-    if (!g.connected || !g.transport?.input || !g.transport?.output) { toast('Choose both MIDI ports on the Connect page first: samples need both cables.', 'warn'); return null; }
+    if (!g.connected || !g.transport?.input || !g.transport?.output) { toast('Select both MIDI ports on the Connect page first: samples need both cables.', 'warn'); return null; }
     st.busy = true; st.cancel = false;
     await g.client.drain?.();
     g.host.exclusive = true;
@@ -191,7 +191,7 @@ export function samplesPage(root, g) {
         h('button.btn', { onclick: toLibrary, title: 'Read the range and add it to the Head Library as a sample' }, 'To Head Library'),
         h('button.btn', { onclick: sendFile, title: 'Send a WAV or AIFF file into the range' }, 'Send file'),
         h('button.btn', { onclick: fromLibrary, title: 'Send a sample from the Head Library into the range' }, 'From Head Library')),
-      h('div.small.muted', 'Choose the range on the unit first (EDIT, SOUND, Range/Root). Only samples travel over MIDI: presets, names and settings stay on the unit and its disks.')),
+      h('div.small.muted', 'Select the range on the unit first (EDIT, SOUND, Range/Root). Only samples travel over MIDI: presets, names and settings stay on the unit and its disks.')),
     box, info);
   render();
   return { destroy() { st.cancel = true; } };

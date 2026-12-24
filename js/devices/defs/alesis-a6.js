@@ -292,7 +292,7 @@ const DUMPS_TO = [3, 22];
 const store = (op, first) => (b, i, _ctx, d) => (b < first ? msg.dump(op, [b, i], d) : [msg.edit(...DUMPS_TO, 2), msg.dump(op, [b, i], d), msg.edit(...DUMPS_TO, 0)]);
 /** A store on a card is read back: a write protected one takes nothing. The two bytes that count its banks are the unit's. */
 const kept = (reader, first, counts) => async (api, b, i, d) => { if (b < first) return true; await wait(300); const x = await reader(api, b, i); return d.every((v, k) => v === x[k] || k === counts || k === counts + 1); };
-const slotNote = (first, text) => (b) => (b < first ? text : `This bank is on a memory card in the unit. It is read only when you choose Edit or Read names; after that Store works too, if the card is not write protected. ${text}`);
+const slotNote = (first, text) => (b) => (b < first ? text : `This bank is on a memory card in the unit. It is read only when you select Edit or Read names; after that Store works too, if the card is not write protected. ${text}`);
 /** Which half of the steps the unit's knobs are on: a step takes the value it already has, or its twin eight steps on does. */
 async function findHalf(api, d) {
   const lanes = P.PROGRAM_ROWS.filter((r) => r.step && r.step[1] < STEPS / 2), twin = (r) => rowOf.get(r.key.replace(/s\d+/, `s${r.step[1] + 9}`));
@@ -523,7 +523,7 @@ const step = (label, op, n, answer, entry, seconds) => ({ label, bytes: () => ms
 const firstOf = (msgs, ...ops) => { const m = msgs.find((x) => ops.some((op) => isDump(x, op))); return m ? body(m) : null; };
 
 const def = {
-  coverage: 'Edits every setting of the Andromeda\'s programs (oscillators, sub oscillators, ring modulator, both filters, mixers, three envelopes and LFOs, sample and hold, tracking generator, 35 modulation routes with their control, sequencer, arpeggiator, portamento, analog and digital effects), its mixes of 16 programs, and the global settings. Programs and mixes on a memory card can be read, played and stored. Knobs and buttons of the panel show in the editor. The notes of the Chord button are shown but can only be set on the unit.',
+  coverage: 'Edits every setting of the Andromeda\'s programs, its mixes of 16 programs and the global settings. Reads, plays and stores programs and mixes on a memory card. Not covered: the notes of the Chord button (shown; set them on the unit). Checked with its own OS 1.40.12 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x1d },
   deviceId: false,
   minGap: 0,
@@ -567,7 +567,7 @@ const def = {
       slots: {
         label: 'Programs', banks: PROGRAM_BANKS, count: COUNT, slotLabel: (_b, i) => pp3(i),
         names: (b) => PRESETS[b],
-        note: slotNote(CARD_PROGRAMS, 'Play chooses the program on the unit: changes there that are not stored are lost. In a mix it becomes the program of the channel being edited.'),
+        note: slotNote(CARD_PROGRAMS, 'Play selects the program on the unit: changes there that are not stored are lost. In a mix it becomes the program of the channel being edited.'),
         writable: (b) => b === USER || cards.program.has(b), scannable: () => true, stored: kept(readStored, CARD_PROGRAMS, 1948),
         name: getName,
         namesOnOpen: (b) => b === USER || cards.program.has(b), // a card bank by its button until it has answered
@@ -595,7 +595,7 @@ const def = {
         page: 'MIDI channels', label: 'Channels', tab: 'channels', count: CHANNELS,
         section: (i) => `ch${i + 1}`, partLabel: (i) => `Channel ${i + 1}`,
         channels: P.MIDI_CHANNELS,
-        note: 'A mix has 16 channels, each with a program and a MIDI channel. To edit a channel\'s program, choose the channel on the Program page.',
+        note: 'A mix has 16 channels, each with a program and a MIDI channel. To edit a channel\'s program, select the channel on the Program page.',
         columns: [{ label: 'On', params: ['Channel on'], role: 'on' }, { label: 'Program', params: ['Bank', 'Program'], role: 'patch' }, { label: 'MIDI channel', params: ['MIDI channel'], role: 'channel' }, { label: 'Level', params: ['Level'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Output', params: ['Output'] }, { label: 'Lowest key', params: ['Lowest key'] }, { label: 'Highest key', params: ['Highest key'] }, { label: 'Keyboard', params: ['Keyboard'] }],
       },
       name: getName, setName: (d, n) => { setName(d, n); },
@@ -610,7 +610,7 @@ const def = {
       slots: {
         label: 'Mixes', banks: MIX_BANKS, count: COUNT, slotLabel: (_b, i) => pp3(i),
         names: (b) => MIXES[b],
-        note: slotNote(CARD_MIXES, 'Play chooses the mix on the unit: changes there that are not stored are lost.'),
+        note: slotNote(CARD_MIXES, 'Play selects the mix on the unit: changes there that are not stored are lost.'),
         writable: (b) => b === USER || cards.mix.has(b), scannable: () => true, stored: kept(readStoredMix, CARD_MIXES, 848),
         name: getName,
         namesOnOpen: (b) => b === USER || cards.mix.has(b),

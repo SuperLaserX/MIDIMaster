@@ -364,7 +364,7 @@ export function replaceQuestion(verb, n, d, ctx, more = '') {
   return `${verb} this program (${cfg(configName(d))}) into user program ${n + 1} (${cfg(programText(n))})${more}? It replaces the program it holds${now ? ` now (${cfg(now)})` : ''}.`;
 }
 const def = {
-  coverage: 'Edits the DSP-128 Plus\'s programs (all 15 configurations with every page and the value texts its display shows), its 128 user programs and its MIDI pages (channel, the controller of each of the 44 links), and shows the 128 factory programs and each configuration\'s start program. Reads and writes the unit\'s whole memory and loads programs with a program change. Validated in an emulator of its OS, not on hardware.',
+  coverage: 'Edits the DSP-128 Plus\'s programs (all 15 configurations, every page), its 128 user programs and its MIDI pages. Shows the 128 factory programs. Reads and writes the whole memory; loads programs with a program change. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x10], model: MODEL },
   minGap: 20,
   gapAfter,
@@ -396,7 +396,7 @@ const def = {
         options: () => Array.from({ length: COUNT }, (_, i) => [i, `${programText(i)}${unit.dump ? ` (${configName(programFromDump(unit.dump, i))})` : ''}`]),
         value: () => unit.target, set: (v) => { unit.target = Number(v); },
       },
-      note: 'The unit cannot take a single program over MIDI: each change rewrites programs 1 to n, ending with the chosen program n, then loads it with a program change. For a program after 1 the ones before it are sent as last read, so press Get (or Read names) first: until then changes to programs 2-128 are not sent.',
+      note: 'The unit cannot take a single program over MIDI: each change rewrites programs 1 to n, ending with the selected program n, then loads it with a program change. For a program after 1 the ones before it are sent as last read, so press Get (or Read names) first: until then changes to programs 2-128 are not sent.',
       toSyx: (data, ctx) => writeMessage(data, unit.target, chOf(ctx)) || [],
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'all' && unit.target < m.programs) return programFromDump(m.data, unit.target); } return null; },
       sendAll: {
@@ -409,7 +409,7 @@ const def = {
       // Branch Library entry; leaving asks whether to keep the result or put the program back)
       generator: fxGenerator({
         params: programParams, alg: 'config',
-        note: 'The DSP-128 Plus plays a program only from its memory: Play writes the result into the user program chosen on the Program page. That program is read and kept first (also in the Branch Library); leaving the page asks whether to keep the result or put it back.',
+        note: 'The DSP-128 Plus plays a program only from its memory: Play writes the result into the user program selected on the Program page. That program is read and kept first (also in the Branch Library); leaving the page asks whether to keep the result or put it back.',
         playInto: {
           slot: () => unit.target,
           bank: 0,
@@ -423,7 +423,7 @@ const def = {
       }),
       galleries: [{
         key: 'configurations', page: 'Configurations', icon: '▦', param: 'config',
-        note: 'The pages of each configuration, as the codes its display shows. Choosing one switches the program to it as the panel does: the configuration\'s start program gives every value.',
+        note: 'The pages of each configuration, as the codes its display shows. Selecting one switches the program to it as the panel does: the configuration\'s start program gives every value.',
         label: (v) => `${CONFIGS[v].name}`,
         draw: drawPages,
       }],

@@ -56,7 +56,7 @@ const common = { section: 'common', size: 1 };
 const inMono = (d) => ({ hidden: !d[B.mono] });
 export const PLAY_PARAMS = [
   { ...common, key: 'place', label: 'Edits go to tone', group: 'Editing', offset: B.place, options: PROGRAMS.slice(FIRST_RAM), help: 'The unit has no edit buffer: the Tone page overwrites this tone with every change.' },
-  { ...common, key: 'mono', label: 'Unit mode', group: 'Mode', offset: B.mono, options: [[0, 'Normal'], [1, 'MONO']], relayout: true, help: 'Choose how the unit was switched on: MONO needs SOLO held while switching the power on. Four channels, one note each.' },
+  { ...common, key: 'mono', label: 'Unit mode', group: 'Mode', offset: B.mono, options: [[0, 'Normal'], [1, 'MONO']], relayout: true, help: 'Select how the unit was switched on: MONO needs SOLO held while switching the power on. Four channels, one note each.' },
   { ...common, key: 'key', label: 'Transpose', group: 'Pitch', offset: B.key, options: KEYS.map((n, i) => [i, i === 5 ? 'C (0)' : `${n} (${i > 5 ? '+' : ''}${i - 5})`]) },
   { ...common, key: 'bend', label: 'Bend Range', group: 'Pitch', offset: B.bend, min: 0, max: 12, help: 'Semitones.' },
   { ...common, key: 'portTime', label: 'Portamento Time', group: 'Play', offset: B.portTime, min: 0, max: 99, help: 'CC 5. One value for all parts.' },
@@ -130,7 +130,7 @@ const readTone = (api, pp) => api.request(requestTone(chOf(api.ctx), pp), isTone
 
 export default {
   simulate,
-  coverage: 'Edits every setting of the tones 96-99, which the unit itself cannot do, reads all 100 tones, chooses tones for the four MONO channels, and sets transpose, bend range and portamento.',
+  coverage: 'Edits every setting of the tones 96-99, which the unit itself cannot do. Reads all 100 tones. Selects tones for the four MONO channels, and sets transpose, bend range and portamento. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x44], deviceIdDefault: 0 },
   deviceId: false, identity: false, // the messages carry the MIDI channel, and an identity request is not answered
   minGap: 20,
@@ -138,7 +138,7 @@ export default {
   deviceIds: ['casio-cz230s'],
   unitSetup: [
     { name: 'MIDI ON/OFF', value: 'ON', where: 'Switch on the back', need: 'everything this editor does.', required: true },
-    { name: 'MIDI CH', value: 'The channel chosen here', where: 'MIDI CH button, then the VALUE buttons', need: 'everything this editor does.', required: true },
+    { name: 'MIDI CH', value: 'The channel selected here', where: 'MIDI CH button, then the VALUE buttons', need: 'everything this editor does.', required: true },
     { name: 'RHYTHM MODE', value: 'PATTERN PLAY or SONG PLAY', where: 'RHYTHM MODE selector', need: 'MIDI: the unit ignores it in pattern and song memory.', required: true },
     { name: 'MONO mode', value: 'On', where: 'Hold SOLO while switching the power on', need: 'a tone for each MIDI channel.', when: 'for several channels' },
   ],
@@ -177,7 +177,7 @@ export default {
       fetch: (api) => readTone(api, placeOf(api.ctx)),
       // no message for one setting and no edit buffer: each change stores the tone into its place, 96-99
       sendParam: (p, v, data, ctx) => storeTone(chOf(ctx), placeOf(ctx), data),
-      sendAll: { label: 'Send to the edited tone', build: (data, ctx) => storeTone(chOf(ctx), placeOf(ctx), data) },
+      sendAll: { memory: true, label: 'Send to the edited tone', build: (data, ctx) => storeTone(chOf(ctx), placeOf(ctx), data) },
       actions: [{ label: 'Choose it on the unit', title: 'Select the tone that edits go to, so that changes are heard', run: (api) => api.send(pc(chOf(api.ctx), placeOf(api.ctx))) }],
       toSyx: (data, ctx) => storeTone(chOf(ctx), placeOf(ctx), data),
       fromSyx: (msgs) => { for (const m of msgs) if (isToneReply(m) || isToneStore(m)) return decodeTone(m).data; return null; },

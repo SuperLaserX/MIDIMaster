@@ -521,7 +521,7 @@ export function nordLead(modelKey, extra) {
     if (!loose.length || (!X && msgs.some(isEditPerf))) return null;
     const n = loose.length;
     return { title: 'Store', ok: 'Send', text: `${n === 1 ? 'A stored sound' : `${n} stored sounds`} will replace the same number${n === 1 ? '' : 's'} in the bank the ${M.name}'s selected slot shows now.`,
-      more: `The unit ignores the bank in such messages.${X ? ' Do it in Program mode.' : ''} To choose the place here, open the file's sounds one by one and use Store.` };
+      more: `The unit ignores the bank in such messages.${X ? ' Do it in Program mode.' : ''} To select the place here, open the file's sounds one by one and use Store.` };
   }
 
   // ---- pages
@@ -561,7 +561,7 @@ export function nordLead(modelKey, extra) {
     },
     toSyx: (d, ctx) => editPatch(ctx, unit.slot, d),
     fromSyx: (msgs) => { for (const m of msgs) if (isPatch(m)) return cleanPatch(M, bytesOf(m)); return null; },
-    note: `Changes are heard at once in the chosen slot. ${STEPS}`,
+    note: `Changes are heard at once in the selected slot. ${STEPS}`,
     slots: {
       label: 'Programs', banks: PROGRAM_BANKS, count: countOf, slotLabel: programName, needs: 'reply',
       fetch: (api, b, i) => { const [bank, n] = real(b, i); return api.request(askProgram(api.ctx, bank, n), (r) => isAnswer(r, bank, n), (r) => cleanPatch(M, bytesOf(r))); },
@@ -571,7 +571,7 @@ export function nordLead(modelKey, extra) {
       play: (api, b, i) => play(api, ...real(b, i)),
       writable: (b, ctx) => (X ? b < 4 : b !== ROM) && canStore(ctx),
       scannable: () => false, // programs have no names
-      note: () => (X ? 'Programs have no names. Play loads one into the chosen slot.' : 'Programs have no names. Play loads one into the chosen slot. The card banks need a memory card in the unit.'),
+      note: () => (X ? 'Programs have no names. Play loads one into the selected slot.' : 'Programs have no names. Play loads one into the selected slot. The card banks need a memory card in the unit.'),
     },
     toCommon: patchToCommon, fromCommon: patchFromCommon,
   };

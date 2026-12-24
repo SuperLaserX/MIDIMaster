@@ -1,5 +1,7 @@
 // What a unit takes and how a sample becomes that (no DOM). A use is one way a unit plays samples:
 //   { key, label, rates: { min, max } , choices: [Hz], bits: [16, 24], float: bool, channels: 2, limit: { seconds, per: 'channel' | 'length', text } }
+// also: [bits it takes too, never written here]; plain: true - no extended WAV header; even: true - no chunk of odd length before the sound;
+// aiff: true - it takes AIFF files too.
 // `per` says how the unit's memory counts: 'channel' - a stereo second takes two; 'length' - a second is a second.
 
 import { readAudio, wavBytes, formatText } from './file.js';
@@ -10,10 +12,12 @@ const khz = (r) => `${r / 1000} kHz`;
 /** Why a file cannot be used this way, or null. info: probe() of file.js. */
 export function refusal(info, use) {
   if (info.problem) return info.problem;
-  if (info.kind !== 'wav') return 'Not a WAV file';
+  if (info.kind !== 'wav' && !(use.aiff && info.kind === 'aiff')) return 'Not a WAV file';
   if (info.channels > (use.channels ?? 2)) return `${info.channels} channels`;
   if (info.rate < use.rates.min || info.rate > use.rates.max) return khz(info.rate);
-  if (info.float ? !use.float : !use.bits.includes(info.bits)) return `${info.bits}-bit${info.float ? ' float' : ''}`;
+  if (info.float ? !use.float : !use.bits.includes(info.bits) && !use.also?.includes(info.bits)) return `${info.bits}-bit${info.float ? ' float' : ''}`;
+  if (use.plain && info.extended) return 'extended WAV header';
+  if (use.even && info.oddChunk) return 'WAV header it does not read';
   return null;
 }
 /** Two uses at once: what both take. */
@@ -63,12 +67,13 @@ export async function convertFile(bytes, info, use, opts, say) {
 /** Seconds of a unit's memory that sounds take: list of { frames, rate, channels }. */
 export const memorySeconds = (list, limit) => list.reduce((s, x) => s + (x.frames / x.rate) * (limit.per === 'channel' ? Math.min(2, x.channels) * (limit.rate ? x.rate / limit.rate : 1) : 1), 0);
 
-/** A name the unit takes: { length, chars } of its rule, unique among `taken` (lower case names, without ending). */
+/** A name the unit takes: { length, chars, upper: capitals only, gap: '' before a number } of its rule, unique among `taken` (lower case names, without ending). */
 export function sampleName(name, rule, taken = new Set()) {
-  const base = [...String(name).replace(/\.[^.]*$/, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')].map((c) => (rule.chars(c.charCodeAt(0)) ? c : '_')).join('').replace(/\s+/g, ' ').trim().slice(0, rule.length).replace(/[. ]+$/, '') || 'Sample';
+  const gap = rule.gap ?? ' '; const plain = String(name).replace(/\.[^.]*$/, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const base = [...(rule.upper ? plain.toUpperCase().replace(/\s+/g, '') : plain)].map((c) => (rule.chars(c.charCodeAt(0)) ? c : '_')).join('').replace(/\s+/g, ' ').trim().slice(0, rule.length).replace(/[. ]+$/, '') || 'Sample';
   let out = base;
-  for (let i = 2; taken.has(out.toLowerCase()); i++) out = `${base.slice(0, rule.length - String(i).length - 1).trimEnd()} ${i}`;
+  for (let i = 2; taken.has(out.toLowerCase()); i++) out = `${base.slice(0, rule.length - String(i).length - gap.length).trimEnd()}${gap}${i}`;
   return out;
 }
 /** Names of the parts of a sound: "Break 01", "Break 02" ... within the rule's length. */
-export const partName = (name, i, count, rule) => { const n = String(i + 1).padStart(Math.max(2, String(count).length), '0'); return `${name.slice(0, rule.length - n.length - 1).trimEnd()} ${n}`; };
+export const partName = (name, i, count, rule) => { const n = String(i + 1).padStart(Math.max(2, String(count).length), '0'); const gap = rule.gap ?? ' '; return `${name.slice(0, rule.length - n.length - gap.length).trimEnd()}${gap}${n}`; };

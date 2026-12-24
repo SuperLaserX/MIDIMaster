@@ -46,7 +46,7 @@ const M = {
   unitSetup: [
     { name: 'Rx Exclusive SW', value: 'ON', where: 'EDIT, then MIDI (BANK 5) several times', need: 'everything this editor reads and sends.', required: true },
   ],
-  coverage: 'Edits the JP-8080\'s patches, performances (with the voice modulator) and system settings, read from and written to the unit. Every setting is named and shown as on the JP-8080\'s screens, including the Control and Velocity depth of each knob and the knob CC table; settings no JP-8080 screen shows are named from Roland\'s documentation and the JP-8000 menus. User patch and performance memories, the PRESET 1-3 names, the MODE1/MODE2 CC maps, and motion and RPS pattern data in the Branch Library. Checked on a JP-8080.',
+  coverage: 'Edits the JP-8080\'s patches, performances (with the voice modulator) and system settings. Reads and writes the user patch and performance memories. Keeps motion and RPS pattern data in the Branch Library. Checked on a JP-8080.',
   // Bytes without LCD text (see roland-jp.js): [label, options or null, help, extra].
   switches: ({ PANEL, JP8000, ONOFF, groups }) => ({
   PATCH: {

@@ -15,7 +15,7 @@ export default nordEditor({
     params: programParams(), layout: PROGRAM_LAYOUT, info: PROGRAM_INFO, sections: TABS.map(([key, label]) => ({ key, label })),
     edits: [
       { label: 'Merge impulses', title: 'Fill impulses 4 to 7 from 1, 2 and 3, as the unit\'s Sound menu does. A setting that two of them use is left out', ask: 'Replace impulses 4 to 7 with mixes of impulses 1, 2 and 3?', change: mergeImpulses },
-      { label: 'Clear impulse', title: 'Empty the impulse chosen on the Impulse Morphs tab', ask: () => `Clear impulse ${shownImpulse()}?`, change: (d) => clearImpulse(d, shownImpulse()) },
+      { label: 'Clear impulse', title: 'Empty the impulse selected on the Impulse Morphs tab', ask: () => `Clear impulse ${shownImpulse()}?`, change: (d) => clearImpulse(d, shownImpulse()) },
     ],
   },
   performance: {
@@ -40,5 +40,5 @@ export default nordEditor({
     { name: 'CC Mode', value: 'Sr', where: 'Shift + Slot B, item 3', need: 'live edits.', more: 'Off, a change made here is not heard until you use Send to the slot.' },
     { name: 'Memory Protect', value: 'Off', where: 'Shift + Slot A, item 1', need: 'storing.', more: 'It is on from the factory.' },
   ],
-  coverage: 'Edits the programs and performances of the Nord Lead 4 and 4R: every value with the unit\'s own lists and texts, the wheel and velocity morphs, all seven Impulse Morphs and Chord Memory, live in slots A-D. Reads and stores all four program banks and both performance banks. The System, MIDI and Sound menus are set on the unit: it does not send them.',
+  coverage: 'Edits Nord Lead 4 and 4R programs and performances, live in slots A-D. Reads and stores all four program banks and both performance banks. Not covered: the System, MIDI and Sound menus (the unit does not send them). Checked with its own OS in an emulator, not on hardware.',
 });

@@ -66,7 +66,7 @@ export const writeMap = (zones, inFile = false) => Uint8Array.from([...mapText(z
 export const quantumWavetables = ({ slots, read, send }) => ({
   page: 'Wavetable tools', frameLength: 1024, frames: { min: 1, max: 256 }, depth: 32, float: true, names: { length: NAME - 1, chars: /[ -~]/ },
   note: 'Put in the patch on the Patch page, a table travels with its .qpat file. A .wtrs file goes to the unit on an SD card or USB stick.',
-  help: 'MIDI carries no wavetables. In a patch the oscillator plays its own table when Wavetable is the last entry of the list, which "Send" chooses.',
+  help: 'MIDI carries no wavetables. In a patch the oscillator plays its own table when Wavetable is the last entry of the list, which "Send" selects.',
   slots, read, send,
   files: [{ ext: '.wtrs', label: 'Quantum / Iridium wavetable', read: (buf, name) => [readWavetable(buf, String(name || '').replace(/\.wtrs$/i, ''))], write: (table) => writeWavetable(table, true) }],
 });

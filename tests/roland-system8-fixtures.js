@@ -80,10 +80,18 @@ export function device() {
     entry: { id: 'roland-system8', model: 'SYSTEM-8' }, def: S8, job: null, destroyed: false, transport, client,
     host: { library }, ctx: { deviceId: 0x10, channel: 0 }, setBusy() {}, error: (e) => errors.push(e),
   });
-  const choices = { form: null, confirm: true };
+  // choices.forms: answers for the next forms in order (then choices.form); said: every dialog as it was asked
+  const choices = { form: null, forms: [], confirm: true };
   const toasts = [];
-  const api = { g, get ctx() { return g.ctx; }, form: async () => choices.form, confirm: async () => choices.confirm, toast: (t) => toasts.push(t) };
-  return { g, sim, sent, entries, library, errors, api, choices, toasts };
+  const said = { forms: [], confirms: [] };
+  const api = {
+    g, get ctx() { return g.ctx; },
+    form: async (title, fields, ok, note) => { said.forms.push({ title, fields, ok, note }); return choices.forms.length ? choices.forms.shift() : choices.form; },
+    confirm: async (title, text, ok) => { said.confirms.push({ title, text, ok }); return choices.confirm; },
+    toast: (t) => toasts.push(t),
+    send: (out) => { for (const m of out) transport.send(m); },
+  };
+  return { g, sim, sent, entries, library, errors, api, choices, toasts, said };
 }
 export const addr = (m) => (m[7] << 21) | (m[8] << 14) | (m[9] << 7) | m[10];
 export const sentTo = (sent, a) => sent.filter((m) => m[0] === 0xf0 && m.length > 11 && addr(m) === a);

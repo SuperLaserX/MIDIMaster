@@ -193,8 +193,8 @@ export function kitFileMessages(spec, kit) {
 export function kitActions(spec) {
   const w = spec.words ?? {};
   return [
-    { label: w.save ?? 'Save kit…', title: w.saveTitle ?? 'Keep this kit by name (Branch Library, and the Head Library if you like), or save it as a .syx file: the unit forgets it when it loads its kit again', run: (api, map) => saveKitDialog(api, spec, map) },
-    { label: w.apply ?? 'Apply kit…', title: w.applyTitle ?? 'Send a saved kit (or a .syx file) to the unit: for when the unit loaded its own kit again, e.g. a pattern chosen on its panel', run: (api, map) => applyKitDialog(api, spec, map) },
+    { label: w.save ?? 'Save kit…', title: w.saveTitle ?? 'Save this kit by name in the Branch Library (and in the Head Library, if you tick it), or as a .syx file. The unit forgets the kit when it loads its own kit again.', run: (api, map) => saveKitDialog(api, spec, map) },
+    { label: w.apply ?? 'Apply kit…', title: w.applyTitle ?? 'Send a saved kit or a .syx file to the unit. Use it after the unit loaded its own kit again, for example when you selected a pattern on its panel.', run: (api, map) => applyKitDialog(api, spec, map) },
   ];
 }
 
@@ -254,9 +254,9 @@ export async function applyKitDialog(api, spec, map) {
   const w = spec.words ?? {};
   const body = h('div.col',
     w.applyNote ? h('p.small.muted', w.applyNote) : null,
-    choices.length ? h('label.field', 'Kit', sel) : h('p', 'No kit is kept yet: Save kit keeps the one shown, or open a .syx file.'),
+    choices.length ? h('label.field', 'Kit', sel) : h('p', 'No kit saved yet. Click Save kit to save the kit shown, or open a .syx file.'),
     mapSel ? h('label.field', 'Send to', mapSel) : null,
-    cur != null && first?.attached.includes(cur) ? h('div.small.muted', `The kit of ${spec.keyLabel?.(cur) ?? cur} is chosen.`) : null);
+    cur != null && first?.attached.includes(cur) ? h('div.small.muted', `The kit of ${spec.keyLabel?.(cur) ?? cur} is selected.`) : null);
   const r = await dialog(w.applyDialog ?? 'Apply kit', body, [{ label: 'Cancel', value: null }, { label: 'Open .syx file…', value: 'file' }, ...(choices.length ? [{ label: w.applyButton ?? 'Apply', value: 'apply', primary: true }] : [])]);
   if (!r) return null;
   const to = mapSel ? (Number.isNaN(Number(mapSel.value)) ? mapSel.value : Number(mapSel.value)) : map;

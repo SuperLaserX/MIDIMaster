@@ -55,7 +55,7 @@ const TG_NOTE = 'In TG300B the panel key Play/Edit takes the MU15 back to XG.';
 const note = (text = '') => (ctx) => [LIVE, text, X.modeOf(ctx) === MODE.TG300B ? TG_NOTE : ''].filter(Boolean).join(' ');
 
 export default {
-  coverage: 'Edits the MU15 live: system, the three effects with every type\'s parameters, the 16 parts (MIDI channels page and mixer) and the two drum setups, with every voice and kit by name in the sound module modes XG and TG300B. The unit has no memories.',
+  coverage: 'Edits the MU15 live: system, the three effects, the 16 parts (MIDI channels page, mixer) and the two drum setups. Voices and kits by name in XG and TG300B modes. The unit has no memories. Checked with its own OS in an emulator, not on hardware.',
   // no def.sysex: it takes every device number and always answers with 1, so there is none to show
   deviceId: false,
   gapAfter: (b) => (X.isModuleChange(b) ? 500 : 0), // it sets up everything again before it takes the next message

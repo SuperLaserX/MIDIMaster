@@ -342,7 +342,7 @@ export function trakDefinition(model) {
   const slotOf = (b, i) => (b ? model.firstWritable + i : i);
   return {
     simulate: () => simulate(model),
-    coverage: `Edits the ${N} programs (all 36 parameters), reads ${model.firstWritable ? `the 100 programs (80 ROM presets, 20 user programs) and stores the user programs` : 'and stores the 100 programs'}, reads the sequencer memory, and keeps them in the Branch Library.`,
+    coverage: `Edits the ${N} programs (all 36 parameters). Reads ${model.firstWritable ? `the 100 programs (80 ROM presets, 20 user programs) and stores the user programs` : 'and stores the 100 programs'}. Reads the sequencer memory. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
     minGap: 20,
     // Measure speed (generic/speedtest.js): its edit buffer cannot be read, so the test writes user program 99, kept

@@ -117,7 +117,7 @@ function programParams(s950, cur) {
     const noLoud = (d) => d[b + K.threshold] === 128, noSoft = (d) => d[b + K.threshold] === 0;
     const side = (group, pre, word, at, hide) => {
       const sample = P(group, `${pre}Sample`, `${word} sample`, at.name, {
-        options: [[0, 'None']], control: 'list', generator: false, hide, help: 'Programs find a sample by its name: a sample renamed must be chosen again',
+        options: [[0, 'None']], control: 'list', generator: false, hide, help: 'Programs find a sample by its name: a sample renamed must be selected again',
         get: (d) => Math.max(0, list(d).indexOf(nameAt(d, b + at.name))), set: (d, v) => { const l = list(d); if (l[v] !== undefined) putName(d, l[v], b + at.name); },
         dyn: (d) => ({ options: list(d).map((n, k) => [k, !k ? 'None' : cur.cat && !cur.cat.samples.includes(n) ? `${n} (not in the unit)` : n]) }),
       });
@@ -150,7 +150,7 @@ function programParams(s950, cur) {
   return [
     { section: 'common', group: 'Program', key: 'keyLoud', label: 'Key loudness', offset: 16, size: 1, min: -50, max: 50, format: plus, help: 'How much louder, or softer, higher keys are', get: (d) => s16(d, 16), set: (d, v) => put16(d, 16, v) },
     { section: 'common', group: 'Program', key: 'xfade', label: 'Positional crossfade', offset: 21, size: 1, options: [[0, 'Off'], [255, 'On']], help: 'Keygroups that share keys fade into one another', get: (d) => (d[21] & 128 ? 255 : 0), set: (d, v) => { d[21] = v; } },
-    ...(s950 ? [{ section: 'common', group: 'Program', key: 'number', label: 'MIDI program', offset: 26, size: 1, options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]), control: 'list', generator: false, help: 'The program change that chooses it', get: (d) => d[26] & 127, set: (d, v) => { d[26] = v; } }] : []),
+    ...(s950 ? [{ section: 'common', group: 'Program', key: 'number', label: 'MIDI program', offset: 26, size: 1, options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]), control: 'list', generator: false, help: 'The program change that selects it', get: (d) => d[26] & 127, set: (d, v) => { d[26] = v; } }] : []),
     { section: 'common', group: 'Program', key: 'keygroups', label: 'Keygroups', offset: 23, size: 1, readOnly: true, generator: false, options: Array.from({ length: 100 }, (_, i) => [i, String(i)]), get: count, set: () => {} },
   ].map((p) => ({ ...p, sendKey: 'all' })).concat(Array.from({ length: MAX_KG }, (_, i) => one(i)).flat());
 }
@@ -482,11 +482,11 @@ export function makeDef({ id, model, s950 }) {
       if (!own(before, ctx) || count(d) > MAX_KG) return null; stateOf(ctx).program = nameAt(d); if (cur.cat) cur.cat.programs[cur.program] = nameAt(d); return programMsg(d, cur.program, stateOf(ctx).ch ?? 0);
     }),
     fetch: async (api) => { const c = await T.catalog(api); if (!c.programs.length) throw new Error(`The ${model} holds no program.`); cur.program = Math.min(cur.program, c.programs.length - 1); const d = await T.program(api, cur.program); stateOf(api.g).program = nameAt(d); return d; },
-    warning: () => { const d = cur.g?.objectData?.program; return d && count(d) > MAX_KG ? `This program has ${count(d)} keygroups. Over MIDI the ${model} takes ${MAX_KG}: change it on the unit.` : d && cur.g.loadedKeys?.has('program') && !own(d, cur.g) ? `This program is not in the ${model}: Send puts it over the one chosen, Add as new keeps both.` : !cur.g?.loadedKeys?.has('program') ? `No program was read from the ${model} yet: changes are not sent.` : null; },
+    warning: () => { const d = cur.g?.objectData?.program; return d && count(d) > MAX_KG ? `This program has ${count(d)} keygroups. Over MIDI the ${model} takes ${MAX_KG}: change it on the unit.` : d && cur.g.loadedKeys?.has('program') && !own(d, cur.g) ? `This program is not in the ${model}: Send puts it over the one selected, Add as new keeps both.` : !cur.g?.loadedKeys?.has('program') ? `No program was read from the ${model} yet: changes are not sent.` : null; },
     note: note('Changes are heard at once: the program edited becomes the one that plays.'),
     sendParam: (p, v, d, ctx) => (own(d, ctx) && count(d) <= MAX_KG ? programMsg(d, cur.program, stateOf(ctx).ch ?? 0) : []),
     sendAll: {
-      label: 'Send', title: `Send this program to the ${model}, over the one chosen`,
+      memory: true, label: 'Send', title: `Send this program to the ${model}, over the one selected`,
       question: () => (cur.cat?.programs[cur.program] ? `Replaces program ${cur.program + 1}, "${cur.cat.programs[cur.program]}", in the ${model}.` : ''),
       build: (d, ctx) => { if (count(d) > MAX_KG) throw new Error(`This program has ${count(d)} keygroups. Over MIDI the ${model} takes ${MAX_KG}.`); const st = stateOf(ctx), o = putName(Uint8Array.from(d), uniqueName(nameAt(d), others('programs', cur.program))); st.program = nameAt(o); if (cur.cat) cur.cat.programs[cur.program] = nameAt(o); return programMsg(o, cur.program, st.ch ?? 0); },
     },
@@ -508,7 +508,7 @@ export function makeDef({ id, model, s950 }) {
     nameField: nameBox('sample', (d) => nameAt(d), (d, t) => putName(Uint8Array.from(d), uniqueName(t, others('samples', cur.sample))), (d, ctx) => { if (cur.cat) cur.cat.samples[cur.sample] = nameAt(d); return headerOut(d, ctx); }),
     fetch: async (api) => { await readSample(api); return T.header(api, cur.sample); },
     groupInfo: { Points: { wide: true, envelope: false, draw: ({ data, g }) => { const w = shownWave(g, data); if (w) return waveCard(wavePart(w), wordsOf(w), marksOf(data)); const e = document.createElement('p'); e.className = 'muted'; e.textContent = 'Read the sample (Wave page) to see it here with its points.'; return e; } } },
-    note: note('Changes are heard with the next note. Programs find a sample by its name: after a rename choose it again in them.'),
+    note: note('Changes are heard with the next note. Programs find a sample by its name: after a rename select it again in them.'),
     sendParam: (p, v, d, ctx) => headerOut(d, ctx),
   };
   const sendSample = async (api) => {
@@ -593,7 +593,7 @@ export function makeDef({ id, model, s950 }) {
     bytes: (ctx) => (cur.cat && i >= cur.cat[what].length ? [] : ask1(chan(ctx), op, i)), get timeout() { return cur.cat && i >= cur.cat[what].length ? 1 : 2500; },
   }));
   const def = {
-    coverage: `Edits every value the ${model} sends over MIDI: programs with their keygroups, sample settings, ${s950 ? 'audio trigger' : 'drum input'} and MIDI settings; reads and sends samples, WAV files too. Checked against its own OS running in an emulator, not yet on a real ${model}.`,
+    coverage: `Edits every value the ${model} sends over MIDI: programs with their keygroups, sample settings, ${s950 ? 'audio trigger' : 'drum input'} and MIDI settings. Reads and sends samples, WAV files too. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x47] },
     sds: false, // its dump is a forerunner of the Sample Dump Standard, with other messages
     minGap: 5,

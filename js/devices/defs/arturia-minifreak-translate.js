@@ -47,11 +47,11 @@ export function fromCommon(c, base) {
     const t = num(o.coarse) ? o.coarse : 0;
     d[AT[`tune${n}`]] = ccOfSemis(clamp(t, -48, 48)); if (t) r.mapped.push(`Oscillator ${n} pitch`);
     if (o.fine) r.dropped.push(`Oscillator ${n} fine tuning`);
-    if (o.wave) r.dropped.push(`Oscillator ${n} ${String(o.wave).replace(/^\w+:/, '')}: choose the type on the unit`);
+    if (o.wave) r.dropped.push(`Oscillator ${n} ${String(o.wave).replace(/^\w+:/, '')}: select the type on the unit`);
   });
   if (oscs.length > 2) r.dropped.push(`${oscs.length - 2} oscillator(s) beyond two`);
   const f = c?.filter || {};
-  if (f.type) r.dropped.push(`Filter ${f.type}: choose the type on the unit`);
+  if (f.type) r.dropped.push(`Filter ${f.type}: select the type on the unit`);
   U('cutoff', f.cutoff, 'Cutoff'); U('reso', f.resonance, 'Resonance');
   if (num(f.envDepth)) { d[AT.envamt] = f.envDepth ? clamp(63.5 + f.envDepth * 63.5, 0, 127) : 64; r.mapped.push('Envelope to cutoff'); }
   const e = c?.amp?.env ?? f.env;

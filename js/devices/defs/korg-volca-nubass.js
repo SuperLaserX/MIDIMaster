@@ -136,7 +136,7 @@ const soundObject = {
   init: initSound, params: SOUND_PARAMS,
   layout: [{ group: 'VTO' }, { group: 'VCF' }, { group: 'LFO' }],
   name: () => '',
-  note: 'The eleven knobs MIDI reaches, sent as CCs. The nubass cannot send its knobs back, so this shows what the editor last sent. It takes them with MIDI RX Short Message on (FUNC + step 7 at power-on) and on the channel chosen at power-on (MEMORY + step 1-16).',
+  note: 'The eleven knobs MIDI reaches, sent as CCs. The nubass cannot send its knobs back, so this shows what the editor last sent. It takes them with MIDI RX Short Message on (FUNC + step 7 at power-on) and on the channel selected at power-on (MEMORY + step 1-16).',
   sendParam: (p, v, d, ctx) => [0xb0 | ch(ctx), p.cc, v & 0x7f],
   sendAll: { label: 'Send the knobs', build: ccMsgs },
   actions: [
@@ -162,7 +162,7 @@ const patternObject = {
   },
   target: { label: 'Memory', title: 'The pattern memory (1-16) Send writes', options: memoryOptions, value: () => unit.memory, set: (v) => { unit.memory = Number(v); } },
   note: 'A pattern goes to the nubass as a whole into one of its 16 memories, and is saved there at once. The nubass cannot send its patterns, so the editor starts from an empty pattern or a factory one. Not checked on a unit: checked against the 1.07 firmware in an emulator.',
-  sendAll: { label: 'Send to the memory', needs: 'sysex', title: 'Write the pattern into the memory chosen above (saved at once)', question: () => writeQuestion(unit.memory), build: (d, ctx) => P.msg.pattern(ch(ctx), unit.memory, d) },
+  sendAll: { label: 'Send to the memory', needs: 'sysex', title: 'Write the pattern into the memory selected above (saved at once)', question: () => writeQuestion(unit.memory), build: (d, ctx) => P.msg.pattern(ch(ctx), unit.memory, d) },
   actions: [
     {
       label: 'Factory pattern…', title: 'Load one of the 16 patterns the nubass ships with (what FUNC + MEMORY at power-on restores)',
@@ -183,10 +183,10 @@ const patternObject = {
 const def = {
   simulate,
   unitSetup: [
-    { name: 'MIDI RX ShortMessage', value: 'On', where: 'Switch on holding FUNC, step 7, then REC to save', need: 'everything this editor plays.', required: true, more: 'On from the factory.' },
-    { name: 'MIDI Clock Src', value: 'Auto', where: 'Switch on holding FUNC, step 6, then REC to save', need: 'Start, Stop and tempo from here.', more: 'Auto from the factory.' },
+    { name: 'MIDI RX ShortMessage', value: 'On', where: '{power} Switch on holding FUNC, step 7, then {record} REC to save', need: 'everything this editor plays.', required: true, more: 'On from the factory.' },
+    { name: 'MIDI Clock Src', value: 'Auto', where: '{power} Switch on holding FUNC, step 6, then {record} REC to save', need: 'Start, Stop and tempo from here.', more: 'Auto from the factory.' },
   ],
-  coverage: 'Plays the volca nubass\'s eleven MIDI knobs (CC 40-50) and its sequencer\'s start and stop, and edits its patterns (steps, notes, transpose, accents, slides, motion of every knob) and writes them into its 16 memories. The nubass has no MIDI OUT: nothing is read back, and its global settings and channel are set on the unit at power-on.',
+  coverage: 'Plays the volca nubass\'s eleven MIDI knobs (CC 40-50) and its sequencer\'s start and stop. Edits its patterns and writes them into its 16 memories. The nubass has no MIDI OUT: nothing is read back. Set on the unit at power-on: global settings, channel.',
   // no def.sysex: the SysEx channel (3g) is the MIDI channel, so there is no device ID to show
   minGap: 20,
   link,

@@ -99,7 +99,7 @@ async function rewrite(api, { title, text, button, change }) {
     await sleep(g.demo ? 50 : wireMs(message.length) + 200);
     g.setBusy?.(0);
     let back = null;
-    if (await api.confirm('Sent', `The ${NAME} shows OK when all of it arrived. With MIDI ERROR, send it again. To compare what it has now, choose Check, then ${SEND_STEPS}.`, 'Check')) {
+    if (await api.confirm('Sent', `The ${NAME} shows OK when all of it arrived. With MIDI ERROR, send it again. To compare what it has now, select Check, then ${SEND_STEPS}.`, 'Check')) {
       g.setBusy?.(1, `Waiting for the ${NAME}: SYS EX DUMP, then START/STOP`);
       back = M.parseMemory(await listen(api));
     }
@@ -384,7 +384,7 @@ const groove = {
     start: () => [0xfa], cont: () => [0xfb],
     stop: (ctx) => { stateOf(ctx).playing = false; return [0xfc]; },
     clock: 'always',
-    unitNote: `The ${NAME} plays the pattern or song chosen on it, as stored in it. It follows the tempo here with SYNC CLOCK on MIDI (MIDI 1).`,
+    unitNote: `The ${NAME} plays the pattern or song selected on it, as stored in it. It follows the tempo here with SYNC CLOCK on MIDI (MIDI 1).`,
   },
   preview: {
     label: 'Editor plays', unitLabel: `${NAME} plays`,
@@ -440,7 +440,7 @@ async function putBack(api) {
 
 const def = {
   simulate,
-  coverage: `Edits everything in the ${NAME}'s memory: patterns, songs with tempo changes, the 64 pads and all settings. The ${NAME} sends its memory only from its panel: the editor says what to press. From its OS 2.06; checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits everything in the ${NAME}'s memory: patterns, songs with tempo changes, the 64 pads and all settings. The ${NAME} sends its memory only from its panel: the editor says what to press. Checked with its own OS 2.06 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x36] },
   deviceId: false, identity: false, // its messages carry no number, and it answers nothing
   /** After what goes before its memory it needs a moment; a part of the memory takes its time on the wire. */
@@ -502,7 +502,7 @@ const def = {
   ],
   midiNotes: [
     'Notes play the 64 pads by their MIDI notes (Pads page), or samples by number with RX SAMPLE No. on. Velocity gives 32 volumes.',
-    'Program change 1-127 and song select choose the pattern (or song) of that number; 0 does nothing.',
+    'Program change 1-127 and song select select the pattern (or song) of that number; 0 does nothing.',
     'Controller 7 sets Master vol. in four steps. Controller 70, value 0-64: swap all pads. Controller 71, value 0-64: rotate the pads. 124 and 125: omni off and on.',
     'Start, Stop, Continue, song position and MIDI clock (SYNC CLOCK on MIDI).',
   ],

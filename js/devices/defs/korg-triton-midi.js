@@ -262,7 +262,7 @@ export const midiFor = perModel((MODEL) => {
   function usbOrDin(model, output, input) {
     const isUsb = (name) => model.port.test(name || '');
     const usb = output ? isUsb(output) : isUsb(input);
-    const mixed = !!output && !!input && isUsb(output) !== isUsb(input) ? ' The input and the output are on different connections: choose the same one, answers go back where the request came from.' : '';
+    const mixed = !!output && !!input && isUsb(output) !== isUsb(input) ? ' The input and the output are on different connections: select the same one, answers go back where the request came from.' : '';
     if (usb) return { key: 'usb', label: `USB (${model.name})`, short: 'USB', can: CAN, note: `USB: every message both ways (its USB B socket; MIDI Clock "External USB" for a song's Play). Samples and media files do not travel over MIDI.${mixed}` };
     return { key: 'din', label: `MIDI ("${output || input}")`, short: 'DIN', can: CAN, note: `MIDI IN / OUT: every message both ways; a program takes about 0.2 s, a bank of 128 about 25 s, everything ${model.times.all}. MIDI Clock "External MIDI" for a song's Play.${mixed}` };
   }

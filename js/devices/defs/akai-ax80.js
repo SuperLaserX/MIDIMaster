@@ -47,7 +47,7 @@ export const PARAMS = [
   ...lfo(1, G.lfo1),
   at(G.lfo, 'lfoPanel', 'Shown on the unit', { options: [[0, '1 OSC 1'], [1, '2 OSC 2'], [2, '3 VCF']], help: 'Which LFO the panel shows and edits. No effect on the sound.' }),
   ...env(1, G.egA),
-  at(G.eg, 'egSelect', 'EG Select', { options: [[0, '1 VCA'], [1, '2 VCA + VCF'], [2, '3 VCF']], relayout: true, help: '2: the VCA envelope moves the filter too. 1 and 3 sound the same; they choose what the panel shows.' }),
+  at(G.eg, 'egSelect', 'EG Select', { options: [[0, '1 VCA'], [1, '2 VCA + VCF'], [2, '3 VCF']], relayout: true, help: '2: the VCA envelope moves the filter too. 1 and 3 sound the same; they select what the panel shows.' }),
   at(G.vca, 'vcaVel', 'Key Velocity'), at(G.vca, 'level', 'Level'),
   ...lfo(2, G.lfo2), ...lfo(3, G.lfo3), ...env(2, G.egF),
 ];
@@ -197,7 +197,7 @@ export function simulate() {
 const BANKS = [[0, 'Bank A'], [32, 'Bank B'], [-32, 'Presets']];
 export default {
   simulate,
-  coverage: 'Edits all 45 settings of the sound playing at once, stores programs A1-B32, and reads them when the unit sends them from its panel. Needs a replacement OS that adds patch data over MIDI; with Akai\'s own OS nothing here works.',
+  coverage: 'Edits all 45 settings of the sound playing, live. Stores programs A1-B32; reads them when the unit sends them from its panel. Needs a replacement OS that adds patch data over MIDI: with Akai\'s own OS nothing here works. Checked with that OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x47], deviceIdDefault: 0 },
   deviceId: false, identity: false, // the messages carry no channel, and nothing is answered
   minGap: 1,
@@ -206,7 +206,7 @@ export default {
   unitSetup: [
     { name: 'Operating system', value: 'I2, K2 or L2', where: 'The EPROM inside the unit', need: 'everything here. Akai\'s own OS (I, K, L) has no patch data over MIDI.', required: true },
     { name: 'Memory Protect', value: 'Off', where: 'Switch on the back', need: 'storing into bank A and B1-B14.' },
-    { name: 'MIDI receive channel', value: 'The channel chosen here', where: 'MIDI channel button (the display shows rC)', need: 'choosing programs. Editing works on any channel.' },
+    { name: 'MIDI receive channel', value: 'The channel selected here', where: 'MIDI channel button (the display shows rC)', need: 'selecting programs. Editing works on any channel.' },
   ],
   recognise: isProgram,
   isOwn: own,

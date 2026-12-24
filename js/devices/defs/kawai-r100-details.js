@@ -46,7 +46,7 @@ export function detailsPage(root, g, def) {
     const facts = s ? [s.steps.length, s.repeats.length, s.jumps.length, ...(what === 'songs' ? [s.overdub ? `${s.overdub.hits.length} ${S.INST[s.overdub.inst]?.[0] ?? ''}` : '-'] : [s.tempo || 'OFF'])] : [d[0], S.metre(d), M.decodePattern(d).hits.length];
     return h(`tr${sel ? '.sel' : ''}`, h('td', h(`button.btn.small${sel ? '.primary' : '.ghost'}`, { onclick: () => { list.at[what] = i; render(); }, title: `Show this ${WORD[what]} below` }, `${M.nameOf(what, i)}${s?.name ? `  ${s.name}` : ''}`)),
       ...(none ? [h('td.muted', { colSpan: facts.length }, 'empty')] : facts.map((x) => h('td', String(x)))),
-      h('td.row', s && !none ? h('button.btn.small.ghost', { disabled: !g.connected, title: `Choose it on the R-100, by program change (while it shows ${what === 'songs' ? 'SONG' : 'CHAIN'})`, onclick: () => sendOut(g, [0xc0 | ((g.ctx?.channel ?? 0) & 15), what === 'songs' ? i : 100 + i]) }, 'Choose') : null,
+      h('td.row', s && !none ? h('button.btn.small.ghost', { disabled: !g.connected, title: `Select it on the R-100, by program change (while it shows ${what === 'songs' ? 'SONG' : 'CHAIN'})`, onclick: () => sendOut(g, [0xc0 | ((g.ctx?.channel ?? 0) & 15), what === 'songs' ? i : 100 + i]) }, 'Select') : null,
         none ? null : h('button.btn.small.ghost', { title: `Clear this ${WORD[what]} (Send writes it; Undo above brings it back)`, onclick: () => put(what, i, what === 'patterns' ? M.initPattern() : null) }, 'Clear')));
   }
 

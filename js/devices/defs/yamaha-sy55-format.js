@@ -188,7 +188,7 @@ function element(e) {
   return [
     ...[
       p('bank', 'Wave Bank', 'Wave', at, { ...WAVE_BANK, set: (d, v) => { d[at] = v; if (!v) d[at + 1] = Math.min(D.WAVES.length - 1, d[at + 1]); } }), p('wave', 'Wave', 'Wave', at + 1, WAVE(at)),
-      p('fix', 'Frequency Mode', 'Wave', at + 2, { options: list(['normal', 'fixed']), relayout: true, help: 'fixed: every key plays the note chosen here.' }), p('note', 'Fixed Note', 'Wave', at + 3, { ...NOTE, dynamic: (d) => (d[at + 2] ? {} : { hidden: true }) }), p('tune', 'Tune', 'Wave', at + 4, SIGNED),
+      p('fix', 'Frequency Mode', 'Wave', at + 2, { options: list(['normal', 'fixed']), relayout: true, help: 'fixed: every key plays the note selected here.' }), p('note', 'Fixed Note', 'Wave', at + 3, { ...NOTE, dynamic: (d) => (d[at + 2] ? {} : { hidden: true }) }), p('tune', 'Tune', 'Wave', at + 4, SIGNED),
       p('vol', 'Volume', 'Mix', mx, upTo(127)), p('det', 'Detune', 'Mix', mx + 1, seven(mx + 1)), p('shift', 'Note Shift', 'Mix', mx + 2, SIGNED), p('pan', 'Pan', 'Mix', mx + 7, PAN), p('ef', 'Effect Balance', 'Mix', mx + 8, upTo(100, { format: (v) => `${v} %`, help: 'How much of the element goes through the effect.' })),
       p('nlo', 'Note Limit Low', 'Limits', mx + 3, NOTE), p('nhi', 'Note Limit High', 'Limits', mx + 4, NOTE), p('vlo', 'Velocity Limit Low', 'Limits', mx + 5, { min: 1, max: 127 }), p('vhi', 'Velocity Limit High', 'Limits', mx + 6, { min: 1, max: 127 }),
       p('amode', 'Mode', 'Amplitude EG', at + 0x4f, { options: list(['normal', 'hold']), relayout: true, help: 'hold: starts at full level for the Hold Time, without an attack.' }),
@@ -272,7 +272,7 @@ export const systemParams = (tg) => [
   p('tune', 'Master Tune', 'Unit', 1, SIGNED), p('trans', 'Transpose', 'Unit', 0, SIGNED), p('curve', 'Velocity Curve', 'Unit', 2, { options: list(['1 normal', '2 soft 1', '3 soft 2', '4 easy', '5 wide', '6 hard', '7 cross 1', '8 cross 2']) }), p('fx', 'Effect', 'Unit', 9, SWITCH),
   p('rx', 'Receive Channel', 'MIDI', 4, { options: [...CHANNELS, [16, 'omni']], help: 'For voices. A multi listens to all 16 channels.' }), p('notes', 'Receive Notes', 'MIDI', 0x0b, { options: list(['all', 'odd', 'even']), help: 'odd and even: two units share the notes.' }),
   ...(tg ? [] : [p('tx', 'Keyboard Channel', 'MIDI', 3, { options: CHANNELS }), p('local', 'Local', 'MIDI', 5, SWITCH)]),
-  p('prog', 'Program Change', 'MIDI', PROGRAM_AT, { options: list(['off', 'normal', 'direct']), help: 'normal: 0-63 choose a voice of the bank in use. direct: 122-127 choose a bank first.' }), p('protect', 'Bulk Protect', 'MIDI', PROTECT_AT, { ...SWITCH, help: 'On: voices are not taken into memory. Store switches it off.' }),
+  p('prog', 'Program Change', 'MIDI', PROGRAM_AT, { options: list(['off', 'normal', 'direct']), help: 'normal: 0-63 select a voice of the bank in use. direct: 122-127 select a bank first.' }), p('protect', 'Bulk Protect', 'MIDI', PROTECT_AT, { ...SWITCH, help: 'On: voices are not taken into memory. Store switches it off.' }),
   p('dev', 'Device Number', 'MIDI', DEVICE_AT, { options: [[0, 'off'], ...range(1, 16), [17, 'all']], readOnly: true, help: 'Set on the unit: with another number it stops answering this editor.' }),
   p('card', 'Card Bank', 'Unit', 0x0a, { options: list(['1', '2']), control: 'list', help: 'The half of a voice card in use.' }),
 ];

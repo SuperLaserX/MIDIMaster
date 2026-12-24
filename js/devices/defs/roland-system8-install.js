@@ -25,6 +25,7 @@ import * as M from './roland-system8-mem.js';
 import { startTransfer } from '../generic/dumpjob.js';
 import { pickFiles } from '../../core/ui/dom.js';
 import { fromBase64 } from '../../core/mainlib/format.js';
+import { noPatchesTitle, noPatchesText, LOST_AT_POWER_OFF, afterSwap } from './roland-system8-presets.js';
 
 const { A, dt1, parse } = M;
 const REPLY = 1 << 21;
@@ -35,7 +36,7 @@ export const ADDR = {
   bankStart: M.PLUG.bankStart, bankEnd: M.PLUG.bankEnd,
 };
 export const FLOW_EVERY = 32;
-export const POWER_CYCLE = 'the SYSTEM-8 did not answer: power-cycle it, then install again';
+export const POWER_CYCLE = 'the SYSTEM-8 did not answer: switch it off and on, then install again';
 const SLOT_STRIDE = 0x200000;
 const LINK_BASE = [0x61600000, 0x60800000]; // region 0 (model), region 1 (engine), slot 0
 const SLOT_NAMES = ['SYSTEM-8 (slot 0)', 'PLUG-OUT 1', 'PLUG-OUT 2', 'PLUG-OUT 3'];
@@ -325,7 +326,7 @@ export async function installPlugout(io, c, slot, { dev = M.DEV, listen, sendRaw
     if (settle) await (sleep || ((ms) => new Promise((r) => setTimeout(r, ms))))(settle);
     io.send(dt1(ADDR.slotInfo, [slot], dev));
     const q = await io.waitFor(isReply(ADDR.slotInfo, 48), T.query);
-    if (!q) throw new Error(`the install was accepted (END 00), but the SYSTEM-8 did not answer the slot query afterwards: power-cycle it and check PLUG-OUT ${slot}${bank ? ', then restore its patches from the backup entry' : ''}`);
+    if (!q) throw new Error(`the install was accepted (END 00), but the SYSTEM-8 did not answer the slot query afterwards: switch it off and on, then check PLUG-OUT ${slot}${bank ? ', then restore its patches from the backup entry' : ''}`);
     const info = parseSlotInfo(slot, dataOf(q));
     if (info.model !== c.syn.model || info.version !== c.syn.version) throw new Error(`the install was accepted (END 00), but PLUG-OUT ${slot} now reports ${slotText(info)}`);
     // the patch bank, as Roland's plugin writes it
@@ -440,13 +441,15 @@ export async function readSlotPatches(io, slot, { dev = M.DEV, listen, timeout =
 }
 
 // ------------------------------------------------------------------ the unit (normal requests, before a job)
+/** A query without a reply: the wrong port, or the unit has stopped answering (then only off and on helps). */
+export const NO_ANSWER = 'The SYSTEM-8 did not answer. Check that input and output are SYSTEM-8 CTRL. If they are, switch the SYSTEM-8 off and on';
 async function query(api, addr, data, n) {
   const r = await api.g.client.request(Uint8Array.from(dt1(addr, data, devOf(api))), {
     collect: (_m, raw) => isReply(addr, n)(raw), complete: (got) => got.length > 0, timeout: 3000,
   });
   const m = r?.messages?.[0];
   const raw = m?.raw ?? m; // the device client keeps {name, sub, raw}
-  if (!raw) throw new Error(`the SYSTEM-8 did not answer ${M.hexAddr(addr)}`);
+  if (!raw) throw new Error(`${NO_ANSWER} (no reply to ${M.hexAddr(addr)})`);
   return dataOf(raw);
 }
 const devOf = (api) => (api.ctx?.deviceId ?? M.DEV) & 0x7f;
@@ -483,7 +486,8 @@ function splitter(bytes) {
   return out;
 }
 const joinMsgs = (msgs) => { const out = new Uint8Array(msgs.reduce((a, m) => a + m.length, 0)); let o = 0; for (const m of msgs) { out.set(m, o); o += m.length; } return out; };
-const seconds = (c, bank) => Math.round(c.wireBytes / 32000 + 2 + (bank ? (6144 * 4) / 1000 + 1.3e6 / 50000 : 0));
+// measured on the unit over USB, 30 installs (2026-12-24): 20 s for 393 KB on the wire, 28 s for 598 KB, dialogs and checks included
+const seconds = (c, bank) => Math.round(c.wireBytes / 30000 + 7 + (bank ? (6144 * 4) / 1000 + 1.3e6 / 50000 : 0));
 
 /** Branch Library action on a 'plugout' entry: install it into a PLUG-OUT slot, then restore a patch bank. */
 export async function installAction(api, entry, opts = {}) {
@@ -505,8 +509,11 @@ export async function installAction(api, entry, opts = {}) {
   if (problem) throw new Error(problem);
   const src = pick.bank === '' ? null : sources[Number(pick.bank)];
   const now = unit.slots[slot];
+  // the slot keeps its 64 patches: after another PLUG-OUT they are most likely the old engine's and can be silent (doc
+  // "Patches for a PLUG-OUT slot"): the warning comes first, the install then sends a basic sound and offers patches
+  const swap = !src && now.model !== c.syn.model;
   const ok = await api.confirm(`Install into PLUG-OUT ${slot}`,
-    `PLUG-OUT ${slot} (now ${slotText(now)}) is replaced by ${describe(c)}${src ? `; then its 64 patches are written from "${src.entry.name}"` : '; its 64 stored patches stay (the SYSTEM-8 shows them converted for the new engine; values it cannot take are reset until the old PLUG-OUT is back)'}. Do not switch the SYSTEM-8 off and do not use it until the install ends (about ${seconds(c, src)} s; keep this tab in front). If it stops answering, power-cycle it and install again: the slot keeps its old PLUG-OUT unless the transfer completed.`,
+    `${swap ? `${noPatchesTitle(slot, c.name)}. ${noPatchesText(c.name, now.empty ? null : now.name)} After the install the editor sends a basic sound to the temporary patch and offers patches for ${c.name}. ` : ''}PLUG-OUT ${slot} (now ${slotText(now)}) is replaced by ${describe(c)}${src ? `; then its 64 patches are written from "${src.entry.name}". ${LOST_AT_POWER_OFF}` : swap ? '.' : '; its 64 stored patches stay.'} Do not switch the SYSTEM-8 off and do not use it until the install ends (about ${seconds(c, src)} s; keep this tab in front). If it stops answering, switch it off and on, then install again: the slot keeps its old PLUG-OUT unless the transfer completed.`,
     'Install', true);
   if (!ok) return null;
   const dev = devOf(api);
@@ -518,7 +525,12 @@ export async function installAction(api, entry, opts = {}) {
     warning: 'Do not switch the SYSTEM-8 off and do not use it until this ends.',
     run: (io) => installPlugout(io, c, slot, { dev, listen: listenOn(api), sendRaw: (b) => g.transport.send(Uint8Array.from(b)), bank, ...opts }),
   });
-  if (res) api.toast(`PLUG-OUT ${slot} now holds ${slotText(res.info)}${res.bank ? `; ${res.bank} patch-bank messages written` : ''}.`, 'good', 10000);
+  if (!res) return res;
+  // another PLUG-OUT than before, the slot's patches left as they are: patches of another PLUG-OUT can be silent (doc
+  // "PLUG-OUT matrix": SYSTEM-100 played none of the 64 patches left by the SH-101). A basic sound goes to the
+  // temporary patch, then the editor offers patches for the new PLUG-OUT (roland-system8-presets.js)
+  if (!res.bank && now.model !== c.syn.model) { res.patches = await afterSwap(api, slot, res.info, { old: now.empty ? null : now.name, ...(opts.fill || {}) }); return res; }
+  api.toast(`PLUG-OUT ${slot} now holds ${slotText(res.info)}.${res.bank ? ` The 64 patches of "${src.entry.name}" are in the slot. ${LOST_AT_POWER_OFF}` : ''}`, 'good', res.bank ? 30000 : 10000, res.bank ? { sticky: true } : {});
   return res;
 }
 
@@ -528,7 +540,7 @@ async function containerFor(api, slot, info, entries) {
   for (const e of entries.filter((x) => x.kind === 'plugout')) {
     try { if (fits(readContainer(e.bytes))) return { entry: e }; } catch { /* another file */ }
   }
-  const go = await api.confirm('Container for the backup', `No container of ${slotText(info)} for PLUG-OUT ${slot} is in the Branch Library. Choose its file: the Roland Cloud plugin keeps it as Code8_${slot}.Dat (C:\\Program Files\\Common Files\\VST3\\Roland\\${info.name}\\Script\\). Cancel backs up the 64 patches only.`, 'Choose the file');
+  const go = await api.confirm('Container for the backup', `No container of ${slotText(info)} for PLUG-OUT ${slot} is in the Branch Library. Select its file: the Roland Cloud plugin keeps it as Code8_${slot}.Dat (C:\\Program Files\\Common Files\\VST3\\Roland\\${info.name}\\Script\\). Cancel backs up the 64 patches only.`, 'Select the file');
   if (!go) return null;
   const files = await pickFiles('.dat,.Dat', false);
   const f = files?.[0];
@@ -593,7 +605,7 @@ export async function installFromHeadLibraryAction(api, opts = {}) {
   if (!rows.length) throw new Error('The Head Library has no SYSTEM-8 PLUG-OUT files. Put them there first (for example the PlugOuts folder made from the Roland plugins on this computer).');
   const pick = await api.form('Install a PLUG-OUT from the Head Library', [
     { key: 'row', label: 'PLUG-OUT', type: 'select', value: '0', options: rows.map((r, i) => ({ value: String(i), label: `${r.name}${r.subName ? ` (${r.subName})` : ''}` })) },
-  ], 'Next', 'Each file is made for one slot: "for PLUG-OUT 2" goes only into PLUG-OUT 2. Next you choose the slot and whether to put its patches back afterwards.');
+  ], 'Next', 'Each file is made for one slot: "for PLUG-OUT 2" goes only into PLUG-OUT 2. Next you select the slot and whether to put its patches back afterwards.');
   if (!pick) return null;
   const r = rows[Number(pick.row)];
   const patch = await lib.getPatch(r.sub, r.id);

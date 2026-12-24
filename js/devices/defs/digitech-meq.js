@@ -129,7 +129,7 @@ export const name = (d, m = unit.model) => {
 const usedCols = (m) => new Set(bandsOf(m).map((b) => b.col));
 const bandParams = MODELS.flatMap((x, m) => bandsOf(m).map((b) => ({
   key: `m${m}b${b.col}`, group: m === 0 ? 'Bands' : `Channel ${b.section + 1}`, label: b.name, offset: b.col, min: 0, max: 255, options: BAND_OPTS,
-  help: `${x.name} ${bandLabel(m, b)}: 0-24 = -12 to +12 dB (DigiTech's MIDI implementation manual; the unit shows it as a column of 13 LEDs, two lit between steps). A controller can move it: choose one under the band controllers on the Settings page.`,
+  help: `${x.name} ${bandLabel(m, b)}: 0-24 = -12 to +12 dB (DigiTech's MIDI implementation manual; the unit shows it as a column of 13 LEDs, two lit between steps). A controller can move it: select one under the band controllers on the Settings page.`,
   dynamic: (d) => ({ hidden: unit.model !== m, options: withValue(BAND_OPTS, d[b.col], 'above 24: the unit shows and sets 24') }),
 })));
 const levelParams = MODELS.flatMap((x, m) => Array.from({ length: x.sections }, (_, s) => ({
@@ -379,7 +379,7 @@ const def = {
   unitSetup: [
     { name: 'MIDI channel of channel 1', value: '1-16, the editor\'s channel', where: 'MIDI page', need: 'Get: on "--" or "oi" the MEQ does not answer.', required: true, more: 'It is "oi" (every channel) at the first power-on.' },
   ],
-  coverage: 'Edits the MEQ\'s programs (the bands of the MEQ 28, MEQ 14 or MEQ 7 and the output levels, with the level page\'s texts), its 99 user programs and its settings (MIDI channels, controller links with the MIDI pages\' texts, power-up lock), and shows the 10 factory programs of each model. Band names from DigiTech\'s MIDI implementation manual. Reads and writes the unit\'s whole memory, writes single programs and loads them with a program change. Validated in an emulator of its OS, not on hardware.',
+  coverage: 'Edits the MEQ\'s programs (MEQ 28, MEQ 14 or MEQ 7), its 99 user programs and its settings. Shows the 10 factory programs of each model. Reads and writes the whole memory; writes single programs and loads them with a program change. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x10], model: 0x08 },
   minGap: 20,
   gapAfter,
@@ -422,10 +422,10 @@ const def = {
         options: () => Array.from({ length: COUNT }, (_, i) => [i, programText(i)]),
         value: () => unit.target, set: (v) => { unit.target = Number(v); },
       },
-      note: () => `Model: ${MODELS[unit.model].name} (chosen on the Settings page; a message from the unit sets it). Each change writes the program into the unit and loads it with a program change on the channels its sections receive on (as last read; otherwise the editor's channel). A program change reaches the filters only while the unit shows its program or band pages: in its level and MIDI pages the bands change when it leaves them.`,
+      note: () => `Model: ${MODELS[unit.model].name} (selected on the Settings page; a message from the unit sets it). Each change writes the program into the unit and loads it with a program change on the channels its sections receive on (as last read; otherwise the editor's channel). A program change reaches the filters only while the unit shows its program or band pages: in its level and MIDI pages the bands change when it leaves them.`,
       toSyx: (data, ctx) => programMessage(unit.target, data, chOf(ctx)),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); learn(m); if (m?.kind === 'program') return m.data; if (m?.kind === 'all') return programFromDump(m.data, unit.target); } return null; },
-      sendAll: { label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
+      sendAll: { memory: true, label: 'Write and load', build: (data, ctx) => writeAndLoad(data, unit.target, chOf(ctx)) },
       slots: {
         label: 'Programs', banks: [[0, 'User 1 - 99'], [1, 'Factory (first power-up)']],
         count: (bank) => (bank ? 10 : COUNT),

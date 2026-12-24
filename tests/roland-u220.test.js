@@ -73,8 +73,9 @@ for (const [name, def] of UNITS) {
     // a new timbre number: the unit loads it, the Timbre page reads it again when it is that part's
     const p = byKey(P, 'p0_timbre'); await x.load('patch'); writeParam(d, p, 77); x.send(P.sendParam(p, 77, d, x.g.ctx)); await x.g.client.drain(); assert.ok(!x.g.loadedKeys.has('patch')); assert.deepEqual(x.st.at('patch', true, 0), x.st.get('patch', 0, 77));
     await x.load('patch'); const q = byKey(P, 'p1_timbre'); P.sendParam(q, 77, d, x.g.ctx); assert.ok(x.g.loadedKeys.has('patch'));
-    // the device ID changed on the Setup page: what follows goes to the new one
-    const S = obj(def, 'system'), id = byKey(S, 'dev'), s = await x.load('system'); writeParam(s, id, 30); x.send(S.sendParam(id, 30, s, x.g.ctx)); id.after(s, 30); await x.g.client.drain(); assert.equal(x.g.deviceId, 30); assert.deepEqual(await x.load('system'), s);
+    // the unit keeps its device ID whatever a setup says: the page only shows it
+    const S = obj(def, 'system'), id = byKey(S, 'dev'), s = await x.load('system'), other = s.slice(); assert.equal(id.readOnly, true); writeParam(other, id, 30); writeParam(other, byKey(S, 'tune'), 99); x.send(S.sendAll.build(other, x.g.ctx)); await x.g.client.drain();
+    writeParam(s, byKey(S, 'tune'), 99); assert.equal(x.g.deviceId, 4); assert.deepEqual(await x.load('system'), s);
     x.st.setup()[5] &= ~0x20; await assert.rejects(() => S.fetch(x.api), /Set Rx SysEx to On/);
   });
 

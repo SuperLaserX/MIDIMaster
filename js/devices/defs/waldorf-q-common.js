@@ -16,7 +16,7 @@ export function qEditor(plus) {
   const P = { ...params, SOUND_PARAMS: params.soundParams(plus), GLOBAL_PARAMS: params.globalParams(plus) };
   return qFamily({
     X, P, translate, simulate: () => simulate(X, plus), name: plus ? 'Q+' : 'Q', deviceIds: ['waldorf-q', 'waldorf-qplus'], namesFrom: ['pattern'], extra: patterns({ X, P }),
-    coverage: 'Edits every sound, multi, drum map, step sequencer pattern and setting; reads, opens and stores the 300 sounds, 100 multis, 20 drum maps and 100 patterns, and those on a memory card.',
+    coverage: 'Edits every sound, multi, drum map, step sequencer pattern and setting. Reads and stores the 300 sounds, 100 multis, 20 drum maps and 100 patterns, and those on a memory card. Checked with its own OS in an emulator, not on hardware.',
     identity: (raw) => { const id = X.identity(raw); return !!id && (parseFloat(id.version) >= PLUS) === plus; },
     tidy: 'The unit remembers the changes of each sound: opened again, it has them.',
     sharing: 'Instruments with the same sound share its changes.',

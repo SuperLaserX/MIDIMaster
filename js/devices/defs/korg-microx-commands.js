@@ -438,7 +438,7 @@ export function commandActions(object, P, done, model = MICROX) {
         ]);
         if (!f) return null;
         const s = await source(api, f.src);
-        if (s.object !== 'combination') throw new Error('Choose a combination.');
+        if (s.object !== 'combination') throw new Error('Select a combination.');
         return copyCombiIntoMulti(P, api.data, s.data, { effects: f.fx === '1', to: Number(f.to) });
       }),
       run('GM Initialize', 'The multi set up for GM: G001 on every track, the GM drum kit on track 10, chorus and reverb', async (api) => (

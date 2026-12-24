@@ -37,7 +37,7 @@ export const STAGES = [['a', 'ATT', 47], ['d', 'DEC', 48], ['s', 'SUS', 49], ['r
 export const CONTROL = [
   ['LaSC', 'The last step of the cutoff sequence'], ['RevC', 'Over 8: the cutoff sequence runs backwards'], ['PMoC', 'By the manual without use'], ['NoAv', 'By the manual without use'],
   ['VolG', 'Volume of the GECO wave'], ['ModG', 'The wave model. By the manual: physical modelling first, PCM Dad, PCM Mom, noise, PCM both, rectangle, triangle, sawtooth last. Which of the 16 numbers is which was not checked.'],
-  ['LaSG', 'The last step of the GECO sequence'], ['RevG', 'Over 8: the GECO sequence runs backwards. By the manual there is also a value that lets Mom and Dad choose the wave model.'],
+  ['LaSG', 'The last step of the GECO sequence'], ['RevG', 'Over 8: the GECO sequence runs backwards. By the manual there is also a value that lets Mom and Dad select the wave model.'],
 ];
 const flag = (n, s, bit) => { const at = (s & 1 ? lo : hi)(n, 37 + (s >> 1)); return { offset: at, options: ON, control: 'switch', get: (d) => d[at] >> bit & 1, set: (d, v) => { d[at] = d[at] & ~(1 << bit) & 255 | v << bit; } }; };
 const steps = (make) => Array.from({ length: 16 }, (_, s) => make(s));

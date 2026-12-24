@@ -179,7 +179,7 @@ function endsUserPatch(b) {
 export default {
   keyboard: false, // it ignores note messages (OS 1.03)
   unitSetup: [{ name: 'Device ID', value: '17', where: 'MENU > SYSTEM > MIDI > DEVICE ID', need: 'every message of this editor.', required: true, more: '17 from the factory: device ID 10 (hex) on this page. For another number set the device ID on this page to match.' }],
-  coverage: 'Edits every setting the SY-300 (OS 1.03) stores: patches with oscillators, effects, chain and control assignments, the system settings and the Blender. The factory presets load into the editor.',
+  coverage: 'Edits every setting the SY-300 (OS 1.03) stores: patches with oscillators, effects, chain and control assignments, the system settings and the Blender. The factory presets load into the editor. Checked with its own OS in an emulator, not on hardware.',
   identity: { family: [0x13, 0x03], model: [0x00, 0x00] },
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,

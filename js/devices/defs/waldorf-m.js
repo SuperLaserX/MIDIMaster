@@ -340,7 +340,7 @@ const link = ({ output = '', input = '' } = {}) => (USB.test(output) || USB.test
   : { key: 'din', label: 'MIDI', short: 'DIN', can: CAN, gap: 12, note: 'MIDI: every message, both ways; whole dumps take longer than over USB.' });
 
 export default {
-  coverage: 'Edits every value of the sounds and multis and the 69 settings MIDI reaches in firmware 1.11; reads, opens and stores the 2048 sounds and 128 multis; makes user wavetable files for the SD card.',
+  coverage: 'Edits every value of the sounds and multis and the 69 settings MIDI reaches in firmware 1.11. Reads and stores the 2048 sounds and 128 multis. Makes user wavetable files for the SD card. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], model: 0x30 },
   identity: false, deviceId: false,
   gapAfter, link, simulate: () => simulate(),

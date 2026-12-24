@@ -359,7 +359,7 @@ function fromCommon(c, base) {
 
 export default withFirmware({
   ...K.def,
-  coverage: `Edits the DPS-R7's programs (one reverb of five kinds or two of five smaller ones, six pre-effects, seven post-effects, with every parameter, name and value text its EDIT pages show, input, output, the four MIDI controls, the name), reads and writes the 256 user memories, plays any memory a program change holds, and edits the program changes, the MIDI channel and the system settings. The unit takes no single parameter changes: Send writes a memory and plays it. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the DPS-R7's programs (reverbs, pre-effects, post-effects, MIDI controls). Reads and writes the 256 user memories. Also program changes, MIDI channel, system settings. No single parameter changes: Send writes a memory and plays it. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
   identity: { family: [0x01, 0x00], model: [0x02, 0x00] },
   objects: [program, midi, system],
   midiNotes: [

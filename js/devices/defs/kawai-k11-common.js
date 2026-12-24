@@ -453,7 +453,7 @@ export function kawaiK11({ id, model, keyboard }) {
       fetch: fetch(key, (st) => st[key][cur[key]]),
       warning: unsent(key, WHAT[key]),
       sendAll: {
-        label: 'Send', title: `Store this in the ${WHAT[key]} chosen`,
+        label: 'Send', title: `Store this in the ${WHAT[key]} selected`,
         question: (d, ctx) => `This replaces ${WHAT[key]} ${labelled(ctx, key, cur[key])} in the ${model}.${key === 'single' ? lostSource(ctx, cur.single, d) : ''}`,
         build: (d, ctx) => { const m = put(d, ctx); d.set(stateOf(ctx)[key][cur[key]]); return m; },
       },
@@ -565,8 +565,8 @@ export function kawaiK11({ id, model, keyboard }) {
     key: 'perf', page: 'Performance', icon: '❖', label: 'Performance', ...stored('perf', P_PERF, PERF, (_b, i, ctx) => [one(ctx, 13, 3, 0, 1), one(ctx, 13, 4, 0, i)]), cols: 3, namesFrom: ['single'],
     name: (d) => nameAt(d, 4 * SEC), nameField: nameBox('perf'), groupInfo: OFFSETS,
     sections: [{ key: 'channels', label: 'MIDI channels' }, ...[0, 1, 2, 3].map((s) => ({ key: `x${s}`, label: `Section ${s + 1}` }))],
-    multi: { ...partMulti('MIDI channels', 'channels', 4, (n) => `x${n}`, (n) => `Section ${n + 1}`), note: 'The four sections of the performance. Its sounds are those of the bank chosen on the System page.' },
-    note: 'Changes are stored at once and the performance is chosen again, so that they are heard in play mode PF. Play turns that mode on.',
+    multi: { ...partMulti('MIDI channels', 'channels', 4, (n) => `x${n}`, (n) => `Section ${n + 1}`), note: 'The four sections of the performance. Its sounds are those of the bank selected on the System page.' },
+    note: 'Changes are stored at once and the performance is selected again, so that they are heard in play mode PF. Play turns that mode on.',
     sendParam: (p, _v, d, ctx) => sendPerf(d, ctx, [p.sec]),
     actions: [{ label: 'Back to PL', title: 'Leave the performances: the 32 sections play again', run: (api) => { api.send(one(api.ctx, 13, 3, 0, 0)); } }],
     toSyx: (d, ctx) => perfMsgs(ctx, cur.perf, d),
@@ -594,7 +594,7 @@ export function kawaiK11({ id, model, keyboard }) {
   }
   const BANKS = [['Singles', [12, 9]], ...(keyboard ? [['Performances', [15, 16]]] : []), ['Drum sounds', [10]], ['Drum kits', [11]], ['Sections', [8]], ['System settings', [7, 14]]];
   return {
-    coverage: `Edits everything the ${model} takes over MIDI: ${keyboard ? '32 sections, 64 performances' : '32 sections'}, 128 singles, 128 drum sounds, 7 drum kits and the system settings. Every value as the display writes it. Checked with the unit's own OS 1.0 in an emulator, not on hardware.`,
+    coverage: `Edits everything the ${model} takes over MIDI: ${keyboard ? '32 sections, 64 performances' : '32 sections'}, 128 singles, 128 drum sounds, 7 drum kits and the system settings. Checked with its own OS 1.0 in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x40], deviceIdDefault: 0 },
     identity: false, // an identity request is not answered
     unitSetup: [
@@ -626,7 +626,7 @@ export function kawaiK11({ id, model, keyboard }) {
     },
     requests: [{ label: `The whole memory, about ${long}`, bytes: (ctx) => [one(ctx, 0, 0, 0, USER), request(ctx)] }],
     objects,
-    midiNotes: ['Notes, velocity, pitch bend, modulation wheel, hold, pressure; program change chooses the sound of the sections on that channel.'],
+    midiNotes: ['Notes, velocity, pitch bend, modulation wheel, hold, pressure; program change selects the sound of the sections on that channel.'],
     _test: { stateOf, readAll, swapWith, missing, cur, keep, readParam },
   };
 }

@@ -3,7 +3,8 @@
 // disk images .iso .bin/.cue .img), or registered from another folder; any device's Branch Library can
 // open them, and a patch loads into another model when a translator exists.
 
-import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, keepScroll } from '../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, keepScroll, badge } from '../core/ui/dom.js';
+import { pageState, savePageState } from '../core/settings.js';
 import { importFiles, importSysex, IMPORTABLE } from '../core/mainlib/importers.js';
 import { originalFile } from '../core/mainlib/packs/index.js';
 import { fromBase64, newSubName, deviceRef } from '../core/mainlib/format.js';
@@ -13,17 +14,22 @@ import { splitSysex } from '../core/midi/describe.js';
 import { dataMessages } from '../devices/patches.js';
 import { CATEGORY_LABEL } from '../core/mainlib/categories.js';
 import { loadDef, getDevice } from '../devices/registry.js';
-import { sendToDevice, fitFor } from '../devices/generic/sendto.js';
+import { sendToDevice, fitFor, fileActions, runFileAction, auditionPatch, auditionKept, auditionPutBack } from '../devices/generic/sendto.js';
+import { icon } from '../core/ui/icons.js';
 import { equivalentsCard } from './equivalents.js';
 import { choicesForm, alwaysGroups, openBadge } from '../devices/generic/views/choices.js';
 import { setChoices } from '../devices/patches.js';
 import {
   settingsView, importReportView, categorySelect, categoryOf, samplesView, targetsFor, filterRows, filterBar,
-  chooseSub, folderStatus, kindLabel, subLabel, deviceSelect,
+  chooseSub, folderStatus, kindLabel, subLabel, deviceSelect, translationView,
 } from '../core/ui/mainlib.js';
 
-const STORE = 'midimaster.mainlibFilter';
-const SUB_STORE = 'midimaster.mainlibSubSearch';
+// the filters, kept between sessions (core/settings.js pageState)
+const STORE = 'mainlibFilter';
+const SUB_STORE = 'mainlibSubSearch';
+const FILTER_KEYS = ['q', 'sub', 'device', 'type', 'category', 'kind'];
+/** The filter values of a stored object: texts under the known names only. */
+const storedFilter = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => FILTER_KEYS.includes(k) && typeof v === 'string'));
 const SUB_SORTS = [
   ['name', 'Name'], ['device', 'Device'], ['count', 'Most patches'], ['matches', 'Most matches'],
   ['newest', 'Newest first'], ['oldest', 'Oldest first'],
@@ -42,16 +48,14 @@ const DIRS = new WeakMap();
 const canPickFolders = typeof window !== 'undefined' && !!window.showDirectoryPicker;
 
 export function mainLibraryView(root, shell) {
-  let saved = {};
-  let savedSubs = {};
-  try { saved = JSON.parse(sessionStorage.getItem(STORE) || '{}'); } catch { /* ignore */ }
-  try { savedSubs = JSON.parse(sessionStorage.getItem(SUB_STORE) || '{}'); } catch { /* ignore */ }
+  const saved = storedFilter(pageState(STORE));
+  const savedSubs = pageState(SUB_STORE);
   const st = {
     lib: null, rows: [], subInfo: new Map(), pending: 0,
     f: { q: '', sub: '', device: '', type: '', category: '', kind: '', ...saved },
     // the sub-library search: patch criteria looked for in every sub-library, and the list order
-    sf: { q: '', device: '', type: '', category: '', kind: '', ...(savedSubs.sf || {}) },
-    subSort: savedSubs.sort || 'name',
+    sf: { q: '', device: '', type: '', category: '', kind: '', ...storedFilter(savedSubs.sf), sub: '' },
+    subSort: SUB_SORTS.some(([v]) => v === savedSubs.sort) ? savedSubs.sort : 'name',
     open: null, // {row, patch}
     checked: new Set(), // `${sub}:${id}`
     limit: PAGE, busy: false, report: null, destroyed: false,
@@ -61,9 +65,18 @@ export function mainLibraryView(root, shell) {
     importSplit: (() => { try { return localStorage.getItem(SPLIT_STORE) || 'one'; } catch { return 'one'; } })(), // SPLITS
     dedup: null, // {sub, mode, sameDevice, prefer, groups, running}
     equiv: false, // the Equivalents card is open
+    show: { import: false, folder: false }, // the cards behind the two buttons of the page head
+    cur: null, // the row the list's keys are on (keyOf)
   };
-  const saveFilter = () => { try { sessionStorage.setItem(STORE, JSON.stringify(st.f)); } catch { /* ignore */ } };
-  const saveSubSearch = () => { try { sessionStorage.setItem(SUB_STORE, JSON.stringify({ sf: st.sf, sort: st.subSort })); } catch { /* ignore */ } };
+  const saveFilter = () => savePageState(STORE, st.f);
+  const saveSubSearch = () => savePageState(SUB_STORE, { sf: st.sf, sort: st.subSort });
+  // A stored filter value that no patch has any more (its sub-library was removed) is dropped: the list would be empty
+  // with the filter's own list showing "All".
+  const settleFilters = () => {
+    for (const f of [st.f, st.sf]) for (const k of ['device', 'type', 'category', 'kind']) if (f[k] && !filterRows(st.rows, { [k]: f[k] }).length) f[k] = '';
+  };
+  const filtered = () => FILTER_KEYS.some((k) => st.f[k]);
+  const clearFilter = () => { for (const k of FILTER_KEYS) st.f[k] = ''; st.limit = PAGE; saveFilter(); renderBrowse(); renderSubs(); };
   const keyOf = (r) => `${r.sub}:${r.id}`;
 
   const folderBox = h('div.card.col');
@@ -90,17 +103,48 @@ export function mainLibraryView(root, shell) {
     else { statusBar.removeAttribute('indeterminate'); statusBar.value = Math.round(frac * 100); }
   }
 
+  // The patches come first: finding a sound is what the page is for. Import and the library folder are behind two
+  // buttons of the page head; their cards open by themselves when they need the person (showCards).
+  const openCard = (which, box) => {
+    st.show[which] = !st.show[which];
+    showCards();
+    if (!box.hidden) { box.scrollIntoView?.({ block: 'nearest' }); box.querySelector?.('button:not(:disabled), select, input')?.focus?.(); }
+  };
+  const FOLDER_TITLE = 'Where the library is saved on this computer';
+  const importBtn = h('button.btn.toggle', { type: 'button', 'aria-expanded': 'false', title: 'Add files, folders, archives or disk images to the library', onclick: () => openCard('import', importBox) }, icon('file-import'), 'Import');
+  const folderBtn = h('button.btn.toggle', { type: 'button', 'aria-expanded': 'false', title: FOLDER_TITLE, onclick: () => openCard('folder', folderBox) }, icon('folder-open'), 'Library folder');
   root.append(
-    h('h1', 'Head Library'),
+    h('div.row.ml-head', h('h1.grow', 'Head Library'), importBtn, folderBtn),
     h('div.sub', 'Patches of all devices in one place. Send a patch to its own model, or to another model through a translator.'),
     statusLine,
-    folderBox, subsBox, importBox, equivBox, dedupBox,
-    h('div.row.editor-split', h('div.grow', browseBox), detailBox));
+    importBox, folderBox, equivBox, dedupBox,
+    h('div.row.editor-split', h('div.grow', browseBox), detailBox),
+    subsBox);
 
   // ------------------------------------------------------------ loading
   // the cards stay hidden (not empty squares) until the library has been read once; the status line says why
   const cards = [folderBox, subsBox, importBox, browseBox];
   for (const c of cards) c.hidden = true;
+  /** Which cards are open: Import while it works, shows a report or the library is empty; the folder when it needs the person. */
+  function showCards() {
+    if (!st.loaded) return;
+    const lib = st.lib, empty = !st.rows.length;
+    const needImport = empty || !!st.report || (st.busy && st.busyWhere === 'import');
+    // the folder: open when the browser must be allowed to use it again, and on an empty library (the first use);
+    // patches kept in this browser only are said by a mark on its button
+    const needFolder = lib.state === 'disconnected' || ((lib.state === 'none' || !canPickFolders) && empty);
+    const unsaved = canPickFolders && lib.state === 'none' && st.pending > 0;
+    folderBtn.classList.toggle('attn', unsaved);
+    folderBtn.setAttribute('title', unsaved ? `${st.pending} file(s) are kept in this browser only. Select a library folder to save them on this computer.` : FOLDER_TITLE);
+    importBox.hidden = !(st.show.import || needImport);
+    folderBox.hidden = !(st.show.folder || needFolder);
+    subsBox.hidden = false;
+    browseBox.hidden = false;
+    for (const [btn, box] of [[importBtn, importBox], [folderBtn, folderBox]]) {
+      btn.classList.toggle('on', !box.hidden);
+      btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+    }
+  }
   status('Opening the Head Library...');
   let off = null;
   shell.mainLibrary().then((lib) => {
@@ -136,10 +180,12 @@ export function mainLibraryView(root, shell) {
         st.subInfo.set(s.id, { count: rows.length, devices: [...new Set(rows.map((r) => r.model))], reachable: !!sub, created: sub?.created || '' });
       }
       if (st.f.sub && !st.subInfo.has(st.f.sub)) st.f.sub = '';
+      settleFilters();
       for (const k of [...st.checked]) if (!st.rows.some((r) => keyOf(r) === k)) st.checked.delete(k);
       for (const k of [...st.subChecked]) if (!st.subInfo.has(k)) st.subChecked.delete(k);
       if (st.open && !st.rows.some((r) => keyOf(r) === keyOf(st.open.row))) st.open = null;
-      if (first) { st.loaded = true; for (const c of cards) c.hidden = false; }
+      if (first) st.loaded = true;
+      showCards();
       renderFolder(); renderSubs(); renderImport(); renderEquiv(); renderDedup(); renderBrowse(); renderDetail();
       if (!st.busy) status(null);
       st.refreshErrors = 0;
@@ -165,7 +211,7 @@ export function mainLibraryView(root, shell) {
       clear(folderBox).append(h('h2', 'Library folder'), h('div.notice.warn', 'This browser cannot save to a folder: the library stays in this browser only. To keep it in a folder, use Chrome or Edge.'));
       return;
     }
-    if (lib.state === 'none') btns.push(h('button.btn.primary', { onclick: guard(chooseFirst, 'Library folder') }, 'Choose library folder'));
+    if (lib.state === 'none') btns.push(h('button.btn.primary', { onclick: guard(chooseFirst, 'Library folder') }, 'Select library folder'));
     if (lib.state === 'disconnected') btns.push(h('button.btn.primary', { onclick: guard(reconnect, 'Reconnect') }, 'Reconnect folder'));
     if (lib.state !== 'none') btns.push(h('button.btn', { onclick: guard(changeLocation, 'Library folder') }, 'Change location...'));
     else if (st.pending) btns.push(h('span.small.muted', `${st.pending} file(s) not saved there yet.`));
@@ -427,7 +473,7 @@ export function mainLibraryView(root, shell) {
     progress.text.textContent = text || '';
     progress.bar.style.width = frac === null ? '0' : `${Math.round(frac * 100)}%`;
     status(text || null, frac); // the page's status line too, in view wherever the page is scrolled
-    if (was !== st.busy) { renderImport(); renderDedup(); renderSubs(); }
+    if (was !== st.busy) { renderImport(); renderDedup(); renderSubs(); showCards(); }
   }
   const progressBox = (where) => (st.busy && st.busyWhere === where ? h('div.col', h('div.progress', progress.bar), progress.text) : null);
   const controls = h('div.row');
@@ -446,7 +492,7 @@ export function mainLibraryView(root, shell) {
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data. If you select a device, SysEx that no editor reads is kept as data of that device, and a new sub-library gets that device.';
     clear(controls).append(
-      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.svz,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
+      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.svz,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Select files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Select a folder...') : null,
       into, split, dev,
       h('span.grow'));
@@ -465,7 +511,7 @@ export function mainLibraryView(root, shell) {
       if (r.files.length) await runImport(r.files, controls.into?.value || '', r.name);
     }, 'Import'));
     clear(importBox).append(
-      h('div.card-head.row', h('h2.grow', 'Import'), st.report ? h('button.btn.small', { onclick: () => { st.report = null; renderImport(); } }, 'Hide report') : null),
+      h('div.card-head.row', h('h2.grow', 'Import'), st.report ? h('button.btn.small', { onclick: () => { st.report = null; renderImport(); showCards(); } }, 'Hide report') : null),
       controls, drop,
       progressBox('import'),
       st.report ? h('div.col', h('b', st.report.title), importReportView(st.report.rows)) : null,
@@ -588,11 +634,138 @@ export function mainLibraryView(root, shell) {
   /** The device that is open (its module), if it can take Head Library patches. */
   const openDevice = () => { const g = shell.device?.instance?.context; return g?.def?.objects ? g : null; };
 
+  // ---- Audition: the switch in the list head (when a device is open). On: a patch the person selects goes to that
+  // unit's edit buffer at once (sendto.js auditionPatch), a patch of another model converted by its translator.
+  // Never stored; off at first and not kept; when the person moves fast only the last selection is sent.
+  const au = { on: false, want: null, timer: null, running: false };
+  const auditionLine = h('div.small.ml-audition', { 'aria-live': 'polite', hidden: true });
+  /** The line under the list head: what was sent, or why not (more: details behind "More"). */
+  function auditionSay(text, kind = 'muted', more = null) {
+    clear(auditionLine);
+    auditionLine.hidden = !text;
+    if (!text) return;
+    const cls = kind === 'muted' ? 'muted' : `c-${kind}`;
+    auditionLine.append(more ? h(`details.note-more.${cls}`, h('summary', text), h('div', more)) : h(`span.${cls}`, text));
+  }
+  // What the device's editor pages held before Audition replaced it (sendto.js keeps it on the device module): offered
+  // back under the Audition line, the newest first, also after Audition is off or the page was left.
+  const keptLine = h('div.small.row.ml-kept', { hidden: true });
+  function keptShow() {
+    const dev = openDevice();
+    const kept = dev ? auditionKept(dev) : [];
+    clear(keptLine);
+    keptLine.hidden = !kept.length;
+    if (!kept.length) return;
+    const text = (k) => `Before Audition, the ${k.page} page held ${k.name ? `"${k.name}"` : 'other data'}.`;
+    const put = (k) => h('button.btn.small', { title: `Put it into the ${k.page} page again${dev.connected ? `, and into the ${dev.entry.model}'s edit buffer` : ''}.`, onclick: guard(() => putBack(dev, k), 'Put back') }, 'Put back');
+    keptLine.append(h('span.muted', text(kept[0])), put(kept[0]),
+      kept.length > 1 ? h('details.note-more', h('summary', `Earlier: ${kept.length - 1}`), h('div.col', kept.slice(1).map((k) => h('div.row', h('span.muted', text(k)), put(k))))) : null);
+  }
+  async function putBack(dev, k) {
+    au.want = null;
+    clearTimeout(au.timer);
+    while (au.running) await new Promise((r) => setTimeout(r, 30)); // a send that is going out ends first
+    const res = await auditionPutBack(dev, k);
+    if (res && !st.destroyed) auditionSay(`${res.name ? `"${res.name}"` : 'What it held'} is in the ${res.page} page again${res.sent ? ` and in the ${dev.entry.model}'s edit buffer` : '. Nothing was sent'}.`, 'good');
+    keptShow();
+  }
+  /** Off, saying why once: nothing more is sent until the person switches it on again. */
+  function auditionOff(why) {
+    au.on = false;
+    au.want = null;
+    clearTimeout(au.timer);
+    auditionSay(why, 'warn');
+    if (!st.destroyed) keepScroll(browseBox, renderBrowse);
+  }
+  /** Send `row` after a short pause; a later call replaces it (only the last selection is sent). */
+  function audition(row, pause = 250) {
+    au.want = row;
+    clearTimeout(au.timer);
+    au.timer = setTimeout(() => auditionPump().catch((err) => shell.error(err, 'Audition')), pause);
+  }
+  async function auditionPump() {
+    if (au.running) return;
+    au.running = true;
+    try {
+      while (au.want && !st.destroyed) {
+        const row = au.want;
+        au.want = null;
+        const dev = openDevice();
+        if (!dev) { auditionOff('Audition is off: no device is open.'); break; }
+        let res = null;
+        try { res = await auditionPatch(dev, st.lib, row); } catch (err) {
+          // a send that failed: said once, and nothing more is sent
+          auditionOff(`Audition is off. The send failed: ${err?.message || err}`);
+          toast(`Audition stopped: "${row.name}" was not sent to the ${dev.entry.model}.`, 'warn', 6000);
+          break;
+        }
+        if (st.destroyed) break;
+        const model = dev.entry.model;
+        if (res.ok) {
+          const open = res.open ? ` ${res.open} choice${res.open === 1 ? '' : 's'} left open: the ${res.obj.page || res.obj.label} page shows ${res.open === 1 ? 'it' : 'them'}.` : '';
+          const parts = (res.parts.length ? ` With its patches: ${res.parts.join(', ')}.` : '')
+            + (res.left?.length ? ` Not sent: its ${res.left.map((x) => x.role).join(', ')} patch${res.left.length === 1 ? '' : 'es'} (a send that writes into the ${model}'s memory, or that this connection cannot carry).` : '');
+          keptShow();
+          if (res.translated) {
+            const lost = { mapped: [], same: [], approximated: res.report.approximated || [], dropped: res.report.dropped || [] };
+            const none = !lost.approximated.length && !lost.dropped.length;
+            auditionSay(`Sent to the ${model}: "${res.name}", converted from the ${res.from}.${open}${parts}`, 'good',
+              none ? h('div.small.muted', 'Every setting has a place on this model.') : translationView(lost, 'translate'));
+          } else auditionSay(`Sent to the ${model}: "${res.name}".${parts}`, 'good');
+        } else if (res.code === 'port' || res.code === 'link') auditionOff(`Audition is off. ${res.why}`); // the unit is not reachable
+        else auditionSay(`Not sent. ${res.why}`, 'warn'); // this patch only: the line says why, the next selection goes on
+      }
+    } finally { au.running = false; }
+  }
+
   function renderBrowse() {
     const lib = st.lib;
     const dev = openDevice();
+    keptShow();
     const shown = filterRows(st.rows, st.f);
     const page = shown.slice(0, st.limit);
+    if (au.on && !dev?.connected) { au.on = false; au.want = null; clearTimeout(au.timer); }
+    const auBtn = dev ? h('button.btn.toggle.switch.ml-audition-btn' + (au.on ? '.on' : ''), {
+      type: 'button', 'aria-pressed': au.on ? 'true' : 'false', disabled: !dev.connected,
+      title: dev.connected
+        ? `On: a patch you select is sent to the ${dev.entry.model}'s edit buffer at once. A patch of another model is converted first. Nothing is stored.`
+        : 'First select the MIDI output on the Connect page',
+      onclick: () => { au.on = !au.on; au.want = null; clearTimeout(au.timer); auditionSay(''); keepScroll(browseBox, renderBrowse); },
+    }, h('span.lamp'), h('span', 'Audition')) : null;
+    // the list's keys: Up and Down move (and audition when the switch is on), Enter opens the patch, Space sends it once
+    const curKey = () => st.cur ?? (st.open ? keyOf(st.open.row) : null);
+    const rowEls = new Map();
+    const hadFocus = typeof document !== 'undefined' && !!document.activeElement?.classList?.contains('ml-rows');
+    const moveTo = (r) => {
+      const was = curKey();
+      st.cur = keyOf(r);
+      if (was !== st.cur) { const a = rowEls.get(was); a?.classList.remove('sel'); a?.setAttribute('aria-selected', 'false'); }
+      const b = rowEls.get(st.cur);
+      b?.classList.add('sel');
+      b?.setAttribute('aria-selected', 'true');
+      b?.scrollIntoView?.({ block: 'nearest' });
+      if (b) listEl.setAttribute('aria-activedescendant', b.getAttribute('id'));
+      if (au.on) audition(r);
+      clearTimeout(st.openTimer);
+      st.openTimer = setTimeout(guard(() => (st.destroyed ? null : openPatch(r)), 'Open'), 250); // its detail, once the person stops
+    };
+    const listKey = (ev) => {
+      if (ev.target !== listEl || !page.length || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      const at = page.findIndex((r) => keyOf(r) === curKey());
+      const go = (k) => { ev.preventDefault(); moveTo(page[Math.max(0, Math.min(page.length - 1, k))]); };
+      if (ev.key === 'ArrowDown') go(at + 1);
+      else if (ev.key === 'ArrowUp') go(at < 0 ? page.length - 1 : at - 1);
+      else if (ev.key === 'Home') go(0);
+      else if (ev.key === 'End') go(page.length - 1);
+      else if (ev.key === 'PageDown') go(at + 10);
+      else if (ev.key === 'PageUp') go(at < 0 ? 0 : at - 10);
+      else if (ev.key === 'Enter' && at >= 0) { ev.preventDefault(); clearTimeout(st.openTimer); guard(openPatch, 'Open')(page[at]); }
+      else if (ev.key === ' ' && at >= 0) {
+        ev.preventDefault();
+        if (dev?.connected) audition(page[at], 0);
+      }
+    };
+    let listEl = null;
     const subName = new Map(lib.subs().map((s) => [s.id, s.name]));
     const checkedShown = shown.filter((r) => st.checked.has(keyOf(r)));
     const all = h('input', {
@@ -611,24 +784,39 @@ export function mainLibraryView(root, shell) {
       h('button.btn.small.danger', { onclick: guard(() => bulkDelete(checkedShown), 'Delete') }, 'Delete'),
       h('button.btn.small', { onclick: () => { st.checked.clear(); keepScroll(browseBox, renderBrowse); } }, 'Clear selection')) : null;
     clear(browseBox).append(
-      h('div.card-head.row', h('h2.grow', 'Patches', h('span.small.muted', ` ${shown.length} of ${st.rows.length}`)),
+      h('div.card-head.row', h('h2', 'Patches', h('span.small.muted', ` ${shown.length} of ${st.rows.length}`)),
+        // a filter hides patches: said beside the count, with the way back
+        filtered() ? h('span.row.filter-mark', badge('Filtered', 'warn', { title: 'The search text or a list below hides patches.' }), h('button.btn.small', { title: 'Show every patch again', onclick: clearFilter }, 'Clear filters')) : null,
+        h('span.grow'),
+        auBtn,
         h('button.btn', { title: 'Your own names for the same feature (Union Saw = Super saw). MIDIMaster uses them when it translates patches.', onclick: () => { st.equiv = true; equiv = null; renderEquiv(); equivBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Equivalents...'),
         h('button.btn', { title: 'Find patches that are in the library more than once', onclick: () => { st.dedup ??= { sub: st.f.sub || '', mode: 'name', sameDevice: true, prefer: '', groups: null }; renderDedup(); dedupBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Find duplicates...')),
       filterBar(st.rows, st.f, () => { st.limit = PAGE; saveFilter(); renderBrowse(); renderSubs(); }, { subs: lib.subs() }),
       bulk,
-      st.rows.length ? h('div.table-wrap.ml-table', h('table.list',
+      auditionLine,
+      keptLine,
+      st.rows.length ? h('div.table-wrap.ml-table', listEl = h('table.list.ml-rows', { role: 'grid', tabindex: 0, 'aria-label': 'Patches', onkeydown: listKey },
         h('thead', h('tr', h('th', all), h('th', 'Name'), h('th', 'Category'), h('th', 'Device'), h('th', 'Kind'), h('th', 'Sub-library'))),
-        h('tbody', page.map((r) => {
+        h('tbody', page.map((r, k) => {
           const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); keepScroll(browseBox, renderBrowse); } });
-          return h('tr' + (st.open && keyOf(st.open.row) === keyOf(r) ? '.sel' : ''), { onclick: guard(() => openPatch(r), 'Open') },
+          const on = curKey() === keyOf(r);
+          const tr = h('tr' + (on ? '.sel' : ''), { id: `ml-row-${k}`, 'aria-selected': on ? 'true' : 'false', onclick: guard(() => { st.cur = keyOf(r); clearTimeout(st.openTimer); if (au.on) audition(r); return openPatch(r); }, 'Open') },
             h('td', box),
             h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r))),
             h('td.small', CATEGORY_LABEL[r.category] || r.category),
             h('td.small', r.model),
             h('td.small', kindLabel(r.kind)),
             h('td.small.muted', subName.get(r.sub) || ''));
+          rowEls.set(keyOf(r), tr);
+          return tr;
         })))) : h('div.empty', 'The library is empty. Import files to start.'),
+      st.rows.length ? h('div.small.muted.key-hints',
+        h('span', h('kbd', icon('arrow-up', { label: 'Up' })), h('kbd', icon('arrow-down', { label: 'Down' })), ' Move'),
+        h('span', h('kbd', 'Enter'), ' Open'),
+        dev?.connected ? h('span', h('kbd', 'Space'), ` Send to the ${dev.entry.model}`) : null) : null,
       shown.length > page.length ? h('button.btn.small', { onclick: () => { st.limit += PAGE * 3; renderBrowse(); } }, `Show more (${shown.length - page.length} not shown)`) : null);
+    if (listEl && rowEls.has(curKey())) listEl.setAttribute('aria-activedescendant', rowEls.get(curKey()).getAttribute('id'));
+    if (hadFocus && listEl) listEl.focus({ preventScroll: true });
   }
 
   async function bulkMove(rows) {
@@ -852,7 +1040,7 @@ export function mainLibraryView(root, shell) {
       ...(patch.links || []).map((l) => [`${l.role} ${kindLabel(l.kind).toLowerCase()}`, l.name]),
     ].filter(([, v]) => v);
     detailBox.append(h('div.card.col',
-      h('div.card-head.row', h('h2.grow', patch.name), h('button.btn.small', { onclick: () => { st.open = null; renderDetail(); renderBrowse(); } }, 'Close')),
+      h('div.card-head.row', h('h2.grow', patch.name), h('button.btn.small', { onclick: () => { st.open = null; renderDetail(); keepScroll(browseBox, renderBrowse); } }, 'Close')),
       h('label.field', 'Name', name),
       h('label.field', 'Category', categorySelect(cat, (v) => { cat = v; })),
       h('label.field', 'Tags', tags),
@@ -861,6 +1049,7 @@ export function mainLibraryView(root, shell) {
         openDevice() && fitFor(openDevice(), row)?.obj
           ? h('button.btn', { title: `Load it into the editor, send it to the edit buffer or store it on the ${openDevice().entry.model}`, onclick: guard(() => sendToDevice(openDevice(), lib, [row]), 'Send') }, `Send to the ${openDevice().entry.model}...`)
           : null,
+        ...(openDevice() ? fileActions(fitFor(openDevice(), row)).map((a) => h('button.btn', { title: a.title, onclick: guard(() => runFileAction(openDevice(), lib, row, a), a.label) }, `${a.label.replace(/\.\.\.$/, '')} on the ${openDevice().entry.model}...`)) : []),
         h('span.grow'),
         h('button.btn.small', { onclick: guard(() => moveOne(row), 'Move') }, 'Move to...'),
         h('button.btn.small', { onclick: () => downloadBlob(JSON.stringify(patch, null, 1), `${safeFileName(patch.name)}.json`, 'application/json') }, 'JSON'),
@@ -923,7 +1112,7 @@ export function mainLibraryView(root, shell) {
     downloadBlob(bytes, `${safeFileName(patch.name)}.syx`, 'application/octet-stream');
   }
 
-  return { destroy() { st.destroyed = true; off?.(); } };
+  return { destroy() { st.destroyed = true; clearTimeout(au.timer); clearTimeout(st.openTimer); au.want = null; off?.(); } };
 }
 
 /** Open translation choices of an index row (all devices), and which devices they are for. */

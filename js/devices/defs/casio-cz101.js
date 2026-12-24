@@ -186,15 +186,15 @@ export function czDefinition({ id, name, deviceIds = [id] }) {
   })));
   return {
     simulate,
-    coverage: `Edits every setting of a ${name} tone as you play, reads all 48 tones and stores the internal and cartridge ones, sets the Solo mode's parts, Tone Mix, transpose, bend range and portamento, and keeps the tones in the Branch Library.`,
+    coverage: `Edits every setting of a ${name} tone as you play. Reads all 48 tones and stores the internal and cartridge ones. Sets the Solo mode's parts, Tone Mix, transpose, bend range and portamento. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x44], deviceIdDefault: 0 },
     minGap: 20,
     gapAfter: (b) => (b[0] !== 0xf0 || b[1] !== 0x44 ? 0 : b[5] === 0x20 ? 100 : b[5] === 0x42 ? 150 : b[5] >= 0x40 ? 60 : 0),
     deviceIds,
     unitSetup: [
       { name: 'PROTECT', value: 'Off', where: 'PROTECT switch on the back', need: 'sending and storing tones.', required: true, more: 'With it on the unit ignores every tone sent to it, edits too, without a message. Reading works.' },
-      { name: 'MIDI BASIC CH', value: 'The channel chosen here', where: 'MIDI button, then the VALUE buttons', need: 'everything this editor does.', required: true },
-      { name: 'PROG CHANGE', value: 'ENA', where: 'MIDI button, CURSOR to the lower line, then VALUE', need: 'choosing tones from here.' },
+      { name: 'MIDI BASIC CH', value: 'The channel selected here', where: 'MIDI button, then the VALUE buttons', need: 'everything this editor does.', required: true },
+      { name: 'PROG CHANGE', value: 'ENA', where: 'MIDI button, CURSOR to the lower line, then VALUE', need: 'selecting tones from here.' },
     ],
     recognise: (raw) => isToneReply(raw) || isToneStore(raw),
     isOwn: (raw) => isCz(raw) && [0x10, 0x19, 0x20, 0x30, 0x40, 0x41, 0x42].includes(raw[5]),
@@ -250,7 +250,7 @@ export function czDefinition({ id, name, deviceIds = [id] }) {
           writable: (b) => b >= 0x20,
           note: (b) => (b === 0 ? 'The presets are in ROM.' : b === 0x40 ? 'Needs a RAM cartridge in the slot.' : 'Internal tones have no names.'),
         },
-        note: 'Changes are heard at once and lost when another tone is chosen: Store keeps them.',
+        note: 'Changes are heard at once and lost when another tone is selected: Store keeps them.',
         toCommon: toneToCommon, fromCommon: toneFromCommon,
       },
       {

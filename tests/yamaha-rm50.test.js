@@ -85,7 +85,7 @@ test('the preset copies take their six settings, the wave memories whole voices'
   assert.ok(view(by(V, 'w1cutoff'), ctx.data.voice, ctx).readOnly); assert.ok(!V.slots.writable(9) && !V.slots.writable(3) && V.slots.writable(21));
   api.send(V.sendAll.build(V.init(), ctx)); assert.deepEqual(Array.from(sim.mem.voices[9][4].subarray(0, 6)), Array.from(V.init().subarray(0, 6)));
   const d = V.setName(V.init(), 'Wave X'); d[0x2e] = 60; api.send(V.slots.store(21, 5, ctx, d)); assert.deepEqual(sim.mem.voices[21][5], d); assert.ok(await V.slots.stored(api, 21, 5, d));
-  const off = V.init(); assert.match(V.slots.storeQuestion(21, 5, ctx, off), /choose it there/); api.send(V.slots.store(21, 5, ctx, off)); assert.ok(await V.slots.stored(api, 21, 5, off)); assert.doesNotMatch(V.slots.storeQuestion(6, 5, ctx, off), /choose it/);
+  const off = V.init(); assert.match(V.slots.storeQuestion(21, 5, ctx, off), /select it there/); api.send(V.slots.store(21, 5, ctx, off)); assert.ok(await V.slots.stored(api, 21, 5, off)); assert.doesNotMatch(V.slots.storeQuestion(6, 5, ctx, off), /choose it/);
   ctx.data.voice = off; V.slots.store(21, 5, ctx, off); assert.deepEqual(o.set(V, 'level', 3), [], 'the unit\'s voice differs: read it again');
 });
 

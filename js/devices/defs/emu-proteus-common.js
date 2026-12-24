@@ -227,7 +227,7 @@ export function proteusDevice(M) {
     simulate: () => simulate(M, params),
     identity: false,
     restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); },
-    coverage: `Edits every parameter of the ${M.name}'s presets, its master and channel settings, the program map and the user tuning; reads, names and stores the presets${M.second ? '' : ' of the standard and XR versions'}, and shows the instruments of the sound banks the unit has. ${M.doc}`,
+    coverage: `Edits every parameter of the ${M.name}'s presets, its master and channel settings, the program map and the user tuning. Reads, names and stores the presets${M.second ? '' : ' of the standard and XR versions'}. ${M.doc} Checked with its own OS in an emulator, not on hardware.`,
     unitSetup: [
       { name: 'ID', value: 'the device ID set here (0 at first)', where: 'MIDI MODE page of the master settings', need: 'everything: the unit answers only its own ID.', required: true },
     ],
@@ -258,7 +258,7 @@ export function proteusDevice(M) {
           const m = ctx?.loaded?.has?.('master') ? ctx.data?.master : null, c = m ? P.word(m, P.masterAt(256)) : null;
           return m && P.word(m, P.masterAt(264)) && c !== ctx.channel ? `The unit edits the preset of its channel ${c + 1}, the editor plays channel ${ctx.channel + 1}. Set Channel on the Master page.` : null;
         },
-        note: 'The preset of the channel the unit shows. Changes are heard at once and lost when another preset is chosen: use Store.',
+        note: 'The preset of the channel the unit shows. Changes are heard at once and lost when another preset is selected: use Store.',
         sendAll: { label: 'Send to edit buffer', title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => editMessages(dev(ctx), d) },
         toSyx: (d, ctx) => presetMessage(dev(ctx), P.userRange(lay(ctx))[0], d),
         fromSyx: (msgs) => { const m = msgs.find(isPreset); return m ? presetData(m) : null; },
@@ -277,7 +277,7 @@ export function proteusDevice(M) {
           writable: (b, ctx) => inRange(P.userRange(lay(ctx)), b * 64),
           store: (b, i, ctx, d) => [presetMessage(dev(ctx), b * 64 + i, d), ...setMessages(dev(ctx), [[259, b * 64 + i]])],
           stored: async (api, b, i, d) => { const back = await readPreset(api, b * 64 + i); return back.every((x, k) => x === d[k]); },
-          note: 'Numbered as on the unit. Play chooses the preset for the channel the unit shows.',
+          note: 'Numbered as on the unit. Play selects the preset for the channel the unit shows.',
         },
         generator: { exclude: ['Links'] },
         toCommon: TR.toCommon, fromCommon: TR.fromCommon,
@@ -298,8 +298,8 @@ export function proteusDevice(M) {
       },
       table('map', 'Program map', '⇄', 'Program map', map, P.initMap, CMD.askMap, CMD.map, {
         cols: 4, sections: P.QUARTERS, layout: groups(map), namesFrom: ['preset'], sendParam: (p, v, d, ctx) => setMessages(dev(ctx), [[p.num, v]]),
-        note: 'Which preset each MIDI program number chooses, on channels that take preset changes. The unit keeps each change at once.',
-        actions: [{ label: 'One to one', title: 'Program 0 chooses preset 0, and so on', run: (api) => api.setData(P.initMap()) }],
+        note: 'Which preset each MIDI program number selects, on channels that take preset changes. The unit keeps each change at once.',
+        actions: [{ label: 'One to one', title: 'Program 0 selects preset 0, and so on', run: (api) => api.setData(P.initMap()) }],
       }),
       table('tuning', 'User tuning', '♯', 'User tuning', tuning.map((p) => ({ ...p, sendKey: 'all' })), P.initTuning, CMD.askTuning, CMD.tuning, {
         sendParam: (p, v, d, ctx) => tableMessage(dev(ctx), CMD.tuning, d),
@@ -357,9 +357,9 @@ export function proteusDevice(M) {
     ],
     midiNotes: [
       'The SysEx device ID is ID on the unit\'s MIDI MODE page (0-15).',
-      'A program change chooses a preset through the program map, on channels whose Preset change is on.',
+      'A program change selects a preset through the program map, on channels whose Preset change is on.',
       'Volume is controller 7, pan controller 10.',
-      ...(M.beats ? ['Controller 32 chooses the bank of program changes: 1-4 are presets 128, 256, 384, 512 on, 0 goes through the program map.'] : []),
+      ...(M.beats ? ['Controller 32 selects the bank of program changes: 1-4 are presets 128, 256, 384, 512 on, 0 goes through the program map.'] : []),
     ],
     _model: M, _codec: codec,
   };

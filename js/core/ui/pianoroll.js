@@ -71,7 +71,7 @@ export function pianoRoll(opts) {
   const el = h('div.pianoroll', { tabindex: 0 });
   const kb = h('div.pr-keys', { style: { height: `${keys * rowH}px` } });
   const grid = h('div.pr-grid', { style: { width: `${W}px`, height: `${keys * rowH}px` } });
-  const lane = h('div.pr-vel', { style: { width: `${W}px` }, title: 'Velocity: click or drag (the picked note, else the notes starting there)' });
+  const lane = h('div.pr-vel', { style: { width: `${W}px` }, title: 'Velocity: click or drag (the selected note, else the notes starting there)' });
   const posEl = h('div.pr-pos', { style: { display: 'none', height: `${keys * rowH}px` } });
   const label = opts.noteLabel || ((n) => noteName(n));
   for (let n = hi; n >= lo; n--) {

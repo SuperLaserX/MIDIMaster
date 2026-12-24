@@ -154,7 +154,7 @@ export function logueDevice(T) {
   // ---------------------------------------------------------------- global, tunings
   const globalObj = {
     key: 'global', page: 'Global', label: 'Global', icon: '⚙', size: T.size.global, cols: 3, autoLoad: true, mainlib: false, notLive: true, noName: true, generator: false, needs: READ, params: P.GLOBAL, init: P.initGlobal, namesFrom: ['program'],
-    note: 'Changes stay here until Send writes them into the unit. After a new MIDI Ch, choose it on the Connect page too.',
+    note: 'Changes stay here until Send writes them into the unit. After a new MIDI Ch, select it on the Connect page too.',
     groupInfo: T.favorites ? { Favorites: { wide: true, note: 'The programs of the step buttons in favorite mode. Read the names on the Program page to see them here.' } } : {},
     fetch: (api) => inTurn(() => exchange(api, M.globalReq(ch(api.ctx)), (m) => m.fn === FN.global)),
     sendAll: { label: 'Send', needs: 'sysex', title: 'Write the global settings into the unit', build: (d, ctx) => [M.global(ch(ctx), d)] },

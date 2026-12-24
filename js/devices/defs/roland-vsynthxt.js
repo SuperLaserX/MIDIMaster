@@ -406,13 +406,15 @@ function spanMap(built) {
 }
 const dt1Ms = (n, chunks = 1) => ((11 * chunks + n) * 1000) / SPAN_BPS + SPAN_GAP * chunks;
 const spanCache = new WeakMap();
-/** The DT1(s) of the changed span of p's block (`to` against `from`), or null when its values one by one are quicker. */
-export function blockChange(built, base, p, ctx, to, from) {
+/** The DT1(s) of the changed span of p's block (`to` against `from`), or null when its values one by one are quicker.
+ *  A DT1 has at most `chunk` bytes and is cut between values only: the OS drops a value whose nibbles come in two DT1s.
+ *  `model`, `chunk`: the SysEx model of another unit built on this framework and its longest DT1 (the V-Synth GT). */
+export function blockChange(built, base, p, ctx, to, from, model = MODEL, chunk = 128) {
   const m = spanMap(built);
   const k = m.part[p.offset];
   if (k < 0) return null;
   let c = spanCache.get(to);
-  if (!c || c.from !== from || c.dev !== ctx.deviceId || c.built !== built) { c = { from, dev: ctx.deviceId, built, parts: new Map() }; spanCache.set(to, c); }
+  if (!c || c.from !== from || c.dev !== ctx.deviceId || c.built !== built || c.base !== base) { c = { from, dev: ctx.deviceId, built, base, parts: new Map() }; spanCache.set(to, c); }
   if (!c.parts.has(k)) {
     const pt = built.parts[k];
     let first = -1, last = -1, single = 0;
@@ -421,9 +423,10 @@ export function blockChange(built, base, p, ctx, to, from) {
       if (first < 0) first = m.start[i];
       if (m.end[i] > last) { if (m.start[i] >= last) single += dt1Ms(m.end[i] - m.start[i]); last = m.end[i]; }
     }
-    const n = last - first, chunks = Math.ceil(n / 128);
-    c.parts.set(k, first < 0 || dt1Ms(n, chunks) >= single ? null
-      : dt1Chunks(MODEL, ctx.deviceId, intToAddr(base + pt.at + first - pt.offset), to.slice(first, last)));
+    const cuts = first < 0 ? [] : [first];
+    while (cuts.length && cuts.at(-1) < last) cuts.push(cuts.at(-1) + chunk < last ? m.start[cuts.at(-1) + chunk] : last);
+    c.parts.set(k, first < 0 || dt1Ms(last - first, cuts.length - 1) >= single ? null
+      : cuts.slice(1).map((end, i) => dt1(model, ctx.deviceId, intToAddr(base + pt.at + cuts[i] - pt.offset), Array.from(to.slice(cuts[i], end)))));
   }
   return c.parts.get(k);
 }
@@ -602,7 +605,7 @@ export default {
     { name: 'Rx Sys-Ex', value: 'ON', where: 'MODE, SYSTEM, Com, MIDI/USB tab', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
     { name: 'Tx Edit', value: 'ON', where: 'MODE, SYSTEM, Com, MIDI/USB tab', need: 'seeing changes made on the XT here.' },
   ],
-  coverage: 'Edits the V-Synth engine\'s patches and system settings. Every parameter (common, MFX, chorus, reverb, beam / pad / arpeggio, step sequencer, 16 zones with tone, 13 envelopes, 5 LFOs and two COSM blocks, and the arpeggio pattern of 32 steps by 16 lines, as a step grid or tracker) with the XT\'s own names, ranges, defaults and value displays, and effect parameters named for each effect type. The 512 user patches; .p00 patch files from the XT\'s drive (USB storage) open, save and import; Digital Output Frequency can be set but not read. The VC-1 and VC-2 engines are separate devices (V-Synth XT VC-1, V-Synth XT VC-2).',
+  coverage: 'Edits the V-Synth engine\'s patches and system settings, and the 512 user patches. Opens, saves and imports .p00 patch files from the XT\'s drive (USB storage). Digital Output Frequency can be set but not read. The VC-1 and VC-2 engines are separate devices. Checked on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): the parameters have DT1s of their own, so the test changes the temporary

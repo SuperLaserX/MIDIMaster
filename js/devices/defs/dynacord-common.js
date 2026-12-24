@@ -115,7 +115,7 @@ const point = (k, o, group, label, unit) => ({ key: k, offset: o, size: 4, min: 
 const loopMode = (n, shift) => { const p = { key: `loop${n}`, offset: 14, shift, bits: 2, group: `Loop ${n}`, label: 'Mode', unitName: `LOOP ${n} MODE`, ...list([[0, 'OFF'], [2, 'FORWARD LOOP'], [3, 'BACK & FORTH']]) }; return { ...p, dynamic: (d) => (((d[14] >> shift) & 3) === 1 ? { options: [...p.options, [1, 'BAD LOOP MODE']] } : {}) }; };
 const read4 = (k, o, label, unit, more) => ({ key: k, offset: o, group: 'Sample', label, unitName: unit, readOnly: true, control: 'number', ...more });
 export const SAMPLE_PARAMS = [
-  read4('number', 0, 'Number', '', { size: 2, min: 2, max: SAMPLES + 1, get: (d) => sampleNumber(d) + 2, set: (d, v) => { d[0] = (v - 2) >> 7; d[1] = (v - 2) & 127; }, format: String, help: 'As the drums of a mix choose it' }),
+  read4('number', 0, 'Number', '', { size: 2, min: 2, max: SAMPLES + 1, get: (d) => sampleNumber(d) + 2, set: (d, v) => { d[0] = (v - 2) >> 7; d[1] = (v - 2) & 127; }, format: String, help: 'As the drums of a mix select it' }),
   read4('length', LENGTH, 'Length', 'SIZE', { size: 4, min: 0, max: FAR, get: (d) => addr(d, LENGTH), set: (d, v) => setAddr(d, LENGTH, v), format: (v) => `${v} words` }), read4('rate', 16, 'Sample rate', 'SIZE', { ...plain(63), format: (v) => `${RATES[v]} kHz` }),
   { key: 'tune', offset: 15, group: 'Sample', label: 'Fine tune', unitName: 'SAMPLE FINE TUNE', ...tune() }, point('start', 22, 'Sample', 'Start point', 'SET START POINT'),
   loopMode(1, 4), { key: 'tune1', offset: 12, group: 'Loop 1', label: 'Fine tune', unitName: 'LOOP 1 FINE TUNE', ...tune() }, point('point1', 30, 'Loop 1', 'Loop point', 'SET LOOP POINT 1'), point('end1', 26, 'Loop 1', 'End point', 'SET END POINT 1'),
@@ -132,7 +132,7 @@ export function initSample(n = 0, name = 'NONE', length = 0) {
 const chainMixes = programList({ object: 'mix', count: MIXES + 1, slot: (v) => (v ? [0, v - 1] : null) });
 export const CHAIN = 1 + STEPS;
 export const CHAIN_PARAMS = [
-  { key: 'mode', offset: 0, group: 'Chain', label: 'Chain mode', unitName: 'CHAIN MODE', ...OFF_ON, help: 'ON: program changes choose a step, not a mix' },
+  { key: 'mode', offset: 0, group: 'Chain', label: 'Chain mode', unitName: 'CHAIN MODE', ...OFF_ON, help: 'ON: program changes select a step, not a mix' },
   ...upTo(STEPS).map((i) => ({ key: `s${i}`, offset: 1 + i, section: `q${i >> 5}`, group: `Steps ${two((i >> 5) * 32)}-${(i >> 5) * 32 + 31}`, label: String(i).padStart(3, '0'), unitName: 'SET CHAIN', control: 'list', ...chainMixes })),
 ];
 export const CHAIN_SECTIONS = upTo(4).map((q) => ({ key: `q${q}`, label: `Steps ${two(q * 32)}-${q * 32 + 31}` }));

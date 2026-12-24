@@ -71,14 +71,14 @@ const drivePage = { key: 'multipad-drive', label: 'Drive', icon: '▤', view: (r
 const GROUPS = ['Pads', 'Pad', 'Wave A', 'Wave B', 'Playing', 'Trigger', 'Lights', 'Kit', 'Logo light', 'FX 1', 'FX 2', 'FX 3', 'Master FX', 'Compressor', 'Equalizer'];
 
 const def = {
-  coverage: 'Kits: edits the 100 kit files on the MultiPad\'s own USB drive (19 pads and triggers with two waves each, playback modes, sync groups, pad functions, triggers, lights, three kit effects, master effect, compressor, equalizer, FX knobs), with the wave names of the drive. The MultiPad sends and takes no kits over MIDI. Live over MIDI: the effects of the kit now playing (heard, not stored; untested on a unit), playing its pads, choosing kits, and the level. Not included: its waves, setlists and settings.',
+  coverage: 'Edits the 100 kit files on the MultiPad\'s USB drive: the unit sends and takes no kits over MIDI. Live over MIDI: the playing kit\'s effects (heard, not stored; untested on a unit), pads, kit selection, level. Not covered: waves, setlists, settings. Checked with routines of its own OS 1.3 in an emulator, not on hardware.',
   // no def.sysex: the unit has no SysEx of its own and does not answer the identity request
   deviceId: false,
   identity: false,
   unitSetup: [
     { name: 'USB Mode', value: 'Mass Storage', where: 'Utility menu', need: 'opening its kits here.', more: 'Save your kits on the MultiPad first. After saving here, eject the drive and switch the MultiPad off and on.' },
-    { name: 'Global MIDI Channel', value: 'the channel of this connection', where: 'Utility menu, MIDI', need: 'playing pads and choosing kits.' },
-    { name: 'Program Change Switch', value: 'On', where: 'Utility menu, MIDI', need: 'choosing kits from the editor.' },
+    { name: 'Global MIDI Channel', value: 'the channel of this connection', where: 'Utility menu, MIDI', need: 'playing pads and selecting kits.' },
+    { name: 'Program Change Switch', value: 'On', where: 'Utility menu, MIDI', need: 'selecting kits from the editor.' },
     { name: 'Control Change Switch', value: 'On', where: 'Utility menu, MIDI', need: 'the level slider.' },
   ],
   describe: () => null,
@@ -105,15 +105,15 @@ const def = {
     nameField: { length: F.NAME_LENGTH, chars: (c) => c >= 32 && c < 127, help: '15 characters: letters, digits and signs', get: F.kitName, set: F.setKitName },
     category: () => 'drums', patchKinds: ['rhythm'],
     toCommon: T.kitToCommon, fromCommon: T.kitFromCommon,
-    note: 'Effect changes are heard at once on the kit the MultiPad plays, but not stored. Save to drive stores the kit; other changes are heard only then, after switching the MultiPad off and on. Choose the same kit on the MultiPad first: the effects are heard on whatever it plays. After choosing a kit there, press Play effects to hear the ones shown here again. Not yet tried on a real MultiPad.',
+    note: 'Effect changes are heard at once on the kit the MultiPad plays, but not stored. Save to drive stores the kit; other changes are heard only then, after switching the MultiPad off and on. Select the same kit on the MultiPad first: the effects are heard on whatever it plays. After selecting a kit there, press Play effects to hear the ones shown here again. Not yet tried on a real MultiPad.',
     actions: [
       { label: 'Save to drive', title: 'In place of one of the 100 kits, read back to check', run: saveDrive },
-      { label: 'Play effects', title: 'All effects shown here, on the kit the MultiPad plays now. Nothing is stored', run: (api) => { api.send(L.resend(api.data)); api.toast('Effects sent. Choosing a kit on the MultiPad brings its own back.', 'good', 3000); } },
+      { label: 'Play effects', title: 'All effects shown here, on the kit the MultiPad plays now. Nothing is stored', run: (api) => { api.send(L.resend(api.data)); api.toast('Effects sent. Selecting a kit on the MultiPad brings its own back.', 'good', 3000); } },
       { label: 'Open kit file', title: 'A single .kit file', run: openFile },
       { label: 'Save as file', title: 'A .kit file on this computer', run: saveFile },
     ],
   }],
-  midiNotes: ['Kits: files on its USB drive (USB Mode: Mass Storage).', 'Live, on its Global MIDI Channel: notes play the pads that stand on them, program changes 1 to 100 choose the kits, CC 7 sets the level.', 'Effects: SysEx of the unit\'s own menus, for the kit now playing; not stored.'],
+  midiNotes: ['Kits: files on its USB drive (USB Mode: Mass Storage).', 'Live, on its Global MIDI Channel: notes play the pads that stand on them, program changes 1 to 100 select the kits, CC 7 sets the level.', 'Effects: SysEx of the unit\'s own menus, for the kit now playing; not stored.'],
 };
 export default def;
 export const _test = { KIT_PARAMS, demoKit, demoDrive, demoWaves, padMaps, saveDrive, saveFile, openFile };

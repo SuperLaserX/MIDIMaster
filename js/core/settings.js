@@ -101,3 +101,48 @@ export function connectedDevices() {
   try { return JSON.parse(localStorage.getItem('midimaster.connected') || 'null'); } catch { return null; }
 }
 export function saveConnected(scan) { store('midimaster.connected', scan); }
+
+// ------------------------------------------------------------ where the person was
+/** The settings of one device as they are stored (no defaults): for pages that list devices without opening them. */
+export function storedDevice(id) {
+  try { const v = JSON.parse(localStorage.getItem(DEVICE_KEY(id)) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+
+/**
+ * The page a device opens on when none is asked for: the page it showed last (value.lastPage), when its ports are
+ * remembered or a simulated unit answers (demo); else null, which means its first page, Connect. resume: false
+ * always gives null (core/ux.js resumeLastPage). The shell falls back to Connect when that page no longer exists.
+ */
+export function resumePage(value, { demo = false, resume = true } = {}) {
+  if (!resume || !value || typeof value.lastPage !== 'string' || !value.lastPage) return null;
+  return demo || value.input || value.output ? value.lastPage : null;
+}
+
+/** Where "Continue" leads: {id, page, label} of the device opened last (page null: its Connect page), or null. */
+export function continueTarget(opts = {}) {
+  const list = recentDevices();
+  const id = Array.isArray(list) ? list[0] : null;
+  if (typeof id !== 'string' || !id) return null;
+  const v = storedDevice(id);
+  const page = resumePage(v, opts);
+  return { id, page, label: page && typeof v.lastPageLabel === 'string' ? v.lastPageLabel : '' };
+}
+
+/** The person's own picks ("My devices" on the device list): device ids, in the order they were pinned. */
+export function pinnedDevices() {
+  try { const l = JSON.parse(localStorage.getItem('midimaster.pinned') || '[]'); return Array.isArray(l) ? [...new Set(l.filter((x) => typeof x === 'string' && x))] : []; } catch { return []; }
+}
+
+/** Pin a device (on) or take the pin away; returns the new list. */
+export function setPinned(id, on) {
+  const list = pinnedDevices().filter((x) => x !== id);
+  if (on) list.push(id);
+  store('midimaster.pinned', list);
+  return list;
+}
+
+/** What a page keeps between sessions (the filters of the device list and of the Head Library): an object, or {}. */
+export function pageState(name) {
+  try { const v = JSON.parse(localStorage.getItem(`midimaster.${name}`) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+export function savePageState(name, value) { store(`midimaster.${name}`, value); }

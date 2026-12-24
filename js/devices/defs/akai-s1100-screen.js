@@ -52,7 +52,7 @@ export function screenPageOf({ T, chan }, { pages = PAGES, turn = 1, hold = 60, 
       }
       /** One thing at a time: what comes meanwhile waits for the next look. */
       async function act(...msgs) {
-        if (!g.connected && !g.demo) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; } if (busy) { waiting.push(...msgs); return; } busy = true;
+        if (!g.connected && !g.demo) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; } if (busy) { waiting.push(...msgs); return; } busy = true;
         try { let l = msgs; do { for (const [m, ms] of l) { await g.client.send(m); if (ms) await sleep(ms); } l = waiting.splice(0); if (!l.length) { await look(); l = waiting.splice(0); } } while (l.length && !gone); } catch (e) { if (!gone) g.error(e, 'Screen'); } finally { busy = false; }
       }
       const waiting = [], key = (k) => act([keyMsg(ch(), k, false), hold], [keyMsg(ch(), k, true), 120]), dial = (data, n) => { const s = data ? n : turn * n; act(...(single(g) ? Array.from({ length: Math.abs(s) }, () => [dialMsg(ch(), data, Math.sign(s)), 60]) : [[dialMsg(ch(), data, s), 60]])); }; // single: a message is one step whatever its count

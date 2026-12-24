@@ -387,7 +387,7 @@ const describe = (raw) => {
 export default {
   simulate,
   unitSetup: DSI_SIX_SETUP,
-  coverage: 'Edits the Prophet-6 programs: all 99 named parameters with the ranges, defaults and LED texts of its own OS 1.7.5 (oscillators, mixer, glide, both filters, envelopes, LFO, poly mod, aftertouch, both effects with their sync times, distortion, unison and its chord memory, clock, arpeggiator, the record switch), the 64-step sequence of six note lanes with ties, rests, velocities and its length as step grids, read as the OS\'s own sequencer plays it, and the 20-character name, live by NRPN; starts and stops the sequence; reads and stores the 1000 programs (writes to the user banks), taking older program formats as the OS upgrades them; the 25 globals including MPE, Vintage and the poly chain state; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
+  coverage: 'Edits the Prophet-6 programs live: all 99 parameters, the 64-step sequence and the name. Reads the 1000 programs, stores into the user banks. Also the globals. Checked with its own OS 1.7.5 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `Prophet-6 (main OS ${raw[10]}.${raw[11]}.${raw[12]})` : null),

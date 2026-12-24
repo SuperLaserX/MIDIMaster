@@ -209,7 +209,7 @@ export function micronDef(cfg) {
   const slots = (t, play) => ({
     label: WORDS[t][1], banks: [...Array.from({ length: BANKS[t] }, (_, b) => [b, `${b * BANK + 1}-${(b + 1) * BANK}`]), [NEW, 'As a new one']],
     count: (b) => (b === NEW ? 1 : BANK), slotLabel: (b, i) => (b === NEW ? 'New' : pp3(numberAt(b, i))),
-    note: (b) => (b === NEW ? `Stored under its own name after the last ${lower(t)}.` : `The unit files by name: Store puts the sound into a number under the name it has there. ${t === PROGRAM ? 'Edit and Play choose the program on the unit (in program mode).' : `Play sends the ${lower(t)} back to the unit, which chooses it; changes made to it on the unit are stored by that.`}`),
+    note: (b) => (b === NEW ? `Stored under its own name after the last ${lower(t)}.` : `The unit files by name: Store puts the sound into a number under the name it has there. ${t === PROGRAM ? 'Edit and Play select the program on the unit (in program mode).' : `Play sends the ${lower(t)} back to the unit, which selects it; changes made to it on the unit are stored by that.`}`),
     writable: (b, ctx) => b === NEW || (ctx?.names?.[KEYS[t]]?.size ?? 0) > 0,
     storeQuestion: (b, i, ctx, d) => { const name = filedAs(ctx, t, b, i); return name ? `Replace ${lower(t)} ${pp3(numberAt(b, i))} "${name}"? It keeps this name: the unit cannot rename over MIDI.` : `Store "${getName(d)}"? It becomes a new ${lower(t)}, or replaces the one of this name.`; },
     scannable: (b) => b !== NEW, bySlot: () => true, name: getName,
@@ -283,15 +283,15 @@ export function micronDef(cfg) {
     key: KEYS[t], page: t > SETUP ? `${WORDS[t][0]} settings` : WORDS[t][0], label: WORDS[t][0], size: 0, autoLoad: false, fetchOnOpen: false, params: PARAMS[t], cols: 3, name: getName, setName,
     nameField: { length: NAME_LENGTH, chars: NAME_CHARS, help: `${NAME_HELP}. A new name makes a new ${lower(t)}`, get: getName, set: setName },
     toSyx: (d) => msg.dump(t, d), fromSyx: (msgs) => first(msgs, t),
-    sendAll: { label: 'Store by name', title: `Sends the ${lower(t)}: the unit stores it at once, over the one of the same name or as a new one`, build: (d) => store(t, NEW, 0, null, d) },
+    sendAll: { memory: true, label: 'Store by name', title: `Sends the ${lower(t)}: the unit stores it at once, over the one of the same name or as a new one`, build: (d) => store(t, NEW, 0, null, d) },
     ...x,
   });
   const objects = [
     object(PROGRAM, {
       icon: '◆', size: PROGRAM_SIZE, init: M.init, fetch: (api) => openProgram(api, live.number || 1), layout: M.layout, groupInfo: M.groupInfo, sections: M.sections,
       category: T.category, setCategory: (d, c) => { d[CATEGORY_AT] = categoryNumber(c); }, patchKinds: ['program'], toCommon: T.toCommon, fromCommon: T.fromCommon,
-      note: 'Choose a program in the list (Edit): from then on every change plays at once. The unit keeps changes until it is switched off; Store writes them.',
-      sendAll: { label: 'Store by name', title: 'Sends the program: the unit stores it at once, over the one of the same name or as a new one, and chooses it', build: (d) => { live.number ||= 1; M.onUnit(d); return store(PROGRAM, NEW, 0, null, d); } },
+      note: 'Select a program in the list (Edit): from then on every change plays at once. The unit keeps changes until it is switched off; Store writes them.',
+      sendAll: { memory: true, label: 'Store by name', title: 'Sends the program: the unit stores it at once, over the one of the same name or as a new one, and selects it', build: (d) => { live.number ||= 1; M.onUnit(d); return store(PROGRAM, NEW, 0, null, d); } },
       slots: slots(PROGRAM, async (api, b, i) => { api.setData(await openProgram(api, numberAt(b, i))); }),
     }),
     object(SETUP, {

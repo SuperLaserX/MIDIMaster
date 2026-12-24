@@ -1,0 +1,102 @@
+/* The fixed patch panel (js/core/ui/patchbay/panel.js): modules that stand where they stand, their jacks, the cords.
+   The cable look comes from css/patchbay.css (.pb-wires); this file holds the panel's own classes (.pp-*). */
+.pp, .pp-page, .pp-pop {
+  --pp-q0: #8fb3d6; --pp-q1: #4d86ff; --pp-q2: #45c463; --pp-q3: #a57bdb; --pp-q4: #f05a57; --pp-q5: #c9aeea; --pp-q6: #d8cb3c; --pp-q7: #a9c3c3;
+  --pp-q8: #2fb8ac; --pp-q9: #7d74c9; --pp-q10: #36a674; --pp-q11: #f393b8; --pp-q12: #f28044; --pp-q13: #45d2e2; --pp-q14: #9d7bff; --pp-q15: #b9bcc4;
+  --pp-field: 96px;
+}
+:root.wa-light .pp, :root.wa-light .pp-page, :root.wa-light .pp-pop {
+  --pp-q0: #557a9f; --pp-q1: #1f47d6; --pp-q2: #1d9238; --pp-q3: #6f49ad; --pp-q4: #c62b2b; --pp-q5: #9474c4; --pp-q6: #948a00; --pp-q7: #68878a;
+  --pp-q8: #0d8177; --pp-q9: #4f4690; --pp-q10: #0e6b3b; --pp-q11: #cf4c7c; --pp-q12: #c5501c; --pp-q13: #0b93a6; --pp-q14: #6d3fe0; --pp-q15: #6d717a;
+}
+.pp { position: relative; overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--bg); }
+.pp-sizer { position: relative; overflow: hidden; }
+.pp-sheet { position: relative; display: flex; flex-direction: column; gap: 8px; width: max-content; box-sizing: border-box; padding: 10px; transform-origin: 0 0; user-select: none; }
+.pp-row { display: flex; gap: 5px; align-items: stretch; }
+.pp-row.bottom + .pp-row.top { margin-top: calc(var(--pp-field) - 8px); } /* the field the cords run in, between two rows of jacks that face each other */
+.pp-mod { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text); }
+.pp-head { margin: 0; padding: 3px 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.03em; white-space: nowrap; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.pp-row:not(.top) .pp-head { border-radius: 5px 5px 0 0; }
+.pp-body { flex: 1; display: flex; justify-content: center; align-items: flex-start; gap: 2px 6px; padding: 8px 4px 6px; }
+/* jacks: inputs to the left (round), outputs to the right (square), the sockets on the edge that faces the cords */
+.pp-jacks { display: flex; justify-content: space-between; gap: 8px; min-height: 42px; padding: 0 5px; box-sizing: border-box; background: var(--panel-2); }
+.pp-jacks.bottom { align-items: flex-end; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; }
+.pp-jacks.top { align-items: flex-start; border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; }
+.pp-ins, .pp-outs { display: flex; gap: 3px; }
+.pp-outs { margin-left: auto; }
+.pp-jack { display: flex; flex-direction: column-reverse; align-items: center; gap: 3px; min-width: 30px; max-width: 54px; min-height: 0; margin: 0; padding: 4px 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text); font: inherit; font-size: 10px; line-height: 11px; text-align: center; cursor: crosshair; touch-action: none; }
+.pp-jacks.top .pp-jack { flex-direction: column; padding: 6px 2px 4px; }
+.pp-jack span { pointer-events: none; }
+.pp-socket { flex: none; box-sizing: border-box; width: 15px; height: 15px; border: 3px solid var(--muted); border-radius: 50%; background: var(--bg); pointer-events: none; }
+.pp-jack.out .pp-socket { border-radius: 3px; border-color: var(--text); }
+.pp-jack:hover .pp-socket, .pp-jack.from .pp-socket { box-shadow: 0 0 0 2px var(--accent); }
+/* the focus ring lies around the socket: a name wider than its jack (KYBD CV OUT) would stand across a ring around both */
+.pp-jack:focus-visible { outline: none; }
+.pp-jack:focus-visible .pp-socket { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pp-jack.lit .pp-socket { box-shadow: 0 0 0 2px var(--text); }
+.pp-sheet.wiring .pp-jack:not(.ok):not(.from) { opacity: 0.32; }
+.pp-sheet.wiring .pp-jack.ok .pp-socket { box-shadow: 0 0 0 2px var(--accent-dim); }
+.pp-sheet.wiring .pp-jack.ok:hover .pp-socket, .pp-sheet.wiring .pp-jack.ok:focus-visible .pp-socket { box-shadow: 0 0 0 3px var(--accent); }
+/* cords */
+.pp-wires { z-index: 5; }
+.pp-wires path { stroke-width: 3; opacity: 0.86; }
+.pp-wires path.hot { stroke-width: 4; opacity: 1; }
+.pp-wires.dim path:not(.hot):not(.draft), .pp-wires.dim circle:not(.hot) { opacity: 0.22; }
+.pp-wires path.leaving { stroke-dasharray: 3 6; opacity: 0.5; }
+.pb-wires.pp-wires path.draft { opacity: 1; }
+.pp-wires path.inner { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 1.5 5; opacity: 0.6; }
+.pp-wires path.inner.hot { stroke: var(--text); stroke-width: 2; opacity: 1; }
+.pp-wires.some-hot path:not(.hot):not(.draft) { opacity: 0.3; }
+.pp-wires.some-hot path.inner:not(.hot) { opacity: 0.25; }
+.pp-wires circle { stroke: var(--bg); stroke-width: 1.5; }
+.pp-wires.some-hot circle:not(.hot) { opacity: 0.25; }
+.pp-wires path.q0 { stroke: var(--pp-q0); } .pp-wires path.q1 { stroke: var(--pp-q1); } .pp-wires path.q2 { stroke: var(--pp-q2); } .pp-wires path.q3 { stroke: var(--pp-q3); }
+.pp-wires path.q4 { stroke: var(--pp-q4); } .pp-wires path.q5 { stroke: var(--pp-q5); } .pp-wires path.q6 { stroke: var(--pp-q6); } .pp-wires path.q7 { stroke: var(--pp-q7); }
+.pp-wires path.q8 { stroke: var(--pp-q8); } .pp-wires path.q9 { stroke: var(--pp-q9); } .pp-wires path.q10 { stroke: var(--pp-q10); } .pp-wires path.q11 { stroke: var(--pp-q11); }
+.pp-wires path.q12 { stroke: var(--pp-q12); } .pp-wires path.q13 { stroke: var(--pp-q13); } .pp-wires path.q14 { stroke: var(--pp-q14); } .pp-wires path.q15 { stroke: var(--pp-q15); }
+.pp-wires circle.q0, .pp-sw.q0 { fill: var(--pp-q0); background: var(--pp-q0); } .pp-wires circle.q1, .pp-sw.q1 { fill: var(--pp-q1); background: var(--pp-q1); }
+.pp-wires circle.q2, .pp-sw.q2 { fill: var(--pp-q2); background: var(--pp-q2); } .pp-wires circle.q3, .pp-sw.q3 { fill: var(--pp-q3); background: var(--pp-q3); }
+.pp-wires circle.q4, .pp-sw.q4 { fill: var(--pp-q4); background: var(--pp-q4); } .pp-wires circle.q5, .pp-sw.q5 { fill: var(--pp-q5); background: var(--pp-q5); }
+.pp-wires circle.q6, .pp-sw.q6 { fill: var(--pp-q6); background: var(--pp-q6); } .pp-wires circle.q7, .pp-sw.q7 { fill: var(--pp-q7); background: var(--pp-q7); }
+.pp-wires circle.q8, .pp-sw.q8 { fill: var(--pp-q8); background: var(--pp-q8); } .pp-wires circle.q9, .pp-sw.q9 { fill: var(--pp-q9); background: var(--pp-q9); }
+.pp-wires circle.q10, .pp-sw.q10 { fill: var(--pp-q10); background: var(--pp-q10); } .pp-wires circle.q11, .pp-sw.q11 { fill: var(--pp-q11); background: var(--pp-q11); }
+.pp-wires circle.q12, .pp-sw.q12 { fill: var(--pp-q12); background: var(--pp-q12); } .pp-wires circle.q13, .pp-sw.q13 { fill: var(--pp-q13); background: var(--pp-q13); }
+.pp-wires circle.q14, .pp-sw.q14 { fill: var(--pp-q14); background: var(--pp-q14); } .pp-wires circle.q15, .pp-sw.q15 { fill: var(--pp-q15); background: var(--pp-q15); }
+/* a module's controls: the editor's own faders and lists, close together as on a panel */
+.pp-sheet .pp-set { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pp-sheet .pp-faders { display: flex; gap: 3px; }
+.pp-sheet .pp-stack { display: flex; flex-direction: column; gap: 7px; min-width: 72px; }
+.pp-sheet .pp-set > .pp-stack { align-self: stretch; }
+.pp-sheet .pp-line { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-end; }
+.pp-sheet .fader { width: min-content; min-width: 34px; gap: 1px; }
+.pp-sheet .fader .f-track { height: 80px; margin: 6px 0 5px; }
+.pp-sheet .fader .f-label { min-height: 24px; max-width: none; font-size: 10.5px; line-height: 12px; overflow-wrap: normal; }
+.pp-sheet .fader .f-value { min-width: 0; max-width: none; padding: 0 2px; font-size: 10.5px; line-height: 14px; white-space: nowrap; } /* the app's 24 px of height to click stays; its 44 px of width would spread the faders */
+.pp-sheet .fader input { padding: 0 1px; font-size: 10.5px; }
+.pp-sheet .pfield { min-width: 0; gap: 2px; }
+.pp-sheet .pfield .p-label { font-size: 10.5px; line-height: 12px; white-space: nowrap; }
+.pp-sheet .pfield .conf-dot { display: none; }
+.pp-sheet .pfield select { width: 100%; min-width: 0; height: 24px; min-height: 0; padding-block: 0; padding-inline-start: 6px; font-size: 11.5px; }
+.pp-sheet .pfield .btn.toggle.switch { height: 24px; min-height: 0; padding-block: 0; font-size: 11.5px; }
+.pp-sheet .pp-line .pfield select { width: auto; }
+.pp-sheet .knob { width: auto; min-width: 44px; flex-direction: row; gap: 6px; }
+.pp-sheet .knob svg { width: 30px; height: 30px; }
+.pp-sheet .knob .k-label, .pp-sheet .knob .k-value { font-size: 10.5px; max-width: none; white-space: nowrap; }
+.pp-sheet .knob .k-label { order: -1; }
+/* around the panel: the bar, the line that says what is pointed at, the choice of a cord's colour, the list */
+.pp-page { display: flex; flex-direction: column; gap: 10px; }
+.pp-page .pb-bar h2 { margin: 0 6px 0 0; }
+.pp-page .pb-bar .pp-name { font-family: var(--font-mono, monospace); color: var(--muted); }
+.pp-page .pb-bar select { font-size: var(--fs-xs); }
+.pp-page .pb-bar .pp-zoom { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* the size controls stay together when the bar wraps */
+.pp-say { min-height: 1.4em; margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+.pp-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 8px; max-width: 250px; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--panel); color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); font-size: var(--fs-xs); }
+.pp-pop b { font-weight: 600; }
+.pp-sws { display: grid; grid-template-columns: repeat(5, 28px); gap: 6px; }
+.pp-sw { width: 28px; height: 22px; min-height: 0; padding: 0; border: 2px solid transparent; border-radius: 5px; cursor: pointer; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+.pp-sw.on { border-color: var(--text); }
+.pp-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-sw.one { display: inline-block; width: 22px; height: 16px; vertical-align: middle; }
+.pp-list td, .pp-list th { vertical-align: middle; }
+.pp-list select { font-size: var(--fs-xs); max-width: 220px; }
+.pp-list .pp-as { color: var(--muted); font-family: var(--font-mono, monospace); font-size: var(--fs-2xs); white-space: nowrap; }

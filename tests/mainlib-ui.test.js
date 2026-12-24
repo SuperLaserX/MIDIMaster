@@ -60,15 +60,15 @@ test('Head Library page: lists, opens, edits and deletes patches', async () => {
   assert.equal(saved.category.source, 'manual');
 
   // filter by device
-  const devSel = root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All devices')).pop(); // the patch browser's (the sub-library search has one too)
+  const devSel = root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All devices'))[0]; // the patch browser's: the first (the sub-library search under it has one too)
   change(devSel, 'roland-jp8000');
   await settle();
   const table = root.findAll((e) => e.classList.contains('ml-table'))[0];
   assert.ok(table.textContent.includes('PD Thousand') && table.textContent.includes('BA Eighty'), 'the JP-8000 and the compatible JP-8080 (the user, 2026-12-03)');
-  change(root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All kinds')).pop(), 'patch');
+  change(root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All kinds'))[0], 'patch');
   await settle();
   assert.ok(!root.findAll((e) => e.classList.contains('ml-table'))[0].textContent.includes('Motion A'), 'filtered by kind as well');
-  change(root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All kinds')).pop(), '');
+  change(root.findAll((e) => e.tagName === 'SELECT' && e.textContent.includes('All kinds'))[0], '');
   change(devSel, '');
   await settle();
 
@@ -179,9 +179,10 @@ test('Head Library page: merge sub-libraries, then find and delete duplicates', 
   const view = mainLibraryView(root, { mainLibrary: async () => lib, error: (e) => errors.push(e), go() {} });
   await settle();
 
-  // tick both sub-libraries and merge them into "Test sounds"
-  change(byText(root, 'tr', 'Test sounds').findAll((e) => e.tagName === 'INPUT')[0], true);
-  change(byText(root, 'tr', 'Other_set').findAll((e) => e.tagName === 'INPUT')[0], true);
+  // tick both sub-libraries (their card is under the patch list) and merge them into "Test sounds"
+  const subsCard = () => root.findAll((e) => e.classList.contains('card') && e.textContent.startsWith('Sub-libraries'))[0];
+  change(byText(subsCard(), 'tr', 'Test sounds').findAll((e) => e.tagName === 'INPUT')[0], true);
+  change(byText(subsCard(), 'tr', 'Other_set').findAll((e) => e.tagName === 'INPUT')[0], true);
   await settle();
   button(root, 'Merge 2 sub-libraries...').click();
   await settle();

@@ -272,7 +272,7 @@ const effect = {
   name: nameOf,
   category: () => 'none',
   patchKinds: ['effect'],
-  sendAll: { label: 'Send', title: 'Write this into the memory chosen above (41-99) and play it', question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
+  sendAll: { label: 'Send', title: 'Write this into the memory selected above (41-99) and play it', question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
   slots: {
     label: 'Memories', banks: [[0, 'ROM 1-40'], [1, 'User 41-99']],
     count: (bank) => (bank ? MEMORIES - ROM : ROM),
@@ -340,7 +340,7 @@ const er = {
   fetch: (api) => readEr(api, unit.er),
   receive: (raw) => { const x = M.parse(raw); if (x?.kind !== 'er' || !x.ok || x.n !== unit.er + 1) return null; unit.erRead = true; return x.data; },
   sendParam: (_p, _v, d, ctx) => (unit.erRead ? [M.erDump(chOf(ctx), unit.er + 1, d)] : []),
-  sendAll: { label: 'Send', title: 'Write this pattern into the one chosen above', question: () => erQuestion(unit.er), build: (d, ctx) => erSend(unit.er, d, ctx) },
+  sendAll: { label: 'Send', title: 'Write this pattern into the one selected above', question: () => erQuestion(unit.er), build: (d, ctx) => erSend(unit.er, d, ctx) },
   slots: {
     label: 'Patterns', banks: [[0, 'User patterns']], count: () => ER.patterns, slotLabel: (_b, i) => `USER-${BANK_NAMES[i]}`, writable: () => true, names: () => BANK_NAMES.map((n) => `Pattern ${n}`),
     fetch: (api, _b, i) => readEr(api, i), store: (_b, i, ctx, d) => erSend(i, d, ctx), storeQuestion: (_b, i) => erQuestion(i),
@@ -621,7 +621,7 @@ function gapAfter(bytes) {
 const requestStep = (kind, n, label, group, entry, is, seconds) => ({ label, group, entry, bytes: (ctx) => M.request(chOf(ctx), kind, n), expect: 1, timeout: 3000, seconds, accept: (raw) => { const x = M.parse(raw); return !!x && is(x); } });
 
 export default {
-  coverage: `Edits the SPX1000's memories (all 40 program types with every parameter, name and value text its display shows, the equaliser and dynamic filter, balance and levels, both foot volumes, BYPASS, the title), reads and writes the user memories 41-99, plays any memory, and edits the four user early reflection patterns, the program change tables A-D and the MIDI, foot switch and input settings. The unit takes no single parameter changes: Send writes a memory and plays it. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the SPX1000's memories (all 40 program types). Reads and writes user memories 41-99. Also the user early reflection patterns, program change tables A-D and the MIDI, foot switch and input settings. No single parameter changes: Send writes a memory and plays it. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // and it answers no identity request (no such code in the OS)
   unitSetup: [
@@ -655,7 +655,7 @@ export default {
     'Requests F0 43 2n 7E "LM  8378" k m F7: M (memory 1-99), T (program changes, bank 1-4), E (user early reflections 1-4), S 20 (settings); U b selects the bank.',
     'Dumps F0 43 0n 7E, the count (7 bits each), "LM  8378" k m, the data, F7 after a checksum: -(sum of the counted bytes) & 7Fh. Memories, early reflections and the attenuation go as high / low nybbles.',
     'There is no parameter change message. A memory dump goes into a user memory (41-99) and is not played, even if that memory is playing: a program change plays it.',
-    'Program change n plays the memory that entry n of the current bank\'s table gives. The controls chosen as ASS1 and ASS2 work as the two foot volumes. Notes trigger the types with MIDI TRG. and set the pitch from BASE KEY.',
+    'Program change n plays the memory that entry n of the current bank\'s table gives. The controls selected as ASS1 and ASS2 work as the two foot volumes. Notes trigger the types with MIDI TRG. and set the pitch from BASE KEY.',
   ],
 };
 

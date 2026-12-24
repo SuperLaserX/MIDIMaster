@@ -454,7 +454,7 @@ const ifFirst = (i, ctx, m) => (i ? m : [leaveMulti(chOf(ctx)), m]);
 
 export default {
   simulate,
-  coverage: 'Edits every setting of a tone as you play, with its name, velocity and level; reads and stores the 64 tones and the 64 operation memories; sets up mixes, splits and the 16-channel mode; follows what you change on the panel.',
+  coverage: 'Edits every setting of a tone as you play, with its name, velocity and level. Reads and stores the 64 tones and the 64 operation memories. Sets up mixes, splits and the 16-channel mode. Follows the panel. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x44], deviceIdDefault: 0 },
   minGap: 20, // at 5 ms it can lose a tone chosen right after a part
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 60 : b[0] !== 0xf0 || b[1] !== 0x44 ? 0 : b[5] === 0x22 ? 150 : b[5] === 0x20 || b[5] === 0x21 ? (b[6] === EDIT ? 40 : 100) : PAGE_SETTINGS.has(b[5]) ? 60 : 0),
@@ -462,10 +462,10 @@ export default {
   unitSetup: [
     { name: 'PROTECT', value: 'Off', where: 'PROTECT switch on the back', need: 'sending and storing tones.', required: true, more: 'With it on the unit ignores every tone and operation memory sent to it, edits too, without a message.' },
     { name: 'MIDI ON/OFF', value: 'On (its light is lit)', where: 'MIDI ON/OFF button', need: 'everything this editor does.', required: true },
-    { name: 'TONE DATA', value: 'ENA', where: 'MIDI button, PAGE UP, then VALUE', need: 'reading and sending tones.', required: true, more: 'The SYSTEM EXCLUSIVE page. On DIS, as after a reset, the unit neither answers nor takes tones.' },
-    { name: 'CH', value: 'The channel chosen here', where: 'MIDI button, CURSOR to CH, then VALUE', need: 'everything this editor does.', required: true },
+    { name: 'TONE DATA', value: 'ENA', where: 'MIDI button, PAGE {up} UP, then VALUE', need: 'reading and sending tones.', required: true, more: 'The SYSTEM EXCLUSIVE page. On DIS, as after a reset, the unit neither answers nor takes tones.' },
+    { name: 'CH', value: 'The channel selected here', where: 'MIDI button, CURSOR to CH, then VALUE', need: 'everything this editor does.', required: true },
     { name: 'POLY / MULTI', value: 'POLY', where: 'MIDI button, then VALUE', need: 'reading tones and sending tone edits.', required: true, more: 'On MULTI the unit answers no request. Storing and complete dumps set POLY by themselves.' },
-    { name: 'PRG', value: 'ENA', where: 'MIDI button, CURSOR to PRG, then VALUE', need: 'choosing tones from here.' },
+    { name: 'PRG', value: 'ENA', where: 'MIDI button, CURSOR to PRG, then VALUE', need: 'selecting tones from here.' },
   ],
   recognise: (raw) => isTone(raw) || isOp(raw),
   isOwn: (raw) => isCz(raw) && ((raw[5] >= 0x10 && raw[5] <= 0x12) || (raw[5] >= 0x20 && raw[5] <= 0x22) || raw[5] === 0x30 || (raw[5] >= 0x40 && raw[5] <= 0x59)),
@@ -536,9 +536,9 @@ export default {
         storeQuestion: (b, i) => `Store the tone into ${toneLabel(i)}? This replaces what is there, and the unit then plays it.`,
         recall: (b, i, ctx) => selectTone(b === 0 ? 0x40 | i : i, chOf(ctx)),
         writable: (b) => b === 0,
-        note: (b) => (b === 0 ? 'Play chooses the tone in Normal mode.' : 'Needs a cartridge in the slot: without one these are the internal tones. The unit does not write cartridges over MIDI.'),
+        note: (b) => (b === 0 ? 'Play selects the tone in Normal mode.' : 'Needs a cartridge in the slot: without one these are the internal tones. The unit does not write cartridges over MIDI.'),
       },
-      note: 'Changes are heard at once and lost when another tone is chosen: Store keeps them. In Operation Memory and Multi channel mode the unit takes no tone edits: choose a tone with Play first.',
+      note: 'Changes are heard at once and lost when another tone is selected: Store keeps them. In Operation Memory and Multi channel mode the unit takes no tone edits: select a tone with Play first.',
       toCommon: toneToCommon, fromCommon: toneFromCommon,
     },
     {
@@ -558,7 +558,7 @@ export default {
         recall: (b, i, ctx) => { const ch = chOf(ctx); return forget([setting(ch, 0x50, 0), setting(ch, 0x4d, 0x60), pc(ch, i)]); },
         note: () => 'Open one to edit it, then Store. Changes are heard at once, outside the memories.',
       },
-      note: 'The unit cannot be asked for its current settings: open an operation memory, or choose one on the panel.',
+      note: 'The unit cannot be asked for its current settings: open an operation memory, or select one on the panel.',
       toCommon: opToCommon, fromCommon: opFromCommon,
     },
     {

@@ -76,7 +76,7 @@ function soundObject(kind, first, spec) {
       set: (v) => { [target.bank, target.i] = String(v).split(':').map(Number); },
     },
     sendAll: {
-      label: 'Send to MV-1', title: `Write the whole ${word} into the one chosen under Edit`,
+      label: 'Send to MV-1', title: `Write the whole ${word} into the one selected under Edit`,
       question: (data, ctx) => `Write this ${word} into ${slotName(kind, target.bank, target.i)}?${holds(ctx, target.bank, target.i)}`,
       build: (data, ctx) => Z.write(ctx.deviceId, Z[kind], address(target.bank, target.i), data),
     },
@@ -97,7 +97,7 @@ function soundObject(kind, first, spec) {
 /** The tone page: notes go to the clip's track, after its clip was selected there (program change n = clip n, measured). */
 const tonePage = (obj) => withPanel(obj, {
   Z, base: () => slotAddress('tone', obj._target.bank, obj._target.i),
-  audition: (ctx) => (obj._target.bank === 0 ? { why: 'Choose a clip under Edit to hear the tone.' }
+  audition: (ctx) => (obj._target.bank === 0 ? { why: 'Select a clip under Edit to hear the tone.' }
     : { channel: (ctx.data?.global?.[obj._target.bank - 1] ?? obj._target.bank - 1) & 15, program: obj._target.i, title: 'Selects this clip on its track and plays a note' }),
   store: { bank: 0, label: 'Store as user tone', read: (api, bank, i) => Z.read(api.g.client, api.ctx.deviceId, Z.tone, slotAddress('tone', bank, i)) },
 });
@@ -234,7 +234,7 @@ const clipObject = {
     set: (v) => { [clipTarget.track, clipTarget.i] = String(v).split(':').map(Number); },
   },
   note: 'Part of the loaded project: save it on the MV-1 to keep a change. Shuffle, Transpose and Pad Octave can only be set below 0 on the MV-1 itself.',
-  actions: [{ label: 'Send to MV-1', title: 'Write all settings into the clip chosen under Edit, then read them back', needs: 'sysex', run: sendSettings }],
+  actions: [{ label: 'Send to MV-1', title: 'Write all settings into the clip selected under Edit, then read them back', needs: 'sysex', run: sendSettings }],
   toSyx: (data, ctx) => C.SETTINGS.blocks.map((b) => dt1(MODEL, ctx?.deviceId ?? 0x10, intToAddr(clipAddr() + b.addr), Array.from(data.subarray(b.off, b.off + b.size)))),
   fromSyx: (msgs) => { const r = Z.fromSyx(C.SETTINGS, msgs, (a) => { const n = Math.floor((a - CLIP.base) / CLIP.step); return n >= 0 && n < CLIP.count && (a - CLIP.base) % CLIP.step < 3 * BB ? CLIP.base + n * CLIP.step : null; }); return r?.complete ? r.data : null; },
 };
@@ -559,7 +559,7 @@ function simulate() {
 }
 
 export default {
-  coverage: 'Edits the MV-1\'s ZEN-Core tones and drum kits: those of the loaded project\'s clips and the 64 user tones and 64 user drum kits. Edits the project\'s clips (notes, motion and settings), sections, song order, tempo, tracks and effects, and the system\'s MIDI settings. Edits looper clips (settings and MFX). Samples as files on the SD card: listen, edit, convert, copy. Vocal data is only in complete dumps.',
+  coverage: 'Edits the MV-1\'s ZEN-Core tones and drum kits (the loaded project\'s clips, 64 user tones, 64 user drum kits), the project (clips, sections, song order, tempo, tracks, effects), looper clips and the system\'s MIDI settings. Samples on the SD card: listen, edit, convert, copy. Vocal data is only in complete dumps.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 30,
   speedTest: { only: true, read: { dump: 'tone' } }, // requests only: a write would change the project or the user memory

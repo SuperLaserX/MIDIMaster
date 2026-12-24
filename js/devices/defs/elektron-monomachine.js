@@ -91,7 +91,7 @@ const kit = {
     MIDI: { note: `The MIDI track of the same number, played by the pattern's MIDI notes. ${STORED}` }, 'Trig and keys': { note: STORED, envelope: false },
     'Joystick and keys': { note: `Each source moves two parameters. ${STORED}`, envelope: false }, 'Multi environment': { note: `What the keys do on the MULTI TRIG channel. ${STORED}` },
   },
-  badge: (g) => (!g.connected ? null : live(g) ? (stateOf(g).base === null ? { text: 'Knobs not sent', kind: 'warn', title: 'The unit\'s BASE CHANNEL is off: choose one on the Global page, so it takes controllers' } : { text: 'Live', kind: 'live', title: 'Changes are heard at once, except the cards that say Store. Store keeps them.' })
+  badge: (g) => (!g.connected ? null : live(g) ? (stateOf(g).base === null ? { text: 'Knobs not sent', kind: 'warn', title: 'The unit\'s BASE CHANNEL is off: select one on the Global page, so it takes controllers' } : { text: 'Live', kind: 'live', title: 'Changes are heard at once, except the cards that say Store. Store keeps them.' })
     : { text: 'Not live', kind: 'warn', title: `The unit plays kit ${ppp(stateOf(g).kit ?? 0)}. Play in the list loads this one there.` }),
   note: 'Changes are heard at once and kept only by Store. Get reads the kit as it is stored on the unit.',
   fetch: async (api) => { await needGlobal(api); const st = stateOf(api.g); st.kit = await current(api, 'kit') & 127; return useKit(api, st.kit); },
@@ -217,7 +217,7 @@ export const groove = {
   },
   transport: {
     tempo: { min: 30, max: 300, step: 1 }, start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc],
-    unitNote: 'The Monomachine plays the pattern or song chosen on it, as stored there. The Steps and Song tracks pages can choose it. It follows this clock with TEMPO SYNC on EXT MIDI CLK and TRANSPORT IN on ACCEPT (Global page).',
+    unitNote: 'The Monomachine plays the pattern or song selected on it, as stored there. The Steps and Song tracks pages can select it. It follows this clock with TEMPO SYNC on EXT MIDI CLK and TRANSPORT IN on ACCEPT (Global page).',
   },
   motion: { perStep: true, controls: (p, part) => G.lanes(p, part, shownKit) },
   ctlLabel: (ctl, e) => G.laneOf(ctl, e?.part, shownKit)?.label ?? String(ctl),
@@ -268,7 +268,7 @@ const steps = (kind, entry, from, n, seconds) => Array.from({ length: n }, (_, k
 
 const def = {
   deviceIds: ['elektron-monomachine'],
-  coverage: 'Every setting of the Monomachine\'s 128 kits (each machine with its own parameters, amplifier, filter, effects, LFOs, joystick and key assignments, multi environment), its 128 patterns with notes, chords, MIDI tracks, slides, swing, arpeggiators and parameter locks, 24 songs and 8 global slots with the multi map. The MKII\'s 64 user waveforms with the shared waveform tools. For OS 1.32B, SFX-60 and SFX-6, both generations. Checked against the unit\'s own OS in an emulator, not on hardware.',
+  coverage: 'Edits the Monomachine\'s 128 kits, 128 patterns (with parameter locks), 24 songs and 8 global slots. Also the MKII\'s 64 user waveforms. For OS 1.32B, SFX-60 and SFX-6, both generations. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x20, 0x3c] },
   deviceId: false,
   identity: false, // the OS answers no identity request
@@ -278,8 +278,8 @@ const def = {
   gapAfter: (bytes) => (bytes?.[0] !== 0xf0 ? 0 : Math.ceil(bytes.length * 0.32) + (bytes.length > 100 ? 60 : 5)),
   link: ({ input, output }) => ({ key: 'din', label: `MIDI ("${output || input || ''}")`, short: 'DIN', can: ['sysex', 'notes', 'cc', 'pc', 'reply'], note: 'MIDI IN and OUT: everything both ways. A kit takes 0.2 seconds, a pattern up to 0.7, a waveform 2.3.' }),
   unitSetup: [
-    { name: 'SYSEX RECV', value: 'WAITING...', where: 'GLOBAL > FILE > SYSEX RECV, MODE ORIG, ENTER', need: 'sending patterns, songs and global slots, and a complete Store of kits.', more: 'The unit takes dumps only while this page waits. Reading, playing and live changes work at any time.' },
-    { name: 'DIGIPRO MGR', value: 'WAITING...', where: 'GLOBAL > FILE > DIGIPRO MGR > RECEIVE, POS ORG, ENTER', need: 'sending waveforms.', when: 'MKII', more: 'Leave the page with EXIT afterwards: the unit then writes the waveforms.' },
+    { name: 'SYSEX RECV', value: 'WAITING...', where: 'GLOBAL > FILE > SYSEX RECV, MODE ORIG, {enter} ENTER', need: 'sending patterns, songs and global slots, and a complete Store of kits.', more: 'The unit takes dumps only while this page waits. Reading, playing and live changes work at any time.' },
+    { name: 'DIGIPRO MGR', value: 'WAITING...', where: 'GLOBAL > FILE > DIGIPRO MGR > RECEIVE, POS ORG, {enter} ENTER', need: 'sending waveforms.', when: 'MKII', more: 'Leave the page with EXIT afterwards: the unit then writes the waveforms.' },
   ],
   describe, libraryItems, simulate, pages, groove, wavetables,
   recognise: (raw) => F.kindOf(raw) !== null && F.isUnit(raw),
@@ -295,10 +295,10 @@ const def = {
     ...BANKS.flatMap(([b]) => steps('pattern', `Patterns, bank ${'ABCDEFGH'[b]}`, 16 * b, 16, 0.8)), ...steps('song', 'Songs', 0, 24, 1),
   ],
   midiNotes: [
-    'Each track plays on its own channel, from the base channel up (channels 1 to 6 as delivered). The AUTO TRACK channel plays the track chosen on the unit.',
+    'Each track plays on its own channel, from the base channel up (channels 1 to 6 as delivered). The AUTO TRACK channel plays the track selected on the unit.',
     'Controllers of a track: 7 is its level, 10 its pan. 48-55 are synthesis, 56-63 amplifier, 72-79 filter, 80-87 effects, 88-95 LFO 1, 104-111 LFO 2 and 112-119 LFO 3.',
     'Pitch bend, the modulation wheel and controller 2 are the joystick.',
-    'A program change on the base channel chooses a pattern, with PRG CHANGE IN on BASE.',
+    'A program change on the base channel selects a pattern, with PRG CHANGE IN on BASE.',
   ],
 };
 export default def;

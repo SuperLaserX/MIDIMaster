@@ -14,7 +14,7 @@ const def = d10Family({
   readHint: () => 'The D-20 does not answer while a DATA page shows: press EXIT on it.',
   unitNote: 'The D-20 plays its song, with this rhythm track as the rhythm part. It follows the editor with Clock Mode at MIDI: hold TEMPO and press PAGE until Clock Mode shows, then VALUE. On a RHYTHM page it plays the pattern shown instead; on a DATA page it ignores Start.',
   systemNote: 'The D-20 forgets a tuning set here when it is switched off. MIDI channels, memory protect, tempo and clock mode are only on the unit.',
-  coverage: 'Edits the D-20\'s tones, timbres, patches, parts, rhythm setup, rhythm patterns, the song\'s rhythm track and tuning, with the ranges and texts of its own OS (1.12). The song\'s other eight tracks cannot be sent or read over MIDI: the D-20 records them (SEQ, EDIT, External REC takes all channels at once) and keeps them on disk only. Disks and memory cards are used from its panel.',
+  coverage: 'Edits the D-20\'s tones, timbres, patches, parts, rhythm setup, rhythm patterns, the song\'s rhythm track and tuning (OS 1.12). Not covered: the song\'s other eight tracks (the D-20 records them and keeps them on disk only); disks and memory cards (panel only). Checked with its own OS in an emulator, not on hardware.',
 });
 // a full-length track keeps the D-20 busy for about 50 ms, and it loses what comes in that time
 def.gapAfter = (b) => (b[0] === 0xf0 && b[1] === 0x41 && b[3] === 0x16 && b[4] === 0x12 && b[5] === 0x0c ? 100 : 0);

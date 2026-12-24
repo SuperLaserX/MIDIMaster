@@ -135,7 +135,7 @@ export const SYSTEM_PARAMS = [
   again('tune'), again('trans'), p('local', 'Local Control', 'Unit', 4, { ...SWITCH, help: 'off: the keyboard does not play the SY85\'s own sounds, only MIDI.' }), again('ctlrst'),
   p('velfix', 'Fixed Velocity', 'Unit', 0x15, { options: numbers(0, 128, (v) => (v ? String(v) : 'off')), control: 'list' }), p('velcrv', 'Velocity Curve', 'Unit', 0x16, { options: list(['normal', 'soft 1', 'soft 2', 'easy', 'wide', 'hard', 'cross 1', 'cross 2']) }),
   p('tx', 'Transmit Channel', 'MIDI', 2, { options: CHANNELS }), again('rx', { help: 'For voices and performances. A song\'s multi listens to all 16 channels.' }),
-  again('prog', { options: list(['off', 'normal', 'direct', 'table']), help: 'normal: numbers of the bank in use. direct: bank select chooses voices and performances; this editor sets it to choose sounds. table: the keyboard sends the numbers of the Program changes page.' }),
+  again('prog', { options: list(['off', 'normal', 'direct', 'table']), help: 'normal: numbers of the bank in use. direct: a bank select message selects voices and performances; this editor sets it to select sounds. table: the keyboard sends the numbers of the Program changes page.' }),
   again('protect'), again('dev'), again('volcc', { group: 'MIDI' }),
 ].map((x) => ({ ...x, section: 'system' })).concat(seq(0, 64).flatMap((n) => {
   const i = TABLE_AT + 3 * n, g = `Sounds ${'ABCDEFGH'[n >> 3]}1 - ${'ABCDEFGH'[n >> 3]}8`, o = { options: numbers(0, 128), control: 'list', section: 'table' };

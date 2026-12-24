@@ -140,7 +140,7 @@ export function family(F) {
       const o = zoneAt(z), G = `Sample ${z + 1}`, Z = `z${z + 1}`;
       return [
         P(G, `${Z}Sample`, 'Sample', o, { whole: true,
-          options: [[0, 'None']], control: 'list', help: 'Programs find a sample by its name: a sample renamed must be chosen again', ...once,
+          options: [[0, 'None']], control: 'list', help: 'Programs find a sample by its name: a sample renamed must be selected again', ...once,
           get: (d) => Math.max(0, listOf(d).indexOf(nameAt(d, b + o))), set: (d, v) => { const l = listOf(d); if (l[v] === undefined) return; putName(d, l[v], b + o); d[b + 31] = Math.max(d[b + 31], z + 1); },
           dyn: (d) => ({ options: listOf(d).map((n, k) => [k, !k ? 'None' : cur.cat && !cur.cat.samples.includes(n) ? `${n} (not in the unit)` : n]) }),
         }),
@@ -219,7 +219,7 @@ export function family(F) {
       { group: 'Sample', key: 'pitch', label: 'Original pitch', offset: 2, size: 1, options: keys(), control: 'list', help: 'The key that plays it as it was recorded' },
       { group: 'Sample', key: 'trans', label: 'Transpose', offset: 20, size: 1, min: -50, max: 50, format: (v) => `${plus(v)} st`, get: (d) => tuneOf(s16(d, 20))[0], set: (d, v) => put16(d, 20, tuneWord(v, tuneOf(s16(d, 20))[1])) },
       { group: 'Sample', key: 'fineTune', label: 'Fine', offset: 20, size: 1, min: -50, max: 49, format: (v) => `${plus(v)} ct`, get: (d) => tuneOf(s16(d, 20))[1], set: (d, v) => put16(d, 20, tuneWord(tuneOf(s16(d, 20))[0], v)) },
-      { group: 'Sample', key: 'play', label: 'Playback', offset: 19, size: 1, options: [[0, 'Loop in release'], [1, 'Loop until release'], [2, 'No looping'], [3, 'Play to sample end']], help: 'A keygroup can choose otherwise', get: (d) => Math.min(d[19], 3) },
+      { group: 'Sample', key: 'play', label: 'Playback', offset: 19, size: 1, options: [[0, 'Loop in release'], [1, 'Loop until release'], [2, 'No looping'], [3, 'Play to sample end']], help: 'A keygroup can select otherwise', get: (d) => Math.min(d[19], 3) },
       { group: 'Sample', key: 'holdTune', label: 'Hold loop tune', offset: 140, size: 1, min: -50, max: 50, format: (v) => `${plus(v)} ct`, help: 'Pitch of the loop held while the key is down', get: (d) => S8(d[140]), set: (d, v) => { d[140] = v & 255; } },
       point('start', 'Start', 'The word it starts at, at least 128 before End'), point('end', 'End', 'Its last word'),
       ...Array.from({ length: LOOPS }, (_, i) => loop(i)).flat(),
@@ -533,13 +533,13 @@ export function family(F) {
       name: (d) => nameAt(d),
       nameField: nameBox('program', (d) => nameAt(d), (d, t) => putName(Uint8Array.from(d), uniqueName(t, others('programs', cur.program))), (d, ctx, before) => { if (!own(before, ctx)) return null; took(d, ctx, cur.program); return headMsg(fixProgram(d), cur.program, chan(ctx)); }),
       fetch: (api) => busy(api, async () => { const c = await T.catalog(api); if (!c.programs.length) throw new Error(`The ${model} holds no program.`); cur.program = Math.min(cur.program, c.programs.length - 1); const d = await T.program(api, cur.program), st = stateOf(api.g); st.program = nameAt(d); st.kgs = count(d); return d; }),
-      warning: () => { const d = cur.g?.objectData?.program, there = cur.g?.loadedKeys?.has('program'); return d && there && !own(d, cur.g) ? `This program is not in the ${model}: Send puts it over the one chosen, Add as new keeps both.` : !there ? `No program was read from the ${model} yet: changes are not sent.` : null; },
+      warning: () => { const d = cur.g?.objectData?.program, there = cur.g?.loadedKeys?.has('program'); return d && there && !own(d, cur.g) ? `This program is not in the ${model}: Send puts it over the one selected, Add as new keeps both.` : !there ? `No program was read from the ${model} yet: changes are not sent.` : null; },
       note: note('Changes are heard with the next note.'),
       sendParam: (p, v, d, ctx) => { if (!own(d, ctx)) return []; const part = F.part?.(p, d, cur.program, chan(ctx), cur.g && stateOf(cur.g).info); if (part) { if (p.kg === undefined) forget('programs'); return part; } if (p.kg === undefined) { forget('programs'); return headMsg(fixProgram(d), cur.program, chan(ctx)); } return p.kg < count(d) ? keygroupMsg(keygroupAt(fixProgram(d), p.kg), cur.program, p.kg, chan(ctx)) : []; },
-      sendAll: { label: 'Send', title: `Send this program to the ${model}, over the one chosen`, question: () => (cur.cat?.programs[cur.program] ? `Replaces program ${cur.program + 1}, "${cur.cat.programs[cur.program]}", in the ${model}.` : ''), build: sendOver },
+      sendAll: { memory: true, label: 'Send', title: `Send this program to the ${model}, over the one selected`, question: () => (cur.cat?.programs[cur.program] ? `Replaces program ${cur.program + 1}, "${cur.cat.programs[cur.program]}", in the ${model}.` : ''), build: sendOver },
       actions: [
         { label: 'Add as new', title: `Send this program to the ${model} beside the others`, run: addProgram }, { label: 'Add keygroup', title: 'One more keygroup, a copy or a plain one', run: addKeygroup }, { label: 'Delete keygroup', title: 'Take a keygroup out of the program', run: deleteKeygroup },
-        { label: 'Delete program', title: `Delete the program chosen from the ${model}`, run: deleteProgram },
+        { label: 'Delete program', title: `Delete the program selected from the ${model}`, run: deleteProgram },
         { label: 'Play this one', title: 'Select its program number, as a program change does', run: (api) => busy(api, async () => { if (!needOwn(api)) return; const y = await T.misc(api); y[3] = api.data[15] & 127; if (!(await T.put(api, miscMsg(y, chan(api.g))))) throw new Error(`The ${model} did not take it.`); const z = F.afterMisc?.(null, chan(api.g), stateOf(api.g).info); if (z) await T.put(api, z); forget('midi'); }) },
       ],
       toSyx: (d) => programMsgs(d, cur.program), fromSyx: (l) => programsOf(l)[0]?.data ?? null,
@@ -566,7 +566,7 @@ export function family(F) {
       nameField: nameBox('sample', (d) => nameAt(d), (d, t) => putName(Uint8Array.from(d), uniqueName(t, others('samples', cur.sample))), (d, ctx) => { const m = headerOut(d, ctx); if (m.length && cur.cat) cur.cat.samples[cur.sample] = nameAt(d); return m.length ? m : null; }),
       fetch: async (api) => { await readSample(api); const d = await T.sample(api, cur.sample); stateOf(api.g).head = Uint8Array.from(d); return d; },
       groupInfo: { Points: { wide: true, envelope: false, draw: ({ data, g }) => { const w = shownWave(g, data); if (w) return waveCard(w, marksOf(data)); const e = document.createElement('p'); e.className = 'muted'; e.textContent = 'Read the sample (Wave page) to see it here with its points and loops.'; return e; } } },
-      note: note('Changes are heard with the next note. Programs find a sample by its name: after a rename choose it again in them. Read it again after working with samples on the unit.'),
+      note: note('Changes are heard with the next note. Programs find a sample by its name: after a rename select it again in them. Read it again after working with samples on the unit.'),
       sendParam: (p, v, d, ctx) => headerOut(d, ctx),
       warning: (ctx) => { const st = stateOf(ctx), d = cur.g?.objectData?.sample; return st.head && (!d || w32(st.head, H.length) === w32(d, H.length)) ? '' : `Read the sample from the ${model} first: until then nothing here is sent.`; },
     };
@@ -574,7 +574,7 @@ export function family(F) {
       const c = await T.catalog(api), n = Math.min(cur.sample, c.samples.length - 1); if (n < 0 || !(await api.confirm('Delete sample', `Deletes sample ${n + 1}, "${c.samples[n]}", from the ${model}. Programs that play it fall silent.`, 'Delete'))) return;
       await busy(api, async () => { if (!(await T.put(api, ask1(chan(api.g), 0x14, ...item(n)), 6000))) throw new Error(`The ${model} did not delete it.`); await T.catalog(api); cur.sample = Math.max(0, Math.min(n, cur.cat.samples.length - 1)); forget('sample', 'wave'); if (cur.cat.samples.length) { const d = await T.sample(api, cur.sample); stateOf(api.g).head = Uint8Array.from(d); api.setData?.(d); } api.refresh?.(); api.toast(`"${c.samples[n]}" deleted.`, 'good', 4000); });
     };
-    sample.actions = [{ label: 'Delete sample', title: `Delete the sample chosen from the ${model}`, run: deleteSample }];
+    sample.actions = [{ label: 'Delete sample', title: `Delete the sample selected from the ${model}`, run: deleteSample }];
     const minutes = (words) => { const s = Math.ceil((packsOf(words) * 48) / 1000); return s < 100 ? `${s} s` : `${Math.round(s / 60)} minutes`; };
     const sendSample = async (api) => {
       const d = Uint8Array.from(api.data), c = await T.catalog(api);
@@ -697,7 +697,7 @@ export function family(F) {
 const EFFECT = ['Off', '14%', '29%', '43%', '57%', '71%', '86%', 'Max'];
 const MONO = [[255, 'Off'], ...Array.from({ length: 8 }, (_, i) => [i, String(i + 1)])];
 const headTable = ({ P, amount, both, tune, once, b, kind: s1100 }) => [
-  P('MIDI response', 'number', 'Program number', 15, { options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]), control: 'list', help: 'The program change that chooses it. Programs that share a number play together', ...once }),
+  P('MIDI response', 'number', 'Program number', 15, { options: Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]), control: 'list', help: 'The program change that selects it. Programs that share a number play together', ...once }),
   P('MIDI response', 'channel', 'MIDI channel', 16, { options: [...channels, [255, 'Omni']], control: 'list', ...once }),
   P('MIDI response', 'low', 'Low key', 19, { options: keys(), control: 'list', ...once }), P('MIDI response', 'high', 'High key', 20, { options: keys(), control: 'list', ...once }),
   P('MIDI response', 'octave', 'Octave shift', 21, { min: -2, max: 2, signed: true, format: plus, ...once }),
@@ -749,6 +749,6 @@ const S1000 = family({
   /** ms it works on 150 bytes it was sent. A keygroup takes longer in a large program: 89 (of 5) to 371 (of 99), the S1100 19 more. */
   workMs: (s1100, kgs = 0) => (s1100 ? 130 : 110) + 0.03 * kgs * kgs,
   unit: (s1100) => ({ blocks: 434, words: 0x200000, screen: s1100 ? demoScreen() : null, version: s1100 ? [30, 9] : [40, 4] }),
-  coverage: (model, s1100) => `Edits every value the ${model} sends over MIDI: programs with their keygroups, sample settings with 8 loops, drum input and MIDI settings; reads, sends and deletes programs and samples, WAV files too.${s1100 ? ' Its effects are set through its own screen, shown on the Screen page.' : ''} Checked against its own OS running in an emulator, not yet on a real ${model}.`,
+  coverage: (model, s1100) => `Edits every value the ${model} sends over MIDI: programs, sample settings, drum input, MIDI settings. Reads, sends and deletes programs and samples, WAV files too.${s1100 ? ' On the Screen page: its effects.' : ''} Checked with its own OS in an emulator, not on hardware.`,
 });
 export const { REC, MISC, MAX_KG, valuesOf, headOf, headMsg, keygroupMsg, sampleMsg, drumsMsg, statusOf, namesOf, base, newKeygroup, newHead, newProgram, joinProgram, keygroupAt, fixProgram, sameProgram, programMsgs, programsOf, wordsOf, points, loopOf, setLoop, setPoints, fixHeader, newHeader, joined, initWave, toInt16, fromFloats, waveCard, isPacket, dumpAsk, packet, packetWords, waveMsgs, samplesOf, stateOf, initDrums, initMisc, simulator, makeDef, keygroupOf, sampleOf, drumsOf, miscOf, miscMsg, count, wavePart } = S1000;

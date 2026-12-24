@@ -281,7 +281,7 @@ const C = (k, offset, label, group, x = {}) => W(k, offset, label, { group, sect
 const commonParams = [
   C('timbremode', 24, 'Timb Mode', 'Voice', { max: 1, options: opt(['Single', 'Dual']), help: 'Single: one timbre, 8 voices. Dual: both timbres, 4 voices each. OS 2.0 can also split the keyboard (TIMBRE MIX: Split Point); where that is kept is not published.' }),
   C('octave', 26, 'Octave Shift', 'Voice', { min: -3, max: 3, format: sgn, help: 'OCTAVE SHIFT UP / DOWN, kept in the program.' }),
-  C('color', 36, 'Color', 'Name', { max: 31, format: (v) => String(v + 1), help: 'The background color chosen with knob 5 when writing (32 colors).' }),
+  C('color', 36, 'Color', 'Name', { max: 31, format: (v) => String(v + 1), help: 'The background color selected with knob 5 when writing (32 colors).' }),
   ...[42, 50, 58, 66, 74].map((o, i) => C(`knob${i + 1}`, o, `Knob ${i + 1}`, 'Assign', { max: 145, options: opt(ASSIGN), help: `Performance Edit: the parameter EDIT CONTROL knob ${i + 1} edits on the home page.` })),
 ];
 
@@ -726,7 +726,7 @@ export default {
   unitSetup: [
     { name: 'Routing', value: 'USB+MIDI', where: 'EDIT GLOBAL button, MIDI page', need: 'any answer: with USB the unit ignores its MIDI IN.', required: true, when: 'on the MIDI sockets' },
   ],
-  coverage: 'Edits the microKORG 2 programs (both timbres, the vocal processor, MOD / DELAY / REVERB, EQ, arpeggiator, Performance Edit knobs) and the favorites. Read from and sent to the unit (each change sends the program), Store into the 256 programs. Built from Korg\'s MIDI implementation, manuals and Sound Librarian; the OS is encrypted, the OS 2.0 additions are not published, not checked on a unit.',
+  coverage: 'Edits the microKORG 2 programs (both timbres, vocal processor, effects, EQ, arpeggiator, Performance Edit knobs) and the favorites. Each change sends the program. Stores into the 256 programs. Built from Korg\'s MIDI implementation, manuals and software: the OS is encrypted. Not covered: the OS 2.0 additions (not published). Not checked on hardware.',
   sysex: { manufacturer: [0x42], model: ID, deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer

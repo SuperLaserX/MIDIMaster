@@ -40,7 +40,7 @@ export function readRaw8(buf, name) {
 export const mWavetables = () => ({
   page: 'Wavetable tools', frameLength: SAMPLES, frames: WAVES, depth: 16, names: null,
   note: 'User WT00-31 come from the SD card, not over MIDI: save the file as wtslot00.wav to wtslot31.wav in the card\'s main folder.',
-  help: 'On the M: System > settings > User WTs/Trans. chooses the slot (User WT Load Slot; Load Skip 1), then System > operations > Import 16bit User WT (from SD). The table is then wavetable 97-128 of the WAV pages.',
+  help: 'On the M: System > settings > User WTs/Trans. selects the slot (User WT Load Slot; Load Skip 1), then System > operations > Import 16bit User WT (from SD). The table is then wavetable 97-128 of the WAV pages.',
   slots: [],
   files: [
     { ext: '.wav', label: 'M wavetable for the SD card (16-bit)', read: readWav, write: (table) => wavFile(table) },

@@ -69,7 +69,7 @@ async function rewrite(api, { title, text, button, change }) {
     g.setBusy?.(1, `Reading the ${NAME}: ${SECONDS} seconds`);
     const now = await listen(api), next = M.withPresets(now, change(now));
     await transmit(g, loadKeys(g.ctx));
-    if (!(await api.confirm('Is it ready?', `Its display should say "Ready now for reception". If it does not, ${LOAD_STEPS}. Then choose Send.`, 'Send'))) { await transmit(g, homeKeys(g.ctx)); take(g, now); return null; }
+    if (!(await api.confirm('Is it ready?', `Its display must show "Ready now for reception". If it does not, ${LOAD_STEPS}. Then select Send.`, 'Send'))) { await transmit(g, homeKeys(g.ctx)); take(g, now); return null; }
     st.before = now;
     g.setBusy?.(1, `Sending to the ${NAME}: ${SECONDS} seconds, do not touch it`);
     const bytes = M.dumpOf(next, chOf(g.ctx));
@@ -103,7 +103,7 @@ const preset = {
   key: 'preset', page: 'Preset', icon: '♪', label: 'Preset', size: M.PRESET, init: M.initPreset, autoLoad: false,
   params: PARAMS, sections: SECTIONS, layout: LAYOUT, groupInfo: GROUP_INFO, cols: 2,
   name: M.nameOf, nameField: { length: M.NAME_LENGTH, help: 'Letters, digits and signs', get: M.nameOf, set: M.writeName },
-  note: 'Cutoff, envelopes and notes are heard at once in the preset chosen on the unit. The rest is heard after Store and Send changes.',
+  note: 'Cutoff, envelopes and notes are heard at once in the preset selected on the unit. The rest is heard after Store and Send changes.',
   sendAll: { label: 'Send live part', build: liveControllers },
   actions: [SEND, SEQ],
   slots: {
@@ -112,7 +112,7 @@ const preset = {
     namesOnOpen: false, name: M.nameOf,
     scanBank: async (api, _b, onName) => { const st = await readMemory(api); upTo(M.PRESETS).forEach((i) => onName(i, M.nameOf(presetAt(st, i)))); },
     scanNote: `The ${NAME} sends its whole memory: ${SECONDS} seconds.`,
-    note: `A program change chooses a preset. Preset 100 loses the end of its neuron 6 on the unit itself: better not used.`,
+    note: `A program change selects a preset. Preset 100 loses the end of its neuron 6 on the unit itself: better not used.`,
     fetch: async (api, _b, i) => {
       const st = await needCopy(api), d = presetAt(st, i), ctx = api.g.ctx;
       api.send([choose(i, ctx), ...(st.edits.has(i) ? liveControllers(d, ctx) : [])]);
@@ -190,14 +190,14 @@ const libraryItems = (msgs) => msgs.filter(M.isOurs).flatMap((raw, m) => {
 const neverSend = (b) => (b[0] === 0xf0 && b[1] === 0x31 && !M.isDump(b) ? 'This message is not a whole memory: it can overwrite the operating system or leave the unit waiting.' : null);
 
 const def = {
-  coverage: `Edits the ${NAME}'s 101 presets in the editor's copy of its memory, which it sends and takes when the editor asks; cutoff, envelopes and notes live. For OS 2.01; checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits the ${NAME}'s 101 presets in the editor's copy of its memory, which the unit sends and takes when the editor asks; cutoff, envelopes and notes live. Checked with its own OS 2.01 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x31] },
   deviceId: false, identity: false, // its message has the receive channel in it, and it answers no request
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 100 : (b[0] & 0xf0) === 0xb0 && b[1] === 88 ? 25 : 0),
   unitSetup: [
     { name: 'CC', value: 'on', required: true, where: 'Menu, Mid, Ena', need: 'reading, sending and live editing from here.' },
-    { name: 'RxC', value: 'the channel chosen here', required: true, where: 'Menu, Mid, Cha', need: 'everything from here.' },
-    { name: 'PrC', value: 'on', where: 'Menu, Mid, Ena', need: 'choosing presets from here.' },
+    { name: 'RxC', value: 'the channel selected here', required: true, where: 'Menu, Mid, Cha', need: 'everything from here.' },
+    { name: 'PrC', value: 'on', where: 'Menu, Mid, Ena', need: 'selecting presets from here.' },
     { name: 'Aft', value: 'off', where: 'Menu, Mid, Ena', need: 'notes that end.', more: 'With Aft on the unit ignores key up: a fault of its OS.' },
   ],
   describe, recognise: M.isDump, isOwn: M.isOurs, isRequest: () => false, neverSend,
@@ -206,7 +206,7 @@ const def = {
   pages: [{ key: 'changes', label: 'Changes', icon: '⇄', view: changesPage }],
   panelDump: { text: `${DUMP_STEPS[0].toUpperCase()}${DUMP_STEPS.slice(1)}. It sends for ${SECONDS} seconds`, quiet: 3000, expect: 1 },
   midiNotes: [
-    'Program change 0-100 chooses a preset.',
+    'Program change 0-100 selects a preset.',
     'Single: notes on the channel RxC, the neurons in turn. Multi: neurons 1-6 on MIDI channels 1-6. The Single/Multi button sets it; it is not stored. Notes C-1 to C#5; velocity, pitch bend and aftertouch do nothing.',
     'Controllers: 7 volume, 14-19 cutoff of neuron 1-6, 110-115 opens and closes each neuron\'s VCA, 116-121 their notes, 123 all notes off, 88 the panel\'s keys. Its knobs send nothing.',
   ],

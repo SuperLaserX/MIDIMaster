@@ -25,7 +25,7 @@ const slotName = (kind, bank, no) => (kind === 'kit' ? `${F.KIT_BANKS[bank][1]} 
 /** True when the page is what its memory holds, but for the bytes just changed. */
 const fits = (m, d, bytes = []) => !!m.held && d.every((b, i) => b === m.held[i] || bytes.includes(i));
 const canHold = (kind, bank, d) => (kind === 'kit' ? bank === 1 : bank === F.INTERNAL || (F.isWhole(bank) && F.wavesFit(d)));
-const NO_WAVE = 'Its wave is not a preset wave from 1 to 133: choose it there on the RM50.'; // W-S1 to W-S3 take a voice setting by setting
+const NO_WAVE = 'Its wave is not a preset wave from 1 to 133: select it there on the RM50.'; // W-S1 to W-S3 take a voice setting by setting
 const waveless = (d) => { const x = Uint8Array.from(d); for (const n of [0, 1]) { x[F.waveAt(n)] = 0; x[F.waveAt(n) + 1] &= 63; } return x; };
 /** A whole voice or kit into a memory: a dump where there is one for it, else setting by setting. */
 const wholeOf = (ctx, kind, bank, no, d) => (kind === 'kit' || bank === F.INTERNAL ? [F.dumpMsg(ctx, kind, no, d)] : F.isPresetCopy(bank) ? F.VOICE_PARAMS.filter((p) => p.group === 'Settings').flatMap((p) => F.settingMsgs(ctx, p, d, 3, bank, no)) : F.voiceAsSettings(ctx, bank, no, d));
@@ -92,7 +92,7 @@ const nameField = (kind, length) => ({
   },
 });
 const sendAll = (kind) => ({
-  label: 'Send to RM50', title: 'Put this page into the memory chosen on it', question: (d, ctx) => { const m = memory(ctx, kind); return `Put this page into ${slotName(kind, m.bank, m.no)}? ${kind === 'voice' && F.isPresetCopy(m.bank) ? 'Only its six settings can be changed there.' : `This replaces what is there.${canHold(kind, m.bank, d) ? '' : ` ${NO_WAVE}`}`}`; },
+  label: 'Send to RM50', title: 'Put this page into the memory selected on it', question: (d, ctx) => { const m = memory(ctx, kind); return `Put this page into ${slotName(kind, m.bank, m.no)}? ${kind === 'voice' && F.isPresetCopy(m.bank) ? 'Only its six settings can be changed there.' : `This replaces what is there.${canHold(kind, m.bank, d) ? '' : ` ${NO_WAVE}`}`}`; },
   build: (d, ctx) => {
     const m = memory(ctx, kind), part = kind === 'voice' && F.isPresetCopy(m.bank);
     if (!part) m.held = canHold(kind, m.bank, d) ? Uint8Array.from(d) : null; else if (m.held) m.held.set(d.subarray(0, 6));
@@ -109,7 +109,7 @@ const VOICE = {
   key: 'voice', page: 'Voices', icon: '♪', label: 'Voice', size: F.SIZE.voice, autoLoad: true, cols: 3, init: F.INIT.voice, fetch: fetchMemory('voice'), target: target('voice'), warning: warning('voice'),
   params: VOICE_PARAMS, sendParam: live('voice'), sections: F.VOICE_SECTIONS, sectionLabel: 'Page', name: F.nameOf('voice'), setName: F.setName('voice'), nameField: nameField('voice', 8),
   groupInfo: { Settings: { envelope: false, note: 'Added to both waves.' }, Pitch: { envelope: false, note: 'The EG moves from its level to the pitch.' }, Envelope: { envelope: false }, Filter: { envelope: false }, Velocity: { note: 'How far the velocity moves each.' }, Delay: { envelope: false, note: 'Repeats of the wave after the note.' } },
-  note: 'A change goes straight into the memory chosen: the RM50 has no edit buffer. I-BD to I-SE are the presets with six settings of your own; I-MX and W-S1 to W-S3 hold whole voices.', sendAll: sendAll('voice'), ...fileOf('voice'),
+  note: 'A change goes straight into the memory selected: the RM50 has no edit buffer. I-BD to I-SE are the presets with six settings of your own; I-MX and W-S1 to W-S3 hold whole voices.', sendAll: sendAll('voice'), ...fileOf('voice'),
   slots: slots('voice', VOICE_LIST, (bank) => F.COUNTS[bank], {
     label: 'Voice', names: F.presetNames, namesOnOpen: (bank) => bank === F.INTERNAL || bank >= F.WAVE_BANK,
     scanBank: async (api, bank, onName) => scan((b) => (b === F.INTERNAL ? 'voices' : 'waves'))(api, bank, (it, name) => { if (it.bank === bank) onName(it.no, name); }),
@@ -120,7 +120,7 @@ const VOICE = {
 const KIT = {
   key: 'kit', page: 'Kits', icon: '◎', label: 'Kit', size: F.SIZE.kit, init: F.INIT.kit, fetch: fetchMemory('kit'), target: target('kit'), warning: warning('kit'), namesFrom: ['voice'],
   params: F.KIT_PARAMS, sendParam: live('kit'), sections: F.KIT_SECTIONS, sectionLabel: 'Page', kit: F.DRUM_KIT, name: F.nameOf('kit'), setName: F.setName('kit'), nameField: nameField('kit', 10),
-  groupInfo: { 'Trigger notes': { note: 'The key each trigger input plays with this kit.' } }, note: 'A change goes straight into the memory chosen: the RM50 has no edit buffer.', sendAll: sendAll('kit'), ...fileOf('kit'),
+  groupInfo: { 'Trigger notes': { note: 'The key each trigger input plays with this kit.' } }, note: 'A change goes straight into the memory selected: the RM50 has no edit buffer.', sendAll: sendAll('kit'), ...fileOf('kit'),
   slots: slots('kit', F.KIT_BANKS.slice(0, 2), F.KITS, {
     label: 'Kit', names: (bank) => (bank === 0 ? F.kitChoices(null, 0).map(([, t]) => t.replace(/^\d+ /, '')) : null), scanBank: (api, bank, onName) => scan(() => 'kits')(api, bank, (it, name) => onName(it.no, name)),
     note: (bank) => (bank ? 'Edit reads a kit into this page; its changes then go there.' : 'Presets: Edit reads one into this page, Store keeps it in Internal.'),
@@ -132,7 +132,7 @@ const columns = [['Plays'], ['Bank'], ['Sound', 'patch'], ['Attenuation'], ['Ben
 const MULTI = {
   key: 'multi', page: 'Channel setup', icon: '≡', label: 'Channel setup', size: F.SIZE.multi, autoLoad: true, init: F.INIT.multi, fetch: (api) => read(api, 'multi'), namesFrom: ['voice', 'kit'],
   params: F.MULTI_PARAMS, sendParam: direct('multi'), sections: F.MULTI_SECTIONS, sectionLabel: 'Channel', receive: receive('multi'), ...fileOf('multi'), note: 'Live over MIDI. A channel plays a kit, or one voice over the whole keyboard.',
-  sendAll: { label: 'Send to RM50', title: 'Send all 16 channels', build: (d, ctx) => [F.dumpMsg(ctx, 'multi', 0, d)] },
+  sendAll: { memory: true, label: 'Send to RM50', title: 'Send all 16 channels', build: (d, ctx) => [F.dumpMsg(ctx, 'multi', 0, d)] },
   multi: { label: 'Channels', count: F.CHANNELS, on: (i, d) => F.modeOf(d, i) !== 2, section: (i) => `c${i + 1}`, partLabel: (i) => `Channel ${i + 1}`, columns, note: 'Row 1 plays MIDI channel 1, row 2 channel 2, and so on.' },
   toCommon: TR.multiToCommon, fromCommon: TR.multiFromCommon,
 };
@@ -140,12 +140,12 @@ const SYSTEM_READ = new WeakMap(); // objectData -> the device number the unit h
 const readSystem = async (api) => { const d = await read(api, 'system'); if (api.ctx?.data) SYSTEM_READ.set(api.ctx.data, d[F.SYS.device]); return d; };
 const SYSTEM = {
   key: 'system', page: 'System', icon: '⚙', label: 'System', size: F.SIZE.system, mainlib: false, init: F.INIT.system, fetch: readSystem, params: F.SYSTEM_PARAMS, sendParam: direct('system'), sections: F.SYSTEM_SECTIONS, sectionLabel: 'Page',
-  groupInfo: { 'Program changes': { note: 'table: the Programs page says what each program chooses.' }, Controllers: { note: 'The controller that moves each.' }, 'Remote switches': { note: 'Notes that press the keys of the RM50.' } }, note: 'Live over MIDI. The macros of the RM50\'s MACRO key are kept, not shown.', receive: receive('system'), ...fileOf('system'),
+  groupInfo: { 'Program changes': { note: 'table: the Programs page says what each program selects.' }, Controllers: { note: 'The controller that moves each.' }, 'Remote switches': { note: 'Notes that press the keys of the RM50.' } }, note: 'Live over MIDI. The macros of the RM50\'s MACRO key are kept, not shown.', receive: receive('system'), ...fileOf('system'),
   sendAll: { label: 'Send to RM50', title: 'Send all system settings; the device number stays as it is', build: (d, ctx) => { const own = Uint8Array.from(d); own[F.SYS.device] = SYSTEM_READ.get(ctx?.data) ?? (ctx?.deviceId ?? 0) + 1; return [F.dumpMsg(ctx, 'system', 0, own)]; } },
 };
 const PROGRAMS = {
   key: 'programs', page: 'Programs', icon: '⇄', label: 'Program change table', size: F.SIZE.programs, mainlib: false, init: F.INIT.programs, fetch: (api) => read(api, 'programs'), namesFrom: ['voice', 'kit'], params: F.PROGRAM_PARAMS, sendParam: direct('programs'),
-  sections: F.PROGRAM_SECTIONS, sectionLabel: 'Programs', note: 'What a program change chooses on a channel whose Program changes are set to table (System page).', receive: receive('programs'), ...fileOf('programs'),
+  sections: F.PROGRAM_SECTIONS, sectionLabel: 'Programs', note: 'What a program change selects on a channel whose Program changes are set to table (System page).', receive: receive('programs'), ...fileOf('programs'),
   sendAll: { label: 'Send to RM50', title: 'Send the whole table', build: (d, ctx) => [F.dumpMsg(ctx, 'programs', 0, d)] },
 };
 
@@ -167,7 +167,7 @@ function libraryItems(msgs, ctx) {
 const isOwn = (raw) => !!F.parseDump(raw);
 
 export default {
-  coverage: 'Edits the RM50 live: the voices of I-MX and W-S1 to W-S3 with both waves, the six settings of the preset copies I-BD to I-SE, all 64 kits with two voices a key, what each MIDI channel plays, triggers, click, controllers and the program change table. Not its macros or samples. Checked with its own EPROM program; how it sounds, its program changes and its pauses could not be.',
+  coverage: 'Edits the RM50 live: the voices of I-MX and W-S1 to W-S3, the six settings of the preset copies I-BD to I-SE, all 64 kits, MIDI channels, triggers, click, controllers, program change table. Not covered: macros, samples. Checked with its own EPROM program. Not checked: how it sounds, its program changes, its pauses.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 6, gapAfter: F.gapAfter,
   speedTest: { only: true }, // a setting changes a memory, not an edit buffer
   unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, UTL/MIDI, Device number', need: 'everything this editor does.', required: true, more: 'Number 1 is SysEx device ID 0 here. off (as after a factory set): the RM50 neither answers nor takes a change.' }],

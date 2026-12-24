@@ -298,10 +298,10 @@ export function mrDevice(model) {
     groupInfo: Object.fromEntries(Array.from({ length: P.LAYERS }, (_, n) => [1, 2, 3].map((e) => [P.envGroup(n, e), env(n + 1, e)])).flat()),
     name: nameOf, setName,
     nameField: [{ length: P.NAME_LENGTH, get: nameOf, set: setName, chars, help: NAME_HELP, ...(keys ? {} : { send: (d, ctx) => (st.hear ? [0, 4, 8].map((k) => change(devOf(ctx), KIND.sound, st.hear.slot, USER, 1, 0, P.NAME + k, d.subarray(P.NAME + k, P.NAME + k + 4))) : null) }) }, ...layerNames],
-    note: keys ? `The ${N} has no edit buffer for sounds: Send puts the sound into the program chosen under "Send to" and plays it.` : `The ${N} has no edit buffer for sounds: Hear edits plays every change through the program chosen under "Send to" and puts that back afterwards.`,
+    note: keys ? `The ${N} has no edit buffer for sounds: Send puts the sound into the program selected under "Send to" and plays it.` : `The ${N} has no edit buffer for sounds: Hear edits plays every change through the program selected under "Send to" and puts that back afterwards.`,
     target: { label: 'Send to', options: (ctx) => Array.from({ length: 128 }, (_, i) => [i, `${place(USER, i)} ${ctx?.names?.sound?.get?.(`${USER}:${i}`) || ctx?.names?.kit?.get?.(`${USER}:${i}`) || ''}`.trim()]), value: () => st.slot, set: (v) => { st.slot = Number(v) & 127; } },
     sendAll: {
-      label: 'Send', title: `Put the sound into the program chosen and play it. This replaces that program of ${ram}.`,
+      label: 'Send', title: `Put the sound into the program selected and play it. This replaces that program of ${ram}.`,
       question: (_d, ctx) => (st.hear?.slot === st.slot ? null : `Put it into ${place(USER, st.slot)}? This replaces ${ctx?.names?.sound?.get?.(`${USER}:${st.slot}`) || ctx?.names?.kit?.get?.(`${USER}:${st.slot}`) || 'what is there'}.`),
       build: (d, ctx) => play(d, st.slot, ctx),
     },
@@ -310,7 +310,7 @@ export function mrDevice(model) {
     actions: [
       { label: 'Init', title: 'One layer, a sawtooth', run: (api) => api.setData(initSound()) },
       ...(keys ? [] : [
-        { label: 'Hear edits', title: 'Play every change, through the program chosen', needs: 'reply', available: () => !st.hear, run: hearOn },
+        { label: 'Hear edits', title: 'Play every change, through the program selected', needs: 'reply', available: () => !st.hear, run: hearOn },
         { label: 'Stop hearing edits', title: 'Put that program back as it was', needs: 'reply', available: () => !!st.hear, run: hearOff },
       ]),
       {
@@ -346,7 +346,7 @@ export function mrDevice(model) {
     // the edit kit is also the end of the edit performance, where a change takes a fifth of the time
     sendParam: (p, _v, d, ctx) => spans(p, d).map(([o, n]) => change(devOf(ctx), KIND.performance, EDIT, EDIT, 0, 0, P.EDIT_KIT + o, d.subarray(o, o + n))),
     name: nameOf, setName, nameField: { length: P.NAME_LENGTH, get: nameOf, set: setName, chars, help: NAME_HELP, send: (d, ctx) => nameTo(ctx, d, P.EDIT_KIT) },
-    note: `The kit edited here is the ${N}'s own ${kitName}: choose it (EDIT010:000) for a ${keys ? 'track' : 'part'} to hear it. Store keeps a kit in ${ram}.`,
+    note: `The kit edited here is the ${N}'s own ${kitName}: select it (EDIT010:000) for a ${keys ? 'track' : 'part'} to hear it. Store keeps a kit in ${ram}.`,
     sendAll: { label: 'Send', title: `Send all of it to the ${kitName}`, build: (d, ctx) => dump(devOf(ctx), KIND.kit, 0, KIT_BANK, d) },
     actions: [{ label: 'Init', title: 'A drum sound on each key', run: (api) => api.setData(initKit(keys)) }],
     slots: { ...slots(KIND.kit, 'Drum kits', nameOf), note: `Edit opens a kit into the ${kitName}. ${ram} is yours, the others are ROM.` },
@@ -362,7 +362,7 @@ export function mrDevice(model) {
     sections: [...Array.from({ length: P.PARTS }, (_, t) => ({ key: `part${t + 1}`, label: `${part} ${t + 1}` })), { key: 'effects', label: 'Effects' }, { key: 'kit', label: kitName }],
     sendParam: (p, _v, d, ctx) => (p.whole ? dump(devOf(ctx), KIND.performance, EDIT, EDIT, d) : spans(p, d).filter(([o]) => o !== null).map(([o, n]) => change(devOf(ctx), KIND.performance, EDIT, EDIT, 0, 0, o, d.subarray(o, o + n)))),
     name: nameOf, setName, nameField: { length: P.NAME_LENGTH, get: nameOf, set: setName, chars, help: NAME_HELP, send: (d, ctx) => nameTo(ctx, d, 0) },
-    note: keys ? `The 16 tracks and the effects that play now. Select a track on the ${N} first: in Sound mode it ignores this, and choosing a song brings the song's own setup.` : 'What plays now. Changes are heard at once and are not stored: use Store.',
+    note: keys ? `The 16 tracks and the effects that play now. Select a track on the ${N} first: in Sound mode it ignores this, and selecting a song brings the song's own setup.` : 'What plays now. Changes are heard at once and are not stored: use Store.',
     sendAll: { label: 'Send', title: 'Send all of it (heard at once, not stored)', build: (d, ctx) => dump(devOf(ctx), KIND.performance, EDIT, EDIT, d) },
     actions: [{ label: 'Init', title: `One sound on ${part.toLowerCase()} 1`, run: (api) => api.setData(initPerformance(keys)) }],
     multi: {
@@ -377,7 +377,7 @@ export function mrDevice(model) {
         async scanBank(api, _b, onName, stop) { for (let i = 0; i < PERFS && !stop?.(); i++) { const r = await read(api, KIND.performance, PERF_SLOT + i, 0); onName(i, r ? nameOf(r.data) : ''); } },
         store: (_b, i, ctx, d) => [dump(devOf(ctx), KIND.performance, PERF_SLOT + i, 0, d)],
         storeQuestion: (_b, i, ctx) => `Store in RAM000:${three(PERF_SLOT + i)}? This replaces ${ctx?.names?.performance?.get?.(`0:${i}`) || 'what is there'}.`,
-        note: `The ${N} does not send its ROM performances. Choose one on the unit, then Get from device.`,
+        note: `The ${N} does not send its ROM performances. Select one on the unit, then Get from device.`,
       },
     }),
     toSyx: (d, ctx) => dump(devOf(ctx), KIND.performance, EDIT, EDIT, d), fromSyx: (msgs) => { for (const m of msgs) { const x = parse(m); if (x?.kind === KIND.performance) return x.data; } return null; },
@@ -399,11 +399,11 @@ export function mrDevice(model) {
   const step = (kind, prog, bank, entry, seconds) => ({ label: `${entry} ${three(prog)}`, group: entry, entry, bytes: (ctx) => ask(devOf(ctx), kind, prog, bank), expect: 1, timeout: 5000, seconds, silentOk: true, accept: (raw) => { const x = parse(raw); return !!x && x.prog === prog && x.bank === bank; }, end: (raw) => refused(raw, 0x43) });
   return {
     simulate: () => simulate(M),
-    coverage: `Edits every setting of the ${N}'s sounds (16 layers, insert effect), drum kits, ${keys ? 'the setup of its 16 tracks' : 'performances'} with the 40 insert effects, chorus and reverb, and its system. Reads all sounds and kits, stores the 128 of ${ram}${keys ? '' : ' and the 32 RAM performances'}. Not covered: ${keys ? 'songs, drum machine and Idea Pad, which it does not send' : 'its ROM performances, which it does not send'}. Checked by running the unit's own software ${M.version[0]}.${String(M.version[1]).padStart(2, '0')} in an emulator, not on a unit.`,
+    coverage: `Edits every setting of the ${N}'s sounds, drum kits, ${keys ? 'the setup of its 16 tracks' : 'performances'}, effects and system. Reads all sounds and kits, stores the 128 of ${ram}${keys ? '' : ' and the 32 RAM performances'}. Not covered: ${keys ? 'songs, drum machine and Idea Pad, which the unit does not send' : 'ROM performances, which the unit does not send'}. Checked with its own OS ${M.version[0]}.${String(M.version[1]).padStart(2, '0')} in an emulator, not on hardware.`,
     unitSetup: [
       { name: 'SysEx Recv', value: 'On', where: 'System pages', required: true, need: 'everything: the unit neither takes nor sends SysEx otherwise.', more: 'It is On when the unit leaves the factory.' },
       { name: 'SysEx Device ID', value: 'the number set here', where: 'System pages', need: 'everything, when it is not 0.' },
-      { name: 'Bank&ProgChgRecv', value: 'On', where: 'System pages', need: 'choosing sounds from here.' },
+      { name: 'Bank&ProgChgRecv', value: 'On', where: 'System pages', need: 'selecting sounds from here.' },
     ],
     sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
     minGap: 20,
@@ -439,8 +439,8 @@ export function mrDevice(model) {
       { label: kitName, bytes: (ctx) => ask(devOf(ctx), KIND.kit, 0, KIT_BANK) },
     ],
     midiNotes: [
-      `Bank Select (controller 0 = 0, controller 32 = bank) and a program change choose a sound: bank 1 is ${ram}, 4${keys ? ', 5 and 6' : ' and 5'} ROM, 8 and 9 General MIDI, 11 on single drums.`,
-      ...(keys ? [`In Sound mode the ${N} listens on its base MIDI channel, with a track selected on each track's own.`] : ['A program change on the Stak MIDI Channel chooses a performance when Perf ProgChgRecv is On.']),
+      `Bank Select (controller 0 = 0, controller 32 = bank) and a program change select a sound: bank 1 is ${ram}, 4${keys ? ', 5 and 6' : ' and 5'} ROM, 8 and 9 General MIDI, 11 on single drums.`,
+      ...(keys ? [`In Sound mode the ${N} listens on its base MIDI channel, with a track selected on each track's own.`] : ['A program change on the Stak MIDI Channel selects a performance when Perf ProgChgRecv is On.']),
     ],
     _model: M, _test: { st, parse, encodeSound, decodeSound, writeParam, soundAt, spans, PIANO },
   };

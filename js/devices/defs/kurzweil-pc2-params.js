@@ -274,7 +274,7 @@ export function pc2Params(D, u) {
       put('Program', 'dest', 2, 'Dest', { mask: 7, choices: [[5, 'Local'], [2, 'MIDI'], [7, 'Local+MIDI']] });
       put('Program', 'route', 0x11a, 'Routing', { choices: [[0, 'None'], [1, 'FXA'], [2, 'FXB'], [3, 'Both']] });
       for (const [key, at, label] of [['awet', 0x118, 'FXA Wet'], ['bwet', 0x119, 'FXB Wet']]) out.push({ key: k(key), section, group: 'Program', label, min: 0, max: 100, offset: a + at, format: (v) => `${v}%`, get: (d) => toPercent(d[a + at]), set: (d, v) => { d[a + at] = fromPercent(v); } });
-      put('Sent program change', 'entry', 0xb, 'Entry Transmit', { choices: OFF_ON, help: 'Sends the zone\'s program change when the setup is chosen.' });
+      put('Sent program change', 'entry', 0xb, 'Entry Transmit', { choices: OFF_ON, help: 'Sends the zone\'s program change when the setup is selected.' });
       put('Sent program change', 'bankmode', 0xc, 'BankMode', { choices: count(['None', 'Ctl 0', 'Ctl 32', 'Ctl 0/32', 'K2000', 'K1000']) });
       put('Sent program change', 'pnum', 0xd, 'PNumDisp', { choices: count(['0 - 127', '1 - 128', '11 - 88', 'A1 - P8'], 1) });
       put('Sent program change', 'pname', 0xe, 'PNameDisp', { choices: count(['Off', 'Internal', 'Gen. MIDI']) });
@@ -333,13 +333,13 @@ export function pc2Params(D, u) {
       G('Digital output', 'dlevel', 0x67, 'DigOut Level', { choices: [[0xaf, 'Slider'], [0xb0, 'Off'], ...range(-79, 104).map((n) => [n & 255, `${n > 0 ? '+' : ''}${n} dB`])] }); G('Digital output', 'dshape', 0x63, 'DigOut Shaping', { choices: OFF_ON });
     }
     if (u.pc1x) G('Panel', 'ccpedal', 0x30, 'CCPedal', { choices: [[0, 'Int. Setup'], [1, 'Foot (MIDI4)']] });
-    if (!u.pc1x) { G('Panel', 'wrap', 0x5b, 'Wrap/Skip', { choices: OFF_ON }); G('Panel', 'chg', 0x5d, 'Chg Setups', { choices: [[1, 'Immed'], [2, 'Keys Up']], help: 'When a newly chosen setup takes over.' }); }
+    if (!u.pc1x) { G('Panel', 'wrap', 0x5b, 'Wrap/Skip', { choices: OFF_ON }); G('Panel', 'chg', 0x5d, 'Chg Setups', { choices: [[1, 'Immed'], [2, 'Keys Up']], help: 'When a newly selected setup takes over.' }); }
     if (!u.pc1x) { panel('global', 'Panel', 1, 'Local Control', ['Off', 'On'], 'Off: the keyboard plays only over MIDI.'); panel('global', 'Panel', 5, 'Clock', ['Internal', 'External'], 'What the tempo follows.'); panel('global', 'Panel', 12, 'Xmit Buttons', ['Off', 'On'], 'Sends the panel\'s buttons over MIDI.'); }
     G('Panel', 'save', 0x6b, 'Exit Save', { choices: [[0, 'Never'], [1, 'Ask']] });
     X('Receive', 'device', 0xb, 'Device ID', { min: 0, max: 127, input: 'number', help: 'After a change, set the same ID on the Connect page.' });
     X('Receive', 'midiin', 0x5a, 'MIDI In', { choices: count(['Normal', 'Remap', 'Merge', 'Auto']) }); X('Receive', 'remap', 0x4e, 'MIDI Remap Chan', { choices: [[0, 'All'], ...CHANNELS] });
-    X('Receive', 'banksel', 0x62, 'Bank Sel Ctl', { choices: count(['0', '32', '0/32', '0or32'], 1), help: '0/32 or 32: programs can be chosen from here in every bank.' });
-    X('Receive', 'setupchan', 0x5e, 'Setup Chg Chan', { choices: [[0, 'None'], ...CHANNELS], help: 'On this channel a program change chooses a setup. Needed to choose setups from here.' });
+    X('Receive', 'banksel', 0x62, 'Bank Sel Ctl', { choices: count(['0', '32', '0/32', '0or32'], 1), help: '0/32 or 32: programs can be selected from here in every bank.' });
+    X('Receive', 'setupchan', 0x5e, 'Setup Chg Chan', { choices: [[0, 'None'], ...CHANNELS], help: 'On this channel a program change selects a setup. Needed to select setups from here.' });
     X('Receive', 'transpose', 0xc, 'Recv Trans', { signed: true, min: -64, max: 63, format: (v) => `${v}ST` });
     map('midi', 'Receive', 'vmap', 5, 'Velocity Map', T.VELOCITY, 'Not on the unit\'s panel. General MIDI sets it to GM Receive.'); map('midi', 'Receive', 'pmap', 7, 'Pressure Map', T.PRESSURE, HIDDEN); X('Receive', 'ano', 1, 'AllNotesOff', { mask: 16, choices: [[0, 'Respond'], [1, 'Ignore']] });
     if (!u.pc1x) X('Receive', 'kb3', 0x2e, 'KB3 MIDI Chan', { choices: CHANNELS, help: 'The one channel that can play KB3 programs.', after: (d, v) => { for (let c = 0; c < 16; c++) d[channelAt(c) + 2] = c + 1 === v ? 0x20 : 4; } });

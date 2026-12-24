@@ -81,7 +81,7 @@ const slots = (kind, count, page) => {
     fetch: (api, bank, i) => read(api, kind, banks[bank][3], i), ...(kind === 'multi' ? {} : { recall: (bank, i, ctx) => { readAgain(ctx, page()); return choose(kind, bank, i, ctx); } }),
     store: (bank, i, ctx, d) => [F.protectOff(ctx), F.dumpMsg(ctx, kind, banks[bank][3], i, d)],
     stored: async (api, bank, i, d) => same(await read(api, kind, banks[bank][3], i), F.asDumped(kind, d)),
-    note: () => `Edit reads a memory into this page.${kind === 'multi' ? ' To hear a multi, choose its song on the unit.' : ' Play chooses it on the unit and reads it from there.'} Store switches the unit's Bulk Protect off.`,
+    note: () => `Edit reads a memory into this page.${kind === 'multi' ? ' To hear a multi, select its song on the unit.' : ' Play selects it on the unit and reads it from there.'} Store switches the unit's Bulk Protect off.`,
   };
 };
 
@@ -122,7 +122,7 @@ const MULTI_OBJ = {
   key: 'multi', page: 'Multi', icon: '≡', label: 'Multi', size: F.SIZE.multi, init: F.multiInit, fetch: (api) => { opened(api); return readPlaying(api, 'multi'); },
   params: F.MULTI_PARAMS, sendParam: live('multi'), sections: F.MULTI_SECTIONS, sectionLabel: 'Page', namesFrom: ['voice', 'drum', 'performance'],
   layout: [...F.EFFECT_LAYOUT, ...Array.from({ length: 16 }, (_, n) => ({ group: `Channel ${n + 1}` }))], groupInfo: FX_INFO, name: F.nameOf, setName: F.setName, nameField: nameField('multi'),
-  note: 'The sounds of a song. Choose Song mode on the SY85 first: only there does it take these changes, and MIDI cannot switch it.', receive: receive('multi'), ...fileOf('multi'),
+  note: 'The sounds of a song. Select Song mode on the SY85 first: only there does it take these changes, and MIDI cannot switch it.', receive: receive('multi'), ...fileOf('multi'),
   sendAll: { ...sendAll('multi'), title: 'Send this page to the song that plays now on the SY85' },
   multi: { label: 'Channels', count: 16, section: (i) => `p${i + 1}`, partLabel: (i) => `Channel ${i + 1}`, columns, note: 'Part 1 plays MIDI channel 1, part 2 channel 2, and so on. The SY85 must be in Song mode.' },
   slots: slots('multi', F.MULTIS, () => MULTI_OBJ), toCommon: TR.multiToCommon, fromCommon: TR.multiFromCommon,
@@ -130,7 +130,7 @@ const MULTI_OBJ = {
 const SYSTEM = {
   key: 'system', page: 'System', icon: '⚙', label: 'System', size: F.SIZE.system, autoLoad: true, mainlib: false, init: F.systemInit, fetch: (api) => read(api, 'system'),
   params: F.SYSTEM_PARAMS, sendParam: (p, _v, d, ctx) => F.sendParam('system', p, d, ctx), sections: F.SYSTEM_SECTIONS, sectionLabel: 'Page',
-  layout: [{ group: 'Unit' }, { group: 'MIDI' }, ...Array.from({ length: 8 }, (_, i) => ({ group: `Sounds ${'ABCDEFGH'[i]}1 - ${'ABCDEFGH'[i]}8` }))], groupInfo: { 'Sounds A1 - A8': { note: 'What the SY85 sends when a sound is chosen on it, with Program Change on table.' } }, note: 'Live over MIDI.', ...fileOf('system'), receive: receive('system'),
+  layout: [{ group: 'Unit' }, { group: 'MIDI' }, ...Array.from({ length: 8 }, (_, i) => ({ group: `Sounds ${'ABCDEFGH'[i]}1 - ${'ABCDEFGH'[i]}8` }))], groupInfo: { 'Sounds A1 - A8': { note: 'What the SY85 sends when a sound is selected on it, with Program Change on table.' } }, note: 'Live over MIDI.', ...fileOf('system'), receive: receive('system'),
   sendAll: { label: 'Send to SY85', title: 'Send all system settings; the device number stays as it is', build: (d, ctx) => [F.protectOff(ctx), F.dumpMsg(ctx, 'system', 0, 0, F.systemToSend(d, ctx))] },
 };
 const SEQUENCER = {
@@ -165,11 +165,11 @@ function prefer(msgs) {
 const each = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
 export default {
-  coverage: 'Edits the SY85 live: voices with filter, envelopes, LFO and controllers, drum sets, performances of four voices, the multis of its songs, both effects with all 90 types, the system settings and the sequencer setup; all internal memories. Not songs, patterns or samples.',
+  coverage: 'Edits the SY85 live: voices, drum sets, performances of four voices, the multis of its songs, both effects (all 90 types), system settings, sequencer setup; all internal memories. Not covered: songs, patterns, samples. Built from its main EPROM and the TG500: the ROM inside its CPU is missing. Not checked on hardware.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 6, gapAfter: F.gapAfter,
   unitSetup: [
     { name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, SYNTH MIDI 1, DevNo', need: 'everything this editor does.', required: true, more: 'off: the SY85 neither answers nor takes a change.' },
-    { name: 'Song mode', value: 'chosen on the unit', where: 'the SONG mode button', need: 'live changes on the Multi page.', when: 'editing a multi' },
+    { name: 'Song mode', value: 'selected on the unit', where: 'the SONG mode button', need: 'live changes on the Multi page.', when: 'editing a multi' },
   ],
   recognise: isOwn, isOwn, prefer,
   isRequest: (raw) => raw?.length === 31 && raw[0] === 0xf0 && raw[1] === F.YAMAHA && (raw[2] & 0xf0) === 0x20 && raw[3] === 0x7a && /^LM {2}0065(VC|DR|PF|MU|SY|SS)$/.test(String.fromCharCode(...raw.slice(4, 14))),

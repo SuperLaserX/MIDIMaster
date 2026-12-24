@@ -246,7 +246,7 @@ export function soundCanvas88(cfg) {
     const unit = (i, key, label, a, extra) => SYSTEM.push({ key, label, offset: MODE_AT + i, section: 'A', group: 'Whole unit', ad: a === null ? undefined : [0, 0, a], ...extra });
     if (four) [2, 3, 4, 5, 6, 7].forEach((i) => unit(i, `common${i}`, `Byte ${i}`, null, { readOnly: true, hidden: true, group: 'Not used' })); else {
     unit(2, 'outMode', 'Output mode', 5, { options: [[0, 'Sel: each part to its Output'], [1, 'Fix: all to OUTPUT 1']], help: 'Sys.OUTMode. Fix in double module mode: A to OUTPUT 1, B to OUTPUT 2.' });
-    unit(6, 'patchPort', 'Patch MIDI input', 2, { options: [[0, 'A'], [1, 'B']], help: 'The input whose program changes choose patches.' });
+    unit(6, 'patchPort', 'Patch MIDI input', 2, { options: [[0, 'A'], [1, 'B']], help: 'The input whose program changes select patches.' });
     unit(7, 'patchChannel', 'Patch channel', 3, { options: [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'Off']], help: 'A program change on this channel loads a patch instead of a tone.' });
     [3, 4, 5].forEach((i) => unit(i, `patch${i}`, `Byte ${i}`, null, { readOnly: true, hidden: true, group: 'Not used' }));
     }
@@ -320,15 +320,15 @@ export function soundCanvas88(cfg) {
     p(0x10, 0x1e, 'Highest key', o + 13, { format: noteText, group: 'Keys and velocity', control: 'list' });
     MODIFY.forEach((label, i) => p(0x10, 0x30 + i, label, o + 0x10 + i, { format: signed(64), group: 'Tone', help: 'Added to the tone\'s own value.' }));
     p(0x10, 0x38, 'Note delay', x + 5, { format: waitText, group: 'Tone', help: 'Every note starts later. No page of the unit shows it.' });
-    MODIFY.forEach((label, i) => p(0x40, 0x30 + i, `User ${label}`, x + 6 + i, { format: signed(64), group: 'From the user instrument', help: 'Set by the user instrument the part plays; choosing a tone sets it back.' }));
+    MODIFY.forEach((label, i) => p(0x40, 0x30 + i, `User ${label}`, x + 6 + i, { format: signed(64), group: 'From the user instrument', help: 'Set by the user instrument the part plays; selecting a tone sets it back.' }));
     p(0x40, 0x38, 'User Note delay', x + 14, { format: waitText, group: 'From the user instrument', help: 'Added to Note delay.' });
     p(0x40, 0x19, 'Second level', x + 4, { group: 'From the user instrument', help: 'Works with the part\'s Level. No page of the unit shows it.' });
     KEY_NAMES.forEach((n, i) => p(0x10, 0x40 + i, `Tuning ${n}`, o + 0x1a + i, { shift: 0, bits: 7, format: signed(64), group: 'Scale tuning', sendAt: (d) => [[[hh, 0x10 | b, 0x40 + i], [d[o + 0x1a + i] & 127]]] }));
     KEY_NAMES.forEach((n, i) => p(0x10, 0x60 + i, `Fine ${n}`, o + 0x1a + i, { shift: 7, bits: 1, options: OFFON, control: 'switch', group: 'Scale tuning', sendAt: (d) => [[[hh, 0x10 | b, 0x60 + i], [d[o + 0x1a + i] >> 7]]], help: 'On: the tuning goes in steps of about 0.3 cent instead of 1. No page of the unit shows it.' }));
     for (const [a, label, bit] of RX) p(0x10, a, `Receive ${label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`, o + 2, { size: 2, shift: bit, bits: 1, options: OFFON, control: 'switch', group: 'Receive', sendAt: (d) => [[[hh, 0x10 | b, a], [(((d[o + 2] << 8) | d[o + 3]) >> bit) & 1]]] });
     const flag = (a, label, bit, off, extra) => p(0x10, a, label, o + 0x18, { options: OFFON, control: 'switch', group: 'Receive', get: (d) => ((d[o + 0x18] >> bit) & 1) ^ off, set: (d, v) => { d[o + 0x18] = (d[o + 0x18] & ~(1 << bit)) | ((v ^ off) << bit); }, sendAt: (d) => [[[hh, 0x10 | b, a], [((d[o + 0x18] >> bit) & 1) ^ off]]], ...extra });
-    flag(0x23, 'Receive bank select', 0, 1, { help: 'CC 0 chooses a variation of the tone.' });
-    flag(0x24, 'Receive bank select LSB', 1, 1, { help: 'CC 32 chooses the tone map: 1 is SC-55, 2 is SC-88'.concat(TOP > 3 ? `, 3 is SC-88Pro, 4 is ${MAP_TEXT[4]}.` : TOP > 2 ? ', 3 is SC-88Pro.' : '.') });
+    flag(0x23, 'Receive bank select', 0, 1, { help: 'CC 0 selects a variation of the tone.' });
+    flag(0x24, 'Receive bank select LSB', 1, 1, { help: 'CC 32 selects the tone map: 1 is SC-55, 2 is SC-88'.concat(TOP > 3 ? `, 3 is SC-88Pro, 4 is ${MAP_TEXT[4]}.` : TOP > 2 ? ', 3 is SC-88Pro.' : '.') });
     flag(0x25, 'Tone that is missing', 2, 0, { options: [[0, 'Silent'], [1, 'Keep the last']], control: 'list', help: 'What a program change to a variation without a tone does.' });
     flag(0x26, '40 1x 26', 7, 0, { readOnly: true, hidden: true, group: 'Not used' });
     p(0x10, 0x1f, 'CC1 controller', o + 0x26, { control: 'cc', max: 0x5f, group: 'Receive', help: 'The controller number the CC1 page answers to.' });
@@ -1088,7 +1088,7 @@ export function soundCanvas88(cfg) {
     channel: (s, g) => { const parts = partsNow(g); for (const i of MAPS) { const u = mapUser(parts, i); if (u && parts[P(u.m, u.b) + 1] === 64 + s) return channelOf(parts, u); } return null; },
     playTitle: 'A click on a name plays it on the drum part that plays this set.',
     note: 'A drum part plays set 1 as program 65 and set 2 as program 66.',
-    actions: [{ label: 'Hear the changes', title: 'Choose the set again on the drum parts that play it: a part keeps the set as it was when it was chosen', run: async (api, s) => { const parts = partsNow(api.g); let n = 0; for (const m of GROUPS) for (let b = 0; b < 16; b++) if (isRhythm(parts, m, b) && parts[P(m, b) + 1] === 64 + s) { api.send(m > 1 ? groupTone(parts, m, b, api.ctx) : set([base(m), 0x10 | b, 0], [0, 64 + s], api.ctx)); n++; } if (!n) throw new Error(`No drum part plays user drum set ${s + 1} (program ${65 + s}).`); } }],
+    actions: [{ label: 'Hear the changes', title: 'Select the set again on the drum parts that play it: a part keeps the set as it was when it was selected', run: async (api, s) => { const parts = partsNow(api.g); let n = 0; for (const m of GROUPS) for (let b = 0; b < 16; b++) if (isRhythm(parts, m, b) && parts[P(m, b) + 1] === 64 + s) { api.send(m > 1 ? groupTone(parts, m, b, api.ctx) : set([base(m), 0x10 | b, 0], [0, 64 + s], api.ctx)); n++; } if (!n) throw new Error(`No drum part plays user drum set ${s + 1} (program ${65 + s}).`); } }],
   };
 
   // ---------------------------------------------------------------- the objects
@@ -1154,7 +1154,7 @@ export function soundCanvas88(cfg) {
           { label: 'Key shift', params: ['Key shift'], role: 'keyShift' }, { label: 'Part mode', params: ['Part mode'] },
         ],
         drumPart: (i, d) => isRhythm(d, PART_LIST[i].m, PART_LIST[i].b),
-        note: cfg.partsNote ?? (four ? 'Parts A01-A16 play what comes in at MIDI IN 1, B01-B16 what comes in at MIDI IN 2. C and D have inputs of their own over USB only; with MIDI input A or B they play from the MIDI sockets too.' : 'Parts A01-A16 play what comes in at MIDI IN A, B01-B16 what comes in at MIDI IN B, unless MIDI input says otherwise. Choosing a drum part\'s kit loads the kit\'s own values into its drum map.'),
+        note: cfg.partsNote ?? (four ? 'Parts A01-A16 play what comes in at MIDI IN 1, B01-B16 what comes in at MIDI IN 2. C and D have inputs of their own over USB only; with MIDI input A or B they play from the MIDI sockets too.' : 'Parts A01-A16 play what comes in at MIDI IN A, B01-B16 what comes in at MIDI IN B, unless MIDI input says otherwise. Selecting a drum part\'s kit loads the kit\'s own values into its drum map.'),
       },
       sendAll: { label: `Send to ${name}`, title: `Send all ${COUNT} parts. The drum kits go back to their own values.`, build: partsMessages },
       toSyx: flat(partsMessages), fromSyx: fromSyx('gsParts'), toCommon: TR.partsToCommon, fromCommon: TR.partsFromCommon, actions,
@@ -1163,7 +1163,7 @@ export function soundCanvas88(cfg) {
       key: 'gsDrums', page: 'Drum maps', icon: '▤', label: 'Drum maps', size: sizeOf('gsDrums'), init: defaults('gsDrums'), params: DRUMS, fetch: readDrums, sendParam, cols: 4, kit: DRUM_KIT, namesFrom: ['gsParts'],
       nameField: MAP_LABEL.map((l, i) => ({ ...box(l, NAME_AT[i], 12, [i > 1 ? 0x51 : 0x41, (i & 1) * 16, 0]), ...(i > 3 ? { send: (d, ctx) => drumPages(d, i, MAP - 1, ctx)[0] } : {}) })),
       setName: (d, t) => box('', NAME_AT[0], 12, [0x41, 0, 0]).set(d, t), name: (d) => mapName(d, 0),
-      note: 'Choosing a kit for a drum part loads that kit\'s own values into its map.',
+      note: 'Selecting a kit for a drum part loads that kit\'s own values into its map.',
       sendAll: { label: `Send to ${name}`, title: `Send all ${G > 2 ? 'eight' : 'four'} drum maps`, build: drumsMessages },
       toSyx: flat(drumsMessages), fromSyx: fromSyx('gsDrums'), toCommon: TR.drumsToCommon, fromCommon: TR.drumsFromCommon, actions,
     },
@@ -1179,7 +1179,7 @@ export function soundCanvas88(cfg) {
     {
       key: 'gsUserTone', page: 'User instruments', icon: '♪', label: 'User instrument', size: TONE, init: () => toneDefaults(), params: TONEP, fetch: readTone, sendParam, cols: 3, name: toneSlotName,
       target: { label: 'User instrument', title: 'The one of the 256 user instruments edited here', options: () => Array.from({ length: 256 }, (_, i) => [i, slotLabel(i)]), value: () => cur.tone, set: (v) => { cur.tone = Math.max(0, Math.min(255, Number(v) || 0)); } },
-      note: `Changes go straight into the unit's memory.${cfg.forgets ? ' It forgets them when switched off, or with a GS reset.' : ''} A part plays it with bank 64 or 65 (Tone, Parts page); choose the tone again to hear a change.`,
+      note: `Changes go straight into the unit's memory.${cfg.forgets ? ' It forgets them when switched off, or with a GS reset.' : ''} A part plays it with bank 64 or 65 (Tone, Parts page); select the tone again to hear a change.`,
       sendAll: { label: `Send to ${name}`, title: 'Write this user instrument into the unit\'s memory', build: (d, ctx) => toneMessages(d, ctx), question: () => `Overwrite user instrument ${slotLabel(cur.tone)}?` },
       toSyx: flat((d, ctx) => toneMessages(d, ctx)), fromSyx: (msgs) => { const mem = fill(msgs); if (!mem.touched.has('gsUserTone')) return null; for (let s = 0; s < 256; s++) { const d = toneOfRam(mem.ram, s); if (d.some((v, i) => v !== toneDefaults(s)[i])) return d; } return toneOfRam(mem.ram, cur.tone); },
       slots: {
@@ -1201,7 +1201,7 @@ export function soundCanvas88(cfg) {
     ...(userMem ? [{
       key: 'gsUserEffect', page: 'User effects', icon: '∿', label: 'User effect', size: FX, init: () => effectOfRam(init, cur.effect), params: FXP, fetch: (api) => readEffect(api), sendParam: sendEffectParam, cols: 3, name: effectName,
       target: { label: 'User effect', title: 'The one of the 64 user effects edited here', options: () => Array.from({ length: 64 }, (_, i) => [i, effectLabel(i)]), value: () => cur.effect, set: (v) => { cur.effect = Math.max(0, Math.min(63, Number(v) || 0)); } },
-      note: 'Changes go straight into the unit\'s memory. Choose the user effect again as the insertion effect to hear them.',
+      note: 'Changes go straight into the unit\'s memory. Select the user effect again as the insertion effect to hear them.',
       groupInfo: { 'User effect': { draw: fxs.picture(0) } },
       sendAll: { label: `Send to ${name}`, title: 'Write this user effect into the unit\'s memory', build: (d, ctx) => effectMessages(d, ctx), question: () => `Overwrite user effect ${cur.effect + 1}?` },
       toSyx: flat((d, ctx) => effectBytes(cur.effect, d, Array.from({ length: FX }, (_, k) => k)).map(([a, x]) => set(a, x, ctx))), fromSyx: oneOf('gsUserEffect', 64, effectOfRam, () => cur.effect),
@@ -1262,7 +1262,7 @@ export function soundCanvas88(cfg) {
   const def = {
     deviceIds: cfg.deviceIds ?? [cfg.id],
     simulate,
-    coverage: four ? `Every setting the ${name} keeps: the ${COUNT} parts with their controllers and scale tuning, the ${G > 2 ? 'eight' : 'four'} drum maps, reverb, chorus, delay, EQ and master settings, the insertion effect with the parameters of its ${pro.EFFECTS.length - 1} types, the 256 user instruments and both user drum sets, with the names of its ${TONES.flat(2).length} tones and ${ALL_KITS.length} drum kits in ${TOP} tone maps.` : `Every setting the ${name} keeps: the 32 parts with their controllers and scale tuning, the four drum maps, reverb, chorus, delay, EQ and master settings, the 256 user instruments and both user drum sets${fxs ? `, the insertion effect with the parameters of its ${pro.EFFECTS.length - 1} types, the 64 user effects and 16 user patches` : ''}, with the names of its ${TONES.flat(2).length} tones and ${ALL_KITS.length} drum kits${fxs ? ` in ${TOP} tone maps and of its ${pro.PATCHES.length} preset patches` : ''}.`,
+    coverage: `Edits every setting the ${name} keeps: the ${COUNT} parts, the ${G > 2 ? 'eight' : 'four'} drum maps, reverb, chorus, delay, EQ, master settings${fxs ? ', the insertion effect' : ''}, the 256 user instruments and both user drum sets${userMem ? ', the 64 user effects and 16 user patches' : ''}. Tones and drum kits by name. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x41], model: GS_MODEL, deviceIdDefault: 0x10 },
     // the SC-88Pro and the SK-88Pro differ in the first revision byte only (00, 03)
     identity: !cfg.identity ? false : pro ? (raw) => raw?.[3] === 6 && raw[4] === 2 && cfg.identity.slice(0, 6).every((b, i) => raw[5 + i] === b) : { family: cfg.identity.slice(1, 3), model: cfg.identity.slice(3, 5) },

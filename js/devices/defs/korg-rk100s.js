@@ -197,7 +197,7 @@ export const GLOBAL = [
   { ...xg(15), label: 'Program Change', group: 'MIDI Filter', options: filterOptions },
   { ...xg(16), label: 'Control Change', group: 'MIDI Filter', options: filterOptions },
   { ...xg(17), label: 'Pitch Bend', group: 'MIDI Filter', options: filterOptions },
-  { ...xg(18), label: 'SysEx', group: 'MIDI Filter', options: filterOptions, help: 'With this bit off the RK-100S answers nothing. It is on in the settings its OS starts with, no panel setting for it is known, and it keeps its own setting when a global dump arrives.' },
+  { ...xg(18), label: 'SysEx', group: 'MIDI Filter', options: filterOptions, help: 'With this bit off the RK-100S answers nothing. It is on in the settings its OS starts with. No panel setting for it is known. It keeps its own setting when a global dump arrives.' },
   g({ key: 'gRibCh', offset: 28, max: 16, label: 'MIDI Channel', group: 'Long Ribbon', options: [[16, 'Global'], ...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)])], help: 'With a channel other than Global the ribbon plays an external device (or timbre 2 in MULTI), not the unit\'s own sound.' }),
   g({ key: 'gRibVel', offset: 29, max: 127, label: 'Velocity', group: 'Long Ribbon', format: (v) => (v ? String(v) : 'Off'), help: 'The velocity of the notes played on the long ribbon. Off: no sound.' }),
   ...Array.from({ length: 12 }, (_, k) => ({ ...xg(84 + k), label: NOTES[k] })),
@@ -298,7 +298,7 @@ const RK = xlDevice({
   globalSections: [{ key: 'global', label: 'Global' }, { key: 'cc', label: 'CC Map' }, { key: 'fav', label: 'Favorites' }],
   globalNamesFrom: 'program',
   globalNote: 'Changes stay in the editor until Send. The unit answers only while its SysEx filter is on, as it is in the OS\'s own settings; no panel setting for it is known.',
-  coverage: 'Edits the RK-100S programs (both timbres, vocoder, both master effects, arpeggio, both ribbons) and the global settings with the CC map, user scale and favorites. Read from and sent to the unit (each change sends one parameter), Store into the 200 programs. Built from its OS 1.02 and checked against it in an emulator of the board; not checked on a unit.',
+  coverage: 'Edits the RK-100S programs (both timbres, vocoder, master effects, arpeggio, both ribbons) and the global settings. Each change sends one parameter. Stores into the 200 programs. Checked with its own OS 1.02 in an emulator, not on hardware.',
 });
 export const msg = xlMessages(MODEL_ID).msg;
 export default RK.def;

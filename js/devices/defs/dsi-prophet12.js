@@ -371,7 +371,7 @@ export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, item 8', 'MIDI SysEx Enable'), dsiCable('MIDI SysEx Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 9'),
     dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 6'), dsiControl('MIDI Control Enable', 'GLOBAL, item 7')],
-  coverage: 'Edits the Prophet 12 programs: both layers, every named byte of the 1024 with the values, ranges and texts of its own OS 1.4.2.3 (oscillators, filters, four envelopes, LFOs, the 16 mod slots, delays, unison, arpeggiator and its locked notes with rests as a step grid, the names), live by NRPN; programs read are upgraded and clamped as the Prophet 12 loads them; reads and stores the 792 programs; the globals; the playlist (4 x 10 sets of 4 programs); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
+  coverage: 'Edits the Prophet 12 programs live: both layers, every named byte. Reads and stores the 792 programs, the globals and the playlist. Checked with its own OS 1.4.2.3 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,

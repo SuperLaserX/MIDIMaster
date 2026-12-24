@@ -191,7 +191,7 @@ export const d10Family = ({ id, model, unitNote, ...cfg }) => la({
   prefer: (img) => ([...img.keys()].some(ownAddress) ? 1.6 : 0.8),
   // while the unit plays patches it takes the tones of parts 1 and 2 only as the patch's upper and lower tone
   alsoTone: (part, n) => (part < 2 ? [[D10_AT.temp + (part ? 2 : 4), [n >> 6, n & 63]]] : []),
-  partBusy: (part) => `The ${model} plays a patch now, so part ${part + 1} takes no tone. Edit part 1 (upper) or 2 (lower), or choose the multi timbral mode on the ${model}.`,
+  partBusy: (part) => `The ${model} plays a patch now, so part ${part + 1} takes no tone. Edit part 1 (upper) or 2 (lower), or select the multi timbral mode on the ${model}.`,
   partsNote: ` For the multi timbral mode; not kept at power off. The MIDI channels are set on the ${model} only (MIDI, Part1 CH to PartR CH).`,
   rhythmNote: `The tone each key of the rhythm part plays now. Store keeps it: the ${model} starts with the stored setup.`,
   extend: (K) => extend({ ...K, unitNote }, id),
@@ -206,5 +206,5 @@ export default d10Family({
   ],
   readHint: (at) => (at >= A('05 00 00') ? 'An old OS (1.02) takes stored sounds, patterns and tuning over MIDI but cannot send them back.' : ''),
   systemNote: 'The D-10 forgets a tuning set here when it is switched off. MIDI channels, memory protect, tempo and clock mode are only on the unit.',
-  coverage: 'Edits the D-10\'s tones, timbres, patches, parts, rhythm setup, rhythm patterns, rhythm track and tuning, with the ranges and texts of its own OS (1.06). Reads and writes the internal memory; a memory card is reached from the unit\'s panel only.',
+  coverage: 'Edits the D-10\'s tones, timbres, patches, parts, rhythm setup, rhythm patterns, rhythm track and tuning (OS 1.06). Reads and writes the internal memory. Not covered: a memory card (panel only). Checked with its own OS in an emulator, not on hardware.',
 });

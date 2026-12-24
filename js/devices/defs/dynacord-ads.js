@@ -29,7 +29,7 @@ export function build(k) {
   const M = { ...D, ...D.make(k) }, NAME = k ? 'ADS-K' : 'ADS';
   return dynacord(M, {
     ids: [D.IDS[k ? 1 : 0], D.IDS[k ? 0 : 1]], NAME, unit: `Dynacord ${NAME}`, thing: 'sound', long: 1.6, scan: 20, demo: demo(M),
-    coverage: `Edits every setting of the 8 channels of a mix and its sounds, live, with their 20 sample groups; tuning, MIDI and controller settings, the chain, and the name, tuning and loops of samples. Reads, stores with a check and dumps the 50 mixes. Needs software 2.00. Sample contents and disks are left alone. From its own operating system; checked against that running in an emulator, never on a unit.`,
+    coverage: 'Edits the 8 channels of a mix and its sounds, live; tuning, MIDI and controller settings, the chain, sample names, tuning and loops. Reads, stores with a check and dumps the 50 mixes. Needs software 2.00. Samples as WAV files, both ways. Not covered: disks. Checked with its own OS in an emulator, not on hardware.',
     // (with 100 sounds its list has no end mark, and the answer runs on through the memory after it)
     noNames: 'No list of names. The unit must show its MIX page; with all 100 sounds used it sends no valid list.',
     initTitle: 'Two sounds on the built-in sine wave', copyToo: 'MIDI channel and keys too', leave: /\.(midi|low|high|mute|keyboard|midiIn|midiOut|ctrlOut|z\d+(low|high))$/,
@@ -38,9 +38,9 @@ export function build(k) {
     times: { choose: 210, mix: 210, one: 25, all: 115, sound: 15 }, // measured 126-190, 129-190, 20, 106, 12
     versions: `Its page DYNACORD ${NAME}, VERSION shows it.${k ? '' : ' 1.18 and 1.25 know no editor messages.'}`,
     midiNotes: [
-      `Notes play the channels on their MIDI channel between Low key and High key; the controllers are chosen on the Settings page.`,
-      'Program change 0-50 chooses mixes 00-50 (00 is a blank one); with Chain mode on it chooses a step of the chain.',
-      'Samples go in and out as MIDI sample dumps while the unit shows REQUEST SAMPLE or SEND SAMPLE.',
+      `Notes play the channels on their MIDI channel between Low key and High key; the controllers are selected on the Settings page.`,
+      'Program change 0-50 selects mixes 00-50 (00 is a blank one); with Chain mode on it selects a step of the chain.',
+      'Samples go in and out as MIDI sample dumps while the unit shows REQUEST SAMPLE with NORM.',
       k ? 'No message carries its SysEx channel or its KEYBOARD SCALING page: set them on the unit.' : 'No message carries its SysEx channel or its TEST SWITCH page: set them on the unit.',
     ],
   });

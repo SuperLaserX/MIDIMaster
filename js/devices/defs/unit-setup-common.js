@@ -6,7 +6,7 @@ const LIVE = 'live changes.';
 /** SysEx reception (every read, send and store). */
 export const dsiSysex = (where, name = 'MIDI SysEx', extra = {}) => ({ name, value: 'On', where, need: 'reading, sending and storing programs.', required: true, ...extra });
 /** The one port the unit's SysEx uses. */
-export const dsiCable = (name, value, where) => ({ name, value, where, need: 'reading, sending and storing programs.', required: true, more: 'The unit takes and sends SysEx on this port only: choose the one connected to this computer.' });
+export const dsiCable = (name, value, where) => ({ name, value, where, need: 'reading, sending and storing programs.', required: true, more: 'The unit takes and sends SysEx on this port only: select the one connected to this computer.' });
 export const dsiParam = (name, value, where) => ({ name, value, where, need: LIVE });
 export const dsiControl = (name, where, need = LIVE) => ({ name, value: 'On', where, need });
 
@@ -50,7 +50,7 @@ export const KORG_TR_SETUP = [
   { name: 'MIDI Filter "Exclusive"', value: 'checked', where: 'GLOBAL 2.1: MIDI page', need: 'everything this editor reads and sends.', required: true },
   { name: 'USB cable', value: 'unplugged', need: 'any answer on the MIDI sockets: MIDI OUT is silent while the TR sends over USB.', required: true, when: 'on the MIDI sockets' },
   { name: 'Memory Protect', value: 'unchecked', where: 'GLOBAL 1.1: System, Pref. page', need: 'Store, for each kind of data (Program, Combination, Song...).' },
-  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL 2.1: MIDI page, MIDI Filter', need: 'Play, and choosing programs and combinations from here.' },
+  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL 2.1: MIDI page, MIDI Filter', need: 'Play, and selecting programs and combinations from here.' },
   { name: 'Bank Map', value: 'KORG', where: 'GLOBAL 1.1: System, Pref. page', need: 'Play of the right bank.' },
   { name: 'MIDI Clock', value: 'External, or Ext-USB over USB', where: 'GLOBAL 2.1: MIDI page', need: 'Play of a song from here, in Sequencer mode.' },
 ];
@@ -59,7 +59,7 @@ export const KORG_TR_SETUP = [
 export const KORG_TRITON_SETUP = [
   { name: 'MIDI Filter "Enable Exclusive"', value: 'checked', where: 'GLOBAL P1: MIDI', need: 'everything this editor reads and sends.', required: true, more: 'It is normally unchecked. In Global mode, use Update Global Setting afterwards, or it is lost at power off.' },
   { name: 'Memory Protect', value: 'unchecked', where: 'GLOBAL P0: Basic Setup, System Preference', need: 'Store and sending dumps: one setting for each kind of data.' },
-  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL P1: MIDI, MIDI Filter', need: 'Play, and choosing programs and combinations from here.' },
+  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL P1: MIDI, MIDI Filter', need: 'Play, and selecting programs and combinations from here.' },
   { name: 'Bank Map', value: 'KORG', where: 'GLOBAL P0: Basic Setup, System Preference', need: 'Play of the right bank.' },
   { name: 'MIDI Clock', value: 'External MIDI', where: 'GLOBAL P1: MIDI, MIDI Setup', need: 'Play of a song from here, in Sequencer mode.' },
 ];
@@ -72,7 +72,7 @@ export const KORG_TRITON_EXTREME_SETUP = KORG_TRITON_SETUP.map((x) => (x.name ==
 export const KORG_TRITON_RACK_SETUP = [
   { name: 'MIDI Filter "Exclusive"', value: 'checked', where: 'GLOBAL 2.1: MIDI page', need: 'everything this editor reads and sends.', required: true, more: 'It is unchecked from the factory. In Global mode, press WRITE (Update Global Setting) afterwards, or it is lost at power off.' },
   { name: 'Memory Protect', value: 'unchecked', where: 'GLOBAL 1.1: System, Pref. page', need: 'Store and sending dumps: one setting for each kind of data.' },
-  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL 2.1: MIDI page, MIDI Filter', need: 'Play, and choosing programs and combinations from here.' },
+  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL 2.1: MIDI page, MIDI Filter', need: 'Play, and selecting programs and combinations from here.' },
   { name: 'Bank Map', value: 'KORG', where: 'GLOBAL 1.1: System, Pref. page', need: 'Play of the right bank.' },
   { name: 'MIDI Clock', value: 'External', where: 'GLOBAL 2.1: MIDI page', need: 'Play of a multi from here, in Multi mode.' },
 ];
@@ -81,7 +81,7 @@ export const KORG_TRITON_RACK_SETUP = [
 export const KORG_KARMA_SETUP = [
   { name: 'MIDI Filter "Exclusive"', value: 'checked', where: 'GLOBAL 2.1: MIDI page', need: 'everything this editor reads and sends.', required: true, more: 'It is normally unchecked. In Global mode, press REC/WRITE (Update Global Setting) afterwards, or it is lost at power off.' },
   { name: 'Memory Protect', value: 'unchecked', where: 'GLOBAL 1.1: System, Pref. page', need: 'Store and sending dumps: one setting for each kind of data.' },
-  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL 2.1: MIDI page, MIDI Filter', need: 'Play, and choosing programs and combinations from here.' },
+  { name: 'Enable Program Change, Bank Change', value: 'checked', where: 'GLOBAL 2.1: MIDI page, MIDI Filter', need: 'Play, and selecting programs and combinations from here.' },
   { name: 'Bank Map', value: 'KORG', where: 'GLOBAL 1.1: System, Pref. page', need: 'Play of the right bank.' },
   { name: 'MIDI Clock', value: 'External', where: 'GLOBAL 2.1: MIDI page', need: 'Play of a song from here, in Sequencer mode.' },
 ];
@@ -89,5 +89,5 @@ export const KORG_KARMA_SETUP = [
 // ------------------------------------------------------------ Roland
 /** The SYSTEM-8 and its plug-outs. */
 export const SYSTEM8_SETUP = [
-  { name: 'Rx Prog Chg and Rx Bank Sel', value: 'ON', where: 'SYSTEM settings, MIDI Rx', need: 'Play, and choosing patches from here.' },
+  { name: 'Rx Prog Chg and Rx Bank Sel', value: 'ON', where: 'SYSTEM settings, MIDI Rx', need: 'Play, and selecting patches from here.' },
 ];

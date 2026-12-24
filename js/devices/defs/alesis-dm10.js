@@ -45,7 +45,7 @@ function hear(api, start, first) {
     const end = (f, v) => { clearTimeout(timer); off?.(); f(v); };
     const wait = (ms, text) => { clearTimeout(timer); timer = setTimeout(() => end(reject, Object.assign(new Error(text), { silent: !got.length })), ms); };
     off = tr.on('sysex', (raw) => {
-      if (M.isTriggers(raw) && !got.length) { end(reject, new Error('The DM10 sent only its trigger settings: choose All Memory on that page (Utility > SYS > SYSX), then try again.')); return; }
+      if (M.isTriggers(raw) && !got.length) { end(reject, new Error('The DM10 sent only its trigger settings: select All Memory on that page (Utility > SYS > SYSX), then try again.')); return; }
       if (!M.isBackup(raw)) return;
       if (M.isStart(raw)) got.length = 0; else if (!got.length) return;
       got.push(Uint8Array.from(raw));
@@ -89,7 +89,7 @@ async function rewrite(api, { title, text, button, change }) {
   if (!(await api.confirm(title, `${text} The DM10 is read first. You then switch it off and on twice: its memory can only be written in MIDI RESTORE mode, all at once.`, button))) return null;
   const now = memoryOf(flat(await readMessages(api))); // nothing is written when this fails
   const next = change(now), messages = M.buildBackup(next), minutes = Math.max(1, Math.round(wireMs(messages.length * 95) / 60000));
-  if (!(await api.confirm('Ready to write', `${RESTORE_STEPS}. Then choose Write: everything stored on it is replaced (${S.memoryWord(next)}), about ${minutes} minute${minutes === 1 ? '' : 's'} on MIDI cables.`, 'Write'))) return null;
+  if (!(await api.confirm('Ready to write', `${RESTORE_STEPS}. Then select Write: everything stored on it is replaced (${S.memoryWord(next)}), about ${minutes} minute${minutes === 1 ? '' : 's'} on MIDI cables.`, 'Write'))) return null;
   st.before = now;
   try {
     for (const [i, m] of messages.entries()) {
@@ -99,7 +99,7 @@ async function rewrite(api, { title, text, button, change }) {
   } finally { g.setBusy?.(0); }
   st.live = null;
   let diff = [], checked = false;
-  if (await api.confirm('Switch it off and on', 'The display must show OK now (BAD DATA: use Put back on the Memory page). Switch the DM10 off and on again. When it plays again, choose Check to read it back.', 'Check')) {
+  if (await api.confirm('Switch it off and on', 'The display must show OK now (BAD DATA: use Put back on the Memory page). Switch the DM10 off and on again. When it plays again, select Check to read it back.', 'Check')) {
     const back = flat(await readMessages(api));
     diff = S.differences(next, memoryOf(back)); checked = true;
     if (!diff.length) { S.clearEdits(st); st.copy = null; } // the setup page shows what is there now
@@ -398,14 +398,14 @@ async function replaceAll(api) {
 async function putBack(api) {
   const m = stateOf(api.g).before;
   if (!m) { api.toast('Nothing was written to the DM10 since it was connected.', 'info', 4000); return; }
-  if (!(await api.confirm('Put back', `${RESTORE_STEPS}. Then choose Write: the memory it had before the last write goes back.`, 'Write'))) return;
+  if (!(await api.confirm('Put back', `${RESTORE_STEPS}. Then select Write: the memory it had before the last write goes back.`, 'Write'))) return;
   try { for (const x of M.buildBackup(m)) await api.g.client.send(x, { gapAfter: wireMs(x.length) }); } finally { api.g.setBusy?.(0); }
   api.toast('Sent. When the display shows OK, switch the DM10 off and on.', 'info', 8000);
 }
 const WARN = 'It is written in one go, in MIDI RESTORE mode.';
 
 const def = {
-  coverage: 'Edits the DM10\'s kits (57 pads with two layers from its 1080 instruments, with level, pan, tuning, filter and velocity settings, effects, equalizer, compressor and what each pad sends over MIDI), sequences with accompaniment, trigger inputs and setup. Kit and trigger changes are heard at once. Storing writes the whole memory in the unit\'s MIDI RESTORE mode. Factory kits and sequences open from the maker\'s sound ROM file. Checked with its own OS 1.00 running in an emulator, not yet on a real DM10.',
+  coverage: 'Edits the DM10\'s kits, sequences, trigger inputs and setup. Kit and trigger changes are heard at once. Storing writes the whole memory in the unit\'s MIDI RESTORE mode. Factory kits and sequences open from the maker\'s sound ROM file. Checked with its own OS 1.00 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x2f },
   deviceId: false, identity: false,
   minGap: 4,
@@ -413,7 +413,7 @@ const def = {
     { name: 'Prog Chng (External)', value: 'RECEIVE', where: 'Utility > MIDI > External', need: 'Play in the kit list.' },
     { name: 'Drum Chan', value: '10, or OMNI', where: 'Utility > MIDI', need: 'playing pads before the DM10 has been read.', more: 'Once it has been read, the editor uses the channel set there.' },
     { name: 'WriteProt', value: 'OFF', where: 'Utility > SYS > O/S > MEM', need: 'STORE on the DM10 itself.' },
-    { name: 'MIDI RESTORE mode', value: 'on', where: 'Switch it off, then hold STORE while switching it on', need: 'writing kits, sequences and settings from the editor.', more: 'The editor says when. The DM10 stores data only this way and replaces everything, so the editor reads it first. The display ends with OK: switch it off and on.' },
+    { name: 'MIDI RESTORE mode', value: 'on', where: '{power} Switch it off, then hold STORE while switching it on', need: 'writing kits, sequences and settings from the editor.', more: 'The editor says when. The DM10 stores data only this way and replaces everything, so the editor reads it first. The display ends with OK: switch it off and on.' },
   ],
   describe,
   recognise: (raw) => isMine(raw) && (M.isBackup(raw) || M.isTriggers(raw)),
@@ -492,7 +492,7 @@ const def = {
   fullDump: [{ label: 'Whole memory', entry: 'Whole memory', bytes: askMessages, accept: M.isBackup, expect: (got) => got.some(M.isEnd), timeout: 5000, quiet: 5000, retry: 1, seconds: 30 }],
   midiNotes: [
     'Notes on the drum channel play the pads, each by its fixed note (36 Kick1, 38 SnrHd, 46 HiHat ...); 42, 44 and 53 play the closed hi-hat, its pedal and the ride bell. Notes on the accompaniment channel play the Accomp pad in tune.',
-    'Program change 0-99 chooses a kit (Prog Chng RECEIVE); bank CC 32 = 1 before it: kits 100-199.',
+    'Program change 0-99 selects a kit (Prog Chng RECEIVE); bank CC 32 = 1 before it: kits 100-199.',
     'NRPNs edit the kit it plays, on any channel. With MIDI Thru ENABLED it sends back what it gets.',
   ],
 };

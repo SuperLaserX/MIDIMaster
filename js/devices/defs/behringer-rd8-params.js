@@ -103,7 +103,7 @@ const io = { section: 'unit' };
 export const SETTINGS_SECTIONS = [{ key: 'unit', label: 'Unit' }, { key: 'notes', label: 'Notes' }, { key: 'global', label: 'Global values' }, { key: 'cutoff', label: 'Global filter steps' }];
 export const SETTINGS_PARAMS = [
   { key: 'usbIn', label: 'USB in', group: 'Channels', offset: G.usbIn, options: channels('all', 'out'), control: 'list', help: 'The channel of notes and the cutoff. "out": it takes none', live: 'channels', ...io },
-  { key: 'usbOut', label: 'USB out', group: 'Channels', offset: G.usbOut, options: channels('off'), control: 'list', help: 'Never "off" with this editor: the RD-8 then answers nothing', live: 'channels', ...io, after: (_d, v) => (v === 16 ? 'With USB out off nothing can be read any more. Choose a channel again.' : null) },
+  { key: 'usbOut', label: 'USB out', group: 'Channels', offset: G.usbOut, options: channels('off'), control: 'list', help: 'Never "off" with this editor: the RD-8 then answers nothing', live: 'channels', ...io, after: (_d, v) => (v === 16 ? 'With USB out off nothing can be read any more. Select a channel again.' : null) },
   { key: 'midiIn', label: 'MIDI in', group: 'Channels', offset: G.midiIn, options: channels('all', 'out'), control: 'list', help: 'The channel of notes and the cutoff. "out": it takes none', live: 'channels', ...io },
   { key: 'midiOut', label: 'MIDI out', group: 'Channels', offset: G.midiOut, options: channels('off'), control: 'list', help: 'The channel its patterns are sent on', live: 'channels', ...io },
   sw('toUsb', 'Forward to USB', 'Channels', G.toUsb, 'What comes in at MIDI IN also goes out over USB', { live: 'thru', ...io }),

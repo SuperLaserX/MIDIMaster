@@ -313,13 +313,13 @@ const CARD = { group: 'Cartridge', optional: true, silentOk: true };
 const WAVE_NOTE = 'Heard in tones whose OSC 1 or OSC 2 WAVE is 32.';
 
 export default {
-  coverage: 'Edits the K3\'s and K3m\'s tones and user wave: every value as the display writes it, internal and cartridge memory. Changes to a tone are heard at once. Checked with the unit\'s own program in an emulator.',
+  coverage: 'Edits the K3\'s and K3m\'s tones and user wave, internal and cartridge memory. Changes to a tone are heard at once. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x40], deviceIdDefault: 0 },
   unitSetup: [
-    { name: 'FUNCTION (42)', value: 'the highest it goes (5 or 6)', where: 'MASTER, 42, INCREMENT dial', need: 'everything this editor reads and sends.', required: true, more: 'The manual says 6; the program checked here stops at 5. Below the highest number the K3 ignores this editor.' },
-    { name: 'RCV CH (40)', value: 'the device ID set here, plus 1', where: 'MASTER, 40, INCREMENT dial', need: 'everything this editor reads and sends.', required: true, more: 'Needed with OMNI on too: SysEx always goes by RCV CH. Device ID 0 is channel 1.' },
+    { name: 'FUNCTION (42)', value: 'the highest it goes (5 or 6)', where: 'MASTER, 42, {turn} INCREMENT dial', need: 'everything this editor reads and sends.', required: true, more: 'The manual says 6; the program checked here stops at 5. Below the highest number the K3 ignores this editor.' },
+    { name: 'RCV CH (40)', value: 'the device ID set here, plus 1', where: 'MASTER, 40, {turn} INCREMENT dial', need: 'everything this editor reads and sends.', required: true, more: 'Needed with OMNI on too: SysEx always goes by RCV CH. Device ID 0 is channel 1.' },
     { name: 'PROTECT', value: 'OFF', where: 'Switch on the back panel', need: 'Store, and sending dumps to the memory.' },
-    { name: 'EXCLUSIVE I (44)', value: '2 (after each power-on)', where: 'MASTER, 44, INCREMENT dial', need: 'seeing changes made on the K3 here. Everything else works without it.' },
+    { name: 'EXCLUSIVE I (44)', value: '2 (after each power-on)', where: 'MASTER, 44, {turn} INCREMENT dial', need: 'seeing changes made on the K3 here. Everything else works without it.' },
   ],
   minGap: 5, // DIN MIDI only
   gapAfter,
@@ -368,7 +368,7 @@ export default {
     toDevice: (table, { slot = USER } = {}) => (slot === LISTEN ? listen(cycleToWave(table.frames[0])) : dump(slot, cycleToWave(table.frames[0]))),
     fromDevice: (raw) => { const x = decode(raw)?.find((y) => y.object === 'wave'); return x ? { name: 'K3 user wave', frameLength: 256, frames: [waveToCycle(x.data)] } : null; },
     async read(g, slot = USER) {
-      if (slot === LISTEN) throw new Error('"Play only" cannot be read: choose one of the two user waves.');
+      if (slot === LISTEN) throw new Error('"Play only" cannot be read: select one of the two user waves.');
       const { objectApi } = await import('../generic/objects.js');
       const [x] = await ask(objectApi(g, null), slot);
       return { name: 'K3 user wave', frameLength: 256, frames: [waveToCycle(x.data)] };
@@ -404,7 +404,7 @@ export default {
         return p.key === 'porta' ? [portamento(v, ctx)] : [param(p.num, wire(v), ctx)];
       },
       sendAll: { label: 'Send to K3', title: 'Play it on the K3, all but MONO and the INCREMENT dial (about a second); nothing is stored', build: (d, ctx) => { state.tone = Uint8Array.from(d); return loadTone(d, ctx); } },
-      note: 'Choose a tone below to edit it: the K3 cannot send the one being played. Changes are heard at once; Store keeps them.',
+      note: 'Select a tone below to edit it: the K3 cannot send the one being played. Changes are heard at once; Store keeps them.',
       actions: [{ label: 'Init', title: 'A plain sawtooth, into the editor and the tone being played', run: async (api) => { const d = initTone(); api.setData(d); state.tone = d.slice(); api.send(loadTone(d, api.ctx)); } }],
       slots: {
         label: 'Tones', banks: [[0, 'Internal'], [1, 'Cartridge']], count: TONES, slotLabel: toneSlot, autoNames: [0], name: describeTone,
@@ -413,7 +413,7 @@ export default {
         recall: (card, i, ctx) => play((card ? TONES : 0) + i, ctx),
         // the program change loads the stored tone again, so that all of it is heard
         store: (card, i, ctx, d) => { const n = (card ? TONES : 0) + i; return [dump(n, d, ctx), play(n, ctx)]; },
-        note: 'Edit reads the tone and chooses it on the K3. What is being edited there is lost unless stored, also by pressing PARAMETER on the K3. The K3 keeps no names: the list shows each tone\'s waves.',
+        note: 'Edit reads the tone and selects it on the K3. What is being edited there is lost unless stored, also by pressing PARAMETER on the K3. The K3 keeps no names: the list shows each tone\'s waves.',
       },
       toCommon: TR.toneToCommon, fromCommon: TR.toneFromCommon,
     },
@@ -426,7 +426,7 @@ export default {
       decode: (raw) => decode(raw)[0].data,
       toSyx: (d, ctx) => waveDump(0, d, ctx),
       fromSyx: (msgs) => findIn(msgs, 'wave'),
-      sendAll: { label: 'Play on K3', title: 'Play it in the tone chosen here without storing it (about 2 seconds)', build: (d, ctx) => [listen(d, ctx), ...hearWave(ctx)] },
+      sendAll: { label: 'Play on K3', title: 'Play it in the tone selected here without storing it (about 2 seconds)', build: (d, ctx) => [listen(d, ctx), ...hearWave(ctx)] },
       note: `Draw the harmonics or set them one by one: up to 32, levels 0 to 31. ${WAVE_NOTE}`,
       actions: Object.entries(START).map(([label, make]) => ({ label, title: `${label} harmonics, into the editor`, run: async (api) => { api.setData(make()); } })),
       slots: {

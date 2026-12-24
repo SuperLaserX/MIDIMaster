@@ -347,8 +347,8 @@ export function systemParams({ keys = false, zr = false } = {}) {
   add('clock', keys ? 'ClockSource' : 'Tempo Clock Src', G, 0x0e, { options: [[0, keys ? 'Internal' : 'Int'], [1, 'MIDI']] });
   if (!keys) add('tempo', 'System Tempo', G, null, { size: 2, bits: 16, ...shown((v) => `${v}bpm`, 25, 250), get: (d) => (d[0x0c] << 8) | d[0x0d], set: (d, v) => put16(d, 0x0c, v) });
   if (keys) add('sendclock', 'Xmit MIDI Clocks', G, 0x25, { options: OFF_ON });
-  add('reset', keys ? 'Track ParamReset' : 'Part Param Reset', G, 0x17, { shift: 3, bits: 1, options: OFF_ON, help: 'On: a sound chosen for a part starts with the part\'s settings at their normal values.' });
-  bit('autobus', 'AutoSelect FXBus', G, 5, { help: 'On: a sound chosen brings its FX bus.' }); add('aux', 'AuxToMainOuts', G, 0x1b, { options: list(['Never', 'Always', 'Auto']) });
+  add('reset', keys ? 'Track ParamReset' : 'Part Param Reset', G, 0x17, { shift: 3, bits: 1, options: OFF_ON, help: 'On: a sound selected for a part starts with the part\'s settings at their normal values.' });
+  bit('autobus', 'AutoSelect FXBus', G, 5, { help: 'On: a sound selected brings its FX bus.' }); add('aux', 'AuxToMainOuts', G, 0x1b, { options: list(['Never', 'Always', 'Auto']) });
   if (!keys) { add('audition', 'Audition', G, 0x0f, { options: list(AUDITIONS) }); add('wake', 'WakeUpMode', G, 0x10, { options: list(['LastPage', 'LastSound', 'GM', 'Demo']) }); }
   add('protect', 'Write Protect', G, 0x11, { options: [[0, 'Off'], [1, 'Prompt']] });
   if (keys) add('rewind', 'Rewind Sound', G, 0x27, { options: OFF_ON });

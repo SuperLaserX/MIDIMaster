@@ -68,7 +68,7 @@ const kit = {
     channel: (_k, g) => { const st = stateOf(g); return st.map && st.map.every((n, t) => n === NOTES[t]) ? st.base ?? null : null; },
     playTitle: 'Play a track when its name is clicked (with the unit\'s default key map)',
   },
-  badge: (g) => (!g.connected ? null : live(g) ? (stateOf(g).base === null ? { text: 'Knobs not sent', kind: 'warn', title: 'The unit\'s BASE CHANNEL is off: choose one on the Global page, so it takes controllers' } : { text: 'Live', kind: 'live', title: 'Changes are heard at once. Store keeps them.' })
+  badge: (g) => (!g.connected ? null : live(g) ? (stateOf(g).base === null ? { text: 'Knobs not sent', kind: 'warn', title: 'The unit\'s BASE CHANNEL is off: select one on the Global page, so it takes controllers' } : { text: 'Live', kind: 'live', title: 'Changes are heard at once. Store keeps them.' })
     : { text: 'Not live', kind: 'warn', title: `The unit plays kit ${pp(stateOf(g).kit ?? 0)}. Play in the list loads this one there.` }),
   note: 'Changes are heard at once and kept only by Store. Get reads the kit as it is stored on the unit.',
   fetch: async (api) => { await needGlobal(api); const st = stateOf(api.g); st.kit = await current(api, 'kit') & 63; return useKit(api, st.kit); },
@@ -187,7 +187,7 @@ export const groove = {
   },
   transport: {
     tempo: { min: 30, max: 300, step: 1 }, start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc],
-    unitNote: 'The Machinedrum plays the pattern or song chosen on it, as stored there. The Steps and Song mutes pages can choose it. It follows this clock with TEMPO IN on EXTERNAL (Global page).',
+    unitNote: 'The Machinedrum plays the pattern or song selected on it, as stored there. The Steps and Song mutes pages can select it. It follows this clock with TEMPO IN on EXTERNAL (Global page).',
   },
   motion: { perStep: true, controls: (p) => G.lanes(p, shownKit) },
   ctlLabel: (ctl) => G.laneOf(ctl, shownKit)?.label ?? String(ctl),
@@ -235,7 +235,7 @@ const isIdentity = (raw) => raw?.length === 17 && [0xf0, 0x7e, raw[2], 6, 2, 0, 
 
 const def = {
   deviceIds: ['elektron-machinedrum'],
-  coverage: 'Every setting of the Machinedrum\'s 64 kits (each machine with its own parameters, LFOs, master effects), its 128 patterns with accents, slides, swing and parameter locks, 32 songs and 8 global slots with the key map, outputs and trig inputs. Sends samples to the UW version. For OS 1.63, SPS-1 and SPS-1UW, both generations. Checked against the unit\'s own OS in an emulator, not on hardware.',
+  coverage: 'Edits the Machinedrum\'s 64 kits, 128 patterns (with parameter locks), 32 songs and 8 global slots. Sends samples to the UW version. For OS 1.63, SPS-1 and SPS-1UW, both generations. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x20, 0x3c] },
   deviceId: false,
   identity: isIdentity,
@@ -262,9 +262,9 @@ const def = {
     ...BANKS.flatMap(([b, label]) => steps('pattern', `Patterns, ${label.toLowerCase()}`.replace(/bank (.)$/, (_, c) => `bank ${c.toUpperCase()}`), 16 * b, 16, 1.8)), ...steps('song', 'Songs', 0, 32, 0.2),
   ],
   midiNotes: [
-    'Notes on the base channel play the tracks by the key map (keys 36 to 62 as delivered) and choose patterns.',
+    'Notes on the base channel play the tracks by the key map (keys 36 to 62 as delivered) and select patterns.',
     'Tracks 1-4 take controllers on the base channel, 5-8 on the next, and so on: 16-39, 40-63, 72-95 and 96-119 are the 24 parameters of the four tracks, 8-11 their levels.',
-    'A program change chooses a pattern with PRG CHANGE IN on.',
+    'A program change selects a pattern with PRG CHANGE IN on.',
     'Start, Stop and Continue work with CTRL IN on; MIDI clock with TEMPO IN on EXTERNAL.',
   ],
 };

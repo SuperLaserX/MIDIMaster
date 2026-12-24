@@ -8,6 +8,7 @@
 //   The program change needs its MIDI PROGRAM CHANGE on and its CHAIN MODE off; both are looked up and put back here.
 // - Memory lasts until the unit is switched off; only its own disk pages keep it.
 import { two, upTo } from './dynacord-common.js';
+import { sampleWav, simulateDumps } from './dynacord-wav.js';
 
 export function dynacord(M, o) {
   const { CMD } = M, { NAME, thing } = o, Thing = thing[0].toUpperCase() + thing.slice(1);
@@ -120,10 +121,12 @@ export function dynacord(M, o) {
     const count = await get(api, M.message(CMD.askCount), M.countOf);
     for (let i = 0; i < count && !shouldStop?.(); i++) { let d = null; try { d = await askSample(api, i); } catch { /* erased */ } if (d) onName(i, M.sampleName.get(d)); }
   }
+  const freeWords = (m) => (M.isOwn(m) && m[4] === CMD.free && m.length === 10 ? Array.from(m.slice(5, -1)).reduce((n, v) => n * 128 + v, 0) : null);
   const samplesThere = async (api) => { if (!await get(api, M.message(CMD.askCount), M.countOf)) throw new Error(`The ${NAME} has no samples in memory.`); return askSample(api, 0); };
   const sample = once('sample', {
     page: 'Samples', icon: '∿', label: 'Sample settings', size: M.SAMPLE, init: () => M.initSample(), params: M.SAMPLE_PARAMS, cols: 3, layout: ['Sample', 'Loop 1', 'Loop 2'].map((group) => ({ group })), autoLoad: false, fetchOnOpen: false,
-    fetch: samplesThere, warning: (ctx) => (ctx?.loaded?.has?.('sample') ? null : 'Open a sample from the list first: changes are sent only then.'), note: `Name, tuning and loops, not the sound itself. ${kept}`,
+    fetch: samplesThere, warning: (ctx) => (ctx?.loaded?.has?.('sample') ? null : 'Open a sample from the list first: changes are sent only then.'), note: `Name, tuning and loops. Save as WAV and Import WAV carry the sound itself. ${kept}`,
+    actions: sampleWav({ NAME, ask: askSample, count: (api) => get(api, M.message(CMD.askCount), M.countOf), free: (api) => get(api, M.message(CMD.askFree), freeWords), put: M.sampleMsg }),
     nameField: { label: 'Sample name', ...M.sampleName, chars: M.CHARS, help: 'As the display shows them', send: (d, ctx) => ifRead('sample', M.sampleMsg)(null, 0, d, ctx) },
     sendParam: ifRead('sample', M.sampleMsg),
     slots: {
@@ -169,11 +172,12 @@ export function dynacord(M, o) {
     };
     o.demo(st).forEach((d, i) => { st.edit = d; for (let c = 0; c < N; c++) keepDrum(c); keepMix(i + 1); });
     load(1);
-    const out = (...l) => l.map((m) => { const b = Uint8Array.from(m); b[3] = 0; return b; });
+    const dumps = simulateDumps(st.samples), out = (...l) => l.map((m) => { const b = Uint8Array.from(m); b[3] = 0; return b; });
     return {
       state: st,
       handle(bytes) {
         const b = Array.from(bytes), s = st.setup;
+        if (b[1] === 0x7e) return dumps.handle(b);
         if ((b[0] & 0xf0) === 0xc0) { if ((b[0] & 15) === s[M.SET.basic] && s[M.SET.programChange]) load((st.chain[0] ? st.chain[1 + b[1]] : b[1]) % 51); return null; }
         if (!M.isOwn(b) || !st.page) return null;
         const part = M.PARTS.find((p) => p.ask === b[4]), given = M.PARTS.find((p) => p.of(b));
@@ -207,6 +211,7 @@ export function dynacord(M, o) {
   return {
     simulate,
     coverage: o.coverage,
+    sds: false, // (the Samples page does it: the unit needs its own page open and loop points from 1)
     sysex: { manufacturer: [0x30] },
     deviceId: false, identity: false, // it takes any message sent to channel 7F; no answer to an identity request
     deviceIds: o.ids,
@@ -236,6 +241,6 @@ export function dynacord(M, o) {
     fullDump, afterFullDump,
     objects: [mix, global, chain, sample],
     midiNotes: o.midiNotes,
-    _test: { ways, readMix, withMixes, M },
+    _test: { ways, readMix, withMixes, M, freeWords },
   };
 }

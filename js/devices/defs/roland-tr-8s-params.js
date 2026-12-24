@@ -195,7 +195,7 @@ export const categoryNameOffset = (i) => structAt(SYS, 'sysCategory').offset + 1
 const STP_RULES = {
   KIT_NUM: { label: 'Kit (current)', ...list(Array.from({ length: 128 }, (_, n) => kitNumber(n))), help: 'The kit selected now (the editor writes it to select a kit, as the maker\'s editor does)' },
   PTN_NUM: { label: 'Pattern (current)', ...list(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))), help: 'The pattern selected now' },
-  NEXT_PTN_NUM: { label: 'Next pattern', ...list(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))), help: 'The pattern that plays next (a pattern chosen while one plays)' },
+  NEXT_PTN_NUM: { label: 'Next pattern', ...list(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))), help: 'The pattern that plays next (a pattern selected while one plays)' },
   'CUR TEMPO': { label: 'Tempo (current)', format: (v) => (v / 10).toFixed(1), help: 'The tempo the sequencer plays at now, 40.0-300.0' },
   // shown, not sent: writing it sets the panel state but plays nothing (checked on the unit with its audio, 2026-12-21);
   // the picture's START / STOP start the unit with MIDI Start and clock on its "TR-8S" port
@@ -306,7 +306,7 @@ const KIT_RULES = {
     'EXT IN OUT': { label: 'EXT IN', ...tbl('instOutput'), group: 'Output' },
   },
   kitRef: {
-    ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`KIT REF${i + 1 < 10 ? ' ' : ''}${i + 1}`, { label: x, ...list(['OFF', ...INSTRUMENTS]), group: 'Mute', help: `The instrument whose sound ${x} mutes when it plays (e.g. CH mutes OH)` }])),
+    ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`KIT REF${i + 1 < 10 ? ' ' : ''}${i + 1}`, { label: x, ...list(['OFF', ...INSTRUMENTS]), group: 'Mute', help: `The instrument whose sound ${x} mutes when it plays (for example CH mutes OH)` }])),
   },
 };
 

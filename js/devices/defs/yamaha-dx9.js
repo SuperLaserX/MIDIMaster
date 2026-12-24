@@ -57,7 +57,7 @@ const def = buildDX({
     { name: 'SYS INFO', value: 'AVAIL', where: 'FUNCTION, button 6 (again for the next page)', need: 'everything this editor reads and sends.', required: true },
     { name: 'MEM. PROTECT', value: 'off', where: 'FUNCTION, button 20', need: 'sending the 32-voice bank.' },
   ],
-  coverage: 'Edits the DX9\'s voices and its 32-voice bank. The voices are in the DX7 voice format it uses over MIDI (single voices and the 32-voice bank, on MIDI channel 1), with the settings the DX9 has marked (DX7 operators 6-3, algorithm, feedback, LFO, sensitivities, transpose); the other DX7 settings are kept. Names and displays are the DX7\'s (the DX9 uses the same words); its ALGORITHM 1-8 are shown as the DX7 algorithms they are. The function settings (master tune, poly/mono, pitch bend, portamento, wheel and breath) are on the Function page. The DX9 takes voices, banks and single changes on its MIDI CH with SYS INFO AVAIL on; it cannot be asked for its data. Checked against the DX9\'s own software running in an emulator, not yet on a real DX9.',
+  coverage: 'Edits the DX9\'s voices and 32-voice bank (the DX7 voice format, MIDI channel 1) and its function settings. The DX9 cannot be asked for its data; it takes data with SYS INFO AVAIL on. Checked with its own OS in an emulator, not on hardware.',
   notes: {
     voice: 'The DX9 keeps its four operators in the DX7 voice\'s OP6-OP3 and leaves the rest unused; parameters it does not use are marked in their help. It sends and receives voices on MIDI channel 1.',
     function: 'The DX9 cannot report its function settings, so these are the editor\'s own values, sent one by one as you change them. Changes made on the DX9\'s panel show up here while SYS INFO AVAIL is on.',

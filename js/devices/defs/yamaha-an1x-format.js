@@ -154,7 +154,7 @@ const COMMON = [
     p('conn', 'Delay and reverb', 'Reverb', 0x2f, { options: list(['serial', 'parallel']) }),
   ]),
   ...inSection('feg', [
-    p('ftrig', 'Trigger', 'Free EG', 0x5c, { options: list(['free', 'keyboard', 'all']), help: 'free: starts with the first key after the voice is chosen. keyboard: with each key or MIDI note. all: also with the arpeggio\'s notes.' }),
+    p('ftrig', 'Trigger', 'Free EG', 0x5c, { options: list(['free', 'keyboard', 'all']), help: 'free: starts with the first key after the voice is selected. keyboard: with each key or MIDI note. all: also with the arpeggio\'s notes.' }),
     p('floop', 'Loop Type', 'Free EG', 0x5d, { options: list(['off', 'forward', 'forward half', 'alternate', 'alternate half']) }),
     p('flen', 'Length', 'Free EG', 0x5e, { options: range(2, 96, lengthText), control: 'list', help: 'Bars follow the voice\'s tempo.' }), p('fkey', 'Key Track', 'Free EG', 0x5f, { ...SIGNED, help: 'How much the length follows the key.' }),
     ...[0, 1, 2, 3].flatMap((t) => [
@@ -170,7 +170,7 @@ const COMMON = [
     p('atype', 'Type', 'Arpeggio / Step sequencer', ARP_TYPE, { min: 0, max: 127, dynamic: (d, ctx) => (!isSeq(d) ? { options: list(D.ARPEGGIOS), min: 0, max: 29 } : picks(d)
       ? { label: 'Pattern of key C#1', help: 'The next keys play the next patterns.', ...programList({ object: 'pattern', count: 128, label: patternText }).dynamic(d, ctx) } : { hidden: true }) }),
     p('amode', 'Keyboard Mode', 'Arpeggio / Step sequencer', KBD_MODE, { min: 0, max: 3, relayout: true, ...setting(KBD_MODE, fixArp), dynamic: (d) => (isSeq(d) ? { options: list(['normal', 'shift & normal', 'select & normal', 'select & shift']), min: 0, max: 3 } : { options: list(['chord', 'chord & normal']), min: 0, max: 1 }),
-      help: 'normal: a key starts the pattern. shift: keys left of the Split Point transpose it. select: they choose a pattern.' }),
+      help: 'normal: a key starts the pattern. shift: keys left of the Split Point transpose it. select: they select a pattern.' }),
     p('ahold', 'Hold', 'Arpeggio / Step sequencer', HOLD, { min: 0, max: 2, dynamic: (d) => (picks(d) ? { options: list(['off', 'mode 1', 'mode 2']), min: 0, max: 2, help: 'mode 1: a pattern starts with each key. mode 2: after the one that plays has ended.' } : { options: list(['off', 'on']), min: 0, max: 1 }) }),
     p('ascene', 'Scene Switch', 'Arpeggio / Step sequencer', 0x55, { options: list(['Scene 1', 'Scene 2', 'both'], 1) }),
     p('adiv', 'Subdivide', 'Arpeggio / Step sequencer', 0x56, { options: list(D.DIVISIONS), help: 'The note length of an arpeggio step.', dynamic: (d) => ({ hidden: isSeq(d) }) }),

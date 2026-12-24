@@ -67,7 +67,7 @@ async function putMemory(api, m) {
   const bytes = M.memoryMessage(M.buildMemory(m));
   await api.g.client.send(Uint8Array.from(bytes));
   await sleep(wireMs(bytes.length) + RESTART_MS);
-  if (!(await api.confirm('Check it?', `Sent. The XR10 showed COMPLETE and WELCOME if it took everything ("Oops!": send again, its memory is incomplete). To compare what arrived, choose Check, then: ${SEND_STEPS}.`, 'Check'))) return null;
+  if (!(await api.confirm('Check it?', `Sent. The XR10 showed COMPLETE and WELCOME if it took everything ("Oops!": send again, its memory is incomplete). To compare what arrived, select Check, then: ${SEND_STEPS}.`, 'Check'))) return null;
   const back = M.parseMemory(await requestMemory(api));
   return { back, diff: S.differences(m, back) };
 }
@@ -365,10 +365,10 @@ const listsPage = {
 };
 
 const def = {
-  coverage: 'Edits the XR10\'s 97 sounds, pad banks 6-10, MIDI notes, 99 user patterns and 20 songs. It sends and takes its memory only from its BULK DUMP page: the editor says when, and what to press. Checked against its own OS (v1.1, v2.1, v2.2) running in an emulator, not yet on a real XR10.',
+  coverage: 'Edits the XR10\'s 97 sounds, pad banks 6-10, MIDI notes, 99 user patterns and 20 songs. The unit sends and takes its memory only from its BULK DUMP page: the editor says what to press. Checked with its own OS (v1.1, v2.1, v2.2) in an emulator, not on hardware.',
   sysex: { manufacturer: [0x47], model: 0x4d },
   unitSetup: [
-    { name: 'Page BULK DUMP', value: 'shown', required: true, where: 'MODE until UTILITY is lit, then > (OS v1.1: the up arrow)', need: 'reading and sending its memory.', more: '+/Y sends the memory; it takes one only while this page shows. It restarts after each one it takes, and leaves the page.' },
+    { name: 'Page BULK DUMP', value: 'shown', required: true, where: 'MODE until UTILITY is lit, then > (OS v1.1: the {up} up arrow)', need: 'reading and sending its memory.', more: '+/Y sends the memory; it takes one only while this page shows. It restarts after each one it takes, and leaves the page.' },
     { name: 'MIDI RX CH.', value: 'OMNI or 1', where: 'MODE until UTILITY is lit, then >', need: 'playing sounds and patterns from the editor.', more: 'It is OMNI each time the XR10 is switched on.' },
   ],
   describe,

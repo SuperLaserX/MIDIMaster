@@ -129,7 +129,7 @@ const NOTE = (n) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A
 /** [offset, label, max, how it is sent, group, extra]; send: {sys: pp} | {fn: number, add} | 'omni' | null (read only). */
 const SYS_PARAMS = [
   [10, 'MASTER TUNE', 127, { fn: 0x40 }, 'TX7', { format: (v) => String(v - 64), help: 'Shown -64..+63. The TX7 cannot report it: the page shows what was sent.' }],
-  [1, 'MEM. PROTECT', 1, { sys: 7 }, 'TX7', { options: opts(TX.OFFON), help: 'Memory protect: the TX7 turns it ON at every power-on. Shown OFF, your usual setting.' }],
+  [1, 'MEM. PROTECT', 1, { sys: 7 }, 'TX7', { options: opts(TX.OFFON), help: 'The TX7 turns it ON at every power-on. Shown OFF here.' }],
   [13, 'LOAD FUNC', 1, { sys: 0x0b }, 'TX7', { options: opts(['INT', 'EXT']), help: 'Which set of function memories the voices use (INT or EXT). The TX7 cannot report it.' }],
   [7, 'MIDI RCV.CH.', 15, { fn: 1, add: 1 }, 'MIDI', { options: Array.from({ length: 16 }, (_, c) => [c, String(c + 1)]), help: 'The TX7 then listens on the new channel: set the editor\'s MIDI channel to match.' }],
   [2, 'OMNI MODE', 1, 'omni', 'MIDI', { options: opts(TX.OFFON), help: 'ON: the TX7 receives on every MIDI channel.' }],
@@ -173,7 +173,7 @@ const def = buildDX({
   functionParams: null,
   formats: [1, 2, 0x7d],
   bankNote: 'MEM. PROTECT must be off.',
-  coverage: 'Edits the TX7\'s voices, function data and system settings. Every voice parameter (the DX7 voice, with the DX7\'s names and displays, as the TX7 has no voice edit display) and the TX7\'s function data (play mode, pitch wheel, portamento, controllers, attenuation) with its own display texts. The voice, the function data and the 32 voices are read from the TX7; each change is sent as you make it. The function memories are read and written back from the Function data page\'s slot list (and the Branch Library). The System page reads the MIDI switches, MIDI RCV.CH., battery and volume, and sends the settings the TX7 accepts (MASTER TUNE, MEM. PROTECT, LOAD FUNC, OMNI MODE, CTL.CHNG.RCV., D.ENTRY RCV. / VOL, key limits). Checked against the TX7\'s own software running in an emulator, not yet on a real TX7.',
+  coverage: 'Edits the TX7\'s voices (the DX7 voice) and function data, sent as you change them. Reads the 32 voices and the function memories. System page: reads some settings, sends those the TX7 accepts. Checked with its own OS in an emulator, not on hardware.',
   notes: { voice: 'Get from device reads the voice being edited on the TX7; each change is sent as you make it.' },
   moreRequests: [
     { label: 'Function data (performance edit)', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 1) },
@@ -239,7 +239,7 @@ const def = buildDX({
       request: (ctx) => dumpRequest(ch(ctx), 0x7d),
       match: isSys,
       decode: (raw, ctx) => decodeSys(raw, ctx?.data?.system),
-      note: 'Get from device reads the TX7\'s MIDI switches, MIDI RCV.CH., battery and volume. The TX7 cannot report MASTER TUNE, LOAD FUNC or the key limits: they show the defaults (or what you sent) until you change them here. Each change is sent on its own as you make it. MEM. PROTECT is shown OFF, your usual setting (the TX7 turns it ON at every power-on).',
+      note: 'Get from device reads the TX7\'s MIDI switches, MIDI RCV.CH., battery and volume. The TX7 cannot report MASTER TUNE, LOAD FUNC or the key limits: they show the defaults (or what you sent) until you change them here. Each change is sent at once. MEM. PROTECT is shown OFF (the TX7 turns it ON at every power-on).',
       sendParam: (p, _v, d, ctx) => sysMsg(ch(ctx), p, d),
       receive: (raw, d, ctx) => (isSys(raw) ? decodeSys(raw, d) : null),
       fromSyx: (msgs) => { const m = msgs.find(isSys); return m ? decodeSys(m) : null; },

@@ -30,6 +30,7 @@
 
 import { readParam } from '../../core/model/memmap.js';
 import { h } from '../../core/ui/dom.js';
+import { typedIn, putTyped } from '../../core/ui/controls.js';
 
 /**
  * The text box of one name: characters the device cannot use are left out as they are typed, the length is its limit;
@@ -51,10 +52,17 @@ export function nameInput(field, value, onSet, { label = '' } = {}) {
     if (ev.key === 'Enter') inp.blur();
     else if (ev.key === 'Escape') { inp.value = value; inp.blur(); }
   });
+  let dropped = false; // typed(): the page head is drawn again and the new box goes on with the text; this one sets nothing
   inp.addEventListener('change', () => {
+    if (dropped) return;
     const text = cleanName(inp.value, field);
     if (text !== value) onSet(text);
   });
+  // The head is drawn again while the person types (a read arrived, another value changed): typed() gives the text
+  // and the caret, retype(state) puts them into the new box. Else the browser tells the removed box that it lost the
+  // focus, and half a name would be set and sent. (Not `type`: on an <input> that is the kind of box.)
+  inp.typed = () => { if (typeof document === 'undefined' || document.activeElement !== inp) return null; dropped = true; return typedIn(inp); };
+  inp.retype = (state) => putTyped(inp, state);
   return inp;
 }
 
@@ -77,9 +85,9 @@ export function cleanName(text, field) {
 /** The tooltip of the box: the length and the character rule. */
 export function nameHint(field) {
   const rule = field.help || (typeof field.chars === 'string'
-    ? `Characters: ${field.chars.trim().length > 40 ? 'the ones the device shows' : field.chars}`
-    : field.allow ? 'Only the characters the device shows' : 'Letters, digits, spaces and the usual punctuation (printable ASCII)');
-  return `Up to ${field.length} characters. ${rule}${field.upper ? ' (capitals only)' : ''}. Enter or leaving the box sets the name.`;
+    ? `Characters: ${field.chars.trim().length > 40 ? 'the ones the unit shows' : field.chars}`
+    : field.allow ? 'Only the characters the unit shows' : 'Letters, digits, spaces and the usual punctuation (printable ASCII)');
+  return `Up to ${field.length} characters. ${rule}${field.upper ? ' (capitals only)' : ''}. Press Enter or leave the box to set the name.`;
 }
 
 // ------------------------------------------------------------------ helpers for the definitions

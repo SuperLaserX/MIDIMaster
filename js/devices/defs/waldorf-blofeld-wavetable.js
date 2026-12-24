@@ -37,7 +37,7 @@ const split = (bytes) => { const out = []; let from = -1; bytes.forEach((b, i) =
 export const blofeldWavetables = () => ({
   page: 'Wavetable tools', frameLength: SAMPLES, frames: WAVES, depth: BITS, names: { length: NAME, chars: /[ -~]/ },
   note: `39 user wavetables (${USER_TABLE}-${USER_TABLE + USER_TABLES - 1}). The unit cannot send them back: keep a copy as a file.`,
-  help: `Choose the table as the Shape of oscillator 1 or 2 ("${label(0)} (user)" is shape ${USER_SHAPE}). The unit is silent while it takes a table.`,
+  help: `Select the table as the Shape of oscillator 1 or 2 ("${label(0)} (user)" is shape ${USER_SHAPE}). The unit is silent while it takes a table.`,
   slots: TABLES.map((i) => ({ id: i, label: label(i) })),
   toDevice: (table, { slot = 0 } = {}) => tableMessages(0x7f, Number(slot), table),
   fromDevice: (messages) => tablesIn(messages),

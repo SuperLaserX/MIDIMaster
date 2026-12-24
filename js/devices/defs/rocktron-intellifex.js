@@ -209,7 +209,7 @@ function listen(api, { done, first = 90000, gap = 10000, hint }) {
 }
 // MIDI DUMP/LOAD is in the menus of the user presets only (368F rows 0-6); STORE (03BB) starts a dump, the preset knob
 // chooses the preset on PRESET DUMP / PRESET LOAD (1-80, 0C41)
-const PRESET_HINT = 'On the Intellifex: recall a user preset, then MIDI DUMP/LOAD > PRESET DUMP, choose the preset with the preset knob and press STORE.';
+const PRESET_HINT = 'On the Intellifex: recall a user preset, then MIDI DUMP/LOAD > PRESET DUMP, select the preset with the preset knob and press STORE.';
 const USER_HINT = 'On the Intellifex: recall a user preset, then MIDI DUMP/LOAD > DUMP USER DATA and press STORE (82 messages, about 3 minutes).';
 async function receivePreset(api) {
   const got = await listen(api, { done: (g) => op(g.at(-1)) === OP.preset, hint: PRESET_HINT });
@@ -487,7 +487,7 @@ const def = {
     { name: 'PRESET LOAD', value: 'shown', where: 'Recall a user preset, then MIDI DUMP/LOAD', need: 'sending a preset.' },
     { name: 'PRESET DUMP or DUMP USER DATA', value: 'started', where: 'Recall a user preset, then MIDI DUMP/LOAD', need: 'reading: the Intellifex cannot be asked for its data.' },
   ],
-  coverage: 'Edits the Intellifex\'s presets (all six configurations, each page with its display label and value texts; the title; the eight controller assignments), shows the 80 factory presets, and edits the globals and the program map. The unit cannot be asked for its data: start each dump on the unit (MIDI DUMP/LOAD); the editor listens for PRESET DUMP and DUMP USER DATA and sends what PRESET LOAD and LOAD USER DATA take. Checked against the Intellifex\'s own software running in an emulator, not on hardware.',
+  coverage: 'Edits the Intellifex\'s presets (all six configurations, the title, eight controller assignments), the globals and the program map. Shows the 80 factory presets. The unit cannot be asked for its data: start each dump on the unit (MIDI DUMP/LOAD). Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x29], model: 0x02 },
   minGap: 2000, // the unit's own pace between dump messages (0633) while it writes the EEPROM
   describe,
@@ -520,8 +520,8 @@ const def = {
       toCommon,
       fromCommon,
       cols: 4,
-      note: 'The Intellifex takes no edits over MIDI: change the preset here, then on the unit recall a user preset, go to MIDI DUMP/LOAD > PRESET LOAD, choose the number with the preset knob and press Send. The unit stores the preset and plays it. A preset the unit sends with PRESET DUMP shows up here by itself.',
-      sendAll: { label: 'Send to PRESET LOAD', title: 'Send the preset; the unit stores it into the preset chosen on its PRESET LOAD page', build: (data) => presetMessage(data) },
+      note: 'The Intellifex takes no edits over MIDI. Change the preset here. Then on the unit: recall a user preset, go to MIDI DUMP/LOAD > PRESET LOAD and select the number with the preset knob. Click Send to PRESET LOAD: the unit stores and plays the preset. A preset sent with PRESET DUMP shows here by itself.',
+      sendAll: { memory: true, label: 'Send to PRESET LOAD', title: 'Send the preset; the unit stores it into the preset selected on its PRESET LOAD page', build: (data) => presetMessage(data) },
       // the Generator page (queue row 62): the configuration first and its own part, then the cards; nothing is played
       // from the page: the unit takes a preset only by storing it (PRESET LOAD)
       generator: fxGenerator({
@@ -534,7 +534,7 @@ const def = {
         label: 'Presets', banks: [[0, 'User 1-80'], [1, 'Factory 81-160']], count: USER_COUNT,
         slotLabel: (bank, i) => pad3(bank ? 81 + i : 1 + i),
         note: (bank) => (bank ? 'Factory presets are built into the unit; Edit loads one the way FACTORY RESTORE copies it into a user preset. '
-          : 'Read waits for PRESET DUMP of that preset; Read names waits for DUMP USER DATA. Write sends the preset to PRESET LOAD: choose its number on the unit first (MIDI DUMP/LOAD is in the menus of user presets only). ')
+          : 'Read waits for PRESET DUMP of that preset; Read names waits for DUMP USER DATA. Write sends the preset to PRESET LOAD: select its number on the unit first (MIDI DUMP/LOAD is in the menus of user presets only). ')
           + 'Play sends a program change (program = preset - 1, as with PROG MAPPING OFF; 129-160 need the map).',
         names: (bank) => (bank === 1 ? ROM_NAMES.map((s) => s.trim()) : null),
         writable: (bank) => bank === 0,
@@ -585,8 +585,8 @@ const def = {
     },
   ],
   midiNotes: [
-    'Dumps are started on the unit: MIDI DUMP/LOAD > PRESET DUMP (one preset, chosen with the preset knob) or DUMP USER DATA (everything, 82 messages about 2 s apart), then STORE. MIDI DUMP/LOAD is in the menus of the user presets only: recall one first. The Branch Library\'s "Record a dump" and complete dump record them.',
-    'The unit takes SysEx only while MIDI DUMP/LOAD shows PRESET LOAD (one preset, stored into the number chosen there with the preset knob; the unit then plays it) or LOAD USER DATA (the whole 82-message sequence, which must start with the 2Ah message; the unit then plays its PWR ON PR preset).',
+    'Dumps are started on the unit: MIDI DUMP/LOAD > PRESET DUMP (one preset, selected with the preset knob) or DUMP USER DATA (everything, 82 messages about 2 s apart), then STORE. MIDI DUMP/LOAD is in the menus of the user presets only: recall one first. The Branch Library\'s "Record a dump" and complete dump record them.',
+    'The unit takes SysEx only while MIDI DUMP/LOAD shows PRESET LOAD (one preset, stored into the number selected there with the preset knob; the unit then plays it) or LOAD USER DATA (the whole 82-message sequence, which must start with the 2Ah message; the unit then plays its PWR ON PR preset).',
     'Program change: preset = program + 1 with PROG MAPPING OFF; ON looks it up in the program map (presets 1-160 or OFF). MIDI CHANNL OMNI takes every channel, OFF none.',
     'Controllers: each preset has eight assignments (NUMB = controller 0-120, PARA = parameter, ULIM / LLIM = range); controller changes are taken while the current preset is a user preset (1AF1: below 81).',
   ],

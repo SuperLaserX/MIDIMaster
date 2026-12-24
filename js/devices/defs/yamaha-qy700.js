@@ -41,7 +41,7 @@ const TEST = 'the message that starts the QY700\'s test program, which holds its
 const neverSend = (raw) => (X.isTestStart(raw) ? TEST : null);
 
 export default {
-  coverage: 'Edits the QY700\'s XG tone generator live: system, the three effects with every type\'s parameters, the 32 parts (MIDI channels page and mixer) and the two drum setups, with every voice and kit by name. Songs, patterns, phrases and Utility settings are not reachable over MIDI: edited in the QY700\'s disk files and floppy images, with MIDI file import and export.',
+  coverage: 'Edits the QY700\'s XG tone generator live: system, the three effects, the 32 parts (MIDI channels page, mixer) and the two drum setups. Songs, patterns, phrases and Utility settings are not reachable over MIDI: edit them in the QY700\'s disk files and floppy images, with MIDI file import and export.',
   sysex: { manufacturer: [X.YAMAHA], deviceIdDefault: 0 },
   minGap: 30,
   // a block of a dump: the pause the unit was checked with (230 blocks sent and read back)

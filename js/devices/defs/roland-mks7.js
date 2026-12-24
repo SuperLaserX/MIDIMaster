@@ -121,7 +121,7 @@ const shared = ({ tidy, bass, count }) => {
   const ch = () => (bass ? unit.bass : unit[unit.section]);
   return {
     size: SIZE, name: () => '', cols: 3, autoLoad: false, fetchOnOpen: false, generator: true, actions: [channels],
-    note: `Every change is heard at once. The ${NAME} keeps none: choosing a tone brings its own settings back.`,
+    note: `Every change is heard at once. The ${NAME} keeps none: selecting a tone brings its own settings back.`,
     sendParam: (p, _v, d) => oneMsg(ch(), p.offset, d[p.offset]),
     sendAll: { label: 'Send', title: 'Play it with this section', build: (d) => wholeMsg(ch(), d) },
     toSyx: (d) => wholeMsg(ch(), d),
@@ -131,7 +131,7 @@ const shared = ({ tidy, bass, count }) => {
       label: 'Tones in the unit', count, banks: [[0, bass ? 'Bass tones' : 'Tones']], slotLabel: (_b, i) => String(i), name: () => '', namesOnOpen: false, recallNeeds: 'channel', writable: () => false, names: () => null,
       fetch: async (_api, _b, i) => { const d = record(bass, i); if (!d) throw new Error(`The ${NAME} cannot send its tones. Use Load from firmware for their settings.`); return d; },
       recall: (_b, i) => [0xc0 | ch(), i],
-      note: () => 'Numbers as on the display (0 shows as oo). Play chooses a tone on the unit; Edit needs its settings from Load from firmware.',
+      note: () => 'Numbers as on the display (0 shows as oo). Play selects a tone on the unit; Edit needs its settings from Load from firmware.',
     },
   };
 };
@@ -176,7 +176,7 @@ const libraryItems = (msgs) => msgs.flatMap((raw, k) => { const x = parse(raw); 
 
 const def = {
   simulate,
-  coverage: `Edits every setting of the melody, chord and bass tones the ${NAME} takes over MIDI, live, and sends whole sounds. The ${NAME} sends nothing and keeps no changed tone: keep yours in the library. The rhythm section has no settings over MIDI. From its own operating system; checked against that running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits every setting of the melody, chord and bass tones the ${NAME} takes over MIDI, live, and sends whole sounds. The ${NAME} sends nothing and keeps no changed tone: keep yours in the library. Not covered: the rhythm section (no settings over MIDI). Checked with its own OS in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x41] },
   deviceId: false, identity: false, // the messages carry the section's MIDI channel; the unit never answers
   deviceIds: compatibleIds('roland-mks7'),
@@ -191,7 +191,7 @@ const def = {
   sendItems: true, describe, libraryItems,
   objects: [tone, bass],
   midiNotes: [
-    'Program change 1-100 chooses tones 0-99 of melody and chord, 1-20 tones 0-19 of the bass, on the channel of the section.',
+    'Program change 1-100 selects tones 0-99 of melody and chord, 1-20 tones 0-19 of the bass, on the channel of the section.',
     'Rhythm: notes 35-51 on channel 10.',
     'Controllers 1 modulation, 64 hold (melody and chord); pitch bend. Controller 121 on the chord channel: 127 gives the chord section all six voices, 0 four again.',
   ],

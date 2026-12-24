@@ -112,7 +112,7 @@ const sendAll = async (api, d) => { for (const m of P.playMessages(d, api.ctx)) 
 /** A patch into the editor and the patch being played. */
 async function openSlot(api, bank, i) {
   const d = bank < 2 ? await fetchUser(api, bank, i) : presetData(bank, i);
-  if (!d) throw new Error(`The VF-1 does not send a preset by its number. Use Load from firmware, or choose ${P.patchLabel(bank - 2, i)} on the unit, show ${LOAD} and press Read.`);
+  if (!d) throw new Error(`The VF-1 does not send a preset by its number. Use Load from firmware, or select ${P.patchLabel(bank - 2, i)} on the unit, show ${LOAD} and press Read.`);
   await sendAll(api, P.fit(d)); return d;
 }
 async function playSlot(api, bank, i) {
@@ -215,7 +215,7 @@ const patch = {
   key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: SIZE, autoLoad: true, cols: 3, generator: true, patchKinds: ['effect'],
   init: () => P.blank(), params: P.PARAMS, sections: P.SECTIONS, name: (d) => nameOf(d), setName: (d, t) => setName(d, t), category: () => 'none', toCommon, fromCommon, fetch: fetchTemp,
   nameField: { length: P.CHARS, get: (d) => nameOf(d), set: (d, t) => setName(d, t), chars: String.fromCharCode(...range(94).map((i) => 32 + i)), label: 'Name', help: 'Up to 13 letters, digits and signs, without ~', send: (d, ctx) => P.change(ctx, d, P.NAME, P.CHARS) },
-  note: 'Heard as you change it. Store keeps it: it is lost when another patch is chosen.',
+  note: 'Heard as you change it. Store keeps it: it is lost when another patch is selected.',
   groupInfo: {
     Algorithm: { note: 'The effects and their order. Off: switched off in this patch.', draw: ({ data }) => draw(data, true), wide: true },
     Master: { note: 'Foot Volume Level is what an assign to a pedal moves.' },
@@ -251,10 +251,10 @@ const def = {
   minGap: 5, gapAfter, tidySend,
   unitSetup: [
     { name: LOAD, value: 'on the display', where: WHERE, need: 'reading, storing and the program map.', required: true, more: 'Leave the unit there while you work: changes are heard there too. Only program changes need another page. EXIT leaves it.' },
-    { name: 'MIDI Device ID', value: '1', where: 'UTILITY, NUMBER knob to MIDI, press ENTER, then PARAMETER > to the device ID', need: 'every message of this editor.', required: true, more: 'SysEx device ID 0 on this page is 1 on the unit. For another number, set one less here.' },
-    { name: 'MIDI Channel', value: 'as on this page, or Omni on', where: 'UTILITY, NUMBER knob to MIDI, press ENTER', need: 'choosing patches with program changes.', more: 'Also on the Utility page here.' },
+    { name: 'MIDI Device ID', value: '1', where: 'UTILITY, NUMBER knob to MIDI, press {enter} ENTER, then PARAMETER > to the device ID', need: 'every message of this editor.', required: true, more: 'SysEx device ID 0 on this page is 1 on the unit. For another number, set one less here.' },
+    { name: 'MIDI Channel', value: 'as on this page, or Omni on', where: 'UTILITY, NUMBER knob to MIDI, press {enter} ENTER', need: 'selecting patches with program changes.', more: 'Also on the Utility page here.' },
   ],
-  coverage: 'Edits every setting stored: all 37 algorithms with their effects, the order of the movable effects, the four assigns, utility settings, harmony scales and the program map. Presets: names here; their settings from your own copy of the firmware, or read from the unit when chosen there.',
+  coverage: 'Edits every stored setting: the 37 algorithms, effect order, the four assigns, utility settings, harmony scales, program map. Presets: names here; their settings come from your own copy of the firmware, or from the unit when selected there. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0 },
   speedTest: { target: { object: 'patch', label: 'Patch being played' } },
   describe, libraryItems, simulate, isOwn,

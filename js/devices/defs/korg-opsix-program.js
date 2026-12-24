@@ -453,7 +453,7 @@ function filterValue(key, label, field, o) {
     set: (d, v) => {
       const m = model(d);
       const i = filterKind(m);
-      if (i < 0) throw new Error('Choose a filter type first.');
+      if (i < 0) throw new Error('Select a filter type first.');
       PB.setPath(m.voice.filter[FILTERS[i][0]], `common.${field}.value`, o.toS(v));
       commit(d, m);
     },
@@ -565,7 +565,7 @@ const SRC = { EG1: 20000, EG2: 20001, LFO1: 20007, LFO2: 20008 };
 function modOf(m, root, path, src, make) {
   const r = ROOT[root](m);
   const at = typeof path === 'function' ? path(m) : path;
-  if (!r || !at) { if (make) throw new Error('Choose a filter type first.'); return null; }
+  if (!r || !at) { if (make) throw new Error('Select a filter type first.'); return null; }
   let p = PB.getPath(r, at);
   if (!p) { if (!make) return null; PB.setPath(r, `${at}.value`, 0); p = PB.getPath(r, at); }
   let e = (p.modulation_list?.modulation || []).find((x) => (x.source?.type ?? 0) === src);
@@ -724,7 +724,7 @@ function fxKnob(k, spec, j) {
     set: (d, v) => {
       const m = model(d);
       const msg = fxMessage(m, k);
-      if (!msg) throw new Error(`FX${k + 1} has no effect: choose a type first.`);
+      if (!msg) throw new Error(`FX${k + 1} has no effect: select a type first.`);
       PB.setPath(msg, at, toS(v));
       for (const w of o?.also || []) PB.setPath(msg, `${w}.value`, toS(v));
       storeFx(m, k);
@@ -757,7 +757,7 @@ for (let k = 0; k < 3; k++) {
     set: (d, v) => {
       const m = model(d);
       const msg = fxMessage(m, k);
-      if (!msg) throw new Error(`FX${k + 1} has no effect: choose a type first.`);
+      if (!msg) throw new Error(`FX${k + 1} has no effect: select a type first.`);
       PB.setPath(msg, 'common.enable.value', !!v);
       storeFx(m, k);
       commit(d, m, false);
@@ -991,7 +991,7 @@ export function programObject() {
       Effect: { draw: fxChain, note: 'FX1, FX2 and FX3 run in series. The knobs follow the type (B, C, E, F on the unit).' },
       Steps: {
         wide: true,
-        note: 'Each step plays up to six notes (lanes 1-6). Click a lane cell for a note, Shift+click for a tie, drag for the velocity; the note, gate and start lanes are under it. Motion lanes: choose their destinations in Motion.',
+        note: 'Each step plays up to six notes (lanes 1-6). Click a lane cell for a note, Shift+click for a tie, drag for the velocity; the note, gate and start lanes are under it. Motion lanes: select their destinations in Motion.',
         pattern: ({ data, params }) => seqPattern({ data, params, model }),
       },
       'EG1 (Pitch)': { envelope: egSpec }, 'EG2 (Filter)': { envelope: egSpec }, EG3: { envelope: egSpec },

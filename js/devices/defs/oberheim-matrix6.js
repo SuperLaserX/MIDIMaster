@@ -369,7 +369,7 @@ export function makeMatrix6({ name, id, rack }) {
 
   const def = {
     id,
-    coverage: `Edits every ${name} patch parameter with the ten modulation slots, the 50 splits, the master settings and both program map tables, with the texts of its display. Reads and writes the 100 patches and 50 splits and makes a complete dump. Built from OS 2.11 and 2.13 and checked against them in an emulator, not on hardware.`,
+    coverage: `Edits every ${name} patch parameter with the ten modulation slots, the 50 splits, the master settings and both program map tables. Reads and writes the 100 patches and 50 splits. Checked with its own OS 2.11 and 2.13 in an emulator, not on hardware.`,
     unitSetup: [
       { name: 'SYSTEMX', value: 'ON', where: 'Master menu, "04 SYSTEMX"', need: 'everything this editor reads and sends.', required: true },
       { name: 'PATCHES', value: 'ON', where: 'Master menu, "03 PATCHES"', need: 'opening a patch or a split on the unit.', more: 'Set the channel of this editor to the unit\'s "00 BASIC CHAN".' },

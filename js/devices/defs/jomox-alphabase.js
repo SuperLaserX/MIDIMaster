@@ -11,5 +11,5 @@ export default editorOf({
   // DumpAllSeq of its OS gives up after three patterns, wrong ones among them (docs/devices/jomox-alphabase.md)
   seqAll: false,
   kitsNote: ' It sends them as they were last kept with Shift/Cancel and Step 1.',
-  coverage: `Edits the Alpha Base's kits live, every setting of the eleven instruments, reverb, delay and pans, names them and stores them in its memory; edits its patterns with accents, pitch, Roll/Flam, shuffle, lengths and P-Locks. It sends a kit or pattern only when started on its panel, and a pattern is stored there. Multi kits, settings and samples are only on the unit. The Mk II has its own editor. Checked against its OS running in an emulator, not on hardware.`,
+  coverage: 'Edits and stores the Alpha Base\'s kits, live. Edits patterns with P-Locks. Start each kit or pattern transfer on the unit\'s panel; patterns are stored there. Not covered: multi kits, settings, samples. The Mk II has its own editor. Checked with its own OS in an emulator, not on hardware.',
 });

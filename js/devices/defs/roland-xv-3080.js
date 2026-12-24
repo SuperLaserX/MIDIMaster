@@ -14,7 +14,7 @@ const { def, _test } = xv({
     { name: 'WRITE PROTECT, Exclusive', value: 'off', where: 'UTILITY', need: 'storing in the user memories.' },
     { name: 'Tx Edit', value: 'ON', where: 'SYSTEM, MIDI', need: 'following what you change on the unit.' },
   ],
-  coverage: 'Edits the XV-3080\'s patches, performances, rhythm sets and system settings, read from and written to the unit. Every byte of its SysEx memory map has the range, first value and value texts of the unit\'s own firmware. Not checked on hardware.',
+  coverage: 'Edits the XV-3080\'s patches, performances, rhythm sets and system settings; reads and writes them. Checked with routines of its own OS in an emulator, not on hardware.',
 });
 
 export default def;

@@ -87,7 +87,7 @@ export function micronGroove(K) {
         /** The unit files by name: a number keeps the name it has, "new" files under the pattern's own. */
         write: async (api, b, i, pattern) => {
           const [t, bank] = place(b), d = toImage(pattern);
-          if ((pattern.type ?? PATTERN) !== t) throw new Error(`This is a ${K.lower(pattern.type ?? PATTERN)}: choose a number of the ${K.words[pattern.type ?? PATTERN][1].toLowerCase()}`);
+          if ((pattern.type ?? PATTERN) !== t) throw new Error(`This is a ${K.lower(pattern.type ?? PATTERN)}: select a number of the ${K.words[pattern.type ?? PATTERN][1].toLowerCase()}`);
           if (bank !== NEW) await K.must(api, t, K.numberAt(bank, i));
           api.send(K.store(t, bank, i, api.ctx, d));
           const kept = await K.stored(t, api, bank, i, d);

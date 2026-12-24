@@ -85,7 +85,7 @@ const XLP = xlDevice({
     { name: 'ROUTING', value: 'not USB only', where: 'Full Edit mode, ROUTING page', need: 'any answer: with USB only the unit ignores its MIDI IN.', required: true, when: 'on the MIDI sockets' },
     { name: 'PROTECT', value: 'OFF', where: 'Full Edit mode, GLOBAL page', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits the microKORG XL+ programs (both timbres, vocoder, both master effects, arpeggio) and the global settings with Auto Power Off, the CC map and user scale. Read from and sent to the unit (each change sends one parameter), Store into the 128 programs. The microKORG XL editor under the XL+ model ID, from the XL+ Owner\'s Manual and Korg\'s XL+ Sound Editor; checked against the XL OS in an emulator, not on an XL+.',
+  coverage: 'Edits the microKORG XL+ programs (both timbres, vocoder, master effects, arpeggio) and the global settings. Each change sends one parameter. Stores into the 128 programs. Built on the microKORG XL editor from Korg\'s XL+ manual and software. Checked with the XL OS in an emulator, not on an XL+.',
 });
 export default XLP.def;
 

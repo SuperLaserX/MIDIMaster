@@ -81,7 +81,7 @@ function layerCopies(obj) {
         ...base, key: `${sec}.program`, label: 'Program', readOnly: true, options: [[0, '']],
         get: () => 0, set: (d) => d,
         dynamic: (d) => ({ options: [[0, String(name?.get(d) ?? '').trim() || '(no name)']] }),
-        help: `The program layer ${L} plays: chosen and edited on the Performance page.`, meta: { alias: [] },
+        help: `The program layer ${L} plays: selected and edited on the Performance page.`, meta: { alias: [] },
       },
       {
         ...base, key: `${sec}.channel`, label: 'MIDI Channel', options: CHANNELS, min: GLOBAL_CH, max: 15,
@@ -204,7 +204,7 @@ const openAction = (kind) => ({
 });
 const HEAD_ACTION = { label: 'Add to Head Library...', title: 'Its performances and programs as Head Library patches: a sub-library each, or all in one',
   run: async (api, e) => (await linkUi()).entryToHeadLibrary(api, e) };
-const SEND_ACTION = { label: 'Send to the modwave...', title: 'Its sounds onto the modwave over the USB link, as chosen: new ones, copies or replacing the user\'s (names what it replaces first; a backup is read before writing)',
+const SEND_ACTION = { label: 'Send to the modwave...', title: 'Its sounds onto the modwave over the USB link, as selected: new ones, copies or replacing the user\'s (names what it replaces first; a backup is read before writing)',
   available: overLink, run: async (api, e) => (await linkUi()).sendFile(api.g, e) };
 const SOUND_ACTIONS = [openAction('perf'), openAction('prog'), HEAD_ACTION, SEND_ACTION];
 /** The performances and programs of a file as Head Library patches. */
@@ -239,7 +239,7 @@ export default {
   unitSetup: [
     { name: 'USB Network', value: 'RNDIS or NCM', where: 'UTILITY twice, then SHIFT + > to MIDI & USB', need: 'the USB link page.', more: 'If the link finds no modwave, try the other one. Switch the modwave off and on after a change.' },
   ],
-  coverage: 'Edits the modwave over MIDI: the Performance Mod Knobs (named and shown as on the unit, read through MIDI-CI and followed), the Kaoss Physics pad, Scale Select, the current Set List\'s 64 slots (number + name lists, program change), master volume and tuning. The whole Performance (two layers and their Programs: wavetable oscillators A/B with the unit\'s wavetable lists, morph, sub oscillator, the 34 filter types, amp, pitch and voice assign, the 24 voice modulators and processors, the Motion Sequence lanes and steps, arpeggiator, effects with each type\'s settings, every modulation routing; layer zones, Kaoss Physics, Vector EG, master EQ, reverb and outputs) and single Programs are edited from the files the modwave Editor/Librarian saves (.mwperf, .mwprog, bundles, backups), every value as the unit names and shows it, byte for byte where nothing changed; or over the modwave\'s USB link (desktop app or node serve.js): the library of every kind (Get, Head Library, export), the edit buffer and the Generator\'s Play, storing, replacing, renaming and deleting user sounds, Editor/Librarian files onto the unit, set lists slot by slot, wavetables to and from the unit, and a complete .mwbackup into the Branch Library.',
+  coverage: 'Over MIDI: the Performance Mod Knobs, Kaoss Physics, Scale Select, the Set List\'s 64 slots, master volume and tuning. Whole Performances and Programs: from the Editor/Librarian\'s files, or over the USB link (desktop app or node serve.js). Checked on hardware.',
   sysex: { manufacturer: [0x42], deviceIdDefault: 0 },
   identity: MIDI.IDENTITY,
   describeIdentity: MIDI.describeIdentity,

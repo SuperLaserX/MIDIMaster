@@ -44,7 +44,7 @@ const params = [
   pitch('window', 'Str Window', 0x3a, { options: list(['1.0', '0.75', '0.5', '0.375', '0.25']), help: 'Higher sounds better; lower can help with large changes' }),
   play('reverse', 'Reverse', 0x15, { options: list(['OFF', 'ON']), control: 'switch' }),
   nib(play('steps', 'Step Length', 0x31, { min: 1, max: 128, default: 16, format: (v) => `${v} step${v === 1 ? '' : 's'}`, input: 'number' }), 2),
-  ...[0, 1, 2, 3].map((n) => nib(at('looper', 'Knobs')(`ctrl${n + 1}`, `CTRL ${n + 1}`, CTRL_AT + 4 * n, { min: 0, max: 0xffff, readOnly: true, format: target, help: 'What the knob changes on this clip. It is chosen on the MV-1' }), 4)),
+  ...[0, 1, 2, 3].map((n) => nib(at('looper', 'Knobs')(`ctrl${n + 1}`, `CTRL ${n + 1}`, CTRL_AT + 4 * n, { min: 0, max: 0xffff, readOnly: true, format: target, help: 'What the knob changes on this clip. It is selected on the MV-1' }), 4)),
   nib(sample('start', 'Start', 0x1e, { min: 0, max: 0x7fffffff, input: 'number', help: POINT_HELP }), 8),
   nib(sample('end', 'End', 0x26, { signed: true, min: -0x7fffffff, max: 0, input: 'number', format: (v) => (v ? String(v) : '0 (the sample\'s end)'), help: `0 is the sample's end, earlier points are below 0. ${POINT_HELP}` }), 8),
 ];

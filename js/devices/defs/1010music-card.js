@@ -36,7 +36,7 @@ async function put(dir, name, data) { const f = await dir.getFileHandle(name, { 
 const checkWritten = (n) => new Error(`${n} was not copied right. Save again before you take the card out.`);
 /** The card in a folder the user chose. */
 export async function openFolder(root, { unit, single = null, settings = 'settings.tml', onProgress = () => {} } = {}) {
-  const dir = single ? root : await sub(root, 'Presets'); if (!dir) throw new Error(`No Presets folder in there. Choose the ${unit}'s SD card itself, or a copy of it.`);
+  const dir = single ? root : await sub(root, 'Presets'); if (!dir) throw new Error(`No Presets folder in there. Select the ${unit}'s SD card itself, or a copy of it.`);
   const presets = new Map(), waves = [];
   async function walk(d, path) {
     for await (const [n, x] of d.entries()) {
@@ -49,7 +49,7 @@ export async function openFolder(root, { unit, single = null, settings = 'settin
   waves.sort((a, b) => byName(a.path, b.path));
   if (single) {
     for await (const [n, x] of root.entries()) if (x.kind === 'file' && !n.startsWith('.') && n.toLowerCase().endsWith(single.ext)) presets.set(n.slice(0, -single.ext.length), x);
-    if (!presets.size && !await fileIn(root, single.settings)) throw new Error(`No ${unit} presets (${single.ext} files) in there. Choose the ${unit}'s SD card itself, or a copy of it.`);
+    if (!presets.size && !await fileIn(root, single.settings)) throw new Error(`No ${unit} presets (${single.ext} files) in there. Select the ${unit}'s SD card itself, or a copy of it.`);
     return {
       label: root.name, single, presets: [...presets.keys()].sort(byName), waves,
       readPreset: async (name) => bytesOf(presets.get(name)),

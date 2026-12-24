@@ -3,5 +3,5 @@
 import { nordLead } from './clavia-nordlead-common.js';
 
 export default nordLead('nl2x', {
-  coverage: "Edits the Nord Lead 2X's programs, percussion kits and performances: every byte with the unit's own lists, live by controllers or as whole sounds in slots A-D. Reads all ten program banks, the kits and the performances, stores the writable ones, and takes a complete dump that can be sent back.",
+  coverage: 'Edits the Nord Lead 2X\'s programs, percussion kits and performances, live by controllers or as whole sounds in slots A-D. Reads all ten program banks, the kits and the performances; stores the writable ones. Checked with its own OS in an emulator, not on hardware.',
 });

@@ -87,7 +87,7 @@ export function voiceModel(which) {
     /** Sets a parameter by the unit's numbers (hexadecimal in the maker's order). */
     put: (d, id, sub, v) => { const p = byRow.get(`${id}.${sub}`); writeParam(d, p, Math.max(p.min ?? 0, Math.min(p.max ?? 127, Math.round(v)))); }, value,
     init: () => { const d = Uint8Array.from(fromBase64(R.init)); for (const p of params) if (p.min !== undefined && p.get && !p.owns) writeParam(d, p, readParam(d, p)); putText(d, 0, 16, solo ? 'Init Solo' : 'Init MOSS'); for (let n = 0; n < VOICE.slots; n++) blankSlot(d, VOICE.fx + F.SLOT * n); masters(d, VOICE.master); return d; },
-    emptySection: (s) => (s === 'osc2' ? 'The chosen oscillator type has one oscillator.' : null),
+    emptySection: (s) => (s === 'osc2' ? 'The selected oscillator type has one oscillator.' : null),
     /** Change numbers the unit also accepts for a parameter of another page: the same byte. */
     alias: solo ? { '36.0': [35, 0] } : { '66.0': [65, 0], '66.1': [65, 1], '76.14': [75, 14], '77.14': [75, 14], '78.14': [75, 14] },
   };

@@ -82,7 +82,7 @@ function element(el) {
   };
   const EG = (rel, label, st, extra = {}) => E(rel, label, st, { group: extra.group || 'Envelope', ...extra }, 3);
   const list = [
-    E(0, 'Wave', 0, { options: numbered(fm ? FM_WAVES : AWM_WAVES), group: 'Wave', help: fm ? 'The FM wave (WAVE page): choosing one loads its operator settings, LFO and detune, as on the TG33.' : 'The AWM wave (WAVE page): choosing one loads its LFO and detune settings, as on the TG33.', after: (d, w) => waveLoads(d, el, w) }),
+    E(0, 'Wave', 0, { options: numbered(fm ? FM_WAVES : AWM_WAVES), group: 'Wave', help: fm ? 'The FM wave (WAVE page): selecting one loads its operator settings, LFO and detune, as on the TG33.' : 'The AWM wave (WAVE page): selecting one loads its LFO and detune settings, as on the TG33.', after: (d, w) => waveLoads(d, el, w) }),
     E(1, 'Shift', 1, { options: signedOpts(TEXTS.shift, -12, 12), group: 'Freq.', help: 'Frequency shift in semitones.' }),
     // signed in their bits: velocity -5..+5 (-1 is 10), after touch -3..+3 (-1 is 7), as the pages draw them
     E(2, 'Velocity', 4, { bits: 4, options: SENS(TEXTS.velType, 5, 11), group: 'Sensitivity', help: 'VELOCITY Type: the curve (the page draws it).' }),
@@ -94,7 +94,7 @@ function element(el) {
     E(6, 'AM', 7, { bits: 4, min: 0, max: 15, group: 'LFO', help: 'Amplitude modulation depth (the TG33 also switches the element\'s AM on).', after: (d) => { d[b + 6] |= fm ? 0x20 : 0x10; } }),
     E(7, 'PM', 7, { bits: 5, min: 0, max: 31, group: 'LFO', help: 'Pitch modulation depth.' }),
     E(8, 'Pan', 3, { bits: 3, options: opts(TEXTS.pan).slice(0, 5), group: 'Pan', help: 'The PAN page\'s marker position, L to R (0-4: the TG33 takes no more).' }),
-    EG(8, 'EG Type', 0, { shift: 4, bits: 3, options: EG_TYPES, help: 'TYPE: USER or one of the preset envelopes. Choosing one loads it into the envelope, as on the TG33.', after: (d, t) => egTypeLoads(d, el, t) }),
+    EG(8, 'EG Type', 0, { shift: 4, bits: 3, options: EG_TYPES, help: 'TYPE: USER or one of the preset envelopes. Selecting one loads it into the envelope, as on the TG33.', after: (d, t) => egTypeLoads(d, el, t) }),
   ];
   if (!fm) {
     list.push(
@@ -341,7 +341,7 @@ const VOICE_SLOTS = {
   name: voiceName,
   scanBank: async (api, bank, onName) => { if (bank === 0) (await readVoices(api)).forEach((v, i) => onName(i, voiceName(v))); },
   fetch: async (api, bank, i) => {
-    if (bank === 1) throw new Error('Choose a preset voice on the TG33 itself (its program changes reach the internal voices only), then Get from device.');
+    if (bank === 1) throw new Error('Select a preset voice on the TG33 itself (its program changes reach the internal voices only), then Get from device.');
     const pc = programChange(api.g);
     if (pc && !(await inMultiMode(api.g, api.ctx))) {
       // voice mode: the TG33 selects the voice (its display shows the number), then its edit buffer is read
@@ -355,7 +355,7 @@ const VOICE_SLOTS = {
     api.send(B.bulk('VE', B.pack(d, B.VOICE_TWO), dev(api.ctx)));
     return d;
   },
-  note: (bank) => (bank ? 'Choose presets on the TG33 itself, then Get from device: its program changes reach the internal voices only.'
+  note: (bank) => (bank ? 'Select presets on the TG33 itself, then Get from device: its program changes reach the internal voices only.'
     : 'Edit selects the voice on the TG33 (Program Change on, System page) or sends it to the edit buffer. The names come in one read of the 64 voices (about 15 s).'),
 };
 
@@ -427,7 +427,7 @@ export default {
   unitSetup: [
     { name: 'MULTI PLAY mode', value: 'on', where: 'MULTI key (its light on)', need: 'the Multi page: the TG33 sends its multi only then.' },
   ],
-  coverage: 'Edits the TG33 voices (both AWM and both FM elements with their envelopes and LFOs, the common settings and the vector data), the multis and the system settings, read from and sent to the TG33 (each change at once). Every value as the TG33 OS 1.05 draws it; the 64 internal voices and 16 multis in the Branch Library. Checked on a TG33.',
+  coverage: 'Edits the TG33 voices (AWM and FM elements, common settings, vector data), the multis and the system settings, live. Reads and stores the 64 internal voices and 16 multis. For OS 1.05. Checked on a TG33.',
   sysex: { manufacturer: [0x43], deviceIdDefault: 0 },
   minGap: 30,
   recognise: isTg,
@@ -498,11 +498,11 @@ export default {
       namesFrom: ['voice'], // the parts' voice lists show the voice names (redrawn when they arrive)
       groupInfo: {
         Assign: {
-          note: 'Splits the 32 notes between two groups of parts. 32/0: every part is in group 1 and shares all 32 notes. ' +
-            '24/8: group 1 gets 24 notes, group 2 gets 8; 16/16: 16 each. A part\'s Group (its own page) says which group it ' +
+          note: 'Splits the 32 notes between two groups of parts: 32/0 (every part in group 1), 24/8 or 16/16. ' +
+            'A part\'s Group (its own page) says which group it ' +
             'plays in, so a part in group 2 (a bass line, say) keeps its notes however many the group 1 parts play. Each group has its ' +
             'own output (out1 or out2) and effect send; a group on out2 skips the effect. With 32/0 the group and G2 settings ' +
-            'do nothing (the TG33 shows *). Four-element voices use more of the notes than two-element ones.',
+            'do nothing (the TG33 shows *). Four-element voices use more notes than two-element ones.',
         },
       },
       // the MIDI channels page: part n plays MIDI channel n (no setting: the TG33's multi mode is fixed so)

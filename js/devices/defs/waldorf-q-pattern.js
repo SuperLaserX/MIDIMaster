@@ -18,12 +18,12 @@ export const patterns = ({ X, P }) => ({ ask, dev, unit, readMode, readMulti, re
   const object = {
     key: 'pattern', page: 'Pattern', icon: '♫', label: 'Pattern', mainlib: false, // steps and notes, no sound
     size: X.PATTERN, init: X.initPattern, params: P.PATTERN_PARAMS, sections: P.PATTERN_TABS, layout: P.PATTERN_LAYOUT, groupInfo: P.PATTERN_INFO, cols: 3, namesFrom: [], fetchOnOpen: false,
-    note: 'The step sequencer. A pattern opened in Multi mode goes to the instrument chosen on the unit, and changes play at once; in Sound mode only Store sends them.',
+    note: 'The step sequencer. A pattern opened in Multi mode goes to the instrument selected on the unit, and changes play at once; in Sound mode only Store sends them.',
     name, setName: (d, n) => NAME.set(d, n),
     nameField: { ...NAME, keys: nameKeys(16), send: (d, ctx, before) => (changedAt(d, before, 8, 16).length ? live(d, ctx) : []) },
     fetch: async (api) => {
       const v = await readMode(api);
-      if (!(v & 1) || !(await readMulti(api, EDIT))[X.instAt(v >> 1) + 11]) throw new Error('The instrument chosen on the unit plays no pattern now. Open a stored one under Patterns.');
+      if (!(v & 1) || !(await readMulti(api, EDIT))[X.instAt(v >> 1) + 11]) throw new Error('The instrument selected on the unit plays no pattern now. Open a stored one under Patterns.');
       unit.pattern = true;
       return read(api, EDIT);
     },

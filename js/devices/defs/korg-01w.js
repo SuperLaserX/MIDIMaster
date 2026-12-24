@@ -9,6 +9,6 @@ export const SETUP = [
   { name: 'Protect Combi', value: 'OFF', where: 'GLOBAL, page 4', need: 'storing combinations.' },
   { name: 'Protect Seq', value: 'OFF', where: 'GLOBAL, page 4', need: 'sending songs and patterns.' },
 ];
-export const COVERAGE = 'Edits every program, combination, song setting, all four drum kits and the global settings; reads, opens and stores banks A and B; reads and writes the ten songs and hundred patterns, with MIDI files in and out. The banks and sounds of cards are not read.';
+export const COVERAGE = 'Edits every program, combination, song setting, all four drum kits and the global settings. Reads and stores banks A and B. Reads and writes the ten songs and hundred patterns, with MIDI files. Not covered: the banks and sounds of cards. Checked with its own OS in an emulator, not on hardware.';
 
 export default w01Def({ name: '01/W', members: [1, 0], unitSetup: SETUP, coverage: COVERAGE });

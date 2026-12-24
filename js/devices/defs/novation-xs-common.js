@@ -200,7 +200,7 @@ const COMMON = [
   [H.override, 'Keyboard', 'Override channel', { options: [[0, 'Off'], ...range(16, 1).map((i) => [i, String(i)])], help: 'Off: each control sends on its own channel' }],
   [H.padX, 'Touchpad', 'X type', { options: PAD_X }], [H.padY, 'Touchpad', 'Y type', { options: PAD_Y }],
   [H.bank, 'Other gear', 'MIDI bank', { min: 0, max: 127, help: 'The bank select (CC 32) sent with the program' }], [H.program, 'Other gear', 'MIDI program', { options: range(128).map((v) => [v, String(v)]) }],
-  [H.flags, 'Template', 'Auto snapshot', { shift: 0, bits: 1, options: named(['Off', 'On']), help: 'On: sends every control\'s value when the template is chosen' }],
+  [H.flags, 'Template', 'Auto snapshot', { shift: 0, bits: 1, options: named(['Off', 'On']), help: 'On: sends every control\'s value when the template is selected' }],
   [H.flags, 'Template', 'Not Synth', { shift: 1, bits: 1, options: named(['Off', 'On']), help: 'On: the Mod Env / Env 3 button gives the nine buttons above the sliders a second set of functions, such as solo and mute' }],
 ];
 export function templateParams() {
@@ -296,7 +296,7 @@ function simulator() {
 
 // ------------------------------------------------------------------ the definition
 const DUMP = 'Global menu > Dump';
-const dumpSteps = (what) => `On the unit choose ${DUMP} > ${what} and press WRITE.`;
+const dumpSteps = (what) => `On the unit select ${DUMP} > ${what} and press WRITE.`;
 const inSynth = (what) => `In Synth mode: ${dumpSteps(what).replace('On the unit choose', 'choose')}`;
 const TEMPLATE_STEPS = `Not in Synth mode: ${dumpSteps('Current Template').replace('On the unit choose', 'choose')}`;
 
@@ -315,7 +315,7 @@ export function xsDefinition({ id, name }) {
   const isSound = (raw) => ['sound', 'stored'].includes(xsKind(raw));
   const labelOf = (m) => ({ sound: () => 'Current sound', stored: () => `Sound ${slotName(m[11], m[12])}`, template: () => (m[7] ? `Template ${m[12] + 1}` : 'Current template'), table: () => 'Synth layout (not used here)' }[xsKind(m)]?.() ?? null);
   return {
-    coverage: `Edits every value of an ${name} sound and controller template, and stores them, for OS 3.0. The unit sends them from its own Dump menu only; its Global menu is in no message. Checked against the unit's own OS in an emulator, not on hardware.`,
+    coverage: `Edits every value of an ${name} sound and controller template, and stores them, for OS 3.0. The unit sends them from its own Dump menu only. Not covered: its Global menu (in no message). Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x42, deviceIdDefault: 0x7f },
     unitSetup: XS_SETUP,
     minGap: 20,
@@ -353,7 +353,7 @@ export function xsDefinition({ id, name }) {
         actions: [{ label: 'Init', title: 'Keyboard, joystick and pedals only (not sent until you change something or press Send)', run: (api) => api.setData(initTemplate()) }],
         slots: {
           label: 'Templates', banks: [[1, 'Templates (1-40)']], count: () => TEMPLATES, slotLabel: (_b, i) => String(i + 1), name: (d) => textAt(d, 0),
-          note: 'Store needs Memory Protect off on the unit. Templates are chosen on the unit.',
+          note: 'Store needs Memory Protect off on the unit. Templates are selected on the unit.',
           store: (_bank, i, _ctx, d) => M.storeTemplate(i, d),
         },
       },

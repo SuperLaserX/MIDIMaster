@@ -364,7 +364,7 @@ export async function sendItems(g, entries, { from = '', backup = false } = {}) 
     else if (choice.conflict === 'overwrite' && p.hereLocked) skipped.push(p);
     else plan.push({ ...p, mode: choice.conflict === 'overwrite' ? 'overwrite' : 'unique' });
   }
-  if (!plan.length) { toast(skipped.length ? 'Nothing to send: they are all on the modwave already.' : 'Nothing chosen.', 'warn'); return undefined; }
+  if (!plan.length) { toast(skipped.length ? 'Nothing to send: they are all on the modwave already.' : 'Nothing selected.', 'warn'); return undefined; }
   plan.sort((a, b) => (a.type === 16) - (b.type === 16)); // set lists last
   const over = plan.filter((p) => p.mode === 'overwrite');
   const count = (m) => plan.filter((p) => p.mode === m).length;
@@ -890,7 +890,7 @@ export function linkPage(root, g) {
     const head = [h('h2.grow', 'Library'), typeSel];
     if (!list) {
       clear(libBox).append(h('div.card.col', h('div.card-head.row', ...head),
-        h('div.small.muted', L.open ? 'Read when the modwave is found, or on choosing a kind.' : 'The library is read once the modwave is found.')));
+        h('div.small.muted', L.open ? 'Read when the modwave is found, or on selecting a kind.' : 'The library is read once the modwave is found.')));
       return;
     }
     // the unit's category names for the kind (GetCategoryNames), then any a stored sound carries beyond them
@@ -1003,7 +1003,7 @@ export function linkPage(root, g) {
         h('span.small.muted', `${e.inUse ? 'In use on the modwave' : 'Stored'}${e.factory ? ', factory (write-protected)' : ''}${dirty ? '; edited, not written yet' : ''}`)),
       h('div.small.mono', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:2px 12px' },
         e.items.map((r, i) => h(`div${i === st.slot ? '.sel' : ''}${r !== e.orig.items[i] ? '.c-warn' : ''}`, {
-          style: 'cursor:pointer', title: `Slot ${slotLabel(i)}: click to choose it`, onclick: () => { st.slot = i; renderSet(); },
+          style: 'cursor:pointer', title: `Slot ${slotLabel(i)}: click to select it`, onclick: () => { st.slot = i; renderSet(); },
         }, h('span.muted', `${slotLabel(i).padEnd(3)} `), (e.gone || []).includes(i) && r === e.orig.items[i]
           ? h('span.c-warn', { title: 'The performance this slot held was deleted from the modwave; the slot keeps it until another is assigned' }, '(deleted)')
           : r ? perfName(r) : h('span.muted', '-')))),
@@ -1050,7 +1050,7 @@ export function linkPage(root, g) {
 
   clear(root).append(
     h('div.row.obj-head', h('h1.grow', 'USB link'), headBtns),
-    shortNote('Reads and writes the modwave over its USB network link, as Korg\'s Editor/Librarian does: the library of every kind, the edit buffer, set lists and settings. Before the first write, everything on the modwave is read and kept in the Branch Library; each write is read back. Factory sounds are never replaced, renamed or deleted. Branch Library files (Send to the modwave...) and the Performance and Program pages write too.'),
+    shortNote('Reads and writes the modwave over its USB network link: the library of every kind, the edit buffer, set lists and settings. Before the first write, everything on the modwave is read and kept in the Branch Library; each write is read back. Factory sounds are never replaced, renamed or deleted. Branch Library files (Send to the modwave...) and the Performance and Program pages write too.'),
     statusBox, libBox, setBox, settingsBox);
   // a job's progress redraws the head only; its start and end also the buttons of the lists
   let hadJob = !!g.job;

@@ -98,7 +98,7 @@ export function engineParams(E) {
     const osFits = !!os && os[5] >= os[4] && os[5] - os[4] >= max - min;
     if (q && q[4] > 0 && E.lists[q[4]]?.length) p.options = range(min, max).map((v) => [v, E.lists[q[4]][v - min] ?? String(v)]);
     else if (kindList && min === 0 && max === 1 && !(os && os[9].includes(''))) p.options = ONOFF;
-    else if (q && q[5] === 1) p.format = (v) => sgn(v - 128);
+    else if (q && q[5] === 1) { const mid = max - min === 255 ? 128 : (max - min + 1) >> 1; p.format = (v) => sgn(v - min - mid); } // a bipolar value around the middle of its range (COARSE TUNE 0-22: -11..+11)
     else if (q && q[2] < 0 && q[3] - q[2] === max - min) p.format = (v) => sgn(v - min + q[2]);
     else if (osFits) {
       const [, , , , omin, omax, , bias, flags, text] = os;
@@ -219,7 +219,7 @@ export function engineDef(name) {
       for (const m of msgs) { const p = SHARED.DATA(m); const l = p && M.locate(p.addr); if (!l || !(l.kind === 'slot' && l.slot > 0)) continue; const k = `${l.slot}:${l.patch}`; if (!by.has(k)) by.set(k, { l, msgs: [] }); by.get(k).msgs.push(m); }
       return [...by.entries()].map(([key, { l, msgs: ms }]) => { const r = M.fullFrom(ms, init()); return { key, label: `PLUG-OUT ${l.slot} ${SHARED.slotLabel(0, l.patch)}`, name: r ? nameOf(r.data) : '', object: 'patch', data: r?.data, msgs: ms }; });
     },
-    simulate: SHARED.simulate,
+    simulate: () => SHARED.simulate(init),
     objects: [{
       key: 'patch', page: 'Patch', icon: '♫', label: `${E.name} patch`, size: FULL_SIZE, needs: 'sysex',
       init,
@@ -238,6 +238,7 @@ export function engineDef(name) {
       note: `The ${E.name} engine plays these patches only from a PLUG-OUT slot that holds it ("Find its slot"). Every change goes at once to the temporary patch over SYSTEM-8 CTRL.`,
       actions: [
         { label: 'Find its slot', needs: 'sysex', title: 'Read the PLUG-OUT slot records (70 00 01 00) and say which slots hold this engine', run: (api) => findSlots(api, E) },
+        { label: 'Import default patches...', needs: 'sysex', title: `Replace the 64 patches of the slot that holds ${E.name} by a patch bank file of its plugin, or by a backup in the Branch Library`, run: async (api) => (await import('./roland-system8-presets.js')).patchesAction(api, { source: 'file', model: E.model }) },
         { label: 'Save to SD card...', title: `Write this patch (or a bank of the slot that holds ${E.name}) as a file the SYSTEM-8 can load from its SD card (UTILITY: IMPORT loads one patch at a time into the edit buffer; WRITE on the unit keeps it)`, run: (api) => saveAction(api, { page: 'engine', engine: { model: E.model, version: E.version, name: E.name }, engines: Object.values(ENGINES).map(({ model, version, name: n }) => ({ model, version, name: n })), initSound: init }) },
       ],
       sendAll: { label: 'Send to temporary patch', needs: 'sysex', build: (data, ctx) => M.fullMessages(M.tempBases(SHARED.unit.target), data, SHARED.dev(ctx)) },

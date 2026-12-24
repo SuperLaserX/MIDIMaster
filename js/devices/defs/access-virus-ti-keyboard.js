@@ -8,4 +8,4 @@
 // access-virus-ti-keyboard.md).
 import { tiModel } from './access-virus-ti2.js';
 
-export default tiModel({ model: "Virus TI Keyboard", note: "the first Virus TI runs the TI2's system software (compared byte for byte: only its version number differs), with the first TI factory sounds in ROM A-S, shown as the Virus plays them. Not checked on this model: the editor was checked on a TI2 Desktop." });
+export default tiModel({ model: "Virus TI Keyboard", note: "the first Virus TI runs the TI2's system software (only its version number differs). ROM A-S hold the first TI factory sounds. Not checked on this model." });

@@ -113,7 +113,7 @@ export function baseEditor({ P, ID, NAME, OS, FILE, toCommon, fromCommon, prefer
     const st = stateOf(ctx), { writes } = storePlan(st, bank, i, d), shared = writes.filter((w) => w.others.length);
     const now = names(st, bank)?.[i];
     const head = `Replaces ${P.slotText(bank, i)}${now ? ` "${now}"` : ''} with "${P.nameOf(d)}".`;
-    if (!st.mem) return `${head} Its ten sounds go to number ${three(i)}, which other kits may use: read the kit from the device first to see them.`;
+    if (!st.mem) return `${head} Its ten sounds go to number ${three(i)}, which other kits may use: read the kit from the unit first to see them.`;
     if (!shared.length) return head;
     return `${head} Other kits use the same sounds and change too: ${shared.map(({ p, to, others }) => `${p.label} ${three(to)} (${others.slice(0, 2).map(([, , n]) => n).join(', ')}${others.length > 2 ? ` and ${others.length - 2} more` : ''})`).join('; ')}.`;
   }
@@ -261,7 +261,7 @@ export function baseEditor({ P, ID, NAME, OS, FILE, toCommon, fromCommon, prefer
   const SETTINGS = [
     show('rx', 'RcvCh', 'MIDI', 1, { format: (v) => String((v & 15) + 1), help: 'Receive channel, for notes, controllers, program changes and SysEx' }),
     show('tx', 'TxmCh', 'MIDI', 2, { format: (v) => String((v & 15) + 1), help: 'Send channel' }),
-    show('snap', 'SnpSh', 'MIDI', 0, { shift: 5, ...LAMP, help: 'A kit chosen on the panel sends its controllers' }),
+    show('snap', 'SnpSh', 'MIDI', 0, { shift: 5, ...LAMP, help: 'A kit selected on the panel sends its controllers' }),
     show('ctr', 'TxCtr', 'MIDI', 0, { shift: 4, ...LAMP, help: 'The panel\'s knobs send controllers' }),
     show('bpm', 'BPM', 'Tempo', 4, { format: (v) => (v ? String(v + 38) : 'MIDI clock'), help: 'The speed the LFO rates follow' }),
     show('clock', 'Clock', 'Tempo', 0, { shift: 3, bits: 1, options: [[0, 'Own'], [1, 'MIDI']] }),
@@ -270,7 +270,7 @@ export function baseEditor({ P, ID, NAME, OS, FILE, toCommon, fromCommon, prefer
       options: Array.from({ length: P.KITS }, (_, v) => [v, three(v)]),
       dynamic: (d, ctx) => { const list = names(stateOf(ctx), Math.min(ROM, d[6])); return { options: Array.from({ length: P.KITS }, (_, v) => [v, list?.[v] ? `${three(v)} ${list[v]}` : three(v)]) }; },
     }),
-    show('play', 'Play', 'Now', 7, { format: (v) => PARTS[Math.max(1, v) - 1]?.label ?? three(v), help: 'The instrument chosen on the panel' }),
+    show('play', 'Play', 'Now', 7, { format: (v) => PARTS[Math.max(1, v) - 1]?.label ?? three(v), help: 'The instrument selected on the panel' }),
     show('contrast', 'Contr', 'Display', 3, { format: three }),
     show('page', 'Menu', 'Display', 8, { format: three, help: 'The number of the menu shown last' }),
   ];
@@ -279,7 +279,7 @@ export function baseEditor({ P, ID, NAME, OS, FILE, toCommon, fromCommon, prefer
     init: () => Uint8Array.from([0x30, 0, 0, 70, 62, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), params: SETTINGS,
     layout: ['MIDI', 'Tempo', 'Now', 'Display'].map((group) => ({ group })),
     name: () => '',
-    note: `Shown only: the ${NAME} changes these on its panel, and keeps a change when a kit is chosen after it.`,
+    note: `Shown only: the ${NAME} changes these on its panel, and keeps a change when a kit is selected after it.`,
     fetch: async (api) => settingsOf(await (api.g.loadedKeys?.has?.('global') ? readMemory(api) : needMemory(api))),
   };
 
@@ -346,17 +346,17 @@ export function baseEditor({ P, ID, NAME, OS, FILE, toCommon, fromCommon, prefer
   const WHOLE = { label: 'Whole memory', bytes: (ctx) => P.ask(ctx) };
 
   const def = {
-    coverage: `Edits every setting of the ${NAME}'s nine instruments and two LFOs with the names and texts of its display, live by its own controllers; reads, names and stores its 768 kits and their shared sounds, selects the 100 ROM kits by name (the unit does not send their values), and saves and restores the whole memory. For OS ${OS}.`,
+    coverage: `Edits every setting of the ${NAME}'s nine instruments and two LFOs, live. Reads, names and stores its 768 kits and their shared sounds. Selects the 100 ROM kits by name (the unit does not send their values). Saves and restores the whole memory. Checked with its own OS ${OS} in an emulator, not on hardware.`,
     sysex: { manufacturer: [P.MAKER] },
     deviceId: false, identity: false, // its messages carry the receive channel, and it answers no identity request
     minGap: 20,
     // measured in its own OS: after a kit is loaded with SnpSh on it hears nothing for 250 ms; a sound takes 2 ms
     gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 || (P.isOurs(b) && b[2] === P.HIGH) ? 300 : 0),
     unitSetup: [
-      { name: 'RcvCh', value: 'the channel chosen here', need: 'everything this editor does.', required: true },
+      { name: 'RcvCh', value: 'the channel selected here', need: 'everything this editor does.', required: true },
       { name: 'TxmCh', value: 'the same channel', need: 'the editor to follow the unit\'s panel.' },
       { name: 'TxCtr', value: 'ON', need: 'the editor to follow the unit\'s knobs.' },
-      { name: 'SnpSh', value: 'ON', need: 'the editor to follow a kit chosen on the unit.' },
+      { name: 'SnpSh', value: 'ON', need: 'the editor to follow a kit selected on the unit.' },
     ],
     ...(prefer ? { prefer } : {}),
     recognise: (raw) => { const w = P.parse(raw); return !!w && w.op !== P.ASK; },
@@ -368,7 +368,7 @@ export function baseEditor({ P, ID, NAME, OS, FILE, toCommon, fromCommon, prefer
     fullDump: [{ ...WHOLE, entry: 'Whole memory', accept: P.isDump, expect: 1, timeout: READ_MS + 9000, seconds: READ_MS / 1000 }],
     midiNotes: [
       'Notes on the receive channel: 36 Kick, 37 Rims, 39 Clap, 40 Snare, 41 LoTom, 43 HiTom, 42 HiHat closed (44 longer), 46 HiHat open, 49 and 50 Crash, 52 and 53 Ride.',
-      'Controller 32 chooses the bank for the next program change: 0 and 1 for Bank000 (kits 0-127, 128-255), 2 and 3 for Bank001, 4 and 5 for Bank002, 6 for BankROM.',
+      'Controller 32 selects the bank for the next program change: 0 and 1 for Bank000 (kits 0-127, 128-255), 2 and 3 for Bank001, 4 and 5 for Bank002, 6 for BankROM.',
       'Pitch bend up raises the Kick\'s tune. MIDI clock and Start drive the LFOs when the tempo is set to MIDI clock.',
     ],
   };

@@ -272,7 +272,7 @@ export const SEQUENCES = {
   request: () => requestFrame(0x7f), isReply: (raw) => isSequence(raw),
   memoryOf: (raw) => decodeData(raw), frameOf: (mem) => dataFrame(0x7f, mem),
   parse: parseSequences, build: buildSequences,
-  note: 'Two sequences share 768 events (a key down and a key up are one each). The unit plays the first event at once and loops at the end; the Speed knob scales the time (0x0100 = as recorded, about 5 ms a tick). Sending: the original OS can lose bytes of a load this long (in an emulator of it, a whole load needs about 500 us a byte; MIDI sends one every 320 us), so the page reads the memory back and says whether it arrived whole.',
+  note: 'Two sequences share 768 events (a key down and a key up are one each). The unit plays the first event at once and loops at the end; the Speed knob scales the time (0x0100 = as recorded, about 5 ms a tick). Sending: the original OS can lose bytes of a load this long, so the page reads the memory back and says whether it arrived whole.',
 };
 
 // ------------------------------------------------------------------ demo mode
@@ -302,7 +302,7 @@ const pp2 = (i) => String(i).padStart(2, '0');
 
 export default {
   simulate,
-  coverage: 'Edits the Prophet-600 programs (all 22 knobs and 16 switches), reads and stores the 100 programs and the sequencer memory, and keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet-600 programs (all 22 knobs and 16 switches). Reads and stores the 100 programs and the sequencer memory. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes program 99 (the slot Send
@@ -331,7 +331,7 @@ export default {
       notLive: true,
       warning: () => 'The Prophet-600 takes no parameter changes over MIDI: Store a program (or Send, which writes program 99) and select it to hear it.',
       groupInfo: { Mixer: { note: 'One knob: oscillator A at 0, oscillator B at 63.' }, 'Poly-Mod': { note: 'Sources: the filter envelope and oscillator B; destinations: oscillator A\'s pitch and the cutoff.' } },
-      sendAll: { label: 'Send (writes program 99 and selects it)', build: (data, ctx) => [programFrame(data, 99), [0xc0 | ((ctx?.channel ?? 0) & 15), 99]] },
+      sendAll: { memory: true, label: 'Send (writes program 99 and selects it)', build: (data, ctx) => [programFrame(data, 99), [0xc0 | ((ctx?.channel ?? 0) & 15), 99]] },
       toSyx: (data) => programFrame(data, 99),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m)) return decodeProgram(m).data; return null; },
       slots: {

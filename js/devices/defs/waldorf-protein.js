@@ -473,7 +473,7 @@ const GROUP_INFO = {
   Layer: { note: 'The layer page: FX routing, voice mode, voices; Active counts in Multi mode.' },
   Effects: { note: 'Two effects in series. Only the effects in use are shown, as on the unit; the others keep their settings.' },
   Steps: { wide: true, note: 'The sequencer\'s 32 steps: pitch (from the note played), velocity, and two values the 1.03b3 step page does not show. Steps past Length are dimmed.', pattern: stepsPattern },
-  Layers: { note: 'Single mode (the Multi button off) plays the layer chosen with Solo A-D.' },
+  Layers: { note: 'Single mode (the Multi button off) plays the layer selected with Solo A-D.' },
   Preset: { note: 'Kept with the sound: the category the Save page sets, and the format the unit wrote.' },
 };
 
@@ -691,7 +691,7 @@ function link({ output = '', input = '' } = {}) {
   const mixed = !!output && !!input && isUsb(output) !== isUsb(input);
   const can = mixed ? LINK_CAN.filter((c) => c !== 'reply') : LINK_CAN;
   const usb = output ? isUsb(output) : isUsb(input);
-  const mixNote = mixed ? ' The input is on the other connection, and the Protein answers on the one a request came in on: choose USB or TRS for both to read.' : '';
+  const mixNote = mixed ? ' The input is on the other connection, and the Protein answers on the one a request came in on: select USB or TRS for both to read.' : '';
   if (usb) {
     return { key: 'usb', label: 'USB (Protein)', short: 'USB', can, note: `USB: every message both ways. The panel's Send goes here with SysEx Out set to USB (the default).${mixNote}` };
   }
@@ -835,9 +835,9 @@ export const SOUND = {
 export default {
   simulate,
   unitSetup: [
-    { name: 'SysEx Out', value: 'DIN', where: 'Settings button, then turn Select to SysEx Out', need: 'Send on the Protein\'s own panel, over its MIDI socket.', when: 'on the MIDI socket', more: 'USB, as it comes, sends over USB only.' },
+    { name: 'SysEx Out', value: 'DIN', where: 'Settings button, then {turn} turn Select to SysEx Out', need: 'Send on the Protein\'s own panel, over its MIDI socket.', when: 'on the MIDI socket', more: 'USB, as it comes, sends over USB only.' },
   ],
-  coverage: 'Edits every value of a Protein sound (the four layers, the effects, arpeggiator and sequencer with its 32 steps, chords, name and category), reads and sends the edit buffer, reads, stores and deletes the 360 presets with their names, keeps them in the Branch Library, and shows the unit\'s screen. Settings are set on the unit (no MIDI message carries them).',
+  coverage: 'Edits every value of a Protein sound (four layers, effects, arpeggiator, 32-step sequencer, chords, name, category). Reads, stores and deletes the 360 presets. Shows the unit\'s screen. Not covered: settings (no MIDI message carries them; set them on the unit). Checked on hardware.',
   sysex: { manufacturer: [0x3e], deviceIdDefault: 0x7f },
   minGap: 2,
   gapAfter,

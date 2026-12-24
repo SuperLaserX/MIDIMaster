@@ -15,7 +15,7 @@ export const CLIENT_DEFAULTS = {
 };
 
 /** Why a read cannot work without a MIDI input port. */
-export const noInputText = (name = 'device') => `No MIDI input port is selected, so no reply from the ${name} can be heard. On the Connect page, choose the input its MIDI OUT is connected to.`;
+export const noInputText = (name = 'device') => `No MIDI input port is selected: MIDIMaster cannot get a reply from the ${name}. On the Connect page, select the input that its MIDI OUT is connected to.`;
 
 export class DeviceError extends Error {
   constructor(message, reply) { super(message); this.reply = reply; }

@@ -433,7 +433,7 @@ export function modwaveMidi({ key = 'midi', page = 'MIDI', label = 'MIDI', icon 
         return { options: d[AT.slot] === NO_SLOT ? [...o, [NO_SLOT, state.title || '-1']] : o };
       },
       send: (v, ctx, d) => (v < 64 ? programChange(channelOf(ctx, d), v) : null),
-      help: 'A slot of the modwave\'s current Set List (program change 0-63 on the Global Channel; it loads that Performance: unsaved edits of the current one are lost). Names from the modwave (MIDI-CI). A name without a slot: the Performance was chosen on the display.',
+      help: 'A slot of the modwave\'s current Set List (program change 0-63 on the Global Channel; it loads that Performance: unsaved edits of the current one are lost). Names from the modwave (MIDI-CI). A name without a slot: the Performance was selected on the display.',
     },
     {
       key: 'scale', label: 'Scale Select', group: 'Performance', offset: AT.scale, min: 0, max: 127, options: [[0, 'Scale 1'], [127, 'Scale 2']],

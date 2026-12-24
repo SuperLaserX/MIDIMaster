@@ -109,7 +109,7 @@ const multi = {
     ],
     note: 'Heard in Multi Mode, which is switched on at the unit. Parts 1-4 have their own effect 1; all share the effect 2 of part 1.',
   },
-  note: 'This page opens the stored multi chosen on the unit, without changes made there and not stored. A change here sends the whole multi: the parts load their stored sounds again, so store edited sounds first.',
+  note: 'This page opens the stored multi selected on the unit, without changes made there and not stored. A change here sends the whole multi: the parts load their stored sounds again, so store edited sounds first.',
   name: multiName, setName: (d, n) => MULTI_NAME.set(d, n),
   nameField: { ...MULTI_NAME, send: (d, ctx) => multiMsgs(d, ctx) },
   fetch: async (api) => readMulti(api, (await readGlobal(api))[AT.multi]),
@@ -211,13 +211,13 @@ const step = (entry, label, bytes, accept) => ({ entry, label, group: entry, byt
 const bank = (id, b, entry) => Array.from({ length: X.COUNT }, (_, n) => step(entry, `${KIND[id].label} ${KIND[id].slot(b, n)}`, (ctx) => KIND[id].ask(dev(ctx), [b, n]), (m) => m.id === id && at(m, b, n)));
 
 export default {
-  coverage: 'Edits every value of the sounds, multis and settings of OS 1.25; reads, opens and stores the 1024 sounds and 128 multis, and sends user wavetables. Samples cannot go over MIDI: a sound only chooses them.',
+  coverage: 'Edits every value of the sounds, multis and settings of OS 1.25. Reads and stores the 1024 sounds and 128 multis; sends user wavetables. Not covered: samples (not over MIDI; a sound only selects them). Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], model: 0x13, deviceIdDefault: 0x7f },
   identity: (raw) => !!X.identity(raw),
   gapAfter, simulate: () => simulate(),
   unitSetup: [{
     name: 'Multi Mode', value: 'on', need: 'playing and editing multis.',
-    more: 'Or set it on the Global page here, under "At power on", wait ten seconds and switch the unit off and on. Sounds, settings and stores work in both modes.',
+    more: 'Or set it on the Global page here, under "At power on". Then wait ten seconds and switch the unit off and on. Sounds, settings and stores work in both modes.',
   }],
   describe, recognise: isDump, isOwn: isDump, isRequest: (raw) => { const m = X.parse(raw); return !!m && m.id < 0x10; },
   neverSend: (raw) => (X.isUpdate(raw) ? `an OS update message for the ${NAME}` : null),

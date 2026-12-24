@@ -75,7 +75,7 @@ export function presentSystem(built, { dt1Of, slotNo }) {
       set: (d, v) => { d[msb.offset] = (v >> 14) & 127; d[msb.offset + 1] = (v >> 7) & 127; d[msb.offset + 2] = v & 127; },
       send: (_v, ctx, d) => dt1Of(msb.at, Array.from(d.slice(msb.offset, msb.offset + 3)), ctx),
       readOnly: true,
-      help: `The patch Part ${n} plays. Choose patches in the Patch page's list.`,
+      help: `The patch Part ${n} plays. Select patches in the Patch page's list.`,
       dynamic: (d, ctx) => {
         const names = ctx?.names?.patch;
         const options = [];
@@ -114,14 +114,15 @@ const SUB_OK = new Set([0, 1, 2, 3, 4, 5, 9, 10]);
 /**
  * Oscillator parameters shown for the OSC Type and waveform in use, with the names the XT gives
  * them; the PCM wave as a list of wave names. waveNames: Map number -> name read from the XT.
+ * opts: { maxWave: the highest number listed, idShift: added to a parameter's fwId to give the XT's id } (the V-Synth GT)
  */
-export function presentOscillators(built, waveNames) {
+export function presentOscillators(built, waveNames, { maxWave = MAX_WAVE, idShift = 0 } = {}) {
   const byZone = new Map();
   for (const p of built.params) {
     const z = /^t(\d+)_/.exec(p.key)?.[1];
     if (z === undefined) continue;
     if (!byZone.has(z)) byZone.set(z, new Map());
-    byZone.get(z).set(p.fwId, p);
+    byZone.get(z).set(p.fwId + idShift, p);
     if (/Wavefrom/.test(p.label)) p.label = p.label.replace('Wavefrom', 'Waveform');
   }
   for (const ps of byZone.values()) {
@@ -170,7 +171,7 @@ export function presentOscillators(built, waveNames) {
           const names = new Map(PRESET_WAVES.map((x, i) => [i + 1, x]));
           for (const [num, name] of waveNames) names.set(num, name);
           const v = d ? readParam(d, wave) : 1;
-          const last = Math.max(MAX_WAVE, v);
+          const last = Math.max(maxWave, v);
           const options = [[0, 'OFF']];
           for (let num = 1; num <= last; num++) options.push([num, `${String(num).padStart(3, '0')} ${names.get(num) ?? '(user sample)'}`]);
           return { ...base, options };

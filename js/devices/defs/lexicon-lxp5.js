@@ -366,7 +366,7 @@ export const settingsParams = [
   { key: 'algcopy', group: 'Program', label: 'Algorithm', offset: 10, options: ALG_OPTIONS, readOnly: true, lxp: { pp: PP.alg },
     help: 'Parameter 42h: the algorithm the unit has set up (the Algorithm of the Setup page writes it).' },
   { key: 'foot', group: 'Unit', label: 'Footswitch', offset: 11, options: [[0, 'INPUT off'], [1, 'OUTPUT off'], [2, 'BYPASS'], [3, 'Next program']], lxp: { pp: PP.foot },
-    help: 'Parameter 43h: what the footswitch input does while it is closed: INPUT or OUTPUT to 0, the effect bypassed (as the BYPASS preset), or each press loads the next program. When the footswitch opens, the unit puts back the value as it uses it (with the patch outputs added). The first time Next program is chosen after the unit is switched on, it steps 128 programs at once (a firmware quirk): Get the Setup page after.' },
+    help: 'Parameter 43h: what the footswitch input does while it is closed: INPUT or OUTPUT to 0, the effect bypassed (as the BYPASS preset), or each press loads the next program. When the footswitch opens, the unit puts back the value as it uses it (with the patch outputs added). The first time Next program is selected after the unit is switched on, it steps 128 programs at once (a firmware quirk): Get the Setup page after.' },
   { key: 'protect', group: 'Unit', label: 'Memory protect', offset: 12, options: [[0, 'Off'], [1, 'On']], lxp: { pp: PP.protect },
     help: 'Parameter 44h: On, the unit refuses a store into a register and a register dump (it shows an error).' },
   { key: 'sources', group: 'Unit', label: 'MIDI sources', offset: 13, options: [[0, 'Off'], [1, 'On'], [2, 'On, also when a program loads']], lxp: { pp: PP.sources },
@@ -762,7 +762,7 @@ const groupInfo = {
   'Value knob': { note: 'What the value knob on the unit sets while a program plays.' },
 };
 const def = {
-  coverage: 'Edits the LXP-5\'s active setup (both algorithms with every page of the Lexicon MRC remote and its value texts, the delay coarse / FINE pairs read as one time, the four patches and their outputs, what the value knob sets, the name), its settings (footswitch, memory protect, MIDI sources) and its 128 registers, and shows the 65 ROM presets. Sends each change as you make it, reads the setup and the registers, stores and loads registers, finds and teaches the MIDI channel, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
+  coverage: 'Edits the LXP-5\'s active setup (both algorithms), its settings and its 128 registers, live; shows the 65 ROM presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x06], model: 0x05 },
   minGap: 20,
   gapAfter,
@@ -903,7 +903,7 @@ const def = {
       params: settingsParams,
       sendParam,
       cols: 3,
-      note: 'The rest of the active setup: the program and algorithm loaded, the footswitch, memory protect, a MIDI source for each of parameters 0-22, and the delays in the unit\'s own panel steps. Each change is sent at once.',
+      note: 'The rest of the active setup: program, algorithm, footswitch, memory protect, a MIDI source for parameters 0-22, and the delays in panel steps. Each change is sent at once.',
       toSyx: (data, ctx) => settingsParams.filter((p) => p.lxp && !p.readOnly).map((p) => paramMessage(p.lxp.pp, readParam(data, p), chOf(ctx))).flat(),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.ok && m.kind === 'setup') return settingsOf(m.data); } return null; },
     },

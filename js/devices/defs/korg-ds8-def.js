@@ -77,7 +77,7 @@ export function ds8Device(T) {
       [G.pitchEg]: { envelope: { bipolar: true, start: 'pStart', times: ['pA', 'pD', 'pR'], levels: ['pAL', 0, 'pRL'], sustain: 1 } },
       [G.teg1]: eg('t1'), [G.teg2]: eg('t2'), [G.aeg1]: eg('a1'), [G.aeg2]: eg('a2'),
     },
-    note: `Changes are heard at once. Store keeps them; choosing another program on the ${name} drops them.`,
+    note: `Changes are heard at once. Store keeps them; selecting another program on the ${name} drops them.`,
     needs: ['sysex', 'reply'],
     fetch: (api) => inTurn(async () => { await enter(api, P.PROGRAM_MODE); return answer(api, M.request(api.ctx), 0x40, soundOf); }),
     sendParam: (p, _v, d, ctx) => {
@@ -102,7 +102,7 @@ export function ds8Device(T) {
     generator: { shorter: 'time', discrete: ['pitch1', 'pitch2'] },
     slots: {
       label: 'Programs', banks: [[0, 'Internal']], count: PROGRAMS, slotLabel: (_b, i) => progName(i), name: nameOf, needs: ['sysex', 'reply'], storeNeeds: 'sysex',
-      note: () => `Edit also chooses the program on the ${name}.`,
+      note: () => `Edit also selects the program on the ${name}.`,
       recall: (_b, i, ctx) => keep([...ready(ctx), M.select(ctx, i)]),
       fetch: (api, _b, i) => inTurn(async () => { await enter(api, P.PROGRAM_MODE); api.send([M.select(api.ctx, i)]); return answer(api, M.request(api.ctx), 0x40, soundOf); }),
       scanBank: (api, _b, onName) => inTurn(async () => (await all(api)).forEach((d, i) => onName(i, nameOf(d)))),
@@ -183,16 +183,16 @@ export function ds8Device(T) {
   return {
     simulate: () => ds8Sim(X, P, T.sim),
     deviceIds: [T.id],
-    coverage: `Edits all ${PARAMS.length} settings and the name of a program live, and every setting of a combination; reads and stores the 100 programs and 10 combinations. ${T.coverage} Checked against the unit's own system in an emulator, not on hardware.`,
+    coverage: `Edits all ${PARAMS.length} settings and the name of a program live, and every setting of a combination. Reads and stores the 100 programs and 10 combinations. ${T.coverage} Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x42], model: T.model },
     deviceId: false, identity: false, // the messages carry the MIDI channel; it answers only Korg's own request
     recognise: (raw) => fnOf(raw) !== null,
     isOwn: isOurs, isRequest: (raw) => [0x10, 0x12, 0x19, 0x1b, 0x1c, 0x1d].includes(fnOf(raw)),
     unitSetup: [
       { ...W.exclusive, value: 'ON', required: true, need: 'everything but notes and program changes.', when: 'after every power-on', more: `The ${name} switches it off by itself at every power-on.` },
-      { ...W.channel, value: 'the channel chosen here', required: true, need: 'every message.' },
+      { ...W.channel, value: 'the channel selected here', required: true, need: 'every message.' },
       { ...W.protect, value: 'OFF', required: true, need: 'Store and sending banks.', when: 'only to store', more: 'With it on the unit refuses every store. Editing works.' },
-      { ...W.program, value: 'ON', required: true, need: 'choosing programs.', more: 'It is on after power-on.' },
+      { ...W.program, value: 'ON', required: true, need: 'selecting programs.', more: 'It is on after power-on.' },
     ],
     gapAfter: (raw) => ((raw[0] & 0xf0) === 0xc0 ? 100 : GAP[fnOf(raw)] ?? 0),
     awaitOnSend: (raw) => {
@@ -233,7 +233,7 @@ export function ds8Device(T) {
     fullDump: [{ request: ALL, entry: P.BANK_COMBIS ? 'Programs and combinations' : 'Programs', expect: 1, accept: isAll, timeout: 8000, seconds: P.BANK_COMBIS ? 4 : 3 }, ...(P.BANK_COMBIS ? [] : [{ request: ALL_COMBIS, entry: 'Combinations', expect: 1, accept: isCombis, timeout: 3000, seconds: 0.3 }])],
     midiNotes: [
       T.controllers ?? 'Notes with velocity, pitch bend, aftertouch (channel pressure); controllers 1 (pitch MG), 2 (timbre MG), 7 volume, 10 pan, 64 damper, 65 portamento, 122 local, 123 all notes off, 124 to 127 modes.',
-      'Program change 0-99 chooses 00-99; in Combination mode the last digit counts.',
+      'Program change 0-99 selects 00-99; in Combination mode the last digit counts.',
       'Omni is on after every power-on. Editing messages need the right channel all the same.',
       `Edits made with the ${name}'s ${T.sliders ? 'VALUE keys and slider follow here; after editing with other sliders press Get from device' : 'UP, DOWN and VALUE slider follow here'}.`,
       `${T.hangs ? `Editing over MIDI can now and then hang the ${name}: switch it off and on. ` : ''}A change that is not heard goes over with Send to the ${name}.`,

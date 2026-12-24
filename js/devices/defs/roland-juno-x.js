@@ -61,6 +61,6 @@ export const { def, _test } = zencoreSynth({
     { name: 'Device ID', value: '17', where: 'SYSTEM: MIDI', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
     { name: 'Tx Edit', value: 'ON', where: 'SYSTEM: MIDI Tx', need: 'following what you change on the unit.' },
   ],
-  coverage: 'Edits the Juno-X\'s scene with its five parts, zones, effects and arpeggios, the tones of parts 1-4 (ZEN-Core, JUNO-X, JUNO-106, JUNO-60, RD-PIANO) and the system settings, and keeps user scenes. Built from Roland\'s published documents and the readable files of update 1.12: the unit\'s own program is encrypted. Not checked on hardware. Drum kits, vocoder tones and what is inside user tones cannot be reached over MIDI.',
+  coverage: 'Edits the Juno-X\'s scene, the tones of parts 1-4 and the system settings. Keeps user scenes. Not covered: drum kits, vocoder tones, the inside of user tones (not over MIDI). Built from Roland\'s documents and update 1.12: the OS is encrypted. Not checked on hardware.',
 });
 export default def;

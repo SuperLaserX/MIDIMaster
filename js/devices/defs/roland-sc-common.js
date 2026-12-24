@@ -38,7 +38,7 @@ export function soundCanvas(cfg) {
     reverbs: REVERBS, choruses: CHORUSES, reverbPresets: REVERB_PRESETS, chorusPresets: CHORUS_PRESETS,
     system: hexBytes(D.system), drumPart: hexBytes(D.drumPart), part: hexBytes(D.part), tune: tuneText,
     voiceLimit: true, chain: true, ...GENERATION[cfg.generation], ...cfg.options,
-    multiNote: 'Choosing a drum part\'s kit loads the kit\'s own values into its drum map.',
+    multiNote: 'Selecting a drum part\'s kit loads the kit\'s own values into its drum map.',
   });
 
   if (cfg.ownTune) GS.SYSTEM.find((p) => p.key === 'tune').help = `The pitch of A4 in Hz. The M. Tune page of the ${name} keeps showing its own value.`;
@@ -104,7 +104,7 @@ export const setupItems = (at, { rxOn = [], backup = true } = {}) => [
   { name: 'Rx SysEx', value: 'On', where: at, need: 'everything.', required: true },
   { name: 'Device ID', value: '17', where: 'ALL, then MIDI CH', need: 'everything.', required: true, more: 'Another number works too: set the same device ID on the Connect page, counted from 0 (17 is 16).' },
   { name: 'Rx GS Reset', value: 'On', where: at, need: 'the GS reset button.' },
-  { name: 'Rx Inst Chg', value: 'On', where: at, need: 'choosing tones with program changes.' },
+  { name: 'Rx Inst Chg', value: 'On', where: at, need: 'selecting tones with program changes.' },
   ...rxOn,
   ...(backup ? [{ name: 'Backup', value: 'On', where: at, need: 'keeping your settings when it is switched off.' }] : []),
 ];

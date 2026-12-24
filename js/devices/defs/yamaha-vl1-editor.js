@@ -142,7 +142,7 @@ function voiceObject(unit) {
       store: (b, i, ctx, d) => F.dumpMsg(ctx, 'voice', d, 0, b * BANK + i),
       stored: async (api, b, i, d) => { const kept = await readOne(api, 0, b * BANK + i); return kept.every((x, k) => x === d[k]); },
       ...(unit.table ? { play: (api, b, i) => playByTable(api, obj, b * BANK + i) } : {}),
-      note: () => `Edit reads a memory into this page; Send to ${NAME} plays it. Play chooses the voice on the unit and reads it from there.`,
+      note: () => `Edit reads a memory into this page; Send to ${NAME} plays it. Play selects the voice on the unit and reads it from there.`,
     },
     multi: elements < 2 ? undefined : {
       label: 'Elements', count: 2, section: (i) => `e${i + 1}`, partLabel: (i) => `Element ${i + 1}`,
@@ -201,7 +201,7 @@ const TUNING = {
   init: F.tuningInit, fetch: (api) => read(api, 'tuning', 0, 0), params: F.TUNING_PARAMS,
   name: (d) => F.textAt(d, 256, NAME_LEN), setName: (d, s) => F.setText(d, 256, NAME_LEN, s),
   nameField: { length: NAME_LEN, label: 'Name', get: (d) => F.textAt(d, 256, NAME_LEN), set: (d, s) => F.setText(d, 256, NAME_LEN, s), help: '10 characters: letters, digits, signs and spaces.' },
-  note: 'A pitch per key: a note and cents, in steps of 1.17 cent. Store into Internal 1 or 2, then choose it for an element of a voice.',
+  note: 'A pitch per key: a note and cents, in steps of 1.17 cent. Store into Internal 1 or 2, then select it for an element of a voice.',
   toSyx: (d, ctx) => F.dumpMsg(ctx, 'tuning', d), fromSyx: fromFile('tuning'),
   slots: {
     label: 'Micro tuning', banks: [[0, 'Internal'], [1, 'Preset']], count: (b) => (b ? 84 : 2), slotLabel: (b, i) => (b ? `P-${String(i + 1).padStart(2, '0')}` : `I-${i + 1}`), writable: (b) => b === 0, autoNames: [0],

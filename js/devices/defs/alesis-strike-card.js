@@ -21,7 +21,7 @@ const order = (a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare
 /** The card in a folder the user chose: the card itself, or its Kits folder. */
 export async function openFolder(root, onProgress = () => {}) {
   const kitsDir = root.name.toLowerCase() === 'kits' ? root : await child(root, 'Kits');
-  if (!kitsDir) throw new Error('No Kits folder in there. Choose the Strike\'s SD card itself, or a copy of it.');
+  if (!kitsDir) throw new Error('No Kits folder in there. Select the Strike\'s SD card itself, or a copy of it.');
   const kits = [], instruments = kitsDir === root ? null : await child(root, 'Instruments');
   for await (const k of filesIn(kitsDir, '.skt')) kits.push(k);
   let own = 0;

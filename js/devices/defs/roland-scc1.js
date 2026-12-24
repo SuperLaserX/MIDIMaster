@@ -6,7 +6,7 @@ import { soundCanvas } from './roland-sc-common.js';
 export const SC = soundCanvas({
   id: 'roland-scc1', name: 'SCC-1', data: UNITS.scc1a, generation: 1, ident: /^GS Standard +VER=1\.\d\d$/,
   options: { cutoffMax: 0x72, fallback: false, kitRound: 0 },
-  coverage: 'Every setting the SCC-1 keeps: the 16 parts with their controllers and scale tuning, both drum maps, reverb, chorus, voice reserve and master settings, with the names of its 418 tones and 14 drum kits.',
+  coverage: 'Edits every setting the SCC-1 keeps: the 16 parts, both drum maps, reverb, chorus, voice reserve and master settings. Tones and drum kits by name. Checked with its own OS in an emulator, not on hardware.',
 });
 export const { GS } = SC;
 export default SC.def;

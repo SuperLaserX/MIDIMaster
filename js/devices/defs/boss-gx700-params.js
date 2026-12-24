@@ -110,7 +110,7 @@ const fill = (d, v) => scaleOf(d[KEY], d[INTERVAL + v]).forEach((x, n) => { d[SC
 const sendScale = (ctx, d) => range(12).map((n) => change(ctx, d, SCALE + 3 * n, 3));
 const USER = 29;
 const intervalParam = (v) => [0x1e + v, `Voice ${v + 1} interval`, INTERVALS, {
-  ...is(1, 3), relayout: true, options: [...INTERVALS, [USER, 'USER']], help: 'In the key. USER: the notes chosen under User scale',
+  ...is(1, 3), relayout: true, options: [...INTERVALS, [USER, 'USER']], help: 'In the key. USER: the notes selected under User scale',
   get: (d) => (isUser(d, v) ? USER : d[INTERVAL + v]), set: (d, x) => { if (x === USER) return; d[INTERVAL + v] = Math.min(28, x); fill(d, v); },
   send: (_x, ctx, d) => [change(ctx, d, INTERVAL + v, 1), ...sendScale(ctx, d)],
 }];

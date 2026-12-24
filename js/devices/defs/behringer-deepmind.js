@@ -489,7 +489,7 @@ export default {
     { name: 'RX-CHANNEL', value: 'the MIDI channel set here', where: `${CONNECTIVITY} > MIDI SETTINGS or USB SETTINGS`, need: 'live changes.' },
     { name: 'MIDI-CTRL', value: 'NRPN', where: `${CONNECTIVITY} > MIDI SETTINGS or USB SETTINGS`, need: 'following the unit\'s own knobs here.' },
   ],
-  coverage: 'Edits DeepMind 12, 6 and 12D programs: every one of the 242 program parameters with the maker\'s ranges and names, the four effects with the real values of all 35 types, the modulation matrix, the control sequencer, the 32 user arpeggio patterns and the global settings the maker\'s application shows. Built from the maker\'s manual and application, not yet checked on a unit.',
+  coverage: 'Edits DeepMind 12, 6 and 12D programs: all 242 parameters, the four effects (35 types), the modulation matrix, the control sequencer and the 32 user arpeggio patterns. Also the global settings. Built from the maker\'s manual and application. Not checked on hardware.',
   sysex: { manufacturer: [0x00, 0x20, 0x32], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity: (raw) => (isIdentity(raw) ? `DeepMind (firmware ${raw[12] & 15}.${raw[12] >> 4})` : null),

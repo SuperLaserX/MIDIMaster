@@ -36,14 +36,14 @@ const WAVES = ['Triangle', 'Sawtooth', 'Square', 'Random'].map((t, i) => [i, t])
 export const UNITS = { s3000xl: { outputs: 8, xl: true, board: true, option: true }, s3200xl: { outputs: 8, xl: true, board: true, effects: true }, cd3000xl: { outputs: 8, xl: true, board: true, option: true }, s2000: { outputs: 8, xl: true, board: true, option: true, small: true }, cd3000: { outputs: 8 }, cd3000i: { outputs: 8, follow: 12 }, s3000: { outputs: 8 }, s2800: { outputs: 2 }, s3200: { outputs: 8, board: true } };
 /** Where the individual output can lead; past the last one the unit shows the last. */
 const outputs = (u) => [...Array.from({ length: u.outputs }, (_, i) => [i, String(i + 1)]), ...(u.xl ? [] : [[u.outputs, 'Effects']]), ...(u.board && !u.xl ? [[9, 'Reverb'], [10, 'Effects and reverb']] : [])];
-const SOURCE_HELP = 'External: the controller chosen on its MIDI page. With "!": as it stands when the note starts';
+const SOURCE_HELP = 'External: the controller selected on its MIDI page. With "!": as it stands when the note starts';
 const BUS = ['Effects 1', 'Effects 2', 'Reverb 3', 'Reverb 4'];
 const headTable = (u) => ({ P, amount, both, tune, once, b }) => {
   const OUT = outputs(u), LAST = OUT.at(-1)[0], FROM = SOURCES.slice(0, u.board ? 15 : 14);
   const source = (group, key, label, at) => P(group, key, label, at, { options: FROM.map((t, i) => [i, t]), control: 'list', help: SOURCE_HELP, get: (d) => Math.min(d[b + at], FROM.length - 1), ...once });
   const step = (group, key, label, at, lo, hi, unit, help) => P(group, key, label, at, { min: lo, max: hi, signed: lo < 0, format: (v) => `${lo < 0 ? plus(v) : v} ${unit}`, help, ...once });
   return [
-    P('MIDI response', 'number', 'Program number', 15, { options: Array.from({ length: NUMBERS }, (_, i) => [i, String(i + 1)]), control: 'list', help: 'The program change that chooses it. Programs that share a number play together', ...once }),
+    P('MIDI response', 'number', 'Program number', 15, { options: Array.from({ length: NUMBERS }, (_, i) => [i, String(i + 1)]), control: 'list', help: 'The program change that selects it. Programs that share a number play together', ...once }),
     P('MIDI response', 'channel', 'MIDI channel', 16, { options: [...channels, [255, 'Omni']], control: 'list', ...once }),
     P('MIDI response', 'low', 'Low key', 19, { options: keys(), control: 'list', ...once }), P('MIDI response', 'high', 'High key', 20, { options: keys(), control: 'list', ...once }), step('MIDI response', 'shift', 'Transpose', 75, -50, 50, 'st'),
     P('MIDI response', 'poly', 'Polyphony', 17, { min: 0, max: 31, format: (v) => String(v + 1), parse: (t) => Math.round(Number(t)) - 1, ...once }), P('MIDI response', 'priority', 'Priority', 18, { options: [[0, 'Low'], [1, 'Normal'], [2, 'High'], [3, 'Hold']], help: 'Which programs give up voices first', ...once }),
@@ -180,7 +180,7 @@ function bank(K, { model, cur, T, chan, busy }) {
     fetch: (api) => busy(api, async () => { await readAll(api); return item(cur[K.n]); }),
     note: `A program goes through the ${lows} when its individual output is ${K.many}. Changes are heard at once if the program number playing has this ${low}. The ${model} forgets them when it is switched off.`,
     sendParam: (p, v, d, ctx) => { keep(d); return partMsg(0x2e, cur[K.n], K.sel, p.offset, d.subarray(p.offset, p.offset + (p.bytes || 1)), chan(ctx)); },
-    sendAll: { label: 'Send', title: `Send this ${low} to the ${model}, over the one chosen`, question: () => `Replaces ${low} ${cur[K.n] + 1}, "${names()[cur[K.n]]}", in the ${model}.`, build: (d, ctx) => { keep(fix(d)); return fxMsg(d, cur[K.n], chan(ctx)); } },
+    sendAll: { label: 'Send', title: `Send this ${low} to the ${model}, over the one selected`, question: () => `Replaces ${low} ${cur[K.n] + 1}, "${names()[cur[K.n]]}", in the ${model}.`, build: (d, ctx) => { keep(fix(d)); return fxMsg(d, cur[K.n], chan(ctx)); } },
     toSyx: (d) => fxMsg(d, cur[K.n], 0), fromSyx: (l) => { const p = l.map(whole).find(Boolean); return p ? fix(p.data) : null; },
   };
   const MAP = `${K.one} of each program number`;
@@ -298,7 +298,7 @@ export const config = (u) => ({
   /** A part of no length has it load the effect anew: it does not by itself when the program number or the switch changes here. */
   afterMisc: (p, ch, info) => (info?.version < '1.50' ? null : !p || p.key === 'fxOn' || p.key === 'selected' ? partMsg(0x2e, 0, 1, 0, [], ch) : null),
   more: effects(u), midi: Tuning, waves: { 'akai-s1000-wave': 150 },
-  coverage: (model) => `Edits every value the ${model} sends over MIDI: programs with their keygroups, sample settings with 4 loops, the 50 effects${u.board ? ' and 50 reverbs' : ''}, drum input and MIDI settings, tuning; reads, sends and deletes programs and samples, WAV files too. The rest (receive filters, external controller, disk) is worked through its own screen, shown on the Screen page. Checked against its own OS running in an emulator, not yet on a real ${model}.`,
+  coverage: (model) => `Edits every value the ${model} sends over MIDI: programs, sample settings, the 50 effects${u.board ? ' and 50 reverbs' : ''}, drum input, MIDI settings, tuning. Reads, sends and deletes programs and samples, WAV files too. On the Screen page: receive filters, external controller, disk. Checked with its own OS in an emulator, not on hardware.`,
 });
 const PAGES = [['Programs', 0], ['Samples', 4], ['Edit program', 8], ['MIDI', 12], ['Disk', 16], ['Tune', 20], ['Utilities', 24]];
 export const pages = (o) => screenPageOf(o, { pages: PAGES, turn: -1, single: (g) => (o.stateOf(g).info?.version ?? '9') < '1.50', text: 'Use it for what no other message carries: receive filters, the external controller, templates, time stretch, disk.' });

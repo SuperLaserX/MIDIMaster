@@ -191,7 +191,7 @@ const LAYOUT = ['Oscillator 1', 'Oscillator 2', 'Oscillators', 'Mixer', 'Filter'
 export default {
   simulate,
   unitSetup: [dsiSysex('Hold PROGRAM MODE for the Global menu'), dsiParam('MIDI Parameter Receive', 'All or NRPN', 'Hold PROGRAM MODE for the Global menu')],
-  coverage: 'Edits the Mopho programs (every parameter of the 256-byte program with its value lists, the 4 x 16-step sequencer as a step grid, the name), live by NRPN; reads and stores the 384 programs and the globals; keeps them in the Branch Library. From the Mopho manual 1.2 and its 1.4 addendum; the layout agrees with the Mopho import table in the Tetra\'s OS (the Mopho OS is encrypted).',
+  coverage: 'Edits the Mopho programs live: every parameter, the 4 x 16-step sequencer as a step grid, the name. Reads and stores the 384 programs and the globals. Built from the Mopho manual 1.2 and its 1.4 addendum: the Mopho OS is encrypted. Not checked on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity: IDENT.describeIdentity,

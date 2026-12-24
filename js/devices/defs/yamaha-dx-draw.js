@@ -119,7 +119,7 @@ const ALG_TITLE = 'Boxes: operators (outlined in the accent colour: carriers, on
 export function algorithmCard({ algorithms, current, on, level }) {
   return h('div',
     h('div.dx-alg', algorithmSvg(algorithms[current], { number: current + 1, on, level, title: ALG_TITLE })),
-    h('div.small.muted', 'Choose another on the Algorithm tab (after Voice), which shows every algorithm\'s diagram.'));
+    h('div.small.muted', 'Select another on the Algorithm tab (after Voice), which shows every algorithm\'s diagram.'));
 }
 
 /** One algorithm for the Algorithm tab (a gallery button; views/gallery.js), with the voice's levels. */

@@ -4,7 +4,7 @@
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { dt1, dt1Chunks, intToAddr } from '../../core/midi/roland.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
-import { blockParams, rowsOf, fxFirst, FX } from './roland-xv-map.js';
+import { blockParams, rowsOf, fxFirst, fxShape } from './roland-xv-map.js';
 
 export const NAME_HELP = 'Letters, digits, space and ASCII punctuation';
 export const TONE_CARDS = ['Key', 'Wave', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Pitch', 'Filter', 'Amplifier', 'LFO 1', 'LFO 2', 'Pan', 'Output'];
@@ -54,7 +54,7 @@ export function xvBlocks({ sysex, model, caps, bankOptions, programOptions }) {
         p.send = (_v, ctx, d) => dt1(sysex, ctx.deviceId, intToAddr(rebase(p.address)), Array.from(d.slice(p.offset, p.offset + n)));
         if (p.fx) {
           // chosen on the page: the type's first values; from one sound to another (from): the sound's own
-          const f = FX[p.fx];
+          const f = fxShape(model, p.fx);
           p.after = (d, v) => { d.set(fxFirst(model, p.fx, v), typeOffset + f.first); return null; };
           p.send = (v, ctx, d, from) => [
             dt1(sysex, ctx.deviceId, intToAddr(rebase(p.address)), [v]),

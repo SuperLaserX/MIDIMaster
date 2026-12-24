@@ -172,7 +172,8 @@ export const chordLayout = [{ group: 'Notes for each key', rows: NOTES.map((k, i
 // ------------------------------------------------------------------ setup, the U-220's program maps
 const RX = words('Map1|Map2|Map3|Map4|Dir|Off');
 const rx = (key, label, shift, help) => [key, label, 'MIDI', 6, shift, 3, { options: RX, default: 4, help }];
-const DEVICE = (group) => ['dev', 'SysEx Device ID', group, 4, 8, 5, { min: 0, max: 31, default: 16, format: (v) => String(v + 1), help: 'The editor follows it' }];
+// the unit takes neither its device ID nor Rx SysEx from a message: both stay as its panel set them
+const DEVICE = (group) => ['dev', 'SysEx Device ID', group, 4, 8, 5, { options: list(upTo(32).map((v) => String(v + 1))), default: 16, readOnly: true, help: 'Set on the unit\'s panel. The editor finds it' }];
 const SETUP_FIELDS = (kind) => [
   ['tune', 'Master Tune', 'Tuning', 0, 0, 8, { min: 0, max: 255, default: 126, format: (v) => `${(427.4 + v / 10).toFixed(1)} Hz` }],
   ['chorus', 'Chorus', 'Effects', 0, 13, 1, { options: ONOFF, default: 1, at: 0 }], ['reverb', 'Reverb', 'Effects', 0, 12, 1, { options: ONOFF, default: 1, at: 1 }], ['contrast', 'LCD Contrast', 'Display', 0, 8, 4, amount(15, { default: 10, at: 2 })],
@@ -181,7 +182,7 @@ const SETUP_FIELDS = (kind) => [
     rx('rxPatch', 'Rx Patch Change', 0, 'Dir: program 1-64 is patch 1-64. Map1-4: through a program map'), rx('rxTimbre', 'Rx Timbre Change', 4, 'Program changes on a part\'s channel'),
     rx('rxRhythm', 'Rx Rhythm Change', 8, 'Program changes on the rhythm part\'s channel'), rx('rxInst', 'Rx R.Inst Assign', 12, 'Which key plays which instrument of the rhythm set'),
   ] : [
-    ['local', 'Local Control', 'MIDI', 2, 15, 1, { options: ONOFF, default: 1 }], ['dump', 'SysEx Patch Dump', 'MIDI', 2, 14, 1, { options: ONOFF, help: 'On: a patch chosen on the panel is sent out as SysEx' }],
+    ['local', 'Local Control', 'MIDI', 2, 15, 1, { options: ONOFF, default: 1 }], ['dump', 'SysEx Patch Dump', 'MIDI', 2, 14, 1, { options: ONOFF, help: 'On: the pages follow a patch chosen on the U-20' }],
     DEVICE('MIDI'), ['kbCtrl', 'Rx Control Ch (Kybd)', 'MIDI keyboard', 2, 8, 5, { options: CH_OFF, default: 16, help: 'Program changes here choose keyboard patches' }], ['txSetup', 'Tx Setup Ch', 'MIDI keyboard', 2, 0, 5, { options: CHANNELS }],
     ['txCC', 'Tx Control Change', 'MIDI keyboard', 2, 5, 1, { options: ONOFF, default: 1 }], ['txPC', 'Tx Program Change', 'MIDI keyboard', 2, 6, 1, { options: ONOFF, default: 1 }], ['txCP', 'Tx Ch Aftertouch', 'MIDI keyboard', 2, 7, 1, { options: ONOFF, default: 1 }], ['txAS', 'Tx Active Sensing', 'MIDI keyboard', 2, 13, 1, { options: ONOFF, default: 1 }],
     ['ctrl', 'Rx Control Ch (Sound)', 'MIDI sound', 4, 0, 5, { options: CH_OFF, default: 15, help: 'Program changes here choose sound patches' }], ['rxTimbre', 'Rx Timbre Change', 'MIDI sound', 4, 7, 1, { options: ONOFF, default: 1, help: 'Program changes on a part\'s channel' }],
@@ -254,7 +255,7 @@ export function layout(kind) {
   ];
   const setupParams = SETUP_FIELDS(kind).map((f) => make(f, 0, f[6].at));
   const SETUP = u220 ? 8 : 6;
-  /** The bits not on the page: SysEx reception stays on (or nothing here works), the device number is the one in use. */
+  /** The bits the unit keeps to itself: SysEx reception (on, or nothing here works) and the device ID (the one in use). */
   const cleanSetup = (d, dev) => { const o = within(d, SETUP, setupParams); o[5] = (o[5] & ~0x20) | 0x20; if (dev !== undefined) o[5] = (o[5] & ~31) | (dev & 31); return o; };
   const initPatch = () => { const d = fill(PATCH, patchParams, 'INIT PATCH'); for (const p of PARTS) { writeParam(d, patchParams.find((x) => x.key === `p${p}_ch`), p); writeParam(d, patchParams.find((x) => x.key === `p${p}_timbre`), p); } d.set(VERSION, 78); return d; };
   /** The objects: their bytes, their place among what is played (`live`, one per n) and in the memory (`banks`). */

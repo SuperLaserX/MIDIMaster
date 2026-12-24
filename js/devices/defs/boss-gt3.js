@@ -21,7 +21,7 @@ const { def, _test } = gtEditor({
       { name: load, value: 'on the display', where, need: 'reading, storing and the system settings.', required: true, more: 'The GT-3 answers and stores only while it shows this page. Changes of the patch are heard on every page. EXIT leaves it.' },
       { name: 'MIDI Device ID', value: 'ID = 1', where: 'UTILITY until 4.MIDI, then PARAMETER > to MIDI Device ID', need: 'every message of this editor.', required: true, more: 'SysEx device ID 0 on this page. For another number, set one less here.' },
     ],
-    coverage: 'Edits every setting stored: the effects with their order, pedals and eight assigns, quick settings, auto riff phrases, harmonist scales, system settings and the program map. Opens the presets.',
+    coverage: 'Edits every stored setting: the effects and their order, pedals, eight assigns, quick settings, auto riff phrases, harmonist scales, system settings, program map. Opens the presets. Checked with its own OS in an emulator, not on hardware.',
   },
 });
 export default def;

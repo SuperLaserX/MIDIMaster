@@ -269,7 +269,7 @@ export function samplesView(root, app, params = {}) {
   async function splitBlock() {
     const b = st.block;
     const r = await formDialog('Split soundblock', [{ key: 'first', label: 'First new sample ID', type: 'number', value: b.id + 1, min: 1, max: 999 }], 'Split',
-      `Creates ${b.headers.length} new single-sample soundblocks starting at the first free ID at or above the one you choose. The original stays.`);
+      `Creates ${b.headers.length} new single-sample soundblocks starting at the first free ID at or above the one you select. The original stays.`);
     if (!r) return;
     await app.client.splitSoundblock(b.id, r.first);
     await sleep(800);

@@ -157,7 +157,7 @@ export function qFamily(o) {
       options: () => [[-1, 'Sound mode'], ...Array.from({ length: X.INSTRUMENTS }, (_, i) => [i, `Multi, instrument ${i + 1}`])],
       value: () => unit.part, set: (v) => { unit.part = Number(v); unit.chosen = true; },
     },
-    note: `Choose under Edit what the unit plays. Changes play at once; Store keeps them. ${o.tidy}`,
+    note: `Select under Edit what the unit plays. Changes play at once; Store keeps them. ${o.tidy}`,
     name: soundName, setName: (d, n) => SOUND_NAME.set(d, n),
     nameField: [
       { ...SOUND_NAME, keys: nameKeys(16), send: nameSend(AT.name, 16, soundChange) },

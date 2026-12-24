@@ -254,7 +254,7 @@ export default {
     { name: 'RECORD switch', value: 'Enable', where: 'on the back panel', need: 'Store.' },
     { name: 'MIDI program changes', value: 'on', where: 'RECORD + 1', need: 'Play.' },
   ],
-  coverage: 'Edits the Prophet-5 Rev 3 programs (all 24 knobs and 22 switches), reads and stores the 120 programs of a unit with Sequential\'s MIDI kit, makes and reads its cassette tapes (WAV), and keeps them in the Branch Library.',
+  coverage: 'Edits the Prophet-5 Rev 3 programs (all 24 knobs and 22 switches). Reads and stores the 120 programs of a unit with Sequential\'s MIDI kit. Makes and reads its cassette tapes (WAV).',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 30,
   // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes the program Send uses (A58),
@@ -277,7 +277,7 @@ export default {
         'Wheel-Mod': { note: 'The mod wheel sends the LFO and noise (Source Mix) to the switched destinations.' },
         'Poly-Mod': { note: 'Sources: the filter envelope and oscillator B; destinations: oscillator A\'s pitch and pulse width, the cutoff.' },
       },
-      sendAll: { label: `Send (writes program ${programLabel(SEND_SLOT)} and selects it)`, needs: 'sysex', build: (data, ctx) => [programFrame(data, SEND_SLOT), [0xc0 | ((ctx?.channel ?? 0) & 15), SEND_SLOT]] },
+      sendAll: { memory: true, label: `Send (writes program ${programLabel(SEND_SLOT)} and selects it)`, needs: 'sysex', build: (data, ctx) => [programFrame(data, SEND_SLOT), [0xc0 | ((ctx?.channel ?? 0) & 15), SEND_SLOT]] },
       toSyx: (data) => programFrame(data, SEND_SLOT),
       fromSyx: (msgs) => { for (const m of msgs) { const [x] = splitDumps(m); if (x) return x.data; } return null; },
       slots: {

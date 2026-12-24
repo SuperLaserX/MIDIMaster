@@ -13,7 +13,7 @@ const { def, _test } = mc505Family({
   waves: { 1: WAVES_A, 2: WAVES_B, 3: WAVES_C }, waveLabels: { 1: 'INT-A', 2: 'INT-B', 3: 'INT-C' }, presets: 5, rhythmPresets: [['Preset A', 'P:A', 26, 0], ['Preset B', 'P:B', 6, 4]], rhythmTags: ['U:A', 'C:A'],
   patchLabel: (b, i) => `${b.short}:${'ABCDEFGHIJ'[b.at * 2 + (i >> 6)]}${((i >> 3) & 7) + 1}${(i & 7) + 1}`,
   identity: [0x0b, 0x01, 0x01, 0x00, 0x00, 0x03, 0x00, 0x00], unitSetup: setup(NAME),
-  coverage: `Edits what the ${NAME} is playing: the setup with parts 1 to 7 and R, their patches, the rhythm set, the effects, the system settings, and the pattern in use with every note and knob movement. Storing is done with WRITE on the unit; songs and pattern sets are not on MIDI. From its own OS 1.07, whose message and display routines were run in an emulator, not on hardware.`,
+  coverage: `Edits what the ${NAME} is playing: the setup with parts 1 to 7 and R, their patches, the rhythm set, effects, system settings and the pattern in use. To store, press WRITE on the unit. Not covered: songs, pattern sets (not on MIDI). Checked with routines of its own OS 1.07 in an emulator, not on hardware.`,
 });
 export default def;
 export { _test };

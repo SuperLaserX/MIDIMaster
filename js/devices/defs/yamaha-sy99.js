@@ -26,7 +26,7 @@ async function read(api, kind, from = F.INTERNAL, no = 0) {
   const mine = (_m, raw) => { const x = F.parseMsg(raw); return !!x && x.id === id && (kind === 'system' || (x.from === from && x.no === no)); };
   const r = await api.g.client.request(Uint8Array.from(F.askDump(api.ctx, kind, from, no)), { collect: mine, match: () => false, complete: (l) => l.length >= n, quiet: 1500, resolveOnQuiet: true, timeout: TIMEOUT });
   const x = F.things(r.messages.map((m) => m.raw ?? m))[0];
-  if (!x?.kind) throw new Error(`The ${NAMES[kind].toLowerCase()} came in a form this editor doesn't know`);
+  if (!x?.kind) throw new Error(`The ${NAMES[kind].toLowerCase()} came in a form this editor does not know`);
   return x;
 }
 const OPEN = new WeakMap(); // objectData -> { g, timer }
@@ -94,10 +94,10 @@ const slots = (kind, { banks, count, first = () => 0, names, slotLabel, nameAt =
     return x.data;
   },
   ...(play ? { recall: (bank, i, ctx) => { readAgain(ctx, page()); return choose(kind, bank, first(bank) + i, ctx); } } : {}),
-  ...(kind === 'voice' ? { storeQuestion: (_bank, i, _ctx, d) => (F.fits(d, i) ? null : `${slotLabel(0, i)} can't hold a voice with four elements: only ID01 to ID16 do. Nothing will be stored.`) } : {}),
+  ...(kind === 'voice' ? { storeQuestion: (_bank, i, _ctx, d) => (F.fits(d, i) ? null : `${slotLabel(0, i)} cannot hold a voice with four elements: only ID01 to ID16 do. Nothing will be stored.`) } : {}),
   store: (_bank, i, ctx, d) => { if (kind === 'voice' && !F.fits(d, i)) return []; track(ctx, kind, i, d); return [F.protectOff(ctx), ...F.dumpMsgs(ctx, kind, F.INTERNAL, first(0) + i, d)]; },
   stored: async (api, _bank, i, d) => { const x = await read(api, kind, F.INTERNAL, first(0) + i); const held = (b) => F.dumpMsgs(null, kind, 0, 0, b).flat(); return x.kind === kind && same(held(x.data), held(d)); },
-  note: () => note ?? 'Edit reads a memory into this page. Play chooses it on the unit and reads it from there. Store switches the unit\'s Bulk Protect off.',
+  note: () => note ?? 'Edit reads a memory into this page. Play selects it on the unit and reads it from there. Store switches the unit\'s Bulk Protect off.',
 });
 // ---- pan tables and micro tunings: a change goes straight into the unit's table while the page shows what that table holds
 const track = (ctx, kind, no, d) => { if (!TWO(kind)) state(ctx).tables[kind] = no === null ? null : { no, d: Uint8Array.from(d) }; };
@@ -144,7 +144,7 @@ export function sy99Unit(U) {
     params: F.VOICE_PARAMS, sendParam: live('voice', F.sendVoiceParam), sections: F.VOICE_SECTIONS, sectionLabel: 'Page', galleries: [0, 1, 2, 3].map(gallery),
     layout: GROUPS.map((group) => (group === 'Controllers' ? { group, wide: true, rows: F.CONTROL_ROWS.map(([label, at]) => ({ label, keys: [`c${at}`, `c${at}r`] })) } : { group })), groupInfo,
     name: F.nameOf, setName: F.setName, nameField: nameField('Voice name', 1, 10, nameLive('voice', 1, 10)),
-    note: `Live over MIDI. The ${model} doesn't send the sound that plays: Get reads the memory chosen last on this page. Four-element voices are stored only in ID01 to ID16.`, sendAll: send('voice'), ...fileOf('voice'), receive: receive('voice'),
+    note: `Live over MIDI. The ${model} does not send the sound that plays: Get reads the memory selected last on this page. Four-element voices are stored only in ID01 to ID16.`, sendAll: send('voice'), ...fileOf('voice'), receive: receive('voice'),
     slots: slots('voice', { banks: F.BANKS, count: 64, names: [null, ...D.PRESET_VOICES], slotLabel: F.voiceNumber, page: () => VOICE, play: true }),
     toCommon: TR.voiceToCommon, fromCommon: TR.voiceFromCommon,
   };
@@ -226,7 +226,7 @@ export function sy99Unit(U) {
   const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && (!!F.parseMsg(raw) || F.parseChange(raw)?.group !== undefined);
 
   return {
-    coverage: `Edits the ${model} live: voices of one, two or four AFM and AWM elements, with the six operators, 45 algorithms, filters, envelopes and both effects; drum sets, multis, pan tables, micro tunings and the system settings; the 64 voice and 16 multi memories.`,
+    coverage: `Edits the ${model} live: voices of one, two or four AFM and AWM elements, drum sets, multis, pan tables, micro tunings, system settings; the 64 voice and 16 multi memories. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 5, gapAfter: F.gapAfter,
     unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, MIDI (F2), 01 Setting, Dev', need: 'everything this editor does.', required: true, more: `off: the ${model} neither answers nor takes a change.` }],
     recognise: isOwn, isOwn,

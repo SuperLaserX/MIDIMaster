@@ -390,10 +390,10 @@ const storeNote = (bank) => (bank === 0 ? ' Store writes the editor\'s data into
 
 export default {
   unitSetup: [
-    { name: 'Exclusive', value: 'ON', where: 'SYSTEM, turn VALUE to Exclusive', need: 'everything this editor reads and sends.', required: true, more: 'ON from the factory.' },
+    { name: 'Exclusive', value: 'ON', where: 'SYSTEM, {turn} turn VALUE to Exclusive', need: 'everything this editor reads and sends.', required: true, more: 'ON from the factory.' },
     { name: 'Unit number', value: '17', where: 'SYSTEM', need: 'every SysEx message: it must match the device ID on this page.', required: true, more: 'Unit number 17 is device ID 10 (hex). For another number set the device ID on this page to it.' },
   ],
-  coverage: 'Edits the JV-880\'s patches, performances, rhythm set and system settings, with the ranges and texts of its own OS (v1.0.1). Reads and writes the internal memory and a data card; the presets load into the editor. Wave names of the SR-JV80 boards show once you choose the board.',
+  coverage: 'Edits the JV-880\'s patches, performances, rhythm set and system settings (OS v1.0.1). Reads and writes the internal memory and a data card; the presets load into the editor. Wave names of an SR-JV80 board show after you select the board. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
   // Writing the panel mode (also in a whole system block) stops the unit for up to 1.3 s when it has just sent or received
@@ -428,7 +428,7 @@ export default {
         set: (v) => { patchTarget.key = v; patchTarget.base = v === 'patch' ? PATCH_BASE : partBase(Number(v.slice(1))); },
       },
       note: () => (patchTarget.key === 'patch' ? 'Edits the patch being played. Store keeps it in a memory.' : 'Edits the patch this part plays now. Store it as a patch: a performance keeps only the patch number.'),
-      actions: [{ label: 'Expansion board', title: 'Choose the SR-JV80 board in the unit, for its wave names', run: chooseBoard }],
+      actions: [{ label: 'Expansion board', title: 'Select the SR-JV80 board in the unit, for its wave names', run: chooseBoard }],
       sendAll: send(patchBuilt), toSyx: (data, ctx) => R.writeParts(patchBuilt, data, ctx.deviceId, PATCH_BASE).flat(), fromSyx: R.fromSyx(patchBuilt, baseFor('patch')),
       slots: {
         label: 'Patches', banks: bankLabels, count: 64, slotLabel: (bank, i) => `${PATCH_BANKS[bank][0]}${two(i)}`, name: R.nameOf,
@@ -460,7 +460,7 @@ export default {
       },
       groupInfo: { [JV80]: { note: JV80_NOTE, wide: true }, 'Voice reserve': { note: 'The eight parts share 28 voices.' } },
       name: R.nameOf, nameField: R.nameField(perfBuilt),
-      note: 'Edits the performance being played. To edit the patch of a part, choose the part under Edit on the Patch page.',
+      note: 'Edits the performance being played. To edit the patch of a part, select the part under Edit on the Patch page.',
       sendAll: send(perfBuilt), toSyx: (data, ctx) => R.writeParts(perfBuilt, data, ctx.deviceId).flat(), fromSyx: R.fromSyx(perfBuilt, baseFor('performance')),
       slots: {
         label: 'Performances', banks: bankLabels, count: 16, slotLabel: (bank, i) => `${PATCH_BANKS[bank][0]}-${two(i)}`, name: R.nameOf,

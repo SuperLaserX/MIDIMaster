@@ -180,7 +180,7 @@ return {
     namesFrom: ['program', 'chain', 'shift', 'velpattern', 'durpattern', 'tuning', 'intonation'], maxTabs: 24,
     sections: [{ key: 'kb3', label: 'KB3' }, { key: 'common', label: 'Common' }, { key: 'layer', label: 'Layer' }, { key: 'keymap', label: 'Keymap' }, { key: 'fm', label: 'FM' }, ...range(1, 6).map((n) => ({ key: `op${n}`, label: `Operator ${n}` })), { key: 'dsp', label: 'Algorithm' }, { key: 'pitch', label: 'Pitch' }, { key: 'output', label: 'Output' }, { key: 'env', label: 'Envelopes' }, { key: 'mod', label: 'LFO, ASR, FUN' }, { key: 'fx', label: 'Effects' }, { key: 'lfx', label: 'Layer effects' }, { key: 'ctl', label: 'Controllers' }, { key: 'arp', label: 'Arpeggiator' }, { key: 'ccseq', label: 'CC sequencer' }, { key: 'pads', label: 'Pads' }],
     toCommon: TR.toCommon, fromCommon: TR.fromCommon,
-    groupInfo: { ...arpInfo, ...ccInfo(KEPT), Voice: { envelope: false, note: KEPT }, Frequency: { note: KEPT }, 'Entry values': { note: 'Where each controller stands when the program is chosen.' }, 'Moved by controller': { note: 'The number of the controller that moves it.' } },
+    groupInfo: { ...arpInfo, ...ccInfo(KEPT), Voice: { envelope: false, note: KEPT }, Frequency: { note: KEPT }, 'Entry values': { note: 'Where each controller stands when the program is selected.' }, 'Moved by controller': { note: 'The number of the controller that moves it.' } },
     more: [initAction('program', newFmProgram, 'Init FM')],
   },
   setupPage: {
@@ -204,9 +204,9 @@ return {
 return { ...vastDef({
   UNIT, unitId, M, X, KINDS, RAW, USER, SETUP: 'multi', own, FULL: { banks, own: [USER, 16], changed: USER, others: [USER + 1, 15] },
   extra: { reply: [7, 0x46, 0], identity: [PRODUCT, 0, 0x34, 0x2e, 0x35, 0x33], zoneOn: [2, 3], qaForm: 3 },
-  coverage: `Edits the ${UNIT}'s programs with every layer, function, FM voice and the KB3 organ, multis with their 16 zones, effects chains and effects, arpeggiators, CC sequences, patterns, Quick Access banks, maps, and the global, MIDI and channel settings, in the unit's own words.`,
+  coverage: `Edits the ${UNIT}'s programs (every layer, function, FM voice, the KB3 organ), multis with their 16 zones, effects chains, arpeggiators, CC sequences, patterns, Quick Access banks, maps, and the global, MIDI and channel settings. Checked with its own OS in an emulator, not on hardware.`,
   unitSetup: [
-    { name: 'Bank Select', value: 'Ctl 0/32 or Ctl 32', where: 'Global, MIDI, RECEIVE', need: 'choosing programs above 127 from here.', required: true },
+    { name: 'Bank Select', value: 'Ctl 0/32 or Ctl 32', where: 'Global, MIDI, RECEIVE', need: 'selecting programs above 127 from here.', required: true },
     { name: 'MIDI channel', value: 'the channel set here', where: 'the channel whose program you play', need: 'hearing edits at once.', required: true },
     { name: 'SysEx ID', value: 'the device ID set here', where: 'Global, MIDI, RECEIVE', need: 'everything this editor reads and sends.', more: 'Device ID 127 reaches the unit whatever its own is.' },
     { name: 'Multi mode', value: 'on', where: 'the MULTI button', when: 'while you edit multis', need: 'hearing the multi edited here.' },

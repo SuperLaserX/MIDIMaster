@@ -60,3 +60,23 @@ test('MIDI queue: a newer group removes only its own older messages; other queue
   await client.drain();
   assert.deepEqual(transport.sent.map((m) => m[3]), [1, 9, 4, 5]);
 });
+
+test('sendOut: several controllers keep the unit\'s pause (def.gapAfter); without one they go at once', async () => {
+  const make = (pause) => {
+    const transport = Object.assign(new Emitter(), { at: [], send(b, when) { this.at.push([Array.from(b), when ?? performance.now()]); } });
+    const client = new DeviceClient(transport, { minGap: 0 });
+    if (pause) { client.ownPause = pause; client.gapAfterFn = pause; }
+    return { transport, client, g: { client, error: (e) => { throw e; }, link: null } };
+  };
+  const list = Array.from({ length: 8 }, (_, i) => [0xb0, 20 + i, i]);
+  const slow = make((b) => ((b[0] & 0xf0) === 0xb0 ? 15 : 0));
+  sendOut(slow.g, list);
+  await slow.client.drain();
+  assert.deepEqual(slow.transport.at.map(([b]) => b), list, 'all of them, in order');
+  for (let i = 1; i < list.length; i++) assert.ok(slow.transport.at[i][1] - slow.transport.at[i - 1][1] >= 14, `pause before message ${i}`);
+  for (const pause of [null, () => 0, () => { throw new Error('bad'); }]) {
+    const fast = make(pause);
+    sendOut(fast.g, list);
+    assert.equal(fast.transport.at.length, list.length, 'sent at once, not queued');
+  }
+});

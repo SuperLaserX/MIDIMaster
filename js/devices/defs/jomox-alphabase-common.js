@@ -93,7 +93,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
         (await readFirst(api, 1, 'DumpAllKits', stateOf(api.g).kits, 'kit')).forEach((d, i) => onName(i, kitWord(d)));
       },
       scanNote: `For kits 000-015. On the ${NAME}: ${press('DumpAllKits')}.${kitsNote}`,
-      note: `Edit chooses the kit; then on the unit: ${press('DumpKit')}. In Single Mode. Store writes it into the unit's memory; Shift/Cancel and Step 1 there keeps it for good.`,
+      note: `Edit selects the kit; then on the unit: ${press('DumpKit')}. In Single Mode. Store writes it into the unit's memory; Shift/Cancel and Step 1 there keeps it for good.`,
       fetch: async (api, b, i) => {
         const n = placeIn(b, i), [d] = await listen(api, 1, 'DumpKit', { first: [selectKit(n)], label: `Kit ${three(n)}` });
         stateOf(api.g).kits.set(n, Uint8Array.from(d));
@@ -139,7 +139,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
    */
   async function onBank(api, n) {
     const st = stateOf(api.g), b = n >> 4;
-    if (st.bank !== b && !(await api.confirm(`Bank ${b + 1}`, `Stop the sequencer, then press Bank on the ${NAME} until only Bank LED ${b + 1} is lit. No message can choose the bank.`, 'Done'))) return false;
+    if (st.bank !== b && !(await api.confirm(`Bank ${b + 1}`, `Stop the sequencer, then press Bank on the ${NAME} until only Bank LED ${b + 1} is lit. No message can select the bank.`, 'Done'))) return false;
     st.bank = b;
     api.g.transport?.sim?.bank?.(b); // demo mode: pressed at once
     return true;
@@ -164,7 +164,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
       await g.client.send(Uint8Array.from(selectPattern(n)));
       await g.client.send(M.patternDump(d));
       await sleep(g.transport?.sim ? 20 : 1700);
-      if (!(await api.confirm(`Store ${word}`, `Now on the ${NAME}: ${STORE_PATTERN}. If its LEDs do not show ${patternName(n)}, turn the Data wheel to it before Enter. No message can do that. Without it the pattern is gone when another one is chosen.`, 'Stored'))) return ['Sent, not stored. The changes are kept here.'];
+      if (!(await api.confirm(`Store ${word}`, `Now on the ${NAME}: ${STORE_PATTERN}. If its LEDs do not show ${patternName(n)}, turn the Data wheel to it before Enter. No message can do that. Without it the pattern is gone when another one is selected.`, 'Stored'))) return ['Sent, not stored. The changes are kept here.'];
       st.patterns.set(n, d); st.kept.delete(n);
       changed(g, 'pattern');
     }
@@ -175,7 +175,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
     key: 'pattern', page: 'Pattern steps', icon: '♫', label: 'Pattern steps', size: M.PATTERN, init: M.initPattern, autoLoad: false, notLive: true,
     params: X.PATTERN_PARAMS, sections: X.PATTERN_SECTIONS, layout: X.PATTERN_LAYOUT, groupInfo: X.PATTERN_INFO, cols: 1,
     name: () => '', category: () => 'none',
-    note: `Everything of a pattern a message carries. Send pattern plays it at once on the ${NAME}, in place of the one chosen there; there ${STORE_PATTERN} to keep it.`,
+    note: `Everything of a pattern a message carries. Send pattern plays it at once on the ${NAME}, in place of the one selected there; there ${STORE_PATTERN} to keep it.`,
     receive: (raw) => (M.isDump(raw, 2) ? M.dataOf(raw) : null),
     sendAll: { label: 'Send pattern', build: (d) => [M.patternDump(d)] },
     toSyx: (d) => [M.patternDump(d)], fromSyx: (msgs) => { const m = msgs.find((b) => M.isDump(b, 2)); return m ? M.dataOf(m) : null; },
@@ -189,7 +189,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
         (await readFirst(api, 2, 'DumpAllSeq', stateOf(api.g).patterns, 'pattern')).forEach((d, i) => onName(i, G.patternWord(d)));
       },
       scanNote: seqAll ? `For bank 1. On the ${NAME}: ${press('DumpAllSeq')}.` : `One pattern after the other. On the ${NAME}, sixteen times: ${press('DumpSeq')}. Its DumpAllSeq does not send them all.`,
-      note: `Edit asks for the bank, chooses the pattern, then on the unit: ${press('DumpSeq')}. Patterns have no names: the list shows the length and the hits.`,
+      note: `Edit asks for the bank, selects the pattern, then on the unit: ${press('DumpSeq')}. Patterns have no names: the list shows the length and the hits.`,
       fetch: async (api, b, i) => { const st = stateOf(api.g), n = placeIn(b, i); return Uint8Array.from(st.kept.has(n) ? st.kept.get(n) : await readPattern(api, n)); },
       recall: (b, i) => [selectPattern(placeIn(b, i))],
       storeQuestion: (b, i) => `Put these steps into ${patternName(placeIn(b, i))}? They stay in the editor until Send changes.`,
@@ -288,7 +288,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
       { name: 'DumpKit, DumpSeq', value: 'when the editor asks', required: true, where: 'BPM/MIDI, cursor right to the third page, Enter', need: 'reading kits and patterns.', more: `The unit cannot be asked for them. DumpAllKits sends kits 000-015${seqAll ? ', DumpAllSeq the patterns of bank 1' : '. DumpAllSeq is not used: it does not send all patterns'}.` },
       { name: 'RxTrig', value: 'on', where: 'BPM/MIDI, second page', need: 'playing the drums from the editor.' },
       { name: 'TxCC', value: 'on', where: 'BPM/MIDI, second page', need: 'seeing the unit\'s knobs move here.', more: 'The effects and pan knobs, FM3-4 and the accents are not sent by the unit.' },
-      { name: 'Single Mode', value: 'chosen', where: 'Shift/Cancel and Step 14', need: 'choosing and storing kits from the editor.', more: 'In Multi Mode a kit is stored to the places the multi kit points to.' },
+      { name: 'Single Mode', value: 'chosen', where: 'Shift/Cancel and Step 14', need: 'selecting and storing kits from the editor.', more: 'In Multi Mode a kit is stored to the places the multi kit points to.' },
       { name: 'SEQ', value: 'lit', need: `hearing the steps' Pitch and ${LOCK}s.` },
     ],
     describe, recognise: (raw) => M.isDump(raw), isOwn: M.isOurs, isRequest: () => false,
@@ -302,7 +302,7 @@ export function editorOf({ NAME, LOCK, coverage, M, X, T: { toCommon, fromCommon
     gapAfter: (b) => (b[0] === 0xf0 ? 60 : 0),
     midiNotes: [
       'Channels: 1 Kick Drum, 2 MBrane, 3 Closed HH, 4 Open HH, 5 Clap, 6 Rim, 7 Crash, 8 Ride, 9 X1, 10 X2, 11 FM, 12 kits, 13 multi kits, 14 patterns, 16 key map, effects and pans.',
-      'A program change on channel 14 chooses a pattern: at the end of the pattern when running, at once when stopped, but then in the bank chosen with the Bank key.',
+      'A program change on channel 14 selects a pattern: at the end of the pattern when running, at once when stopped, but then in the bank selected with the Bank key.',
       'Where a controller would not store the exact value, the editor sends the whole kit (a quarter of a second over DIN).',
     ],
   };

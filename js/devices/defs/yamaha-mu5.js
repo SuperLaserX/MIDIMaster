@@ -39,14 +39,14 @@ function libraryItems(msgs) {
 const step = (group, label, bytes, addr) => ({ label, group, entry: group, seconds: 0.15, expect: 1, retry: 1, timeout: 1500, gap: REST, bytes, accept: (raw) => answerTo(addr)(null, raw) });
 
 const def = {
-  coverage: 'Edits the MU5 live: its system settings and the 16 parts (MIDI channels page and mixer), with voices and drum kits by name; reads and sends everything as a complete dump. The MU5 has no effects and no memories to store in.',
+  coverage: 'Edits the MU5 live: its system settings and the 16 parts (MIDI channels page, mixer), with voices and drum kits by name. Reads and sends everything as a complete dump. The MU5 has no effects and no memories. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [M.YAMAHA], model: [M.MODEL], deviceIdDefault: 0 },
   minGap: 5,
   // after an answer the unit takes no request for a while: 60 ms were too short in its operating system, 80 enough
   gapAfter: (b) => (M.parse(b)?.request ? 60 + REST : 0),
   unitSetup: [
     { name: 'Host select switch', value: 'MIDI', when: 'on the MIDI sockets', need: 'everything this editor does.', required: true, more: 'Its other positions are for the computer connection (TO HOST).' },
-    { name: 'Device Number', value: 'All, or the device ID chosen here', where: 'the utility settings on the unit', need: 'everything this editor does.', required: true, more: 'All as delivered.' },
+    { name: 'Device Number', value: 'All, or the device ID selected here', where: 'the utility settings on the unit', need: 'everything this editor does.', required: true, more: 'All as delivered.' },
   ],
   recognise: (raw) => { const m = M.parse(raw); return !!m && !m.request && !!M.placeOf(m.addr); },
   isOwn: M.isOwn,

@@ -40,7 +40,7 @@ export function mountKeyboard(container, app, defaults = {}) {
   const msPerBeat = () => 60000 / prefs.bpm;
 
   const playBtn = h('button.icon-btn', {
-    title: 'Loop a test pattern on the audition channel: a chord progression, arpeggio, bass line, melody, a band of all three, a scale run or glides (overlapping notes, so a mono sound with portamento or legato slides between them), in the key and scale chosen; or a drum beat on the General MIDI drum notes (drum channel).',
+    title: 'Loop a test pattern on the audition channel, in the selected key and scale: a chord progression, an arpeggio, a bass line, a melody, a band of all three, a scale run, or glides. Glides are overlapping notes: a mono sound with portamento or legato slides between them. Or loop a drum beat on the General MIDI drum notes (drum channel).',
     onclick: () => (player.playing ? stopPattern() : playPattern()),
   }, icon('play'), h('span', 'Pattern'));
   const patSel = h('select', {

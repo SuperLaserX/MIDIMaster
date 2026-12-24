@@ -173,6 +173,9 @@ test('PLUG-OUT "Off the panel" (U14, U16): a page of controls; values the plugin
   assert.ok(JP('lfo_cv_in').options.length > 1, 'patch cords stay lists');
 });
 
+/** The simulated unit's PATCH or PERFORM byte (setup block 01 50 00 07). */
+const performByte = (sim) => MEM.parse(sim.handle(MEM.rq1(MEM.SYSTEM_BASE, 0x18))[0]).data[7];
+
 test('Play (U13): bank select and program change, then the loaded sound is written back once the unit shows it', async () => {
   const sim = S8.simulate();
   const sent = [];
@@ -183,15 +186,40 @@ test('Play (U13): bank select and program change, then the loaded sound is writt
     toast: (t, kind) => toasts.push([kind, t]),
   };
   M._test.setPlaySettle(0, { tries: 5, ms: 1 });
+  assert.equal(performByte(sim), 0, 'PATCH at the start');
   await M._test.playSlot(a, 1, 5);
   assert.deepEqual(sent.slice(0, 3).map(hex), ['b0 00 55', 'b0 20 01', 'c0 05']);
-  assert.equal(sim.state.programChanges, 1);
-  const back = sent.slice(3).map((m) => M.parse(m)).filter(Boolean);
+  // the unit flips PATCH or PERFORM at every program change and plays no note while it shows 1 (measured 2026-12-24):
+  // the same program change once more, and the unit is back at 0
+  assert.deepEqual(sent.slice(3, 6).map(hex), ['b0 00 55', 'b0 20 01', 'c0 05'], 'the program change again');
+  assert.equal(sim.state.programChanges, 2);
+  assert.equal(performByte(sim), 0, 'Play leaves the unit where it plays notes');
+  const back = sent.slice(6).map((m) => M.parse(m)).filter(Boolean);
   assert.equal(back.length, 13 + 17 + 66, 'the three structs of the temporary patch, one DT1 per leaf');
   assert.ok(back.every((p) => p.cmd === 0x12 && MEM.locate(p.addr)?.kind === 'temp' && MEM.locate(p.addr).temp === 0), 'into the temporary patch of patch mode');
   const name = back.find((p) => p.addr === M.A(0x03, 0, 1, 0));
   assert.equal(String.fromCharCode(...Array.from({ length: 8 }, (_, k) => (name.data[2 * k] << 4) | name.data[2 * k + 1])), 'PLG1 A-6', 'the slot\'s sound, unchanged');
   assert.equal(toasts.length, 0);
+  // a unit that shows 1 before Play (a program change from elsewhere): one program change is enough
+  sim.handle([0xc0, 0x07]);
+  assert.equal(performByte(sim), 1);
+  sent.length = 0;
+  await M._test.playSlot(a, 1, 6);
+  assert.equal(sent.filter((m) => (m[0] & 0xf0) === 0xc0).length, 1, 'one program change');
+  assert.equal(performByte(sim), 0);
+  assert.equal(sent.length, 3 + 96);
+  // every Play after that ends at 0 too
+  for (const i of [0, 1, 2]) { await M._test.playSlot(a, 2, i); assert.equal(performByte(sim), 0, `Play ${i + 1}`); }
+  // a unit that stays at 1 (it does not take the second program change): a warning, nothing written
+  sent.length = 0;
+  let n = 0;
+  const once = { ...a, send: (out) => { for (const m of out) { sent.push(m); if ((m[0] & 0xf0) !== 0xc0 || n++ === 0) sim.handle(m); } } };
+  await M._test.playSlot(once, 3, 4);
+  assert.equal(performByte(sim), 1);
+  assert.match(toasts[0][1], /plays no note/);
+  assert.equal(sent.length, 6, 'no sound written back');
+  toasts.length = 0;
+  sim.handle([0xc0, 0x04]);
   // the unit does not switch (another channel, or performance mode): a warning, nothing written
   sent.length = 0;
   const deaf = { ...a, send: (out) => { for (const m of out) sent.push(m); } };

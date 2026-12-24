@@ -169,10 +169,13 @@ export const feature = (kind, id) => byKind(kind).find((x) => x.id === id) || nu
 // naming keys that name only that device, not the ids starting with it (the V-Synth XT's VC-1 and
 // VC-2 are other instruments)
 const EXACT = new Set([VS]);
+// devices that use another device's names (the V-Synth keyboard and the GT have the XT's V-Synth engine)
+const SAME_NAMES = { 'roland-vsynth': VS, 'roland-vsynth-gt': VS, 'roland-varios-8': VS };
 
 /** The naming keys whose names apply to device `deviceId`, most specific first. */
 export function namingOf(deviceId) {
   if (!deviceId) return [];
+  deviceId = SAME_NAMES[deviceId] || deviceId;
   const keys = new Set();
   for (const list of Object.values(FEATURES)) for (const x of list) for (const k of Object.keys(x.names)) keys.add(k);
   return [...keys].filter((k) => deviceId === k || (!EXACT.has(k) && deviceId.startsWith(k))).sort((a, b) => b.length - a.length);

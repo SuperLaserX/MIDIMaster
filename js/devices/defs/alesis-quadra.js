@@ -40,7 +40,7 @@ const layout = (configs) => ({ SOUND_ROWS, DRUM_ROWS, MIX_ROWS, FX_ROWS: FX_ROWS
 const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1));
 const CARDS = { groups: seq(8, (i) => `CART ${i}`), drums: seq(6, (i) => `CRT D${i}`) };
 const WORDS = { normal: 'NORMAL', solo: 'CH SOLO', out: 'OUT ' };
-const PRG_SEL = [{ name: 'MIDI PRG SEL', value: 'ON', need: 'choosing presets.' }];
+const PRG_SEL = [{ name: 'MIDI PRG SEL', value: 'ON', need: 'selecting presets.' }];
 const unchecked = 'Built from Alesis\' documents and the unit\'s program memory, not checked with a unit.';
 const OLD = { old: true, early: true, wholeFx: true, aux: true, cards: CARDS, global: WORDS, clock: false, reset: false, banks: [[0, 'User'], [1, 'Preset']], moreGroups: [], moreDrums: [], unitSetup: PRG_SEL };
 

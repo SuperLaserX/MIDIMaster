@@ -573,7 +573,7 @@ const groupInfo = {
   'Page 2': { note: 'MRC page 2.' },
 };
 const def = {
-  coverage: 'Edits the LXP-1\'s active setup (the eight algorithms with the page names and fader value texts of the Lexicon MRC remote; the ten parameter words also as exact numbers, with the words the unit sets from others; four patches; the name) and its 128 registers, and shows the 16 ROM presets. Sends each change as you make it, reads the setup and the registers, stores and loads registers, finds and teaches the MIDI channel, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
+  coverage: 'Edits the LXP-1\'s active setup live (eight algorithms, four patches, the name) and its 128 registers. Shows the 16 ROM presets. Finds and teaches the MIDI channel. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x06], model: 0x02 },
   minGap: 20,
   gapAfter,

@@ -47,7 +47,7 @@ const HELP = {
   0x101d: 'On: layers with a higher number stay silent where this one plays.', 0x101e: 'A key let go during the attack: the attack goes on to its end.', 0x101f: 'A key let go early: the envelope goes on to its sustain.',
   0x0010: 'Makes the difference between soft and loud notes larger or smaller.', 0x0016: 'With several units on one MIDI line: 2/3 is the second of three. Each plays its share of the notes.', 0x000e: 'On: the message All Notes Off is not obeyed.',
 };
-const HELP2 = { 0x000f: HELP[0x0016], 0x0005: HELP[0x000e], 0x0008: 'Which number the unit sends when a program is chosen on it.', 0x0009: 'Which program a received program change calls up. Off: none.' };
+const HELP2 = { 0x000f: HELP[0x0016], 0x0005: HELP[0x000e], 0x0008: 'Which number the unit sends when a program is selected on it.', 0x0009: 'Which program a received program change calls up. Off: none.' };
 
 export function k1000Params(u) {
   const P = tableOf(u.os), N = NAMES[u.image], menus = u.os === 2 ? { ...MENUS, ...MENUS2 } : MENUS, numbers = numbersOf(u.image);

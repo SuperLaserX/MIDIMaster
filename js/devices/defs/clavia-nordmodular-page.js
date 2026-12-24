@@ -23,9 +23,9 @@ export function saveFile(p) { const t = D.toFile(p); downloadBlob(Uint8Array.fro
 export async function openBank(u) {
   if (!u.connected) { toast('Connect the unit first.', 'warn'); return; }
   const files = await pickFiles('.pchList,.pch', true) || [], lists = files.filter((f) => /\.pchlist$/i.test(f.name)), byName = new Map(files.map((f) => [f.name.toLowerCase(), f])); if (!files.length) return;
-  if (lists.length !== 1) { toast('Choose one .pchList together with all its .pch files.', 'warn'); return; }
+  if (lists.length !== 1) { toast('Select one .pchList together with all its .pch files.', 'warn'); return; }
   let list; try { list = D.bankList(new TextDecoder('latin1').decode(await lists[0].arrayBuffer())); } catch (e) { toast(e.message, 'warn'); return; }
-  const have = list.filter(([, n]) => byName.has(n.toLowerCase())), gone = list.length - have.length; if (!have.length) { toast('Choose the .pch files together with the list.', 'warn'); return; }
+  const have = list.filter(([, n]) => byName.has(n.toLowerCase())), gone = list.length - have.length; if (!have.length) { toast('Select the .pch files together with the list.', 'warn'); return; }
   const r = await formDialog(lists[0].name, [{ key: 'b', label: `${have.length} patches${gone ? ` (${gone} not chosen)` : ''}, replace those in`, type: 'select', value: '0', options: Array.from({ length: u.model.banks }, (_, b) => ({ value: String(b), label: u.model.banks > 1 ? `Bank ${b + 1}` : 'Memory' })) }], 'Store'); if (!r) return;
   const bad = await storeBank(u, Number(r.b), have.map(([i, n]) => [i, byName.get(n.toLowerCase())])); toast(bad.length ? `Not stored: ${bad.join(', ')}` : `${have.length} patches stored.`, bad.length ? 'warn' : 'good');
 }
@@ -129,7 +129,7 @@ export function patchPage(root, g, model) {
   const side = h('div.pb-side.right');
   function inspector() {
     const [a, s] = chosen(), m = s.size === 1 ? G.moduleAt(area(a), [...s][0]) : null; side.shown = m ? `${a}:${m.index}` : ''; clear(side);
-    if (!m) { side.append(h('p.small.muted', s.size ? `${s.size} modules chosen.` : 'Choose a module to see its values here. Drag from a connector to another to add a cable. Right-click for more.')); return; }
+    if (!m) { side.append(h('p.small.muted', s.size ? `${s.size} modules selected.` : 'Select a module to see its values here. Drag from a connector to another to add a cable. Right-click for more.')); return; }
     const pins = kit.pins(m.type), name = h('input', { type: 'text', value: m.name, maxLength: 16, 'aria-label': 'Module name', title: 'Up to 16 characters', onchange: () => u.change(null, () => { G.moduleAt(area(a), m.index).name = name.value; }) });
     side.controls = new Map(); const values = fieldsOf(m.type).flatMap((f) => f.params.map((n) => {
       const set = (v) => u.value(`${a}:${m.index}:${n}`, a, m.index, n, v), label = labelOf(m.type, n);

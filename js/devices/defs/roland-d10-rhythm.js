@@ -104,7 +104,7 @@ export function d10Groove(io) {
     },
     transport: {
       tempo: { min: 40, max: 250, step: 1 }, start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc], clock: 'always',
-      unitNote: io.unitNote ?? 'The D-10 plays the pattern or track chosen on its panel, as stored in it. It follows the editor with Clock Mode at MIDI: hold TEMPO and press PAGE until Clock Mode shows, then VALUE.',
+      unitNote: io.unitNote ?? 'The D-10 plays the pattern or track selected on its panel, as stored in it. It follows the editor with Clock Mode at MIDI: hold TEMPO and press PAGE until Clock Mode shows, then VALUE.',
     },
     preview: { label: 'Editor plays', unitLabel: `${model} plays`, note: 'Your edits, sent as notes on MIDI channel 10 (the rhythm part).', channel: () => 9 },
   };

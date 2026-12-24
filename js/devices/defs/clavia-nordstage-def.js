@@ -96,7 +96,7 @@ export function stage({ model, ex, os }) {
   const sound = {
     key: 'sound', page: 'Synth sound', icon: '◆', label: 'Synth sound', size: D.SOUND_SIZE, init: D.initSound, params: SOUND, cols: 3, layout: SOUND_LAYOUT, groupInfo: GROUP_INFO,
     name: D.nameOf, nameField: nameField(null),
-    note: 'The synth section of the chosen panel of the program. Its name counts when it is stored.',
+    note: 'The synth section of the selected panel of the program. Its name counts when it is stored.',
     target: { label: 'Panel', title: 'The panel whose synth this page reads and edits', options: () => PANELS.map((l, i) => [i, l]), value: () => unit.panel, set: (v) => { unit.panel = Number(v); } },
     request: (ctx) => D.askSynth(idOf(ctx), unit.panel), match: isPanel, decode: D.decode,
     sendParam: (p, v, d, ctx) => {
@@ -104,7 +104,7 @@ export function stage({ model, ex, os }) {
       const blank = D.withSound(loaded(ctx, 'program') ?? D.initProgram(), panelOf(), d);
       return p.morph == null ? change(ctx, { ...p, scope: panelOf() }, blank) : editSound(ctx, d);
     },
-    sendAll: { label: 'Send to the panel', title: 'Send the sound to the chosen panel (heard at once, not stored)', build: (d, ctx) => { mirrorSound(ctx, d); return editSound(ctx, d); } },
+    sendAll: { label: 'Send to the panel', title: 'Send the sound to the selected panel (heard at once, not stored)', build: (d, ctx) => { mirrorSound(ctx, d); return editSound(ctx, d); } },
     receive: (raw, data, ctx) => {
       if (isPanel(raw) && D.known(raw)) return D.decode(raw);
       if (controller(raw, ctx) !== panelOf()) return null;
@@ -123,7 +123,7 @@ export function stage({ model, ex, os }) {
         api.send(editProgram(ctx, D.withSound(now, panelOf(), d)));
       },
       store: (b, i, ctx, d) => D.encodeSound(idOf(ctx), b, i, d),
-      note: 'Play puts the sound into the chosen panel of the program.',
+      note: 'Play puts the sound into the selected panel of the program.',
     },
     generator: true, category: () => 'other-synth', toCommon: soundToCommon, fromCommon: soundFromCommon,
   };
@@ -173,6 +173,6 @@ export function stage({ model, ex, os }) {
     objects: [program, sound],
     requests: [{ label: 'The program being edited', bytes: (ctx) => D.askProgram(idOf(ctx)), needs: 'reply' }],
     usage: 'Use the MIDI sockets: the USB port loads pianos, backups and OS updates.',
-    coverage: `Edits every value of a ${model} program (both panels, morphs, zones, outputs) and of its synth sounds live, reads and stores all 126 programs, the two Live programs and 297 synth sounds, for OS ${os}. The System, Sound and MIDI menu settings are not reachable over MIDI. Checked against the unit's own OS in an emulator.`,
+    coverage: `Edits every value of a ${model} program and of its synth sounds, live. Reads and stores all 126 programs, the two Live programs and 297 synth sounds, for OS ${os}. Not covered: the System, Sound and MIDI menus. Checked with its own OS in an emulator, not on hardware.`,
   };
 }

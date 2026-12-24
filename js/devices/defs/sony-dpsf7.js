@@ -270,7 +270,7 @@ export const targetsOf = (d) => new Map((TARGETS[d[1]] ?? []).map(([t], v) => [v
 range(1, 4).forEach((n) => {
   const group = `Control ${n}`, at = controlAt(n), span = [at, EACH], has = (d) => !!LEN.get(d[1])?.[1], base = { group, section: 'control', size: 1, span };
   params.push(
-    { ...base, key: `cc${n}`, label: 'MIDI control', offset: at, options: list(LISTS.control.map(controlName)), control: 'list', dynamic: (d) => ({ hidden: !has(d) }), help: 'The control change, note or pressure that works; the effects DF1 and DF2 choose what it moves as a source on their own tabs' },
+    { ...base, key: `cc${n}`, label: 'MIDI control', offset: at, options: list(LISTS.control.map(controlName)), control: 'list', dynamic: (d) => ({ hidden: !has(d) }), help: 'The control change, note or pressure that works; the effects DF1 and DF2 select what it moves as a source on their own tabs' },
     ...['MIDI from', 'MIDI to'].map((label, i) => ({ ...base, ...midiEnd(at + 1, i, span), key: `midi${i ? 'to' : 'from'}${n}`, label, dynamic: (d) => ({ hidden: !has(d) }), help: `The MIDI value for the ${i ? 'end' : 'start'} of its range` })),
     { ...base, key: `to${n}`, label: 'Parameter', offset: at + 3, options: TARGET_LISTS[1], control: 'list', dynamic: (d) => (TARGETS[d[1]] ? { options: TARGET_LISTS[d[1]] } : { hidden: true }), set: (d, v) => { if (d[at + 3] === v) return; d[at + 3] = v; fullRange(d, n); }, help: 'What it moves while the program plays; sync: both channels. A new one starts with its whole range' },
     ...['Range from', 'Range to'].map((label, i) => ({ ...base, key: `${i ? 'upto' : 'from'}${n}`, label, offset: at + 4 + i, min: 0, max: 255, ...knob, dynamic: (d) => rangeShape(d, n, i), help: `The parameter's value at MIDI ${i ? 'to' : 'from'}` })),
@@ -400,7 +400,7 @@ function fromCommon(c, base) {
 
 export default {
   ...K.def,
-  coverage: `Edits what the DPS-F7 plays, heard at once: its ten effects (parametric EQ, exciter, sub harmonics, compressor and expander, two dynamic filters, saturation, vocoder, drum sounds, synthesizer) with every parameter, name and value text its EDIT pages show, the four MIDI controls with their ranges, the name. Reads the playing program, reads and writes the 256 user memories, loads any memory or preset, and edits the program changes, the MIDI, synthesizer and system settings. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits what the DPS-F7 plays, live: its ten effects with every parameter, the four MIDI controls and the name. Reads and writes the 256 user memories; loads any memory or preset. Also program changes and the MIDI, synthesizer and system settings. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
   identity: { family: [0x01, 0x00], model: [0x04, 0x00] },
   objects: [program, midi, synth, system],
   midiNotes: [

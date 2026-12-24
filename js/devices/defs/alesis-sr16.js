@@ -348,7 +348,7 @@ const groove = {
     start: () => [0xfa], cont: () => [0xfb],
     stop: (ctx) => { stateOf(ctx).playing = false; return [0xfc]; },
     clock: 'always',
-    unitNote: 'The SR-16 plays the pattern or song chosen on its panel, as stored in it, at the tempo here. It needs CLOCK IN on.',
+    unitNote: 'The SR-16 plays the pattern or song selected on its panel, as stored in it, at the tempo here. It needs CLOCK IN on.',
   },
   preview: {
     label: 'Editor plays', unitLabel: 'SR-16 plays',
@@ -399,7 +399,7 @@ const listsPage = {
 };
 
 const def = {
-  coverage: 'Edits the SR-16\'s drum set live (12 pads: sound by name, volume, panning, tuning, assign mode, output), its patterns (main and fill, name, length, drum set), songs, 50 user drum sets and settings. Plays patterns and songs from the editor, and shows the 100 preset patterns and 50 preset sets. Checked against the SR-16\'s own OS v1.04 running in an emulator, not yet on a real SR-16.',
+  coverage: 'Edits the SR-16\'s drum set live (12 pads), its patterns, songs, 50 user drum sets and settings. Plays patterns and songs. Shows the 100 preset patterns and 50 preset sets. Checked with its own OS v1.04 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x05 },
   minGap: 20,
   unitSetup: [
@@ -470,7 +470,7 @@ const def = {
   ],
   midiNotes: [
     'Notes play the 12 pads (DRUM IN on), with the pad notes of the Setup page, on the MIDI channel set there.',
-    'Song Select (F3) 0-99 chooses the pattern or, in song mode, the song.',
+    'Song Select (F3) 0-99 selects the pattern or, in song mode, the song.',
     'Program change 0-49 loads a user drum set, 50-99 a preset one (PRG CHNG on).',
     'Start, Stop, Continue and MIDI clock run it with CLOCK IN on.',
   ],

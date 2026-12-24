@@ -157,7 +157,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
     return nameInput(f, value, (text) => {
       const before = data();
       const d = f.set(Uint8Array.from(before), text);
-      g.setObjectData(obj.key, d);
+      g.setObjectData(obj.key, d, { edit: true, key: `name${names.indexOf(f)}`, sent: !obj.notLive && !!f.send && !!g.connected }); // (a change, not a load)
       const out = obj.notLive ? null : f.send?.(d, g.ctx, before);
       if (out) sendOut(g, out, `${obj.key}:name${names.indexOf(f)}`);
     }, { label: `${m.partLabel ? m.partLabel(i) : `Part ${i + 1}`} name` });
@@ -273,7 +273,7 @@ export function multiView(root, g, _params = {}, obj) {
         h('button.btn', { onclick: () => g.nav(obj.key), title: `All of the ${obj.label.toLowerCase()} settings` }, `Open ${obj.page || obj.label}`)),
       !loaded() && canFetch(obj)
         ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
-          : `Showing default values. Press Get from device to load the ${obj.label.toLowerCase()} from the ${g.entry.model}.`)
+          : `Default values shown. Click Get from device to read the ${obj.label.toLowerCase()} from the ${g.entry.model}.`)
         : null,
       ...parts.panel());
   }

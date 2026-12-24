@@ -126,7 +126,7 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
 
   const redraw = () => api?.refresh?.();
   const note = typeof k.note === 'function' ? k.note(cur.key, g.ctx, g) : k.note;
-  const playTitle = k.playTitle || 'Play an instrument\'s note on the unit when its name is clicked';
+  const playTitle = k.playTitle || 'Click the name of an instrument to play its note on the unit';
   const bar = h('div.row.kit-bar',
     maps.length > 1 ? h('div.tabs.kit-maps', maps.map((m) => h(`button${m.key === cur.key ? '.active' : ''}`, { type: 'button', title: m.title || m.label, onclick: () => { if (s.map === m.key) return; s.map = m.key; s.scroll = 0; redraw(); } }, m.label))) : null,
     ...(k.actions || []).map((a) => h('button.btn.small', { title: a.title || '', onclick: () => Promise.resolve(a.run(api, cur.key)).catch((err) => g.error?.(err, a.label)) }, a.label)),

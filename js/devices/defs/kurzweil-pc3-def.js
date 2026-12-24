@@ -185,9 +185,9 @@ return {
 
 const { def, decode, objectMsgs, storeMsgs, wholeMsgs, changes, setLive, live } = vastDef({
   UNIT: 'PC3', MODEL_ID: 0x40, unitId: 'kurzweil-pc3', M, X, KINDS, RAW, USER, own, FULL: { banks, own: [USER, 8], more: [16, 16], changed: USER },
-  coverage: 'Edits the PC3\'s programs with every layer, function and the KB3 organ, setups with their 16 zones, effects chains and effects, arpeggiator patterns, Quick Access banks, maps, and the global, MIDI and channel settings, in the unit\'s own words (OS 2.21).',
+  coverage: 'Edits the PC3\'s programs (every layer, function, the KB3 organ), setups with their 16 zones, effects chains, arpeggiator patterns, Quick Access banks, maps, and the global, MIDI and channel settings (OS 2.21). Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
-    { name: 'BankSelect', value: 'Ctl 0/32 or Ctl 32', where: 'MIDI button, RECEIVE', need: 'choosing programs above 127 from here.', required: true },
+    { name: 'BankSelect', value: 'Ctl 0/32 or Ctl 32', where: 'MIDI button, RECEIVE', need: 'selecting programs above 127 from here.', required: true },
     { name: 'MIDI channel', value: 'the channel set here', where: 'the channel whose program you play', need: 'hearing edits at once.', required: true },
     { name: 'SysExId', value: 'the device ID set here', where: 'MIDI button, RECEIVE', need: 'everything this editor reads and sends.', more: 'Device ID 127 reaches the unit whatever its own is.' },
     { name: 'Setup mode', value: 'on', where: 'Setup button', when: 'while you edit setups', need: 'hearing the setup edited here.' },

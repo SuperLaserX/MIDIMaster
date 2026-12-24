@@ -160,7 +160,7 @@ const modRows = Array.from({ length: 8 }, (_, n) => ({ label: `Mod ${n + 1}`, ke
 const one = (steps) => (raw) => steps.includes(placeOf(raw));
 
 export default {
-  coverage: 'Edits every value of a Pulse 2 sound (three oscillators, mixer, filter, drive, envelopes, LFOs, eight modulations, arpeggiator with its 16 steps, name and category) and the settings, reads and stores the 499 sounds, for OS 1.20. Sounds of the first Pulse are converted.',
+  coverage: 'Edits every value of a Pulse 2 sound (also the arpeggiator with its 16 steps, name and category) and the settings, for OS 1.20. Reads and stores the 499 sounds. Converts sounds of the first Pulse. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], model: 0x16, deviceIdDefault: 0x7f },
   identity: (raw) => raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 0x3e && raw[6] === 0x16,
   minGap: 20,
@@ -168,7 +168,7 @@ export default {
   // coming in on DIN then is lost
   gapAfter: (m) => ((isOurs(m) && m[4] === 0x10 && !isEdit(m)) || (isPulse1(m) && m[4] === 1) ? 120 : 0),
   unitSetup: [
-    { name: 'MIDI CHANNEL', value: 'OMNI, or the channel chosen here', where: 'Global page', need: 'program changes and Play.' },
+    { name: 'MIDI CHANNEL', value: 'OMNI, or the channel selected here', where: 'Global page', need: 'program changes and Play.' },
     { name: 'TX PARAMETER', value: 'CC+SYS', where: 'Global page', need: 'the editor to follow the unit\'s knobs.' },
   ],
   recognise: (raw) => [0x10, 0x14].includes(kindOf(raw)),

@@ -151,7 +151,7 @@ const patch = {
   slots: {
     label: 'Patches', banks: [[0, 'User 1-100'], [1, 'Presets 101-145']], count: (bank) => (bank ? PRESETS.length : USERS), slotLabel: (bank, i) => P.patchLabel(bank * USERS + i), name: (d) => nameOf(d), writable: (bank) => bank === 0,
     names: (bank) => (bank ? PRESETS : null),
-    note: (bank) => (bank ? 'Edit chooses a preset on the unit and reads it: the unit must show its play page. The factory program map reaches 101-128.' : `Edit opens a patch here and plays it. Storing needs ${LOAD} on the unit's display.`),
+    note: (bank) => (bank ? 'Edit selects a preset on the unit and reads it: the unit must show its play page. The factory program map reaches 101-128.' : `Edit opens a patch here and plays it. Storing needs ${LOAD} on the unit's display.`),
     fetch: openSlot, play: async (api, bank, i) => { await openSlot(api, bank, i); },
     fetchName: async (api, bank, i) => (bank ? PRESETS[i] : nameOf(await fetchPatch(api, i))),
     store: (bank, i, ctx, d) => [P.patchMessage(P.fit(d), ctx, i)],
@@ -176,7 +176,7 @@ export default {
     { name: 'MIDI Out/Thru', value: 'MIDI Out', where: 'UTILITY until MIDI Channel shows, then PARAMETER > to the last page', need: 'reading from the unit.', required: true, more: 'MIDI Out from the factory.' },
     { name: 'MIDI Channel', value: '1', where: 'UTILITY until MIDI Channel shows', need: 'every message of this editor.', required: true, more: 'It is the SysEx device ID as well: device ID 0 on this page is channel 1. For another channel, set one less here.' },
   ],
-  coverage: 'Edits every setting a patch stores: all 45 algorithms with their effects and the four assigns; the system settings and the program map. Reads the presets that a program change leads to.',
+  coverage: 'Edits every setting a patch stores (all 45 algorithms, the four assigns), the system settings and the program map. Reads the presets that a program change leads to. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: [MODEL], deviceIdDefault: 0 },
   speedTest: { target: { object: 'patch', label: 'Patch being played' } },
   describe, libraryItems, simulate, isOwn,

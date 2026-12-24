@@ -335,7 +335,7 @@ const globalSources = Array.from({ length: SETUP_SIZE - GTABLE }, (_, k) => ({
   key: `g${k}`, group: 'Global patch sources (PAGE 13)', label: `Source for ${globalDests(1)[k][1]}`, offset: GTABLE + k, options: SOURCE_OPTIONS,
   lxp: { p: GTABLE + k, form: 1 },
   dynamic: (d) => ({ label: `Source for ${globalDests(d[P.alg])[k][1]}` }),
-  help: `The global patch Source while Dest is ${k} (PAGE 13: choose the Dest, then its Source). The unit keeps one for each destination.`,
+  help: `The global patch Source while Dest is ${k} (PAGE 13: select the Dest, then its Source). The unit keeps one for each destination.`,
 }));
 // the other bytes of the setup dump: working values with no page of their own (read only), named by what sets them
 const OTHER = {
@@ -686,7 +686,7 @@ function sendParam(p, v, d, ctx) {
   return paramMessage(p.lxp.p, v, p.lxp.form || 1, chOf(ctx));
 }
 const def = {
-  coverage: 'Edits the LXP-15\'s active setup (all five algorithms: every PAGE 1-10 soft button with its name, long name and value texts; four patches; the name), its 128 registers, its settings (MIDI channel, display, memory protect, program change and global patch, setup numbers) and its program map, and shows the 128 ROM presets. Sends each change as you make it, reads the setup, the registers and the map, stores and loads registers, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
+  coverage: 'Edits the LXP-15\'s active setup live (five algorithms, four patches, the name), its 128 registers, settings and program map. Shows the 128 ROM presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x06], model: 0x06 },
   minGap: 20,
   gapAfter,

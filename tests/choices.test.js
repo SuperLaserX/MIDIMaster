@@ -121,7 +121,7 @@ test('Open choices: the Branch Library load dialog, the badge, the editor notice
   assert.ok(events.some(([e, k]) => e === 'object' && k === 'patch'), 'the page is drawn again');
 
   // set it from the notice: SQR, always
-  byText(notice, 'button', 'Choose...').click();
+  byText(notice, 'button', 'Select...').click();
   await settle();
   const dlg2 = openDialog();
   change(dlg2.findAll((e) => e.tagName === 'SELECT')[0], '1');

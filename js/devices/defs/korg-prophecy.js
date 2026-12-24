@@ -107,9 +107,9 @@ const programObj = {
     ...Object.fromEntries(['Amp EG', ...range(4, (e) => `EG ${e + 1}`)].map((e) => [`${e}: Keyboard Track`, { envelope: false }])), // amounts, no shape of their own
     PE1: { note: 'With PE1 active, the five knobs move these parameters between Left and Right (% of their range).' },
     'Knob Positions': { note: 'Where the knobs stand; stored with the program.' },
-    Wheels: { note: 'What each wheel sends: choose the same source where it should act.' },
+    Wheels: { note: 'What each wheel sends: select the same source where it should act.' },
   },
-  emptySection: (s) => (s === 'osc2' ? 'The chosen oscillator set has one oscillator.' : null),
+  emptySection: (s) => (s === 'osc2' ? 'The selected oscillator set has one oscillator.' : null),
   generator: { exclude: ['Category', 'Knob Positions'] },
   name: (d) => C.text(d), setName: (d, n) => C.putText(d, n), nameField: { length: 16, get: (d) => C.text(d), set: (d, t) => C.putText(d, t), help: LETTERS, send: sendProgram },
   fetch: (api) => inTurn(async () => { await ready(api); return readEdit(api); }),
@@ -171,7 +171,7 @@ const patternObj = {
   name: () => P.PATTERNS[unit.pattern],
   fetch: (api) => inTurn(async () => { await ready(api); return readPattern(api, unit.pattern); }),
   sendParam: (_p, _v, d, ctx) => sendPattern(d, ctx),
-  sendAll: { label: 'Send', title: 'Replace the pattern in the unit', build: (d, ctx) => [...unlock(ctx, 1), M.pattern(ch(ctx), unit.pattern, withKind(d, unit.pattern))] },
+  sendAll: { memory: true, label: 'Send', title: 'Replace the pattern in the unit', build: (d, ctx) => [...unlock(ctx, 1), M.pattern(ch(ctx), unit.pattern, withKind(d, unit.pattern))] },
   toSyx: (d, ctx) => M.pattern(ch(ctx), unit.pattern, withKind(d, unit.pattern)), fromSyx: firstOf('pattern', SIZE.pattern),
   receive: (raw) => {
     const m = C.parse(raw);
@@ -196,7 +196,7 @@ const globalLayout = groupsOf(P.GLOBAL).map((group) => [...mapLayout, ...ccLayou
 const globalObj = {
   key: 'global', page: 'Global', label: 'Global', icon: '⚙', size: SIZE.global, cols: 3, autoLoad: true, mainlib: false, params: P.GLOBAL, sections: P.GLOBAL_SECTIONS, init: () => P.initGlobal(), layout: globalLayout, generator: false,
   groupInfo: {
-    'User Scale 1': { note: 'Cents of each key, the same in every octave. A program chooses it as USER_SCALE_1.' },
+    'User Scale 1': { note: 'Cents of each key, the same in every octave. A program selects it as USER_SCALE_1.' },
     'SysEx Filter': { note: 'Transmit lets these pages follow the panel.' },
     'Bank Select': { note: 'The numbers that select a bank; ---: not looked at.' },
     'Panel': { note: "10's Hold keeps the tens of a program number while you press the units." },
@@ -269,7 +269,7 @@ const isMsg = (raw) => !!C.parse(raw);
 
 export default {
   unitSetup: [{ name: 'SysEX Filter: Receive', value: 'ENABLE', where: 'Global mode, page GLB-15 [SysEX Filter]', need: 'everything this editor reads and sends.', required: true, more: 'On in a new unit.' }],
-  coverage: 'Edits every program of banks A and B, the ten arpeggio patterns, both user scales and all global settings; reads, stores and dumps them. Programs on a card are edited once they are chosen on the unit.',
+  coverage: 'Edits every program of banks A and B, the ten arpeggio patterns, both user scales and all global settings; reads, stores and dumps them. Programs on a card: select them on the unit first. Checked with its own OS in an emulator, not on hardware.',
   // measured in its program: a dump keeps it busy with its display, and what follows waits; Memory Protect off needs time before a store
   gapAfter: (b) => { const m = C.parse(b); return !m ? 0 : m.fn === FN.store ? 350 : m.fn === FN.global || m.fn === FN.all || (m.group === GLOBAL && (m.no === 170 || m.no === 171)) ? 500 : m.fn === FN.pattern ? 120 : DUMPS.has(m.fn) ? 250 : 0; },
   parse: hear, simulate,

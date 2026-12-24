@@ -60,7 +60,7 @@ const route = (n, at, bit) => ({
 
 // ------------------------------------------------------------------ tracks
 /** The parameters of track `n`. `live`: [object, track, field, bytes(d)] where the message is not the one of the byte's own place. */
-export function trackParams(n) {
+export function trackParams(n, { outs }) {
   const t = track(n), section = trackSection(n);
   const P = (id, group, label, at, extra) => ({ key: `t${n + 1}.${id}`, section, group, label, offset: t + at, ...extra });
   const B = { signed: true, format: signed }, centre = { bias: 64, min: -64, max: 63, format: signed };
@@ -71,7 +71,7 @@ export function trackParams(n) {
     P('volume', 'Mixer', 'Volume', 0x20, { min: 0, max: 127 }),
     P('pan', 'Mixer', 'Pan', 0x2d, { signed: true, min: -31, max: 31, format: pan }),
     P('randomPan', 'Mixer', 'Random pan', 0x2f, { min: 0, max: 7 }),
-    P('out', 'Mixer', 'Audio out', 0x29, { options: list(['Left+right', 'Out1+Out2', 'Out1', 'Out2']) }),
+    ...(outs ? [P('out', 'Mixer', 'Audio out', 0x29, { options: list(['Left+right', 'Out1+Out2', 'Out1', 'Out2']) })] : []),
     P('group', 'Effect sends', 'Group', 0x2a, { options: list(['A', 'B']) }),
     P('send1', 'Effect sends', 'Effect 1', 0x2b, { min: 0, max: 127 }),
     P('send2', 'Effect sends', 'Effect 2', 0x2c, { min: 0, max: 127 }),
@@ -161,7 +161,7 @@ const styleParams = [
   { key: 'style.kind', section: 'pedals', group: 'Style', label: 'Style', offset: 0xcf, options: list(['None', 'Style', 'User style']), relayout: true, help: 'The style the unit selects with this one' },
   { key: 'style.number', section: 'pedals', group: 'Style', label: 'Number', offset: 0xd0, min: 0, max: 223, dynamic: (d) => ({ hidden: !d[0xcf], max: d[0xcf] === 2 ? 31 : 223 }) },
 ];
-export const performanceParams = (o) => [playMode, ...styleParams, ...pedalParams(o), ...effectParams(), ...upTo(TRACKS).flatMap(trackParams)];
+export const performanceParams = (o) => [playMode, ...styleParams, ...pedalParams(o), ...effectParams(), ...upTo(TRACKS).flatMap((n) => trackParams(n, o))];
 
 /** Settings of the performance being played that the unit takes one by one: [object, first field, offset (of the track for `track`), how many]. */
 const LIVE_FX = [[0x13, 0, 0x46, 5], [0x13, 5, 0x50, 5], [0x13, 10, 0x5b, 1], [0x14, 0, 0xb6, 5], [0x14, 5, 0xc0, 5], [0x14, 10, 0xcb, 1]];
@@ -191,11 +191,11 @@ const SCALES = list(['Equal.', 'Inverse', 'Mean tone', 'Werckmeister', 'Arabian 
 const dB = (v) => `${v - 12} dB`;
 /** While Vocal P. is on, the unit gives both inputs the settings of either one, except volume, pan and the switches. */
 const vocal = (d) => !!(d[0xe8d] & 2);
-export function globalParams({ bassFollow, analogOut }) {
+export function globalParams({ bassFollow, outs, polarity }) {
   const out = [], P = (group, label, offset, extra, section = 'general') => out.push({ key: `g${offset.toString(16)}${extra.shift ? `.${extra.shift}` : ''}`, section, group, label, offset, ...extra });
   P('Tuning', 'Master pitch', 0x21a, { signed: true, min: -63, max: 63, format: signed }); P('Tuning', 'Keyboard scale', 0x21b, { options: SCALES }); P('Tuning', 'M.Transpose', 0x214, { signed: true, min: -24, max: 24, format: signed, help: 'Semitones' });
   P('Keyboard', 'Velocity', 0x28, { options: TOUCH }); P('Keyboard', 'Touch', 0x29, { options: TOUCH }); P('Keyboard', 'Split point', 0x38, { options: KEYS });
-  for (const i of upTo(3)) P('Footswitch polarity', `Footswitch ${i + 1}`, 0x3a + i, { options: list(['Normally closed', 'Normally open']) });
+  if (polarity) for (const i of upTo(3)) P('Footswitch polarity', `Footswitch ${i + 1}`, 0x3a + i, { options: list(['Normally closed', 'Normally open']) });
   P('Arrange mode', 'Chord mode', 0x2c, { options: list(['Fix ch.mode', 'Auto ch.mode']), relayout: true });
   P('Arrange mode', 'Up/low-multi', 0x2d, { options: list(['One finger', 'Fingered 1', 'Fingered 2']), ...hide((d) => !d[0x2c]) });
   P('Arrange mode', 'Full Keyboard', 0x2e, { options: list(['Free1', 'Free2'], 3), ...hide((d) => !d[0x2c]) });
@@ -208,15 +208,15 @@ export function globalParams({ bassFollow, analogOut }) {
     const both = (label, at, extra) => I(label, at, { ...extra, get: (d) => d[base + at], set: (d, v) => { d[base + at] = v; if (vocal(d)) d[0xe84 + at] = d[0xe8e + at] = v; }, ...(i === 2 ? hide(vocal) : {}) });
     if (i === 1) { I('Mic./Line', 9, { bits: 1, ...SWITCH }); I('Vocal P.', 9, { bits: 1, shift: 1, ...SWITCH, relayout: true, help: 'On: input 2 uses the effect and filter settings of input 1' }); }
     I('Volume', 0, { min: 0, max: 127 }); I('Pan', 7, { signed: true, min: -31, max: 31, format: pan }); both('Eff.GRP', 1, { options: list(['A', 'B']) }); both('E1.Send', 2, { min: 0, max: 127 }); both('E2.Send', 3, { min: 0, max: 127 });
-    both('Filter', 4, { options: list(['Off', 'L.P.', 'H.P.', 'B.P.', 'P.B.', 'P.C.']) }); both('Reson.', 6, { min: 0, max: 127 }); both('Cut Off', 5, { min: 0, max: 127 }); if (analogOut) both('Anl. Out', 8, { options: list(['L+R', '1+2', '1', '2']) });
+    both('Filter', 4, { options: list(['Off', 'L.P.', 'H.P.', 'B.P.', 'P.B.', 'P.C.']) }); both('Reson.', 6, { min: 0, max: 127 }); both('Cut Off', 5, { min: 0, max: 127 }); if (outs) both('Anl. Out', 8, { options: list(['L+R', '1+2', '1', '2']) });
   }
   const M = (g, label, offset, extra) => P(g, label, offset, extra, 'midi');
   M('General set.', 'Midi clock', 0x210, { options: list(['Internal', 'External']) }); M('General set.', 'Clock send', 0x220, SWITCH); M('General set.', 'Midi merge', 0x221, SWITCH); M('General set.', 'Midi in transpose', 0x222, SWITCH);
   M('General set.', 'Midi in fix velocity', 0x223, { min: 0, max: 127, format: (v) => (v ? String(v) : 'Off') }); M('General set.', 'General midi', 0x227, { bits: 1, ...SWITCH }); M('General set.', 'Bank select', 0x228, SWITCH);
   M('General set.', 'SMF save format', 0x227, { bits: 1, shift: 1, options: [[0, '0'], [1, '1']] }); M('General set.', 'SMF load mode', 0x227, { bits: 1, shift: 2, options: list(['Copy 1st bar', 'Normal']) });
   M('Common', 'Common Ch', 0x21c, { options: OFF_CHANNELS }); M('Common', 'Common in', 0x21d, { options: PORTS }); M('Common', 'Common out', 0x21e, { options: PORTS });
-  for (const i of [0, 1]) { M('Common', `Chord ch.${i + 1}`, 0x4bc + 2 * i, { options: OFF_CHANNELS }); M('Common', `Chord ch.${i + 1} in`, 0x4bd + 2 * i, { options: PORTS }); }
-  M('Common', 'Midi lock', 0x21f, { ...SWITCH, help: 'On: every performance uses the track channels and filters set here' });
+  for (const i of [0, 1]) { M('Common', `Chord ch.${i + 1}`, 0x4bc + 2 * i, { options: OFF_CHANNELS }); M('Common', `Chord ch.${i + 1} in`, 0x4bd + 2 * i, { options: list(['1', '2']) }); }
+  M('Common', 'Midi lock', 0x21f, { ...SWITCH, help: 'On: every performance uses the channels and filters of this page' });
   for (const n of upTo(TRACKS)) {
     const T = (g, label, offset, extra) => P(g, label, offset, extra, `lock${n + 1}`), at = 0x22a + 4 * n;
     T('Midi channels', 'In port', at, { options: PORTS }); T('Midi channels', 'In channel', at + 1, { options: CHANNELS }); T('Midi channels', 'Out port', at + 2, { options: PORTS }); T('Midi channels', 'Out channel', at + 3, { options: CHANNELS });
@@ -250,7 +250,7 @@ export function initPerformance() {
 }
 export const initGlobal = () => {
   const d = new Uint8Array(GLOBAL), put = (at, ...v) => d.set(v.map((x) => x & 255), at);
-  put(0x10, 12, 0); put(0x28, 3, 3); put(0x2c, 1, 1, 3, 1); put(0x32, 1, 0, 0, 1, 1, 0, 59); put(0x21d, 1, 1, 0, 1); put(0x227, 1, 1); put(0x4bd, 1); put(0x4bf, 1);
+  put(0x10, 12, 0); put(0x28, 3, 3); put(0x2c, 1, 1, 3, 1); put(0x32, 1, 0, 0, 1, 1, 0, 59); put(0x21d, 1, 1, 0, 1); put(0x227, 1, 1);
   for (const at of [0xe84, 0xe8e]) put(at, 127, 0, 64, 64);
   for (const n of upTo(TRACKS)) { put(0x22a + 4 * n, 1, n + 1, 1, n + 1); d.fill(0xfb, 0x2bc + 8 * n, 0x2c4 + 8 * n); d.fill(0xfb, 0x3bc + 8 * n, 0x3c4 + 8 * n); }
   return d;

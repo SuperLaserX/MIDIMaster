@@ -704,7 +704,7 @@ export default {
     { name: 'System Excl', value: 'E-E', where: 'MIDI FILTER (SHIFT + 4), knob 4', need: 'everything this editor reads and sends.', required: true },
     { name: 'WRITE PROTECT', value: 'oFF', where: 'SHIFT + 8, knob 1', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits the microKorg programs: voice, effects, EQ and arpeggio, both timbres and the vocoder, and the global settings. Read from and sent to the microKorg (each change sends the program), Store into the 128 programs, names from one bank dump. Validated in an emulator of the microKorg OS 1.03 (every value and its display text), not on a real microKorg.',
+  coverage: 'Edits the microKorg programs (both timbres, vocoder, effects, EQ, arpeggio) and the global settings. Each change sends the program. Stores into the 128 programs; names come from one bank dump. Checked with its own OS 1.03 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer

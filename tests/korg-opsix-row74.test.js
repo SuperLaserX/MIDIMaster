@@ -116,7 +116,9 @@ test('opsix Panel page: Edit in the program list keeps the program\'s name (list
   await settle(2);
   const row = root.findAll((e) => e.tagName === 'TR' && e.textContent.startsWith('403'))[0];
   assert.match(row.textContent, /^403Certain Doom/);
-  row.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Edit')[0].click();
+  // the slot list has one action row: select the slot, then Edit
+  row.click();
+  root.findAll((e) => e.classList.contains('slots'))[0].findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Edit 403')[0].click();
   await settle(4);
   assert.equal(g.slotNames.panel.get('4:2'), 'Certain Doom');
   assert.match(root.findAll((e) => e.tagName === 'TR' && e.textContent.startsWith('403'))[0].textContent, /^403Certain Doom/);

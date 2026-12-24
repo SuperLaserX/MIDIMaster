@@ -236,7 +236,7 @@ export function ai2Def({ name, member, version = 1, os = 12, have = X5_PARAMS.FU
   const multiObj = {
     key: 'multi', page: 'Multi', icon: '≡', label: 'Multi', size: SIZE.multi, cols: 3, autoLoad: true, params: pages.MULTI_PARAMS, sections: P.partSections(P.LAYOUT.multi), init: multiInit, namesFrom: ['program'], groupInfo: P.FX_GROUPS, multi: partTable('multi'),
     note: tracks ? 'The one multi of the unit. There is nothing to store: it keeps every change.' : 'The unit does not give its tracks: they show as at power on, or as last sent from here. Send sets them all. They are lost at power off.',
-    fetch: readEdit.multi, sendParam: sendParam('multi'), sendAll: { label: 'Send', title: 'Replace the multi', build: whole('multi') },
+    fetch: readEdit.multi, sendParam: sendParam('multi'), sendAll: { memory: true, label: 'Send', title: 'Replace the multi', build: whole('multi') },
     toSyx: (d, ctx) => WHOLE.multi(ch(ctx), d),
     fromSyx: (msgs) => multiOf(msgs.map((r) => X.parse(r))),
     receive: (raw, d, ctx) => {
@@ -281,7 +281,7 @@ export function ai2Def({ name, member, version = 1, os = 12, have = X5_PARAMS.FU
       keep(unit.kit, d);
       return [...enter('kit', ctx), ...(X.drumFirst ? [M.kitParam(ch(ctx), P.KIT_COUNT * unit.kit + p.index, X.drumFirst, p.index)] : []), change('kit', p, d, ch(ctx), unit.kit)];
     },
-    sendAll: { label: 'Send', title: 'Replace the kit in the unit', build: (d, ctx) => sendKits(d, ctx) },
+    sendAll: { memory: true, label: 'Send', title: 'Replace the kit in the unit', build: (d, ctx) => sendKits(d, ctx) },
     /** The message holds both kits; one opened without a unit is in it twice. */
     toSyx: (d, ctx) => { const both = unit.kits ? Uint8Array.from(unit.kits) : Uint8Array.from([...d, ...d]); both.set(d, SIZE.kit * unit.kit); return M.kits(ch(ctx), both); },
     fromSyx: (msgs) => { const d = first([FN.kits], SIZE.kits)(msgs); return d ? T.fitKit(d.slice(SIZE.kit * unit.kit, SIZE.kit * (unit.kit + 1))) : null; },

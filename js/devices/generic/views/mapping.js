@@ -31,7 +31,7 @@ export async function mapDialog({ obj, patch, fromModel, toModel, mapping = [], 
   const rows = fields.map((f) => {
     const to = chosen.has(f.path) ? chosen.get(f.path) : undefined;
     const start = to === undefined ? AS_TRANSLATED : to === null ? NOT_USED : labelOf.get(to) || AS_TRANSLATED;
-    const inp = h('input.map-to', { type: 'text', list: listId, value: start, 'aria-label': `Where ${f.label} goes`, title: 'Type or pick a setting of this model' });
+    const inp = h('input.map-to', { type: 'text', list: listId, value: start, 'aria-label': `Where ${f.label} goes`, title: 'Type or select a setting of this model' });
     const keys = now.get(f.path) || [];
     const where = keys.length ? keys.map((k) => labelOf.get(k) || k).join(', ') : 'Not used';
     const tr = h('tr', h('td', f.label), h('td.small.muted', shownValue(f)), h('td.small', { title: 'Where the translator puts it' }, where), h('td', inp));

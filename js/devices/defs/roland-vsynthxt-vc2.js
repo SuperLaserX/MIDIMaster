@@ -375,7 +375,7 @@ for (const p of sysBuilt.params) if (p.group === 'Chord memory') p.section = 'ch
     const cur = {
       key: 'su_patch', block: 'su', label: 'Current patch', name: 'Current patch', section: 'setup', group: msb.group,
       offset: o, at: msb.at, size: 3, min: 0, max: 127 * 16384 + 127 * 128 + 127, readOnly: true,
-      help: 'The patch the VC-2 plays. Choose patches in the list on the Patch page.',
+      help: 'The patch the VC-2 plays. Select patches in the list on the Patch page.',
       get: (d) => d[o] * 16384 + d[o + 1] * 128 + d[o + 2],
       set: (d, v) => { d[o] = (v >> 14) & 127; d[o + 1] = (v >> 7) & 127; d[o + 2] = v & 127; },
       dynamic: (d, ctx) => {
@@ -620,7 +620,7 @@ export default {
     { name: 'Rx Sys-Ex', value: 'ON', where: 'MODE, SYSTEM, MIDI/USB', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
     { name: 'Tx Edit', value: 'ON', where: 'MODE, SYSTEM, MIDI/USB', need: 'seeing changes made on the XT here.' },
   ],
-  coverage: 'Edits the XT\'s VC-2 (Vocal Designer) engine: setup, system settings, sampling templates and patches. The system covers controllers, EQ and chord memory; the 8 sampling templates hold the mic EQ and pre-effect; the patch (algorithm, tempo, beam / pad, tune, scale tune, MFX / chorus / reverb with effect parameters named for each type, carrier oscillators with formant, growl, EQ and TVA, modulator, vocoder) has the VC-2\'s screen names and value lists and shows what each algorithm uses (choosing one loads its INIT PATCH, as on the unit). The 448 user patches; .p02 patch files from the XT\'s drive (USB storage) open, save and import; wave names are read from the unit.',
+  coverage: 'Edits the XT\'s VC-2 (Vocal Designer) engine: setup, system settings, the 8 sampling templates and the 448 user patches. Opens, saves and imports .p02 patch files from the XT\'s drive (USB storage). Checked on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch

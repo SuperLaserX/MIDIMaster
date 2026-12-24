@@ -32,7 +32,7 @@ function inbox(g) {
     return queue.shift();
   } };
 }
-const SILENT = `No answer. In the ${NAME}'s MIDI settings, SYSTEM EXCLUSIVE must be ON and UPPER CHANNEL the channel chosen here; a cartridge must be in.`;
+const SILENT = `No answer. In the ${NAME}'s MIDI settings, SYSTEM EXCLUSIVE must be ON and UPPER CHANNEL the channel selected here; a cartridge must be in.`;
 /** The whole cartridge, about 70 seconds. null when it was stopped or failed (said by then). */
 async function readCart(g) {
   if (!g?.transport?.on) throw new Error('No MIDI input is open.');
@@ -157,16 +157,16 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 const def = {
   simulate,
-  coverage: `Edits all settings of the tones and patches of the memory cartridge (M-64C), with their names, and stores them. The ${NAME} takes no single changes over MIDI, only the whole cartridge. From its own operating system (2.30); checked against that running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits all settings of the tones and patches of the memory cartridge (M-64C), with their names, and stores them. The ${NAME} takes no single changes over MIDI, only the whole cartridge. Checked with its own OS 2.30 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x41] },
   deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request
   deviceIds: compatibleIds('roland-jx10'),
   // measured in the emulator: a part is in the cartridge 85 ms after it came; nothing is taken for about 2 s after the end
   gapAfter: (b) => (b[0] !== 0xf0 ? ((b[0] & 0xf0) === 0xc0 ? 20 : 0) : b[2] === OP.EOD ? 2200 : b[2] === OP.DAT ? 30 : 60),
   unitSetup: [
-    { name: 'UPPER CHANNEL', value: 'the channel chosen here', where: 'MIDI settings, 20 on the display', required: true, need: 'everything this editor does.' },
+    { name: 'UPPER CHANNEL', value: 'the channel selected here', where: 'MIDI settings, 20 on the display', required: true, need: 'everything this editor does.' },
     { name: 'SYSTEM EXCLUSIVE', value: 'ON', where: 'MIDI settings, 11 on the display', required: true, need: 'reading and writing the cartridge.' },
-    { name: 'PATCH MEMORY CH', value: 'the channel chosen here', where: 'MIDI settings, 10 on the display', need: 'choosing patches from here.' },
+    { name: 'PATCH MEMORY CH', value: 'the channel selected here', where: 'MIDI settings, 10 on the display', need: 'selecting patches from here.' },
     { name: 'Memory cartridge', value: 'an M-64C in the slot', where: 'PROTECT switch OFF for storing', required: true, need: 'everything this editor does.', more: 'COPY INTERNAL MEMORY TO CARTRIDGE and COPY CARTRIDGE TO INTERNAL MEMORY on the display bring sounds out and back.' },
   ],
   recognise: (raw) => S.isOwn(raw) && (!!S.blockOf(raw) || !!S.storeOf(raw)), isOwn: S.isOwn, isRequest: (raw) => raw?.[2] === OP.RQD,

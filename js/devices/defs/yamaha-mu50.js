@@ -169,7 +169,7 @@ const NAME = {
 };
 
 const def = {
-  coverage: 'Edits the MU50 live: system and its own settings, the three effects with every type\'s parameters, the 16 parts (MIDI channels page and mixer) and the two drum setups, with every voice and kit by name in the sound module modes XG, TG300B and C/M; the performances of the mode PERFORM with their 128 internal memories. The mode DOC can be chosen, but the MU50 takes no edits there.',
+  coverage: 'Edits the MU50 live: system, effects, the 16 parts (MIDI channels page, mixer), the drum setups and the 128 performances. Not covered: DOC mode (the MU50 takes no edits there). Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [X.YAMAHA], deviceIdDefault: 0 },
   minGap: REST,
   // besides minGap: after a bulk dump; after a change of the sound module, until it plays again; after a panel key;
@@ -184,7 +184,7 @@ const def = {
     return b[3] === X.OWN && b[4] === 0x0a ? 100 : 0;
   },
   unitSetup: [
-    { name: 'RcvSysExcl', value: 'on', where: 'UTIL, SYSTEM, ENTER, then SELECT + to RcvSysExcl', need: 'everything this editor does.', required: true, more: 'On as delivered. Off: the MU50 neither answers nor takes a change.' },
+    { name: 'RcvSysExcl', value: 'on', where: 'UTIL, SYSTEM, {enter} ENTER, then SELECT + to RcvSysExcl', need: 'everything this editor does.', required: true, more: 'On as delivered. Off: the MU50 neither answers nor takes a change.' },
     { name: 'Host select switch', value: 'MIDI', when: 'on the MIDI sockets', need: 'everything this editor does.', required: true, more: 'Its other positions are for the computer connection (TO HOST).' },
   ],
   recognise: (raw) => { const x = X.parseXg(raw), o = X.parseOwn(raw); return x ? !!X.placeOf(x.addr) : !!o && (o.addr[0] === 0 || o.addr[0] === 9 || (o.addr[0] >= 0x30 && o.addr[0] <= 0x34)); },
@@ -260,7 +260,7 @@ const def = {
       name: P.perfName, nameField: NAME, setName: (d, name) => NAME.set(d, name),
       fetch: readPerformance, sendParam: P.sendPerf,
       note: (ctx) => (X.modeOf(ctx) === MODE.PERFORM
-        ? `${LIVE} Changes are lost when another performance is chosen: Store keeps them. Reading what is played now takes about 45 s; a memory is read in 2 s.`
+        ? `${LIVE} Changes are lost when another performance is selected: Store keeps them. Reading what is played now takes about 45 s; a memory is read in 2 s.`
         : 'Live edits and Play need the sound module mode PERFORM (System page). The memories can be read and stored in every mode.'),
       sendAll: { label: 'Send to MU50', title: 'Send the whole performance to what plays now (about 8 s); no memory is changed', build: P.editMessages },
       toSyx: (d, ctx) => P.storedMessages(d, 0, ctx).flat(),

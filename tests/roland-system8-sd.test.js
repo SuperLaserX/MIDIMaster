@@ -2,6 +2,7 @@
 // SysEx <-> internal conversion (byte for byte against Roland's own factory bank when the files are on this PC),
 // the .s8p / .s8f / backup files and the OS's own checks, writing into the card's folders, the page action against
 // the simulator, the MIDI bank keep (the OS's save rule in the simulator) and the Head Library PLUG-OUT install.
+import { ENGINES } from '../js/devices/defs/roland-system8-plugouts.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -93,7 +94,10 @@ test('a backup the SYSTEM-8 wrote itself (sys8_bak.bin, when present): the OS ch
   assert.equal(r.sounds.length, 256);
   // every patch of the unit's backup goes back to the same internal words
   const pat = f.chunks[2].data;
-  assert.ok(r.sounds.every((d, i) => eq(SD.soundToInternal(d).subarray(0, 512), pat.subarray(i * 512, (i + 1) * 512))));
+  const models = [0, 1, 2, 3].map((i) => plg[32 * i] | (plg[32 * i + 1] << 8));
+  assert.ok(r.sounds.every((d, i) => eq(SD.soundToInternal(d, models[i >> 6]).subarray(0, 512), pat.subarray(i * 512, (i + 1) * 512))));
+  assert.equal(models[1], 6, 'PLUG-OUT 1 is the JUPITER-8');
+  assert.ok(r.sounds.slice(64, 128).filter((d) => d[38] * 16 + d[39] === 36).length > 40, 'most JUPITER-8 patches have VCO-2 Sub Range in the middle: raw 36, not 11');
 });
 
 test('the unit backup (when present): a bank as .s8p reads back to the same 64 patches', { skip: !fs.existsSync(`${BACKUP}/slot0.syx`) }, () => {
@@ -119,17 +123,41 @@ test('.s8f: each performance with the two patches its parts point at; backup: PR
   assert.equal(r.name, 'INIT PERFORM');
   assert.ok(eq(r.perf, perf) && eq(r.upper, up) && eq(r.lower, lw));
   const sounds = Array.from({ length: 256 }, (_, i) => { const d = T.initPatch(); setName(d, `P${i}`); return d; });
-  const bak = SD.backupFile({ sounds, perfs: Array.from({ length: 64 }, () => perf) });
+  const models = [5, 6, 3, 8];
+  const bak = SD.backupFile({ sounds, models, perfs: Array.from({ length: 64 }, () => perf) });
   assert.deepEqual(SD.osCheck(bak, 'backup'), []);
-  const rb = SD.readBackupFile(bak);
+  const rb = SD.readBackupFile(bak, { models });
   assert.deepEqual(rb.tags, ['PRF ', 'PAT ', 'PAT2', 'PAT3']);
   assert.ok(rb.sounds.every((d, i) => eq(d, sounds[i])) && eq(rb.perfs[5], perf));
-  assert.throws(() => SD.backupFile({ sounds: sounds.slice(1) }), /256/);
+  assert.throws(() => SD.backupFile({ sounds: sounds.slice(1), models }), /256/);
+  assert.throws(() => SD.backupFile({ sounds }), /engine of each/, 'never a backup without knowing the engines');
   // a chunk out of order is what the s8p reader (it seeks by position) would misread
   const p1 = SD.patchFile([{ data: up, engine: SD.MODEL_SYSTEM8 }]);
   const ch = SD.readFile(p1).chunks;
   const swapped = SD.buildFile('S8P ', [ch[1], ch[0], ch[2]].map((c) => ({ tag: c.tag, count: c.count, size: c.size, data: c.data })));
   assert.match(SD.osCheck(swapped, 'patch').join(), /the reader expects "NAME"/);
+});
+
+test('OSC2 Coarse Tune has the zero point of its engine: JUPITER-8 Sub Range 36, JX-3P Tune 128, the others 11', () => {
+  const COARSE = 1760;
+  const own = {};
+  for (const e of Object.values(ENGINES)) for (const [, rows] of e.pages) for (const r of rows) if (r[0] === COARSE && r[2] < r[3]) own[e.model] = -r[2];
+  assert.deepEqual(own, SD.OSC2_TUNE_ZERO, 'the table is what the engines say');
+  const at = SD.MAP.PAT.rows.find((r) => r.bias === 11);
+  assert.deepEqual([at.c, at.n], [38, 2]);
+  const word = (raw, model) => { const d = T.initPatch(); d[38] = raw >> 4; d[39] = raw & 15; const b = SD.soundToInternal(d, model); assert.ok(eq(SD.internalToSound(b, null, model), d)); return new DataView(b.buffer).getInt32(at.o, true); };
+  assert.deepEqual([0, 24, 36, 48, 72].map((v) => word(v, 6)), [-36, -12, 0, 12, 36]);
+  assert.deepEqual([0, 128, 255].map((v) => word(v, 8)), [-128, 0, 127]);
+  for (const m of [undefined, 0, 1, 2, 3, 5, 7, 10]) assert.deepEqual([0, 11, 22].map((v) => word(v, m)), [-11, 0, 11]);
+  // in a patch file and in a performance
+  const d = T.initPatch(); d[38] = 2; d[39] = 4;
+  const engine = { model: 6, version: 0x108, name: 'JUPITER-8' };
+  const f = SD.patchFile([{ data: d, engine }]);
+  assert.ok(eq(SD.readPatchFile(f)[0].data, d));
+  assert.equal(new DataView(SD.readFile(f).chunks[2].data.slice().buffer).getInt32(at.o, true), 0);
+  const pf = SD.readFile(SD.perfFile([{ perf: T.initPerf(), upper: d, lower: d, upperModel: 6 }])).chunks[1].data.slice();
+  const pv = new DataView(pf.buffer);
+  assert.deepEqual([pv.getInt32(1744 + at.o, true), pv.getInt32(1744 + 16808 + at.o, true)], [0, 25]);
 });
 
 test('card names and the folders on the card (a picked card, its SYSTEM-8 folder, a file there, no folder access)', async () => {
@@ -172,7 +200,7 @@ function unit() {
   return dv;
 }
 
-test('Save to SD card (simulator): the SYSTEM-8 bank read from the unit, a PLUG-OUT bank, a performance with its patches; no RESTORE file offered', async () => {
+test('Save to SD card (simulator): the SYSTEM-8 bank read from the unit, a PLUG-OUT bank, a performance with its patches, everything for RESTORE', async () => {
   const u = unit();
   const { api, choices, sim } = u;
   const engines = [{ model: 7, version: 0x107, name: 'JUNO-106' }];
@@ -200,14 +228,20 @@ test('Save to SD card (simulator): the SYSTEM-8 bank read from the unit, a PLUG-
   const e = SD.readPerfFile(u.written.get(rp.path))[0];
   assert.equal(e.upper[0x80] * 16 + e.upper[0x81], 'P'.charCodeAt(0));
   assert.ok(SD.readPerfFile(u.written.get(rp.path)).length === 1);
-  // no RESTORE choice (untested on the unit)
+  // everything for RESTORE, with each slot's own engine
+  choices.form = { what: 'all', name: '' };
+  const ra = await SD.saveAction(api, { page: 'patch', engines, initSound: T.initPatch, pick: u.pick });
+  assert.equal(ra?.path, 'ROLAND/SYSTEM-8/BACKUP/mm_backup.bin', u.errors.map((x) => x.message).join());
+  const all = SD.readBackupFile(u.written.get(ra.path), { models: [5, 6, 0, 7] });
+  assert.equal(all.sounds.length, 256); assert.equal(all.perfs.length, 64);
+  assert.ok(eq(all.sounds[9], pats[9].data), 'the same patch as in the bank file');
   let offered = null;
   choices.form = null;
   const form = api.form;
   api.form = async (_t, fields) => { offered = fields[0].options.map((o) => o.value); return null; };
   await SD.saveAction(api, { page: 'patch', engines, initSound: T.initPatch, pick: u.pick });
   api.form = form;
-  assert.deepEqual(offered, ['page', 'read:0']);
+  assert.deepEqual(offered, ['page', 'read:0', 'all']);
   void sim;
 });
 
@@ -243,7 +277,7 @@ test('keepBank against the simulator modelling the OS code (the receive screen d
 test('Head Library PLUG-OUTs: a container row no longer loads as a patch; "Install a PLUG-OUT from the Head Library" installs it', async () => {
   const { g, sim, api, choices } = device();
   const row = { sub: 's1', subName: 'PlugOuts', id: 'p1', name: 'JUNO-106 1.07 for PLUG-OUT 3', kind: 'plugout', device: 'roland-system8', native: true };
-  assert.equal(fitFor(g, row), null, 'the PLUG-OUT patch object takes kind plugoutpatch, not the containers');
+  assert.deepEqual([fitFor(g, row)?.mode, fitFor(g, row)?.obj], ['file', undefined], 'the PLUG-OUT patch object takes kind plugoutpatch, not the containers: those are a file of the unit (tests/roland-system8-headlib.test.js)');
   assert.equal(fitFor(g, { ...row, kind: 'plugoutpatch' })?.obj.key, 'plugoutpatch');
   const cont = buildContainer({ slot: 3 });
   g.host.shell = { mainLibrary: async () => ({ allRows: async () => [row, { ...row, id: 'x', kind: 'patch', name: 'a patch' }], getPatch: async () => ({ name: row.name, notes: '', native: { object: 'plugout-container', bytes: toBase64(cont) } }) }) };
@@ -259,7 +293,7 @@ test('Head Library PLUG-OUTs: a container row no longer loads as a patch; "Insta
 
 test('the pages offer Save to SD card (and the Head Library install on the PLUG-OUT page)', () => {
   assert.deepEqual(obj('patch').actions.map((a) => a.label), ['Save to SD card...']);
-  assert.deepEqual(obj('plugoutpatch').actions.map((a) => a.label), ['Install a PLUG-OUT from the Head Library...', 'Save to SD card...', 'Back up a PLUG-OUT slot...', 'Show the PLUG-OUT slots']);
+  assert.deepEqual(obj('plugoutpatch').actions.map((a) => a.label), ['Install a PLUG-OUT from the Head Library...', 'Save to SD card...', 'Import default patches...', 'Fill with basic sounds...', 'Back up a PLUG-OUT slot...', 'Show the PLUG-OUT slots']);
   assert.deepEqual(obj('performance').actions.map((a) => a.label), ['Save to SD card...']);
   for (const k of ['patch', 'plugoutpatch', 'performance']) assert.match(obj(k).slots.note(), /only until it is switched off: to keep a patch or performance, select it on the unit and press WRITE/);
   assert.match(SD.UNIT_STEPS.patch, /UTILITY > IMPORT/);

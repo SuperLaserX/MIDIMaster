@@ -111,7 +111,7 @@ function describe(b) {
 }
 
 const def = {
-  coverage: 'Everything its OS takes over MIDI: preset, volume, fine tune, transpose, MIDI channel, split point, taking over the front panel, modulation, MIDI volume and reset. It cannot be read, and its sounds cannot be edited. Checked against its own OS (three versions of the +) running in an emulator, not yet on a real Proformance; the unit without + is taken from a table in the OS of the +.',
+  coverage: 'Sets everything its OS takes over MIDI: preset, volume, fine tune, transpose, MIDI channel, split point, front panel, modulation, reset. The unit cannot be read; its sounds cannot be edited. Checked with the OS of the Proformance+ in an emulator, not on hardware. The unit without + comes from a table in that OS.',
   deviceId: false, identity: false,
   minGap: 20,
   unitSetup: [

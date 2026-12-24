@@ -164,7 +164,7 @@ const def = buildDX4({
     { name: 'Midi', value: 'on', where: 'FUNCTION, button 2', need: 'everything this editor reads and sends.', required: true },
     { name: 'Sys.Info', value: 'on', where: 'FUNCTION, button 5', need: 'everything this editor reads and sends.', required: true },
   ],
-  coverage: 'Edits the voices of the DX100 and DX27, their 24 internal voices, the function settings and the banks A-D. Every voice parameter of the 4-operator voice (the bytes these models do not keep shown read only), the 24 internal voices read from the unit, stored and played, the algorithm diagram and envelope graphs, the ROM voices by name; the function settings (M. Tune, MIDI, M.Protect, Key Shift, Bend Mode) and the 96 bank slots, which can be sent but not read back (the DX100 has no message for them). Names and ranges are the DX100\'s own. Checked against the DX100\'s own software running in an emulator, not yet on a real DX100 or DX27.',
+  coverage: 'Edits the 4-operator voices of the DX100 and DX27; reads, stores and plays their 24 internal voices. The function settings and the 96 bank slots (banks A-D) can be sent but not read back. Checked with the DX100\'s own OS in an emulator, not on hardware.',
   notes: { voice: `Each change is sent as you make it. After that the DX100 answers a Get only once a button was pressed on it: ${PLAY_NOTE} first.` },
   prefer: () => 0.9,
   extend(def2, { ch, bankOf }) {
@@ -182,7 +182,7 @@ const def = buildDX4({
       key: 'system', page: 'Function', icon: '⚙', label: 'Function', size: FN_SIZE, cols: 3,
       init: () => Uint8Array.from(FN_INIT), params,
       layout: [{ group: 'Function' }, { group: 'Key Shift and Bend Mode' }, { group: 'MIDI' }],
-      note: 'The DX100 cannot send these settings, so the page shows its defaults until you change them here; each change is sent at once. M.Protect is shown off, your usual setting (the DX100 turns it on at power-on).',
+      note: 'The DX100 cannot send these settings, so the page shows its defaults until you change them here; each change is sent at once. M.Protect is shown off (the DX100 turns it on at power-on).',
       sendParam: (p, _v, d, ctx) => fnMsg(ch(ctx), p, d),
       receive: (raw, d, ctx) => {
         const pc = parseParamChange(raw);

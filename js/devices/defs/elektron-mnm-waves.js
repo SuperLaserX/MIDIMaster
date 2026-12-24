@@ -49,7 +49,7 @@ export const wavetables = {
   page: 'Waveforms', frameLength: LENGTH, frames: { min: 1, max: WAVES }, depth: 24, float: false, rate: null,
   names: { length: NAME, chars: NAME_CHARS.replace(/[ÅÄÖ]/g, ''), upper: true },
   note: `MKII only. First open ${WHERE}: the unit shows WAITING. Leave the page with EXIT afterwards, and it writes the waveforms.`,
-  help: 'A slot holds one cycle of 1024 samples. More frames go into the slots after the chosen one. The machines DPRO-DDRW and DPRO-DENS play them. A slot without a waveform of yours does not answer.',
+  help: 'A slot holds one cycle of 1024 samples. More frames go into the slots after the selected one. The machines DPRO-DDRW and DPRO-DENS play them. A slot without a waveform of yours does not answer.',
   slots: Array.from({ length: WAVES }, (_, i) => ({ id: i, label: slotText(i) })),
   needs: 'sysex',
   toDevice: (table, { slot = 0 } = {}) => tableDumps(table, slot),

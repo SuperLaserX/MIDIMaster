@@ -142,7 +142,7 @@ async function copyStack(api) {
 const def = {
   simulate,
   identity: false,
-  coverage: 'Edits every parameter of a kit (24 zones, eight custom stacks of four layers, modulation and footswitches), the master, channel, controller and submix output settings, the program map and both user zone maps; reads, names and stores the kits. Settings only on the panel: viewing angle, demo sequence.',
+  coverage: 'Edits every parameter of a kit (24 zones, eight custom stacks, modulation, footswitches), the master, channel, controller and submix settings, the program map and both user zone maps. Reads, names and stores the kits. Not covered: viewing angle, demo sequence (panel only). Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [{ name: 'ID', value: 'the device ID set here (0 at first)', where: 'MIDI MODE page of the master settings', need: 'everything: the unit answers only its own ID.', required: true }],
   sysex: { manufacturer: [0x18], deviceIdDefault: 0, deviceIdMax: 15 },
   minGap: 5,
@@ -166,7 +166,7 @@ const def = {
         const m = ctx?.loaded?.has?.('master') ? ctx.data?.master : null;
         return m && P.word(m, P.masterAt(0x3003)) === 2 && shown(ctx) !== ctx.channel ? `The unit edits the kit of its channel ${shown(ctx) + 1}, the editor plays channel ${ctx.channel + 1}. Set Channel shown on the Master page.` : null;
       },
-      note: 'The kit of the channel the unit shows. Changes are heard at once and lost when another kit is chosen or read: use Store.',
+      note: 'The kit of the channel the unit shows. Changes are heard at once and lost when another kit is selected or read: use Store.',
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole kit (heard at once, not stored). Takes about 5 seconds', build: (d, ctx) => editMessages(dev(ctx), d) },
       toSyx: (d, ctx) => kitMessage(dev(ctx), USER, d),
       fromSyx: (msgs) => { const m = msgs.find(isKit); return m ? kitData(m) : null; },
@@ -216,8 +216,8 @@ const def = {
       sendParam: (p, v, d, ctx) => (ctx.loaded?.has('map') ? mapMessage(dev(ctx), d) : []),
       sendAll: { label: 'Send', title: 'Send the whole map; the unit keeps it at once', build: (d, ctx) => mapMessage(dev(ctx), d) },
       toSyx: (d, ctx) => mapMessage(dev(ctx), d), fromSyx: (msgs) => { const m = msgs.find(isMap); return m ? body(m) : null; },
-      note: 'The kit each MIDI program number chooses.',
-      actions: [{ label: 'In order', title: 'Program 000 chooses kit 000, and so on', run: (api) => api.setData(P.initProgramMap()) }],
+      note: 'The kit each MIDI program number selects.',
+      actions: [{ label: 'In order', title: 'Program 000 selects kit 000, and so on', run: (api) => api.setData(P.initProgramMap()) }],
     },
   ],
   libraryItems: (msgs) => {
@@ -244,7 +244,7 @@ const def = {
   ],
   midiNotes: [
     "The SysEx device ID is ID on the unit's MIDI MODE page (0-15).",
-    'A program change chooses a kit through the program map, on channels whose Program change is on.',
+    'A program change selects a kit through the program map, on channels whose Program change is on.',
     'The numbers of the volume, pan and other controllers are on the Master page.',
   ],
   _codec: { message, isOurs, kitMessage, isKit, kitData, numberOf, pairsOf, setMessages, editMessages, masterMessage, masterData, CMD },

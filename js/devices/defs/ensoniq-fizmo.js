@@ -304,11 +304,11 @@ const where = (kind, n) => (kind === KIND.sound ? (n < 4 ? `playing now, sound $
 const DP = { name: (x) => (x.kind === KIND.sound ? soundName(x.data) : x.kind === KIND.system ? '' : nameOf(x.data)) };
 export default {
   simulate,
-  coverage: 'Edits every setting of the Fizmo\'s presets (four sounds of two layers, the 41 insert effects, reverb, arpeggiator) and its system. Reads all presets and sounds, the factory\'s too, stores the 64 presets and 256 sounds. The unit sends no names of its waves: they are those Ensoniq gives the same waves in the MR-Rack; two have none. Checked by running the unit\'s own software 1.10 in an emulator, not on a unit.',
+  coverage: 'Edits every setting of the Fizmo\'s presets (four sounds of two layers, insert effects, reverb, arpeggiator) and its system. Reads all presets and sounds; stores the 64 presets and 256 sounds. Wave names are Ensoniq\'s MR-Rack names: the unit sends none. Checked with its own OS 1.10 in an emulator, not on hardware.',
   unitSetup: [
     { name: 'SysEx', value: 'On', where: 'System settings', required: true, need: 'everything: the unit neither takes nor sends SysEx otherwise.', more: 'It is On when the unit leaves the factory.' },
     { name: 'SysEx device ID', value: 'the number set here', where: 'System settings', need: 'everything, when it is not 0.' },
-    { name: 'Program change', value: 'On', where: 'System settings', need: 'choosing presets from here.' },
+    { name: 'Program change', value: 'On', where: 'System settings', need: 'selecting presets from here.' },
   ],
   sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
   minGap: 2,
@@ -348,7 +348,7 @@ export default {
     { label: 'System settings', bytes: (ctx) => ask(devOf(ctx), KIND.system) },
   ],
   midiNotes: [
-    'A program change (1 to 64) on the base MIDI channel chooses a preset.',
+    'A program change (1 to 64) on the base MIDI channel selects a preset.',
     'The base channel plays the preset, the next one all four sounds, the four after it sounds 1 to 4.',
     'The F, I, Z, O and M knobs are controllers 12, 71, 74, 78 and 79.',
   ],

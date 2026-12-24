@@ -17,6 +17,6 @@ export const KINGKORG_NEO = {
     { name: 'Routing', value: 'MIDI+USB', where: 'GLOBAL, page g17 MIDI Basic', need: 'both ways to connect it: MIDI is the sockets only, USB the cable only.', required: true },
     { name: 'Protect', value: 'Off', where: 'GLOBAL, page g11 Common', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits every program (two timbres with three oscillators each, virtual patches, effects, vocoder, arpeggiator) and the global settings; reads, stores and dumps all 300. Built from Korg\'s documents, not tried on a unit.',
+  coverage: 'Edits every program (two timbres, virtual patches, effects, vocoder, arpeggiator) and the global settings. Reads, stores and dumps all 300. Built from Korg\'s documents and software. Not checked on hardware.',
 };
 export default kingDevice(KINGKORG_NEO);

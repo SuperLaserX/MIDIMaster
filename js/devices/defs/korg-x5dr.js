@@ -11,5 +11,5 @@ export default ai2Def({
     { name: 'COMBINATION protect', value: 'OFF', where: 'GLOBAL, page 3B', need: 'storing combinations.' },
   ],
   deviceIds: ['korg-x5dr', 'korg-x5d'],
-  coverage: 'Edits every program, combination, the multi, both drum kits and the global settings; reads, opens and stores the 100 programs and 100 combinations; opens the 136 fixed programs.',
+  coverage: 'Edits every program, combination, the multi, both drum kits and the global settings. Reads and stores the 100 programs and 100 combinations; opens the 136 fixed programs. Checked with its own OS in an emulator, not on hardware.',
 });

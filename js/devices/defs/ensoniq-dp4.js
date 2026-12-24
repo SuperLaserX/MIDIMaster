@@ -684,7 +684,7 @@ const edit = {
   category: () => 'none',
   patchKinds: ['effect'],
   sendParam: sendEditParam,
-  sendAll: { label: 'Send', title: 'Write the edit buffer into the RAM Config preset chosen above and load it (all four algorithms)', question: editQuestion, build: editSendAll },
+  sendAll: { label: 'Send', title: 'Write the edit buffer into the RAM Config preset selected above and load it (all four algorithms)', question: editQuestion, build: editSendAll },
   slots: {
     label: 'Config presets', banks: [[0, 'RAM 00-49'], [1, 'ROM 50-99']],
     count: () => 50,
@@ -742,7 +742,7 @@ function presetObject(t) {
     name: (d) => M.presetName(d),
     category: () => 'none',
     patchKinds: ['effect'],
-    sendAll: { label: 'Send', title: `Write this preset into the RAM ${TYPES[t]} preset chosen above`, question: (d, ctx) => question(target.n, d, ctx), build: (d, ctx) => [M.presetDump(devOf(ctx), t, target.n, withSize(d, t))] },
+    sendAll: { label: 'Send', title: `Write this preset into the RAM ${TYPES[t]} preset selected above`, question: (d, ctx) => question(target.n, d, ctx), build: (d, ctx) => [M.presetDump(devOf(ctx), t, target.n, withSize(d, t))] },
     slots: {
       label: `${TYPES[t]} presets`, banks: [[0, 'RAM 00-49'], [1, 'ROM 50-99']],
       count: () => 50,
@@ -1007,10 +1007,10 @@ const bankRequest = (t) => ({
 });
 
 export default {
-  coverage: `Edits the DP/4's edit buffer live (the four units: every parameter of 55 algorithms, the 52 the factory presets use and 3 more in its OS, with the page names and value texts its display shows; the configuration, routings, dry paths and bypass modes), changes algorithms through a Config preset load, reads and writes its RAM Config, 1U, 2U and 4U presets, has the ROM presets from its EPROM, and edits the system parameters (the units' MIDI channels, program change maps, controllers, footswitches, songs). Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the DP/4's edit buffer live: the four units (every parameter of 55 algorithms), configuration and routings. Reads and writes the RAM Config, 1U, 2U and 4U presets; shows the ROM presets. Also the system parameters. Checked with its own OS v${FIRMWARE.version} in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x0f], model: 0x40, deviceIdDefault: 0 },
   unitSetup: [
-    { name: 'MIDI SysEx ID', value: 'the Device ID here + 1 (01 = ID 0)', where: 'SYSTEM, then the Right Arrow button to the "MIDI SysEx ID" page', need: 'everything this editor reads and sends.', required: true, more: 'The DP/4 takes and answers SysEx with its own ID only. Its page counts 01-16; the Device ID on this page counts from 0.' },
+    { name: 'MIDI SysEx ID', value: 'the Device ID here + 1 (01 = ID 0)', where: 'SYSTEM, then the {right} Right Arrow button to the "MIDI SysEx ID" page', need: 'everything this editor reads and sends.', required: true, more: 'The DP/4 takes and answers SysEx with its own ID only. Its page counts 01-16; the Device ID on this page counts from 0.' },
     { name: 'SysEx Receive', value: 'Enabled', where: 'SYSTEM, the "MIDI SysEx ID" page, its second value (Receive)', need: 'everything this editor reads and sends.', required: true },
     { name: 'Config MIDI, Program Changes, MasterSwitch', value: 'Enabled, Received, On', where: 'SYSTEM, the "Config Chan" pages and "MIDI Prog Change MasterSwitch"', need: 'loading a Config preset from here (Edit on a preset).', more: 'These can also be set from this editor: System page, MIDI channels and Options.' },
   ],

@@ -23,7 +23,7 @@ import { sendPaceBps } from '../speedtest.js';
 
 const QUIET_MS = 2500;
 
-export function librarianView(root, g) {
+export function librarianView(root, g, params = {}) {
   const lib = g.host.library;
   const device = g.entry.id;
   const st = { items: [], sending: false, asking: false, open: null, checked: new Set() }; // checked: entry ids (bulk Add to Head Library); asking: def.sendQuestion open
@@ -62,7 +62,7 @@ export function librarianView(root, g) {
         job.text ? h('div.small.muted', job.text) : null,
         job.kind === 'dump' || job.kind === 'transfer' ? h('div.progress', jobEls.bar) : null,
         jobEls.info,
-        h('div.small.muted', 'You can use other pages meanwhile; you get a message when it is saved.')));
+        h('div.small.muted', 'You can use other pages meanwhile. A message tells you when it is saved.')));
     }
     jobEls.title.textContent = job.kind === 'dump'
       ? `${job.title} ${job.step.i + 1}/${job.step.n}: ${job.step.label}${job.left != null ? ` (${durationText(job.left)} left)` : ''}`
@@ -73,7 +73,7 @@ export function librarianView(root, g) {
   }
 
   function record(requestBytes = null, opts = {}) {
-    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running; wait for it or stop it first.`, 'warn'); return; }
+    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running. Wait for it, or stop it first.`, 'warn'); return; }
     try {
       startCapture(g, {
         requestBytes, splitSysex, quiet: QUIET_MS, ...opts,
@@ -95,7 +95,7 @@ export function librarianView(root, g) {
   // network link, samples) runs its own; standard() is the usual flow below, for one that adds to it.
   // def.completeDumpTitle: the button's tooltip for it.
   async function completeDump() {
-    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running; wait for it or stop it first.`, 'warn'); return; }
+    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running. Wait for it, or stop it first.`, 'warn'); return; }
     if (typeof g.def?.completeDump === 'function') {
       try { await g.def.completeDump(g, { standard: standardDump }); } catch (err) { g.error(err, 'Complete dump'); }
       return;
@@ -104,7 +104,7 @@ export function librarianView(root, g) {
   }
 
   async function standardDump() {
-    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running; wait for it or stop it first.`, 'warn'); return; }
+    if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running. Wait for it, or stop it first.`, 'warn'); return; }
     if (fullSteps() && blocked()) { toast(blocked(), 'warn', 6000); return; }
     if (st.sending) return;
     let steps = fullSteps();
@@ -121,7 +121,7 @@ export function librarianView(root, g) {
       });
       return;
     }
-    if (!g.connected) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('First select the MIDI ports on the Connect page.', 'warn'); return; }
     // optional groups (e.g. ROM banks) are chosen here, all ticked: a complete dump holds everything
     const groups = optionalGroups(steps);
     const boxes = groups.map(() => h('input', { type: 'checkbox', checked: true }));
@@ -132,24 +132,31 @@ export function librarianView(root, g) {
     boxes.forEach((b) => b.addEventListener('change', showEstimate));
     showEstimate();
     const sp = g.measuredSpeed?.();
-    const pace = `Pace: requests go out ${g.client.s.minGap} ms apart (${sp ? `measured on the Connect page, ${new Date(sp.measured).toLocaleDateString()}` : 'the DIN-MIDI default; Measure speed on the Connect page for this link\'s own pace'}).${g.def?.fullDumpPace ? ` ${g.def.fullDumpPace}` : ''}`;
+    const pace = `Pace: requests go out ${g.client.s.minGap} ms apart (${sp ? `measured on the Connect page, ${new Date(sp.measured).toLocaleDateString()}` : 'the DIN-MIDI default. To find the pace of this connection, click Measure speed on the Connect page'}).${g.def?.fullDumpPace ? ` ${g.def.fullDumpPace}` : ''}`;
     const mandatory = [...new Set(steps.filter((s) => !s.optional).map((s) => s.group || s.label))];
+    // "Also add the sounds to the Head Library": ticked when a library folder is selected (else the sounds would stay
+    // in this browser: the person ticks it knowingly). The add uses the defaults: each bank its own sub-library.
+    let headLib = null;
+    // (a Head Library that does not open within 2 s: no tick; the saved dump's message still offers the add)
+    try { headLib = await Promise.race([g.host.shell?.mainLibrary?.(), new Promise((r) => setTimeout(() => r(null), 2000))]); } catch { headLib = null; }
+    const headBox = headLib ? h('input', { type: 'checkbox', checked: headLib.state === 'connected' }) : null;
     const ok = await dialog('Complete dump', h('div.col',
       h('p.small', `Reads everything from the ${g.entry.model} into the Branch Library, one entry per bank of sounds. Nothing on the ${g.entry.model} changes.`),
       h('details.small', h('summary', `What is read (${mandatory.length} part${mandatory.length === 1 ? '' : 's'})`), h('div.small.muted', `${mandatory.join('; ')}.`)),
       groups.length ? h('div.col', groups.map((x, i) => h('label.row', boxes[i], `${x.group} (${x.steps.length} request${x.steps.length === 1 ? '' : 's'}${x.seconds ? `, ${durationText(x.seconds)}` : ''})`))) : null,
+      headBox ? h('label.row.check', { title: `Each bank becomes its own sub-library, named after the ${g.entry.model}.${headLib.state === 'connected' ? '' : ' No library folder is selected: the Head Library keeps them in this browser.'}` }, headBox, h('span', 'Also add the sounds to the Head Library')) : null,
       h('div.small.muted', { title: pace }, `Pace: ${g.client.s.minGap} ms between requests${sp ? ' (measured)' : ''}.`),
       estimate), [{ label: 'Cancel', value: false }, { label: 'Start', value: true, primary: true }]);
     if (!ok) return;
     steps = chosen();
-    try { startCompleteDump(g, steps); } catch (err) { g.error(err, 'Complete dump'); }
+    try { startCompleteDump(g, steps, { headLibrary: !!headBox?.checked }); } catch (err) { g.error(err, 'Complete dump'); }
   }
 
   // ------------------------------------------------------------ requests
   const reqSel = h('select');
-  const reqHex = h('input', { type: 'text', class: 'mono', placeholder: 'F0 ... F7 (dump request, use the device ID and channel the device expects)', style: { minWidth: '360px' } });
+  const reqHex = h('input', { type: 'text', class: 'mono', placeholder: 'F0 ... F7 (dump request, use the device ID and channel the unit expects)', style: { minWidth: '360px' } });
   const requests = g.def?.requests || [];
-  clear(reqSel).append(h('option', { value: '' }, requests.length ? 'Choose a dump request...' : 'Custom request (type it)'),
+  clear(reqSel).append(h('option', { value: '' }, requests.length ? 'Select a dump request...' : 'Custom request (type it)'),
     ...requests.map((r, i) => h('option', { value: String(i) }, r.label)));
   function requestBytes() {
     if (reqSel.value !== '') {
@@ -184,7 +191,7 @@ export function librarianView(root, g) {
   //                                                    question for this send (the Head Library's sendAll.question)
   async function sendMessages(title, given, { asked = false } = {}) {
     if (st.sending || st.asking) return;
-    if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
     const all = [];
     for (const m of given) {
       let instead = null;
@@ -334,7 +341,7 @@ export function librarianView(root, g) {
         h('button.btn', { disabled: !selected.size, onclick: () => downloadBlob(joinMsgs(chosenMsgs()), `${safeFileName(all ? entry.name : `${entry.name} (${selected.size} items)`)}.syx`, 'application/octet-stream') }, 'Export selected'),
         h('button.btn', { disabled: !selected.size, onclick: saveSelection }, entry.id ? 'Save selected as new entry' : 'Save to library'),
         h('button.btn', { disabled: !selected.size, title: 'Turn the selected items into Head Library patches (readable JSON with every setting)', onclick: () => ml.addMessages(all ? entry.name : `${entry.name} (${selected.size} items)`, chosenMsgs()) }, 'Add to Head Library')),
-      h('div.small.muted', 'Click rows to choose what to send.'),
+      h('div.small.muted', 'Click rows to select what to send.'),
       h('div.table-wrap.lib-items', h('table.list',
         h('thead', h('tr', h('th', ''), h('th', '#'), h('th', 'Item'), h('th', 'Name'), h('th', 'Messages'), h('th', 'Bytes'), h('th', ''))),
         h('tbody', rows)))));
@@ -425,7 +432,7 @@ export function librarianView(root, g) {
   }
 
   function renderList() {
-    if (!st.items.length) { clear(list).append(h('div.empty', 'The library is empty. Record a dump from the device or import .syx files.')); return; }
+    if (!st.items.length) { clear(list).append(h('div.empty', 'The library is empty. Record a dump from the unit or import .syx files.')); return; }
     // SysEx dumps, and entries of a file kind whose def.files entry gives Head Library patches (patches(bytes))
     const sysexItems = st.items.filter((e) => !fileKind(e) || fileKind(e).patches);
     const checked = sysexItems.filter((e) => st.checked.has(e.id));
@@ -444,44 +451,66 @@ export function librarianView(root, g) {
       h('button.btn.small.primary', { title: 'Turn the selected dumps into Head Library patches: each its own sub-library, or all in one', onclick: () => ml.addEntries(checked) }, 'Add to Head Library...'),
       h('button.btn.small', { onclick: () => { st.checked.clear(); keepScroll(list, renderList); } }, 'Clear selection'),
       h('button.btn.small.danger', { title: 'Delete the selected dumps from this Branch Library', onclick: () => deleteEntries(checked).catch((err) => g.error(err, 'Delete')) }, `Delete ${checked.length}...`)) : null;
+    // Rename in place: F2 in the row, the Rename button, or a click on the name of the open entry puts a text box
+    // where the name is. Enter keeps the name, Esc leaves it as it was.
+    const startRename = (e) => { st.renaming = e.id; keepScroll(list, renderList); };
+    const f2 = (e) => (ev) => { if (ev.key === 'F2' && st.renaming !== e.id) { ev.preventDefault(); startRename(e); } };
+    const renameTo = async (e, typed) => {
+      const name = String(typed).trim();
+      st.renaming = null;
+      st.focusName = e.id; // the keys go on in the row
+      if (!name || name === e.name) { keepScroll(list, renderList); return; }
+      const out = fileKind(e)?.rename?.(e.bytes, name); // a name kept inside the bytes follows
+      await lib.update(e.id, out ? { name: out.name ?? name, bytes: out.bytes } : { name });
+      if (st.open?.entry.id === e.id) { st.open.entry.name = out?.name ?? name; renderOpen(); }
+      await refresh();
+    };
+    const nameBox = (e) => {
+      const inp = h('input.rename-box', { type: 'text', value: e.name, 'aria-label': `Name of ${e.name}`, title: 'Enter keeps the name. Esc leaves it as it was.', onclick: (ev) => ev.stopPropagation() });
+      let done = false;
+      const end = (keep) => { if (done) return; done = true; renameTo(e, keep ? inp.value : e.name).catch((err) => g.error(err, 'Rename')); };
+      inp.addEventListener('keydown', (ev) => {
+        ev.stopPropagation?.(); // the keys are the text box's own
+        if (ev.key === 'Enter') { ev.preventDefault(); end(true); } else if (ev.key === 'Escape') { ev.preventDefault(); end(false); }
+      });
+      inp.addEventListener('blur', () => end(true));
+      st.renameBox = inp;
+      return inp;
+    };
+    const renameBtn = (e) => h('button.btn.small', { title: 'Change the name here (F2)', dataset: { rename: String(e.id) }, onclick: () => startRename(e) }, 'Rename');
     clear(list).append(bulk, h('div.table-wrap', h('table.list',
       h('thead', h('tr', h('th', sysexItems.length ? all : ''), h('th', 'Name'), h('th', 'Items'), h('th', 'Messages'), h('th', 'Size'), h('th', 'From'), h('th', 'Saved'), h('th', ''))),
       h('tbody', st.items.map((e) => {
         const fk = fileKind(e);
         if (fk) {
-          return h('tr',
+          return h('tr', { onkeydown: f2(e) },
             fk.patches ? pick(e) : h('td', ''),
-            h('td', e.name, e.notes ? h('div.small.muted', e.notes) : null),
+            h('td', st.renaming === e.id ? nameBox(e) : h('span.rename-target', { title: 'Rename (F2)', onclick: () => startRename(e) }, e.name), e.notes ? h('div.small.muted', e.notes) : null),
             h('td', fk.label), h('td.mono', '-'), h('td.mono', `${e.bytes.length}`), h('td.small', `${fk.label} file`),
             h('td.small', new Date(e.created).toLocaleString()),
             h('td.row',
               ...(fk.actions || []).filter((a) => !a.available || a.available(g)).map((a) => h('button.btn.small.primary', { title: a.needs && g.cannot?.(a.needs) ? g.cannot(a.needs) : a.title || '', disabled: !!(a.needs && g.cannot?.(a.needs)), onclick: () => runFileAction(a, e) }, a.label)),
               h('button.btn.small', { onclick: () => downloadBlob(e.bytes, `${safeFileName(e.name)}${fk.ext || ''}`, 'application/octet-stream') }, 'Export'),
-              h('button.btn.small', { onclick: async () => { const r = await formDialog('Rename', [{ key: 'name', label: 'Name', value: e.name }], 'Rename'); if (r?.name) { const out = fk.rename?.(e.bytes, r.name); await lib.update(e.id, out ? { name: out.name ?? r.name, bytes: out.bytes } : { name: r.name }); refresh(); } } }, 'Rename'),
+              renameBtn(e),
               h('button.btn.small.danger', { onclick: async () => { if (await confirmDialog('Delete', `Delete "${e.name}" from the library?`, 'Delete', true)) { await lib.remove(e.id); refresh(); } } }, 'Delete')));
         }
         const msgs = sysexMessages(e.bytes);
         const maker = msgs.length ? manufacturerName(manufacturerId(msgs[0])) : '';
-        return h('tr' + (st.open?.entry.id === e.id ? '.sel' : ''),
+        const isOpen = st.open?.entry.id === e.id;
+        return h('tr' + (isOpen ? '.sel' : ''), { onkeydown: f2(e) },
           pick(e),
-          h('td', h('a.link', { href: '#', title: 'Show what this dump holds', onclick: (ev) => { ev.preventDefault(); openEntry(e); } }, e.name), ' ', tag(), e.notes ? h('div.small.muted', e.notes) : null),
+          h('td', st.renaming === e.id ? nameBox(e)
+            : h('a.link', { href: '#', title: isOpen ? 'Rename (F2)' : 'Show what this dump holds', dataset: { name: String(e.id) }, onclick: (ev) => { ev.preventDefault(); if (isOpen) startRename(e); else openEntry(e); } }, e.name),
+          ' ', tag(), e.notes ? h('div.small.muted', e.notes) : null),
           h('td.mono', String(itemsOf(e.bytes).length)),
           h('td.mono', String(msgs.length)),
           h('td.mono', `${e.bytes.length}`),
           h('td.small', maker, msgs.length ? h('div.small.mono.muted', { title: hex(msgs[0].slice(0, 32)) }, hex(msgs[0].slice(0, 8))) : null),
           h('td.small', new Date(e.created).toLocaleString()),
           h('td.row',
-            h('button.btn.small.primary', { title: 'Show the contents and choose what to send', onclick: () => openEntry(e) }, 'Open'),
+            h('button.btn.small.primary', { title: 'Show the contents and select what to send', onclick: () => openEntry(e) }, 'Open'),
             h('button.btn.small', { onclick: () => downloadBlob(joinMsgs(sysexMessages(e.bytes)), `${safeFileName(e.name)}.syx`, 'application/octet-stream') }, 'Export'),
-            h('button.btn.small', {
-              onclick: async () => {
-                const r = await formDialog('Rename', [{ key: 'name', label: 'Name', value: e.name }], 'Rename');
-                if (!r?.name) return;
-                await lib.update(e.id, { name: r.name });
-                if (st.open?.entry.id === e.id) { st.open.entry.name = r.name; renderOpen(); }
-                refresh();
-              },
-            }, 'Rename'),
+            renameBtn(e),
             h('button.btn.small.danger', {
               onclick: async () => {
                 if (!(await confirmDialog('Delete', `Delete "${e.name}" from the library?`, 'Delete', true))) return;
@@ -491,6 +520,13 @@ export function librarianView(root, g) {
               },
             }, 'Delete')));
       })))));
+    // the text box takes the keys; after it, the entry's name (or its Rename button) has the focus again
+    const box = st.renaming != null ? st.renameBox : null;
+    st.renameBox = null;
+    const back = st.focusName;
+    st.focusName = null;
+    if (box) setTimeout(() => { box.focus(); box.select?.(); }, 0);
+    else if (back != null) setTimeout(() => (list.querySelector?.(`[data-name="${back}"]`) || list.querySelector?.(`[data-rename="${back}"]`))?.focus?.(), 0);
   }
 
   root.append(
@@ -520,7 +556,7 @@ export function librarianView(root, g) {
         reqBtn = h('button.btn', {
           onclick: () => { if (blocked()) { toast(blocked(), 'warn', 6000); return; } try { record(requestBytes()); } catch (err) { g.error(err, 'Request'); } },
         }, 'Send request and record')),
-      requests.length || g.def?.completeDump ? null : h('div.small.muted', 'No dump requests are mapped for this device: start the dump on its panel and use Record a dump.')),
+      requests.length || g.def?.completeDump ? null : h('div.small.muted', 'No dump requests are mapped for this device. Start the dump on the panel of the unit, then click Record a dump.')),
     captureBox,
     openBox,
     list,
@@ -540,8 +576,11 @@ export function librarianView(root, g) {
   };
   if (dumpBtn) dumpBtn.dataset.title = dumpBtn.title;
   gates();
-  refresh();
+  // params.open: the entry a saved dump's message names ("Open"); params.dump: the Connect page's "Back up..." line
+  // (the Complete dump dialog opens; nothing is sent before Start)
+  refresh().then(() => { const e = params?.open ? st.items.find((x) => x.id === params.open) : null; if (e && !fileKind(e)) openEntry(e); });
   renderJob(g.job);
+  if (params?.dump && dumpBtn && !dumpBtn.disabled && !g.job) completeDump();
   const offs = [
     g.on('job', renderJob),
     g.on('refresh', gates),

@@ -491,7 +491,7 @@ export function xv(cfg) {
           ],
           note: `The ${N} plays these parts in performance mode (System page: Sound mode PERFORM). A Rhythm bank gives a part a rhythm set. Store the performance to keep the setup.`,
         },
-        note: 'Edits the performance being played. To edit the sound of a part, choose the part under Edit on the Patch or Rhythm set page.',
+        note: 'Edits the performance being played. To edit the sound of a part, select the part under Edit on the Patch or Rhythm set page.',
         slots: slotsOf('performance', 'Performances', perfBuilt),
       },
       {

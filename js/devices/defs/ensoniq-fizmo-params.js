@@ -268,7 +268,7 @@ export function systemParams() {
   G = 'MIDI';
   add('channel', 'Base MIDI channel', G, 0x2c, { options: upTo(16).map((v) => [v, String(v + 1)]) }); add('out', 'Keyboard plays', G, 0x2b, { options: out3.map(([v, t]) => [v, t.replace('Keyboard sounds', 'Sounds')]) });
   bit('pc', 'Receive program change', G, 2); bit('resetctl', 'Receive reset controllers', G, 6); bit('notesoff', 'Receive all notes off', G, 0); bit('nrpn', 'Send NRPN', G, 7, { help: 'The panel sends what it changes as NRPN.' });
-  bit('reset', 'Reset sound settings', G, 3, { help: 'On: a sound chosen starts with its MIDI settings at their normal values.' });
+  bit('reset', 'Reset sound settings', G, 3, { help: 'On: a sound selected starts with its MIDI settings at their normal values.' });
   bit('sysex', 'SysEx', G, 1, { readOnly: true, help: 'Off stops everything between this editor and the unit, so it is changed on the unit only.' });
   add('device', 'SysEx device ID', G, 0x1a, { options: upTo(128).map((v) => [v, String(v)]), readOnly: true, help: 'Changed on the unit only: with another number it no longer answers this editor. The number on the Connect page must be the same.' });
   add('dumpdelay', 'Pause between dumps', G, 0x0d, { options: upTo(4).map((v) => [v, String(v)]), help: 'Longer for slow receivers.' });

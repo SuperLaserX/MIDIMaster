@@ -66,7 +66,7 @@ async function detect(g) {
       return unit;
     } catch (err) { if (err?.cancelled) throw err; }
   }
-  throw new Error('The Deckard\'s Dream does not answer. Choose its own USB port for both directions on the Connect page.');
+  throw new Error('The Deckard\'s Dream does not answer. Select its own USB port for both directions on the Connect page.');
 }
 
 // ------------------------------------------------------------------ program
@@ -90,7 +90,7 @@ const sendSound = (d, ctx) => afterFirst(X.allControllers(d, unit.model, ctx?.ch
 const programObj = {
   key: 'program', page: 'Program', icon: '◆', label: 'Program', size: X.PROGRAM, init: X.initProgram, params: P.PARAMS, sections: P.SECTIONS, layout: P.LAYOUT, groupInfo: P.GROUPS, cols: 3,
   name: () => '', needs: 'cc',
-  note: (ctx) => (ctx?.link?.key === 'din' ? 'Changes play at once. Over the MIDI socket nothing can be read: choose MK1 or MK2 on the Unit page.' : 'Changes play at once. The sound playing cannot be read: start with Edit on a stored program.'),
+  note: (ctx) => (ctx?.link?.key === 'din' ? 'Changes play at once. Over the MIDI socket nothing can be read: select MK1 or MK2 on the Unit page.' : 'Changes play at once. The sound playing cannot be read: start with Edit on a stored program.'),
   sendParam: live,
   sendAll: { label: 'Send to the sound playing', title: 'Every slider and switch; the program\'s settings go only with Store', needs: 'cc', build: sendSound },
   toSyx: (d) => X.store(unit.model, 0, 0, d),
@@ -156,7 +156,7 @@ const tuningObj = {
   toSyx: tuningFrame, fromSyx: (msgs) => { for (const m of msgs) if (isTuning(m)) return tuningOf(m); return null; },
   actions: [
     ...TUNING_PRESETS.map(([label, title, make]) => ({ label, title, needs: 'sysex', run: ({ setData, data, send }) => { const d = make(data); setData(d); send(tuningFrame(d)); } })),
-    { label: 'Save on the unit...', title: 'Sends the tuning and opens the unit\'s save page: choose the place there', needs: 'sysex', run: ({ data, send, toast }) => { send([tuningFrame(data), M.tuningSave(unit.model, tuningName(data))]); toast('Choose the place on the unit and press ENTER.', '', 6000); } },
+    { label: 'Save on the unit...', title: 'Sends the tuning and opens the unit\'s save page: select the place there', needs: 'sysex', run: ({ data, send, toast }) => { send([tuningFrame(data), M.tuningSave(unit.model, tuningName(data))]); toast('Select the place on the unit and press ENTER.', '', 6000); } },
   ],
   slots: {
     label: 'Saved tunings', banks: [[0, 'Saved']], count: SAVED, slotLabel: (_b, i) => String(i + 1), needs: 'reply', writable: () => false, namesOnOpen: true,
@@ -211,12 +211,12 @@ export default {
   simulate,
   // a stored program is written to the unit's memory by its main loop, a bank change to its settings, and its switches are looked at now and then
   gapAfter: (b) => ((b[0] & 0xf0) === 0xb0 ? (b[1] === 0 ? 150 : b[1] === X.GLIDE_CC ? 40 : 0) : (b[0] & 0xf0) === 0xc0 ? 100 : X.programIn(b) ? 600 : 0),
-  coverage: 'Edits every slider, switch and setting of a program, reads all ten banks and stores the nine user banks over USB, and edits the microtuning.',
+  coverage: 'Edits every slider, switch and setting of a program and the microtuning. Reads all ten banks and stores the nine user banks over USB. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x48, 0x06], deviceIdDefault: 0 },
   deviceId: false, identity: false,
   ports: { input: NAMES, output: NAMES },
   link: ({ input, output }) => {
-    if (NAMES.test(output)) return { key: 'usb', label: 'USB', can: ['sysex', 'cc', 'pc', 'notes', ...(NAMES.test(input) ? ['reply'] : [])], gap: 5, note: NAMES.test(input) ? 'Everything works here.' : 'Choose the unit\'s USB port for the input too: programs can be read then.' };
+    if (NAMES.test(output)) return { key: 'usb', label: 'USB', can: ['sysex', 'cc', 'pc', 'notes', ...(NAMES.test(input) ? ['reply'] : [])], gap: 5, note: NAMES.test(input) ? 'Everything works here.' : 'Select the unit\'s USB port for the input too: programs can be read then.' };
     return { key: 'din', label: 'MIDI', can: ['cc', 'pc', 'notes'], gap: 5, note: 'Live changes and Play work. Reading, storing and microtuning need USB.' };
   },
   linkNeeds: { sysex: 'the USB connection', reply: 'the USB connection' },

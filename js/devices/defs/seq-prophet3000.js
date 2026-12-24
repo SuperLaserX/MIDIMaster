@@ -98,9 +98,9 @@ const dumpSeen = { header: false }; // the complete dump's step: whether its hea
 export default {
   simulate,
   unitSetup: [
-    { name: 'MIDI MODE 4 - MULTI ROUTING', value: 'a channel for each part', where: 'MIDI (or MASTER), then MODE-4: page p92', need: 'Mode 4 (Multi).', more: 'Set it before choosing Mode 4: with an empty table the unit ignores MIDI until its mode is changed on the panel.' },
+    { name: 'MIDI MODE 4 - MULTI ROUTING', value: 'a channel for each part', where: 'MIDI (or MASTER), then MODE-4: page p92', need: 'Mode 4 (Multi).', more: 'Set it before selecting Mode 4: with an empty table the unit ignores MIDI until its mode is changed on the panel.' },
   ],
-  coverage: 'Reads and sends the Prophet 3000\'s current range (WAV / AIFF or Head Library samples fitted to the range\'s own rate and length, 16 bits, with a release loop) by Sample Dump as its OS does, selects presets 1-128 by program change, sets its MIDI mode and turns its MIDI receive options on; the range is kept in the Branch Library. Presets, maps, sample settings and names stay on the unit and its disks. Checked by running its OS 2.04A in an emulator.',
+  coverage: 'Reads and sends the Prophet 3000\'s current range by Sample Dump (WAV, AIFF or Head Library samples). Selects presets; sets the MIDI mode and receive options. Not covered: presets, maps, sample settings, names (on the unit and its disks only). Checked with its own OS 2.04A in an emulator, not on hardware.',
   // the editor's own Samples page replaces the generic Sample Dump page (js/devices/generic/module.js)
   sds: false,
   // its own message: F0 01 7E (a command: never data, so also a "request" that imports leave out)
@@ -127,7 +127,7 @@ export default {
     accept: (raw) => { if (S.isSdsHeader(raw)) { dumpSeen.header = true; return true; } return dumpSeen.header && S.isSdsPacket(raw); },
     expect: (got) => { const h = got.find(S.isSdsHeader); return !!h && got.filter(S.isSdsPacket).length * S.WORDS_PER_PACKET >= S.parseSdsHeader(h).length; },
   }],
-  fullDumpPace: 'Only the current range can be asked for (choose it on the unit: EDIT, SOUND, Range/Root); presets, other ranges and settings are on its disks only. It sends about 1000 words a second, after a wait of about 4 seconds.',
+  fullDumpPace: 'Only the current range can be asked for (select it on the unit: EDIT, SOUND, Range/Root); presets, other ranges and settings are on its disks only. It sends about 1000 words a second, after a wait of about 4 seconds.',
   requests: [{ label: 'Current range (Sample Dump)', bytes: (ctx) => S.sdsRequest(ctx.channel), needs: 'reply' }],
   // a stored sample sent back: each message after the answer to the one before (ACK after the header and each
   // packet; CANCEL after the last word)

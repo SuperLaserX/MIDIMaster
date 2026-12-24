@@ -71,7 +71,7 @@ export function xbaseEditor({ unit, OS }) {
   /** Bank n as the unit sends it. Its message is not known to say for sure which bank it is: patterns that are another bank's are asked about. */
   async function fetchBank(api, n, note) {
     const d = await listen(api, n, note), twin = twinOf(stateOf(api.g), n, d);
-    if (twin >= 0 && !(await api.confirm('The same patterns', `Bank ${n + 1} arrived with the patterns of bank ${twin + 1}. Take them as bank ${n + 1} only if both banks really hold the same. If not, cancel, choose pattern ${M.three(n * 16 + 1)} on the ${NAME} and read again.`, 'They are the same'))) throw new Error(`Bank ${n + 1} was not read. Nothing was changed.`);
+    if (twin >= 0 && !(await api.confirm('The same patterns', `Bank ${n + 1} arrived with the patterns of bank ${twin + 1}. Take them as bank ${n + 1} only if both banks really hold the same. If not, cancel, select pattern ${M.three(n * 16 + 1)} on the ${NAME} and read again.`, 'They are the same'))) throw new Error(`Bank ${n + 1} was not read. Nothing was changed.`);
     return d;
   }
   /** Read bank n; the changes not sent stay on top. */
@@ -98,7 +98,7 @@ export function xbaseEditor({ unit, OS }) {
         const now = await fetchBank(api, n), next = change(n, now);
         if (same(now, next)) { M.clearEdits(st, n); take(g, n, now); continue; }
         for (const m of M.selectPattern(n * 16, channelOf(g.ctx))) await g.client.send(Uint8Array.from(m));
-        if (!(await api.confirm(`Now the way back: ${bankName(n).toLowerCase()}`, `On the ${NAME} ${LOAD_STEPS}. Then choose Send, and leave it alone for ${SECONDS} seconds.`, 'Send'))) { take(g, n, now); return sent.length ? { diff, checked, sent } : null; }
+        if (!(await api.confirm(`Now the way back: ${bankName(n).toLowerCase()}`, `On the ${NAME} ${LOAD_STEPS}. Then select Send, and leave it alone for ${SECONDS} seconds.`, 'Send'))) { take(g, n, now); return sent.length ? { diff, checked, sent } : null; }
         st.before[n] = now;
         g.setBusy?.(1, `Sending ${bankName(n).toLowerCase()} to the ${NAME}: do not touch it`);
         const bytes = M.dumpOf(next, product, n, channelOf(g.ctx));
@@ -152,7 +152,7 @@ export function xbaseEditor({ unit, OS }) {
       names: (b, ctx) => names(stateOf(ctx), 'kits', upTo(HALF).map((i) => kitOf(b, i)), kitWord), namesOnOpen: false, name: kitWord,
       scanBank: async (api, b, onName) => { const st = await readBank(api, 0); upTo(HALF).forEach((i) => onName(i, kitWord(itemAt(st, 'kits', kitOf(b, i))))); },
       scanNote: `Reads bank 1 of the ${NAME}: ${SECONDS} seconds, stopped. If nothing starts, ${DUMP_STEPS}.`,
-      note: `Edit chooses the kit on the ${NAME} too. Store writes it there at once; what has no controller (the name, Velocity${unit === 888 ? ', Pitch Envelope, Metal Noise' : ', Gain'}, half steps) follows with Send changes.`,
+      note: `Edit selects the kit on the ${NAME} too. Store writes it there at once; what has no controller (the name, Velocity${unit === 888 ? ', Pitch Envelope, Metal Noise' : ', Gain'}, half steps) follows with Send changes.`,
       fetch: async (api, b, i) => {
         const n = kitOf(b, i), st = await need(api, 0), d = Uint8Array.from(itemAt(st, 'kits', n));
         api.send([...M.selectKit(n, channelOf(api.g.ctx)), ...(st.kits.has(n) ? X.controllers(d, api.g.ctx) : [])]);
@@ -320,13 +320,13 @@ export function xbaseEditor({ unit, OS }) {
   });
 
   const def = {
-    coverage: `Edits the ${NAME}'s kits live by its controllers and stores them, and edits its 256 kits and 64 patterns with every step's own sounds, accents, shuffle and Midi Tracks in the editor's copy of its memory, a bank at a time. It takes a bank only from its panel: the editor says when, and what to press. Songs are only on the unit. For OS ${OS}; checked against that OS running in an emulator, not on a real ${NAME}.`,
+    coverage: `Edits the ${NAME}'s kits live by its controllers and stores them. Edits its 256 kits and 64 patterns in the editor's copy of its memory, a bank at a time. The unit takes a bank only from its panel: the editor says what to press. Not covered: songs. Checked with its own OS ${OS} in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x31] },
     deviceId: false, identity: false, // the MIDI channel is its number; it answers no identity request
     unitSetup: [
-      { name: 'Bload RDY', value: 'chosen when the editor asks', required: true, where: 'Midi, cursor to Bload, Enter', need: 'sending patterns and kits.', more: 'It waits for one bank, then has to be chosen again. With the sequencer stopped.' },
-      { name: 'Bdump', value: 'only if a read does not start by itself', where: 'Midi, cursor to Bdump, Enter', need: 'reading patterns and kits.', more: 'It sends the bank the chosen pattern is in.' },
-      { name: 'RcvCh', value: 'the channel chosen here', where: 'Midi, cursor to RcvCh, Data', need: 'everything but the clock.' },
+      { name: 'Bload RDY', value: 'selected when the editor asks', required: true, where: 'Midi, cursor to Bload, Enter', need: 'sending patterns and kits.', more: 'It waits for one bank, then has to be selected again. With the sequencer stopped.' },
+      { name: 'Bdump', value: 'only if a read does not start by itself', where: 'Midi, cursor to Bdump, Enter', need: 'reading patterns and kits.', more: 'It sends the bank the selected pattern is in.' },
+      { name: 'RcvCh', value: 'the channel selected here', where: 'Midi, cursor to RcvCh, Data', need: 'everything but the clock.' },
       { name: 'PERF', value: 'lit', need: 'hearing a kit\'s knobs.', more: 'In PATT the steps bring their own sounds.' },
       { name: 'Split Mode', value: 'SM1', where: 'Shift/Cancel + Step 10, Data, Enter', need: 'playing the drums from the editor.', more: 'In SM2 notes 36 to 71 play the Kick at their pitch.' },
       { name: 'Clock Source', value: 'MID', where: 'Shift/Cancel + Step 11, Data, Enter', need: 'Start, Stop and the tempo from the editor.' },
@@ -341,7 +341,7 @@ export function xbaseEditor({ unit, OS }) {
     midiNotes: [
       'Split Mode SM1: 36 Kick, 40 Snare, 41 LoTom, 43 HiTom, 42 and 44 HiHat closed, 46 HiHat open, 39 Clap, 37 Rims, 49 and 50 Crash, 52 and 53 Ride.',
       `Sending a bank back from the Branch Library: on the ${NAME} ${LOAD_STEPS}, once for each bank.`,
-      'Controller 32 then a program change: 0 or 1 chooses kits 000-127 or 128-255, 8 patterns 001-064. Controller 62 with 64 stores the kit that plays, also with MemPr on.',
+      'Controller 32 then a program change: 0 or 1 selects kits 000-127 or 128-255, 8 patterns 001-064. Controller 62 with 64 stores the kit that plays, also with MemPr on.',
     ],
   };
   def._test = { X, T, stateOf, kit, pattern, mix, global, memory, groove, listen, hear, readBank, readAll, rewrite, sendChanges, pending, libraryItems, simulate: def.simulate, kitIntoSteps, replaceAll, putBack };

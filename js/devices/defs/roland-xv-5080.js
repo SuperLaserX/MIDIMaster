@@ -13,7 +13,7 @@ const { def, _test } = xv({
     { name: 'System Exclusive Protect', value: 'OFF', where: 'UTILITY Protect', need: 'storing in the user memories.' },
     { name: 'MIDI Tx: EditData', value: 'ON', where: 'SYSTEM MIDI', need: 'following what you change on the unit.' },
   ],
-  coverage: 'Edits the XV-5080\'s patches, performances, rhythm sets and system settings, read from and written to the unit. Every byte of its SysEx memory map has the range, first value and value texts of the unit\'s own firmware. Not checked on hardware.',
+  coverage: 'Edits the XV-5080\'s patches, performances, rhythm sets and system settings; reads and writes them. Checked with routines of its own OS in an emulator, not on hardware.',
 });
 
 export default def;

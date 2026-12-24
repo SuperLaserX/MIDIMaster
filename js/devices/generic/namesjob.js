@@ -58,7 +58,8 @@ export function startNamesJob(g, obj, bank, { auto = false, bySlot } = {}) {
   const job = { key: obj.key, bank, label: bankLabel(g, obj, bank), n: slow ? read.size : 0, total: count, auto, bySlot: slow, stopped: false };
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   job.stop = () => { job.stopped = true; g.emit('names-job', job); };
-  const busy = () => g.setBusy?.(1, `Reading ${job.label} names ${job.n}/${job.total}`);
+  // its own line (background): the line of a read that the person asked for stays in front of it and after it
+  const busy = () => g.setBusy?.(1, `Reading ${job.label} names ${job.n}/${job.total}`, true);
   g.namesJob = job;
   g.emit('names-job', job);
   busy();
@@ -81,7 +82,7 @@ export function startNamesJob(g, obj, bank, { auto = false, bySlot } = {}) {
       return false;
     } finally {
       if (g.namesJob === job) g.namesJob = null;
-      g.setBusy?.(0);
+      g.setBusy?.(0, undefined, true);
       g.emit('names-job', null);
     }
   })();

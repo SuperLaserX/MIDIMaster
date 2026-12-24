@@ -247,7 +247,7 @@ const TCOMMON = [
   [0x1b, 'Touchpad', 'X type', { options: PAD_X }], [0x1c, 'Touchpad', 'Y type', { options: PAD_Y }],
   [0x1f, 'Synth with this template', 'Played by the unit', { options: named(['Off', 'Keyboard', 'Keyboard and joystick', 'Keyboard and touchpad', 'Keyboard, joystick and touchpad']) }],
   [0x20, 'Synth with this template', 'Played by MIDI', { shift: 0, bits: 1, options: ONOFF }],
-  [0x24, 'Synth with this template', 'Global hybrid', { shift: 0, bits: 1, options: ONOFF, help: 'On: the sound chosen in Synth mode. Off: the sound below' }],
+  [0x24, 'Synth with this template', 'Global hybrid', { shift: 0, bits: 1, options: ONOFF, help: 'On: the sound selected in Synth mode. Off: the sound below' }],
   [0x1d, 'Panel', 'Buttons', { shift: 0, bits: 1, options: named(['A', 'B']), help: 'The button group the template opens with' }], [0x1e, 'Panel', 'Knobs', { shift: 0, bits: 1, options: named(['A', 'B']), help: 'The knob group the template opens with' }],
 ];
 export function templateParams() {
@@ -377,9 +377,9 @@ export function waitFor(api, steps, what, take, { quiet = 60000 } = {}) {
     off = tr.on('sysex', (raw) => { const v = take(raw, wait); if (v === undefined) return; clearTimeout(timer); off(); resolve(v); });
   });
 }
-const SOUND_STEPS = `On the unit choose ${DUMP} > Current Sound.`;
-const TEMPLATE_STEPS = `On the unit, not in Synth mode, choose ${DUMP} > Current Template.`;
-const bankSteps = (bank) => `On the unit choose ${DUMP} > Sound Bank ${bank}.`;
+const SOUND_STEPS = `On the unit select ${DUMP} > Current Sound.`;
+const TEMPLATE_STEPS = `On the unit, not in Synth mode, select ${DUMP} > Current Template.`;
+const bankSteps = (bank) => `On the unit select ${DUMP} > Sound Bank ${bank}.`;
 /** Read the 100 sounds of a bank as the unit dumps them. */
 async function scanBank(api, bank, onName, shouldStop, { steps, kindOf, decode }) {
   let count = 0;
@@ -453,7 +453,7 @@ export function xioDefinition({ id, name, unitSetup }) {
   const tParams = templateParams();
   const labelOf = (m) => ({ sound: () => 'Current sound', stored: () => `Sound ${slotName(m[11], m[12])}`, template: () => (m[7] ? `Template ${m[12] + 1}` : 'Current template'), global: () => 'Global settings', table: () => 'Synth control table (not used here)' }[xioKind(m)]?.() ?? null);
   return {
-    coverage: `Edits every value of an ${name} sound, controller template and the global settings, and stores them, for OS 2.1. The unit sends sounds and templates from its own Dump menu only. Checked against the unit's own OS in an emulator, not on hardware.`,
+    coverage: `Edits every value of an ${name} sound, controller template and the global settings, and stores them, for OS 2.1. The unit sends sounds and templates from its own Dump menu only. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x42, deviceIdDefault: 0x7f },
     unitSetup,
     usage: 'Connect the USB port: the unit has no MIDI IN socket.',
@@ -495,7 +495,7 @@ export function xioDefinition({ id, name, unitSetup }) {
         actions: [{ label: 'Init', title: 'Keyboard, joystick and pedal only (not sent until you change something or press Send)', run: (api) => api.setData(initTemplate()) }],
         slots: {
           label: 'Templates', banks: [[1, 'Templates (1-16)']], count: () => 16, slotLabel: (_b, i) => String(i + 1), name: (d) => textAt(d, 0),
-          note: 'Store needs Memory Protect off on the unit. Templates are chosen on the unit.',
+          note: 'Store needs Memory Protect off on the unit. Templates are selected on the unit.',
           store: (_bank, i, _ctx, d) => M.storeTemplate(i, d),
         },
       },

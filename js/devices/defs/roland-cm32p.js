@@ -258,7 +258,7 @@ const patchSlots = {
 };
 
 const def = {
-  coverage: 'Edits the six parts, the 128 patches and the system settings of the CM-32P (OS 1.00), with the tone names of its ROM and of the SN-U110 PCM cards. Also the PCM part of the CM-64. The unit cannot send its settings and forgets them at power off: keep your sounds as files or in the Head Library.',
+  coverage: 'Edits the CM-32P\'s six parts, 128 patches and system settings (OS 1.00). Also the PCM part of the CM-64. The unit cannot send its settings and forgets them at power off: keep your sounds as files or in the Head Library. Checked with its own OS in an emulator, not on hardware.',
   link: ({ output = '' } = {}) => ({ key: 'din', label: `MIDI IN ("${output}")`, short: 'MIDI IN', can: ['sysex', 'cc', 'pc', 'notes', 'bend'], note: 'The CM-32P only receives: its other MIDI socket is a THRU.' }),
   linkNeeds: { reply: 'a MIDI OUT, which the CM-32P does not have' },
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: DEV },

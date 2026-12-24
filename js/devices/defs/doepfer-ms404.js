@@ -110,7 +110,7 @@ export function simulate({ os = V210, channel = 0 } = {}) {
 }
 
 const def = {
-  coverage: 'All its MIDI settings: note mode, retrigger, velocity to volume and filter, accents, lamp, volume, filter control, slide, hold, and teaching it the channel, lowest note and controller. The knobs have no MIDI. Checked against its own OS (1.04, 1.05, 2.10) running in an emulator, not yet on a real MS-404.',
+  coverage: 'Sets all its MIDI settings: note mode, retrigger, velocity to volume and filter, accents, lamp, volume, filter control, slide, hold; teaches it the channel, lowest note and controller. Not covered: the knobs (no MIDI). Checked with its own OS (1.04, 1.05, 2.10) in an emulator, not on hardware.',
   deviceId: false, identity: false, noSysex: true,
   minGap: 5,
   unitSetup: [

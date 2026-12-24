@@ -15,6 +15,8 @@ import { samplesView } from './views/samples.js';
 import { consoleView } from './views/console.js';
 import { setupHint } from './unit-setup.js';
 import { waitAfter } from './pacing.js';
+import { portsByModel } from './port-match.js';
+import { UX } from '../../core/ux.js';
 import { paramsView } from './views/params.js';
 import { editorView } from './views/editor.js';
 import { multiView } from './views/multi.js';
@@ -23,6 +25,7 @@ import { inputsView } from './views/inputs.js';
 import { galleryView } from './views/gallery.js';
 import { generatorView } from './views/generator.js';
 import { generatorOf } from './generator.js';
+import { noteLoad, noteEdit } from './edits.js';
 import { groovePages } from './groove/views.js';
 import { resolveFunction, scaleToParam } from '../../core/midi/functions.js';
 import { readParam, writeShown, paramRange } from '../../core/model/memmap.js';
@@ -42,6 +45,7 @@ export class GenericContext extends Emitter {
     this.online = false;
     this.identityReply = null;
     this.objectData = {}; // object key -> Uint8Array, shared by the editor pages
+    this.viewState = {}; // object key -> what its page showed last (section, bank, scroll): views/editor.js
     this.slotNames = {}; // object key -> Map('bank:slot' -> name)
     this.unconfirmed = {}; // object key -> Set('bank:slot'): remembered names not read again yet
     this.namesChanged = []; // remembered names found different when read again
@@ -139,11 +143,16 @@ export class GenericContext extends Emitter {
     const l = this.link;
     const missing = [].concat(needs).filter((n) => !l.can.includes(n));
     const how = [...new Set(missing.map((n) => this.def.linkNeeds?.[n] || `a connection that carries ${n}`))].join(' and ');
-    return `Not available over ${l.label}: this needs ${how}. Choose the ports on the Connect page.`;
+    return `Not available over ${l.label}: this needs ${how}. Select the ports on the Connect page.`;
   }
 
-  setObjectData(key, data) {
-    this.objectData[key] = Uint8Array.from(data);
+  /** New data for object `key` (a read, a file, a library sound): its page is drawn again. how (edits.js noteLoad):
+   *  {fromUnit: true} read from the unit, {unsent: true} known not to be on the unit, {edit: true, key, sent} a
+   *  change of the sound that goes this way (a typed name), not a load. */
+  setObjectData(key, data, how = null) {
+    const next = Uint8Array.from(data);
+    noteLoad(this, key, next, how); // (a whole new sound is an undo step of its page, and its new "as read")
+    this.objectData[key] = next;
     this.loadedKeys.add(key);
     this.emit('object', key);
   }
@@ -184,7 +193,16 @@ export class GenericContext extends Emitter {
   }
 
   // a request dropped on purpose (Panic, leaving the device: DeviceClient.cancelWhere) is not an error to show
-  error(err, context) { if (!err?.cancelled) this.host.error(err, context); }
+  /** An error: said by the shell (a message that stays until closed). Pages hear it first ('error', {err, context}):
+   *  one that shows it in its own head (the editor's banner, views/editor.js) sets `banner`, and the corner message
+   *  then goes by itself; `quiet` when the page shows that same failure already (no second message). */
+  error(err, context, opts = {}) {
+    if (err?.cancelled) return;
+    const shown = { err, context, banner: false, quiet: false };
+    this.emit('error', shown);
+    if (shown.quiet) { console.error(err); return; }
+    this.host.error(err, context, shown.banner ? { ...opts, sticky: false } : opts);
+  }
 
   // ------------------------------------------------------------ asking before the device closes (opt-in)
   // A page that leaves something on the unit to settle (the Generator's result in a user program: views/generator.js,
@@ -242,6 +260,7 @@ export class GenericContext extends Emitter {
     const v = readParam(d, p);
     const out = p.send ? p.send(v, ctx, d) : obj.sendParam?.(p, v, d, ctx);
     if (out && this.connected) sendOut(this, out, `${obj.key}:${p.sendKey || p.key}`);
+    noteEdit(this, obj.key, p.key, !!out && this.connected); // (an undo step of the object's page: edits.js)
     const said = p.after?.(d, v, ctx);
     if (said) toast(said, 'info');
     return true;
@@ -288,8 +307,18 @@ export class GenericContext extends Emitter {
   /** True when stopOperations ran after `t0` (a performance.now() time). */
   stoppedSince(t0) { return (this.stopAt ?? -Infinity) >= t0; }
 
-  /** Busy indicator for a multi-step operation; the request queue does not clear it meanwhile. */
-  setBusy(n, text) {
+  /**
+   * Busy indicator for a multi-step operation; the request queue does not clear it meanwhile.
+   * background: the line of a read that runs by itself (slot names: namesjob.js; the reads made at connect). It shows
+   * while nothing else is in work, and its end does not take away the line of what the person asked for (a read that
+   * waits behind it).
+   */
+  setBusy(n, text, background = false) {
+    const mine = n ? text || true : null;
+    if (background) this.bgBusy = mine; else this.fgBusy = mine;
+    const line = this.fgBusy || this.bgBusy; // what the person asked for comes first
+    if (line && line !== mine) { n = 1; text = line === true ? undefined : line; } // the other line is still in work
+    else if (!line) n = 0;
     // a background job (dumpjob.js: a complete dump) keeps its line while it runs
     if (!n && this.job) { n = 1; text = this.job.busy?.() || this.job.title; }
     this.opBusy = n ? text || true : null;
@@ -328,13 +357,13 @@ export class GenericContext extends Emitter {
         if (stop()) return;
         if (this.loadedKeys.has(obj.key) || this.loading.has(obj.key)) continue; // an open page read it
         this.loading.add(obj.key);
-        this.setBusy(1, `Reading ${obj.label}`);
+        this.setBusy(1, `Reading ${obj.label}`, true);
         try { await loadObject(this, obj); } catch { failed.push(obj.label); } finally { this.loading.delete(obj.key); }
       }
       for (const task of this.def.connectTasks || []) {
         if (stop()) return;
         if ((task.enabled && !task.enabled(this.ctx)) || !this.can(task.needs)) continue;
-        this.setBusy(1, task.label);
+        this.setBusy(1, task.label, true);
         try {
           await task.run(objectApi(this, objs[0], { quiet: true, refresh: () => this.emit('refresh') }));
         } catch (err) { failed.push(`${task.label} (${err.message})`); }
@@ -347,7 +376,7 @@ export class GenericContext extends Emitter {
           try {
             await readBankNames(this, obj, bank, {
               shouldStop: stop,
-              onProgress: (n, total) => this.setBusy(1, `Reading ${obj.slots.label || obj.label} ${label} names ${n}/${total}`),
+              onProgress: (n, total) => this.setBusy(1, `Reading ${obj.slots.label || obj.label} ${label} names ${n}/${total}`, true),
             });
           } catch { failed.push(`${obj.slots.label || obj.label} names`); }
         }
@@ -357,7 +386,7 @@ export class GenericContext extends Emitter {
       if (failed.length) this.host.error(new Error(`No reply for: ${failed.join(', ')}. Check the MIDI connection and the device ID.${setupHint(this.def)}`), 'Reading device information');
     } finally {
       this.loadingStandard = false;
-      this.setBusy(0);
+      this.setBusy(0, undefined, true);
     }
   }
 
@@ -396,19 +425,28 @@ export class GenericContext extends Emitter {
   async start() {
     const shell = this.host.shell;
     if (this.demo) { await this.connect(); return; }
-    const d = this.host.device.value;
-    const go = () => {
+    const go = async () => {
+      let d = this.host.device.value;
+      // ports the definition names (def.ports) come before the previous device's
+      const named = !d.input && !d.output && this.def?.ports && shell.real.ports().outputs.some((p) => this.def.ports.output?.test(p.name));
+      // so does a port pair that carries the model's name, when there is exactly one (port-match.js; core/ux.js
+      // portByModelName): a unit on USB that was never connected before. It gets the reads of any connection.
+      if (!d.input && !d.output && !named && UX.portByModelName) {
+        const pair = await portsByModel(this.entry, shell.real.ports()).catch(() => null);
+        d = this.host.device.value;
+        if (this.destroyed || d.input || d.output) return; // closed, or ports selected by hand meanwhile
+        if (pair) { this.connect(pair).catch(() => {}); return; }
+      }
       // No ports remembered for this device but some are open (the previous device's, e.g. another
       // engine of the same instrument): use them, and read the device as usual. When they belong to
       // another instrument, the reads fail and say so ("No reply for ...").
       const open = this.transport.output?.name;
-      // ports the definition names (def.ports) come before the previous device's
-      const named = !d.input && !d.output && this.def?.ports && shell.real.ports().outputs.some((p) => this.def.ports.output?.test(p.name));
       if (!d.input && !d.output && open && !named) this.host.rememberPorts({ input: this.transport.input?.name || '', output: open });
       if (d.input || d.output || open || named) this.connect().catch(() => {});
     };
-    if (shell.real.access) go();
-    else { const off = shell.on('midi-ready', () => { off(); go(); }); this.offs.push(off); }
+    // MIDI may start later: by itself, or by Enable MIDI on the Connect page (the shell's 'midi-ready' follows both)
+    if (shell.real.access) await go();
+    else { const off = shell.on('midi-ready', () => { off(); go().catch(() => {}); }); this.offs.push(off); }
   }
 
   destroy() {
@@ -486,6 +524,7 @@ export function createGenericModule(entry, def = null) {
         g.restoring = Promise.resolve().then(() => def.restore(g)).catch((err) => g.error(err, 'Opening what was kept from last time'))
           .finally(() => { g.restoring = null; g.emit('restored'); });
       }
+      g.pages = pages.map(({ key, label }) => ({ key, label })); // for pages that lead to another (Connect: "Open ...")
       g.start().catch(() => {});
       return {
         client: g.client,

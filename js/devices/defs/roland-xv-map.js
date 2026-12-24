@@ -12,7 +12,8 @@ export const noteName = (v) => `${KEYS[v % 12]}${Math.floor(v / 12) - 1}`;
 
 /**
  * A unit of another family that has these blocks (the SD-90 and SD-80): {rows: {block: rows}, cards: {block: (i) => card or undefined},
- * fx: {kind: {[type]: {name?, p?}}}, waves: {id, names}}; what is not given is the XV-5050's.
+ * fx: {kind: {[type]: {name?, p?}}}, waves: {id, names}}; what is not given is the XV-5050's. A unit with effects of its own gives
+ * types: {kind: [{name, dest?, p}]} (all of them, by number) and shape: {kind: what differs from FX}.
  */
 const UNITS = new Map();
 export const addUnit = (model, unit) => { UNITS.set(model, unit); };
@@ -97,6 +98,8 @@ export const FX = {
   chorus: { name: 'Chorus', first: 4, params: 12, place: 3 },
   reverb: { name: 'Reverb', first: 3, params: 20, place: 3 },
 };
+/** How the block of an effect is laid out on a unit. */
+export const fxShape = (model, kind) => ({ ...FX[kind], ...UNITS.get(model)?.shape?.[kind] });
 const SHARED = { mfx: MFX_TYPES, chorus: CHORUS_TYPES, reverb: REVERB_TYPES };
 const made = new Map();
 /**
@@ -107,7 +110,8 @@ export function fxTypes(model, kind) {
   const id = `${model} ${kind}`;
   if (!made.has(id)) {
     const own = FX_UNITS[model]?.[kind];
-    made.set(id, own ? own.map(([from, name, dest, other]) => ({
+    const all = UNITS.get(model)?.types?.[kind];
+    made.set(id, all ? all.map((t, i) => ({ ...t, from: i })) : own ? own.map(([from, name, dest, other]) => ({
       name, from, ...(dest === null ? {} : { dest }),
       p: SHARED[kind][from].p.map((x, i) => (other[i] ? [x[0], x[1], other[i][0], other[i][1], other[i][2], other[i][3]] : x)),
     })) : SHARED[kind].map((t, i) => ({ ...t, ...UNITS.get(model)?.fx?.[kind]?.[i], from: i })));
@@ -121,21 +125,21 @@ export const fxMove = (kind, type, from, to) => {
 };
 const ZERO = 32768; // effect parameters: 32768 + value in four nibbles
 const slotOf = (fx, place) => (place - fx.place) / 4;
-/** Parameter i (0..) of an effect type: [place, name, min, max, first value, look] or undefined. */
-export const fxParam = (model, kind, type, i) => fxTypes(model, kind)[type]?.p.find((x) => slotOf(FX[kind], x[0]) === i);
+/** Parameter i (0..) of an effect type: [place, name, min, max, first value, look, [slot, value]: counts only while that slot has this value] or undefined. */
+export const fxParam = (model, kind, type, i) => { const fx = fxShape(model, kind); return fxTypes(model, kind)[type]?.p.find((x) => slotOf(fx, x[0]) === i); };
 /** The bytes of all the parameters of an effect with a type's first values. */
 export function fxFirst(model, kind, type) {
-  const fx = FX[kind];
+  const fx = fxShape(model, kind);
   return range(fx.params, (i) => { const v = ZERO + (fxParam(model, kind, type, i)?.[4] ?? 0); return [v >> 12, (v >> 8) & 15, (v >> 4) & 15, v & 15]; }).flat();
 }
 /** Amp Presence (guitar amp simulator) counts below 0 with the amp type MATCH DRIVE. */
 const matchDrive = (d, p) => readN(d, p.typeOffset + FX.mfx.first + 4) - ZERO === 2;
 /** Effect parameter i of a block whose type byte is at typeOffset. */
 const fxRow = (model, kind, i) => ({
-  label: `${FX[kind].name} parameter ${i + 1}`, bias: ZERO, fxSlot: i,
+  label: `${fxShape(model, kind).name} parameter ${i + 1}`, bias: ZERO, fxSlot: i,
   dynamic: (d, _c, p) => {
     const x = fxParam(model, kind, d[p.typeOffset], i);
-    if (!x) return { hidden: true };
+    if (!x || (x[6] && readN(d, p.typeOffset + fxShape(model, kind).first + x[6][0] * 4) - ZERO !== x[6][1])) return { hidden: true };
     const look = x[1] === 'Amp Presence' && matchDrive(d, p) ? { format: (v) => (v ? `-${v}` : '0') } : lookOf(x[5], x[2], 0);
     return { label: x[1], min: x[2], max: x[3], ...look, ...(look.options ? { options: withNow(look.options, p.read(d), (v) => String(v)) } : {}) };
   },
@@ -197,9 +201,9 @@ export const CARDS = {
 /** Parameters of the plain rows of a block: [{label, group, offset (in the block), bytes, min, max, default, ...control}]. */
 export function blockParams(model, block, { group, caps }) {
   const rows = rowsOf(model, block);
-  const kind = { pMfx: 'mfx', pChorus: 'chorus', pReverb: 'reverb' }[block];
-  const fx = FX[kind];
-  const W = waveParams(caps);
+  const kind = { pMfx: 'mfx', pChorus: 'chorus', pReverb: 'reverb', pInput: 'input' }[block];
+  const fx = kind && fxShape(model, kind);
+  const W = caps.wave ?? waveParams(caps);
   let offset = 0;
   return rows.map((row, i) => {
     const [, bytes, min, max, def, look] = row;
@@ -209,16 +213,17 @@ export function blockParams(model, block, { group, caps }) {
     const p = { block, index: i, label, offset: at, min, max, default: def, group: group ?? UNITS.get(model)?.cards?.[block]?.(i) ?? CARDS[block]?.(i) ?? 'Settings', ...(bytes > 1 ? { nibbles: bytes } : {}), ...(typeof look === 'number' ? { list: look } : {}) };
     if (/^Name \d/.test(label)) return { ...p, label, kind: 'char', hidden: true };
     if (fx && at >= fx.first) return { ...p, ...fxRow(model, kind, (at - fx.first) / 4), min: min - ZERO, max: max - ZERO, default: 0 };
-    if (/ type$/.test(label) && fx) return { ...p, options: fxTypes(model, kind).map((t, v) => [v, t.name]), max: Math.min(max, fxTypes(model, kind).length - 1), relayout: true, fx: kind, help: 'A new type starts with its own first values.' };
+    if (look === 'x') return { ...p, hidden: true }; // reserved
+    if (/ type$/.test(label) && fx) return { ...p, options: fxTypes(model, kind).map((t, v) => [v, t.name]).filter(([v]) => v >= min), max: Math.min(max, fxTypes(model, kind).length - 1), relayout: true, fx: kind, help: 'A new type starts with its own first values.' };
     if (fx && /control \d destination/.test(label)) {
-      return { ...p, dynamic: (d, _c, q) => { const l = TEXTS[fxTypes(model, 'mfx')[d[q.typeOffset]]?.dest] ?? ['OFF']; return { options: withNow(l.map((s, k) => [k, s]), d[q.offset], (v) => `Parameter ${v}`) }; } };
+      return { ...p, dynamic: (d, _c, q) => { const dest = fxTypes(model, 'mfx')[d[q.typeOffset]]?.dest; const l = (Array.isArray(dest) ? dest : TEXTS[dest]) ?? ['OFF']; return { options: withNow(l.map((s, k) => [k, s]), d[q.offset], (v) => `Parameter ${v}`) }; } };
     }
     if (/group type$/.test(label)) return { ...p, ...W.type(label) };
     if (/group ID$/.test(label)) return { ...p, ...W.id(label) };
     if (/number L/.test(label)) return { ...p, ...W.wave(label, 4) };
     if (/number R$/.test(label)) return { ...p, ...W.wave(label, 8) };
     if (block === 'key' && label === 'Coarse tune') return { ...p, format: noteName, help: 'The pitch the wave plays at: C4 is its own.' };
-    if (/^Category$/.test(label)) return { ...p, ...lookOf(look, min), max: TEXTS[look].length - 1 };
+    if (/^Category$/.test(label)) return { ...p, ...lookOf(look, min), max: (Array.isArray(look) ? look : TEXTS[look]).length - 1 };
     if (/ (MSB|LSB)( \(CC.*)?$/.test(label) && max < 128) return { ...p, input: 'number' };
     return { ...p, ...(look === 'raw' ? {} : lookOf(look, min)) };
   });

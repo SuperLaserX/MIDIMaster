@@ -190,7 +190,7 @@ const preset = {
     scanBank: names, fetch: (api, b, i) => edit(api.g, b * BANK + i), fetchName: async (api, b, i) => { const n = await readName(api.g, b * BANK + i); return EMPTY.test(n) ? '(empty)' : n; }, recall: (b, i, ctx) => recall(b * BANK + i, ctx),
     store: (b, i, ctx, d) => { const n = b * BANK + i; setLive(n, d); return storeMessages(dev(ctx), n, d, unit.old); },
     storeQuestion: (b, i, ctx) => { const n = b * BANK + i, x = ctx?.names?.preset?.get(`${b}:${i}`); return `Store as ${place(n)}? ${x === '(empty)' ? 'The place is free.' : `This replaces ${x ? `"${x}"` : 'what is there'}.`} From then on, changes here are changes there.`; },
-    note: 'Play chooses a preset on the MIDI channel. Edit reads it; there is no edit buffer, so changes go into it at once. Save the bank on the unit to keep them.',
+    note: 'Play selects a preset on the MIDI channel. Edit reads it; there is no edit buffer, so changes go into it at once. Save the bank on the unit to keep them.',
   },
   actions: [
     { label: 'Init', title: 'A new preset with one voice, into the editor', run: async (api) => { P.view.voice = P.view.link = P.view.zone = 0; api.setData(P.initPreset()); } },
@@ -236,7 +236,7 @@ const pages = [{
   key: 'names', label: 'Sample names', icon: '☰',
   view(root, g) {
     let gone = false, busy = false; const box = h('div');
-    const run = async () => { if (busy) return; if (!g.connected && !g.demo) { toast('Choose the MIDI ports on the Connect page first.', 'warn'); return; } busy = true; render(); try { await readSamples(g); } catch (e) { if (!gone) g.error(e, 'Reading sample names'); } finally { busy = false; if (!gone) render(); } };
+    const run = async () => { if (busy) return; if (!g.connected && !g.demo) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; } busy = true; render(); try { await readSamples(g); } catch (e) { if (!gone) g.error(e, 'Reading sample names'); } finally { busy = false; if (!gone) render(); } };
     const rename = (n, name) => { g.client.send(nameMessage(dev(g.ctx), CMD.sample, n, name)).then(() => g.setSlotName('sample', 0, n, name)).catch((e) => g.error(e, 'Rename')); };
     const field = { length: 16, chars: CHARS, help: 'Letters, digits and signs' };
     function render() {
@@ -342,15 +342,15 @@ const presetStep = (n) => ({
 });
 
 const def = {
-  coverage: 'Reads, edits and stores whole presets (voices, zones, links, filters, envelopes, LFOs, cords, effects), the multimode channels and the master settings, renames samples, and sends and receives samples. Checked against EOS 4.70 running in an emulator, not yet on a real unit.',
+  coverage: 'Reads, edits and stores whole presets, the multimode channels and the master settings. Renames samples; sends and receives samples. Checked with its own EOS 4.70 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x18], deviceIdDefault: ALL },
   identity: { manufacturer: [0x18], family: [1, 4] },
   describeIdentity: (m) => (m[1] === 0x7e && m[3] === 6 && m[4] === 2 && m[5] === 0x18 && m[6] === 1 && m[7] === 4 ? `${MEMBERS[m[8]] ?? 'Emulator IV family'} (remote protocol ${text(m.slice(10, 14))})` : null),
   minGap: 5, answer,
   unitSetup: [
     { name: 'Presets and samples', value: 'A bank loaded', where: 'Load a bank from disk on the unit', need: 'having presets to read.', more: 'The memory is empty after switching on, unless the unit autoloads a bank. Save the bank to disk to keep changes.' },
-    { name: 'Rcv Program Change', value: 'on', where: 'Master, MIDI, Prefs2', need: 'Play: choosing presets from here.', more: 'The Master page here sets it too.' },
-    { name: 'Magic load preset', value: 'off', where: 'Master, MIDI, Prefs2', need: 'choosing presets safely.', more: 'When set, a program change to that preset and another one load a bank from disk over the memory. The Master page here sets it too.' },
+    { name: 'Rcv Program Change', value: 'on', where: 'Master, MIDI, Prefs2', need: 'Play: selecting presets from here.', more: 'The Master page here sets it too.' },
+    { name: 'Magic load preset', value: 'off', where: 'Master, MIDI, Prefs2', need: 'selecting presets safely.', more: 'When set, a program change to that preset and another one load a bank from disk over the memory. The Master page here sets it too.' },
   ],
   recognise: (m) => isHead(m) || isMap(m) || isName(m, CMD.name) || isMaster(m), isOwn: (m) => isE4(m), isRequest,
   skipOnSend: (m) => (isE4(m) && !isContent(m) ? 'a request or answer, nothing to store' : isEndOrNo(m) && m[5] === CMD.cancel ? 'an answer, nothing to store' : null),

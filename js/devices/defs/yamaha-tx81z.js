@@ -91,7 +91,7 @@ function pcedParams(V = {}) {
     P(0, 'MAX NOTES', {
       relayout: true, set: (d, v) => { d[b] = Math.min(8, v); fitNotes(d); },
       dynamic: (d) => ({ max: 8 - Array.from({ length: i }, (_, j) => d[j * 12]).reduce((x, y) => x + y, 0) }),
-      help: 'Notes (voices) the instrument may use; 0 = instrument off. The eight share 8: an instrument can have what the ones before it leave, and when the total passes 8 the TX81Z turns off the last instruments that have notes.',
+      help: 'Notes (voices) the instrument may use; 0 = instrument off. The eight instruments share 8 notes: each can have what those before it leave. Above 8 in total, the TX81Z turns off the last instruments that have notes.',
     });
     ps.push({
       key: `i${i}_voice`, label: 'Voice', offset: b + 1, size: 2, min: 0, max: 159, group: `Instrument ${i + 1}`, section: s,
@@ -558,7 +558,7 @@ export function buildTX81Z(V) {
           request: (ctx) => dumpRequestHeader(ch(ctx), kd.hdr),
           match: (raw) => isHdr(raw, kd.hdr, kd.size),
           decode: (raw) => Uint8Array.from(parseBulk(raw).body),
-          sendAll: { label: 'Send', title: `Send the ${kd.label.toLowerCase()} to the unit`, build: (d, ctx) => bulkHeader(ch(ctx), kd.hdr, d) },
+          sendAll: { memory: true, label: 'Send', title: `Send the ${kd.label.toLowerCase()} to the unit`, build: (d, ctx) => bulkHeader(ch(ctx), kd.hdr, d) },
           toSyx: (d, ctx) => bulkHeader(ch(ctx), kd.hdr, d),
           fromSyx: (msgs) => { const m = msgs.find((x) => isHdr(x, kd.hdr, kd.size)); return m ? Uint8Array.from(parseBulk(m).body) : null; },
           receive: (raw) => (isHdr(raw, kd.hdr, kd.size) ? Uint8Array.from(parseBulk(raw).body) : null),
@@ -643,7 +643,7 @@ const def = buildTX81Z({
   unitSetup: [
     { name: 'Exclusive', value: 'on', where: 'UTILITY, MIDI control', need: 'everything this editor reads and sends.', required: true },
   ],
-  coverage: 'Edits the TX81Z\'s voices, performances, system setup, effects and micro tunings. Every voice parameter and the additional voice settings (fixed frequency, fine, the eight waves, EG shift, reverb, foot controller) with the TX81Z\'s own frequency display, the 32 internal voices, the performance (eight instruments: notes, voice, receive channel, key limits, detune, note shift, volume, output, LFO, micro tuning; micro tuning table, assign mode, effect) with a MIDI channels page and its 24 memories, the system setup, the program change table, the effects (delay, pan, chords) and both micro tuning tables; names from the TX81Z\'s own screens; the operator on/off switches, Compare, and Play of voices and performance memories through the program change table. Checked against the TX81Z\'s own software running in an emulator, not yet on a real TX81Z.',
+  coverage: 'Edits the TX81Z\'s voices, the 32 internal voices, performances with their 24 memories, system setup, program change table, effects and both micro tuning tables. Checked with its own OS in an emulator, not on hardware.',
 });
 
 export const _test = { pcedParams, initPerf, isPced, PE, initPmem, longChange, parseLong, FX_INIT };

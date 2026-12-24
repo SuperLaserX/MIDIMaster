@@ -102,7 +102,7 @@ function sideParams(s) {
     key: `var${L}`, label: 'Variation', group: 'Algorithm', section: L, offset: P.alg[s] + 2, options: ANY_VARIATION, control: 'list',
     get: (d) => M.variationOf(d, s), set: (d, v) => { const a = now(d); if (a >= 0 && v >= 0) M.loadAlgorithm(d, s, a, v); },
     dynamic: (d) => (now(d) <= 0 ? { hidden: true } : { options: [USER, ...varNames[now(d)]] }),
-    help: 'The algorithm\'s factory settings: choosing one replaces its parameters, its modulators and its Tweak knob. "Own settings" once anything is changed.',
+    help: 'The algorithm\'s factory settings: selecting one replaces its parameters, its modulators and its Tweak knob. "Own settings" once anything is changed.',
   });
   for (const [a, A] of ALGS.entries()) {
     A.list.forEach(([i, no], k) => {
@@ -369,7 +369,7 @@ const preset = {
   name: (d) => M.presetName(d).trim(),
   category: () => 'none',
   patchKinds: ['effect'],
-  sendAll: { label: 'Send', title: 'Write this preset into the RAM preset chosen above and load it', question: (d, ctx) => question(...M.ofIndex(unit.target), d, ctx), build: (d, ctx) => presetSend(...M.ofIndex(unit.target), d, ctx) },
+  sendAll: { label: 'Send', title: 'Write this preset into the RAM preset selected above and load it', question: (d, ctx) => question(...M.ofIndex(unit.target), d, ctx), build: (d, ctx) => presetSend(...M.ofIndex(unit.target), d, ctx) },
   slots: {
     label: 'Presets', banks: BANKS.map(([b, label]) => [b, label]),
     count: (bank) => BANKS[bank]?.[2] ?? 0,
@@ -603,7 +603,7 @@ const bankRequest = (bank) => ({
 });
 
 export default {
-  coverage: `Edits presets (the 6 routings, both algorithms with every parameter, name and value text the unit shows, their 255 factory variations, modulators, Tweak knobs, LFOs, Finder types), reads and writes the 256 RAM presets, reads the 134 ROM presets from the unit, and edits the system settings with the program map, Finder groups and songs. The unit takes no single parameter changes: Send writes a RAM preset and loads it. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits presets (routings, both algorithms, modulators, Tweak knobs, LFOs). Reads and writes the 256 RAM presets; reads the 134 ROM presets. Also system settings, program map, Finder groups, songs. No single parameter changes: Send writes a RAM preset and loads it. Checked with its own OS v${FIRMWARE.version} in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x0f], model: 0x41, deviceIdDefault: 0 },
   unitSetup: [
     { name: 'Accept MIDI Msgs, Accept SysEx Msgs', value: 'Yes, Yes', where: 'System button, the page that shows both', need: 'everything this editor reads and sends.', required: true, more: 'Both are Yes on a unit started fresh.' },

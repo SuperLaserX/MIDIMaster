@@ -176,8 +176,13 @@ function recordOf(d) {
   [0, 1].forEach((k) => { const kn = a.knobs[k]; if (kn.param.length === 1 && a.max[kn.param[0]] === kn.max) r[10 + kn.param[0]] = d[2 + k]; });
   return r;
 }
+/** A program's record with this configuration (the first one that has it), or zeros. */
+function recordWith(cfg) {
+  for (let i = 0; i < 200; i++) { const r = baseRecord(i % 100, i < 100 ? 0 : 1); if (r[1] === cfg) return r; }
+  const r = new Uint8Array(REC); r[1] = cfg; return r;
+}
 const TR = wedgeTranslator({
-  ALGORITHMS, paramInfo: algInfo, presetData: (i) => (i < 100 ? baseRecord(i, 0) : Uint8Array.from([0, 255])), fitProgram: () => 0,
+  ALGORITHMS, paramInfo: algInfo, start: recordWith, fitProgram: () => 0,
   setName: () => {}, nameOf: recName, SIZE: REC, at: 10, count: 16, family: 'alesis-microverb4-record', model: 'alesis-microverb4', presets: 100,
 });
 function toCommon(d) {
@@ -213,7 +218,7 @@ function fromCommon(c, base) {
 
 // ------------------------------------------------------------------ definition
 const def = {
-  coverage: 'Edits the user programs and the current program: Edit A, Edit B and the program they build on, each knob value shown as the display shows it, with the setting it changes. Names and configurations of the presets and factory programs are built in. Checked against the Microverb 4\'s own software running in an emulator, not yet on a real Microverb 4.',
+  coverage: 'Edits the user programs and the current program: Edit A, Edit B and the program they build on, each knob value as the display shows it. Preset and factory program names are built in. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x12 },
   minGap: 20,
   describe,

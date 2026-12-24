@@ -373,7 +373,7 @@ function afm(e) {
   return [
     ...only(on, `el${e + 1}`, [
       q('alg', 'Algorithm', `Element ${e + 1} algorithm`, 0, { options: range(0, 44, (v) => String(v + 1)), control: 'list', relayout: true, set: (d, v) => setAlgorithm(d, e, v) }),
-      ...[1, 2, 3].map((n) => p(`${k}fb${n}`, `Feedback ${n} from`, `Element ${e + 1} algorithm`, at + 0x14, { options: range(1, 6, (v) => `OP${v}`), control: 'list', relayout: true, get: (d) => feedbackFrom(d, e, n), set: (d, v) => setFeedback(d, e, n, v), help: 'Choose where it goes at the operators\' inputs.',
+      ...[1, 2, 3].map((n) => p(`${k}fb${n}`, `Feedback ${n} from`, `Element ${e + 1} algorithm`, at + 0x14, { options: range(1, 6, (v) => `OP${v}`), control: 'list', relayout: true, get: (d) => feedbackFrom(d, e, n), set: (d, v) => setFeedback(d, e, n, v), help: 'Select where it goes at the operators\' inputs.',
         dynamic: (d) => (fixedFeedback(d[c], n) ? { options: [[feedbackFrom(d, e, n), feedbackFrom(d, e, n) ? `OP${feedbackFrom(d, e, n)}` : 'none']], readOnly: true, help: 'Fixed in this algorithm.' } : { options: [...(feedbackFrom(d, e, n) ? [] : [[0, 'none']]), ...[1, 2, 3, 4, 5, 6].filter((op) => { const x = d[opAt(e, op) + 0x14] & 3; return !x || x === n; }).map((op) => [op, `OP${op}`])] }) })),
       ...pitchEg(k, c, 5, 1, [q('prng', 'Range', 'Pitch EG', 10, { options: [...PEG_RANGE, [0, '8 octaves']] }), q('prs', 'Rate Scaling', 'Pitch EG', 11, seven(c + 11)), q('pvel', 'Velocity', 'Pitch EG', 12, { ...SWITCH, help: 'Which operators follow it: Pitch EG on each operator.' })]),
       q('lwave', 'Wave', 'LFO', 18, { options: list(LFO_WAVES) }), q('lspd', 'Speed', 'LFO', 13, upTo(99)), q('ldly', 'Delay', 'LFO', 14, upTo(99)), q('lph', 'Phase', 'LFO', 19, upTo(99)), q('lpm', 'Pitch Mod Depth', 'LFO', 15, upTo(127)), q('lam', 'Amplitude Mod Depth', 'LFO', 16, upTo(127)), q('lfm', 'Filter Mod Depth', 'LFO', 17, upTo(127, { help: 'For a filter whose Control is LFO.' })),
@@ -386,7 +386,7 @@ function awm(e) {
   const at = awmAt(e), k = `w${e + 1}_`, on = (d) => kinds(d)[e] === 'W', q = (x, label, group, o, more) => p(`${k}${x}`, label, group, at + o, more);
   return [
     ...only(on, `el${e + 1}`, [
-      q('bank', 'Wave Source', 'Wave', 0, waveSource(at, [[2, 'AFM']])), q('wave', 'Wave', 'Wave', 1, WAVE(at)), q('fix', 'Frequency Mode', 'Wave', 2, { options: list(['normal', 'fixed']), relayout: true, help: 'fixed: every key plays the note chosen here.' }),
+      q('bank', 'Wave Source', 'Wave', 0, waveSource(at, [[2, 'AFM']])), q('wave', 'Wave', 'Wave', 1, WAVE(at)), q('fix', 'Frequency Mode', 'Wave', 2, { options: list(['normal', 'fixed']), relayout: true, help: 'fixed: every key plays the note selected here.' }),
       q('note', 'Fixed Note', 'Wave', 3, { ...NOTE, dynamic: (d) => (d[at + 2] ? {} : { hidden: true }) }), q('tune', 'Fine Tune', 'Wave', 4, SIGNED),
       q('amode', 'Mode', 'Amplitude EG', 0x4f, { options: list(['attack', 'hold']), relayout: true, help: 'hold: starts at full level for the Hold Time, without an attack.' }),
       q('ar1', 'Rate 1', 'Amplitude EG', 0x50, { ...RATE, get: (d) => (d[at + 0x4f] ? 63 - d[at + 0x50] : d[at + 0x50]), set: (d, v) => { d[at + 0x50] = d[at + 0x4f] ? 63 - v : v; }, dynamic: (d) => ({ label: d[at + 0x4f] ? 'Hold Time' : 'Rate 1' }) }),

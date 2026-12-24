@@ -179,7 +179,7 @@ const slots = (key) => {
     ...(key === 'program' ? { recall: (bank, i, ctx) => choose(slotId(bank, i), ctx) } : {}),
     store: (bank, i, ctx, d) => { const id = slotId(bank, i); if (liveKey) setLive(key, id, d); (OWN[type] ??= new Map()).set(id, nameOf(d)); return [...storeMsgs(type, id, d, ctx), ...(key === 'program' ? choose(id, ctx) : [])]; },
     storeQuestion: (bank, i, ctx) => { const id = slotId(bank, i), n = nameFor(type, id, ctx), rom = FACTORY[type]?.has(id); return `Store as ${one} ${id}? ${n ? `This ${rom ? 'covers' : 'replaces'} "${n}"${rom ? '; deleting it on the unit brings the factory\'s own back' : ''}.` : 'The place is free.'}`; },
-    note: { program: 'Edit reads the program and plays it. Changes are heard at once and kept when you store them.', setup: `Edit reads the ${SETUP} into the unit's edit buffer: play it in ${Setup} mode. Changes are kept when you store them.`, chain: `Programs and ${SETUP}s choose a chain by its number. Choose the program again to hear a changed one.` }[key] ?? 'Kept when you store it.',
+    note: { program: 'Edit reads the program and plays it. Changes are heard at once and kept when you store them.', setup: `Edit reads the ${SETUP} into the unit's edit buffer: play it in ${Setup} mode. Changes are kept when you store them.`, chain: `Programs and ${SETUP}s select a chain by its number. Select the program again to hear a changed one.` }[key] ?? 'Kept when you store it.',
   };
 };
 const receive = (raw) => { const m = isOwn(raw) ? parse(raw) : null; if (m?.code === IO.NACK) toast(`The ${UNIT} refused what was sent: ${refusal(m.error)}.`, 'warn', 8000); return null; };
@@ -396,10 +396,10 @@ const def = {
         note: 'Each zone plays its program on its own channel.',
       },
     },
-    { ...common('chain'), page: 'Effects chains', icon: '✶', params: X.chainParams(), namesFrom: ['chain', 'preset'], sections: [{ key: 'boxes', label: 'Effects' }, { key: 'mods', label: 'Modulation' }, { key: 'ctl', label: 'FXLFO, FXASR, FXFUN' }], groupInfo: noCurve, actions: [...boxActions, usePreset, initAction('chain')], note: `Up to 16 effects one after another. Programs and ${SETUP}s choose a chain by its number.`, ...O.fx.chain },
+    { ...common('chain'), page: 'Effects chains', icon: '✶', params: X.chainParams(), namesFrom: ['chain', 'preset'], sections: [{ key: 'boxes', label: 'Effects' }, { key: 'mods', label: 'Modulation' }, { key: 'ctl', label: 'FXLFO, FXASR, FXFUN' }], groupInfo: noCurve, actions: [...boxActions, usePreset, initAction('chain')], note: `Up to 16 effects one after another. Programs and ${SETUP}s select a chain by its number.`, ...O.fx.chain },
     page('preset', '✷', X.presetParams(), { note: 'One effect with its values, to put into chains.', ...O.fx.preset }),
     patterns('shift', '▦', true), patterns('velpattern', '▥', false), ...(O.more ?? []),
-    page('qa', '☰', X.qaParams(), { namesFrom: ['program', 'setup', 'qa'], note: 'What the ten number buttons choose in Quick Access mode.' }),
+    page('qa', '☰', X.qaParams(), { namesFrom: ['program', 'setup', 'qa'], note: 'What the ten number buttons select in Quick Access mode.' }),
     page('velocity', '↗', X.mapParams()), page('pressure', '↗', X.mapParams()), page('intonation', '♯', X.intonationParams(), { note: 'How far each note of the scale is from equal temperament.' }),
     {
       ...common('master'), page: 'Global and MIDI', icon: '⚙', params: X.masterParams(), namesFrom: ['program', 'setup', 'chain'], groupInfo: noCurve,

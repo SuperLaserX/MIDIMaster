@@ -124,7 +124,7 @@ function element(el) {
   const hiddenHelp = 'In the voice\'s data; no SY35 page shows it. It comes with the wave.';
   const own = (rel, label, extra = {}) => E(rel, label, { readOnly: true, group: 'Comes with the wave', help: hiddenHelp, ...extra });
   return [
-    E(0, 'Wave', { options: numbered(fm ? F.FM_WAVES : F.AWM_WAVES), group: 'Wave', relayout: true, help: `Choosing one loads its ${fm ? 'modulator, ' : ''}LFO and, with EG Type PRESET, its envelope, as on the SY35.`, after: (d, w) => waveLoads(d, el, w) }),
+    E(0, 'Wave', { options: numbered(fm ? F.FM_WAVES : F.AWM_WAVES), group: 'Wave', relayout: true, help: `Selecting one loads its ${fm ? 'modulator, ' : ''}LFO and, with EG Type PRESET, its envelope, as on the SY35.`, after: (d, w) => waveLoads(d, el, w) }),
     N(1, 'Shift', { options: signed(T.shift, -12, 12), group: 'Freq.', help: 'Frequency shift in semitones.' }),
     E(2, 'Velocity', { bits: 4, options: [6, 7, 8, 9, 10, 0, 1, 2, 3, 4, 5].map((v) => [v, T.velocity[v]]), group: 'Sensitivity', help: 'Sense on the VELOCITY page, where the SY35 draws its curve.' }),
     E(2, 'After Touch', { shift: 4, bits: 3, options: [5, 6, 7, 0, 1, 2, 3].map((v) => [v, T.after[v]]), group: 'Sensitivity', help: 'Sense on the AFTER page.' }),
@@ -232,7 +232,7 @@ const NAME = {
 
 // ------------------------------------------------------------------ the memory
 const MEMORY_WAIT = 32000; // the SY35 takes 20 s to send its memory
-const EMPTY = 'The SY35 cannot send a preset voice: it answers with nothing in it. Open presets from the list here, or choose an internal voice on the SY35.';
+const EMPTY = 'The SY35 cannot send a preset voice: it answers with nothing in it. Open presets from the list here, or select an internal voice on the SY35.';
 const whole = (d, ctx) => B.voiceMessage(d, dev(ctx));
 const readable = (raw) => {
   const r = B.decode(raw);
@@ -280,7 +280,7 @@ const storeAction = (kind) => ({
     const r = await api.form(`Store the ${kind}`, [{
       key: 'i', label: 'Internal place', type: 'select', value: '0',
       options: Array.from({ length: count }, (_, i) => ({ value: String(i), label: `I${place(i)} ${names?.get?.(`${INTERNAL}:${i}`) ?? ''}`.trim() })),
-    }], 'Store', 'Replaces what is there. MEM.PROTECT INT must be off (SETUP). Don\'t use the SY35 meanwhile: about a minute.');
+    }], 'Store', 'Replaces what is there. MEM.PROTECT INT must be off (SETUP). Do not use the SY35 meanwhile: about a minute.');
     if (!r) return;
     api.toast(`Stored in ${await storeAt(api, kind, Number(r.i), Uint8Array.from(api.data))}.`, 'good');
   },
@@ -306,7 +306,7 @@ const VOICE_SLOTS = {
   },
   recall: (_b, i, ctx) => [0xc0 | chOf(ctx), i],
   note: (bank) => (bank === PRESET ? 'Edit opens a preset here and sends it to the SY35 as its edited voice.' : 'Edit opens a voice of the memory (read once, about 20 s) and sends it to the SY35 as its edited voice.')
-    + ' Play sends a program change (PROG.CHANGE common): the SY35 takes it from the bank chosen there, and not while it is editing.',
+    + ' Play sends a program change (PROG.CHANGE common): the SY35 takes it from the bank selected there, and not while it is editing.',
 };
 const MULTI_SLOTS = {
   label: 'Multis', banks: [[INTERNAL, 'Internal'], [PRESET, 'Preset']], count: 16, slotLabel: voiceSlot, names: (bank) => (bank === PRESET ? presetMultis() : null), name: multiName,
@@ -373,7 +373,7 @@ const def = {
     { name: 'MEM.PROTECT INT', value: 'off', where: 'Edit/Utility key, SETUP: MEM.PROTECT page', need: 'Store, and sending a memory dump.', more: 'On, the SY35 refuses the memory ("Memory protected").' },
     { name: 'PROG.CHANGE', value: 'common', where: 'Edit/Utility key, MIDI: PROG.CHANGE page', need: 'Play in the voice and multi lists.' },
   ],
-  coverage: 'Edits the SY35\'s voices (both AWM and both FM elements with their envelopes and LFOs, the common settings and the two vectors) as you hear them, and its multis with a MIDI channels page. Opens the 64 preset voices and 16 preset multis, and reads and stores the internal ones. The settings (tuning, MIDI) and cards stay on the unit: they do not go over MIDI.',
+  coverage: 'Edits the SY35\'s voices live (AWM and FM elements, common settings, the two vectors) and its multis (MIDI channels page). Opens the preset voices and multis; reads and stores the internal ones. Not covered: tuning and MIDI settings, cards (not over MIDI). Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x43], deviceIdDefault: 0 },
   minGap: 30,
   recognise: (raw) => ['AE', 'VM'].includes(B.kind(raw)),

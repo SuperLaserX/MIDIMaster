@@ -3,7 +3,7 @@
 // moved or deleted; every file written is read back and compared.
 //
 //   findFolder(picked, ['ROLAND', 'MV', 'SAMPLE'])  the wanted folder from the card itself or any folder on the way to it; null
-//   new SampleFolder(handle, { readOnly })          .list() .file(path) .write() .move() .remove() .makeFolder() .removeFolder()
+//   new SampleFolder(handle, { readOnly, medium: 'card' })          .list() .file(path) .write() .move() .remove() .makeFolder() .removeFolder()
 //   memoryDir(name, { 'a/b.wav': bytes | Blob })    the same handles over data in memory (demo, tests, a folder only read)
 // Paths: 'Drums/Kick.wav', from the folder, with /.
 
@@ -32,7 +32,7 @@ export async function findFolder(picked, path) {
 
 export class SampleFolder {
   #root;
-  constructor(root, { readOnly = false } = {}) { this.#root = root; this.readOnly = readOnly; }
+  constructor(root, { readOnly = false, medium = 'card' } = {}) { this.#root = root; this.readOnly = readOnly; this.medium = medium; }
 
   /** { files: [{ path, name, dir, size, modified }], folders: [path] }, in the order of their names. */
   async list() {
@@ -52,7 +52,7 @@ export class SampleFolder {
   async #dir(path, create = false) {
     let d = this.#root;
     for (const n of path ? path.split('/') : []) {
-      if (!safeName(n)) throw new Error(`"${n}" cannot be a folder's name on the card.`);
+      if (!safeName(n)) throw new Error(`"${n}" cannot be a folder's name on the ${this.medium}.`);
       const next = await entry(d, n, 'directory');
       if (!next && !create) throw missing(path);
       d = next ?? await d.getDirectoryHandle(n, { create: true });
@@ -61,7 +61,7 @@ export class SampleFolder {
   }
   #change(...paths) {
     if (this.readOnly) throw new Error('This folder was opened for reading only.');
-    for (const p of paths) { if (!AUDIO_FILE.test(p)) throw new Error(`${nameOf(p)} is not a sample file: it is left alone.`); if (!safeName(nameOf(p))) throw new Error(`"${nameOf(p)}" cannot be a file's name on the card.`); }
+    for (const p of paths) { if (!AUDIO_FILE.test(p)) throw new Error(`${nameOf(p)} is not a sample file: it is left alone.`); if (!safeName(nameOf(p))) throw new Error(`"${nameOf(p)}" cannot be a file's name on the ${this.medium}.`); }
   }
   async exists(path) { try { return !!await entry(await this.#dir(dirOf(path)), nameOf(path), 'file'); } catch { return false; } }
   async file(path) { const f = await entry(await this.#dir(dirOf(path)), nameOf(path), 'file'); if (!f) throw missing(nameOf(path)); return f.getFile(); }
@@ -77,7 +77,7 @@ export class SampleFolder {
       const w = await f.createWritable();
       try { await w.write(bytes); await w.close(); } catch (err) { await w.abort?.().catch(() => {}); throw err; }
       const back = new Uint8Array(await (await f.getFile()).arrayBuffer());
-      if (back.length !== bytes.length || back.some((b, i) => b !== bytes[i])) throw new Error(`${nameOf(path)} was not copied right. Check the card.`);
+      if (back.length !== bytes.length || back.some((b, i) => b !== bytes[i])) throw new Error(`${nameOf(path)} was not copied right. Check the ${this.medium}.`);
     } catch (err) { if (!old) await dir.removeEntry(nameOf(path)).catch(() => {}); throw err; }
   }
   async remove(path) { this.#change(path); const dir = await this.#dir(dirOf(path)); const f = await entry(dir, nameOf(path), 'file'); if (!f) throw missing(nameOf(path)); await dir.removeEntry(f.name); }
@@ -100,7 +100,7 @@ export class SampleFolder {
   async makeFolder(path) {
     if (this.readOnly) throw new Error('This folder was opened for reading only.');
     const dir = await this.#dir(dirOf(path)); const n = nameOf(path);
-    if (!safeName(n)) throw new Error(`"${n}" cannot be a folder's name on the card.`);
+    if (!safeName(n)) throw new Error(`"${n}" cannot be a folder's name on the ${this.medium}.`);
     if (await entry(dir, n, 'directory') || await entry(dir, n, 'file')) throw new Error(`${n} is already there.`);
     await dir.getDirectoryHandle(n, { create: true });
   }

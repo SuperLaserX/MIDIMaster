@@ -353,7 +353,7 @@ export const GENERATOR = {
   exclude: (p) => p.section === 'other',
   send: 'params',
   pause: (m) => (m?.length === 3 && (m[0] & 0xf0) === 0xb0 && SWITCH_CC.has(m[1]) ? 20 : 0),
-  note: 'Play sends what has a CC. Step levels, the sequencer\'s notes and length, mod source amounts, custom targets, sync and the pitch wheel range are heard once the preset is stored and loaded on the Typhon.',
+  note: 'Play sends what has a CC. The rest is heard once the preset is stored and loaded on the Typhon: step levels, the sequencer\'s notes and length, mod source amounts, custom targets, sync and the pitch wheel range.',
 };
 
 /** A neutral preset the unit takes (every field present, 32 steps and notes): both VCOs through an open filter, the
@@ -450,7 +450,7 @@ export default {
     { name: 'CC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CC', need: 'live changes.', more: 'On firmware 3: menu, MIDI CC, CC ENABLED (it covers the program changes too).' },
     { name: 'PC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI PC', need: 'Play.' },
   ],
-  coverage: 'Edits the Typhon presets: the analog knobs, both envelopes, the SET page, the three modulators (every mode, the 13 destination levels, custom targets, step levels), the three effects, the note sequencer, and the mod wheel / velocity / aftertouch / key track / CC2 amounts on all 40 targets; reads and stores the 256 presets, keeps them in the Branch Library.',
+  coverage: 'Edits the Typhon presets: analog knobs, both envelopes, the SET page, three modulators, three effects, the note sequencer and the modulation amounts on all 40 targets. Reads and stores the 256 presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): requests only (its edit buffer cannot be read, and its preset writes go to

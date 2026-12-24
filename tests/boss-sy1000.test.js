@@ -187,7 +187,7 @@ test('variations: each kind is read and stored in its own list', async () => {
       for (const x of o.slots.store(k, i, ctx, d)) { const a = addrToInt(parseDt1(Uint8Array.from(x), P.MODEL).addr); assert.equal(T.place(a).label, `${P.MODES[m]} variation, ${kind.label} ${i + 1}`); assert.ok(!seen.has(a)); seen.add(a); sim.handle(Uint8Array.from(x)); }
       assert.equal(await o.slots.fetchName(api, k, i), `K${k}`);
       assert.deepEqual(o.fromSyx(split(o.toSyx(d, ctx))), d);
-      assert.throws(() => o.slots.store((k + 1) % P.KINDS[m].length, 0, ctx, d), /choose that list/);
+      assert.throws(() => o.slots.store((k + 1) % P.KINDS[m].length, 0, ctx, d), /select that list/);
       assert.ok(o.params.filter((p) => !hidden(p, d)).length > 2, kind.label);
     }
   }

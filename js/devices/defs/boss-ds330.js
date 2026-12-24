@@ -10,7 +10,7 @@ export const DR = drSynth({
   applyTone: true, // from the SC-33, whose OS has the same tone code; it could not be tried here (no CPU ROM), and does no harm
   noAnswer: 'No answer. The DS-330 sends this in Single mode, probably only with its Bulk Load page on the display.',
   singleNote: 'For Single mode, best with the Bulk Load page on the display.',
-  coverage: 'Every setting the DS-330 keeps, named and shown as its ROM shows it: the 128 tones of Single mode with their LOW and SUB tones, the drum set, the program map, and in Multi mode (GS) the 16 parts, both drum maps, reverb, chorus and master settings.',
+  coverage: 'Edits every setting the DS-330 keeps: the 128 tones of Single mode with their LOW and SUB tones, the drum set, the program map, and in Multi mode (GS) the 16 parts, both drum maps, reverb, chorus and master settings. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
     { name: 'Mode', value: 'SINGLE Mode', where: 'Mode page', need: 'the Tones, Drum set and Set-up pages.' },
     { name: 'Page', value: 'Bulk Load', where: 'The Bulk Load page, in SINGLE Mode', need: 'the Tones, Drum set and Set-up pages.', more: 'Its sister, the Roland SC-33, takes these messages only while this page is on the display; the DS-330 most likely does too. Not tried on a unit.' },

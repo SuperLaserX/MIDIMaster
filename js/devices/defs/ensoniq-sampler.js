@@ -1,8 +1,9 @@
 // The editor of Ensoniq's disk samplers (EPS, EPS-16 PLUS, ASR-10): wavesamples, layers, instruments, pitch tables, the eight tracks, system and
-// sequencer settings, and the bank effect where the unit sends it. The samples stay in the unit; sequences have no SysEx. What a unit has of
+// sequencer settings, and the bank effect where the unit sends it. The samples go as files of disk images (ensoniq-disk-page.js), not over MIDI; sequences have no SysEx. What a unit has of
 // its own comes in U. Notes: docs/devices/ensoniq-asr10.md, ensoniq-eps16plus.md.
 import { charRange } from '../generic/namefield.js';
 import { svg as s } from '../../core/ui/dom.js';
+import { diskSamples } from './ensoniq-disk-page.js';
 import { CMD, PAGE, command, dataMessage, param, askParam, parse, isEps, isHeader, taken, answer, paramValue } from './ensoniq-eps-protocol.js';
 
 const chOf = (ctx) => (ctx?.deviceId ?? 0) & 15, WAIT = 1;
@@ -10,7 +11,7 @@ const chOf = (ctx) => (ctx?.deviceId ?? 0) & 15, WAIT = 1;
  *  or null; makeTable, the way to a new pitch table on the unit; system, first values; loads: parts of the OS come from its disk;
  *  keep: an instrument's changed settings are lost with the next block, unless the instrument is asked for first;
  *  openTable: messages reach only the pitch table open on the unit; patchNote, tracksNote: notes of its own;
- *  simulate, coverage, unitSetup. */
+ *  floppy: the blocks of its largest floppy, if not 1600; simulate, coverage, unitSetup. */
 export function samplerDef(U) {
 const { P, X, harmful } = U, { TR, initWave, initLayer, initInstrument, initTable } = U.T;
 const at = P.at;
@@ -170,7 +171,7 @@ const wave = {
     api.g.setSlotName?.('wave', at.wave.i, at.wave.w - 1, P.getName(d));
     return hold(at.wave.i, at.wave.w, d);
   },
-  sendAll: { label: 'Send', title: 'Send every setting to the wavesample chosen; its own sample and loop places stay', question: (_d, ctx) => `Replace the settings of ${whereWave(at.wave.i, at.wave.w)} ${P.waveName(ctx, at.wave.i, at.wave.w)}?`.replace(' ?', '?'), build: (d, ctx) => waveMsgs(ctx, at.wave.i, at.wave.w, d) },
+  sendAll: { label: 'Send', title: 'Send every setting to the wavesample selected; its own sample and loop places stay', question: (_d, ctx) => `Replace the settings of ${whereWave(at.wave.i, at.wave.w)} ${P.waveName(ctx, at.wave.i, at.wave.w)}?`.replace(' ?', '?'), build: (d, ctx) => waveMsgs(ctx, at.wave.i, at.wave.w, d) },
   actions: [{ label: 'Init', title: 'Plain settings: the sample as it is', run: (api) => { const o = initWave(P.getName(api.data)); o.set(api.data.subarray(0xe4, 0x106), 0xe4); o[0xa0] = api.data[0xa0]; o[0xac] = api.data[0xac]; api.setData(o); } }],
   slots: {
     label: 'Wavesamples', banks: instBanks, count: P.WAVES, slotLabel: (_b, i) => String(i + 1), name: P.getName, namesOnOpen: false,
@@ -220,7 +221,7 @@ const layer = {
 async function tableHome(api, i) { const all = await contents(api, i); for (const l of all?.layers ?? []) await block(api, CMD.getLayer, i, l); return all; }
 const readTable = (api, i, t) => { const [l] = playersOf(i, t); return l === undefined ? null : block(api, CMD.getTable, i, l); };
 const whereTable = (i, t) => `instrument ${i + 1}, pitch table ${t + 1}`, MAKE = `make one on the unit: ${U.makeTable}`;
-const noTable = (i, t) => new Error(!P.tables.get(i)?.length ? `Instrument ${i + 1} has no pitch table: ${MAKE}.` : !P.tables.get(i).includes(t) ? `Instrument ${i + 1} has no pitch table ${t + 1}.` : `No layer plays pitch table ${t + 1}: choose it on the Layer page (Pitch tbl), then read it.`);
+const noTable = (i, t) => new Error(!P.tables.get(i)?.length ? `Instrument ${i + 1} has no pitch table: ${MAKE}.` : !P.tables.get(i).includes(t) ? `Instrument ${i + 1} has no pitch table ${t + 1}.` : `No layer plays pitch table ${t + 1}: select it on the Layer page (Pitch tbl), then read it.`);
 /** How far each key of an octave is from its usual pitch. */
 function drawTable(keys, d) {
   const off = keys.map((k) => ((P.pitchOf(d, k) - ((P.FIRST_KEY + k) << 9)) * 100) / 512), top = Math.max(10, ...off.map(Math.abs)), W = 24, H = 36, y = (v) => (H - (v / top) * H).toFixed(1);
@@ -239,7 +240,7 @@ const table = {
   name: P.getName, setName: P.setName, nameField: { ...nameField(undefined), help: `${HELP}. "Send" writes it.` }, namesFrom: ['instrument'],
   warning: () => { const l = playersOf(at.table.i, at.table.t); return l.length ? null : 'Get from device first: a table is reached through a layer that plays it.'; },
   sendParam: (_p, _v, d, ctx) => tableMsgs(ctx, at.table.i, at.table.t, d),
-  note: `Changes are heard from the next note, in every layer that plays the table. Choose a layer's table on the Layer page; ${MAKE}.`,
+  note: `Changes are heard from the next note, in every layer that plays the table. Select a layer's table on the Layer page; ${MAKE}.`,
   target: { label: 'Edits', options: (ctx) => instBanks.flatMap(([i, name]) => (P.tables.get(i) ?? []).concat(i === at.table.i && !P.tables.get(i)?.includes(at.table.t) ? [at.table.t] : []).map((t) => [i * P.TABLES + t, `${name}: table ${t + 1} ${P.tableName(ctx, i, t)}`.trim()])), value: () => at.table.i * P.TABLES + at.table.t, set: (v) => { at.table = { i: Math.floor(Number(v) / P.TABLES), t: Number(v) % P.TABLES }; } },
   async fetch(api) {
     const { i } = at.table; if (!await tableHome(api, i)) throw none(`Instrument ${i + 1}`);
@@ -279,7 +280,7 @@ async function openedTable(api, i) {
 }
 async function sendOpened(api) {
   const { i } = at.table, d = api.data.slice(0, P.TABLE_SIZE), now = heldTable?.i === i ? await openedTable(api, i) : null;
-  if (!now || !alike(now, heldTable.d)) throw new Error('Get the table from the device first: it is not the one open on the unit now.');
+  if (!now || !alike(now, heldTable.d)) throw new Error('Get the table from the unit first: it is not the one open on the unit now.');
   api.send(pair(api.g.ctx, CMD.putTable, [i, 0, 0], d)); heldTable = { i, d }; api.toast('Pitch table sent.', 'good', 2500);
 }
 if (U.openTable) {
@@ -360,7 +361,7 @@ if (U.effects) {
   /** On its effect pages the unit reads the old record while a new one comes in, and can stop (ERROR 049). Reading an instrument that is
    *  there takes it to that instrument's page first; without any instrument it stays, so nothing goes out then. */
   const send = async (api) => {
-    const d = api.data; if (!known(d)) throw new Error('Choose an effect first.');
+    const d = api.data; if (!known(d)) throw new Error('Select an effect first.');
     if (!await api.confirm('Send', `Replace the bank effect of the ${NAME} with ${X.effectName(d)}? The unit changes to FX=BANK and plays it. The old bank effect is lost if it is not on a disk.`, 'Send')) return;
     let there = false; for (let i = 0; i < P.INSTRUMENTS && !there; i++) there = !!await block(api, CMD.getInstrument, i);
     if (!there) throw new Error(`Load an instrument on the ${NAME} first: without one an effect can stop it.`);
@@ -370,7 +371,7 @@ if (U.effects) {
   Object.assign(effect, {
     label: 'Effect', init: first, params: [which, ...EFFECT], notLive: true,
     groupInfo: { Effect: { wide: true, note: 'The variations hold values of their own.' } },
-    note: `The ${NAME} takes an effect but never sends one: this page can't show what plays there now. Changes go with Send.`,
+    note: `The ${NAME} takes an effect but never sends one: this page cannot show what plays there now. Changes go with Send.`,
     warning: () => (list().length ? null : `Load the effects from your ${NAME}'s ROM image first.`),
     actions: [{ label: 'Send', title: 'Send it as the bank effect; the unit plays it', needs: 'reply', run: send },
       { label: 'ROM values', title: 'Every setting as the ROM has it', run: (api) => { const x = list()[rom(api.data)]; if (x) api.setData(x.slice()); else api.toast('No such effect in the ROM.', 'warn', 2500); } }],
@@ -387,7 +388,7 @@ const trackMsgs = (ctx, d) => instBanks.flatMap(([t]) => (trackHere(d, t) ? [cho
 const tracks = {
   key: 'tracks', page: 'Tracks', icon: '☰', label: 'Tracks', size: TRACK_SIZE, init: initTracks, params: TRACKS, cols: 4, layout: groups(TRACKS), namesFrom: ['instrument'],
   sections: Array.from({ length: P.INSTRUMENTS }, (_, t) => ({ key: `track${t + 1}`, label: `Track ${t + 1}` })),
-  name: () => 'Track mix', note: 'The mix of the sequence chosen now, a track for each instrument that is loaded. Changes are heard at once; the unit goes to the instrument.' + (U.tracksNote ? ` ${U.tracksNote}` : ''),
+  name: () => 'Track mix', note: 'The mix of the sequence selected now, a track for each instrument that is loaded. Changes are heard at once; the unit goes to the instrument.' + (U.tracksNote ? ` ${U.tracksNote}` : ''),
   async fetch(api) {
     const d = initTracks(), found = new Set();
     for (const [t] of instBanks) {
@@ -397,7 +398,7 @@ const tracks = {
     present = found; return d;
   },
   sendParam: (p, _v, d, ctx) => (trackHere(d, p.track) ? [choose(ctx, p.track), one(ctx, p.track, 0, 1, p, d)] : null),
-  sendAll: { label: 'Send', title: 'Send the tracks of all instruments that are loaded', build: (d, ctx) => { const m = trackMsgs(ctx, d); return m.length ? m : null; } }, actions: [{ label: 'Init', title: CHANNELS ? 'Full mix, each track on its own channel' : 'Full mix, each wavesample at its own pan', run: (api) => { const o = initTracks(); for (let t = 0; t < P.INSTRUMENTS; t++) o[t * P.TRACK + 5] = api.data[t * P.TRACK + 5]; api.setData(o); } }],
+  sendAll: { memory: true, label: 'Send', title: 'Send the tracks of all instruments that are loaded', build: (d, ctx) => { const m = trackMsgs(ctx, d); return m.length ? m : null; } }, actions: [{ label: 'Init', title: CHANNELS ? 'Full mix, each track on its own channel' : 'Full mix, each wavesample at its own pan', run: (api) => { const o = initTracks(); for (let t = 0; t < P.INSTRUMENTS; t++) o[t * P.TRACK + 5] = api.data[t * P.TRACK + 5]; api.setData(o); } }],
   ...(!CHANNELS ? {} : { multi: {
     page: 'MIDI channels', label: 'Tracks', count: P.INSTRUMENTS, section: (i) => `track${i + 1}`, partLabel: (i) => `Track ${i + 1}`,
     columns: [{ label: 'MIDI channel', params: ['Multi-in MIDI chan'], role: 'channel' }, { label: 'Mix', params: ['Mix'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Out', params: ['Out'] }], note: 'The channels count when MIDI in mode is MULTI (System page). Only tracks of loaded instruments.',
@@ -478,7 +479,7 @@ const def = {
     const e = answer(p); if (e !== null) return `Ensoniq ${NAME} answer: ${e ? ERRORS[e] ?? `error ${e}` : 'taken'}`;
     return `Ensoniq ${NAME} ${p.cmd === CMD.param ? 'setting' : p.cmd === CMD.getParam ? 'request: setting' : harmful(raw) ? `command that ${harmful(raw)}` : `command ${p.cmd}`}`;
   },
-  objects: [instrument, layer, table, wave, effect, tracks, system].filter(Boolean),
+  objects: [instrument, layer, table, wave, effect, tracks, system].filter(Boolean), pages: [diskSamples({ name: NAME, P, T: U.T, floppy: U.floppy })],
   libraryItems(msgs) {
     const out = [], ctx = {}; msgs.forEach(noteOwner);
     msgs.forEach((m, k) => {
@@ -497,7 +498,7 @@ const def = {
   },
   fullDump,
   requests: [...(READS ? [{ label: 'Bank effect', bytes: (ctx) => command(chOf(ctx), CMD.getEffect) }] : []), { label: 'Instrument 1', bytes: (ctx) => command(chOf(ctx), CMD.getInstrument, 0) }],
-  midiNotes: ['Notes on the base channel play the instruments chosen on the unit (MIDI IN MODE POLY); in MULTI each track has a channel of its own.'],
+  midiNotes: ['Notes on the base channel play the instruments selected on the unit (MIDI IN MODE POLY); in MULTI each track has a channel of its own.'],
   _test: { disk, openedTable, sendOpened, at, has, patches, owner, hold, each, one, block, value, fromParams, instrumentMsgs, playersOf, plays, evenSteps, tableMsgs, TABLE, EDIT, LAYER, INST, TRACKS, SYSTEM },
 };
 return def;

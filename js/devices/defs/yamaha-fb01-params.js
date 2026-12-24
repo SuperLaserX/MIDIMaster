@@ -100,7 +100,7 @@ function configParams() {
   const C = 'common';
   const P = (key, label, offset, group, section, extra) => ps.push({ key, label, offset, group, section, ...extra });
   for (let i = 0; i < 8; i++) P(`name${i + 1}`, `Name character ${i + 1}`, i, 'Configuration', C, { min: 0, max: 127, sys: i, hidden: true });
-  P('combine', 'Combine', 8, 'Configuration', C, { sys: 8, options: ON_OFF, help: 'ON: choosing a voice also sets its instrument\'s Bender, Port Time, Mode and PMD from the voice.' });
+  P('combine', 'Combine', 8, 'Configuration', C, { sys: 8, options: ON_OFF, help: 'ON: selecting a voice also sets its instrument\'s Bender, Port Time, Mode and PMD from the voice.' });
   P('receive', 'Receive', 13, 'Configuration', C, { sys: 13, options: opts(['ALL', 'EVEN', 'ODD']), help: 'The notes it plays: all, even or odd note numbers (two FB-01s sharing one part).' });
   P('lfw', 'Wave', 12, 'LFO', C, { sys: 12, options: opts(LFO_WAVES) });
   P('lfs', 'Speed', 9, 'LFO', C, { sys: 9, min: 0, max: 127 });

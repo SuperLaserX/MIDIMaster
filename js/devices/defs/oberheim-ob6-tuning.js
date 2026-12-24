@@ -96,7 +96,7 @@ export const TUNING_PARAMS = [
   ...Array.from({ length: 128 }, (_, k) => ({
     key: `k${k}`, label: noteName(k), group: 'Alt Tuning', offset: KEYS_AT + 3 * k, size: 3, number: 0x100 + k, min: 0, max: 0x1fffff, control: 'knob', knobScale: 'raw',
     format: pitchText, parse: parsePitch,
-    help: `The pitch key ${noteName(k)} (MIDI note ${k}) plays: a note and cents above it, e.g. "${noteName(k)} +13.69", or "+13.69" to keep the note.`,
+    help: `The pitch key ${noteName(k)} (MIDI note ${k}) plays: a note and cents above it, for example "${noteName(k)} +13.69", or "+13.69" to keep the note.`,
     get: (d) => keyPitch(d, k), set: (d, v) => { setKeyPitch(d, k, v); },
   })),
 ];

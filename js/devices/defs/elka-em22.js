@@ -44,7 +44,7 @@ function audition(kind, d, ctx) {
 }
 async function hearOn(api, kind) {
   const s = stateOf(api.g)[kind];
-  if (!(await api.confirm('Hear edits', `The ${NAME} has no edit buffer over MIDI. Every change here goes into ${scratch(kind)} and plays from there; what it holds now comes back when you stop.${kind === 'program' ? ' It plays on the channel chosen on the Connect page.' : ''} Stop before you close the browser, or the last edit stays there.`, 'Hear edits'))) return;
+  if (!(await api.confirm('Hear edits', `The ${NAME} has no edit buffer over MIDI: every change goes into ${scratch(kind)} and plays from there. Its contents come back when you stop.${kind === 'program' ? ' It plays on the channel selected on the Connect page.' : ''} Stop before you close the browser, or the last edit stays there.`, 'Hear edits'))) return;
   s.kept = await read(api, kind, KINDS[kind].scratch);
   s.hear = true;
   api.g.leaveGuards?.set(`em22-${kind}`, { asks: () => s.hear, ask: async () => { hearOff(api, kind); return true; } });
@@ -126,7 +126,7 @@ const program = {
     recall: (_b, i, ctx) => chooseProgram(i, ctx),
     store: (_b, i, ctx, d) => keep('program', i, d, ctx),
     stored: (api, _b, i, d) => isThere(api, 'program', i, d),
-    note: `A program has its own MIDI channel: after choosing one on another channel, the ${NAME} answers only there.`,
+    note: `A program has its own MIDI channel: after selecting one on another channel, the ${NAME} answers only there.`,
   },
   ...nativeProgram,
 };
@@ -181,13 +181,13 @@ const DUMP = [
 
 const def = {
   simulate,
-  coverage: `Edits all 60 settings and the name of a preset and everything a program holds, stores presets 65-96 and the 16 programs, reads the ROM presets, and plays every change while Hear edits is on. From its OS 3.1; checked against it in an emulator, not on a unit.`,
+  coverage: 'Edits all 60 settings and the name of a preset and everything a program holds. Stores presets 65-96 and the 16 programs; reads the ROM presets. Plays every change while Hear edits is on. Checked with its own OS 3.1 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x2f] },
   deviceId: false, identity: false, // its messages carry the MIDI channel, and it answers no identity request
   unitSetup: [
     { name: 'MIDI', value: 'On (a button of the front panel)', required: true, need: 'everything: when it is off the unit drops all it receives.' },
-    { name: 'LEFT SPLIT/FULL', value: 'the channel chosen here, or 00 (omni)', where: 'edit setting 69', required: true, need: 'reading, storing and playing.', more: 'Setting numbers: start editing, press - for PRESETS BANK, then type the number at WHICH PARAMETER? and enter it. It belongs to the program: store the program to keep it.' },
-    { name: 'MIDI PROG.CHANGE', value: '1', where: 'edit setting 71', required: true, need: 'choosing presets from here, and Hear edits.', more: 'Also part of the program.' },
+    { name: 'LEFT SPLIT/FULL', value: 'the channel selected here, or 00 (omni)', where: 'edit setting 69', required: true, need: 'reading, storing and playing.', more: 'Setting numbers: start editing, press - for PRESETS BANK, then type the number at WHICH PARAMETER? and enter it. It belongs to the program: store the program to keep it.' },
+    { name: 'MIDI PROG.CHANGE', value: '1', where: 'edit setting 71', required: true, need: 'selecting presets from here, and Hear edits.', more: 'Also part of the program.' },
   ],
   recognise: (raw) => !!parse(raw),
   isOwn, isRequest: (raw) => !!what(raw)?.ask,
@@ -205,7 +205,7 @@ const def = {
   objects: [preset, program],
   midiNotes: [
     'Notes 36-108 with velocity, aftertouch, pitch bend; controllers 1 modulation, 7 volume, 64 sustain; 124 and 127 omni off, 125 omni on. All notes off (123) does nothing.',
-    'Program change 1-96 chooses a preset, 97-112 a program (PR 1-16).',
+    'Program change 1-96 selects a preset, 97-112 a program (PR 1-16).',
     'A program sets the MIDI channels and which of these messages count.',
   ],
 };

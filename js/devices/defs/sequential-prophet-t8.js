@@ -279,7 +279,7 @@ export default {
   unitSetup: [
     { name: 'MIDI program changes', value: 'on', where: 'RECORD + 1', need: 'Play.', more: 'The T8 turns them off at every power-on.' },
   ],
-  coverage: 'Edits the Prophet-T8 programs (every knob and switch of the 32-byte program, the bipolar knobs around the centres its OS uses, the split key as a note, program volume and link), reads and stores the 128 programs (L11-R88) and keeps them in the Branch Library; edits and sends the temperament (the tuning of each of the 12 notes of the octave). Checked by running its 3.6 Main and Final processor code in emulators.',
+  coverage: 'Edits the Prophet-T8 programs (every knob and switch, split key, program volume and link) and the temperament. Reads and stores the 128 programs (L11-R88). Checked with its own OS 3.6 in emulators, not on hardware.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes R88 (the program Send uses),
@@ -316,7 +316,7 @@ export default {
         Keyboard: { note: 'Single, Double and Split are the keyboard modes; the split key and link program travel with the program.' },
         'Pressure-Mod': { note: 'The pressure amount and the destinations it moves.' },
       },
-      sendAll: { label: 'Send (writes R88 and selects it)', build: (data, ctx) => [programFrame(data, 127), [0xc0 | ((ctx?.channel ?? 0) & 15), 127]] },
+      sendAll: { memory: true, label: 'Send (writes R88 and selects it)', build: (data, ctx) => [programFrame(data, 127), [0xc0 | ((ctx?.channel ?? 0) & 15), 127]] },
       toSyx: (data) => programFrame(data, 127),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m)) return decodeProgram(m).data; return null; },
       slots: {
@@ -336,7 +336,7 @@ export default {
       name: () => '',
       warning: () => 'The T8 cannot send its temperament back and forgets it when switched off (it starts in equal temperament). Each change is sent as you make it and applies from the next note played.',
       groupInfo: { Temperament: { note: 'The tuning of each note of the octave, in 1/128 of a semitone (about 0.8 cents), the same in every octave. It moves both oscillators (Oscillator B only with its Keyboard switch on).' } },
-      sendAll: { label: 'Send all 12', title: 'Send every note of the temperament to the T8', build: (d) => temperamentFrames(d) },
+      sendAll: { memory: true, label: 'Send all 12', title: 'Send every note of the temperament to the T8', build: (d) => temperamentFrames(d) },
       actions: PRESETS.map(([label, title, cents]) => ({ label, title: `${title} (not sent until you press Send all 12)`, run: (api) => api.setData(temperamentFromCents(cents)) })),
       toSyx: (d) => temperamentFrames(d).flat(),
       fromSyx: (msgs) => temperamentFromMsgs(msgs),

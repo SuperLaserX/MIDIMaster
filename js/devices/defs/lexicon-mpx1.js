@@ -164,7 +164,7 @@ function routeParams() {
     const o = M.routeAt(i);
     out.push({
       key: `fx${i}`, label: 'Effect', group: `Position ${i}`, section: sec, offset: o, options: FX.map((t, v) => [v, t]), control: 'list', relayout: true, send: (_v, ctx, d) => redo(d, ctx),
-      get: (d) => d[o], set: (d, v) => { const j = range(1, 6).find((x) => d[M.routeAt(x)] === v); if (j) d[M.routeAt(j)] = d[o]; d[o] = v; M.fixRoutes(d); }, help: 'Changes places with the effect chosen',
+      get: (d) => d[o], set: (d, v) => { const j = range(1, 6).find((x) => d[M.routeAt(x)] === v); if (j) d[M.routeAt(j)] = d[o]; d[o] = v; M.fixRoutes(d); }, help: 'Changes places with the effect selected',
     }, place1(i));
   }
   for (let i = 1; i < 8; i++) {
@@ -677,7 +677,7 @@ const programStep = (n) => ({
 const partStep = (entry, seconds) => ([p, , n], i) => ({ label: `${entry}: ${pathName(p) ?? i + 1}`, group: entry.toLowerCase(), entry, bytes: (ctx) => M.askBytes(devOf(ctx), p), expect: 1, timeout: 3000, seconds: seconds + n / 1500, accept: (raw) => { const x = M.parse(raw); return x?.kind === 'value' && same(x.path, p); } });
 
 export default {
-  coverage: 'Edits the current program live (all 76 effects of the six blocks with every setting and value text the unit shows, the audio path, controllers, tempo, 5 patches, Soft Row, database marks, names), reads its 200 presets, reads and writes the 50 user programs, the system settings, global and bypass patches, controllers sent, 3 program maps and 10 chains. Made for OS 1.10.',
+  coverage: 'Edits the current program live: all 76 effects of the six blocks, audio path, controllers, tempo, patches. Reads the 200 presets. Reads and writes the 50 user programs, system settings, program maps and chains. For OS 1.10. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x06], model: 0x09, deviceIdDefault: 0 },
   keyboard: false,
   unitSetup: [

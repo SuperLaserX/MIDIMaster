@@ -62,14 +62,14 @@ async function rewrite(api, { title, text, button, change }) {
     const gone = st.before ? M.erased(now, st.before) : [];
     if (gone.length && await api.confirm('Its memory is empty', `The ${NAME} has no ${gone.join(' and no ')} any more, as after a send that broke off. Use those it had before that send?`, 'Use them')) now = { ...now, ...Object.fromEntries(gone.map((what) => [what, st.before[what]])) };
     const next = change(now), bytes = M.buildDump(next);
-    if (!(await api.confirm('Now the way back', `On the ${NAME} ${LOAD_STEPS} (press > if it shows OFF). Then choose Send, and leave it and the cable alone for ${Math.ceil(wireMs(bytes.length) / 1000) + 1} seconds: if the message breaks off, it erases its memory (Send again repairs that).`, 'Send'))) { take(g, now); return null; }
+    if (!(await api.confirm('Now the way back', `On the ${NAME} ${LOAD_STEPS} (press > if it shows OFF). Then select Send, and leave it and the cable alone for ${Math.ceil(wireMs(bytes.length) / 1000) + 1} seconds: if the message breaks off, it erases its memory (Send again repairs that).`, 'Send'))) { take(g, now); return null; }
     st.before = now;
     g.setBusy?.(1, `Sending to the ${NAME}: do not touch it`);
     await g.client.send(Uint8Array.from(bytes));
     await sleep(g.transport?.sim ? 50 : wireMs(bytes.length) + 500);
     g.setBusy?.(0);
     let copy = next, diff = [], checked = false;
-    if (await api.confirm('Did it say RECEIVED?', `RECEIVED: it has everything; press ENTER on it, or it takes nothing more. EXCLUSIVE ERROR: it is empty now; choose Cancel and send again, the editor still has everything. To compare what it holds, choose Check, then ${DUMP_STEPS}.`, 'Check')) {
+    if (await api.confirm('Did it say RECEIVED?', `RECEIVED: it has everything; press ENTER on it, or it takes nothing more. EXCLUSIVE ERROR: it is empty now; select Cancel and send again, the editor still has everything. To compare what it holds, select Check, then ${DUMP_STEPS}.`, 'Check')) {
       g.setBusy?.(1, `Waiting for the ${NAME}: DATA DUMP, ENTER`);
       copy = await listen(api); checked = true; diff = M.differences(next, copy);
     }
@@ -109,7 +109,7 @@ const sounds = {
     channel: (_m, g) => channelOf(g?.ctx), playTitle: `Play an instrument on the ${NAME} when its name is clicked (by the keys it has after a reset)`,
   },
   sendParam: (p, v) => M.setMessage(0, ...p.live, v),
-  sendAll: { label: 'Send all', build: (d) => upTo(M.INSTRUMENTS).flatMap((i) => S.FIELDS.map(([key], k) => M.setMessage(0, key, i, Math.max(key === 'pan' ? 1 : 0, d[4 * i + k] & 15)))) },
+  sendAll: { memory: true, label: 'Send all', build: (d) => upTo(M.INSTRUMENTS).flatMap((i) => S.FIELDS.map(([key], k) => M.setMessage(0, key, i, Math.max(key === 'pan' ? 1 : 0, d[4 * i + k] & 15)))) },
   receive: (raw, d) => {
     const x = M.liveOf(raw), k = S.FIELDS.findIndex((f) => f[0] === x?.key);
     if (k < 0 || d[4 * x.inst + k] === x.value) return null;
@@ -128,7 +128,7 @@ const keys = {
   layout: upTo(11).map((o) => ({ group: octave(12 * o) })), groupInfo: Object.fromEntries(upTo(11).map((o) => [octave(12 * o), { steps: false }])),
   note: `${LIVE_NOTE} A key set here gets the tune and pan its instrument has at that moment; to set them for one key alone, use MIDI IN on the unit.`,
   sendParam: (p, v) => M.noteMessage(0, p.keyNo, v),
-  sendAll: { label: 'Send all', build: (d) => upTo(128).map((n) => M.noteMessage(0, n, Math.min(S.NO_INST, d[n]))) },
+  sendAll: { memory: true, label: 'Send all', build: (d) => upTo(128).map((n) => M.noteMessage(0, n, Math.min(S.NO_INST, d[n]))) },
   receive: (raw, d) => {
     const x = M.liveOf(raw), v = Math.min(S.NO_INST, x?.inst ?? 0);
     if (x?.note === undefined || d[x.note] === v) return null;
@@ -212,7 +212,7 @@ const groove = {
   transport: {
     tempo: { min: 40, max: 250, step: 1 }, clock: 'always',
     start: () => [[0xfa]], stop: () => [[0xfc]], cont: () => [[0xfb]],
-    unitNote: `The ${NAME} plays the pattern, song or chain on its display, as stored in it. It follows the tempo here with SYNC on EXT, MIDI. While it shows SONG or CHAIN, a program change chooses one (Pattern details, Choose).`,
+    unitNote: `The ${NAME} plays the pattern, song or chain on its display, as stored in it. It follows the tempo here with SYNC on EXT, MIDI. While it shows SONG or CHAIN, a program change selects one (Pattern details, Choose).`,
   },
   preview: {
     label: 'Editor plays', unitLabel: `${NAME} plays`,
@@ -274,15 +274,15 @@ const libraryItems = (msgs) => msgs.filter(M.isDump).map((raw, i) => { const dat
 const sendQuestion = (msgs) => (msgs.some(M.isDump) ? { title: 'Replace everything', text: `This replaces all patterns, songs and chains on the ${NAME}. It takes them only while it shows SYSTEM ON, EXCLUSIVE: ${PAGE}.${msgs.filter(M.isDump).every(whole) ? '' : ' This file is damaged: the unit would erase everything.'}`, ok: 'Replace everything' } : null);
 
 const def = {
-  coverage: `Edits the ${NAME}'s 24 sounds and its key map live, and its 100 patterns, 100 songs with repeats, jumps and overdubs, and 10 chains in the editor's copy of its memory. It sends and takes that memory only from its panel: the editor says when, and what to press. From its OS, revision C; checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits the ${NAME}'s 24 sounds and key map live. Edits its patterns, songs and chains in the editor's copy of its memory. The unit sends and takes that memory only from its panel: the editor says what to press. Checked with its own OS, revision C, in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x40] },
   deviceId: false, identity: false, // its DATA DUMP CH is 1 at every power-up, and it answers no request
   gapAfter: (bytes) => (M.isDump(bytes) ? wireMs(bytes.length) + 100 : 0),
   unitSetup: [
     { name: 'SYSTEM EXCLUSIVE', value: 'ON, after every power-up', required: true, where: `${PAGE}, then >`, need: 'editing sounds and keys live, and sending patterns and songs.', more: 'It is off again each time the unit is switched on. Leave DATA DUMP CH on 1. The display must show this page when the editor sends a memory.' },
-    { name: 'DATA DUMP', value: 'when the editor asks', required: true, where: 'the same page, ENTER until READY shows, ENTER', need: 'reading patterns, songs and chains, and before every Send.', more: 'Nothing on MIDI can ask for it.' },
-    { name: 'MIDI CHANNEL IN', value: 'OMNI ON, or the channel chosen here', where: 'GROUP SELECT until OVERDUB shows, COMMAND SELECT 2, ENTER', need: 'playing it from the editor.' },
-    { name: 'SYNC', value: 'EXT, MIDI', where: 'GROUP SELECT until OVERDUB shows, COMMAND SELECT 6, >, ENTER', need: 'the tempo of the editor when the unit plays.' },
+    { name: 'DATA DUMP', value: 'when the editor asks', required: true, where: 'the same page, {enter} ENTER until READY shows, {enter} ENTER', need: 'reading patterns, songs and chains, and before every Send.', more: 'Nothing on MIDI can ask for it.' },
+    { name: 'MIDI CHANNEL IN', value: 'OMNI ON, or the channel selected here', where: 'GROUP SELECT until OVERDUB shows, COMMAND SELECT 2, {enter} ENTER', need: 'playing it from the editor.' },
+    { name: 'SYNC', value: 'EXT, MIDI', where: 'GROUP SELECT until OVERDUB shows, COMMAND SELECT 6, >, {enter} ENTER', need: 'the tempo of the editor when the unit plays.' },
   ],
   describe, recognise: (raw) => M.isDump(raw) && !!whole(raw), isOwn: M.isOwn, isRequest: () => false,
   simulate, libraryItems, sendQuestion, groove,
@@ -298,7 +298,7 @@ const def = {
   panelDump: { text: `With it stopped ${DUMP_STEPS}`, quiet: 3000, expect: 1 },
   midiNotes: [
     'Notes play the instruments of the MIDI IN keys page; velocity counts by each instrument\'s SENS. Controller 7 is the volume.',
-    'Program change 0-99 chooses a song while SONG is shown, 100-109 a chain while CHAIN is shown. No message chooses a pattern; song select does nothing.',
+    'Program change 0-99 selects a song while SONG is shown, 100-109 a chain while CHAIN is shown. No message selects a pattern; song select does nothing.',
     'Start, Stop and Continue always; MIDI clock with SYNC on EXT, MIDI.',
     'Its buttons send notes and, with SYSTEM EXCLUSIVE ON, each change of LEVEL, SENS, TUNE and PAN.',
   ],

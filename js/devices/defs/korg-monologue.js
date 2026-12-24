@@ -59,10 +59,10 @@ export const MONOLOGUE = {
   motionText: { 56: (v) => plus(v - 128), 57: (v) => `${Math.round((v * 100) / 255)}%` },
   seq: { at: 48, length: 6, resolution: 7, active: 10, on: 16, moves: 18, slide: 20, slots: 24, bits: 32, voices: 1, room: 2, steps: 48, size: 22, motion: 6, points: 4, clear: [[10, 12], [16, 400]] },
   unitSetup: [
-    { name: 'MIDI Ch', value: 'the channel chosen here', where: 'EDIT MODE until GLOBAL EDIT, then step button 6', need: 'everything this editor reads and sends.', required: true },
+    { name: 'MIDI Ch', value: 'the channel selected here', where: 'EDIT MODE until GLOBAL EDIT, then step button 6', need: 'everything this editor reads and sends.', required: true },
     { name: 'MIDI Rx CC, MIDI Rx Prog Chg', value: 'On', where: 'EDIT MODE until GLOBAL EDIT, then step button 7', need: 'live knob moves and opening programs.', more: 'On from the factory.' },
     { name: 'MIDI Route', value: 'USB+MIDI', where: 'EDIT MODE until GLOBAL EDIT, then step button 6', need: 'use over the MIDI IN socket.', more: 'So from the factory.' },
   ],
-  coverage: 'Edits every program (all panel controls, the program settings, the 16 steps with slide and the four motion lanes), the global settings, and the user scales and octaves; reads, stores and dumps all 100 programs.',
+  coverage: 'Edits every program (all panel controls, the 16 steps with slide, the four motion lanes), the global settings, and the user scales and octaves. Reads, stores and dumps all 100 programs. Checked with its own OS in an emulator, not on hardware.',
 };
 export default logueDevice(MONOLOGUE);

@@ -166,7 +166,7 @@ export function k2500Definition(u) {
       ...(key === 'program' ? { recall: (bank, i, ctx) => choose(slotId(bank, i), ctx) } : {}),
       store: (bank, i, ctx, d) => { const id = slotId(bank, i), out = write(type, id, d, ctx); setLive(key, id, d); return [out, ...(key === 'program' ? choose(id, ctx) : [])]; },
       storeQuestion: (bank, i, ctx) => { const id = slotId(bank, i), n = PAR.nameFor(type, id, ctx); return `Store as ${word} ${id}? ${n && n !== '(empty)' ? `This replaces "${n}"${NAMES[type]?.[id] !== undefined ? '; deleting it on the unit brings the factory\'s own back' : ''}.` : 'The place is free.'} From then on, changes here are changes there.`; },
-      note: `Edit reads the ${word.toLowerCase()}${key === 'program' ? ' and chooses it' : ''}. One in RAM is changed as you edit; one in ROM only here, until you store it.`,
+      note: `Edit reads the ${word.toLowerCase()}${key === 'program' ? ' and selects it' : ''}. One in RAM is changed as you edit; one in ROM only here, until you store it.`,
     };
   };
   const receive = (key) => (raw) => {
@@ -295,8 +295,8 @@ export function k2500Definition(u) {
     describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 7 && raw[6] === 0x78 && raw[8] >= 2 ? `${raw[8] === 4 ? 'K2661' : `K2500 or K2600${raw[8] === 2 ? ' without KDFX' : ''}`} (OS ${raw[11]}.${raw[12]}${raw[13]})` : null),
     unitSetup: [
       { name: 'SysEx ID', value: 'the device ID set here', where: 'MIDI mode, RECEIVE page', need: 'everything this editor reads and sends.', required: true, more: 'Device ID 127 reaches the unit whatever its SysEx ID is.' },
-      { name: 'ProgChgType', value: 'Extended', where: 'MIDI mode, RECEIVE page', need: 'choosing programs from here.' },
-      { name: 'BankSelect', value: 'Ctl 32', where: 'MIDI mode, RECEIVE page', need: 'choosing programs from here.' },
+      { name: 'ProgChgType', value: 'Extended', where: 'MIDI mode, RECEIVE page', need: 'selecting programs from here.' },
+      { name: 'BankSelect', value: 'Ctl 32', where: 'MIDI mode, RECEIVE page', need: 'selecting programs from here.' },
       { name: 'Edit pages', value: 'closed', where: 'Press EXIT', when: 'while editing here', need: 'changing the same object: the unit refuses it while its own editor holds it.' },
     ],
     minGap: 20,
@@ -352,7 +352,7 @@ export function k2500Definition(u) {
           columns: [{ label: 'Status', params: ['Status'], role: 'on' }, { label: 'Program', params: ['Program'], role: 'patch' }, { label: 'Channel', params: ['Channel'], role: 'channel' }, { label: 'Destination', params: ['Destination'] }, { label: 'Keys', params: ['LoKey', 'HiKey'] }, { label: 'Velocity', params: ['LoVel', 'HiVel'] }, { label: 'Transpose', params: ['Transpose'] }, { label: 'Out', params: ['Out'] }],
           note: 'Each zone plays its program on its own channel. Zones that are not in use are left out: Common, Zones.',
         },
-        actions: [initAction('setup')], note: 'The unit plays a setup while it is in Setup mode with it chosen there.',
+        actions: [initAction('setup')], note: 'The unit plays a setup while it is in Setup mode with it selected there.',
         toCommon: TR.setupToCommon, fromCommon: TR.setupFromCommon,
       },
       {

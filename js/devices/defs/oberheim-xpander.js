@@ -577,7 +577,7 @@ export function makeXpander({ name, id, m12 }) {
 
   const def = {
     id,
-    coverage: `Edits every ${name} single, with its 20 modulations, and every multi, with its ${Y.voices} voices, ${Y.zones} zones and vibrato, in the words of its display. Reads and writes the 100 singles and 100 multis and makes a complete dump. Built from the ${m12 ? 'Matrix-12 OS 1.1' : 'Xpander OS 1.2'} and checked against it in an emulator, not on hardware.`,
+    coverage: `Edits every ${name} single, with its 20 modulations, and every multi, with its ${Y.voices} voices, ${Y.zones} zones and vibrato. Reads and writes the 100 singles and 100 multis. Checked with its own ${m12 ? 'Matrix-12 OS 1.1' : 'Xpander OS 1.2'} in an emulator, not on hardware.`,
     unitSetup: [
       { name: 'SYSTEMX', value: 'ON', where: 'MASTER page MIDI, ENABLES', need: 'everything this editor reads and sends.', more: 'It is off after a memory reset.', required: true },
       { name: 'PATCH', value: 'ON', where: 'MASTER page MIDI, ENABLES', need: 'opening a single or a multi on the unit.', more: 'Set the channel of this editor to the unit\'s basic channel.' },

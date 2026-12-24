@@ -64,7 +64,9 @@ test('the entries: known fields, short texts, no setting twice', async () => {
         if (k === 'required') { assert.equal(v, true, `${at}: required is true or left out`); continue; }
         assert.ok(FIELDS[k], `${at}: unknown field ${k}`);
         assert.ok(typeof v === 'string' && v.trim() === v && v, `${at}: ${k} is a text`);
-        assert.ok(v.length <= FIELDS[k], `${at}: ${k} has ${v.length} characters, at most ${FIELDS[k]}`);
+        // the limits count the text as shown: an icon's markup ("{up} ", js/core/ui/inline-icons.js) is not text
+        const shown = v.replace(/\{[a-z]+\} ?/g, '');
+        assert.ok(shown.length <= FIELDS[k], `${at}: ${k} shows ${shown.length} characters, at most ${FIELDS[k]}`);
       }
       assert.match(x.need, /[.]$/, `${at}: need is a line ending with a full stop`);
       const key = x.name.toLowerCase();

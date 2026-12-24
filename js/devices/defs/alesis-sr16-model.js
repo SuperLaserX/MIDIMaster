@@ -105,7 +105,7 @@ export const SETTINGS = [
   [0x82e1, 'click', 'CLICK', 'Recording', texts(CLICK), 'The metronome while recording'],
   [0x8325, 'clickVol', 'CLICK VOL', 'Recording', [0, 99], '00-99'],
   [0x82e4, 'velocity', 'VELOCITY', 'Playing', texts(['SOFT', 'MEDIUM', 'LOUD', ...Array.from({ length: 8 }, (_, i) => `FIXED${i + 1}`)]), 'How the pads answer to your touch, or one of eight fixed loudnesses'],
-  [0x82e3, 'setMode', 'SET MODE', 'Playing', texts(['PATT', 'MANUAL']), 'PATT: each pattern brings its own drum set. MANUAL: the set chosen on the panel stays'],
+  [0x82e3, 'setMode', 'SET MODE', 'Playing', texts(['PATT', 'MANUAL']), 'PATT: each pattern brings its own drum set. MANUAL: the set selected on the panel stays'],
   [0x84d8, 'tempo', 'TEMPO', 'Playing', [20, 255], 'The tempo in pattern mode; a song has its own'],
 ];
 export const SETUP_SIZE = SETTINGS.length;

@@ -332,7 +332,7 @@ export function pulseDefinition({ plus, id, name }) {
     receive: (raw) => (kindOf(raw) === kind ? decode(raw) : null),
   });
   return {
-    coverage: `Edits every value of a ${name} program (three oscillators, mixer, filter, envelopes, LFOs, modulations, arpeggiator)${plus ? ', the CV and Gate settings' : ''}, the global and stack settings, reads the 99 programs and stores the 40 user programs, for OS 2.01.`,
+    coverage: `Edits every value of a ${name} program${plus ? ', the CV and Gate settings' : ''}, the global and stack settings, for OS 2.01. Reads the 99 programs; stores the 40 user programs. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x3e], model: 0x0b, deviceIdDefault: 0x7f },
     minGap: 20,
     // a program into memory: the OS needs up to 0.8 s to write its EEPROM and loses programs sent meanwhile
@@ -404,7 +404,7 @@ export function pulseDefinition({ plus, id, name }) {
       settings('global', 'Global settings', 'Global', 0x48, 0x08, initGlobal, globalParams(plus), msg.global, decodeGlobal, 'Changes work at once. The unit stores them itself a few seconds later.'),
       ...(plus ? [settings('system', 'CV and Gate', 'CV and Gate', 0x49, 0x09, initCv, cvParams, msg.cv, decodeSettings(5, 10), 'The inputs and outputs of the Pulse Plus. The unit stores changes itself a few seconds later.')] : []),
       settings('setup', 'Stack', 'Stack', 0x4a, 0x0a, () => new Uint8Array(2), polyParams, msg.poly, decodeSettings(5, 2),
-        'Up to 12 units share the notes of one channel. Give each unit its own Device ID first and choose it on the Connect page: ID 127 sets every unit alike.'),
+        'Up to 12 units share the notes of one channel. Give each unit its own Device ID first and select it on the Connect page: ID 127 sets every unit alike.'),
     ],
     requests: [
       { label: 'Edit buffer', bytes: (ctx) => msg.request(0x40, ctx, 0x7f) },

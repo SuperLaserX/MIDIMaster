@@ -130,7 +130,7 @@ const ROWS = [
   ['decay', ENV, 'Decay', { ...knob, format: decayText }, 'Also the release time'],
   ['sustain', ENV, 'Sustain', { options: named(['Off', 'On']), control: 'switch' }],
   ['release', ENV, 'Release', { options: named(['Off', 'On']), control: 'switch' }, 'Off: the sound stops with the key'],
-  ['glide', OSC, 'Glide', { ...knob, format: glideText }, 'Between tied notes. The arpeggiator\'s patterns choose where it glides'],
+  ['glide', OSC, 'Glide', { ...knob, format: glideText }, 'Between tied notes. The arpeggiator\'s patterns select where it glides'],
   ['range', ARP, 'Range / Pattern', { ...knob, format: rangeText, dynamic: whenArp }],
   ['direction', ARP, 'Direction', { options: named(['Random', 'Alternate', 'Up']), dynamic: whenArp }],
   ['tempo', ARP, 'Speed', { ...knob, format: tempoText, dynamic: whenArp }, 'Steps of 1/16 at this tempo. In brackets: the step with MIDI clock'],
@@ -151,7 +151,7 @@ const channels = Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]);
 const SETTINGS = [
   { key: 'rx', group: 'MIDI', label: 'Receive channel', offset: 0, control: 'list', options: channels },
   { key: 'tx', group: 'MIDI', label: 'Transmit channel', offset: 1, control: 'list', options: channels },
-  { key: 'map', group: 'MIDI', label: 'Controller numbers', offset: 2, options: named(['Standard', 'Alternative']), help: 'Alternative: the Rocket\'s knobs move other Waldorf synths. Detune can\'t be set by MIDI then' },
+  { key: 'map', group: 'MIDI', label: 'Controller numbers', offset: 2, options: named(['Standard', 'Alternative']), help: 'Alternative: the Rocket\'s knobs move other Waldorf synths. Detune cannot be set by MIDI then' },
 ];
 const settingsOf = (ctx) => (ctx?.data?.global && ctx.loaded?.has?.('global') ? ctx.data.global : null);
 const mapOf = (ctx) => settingsOf(ctx)?.[2] ?? 0;
@@ -271,7 +271,7 @@ const neverSend = (raw) => (isOurs(raw) && UPDATE.has(raw[4]) ? 'an OS update me
 const OTHER = { 1: 'Modulation wheel', 11: 'Expression', 64: 'Sustain pedal', 120: 'All sound off', 121: 'Reset controllers', 122: 'Local control', 123: 'All notes off' };
 
 export default {
-  coverage: 'Edits every value of the Rocket that MIDI reaches, live, reads its panel into the editor, and sets its channels and controller numbers, for OS 1.01. The Rocket has no memory: sounds are kept in the Head Library.',
+  coverage: 'Edits every value of the Rocket that MIDI reaches, live, for OS 1.01. Reads its panel into the editor. Sets its channels and controller numbers. The Rocket has no memory: keep sounds in the Head Library. Checked with its own OS in an emulator, not on hardware.',
   deviceId: false,
   unitSetup: [
     { name: 'MIDI channel', value: 'Any', where: 'Hold the MIDI Channel button on the back and play a key', need: 'changes from here.', more: 'Get reads the channel the Rocket sends on; the button sets the receive channel to the same one.' },
@@ -301,7 +301,7 @@ export default {
       init: initSound, params: PARAMS, cols: 3, name: () => '',
       fetch: async (api) => { const r = await readUnit(api); api.g.setObjectData('global', learned(api.ctx, r)); return r.data; },
       layout: [{ group: OSC }, { group: VCF }, { group: LFO_G }, { group: ARP }, { group: ENV }, { group: X }],
-      note: 'The Rocket has no memory: keep sounds in the Head Library. Filter type, Boost and volume can\'t be reached by MIDI: set them on the unit.',
+      note: 'The Rocket has no memory: keep sounds in the Head Library. Filter type, Boost and volume cannot be reached by MIDI: set them on the unit.',
       sendParam: (p, _v, d, ctx) => sendValue(p, d, ctx),
       sendAll: { label: 'Send to the Rocket', title: 'Send every value (heard at once)', build: sendSound },
       receive: received,

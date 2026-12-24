@@ -660,7 +660,7 @@ export function makeAlpha(FW, M) {
           d.set([4, P.min, P.max, p.n, d[p.offset], 0xff], o);
         } },
       { key: `pm${k}p`, group: g, label: PM_TITLES.param.replace(/^#\d /, ''), offset: o + 3, min: 0, max: 29, relayout: true, send: sendEdit, sendKey: 'edit',
-        help: 'Screen 1: the parameter the controller moves (only parameters in use can be chosen); choosing one sets LOW / HIGH to its range',
+        help: 'Screen 1: the parameter the controller moves (only parameters in use can be selected); selecting one sets LOW / HIGH to its range',
         dynamic: (d) => (used(d) ? { options: [[0, PM_PARAM_NONE], ...paramList(cfgOf(d)).filter((p) => inUse(d, p.t) || p.n === d[o + 3]).map((p) => [p.n, `${p.n}: ${paramName(p.t, p.i)}`])] } : { hidden: true }),
         set: (d, v) => {
           d[o + 3] = v;
@@ -685,7 +685,7 @@ export function makeAlpha(FW, M) {
 
   const presetParams = [
     { key: 'config', group: 'Chain', label: 'Configuration', offset: E.config, options: CONFIG_NAMES.map((s, c) => [c, `${c}: ${s}`]).filter(([c]) => CONFIG_OK[c]), relayout: true, send: sendEdit, sendKey: 'edit',
-      help: 'The chain the effects can be in (0-53). The unit chooses it when ADD EFFECT asks for a combination; effects keep their values when it changes here, and new ones are added',
+      help: 'The chain the effects can be in (0-53). The unit selects it when ADD EFFECT asks for a combination; effects keep their values when it changes here, and new ones are added',
       set: (d, v) => setConfig(d, v) },
     { key: 'useEq', group: 'Chain', label: 'EQUALIZER in the preset', offset: E.blocks, bits: 1, shift: 0, options: [[0, 'No'], [1, 'Yes']], relayout: true, send: sendEdit, sendKey: 'edit',
       help: 'ADD / DELETE EFFECT EQUALIZER: the 7-band EQ before the digital effects', set: (d, v) => setInUse(d, T.eq, v) },
@@ -1101,7 +1101,7 @@ export function makeAlpha(FW, M) {
   if (!SE) { delete slots.names; delete slots.play; }
 
   const def = {
-    coverage: `Edits the ${WHO}'s presets (all ${CONFIGS.length - BROKEN.length} configurations, each value shown as the edit display shows it; MIX, EQUALIZER, A.E.S., the X-15 FX ON/OFF states, the title and the eight PERFORMANCE MIDI assignments), ${SE ? `reads the four built-in preset banks (${BANKS.map((b) => `${b.name} ${b.titles.length}`).join(', ')}) and the slots that point to them` : `reads the ${N_FACTORY} factory presets`}, and edits the UTILITY and MIDI settings, the FX ON/OFF controllers and the MIDI program table. Every change is sent as you make it; ${SE ? 'all presets can be read and written at once, stored and recalled' : 'presets can be read, written, recalled and stored one by one or all at once'}. Checked against the ${WHO}'s own software running in an emulator, not on hardware.`,
+    coverage: `Edits the ${WHO}'s presets live (all ${CONFIGS.length - BROKEN.length} configurations), the UTILITY and MIDI settings and the MIDI program table. ${SE ? 'Reads the four built-in preset banks. Reads and writes all presets at once' : `Reads the ${N_FACTORY} factory presets. Reads and writes presets one by one or all at once`}. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x1a], model: 0x11 },
     minGap: 120, // the edit buffer is 202 bytes; the unit applies it from its main loop
     describe,
@@ -1177,7 +1177,7 @@ export function makeAlpha(FW, M) {
         // the configurations as their chains of effects (fx-blocks.js: the rule for every effects gallery)
         galleries: [{
           key: 'configs', page: 'Configurations', icon: '▦', param: 'config',
-          note: 'The chain of effects each configuration can hold, in signal order. Choosing one keeps the values of the effects it shares with the current one and adds the others.',
+          note: 'The chain of effects each configuration can hold, in signal order. Selecting one keeps the values of the effects it shares with the current one and adds the others.',
           label: (v) => `${v}: ${CONFIGS[v].map((t) => TYPES[t].abbr.trim()).join(' ')}`,
           draw: ({ value }) => blockChain(CONFIGS[value].map((t) => TYPES[t].name)),
         }],

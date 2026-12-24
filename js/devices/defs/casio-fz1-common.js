@@ -420,7 +420,7 @@ export function makeDef({ id, model, ram }) {
     key: 'bank', page: 'Bank', icon: '▤', label: 'Bank', size: BANK, init: () => { const d = setArea(newBank(), 0, 0, null); put16(d, 0, 1); return d; }, params: bankParams(voicesNow), cols: 3, target: targetOf('bank', 'Bank', banksNow), notLive: true, fetchOnOpen: false, readNeedsButton: 'a choice in its dialog', name: bankName,
     sections: [{ key: 'common', label: 'Bank' }, ...Array.from({ length: AREAS }, (_, i) => ({ key: `area${i + 1}`, label: `Area ${i + 1}` }))], nameField: nameBox('bank', bankName, (d, t) => putText(d, B.name, t), 'bank'), fetch: (api) => part(api, 'bank', (m) => bankIn(m, cur.bank)), warning: pending('bank'),
     groupInfo: { Bank: { wide: true, envelope: false, draw: ({ data }) => (areasOf(data) ? areaTable(data) : say('This bank is empty.')) } },
-    note: `The ${model} takes settings all together: change what you like on Voice and Bank, then Send settings. The bank that plays is chosen on its PLAY page, by program change 1-8 there too.`, sendParam: kept('bank'),
+    note: `The ${model} takes settings all together: change what you like on Voice and Bank, then Send settings. The bank that plays is selected on its PLAY page, by program change 1-8 there too.`, sendParam: kept('bank'),
     actions: [settingsAction, { label: 'Delete area', title: 'Take one area out of the bank', run: async (api) => { const n = areasOf(api.data); if (!n) { api.toast('This bank has no areas.', 'info', 3000); return; } const names = voicesNow(), r = await api.form('Delete area', [{ key: 'n', label: 'Area', type: 'select', value: String(n - 1), options: Array.from({ length: n }, (_, i) => ({ value: String(i), label: `${i + 1}: voice ${names[w16(api.data, B.voice + 2 * i) & 63][1]}` })) }], 'Delete'); if (!r) return; const d = dropArea(api.data, Number(r.n)); api.setData(d); keep(api.g, 'bank', d); api.refresh?.(); } }],
     multi: { page: 'MIDI channels', label: 'Areas', count: areasOf, section: (i) => `area${i + 1}`, partLabel: (i) => `Area ${i + 1}`, columns: [{ label: 'Voice', params: ['Voice'], role: 'patch' }, { label: 'MIDI channel', params: ['MIDI channel'], role: 'channel' }, { label: 'Keys', params: ['Lowest', 'Highest'] }, { label: 'Touch', params: ['Min touch', 'Max touch'] }, { label: 'Level', params: ['Area level'] }], note: 'Set RECEIVE = AREA on the unit (EFFECT/MIDI, MIDI FUNCTION) for the areas to hear their own channels. Changes wait for Send settings on the Bank page.' },
     ...whole('performance', 'bank', id, newBank, bankName, 'bank'),
@@ -481,7 +481,7 @@ export function makeDef({ id, model, ram }) {
   }
   const chan = (ctx) => stateOf(ctx).ch ?? 0;
   const def = {
-    coverage: `Edits every value the ${model} sends over MIDI: 64 voices with envelopes and eight loops, 8 banks of 64 areas, effect settings; reads and sends samples, WAV files too. Checked against its own OS running in an emulator, not yet on a real ${model}.`,
+    coverage: `Edits every value the ${model} sends over MIDI: 64 voices with envelopes and eight loops, 8 banks of 64 areas, effect settings. Reads and sends samples, WAV files too. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x44] }, deviceId: false, identity: false, sds: false, // it knows neither
     unitSetup: [
       { name: 'DUMP DEV', value: 'MIDI, then the cursor on REMOTE MODE', where: 'DATA DUMP, SELECT DEVICE', need: 'reading and sending everything but single effect values.', required: true, more: 'Leave it on that page. If it shows DATA ERROR or TIME OUT ERROR, press any key on it.' },
@@ -495,7 +495,7 @@ export function makeDef({ id, model, ram }) {
     fullDump: [{ label: 'Everything in memory', entry: 'Memory', seconds: ram[0] * PER_BLOCK, timeout: 3000, quiet: 5000, expect: () => false, bytes: (ctx) => { cur.auto = true; return askMsg(chan(ctx), ALL, SEND); }, accept: (b) => !!openOf(b) || !!dataOf(b), end: (b) => cmdOf(b) === 0x71 }],
     fullDumpPace: 'The unit sends its samples along: about 14 minutes per MB.',
     objects: [voice, bank, sample, effect, memory],
-    midiNotes: ['Notes, velocity, pitch bend, modulation wheel, foot controller, after touch. Program change 1-8 chooses the bank while the unit is on its PLAY page.'],
+    midiNotes: ['Notes, velocity, pitch bend, modulation wheel, foot controller, after touch. Program change 1-8 selects the bank while the unit is on its PLAY page.'],
   };
   def._test = { cur, talk: T, simulator: () => simulator(limit), stateOf }; return def;
 }

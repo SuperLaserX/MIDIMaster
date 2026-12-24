@@ -7,8 +7,8 @@
 
 import { h, clear, toast, dialog, confirmDialog } from '../../core/ui/dom.js';
 import { objectFromPatch, kindsOf, sharedKindOf } from '../patches.js';
-import { rowKind, sharedKind } from '../../core/mainlib/format.js';
-import { asList } from './objects.js';
+import { rowKind, sharedKind, fromBase64 } from '../../core/mainlib/format.js';
+import { asList, objectApi } from './objects.js';
 import { checkStored, notStored } from './storecheck.js';
 import { translationView } from '../../core/ui/mainlib.js';
 import { waitUntil } from '../../core/midi/schedule.js';
@@ -17,15 +17,39 @@ import { mapDialog, mapLabel } from './views/mapping.js';
 import { savedMapping } from '../../core/mainlib/mappings.js';
 
 
+/** The def.files entry of `kind` that has actions for a Head Library row (action.headLibrary), or null. */
+const fileKind = (def, kind) => (def?.files || []).find((k) => k.kind === kind && (k.actions || []).some((a) => a.headLibrary)) || null;
+/** The actions that take a Head Library row which is a file of the device (fitFor mode 'file'). */
+export const fileActions = (m) => (m?.mode === 'file' ? m.file.actions.filter((a) => a.headLibrary) : []);
+
 /**
- * How Head Library row `r` fits device module `g`: {obj, mode: 'native'|'translate'} | {mode: 'data'} | null.
+ * Run a file kind's action on Head Library row `r`: the action gets the entry a Branch Library file gives it
+ * ({name, notes, bytes, kind}). ui: dialog functions in place of the page's (form, confirm, toast); opts: passed on.
+ */
+export async function runFileAction(g, lib, r, action, ui = {}, opts = undefined) {
+  const say = ui.toast || toast;
+  const why = action.needs && g.cannot?.(action.needs);
+  if (why) { say(why, 'warn', 6000); return null; }
+  const patch = await lib.getPatch(r.sub, r.id);
+  if (!patch?.native?.bytes) { say('That file is not reachable. Reconnect the library folder.', 'warn', 6000); return null; }
+  const api = objectApi(g, (g.def?.objects || [])[0] || { key: 'file', label: 'File', params: [] }, ui);
+  return action.run(api, { name: patch.name, notes: patch.notes || '', bytes: fromBase64(patch.native.bytes), kind: r.kind }, opts);
+}
+
+/**
+ * How Head Library row `r` fits device module `g`: {obj, mode: 'native'|'translate'} | {mode: 'data'} |
+ * {mode: 'file', file} | null.
  * Kind 'data', and the kinds a definition lists in `def.dataKinds` (stored SysEx it sends as it is, e.g. the
- * MC-303's 'drum-kit'), are sent as stored to their own device.
+ * MC-303's 'drum-kit'), are sent as stored to their own device. A file of the device that is no object data
+ * (`def.files` with actions marked headLibrary: the SYSTEM-8's PLUG-OUT files) is taken by those actions
+ * (fileActions, runFileAction), not by an editor object.
  */
 export function fitFor(g, r) {
   const def = g.def;
   const same = (id) => id === g.entry.id || (def?.deviceIds || []).includes(id);
   if (r.kind === 'data' || (def?.dataKinds || []).includes(r.kind)) return same(r.device) ? { mode: 'data' } : null;
+  const file = same(r.device) && r.native !== false ? fileKind(def, r.kind) : null;
+  if (file) return { mode: 'file', file };
   for (const obj of def?.objects || []) {
     if (!kindsOf(obj).includes(r.kind)) continue;
     if (same(r.device) && r.native !== false) return { obj, mode: 'native' };
@@ -69,6 +93,13 @@ async function sendPaced(g, msgs, onProgress) {
  */
 export async function sendToDevice(g, lib, rows) {
   const items = rows.map((r) => ({ r, m: fitFor(g, r) }));
+  // files of the device (PLUG-OUT files): the definition's own action, one file at a time
+  const files = items.filter((x) => x.m?.mode === 'file');
+  if (files.length && files.length === items.length) {
+    if (files.length > 1) { toast(`Select one ${files[0].m.file.label} at a time.`, 'warn', 6000); return; }
+    await runFileAction(g, lib, files[0].r, fileActions(files[0].m)[0]);
+    return;
+  }
   const loadable = items.filter((x) => x.m?.obj);
   const skipped = items.filter((x) => !x.m?.obj);
   if (!loadable.length) {
@@ -85,7 +116,8 @@ export async function sendToDevice(g, lib, rows) {
 
   const modes = [];
   if (one) modes.push(['editor', `Load into the ${obj.page || obj.label} page (nothing is sent)`]);
-  if (one && obj.sendAll) modes.push(['buffer', `Load and send to the ${g.entry.model}'s edit buffer (heard at once)`]);
+  // a whole send that writes what the unit keeps (sendKeeps) is not named an edit buffer send, and asks first
+  if (one && obj.sendAll) modes.push(['buffer', sendKeeps(obj) ? `Load and send to the ${g.entry.model} (replaces data in its memory)` : `Load and send to the ${g.entry.model}'s edit buffer (heard at once)`]);
   if (slots.length) modes.push(['slots', one ? 'Store into a memory slot' : `Store into ${jobs.length} memory slots, one after another`]);
   if (!modes.length) { toast(`The ${g.entry.model}'s ${obj.label} has no memory to store into.`, 'warn'); return; }
 
@@ -196,23 +228,18 @@ export async function sendToDevice(g, lib, rows) {
     const c = first || await convert(lib, g, jobs[0]);
     if (!c) return;
     if (mode === 'buffer' && !g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
-    // a unit whose "edit buffer" send writes into its memory asks first (sendAll.question, views/editor.js)
-    const q = mode === 'buffer' && obj.sendAll.question?.(c.data, g.ctx);
-    if (q && !(await confirmDialog(obj.sendAll.label || 'Send', q, obj.sendAll.label || 'Send', true))) return;
-    g.setObjectData(obj.key, c.data);
-    rememberOpen(g, obj, { sub: jobs[0].r.sub, id: jobs[0].r.id, name: c.patch.name, from: c.patch.device.model, choices: c.choices });
-    if (mode === 'buffer') await sendPaced(g, asList(obj.sendAll.build(c.data, g.ctx)));
-    // its patches: every part's sent (edit buffer); the editor shows the chosen part's
-    let shown = null;
-    let sent = [];
-    if (andParts && parts.length) {
-      const pick = partSel ? targeted.find((p) => p.role === partSel.value) : null;
-      shown = pick || targeted.find((p) => p.target === p.obj.target?.value?.()) || targeted[0] || parts[0];
-      if (mode === 'buffer') sent = await sendParts(g, parts);
-      if (shown.target !== null) shown.obj.target?.set?.(shown.target);
-      g.setObjectData(shown.obj.key, shown.data);
-      rememberOpen(g, shown.obj, { sub: shown.sub, id: shown.patch.id, name: shown.patch.name, from: shown.patch.device.model, choices: shown.choices });
+    // a whole send that writes what the unit keeps asks first (sendAsks), and so does each part's
+    if (mode === 'buffer') {
+      const asked = new Set();
+      for (const x of [{ obj, data: c.data }, ...(andParts ? parts : [])]) {
+        if (!x.obj.sendAll) continue;
+        const q = sendAsks(g, x.obj, x.data);
+        if (!q || asked.has(q)) continue;
+        if (!(await confirmDialog(x.obj.sendAll.label || 'Send', q, x.obj.sendAll.label || 'Send', true))) return;
+        asked.add(q);
+      }
     }
+    const { shown, sent } = await putOne(g, obj, jobs[0].r, c, mode, andParts ? parts : [], partSel?.value);
     const partText = shown ? (mode === 'buffer'
       ? ` with its patches (${sent.join(', ') || 'none could be sent'})`
       : `; its ${shown.role.toLowerCase()} patch "${shown.patch.name}" is in the ${shown.obj.page || shown.obj.label} page${parts.length > 1 ? ' (Send to the edit buffer loads every part)' : ''}`) : '';
@@ -263,9 +290,113 @@ export async function sendToDevice(g, lib, rows) {
       }
       done.push(p.label);
     }
-    if (held?.length) await sendPaced(g, g.def.tidySend(held, g.ctx), (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`));
+    if (held?.length) {
+      const tidied = g.def.tidySend(held, g.ctx);
+      await sendPaced(g, tidied, (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`));
+      // def.afterSend, as in the Branch Library: a unit that can lose what it is sent has it read back
+      if (g.def.afterSend) {
+        g.setBusy(1, 'Checking what was stored');
+        const back = await g.def.afterSend(objectApi(g, obj), tidied);
+        lost.push(...(back?.lost || []), ...(back?.unread || []));
+      }
+    }
   } finally { g.setBusy(0); }
   toast(`Stored ${done.length} ${obj.label.toLowerCase()}(s)${done.length ? ` into ${done[0]}${done.length > 1 ? ` - ${done[done.length - 1]}` : ''}` : ''}${partsStored ? ` with ${partsStored} of their patches` : ''}.${failed.length ? ` ${failed.length} could not be read.` : ''}${lost.length ? ` Not kept or not checked: ${lost.join(', ')}.` : ''}${stopped ? ' Stopped. The rest was not sent.' : ''}`, failed.length || lost.length || stopped ? 'warn' : 'good', 6000);
+}
+
+// ------------------------------------------------------------ whole sends that write what the unit keeps
+//
+// obj.sendAll goes to the unit's edit buffer on most devices: heard, not stored. Where it writes what the unit keeps
+// (its one multi, a kit, a tuning; a unit with no edit buffer), the definition says so in one of two ways:
+//   sendAll.question(data, ctx) -> text   the page's Send asks this first (views/editor.js); null: this send stores nothing
+//   sendAll.memory: true                  always; the page's Send does not ask (its label and title say what it writes)
+// sendAll.memory: false states the opposite: edit buffer only. tests/audition-audit.test.js wants one of the three from
+// every sound object, so a new editor cannot leave it open.
+// Audition never makes such a send (auditionRefusal). The Send dialog and the Branch Library's "Send to device" ask first.
+
+/** True when an object's whole send writes, or may write, what the unit keeps. */
+export const sendKeeps = (obj) => !!obj?.sendAll && (obj.sendAll.memory === true || typeof obj.sendAll.question === 'function');
+
+/** What to ask before the whole send of `data`: the object's own question, else a general one (sendAll.memory: true);
+ *  null when the send stores nothing. */
+export function sendAsks(g, obj, data) {
+  const s = obj.sendAll;
+  const q = s.question?.(data, g.ctx);
+  if (q) return q;
+  return s.memory === true ? `This is not an edit buffer send: the ${g.entry.model} keeps what it writes. The ${obj.label.toLowerCase()} in the unit is replaced.` : null;
+}
+
+/**
+ * Why Audition does not make the whole send of `obj` ({code, why}), or null. Without `data` only what the definition
+ * states (no translator, no whole send, sendAll.memory); with it also what the object's question and the definition's
+ * (def.sendQuestion) say about this send: one that says something, or fails, is a no. The same rule for a part's patch.
+ */
+export function auditionRefusal(g, obj, data = null) {
+  const model = g.entry.model;
+  const use = `Use "Send to the ${model}..." for this one.`;
+  // sounds only (they have a translator): settings, maps and the like are written for good on many units
+  if (!obj.toCommon) return { code: 'memory', why: `Audition takes sounds only. ${use}` };
+  if (!obj.sendAll?.build) return { code: 'buffer', why: `The ${model} has no edit buffer for a ${obj.label.toLowerCase()}. Use "Send to the ${model}..." to store it.` };
+  const writes = { code: 'memory', why: `Audition is not possible: this send writes into the ${model}'s memory. Use "Send to the ${model}...".` };
+  if (obj.sendAll.memory === true) return writes;
+  if (!data) return null;
+  let q = null;
+  try { q = obj.sendAll.question?.(data, g.ctx); } catch (err) { q = err.message || 'unknown'; }
+  if (q) return writes;
+  let asks = null;
+  if (g.def?.sendQuestion) { try { asks = g.def.sendQuestion(asList(obj.sendAll.build(data, g.ctx)), g.ctx); } catch (err) { asks = err.message || 'unknown'; } }
+  return asks ? { code: 'memory', why: `Audition is not possible: the ${model} asks before this send. Use "Send to the ${model}...".` } : null;
+}
+
+// ------------------------------------------------------------ what a page held before Audition
+//
+// Audition replaces the data of an editor page (and of a part's page) with no dialog. What the page held is kept on the
+// device module (g.audition.kept, newest first) and the Head Library offers it back (auditionKept, auditionPutBack).
+// Not kept: what Audition itself put there and nobody changed, and a new object nobody touched.
+
+const KEPT = 6;
+const sameBytes = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+const auditionState = (g) => (g.audition ??= { kept: [], last: {} });
+
+function keepBefore(g, obj) {
+  const cur = g.objectData?.[obj.key];
+  if (!cur) return;
+  const a = auditionState(g);
+  if (sameBytes(cur, a.last[obj.key])) return;
+  let fresh = false;
+  try { fresh = !(g.loadedKeys || g.ctx?.loaded)?.has(obj.key) && sameBytes(cur, obj.init()); } catch { fresh = false; }
+  if (fresh) return;
+  const data = Uint8Array.from(cur);
+  let name = '';
+  try { name = String(obj.slots?.name?.(data) ?? obj.name?.(data) ?? [].concat(obj.nameField || [])[0]?.get?.(data) ?? '').trim(); } catch { name = ''; }
+  const item = { key: obj.key, page: obj.page || obj.label, name, data, at: Date.now() };
+  if (obj.target?.value) item.target = obj.target.value(); // the part the page edited
+  a.kept = [item, ...a.kept.filter((k) => !(k.key === obj.key && sameBytes(k.data, data)))].slice(0, KEPT);
+}
+const noteAuditioned = (g, obj) => { auditionState(g).last[obj.key] = Uint8Array.from(g.objectData[obj.key]); };
+
+/** What the editor pages held before Audition replaced it, newest first: [{key, page, name, data, target?, at}]. */
+export const auditionKept = (g) => g?.audition?.kept || [];
+
+/**
+ * Put a kept copy back into its page (what the page holds now is kept in its place when it was changed), and into the
+ * unit's edit buffer when that is possible: connected, and a send Audition may make. Returns {page, name, sent} or null.
+ */
+export async function auditionPutBack(g, item) {
+  const obj = (g.def?.objects || []).find((o) => o.key === item.key);
+  const a = g.audition;
+  if (!obj || !a?.kept.includes(item)) return null;
+  a.kept = a.kept.filter((k) => k !== item);
+  keepBefore(g, obj);
+  delete a.last[obj.key];
+  if (item.target !== undefined) obj.target?.set?.(item.target);
+  g.setObjectData(obj.key, item.data);
+  let sent = false;
+  if (g.connected && obj.sendAll && !g.cannot?.(obj.sendAll.needs ?? obj.needs) && !auditionRefusal(g, obj, item.data)) {
+    await sendPaced(g, asList(obj.sendAll.build(item.data, g.ctx)));
+    sent = true;
+  }
+  return { page: item.page, name: item.name, sent };
 }
 
 // ------------------------------------------------------------ a performance's own patches
@@ -326,6 +457,86 @@ async function sendParts(g, parts) {
     sent.push(part.role);
   }
   return sent;
+}
+
+/**
+ * One converted patch `c` into the editor (mode 'editor'), and to the edit buffer as well (mode 'buffer'). Its patches
+ * (`parts`, linkedParts): every part's is sent with it; the editor shows the part named `role`, else the part its page
+ * edits. keep (Audition): what the pages held is kept first (keepBefore). Returns {shown: that part | null, sent: the
+ * roles sent}.
+ */
+async function putOne(g, obj, r, c, mode, parts = [], role = null, keep = false) {
+  if (keep) keepBefore(g, obj);
+  g.setObjectData(obj.key, c.data);
+  if (keep) noteAuditioned(g, obj);
+  rememberOpen(g, obj, { sub: r.sub, id: r.id, name: c.patch.name, from: c.patch.device.model, choices: c.choices });
+  if (mode === 'buffer') await sendPaced(g, asList(obj.sendAll.build(c.data, g.ctx)));
+  let shown = null;
+  let sent = [];
+  if (parts.length) {
+    const targeted = parts.filter((p) => p.target !== null);
+    const pick = role ? targeted.find((p) => p.role === role) : null;
+    shown = pick || targeted.find((p) => p.target === p.obj.target?.value?.()) || targeted[0] || parts[0];
+    if (keep) keepBefore(g, shown.obj); // before a part's target moves
+    if (mode === 'buffer') sent = await sendParts(g, parts);
+    if (shown.target !== null) shown.obj.target?.set?.(shown.target);
+    g.setObjectData(shown.obj.key, shown.data);
+    if (keep) noteAuditioned(g, shown.obj);
+    rememberOpen(g, shown.obj, { sub: shown.sub, id: shown.patch.id, name: shown.patch.name, from: shown.patch.device.model, choices: shown.choices });
+  }
+  return { shown, sent };
+}
+
+/**
+ * Audition (the Head Library's switch): row `r` into the open device's editor and its edit buffer at once, with no
+ * dialog. A patch of another model is converted by the translator with its own choices (the saved map of the device
+ * pair applies; open choices stay open, the page shows them). Nothing is stored on the unit and nothing is written
+ * to the library. What the app cannot decide alone is not sent: the Send dialog is the way then.
+ * What the editor pages held before is kept and offered back (auditionKept, auditionPutBack).
+ * Returns {ok: true, obj, name, from, translated, report, open, parts, left} (parts: the roles sent; left: [{role, why}]
+ * the parts not sent) or {ok: false, code, why}:
+ *   code 'kind' (no object or translator takes it), 'file' (a file of the device, stored SysEx: they have their own
+ *   actions), 'buffer' (the object has no edit buffer), 'memory' (its send writes into the unit's memory and asks
+ *   first), 'port', 'link' (the connection cannot carry it), 'gone' (the patch file is not reachable).
+ * A send that fails throws.
+ */
+export async function auditionPatch(g, lib, r) {
+  const model = g.entry.model;
+  const m = fitFor(g, r);
+  if (m && !m.obj) return { ok: false, code: 'file', why: `Audition takes sounds only. Use "Send to the ${model}..." for this one.` };
+  const none = { ok: false, code: 'kind', why: `The ${model} cannot load this kind: no editor object takes it, and no translator reads it.` };
+  if (!m) return none;
+  const { obj } = m;
+  // what the definition states: no sound, no whole send, or a send that writes what the unit keeps (auditionRefusal)
+  const no = auditionRefusal(g, obj);
+  if (no) return { ok: false, ...no };
+  if (!g.connected) return { ok: false, code: 'port', why: 'First select the MIDI output on the Connect page.' };
+  const cannot = g.cannot?.(obj.sendAll.needs ?? obj.needs);
+  if (cannot) return { ok: false, code: 'link', why: cannot };
+  const patch = await lib.getPatch(r.sub, r.id);
+  if (!patch) return { ok: false, code: 'gone', why: 'That patch file is not reachable. Reconnect the library folder.' };
+  const res = objectFromPatch(g.entry, g.def, obj, patch);
+  if (!res) return none;
+  const c = { patch, ...res };
+  // what this send asks (sendAll.question, def.sendQuestion): never without the person
+  const asks = auditionRefusal(g, obj, c.data);
+  if (asks) return { ok: false, ...asks };
+  // its patches go with it under the same rule: a part whose send writes memory, or that the connection cannot carry, is left out
+  const parts = [];
+  const left = [];
+  for (const part of r.links ? await linkedParts(g, lib, r, obj) : []) {
+    // asked with the part's target set, as its messages go out (sendParts), and the target put back
+    const t = part.target !== null ? part.obj.target : null;
+    const was = t?.value?.();
+    t?.set?.(part.target);
+    const why = auditionRefusal(g, part.obj, part.data)?.why || g.cannot?.(part.obj.sendAll.needs ?? part.obj.needs) || null;
+    if (was !== undefined) t?.set?.(was);
+    if (why) left.push({ role: part.role, why }); else parts.push(part);
+  }
+  g.setBusy?.(1, `Sending "${c.patch.name}"`);
+  let sent = [];
+  try { ({ sent } = await putOne(g, obj, r, c, 'buffer', parts, null, true)); } finally { g.setBusy?.(0); }
+  return { ok: true, obj, name: c.patch.name, from: c.patch.device.model, translated: c.mode === 'translate', report: c.report, open: c.choices.filter((x) => x.value === null).length, parts: sent, left };
 }
 
 const openNote = (c) => (c.pending?.length ? ` ${c.pending.length} choice(s) left open: the page shows them.` : '');

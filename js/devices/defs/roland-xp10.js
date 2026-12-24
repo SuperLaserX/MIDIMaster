@@ -41,7 +41,7 @@ export const GS = gsModule({
   system: hexBytes(D.GS_SYSTEM), drumPart: hexBytes(D.GS_DRUM_PART), part: hexBytes(D.GS_PART), tune: tuneText,
   voiceLimit: true, chain: true, receiveBank: true, fallback: false, kitRound: 0,
   partsNote: 'Every GS setting of the 16 parts. A performance keeps only those on its own page; the rest last until the XP-10 is switched off.',
-  multiNote: 'Choosing a drum part\'s kit loads the kit\'s own values into its drum map.',
+  multiNote: 'Selecting a drum part\'s kit loads the kit\'s own values into its drum map.',
 });
 const { toneName } = GS;
 const kitIndex = (pc) => kits.findIndex((k) => k.pc === pc);
@@ -208,8 +208,8 @@ Y(15, 'Master key shift', 'Tuning', { min: 40, max: 88, format: offset64, help: 
 const inverted = (offset, bit) => ({ options: OFFON, control: 'switch', get: (d) => ((d[offset] >> bit) & 1 ? 0 : 1), set: (d, v) => { d[offset] = (d[offset] & ~(1 << bit)) | (v ? 0 : 1 << bit); } });
 Y(19, 'Local control', 'MIDI', { ...inverted(19, 0), help: 'Off: the keyboard plays over MIDI only.' });
 Y(21, 'Receive GS reset', 'MIDI', inverted(21, 1));
-Y(20, 'Send performance', 'MIDI', { key: 'txPerf', shift: 0, bits: 1, options: OFFON, control: 'switch', help: 'PerformDump: choosing a performance on the panel sends all of it.' });
-Y(20, 'Send user banks', 'MIDI', { key: 'txUser', shift: 1, bits: 1, options: OFFON, control: 'switch', help: 'UserBankSel: choosing a user tone sends its bank (CC 0, 64 or 65).' });
+Y(20, 'Send performance', 'MIDI', { key: 'txPerf', shift: 0, bits: 1, options: OFFON, control: 'switch', help: 'PerformDump: selecting a performance on the panel sends all of it.' });
+Y(20, 'Send user banks', 'MIDI', { key: 'txUser', shift: 1, bits: 1, options: OFFON, control: 'switch', help: 'UserBankSel: selecting a user tone sends its bank (CC 0, 64 or 65).' });
 const CCS = [...Array.from({ length: 31 }, (_, i) => i + 1), ...Array.from({ length: 32 }, (_, i) => i + 64)].map((c) => [c, `CC ${c}`]);
 Y(16, 'Slider 1 controller', 'Controls', { options: CCS });
 Y(17, 'Slider 2 controller', 'Controls', { options: CCS });
@@ -271,7 +271,7 @@ const read = (api, area, i, n = 1) => readRaw(api, area, at(area, i), 2 * n * AR
 const readGs = async (api, addr, size) => bytesOf(await readBlock(api.g.client, GS_MODEL, dev(api.ctx), addr, size, READ));
 async function playingTone(api) {
   const p = await readGs(api, intToAddr(addrToInt([0x48, 0, 0]) + 2 * (SYS_SIZE + part * PART_SIZE), 3), 2 * PART_SIZE);
-  if (p[5] & 0x10) throw new Error(`Part ${partOfBlock(part)} plays a drum set: choose another part.`);
+  if (p[5] & 0x10) throw new Error(`Part ${partOfBlock(part)} plays a drum set: select another part.`);
   return Uint8Array.from([p[0], p[1], ...p.subarray(0x10, 0x18)]);
 }
 async function playingSet(api) {
@@ -414,7 +414,7 @@ const setHead = async (api, _b, i) => { const [, pc] = await readRaw(api, 'set',
 export default {
   deviceIds: ['roland-xp10'],
   simulate,
-  coverage: 'Every setting the XP-10 keeps, named and shown as its display shows it: the performance playing and the 64 stored ones with their arpeggio and 16 parts, the 256 user tones, the 20 user drum sets and the system, and every GS setting of its parts, drum maps and effects.',
+  coverage: 'Edits every setting the XP-10 keeps: the performance playing and the 64 stored ones (arpeggio, 16 parts), the 256 user tones, the 20 user drum sets, the system and every GS setting. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   identity: { family: [0x42, 0], model: [2, 1] },
   minGap: 40, // the unit leaves this between its own packets
@@ -453,9 +453,9 @@ export default {
       key: 'tone', page: 'User tones', icon: '♪', label: 'User tone', size: TONE_SIZE, init: toneDefault, params: TONE, cols: 3, name: toneText,
       fetch: playingTone, sendParam: sendTone, groupInfo: { Envelope: { envelope: false } }, // offsets, not an envelope
       target: { label: 'Heard on', options: () => PART_LIST, value: () => part, set: (v) => { part = Number(v); } },
-      note: 'Changes play on the chosen part; Store keeps them as a user tone.',
-      sendAll: { label: `Send to ${NAME}`, title: 'Play this tone on the chosen part; nothing is stored', build: toneMessages },
-      slots: { label: 'User tones', banks: [[0, 'User 1'], [1, 'User 2']], count: 128, slotLabel: (_b, i) => three(i + 1), name: toneText, fetch: fetchTone, scanBank: toneScan, play: playFrom(fetchTone, toneMessages), writable: () => true, store: storeTone, note: () => 'A part already playing a stored tone takes the change when the tone is chosen again.' },
+      note: 'Changes play on the selected part; Store keeps them as a user tone.',
+      sendAll: { label: `Send to ${NAME}`, title: 'Play this tone on the selected part; nothing is stored', build: toneMessages },
+      slots: { label: 'User tones', banks: [[0, 'User 1'], [1, 'User 2']], count: 128, slotLabel: (_b, i) => three(i + 1), name: toneText, fetch: fetchTone, scanBank: toneScan, play: playFrom(fetchTone, toneMessages), writable: () => true, store: storeTone, note: () => 'A part already playing a stored tone takes the change when the tone is selected again.' },
       toSyx: (d, ctx) => storeTone(0, 0, ctx, d).flat(), fromSyx: fromSyx(['tone'], heldTone), toCommon: TR.toneToCommon, fromCommon: TR.toneFromCommon,
     },
     {
@@ -468,7 +468,7 @@ export default {
       },
       note: 'Changes play on part 10 (Drum 1); Store keeps them as a user drum set.',
       sendAll: { label: `Send to ${NAME}`, title: 'Play this set on part 10; nothing is stored', build: setMessages },
-      slots: { label: 'User drum sets', banks: [[0, 'User']], count: SETS, slotLabel: (_b, i) => two(i + 1), name: setName, fetch: fetchSet, fetchName: setHead, scanBank: scan('set', SETS, 16, 2, ([, pc]) => setName([0, pc])), play: playFrom(fetchSet, setMessages), writable: () => true, store: storeSet, note: () => 'A part already playing a stored set takes the change when the set is chosen again.' },
+      slots: { label: 'User drum sets', banks: [[0, 'User']], count: SETS, slotLabel: (_b, i) => two(i + 1), name: setName, fetch: fetchSet, fetchName: setHead, scanBank: scan('set', SETS, 16, 2, ([, pc]) => setName([0, pc])), play: playFrom(fetchSet, setMessages), writable: () => true, store: storeSet, note: () => 'A part already playing a stored set takes the change when the set is selected again.' },
       toSyx: (d, ctx) => storeSet(0, 0, ctx, d).flat(), fromSyx: fromSyx(['set'], heldSet), toCommon: TR.setToCommon, fromCommon: TR.setFromCommon,
     },
     { ...gsParts, sendAll: partsSend, page: 'GS parts', label: 'GS parts', autoLoad: false, multi: undefined, actions: [RESET] },

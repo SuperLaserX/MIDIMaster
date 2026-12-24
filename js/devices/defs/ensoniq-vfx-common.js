@@ -289,17 +289,17 @@ export function vfxDevice(model) {
   const part = (key, page, icon, label, size, list, count, init, cmd, type, match, to, from, more) => ({
     key, page, icon, label, size, init, request: (ctx) => command(chOf(ctx), cmd), match, decode: body,
     params: list, sendParam: (_p, _v, d, ctx) => dump(chOf(ctx), type, d), cols: 4, layout: groups(list), namesFrom: ['program'], sections: trackSections(count),
-    sendAll: { label: 'Send', title: `Send all of it (heard at once${key === 'preset' ? ', not stored' : ''})`, build: (d, ctx) => dump(chOf(ctx), type, d) },
+    sendAll: { memory: key !== 'preset', label: 'Send', title: `Send all of it (heard at once${key === 'preset' ? ', not stored' : ''})`, build: (d, ctx) => dump(chOf(ctx), type, d) },
     toSyx: (d, ctx) => dump(chOf(ctx), type, d), fromSyx: (msgs) => { const m = msgs.find(match); return m ? body(m) : null; },
     generator: false, toCommon: to, fromCommon: from, ...more,
   });
 
   return {
     simulate: () => simulate(M, params, starts),
-    coverage: `Edits every parameter of the ${M.name}'s programs and effects, pitch tables${M.map ? ' and drum maps' : ''}, its presets and its 12 tracks; reads, names and stores the 60 programs and 20 presets${M.sequencer ? '; reads and writes the 60 sequences and songs, with notes from and to MIDI files' : ''}. Not covered: the MASTER and MIDI settings, which the unit does not send. Checked by running the ${M.name}'s own software (${M.checked}) in an emulator, not on a unit.`,
+    coverage: `Edits every parameter of the ${M.name}'s programs and effects, pitch tables${M.map ? ', drum maps' : ''}, presets and 12 tracks. Reads, names and stores the 60 programs and 20 presets${M.sequencer ? '; reads and writes the 60 sequences and songs, with MIDI files' : ''}. Not covered: MASTER and MIDI settings, which the unit does not send. Checked with its own OS (${M.checked}) in an emulator, not on hardware.`,
     unitSetup: [
       { name: 'SYS-EX', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'everything: the unit takes no SysEx otherwise.', required: true, more: 'It is OFF when the unit is reset.' },
-      { name: 'PROG-CHG', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'choosing programs from the editor.' },
+      { name: 'PROG-CHG', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'selecting programs from the editor.' },
       ...(M.sequencer ? [{ name: 'SEQUENCER-OS', value: 'loaded', where: 'STORAGE, DISK, LOAD, TYPE = SEQUENCER-OS, with the unit\'s own disk', need: 'the Sequences page. Everything else works without it.', ...(M.sequencerNote ? { more: M.sequencerNote } : {}) }] : []),
     ],
     sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
@@ -452,7 +452,7 @@ export function vfxDevice(model) {
     ],
     midiNotes: [
       'The SysEx device ID is the base channel less one: set both to the unit\'s BASE-CHAN.',
-      'Program changes 1-60 choose the internal programs, 61-120 a cartridge\'s. The ROM programs cannot be reached over MIDI.',
+      'Program changes 1-60 select the internal programs, 61-120 a cartridge\'s. The ROM programs cannot be reached over MIDI.',
     ],
     _model: M,
   };

@@ -59,7 +59,7 @@ const keep = new Set([...BANKS.program, ...BANKS.performance].map(([, l]) => l))
 
 export default {
   ...SN2def,
-  coverage: 'Edits the Nova II Keyboard\'s programs, drum maps, performances (6 parts, vocoder, External Parts), arpeggio patterns and global settings. It is the SuperNova II editor with the Nova II\'s own banks, parts and lists, built from its system software (Keyboard OS 2) and checked against it in an emulator; not checked on a Nova II.',
+  coverage: 'Edits the Nova II Keyboard\'s programs, drum maps, performances (6 parts, vocoder, External Parts), arpeggio patterns and global settings. Checked with its own Keyboard OS 2 in an emulator, not on hardware.',
   sysex: { ...SN2def.sysex, model: 0x23 },
   objects,
   requests: SN2def.requests.filter((r) => !/^(Prog bank|Drum map|Perf bank) /.test(r.label) || [...keep].some((l) => r.label.startsWith(`${l} `))),

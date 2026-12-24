@@ -263,7 +263,7 @@ const variationObject = (m) => ({
   receive: () => null,
   name: variationName, setName: setVariationName, toCommon: variationToCommon(m), fromCommon: variationFromCommon(m),
   nameField: { ...byteName({ at: VARI.name, length: 16 }), group: 'Name', help: NAME_HELP },
-  note: 'Settings of one INST, LFO, sequencer or effect, kept apart from the patches. Edit loads one; choose it on the Play page.',
+  note: 'Settings of one INST, LFO, sequencer or effect, kept apart from the patches. Edit loads one; select it on the Play page.',
   toSyx: (data, ctx) => storeVariation(m, data[VARI.kind], 0, ctx, data).flatMap((x) => Array.from(x)), fromSyx: variationFromSyx(m),
   slots: {
     label: 'Variations', banks: KINDS[m].map((k, i) => [i, k.label]), count: (bank) => KINDS[m][bank].count, slotLabel: (_b, i) => String(i + 1).padStart(2, '0'), name: variationName,
@@ -280,7 +280,7 @@ async function fetchVariation(api, m, kind, i) {
 }
 function storeVariation(m, kind, i, ctx, data) {
   const k = KINDS[m][kind];
-  if (data[VARI.kind] !== kind) throw new Error(`The variation in the editor is of the kind ${KINDS[m][data[VARI.kind]].label}: choose that list`);
+  if (data[VARI.kind] !== kind) throw new Error(`The variation in the editor is of the kind ${KINDS[m][data[VARI.kind]].label}: select that list`);
   return [...write(ctx.deviceId, k.at(i), data.slice(VARI.data, VARI.data + k.size)), dt1(MODEL, ctx.deviceId, intToAddr(k.name(i)), Array.from(data.slice(VARI.name, VARI.name + 16)))];
 }
 const setNames = (m) => [['gk', 'GK set', 'gkSetting'], ['normal', 'NORMAL set', 'normalSetting']].flatMap(([sect, label, part]) => Array.from({ length: 10 }, (_, i) => {
@@ -302,7 +302,7 @@ const systemObject = (m) => {
 export default {
   keyboard: false, // the MIDI chart: note messages are not recognised
   unitSetup: [{ name: 'Device ID', value: '17', where: 'SYSTEM > MIDI > MIDI SETTING > DEVICE ID', need: 'every message of this editor.', required: true, more: 'Device ID 17 is 16 on this page: one less. For another number, set the device ID here to match.' }],
-  coverage: 'Edits what Roland documents for the SY-1000: patches of the guitar and bass modes, their variations and the system settings. Its operating system is encrypted, so undocumented functions may be missing.',
+  coverage: 'Edits what Roland documents for the SY-1000: patches of the guitar and bass modes, their variations and the system settings. Its OS is encrypted: undocumented functions may be missing. Not checked on hardware.',
   identity: { family: [0x69, 0x03], model: [0x00, 0x00] },
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 10, // the pause of the maker's own editor

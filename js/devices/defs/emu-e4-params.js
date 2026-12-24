@@ -175,7 +175,7 @@ const fx = (kind, A, B, section, master) => {
 };
 export const PRESET_PARAMS = [
   make('p', 0, 'preset', 'Preset', 'Transpose', num(-24, 24, trans)), make('p', 1, 'preset', 'Preset', 'Volume', num(-96, 10, db)),
-  ...['A', 'B', 'C', 'D'].map((x, i) => make('p', 2 + i, 'preset', 'Preset', `Initial Controller ${x}`, num(-1, 127, (v) => (v < 0 ? 'off' : String(v))), { help: `Where Midi${x} starts when the preset is chosen` })),
+  ...['A', 'B', 'C', 'D'].map((x, i) => make('p', 2 + i, 'preset', 'Preset', `Initial Controller ${x}`, num(-1, 127, (v) => (v < 0 ? 'off' : String(v))), { help: `Where Midi${x} starts when the preset is selected` })),
   // voices
   voiceChooser('voices'),
   make('v', 37, 'voices', 'Voice', 'Group', list(range(1, 32).map((n) => [n, String(n)])), { help: 'A number that keeps voices together for editing on the unit' }),

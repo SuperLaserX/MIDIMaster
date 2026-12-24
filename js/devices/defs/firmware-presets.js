@@ -177,7 +177,7 @@ export function firmwarePresets(o) {
     const t = search(images(list), list);
     if (t) return t;
     const names = files.map((f) => f.name).filter(Boolean).join(', ');
-    throw new Error(`${names || 'This file'}: no ${label} in it. Choose ${o.file}, as it is or in a .zip${/\.(rar|7z)$/i.test(names) ? ' (unpack this archive first)' : ''}.`);
+    throw new Error(`${names || 'This file'}: no ${label} in it. Select ${o.file}, as it is or in a .zip${/\.(rar|7z)$/i.test(names) ? ' (unpack this archive first)' : ''}.`);
   }
   async function load(api) {
     const g = api.g, own = o.shipped ? ' The editor comes with the values it needs; with your firmware it uses those of your version.' : '';

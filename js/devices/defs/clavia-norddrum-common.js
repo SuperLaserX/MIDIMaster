@@ -108,7 +108,7 @@ export function drumObject(D, t) {
   const place = (b, i) => b * D.places + i;
   return {
     key: 'program', page: word, icon: '◉', label: word, size: D.SIZE, init: D.init, params: t.params, sections: t.sections, maxTabs: t.sections.length, layout: t.layout, groupInfo: t.groupInfo, cols: 3,
-    note: `Read loads the ${small} last chosen here: changes on the unit that are not stored are lost. Changes made here are heard at once${t.notLive ? `, except ${t.notLive}` : ''}.`,
+    note: `Read loads the ${small} last selected here: changes on the unit that are not stored are lost. Changes made here are heard at once${t.notLive ? `, except ${t.notLive}` : ''}.`,
     fetch: async (api) => { api.send(D.select(chan(api.ctx), st.at)); return fetch(api, st.at); },
     match: D.isProgram, decode: D.decode,
     sendParam: (p, _v, d, ctx) => { if (p.part != null) st.focus = p.part; return D.controls(chan(ctx), D.FIELDS[p.key], p.part ?? null, D.read(d, p.key)); },
@@ -148,7 +148,7 @@ export function drumDef(D, program, t) {
     unitSetup: [
       { name: 'Global MIDI channel', value: 'the channel on this page', where: `${menu}, item GL (channel 10 from the factory)`, need: 'live edits and Play.' },
       { name: 'Control Change and Program Change', value: 'Send and Receive (Sr)', where: `${menu}, items CC and PC`, need: 'live edits and Play.' },
-      { name: 'Memory Protect', value: 'Off (Pr.Of)', where: 'SHIFT + SYSTEM; the dial changes it', need: 'storing.' },
+      { name: 'Memory Protect', value: 'Off (Pr.Of)', where: 'SHIFT + SYSTEM; the {turn} dial changes it', need: 'storing.' },
     ],
     recognise: (raw) => D.isProgram(raw), isOwn: (raw) => D.isProgram(raw) || D.isAnswer(raw), isRequest: D.isAsk,
     describe: (raw) => {

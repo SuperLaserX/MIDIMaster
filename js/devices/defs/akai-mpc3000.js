@@ -200,7 +200,7 @@ const hit = (api, n) => { if (!api.g.connected) return; put(api, [0x90, n, 110])
 const order = () => { const d = cur.d ?? initProgram(), done = new Set(), l = []; for (let i = 0; i < PADS; i++) { const n = d[F.PADS_AT + i] - F.FIRST; if (n >= 0 && n < 64 && !done.has(n)) { done.add(n); l.push(n); } } for (let n = 0; n < 64; n++) if (!done.has(n)) l.push(n); return l; };
 /** The mix of this program, pad by pad, to the program in use. */
 async function sendMix(api) {
-  const d = Uint8Array.from(api.data), msgs = []; if (!api.g.connected) throw new Error('Choose the MIDI output on the Connect page first.');
+  const d = Uint8Array.from(api.data), msgs = []; if (!api.g.connected) throw new Error('Select the MIDI output on the Connect page first.');
   if (!(await api.confirm('Send mix', 'Sets volume, pan and indiv volume of the 64 pads in the program the MPC3000 has in use.', 'Send'))) return;
   for (let i = 0; i < PADS; i++) { const n = d[F.PADS_AT + i] - F.FIRST; if (n >= 0 && n < 64) for (let t = 0; t < 3; t++) msgs.push(mixMsg(t + 1, i, d[F.MIX_AT + 4 * n + t])); }
   for (const m of msgs) await api.g.client.send(m); api.toast('Mix sent.', 'good', 3000);
@@ -273,7 +273,7 @@ const soundStep = (n) => ({
   accept: (b) => { const h = headerOf(b); if (h && !h.length) { cur.ended = true; return false; } return h !== null || kindOf(b) === DATA; }, expect: (got) => { const h = headerOf(got[0]); return !!h && got.length > packsOf(h); },
 });
 export default {
-  coverage: 'Live mixer of the 64 pads (volume, pan, individual / effect volume), MIDI volume and program choice; reads and sends its sounds (OS 3.11 or later), WAV files too; edits its programs (pads, mixer, delays) in .PGM and .APS files and floppy images. Sequences, songs and settings go by its disk only. Checked against its own OS 3.08, 3.11 and 3.12 running in an emulator, not yet on a real MPC3000.',
+  coverage: 'Live mixer of the 64 pads, MIDI volume and program selection. Reads and sends sounds (OS 3.11 or later), WAV files too. Edits programs in .PGM and .APS files and floppy images. Not covered: sequences, songs, settings (disk only). Checked with its own OS 3.08, 3.11 and 3.12 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x47] }, deviceId: false, identity: false, sds: false, // it hears any channel byte, answers no identity request; the Sounds page has the sample dump
   minGap: 2, unitSetup: [
     { name: 'SYSTEM EXCLUSIVE', value: 'Pass event: YES', where: FILTER_PAGE, need: 'the live mixer.', more: 'Turn Event to SYSTEM EXCLUSIVE. It comes up as YES.' },
@@ -293,6 +293,6 @@ export default {
   completeDumpTitle: 'Reads every sound in the memory of the MPC3000, with its dump page open. Its mix cannot be read; programs and sequences go by disk',
   fullDump: Array.from({ length: F.SOUNDS }, (_, n) => soundStep(n)),
   objects: [mixer, program, sound],
-  midiNotes: ['Notes 35-98 play the program in use, on any channel. Controller 7 sets its volume, program changes 1-24 choose it.', 'Programs, sequences, songs and settings are not sent over MIDI: save them to a disk.'],
+  midiNotes: ['Notes 35-98 play the program in use, on any channel. Controller 7 sets its volume, program changes 1-24 select it.', 'Programs, sequences, songs and settings are not sent over MIDI: save them to a disk.'],
   _test: { cur, readSound, sendSide, simulator, readFiles, diskOf, keep, byKey, initMixer, mixerMsgs },
 };

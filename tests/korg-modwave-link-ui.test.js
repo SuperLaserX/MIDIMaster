@@ -507,7 +507,7 @@ test('modwave link: set lists edited and written (the stored set list, then the 
     const w = buttons(root, 'Write to the modwave')[0];
     assert.equal(w.disabled, true);
     assert.match(w.getAttribute('title'), /factory set list/);
-    root.findAll((e) => e.tagName === 'DIV' && e.getAttribute('title') === 'Slot B1: click to choose it')[0].click();
+    root.findAll((e) => e.tagName === 'DIV' && e.getAttribute('title') === 'Slot B1: click to select it')[0].click();
     assert.match(root.textContent, /Slot B1:/);
     buttons(root, 'Assign...')[0].click();
     await until(() => openDialog()?.findAll((x) => x.tagName === 'SELECT').length, 5000, 'the performance list');

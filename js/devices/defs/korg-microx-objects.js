@@ -112,7 +112,7 @@ function perfParams() {
   return PERF.map(([label, min, max], i) => ({
     key: `pe${i}`, label, section: 'Play', group: 'Perform. Edit', offset: 0, min, max, perf: i,
     format: (v) => specText(`${min}~${max}\t%+03d,v`, v, min), generator: false,
-    help: 'The Performance Editor of PROG PLAY: it moves the program\'s own values (the program is read back after each change). Back to 0 when another program is chosen.',
+    help: 'The Performance Editor of PROG PLAY: it moves the program\'s own values (the program is read back after each change). Back to 0 when another program is selected.',
     get: () => perf.values[i], set: (_d, v) => { perf.values[i] = v; },
     send: (v, ctx) => {
       const pre = enterMode(ctx, 2, null, [2]);
@@ -204,7 +204,7 @@ function combiStatus(p, model) {
     set: (d, v) => { if (v !== kept) c.set(d, v); },
     dynamic: (d) => (bad(d) ? {
       max: kept, options: [...c.options, [kept, text(raw(d))]],
-      help: raw(d) === 2 ? `The ${model.name} shows this as Off.${model.oldStatus ? ' An older version of this editor stored EXT this way.' : ''} Choose the Status again and store the combination.` : 'Choose the Status again and store the combination.',
+      help: raw(d) === 2 ? `The ${model.name} shows this as Off.${model.oldStatus ? ' An older version of this editor stored EXT this way.' : ''} Choose the Status again and store the combination.` : 'Select the Status again and store the combination.',
     } : {}),
   };
 }
@@ -390,7 +390,7 @@ export function kitView(params, model = MICROX) {
     columns,
     param: (_m, col, note) => byNote.get(note)?.get(col) || null,
     channel: (_m, g) => (g.ctx?.deviceId ?? 0) & 15,
-    playTitle: `Plays the note on the global channel: the ${model.name} sounds it with the program or combination selected now (choose one that uses this kit).`,
+    playTitle: `Plays the note on the global channel: the ${model.name} sounds it with the program or combination selected now (select one that uses this kit).`,
     keepOrder: false,
     note: 'Each change reaches this kit at once (53 drum kit parameter change, in Global mode); keys G#8-G9 go as the whole kit.',
   };

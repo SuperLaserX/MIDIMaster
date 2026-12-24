@@ -38,7 +38,7 @@ export function describeMessage(raw, model, kindOf) {
 export async function takeWave(api, { model, part, known, soundName, nameAt }) {
   const waveOf = (d, l, e) => nameAt(d, part.oscAt(d, l, e) + 2, 12);
   const oscillators = (d) => upTo(3).flatMap((l) => upTo(2).filter((e) => part.oscAt(d, l, e)).map((e) => ({ value: `${l}:${e}`, label: `${l ? `Layer ${l + 1} osc` : 'Osc'} ${e + 1} (${waveOf(d, l, e) || 'no wave'})` })));
-  if (!known.size) { toast(`The ${model} holds no user sound. Save one there first: its wave travels with it.`, 'warn', 8000); return; }
+  if (!known.size) { toast(`The ${model} holds no user sound. Store one there first.`, 'warn', 8000); return; }
   const from = [...known].flatMap(([k, d]) => oscillators(d).map((o) => ({ value: `${k}:${o.value}`, label: `User ${(k >> 7) + 1} ${three(k & 127)} ${soundName(d)}, ${o.label}` })));
   const r = await api.form('Take wave', [{ key: 'from', label: 'From', type: 'select', value: from[0].value, options: from }, { key: 'to', label: 'For', type: 'select', value: '0:0', options: oscillators(api.data) }], 'Take', 'A wave brings its key zones along. The other settings stay.');
   if (!r) return;

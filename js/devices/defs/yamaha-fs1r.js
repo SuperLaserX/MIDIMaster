@@ -64,7 +64,7 @@ const VOICE = {
   galleries: [algorithmGallery({ algorithms: D.ALGORITHMS, param: 'alg', on: opOn, level: opLevel, note: 'How the eight voiced operators connect: those on the output line sound, the others modulate the operator below them; the accent loop is the feedback. The unvoiced operators always sound by themselves.' })],
   name: F.voiceName, setName: F.setVoiceName, category: TR.category,
   nameField: { length: F.VOICE_NAME, label: 'Voice name', get: F.voiceName, set: F.setVoiceName, help: '10 characters: letters, digits, signs and spaces.', send: (d, ctx, before) => F.nameChanges(F.VOICE_NAME, (i) => F.voiceAddress(i, page.part))(d, ctx, before) },
-  note: 'Live over MIDI, the voice of the part chosen above. Store keeps it; choosing a voice or performance on the FS1R drops what is not stored.',
+  note: 'Live over MIDI, the voice of the part selected above. Store keeps it; selecting a voice or performance on the FS1R drops what is not stored.',
   sendAll: { label: 'Send to FS1R', title: 'Send the whole voice to the part (about 0.2 s); no memory is changed', build: (d, ctx) => F.dumpMsg(ctx, F.addressOf.voice(page.part), d) },
   toSyx: (d, ctx) => F.dumpMsg(ctx, F.addressOf.voice(0), d),
   fromSyx: (msgs) => { const x = msgs.map(F.parseDump).find((m) => m?.kind === 'voice'); return x ? Uint8Array.from(x.data) : null; },
@@ -104,7 +104,7 @@ const PERFORMANCE = {
   groupInfo: {
     EG: { envelope: false }, Reverb: { note: 'A new type brings its own settings; the page reads them from the FS1R.' },
     Equalizer: { eq: { bands: [{ type: 'lowshelf', freq: 'eqb5', gain: 'eqb4', q: 'eqb6' }, { type: 'peak', freq: 'eqb9', gain: 'eqb8', q: 'eqba' }, { type: 'highshelf', freq: 'eqbc', gain: 'eqbb', q: 'eqbd' }], range: 12 } },
-    'Formant sequence': { note: 'A sequence brings its own loop, pitch mode, velocity and delay when it is chosen; the page reads them.' },
+    'Formant sequence': { note: 'A sequence brings its own loop, pitch mode, velocity and delay when it is selected; the page reads them.' },
   },
   name: F.perfName, setName: F.setPerfName, category: TR.perfCategory,
   nameField: { length: F.PERF_NAME, label: 'Performance name', get: F.perfName, set: F.setPerfName, help: '12 characters: letters, digits, signs and spaces.', send: F.nameChanges(F.PERF_NAME, F.perfAddress) },
@@ -123,7 +123,7 @@ const PERFORMANCE = {
     fetch: (api, _b, i) => read(api, F.addressOf.storedPerformance(i)),
     recall: (b, i, ctx) => { readAgain(ctx, PERFORMANCE, 700); const c = ctx.channel & 15; return [[0xb0 | c, 0, 63], [0xb0 | c, 32, 64 + b], [0xc0 | c, i]]; },
     store: (_b, i, ctx, d) => F.perfDump(ctx, F.addressOf.storedPerformance(i), d), stored: kept(F.addressOf.storedPerformance, F.safeChannels),
-    note: (b) => (b ? 'Play chooses the preset on the FS1R and reads it from there.' : 'Play chooses the performance on the FS1R. A read takes about 3 s.'),
+    note: (b) => (b ? 'Play selects the preset on the FS1R and reads it from there.' : 'Play selects the performance on the FS1R. A read takes about 3 s.'),
   },
   multi: {
     page: 'MIDI channels', label: 'Parts', count: 4, section: (i) => `part${i + 1}`, partLabel: (i) => `Part ${i + 1}`,
@@ -190,14 +190,14 @@ const gapAfter = (raw) => (raw?.length === F.PERF_SIZE + 11 && raw[3] === F.MODE
 const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && raw[3] === F.MODEL && (raw[2] & 0xf0) < 0x20 && (!!F.parseDump(raw) || !!F.parseChange(raw));
 
 export default {
-  coverage: 'Edits the FS1R live: the voices of the four parts (16 operators, 88 algorithms, filter, LFOs, formant and FM controls), performances with effects, controls and parts, formant sequences as curves, the 128 performance and voice memories, the six sequence memories and the system settings.',
+  coverage: 'Edits the FS1R live: the voices of the four parts, performances, formant sequences as curves, the 128 performance and voice memories, the six sequence memories and the system settings. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false,
   minGap: 5, gapAfter,
   unitSetup: [
     { name: 'Device Number', value: 'all, or this editor\'s device number', where: 'UTILITY, SYSTEM, MIDI: Device Num', need: 'everything this editor does.', required: true, more: 'all as delivered.' },
     { name: 'Rcv SysExcl', value: 'on', where: 'UTILITY, SYSTEM, MIDI: Rcv SysExcl', need: 'everything this editor does.', required: true, more: 'on as delivered.' },
     { name: 'RcvBulkDump', value: 'on', where: 'UTILITY, SYSTEM, MIDI: RcvBulkDump', need: 'sending and storing whole voices, performances and Fseqs.', required: true, more: 'on as delivered.' },
-    { name: 'Performance Channel', value: 'this editor\'s channel', when: 'for Play of performances', need: 'choosing performances and playing notes.', more: 'Channel 1 as delivered. The System page shows and changes it.' },
+    { name: 'Performance Channel', value: 'this editor\'s channel', when: 'for Play of performances', need: 'selecting performances and playing notes.', more: 'Channel 1 as delivered. The System page shows and changes it.' },
   ],
   recognise: isOwn, isOwn,
   isRequest: (raw) => raw?.length === 8 && raw[0] === 0xf0 && raw[1] === F.YAMAHA && (raw[2] & 0xf0) === 0x20 && raw[3] === F.MODEL,

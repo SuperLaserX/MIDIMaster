@@ -326,7 +326,7 @@ const DRUM_COLUMNS = [
 const ONE_EFFECT = (d) => ((d[0] & 15) < 9 ? { hidden: true } : {});
 function effectParams(rack) {
   const type = { key: 'type', section: 'all', group: 'Effect', label: 'Type', offset: 0, bits: 4, num: 0x52, sel: 0, options: list(EFFECTS.map((e, i) => `${i + 1} ${e[0]}`)), relayout: true,
-    help: 'Choosing a type loads its own parameter values, as on the K4', after: (d, v) => { EFFECTS[v].slice(1).forEach((p, i) => { d[1 + i] = p[1]; }); } };
+    help: 'Selecting a type loads its own parameter values, as on the K4', after: (d, v) => { EFFECTS[v].slice(1).forEach((p, i) => { d[1 + i] = p[1]; }); } };
   const value = (i) => ({ key: `p${i}`, section: 'all', group: 'Effect', label: `Parameter ${i}`, offset: i, num: 0x52 + i, sel: 0, min: 0, max: i === 3 ? 31 : 7, bits: 7, dynamic: (d) => ({ label: EFFECTS[d[0] & 15][i][0] }) });
   const PAN = rack ? { bits: 5, options: [...PANS, ...[1, 2, 3, 4, 5, 6].map((n) => [14 + n, `I ${n}`])], help: '-7 to +7: the stereo outputs. I 1 to I 6: an individual output' } : { bits: 4, options: PANS, control: 'knob', min: 0, max: 14, format: (v) => (v > 7 ? `+${v - 7}` : String(v - 7)) };
   const channel = (s) => {
@@ -512,12 +512,12 @@ export function kawaiK4({ id, model, rack }) {
   ];
 
   const def = {
-    coverage: `Edits the ${model}'s singles, multis, drum section and ${rack ? 'output' : 'effect'} patches: every value as the display writes it, changes heard at once. Internal and card memory. Checked with the ${model}'s own OS 1.4 in an emulator.`,
+    coverage: `Edits the ${model}'s singles, multis, drum section and ${rack ? 'output' : 'effect'} patches, live. Internal and card memory. Checked with its own OS 1.4 in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x40], deviceIdDefault: 0 },
     unitSetup: [
-      { name: 'RCV EXCL', value: 'ON', where: 'SYSTEM, choose RCV with +YES / -NO, then SYSTEM until RCV EXCL', need: 'everything this editor reads and sends.', required: true },
-      { name: 'RCV CH', value: 'the device ID set here, plus 1', where: 'SYSTEM, choose RCV with +YES / -NO, then SYSTEM until RCV CH', need: 'everything this editor reads and sends.', required: true, more: `The ${model} takes SysEx only on its receive channel. Device ID 0 is channel 1.` },
-      { name: 'RCV PGM', value: 'NORM', where: 'SYSTEM, choose RCV with +YES / -NO, then SYSTEM until RCV PGM', need: 'choosing singles and multis from here.' },
+      { name: 'RCV EXCL', value: 'ON', where: 'SYSTEM, select RCV with +YES / -NO, then SYSTEM until RCV EXCL', need: 'everything this editor reads and sends.', required: true },
+      { name: 'RCV CH', value: 'the device ID set here, plus 1', where: 'SYSTEM, select RCV with +YES / -NO, then SYSTEM until RCV CH', need: 'everything this editor reads and sends.', required: true, more: `The ${model} takes SysEx only on its receive channel. Device ID 0 is channel 1.` },
+      { name: 'RCV PGM', value: 'NORM', where: 'SYSTEM, select RCV with +YES / -NO, then SYSTEM until RCV PGM', need: 'selecting singles and multis from here.' },
       { name: 'INTERNAL PROTECT', value: 'OFF', where: 'WRITE until INTERNAL PROTECT, then -NO', need: 'Store, and sending banks to the memory.' },
     ],
     // DIN MIDI only. The receive buffer holds 813 bytes; one block fits it whole
@@ -570,7 +570,7 @@ export function kawaiK4({ id, model, rack }) {
           { key: 'f1', label: 'Filter 1' }, { key: 'f2', label: 'Filter 2' },
         ],
         sendParam: (p, v, d, ctx) => (p.whole ? block('single', d, { edit: true }, ctx) : live(p, v, d, ctx)),
-        note: `Choose a single below to edit it: the ${model} cannot send the sound being edited. Changes are heard at once; Store keeps them.`,
+        note: `Select a single below to edit it: the ${model} cannot send the sound being edited. Changes are heard at once; Store keeps them.`,
         nameField: nameBox('single'),
         setName: (d, name) => nameBox('single').set(d, String(name ?? '')),
         actions: [{ label: 'Init', title: `The ${model}'s own INIT single, into the editor and the edit buffer`, run: async (api) => { const d = initSingle(); api.setData(d); api.send(loadSingle(d, api.ctx)); } }],
@@ -599,7 +599,7 @@ export function kawaiK4({ id, model, rack }) {
         },
         // no parameter message reaches a multi: each change sends it whole; a new effect patch also has to be loaded
         sendParam: (p, _v, d, ctx) => (p.loads ? loadMulti(d, ctx) : block('multi', d, { edit: true }, ctx)),
-        note: `Choose a multi below to edit it: the ${model} cannot send the multi being edited. Changes are heard at once; Store keeps them.`,
+        note: `Select a multi below to edit it: the ${model} cannot send the multi being edited. Changes are heard at once; Store keeps them.`,
         nameField: nameBox('multi'),
         setName: (d, name) => nameBox('multi').set(d, String(name ?? '')),
         actions: [{ label: 'Init', title: `The ${model}'s own INIT multi, into the editor and the edit buffer`, run: async (api) => { const d = initMulti(); api.setData(d); api.send(loadMulti(d, api.ctx)); } }],
@@ -618,7 +618,7 @@ export function kawaiK4({ id, model, rack }) {
           channel: (_m, g) => (g?.objectData?.drum?.[0] ?? 9) & 15,
           playTitle: `Play a key on the ${model} when its name is clicked (in MULTI mode)`,
         },
-        note: 'Choose the internal or the card drum section to edit it; it plays in MULTI mode. Changes are heard at once; Store keeps them.',
+        note: 'Select the internal or the card drum section to edit it; it plays in MULTI mode. Changes are heard at once; Store keeps them.',
         slots: {
           label: 'Memory', banks: [[0, 'Drum section']], count: 2, slotLabel: (_b, i) => (i ? 'Card' : 'Internal'), names: () => ['Drum section', 'Drum section'],
           fetch: async (api, _b, i) => { const d = await fetchBlock(api, 'drum', i, 0); await load(api, 'drum', d); return d; },
@@ -633,8 +633,8 @@ export function kawaiK4({ id, model, rack }) {
         sections: [{ key: 'all', label: what }],
         sendParam: live,
         note: rack
-          ? 'Where the eight submix channels go. Choose one of the 32 patches below; the changes work on the sound now playing. Store keeps them.'
-          : 'One effect, and the pan and sends of the eight submix channels. Choose one of the 32 patches below; the changes work on the sound now playing. Store keeps them.',
+          ? 'Where the eight submix channels go. Select one of the 32 patches below; the changes work on the sound now playing. Store keeps them.'
+          : 'One effect, and the pan and sends of the eight submix channels. Select one of the 32 patches below; the changes work on the sound now playing. Store keeps them.',
         toCommon: TR.effectToCommon, fromCommon: TR.effectFromCommon,
       },
     ],

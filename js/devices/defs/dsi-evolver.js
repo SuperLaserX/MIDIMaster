@@ -336,7 +336,7 @@ async function fetchSlot(api, b, i) {
 export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, page 6', 'MIDI SysEx', { when: 'Poly Evolver' })],
-  coverage: 'Edits the Evolver programs (all 128 parameters with the manual\'s value lists, the 4 x 16-step sequencer as a step grid, the name), live by its SysEx parameter messages; reads and stores the 512 programs with their names; the main parameters; the 32 user waveshapes (Waveshapes page); the Poly Evolver\'s 384 combos (four parts, the name) and its 28 globals; keeps them in the Branch Library. From the Evolver manual 3.2a and the 1024 factory programs (the Evolver\'s Main OS is not in its update); the Poly Evolver parts traced in the Poly Evolver Keyboard Main OS 2.2.',
+  coverage: 'Edits the Evolver programs live (all 128 parameters). Reads and stores the 512 programs, the main parameters, the 32 user waveshapes, and the Poly Evolver\'s 384 combos and globals. From the Evolver manual and the 1024 factory programs: its Main OS is not in its update.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,

@@ -43,12 +43,13 @@ export const rescanButton = ({ transport = null, small = true } = {}) => h(small
 export const linkText = (transport) => (transport?.link === 'lost' ? 'Reconnecting: the unit is switched off, or another program uses its port.'
   : transport?.link === 'missing' ? 'The unit is not connected. MIDIMaster uses it again when it is back.' : '');
 
-/** The note when no listed port matches the device's own (USB) port names, or null. expect: {input, output} regexes. */
-export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, label = 'the device', transport = null) {
+/** The note when no listed port matches the device's own (USB) port names, or null. expect: {input, output} regexes.
+ *  button false: without its own Rescan ports button (the port lists have one beside them). */
+export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, label = 'the device', transport = null, { button = true } = {}) {
   if (!expect || (!expect.input && !expect.output)) return null;
   const has = (list, re) => !re || list.some((p) => re.test(p.name || ''));
   if (has(inputs, expect.input) && has(outputs, expect.output)) return null;
-  return h('div.row.port-missing-row', shortNote(`No USB port of ${label} is listed. ${missingPortHelp(transport)}`), rescanButton({ transport }));
+  return h('div.row.port-missing-row', shortNote(`No USB port of ${label} is listed. ${missingPortHelp(transport)}`), button ? rescanButton({ transport }) : null);
 }
 
 /**
@@ -70,13 +71,16 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
     inSel.value = transport.input?.name || input || '';
     outSel.value = transport.output?.name || output || '';
     status.textContent = inputs.length + outputs.length ? linkText(transport) : 'No MIDI ports found. Connect your interface, then click Rescan ports.';
-    clear(missing).append(missingPortNote(expect, { inputs, outputs }, label, transport) || '');
+    clear(missing).append(missingPortNote(expect, { inputs, outputs }, label, transport, { button: false }) || ''); // (one Rescan ports button: beside the lists)
   }
 
   function apply() {
     const { inputs, outputs } = transport.ports();
     const i = inputs.find((p) => p.name === inSel.value);
     const o = outputs.find((p) => p.name === outSel.value);
+    // what the person selected is what the lists show from now on ("(none)" too), not the names the page opened with
+    input = inSel.value;
+    output = outSel.value;
     transport.open(i?.id, o?.id);
     onChange?.({ input: inSel.value, output: outSel.value });
   }
@@ -110,8 +114,10 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
   }
 
   render();
-  // native: found after the page opened; ready: MIDI started
-  const offs = [transport.on?.('link', () => { if (transport.access) status.textContent = linkText(transport); }), transport.on?.('ports', () => { if (transport.access) fill(); }), transport.on?.('native', render), transport.on?.('ready', render)];
+  // native: found after the page opened; ready: MIDI started; connection: ports selected by something else than these
+  // lists (the device's own choice when MIDI starts: generic/module.js start())
+  const offs = [transport.on?.('link', () => { if (transport.access) status.textContent = linkText(transport); }), transport.on?.('ports', () => { if (transport.access) fill(); }), transport.on?.('native', render), transport.on?.('ready', render),
+    transport.on?.('connection', () => { if (transport.access && inSel.parentNode) { inSel.value = transport.input?.name || ''; outSel.value = transport.output?.name || ''; } })];
   wrap.destroy = () => offs.forEach((off) => off?.());
   return wrap;
 }

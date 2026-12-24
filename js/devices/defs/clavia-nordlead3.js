@@ -129,7 +129,7 @@ const program = {
   },
   toSyx: (d, ctx) => editProgram(ctx, unit.slot, d),
   fromSyx: (msgs) => { for (const m of msgs) if (D.isProgram(m)) return D.decodeProgram(m); return null; },
-  note: 'Changes are heard at once in the chosen slot.',
+  note: 'Changes are heard at once in the selected slot.',
   actions: [keepAction('program', 8)],
   slots: {
     label: 'Programs', banks: range(8).map((b) => [b, `Bank ${b + 1}`]), count: 128, slotLabel: place, needs: 'reply',
@@ -141,7 +141,7 @@ const program = {
       if (ch != null) { api.send([[0xb0 | ch, 32, b], [0xc0 | ch, i]]); return; }
       api.send(editProgram(ctx, unit.slot, await fetchStored(api, 'program', b, i)));
     },
-    note: () => 'Play loads a program into the chosen slot. To keep one sound use "Keep in memory..."; Store needs the unit in Program Receive, which erases the bank.',
+    note: () => 'Play loads a program into the selected slot. To keep one sound use "Keep in memory..."; Store needs the unit in Program Receive, which erases the bank.',
   },
   category: programCategory, setCategory: setProgramCategory,
   toCommon: programToCommon, fromCommon: programFromCommon,
@@ -216,8 +216,8 @@ function sendQuestion(msgs) {
   return {
     title: 'Store', ok: 'Send',
     text: both ? 'This holds programs and performances, and the unit takes only one kind at a time. Send the entries one by one.'
-      : `First, on the unit: ${RECEIVE[prog.length ? 'program' : 'performance']}, choose ${banks.length > 1 ? 'Bank:All' : `Bank:${banks[0]}`}, press the right arrow twice and wait for "Waiting for dump". This erases ${banks.length > 1 ? 'every bank' : 'that bank'} first.`,
-    more: 'Memory Protect must be off (SYNTH button, last page). Otherwise the unit ignores the sounds and changes nothing. With one bank chosen every sound goes into it, whatever bank it came from.',
+      : `First, on the unit: ${RECEIVE[prog.length ? 'program' : 'performance']}, select ${banks.length > 1 ? 'Bank:All' : `Bank:${banks[0]}`}, press the right arrow twice and wait for "Waiting for dump". This erases ${banks.length > 1 ? 'every bank' : 'that bank'} first.`,
+    more: 'Memory Protect must be off (SYNTH button, last page). Otherwise the unit ignores the sounds and changes nothing. With one bank selected every sound goes into it, whatever bank it came from.',
   };
 }
 
@@ -254,7 +254,7 @@ const def = {
   connectTasks: [{ label: 'Getting ready', run: async (api) => { live.set(api.ctx.data, { api, tail: Promise.resolve() }); } }],
   objects: [program, performance],
   requests: [{ label: 'The slots and their settings', bytes: (ctx) => D.ask(idOf(ctx), 0x38), needs: 'reply' }],
-  coverage: 'Edits the programs and performances of the Nord Lead 3 and Nord Rack 3: every value with the unit\'s own lists and texts, morphs, arpeggio mask and chord memory, live in slots A-D. Reads all eight program banks and both performance banks. Storing needs STORE on the unit, or its receive mode for whole banks.',
+  coverage: 'Edits Nord Lead 3 and Nord Rack 3 programs and performances, live in slots A-D. Reads all eight program banks and both performance banks. To store: press STORE on the unit, or use its receive mode for whole banks. Checked with its own OS in an emulator, not on hardware.',
 };
 def._test = { unit, live, channelOf };
 export default def;

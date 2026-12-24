@@ -50,7 +50,7 @@ const partParams = (i) => {
     p('coarse', 'RPN coarse tune', F.coarse, 'Pitch', { ...shift, help: 'The coarse tuning of MIDI, in semitones. The display does not show it' }),
     p('rpnTune', 'RPN fine tune', F.tuneHi, 'Pitch', { size: 2, max: 16383, get: (d) => d[at(i, F.tuneHi)] * 128 + d[at(i, F.tuneLo)], set: (d, v) => { d[at(i, F.tuneHi)] = v >> 7; d[at(i, F.tuneLo)] = v & 127; }, input: 'number', control: 'number', format: (v) => (v === 8192 ? '0' : `${v > 8192 ? '+' : ''}${v - 8192}`), help: 'The fine tuning of MIDI, 8192 is the middle. The display does not show it' }),
     ...SOUND.map(([label, help], k) => p(`s${k}`, label, F.sound + k, 'Sound edit', { min: 1, format: signed, help: help ?? 'Added to the sound\'s own value' })),
-    p('nrpn', 'RX.NRPN', F.nrpn, 'Receive', { ...onOff, help: 'ON: a sequencer can change sound and drum settings by NRPN' }), p('bankSelect', 'RX.BANKSEL', F.bankSelect, 'Receive', { ...onOff, help: 'ON: controller 0 chooses a bank' }),
+    p('nrpn', 'RX.NRPN', F.nrpn, 'Receive', { ...onOff, help: 'ON: a sequencer can change sound and drum settings by NRPN' }), p('bankSelect', 'RX.BANKSEL', F.bankSelect, 'Receive', { ...onOff, help: 'ON: controller 0 selects a bank' }),
   ];
 };
 const PARTS = upTo(16).flatMap(partParams);
@@ -95,7 +95,7 @@ function listen(api, first = 180000, quiet = 1200) {
       clearTimeout(timer); offs.forEach((off) => off?.());
       if (!got.length) { reject(new Error(`Nothing arrived. On the ${NAME}: ${DUMP_STEPS}.`)); return; }
       const m = M.read(got);
-      if (!isWhole(got)) { reject(new Error(`Only a part of the setup arrived. Choose ALL PARAMETER on the ${NAME}: ${DUMP_STEPS}.`)); return; }
+      if (!isWhole(got)) { reject(new Error(`Only a part of the setup arrived. Select ALL PARAMETER on the ${NAME}: ${DUMP_STEPS}.`)); return; }
       for (const k of ['parts', 'drums', 'system']) g.setObjectData(k, m[k]);
       resolve(m);
     }
@@ -146,7 +146,7 @@ const drums = {
     channel: (map, g) => { const ps = g?.objectData?.parts ?? M.initParts(), i = mapUser(ps, map); return i === undefined ? null : ps[at(i, F.channel)]; },
     playTitle: 'A click on a name plays it',
     actions: [{
-      label: 'Kit\'s own values', title: 'Remove all changes on this map: the unit chooses another kit and comes back',
+      label: 'Kit\'s own values', title: 'Remove all changes on this map: the unit selects another kit and comes back',
       run: async (api, map) => {
         const out = M.reloadKit(partsNow(api.ctx), map);
         if (!out) throw new Error('No part plays this map.');
@@ -201,7 +201,7 @@ function simulate() {
 }
 
 const def = {
-  coverage: 'Edits everything MIDI reaches in a GM-1000 (also sold as the Suzuki BH-1000): 16 parts, two drum maps, reverb, chorus and master settings, live. Reads it by the bulk dump of its panel. From its system ROM 2.10, checked against that ROM in an emulator; not on hardware.',
+  coverage: 'Edits everything MIDI reaches in a GM-1000 (also sold as the Suzuki BH-1000), live: 16 parts, two drum maps, reverb, chorus, master settings. Reads it by the bulk dump of its panel. Checked with its own system ROM 2.10 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x55] }, deviceId: false, identity: false, // it answers no message
   minGap: 1, link: () => ({ key: 'din', label: 'DIN MIDI', gap: 1 }), gapAfter: (b) => wireMs(b.length), // it works a message off faster than DIN brings the next
   unitSetup: [
@@ -215,7 +215,7 @@ const def = {
   simulate, libraryItems,
   objects: [parts, drums, system],
   midiNotes: [
-    'Bank (controller 0) and program change choose a sound; a bank the program does not have plays the next lower one. RX.BANKSEL must be ON.',
+    'Bank (controller 0) and program change select a sound; a bank the program does not have plays the next lower one. RX.BANKSEL must be ON.',
     'Controllers per channel: 1, 7, 10, 11, 64, 91 (reverb), 93 (chorus). Controller 92 sets the chorus to LESLIE F, or LESLIE S at 0.',
     'With RX.NRPN ON: vibrato, filter, envelope and drum settings by NRPN. A General MIDI reset switches RX.NRPN and RX.BANKSEL off.',
     'What it is set to stays when it is switched off. ALL MUTE held at power-on sets everything back.',

@@ -253,7 +253,7 @@ export function makeKit(u) {
     name: nameOf,
     category: () => 'none',
     patchKinds: ['effect'],
-    sendAll: live ? { label: 'Send', title: 'Play this on the unit, without storing it', build: (d, ctx) => [bufferDump(chOf(ctx), d)] } : { label: 'Send', title: `Write this into the memory chosen above (U1-U${USERS}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => programSend(unit.target, d, ctx) },
+    sendAll: live ? { label: 'Send', title: 'Play this on the unit, without storing it', build: (d, ctx) => [bufferDump(chOf(ctx), d)] } : { label: 'Send', title: `Write this into the memory selected above (U1-U${USERS}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => programSend(unit.target, d, ctx) },
     slots: {
       label: 'Memories', banks: [[0, `Presets P1-P${ROM}`], [1, `User U1-U${USERS}`]],
       count: (bank) => (bank ? USERS : ROM),

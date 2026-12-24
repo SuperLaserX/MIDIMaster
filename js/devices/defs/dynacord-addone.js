@@ -7,8 +7,10 @@
 // - A program sent is heard once it is chosen. So an edit is heard by writing program 127 and choosing it; what was there is
 //   read first and goes back when Hear edits is stopped (not after each change: choosing takes 0.1 s, but 0.16 s more for
 //   every sound the unit does not have, and a program arriving meanwhile would be lost).
+// - Sounds in its RAM board travel by the MIDI Sample Dump Standard: dynacord-addone-samples.js.
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import * as M from './dynacord-addone-data.js';
+import { samplesPage, simulateSounds } from './dynacord-addone-samples.js';
 
 const { CMD, three, upTo } = M;
 const SCRATCH = 127, NAME = 'Add One';
@@ -58,7 +60,7 @@ const program = {
   note: `The ${NAME} takes no single settings over MIDI: Hear edits plays every change through program ${SCRATCH}. Store keeps it.`,
   warning: (ctx) => (ctx && stateOf(ctx).back ? null : 'Changes stay in the editor until Hear edits, Send or Store.'),
   sendParam: (_p, _v, d, ctx) => live(d, ctx),
-  sendAll: { label: 'Send', title: `Write program ${SCRATCH} and choose it`, build: play, question: (_d, ctx) => (stateOf(ctx).back ? null : `This overwrites program ${SCRATCH} of the ${NAME}. With Hear edits on, it is put back at the end. Go on?`) },
+  sendAll: { label: 'Send', title: `Write program ${SCRATCH} and select it`, build: play, question: (_d, ctx) => (stateOf(ctx).back ? null : `This overwrites program ${SCRATCH} of the ${NAME}. With Hear edits on, it is put back at the end. Go on?`) },
   actions: [
     { label: 'Hear edits', title: `Play every change, through program ${SCRATCH}`, needs: 'reply', available: (g) => !stateOf(g).back, run: hearOn },
     { label: 'Stop hearing edits', title: `Put back what program ${SCRATCH} held; changes stay in the editor`, needs: 'reply', available: (g) => !!stateOf(g).back, run: hearOff },
@@ -110,11 +112,13 @@ function simulate() {
   };
   const st = { programs: upTo(M.PROGRAMS).map(vary), global: M.initGlobal(), chain: M.initChain(), at: 0, protect: false };
   st.playing = st.programs[0].slice();
+  const sounds = simulateSounds();
   return {
-    state: st,
+    state: st, sounds: sounds.list,
     handle(raw) {
       const b = Array.from(raw);
       if ((b[0] & 0xf0) === 0xc0) { st.at = b[1]; st.playing = st.programs[st.at].slice(); return null; }
+      if (b[1] === 0x7e) return sounds.handle(b);
       if (!M.isAddOne(b)) return null;
       const p = M.programOf(b), g = M.globalOf(b), c = M.chainOf(b), out = (...l) => l.map((m) => Uint8Array.from(m));
       if (p || g || c) { if (st.protect) return null; if (p) st.programs[p.n] = p.data; if (g) st.global = g; if (c) st.chain = c; return null; }
@@ -133,7 +137,7 @@ const WHAT = ['request: program', 'program', 'request: global settings', 'global
 const useful = (m) => M.programOf(m) || M.globalOf(m) || M.chainOf(m);
 export default {
   simulate,
-  coverage: 'Edits every setting of the eight channels of a program, the dynamics tables, the audio trigger settings and the chain; reads, stores with a check and dumps all 128 programs; edits heard through program 127, which is put back. Omni, Program change and Basic channel are in no message; samples in its RAM are left alone. From its own operating system (2.22); checked against that running in an emulator, never on a unit.',
+  coverage: 'Edits every setting of a program\'s eight channels, the dynamics tables, audio trigger settings and the chain. Reads, stores with a check and dumps all 128 programs. Edits are heard through program 127, which is put back. Sounds in RAM go to WAV files and back. Not covered: Omni, Program change, Basic channel (in no message). Checked with its own OS 2.22 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x30] },
   deviceId: false, identity: false, // its messages carry no ID; no answer to an identity request
   deviceIds: ['dynacord-addone'],
@@ -141,8 +145,8 @@ export default {
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 270 : M.isAddOne(b) && b.length > 100 ? 60 : 0),
   unitSetup: [
     { name: 'MEMORY PROTECT', value: 'off', where: 'the switch on the unit', required: true, need: 'storing, hearing edits, the global settings and the chain.', more: 'With it on, whatever is sent is ignored without a word.' },
-    { name: 'PROGRAM CHANGE', value: 'ON', where: 'MIDI, PAGE 3', required: true, need: 'choosing programs and hearing edits from here.' },
-    { name: 'BASIC CHAN', value: 'the channel chosen here', where: 'MIDI, PAGE 3', need: 'choosing programs, unless OMNI is ON.' },
+    { name: 'PROGRAM CHANGE', value: 'ON', where: 'MIDI, PAGE 3', required: true, need: 'selecting programs and hearing edits from here.' },
+    { name: 'BASIC CHAN', value: 'the channel selected here', where: 'MIDI, PAGE 3', need: 'selecting programs, unless OMNI is ON.' },
   ],
   recognise: (raw) => !!useful(raw), isOwn: M.isAddOne, isRequest: (raw) => M.isAddOne(raw) && [CMD.askProgram, CMD.askGlobal, CMD.askChain, CMD.askAll].includes(raw[3]),
   describe: (raw) => { if (!M.isAddOne(raw)) return null; const p = M.programOf(raw); return `Dynacord ADD-one ${WHAT[raw[3]]}${p ? ` ${three(p.n)}: ${M.programWord(p.data)}` : raw[3] === CMD.askProgram ? ` ${three(raw[4])}` : ''}`; },
@@ -165,9 +169,10 @@ export default {
     { label: 'Chain', bytes: () => M.askMsg(CMD.askChain), expect: 1, timeout: 2500, seconds: 0.1, accept: (m) => !!M.chainOf(m), entry: 'Chain' },
   ],
   objects: [program, global, chain],
+  pages: [samplesPage],
   midiNotes: [
     'Notes with velocity play the channels on their MIDI channel between Low key and High key; the pitch and modulation wheels change what each channel says.',
-    'Program change 0-127 chooses programs 000-127; the unit sends one when its program knob is turned.',
+    'Program change 0-127 selects programs 000-127; the unit sends one when its program knob is turned.',
     'A sound the unit does not have is replaced by another and named on its display.',
   ],
   _test: { stateOf, play, hearOn, hearOff },

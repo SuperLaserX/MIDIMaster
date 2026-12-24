@@ -15,7 +15,7 @@ export function presetsPage(root, g) {
   root.append(
     h('h1', 'Presets'),
     h('div.sub', { title: 'The unit takes a program change only while it shows its main page (PRESET MODE / MAIN MENU), the preset LIST or the EDIT page, and only with Preset Select enabled on its MIDI MESSAGE ENABLE/DISABLE page. In Mode 4 a program change sets the preset of its MIDI channel instead.' },
-      'Choose the Prophet 3000\'s preset and MIDI mode. The unit does not send its preset names: presets are listed by number.'),
+      'Select the Prophet 3000\'s preset and MIDI mode. The unit does not send its preset names: presets are listed by number.'),
     h('div.card.col',
       h('div.row',
         h('label.field', 'Preset', sel),
@@ -26,7 +26,7 @@ export function presetsPage(root, g) {
     h('div.card.col',
       h('h3', 'MIDI mode'),
       h('div.row', MODES.map((m) => h('button.btn', { title: `${m.help} (controller ${m.cc})`, onclick: () => send(modeMessage(m, ch())) }, m.text))),
-      h('div.small.muted', 'Send them on the channel the unit listens to (Mode 3: its base channel). In Mode 4 it listens only on the channels of its MULTI ROUTING table: set that table on the unit before choosing Mode 4, or it will ignore MIDI until you change the mode on its panel.')),
+      h('div.small.muted', 'Send them on the channel the unit listens to (Mode 3: its base channel). In Mode 4 it listens only on the channels of its MULTI ROUTING table: set that table on the unit before selecting Mode 4, or it will ignore MIDI until you change the mode on its panel.')),
     h('div.card.col',
       h('h3', 'Playing'),
       h('div.row',

@@ -8,6 +8,10 @@ const BY_CATALOG = {
 };
 
 const KNOWN = {
+  'roland-vsynth': ['Synthesizer', 'Sampler', 'Virtual analog'],
+  'roland-varios-8': ['Synthesizer', 'Virtual analog'],
+  'roland-varios-303': ['Synthesizer', 'Virtual analog'],
+  'roland-vsynth-gt': ['Synthesizer', 'Sampler', 'Virtual analog'],
   'roland-vsynth-xt': ['Synthesizer', 'Sampler', 'Virtual analog'],
   'roland-vsynth-xt-vc1': ['Synthesizer', 'Rompler'],
   'roland-vsynth-xt-vc2': ['Synthesizer', 'Vocoder'],

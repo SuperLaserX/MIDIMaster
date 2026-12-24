@@ -6,4 +6,4 @@
 // "Virus TI Desktop/Polar/Keyboard". Not checked on this model (docs/devices/access-virus-ti-models.md, access-virus-ti2-polar.md).
 import { tiModel } from './access-virus-ti2.js';
 
-export default tiModel({ model: "Virus TI2 Polar", note: "the Desktop, Keyboard and Polar run the same TI2 system software (compared byte for byte); the editor was checked on a TI2 Desktop. Not checked on this model." });
+export default tiModel({ model: "Virus TI2 Polar", note: "runs the same system software as the TI2 Desktop. Not checked on this model." });

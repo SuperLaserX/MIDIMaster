@@ -70,10 +70,10 @@ export const MINILOGUE = {
   motionText: { 77: (v) => plus(v - 128), 78: (v) => `${Math.round((v * 100) / 255)}%` },
   seq: { at: 96, voices: 4, steps: 32, size: 20, motion: 12, has: 14 },
   unitSetup: [
-    { name: 'MIDI Ch', value: 'the channel chosen here', where: 'EDIT MODE until GLOBAL EDIT, then step button 4', need: 'everything this editor reads and sends.', required: true },
+    { name: 'MIDI Ch', value: 'the channel selected here', where: 'EDIT MODE until GLOBAL EDIT, then step button 4', need: 'everything this editor reads and sends.', required: true },
     { name: 'En Rx CC, En Rx Prog Chg', value: 'On', where: 'EDIT MODE until GLOBAL EDIT, then step button 5', need: 'live knob moves and opening programs.', more: 'On from the factory.' },
     { name: 'MIDI Route', value: 'USB+MIDI', where: 'EDIT MODE until GLOBAL EDIT, then step button 4', need: 'use over the MIDI IN socket.', more: 'So from the factory.' },
   ],
-  coverage: 'Edits every program (all panel controls, the program settings, the 16 steps with four notes each and the four motion lanes), the global settings with the favorites, and the user scales and octaves; reads, stores and dumps all 200 programs.',
+  coverage: 'Edits every program (all panel controls, the 16 steps with four notes each, the four motion lanes), the global settings with the favorites, and the user scales and octaves. Reads, stores and dumps all 200 programs. Checked with its own OS in an emulator, not on hardware.',
 };
 export default logueDevice(MINILOGUE);

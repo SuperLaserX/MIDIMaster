@@ -122,7 +122,7 @@ export default {
     { name: 'IN TO', value: 'SOUNDS', where: 'SYSTEM MIDI 1', need: 'playing the pads and MIDI programs from here.', more: 'The 440 goes back to SEQUENCER at every power-on.' },
     { name: 'MIDI MODE', value: 'POLY or OMNI', where: 'SYSTEM MIDI 1', need: 'playing the pads and MIDI programs from here.' },
   ],
-  coverage: 'Reads and sends the Studio 440\'s 32 samples (WAV / AIFF or Head Library samples at 16, 31 or 42 KHz in 12 bits, with their loop) by Sample Dump as its OS does, plays its pads, pitch keys and MIDI programs, and keeps every sample in the Branch Library. Its sounds\' settings, kits, sequences and songs are not over MIDI (the unit and its disks only). Checked by running its v2.30 OS in an emulator.',
+  coverage: 'Reads and sends the Studio 440\'s 32 samples by Sample Dump (WAV, AIFF or Head Library samples). Plays its pads, pitch keys and MIDI programs. Not covered: sound settings, kits, sequences, songs (on the unit and its disks only). Checked with its own OS v2.30 in an emulator, not on hardware.',
   // the editor's own Samples page replaces the generic Sample Dump page (js/devices/generic/module.js)
   sds: false,
   // its own message: the pad-hit cue (the samples are universal Sample Dump messages, kept as WAV samples instead)

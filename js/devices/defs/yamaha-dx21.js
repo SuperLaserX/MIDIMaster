@@ -125,7 +125,7 @@ const def = buildDX4({
     { name: 'Midi Switch', value: 'ON', where: 'FUNCTION, page 3', need: 'everything this editor reads and sends.', required: true },
     { name: 'Midi Sy Info', value: 'ON', where: 'FUNCTION, page 7', need: 'everything this editor reads and sends.', required: true },
   ],
-  coverage: 'Edits the DX21\'s voices, its 32-voice bank and its function settings. Every voice parameter of the 4-operator voice (with the DX21\'s pitch EG and chorus), its 32 internal voices, the algorithm diagram and envelope graphs, with the DX21\'s own INIT VOICE, names and value texts; and its function settings (FUNCTION CONTROL pages, MIDI switches, Key Shift, Bend Mode, split point), which can be sent but not read back (the DX21 has no message for them); the editor puts the DX21 in EDIT before its changes and plays voices by its panel keys. Checked against the DX21\'s own software running in an emulator, not yet on a real DX21.',
+  coverage: 'Edits the DX21\'s 4-operator voices and its 32 internal voices. The function settings can be sent but not read back. Checked with its own OS in an emulator, not on hardware.',
   notes: { voice: 'Each change is sent as you make it; the DX21 takes changes only in EDIT, so the editor presses SINGLE and EDIT on it first (after you play it from its own panel, use Edit mode). The voice and the 32-voice bank can be read from the DX21 while Sys Info is on. Its performance memories cannot be sent over MIDI: they go to tape only.' },
   protectOff: protectOff21, switchesAlways: true,
   // the Generator page sends the whole voice each time: the editor tracks the DX21's mode as it builds messages (EDIT
@@ -155,7 +155,7 @@ const def = buildDX4({
       key: 'system', page: 'Function', icon: '⚙', label: 'Function', size: FN_SIZE, cols: 3,
       init: () => Uint8Array.from(FN_INIT), params,
       layout: [{ group: 'FUNCTION CONTROL' }, { group: 'MIDI' }, { group: 'Key Shift and Bend Mode' }, { group: 'Performance' }],
-      note: 'The DX21 cannot send these settings (it has no message for them), so the page shows its defaults until you change them here; each change is sent at once. The editor presses SINGLE and EDIT on the DX21 first (it takes these only in EDIT or FUNCTION), SINGLE for the two on/off switches (play only) and SPLIT for the split point. It reports Master Tune, Dual Detune, Key Shift and Bend Mode itself when they are changed on its panel. Mem Protect is shown OFF, your usual setting (the DX21 sets it ON at power-on).',
+      note: 'The DX21 cannot send these settings: the page shows its defaults until you change them here. Each change is sent at once. The editor first presses SINGLE and EDIT on the DX21 (SINGLE for the two on/off switches, SPLIT for the split point). The DX21 reports Master Tune, Dual Detune, Key Shift and Bend Mode when they are changed on its panel. Mem Protect is shown OFF (the DX21 sets it ON at power-on).',
       sendParam: (p, _v, d, ctx) => fnMsgs(ctx, p, d),
       receive: (raw, d, ctx) => {
         const pc = parseParamChange(raw);

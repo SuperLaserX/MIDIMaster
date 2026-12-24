@@ -158,7 +158,7 @@ const own = (cc) => ({ get: (d) => d[cc], set: (d, v) => { if (v) for (let i = 0
 export const mapParams = [
   ...LOW.map((cc) => ({ key: `c${cc}`, group: MG.low, label: String(cc), offset: cc, options: LOWS, control: 'list', ...own(cc) })),
   ...HIGH.map((cc) => ({ key: `c${cc}`, group: cc < 96 ? MG.high : MG.top, label: String(cc), offset: cc, options: HIGHS, control: 'list', ...own(cc) })),
-  ...[['PITCH', ANY, 'Pitch'], ['VOLUME', ANY, 'Volume'], ['FILTER', ANY, 'Filter only'], ['GATE', SWITCHES, 'Gate']].map(([label, options, plain], i) => ({ key: `v${i}`, group: MG.cv, label, offset: CV + i, options: first(options, plain), control: 'list', ...(i === 2 ? { help: 'The input always moves the filter; a parameter chosen here moves with it' } : {}) })),
+  ...[['PITCH', ANY, 'Pitch'], ['VOLUME', ANY, 'Volume'], ['FILTER', ANY, 'Filter only'], ['GATE', SWITCHES, 'Gate']].map(([label, options, plain], i) => ({ key: `v${i}`, group: MG.cv, label, offset: CV + i, options: first(options, plain), control: 'list', ...(i === 2 ? { help: 'The input always moves the filter; a parameter selected here moves with it' } : {}) })),
   ...range(MSIZE).filter((cc) => cc < CV && !LOW.includes(cc) && !HIGH.includes(cc)).map((cc) => ({ key: `c${cc}`, group: MG.rest, label: `Controller ${cc}`, offset: cc, readOnly: true, hidden: true })),
 ];
 /** Moog's numbers; a unit older than 2.2 has none for the three parameters that came with it. */

@@ -305,7 +305,7 @@ const TR = wedgeTranslator({ ALGORITHMS, paramInfo, start: startProgram, fitProg
 const BANKS = [[0, 'User'], [1, 'Preset']];
 
 export default {
-  coverage: 'Edits the Wedge\'s programs (all 28 configurations, each value shown as the Wedge\'s display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs, stores them into user slots, and sends each change as you make it. Checked against the Wedge\'s own software running in an emulator, not yet on a real Wedge.',
+  coverage: 'Edits the Wedge\'s programs live (all 28 configurations), its global settings and its program change table. Reads the current program and the user bank; stores programs into user slots. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x15 },
   minGap: 20,
   describe,

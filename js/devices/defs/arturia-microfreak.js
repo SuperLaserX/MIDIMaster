@@ -242,7 +242,7 @@ export default {
     return m?.cmd === 0x17 || (m?.cmd === 0x52 && !m.data[2]) ? 600 : 0;
   },
   simulate,
-  coverage: 'Edits every value of a preset with its matrix and two 64-step patterns, reads and stores the 512 presets, draws, reads and sends the 16 user wavetables, and sets the unit\'s settings.',
+  coverage: 'Edits every value of a preset, with its matrix and two 64-step patterns. Reads and stores the 512 presets. Draws, reads and sends the 16 user wavetables. Sets the unit\'s settings. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x20, 0x6b], deviceIdDefault: 0x7f },
   deviceId: false,
   ports: { input: USB, output: USB },

@@ -62,7 +62,9 @@ export function sendOut(g, out, key) {
   }
   // several messages make one ordered group when they hold SysEx, or when the queue is busy (else a keyed NRPN's CCs
   // would replace each other in the queue and only its last CC would go)
-  const ordered = list.length > 1 && (list.some((b) => b[0] === 0xf0) || !!g.client.pending);
+  // ... or when the unit needs a pause after one of them (def.gapAfter: some units hold one controller at a time)
+  const pauseOf = (b) => { try { return Number(g.client.ownPause?.(b)) || 0; } catch { return 0; } };
+  const ordered = list.length > 1 && (!!g.client.pending || list.some((b) => b[0] === 0xf0 || pauseOf(b) > 0));
   // a keyed change of one message replaces its older queued one (opts.key); a keyed change of several messages is one
   // group whose older messages still queued go when the new first one arrives (opts.group), so a knob turned fast is
   // sent at its latest value and in order, never as every step (device-client.js)
@@ -70,7 +72,9 @@ export function sendOut(g, out, key) {
     if (b[0] === 0xf0) g.recentSent.set(hex(b), now);
     if (b[0] === 0xf0 || ordered || g.client.pending) {
       const opts = !key ? {} : ordered ? { group: key, first: i === 0 } : { key };
-      g.client.send(b, opts).catch((err) => g.error(err, 'Send'));
+      // a failed send is flagged, and the next good one is told ('send-ok'): a page that shows the failure takes it away
+      g.client.send(b, opts).then((r) => { if (g.sendFailed && r?.sent) { g.sendFailed = false; g.emit?.('send-ok'); } },
+        (err) => { if (!err?.cancelled) g.sendFailed = true; g.error(err, 'Send'); });
     } else g.client.sendNow(b);
   }
   if (g.recentSent.size > 200) for (const [k, t] of g.recentSent) if (now - t > 3000) g.recentSent.delete(k);
@@ -110,9 +114,25 @@ export const canFetch = (obj) => !!(obj.fetch || obj.request);
 export async function loadObject(g, obj, api = objectApi(g, obj)) {
   if (g.cannot && !g.can(obj.needs)) throw new Error(g.cannot(obj.needs));
   const data = obj.fetch ? await obj.fetch(api) : await requestObject(g, obj.request(g.ctx), obj.match, obj.decode);
-  g.setObjectData(obj.key, data);
+  g.setObjectData(obj.key, data, { fromUnit: true });
   return data;
 }
+
+/**
+ * A read that the person asked for (Get from device, Try again, Edit on a slot): run() is awaited. While one waits or
+ * runs, a read in the background (slot names: readBankNames) sends no further request, so the person's read is the
+ * next message to go out. A request of the background read that is already out is not cut short: its reply could
+ * come late and be taken for the reply to the person's read.
+ */
+export async function askedRead(g, run) {
+  g.askedReads = (g.askedReads || 0) + 1;
+  try { return await run(); } finally {
+    g.askedReads--;
+    if (!g.askedReads && g.askedWaiters) { const list = g.askedWaiters; g.askedWaiters = null; for (const f of list) f(); }
+  }
+}
+/** Resolves once no read that the person asked for waits or runs. */
+export const askedReadsOver = (g) => (g.askedReads ? new Promise((r) => { (g.askedWaiters ??= []).push(r); }) : Promise.resolve());
 
 /** Names known for a bank: static names from the definition, else names read so far. */
 export function bankNames(g, obj, bank) {
@@ -142,13 +162,17 @@ export async function readBankNames(g, obj, bank, { onProgress, shouldStop: shou
   const shouldStop = () => !!should?.() || !!g.stoppedSince?.(t0);
   const api = objectApi(g, obj);
   const count = typeof s.count === 'function' ? s.count(bank, g.ctx) : s.count;
+  // a read that the person asked for goes first (askedRead): no request of this read is sent while one waits or runs
+  const giveWay = async () => { while (g.askedReads) await askedReadsOver(g); };
   if (s.scanBank && !(bySlot && s.fetchName)) {
+    if (g.askedReads) { await giveWay(); if (shouldStop()) return; }
     await s.scanBank(api, bank, (i, name) => { g.setSlotName(obj.key, bank, i, name); onName?.(i, name); onProgress?.(i + 1, count); }, shouldStop);
     return;
   }
   for (let i = 0; i < count; i++) {
     if (shouldStop?.()) break;
     if (skip?.(i)) continue;
+    if (g.askedReads) { await giveWay(); if (shouldStop()) break; }
     const name = s.fetchName ? await s.fetchName(api, bank, i) : s.name?.(await s.fetch(api, bank, i)) ?? '';
     g.setSlotName(obj.key, bank, i, name);
     onName?.(i, name);

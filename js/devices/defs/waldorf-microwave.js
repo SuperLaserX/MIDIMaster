@@ -74,7 +74,7 @@ const soundObj = {
     options: (ctx) => [[-1, 'Sound mode'], ...Array.from({ length: X.INSTRUMENTS }, (_, i) => [i, `Multi, instrument ${i + 1}${ctx?.loaded?.has?.('multi') && i > (ctx.data?.multi?.[6] ?? 7) ? ' (not in use)' : ''}`])],
     value: () => unit.part, set: (v) => { unit.part = Number(v); },
   },
-  note: 'Choose under Edit what the unit is playing: Sound mode, or an instrument of the multi. Changes play at once; Store keeps them.',
+  note: 'Select under Edit what the unit is playing: Sound mode, or an instrument of the multi. Changes play at once; Store keeps them.',
   name: soundName, setName: (d, n) => SOUND_NAME.set(d, n),
   nameField: { ...SOUND_NAME, keys: Array.from({ length: 16 }, (_, i) => `name${i + 1}`), send: (d, ctx, before) => changedAt(d, before, 148, 16).map((i) => M.soundParam(dev(ctx), inst(), 148 + i, d[148 + i])) },
   fetch: readPart,
@@ -177,7 +177,7 @@ const multiObj = {
   slots: {
     label: 'Multis', banks: [[0, 'Unit A01-B32'], [1, 'Card C01-D32']], count: 64, slotLabel: (b, i) => X.slotName(64 * b + i),
     scannable: (b) => !b, name: multiName, writable: () => true,
-    note: (b) => (b ? 'Multis on a card can be stored here, not opened: pick one on the unit, then Get from device.' : 'Edit and Play read all 64 (5 s) and send the chosen one to the edit buffer.'),
+    note: (b) => (b ? 'Multis on a card can be stored here, not opened: pick one on the unit, then Get from device.' : 'Edit and Play read all 64 (5 s) and send the selected one to the edit buffer.'),
     scanBank: async (api, _b, onName) => { X.multisOf(await ask(api, M.request(dev(api.ctx), 0x11), is(0x51), 10000)).forEach((d, i) => onName(i, multiName(d))); },
     recall: () => null,
     play: async (api, b, i) => { await multiObj.slots.fetch(api, b, i); },
@@ -224,7 +224,7 @@ const four = (what) => [0, 1, 2, 3].map((i) => [i, `${what} T${i + 1}${i > 1 ? '
 const tableObj = (o, { id, target, options, msg, decode = (d) => Uint8Array.from(d.slice(1)), tables }) => ({
   label: o.page, fetch: async (api) => decode(X.parse(await ask(api, M.request(dev(api.ctx), id - 0x40, unit[target]), is(id, (m) => m.data[0] === unit[target]))).data),
   target: { label: 'Table', options: () => options, value: () => unit[target], set: (v) => { unit[target] = Number(v); } },
-  sendAll: { label: 'Send to unit', title: 'Replace the chosen table in the unit', build: (d, ctx) => msg(dev(ctx), unit[target], d) },
+  sendAll: { label: 'Send to unit', title: 'Replace the selected table in the unit', build: (d, ctx) => msg(dev(ctx), unit[target], d) },
   toSyx: (d, ctx) => msg(dev(ctx), unit[target], d),
   fromSyx: (msgs) => {
     for (const r of msgs) {
@@ -385,7 +385,7 @@ const def = {
     { name: 'Prog Change', value: 'on', where: 'Global, MIDI parameters', need: 'opening sounds by number in Sound mode.', more: 'The Global page here can switch it on too.' },
     { name: 'PC Maps', value: 'off', where: 'Global, MIDI parameters', need: 'opening sounds by number in Sound mode.' },
   ],
-  coverage: 'Edits every sound, multi and global setting, the tuning and velocity tables, the program maps and the user wavetables; reads and stores the 64 sounds and 64 multis of the unit, and sounds on a card.',
+  coverage: 'Edits every sound, multi and global setting, the tuning and velocity tables, the program maps and the user wavetables. Reads and stores the 64 sounds and 64 multis of the unit, and sounds on a card. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], deviceIdDefault: 0x7f },
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 60 : X.isMicrowave(b) ? GAP[b[4]] ?? 0 : 0),
   describe: (raw) => { const m = X.parse(raw); return m ? `Microwave ${TEXT[m.id]?.(m.data) ?? (m.id < 0x16 ? `request ${X.KIND[m.id + 0x40]}` : 'message')}` : null; },

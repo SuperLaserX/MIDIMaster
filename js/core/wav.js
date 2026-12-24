@@ -24,6 +24,7 @@ export function parseWav(buffer) {
       data = { offset: body, size: Math.min(size, v.byteLength - body) };
     } else if (id === 'smpl' && size >= 60 && v.getUint32(body + 28, true) > 0) {
       loop = { start: v.getUint32(body + 36 + 8, true), end: v.getUint32(body + 36 + 12, true) };
+      if (v.getUint32(body + 36 + 4, true) === 1) loop.alternate = true; // forwards and backwards in turn
     } else if (id === 'vpsc' && size >= 32) {
       vp = { ...vp, ...vsynthSettings(v, body) };
     } else if (id === 'vpno' && size >= 8) {
@@ -80,7 +81,7 @@ export function mixToMono(channels) {
   return out;
 }
 
-/** Write 16-bit PCM WAV. `channels` is an array of Int16Array. */
+/** Write 16-bit PCM WAV. `channels` is an array of Int16Array; loop: {start, end (its last frame), alternate: true for back and forth}. */
 export function writeWav(channels, sampleRate, loop = null) {
   const n = channels[0].length;
   const ch = channels.length;
@@ -102,6 +103,7 @@ export function writeWav(channels, sampleRate, loop = null) {
     v.setUint32(b + 8, Math.round(1e9 / sampleRate), true);
     v.setUint32(b + 12, 60, true);
     v.setUint32(b + 28, 1, true);
+    v.setUint32(b + 36 + 4, loop.alternate ? 1 : 0, true);
     v.setUint32(b + 36 + 8, loop.start, true);
     v.setUint32(b + 36 + 12, loop.end, true);
   }
@@ -217,7 +219,7 @@ export function aiffToWav(bytes) {
   if (loops) {
     const o = 44 + size + pad;
     put(o, 'smpl'); w.setUint32(o + 4, 60, true); w.setUint32(o + 16, Math.round(1e9 / a.sampleRate), true); w.setUint32(o + 20, 60, true);
-    w.setUint32(o + 36, 1, true); w.setUint32(o + 52, loop.start, true); w.setUint32(o + 56, loop.end, true);
+    w.setUint32(o + 36, 1, true); w.setUint32(o + 48, v.getUint16(inst.at + 8) === 2 ? 1 : 0, true); w.setUint32(o + 52, loop.start, true); w.setUint32(o + 56, loop.end, true);
   }
   return out;
 }

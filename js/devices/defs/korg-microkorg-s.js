@@ -325,7 +325,7 @@ export default {
     { name: 'System Excl', value: 'E-E', where: 'MIDI FILTER, knob 4', need: 'everything this editor reads and sends.', required: true },
     { name: 'WRITE PROTECT', value: 'oFF', where: 'SHIFT + 8, knob 1', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits the microKORG S programs (voice, effects, EQ, arpeggio, both timbres, the vocoder) and the global settings with Speaker and Favorites. Read from and sent to the unit (each change sends the program), Store into the 256 programs. Built from the microKORG S MIDI implementation, manual and Korg Sound Editor; not checked on a microKORG S.',
+  coverage: 'Edits the microKORG S programs (both timbres, vocoder, effects, EQ, arpeggio) and the global settings. Each change sends the program. Stores into the 256 programs. Built from Korg\'s MIDI implementation, manual and software. Not checked on hardware.',
   sysex: { manufacturer: [0x42], model: ID, deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer

@@ -99,7 +99,7 @@ export function stacksObject({ requestFrame, dataFrame, isBlock, decodeData }) {
     request: () => requestFrame(0x78), match: (raw) => isBlock(raw, 0x78), decode: (raw) => decodeData(raw),
     // the whole block goes with each change (245 bytes: the unit takes no single record)
     sendParam: (_p, _v, data) => frame(data),
-    sendAll: { label: 'Send the stacks', build: (data) => frame(data) },
+    sendAll: { memory: true, label: 'Send the stacks', build: (data) => frame(data) },
     toSyx: (data) => frame(data),
     fromSyx: (msgs) => { for (const m of msgs) if (isBlock(m, 0x78)) return decodeData(m); return null; },
     layout: Array.from({ length: RECORDS }, (_, r) => ({
@@ -107,6 +107,6 @@ export function stacksObject({ requestFrame, dataFrame, isBlock, decodeData }) {
       rows: [{ label: 'Volume', keys: [0, 1, 2, 3, 4, 5].map((v) => `s${r}v${v}vol`) }, { label: 'Program', keys: [0, 1, 2, 3, 4, 5].map((v) => `s${r}v${v}prog`) }, { label: 'Split', keys: [`s${r}lower`, `s${r}key`] }],
     })),
     toCommon: stacksToCommon, fromCommon: stacksFromCommon,
-    warning: () => 'Ten stack / split memories, chosen on the panel (STACK or SPLIT, then 0-9). Each change sends all ten.',
+    warning: () => 'Ten stack / split memories, selected on the panel (STACK or SPLIT, then 0-9). Each change sends all ten.',
   };
 }

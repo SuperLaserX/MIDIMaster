@@ -83,6 +83,7 @@ const n3 = (v) => String(v).padStart(3, '0');
  *   data.MORE_BANKS: optional, more voice banks: { 'MSB/LSB': 'program:name|...' } (the other programs are silent),
  *   sounds(ctx): optional, the voices of the sound module mode the unit is in: { banks: [[value, text]...], voices(msb, lsb, kit),
  *     kits: [[value, text]...] (banks of a drum part) }; null: the XG ones,
+ *   parse: optional, the unit's own reading of a message (as parseXg), where its answers are not in the common form,
  *   tailUnread: true where a request for variation 11-16 is answered with the chorus's values,
  *   setups: the number of drum setups (2 where left out), noteBlocks: the blocks of one drum note, [low address, bytes]... (0, 16 where
  *     left out: they lie one after the other in the data), drumMore: more parameters of a drum note [[its place in the note, label, extra]...],
@@ -430,7 +431,7 @@ export function xgCore(unit) {
     const d = Uint8Array.from(base);
     let any = 0;
     for (const raw of msgs) {
-      const m = parseXg(raw);
+      const m = (unit.parse ?? parseXg)(raw);
       const at = m && placeOf(m.addr);
       if (at?.key !== key) continue;
       if (unit.tailUnread && answers && m.bulk && key === 'effects' && m.addr[2] === VAR_TAIL) continue;

@@ -31,8 +31,8 @@ import { grooveRecorder, recordOpts } from './groove-record.js';
 
 const VIEWS = [['drum', 'Drum grid'], ['roll', 'Piano roll'], ['steps', 'Steps'], ['tracker', 'Tracker'], ['trrec', 'TR-REC'], ['events', 'Event list']];
 const VIEW_TITLES = {
-  tracker: 'One row per step: notes typed as numbers (60 = middle C) or names, "-" a rest, "=" a tie; with Step entry a note played on a MIDI input goes in at the cursor',
-  trrec: 'TR-REC: one instrument at a time on 16 step buttons (keys 1-8 and Q-I; Shift: accent); a pad played chooses the instrument',
+  tracker: 'One row per step: notes typed as numbers (60 = middle C) or names, "-" a rest, "=" a tie. With Step entry, a note played on a MIDI input goes in at the cursor.',
+  trrec: 'TR-REC: one instrument at a time on 16 step buttons (keys 1-8 and Q-I; Shift: accent). A pad played selects the instrument.',
 };
 
 /** Grid choices for a ppq: [[ticks, label]] (only whole ticks). */
@@ -170,7 +170,7 @@ export function view(root, g, def) {
   }
 
   async function get() {
-    if (itemPending() && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
+    if (itemPending() && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent, and a read loses them. Read it from the unit anyway?', 'Read'))) return;
     try {
       const p = await grooveRead(g, def, `${P.label || 'Pattern'} ${slotLabel(ps.bank, ps.index)}`, (a) => P.read(a, ps.bank, ps.index));
       ps.kits = {};
@@ -234,7 +234,7 @@ export function view(root, g, def) {
       kitSelect(g, def, kitKey(), { onChange: (k) => { ps.slotKit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
       h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit' }, 'Get'),
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
-      gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Write the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, 'Send'),
+      gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Store the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, 'Send'),
       h('button.btn.small.ghost', { title: 'Start again from an empty pattern (in the editor)', onclick: async () => { if (await confirmDialog('New pattern', 'Clear the editor\'s pattern? The unit is not changed until Send.', 'Clear')) setPattern(P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] })); } }, 'New'),
       h('button.btn.small.ghost', { title: 'Save the pattern as a MIDI file: one track per part', onclick: exportMidi }, 'MIDI file ⇩'),
       h('button.btn.small.ghost', { title: 'Load a MIDI file into the pattern, fitted to the unit (a report says what did not fit)', onclick: importMidi }, 'MIDI file ⇧'),
@@ -299,7 +299,7 @@ export function view(root, g, def) {
     if (w) {
       const n = Math.ceil(p.length / bar);
       const pages = Array.from({ length: Math.ceil(n / winBars) }, (_, i) => [i * winBars, `${i * winBars + 1}-${Math.min(n, (i + 1) * winBars)}`]);
-      tools.append(h('span.small.muted', { title: `The editors show ${winBars} bars at a time; the editor plays the whole song` }, 'Bars'),
+      tools.append(h('span.small.muted', { title: `The editors show ${winBars} bars at a time. The editor plays the whole song.` }, 'Bars'),
         choice(pages, w.first - (w.first % winBars), (v) => { ps.win = v; renderMain(); }),
         h('button.btn.small.ghost', { title: 'The bars before', disabled: w.first <= 0, onclick: () => { ps.win = Math.max(0, w.first - winBars); renderMain(); } }, '◂'),
         h('button.btn.small.ghost', { title: 'The bars after', disabled: w.t1 >= p.length, onclick: () => { ps.win = w.first + winBars; renderMain(); } }, '▸'));
@@ -326,7 +326,7 @@ export function view(root, g, def) {
     editorKind = kind;
     right.append(h('div.row.tabs', VIEWS.filter(([k]) => offered(k)).map(([k, l]) => h(`button.btn.small${k === kind ? '.primary' : '.ghost'}`, { title: VIEW_TITLES[k] ?? '', onclick: () => { ps.views[part.key] = k; renderMain(); } }, l)),
       part.kind === 'drum' && (kind === 'drum' || kind === 'steps' || kind === 'tracker') ? h('label.small', h('input', { type: 'checkbox', checked: ps.all, onchange: (e) => { ps.all = !!e.target.checked; renderMain(); } }), ' Show every note') : null,
-      kind === 'tracker' && R.tracker?.stepEntry !== false ? h('label.small', { title: 'A note played on a MIDI input goes in at the cursor (a chord: its notes together); the cursor moves on when the keys are let go' },
+      kind === 'tracker' && R.tracker?.stepEntry !== false ? h('label.small', { title: 'A note played on a MIDI input goes in at the cursor (a chord: its notes together). The cursor moves on when you release the keys.' },
         h('input', { type: 'checkbox', checked: stepEntryOn(), onchange: (e) => { (st.record ??= {}).stepEntry = !!e.target.checked; } }), ' Step entry') : null,
       part.kind === 'drum' && kitOf(part)?.note ? h('span.small.muted', { title: kitOf(part).note }, 'ⓘ') : null,
       part.kind === 'drum' && !kitOf(part) && gr.kits ? h('button.btn.small.ghost', { title: 'Read which note plays which sound from the unit', onclick: async () => { await loadKits(); renderMain(); } }, 'Read note map') : null));

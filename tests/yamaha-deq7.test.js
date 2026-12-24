@@ -181,7 +181,7 @@ test('DEQ7: translator, library, pacing', () => {
   assert.ok(deq7.gapAfter(Uint8Array.from([0xc0, 1]), ctx) >= 900, 'a recall');
   assert.ok(deq7.gapAfter(Uint8Array.from(M.memoryDump(0, 31, d)), ctx) >= 400, 'a memory dump');
   assert.equal(deq7.fullDump.length, 64);
-  assert.match(deq7.coverage, /emulator of its OS \(v1\.6\), not on hardware/);
+  assert.match(deq7.coverage, /its own OS v1\.6 in an emulator, not on hardware/);
 });
 
 test('DEQ7: a ROM memory is read from the unit; the editor holds its title only', async () => {

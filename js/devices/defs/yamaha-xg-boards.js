@@ -216,7 +216,7 @@ export function xgBoard(unit) {
   };
   const ALWAYS = `The ${name} never answers: the pages show what was set here. Start values (System page) brings both to the same state.`;
   const note = (key) => (ctx) => (T.DOC !== undefined && M.modeOf(ctx) === T.DOC
-    ? `In the sound module mode DOC the ${name} takes no changes over SysEx${key === 'parts' ? ': only the voice works, as a program change on the part\'s channel' : ''}. Choose XG on the System page to edit.`
+    ? `In the sound module mode DOC the ${name} takes no changes over SysEx${key === 'parts' ? ': only the voice works, as a program change on the part\'s channel' : ''}. Select XG on the System page to edit.`
     : `Live over MIDI, lost at power off. ${ALWAYS}${unit.noteOf?.(key, ctx) ?? ''}`);
 
   const isAllReset = (raw) => M.isXg(raw) && (raw[2] & 0xf0) === 0x10 && !raw[4] && !raw[5] && raw[6] === 0x7f;

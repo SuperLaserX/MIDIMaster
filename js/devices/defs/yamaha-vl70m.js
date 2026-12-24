@@ -190,7 +190,7 @@ const VOICE_OBJECT = {
 };
 
 export default {
-  coverage: 'Edits the VL70-m live in both sound modules: the voice with all controllers, filter, EGs, four effects and every parameter of the VL element, the 256 preset voices by name, the 6 Custom and 64 Internal memories, and the system with the breath settings.',
+  coverage: 'Edits the VL70-m live in both sound modules: the voice with every parameter of the VL element, the 256 preset voices by name, the 6 Custom and 64 Internal memories, and the system with the breath settings. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 },
   minGap: 10,
   gapAfter: (b) => {

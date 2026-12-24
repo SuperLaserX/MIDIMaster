@@ -184,8 +184,8 @@ export function pc2Definition(u) {
       },
       fetch: (api, _b, i) => fetchId(api, key, i + 1),
       store: (_b, i, ctx, d) => { setLive(key, i + 1, d); (OWN[type] ??= new Map()).set(i + 1, nameOf(d)); return [write(type, i + 1, d, ctx)]; },
-      storeQuestion: (_b, i, ctx) => { const n = ctx?.names?.[key]?.get?.(`0:${i}`) ?? FACTORY[type][i + 1]; return `Store as ${one} ${i + 1}? ${n && n !== '(empty)' ? `This replaces "${n}"${FACTORY[type][i + 1] ? ', one of the factory\'s' : ''}.` : 'Choose it on the Global and MIDI page.'} ${FROM_THEN}`; },
-      note: 'Choose a map on the Global and MIDI page. The unit\'s panel cannot edit maps.',
+      storeQuestion: (_b, i, ctx) => { const n = ctx?.names?.[key]?.get?.(`0:${i}`) ?? FACTORY[type][i + 1]; return `Store as ${one} ${i + 1}? ${n && n !== '(empty)' ? `This replaces "${n}"${FACTORY[type][i + 1] ? ', one of the factory\'s' : ''}.` : 'Select it on the Global and MIDI page.'} ${FROM_THEN}`; },
+      note: 'Select a map on the Global and MIDI page. The unit\'s panel cannot edit maps.',
     };
     if (perBank) return {
       label: many, banks: [[0, 'All']], count: 8, slotLabel: (_b, i) => String(i), name: (d) => u.banks[Math.max(0, idOf(d) - 1)] ?? '',
@@ -207,7 +207,7 @@ export function pc2Definition(u) {
       ...(key === 'program' ? { recall: (bank, i, ctx) => chooseProgram(slotId(bank, i), ctx) } : {}),
       store: (bank, i, ctx, d) => { const id = slotId(bank, i), out = write(type, id, d, ctx); setLive(key, id, d); return [out, ...(key === 'program' ? chooseProgram(id, ctx) : [])]; },
       storeQuestion: (bank, i, ctx) => { const id = slotId(bank, i), n = PAR.nameFor(key, id, ctx), rom = (key === 'program' ? u.names.PROGRAMS : u.names.SETUPS)[id] !== undefined; return `Store as ${one} ${number3(id)}? ${n ? `This replaces "${n}"${rom ? '; deleting it on the unit brings the factory\'s own back' : ''}.` : 'The place is free.'} ${FROM_THEN}`; },
-      note: key === 'program' ? 'Edit reads the program and chooses it. One in the unit\'s memory is changed as you edit; a factory one only here, until you store it.' : 'Edit reads the setup. One in the unit\'s memory is changed as you edit, a factory one only here, until you store it.',
+      note: key === 'program' ? 'Edit reads the program and selects it. One in the unit\'s memory is changed as you edit; a factory one only here, until you store it.' : 'Edit reads the setup. One in the unit\'s memory is changed as you edit, a factory one only here, until you store it.',
     };
   };
   const receive = (key) => (raw) => {
@@ -252,13 +252,13 @@ export function pc2Definition(u) {
       d.copyWithin(layerAt(l), layerAt(l + 1), layerAt(n)); d.fill(0, layerAt(n - 1), layerAt(n)); d[HEAD + 2] = n - 1; view.layer = Math.max(0, Math.min(l, n - 2)); apply(api, 'program', d);
     } },
   ];
-  const chooseSetup = { label: 'Choose on the unit', title: 'The unit plays a changed setup only after it is chosen again', run: async (api) => {
+  const chooseSetup = { label: 'Choose on the unit', title: 'The unit plays a changed setup only after it is selected again', run: async (api) => {
     const L = live.setup;
     if (!L || !same(L.d, api.data)) { toast('Store it on the unit first.', 'warn'); return; }
     const { d } = await readFrom(api, T.MASTER, MASTER_ID), c = d[HEAD + 0x5e];
     if (!c) { toast('Set Setup Chg Chan first (Global and MIDI, MIDI).', 'warn', 8000); return; }
     api.send(choose(L.id, api.ctx, c - 1));
-    toast(`Setup ${number3(L.id)} chosen, if the unit is in Setup mode.`, 'info');
+    toast(`Setup ${number3(L.id)} selected, if the unit is in Setup mode.`, 'info');
   } };
   const envelope = (name, bipolar) => (ps) => {
     const by = (t) => ps.find((p) => p.group === name && p.label === t)?.key;
@@ -328,8 +328,8 @@ export function pc2Definition(u) {
     describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 7 && raw[6] === u.identity[0] && raw[7] === 0 ? `${UNIT}${{ 0x1a: ', 76 keys', 0x1b: ', 88 keys' }[raw[8]] ?? ''} (OS ${raw[11]}.${raw[12]}${raw[13]})` : null),
     unitSetup: [
       { name: 'Device ID', value: 'the device ID set here', where: 'Global Settings', need: 'everything this editor reads and sends.', required: true, more: 'Device ID 127 reaches the unit whatever its own is.' },
-      { name: 'Bank Sel Ctl', value: '32, 0/32 or 0or32', where: 'Global Settings', need: 'choosing programs from here.' },
-      { name: 'Setup Chg Chan', value: 'any channel', where: 'Global Settings', need: 'choosing setups from here.' },
+      { name: 'Bank Sel Ctl', value: '32, 0/32 or 0or32', where: 'Global Settings', need: 'selecting programs from here.' },
+      { name: 'Setup Chg Chan', value: 'any channel', where: 'Global Settings', need: 'selecting setups from here.' },
       { name: 'Edit pages', value: 'closed', where: 'Leave them on the unit', when: 'while editing here', need: 'changing the same program: the unit refuses it while its own editor holds it.' },
     ],
     minGap: 20, gapAfter: (b) => (own(b) && (b[4] === MSG.LOAD || b[4] === MSG.CHANGE) ? 150 : 0), // each takes the unit about that long
@@ -382,11 +382,11 @@ export function pc2Definition(u) {
           columns: [{ label: 'Status', params: ['Status'], role: 'on' }, { label: 'Program', params: ['Program'], role: 'patch' }, { label: 'Channel', params: ['MIDI Channel'], role: 'channel' }, { label: 'Dest', params: ['Dest'] }, { label: 'Keys', params: ['Low', 'High'] }, { label: 'Velocity', params: ['Vel Min', 'Vel Max'] }, { label: 'Transpose', params: ['Transposition'] }],
           note: 'Each zone plays its program on its own channel.',
         },
-        actions: [chooseSetup, initAction('setup')], note: 'Changes are kept at once but heard after the setup is chosen again.',
+        actions: [chooseSetup, initAction('setup')], note: 'Changes are kept at once but heard after the setup is selected again.',
         toCommon: TR.setupToCommon, fromCommon: TR.setupFromCommon,
       },
       { ...common('storedfx'), page: 'Stored FX', icon: '✶', params: PAR.storedFxParams(), namesFrom: ['program'], sections: [{ key: 'main', label: 'Stored FX' }], note: 'Effects kept beside a bank\'s programs. Used while Stored FX is User (Global and MIDI, Effects).' },
-      { ...common('category'), page: 'Category buttons', icon: '☰', params: PAR.categoryParams(), namesFrom: ['program'], sections: [{ key: 'main', label: 'Category Buttons' }], note: 'Which of its eight programs each of the 16 buttons chooses in this bank.' },
+      { ...common('category'), page: 'Category buttons', icon: '☰', params: PAR.categoryParams(), namesFrom: ['program'], sections: [{ key: 'main', label: 'Category Buttons' }], note: 'Which of its eight programs each of the 16 buttons selects in this bank.' },
       ...['velocity', 'pressure'].map((key) => ({ ...common(key), page: KINDS[key].many, icon: '↗', params: PAR.mapParams(key), namesFrom: [key], sections: [{ key: 'main', label: KINDS[key].label }], actions: [initAction(key)] })),
       {
         ...common('master'), page: 'Global and MIDI', icon: '⚙', params: PAR.masterParams(), namesFrom: ['program'],

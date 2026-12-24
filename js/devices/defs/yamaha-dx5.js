@@ -200,7 +200,7 @@ const def = buildDX({
     { name: 'System exclu. communication', value: 'on', where: 'FUNCTION, Midi, SUBJOB4', need: 'everything this editor reads and sends.', required: true },
     { name: 'M prot', value: 'off', where: 'FUNCTION, M prot', need: 'sending whole voices and the 32-voice bank.', more: 'The DX5 turns it on at every power-on.' },
   ],
-  coverage: 'Edits the DX5\'s voices and performances and shows its system settings. The voice of the current channel (the DX7 voice, with the DX5\'s own names and display texts) with the 32-voice Branch Library; the System page (MIDI switch, SUBJOB1-8 settings, M prot and the status line: read only, as the DX5 takes none of them over MIDI; M tune: sent only, as it cannot report it); and the whole performance (channels A and B, key assign, dual detune, split, name) with the DX5\'s names, ranges and value texts, each change sent as you make it; a MIDI channels page for A and B. The 64 performance memories are read and written back from the Performance page\'s slot list (and the Branch Library). Checked against the DX5\'s own software running in an emulator, not yet on a real DX5.',
+  coverage: 'Edits the DX5\'s voices (the DX7 voice) and performances with the 64 performance memories, each change sent as you make it. Shows its system settings. Checked with its own OS in an emulator, not on hardware.',
   notes: { voice: 'The DX5 takes SysEx on the Source channel of its current channel (A or B: the performance\'s Single channel). The voice page edits that channel\'s voice.' },
   moreRequests: [
     { label: 'Performance', bytes: (ctx) => dumpRequest(ctx?.channel ?? 0, 1) },
@@ -294,7 +294,7 @@ const def = buildDX({
       receive: (raw, d) => (isStatus(raw) ? status(raw, d) : null),
       fromSyx: (msgs) => { const m = msgs.find(isStatus); return m ? status(m) : null; },
       sendParam: (p, _v, d, c2) => (p.offset === MTUNE ? paramChange(ch(c2), 1, 0x40, d[MTUNE]) : null),
-      note: 'The DX5\'s FUNCTION / MIDI settings as it reports them; Get from device reads them (while System exclu. communication is on). The DX5 cannot take them over MIDI, so they are shown only: change them on its panel (MIDI switch, SUBJOB1-8, M prot). M tune is the other way round: the DX5 takes it but cannot report it. Before Get, the page shows MIDI and System exclu. communication on and M prot off (your usual setting; the DX5 turns it on at power-on).',
+      note: 'The DX5\'s FUNCTION / MIDI settings as it reports them (Get from device, while System exclu. communication is on). The DX5 cannot take them over MIDI: change them on its panel (MIDI switch, SUBJOB1-8, M prot). M tune is the other way round: the DX5 takes it but cannot report it. Before Get, the page shows MIDI and System exclu. communication on and M prot off (the DX5 turns it on at power-on).',
     });
   },
 });

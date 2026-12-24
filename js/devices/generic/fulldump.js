@@ -19,7 +19,12 @@
 //            gap (ms after the device's last reply before the request goes out: a device that drops a request
 //            coming the moment it finished sending), retry (times the request is sent again when nothing came
 //            within `timeout`: for a device that may drop one; not for requests an empty memory leaves unanswered),
-//            silentOk (a request the device answers in some modes only: no reply is not reported as missing)
+//            silentOk (a request the device answers in some modes only: no reply is not reported as missing),
+//            refusal(raw, ctx) (this step's own test for a reply that refuses the request; default: def.refusal)
+// def.refusal(raw, ctx) -> text | null (opt-in): a reply in which the unit says no to a request (wrong mode, memory
+// protected, a request it does not know), named in the unit's words ("message format error"). Such a reply is not
+// data: a dump does not record it. A step that got nothing else ends at once and is listed as refused, with the
+// text (result.refused), not as "no reply". The Head Library import leaves such messages out as well.
 // def.afterFullDump({ g, ctx, client, results, messages, send }) (opt-in): called by dumpjob.js once a complete dump
 // is over (not when nothing came back), before it is saved: for a device whose dump requests change its current
 // state (the MC-303 loads each pattern's part settings while it sends its sequencer data: it sends its sound module
@@ -59,9 +64,10 @@ export function stepComplete(step, got) {
 /** Send one step's request(s) and collect every SysEx reply until the device goes quiet.
  *  late: the results of earlier steps still missing replies ({step, ...}); onLate(result, raw) takes a
  *  reply that belongs to one of them. */
-export function requestAndRecord({ transport, client, ctx }, step, { cancelled = () => false, progress = () => {}, signal = null, late = [], onLate = () => {} } = {}) {
+export function requestAndRecord({ transport, client, ctx, refusal = null }, step, { cancelled = () => false, progress = () => {}, signal = null, late = [], onLate = () => {} } = {}) {
   return new Promise((resolve) => {
-    const got = [];
+    const got = []; // (got.refused: the text of a refusal, when the unit answered the step with one)
+    const refused = (d) => { try { return (step.refusal ?? refusal)?.(d, ctx) || null; } catch { return null; } };
     let bytes = 0;
     let timer = null;
     let over = false;
@@ -103,6 +109,10 @@ export function requestAndRecord({ transport, client, ctx }, step, { cancelled =
     const off = transport.on('sysex', (d) => {
       if (step.end?.(d)) { done(); return; }
       if (isHandshake(d) || sent.has(Array.from(d).join(','))) return;
+      // the unit says no: not data. With nothing else in, the step ends at once (as it did when the refusal was
+      // taken for the reply)
+      const no = refused(d);
+      if (no) { got.refused = String(no); if (!replies) done(); return; }
       if (step.accept && !step.accept(d)) {
         // an earlier step's reply, late: kept with it; the device was busy sending it, so this step's request
         // may have been dropped: sent again (twice at most) 100 ms on at least (the moment a dump ends is too
@@ -214,7 +224,7 @@ export async function runFullDump(io, steps, { onStep = () => {}, onProgress = (
     const bytes = got.reduce((a, m) => a + m.length, 0);
     messages.push(...got);
     total += bytes;
-    const r = { label: steps[i].label, count: got.length, bytes, messages: got, step: steps[i] };
+    const r = { label: steps[i].label, count: got.length, bytes, messages: got, step: steps[i], ...(got.refused ? { refused: got.refused } : {}) };
     results.push(r);
     if (steps[i].accept && !stepComplete(steps[i], got)) waiting.push(r);
   }

@@ -216,7 +216,7 @@ export function d50(cfg) {
   async function sendAction(api) {
     const c = copyOf(api.g);
     if (!c) throw new Error(`Press Read ${thing} first: the whole ${thing} is replaced, so the editor sends only what it has read and you have changed.`);
-    const lost = many ? 'What the chosen bank holds is lost, and so are edits not stored on the unit.' : 'Anything stored on the unit since then is lost.';
+    const lost = many ? 'What the selected bank holds is lost, and so are edits not stored on the unit.' : 'Anything stored on the unit since then is lost.';
     const loud = Array.from({ length: 16 }, (_, i) => i).filter((i) => growing(typeOf(c.mem, i))).map((i) => i + 17);
     const howls = loud.length ? `Reverb type ${loud.join(', ')} never dies away: its sound grows until it howls. ` : '';
     const r = await api.form(`Send ${thing}`, [...(many ? [bankField(c.bank)] : []), {

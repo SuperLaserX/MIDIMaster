@@ -190,7 +190,7 @@ export function masterParams(M) {
     later(349, 'Tempo', 'Tempo control up', { ...CTRL, help: 'MIDI controller, mono pressure or pitch wheel that raises the tempo' }); later(350, 'Tempo', 'Tempo control down', CTRL);
     add(340, 'Beats', 'Beats mode', { ...list(['Factory Settings', '1:Constant Tempo', '2:Constant T,X,P', '3:User Settings']), help: 'Where a beat takes its tempo (T), transpose (X) and preset (P) from. User Settings: the Beats and Songs pages' });
     out.at(-1).dynamic = (_d, ctx) => (first(ctx) ? { options: ['Factory', 'User 1', 'User 2'].map((n, i) => [i, n]) } : {});
-    add(338, 'Beats', 'Beat or song', { options: BEAT_LIST, help: 'A song chosen while the unit shows its B: page stops its display for some seconds' }); out.at(-1).dynamic = (_d, ctx) => (first(ctx) ? { options: BEAT_LIST.slice(0, 60) } : {});
+    add(338, 'Beats', 'Beat or song', { options: BEAT_LIST, help: 'A song selected while the unit shows its B: page stops its display for some seconds' }); out.at(-1).dynamic = (_d, ctx) => (first(ctx) ? { options: BEAT_LIST.slice(0, 60) } : {});
     add(339, 'Beats', 'Transpose', { ...signed(36), help: 'X on the unit' });
     later(341, 'Beats', 'X factor control up', { ...CTRL, help: 'What moves the transpose up' }); later(342, 'Beats', 'X factor control down', CTRL);
     add(337, 'Beats', 'Song start/stop', { ...list(['Disabled', 'Enabled']), help: 'Start and stop from MIDI' });
@@ -204,7 +204,7 @@ export function masterParams(M) {
     const g = `Channel ${c + 1}`;
     add(384 + c, g, 'MIDI', ON); add(259, g, 'Preset', presetList(M), c); add(400 + c, g, 'Preset change', { ...ON, help: 'Takes program changes' });
     add(257, g, 'Volume', upto(127), c); add(258, g, 'Pan', { min: -8, max: 7, format: (v) => (v === -8 ? 'P' : signed(7).format(v)), help: 'P: as the preset says' }, c);
-    if (M.beats) { add(367 + c, g, 'MIDI bank', { ...list(['0', '1', '2', '3', '4']), help: 'Of the program changes: 1-4 choose presets 128, 256, 384, 512 on; 0 goes through the program map. Controller 32 sets it too' }); out.at(-1).dynamic = (_d, ctx) => (isFirst(M, layoutOf(M, ctx)) ? { options: ['0', '1', '2', '3'].map((x, i) => [i, x]) } : {}); }
+    if (M.beats) { add(367 + c, g, 'MIDI bank', { ...list(['0', '1', '2', '3', '4']), help: 'Of the program changes: 1-4 select presets 128, 256, 384, 512 on; 0 goes through the program map. Controller 32 sets it too' }); out.at(-1).dynamic = (_d, ctx) => (isFirst(M, layoutOf(M, ctx)) ? { options: ['0', '1', '2', '3'].map((x, i) => [i, x]) } : {}); }
     add(416 + c, g, 'Output', { ...list(['Main', 'Sub1', 'Sub2', 'P']), help: 'P: as the preset says' });
   }
   return out;

@@ -218,7 +218,7 @@ export function wsDef(u, { unitSetup, coverage } = {}) {
   const patchObj = {
     key: 'patch', page: 'Patch', label: 'Patch', icon: '◆', size: SIZE.patch, cols: 3, autoLoad: true, params: PATCH, sections: P.PATCH_SECTIONS, init: P.initPatch, namesFrom: ['seq'],
     target: { label: 'Plays in', title: 'The part of the performance that plays this patch', options: () => list(P.PARTS, (i) => [i, `Part ${i + 1}`]), value: part, set: (v) => { unit.part = Number(v) & 7; unit.live.patch = false; } },
-    note: 'Changes play at once in the part chosen; Store keeps them.',
+    note: 'Changes play at once in the part selected; Store keeps them.',
     emptySection: (s) => (/^osc[BCD]/.test(s) ? `Oscillator ${s[3]} is not in this patch's structure.` : null),
     groupInfo: { ...P.PATCH_GROUPS, 'Mix Envelope': { wide: true, draw: (args) => (args.data[86] ? mixEnvelopeDraw(args, MIX) : null), note: 'The path between the oscillators after a key is played; the joystick adds to it.' } },
     name: (d) => C.text(d), setName: (d, n) => C.putText(d, n), nameField: nameField(0, 16, (d, ctx) => sendPatch(d, ctx)),

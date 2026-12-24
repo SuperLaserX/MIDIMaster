@@ -679,7 +679,7 @@ const PROGRAM = [
   BIT(237, 3, 'Constant gate', 'Voice', 'voice'), // packed NRPN 100: 79/80 (handler DB2E)
   BIT(249, 1, 'Vocoder input (program mode)', 'Vocoder', 'voice', ['Input (1)', 'Input (2)']), // packed NRPN 113 18/19 in program mode (E7D0)
   // With the digital I/O option card: the digital inputs as waves, vocoder input and effects input.
-  ...[0, 1, 2].map((n) => P(PROGRAM_SIZE + 33 + n, 'Digital input wave', `Osc ${n + 1}`, 'osc', { options: [[0, 'None (the wave above)'], ...Array.from({ length: 8 }, (_, i) => [i + 1, `Dig in (${i + 1})`])], help: 'Used with the digital I/O option card; choosing a wave above clears it' })),
+  ...[0, 1, 2].map((n) => P(PROGRAM_SIZE + 33 + n, 'Digital input wave', `Osc ${n + 1}`, 'osc', { options: [[0, 'None (the wave above)'], ...Array.from({ length: 8 }, (_, i) => [i + 1, `Dig in (${i + 1})`])], help: 'Used with the digital I/O option card; selecting a wave above clears it' })),
   P(PROGRAM_SIZE + 36, 'Vocoder input, digital', 'Vocoder', 'voice', { options: [[0, 'None (input above)'], ...Array.from({ length: 8 }, (_, i) => [i + 1, `Digital input (${i + 1})`])], help: 'With the digital I/O option card; the vocoder input above clears it' }),
   P(PROGRAM_SIZE + 71, 'Pass to effects, digital', 'OS 2 Configuration', 'fx2', { options: DIGITAL_PASS, help: 'With the digital I/O option card; Pass to effects clears it' }),
   BIT(238, 6, 'Format marker', 'Format', 'voice', ['Clear', 'Set'], { readOnly: true, help: 'Set by the SuperNova before it sends a program (the SuperNova and Nova set it too); shown for information' }),
@@ -1143,7 +1143,7 @@ const PTR = TR.perfTranslator({ PART, PFX });
 const isDrumBank = (b) => b >= 18 && b <= 25;
 
 const def = {
-  coverage: 'Edits the SuperNova II\'s programs, performances, arpeggio patterns and global settings. Programs (3 oscillators, mixer, 2 LFOs, 3 envelopes, filter, voice, arpeggiator with its program-mode settings, effects and the OS 2 settings), performances (8 parts with program, MIDI channel, level, key range, polyphony, MIDI filters, arpeggio pattern and effects, vocoder, and the SuperNova II Keyboard External Parts), every global setting (power-up sound, inputs, MIDI, SysEx, digital I/O card) and the program change map, read from and sent to a SuperNova II Rack or Keyboard; checked on a SuperNova II Rack. Program and performance memories with their names, Store, the Branch Library and Head Library.',
+  coverage: 'Edits the SuperNova II\'s programs, performances, arpeggio patterns, every global setting and the program change map, with the program and performance memories. For the Rack and the Keyboard; checked on a SuperNova II Rack.',
   sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x24, deviceIdDefault: 0x7f },
   minGap: 40,
   // Measure speed (generic/speedtest.js): every change is the whole program sent to the current part
@@ -1190,7 +1190,7 @@ const def = {
       key: 'performance', page: 'Performance', icon: '▦', label: 'Performance', size: PERF_DATA, autoLoad: false,
       init: initPerformance, fetch: fetchPerformance, params: performanceParams, name: nameOf, cols: 3,
       sections: [{ key: 'common', label: 'Common' }, ...partSections, { key: 'keyboard', label: 'Keyboard' }],
-      emptySection: (section) => (section === 'keyboard' ? 'The SuperNova II Rack has no External Parts or transpose zone: these bytes are kept for a Keyboard (choose Model: Keyboard to see them).' : ''),
+      emptySection: (section) => (section === 'keyboard' ? 'The SuperNova II Rack has no External Parts or transpose zone: these bytes are kept for a Keyboard (select Model: Keyboard to see them).' : ''),
       target: MODEL_TARGET,
       groupInfo: {
         'Spare bytes': { note: 'Performance values whose purpose is not known; kept so a backup restores exactly.', table: true, wide: true },

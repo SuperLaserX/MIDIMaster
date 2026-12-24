@@ -241,7 +241,7 @@ export function setCtrl(m, v, value) {
 /** Set INT (stored units of the destination) on every entry of the patch. */
 export function setIntensity(m, v, x) {
   const ents = entriesOf(m, v);
-  if (!ents.length) throw new Error('Choose a destination first.');
+  if (!ents.length) throw new Error('Select a destination first.');
   for (const { e } of ents) e.intensity = PB.create('Value', { float_value: x });
   const roots = ents.map((y) => y.root);
   store(m, roots);
@@ -364,7 +364,7 @@ export function vpParams({ model, commit }) {
         const { m, v } = slot(d, n);
         const s = intScale(m, v);
         const ents = entriesOf(m, v);
-        if (!ents.length) throw new Error('Choose a destination first.');
+        if (!ents.length) throw new Error('Select a destination first.');
         for (const { e } of ents) e.intensity = PB.create('Value', s.int ? { int_value: Math.round(x) } : { float_value: Number((x * s.step).toPrecision(7)) });
         const roots = ents.map((y) => y.root);
         store(m, roots);

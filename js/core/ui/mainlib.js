@@ -40,7 +40,7 @@ export function translationView(report, mode) {
   if (!report) return null;
   const list = (title, items, cls) => (items?.length ? h('div.col', h('b' + cls, `${title} (${items.length})`), h('ul.ml-list', items.map((x) => h('li.small', x)))) : null);
   return h('div.col.ml-translation',
-    h('div.small.muted', mode === 'native' ? 'Same model: the patch data is loaded exactly as stored.' : 'Another model: the settings went through the shared synth model.'),
+    h('div.small.muted', mode === 'native' ? 'Same model: the patch data is loaded exactly as saved.' : 'Another model: the settings went through the shared synth model.'),
     list('Mapped', report.mapped, ''), list('Same feature, another name', report.same, '.c-good'),
     list('Approximated', report.approximated, '.c-warn'), list('Left out', report.dropped, '.c-bad'));
 }
@@ -78,12 +78,16 @@ export function samplesView(lib, subId, patch) {
 
 // ------------------------------------------------------------ where a patch can go
 let defsPromise = null;
+const DEF_BATCH = 128; // definitions loaded at the same time (as core/mainlib/importers.js)
 /** Every mapped device definition: [{id, entry, def}] (shared definitions listed per device). */
 export function mappedDefs() {
   defsPromise ??= (async () => {
     const out = [];
-    for (const id of DEF_IDS) {
-      try { const def = await loadDef(id); if (def) out.push({ id, entry: getDevice(id), def }); } catch { /* skip */ }
+    // loaded together in batches (the browser fetches their files side by side); the list keeps the order of DEF_IDS
+    for (let i = 0; i < DEF_IDS.length; i += DEF_BATCH) {
+      const ids = DEF_IDS.slice(i, i + DEF_BATCH);
+      const defs = await Promise.all(ids.map((id) => loadDef(id).catch(() => null))); // one that does not load is skipped
+      ids.forEach((id, k) => { if (defs[k]) out.push({ id, entry: getDevice(id), def: defs[k] }); });
     }
     return out;
   })();
@@ -94,6 +98,9 @@ export function mappedDefs() {
 export async function targetsFor(patch) {
   const out = [];
   for (const { id, entry, def } of await mappedDefs()) {
+    // a file of the device that its definition takes with its own actions (def.files, action.headLibrary: PLUG-OUT files)
+    const file = patch.device?.id === id && patch.native?.bytes ? (def.files || []).find((k) => k.kind === patch.kind && (k.actions || []).some((a) => a.headLibrary)) : null;
+    if (file) { out.push({ id, model: entry.model, object: null, label: file.label, mode: 'native' }); continue; }
     for (const obj of def.objects || []) {
       const mode = loadMode(entry, def, obj, patch);
       if (mode) { out.push({ id, model: entry.model, object: obj.key, label: obj.label, mode }); break; }
@@ -113,7 +120,9 @@ export function filterRows(rows, f) {
     if (f.kind && r.kind !== f.kind) return false;
     if (!words.length) return true;
     const hay = `${r.name} ${r.model} ${CATEGORY_LABEL[r.category] || ''} ${(r.tags || []).join(' ')} ${r.subName || ''}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
+    // every word must be there; "#word" looks in the tags only (a tag that starts with it)
+    const tags = (r.tags || []).map((t) => String(t).toLowerCase());
+    return words.every((w) => (w.length > 1 && w[0] === '#' ? tags.some((t) => t.startsWith(w.slice(1))) : hay.includes(w)));
   });
 }
 
@@ -203,6 +212,6 @@ export async function chooseSub(lib, title, { allowNew = true, name = '', okLabe
 export function folderStatus(lib, pending) {
   if (lib.state === 'connected') return h('span.small', 'Folder: ', h('b', lib.folderName), pending ? h('span.c-warn', ` (${pending} file(s) waiting)`) : null);
   if (lib.state === 'disconnected') return h('span.small.c-warn', `Folder "${lib.folderName}" needs permission again${pending ? `; ${pending} change(s) wait for it` : ''}.`);
-  return h('span.small.muted', 'No folder chosen yet: the library is kept in this browser.');
+  return h('span.small.muted', 'No folder selected yet: the library is kept in this browser.');
 }
 

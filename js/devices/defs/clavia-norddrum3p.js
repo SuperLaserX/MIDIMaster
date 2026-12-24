@@ -75,5 +75,5 @@ export default {
   simulate: drumSimulator(D, demo),
   ...drumDef(D, program, texts),
   usage: 'Connect both MIDI sockets: MIDI Out carries the kits.',
-  coverage: 'Reads and stores all 200 kits of the Nord Drum 3P and edits them live, for OS 1.x. Its OS is scrambled, so nothing could be checked against the unit\'s own code: the kit layout comes from the maker\'s factory banks and its bank manager, names and controllers from the manual. How the unit scales controller values is assumed. The delay\'s rate, the names of the waves, single drums and the system settings are missing. Not checked on hardware.',
+  coverage: 'Reads and stores all 200 kits of the Nord Drum 3P and edits them live, for OS 1.x. Built from the maker\'s factory banks, bank manager and manual: its OS is scrambled. How the unit scales controller values is assumed. Not covered: the delay\'s rate, wave names, single drums, system settings. Not checked on hardware.',
 };

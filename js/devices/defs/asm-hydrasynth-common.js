@@ -87,7 +87,7 @@ export function hydrasynthDefinition({ midiPage, ribbon = false, deluxe = false 
       'Mod matrix': { note: 'Off takes a route out: the whole sound is sent then.' },
     },
     emptySection: (s) => (s === 'steps' ? 'No LFO is set to Step.' : 'Nothing to set here.'),
-    note: 'Open a sound with Edit in the list. The sound being edited on the unit can only be sent from there: System Setup, MIDI, Send Patch.' + (deluxe ? ' In Multi mode the unit opens no sound from here: choose Single on it first.' : ''),
+    note: 'Open a sound with Edit in the list. The sound being edited on the unit can only be sent from there: System Setup, MIDI, Send Patch.' + (deluxe ? ' In Multi mode the unit opens no sound from here: select Single on it first.' : ''),
     name: patchName, setName: (d, n) => NAME.set(d, n), nameField: names,
     sendParam: (p, _v, d, ctx) => change(p, d, ctx?.channel ?? 0) ?? loadAll(d),
     sendAll: { label: 'Send to edit buffer', title: 'Send the whole sound; nothing is stored', build: (d) => loadAll(d) },
@@ -140,11 +140,11 @@ export function hydrasynthDefinition({ midiPage, ribbon = false, deluxe = false 
   const scales = {
     key: 'scale', page: 'User scales', icon: '♮', label: 'User scale', size: X.SCALE, init: equal, params: Array.from({ length: 128 }, (_, k) => tune(k)), cols: 3, mainlib: false, autoLoad: true,
     target: { label: 'Scale', options: () => Array.from({ length: 32 }, (_, n) => [n, `User scale ${n + 1}`]), value: () => unit.scale, set: (v) => { unit.scale = Number(v); } },
-    note: 'How far each key sounds from equal temperament. A sound uses the scale chosen under Voice, Scale.',
+    note: 'How far each key sounds from equal temperament. A sound uses the scale selected under Voice, Scale.',
     name: (d) => SCALE_NAME.get(d).trim(), setName: (d, n) => SCALE_NAME.set(d, n), nameField: { ...SCALE_NAME, send: scaleMsgs },
     fetch: async (api) => { const n = unit.scale; const a = await ask(api, M.scale(n), CMD.scale + 1); if (a[0] !== n || a.length !== X.SCALE + 1) throw new Error(`User scale ${n + 1} was not read.`); return a.slice(1); },
     sendParam: (_p, _v, d) => scaleMsgs(d),
-    sendAll: { label: 'Send to unit', title: 'Replace the chosen scale in the unit', build: scaleMsgs },
+    sendAll: { label: 'Send to unit', title: 'Replace the selected scale in the unit', build: scaleMsgs },
     toSyx: scaleMsgs,
     fromSyx: (msgs) => X.join(msgs).find(isScale)?.data.slice(1) ?? null,
     actions: [
@@ -262,8 +262,7 @@ export function hydrasynthDefinition({ midiPage, ribbon = false, deluxe = false 
     simulate: () => simulate({ banks: BANKS, favourites: FAVOURITES, ribbon }),
     unitSetup: [{ name: 'Param RX', value: 'NRPN', where: `System Setup, MIDI: Page ${midiPage}`, need: 'changes made here to be heard at once.', more: `Param TX on NRPN lets this page follow the unit's knobs.${deluxe ? ' In Multi mode the Global channel reaches both parts, RX Lo or RX Up (Page 5) one.' : ''}` },
       ...(deluxe ? [{ name: 'PgmChgRX', value: 'On', where: `System Setup, MIDI: Page ${midiPage}`, need: 'opening a Multi from its list.' }] : [])],
-    coverage: deluxe ? 'Edits every parameter of a sound, reads and stores the 1024 patches and the 640 Multis with their sounds, sets the 128 favourites and tunes the 32 user scales.'
-      : 'Edits every parameter of a sound, reads and stores the 1024 patches, sets the 32 favourites and tunes the 32 user scales.',
+    coverage: deluxe ? 'Edits every parameter of a sound. Reads and stores the 1024 patches and the 640 Multis with their sounds. Sets the 128 favourites and the 32 user scales. Checked with its own OS in an emulator, not on hardware.' : 'Edits every parameter of a sound. Reads and stores the 1024 patches. Sets the 32 favourites and the 32 user scales. Checked with its own OS in an emulator, not on hardware.',
     sysex: { manufacturer: [0x00, 0x20, 0x2b] },
     deviceId: false, identity: false,
     describe,

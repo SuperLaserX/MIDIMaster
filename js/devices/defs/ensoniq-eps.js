@@ -20,11 +20,11 @@ function epsDef(name, P) {
 const T = samplerTranslate({ id: 'ensoniq-eps', name, P });
 return { P, T, def: samplerDef({
   name, P, X: null, T, harmful, loads: true, keep: true, openTable: true, makeTable: 'Command, Pitch, EDIT PITCH TABLE', system: { controllers: 1 },
-  errors: { ...ERRORS, 1: 'loading a part of its OS', 2: 'no pitch table', 0x17: 'busy, or without its OS disk: put it in the drive and press Enter•Yes' },
+  errors: { ...ERRORS, 1: 'loading a part of its OS', 2: 'no pitch table', 0x17: 'busy, or without its OS disk: put it in the drive and press Enterâ€¢Yes' },
   patchNote: 'The 0*, *0 and ** patches need MIDI IN MODE OMNI or POLY and MIDI CONTROLLERS ON.',
   tracksNote: 'With MIDI IN MODE MULTI track 1 is on the base channel, track 2 on the next, and on.',
   simulate: () => samplerSim({ P, T, loads: true, openTable: true }),
-  coverage: `Edits every setting of the ${name}'s wavesamples, layers with their key zones, pitch tables, instruments with their patches, the tracks of the loaded instruments, system and sequencer settings. Not covered: sample data, creating and deleting, pitch tables other than the one open on the unit, sequences, and one setting that only the panel reaches (transmit on).`,
+  coverage: `Edits every setting of the ${name}'s wavesamples, layers, pitch tables, instruments, tracks, system and sequencer settings. The Disk samples page takes samples from disk images as WAV files, and back. Not covered: samples over MIDI, creating and deleting, pitch tables not open on the unit, sequences, transmit on (panel only). Checked with its own OS in an emulator, not on hardware.`,
   unitSetup: [
     { name: 'OS disk', value: 'in the drive', where: 'the disk the unit was started from', need: 'reading and writing sounds: the unit loads that part of its OS from it.' },
     { name: 'MIDI SYS-EX', value: 'ON', where: 'Edit, MIDI', need: 'everything. It is OFF at power-on.' },

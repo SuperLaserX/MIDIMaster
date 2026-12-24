@@ -75,7 +75,7 @@ const program = {
   generator: true, category: programCategory, toCommon: programToCommon, fromCommon: programFromCommon,
 };
 
-const MENU = 'SHIFT + SLOT B (MIDI), then UP';
+const MENU = 'SHIFT + SLOT B (MIDI), then {up} UP';
 export default {
   simulate: simulator,
   sysex: { manufacturer: [0x33], model: [D.MODEL], deviceIdDefault: 0x7f },
@@ -86,7 +86,7 @@ export default {
   unitSetup: [
     { name: 'MIDI Ctrl A and Ctrl B Channel', value: 'Auto', where: MENU, need: 'live edits.', more: 'Slot A is then on the MIDI Channel, slot B on the next one. With MIDI Channel at Bi-Timb: slot A on 1, slot B on 2.' },
     { name: 'MIDI Ctrl Change and Prog Change', value: 'Snd&Rcv', where: MENU, need: 'live edits and Play.' },
-    { name: 'Memory Protect', value: 'Off', where: 'SHIFT + SLOT A (System), then UP', need: 'Store.' },
+    { name: 'Memory Protect', value: 'Off', where: 'SHIFT + SLOT A (System), then {up} UP', need: 'Store.' },
     { name: 'MIDI Recv Bank', value: 'Bank:All, STORE, each time', where: MENU, need: 'Store.', more: 'The manual says this STORE erases the banks at once. Make a complete dump first. OS 2.14 kept them in our tests.' },
     { name: 'Program', value: 'one that is not empty', need: 'reading the edit buffer.' },
   ],
@@ -112,5 +112,5 @@ export default {
   ],
   objects: [program],
   usage: 'Connect both MIDI sockets. The USB port is for the maker\'s sound manager and carries no MIDI.',
-  coverage: `Edits every value of a ${NAME} program live (both slots, morphs, effects), reads all 1024 programs, and stores them while the unit is on its Receive Bank page. For OS 2.14. Samples and sampled waves are chosen by number: the unit does not tell their names over MIDI. The System and MIDI menu settings are not reachable. Checked against the unit's own OS in an emulator.`,
+  coverage: `Edits ${NAME} programs live (OS 2.14). Reads all 1024; stores them while the unit is on its Receive Bank page. Samples and sampled waves show by number: the unit does not send their names. Not covered: the System and MIDI menus. Checked with its own OS in an emulator, not on hardware.`,
 };

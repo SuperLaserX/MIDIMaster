@@ -521,7 +521,7 @@ const effect = {
   patchKinds: ['effect'],
   sendParam: (p, v, d, ctx) => (p.g === undefined || !liveOk(d) ? [] : [M.param(chOf(ctx), p.g, p.p, v)]),
   sendAll: {
-    label: 'Send', title: 'Write this memory into the memory chosen above (31-90); the DEQ7 stores it and plays it',
+    label: 'Send', title: 'Write this memory into the memory selected above (31-90); the DEQ7 stores it and plays it',
     question: (d) => storeQuestion(unit.target, d),
     build: (d, ctx) => { playing(unit.target, d); return [M.memoryDump(chOf(ctx), unit.target, d)]; },
   },
@@ -603,7 +603,7 @@ const bankRequest = (b) => ({
 });
 
 export default {
-  coverage: `Edits the DEQ7's memories (all 30 types: graphic and parametric EQs, tone controls, filters, notches, dynamic EQs and filters, with the page names and value texts its display shows; title, delays, output levels, EQ BYPASS), reads and writes its user memories 31-90, plays any memory, does CONVERT, and edits the four program change tables. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the DEQ7's memories (all 30 types of EQ and filter; title, delays, output levels, EQ BYPASS). Reads and writes user memories 31-90; plays any memory; does CONVERT. Also the four program change tables. Checked with its own OS v${FIRMWARE.version} in an emulator, not on hardware.`,
   unitSetup: [
     { name: 'PROTECT', value: 'OFF', where: 'Hold PARAM and press DATA -1', need: 'everything this editor reads and sends.', required: true },
     { name: 'UTILITY pages', value: 'closed', need: 'everything this editor reads and sends.', required: true },

@@ -189,7 +189,7 @@ export function libraryView(root, app) {
     const boxes = rows.map((r) => h('input', { type: 'checkbox', checked: r.kind === 'program' }));
     const oboxes = others.map(() => h('input', { type: 'checkbox' }));
     const ok = await dialog('Load from the Head Library', h('div.col',
-      h('p.small.muted', 'The chosen items open on the Disk Import page, where you choose the IDs and send them (samples go by Sample Dump).'),
+      h('p.small.muted', 'The selected items open on the Disk Import page, where you select the IDs and send them (samples go by Sample Dump).'),
       rows.length ? h('div.col.ml-samples', rows.map((r, i) => h('label.row', boxes[i], r.name, h('span.small.muted', `  ${r.kind}${r.samples ? `, ${r.samples} sample(s)` : ''}`)))) : null,
       others.length ? h('b', { title: 'Each becomes a K2000 program on the ROM waves of the K2000. What could not be matched is listed after loading.' }, 'Sounds of other instruments (translated)') : null,
       others.length ? h('div.col.ml-samples', others.map((r, i) => h('label.row', oboxes[i], r.name, h('span.small.muted', `  ${r.model}`)))) : null), [

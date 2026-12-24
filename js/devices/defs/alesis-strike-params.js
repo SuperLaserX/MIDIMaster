@@ -125,7 +125,7 @@ export function kitParams() {
   const layers = [0, 1].flatMap((l) => {
     const group = `Layer ${'AB'[l]}`, k = `pad.${'ab'[l]}`;
     return [
-      { key: `${k}.cat`, label: 'Folder', group, section: 'pad', offset: 0, options: [[NONE, 'NONE'], ...byFolder().map(([f], i) => [i, f])], control: 'list', relayout: true, help: 'The folder of the card; choosing one takes its first instrument',
+      { key: `${k}.cat`, label: 'Folder', group, section: 'pad', offset: 0, options: [[NONE, 'NONE'], ...byFolder().map(([f], i) => [i, f])], control: 'list', relayout: true, help: 'The folder of the card; selecting one takes its first instrument',
         get: (d) => { const t = F.instrumentAt(d, pad(d), l); if (t) indexOf(t); return folderIndex(d, l); },
         set: (d, v) => { if (folderIndex(d, l) !== v) F.setInstrument(d, pad(d), l, pathOf(byFolder()[v]?.[1][0][0] ?? NONE)); },
         dynamic: () => ({ options: [[NONE, 'NONE'], ...byFolder().map(([f], i) => [i, f])] }) },

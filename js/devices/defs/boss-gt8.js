@@ -16,9 +16,9 @@ const { def, _test } = gtEditor({
   more: {
     keyboard: false, // it ignores note messages (OS 1.03)
     unitSetup: [
-      { name: 'MIDI:Device ID', value: 'ID = 1', where: 'SYSTEM until MIDI:, then PARAMETER > to MIDI:Device ID', need: 'every message of this editor.', required: true, more: 'SysEx device ID 0 on this page. For another number, set one less here.' },
+      { name: 'MIDI:Device ID', value: 'ID = 1', where: 'Press SYSTEM until MIDI: shows. Press {right} PARAMETER > until this page shows.', need: 'every message of this editor.', required: true, more: 'ID = 1 is SysEx device ID 0 on this page. For another number, set one less here.' },
     ],
-    coverage: 'Edits every setting stored: both FX, the two preamp channels and all other effects with their order, pedals and eight assigns, quick settings, auto riff phrases, harmonist scales, the system preamp, custom amps, speakers, overdrives and wahs, system settings and the program map. Opens the presets, which the unit keeps read only.',
+    coverage: 'Edits every stored setting: both FX, preamp channels, the other effects and their order, pedals, assigns, custom amps, speakers, overdrives and wahs, system settings, program map. Reads the presets; the unit does not let them be changed. Checked with its own OS in an emulator, not on hardware.',
   },
 });
 export default def;

@@ -174,7 +174,7 @@ function routeParams() {
     const o = M.routeAt(i);
     out.push({
       key: `fx${i}`, label: 'Effect', group: `Position ${i}`, section: sec, offset: o, options: FX.map((t, v) => [v, t]), control: 'list', relayout: true, send: (_v, ctx, d) => redo(d, ctx),
-      get: (d) => d[o], set: (d, v) => { const j = range(1, 7).find((x) => d[M.routeAt(x)] === v); if (j) d[M.routeAt(j)] = d[o]; d[o] = v; M.fixRoutes(d); }, help: 'Changes places with the effect chosen',
+      get: (d) => d[o], set: (d, v) => { const j = range(1, 7).find((x) => d[M.routeAt(x)] === v); if (j) d[M.routeAt(j)] = d[o]; d[o] = v; M.fixRoutes(d); }, help: 'Changes places with the effect selected',
     }, place1(i));
   }
   for (let i = 1; i < 9; i++) {
@@ -404,7 +404,7 @@ const programPick = (o) => {
   return { offset: o, size: 2, control: 'list', get: (d) => d[o] | (d[o + 1] << 8), set: (d, v) => { d[o] = v & 255; d[o + 1] = v >> 8; }, options: all(names), dynamic: (_d, ctx) => ({ options: all({ get: (k) => names.get(k) ?? ctx?.names?.program?.get?.(k) }) }) };
 };
 const mapParams = [
-  ...range(0, MAPS - 1).flatMap((m) => range(0, 127).map((n) => ({ key: `m${m}_${n}`, label: `Program change ${n + 1}`, group: `${Math.floor(n / 16) * 16 + 1}-${Math.floor(n / 16) * 16 + 16}`, section: `map${m}`, ...programPick(MAP * m + 2 * n), help: `What program change ${n + 1} does while Sort Mode is MIDI Maps and map ${m + 1} is chosen: load a program or switch a function` }))),
+  ...range(0, MAPS - 1).flatMap((m) => range(0, 127).map((n) => ({ key: `m${m}_${n}`, label: `Program change ${n + 1}`, group: `${Math.floor(n / 16) * 16 + 1}-${Math.floor(n / 16) * 16 + 16}`, section: `map${m}`, ...programPick(MAP * m + 2 * n), help: `What program change ${n + 1} does while Sort Mode is MIDI Maps and map ${m + 1} is selected: load a program or switch a function` }))),
   ...range(0, CHAINS - 1).flatMap((c) => [
     { key: `c${c}n`, label: 'Program change', group: `Chain ${c + 1}`, section: 'chains', offset: chainAt(c) + 2 * LINKS, options: range(0, 127).map((v) => [v, String(v + 1)]), control: 'list', help: `The program change that starts chain ${c + 1} while Sort Mode is Program Chains` },
     ...range(0, LINKS - 1).map((l) => ({ key: `c${c}_${l}`, label: `Link ${l + 1}`, group: `Chain ${c + 1}`, section: 'chains', ...programPick(chainAt(c) + 2 * l), help: `Step ${l + 1} of chain ${c + 1}` })),
@@ -740,7 +740,7 @@ const programStep = (n) => ({
 const partStep = (entry, seconds) => ([p, , n], i) => ({ label: `${entry}: ${pathName(p) ?? i + 1}`, group: entry.toLowerCase(), entry, bytes: (ctx) => M.askBytes(devOf(ctx), p), expect: 1, timeout: 4000, seconds: seconds + n / 1500, accept: valueAt(p) });
 
 export default {
-  coverage: 'Edits the current program live (all 123 effects of the seven blocks with every setting and value text the unit shows, the audio path, controllers, tempo, 5 patches, noise gate, speaker simulator, toe switch, Soft Row, database marks, names), reads its 250 presets, reads and writes the 50 user programs, the system settings and setups, global and bypass patches, controllers sent, 3 program maps and 10 chains. Made for OS 1.10.',
+  coverage: 'Edits the current program live: all 123 effects of the seven blocks, audio path, controllers, tempo, patches. Reads the 250 presets. Reads and writes the 50 user programs, system settings, setups, program maps and chains. For OS 1.10. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x06], model: 0x0f, deviceIdDefault: 0 },
   keyboard: false,
   unitSetup: [

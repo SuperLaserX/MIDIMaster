@@ -16,9 +16,9 @@ export const MODEL = {
   choose: (ctx, bank, n) => [[0xb0 | (ctx?.channel ?? 0), 32, bank], [0xc0 | (ctx?.channel ?? 0), n]],
   setup: [
     { name: 'SysEx', value: 'ON', where: 'System button, the page with SysEx, ID and Prog Change', need: 'everything: the unit takes no SysEx otherwise.', required: true, more: 'It is OFF when the unit is reset, and cannot be set over MIDI.' },
-    { name: 'ID', value: '01', where: 'On the page with SysEx', need: 'everything: the unit answers to its own ID only.', required: true, more: 'For another ID set the SysEx device ID here to one less. It is not the MIDI channel: sounds are chosen on the Base Channel.' },
+    { name: 'ID', value: '01', where: 'On the page with SysEx', need: 'everything: the unit answers to its own ID only.', required: true, more: 'For another ID set the SysEx device ID here to one less. It is not the MIDI channel: sounds are selected on the Base Channel.' },
     { name: 'General MIDI', value: 'off', where: 'GM button', need: 'everything: in GM mode the unit ignores the editor.', required: true, more: 'A "GM on" message from a sequencer or MIDI file switches it on too.' },
-    { name: 'Prog Change', value: 'ON', where: 'On the page with SysEx', need: 'choosing sounds from the editor.', more: 'ON when the unit is reset.' },
+    { name: 'Prog Change', value: 'ON', where: 'On the page with SysEx', need: 'selecting sounds from the editor.', more: 'ON when the unit is reset.' },
   ],
   midiNotes: [
     'The SysEx device ID is the unit\'s own ID setting less one; the Base Channel is another setting.',

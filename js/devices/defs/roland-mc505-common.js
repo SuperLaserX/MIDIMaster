@@ -367,7 +367,7 @@ export function mc505Family(cfg) {
     key: 'setup', page: 'Setup', icon: '▦', label: 'Setup', size: setupBuilt.size, autoLoad: true, init: initSetup, params: setupBuilt.params, setName: setJvName,
     toCommon: (d) => TR.perfToCommon(d), fromCommon: (c, base) => TR.perfFromCommon(c, base), name: nameOf, nameField: nameField(setupBuilt),
     sections: [{ key: 'common', label: 'Common' }, ...PARTS.map((i) => ({ key: `p${i}`, label: partName(i) }))], sectionLabel: 'Part', cols: 3, groupInfo: { [JV_ONLY]: { note: KEPT_NOTE } },
-    note: `The parts and effects being played. A pattern brings its own when it is chosen on the ${N}. To keep them: WRITE on the unit.`,
+    note: `The parts and effects being played. A pattern brings its own when it is selected on the ${N}. To keep them: WRITE on the unit.`,
     fetch: (api) => fetchParts(api, setupBuilt), receive: receiver(setupBuilt), sendAll: { label: `Send to ${N}`, build: (d, ctx) => writeParts(setupBuilt, d, ctx.deviceId) },
     toSyx: (d, ctx) => writeParts(setupBuilt, d, ctx.deviceId, same).flat(), fromSyx: fromSyx(setupBuilt, (a) => (a >> 21 === 1 ? 0 : null)),
     multi: {
@@ -385,7 +385,7 @@ export function mc505Family(cfg) {
     toCommon: (d) => TR.patchToCommon(d), fromCommon: patchIn, name: nameOf, nameField: nameField(patchBuilt),
     sections: [{ key: 'common', label: 'Common' }, ...upTo(4).map((n) => ({ key: `t${n}`, label: `Tone ${n + 1}` }))], cols: 3, groupInfo: SOUND_INFO,
     target: { label: 'Edit', title: 'The part whose patch is edited', options: () => PATCH_PARTS.map((i) => [String(i), partName(i)]), value: () => String(edit.part), set: (v) => { edit.part = Number(v); } },
-    note: `Changes are heard at once and last until another patch or pattern is chosen. To keep the patch: WRITE on the ${N}.`,
+    note: `Changes are heard at once and last until another patch or pattern is selected. To keep the patch: WRITE on the ${N}.`,
     fetch: (api) => fetchParts(api, patchBuilt), receive: receiver(patchBuilt), sendAll: { label: `Send to ${N}`, title: 'Send the whole patch to the part, to hear it', build: (d, ctx) => writeParts(patchBuilt, d, ctx.deviceId) },
     toSyx: (d, ctx) => writeParts(patchBuilt, d, ctx.deviceId, same).flat(), fromSyx: fromSyx(patchBuilt, (a) => { const aa = a >> 21, base = a - (a % STEP); return (aa === 2 && base !== RHYTHM) || aa === 3 || aa === 0x11 ? base - PATCH : null; }),
     slots: slotsOf('patch', patchBuilt, () => edit.part),

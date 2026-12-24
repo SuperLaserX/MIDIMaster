@@ -199,7 +199,7 @@ export function gtEditor(model) {
   const patch = {
     key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: SIZE, autoLoad: true, cols: 3, generator: true, patchKinds: ['effect'],
     init: () => P.blank(), params: P.PARAMS, sections: P.SECTIONS, name: (d) => nameOf(d), setName: (d, t) => setName(d, t), nameField, category: () => 'none', toCommon: T.toCommon, fromCommon: T.fromCommon, fetch: async (api) => P.fit(await fetchTemp(api)),
-    note: 'Changes are heard at once. Store keeps them: they are lost when another patch is chosen.',
+    note: 'Changes are heard at once. Store keeps them: they are lost when another patch is selected.',
     groupInfo: {
       'Effect Chain': { note: 'The guitar goes through the effects in this order.', draw: drawChain, wide: true }, ...(eqCard ? { [eqCard]: { eq: bands('eq') } } : {}),
       ...Object.fromEntries(P.CONTROLS.filter((c) => c.assign).map((_, n) => [`ASSIGN ${n + 1}`, { note: 'A pedal or MIDI controller moves one setting between Min and Max.' }])),

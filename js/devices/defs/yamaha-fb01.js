@@ -99,7 +99,7 @@ const voiceObj = {
     options: () => Array.from({ length: PARTS }, (_, i) => [i, String(i + 1)]),
     value: () => unit.inst, set: (v) => { unit.inst = Number(v); },
   },
-  note: 'Changes play at once in the instrument chosen here, and are lost when it changes voice. Store keeps the voice in user bank 1 or 2.',
+  note: 'Changes play at once in the instrument selected here, and are lost when it changes voice. Store keeps the voice in user bank 1 or 2.',
   name: voiceName,
   setName: (d, n) => VOICE_NAME.set(d, n),
   nameField: { ...VOICE_NAME, keys: Array.from({ length: 7 }, (_, i) => `name${i + 1}`), send: (d, ctx, before) => changedAt(d, before, 0, 7).map((i) => X.voiceByte(sys(ctx), unit.inst, i, d[i])) },
@@ -132,7 +132,7 @@ const voiceObj = {
     scannable: (b) => b < 2,
     scanBank: async (api, b, onName) => { (await readBank(api, b)).voices.forEach((v, i) => onName(i, voiceName(v))); },
     name: voiceName,
-    note: (b) => (b < 2 ? 'Edit and Play select the voice on the instrument chosen above. Names come with the whole bank (5 s; the FB-01 plays no notes meanwhile).' : 'Edit and Play select the voice on the instrument chosen above.'),
+    note: (b) => (b < 2 ? 'Edit and Play select the voice on the instrument selected above. Names come with the whole bank (5 s; the FB-01 plays no notes meanwhile).' : 'Edit and Play select the voice on the instrument selected above.'),
     recall: (b, i, ctx) => { ctx?.loaded?.delete?.('config'); return [X.instParam(sys(ctx), unit.inst, 4, b), X.instParam(sys(ctx), unit.inst, 5, i)]; },
     fetch: async (api, b, i) => {
       api.g.loadedKeys?.delete('config');
@@ -317,7 +317,7 @@ const def = {
     { name: 'Protect', value: 'OFF', where: 'System Set Up, Protect', need: 'sending banks and configurations from the libraries.', more: 'Store here switches it off by itself.' },
     { name: 'System ch#', value: '1', where: 'System Set Up, System ch#', need: 'everything this editor reads and sends.', required: true, more: 'Or set SysEx device ID on this page to one less than the number the FB-01 shows.' },
   ],
-  coverage: 'Edits the voice of each of the eight instruments (all four operators), the configurations and the master settings; reads and stores the two user banks and 16 configurations, and selects the 240 ROM voices.',
+  coverage: 'Edits the voice of each of the eight instruments, the configurations and the master settings. Reads and stores the two user banks and 16 configurations; selects the 240 ROM voices. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x43], deviceIdDefault: 0 },
   minGap: 20,
   describe: (raw) => { const m = X.parse(raw); return m ? `FB-01 ${KIND_TEXT[m.kind](m)}` : null; },

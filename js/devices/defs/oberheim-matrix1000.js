@@ -231,7 +231,7 @@ const masterParams = [
   { key: 'pedal2', group: 'Controller numbers', label: 'Pedal 2 (sustain)', offset: 18, ...ccOpt },
   { key: 'lever2', group: 'Controller numbers', label: 'Lever 2', offset: 19, ...ccOpt },
   { key: 'lever3', group: 'Controller numbers', label: 'Lever 3', offset: 20, ...ccOpt },
-  { key: 'bank', group: 'Banks and units', label: 'Bank', offset: 165, bits: 4, min: 0, max: 9, readOnly: true, help: 'The bank of the current patch. The Matrix-1000 fills this in when it sends its master settings and ignores it when they arrive: choose a bank on the Patches page.' },
+  { key: 'bank', group: 'Banks and units', label: 'Bank', offset: 165, bits: 4, min: 0, max: 9, readOnly: true, help: 'The bank of the current patch. The Matrix-1000 fills this in when it sends its master settings and ignores it when they arrive: select a bank on the Patches page.' },
   { key: 'bankLock', group: 'Banks and units', label: 'Bank lock', offset: 165, shift: 7, bits: 1, options: OPT.onoff },
   { key: 'units', group: 'Banks and units', label: 'Units in group', offset: 166, min: 1, max: 16 },
   { key: 'unit', group: 'Banks and units', label: 'This unit', offset: 167, min: 0, max: 15 },
@@ -364,7 +364,7 @@ const decodePatch = (raw) => unnibble(raw, 5, PATCH_SIZE).data;
 const TR = matrixTranslator(patchParams);
 
 export default {
-  coverage: 'Edits every patch parameter, the modulation matrix and every master setting (the Matrix-6 settings the 1000 only keeps carry their Matrix-6 names), for Matrix-1000 software 1.11, 1.13 and 1.14. Reads and sends patches and the master settings, stores patches, selects banks, sets group mode and makes a complete dump.',
+  coverage: 'Edits every patch parameter, the modulation matrix and every master setting, for Matrix-1000 software 1.11, 1.13 and 1.14. Reads and sends patches and the master settings, stores patches, selects banks, sets group mode. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x10], model: 0x06 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): the parameters have remote edits of their own; the test changes the edit

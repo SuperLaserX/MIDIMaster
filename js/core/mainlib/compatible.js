@@ -8,6 +8,7 @@
 
 export const COMPATIBLE = [
   ['roland-jp8000', 'roland-jp8080'],
+  ['roland-system1', 'roland-system1m'], // one OS for both: docs/devices/roland-system1.md
   ['korg-m1', 'korg-m1r'],
   ['dynacord-ads', 'dynacord-ads-k'], // the same messages and mixes: docs/devices/dynacord-ads.md
   ['yamaha-sy55', 'yamaha-tg55'], // one OS for both: docs/devices/yamaha-sy55.md

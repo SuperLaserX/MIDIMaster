@@ -62,7 +62,7 @@ function setSyncMode(d, p, v) {
 /** [key, label, group, offset, spec, when shown, how it is set] */
 const PAD_ROWS = [
   ['output', 'Audio Output', 'Playing', 0x39, h(o(D.OUTPUTS), 'FX1 to FX3 send the pad through a kit effect')],
-  ['fx', 'Kit FX Level', 'Playing', 0x55, h(range(0, 127), 'How much of the pad goes to the kit effect chosen as its output')],
+  ['fx', 'Kit FX Level', 'Playing', 0x55, h(range(0, 127), 'How much of the pad goes to the kit effect selected as its output')],
   ['note', 'MIDI Note', 'Playing', 0x29, { options: D.NOTE_NAMES.map((t, i) => [i, t]), note: true, help: 'The note this pad sends and is played by' }],
   ['fixed', 'Fixed Level', 'Playing', 0x3d, h(range(0, 127, offAt0), 'Every hit counts as this strong')],
   ['ctrl', 'Mode', 'Playing', 0x4d, h(o(D.FUNCTIONS), 'What a hit does besides playing. A function switches Sound off'), null, (d, p, v) => { d[F.padAt(p) + 0x4d] = v; d[F.padAt(p) + 5] = v ? 0 : 1; }],
@@ -151,7 +151,7 @@ function knobParams() {
     const values = (d) => { const l = knobValues(t(d), y(d)); return l.length ? l.map((n, i) => [i, n]) : [[0, 'None']]; };
     return [
       { ...base, key: `${key}.target`, label: 'Target', offset: at, options: TARGETS.map((n, i) => [i, n]), relayout: true, get: (d) => clamp(t(d), 0, 6), set: (d, v) => { if (t(d) !== v) { put16(d, at + 2, v && v <= 3 ? d[F.FX_AT[v - 1] + 1] : v ? 0 : d[F.MFX_AT + 2]); put16(d, at + 4, 0); } put16(d, at, v); } },
-      { ...base, key: `${key}.type`, label: 'Effect', offset: at + 2, options: knobTypes(0), relayout: true, help: 'The effect the knob belongs to: the type chosen in that block', get: y, set: (d, v) => { if (y(d) !== v) put16(d, at + 4, 0); put16(d, at + 2, v); }, dynamic: (d) => ({ options: withNow(knobTypes(t(d)), y(d)), hidden: t(d) >= 4 }) },
+      { ...base, key: `${key}.type`, label: 'Effect', offset: at + 2, options: knobTypes(0), relayout: true, help: 'The effect the knob belongs to: the type selected in that block', get: y, set: (d, v) => { if (y(d) !== v) put16(d, at + 4, 0); put16(d, at + 2, v); }, dynamic: (d) => ({ options: withNow(knobTypes(t(d)), y(d)), hidden: t(d) >= 4 }) },
       { ...base, key: `${key}.value`, label: 'Value', offset: at + 4, options: Array.from({ length: 7 }, (_, i) => [i, String(i + 1)]), get: (d) => u16(d, at + 4), set: (d, v) => put16(d, at + 4, v), dynamic: (d) => ({ options: withNow(values(d), u16(d, at + 4)) }) },
     ];
   }));
@@ -174,7 +174,7 @@ export function kitParams() {
   const one = [0, 1].flatMap((w) => {
     const k = `pad.${'ab'[w]}.`, group = `Wave ${'AB'[w]}`, now = (d) => u16(d, F.waveAt(padOf(d), w)), at = (d) => (now(d) === F.NO_WAVE ? -1 : groupOf(now(d)));
     return [
-      { key: `${k}group`, label: 'Group', group, section: 'pad', offset: 0, options: [[-1, 'NULL']], control: 'list', relayout: true, help: 'The wave group of the unit; choosing one takes its first wave', get: at,
+      { key: `${k}group`, label: 'Group', group, section: 'pad', offset: 0, options: [[-1, 'NULL']], control: 'list', relayout: true, help: 'The wave group of the unit; selecting one takes its first wave', get: at,
         set: (d, v) => { if (v !== at(d)) put16(d, F.waveAt(padOf(d), w), groups[v]?.[1][0] ?? F.NO_WAVE); }, dynamic: (d) => ({ options: withNow([[-1, 'NULL'], ...groups.map(([t], i) => [i, t])], at(d)), hidden: !groups.length }) },
       { ...wave(`${k}wave`, group, 'pad', padOf, w), label: 'Wave', dynamic: (d) => ({ options: waveOptions(groups[at(d)]?.[1] ?? everything(), now(d)) }) },
       ...WAVE_ROWS.filter(([key]) => !w || key !== 'click').map((r) => waveRow(r, k, group, 'pad', padOf, w)),

@@ -302,7 +302,7 @@ export function build(model) {
       if (p.key === 'bypass') return [M.param(model, chOf(ctx), modeOf(d), M.P_BYPASS, v ? BYPASS : 0)];
       return [M.param(model, chOf(ctx), modeOf(d), p.p, v, linked(d))];
     },
-    sendAll: { label: 'Send', title: 'Write this memory into the one chosen above and play it', question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
+    sendAll: { label: 'Send', title: 'Write this memory into the one selected above and play it', question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
     actions: [
       copySide(0, 1, 'Copy left to right'), copySide(1, 0, 'Copy right to left'),
       { label: 'Flat', title: 'The settings of this mode\'s factory memory: every gain 0.0 dB, notch filters, HPF and LPF off', run: (api) => { const d = preset(modeOf(api.data)); d.set(api.data.subarray(0, M.TITLE)); api.setData(d); } },
@@ -537,7 +537,7 @@ export function build(model) {
   const step = (kind, n, label, group, entry, is) => ({ label, group, entry, bytes: (ctx) => M.request(model, chOf(ctx), kind, n), expect: 1, timeout: 3000, seconds: 0.5, accept: (raw) => { const x = M.parse(raw); return x?.model === model && is(x); } });
 
   const def = {
-    coverage: `Edits the ${NAME}'s memories (${GEQ ? 'both graphic EQs of 30 bands in both ranges' : 'the parametric bands with their shelves in the Stereo and Mono modes'}, notch filters, HPF, LPF, delay, input attenuator, BYPASS, title, with the ranges and value texts of its display) live, reads and writes memories 1-40, plays any memory, and edits the program change tables A-D and the settings. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+    coverage: `Edits the ${NAME}'s memories live: ${GEQ ? 'both graphic EQs of 30 bands in both ranges' : 'the parametric bands with their shelves in the Stereo and Mono modes'}, notch filters, HPF, LPF, delay, input attenuator, BYPASS, title. Reads and writes memories 1-40; plays any memory. Also program change tables A-D and the settings. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
     deviceId: false, // its messages carry the MIDI channel only
     identity: false, // and it answers no identity request (checked in the emulator)
     keyboard: false, // notes and controllers do nothing

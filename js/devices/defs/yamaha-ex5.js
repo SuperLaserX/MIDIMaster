@@ -179,7 +179,7 @@ const voiceObj = {
     // through the EX5's own STORE (panelStore), which allocates the voice's elements: a bulk to 5b 00 nn keeps the
     // slot's old element count (stage 6: a 4-element voice over a 3-element one lost its 4th element)
     store: (bank, i, ctx, d) => panelStore(ctx, bank, i, [voiceMsgFor(ctx, d)]),
-    note: () => 'Play selects the voice (bank select MSB 63, LSB, program change on the voice channel; Voice mode, UTILITY MIDI receive program change on). If the EX5 ignores it, Play sends the voice to the edit buffer instead. Store writes Internal 1 / 2 only (the presets are read only): it selects the slot on the EX5 by a program change (the EX5 must receive them on the voice channel), sends the voice and presses STORE and YES there. Drum voices (marked drum) open on the Drum voice page.',
+    note: () => 'Play selects the voice by bank select and program change on the voice channel (Voice mode; UTILITY MIDI receive program change on). If the EX5 ignores it, Play sends the voice to the edit buffer instead. Store writes Internal 1 / 2 only (the presets are read only): it selects the slot by a program change, sends the voice and presses STORE and YES on the EX5. Drum voices (marked drum) open on the Drum voice page.',
   },
   toCommon: (d) => toCommon(d),
   fromCommon: (c, base) => fromCommon(c, base),

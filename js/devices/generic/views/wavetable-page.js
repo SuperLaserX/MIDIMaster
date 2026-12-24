@@ -82,7 +82,7 @@ export function wavetablePage(root, g, params, def) {
   async function sendSlot() {
     if (!hook.send) return;
     const slot = slots().find((s) => s.id === S.slot);
-    if (slots().length && !slot) { toast('Choose a slot first', 'warn', 2500); return; }
+    if (slots().length && !slot) { toast('Select a slot first', 'warn', 2500); return; }
     if (slot?.readOnly) { toast(`${slot.label} cannot be written`, 'warn', 3000); return; }
     const { table, notes } = fitTable(T(), hook);
     const where = slot ? slot.label : 'the device';
@@ -120,7 +120,7 @@ export function wavetablePage(root, g, params, def) {
       ...(hook.files || []).filter((f) => f.write).map((f, i) => [`dev${i}`, `${f.label} (${f.ext})`])];
     const s = h('select', fmts.map(([v, l]) => h('option', { value: v }, l)));
     const fit = h('input', { type: 'checkbox', checked: true });
-    const v = await dialog('Save the wavetable', h('div.col', h('label.field', 'As', s), h('label.row.small', { title: 'Shape the table to the device first (its frame length, frame count and depth)' }, fit, 'Fitted to the device')),
+    const v = await dialog('Save the wavetable', h('div.col', h('label.field', 'As', s), h('label.row.small', { title: 'First shape the table to the unit (its frame length, frame count and depth)' }, fit, 'Fitted to the unit')),
       [{ label: 'Cancel', value: null }, { label: 'Save', value: () => ({ f: s.value, fit: fit.checked }), primary: true }]);
     if (!v) return;
     const t = v.fit ? fitTable(T(), hook).table : T();
@@ -519,13 +519,13 @@ export function wavetablePage(root, g, params, def) {
   function header() {
     const ss = slots();
     if (ss.length && !ss.some((s) => s.id === S.slot)) S.slot = ss.find((s) => !s.readOnly)?.id ?? ss[0].id;
-    const slotSel = ss.length ? h('select', { title: 'The slot on the device', onchange: (e) => { const s = ss[e.target.selectedIndex]; S.slot = s.id; } },
+    const slotSel = ss.length ? h('select', { title: 'The slot on the unit', onchange: (e) => { const s = ss[e.target.selectedIndex]; S.slot = s.id; } },
       ss.map((s) => h('option', { selected: s.id === S.slot }, `${s.label}${s.name ? ` ${s.name}` : ''}${s.readOnly ? ' (read only)' : ''}`))) : null;
     const can = (x) => (x?.needs ? g.can?.(x.needs) !== false : true);
     return h('div.row.obj-head.wrap', h('h1.grow', hook.page),
       slotSel,
-      hook.read ? h('button.btn', { onclick: readSlot, disabled: !can(hook), title: 'Read the slot\'s wavetable from the device' }, 'Get from device') : null,
-      hook.send ? h('button.btn.primary', { onclick: sendSlot, disabled: !can(hook), title: 'Write this table into the slot (fitted to the device)' }, 'Send to device') : null,
+      hook.read ? h('button.btn', { onclick: readSlot, disabled: !can(hook), title: 'Read the wavetable of the slot from the unit' }, 'Get from device') : null,
+      hook.send ? h('button.btn.primary', { onclick: sendSlot, disabled: !can(hook), title: 'Send this table to the slot (fitted to the unit)' }, 'Send to device') : null,
       h('button.btn', { onclick: openFile, title: `WAV, AIFF or raw sound${devExts().length ? `, or ${devExts().join(' / ')}` : ''}` }, 'Open...'),
       h('button.btn', { onclick: saveFile }, 'Save...'));
   }
@@ -536,7 +536,7 @@ export function wavetablePage(root, g, params, def) {
     name.addEventListener('change', () => { const v = fitName(name.value, hook.names); if (v !== t.name) change({ ...cloneTable(T()), name: v }); });
     return h('div.row.wrap.wt-bar', h('label.row', 'Name', name),
       h('span.small.muted', `${n()} frame${n() > 1 ? 's' : ''} x ${t.frameLength}${S.dirty ? ', changed' : S.from === 'device' ? ', as read' : ''}`),
-      fitNotes.length ? h('span.small.wt-warn', { title: `Sending or saving fitted: ${fitNotes.join('; ')}` }, 'Will be fitted to the device') : null,
+      fitNotes.length ? h('span.small.wt-warn', { title: `Sending or saving fitted: ${fitNotes.join('; ')}` }, 'Fitted to the unit on Send or Save') : null,
       h('span.grow'),
       h('button.btn.small', { onclick: newDialog }, 'New...'),
       h('button.btn.small', { onclick: generateDialog, title: 'Shapes, harmonics, vowels, sync, FM, phase distortion, folding, random, your own formula' }, 'Generate...'),

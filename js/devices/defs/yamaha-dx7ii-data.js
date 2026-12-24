@@ -389,7 +389,7 @@ export function fractionalObject(variant, ch) {
     request: (ctx) => dumpRequestHeader(ch(ctx), FKSYE),
     match: isFks,
     decode: (raw) => parseFks(raw).body,
-    note: `The fractional scaling of the voice being edited. For each operator, an offset and an output level for each of 40 key groups, used instead of the keyboard level scaling when the operator's Scaling mode (additional voice data) is fractional; the ${variant.name} ignores a change for an operator in normal mode.`,
+    note: `The fractional scaling of the voice being edited: for each operator, an offset and an output level for each of 40 key groups. Used when the operator's Scaling mode (additional voice data) is fractional; the ${variant.name} ignores a change for an operator in normal mode.`,
     // The DX7II stores a change into the operator its Outlvl page has selected (RAM 536Fh, L B092 -> 930F) and only
     // then selects the message's operator: the operator select (voice parameter 156, L A9AE) goes first.
     sendParam: (p, _v, d, ctx) => (variant.fksOpSelect ? [paramChange(ch(ctx), 0, 156, p.fks[0]), fksParam(ch(ctx), p.fks[0], p.fks[1], d[p.offset])] : fksParam(ch(ctx), p.fks[0], p.fks[1], d[p.offset])),

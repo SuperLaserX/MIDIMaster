@@ -218,7 +218,7 @@ export function muEditor(unit) {
   const INSERTS = Array.from({ length: X.INSERTIONS }, (_, i) => ({ key: `insert${i + 1}`, label: X.INSERTIONS > 1 ? `${unit.insertName} ${i + 1}` : unit.insertName }));
   const sectionOf = (p) => (p < X.PARTS ? `p${p}` : `ad${p - X.PARTS + 1}`);
   const def = {
-    coverage: `Edits the ${N} live: system and its own settings, the effects with every type's parameters (reverb, chorus, variation, ${unit.insertName.toLowerCase()}, EQ), the ${X.PARTS} parts (MIDI channels page and mixer), the two A/D parts and the four drum setups, with every voice and kit by name in the sound module modes ${WORK}; the performances of the mode PFM with their ${P.memories} internal memories.`,
+    coverage: `Edits the ${N} live: system, effects, the ${X.PARTS} parts (MIDI channels page, mixer), the two A/D parts, the four drum setups and the ${P.memories} performances. Voices and kits by name in the modes ${WORK}. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [X.YAMAHA], deviceIdDefault: 0 },
     minGap: REST,
     // besides minGap: after a bulk dump; after a change of the sound module, until it plays again; after a panel key;
@@ -234,9 +234,9 @@ export function muEditor(unit) {
       return b[3] === X.OWN && b[4] === 0x0a ? 100 : 0;
     },
     unitSetup: [
-      { name: 'RcvSysExcl', value: 'on', where: 'UTIL, SYSTEM, ENTER, then SELECT + to RcvSysExcl', need: 'everything this editor does.', required: true, more: `On as delivered. Off: the ${N} neither answers nor takes a change.` },
-      { name: `AD PartLock and ${unit.eqLock ?? 'EQ Lock'}`, value: 'off', where: 'UTIL, SYSTEM, ENTER, then SELECT +; or the System page here', need: 'the A/D parts and the EQ on the Effects page.', more: `Off as delivered. On: the ${N} takes no change of them over MIDI.` },
-      { name: X.RCV_ON, value: 'on', where: 'UTIL, SYSTEM, ENTER, then SELECT +; or the System page here', need: 'the button Sound module on the System page.', more: `On as delivered. Off: the ${N} ignores XG System On and GM System On.` },
+      { name: 'RcvSysExcl', value: 'on', where: 'UTIL, SYSTEM, {enter} ENTER, then SELECT + to RcvSysExcl', need: 'everything this editor does.', required: true, more: `On as delivered. Off: the ${N} neither answers nor takes a change.` },
+      { name: `AD PartLock and ${unit.eqLock ?? 'EQ Lock'}`, value: 'off', where: 'UTIL, SYSTEM, {enter} ENTER, then SELECT +; or the System page here', need: 'the A/D parts and the EQ on the Effects page.', more: `Off as delivered. On: the ${N} takes no change of them over MIDI.` },
+      { name: X.RCV_ON, value: 'on', where: 'UTIL, SYSTEM, {enter} ENTER, then SELECT +; or the System page here', need: 'the button Sound module on the System page.', more: `On as delivered. Off: the ${N} ignores XG System On and GM System On.` },
       ...(unit.unitSetup ?? []),
       { name: 'Host select switch', value: 'MIDI', when: 'on the MIDI sockets', need: 'everything this editor does.', required: true, more: 'Its other positions are for the computer connection (TO HOST).' },
     ],
@@ -314,7 +314,7 @@ export function muEditor(unit) {
         name: P.perfName, nameField: NAME, setName: (d, name) => NAME.set(d, name),
         fetch: readPerformance, sendParam: P.sendPerf,
         note: (ctx) => (X.modeOf(ctx) === MODE.PERFORM
-          ? `${LIVE} Changes are lost when another performance is chosen: Store keeps them. Reading what is played now takes about ${Math.round(P.EDIT_ORDER.length * SECONDS / 10) * 10} s; a memory is read in ${Math.ceil(P.BLOCKS.length * SECONDS)} s.${P.plugins ? ' A memory\'s settings for plug-in boards come only with the memory: read it, not what is played, to keep them.' : ''}${mapNote(ctx)}`
+          ? `${LIVE} Changes are lost when another performance is selected: Store keeps them. Reading what is played now takes about ${Math.round(P.EDIT_ORDER.length * SECONDS / 10) * 10} s; a memory is read in ${Math.ceil(P.BLOCKS.length * SECONDS)} s.${P.plugins ? ' A memory\'s settings for plug-in boards come only with the memory: read it, not what is played, to keep them.' : ''}${mapNote(ctx)}`
           : 'Live edits and Play need the sound module mode PFM (System page). The memories can be read and stored in every mode.'),
         sendAll: { label: `Send to ${N}`, title: `Send the whole performance to what plays now (about ${Math.ceil(P.EDIT_ORDER.length * 0.04)} s); no memory is changed`, build: P.editMessages },
         toSyx: (d, ctx) => P.storedMessages(d, 0, ctx).flat(),

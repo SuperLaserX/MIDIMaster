@@ -183,7 +183,7 @@ const def = {
     { name: 'CC OUT', value: 'ON', where: 'MENU > MIDI > CC OUT', need: 'the editor to follow the unit\'s knobs.', more: 'OFF from the factory.' },
     { name: 'RX CH', value: '1', where: 'MENU > MIDI > RX CH', need: 'everything this editor sends.', required: true, more: '1 from the factory. For another channel set the MIDI channel here to match. TX CH stays at Rx.' },
   ],
-  coverage: 'Everything the SY-200 (OS 1.03) takes over MIDI: its 128 memories, the five knobs, the effect switch, the footswitches and the expression pedal, both ways. The SY-200 has no way to send or take the settings inside a memory.',
+  coverage: 'Sets everything the SY-200 (OS 1.03) takes over MIDI: its 128 memories, the five knobs, the effect switch, the footswitches and the expression pedal, both ways. Not covered: the settings inside a memory (no message). Checked with its own OS in an emulator, not on hardware.',
   identity: { family: [0x03, 0x04], model: [0x00, 0x00] },
   minGap: 5,
   link: ({ output = '' } = {}) => ({ key: 'din', label: `MIDI ("${output}")`, short: 'MIDI', can: ['cc', 'pc', 'reply'], note: 'The USB port is only for updates: use the MIDI jacks (TRS).' }),

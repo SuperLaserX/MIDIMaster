@@ -38,8 +38,8 @@ export function vsWavetables() {
     frameLength: WAVE_SAMPLES,
     frames: { min: 1, max: WAVE_COUNT },
     depth: 12, float: false, rate: null, names: null,
-    note: 'User waves 0-31: 128 samples of 12 bits. N frames fill N waves from the chosen one.',
-    help: 'Read takes all 32 user waves (one dump) and opens those from the chosen wave on. Send writes each wave by sample dump; the other waves stay. The Waves page shows the same memory.',
+    note: 'User waves 0-31: 128 samples of 12 bits. N frames fill N waves from the selected one.',
+    help: 'Read takes all 32 user waves (one dump) and opens those from the selected wave on. Send writes each wave by sample dump; the other waves stay. The Waves page shows the same memory.',
     slots: Array.from({ length: WAVE_COUNT }, (_, n) => ({ id: n, label: `From wave ${n}` })),
     toDevice: (table, { slot = 0 } = {}) => tableToWaves(table, slot).flatMap((w) => sdsWave(w.n, w.samples)),
     // the waves dump, or sample dumps (a header, then its packets, for each wave), as toDevice makes them

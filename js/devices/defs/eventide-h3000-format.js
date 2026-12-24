@@ -82,8 +82,9 @@ export function parse(raw) {
 // ------------------------------------------------------------------ the preset memory
 export const FIRST = Uint8Array.of(0xaa, 0x55, 0, 8, 0xf9, 0, 0, 0), LAST = Uint8Array.of(0xff, 0xff, 0, 8, 0xfa, 0, 0, 0);
 const PACKED = 3;
-export const idOf = (n) => (n < 200 ? n << 8 : 0xc800 + n - 200);
-export const numberOf = (id) => (id < 0xc800 ? (id & 255 ? null : id >> 8) : id - 0xc800 + 200);
+/** Identifier of a program number: 0-199 in the high byte, then 200 numbers for each high byte from C8 (200-399), C9 (400-599), CA, CB. */
+export const idOf = (n) => (n < 200 ? n << 8 : ((0xc7 + Math.floor(n / 200)) << 8) | (n % 200));
+export const numberOf = (id) => { const h = id >> 8, l = id & 255; return h < 0xc8 ? (l ? null : h) : h < 0xcc && l < 200 ? (h - 0xc7) * 200 + l : null; };
 const validSum = (r) => !(r.reduce((a, b) => a + b, 0) & 255);
 /** First and last mark in place, every record's sum right, no number twice. */
 export function validChain(records) {

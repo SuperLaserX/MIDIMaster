@@ -1,6 +1,6 @@
 // Connection page of a generic device: logo, facts from the firmware catalog, ports,
 // MIDI channel, SysEx device ID and an identity request.
-// A definition's `credits` (a line or a list of lines) shows as a box under its status: thanks to the makers of
+// A definition's `credits` (a line, {text, link, href}, or a list of them) shows as a box under its status: thanks to the makers of
 // other editors whose ideas it adopted.
 // A definition's `unitSetup` (documented in ../unit-setup.js) shows as the box "Set on the unit first" beside the ports:
 // the settings the editor needs that only the unit's own panel can make.
@@ -9,14 +9,16 @@
 
 import { h, clear, toast, shortNote, badge, confirmDialog } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
-import { portPicker } from '../../../core/ui/ports.js';
+import { portPicker, rescanButton, missingPortHelp } from '../../../core/ui/ports.js';
 import { describeUniversal, manufacturerName } from '../../../core/midi/describe.js';
 import { deviceLogo, MIDI_LABEL } from '../../registry.js';
 import { isFullEditor, firmwareHold } from '../../levels.js';
 import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../../verified.js';
 import { measureSpeed, speedPlan, planTitle, speedSummary, pendingBackup, putBackBackup, lowerFirst, SPEED_GAPS } from '../speedtest.js';
 import { selfTestCard } from './selftest.js';
-import { unitSetupBox, setupHint } from '../unit-setup.js';
+import { unitSetupBox, setupHint, setupItems, SETUP_TITLE } from '../unit-setup.js';
+import { fullDumpSteps } from '../fulldump.js';
+import { findDevice, canFindDevice } from '../../identify.js';
 
 const TYPE_NAMES = {
   syn: 'Synthesizer / sound module', smp: 'Sampler', drm: 'Drum machine', fx: 'Effects processor', seq: 'Sequencer',
@@ -26,7 +28,7 @@ const TYPE_NAMES = {
 
 const cardTitle = (name, text) => h('div.card-title', icon(name), h('h2', text));
 
-export function introView(root, g) {
+export function introView(root, g, params = {}) {
   const { entry, def, host } = g;
   const idOut = h('div.small.mono.muted');
 
@@ -45,17 +47,95 @@ export function introView(root, g) {
     output: host.device.value.output,
     label: `the ${entry.model}`,
     // the device's own (USB) port names: a note says why one can be missing from the list (row 78)
-    expect: def?.ports || null,
+    expect: g.demo ? null : def?.ports || null, // (demo mode: a simulated unit is connected, no port is missing)
     onEnable: () => host.ensureMidi(),
     // choosing the ports connects as starting with remembered ports does: identity, then the
     // settings, edit buffers and memory names the definition reads (errors say what did not answer)
     onChange: (names) => { host.rememberPorts(names); g.renderStatus(); if (names.output) g.identify().then((r) => { showIdentity(r); g.loadStandard(); }); },
   });
 
+  // Connected: the next step is named. It is the page the device showed last, else its first page after this one.
+  const nextBox = h('div.row.intro-next');
+  function showNext() {
+    clear(nextBox);
+    const pages = g.pages || [];
+    if (!g.connected || pages.length < 2) return;
+    const last = host.device.value.lastWorkPage;
+    const page = pages.find((x, i) => i > 0 && x.key === last) || pages[1];
+    nextBox.append(
+      h('span.small', g.identityReply ? 'Connected: the unit answers.' : 'Ports selected.'),
+      h('button.btn.primary', { title: `Go to the ${page.label} page`, onclick: () => g.nav(page.key) }, `Open ${page.label}`));
+  }
+
+  // "Find the [model]": this editor's identity request and read request go to each listed port (reads only, the same
+  // messages as the scan of the device list). An answer selects both ports, and the SysEx device ID when the unit names
+  // another one and answers with it. No answer: what to check, at the place of the failure.
+  const canFind = !g.demo && g.transport?.supported !== false && canFindDevice(entry, def); // not where the browser has no MIDI at all
+  const findOut = h('div.col.intro-find');
+  let finding = null;
+  const findLabel = `Find the ${entry.model}`;
+  const findBtn = canFind ? h('button.btn', { title: `Ask each MIDI port for the ${entry.model}. Only read requests are sent.`, onclick: () => findUnit().catch((err) => g.error(err, findLabel)) }, findLabel) : null;
+  async function findUnit() {
+    if (finding) { finding.stop = true; return; }
+    finding = { stop: false };
+    let r = null;
+    const line = h('div.small.muted', { role: 'status' });
+    try {
+      if (!g.transport.access) { await host.ensureMidi(); if (!g.transport.access && g.transport.init) await g.transport.init(); }
+      const access = g.transport.access;
+      if (!access?.outputs) { toast('MIDI is off. Click Enable MIDI first.', 'warn'); return; }
+      findBtn.textContent = 'Stop';
+      clear(findOut).append(line);
+      g.setBusy(1, `Looking for the ${entry.model}`);
+      r = await findDevice(access, entry, def, { at: { channel: g.channel, deviceId: g.deviceId }, onProgress: (t) => { line.textContent = `Asking port ${t}`; }, shouldStop: () => finding.stop });
+    } finally { g.setBusy(0); finding = null; findBtn.textContent = findLabel; }
+    clear(findOut);
+    if (r.found) {
+      const { inputs, outputs } = g.transport.ports();
+      g.transport.open(inputs.find((p) => p.name === r.found.input)?.id, outputs.find((p) => p.name === r.found.output)?.id);
+      host.rememberPorts({ input: r.found.input || '', output: r.found.output });
+      if (r.found.deviceId !== undefined) { g.deviceId = r.found.deviceId; devId.value = r.found.deviceId; }
+      g.renderStatus();
+      findOut.append(h('div.small.c-good', { role: 'status' }, `Found on ${r.found.output}${r.found.deviceId !== undefined ? `, device ID ${r.found.deviceId}` : ''}.`));
+      g.identify().then((raw) => { showIdentity(raw); g.loadStandard(); });
+      return;
+    }
+    if (r.stopped) return;
+    const required = setupItems(def).filter((x) => x.required);
+    findOut.append(h('div.notice.warn.col', { role: 'status' },
+      h('b', r.tried.length ? `No answer from the ${entry.model} on ${r.tried.length} port${r.tried.length === 1 ? '' : 's'}.` : 'No MIDI output is listed.'),
+      h('ul.small',
+        required.length ? h('li', `Set on the unit (see "${SETUP_TITLE}"): `, required.map((x, i) => [i ? '; ' : '', h('b', x.name), ` ${x.value}`]), '.') : null,
+        h('li', 'Connect MIDI OUT of the unit to MIDI IN of the interface, and MIDI IN of the unit to MIDI OUT of the interface.'),
+        r.busy.length ? h('li', `Another program holds ${r.busy.join(', ')}. Close it.`) : null,
+        h('li', shortNote(missingPortHelp(g.transport), 'small')),
+        def.identity === false ? h('li', `The ${entry.model} answers no identity request. Select its ports in the lists.`) : null),
+      h('div.row', rescanButton({ transport: g.transport }))));
+  }
+
+  // The first good connection of a device: one line offers the backup (the Complete dump dialog of the Branch Library;
+  // nothing is sent before Start). It goes when a complete dump was saved, or when the person hides it. Not for a
+  // simulated unit: its answer would count for the real one.
+  const backupBox = h('div.notice.row.intro-backup', { hidden: true });
+  function showBackup() {
+    const can = !!def && !g.demo && g.connected && !host.device.value.backupOffer && !g.job && g.pages?.some((x) => x.key === 'librarian')
+      && !!(fullDumpSteps(def) || def.panelDump || typeof def.completeDump === 'function');
+    backupBox.hidden = !can;
+    clear(backupBox);
+    if (!can) return;
+    backupBox.append(
+      h('span.grow', `Back up the ${entry.model} first: a complete dump reads its memory into the Branch Library.`),
+      h('button.btn.small.primary', {
+        title: fullDumpSteps(def) || typeof def.completeDump === 'function' ? 'Open the Complete dump dialog. Nothing is sent before Start.' : `Record a complete dump that you start on the ${entry.model}. Nothing is sent.`,
+        onclick: () => g.nav('librarian', { dump: true }),
+      }, 'Back up...'),
+      h('button.btn.small', { title: `Do not show this line again for the ${entry.model}`, onclick: () => { host.device.update({ backupOffer: 'hidden' }); showBackup(); } }, 'Hide'));
+  }
+
   const sysexName = def?.noSysex ? 'none: it takes no SysEx' : entry.sysex ? `${manufacturerName(entry.sysex)} (${entry.sysex})` : 'unknown';
   // what this editor is: a badge and one line, the details behind "More"
   const hold = firmwareHold(entry.id);
-  const level = def ? badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI');
+  const level = def ? badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : def.fromDocs ? 'Mapped from its documents' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI');
   // checked on a real unit (levels.js HARDWARE_VERIFIED): beside the editor status, who / when / how as its tooltip
   const verified = def && hardwareVerified(entry.id) ? badge(VERIFIED_TAG, 'ram', { title: verifiedLine(entry.id), appearance: 'accent' }) : null;
   const status = h('div.intro-status',
@@ -151,12 +231,17 @@ export function introView(root, g) {
         h('div.eyebrow', entry.maker),
         h('h1', entry.title.startsWith(`${entry.maker} `) ? entry.title.slice(entry.maker.length + 1) : entry.title),
         status,
-        def?.credits ? h('div.notice.credits', [].concat(def.credits).map((t) => h('div', t))) : null,
-        g.demo ? h('div.notice', 'Demo mode: a simulated unit answers.') : null)),
+        def?.credits ? h('div.notice.credits', [].concat(def.credits).map((c) => (c.href ? h('div', c.text, ' ', h('a', { href: c.href, target: '_blank', rel: 'noopener noreferrer' }, c.link || c.href)) : h('div', c)))) : null,
+        g.demo ? h('div.notice.row.demo-note', h('span.grow', 'Demo mode: a simulated unit answers.'),
+          h('button.btn.small', { title: 'Go back to real MIDI ports', onclick: () => location.assign(`${location.pathname}#/d/${entry.id}`) }, 'Leave demo mode')) : null)),
     h('div.grid.cols-2',
       h('div.card.col',
         cardTitle('plug', 'MIDI ports'),
         ports,
+        findBtn ? h('div.row', findBtn) : null,
+        findOut,
+        nextBox,
+        backupBox,
         h('div.row',
           h('label.field', 'MIDI channel', chSel),
           // def.deviceId / def.identity: false: the unit's messages carry no device ID; it answers no identity request
@@ -182,8 +267,12 @@ export function introView(root, g) {
       tests));
 
   if (g.identityReply) showIdentity(g.identityReply);
-  const off = g.on('identity', showIdentity);
-  const offPort = g.transport.on('connection', () => redrawSpeed()); // another port: its own speed
+  showNext();
+  showBackup();
+  const off = g.on('identity', (raw) => { showIdentity(raw); showNext(); showBackup(); });
+  const offPort = g.transport.on('connection', () => { redrawSpeed(); showNext(); showBackup(); }); // another port: its own speed
+  // sent here by a page's error banner ("Find the [model]", params.find): start the search at once
+  if (params?.find && findBtn) findUnit().catch((err) => g.error(err, findLabel));
   if (!g.connected && host.device.value.output) g.connect().catch((err) => toast(err.message, 'warn'));
   return { destroy() { off(); offPort?.(); ports.destroy?.(); tests?.destroy?.(); } };
 }

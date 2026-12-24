@@ -110,14 +110,14 @@ const press = (cc, v) => (api) => api.send([[0xb0 | channelOf(api.ctx), cc, v]])
 const fits = (d) => (u16(d, 0) < PRESETS ? u16(d, 0) : 0);
 
 export default {
-  coverage: 'Edits every value of a Taurus 3 preset and its settings, reads and stores the 52 presets, for firmware 2.0.2. Checked against the unit\'s own OS in an emulator, not on hardware.',
+  coverage: 'Edits every value of a Taurus 3 preset and its settings, for firmware 2.0.2. Reads and stores the 52 presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x07 },
   deviceId: false,
   identity: ours,
   describeIdentity: (raw) => (ours(raw) ? `Taurus 3 (build ${raw[12] | (raw[13] << 7)})` : null),
   unitSetup: [
     { name: 'MIDI CH IN', value: '1-16', where: 'MASTER > MIDI CH IN/OUT', need: 'knob changes and Play.', more: 'Read from the unit when it connects. Dumps work on any channel.' },
-    { name: 'PROGRAM CHANGE', value: 'SND: ON RCV: ON', where: 'MASTER > PROGRAM CHANGE', need: 'Play, and to follow the preset chosen on the unit.' },
+    { name: 'PROGRAM CHANGE', value: 'SND: ON RCV: ON', where: 'MASTER > PROGRAM CHANGE', need: 'Play, and to follow the preset selected on the unit.' },
     { name: 'MIDI IN and MIDI OUT', value: 'DIN/USB', where: 'MASTER > MIDI SETUP', need: 'every connection.', more: 'Each must name the port in use.' },
   ],
   speedTest: { only: true }, // what is read back is the stored preset, not the live edit
@@ -151,7 +151,7 @@ export default {
       nameField: { length: NAME_LEN, chars: CHARS, get: presetName, set: putName, help: 'Letters, digits, space and !#$%&()*?@. Kept with Store' },
       sections: [{ key: 'sound', label: 'Oscillators and filter' }, { key: 'mod', label: 'LFO and pedals' }, { key: 'arp', label: 'Arpeggiator and panel' }],
       layout: layoutOf(presetParams),
-      groupInfo: { [G.panel]: { note: 'The value on the display when the preset is chosen, moved by the CONTROL footwheel.' } },
+      groupInfo: { [G.panel]: { note: 'The value on the display when the preset is selected, moved by the CONTROL footwheel.' } },
       note: 'Changes are heard at once and are not stored: use Store to keep them. The name, square and triangle LFO, LFO clock division, MIDI out transpose and active parameter have no controller: they work after Store.',
       fetch: async (api) => current(await readAll(api)),
       match: (raw) => kindOf(raw) === TYPE.bulk, decode: (raw) => current(decodeMany(raw)),

@@ -158,7 +158,10 @@ test('editor slots: Edit and Store keep a name the object\'s data does not hold;
     const root = document.createElement('div');
     const v = editorView(root, g, { autoFetch: false }, obj);
     await settle(2);
-    root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === button)[2].click();
+    // the slot list has one action row: select the third slot, then its Edit / Store button
+    const card = root.findAll((e) => e.classList.contains('slots'))[0];
+    card.findAll((e) => e.tagName === 'TR')[2].click();
+    card.findAll((e) => e.tagName === 'BUTTON' && e.textContent.startsWith(button))[0].click();
     await settle(4);
     if (button === 'Store') await answer('Store');
     const name = g.slotNames.patch.get('0:2');

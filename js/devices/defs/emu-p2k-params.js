@@ -160,7 +160,7 @@ export function presetParams(M) {
   const out = [];
   const add = (num, section, group, label, more, layer) => { const p = { key: layer === undefined ? `p${num}` : `l${layer + 1}.${num}`, num, layer, section, group, label, ...at(presetAt(num, layer)), ...more }; out.push(p); return p; };
   const pos = (num) => presetAt(num), KEY_FADE = 127, from = (l) => list(M.cs ? l.flatMap((x) => (x[0] === 43 ? [x, ...FW.CS_FROM] : [x])) : l);
-  CONTROLLERS.concat(M.cs ? [...'MNOP'].map((l, i) => [CS_CTL + i, l]) : []).forEach(([n, l]) => add(n, 'common', 'Initial controllers', `Controller ${l}`, { min: OFF, max: 127, format: (v) => (v < 0 ? 'off' : digits(v, 3)), help: 'Sent when the preset is chosen; the MIDI number is on the Setup page' }));
+  CONTROLLERS.concat(M.cs ? [...'MNOP'].map((l, i) => [CS_CTL + i, l]) : []).forEach(([n, l]) => add(n, 'common', 'Initial controllers', `Controller ${l}`, { min: OFF, max: 127, format: (v) => (v < 0 ? 'off' : digits(v, 3)), help: 'Sent when the preset is selected; the MIDI number is on the Setup page' }));
   add(923, 'common', 'Keyboard and tempo', 'Keyboard tuning', { ...list(FW.TUNINGS), help: 'User1-12: the User tunings page' });
   add(930, 'common', 'Keyboard and tempo', 'Tempo offset', list([[-1, 'use current tempo / 2'], [0, 'use current tempo'], [1, 'use current tempo X 2']]));
   if (M.a2k) [928, 929, 1043].forEach((n) => add(n, 'common', 'Keyboard and tempo', 'Reserved', { hidden: true, min: -8192, max: 8191 })); // (no page: a riff, and the post-delay its dump has not)

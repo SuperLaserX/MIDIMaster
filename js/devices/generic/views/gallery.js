@@ -36,7 +36,7 @@ export function galleryGrid(g, obj, gal) {
 /** The note above a gallery: what the pictures show and what a click does. */
 export const galleryNote = (g, obj, gal) => {
   const stored = obj.params.find((x) => x.key === gal.param)?.stored; // reaches the unit only with Store
-  return `${gal.note ? `${gal.note} ` : ''}Click one to choose it: it is set in the ${obj.page || obj.label} and ${stored ? `goes to the ${g.entry.model} with Store` : `sent to the ${g.entry.model} at once`}.`;
+  return `${gal.note ? `${gal.note} ` : ''}Click one to select it: it is set in the ${obj.page || obj.label} and ${stored ? `goes to the ${g.entry.model} with Store` : `sent to the ${g.entry.model} at once`}.`;
 };
 
 /** A gallery as a page of its own. */

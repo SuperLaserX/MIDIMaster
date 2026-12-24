@@ -150,7 +150,7 @@ export function makeEditor(M) {
     ...(M.numbered ? { target: { label: 'Number', title: `The ${model} counts its sounds from 0: "Request No." on its DUMP page`, options: () => Array.from({ length: 256 }, (_, n) => [n, String(n)]), value: () => cur.n, set: (v) => { cur.n = Number(v); } } } : {}),
     fetch: (api) => busy(api, async () => { cur.g = api.g; const d = await readSound(api, cur.n); if (!d) throw new Error(M.numbered ? `${NO_ANSWER} Or it has no sound ${cur.n}.` : NO_ANSWER); return keep(d); }),
     groupInfo: { Sound: { wide: true, envelope: false, draw: ({ data }) => wave(data) } },
-    note: M.numbered ? `For MIDI the ${model} has to show its DUMP page: ${M.dumpPage}. Of a stereo sound it sends the side shown there.` : `Get reads the sound chosen at "Snd" on its DUMP page: ${M.dumpPage}. Of a stereo sound it sends the side shown there.`,
+    note: M.numbered ? `For MIDI the ${model} has to show its DUMP page: ${M.dumpPage}. Of a stereo sound it sends the side shown there.` : `Get reads the sound selected at "Snd" on its DUMP page: ${M.dumpPage}. Of a stereo sound it sends the side shown there.`,
     actions: [{ label: 'Send sound', title: `Add this sound to the ${model}`, run: send }, { label: 'Open file', title: 'A WAV or AIFF file, or a .SND file of the unit', run: wavIn }, { label: 'Save as WAV', title: 'With its loop', run: wavOut }, { label: 'Save as .SND', title: 'For a disk of the unit, with level, tune and all points', run: sndOut }],
     toSyx: (d) => (I(d).stereo ? [0, 1] : [0]).flatMap((side) => dumpMsgs(d, { side, cut: M.end })), fromSyx: (l) => soundsIn(l)[0]?.data ?? null,
     toCommon: (d) => ({ model: COMMON_MODEL, kind: 'sequence', name: I(d).name, extra: { family: 'akai-mpc2k-sound', model: id, sound: toBase64(d), match: hashBytes(d.subarray(F.SND)) } }),
@@ -248,7 +248,7 @@ export function makeEditor(M) {
     coverage: M.coverage,
     sysex: { manufacturer: [0x47] }, deviceId: false, identity: false, sds: false, // it answers no identity request; the Sounds page has the sample dump
     minGap: 2, gapAfter: (b) => (kindOf(b) === HEADER ? READY : 0), unitSetup: [
-      { name: 'DUMP page', value: 'open', where: M.dumpPage, need: 'sounds.', more: `Leave the ${model} on it while sounds are read or sent; "In" and "Out" there choose its sockets.${M.numbered ? '' : ' Choose the sound to read at "Snd".'}` },
+      { name: 'DUMP page', value: 'open', where: M.dumpPage, need: 'sounds.', more: `Leave the ${model} on it while sounds are read or sent; "In" and "Out" there select its sockets.${M.numbered ? '' : ' Choose the sound to read at "Snd".'}` },
       { name: 'Receive MMC', value: 'ON', where: 'SHIFT + 9, then SYNC', need: 'Play and Stop on the MIDI page.' },
       { name: 'Program Change, MIDI volume', value: 'RECEIVE', where: M.midiPage, need: 'the MIDI page. It comes up like that.' },
     ],
@@ -257,7 +257,7 @@ export function makeEditor(M) {
     simulate: simulator, libraryItems: (msgs) => soundsIn(msgs).map((s, i) => ({ key: `s${i}`, label: 'Sound', name: I(s.data).name, object: 'sound', data: s.data, msgs: s.msgs })),
     awaitOnSend(b) { const k = kindOf(b); if (k === HEADER) cur.sending = true; if (k !== HEADER && k !== DATA) return null; return { answer: (r) => isAnswer(r) && kindOf(r) !== WAIT, ok: (r) => kindOf(r) === ACK, timeout: k === HEADER ? 20000 : 5000 }; },
     sendQuestion: (l) => { const h = l.map(headerOf).filter(Boolean); return h.length ? { title: 'Send sounds', text: `Adds ${h.length === 1 ? 'a sound' : `${h.length} sounds`} to the ${model}, about ${takes(h.reduce((a, x) => a + x.length, 0))}. Open its DUMP page first (${M.dumpPage}).` } : null; },
-    completeDumpTitle: M.numbered ? `Reads every sound in the memory of the ${model}, with its DUMP page open. Programs and sequences go by disk` : `Reads the sound chosen on the DUMP page of the ${model}. Its other sounds, programs and sequences go by disk`,
+    completeDumpTitle: M.numbered ? `Reads every sound in the memory of the ${model}, with its DUMP page open. Programs and sequences go by disk` : `Reads the sound selected on the DUMP page of the ${model}. Its other sounds, programs and sequences go by disk`,
     fullDump: Array.from({ length: M.numbered ? 256 : 1 }, (_, n) => soundStep(n)),
     objects: [program, sound, live],
     midiNotes: ['Notes 35-98 play the program in use, on any channel. Controller 7 sets its volume.', 'Programs, sequences, songs and settings are not sent over MIDI: save them to a disk.'],

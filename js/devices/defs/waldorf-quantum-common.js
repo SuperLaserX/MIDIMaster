@@ -118,7 +118,7 @@ export function quantum({ model, name }) {
   };
   const ownSysex = (b) => b[0] === 0xf0 && b[1] === 0x3e;
   return {
-    coverage: `Edits every setting of a ${name} patch file (.qpat): both layers, the three oscillators with their five engines, filters, modulation, effects, arpeggiator, sequencers and pads, its wavetables and sample maps. Over MIDI: the 40 controls of its MIDI-CI session, and what a mapping file gives a controller.`,
+    coverage: `Edits every setting of a ${name} patch file (.qpat): both layers, oscillators, filters, modulation, effects, arpeggiator, sequencers, pads, wavetables and sample maps. Over MIDI: the 40 controls of its MIDI-CI session, and what a mapping file gives a controller. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x3e] }, identity: false, deviceId: false,
     deviceIds: DEVICE_IDS,
     link, simulate: () => simulate(model),

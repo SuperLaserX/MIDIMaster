@@ -190,7 +190,7 @@ export function runChecks(which) {
     expectIn(d, await u.dump(3), 'the patch being played is not touched by storing');
     // every character a name may have
     const all = upTo(95).map((i) => String.fromCharCode(32 + i)).join('');
-    for (let at = 0; at < 95; at += 16) { const name = all.slice(at, at + 16).trimEnd(); await u.all(patch.slots.store(0, 1, u.ctx, patch.nameField.set(patch.init(), name))); assert.equal(await patch.slots.fetchName(u.api, 0, 1), name.trim()); }
+    for (let at = 0; at < 95; at += 16) { const name = all.slice(at, at + 16).trimEnd(); await u.all(patch.slots.store(0, 1, u.ctx, patch.nameField.set(patch.init(), name))); assert.equal(await patch.slots.fetchName(u.api, 0, 1), name); }
     // the name box sends only the characters that changed
     const one = patch.nameField.set(d.slice(), 'Emu ~Test! 09 aZ'), msgs = list(patch.nameField.send(one, u.ctx, d));
     assert.equal(msgs.length, 1); await u.all(msgs); assert.equal(patch.name(await patch.fetch(u.api)), 'Emu ~Test! 09 aZ');
@@ -226,11 +226,23 @@ export function runChecks(which) {
       const now = { 3: await u.get(3, id), 4: await u.get(4, id + COUNT), 5: await u.get(5, id + 2 * COUNT) };
       assert.deepEqual(now, { ...was, [ENGINE[key]]: v }, `the ${key} part only`);
       assert.equal(readParam(await patch.fetch(u.api), p), v, `read from the ${key} part`);
-      const whole = randomPatch(`Part ${key}`); await u.all(patch.sendAll.build(whole, u.ctx)); assert.deepEqual(await patch.fetch(u.api), whole);
+      const whole = randomPatch(''), sent = patch.sendAll.build(whole, u.ctx); // a part has no name: its block is not asked for, and not sent
+      assert.equal((await u.all(rq1(UNIT, 0x10, [key === 'upper' ? 5 : 6, 0, 0x13, 0], 16))).length, 0, 'no name in a part');
+      assert.equal(sent.length, X.patch.parts.length - 1); await u.all(sent); assert.deepEqual(await patch.fetch(u.api), whole);
       const got = await u.dump(ENGINE[key], 0, FIRST + (ENGINE[key] - 3) * COUNT, COUNT); expectIn(whole, got, `the ${key} part in the OS memory`);
     }
     t.set('panel');
     assert.equal(t.value(), 'panel');
+    // the part on the panel: the unit copies an edit to the part that sounds, and a change of the part brings its patch to the panel
+    const pd = await panel.fetch(u.api), turn = async (key, v) => { const q = panel.params.find((x) => x.key === key); writeParam(pd, q, v); await u.all(panel.sendParam(q, v, pd, u.ctx)); };
+    const at = async () => [await u.get(3, id), await u.get(4, id + COUNT), await u.get(5, id + 2 * COUNT)];
+    await turn('keyMode', 1); await turn('part', 1);
+    const [, up, low] = await at();
+    assert.equal(readParam(await patch.fetch(u.api), p), low, 'the panel has the lower part');
+    await send(p, d, 101); assert.deepEqual(await at(), [101, up, 101], 'DUAL, lower: an edit on the panel goes to the lower part');
+    await turn('part', 0); assert.deepEqual(await at(), [up, up, 101], 'the panel has the upper part again');
+    await send(p, d, 102); assert.deepEqual(await at(), [102, 102, 101], 'DUAL, upper');
+    await turn('keyMode', 0); await send(p, d, 103); assert.deepEqual(await at(), [103, 103, 101], 'WHOLE: the upper part');
   });
 
   test(`${which}: Play sends the program change the unit's receiver takes as that patch`, opt, async () => {
@@ -244,6 +256,15 @@ export function runChecks(which) {
     u.port = 0;
     await u.all([patch.slots.recall(0, 3, { channel: 5 })]); assert.equal(await u.get(1, memory), which === 'jx03' ? 47 : 63, 'another channel is not heard');
     await u.set(0, 1, 0, 5); await u.all([patch.slots.recall(0, 3, { channel: 5 })]); assert.equal(await u.get(1, memory), 3, 'the channel set on the unit'); await u.set(0, 1, 0, 0);
+    // what the MIDI notes of the Connect page say
+    assert.equal((await u.record(111)).name, 'PATCH PRESET');
+    await u.all([[0xc0, 66]]); assert.equal(await u.get(1, 111), jp ? 2 : -1, 'program change 67: the third patch preset, on the JP-08 only');
+    await u.all([[0xc0, 72]]); assert.equal(await u.get(1, 111), jp ? 2 : -1, 'program change 73: nothing');
+    if (jp) {
+      const cut = ids.get('cutoff'), was = await u.get(4, cut + COUNT);
+      await u.all([[0xb1, 74, 9]]); assert.deepEqual([await u.get(4, cut + COUNT), await u.get(5, cut + 2 * COUNT)], [was, 18], 'a controller on the next channel: the lower part, in steps of two');
+      await u.all([[0xb0, 74, 100]]); assert.equal(await u.get(4, cut + COUNT), 200, 'a controller on the channel: the upper part');
+    }
     if (which === 'jx03') {
       assert.equal((await u.record(34)).name, 'USE JX BANK-D');
       await u.all([patch.slots.recall(3, 2, u.ctx)]); assert.equal(await u.get(1, memory), 3, 'bank D is not in use');

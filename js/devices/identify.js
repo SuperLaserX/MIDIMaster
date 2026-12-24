@@ -53,9 +53,10 @@ export async function editorDefs() {
   return out;
 }
 
-/** The read request a definition can be recognised by: {msgs, match} or null. */
-export function probeOf(entry, def) {
-  const ctx = { channel: 0, deviceId: def?.sysex?.deviceIdDefault ?? 0, entry, data: {}, names: {}, loaded: new Set(), settings: {} };
+/** The read request a definition can be recognised by: {msgs, match} or null. at: {channel, deviceId} to ask with
+ *  (the definition's own by default). */
+export function probeOf(entry, def, at = {}) {
+  const ctx = { channel: at.channel ?? 0, deviceId: at.deviceId ?? def?.sysex?.deviceIdDefault ?? 0, entry, data: {}, names: {}, loaded: new Set(), settings: {} };
   try {
     if (def?.probe) return { msgs: asList(def.probe.bytes(ctx)).map((m) => Uint8Array.from(m)), match: def.probe.match };
     const objs = (def?.objects || []).filter((o) => o.request && o.match && !(o.size > 4096));
@@ -176,6 +177,84 @@ function pairInput(inputs, outName, answeredOn) {
 export function rank(cands, replies) {
   const score = (c) => { try { return c.def?.prefer ? Number(c.def.prefer(replies)) || 0 : 1; } catch { return 1; } };
   return cands.map((c) => ({ ...c, s: score(c) })).sort((a, b) => (b.s - a.s) || tieBreak(a, b));
+}
+
+/**
+ * Find one device: its identity request and its editor's own read request (probeOf) go to each output in turn, and
+ * every input is heard. Only reads are sent, the same messages as the scan. at: {channel, deviceId} the editor uses.
+ * Returns {found, tried: [output names], busy: [output names], stopped}; found: {input, output, how: 'identity' |
+ * 'request', detail, deviceId?} or null. deviceId is given only when the identity reply names another SysEx device ID
+ * than `at.deviceId` and the editor's read request, asked with that ID, is answered: then it is safe to take over.
+ * canFindDevice(entry, def): whether there is anything to ask with (an identity request or a read request).
+ */
+export const canFindDevice = (entry, def) => !!def && !def.noSysex && (def.identity !== false || !!probeOf(entry, def));
+
+/** How long findDevice waits on each port: for the identity reply, for the read request's reply, between messages (ms). */
+export const FIND_TIMING = { identityMs: 900, probeMs: 1800, gap: 25 };
+
+export async function findDevice(access, entry, def, { at = {}, onProgress = () => {}, identityMs = FIND_TIMING.identityMs, probeMs = FIND_TIMING.probeMs, gap = FIND_TIMING.gap, shouldStop = () => false } = {}) {
+  const inputs = [...access.inputs.values()];
+  const outputs = [...access.outputs.values()];
+  const heard = [];
+  const offs = inputs.map((inp) => {
+    const fn = (e) => { if (e.data?.[0] === 0xf0) heard.push({ at: performance.now(), input: inp.name, data: Uint8Array.from(e.data) }); };
+    inp.addEventListener('midimessage', fn);
+    return () => inp.removeEventListener('midimessage', fn);
+  });
+  const probe = probeOf(entry, def, at);
+  const askIdentity = def?.identity !== false;
+  const send = (out, bytes) => out.send(Array.from(bytes));
+  const sent = new Set();
+  // wait up to ms; over as soon as `hit()` gives something
+  const until = async (ms, hit) => { const end = performance.now() + ms; let r = hit(); while (!r && performance.now() < end) { await sleep(Math.min(40, ms)); r = hit(); } return r; };
+  const taken = (p, t0, kinds) => () => {
+    for (const x of heard) {
+      if (x.at < t0 || sent.has(key(x.data))) continue;
+      if (isIdentityReply(x.data)) { if (kinds.identity && identityTakes(entry, def, x.data)) return { ...x, how: 'identity' }; continue; }
+      let ok = false;
+      try { ok = !!p?.match(x.data); } catch { ok = false; }
+      if (ok) return { ...x, how: 'request' };
+    }
+    return null;
+  };
+  const tried = [];
+  const busy = [];
+  let found = null;
+  let stopped = false;
+  try {
+    for (const [i, out] of outputs.entries()) {
+      if (shouldStop()) { stopped = true; break; }
+      onProgress(`${i + 1}/${outputs.length} ${out.name}`);
+      const t0 = performance.now();
+      try {
+        await out.open?.();
+        if (askIdentity) { send(out, IDENTITY); sent.add(key(IDENTITY)); }
+        for (const m of probe?.msgs || []) { await sleep(gap); send(out, m); sent.add(key(m)); }
+      } catch { busy.push(out.name); continue; }
+      tried.push(out.name);
+      const hit = await until(Math.max(askIdentity ? identityMs : 0, probe ? probeMs : 0), taken(probe, t0, { identity: true }));
+      if (!hit) continue;
+      found = { input: hit.input, output: out.name, how: hit.how, detail: hit.how === 'identity' ? describeUniversal(hit.data) : `answered the ${entry.model} editor's read request` };
+      // the unit names another device ID than the editor uses: taken over only when its read request answers with it
+      const named = hit.how === 'identity' ? hit.data[2] : null;
+      const mine = at.deviceId ?? def?.sysex?.deviceIdDefault ?? 0;
+      if (named !== null && named < 0x7f && named !== mine && def?.deviceId !== false) {
+        const again = probeOf(entry, def, { ...at, deviceId: named });
+        const differs = again && again.msgs.map(key).join('|') !== (probe?.msgs || []).map(key).join('|');
+        // the request asked with the editor's own ID first: when that one is answered, the ID in use is right
+        const own = probe ? await until(probeMs, taken(probe, t0, { identity: false })) : null;
+        if (!own && differs && !shouldStop()) {
+          const t1 = performance.now();
+          try { for (const m of again.msgs) { send(out, m); sent.add(key(m)); await sleep(gap); } } catch { /* the port went away: the ports are still found */ }
+          if (await until(probeMs, taken(again, t1, { identity: false }))) found.deviceId = named;
+        }
+      }
+      break;
+    }
+  } finally {
+    offs.forEach((off) => off());
+  }
+  return { found, tried, busy, stopped };
 }
 
 export async function scanPorts(access, { onProgress = () => {}, identityMs = 900, probeMs = 1800, gap = 25, shouldStop = () => false } = {}) {

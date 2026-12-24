@@ -272,7 +272,7 @@ function describeWhen(a, [n, v]) {
 }
 export const presetParams = [
   { key: 'alg', group: 'Preset', label: 'Algorithm', offset: ALG_AT, options: ALG_NAMES.map((t, i) => [i, `${pad3(i + 1)} ${t}`]), relayout: true,
-    help: 'On the unit you change algorithm by recalling its ROM preset (001-027, one per algorithm) and storing it; choosing one here sets the other values from that preset the same way.',
+    help: 'On the unit you change algorithm by recalling its ROM preset (001-027, one per algorithm) and storing it; selecting one here sets the other values from that preset the same way.',
     after: (d) => { const a = algOf(d); d.set(romData(a), ALG_AT); d[CS_AT] = checksum(d); unitDerived(d); return `Parameters set from ROM preset ${pad3(a + 1)} (${ROM_TITLES[a].slice(4).trim()}), as recalling it on the unit does.`; } },
   ...ALGOS.flatMap((x, a) => x.pages.map((pg) => pageParam(a, pg))),
   ...Array.from({ length: TITLE_LEN }, (_, i) => ({ key: `title${i}`, group: 'Preset', label: `Title ${i + 1}`, offset: TITLE_AT + i, min: 0x20, max: 0x7f, kind: 'char', hidden: true })),
@@ -661,7 +661,7 @@ const def = {
   unitSetup: [
     { name: 'MIDI EDIT EXC.', value: 'SELECT : ON', where: 'MIDI menu', need: 'everything this editor reads and sends.', required: true },
   ],
-  coverage: 'Edits the EFX-10\'s presets (all 27 algorithms: every edit page with its label and value texts, including pages the unit shows only for some values of the others; the MIDI CTRL assignments; the title), shows the 27 ROM presets and the 101 user presets of the first power-up, and edits the settings and the program map. Changes are sent as you make them, for the program the unit shows. The unit cannot be asked for its data: start each dump on the unit (MIDI BULK DUMP) and the editor picks it up; the unit takes what the editor sends with MIDI EDIT EXC. ON. Checked against the EFX-10\'s own software running in an emulator, not on hardware.',
+  coverage: 'Edits the EFX-10\'s presets, settings and program map, live for the program the unit shows. The unit cannot be asked for its data: start each dump on the unit (MIDI BULK DUMP); it takes data with MIDI EDIT EXC. ON. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x31], model: 0x02 },
   minGap: 100,
   // a program change recalls a preset; its DSP set-up runs up to about 0.5 s and uses the byte the block receiver
@@ -703,25 +703,25 @@ const def = {
         label: 'Program on the unit', title: 'The program the EFX-10 shows: MIDI EDIT EXC. messages name it, and the unit takes them only for that program (with MIDI EDIT EXC. ON)',
         options: () => PROGRAMS.map(([v, l]) => [v, l]), value: () => unit.program, set: (v) => { unit.program = Number(v); },
       },
-      note: 'Each change is sent at once as a MIDI EDIT EXC. message for the program chosen above: the EFX-10 takes it with MIDI EDIT EXC. ON while it shows that program, and only when that program uses the same algorithm. Write keeps a preset: send it to a user preset (028-128) and recall it. Leave EDIT on the unit first: while it edits, a preset sent lands in its edit buffer instead.',
+      note: 'Each change is sent at once as a MIDI EDIT EXC. message for the program selected above: the EFX-10 takes it with MIDI EDIT EXC. ON while it shows that program, and only when that program uses the same algorithm. Write keeps a preset: send it to a user preset (028-128) and recall it. Leave EDIT on the unit first: while it edits, a preset sent lands in its edit buffer instead.',
       // the Generator page (queue row 62): the algorithm first and its own part (choosing one loads its ROM preset's
       // values, then the rest are made), then the cards; the MIDI controller assignments left alone; each change as
       // a MIDI EDIT EXC. message, as on this page
       generator: fxGenerator({
         params: presetParams, alg: 'alg', exclude: ['MIDI CTRL'],
-        note: 'Play sends the changes as MIDI EDIT EXC. messages for the program on the unit chosen on the Preset page: the EFX-10 takes them only while it shows that program and the program uses the same algorithm. Keep the mother\'s Algorithm to stay in it. To hear another algorithm, open the result with Edit and use Write and recall.',
+        note: 'Play sends the changes as MIDI EDIT EXC. messages for the program on the unit selected on the Preset page: the EFX-10 takes them only while it shows that program and the program uses the same algorithm. Keep the mother\'s Algorithm to stay in it. To hear another algorithm, open the result with Edit and use Write and recall.',
       }),
       toSyx: (data, ctx) => [...blockMessage(Math.max(USER_FIRST, unit.program), withChecksum(data), ctx?.channel ?? 0), ...endMessage(ctx?.channel ?? 0)],
       fromSyx: (msgs) => { const b = msgs.map(parseBlock).find((x) => x?.ok && x.block >= USER_FIRST && x.block < 128); return b ? b.data : null; },
       actions: [
-        { label: 'Write and recall', title: 'Send the preset into the user preset chosen as the program on the unit, then recall it with a program change (program map 1:1)', run: (api) => {
-          if (unit.program < USER_FIRST) { api.toast('Choose a user preset (028-128) as the program on the unit: 001-027 are in ROM.', 'warn'); return; }
+        { label: 'Write and recall', title: 'Send the preset into the user preset selected as the program on the unit, then recall it with a program change (program map 1:1)', run: (api) => {
+          if (unit.program < USER_FIRST) { api.toast('Select a user preset (028-128) as the program on the unit: 001-027 are in ROM.', 'warn'); return; }
           api.send(writeAndRecall(api.data, unit.program, api.ctx?.channel ?? 0));
         } },
       ],
       galleries: [{
         key: 'algorithms', page: 'Algorithms', icon: '▦', param: 'alg',
-        note: 'The blocks each algorithm\'s edit pages go through, in page order. Choosing one loads its ROM preset\'s values, as recalling that preset on the unit does.',
+        note: 'The blocks each algorithm\'s edit pages go through, in page order. Selecting one loads its ROM preset\'s values, as recalling that preset on the unit does.',
         label: (v) => `${pad3(v + 1)} ${ALGOS[v].name}`,
         draw: drawBlocks,
       }],
@@ -777,7 +777,7 @@ const def = {
     'Dumps are started on the unit: MIDI menu, MIDI BULK DUMP, FROM SYSTEM or a preset To SYSTEM or a preset (SYSTEM = program map and settings). The blocks come about 0.45 s apart and end with F0 31 1n 02 45 F7.',
     'The unit takes SysEx with MIDI EDIT EXC. ON. MIDI BULK LOAD (WAITING) takes only the first message (it then shows DATA RECEIVING and refuses the rest). A preset block stores into its number (028-128); while the unit is in EDIT it goes to the edit buffer instead.',
     'MIDI EDIT EXC. messages (03) change one parameter of the program shown: the message names that program, and the parameter numbers belong to its algorithm.',
-    'Program change: the program map turns program 1-128 into a preset (1:1 after the first power-up). MIDI CTRL 1 / 2 of each preset choose the controller (or pitch bend) and the parameter it moves; RANGE MIN / MAX in the MIDI menu limit the controller values.',
+    'Program change: the program map turns program 1-128 into a preset (1:1 after the first power-up). MIDI CTRL 1 / 2 of each preset select the controller (or pitch bend) and the parameter it moves; RANGE MIN / MAX in the MIDI menu limit the controller values.',
     'Identity request F0 7E 0F 06 01 F7 (device number 0F only, with MIDI EDIT EXC. ON) answers F0 7E 0F 06 02 31 00 1C 12 00 00 00 00 00 F7; the unit also sends it once at power-up.',
     'After a program change the unit needs about half a second before it takes a preset block (the editor waits 1 s); a program change to the program shown recalls nothing.',
   ],

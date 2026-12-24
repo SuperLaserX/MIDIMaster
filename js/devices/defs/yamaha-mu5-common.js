@@ -103,7 +103,7 @@ export const SYSTEM = [
   { key: 'transpose', label: 'Master Transpose', offset: 4, min: 0x28, max: 0x58, format: semis, group: 'System' },
   { key: 'mute', label: 'Mute Lock', offset: 5, options: OFF_ON, control: 'switch', group: 'System', help: 'On: parts muted on the panel stay muted when a song sends the start-up message GM System On.' },
   { key: 'local', label: 'Local Control', offset: 6, options: OFF_ON, control: 'switch', group: 'System', help: 'On: the MU5\'s own keys play its voices. Off: they only send MIDI.' },
-  { key: 'device', label: 'Device Number', offset: 2, options: [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'All']], control: 'list', group: 'System', readOnly: true, help: 'Set on the unit. If it is not All, choose the same number as the device ID on the Connect page.' },
+  { key: 'device', label: 'Device Number', offset: 2, options: [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'All']], control: 'list', group: 'System', readOnly: true, help: 'Set on the unit. If it is not All, select the same number as the device ID on the Connect page.' },
 ];
 
 const CHANNELS = [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [OFF, 'Off']];

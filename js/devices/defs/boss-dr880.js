@@ -155,7 +155,7 @@ const kitTable = {
   columns: D.PAD.map(([p, label]) => ({ key: p.toString(16), label, help: PAD_HELP[p], ...(p === 0x3c ? { dims: true } : {}) })),
   param: (_k, col, note) => PAD_PARAMS.get(`n${note}.${col}`) ?? null,
   channel: (_k, g) => S.channelOf(stateOf(g), 'D'),
-  playTitle: 'Play an instrument of the kit chosen on the DR-880 when its name is clicked. This page\'s changes are heard once they are sent.',
+  playTitle: 'Play an instrument of the kit selected on the DR-880 when its name is clicked. This page\'s changes are heard once they are sent.',
 };
 
 // ---- guitar effects: the effect type decides which blocks there are
@@ -193,7 +193,7 @@ const SYSTEM_PARAMS = [
   word(23, 'usb', 'USB Mode', 'MIDI', { ...list(['STORAGE', 'MIDI']), help: 'MIDI: this editor works over USB. STORAGE: the DR-880 is a drive' }),
   word(7, 'contrast', 'LCD Contrast', 'Panel', { min: 0, max: 15, format: (v) => String(v + 1) }), word(8, 'padSens', 'Pad Sens', 'Panel', { min: 0, max: 10 }),
   word(9, 'tune', 'Master Tune', 'Panel', { min: -5, max: 5, format: (v) => `${440 + v}Hz` }),
-  word(27, 'kitMode', 'Kit SelMod', 'Panel', { ...list(['LINK', 'MANUAL']), help: 'LINK: a pattern or song brings its kit. MANUAL: the kit chosen on the panel stays' }),
+  word(27, 'kitMode', 'Kit SelMod', 'Panel', { ...list(['LINK', 'MANUAL']), help: 'LINK: a pattern or song brings its kit. MANUAL: the kit selected on the panel stays' }),
   word(28, 'tscMode', 'TSC SelMod', 'Panel', { ...list(['LINK', 'MANUAL']), help: 'The same for the total sound control' }),
   word(24, 'metro', 'Measures', 'Metronome', { ...list(['OFF', '1MEAS', '2MEAS']), help: 'Count-in' }), word(25, 'metroInst', 'Inst', 'Metronome', list(['STICK', 'Hi-HAT', 'VOICE'])), word(26, 'metroLev', 'Level', 'Metronome', { min: 0, max: 100 }),
   { key: 'powerOn', label: 'Pattern', group: 'Power on', offset: 4 * 29, help: 'The pattern shown after power on', get: (d) => sysAt(d, 29) * 500 + sysAt(d, 30), set: (d, v) => { sysPut(d, 29, v >= 500 ? 1 : 0); sysPut(d, 30, v % 500); }, options: Array.from({ length: 1000 }, (_, v) => [v, `${S.refText(v)} ${D.PATTERN_NAMES[v] ?? ''}`.trim()]) },
@@ -399,11 +399,11 @@ const groove = {
     start: () => [0xfa], cont: () => [0xfb],
     stop: (ctx) => { stateOf(ctx).playing = false; return [0xfc]; },
     clock: 'always',
-    unitNote: 'The DR-880 plays the pattern or song chosen on its panel, as stored in it, at the tempo here. Sync Mode must be MIDI or AUTO.',
+    unitNote: 'The DR-880 plays the pattern or song selected on its panel, as stored in it, at the tempo here. Sync Mode must be MIDI or AUTO.',
   },
   preview: {
     label: 'Editor plays', unitLabel: 'DR-880 plays',
-    note: 'Editor plays: the pattern or song as it is here, sent as notes to the drum and bass parts, with the pattern\'s kit chosen on the DR-880. Fill-ins and key shifts are heard only when the DR-880 plays.',
+    note: 'Editor plays: the pattern or song as it is here, sent as notes to the drum and bass parts, with the pattern\'s kit selected on the DR-880. Fill-ins and key shifts are heard only when the DR-880 plays.',
     prepare: async (api, pattern) => {
       const st = stateOf(api.g);
       if (S.channelOf(st, 'D') === null) throw new Error('MIDI Ch.Drum is OFF: set a channel (System page, or EDIT > MIDI on the unit).');
@@ -440,7 +440,7 @@ const step = (k) => ({ label: M.fileOf(k).label, entry: M.fileOf(k).label, bytes
 
 const def = {
   deviceIds: ['boss-dr880'],
-  coverage: 'Every setting of the DR-880\'s kits (60 instruments, bass part, insert effects), total sound controls, guitar effects and system, its 500 user patterns (drums, bass, chords, fill-ins) and 100 songs. Shows the 100 preset kits, 500 preset patterns and the other presets, and plays patterns and songs from the editor. It reads and writes while the DR-880 waits on its BULK LOAD page. Checked against the DR-880\'s own OS 2.00 running in an emulator, not yet on a real DR-880.',
+  coverage: 'Edits the DR-880\'s kits, total sound controls, guitar effects, system, 500 user patterns and 100 songs. Shows the presets; plays patterns and songs. Reads and writes while the DR-880 waits on its BULK LOAD page. Checked with its own OS 2.00 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: [0x00, 0x00, 0x02], deviceIdDefault: 0x10 },
   identity: { family: [0x02, 0x02], model: [0x00, 0x00] },
   minGap: 25,
@@ -469,7 +469,7 @@ const def = {
       category: () => 'none', patchKinds: ['rhythm'], toCommon: T.kitToCommon, fromCommon: T.kitFromCommon,
       note: 'Not live: a kit goes to the DR-880 through a user place and Send changes.',
       slots: slotsOf('kits', {
-        note: () => 'Load one here, change it, then put it in a user place. Play chooses the kit on the DR-880 as stored there (MIDI Ch.Drum). User kits show their names once they are read.',
+        note: () => 'Load one here, change it, then put it in a user place. Play selects the kit on the DR-880 as stored there (MIDI Ch.Drum). User kits show their names once they are read.',
         play: async (api, b, i) => { for (const m of selectKit(stateOf(api.g), `${b}${i}`)) api.send(m); },
       }),
     }),
@@ -508,7 +508,7 @@ const def = {
   fullDump: ALL.map(step),
   midiNotes: [
     'Notes 35-97 (not 43, 47, 88) on MIDI Ch.Drum play the kit\'s 60 instruments; notes on MIDI Ch.Bass play the bass tone.',
-    'Bank Select 0 (preset) or 1 (user) and Program Change 0-99 on MIDI Ch.Drum choose the kit.',
+    'Bank Select 0 (preset) or 1 (user) and Program Change 0-99 on MIDI Ch.Drum select the kit.',
     'Start, Stop, Continue and MIDI clock run it with Sync Mode on MIDI or AUTO; REMOTE takes Start and Stop only.',
     'SysEx is taken and sent only on the BULK LOAD page (and sent from BULK DUMP).',
   ],

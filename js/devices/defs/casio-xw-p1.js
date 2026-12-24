@@ -130,7 +130,7 @@ function toneObject(k) {
     note: NOTES[k.key], name: nameOf, setName: (d, n) => P.TONE_NAME.set(d, n), nameField: [{ ...P.TONE_NAME, send: nameMessage(CAT.tone, P.TONE_NAME, 5) }, effectName],
     fetch: (api) => fetchTone(api, k, MEM.edit, 0), fetchOnOpen: false,
     sendParam: (p, _v, d) => single(p, d),
-    sendAll: { label: 'Send to unit', title: `Choose a ${k.label} tone on the unit and put this one in its edit memory; nothing is stored`, build: (d) => editTone(k, d) },
+    sendAll: { label: 'Send to unit', title: `Select a ${k.label} tone on the unit and put this one in its edit memory; nothing is stored`, build: (d) => editTone(k, d) },
     toSyx: (d) => editTone(k, d), fromSyx: (msgs) => tonesIn(msgs).find((x) => x.kind === k)?.data ?? null,
     actions: [{ label: 'Init', title: 'A plain tone to start from', run: (api) => { const d = INIT[k.key](); api.setData(d); api.send(editTone(k, d)); } }],
     ...(k.key === 'drums' ? { kit: {
@@ -154,7 +154,7 @@ function toneObject(k) {
 const instrumentsOf = (d) => range(128, (n) => [n, P.drumOf(d, n)]).filter(([, l]) => l && l !== 'Blank Inst').map(([note, label]) => ({ note, label }));
 const DRUM_PARAM = new Map(P.TONES.drums.params.map((p) => [p.key, p]));
 const tones = P.KINDS.map(toneObject);
-P.TONES.drums.info.Keys = { note: 'Each key plays up to four instruments, chosen by velocity.' };
+P.TONES.drums.info.Keys = { note: 'Each key plays up to four instruments, selected by velocity.' };
 
 // ---------------------------------------------------------------- performances
 const performanceParams = P.PERFORMANCE, SEQUENCE_OF = 0xa1;
@@ -164,7 +164,7 @@ const performance = {
   sections: [{ key: 'parts', label: 'Parts' }, ...P.PARTS.map((label, i) => ({ key: `p${i}`, label })), { key: 'ctl', label: 'Controllers' }, { key: 'fx', label: 'Effects' }, { key: 'seq', label: 'Sequencers' }],
   note: 'Changes are heard at once in Performance mode. Store keeps them.',
   name: (d) => P.PERFORMANCE_NAME.get(d).trim(), setName: (d, n) => P.PERFORMANCE_NAME.set(d, n), nameField: { ...P.PERFORMANCE_NAME, send: nameMessage(CAT.performance, P.PERFORMANCE_NAME, 232) },
-  groupInfo: { 'Keyboard zone': { note: 'Where the keyboard plays this part.' }, 'Sent to other instruments': { note: 'What the zone sends when the performance is chosen.' }, 'Step sequencer': { note: 'It plays parts 8 to 16. Choosing a sequence, or this performance, sets those parts from the sequence\'s mixer.' } },
+  groupInfo: { 'Keyboard zone': { note: 'Where the keyboard plays this part.' }, 'Sent to other instruments': { note: 'What the zone sends when the performance is selected.' }, 'Step sequencer': { note: 'It plays parts 8 to 16. Selecting a sequence, or this performance, sets those parts from the sequence\'s mixer.' } },
   multi: {
     tab: 'parts', label: 'Parts', count: 16, section: (i) => `p${i}`, partLabel: (i) => (i > 3 && i < 7 ? P.PARTS[i] : `${i + 1} ${P.PARTS[i]}`), channels: range(16, (c) => [c + 1, String(c + 1)]),
     columns: [{ label: 'On', params: ['Part on'], role: 'on' }, { label: 'Channel', params: ['Receive channel'], role: 'channel' }, { label: 'Tone', params: ['Tone'], role: 'patch' }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Reverb', params: ['Reverb send'] }],
@@ -231,11 +231,11 @@ function wholeObject({ key, page, icon, label, cat, field, nameAt, init, spec, n
     },
   };
 }
-const HELD = 'The unit takes it whole: Store it, then choose it there. Its presets cannot be read.';
+const HELD = 'The unit takes it whole: Store it, then select it there. Its presets cannot be read.';
 const sequence = wholeObject({ key: 'sequence', page: 'Step sequences', icon: '▤', label: 'Step sequence', cat: CAT.sequence, field: Q.SEQUENCE_NAME, init: Q.initSequence, spec: { ...Q.SEQUENCE, namesFrom: P.KINDS.map((k) => k.key) }, note: HELD, slow: true });
-const chain = wholeObject({ key: 'chain', page: 'Chains', icon: '⛓', label: 'Chain', cat: CAT.chain, field: Q.CHAIN_NAME, init: Q.initChain, spec: { ...Q.CHAIN, namesFrom: ['sequence'] }, note: 'Step sequences in a row. The unit takes it whole: Store it, then choose it there.' });
+const chain = wholeObject({ key: 'chain', page: 'Chains', icon: '⛓', label: 'Chain', cat: CAT.chain, field: Q.CHAIN_NAME, init: Q.initChain, spec: { ...Q.CHAIN, namesFrom: ['sequence'] }, note: 'Step sequences in a row. The unit takes it whole: Store it, then select it there.' });
 const arpeggio = wholeObject({ key: 'arpeggio', page: 'Arpeggios', icon: '♬', label: 'Arpeggio', cat: CAT.arpeggio, field: Q.ARPEGGIO_NAME, init: Q.initArpeggio, spec: Q.ARPEGGIO, note: HELD });
-const phrase = wholeObject({ key: 'phrase', page: 'Phrases', icon: '∿', label: 'Phrase', cat: CAT.phrase, field: Q.PHRASE_NAME, init: Q.initPhrase, spec: Q.PHRASE, note: 'Recorded on the unit; its notes stay as they are here. The unit takes it whole: Store it, then choose it there.' });
+const phrase = wholeObject({ key: 'phrase', page: 'Phrases', icon: '∿', label: 'Phrase', cat: CAT.phrase, field: Q.PHRASE_NAME, init: Q.initPhrase, spec: Q.PHRASE, note: 'Recorded on the unit; its notes stay as they are here. The unit takes it whole: Store it, then select it there.' });
 
 const setup = {
   key: 'setup', page: 'Settings', icon: '⚙', label: 'Settings', size: X.SIZE[CAT.setup], init: initSetup, params: P.SETUP, mainlib: false, autoLoad: true, cols: 3,
@@ -349,7 +349,7 @@ function demo(key, i) {
 }
 
 export default {
-  coverage: 'Edits performances with their 16 parts, all five kinds of tone, effects, step sequences, chains, arpeggios, phrases and settings, and reads and stores the whole user memory. Checked with OS 1.11 in an emulator.',
+  coverage: 'Edits performances with their 16 parts, all five kinds of tone, effects, step sequences, chains, arpeggios, phrases and settings. Reads and stores the whole user memory. Checked with its own OS 1.11 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x44] }, deviceId: false, identity: false,
   gapAfter, answer: X.answer, simulate: () => simulate({ init: INIT, demo }),
   unitSetup: [

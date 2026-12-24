@@ -62,7 +62,7 @@ const M = {
   unitSetup: [
     { name: 'Rx Exclusive SW', value: 'ON', where: 'Hold SHIFT and press MIDI SW, then MIDI SW again up to it', need: 'everything this editor reads and sends.', required: true },
   ],
-  coverage: 'Edits the JP-8000\'s patches, performances and system settings, read from and written to the unit. Every setting is named and shown as on the JP-8000\'s screens (OS 1.05), including the Ribbon and Velocity depth of each knob, the knob CC table and the RPS pattern loop lengths. User patch and performance memories, the preset names, and the motion data (event editor). Built from the JP-8000\'s system software and the JP-8080 work; not yet checked on a JP-8000.',
+  coverage: 'Edits the JP-8000\'s patches, performances and system settings (OS 1.05). Reads and writes the user patch and performance memories. Also the preset names and the motion data (event editor). Checked with its own OS in an emulator, not on hardware.',
   // System blocks of the JP-8000 only: pattern loop length per key (no PLAY ONCE) and motion loops 1-8.
   sysPlace: (off) => {
     if (off >= 0x800 && off < 0x830) return { label: `Pattern ${NOTE(37 + off - 0x800)} loop length`, group: 'Pattern and motion', format: (v) => `${v} meas.` };

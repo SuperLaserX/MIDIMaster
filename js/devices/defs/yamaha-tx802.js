@@ -674,7 +674,7 @@ const def = buildDX7II({
   unitSetup: [
     { name: 'System exclusive device number', value: 'the editor\'s channel, or all', where: 'SYSTEM SETUP, SYSTEM4', need: 'everything this editor reads and sends.', required: true, more: 'Off: the TX802 takes no SysEx.' },
   ],
-  coverage: 'Edits the TX802\'s voices, its eight-TG performance and its voice banks. The DX7II voice editor (the TX802 uses the same voices) with its 64 internal voices, the cartridge and the preset banks in the slot list, the Branch Library, and the TX802\'s own eight-TG performance (TG link, receive channel, voice, detune, volume, output, note limits, note shift, EG forced damp, alternate assign, micro tuning, name) with its MIDI channels page, all with the TX802\'s own screen names; the 64 performance memories in the slot list (Play, Edit and Store through the panel switches, names from the 64 read at once) and the Branch Library, the system setup (with Memory protect off), micro tuning per TG with the TX802\'s own preset tables, and fractional scaling. Checked against the TX802\'s own software running in an emulator, not yet on a real TX802.',
+  coverage: 'Edits the TX802\'s voices (the DX7II voice), voice banks, its eight-TG performance and the 64 performance memories, the system setup (with Memory protect off), micro tuning and fractional scaling. Checked with its own OS in an emulator, not on hardware.',
 });
 
 /**
@@ -720,7 +720,7 @@ function tgObject(o, ch, what) {
       options: (ctx) => { const p = perfIn(ctx); return p ? Array.from({ length: 8 }, (_, t) => t).filter((t) => p[t] === t).map((t) => [t, groupLabel(p, t)]) : Array.from({ length: 8 }, (_, t) => [t, `TG${t + 1}`]); },
       value: () => tg.n, set: (v) => { tg.n = Number(v) & 7; },
     },
-    note: `${o.note} The TX802 keeps one per TG: this is the ${what}. With the performance read from the TX802, the editor first selects the group chosen above (a TG that joins a group uses the group's first TG); otherwise the TG being edited on the TX802 is used.`,
+    note: `${o.note} The TX802 keeps one per TG: this is the ${what}. With the performance read from the TX802, the editor first selects the group selected above (a TG that joins a group uses the group's first TG); otherwise the TG being edited on the TX802 is used.`,
     fetch: async (api) => {
       const s = select(api.ctx);
       if (s) api.send(s);

@@ -95,7 +95,7 @@ const isMod = (d) => fxType(d) >= 0 && fxType(d) <= 8, two = (d) => fxType(d) ==
 export const KIT_ROWS = [
   ['level', 'Kit Level', 'Kit', 0x00, 0, n99],
   ['icon', 'Graphic', 'Kit', 0x01, 1, h(o(D.ICONS), 'The picture on the display')],
-  ['chan', 'MIDI Chan', 'Program change', 0x02, 2, h(o(['OFF', ...Array.from({ length: 16 }, (_, i) => pp2(i + 1))], -1), 'A kit chosen on the unit sends this program change')],
+  ['chan', 'MIDI Chan', 'Program change', 0x02, 2, h(o(['OFF', ...Array.from({ length: 16 }, (_, i) => pp2(i + 1))], -1), 'A kit selected on the unit sends this program change')],
   ['prog', 'Program', 'Program change', 0x03, 3, n99, (d) => signed8(d[HEAD + 2]) >= 0],
   ['msb', 'Bank MSB', 'Program change', 0x04, 4, { options: [[-1, 'OFF'], ...Array.from({ length: 128 }, (_, i) => [i, pp2(i)])], off: 1 }, (d) => signed8(d[HEAD + 2]) >= 0],
   ['lsb', 'Bank LSB', 'Program change', 0x05, 5, { options: [[-1, 'OFF'], ...Array.from({ length: 128 }, (_, i) => [i, pp2(i)])], off: 1 }, (d) => signed8(d[HEAD + 2]) >= 0],
@@ -150,11 +150,11 @@ export function kitParams({ live, edited }) {
     ...(r.key === 'chan' ? { relayout: true } : {}),
   }));
   // the Pad tab: the pad chosen there
-  const pick = { key: 'pad', label: 'Pad', group: 'Pad', section: 'pad', offset: PAD, options: list(D.PADS), relayout: true, control: 'list', help: 'The pad the rest of this tab shows; it is chosen on the DM10 too',
+  const pick = { key: 'pad', label: 'Pad', group: 'Pad', section: 'pad', offset: PAD, options: list(D.PADS), relayout: true, control: 'list', help: 'The pad the rest of this tab shows; it is selected on the DM10 too',
     send: (v, ctx, d) => (live(d, ctx) ? nrpn(SELECT_PAD, v) : null) };
   const cats = [0, 1].map((l) => ({
     key: `pad.${'ab'[l]}.cat`, label: 'Category', group: `Layer ${'AB'[l]}`, section: 'pad', offset: PAD, options: [[-1, 'NONE'], ...list(D.CATEGORIES)], control: 'list', relayout: true,
-    help: 'Choosing one takes its first instrument',
+    help: 'Selecting one takes its first instrument',
     get: (d) => CATEGORY[instrumentAt(d, layerAt(d[PAD], l))] ?? -1, set: (d, v) => { if ((CATEGORY[instrumentAt(d, layerAt(d[PAD], l))] ?? -1) !== v) loadInstrument(d, layerAt(d[PAD], l), BY_CATEGORY[v]?.[0]?.[0] ?? -1); },
     send: sender((_v, d) => padEdit(d[PAD], l, LAYER_ROWS[0], instrumentAt(d, layerAt(d[PAD], l)))), sendKey: `pad.${'ab'[l]}.inst`,
   }));

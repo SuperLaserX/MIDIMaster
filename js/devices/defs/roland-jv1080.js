@@ -412,7 +412,7 @@ export default {
     { name: 'Unit number', value: '17', where: 'SYSTEM, MIDI page', need: 'every SysEx message: it must match the device ID on this page.', required: true, more: 'Unit number 17 is device ID 10 (hex). For another number set the device ID on this page to it.' },
     { name: 'Protect: Exclusive', value: 'OFF', where: 'UTILITY, PROTECT', need: 'Store.' },
   ],
-  coverage: 'Edits the JV-1080\'s patches, performances, rhythm sets and system settings, with the ranges and texts of its own OS (v1.02). Reads and writes the user memory and a data card; the presets and expansion boards load into the editor.',
+  coverage: 'Edits the JV-1080\'s patches, performances, rhythm sets and system settings (OS v1.02). Reads and writes the user memory and a data card; the presets and expansion boards load into the editor. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 25,
   // A write of the panel mode (also in a whole system block) reloads the sounds
@@ -486,7 +486,7 @@ export default {
       },
       groupInfo: { 'Voice reserve': { note: 'The sixteen parts share 64 voices.' } },
       name: R.nameOf, nameField: R.nameField(perfBuilt),
-      note: (ctx) => (F.sysData(ctx)?.[0] === 1 ? 'The unit is in patch mode and does not take the patches of parts: use Send or play a performance first. ' : '') + 'Edits the performance being played. To edit the patch of a part, choose the part under Edit on the Patch page.',
+      note: (ctx) => (F.sysData(ctx)?.[0] === 1 ? 'The unit is in patch mode and does not take the patches of parts: use Send or play a performance first. ' : '') + 'Edits the performance being played. To edit the patch of a part, select the part under Edit on the Patch page.',
       sendAll: send(perfBuilt, () => 0), toSyx: (data, ctx) => R.writeParts(perfBuilt, data, ctx.deviceId).flat(), fromSyx: R.fromSyx(perfBuilt, baseFor('performance')),
       slots: {
         label: 'Performances', banks: PERF_BANKS.map((b, i) => [i, b.label]), count: 32, slotLabel: (bank, i) => `${PERF_BANKS[bank].label} ${String(i + 1).padStart(2, '0')}`, name: R.nameOf,

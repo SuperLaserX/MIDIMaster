@@ -98,7 +98,7 @@ export function stepsPage(root, g, def) {
     } catch (err) { g.error(err, 'Send the pattern'); } finally { g.setBusy?.(0); }
   }
   async function choose() {
-    if (await confirmDialog('Play this pattern', `The unit goes to ${P.patternText(slot())} as it is stored there, with its kit. Changes to a kit that were not stored are lost.`, 'Choose')) { api().send(msg(0x57, slot())); const st = P.stateOf(g); st.pattern = slot(); st.kit = kitNo(); g.emit('badge', 'multi'); }
+    if (await confirmDialog('Play this pattern', `The unit goes to ${P.patternText(slot())} as it is stored there, with its kit. Changes to a kit that were not stored are lost.`, 'Select')) { api().send(msg(0x57, slot())); const st = P.stateOf(g); st.pattern = slot(); st.kit = kitNo(); g.emit('badge', 'multi'); }
   }
   function renderTop() {
     clear(top).append(h('h2', 'Steps'), pick(range(128).map((i) => [i, P.patternText(i)]), slot(), 'Pattern', async (v) => {
@@ -107,7 +107,7 @@ export function stepsPage(root, g, def) {
     }),
     h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this pattern from the unit' }, 'Get'),
     h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected, title: 'Write the pattern into this memory on the unit. Its SYSEX RECV page must wait' }, 'Send'),
-    h('button.btn.small.ghost', { onclick: choose, disabled: !g.connected, title: 'Make this pattern the one the unit plays' }, 'Choose on the unit'),
+    h('button.btn.small.ghost', { onclick: choose, disabled: !g.connected, title: 'Make this pattern the one the unit plays' }, 'Select on the unit'),
     ps.dirty ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null);
   }
   function render() {
@@ -165,7 +165,7 @@ export function songPage(root, g, def) {
     try { g.setBusy?.(1, `Sending song ${pp(ss.index)}`); await S.write(api(), ss.index, ss.song); ss.dirty = false; render(); toast(`Song ${pp(ss.index)} sent`, 'good', 1500); } catch (err) { g.error(err, 'Send the song'); } finally { g.setBusy?.(0); }
   }
   async function choose() {
-    if (await confirmDialog('Play this song', `The unit goes to song mode and loads song ${pp(ss.index)} as it is stored there. Changes to a song or kit that were not saved on it are lost.`, 'Choose')) { api().send(msg(0x71, STATUS.songMode, 1)); api().send(msg(0x6c, ss.index)); }
+    if (await confirmDialog('Play this song', `The unit goes to song mode and loads song ${pp(ss.index)} as it is stored there. Changes to a song or kit that were not saved on it are lost.`, 'Select')) { api().send(msg(0x71, STATUS.songMode, 1)); api().send(msg(0x6c, ss.index)); }
   }
   function renderTop() {
     clear(top).append(h('h2', 'Song tracks'), pick(range(24).map((i) => [i, S.slotLabel(i)]), ss.index, 'Song', async (v) => {
@@ -175,7 +175,7 @@ export function songPage(root, g, def) {
     nameInput(P.nameField(), ss.song.name ?? '', (text) => put({ ...ss.song, name: text }), { label: 'Song name' }),
     h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this song from the unit' }, 'Get'),
     h(`button.btn.small${ss.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected, title: 'Write the song into this memory on the unit. Its SYSEX RECV page must wait' }, 'Send'),
-    h('button.btn.small.ghost', { onclick: choose, disabled: !g.connected, title: 'Make this song the one the unit plays' }, 'Choose on the unit'),
+    h('button.btn.small.ghost', { onclick: choose, disabled: !g.connected, title: 'Make this song the one the unit plays' }, 'Select on the unit'),
     ss.dirty ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null);
   }
   function render() {

@@ -7,6 +7,9 @@
 //     uses: [use...] (convert.js; each with limit { seconds, per, rate, text }), kinds: [[key, label, use]]   what new files can be made for
 //     name: { length, chars, help }, backup: 'folder name', keep: [folders never deleted],
 //     bank: { match, read(file) -> [{ name, rate, channels, frames }] | null, note }, pack: { match, note },
+//     medium: 'card' | 'disk' | ...  the word for it; path: [] - any folder of it; loops: true - loops and base note stay (loops.js)
+//     codec: { ext, wav(bytes), disk(name, bytes), rate(hz) }   the unit has files of its own kind: here they are WAV files (wav), on its disk
+//       their own kind (disk), new ones get the ending ext; replace: true - files of the same name can be replaced by the copy list; sameLength: 'why a file replaced needs its old length'
 //     open: [steps], close: [steps], openNote, guide: [{ title, steps, note }], limitsNote, demo: () => ({ path: bytes }) })
 //
 // The page keeps its state (open folder, copy list, edits) while other pages are shown.
@@ -18,6 +21,7 @@ import { AUDIO_FILE, probe, readAudio, wavBytes, formatText, timeText } from './
 import { SampleFolder, findFolder, memoryDir, dirOf, nameOf, joinPath, safeName } from './folder.js';
 import { refusal, target, targetText, convert, convertFile, memorySeconds, sampleName, partName } from './convert.js';
 import { editState, sampleEditor } from './editor.js';
+import { carry, loopInfo } from './loops.js';
 import * as Play from './player.js';
 
 const plural = (n, s) => `${n} ${s}${n === 1 ? '' : 's'}`;
@@ -51,6 +55,13 @@ function view(root, g, P, st) {
   const infoOf = (f) => st.infos.get(`${f.path}|${f.size}|${f.modified}`);
   const forget = (path) => { for (const k of st.infos.keys()) if (k.startsWith(`${path}|`)) st.infos.delete(k); };
   const refresh = () => st.show?.();
+  const M = P.medium ?? 'card'; const place = P.path.join('/'); const rootName = () => P.path.at(-1) ?? st.label;
+  const C = P.codec; const EXT = C?.ext ?? 'wav'; const toWav = (b) => (C ? C.wav(b) : b); const toDisk = (path, b) => (C ? C.disk(nameOf(path), b) : b);
+  const typedName = (s) => (P.name.upper ? s.toUpperCase() : s).trim(); const over = () => !!P.replace && !!st.opts.over && canWrite();
+  const fileOf = (name, dir) => { const list = st.files.filter((f) => low(f.dir) === low(dir) && low(stem(f.name)) === low(name) && kindOf(f) === 'audio'); return list.find((f) => low(f.name).endsWith(`.${low(EXT)}`)) ?? list[0]; };
+  /** A sound written again keeps the loops and base note of its file, where the unit has them. whole = false: its length was edited. */
+  const withLoops = (bytes, source, whole = true) => (P.loops && bytes ? carry(bytes, source, whole) : bytes);
+  const sameLength = (e) => e.sound.channels[0].length === e.first[0].length;
 
   // ------------------------------------------------------------ long jobs: one line with Stop; they go on while another page is shown
   async function job(title, run) {
@@ -75,7 +86,7 @@ function view(root, g, P, st) {
     for (const f of files) {
       const k = `${f.path}|${f.size}|${f.modified}`; const kind = kindOf(f);
       let i = st.infos.get(k);
-      if (!i && kind === 'audio') i = await probe(await st.folder.file(f.path));
+      if (!i && kind === 'audio') { i = await probe(await st.folder.file(f.path)); if (C && i.rate) i.rate = C.rate(i.rate); }
       if (!i && kind === 'bank') { try { const list = await P.bank.read(await st.folder.file(f.path)); i = { bank: list, problem: list ? null : 'Not a sample bank' }; } catch (err) { i = { bank: null, problem: err.message }; } }
       if (i) fresh.set(k, i);
     }
@@ -83,9 +94,9 @@ function view(root, g, P, st) {
   }
   async function use(picked, readOnly) {
     const dir = await findFolder(picked, P.path);
-    if (!dir) throw new Error(`No ${P.path.join('/')} folder in "${picked.name}". Choose the ${P.model}'s card itself, or a copy of it.`);
+    if (!dir) throw new Error(`No ${place} folder in "${picked.name}". Select the ${M} of the ${P.model} itself, or a copy of it.`);
     Play.stop();
-    Object.assign(st, { folder: new SampleFolder(dir, { readOnly }), label: picked.name, dir: null, infos: new Map(), ticked: new Set(), last: null, sel: null });
+    Object.assign(st, { folder: new SampleFolder(dir, { readOnly, medium: M }), label: picked.name, dir: null, infos: new Map(), ticked: new Set(), last: null, sel: null });
     for (const k of [...st.eds.keys()]) if (typeof k === 'string') st.eds.delete(k);
     await job('Reading the folder', read);
   }
@@ -104,7 +115,7 @@ function view(root, g, P, st) {
   const planTarget = (r) => target(planInfo(r), useOf(st.opts.kind), convOpts());
   /** The names the files get: typed ones as they are, the others made unique in the folder they go to. */
   function planNames() {
-    const taken = new Set(st.files.filter((f) => f.dir === st.opts.into).map((f) => low(stem(f.name))));
+    const taken = new Set(over() ? [] : st.files.filter((f) => f.dir === st.opts.into).map((f) => low(stem(f.name))));
     const typed = new Map(); for (const r of st.plan) if (r.typed != null) typed.set(low(r.typed), (typed.get(low(r.typed)) ?? 0) + 1);
     const used = new Set([...taken, ...typed.keys()]);
     return new Map(st.plan.map((r) => {
@@ -117,7 +128,7 @@ function view(root, g, P, st) {
     await job('Reading files', async (say) => {
       for (const [i, x] of list.entries()) {
         if (!say(`${i + 1}/${list.length} ${x.source}`)) break;
-        const info = x.info ?? await probe(x.blob);
+        const info = x.info ?? await probe(x.blob); if (C && info.rate) info.rate = C.rate(info.rate);
         if (info.problem) { bad.push(`${x.source}: ${info.problem}`); continue; }
         st.plan.push({ id: nextId++, source: x.source, blob: x.blob, info, typed: null, on: true }); n++;
       }
@@ -160,8 +171,10 @@ function view(root, g, P, st) {
   }
   async function planBytes(r, say) {
     const e = st.eds.get(r); const o = convOpts();
-    if (e?.edited) return convert({ ...e.sound, edited: true }, planTarget(r), o, say);
-    return (await convertFile(new Uint8Array(await r.blob.arrayBuffer()), r.info, useOf(st.opts.kind), o, say)).bytes;
+    const source = toWav(new Uint8Array(await r.blob.arrayBuffer()));
+    if (e?.edited) return withLoops(await convert({ ...e.sound, edited: true }, planTarget(r), o, say), source, sameLength(e));
+    const { bytes, target: t } = await convertFile(source, r.info, useOf(st.opts.kind), o, say);
+    return t.same ? bytes : withLoops(bytes, source);
   }
   const planReady = (names) => st.plan.filter((r) => r.on && !names.get(r).problem);
   async function copyPlan() {
@@ -172,7 +185,8 @@ function view(root, g, P, st) {
           const { name } = names.get(r); const line = `${i + 1}/${rows.length} ${name}`;
           if (!say(line)) break;
           const b = await planBytes(r, () => say(line)); if (!b) break;
-          await st.folder.write(joinPath(into, `${name}.wav`), b); done.push(r);
+          const old = over() ? fileOf(name, into) : null; const to = old?.path ?? joinPath(into, `${name}.${EXT}`);
+          if (old) await replace(to, toDisk(to, b)); else await st.folder.write(to, toDisk(to, b)); done.push(r);
         }
       });
     } finally { st.plan = st.plan.filter((r) => !done.includes(r)); for (const r of done) st.eds.delete(r); if (done.includes(st.sel?.row)) st.sel = null; await read(); refresh(); }
@@ -194,16 +208,16 @@ function view(root, g, P, st) {
   const stamp = () => { const d = new Date(); const t = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${t(d.getMonth() + 1)}-${t(d.getDate())} ${t(d.getHours())}${t(d.getMinutes())}${t(d.getSeconds())}`; };
   /** Replace a file: its old content goes into the backup folder first (compared), then the new one is written. */
   async function replace(path, bytes) {
-    const old = await st.folder.read(path); const base = joinPath(joinPath(backup, dirOf(path)), `${stem(nameOf(path))} ${stamp()}`); let to = `${base}.wav`;
-    for (let i = 2; await st.folder.exists(to); i++) to = `${base}-${i}.wav`;
+    const old = await st.folder.read(path); const base = joinPath(joinPath(backup, dirOf(path)), `${stem(nameOf(path))} ${stamp()}`); const ext = nameOf(path).slice(stem(nameOf(path)).length); let to = `${base}${ext}`;
+    for (let i = 2; await st.folder.exists(to); i++) to = `${base}-${i}${ext}`;
     await st.folder.write(to, old);
     await st.folder.write(path, bytes, { replace: true });
     forget(path); return to;
   }
-  const backupsOf = (path) => { const start = low(joinPath(joinPath(backup, dirOf(path)), `${stem(nameOf(path))} `)); return inBackup(path) ? [] : st.files.filter((f) => low(f.path).startsWith(start) && /^\d{4}-\d\d-\d\d \d{6}(-\d+)?\.wav$/i.test(f.path.slice(start.length))); };
+  const backupsOf = (path) => { const start = low(joinPath(joinPath(backup, dirOf(path)), `${stem(nameOf(path))} `)); return inBackup(path) ? [] : st.files.filter((f) => low(f.path).startsWith(start) && /^\d{4}-\d\d-\d\d \d{6}(-\d+)?\.\w+$/i.test(f.path.slice(start.length))); };
   async function putBack(path) {
     const list = backupsOf(path).reverse(); if (!list.length) return;
-    const r = await formDialog(`Put back ${nameOf(path)}`, [{ key: 'from', label: 'As it was before', type: 'select', value: list[0].path, options: list.map((f) => { const m = /(\d{4}-\d\d-\d\d) (\d\d)(\d\d)(\d\d)(?:-\d+)?\.wav$/i.exec(f.path); return { value: f.path, label: `${m[1]} ${m[2]}:${m[3]}:${m[4]}` }; }) }], 'Put back', 'The file as it is now is kept in the backup folder too.');
+    const r = await formDialog(`Put back ${nameOf(path)}`, [{ key: 'from', label: 'As it was before', type: 'select', value: list[0].path, options: list.map((f) => { const m = /(\d{4}-\d\d-\d\d) (\d\d)(\d\d)(\d\d)(?:-\d+)?\.\w+$/i.exec(f.path); return { value: f.path, label: `${m[1]} ${m[2]}:${m[3]}:${m[4]}` }; }) }], 'Put back', 'The file as it is now is kept in the backup folder too.');
     if (!r) return;
     await job('Putting back', async () => { await replace(path, await st.folder.read(r.from)); st.eds.delete(path); await read(); });
     toast(`${nameOf(path)} is as it was.`, 'good');
@@ -215,7 +229,7 @@ function view(root, g, P, st) {
     try { await job('Deleting', async (say) => { for (const f of list) { if (!say(f.name)) break; await st.folder.remove(f.path); st.eds.delete(f.path); n++; } }); } finally { await read(); refresh(); }
     toast(`${plural(n, 'file')} deleted.`, 'good');
   }
-  const folderOptions = () => ['', ...st.folders.filter((d) => low(d) !== low(backup) && !inBackup(d))].map((d) => ({ value: d, label: d || P.path.at(-1) }));
+  const folderOptions = () => ['', ...st.folders.filter((d) => low(d) !== low(backup) && !inBackup(d))].map((d) => ({ value: d, label: d || rootName() }));
   async function moveFiles(list) {
     const r = await formDialog(`Move ${plural(list.length, 'file')}`, [{ key: 'to', label: 'Into', type: 'select', value: st.dir ?? '', options: folderOptions() }], 'Move'); if (!r) return;
     const todo = list.filter((f) => f.dir !== r.to); const clash = [];
@@ -232,8 +246,8 @@ function view(root, g, P, st) {
   }
   async function newFolder() {
     const r = await formDialog('New folder', [{ key: 'name', label: 'Name', value: '', maxlength: P.name.length }, { key: 'in', label: 'In', type: 'select', value: st.dir && !inBackup(st.dir) ? st.dir : '', options: folderOptions() }], 'Make', P.name.help); if (!r) return;
-    const name = String(r.name).trim(); if (!name) return;
-    if ([...name].some((c) => !P.name.chars(c.charCodeAt(0))) || !safeName(name)) throw new Error(`"${name}" cannot be a folder's name on the card.`);
+    const name = typedName(String(r.name)); if (!name) return;
+    if ([...name].some((c) => !P.name.chars(c.charCodeAt(0))) || !safeName(name)) throw new Error(`"${name}" cannot be a folder's name on the ${M}.`);
     await st.folder.makeFolder(joinPath(r.in, name)); await read(); st.dir = joinPath(r.in, name); st.opts.into = st.dir; refresh();
   }
   async function removeFolder(path) {
@@ -270,7 +284,7 @@ function view(root, g, P, st) {
     const opts = () => ({ rate: o.rate, bits: o.bits, mono: o.mono, normalize: o.norm ? o.db : null });
     const draw = () => keepScroll(box, () => {
       todo = list.map((f) => ({ f, t: target(infoOf(f), useOf(o.kind), opts()) })); const n = todo.filter((x) => !x.t.same).length;
-      clear(box).append(h('div.row.smp-fields', optionFields(o, draw)), h('p.small', n ? `${plural(n, 'file')} change; the old ones go into the folder "${backup}" first. An AIFF file stays, and a WAV file is made beside it.` : 'Nothing to change.'),
+      clear(box).append(h('div.row.smp-fields', optionFields(o, draw)), h('p.small', n ? `${plural(n, 'file')} change; the old ones go into the folder "${backup}" first.${C ? '' : ' An AIFF file stays, and a WAV file is made beside it.'}` : 'Nothing to change.'),
         h('div.table-wrap.smp-names', h('table.list.small', h('tbody', todo.map(({ f, t }) => h('tr', h('td', f.path), h('td', formatText(infoOf(f))), h('td', t.same ? h('span.muted', 'fits as it is') : `becomes ${formatText(t)}`)))))));
     });
     draw();
@@ -280,8 +294,8 @@ function view(root, g, P, st) {
       await job('Converting', async (say) => {
         for (const { f } of go) {
           const line = `${n + 1}/${go.length} ${f.name}`; if (!say(line)) break;
-          const { bytes } = await convertFile(await st.folder.read(f.path), infoOf(f), useOf(o.kind), opts(), () => say(line)); if (!bytes) break;
-          if (/\.wav$/i.test(f.name)) { await replace(f.path, bytes); st.eds.delete(f.path); } else await st.folder.write(joinPath(f.dir, `${freeName(stem(f.name), f.dir)}.wav`), bytes);
+          const source = toWav(await st.folder.read(f.path)); const bytes = withLoops((await convertFile(source, infoOf(f), useOf(o.kind), opts(), () => say(line))).bytes, source); if (!bytes) break;
+          if (C || /\.wav$/i.test(f.name)) { await replace(f.path, toDisk(f.path, bytes)); st.eds.delete(f.path); } else await st.folder.write(joinPath(f.dir, `${freeName(stem(f.name), f.dir)}.wav`), bytes);
           n++;
         }
       });
@@ -294,9 +308,9 @@ function view(root, g, P, st) {
   async function select(sel) {
     st.sel = sel; const key = sel.path ?? sel.row;
     if (sel.bank || st.eds.has(key)) { refresh(); return; }
-    const bytes = sel.path ? await st.folder.read(sel.path) : new Uint8Array(await sel.row.blob.arrayBuffer());
+    const bytes = toWav(sel.path ? await st.folder.read(sel.path) : new Uint8Array(await sel.row.blob.arrayBuffer()));
     for (const [k, e] of st.eds) if (!e.edited) st.eds.delete(k); // only sounds with edits are kept
-    st.eds.set(key, editState(readAudio(bytes), sel.path ? nameOf(sel.path) : sel.row.source));
+    st.eds.set(key, Object.assign(editState(readAudio(bytes), sel.path ? nameOf(sel.path) : sel.row.source), { loops: P.loops ? loopInfo(bytes)?.loops.length ?? 0 : 0 }));
     refresh();
   }
   const soundBytes = (e) => { const { bits, float } = e.sound; const b = bits < 16 ? 16 : bits; return wavBytes({ channels: e.sound.channels, rate: e.sound.rate, bits: b, float }); };
@@ -306,16 +320,16 @@ function view(root, g, P, st) {
     const info = { kind: 'wav', rate: e.sound.rate, bits: e.sound.bits, float: e.sound.float, channels: e.sound.channels.length, frames: e.sound.channels[0].length, edited: true, problem: null };
     const box = h('div.col'); const draw = () => { clear(box).append(h('div.row.smp-fields', optionFields(o, draw)), h('div.small', `Written as ${formatText(target(info, u(), o))}.`)); }; draw();
     if (!(await dialog('Save as a new file', h('div.col', h('label.field', 'Name', name), h('div.small.muted', P.name.help), h('label.field', 'Folder', into), box), [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }], { wide: true }))) return;
-    const n = name.value.trim(); if (!safeName(`${n}.wav`) || [...n].some((c) => !P.name.chars(c.charCodeAt(0)))) throw new Error(`"${n}" cannot be a file's name on the card.`);
-    const opts = { mono: o.mono, normalize: o.norm ? o.db : null }; const to = joinPath(into.value, `${n}.wav`);
-    if (await st.folder.exists(to)) throw new Error(`${n}.wav is already there. Choose another name.`);
-    await job('Saving', async (say) => { const b = await convert({ ...e.sound, edited: true }, target(info, u(), { ...opts, rate: o.rate, bits: o.bits }), opts, () => say(n)); if (b) { await st.folder.write(to, b); await read(); } });
-    toast(`${n}.wav saved; ${nameOf(path)} is as it was.`, 'good');
+    const n = typedName(name.value); if (!safeName(`${n}.wav`) || [...n].some((c) => !P.name.chars(c.charCodeAt(0)))) throw new Error(`"${n}" cannot be a file's name on the ${M}.`);
+    const opts = { mono: o.mono, normalize: o.norm ? o.db : null }; const to = joinPath(into.value, `${n}.${EXT}`);
+    if (await st.folder.exists(to)) throw new Error(`${n}.${EXT} is already there. Use another name.`);
+    await job('Saving', async (say) => { const b = withLoops(await convert({ ...e.sound, edited: true }, target(info, u(), { ...opts, rate: o.rate, bits: o.bits }), opts, () => say(n)), toWav(await st.folder.read(path)), sameLength(e)); if (b) { await st.folder.write(to, toDisk(to, b)); await read(); } });
+    toast(`${n}.${EXT} saved; ${nameOf(path)} is as it was.`, 'good');
   }
   async function overwrite(path, e) {
-    if (!(await confirmDialog(`Replace ${nameOf(path)}`, `The file as it is now goes into the folder "${backup}" first. Put back brings it back.`, 'Replace'))) return;
-    const bytes = soundBytes(e);
-    await job('Replacing', async () => { await replace(path, bytes); st.eds.delete(path); await read(); });
+    if (!(await confirmDialog(`Replace ${nameOf(path)}`, `The file as it is now goes into the folder "${backup}" first. Put back brings it back.${P.sameLength && !sameLength(e) ? ` The length changed. ${P.sameLength}` : ''}`, 'Replace'))) return;
+    const bytes = withLoops(soundBytes(e), toWav(await st.folder.read(path)), sameLength(e));
+    await job('Replacing', async () => { await replace(path, toDisk(path, bytes)); st.eds.delete(path); await read(); });
     await select({ path }); toast(`${nameOf(path)} replaced.`, 'good');
   }
   async function partsToPlan(e, name, parts) {
@@ -330,6 +344,7 @@ function view(root, g, P, st) {
 
   /** How much of the unit's memory a list of sounds takes. */
   function usage(list, kinds = P.uses) {
+    if (kinds.every((u) => !u.limit)) { const mb = list.reduce((s, x) => s + (x.frames * x.channels * (x.bits ?? 16)) / 8, 0) / 1048576; return h('span.small', { title: P.limitsNote }, `${mb < 10 ? mb.toFixed(2) : Math.round(mb)} MB of the ${P.model}'s wave memory`); }
     return h('span.row.smp-usage', kinds.map((u) => { const s = memorySeconds(list, u.limit); return h('span.small' + (s > u.limit.seconds ? '.c-warn' : ''), { title: P.limitsNote }, `${u.label} ${timeText(s, s >= 60)} of ${u.limit.text}`, h('span.smp-bar', h('span', { style: { width: `${Math.min(100, (100 * s) / u.limit.seconds)}%` } }))); }));
   }
   const kindUses = (k) => { const u = useOf(k); return P.uses.includes(u) ? [u] : P.uses; };
@@ -337,23 +352,27 @@ function view(root, g, P, st) {
   function drawPlan() {
     clear(planBox); if (!st.plan.length) return;
     const nm = planNames(); const busy = !!st.job; const ready = planReady(nm); const all = st.plan.every((r) => r.on);
-    const sums = ready.map((r) => { const i = planInfo(r); const t = planTarget(r); return { frames: (i.frames * t.rate) / i.rate, rate: t.rate, channels: t.channels }; });
+    const sums = ready.map((r) => { const i = planInfo(r); const t = planTarget(r); return { frames: (i.frames * t.rate) / i.rate, rate: t.rate, channels: t.channels, bits: t.bits }; });
     const tick = (r, on, ev) => { const set = new Set(st.plan.filter((x) => x.on).map((x) => x.id)); tickRange(set, st.plan.map((x) => x.id), r.id, on, st.planLast, ev.shiftKey); st.planLast = r.id; for (const x of st.plan) x.on = set.has(x.id); renderPlan(); };
     const into = h('select', { onchange: (ev) => { st.opts.into = ev.target.value; renderPlan(); } }, folderOptions().map((o) => h('option', { value: o.value, selected: o.value === st.opts.into }, o.label)));
     planBox.append(h('div.card.wide.col',
       h('div.row', h('b', 'Copy list'), h('span.small.muted', `${ready.length} of ${st.plan.length} ticked`), h('span.grow'), usage(sums, kindUses(st.opts.kind))),
-      h('div.row.smp-fields', optionFields(st.opts, renderPlan), canWrite() ? h('label.field', 'Into the folder', into) : null),
-      h('div.table-wrap.smp-plan', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', checked: all, title: 'Tick all', onchange: (ev) => { for (const r of st.plan) r.on = ev.target.checked; renderPlan(); } })), h('th', 'File'), h('th', 'Length'), h('th', 'Now'), h('th', 'Becomes'), h('th', { title: P.name.help }, 'Name on the card'), h('th'))),
+      h('div.row.smp-fields', optionFields(st.opts, renderPlan), canWrite() ? h('label.field', 'Into the folder', into) : null, P.replace && canWrite() ? h('label.row', { title: `The old file goes into the folder "${backup}" first` }, h('input', { type: 'checkbox', checked: !!st.opts.over, onchange: (ev) => { st.opts.over = ev.target.checked; renderPlan(); } }), 'Replace files of the same name') : null),
+      h('div.table-wrap.smp-plan', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', checked: all, title: 'Tick all', onchange: (ev) => { for (const r of st.plan) r.on = ev.target.checked; renderPlan(); } })), h('th', 'File'), h('th', 'Length'), h('th', 'Now'), h('th', 'Becomes'), h('th', { title: P.name.help }, `Name on the ${M}`), h('th'))),
         h('tbody', st.plan.map((r) => {
           const i = planInfo(r); const t = planTarget(r); const { name, problem } = nm.get(r);
           const cb = h('input', { type: 'checkbox', checked: r.on, 'aria-label': `Tick ${r.source}`, onclick: (ev) => tick(r, cb.checked, ev) });
-          return h('tr' + (st.sel?.row === r ? '.sel' : ''), h('td', cb), h('td.smp-name', r.source, i.edited ? h('span.small.c-info', ' edited') : null), h('td.mono.small', timeText(i.frames / i.rate)), h('td.small', formatText(i)), h('td.small', targetText(i, t)),
-            h('td', h('input.smp-file', { type: 'text', value: name, maxlength: P.name.length, 'aria-label': `Name for ${r.source}`, onchange: (ev) => { const v = [...ev.target.value].filter((c) => P.name.chars(c.charCodeAt(0))).join('').trim(); r.typed = v || null; renderPlan(); } }), problem ? h('div.small.c-warn', problem) : null),
+          return h('tr' + (st.sel?.row === r ? '.sel' : ''), h('td', cb), h('td.smp-name', r.source, i.edited ? h('span.small.c-info', ' edited') : null), h('td.mono.small', timeText(i.frames / i.rate)), h('td.small', formatText(i)), h('td.small', C && t.same ? 'the same sound' : targetText(i, t)),
+            h('td', h('input.smp-file', { type: 'text', value: name, maxlength: P.name.length, 'aria-label': `Name for ${r.source}`, onchange: (ev) => { const v = [...typedName(ev.target.value)].filter((c) => P.name.chars(c.charCodeAt(0))).join('').trim(); r.typed = v || null; renderPlan(); } }), problem ? h('div.small.c-warn', problem) : over() && fileOf(name, st.opts.into) ? replaces(r, fileOf(name, st.opts.into)) : null),
             h('td', h('span.row.smp-tight', h('button.btn.small', { title: 'Waveform and edits; the file it came from is not changed', disabled: busy, onclick: guard(() => select({ row: r }), 'Open the sample') }, 'Edit'), h('button.btn.small', { title: 'Out of the list', 'aria-label': `Take ${r.source} out of the list`, onclick: () => { st.plan = st.plan.filter((x) => x !== r); st.eds.delete(r); if (st.sel?.row === r) st.sel = null; refresh(); } }, '×'))));
         })))),
-      h('div.row', canWrite() ? h('button.btn.primary', { disabled: busy || !ready.length, title: 'Each file is read back and compared. Nothing is replaced.', onclick: guard(copyPlan, 'Copy') }, `Copy ${plural(ready.length, 'file')} onto the card`) : null,
-        h('button.btn' + (canWrite() ? '' : '.primary'), { disabled: busy || !ready.length, title: `The converted files on this computer${ready.length > 1 ? ', as one ZIP file' : ''}; put them into ${P.path.join('/')} of the card`, onclick: guard(savePlan, 'Save') }, ready.length > 1 ? 'Save as ZIP' : 'Save as WAV'),
+      h('div.row', canWrite() ? h('button.btn.primary', { disabled: busy || !ready.length, title: `Each file is read back and compared.${over() ? '' : ' Nothing is replaced.'}`, onclick: guard(copyPlan, 'Copy') }, `Copy ${plural(ready.length, 'file')} onto the ${M}`) : null,
+        h('button.btn' + (canWrite() ? '' : '.primary'), { disabled: busy || !ready.length, title: `The converted files on this computer${ready.length > 1 ? ', as one ZIP file' : ''}; put them ${place ? `into ${place} of the ${M}` : `onto the ${M}`}`, onclick: guard(savePlan, 'Save') }, ready.length > 1 ? 'Save as ZIP' : 'Save as WAV'),
         h('button.btn', { disabled: busy, onclick: guard(async () => { if (st.plan.some((r) => st.eds.get(r)?.edited) && !(await confirmDialog('Empty the list', 'Edits made to its samples are lost.', 'Empty'))) return; for (const r of st.plan) st.eds.delete(r); st.plan = []; if (st.sel?.row) st.sel = null; refresh(); }, 'Empty the list') }, 'Empty the list'))));
+  }
+  function replaces(r, f) {
+    const i = planInfo(r); const other = P.sameLength && Math.round((i.frames * planTarget(r).rate) / i.rate) !== infoOf(f)?.frames;
+    return h(`div.small${other ? '.c-warn' : '.c-info'}`, { title: other ? P.sameLength : null }, `Replaces ${f.name}${other ? ', another length' : ''}`);
   }
   function renderPlan() { keepScroll(planBox, drawPlan); }
 
@@ -365,7 +384,7 @@ function view(root, g, P, st) {
     const why = P.uses.map((u) => [u, refusal(i, u)]); const ok = why.filter(([, w]) => !w);
     if (!ok.length) return h('span.small.c-warn', { title: `The ${P.model} does not take it: convert it` }, `Not taken: ${[...new Set(why.map(([, w]) => w))].join(', ')}`);
     const not = why.filter(([, w]) => w).map(([u, w]) => `${u.label}: no (${w})`).join('; ');
-    return h('span.small', { title: i.extended ? `Its WAV header is the extended kind. The manual does not say whether the ${P.model} takes that; Convert writes a plain one.` : not || null }, ok.map(([u]) => u.label).join(', '), i.extended ? h('span.c-warn', ' (extended header)') : null);
+    return h('span.small', { title: i.extended ? `Its WAV header is the extended kind. The manual does not say whether the ${P.model} takes that. Convert saves a plain one.` : not || null }, ok.map(([u]) => u.label).join(', '), P.name.warn && stem(f.name).length > P.name.length ? h('span.c-warn', ` (${P.name.warn})`) : null, i.extended ? h('span.c-warn', ' (extended header)') : null);
   }
   function drawList() {
     clear(listBox); if (!st.folder) return;
@@ -380,11 +399,12 @@ function view(root, g, P, st) {
       h('div.row.ml-bulk', h('b', `${plural(list.length, 'file')} ticked`), good.length ? usage(good) : null, h('span.grow'),
         own ? h('button.btn.small', { disabled: busy || !list.length, onclick: guard(convertTicked, 'Convert') }, 'Convert...') : null,
         own ? h('button.btn.small', { disabled: busy || !list.length, onclick: guard(() => moveFiles(list), 'Move') }, 'Move...') : null,
-        h('button.btn.small', { disabled: busy || !good.length, onclick: guard(async () => { const files = []; for (const f of list) if (!infoOf(f)?.problem) files.push(new File([await st.folder.read(f.path)], f.name)); await filesToLibrary(files); }, 'Head Library') }, 'To Head Library...'),
+        h('button.btn.small', { disabled: busy || !good.length, onclick: guard(async () => { const files = []; for (const f of list) if (!infoOf(f)?.problem) files.push(new File([toWav(await st.folder.read(f.path))], C ? `${stem(f.name)}.wav` : f.name)); await filesToLibrary(files); }, 'Head Library') }, 'To Head Library...'),
+        C ? h('button.btn.small', { disabled: busy || !good.length, title: `WAV files on this computer${good.length > 1 ? ', as one ZIP file' : ''}, with loop and base note`, onclick: guard(async () => { const out = []; const all = await job('Making the files', async (say) => { for (const f of list) { if (infoOf(f)?.problem) continue; if (!say(f.name)) return; out.push({ name: `${f.dir && good.length > 1 ? `${f.dir}/` : ''}${stem(f.name)}.wav`, bytes: toWav(await st.folder.read(f.path)) }); } }); if (all) await download(out); }, 'Save') }, 'Save as WAV...') : null,
         own ? h('button.btn.small.danger', { disabled: busy || !list.length, onclick: guard(() => removeFiles(list), 'Delete') }, 'Delete...') : null,
         h('button.btn.small', { disabled: !list.length, onclick: () => { st.ticked.clear(); renderList(); } }, 'Tick none')),
       h('div.smp-panes',
-        h('div.col', h('div.table-wrap.ml-table.smp-folders', h('table.list', h('tbody', folderRow(null, 'All folders', st.files.filter((f) => !inBackup(f.path)).length), folderRow('', P.path.at(-1), count('')), st.folders.map((d) => folderRow(d, h('span', { style: { display: 'block', paddingLeft: `${d.split('/').length * 0.8}em` } }, nameOf(d)), count(d)))))),
+        h('div.col', h('div.table-wrap.ml-table.smp-folders', h('table.list', h('tbody', folderRow(null, 'All folders', st.files.filter((f) => !inBackup(f.path)).length), folderRow('', rootName(), count('')), st.folders.map((d) => folderRow(d, h('span', { style: { display: 'block', paddingLeft: `${d.split('/').length * 0.8}em` } }, nameOf(d)), count(d)))))),
           own ? h('div.row', h('button.btn.small', { disabled: busy, onclick: guard(newFolder, 'New folder') }, 'New folder...'), removable ? h('button.btn.small.danger', { disabled: busy, onclick: guard(() => removeFolder(st.dir), 'Delete the folder') }, 'Delete folder...') : null) : null),
         h('div.table-wrap.ml-table.smp-files', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Tick all shown', checked: !!audio.length && audio.every((p) => st.ticked.has(p)), onchange: (ev) => { for (const p of audio) { if (ev.target.checked) st.ticked.add(p); else st.ticked.delete(p); } renderList(); } })), h('th'), h('th', 'File'), h('th', 'Length'), h('th', 'Format'), h('th', 'Works for'))),
           h('tbody', shown.map((f) => {
@@ -413,20 +433,21 @@ function view(root, g, P, st) {
     const foot = h('div.row');
     const drawFoot = () => {
       const now = !!st.job; clear(foot);
+      if (e.loops && !sameLength(e)) foot.append(h('span.small.c-warn', 'The length changed: the loop of the file is left out.'));
       if (s.row) foot.append(h('span.small.muted', e.edited ? 'The copy list uses the edited sound. The file it came from stays as it is.' : 'From the copy list.'));
       else {
-        const wav = /\.wav$/i.test(s.path); const kept = canWrite() ? backupsOf(s.path) : [];
+        const wav = !!C || /\.wav$/i.test(s.path); const kept = canWrite() ? backupsOf(s.path) : [];
         foot.append(...(canWrite() ? [
           h('button.btn.small.primary', { disabled: now || !e.edited, onclick: guard(() => saveNew(s.path, e), 'Save') }, 'Save as a new file...'),
           wav && !inBackup(s.path) ? h('button.btn.small', { disabled: now || !e.edited, title: 'The file as it is now is kept in the backup folder', onclick: guard(() => overwrite(s.path, e), 'Replace') }, 'Replace the file...') : null,
           kept.length ? h('button.btn.small', { disabled: now, title: `From the folder "${backup}"`, onclick: guard(() => putBack(s.path), 'Put back') }, 'Put back...') : null] : []),
-        h('button.btn.small', { disabled: now, title: 'With its edits, to convert it or copy it elsewhere', onclick: guard(async () => { await addPlan([{ source: nameOf(s.path), blob: new Blob([soundBytes(e)]) }]); }, 'Copy list') }, 'To the copy list'),
-        h('button.btn.small', { disabled: now, onclick: guard(async () => filesToLibrary([new File([soundBytes(e)], `${stem(nameOf(s.path))}.wav`)]), 'Head Library') }, 'To Head Library...'),
+        h('button.btn.small', { disabled: now, title: 'With its edits, to convert it or copy it elsewhere', onclick: guard(async () => { await addPlan([{ source: nameOf(s.path), blob: new Blob([withLoops(soundBytes(e), toWav(await st.folder.read(s.path)), sameLength(e))]) }]); }, 'Copy list') }, 'To the copy list'),
+        h('button.btn.small', { disabled: now, onclick: guard(async () => filesToLibrary([new File([withLoops(soundBytes(e), toWav(await st.folder.read(s.path)), sameLength(e))], `${stem(nameOf(s.path))}.wav`)]), 'Head Library') }, 'To Head Library...'),
         e.edited ? h('span.small.c-info', 'Not saved yet') : null);
       }
     };
     const rename = s.path && canWrite() && !inBackup(s.path) ? h('input.smp-file', { type: 'text', value: stem(nameOf(s.path)), maxlength: Math.max(P.name.length, stem(nameOf(s.path)).length), title: P.name.help, 'aria-label': 'File name', disabled: busy, onchange: guard(async (ev) => {
-      const v = ev.target.value.trim(); const ext = nameOf(s.path).slice(stem(nameOf(s.path)).length); if (!v || v === stem(nameOf(s.path))) { refresh(); return; }
+      const v = typedName(ev.target.value); const ext = nameOf(s.path).slice(stem(nameOf(s.path)).length); if (!v || v === stem(nameOf(s.path))) { refresh(); return; }
       const bad = v.length > P.name.length || [...v].some((c) => !P.name.chars(c.charCodeAt(0))) || !safeName(v + ext);
       if (bad) { ev.target.value = stem(nameOf(s.path)); throw new Error(`"${v}" cannot be the name. ${P.name.help}`); }
       try { await job('Renaming', () => move(s.path, joinPath(dirOf(s.path), v + ext))); } finally { await read(); refresh(); }
@@ -444,14 +465,14 @@ function view(root, g, P, st) {
       h('button.btn', { disabled: busy, title: 'Every WAV and AIFF file of a folder', onclick: guard(async () => { const f = await pickFolder(); if (f.length) await addFiles(f); }, 'Add a folder') }, 'Add a folder...'),
       h('button.btn', { disabled: busy, title: 'Samples kept in the Head Library', onclick: guard(fromLibrary, 'Head Library') }, 'From the Head Library...')];
     clear(box).append(
-      h('div.row', h('button.btn' + (st.folder ? '' : '.primary'), { disabled: busy, onclick: guard(open, 'Open the card') }, st.folder ? 'Open another card...' : 'Open the card...'), add,
+      h('div.row', h('button.btn' + (st.folder ? '' : '.primary'), { disabled: busy, onclick: guard(open, `Open the ${M}`) }, st.folder ? `Open another ${M}...` : `Open the ${M}...`), add,
         st.folder ? h('button.btn', { disabled: busy, title: 'When files were changed outside this page', onclick: guard(() => job('Reading the folder', read), 'Read the folder') }, 'Read again') : null),
       busy ? h('div.row.small.c-info', st.job.line = h('span.grow', st.job.text), h('button.btn.small', { onclick: () => { st.job.stopped = true; st.job.line.textContent = 'Stopping...'; } }, 'Stop')) : null);
-    if (!st.folder) box.append(h('div.card.wide.col', h('b', `Open the ${P.model}'s card`), steps(P.open), shortNote(P.openNote)));
-    else box.append(h('div.row.small', h('span', h('b', st.label), ` ${P.path.join('/')}`), st.folder.readOnly ? h('span.c-warn', 'Read only in this browser: use Chrome, Edge or the desktop app to change files.') : null, h('span.grow'),
+    if (!st.folder) box.append(h('div.card.wide.col', h('b', `Open the ${P.model}'s ${M}`), steps(P.open), shortNote(P.openNote)));
+    else box.append(h('div.row.small', h('span', h('b', st.label), place ? ` ${place}` : null), st.folder.readOnly ? h('span.c-warn', 'Read only in this browser: use Chrome, Edge or the desktop app to change files.') : null, h('span.grow'),
       h('input', { type: 'search', placeholder: 'Search', value: st.q, 'aria-label': 'Search files and bank samples', oninput: (ev) => { st.q = ev.target.value; renderList(); } })));
     box.append(planBox, listBox, detailBox,
-      h('div.card.wide.col', h('b', `On the ${P.model}`), h('div.col', st.folder ? h('details', h('summary', 'Leave the card'), steps(P.close)) : null, P.guide.map((x) => h('details', h('summary', x.title), steps(x.steps), x.note ? h('div.small.muted', x.note) : null)))));
+      h('div.card.wide.col', h('b', `On the ${P.model}`), h('div.col', st.folder ? h('details', h('summary', `Leave the ${M}`), steps(P.close)) : null, P.guide.map((x) => h('details', h('summary', x.title), steps(x.steps), x.note ? h('div.small.muted', x.note) : null)))));
     drawPlan(); drawList(); drawDetail();
   }
   const show = () => { if (alive) keepScroll(box, draw); };
@@ -459,6 +480,6 @@ function view(root, g, P, st) {
   box.addEventListener('dragover', (ev) => { ev.preventDefault(); });
   box.addEventListener('drop', guard(async (ev) => { ev.preventDefault(); if (!st.job) await addFiles(await dropped(ev.dataTransfer)); }, 'Add files'));
   show();
-  if (g.demo && !st.folder && !st.demoTried && P.demo) { st.demoTried = true; guard(() => use(memoryDir('Demo card', Object.fromEntries(Object.entries(P.demo()).map(([p, b]) => [`${P.path.join('/')}/${p}`, b]))), false), 'Demo card')(); }
+  if (g.demo && !st.folder && !st.demoTried && P.demo) { st.demoTried = true; guard(() => use(memoryDir(`Demo ${M}`, Object.fromEntries(Object.entries(P.demo()).map(([p, b]) => [[...P.path, p].join('/'), b]))), false), `Demo ${M}`)(); }
   return { destroy() { alive = false; if (st.show === show) st.show = null; editor?.destroy(); editor = null; Play.stop(); } };
 }

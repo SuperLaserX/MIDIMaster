@@ -53,7 +53,7 @@ export function songsPage(root, g) {
       options: Array.from({ length: D.COUNT }, (_, k) => ({ value: String(k), label: `${pp2(k)} (${songSummary(songs[k])})` })) }], 'Copy/Append');
     if (!r) return;
     const to = Number(r.to), src = songs[st.n], dst = songs[to];
-    if (to === st.n) { toast('Choose another song.', 'warn', 3000); return; }
+    if (to === st.n) { toast('Select another song.', 'warn', 3000); return; }
     const bytes = D.appendSong(dst.bytes, src.bytes);
     if (!bytes) { toast('This song is empty.', 'warn', 3000); return; }
     try {

@@ -96,7 +96,7 @@ const performance = {
     page: 'MIDI channels', label: 'Parts', count: 6, section: (i) => `part${i}`, partLabel: (i) => `Part ${i + 1}`,
     columns: [{ label: 'Channel', params: ['MIDI Rcv. Ch'], role: 'channel' }, { label: 'Tone', params: ['Card', 'Tone'], role: 'patch' }, { label: 'Output', params: ['Output Asgn'] }, { label: 'Level', params: ['Part Level'] }, { label: 'Keys', params: ['Key Range Lo', 'Key Range Hi'] }],
     on: (i, d) => d[U.partAt(i) + 11] >> 5 < 6, channels: U.CHANNELS,
-    note: 'Parts on the same channel play together. A program change on a part\'s channel chooses its tone; on the Ctrl Channel (Setup page) it chooses a patch.',
+    note: 'Parts on the same channel play together. A program change on a part\'s channel selects its tone; on the Ctrl Channel (Setup page) it selects a patch.',
   },
   note: 'What the U-110 plays now: up to six parts. Changes are heard at once and stay out of the memory until you store them.',
   fetch: readPatch,
@@ -138,7 +138,7 @@ const onePart = {
 };
 const maps = {
   key: 'map', page: 'Program maps', icon: '\u21c4', label: 'Program maps', size: U.MAPS, init: U.initMaps, params: U.mapParams, sections: U.mapSections, sectionLabel: 'Map', layout: U.mapLayout, cols: 2, mainlib: false,
-  note: 'Which tone a program change chooses. Each part uses one of the six maps (Pgm~Tone Map). Changes are kept at once.',
+  note: 'Which tone a program change selects. Each part uses one of the six maps (Pgm~Tone Map). Changes are kept at once.',
   fetch: async (api) => (await read(api, U.REQUEST.maps(devOf(api.g.ctx)), 'map', U.MAPS / BLOCK, 1500)).reduce((d, x) => U.applyMaps(x, d), U.initMaps()),
   sendParam: (p, _v, d, ctx) => U.mapMsg(devOf(ctx), p.block, d),
   sendAll: { label: 'Send', title: `Replace all six maps in the ${NAME}`, build: (d, ctx) => U.mapMsgs(devOf(ctx), U.cleanMaps(d)) },
@@ -245,7 +245,7 @@ function simulate() {
 
 export default {
   simulate,
-  coverage: `Edits everything a ${NAME} patch holds live, the setup and the six program maps, and reads and stores the 64 patches, with the names of its 99 tones and of the SN-U110 cards. From its own operating system (2.03 and 2.00); checked against that running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits everything a ${NAME} patch holds live, the setup and the six program maps. Reads and stores the 64 patches. Tone names of the unit and of the SN-U110 cards. Checked with its own OS (2.03 and 2.00) in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x41], model: U.MODEL, deviceIdDefault: 15 },
   identity: false,
   unitSetup: [
@@ -293,8 +293,8 @@ export default {
   },
   objects: [performance, onePart, maps, system],
   midiNotes: [
-    'On the Ctrl Channel, program changes 1-64 choose patches, while the unit shows its play screen.',
-    'On a part\'s channel, a program change chooses its tone through one of the six program maps.',
+    'On the Ctrl Channel, program changes 1-64 select patches, while the unit shows its play screen.',
+    'On a part\'s channel, a program change selects its tone through one of the six program maps.',
     'Controllers 1 modulation, 7 volume, 64 hold; RPN 0 bend range; aftertouch, channel and polyphonic.',
   ],
   _test: { stateOf, readSetup, readPatch, readMemory, memoryOf, live, setPart: (p) => { part = p; } },

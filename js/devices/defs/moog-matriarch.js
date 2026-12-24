@@ -86,7 +86,7 @@ export const channelOf = (ctx) => channelIn(F, ctx);
 
 export default motherEditor({
   F, name: 'Matriarch', USB: /matriarch/i, firmware: [1, 3, 0], answer: 0x18, scaleAt: 1,
-  coverage: 'Reads and stores all 76 settings and the controller numbers, sends tuning scales, and moves or follows everything the unit does over MIDI, for firmware 1.3.0. The unit keeps no presets and cannot say where its knobs stand; its sequences do not travel over MIDI. Checked against the unit\'s own firmware in an emulator; not yet with a unit.',
+  coverage: 'Reads and stores all 76 settings and the controller numbers, sends tuning scales, and moves or follows everything the unit does over MIDI, for firmware 1.3.0. The unit keeps no presets and cannot say where its knobs stand. Not covered: sequences (not over MIDI). Checked with its own firmware in an emulator, not on hardware.',
   unitSetup: [
     { name: 'Firmware', value: '1.3.0', where: 'This page names it when the unit answers', need: 'every setting.', more: 'Settings travel over MIDI since 1.2.0; the velocity curves came with 1.3.0.' },
     { name: 'MIDI Out Filter - Panel', value: 'ON', where: 'Settings page, MIDI out filters', need: 'following the unit\'s knobs.', more: 'On the unit: hold HOLD and SYNC ENABLE until SYNC ENABLE blinks; SYNC ENABLE ends it.' },

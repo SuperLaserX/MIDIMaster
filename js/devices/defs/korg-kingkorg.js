@@ -18,6 +18,6 @@ export const KINGKORG = {
     { name: 'Routing', value: 'MIDI+USB', where: 'GLOBAL, page g18 MIDI Basic', need: 'both ways to connect it: MIDI is the sockets only, USB the cable only.', required: true },
     { name: 'Protect', value: 'Off', where: 'GLOBAL, page g12 Common', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits every program (two timbres with three oscillators each, virtual patches, effects, vocoder, arpeggiator) and the global settings; reads, stores and dumps all 300.',
+  coverage: 'Edits every program (two timbres, virtual patches, effects, vocoder, arpeggiator) and the global settings. Reads, stores and dumps all 300. Checked with its own OS in an emulator, not on hardware.',
 };
 export default kingDevice(KINGKORG);

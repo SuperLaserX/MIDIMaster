@@ -143,7 +143,7 @@ export function simulate() {
 }
 
 const def = {
-  coverage: 'Every setting its program takes over MIDI: for each of the 16 channels sound, drum kit or off, volume, expression, pan, bend range, mono and portamento, and the fine tuning. It has no SysEx and sends nothing back; its sounds cannot be edited. Checked against its own program running in an emulator, not yet on a real MB-10.',
+  coverage: 'Sets everything its program takes over MIDI, for each of the 16 channels: sound, drum kit or off, volume, expression, pan, bend range, mono, portamento, fine tuning. The unit has no SysEx and sends nothing back; its sounds cannot be edited. Checked with its own program in an emulator, not on hardware.',
   deviceId: false, identity: false, noSysex: true,
   describe: () => null, simulate,
   objects: [mix],

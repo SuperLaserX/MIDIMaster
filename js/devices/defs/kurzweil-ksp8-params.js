@@ -219,7 +219,7 @@ export function studioParams() {
       { key: `fx${b}.w`, ...o, label: 'Width', control: 'list', relayout: true, options: [[1, 'Mono'], [2, 'Stereo'], [6, '5.1']], help: 'Another width clears the effect of the bus.', get: width, set: (d, v) => M.setBusWidth(d, b, v), dynamic: (d) => (b & 1 || follows(d) ? hidden : { options: [[1, 'Mono'], [2, 'Stereo'], ...(b ? [] : [[6, '5.1']])] }) },
       list(`fx${b}.type`, { ...o, label: 'Type', help: 'One FX preset, or a chain of up to eight.' }, a + 8, [[1, 'Preset'], [0, 'Chain']], head({ relayout: true, set: (d, v) => { if (d[a + 8] !== v) { d[a + 8] = v; d[a + 0x0b] = 0; M.clearBus(d, b); } } })),
       { key: `fx${b}.id`, ...o, label: 'Effect', control: 'list', relayout: true, options: everyId('preset'), get: (d) => u16(d, a), set: (d, v) => { if (u16(d, a) !== v) playOn(d, b, v); }, dynamic: (d, ctx) => (follows(d) ? hidden : { label: d[a + 8] ? 'FX Preset' : 'Chain', options: objectChoices(kind(d), width(d), ctx, u16(d, a)) }) },
-      list(`fx${b}.ch`, { ...o, label: 'MIDI Channel', help: 'Program changes on it choose this bus\'s effect, unless Lock is on.' }, a + 6, LISTS.channel, head()),
+      list(`fx${b}.ch`, { ...o, label: 'MIDI Channel', help: 'Program changes on it select this bus\'s effect, unless Lock is on.' }, a + 6, LISTS.channel, head()),
       list(`fx${b}.lock`, { ...o, label: 'Lock', help: 'On: program changes leave the effect as it is, and it gets its DSP units before the other buses.' }, a + 0x0b, [[0, 'Off'], [1, 'On']], head()),
       list(`fx${b}.mode`, { ...o, label: 'Mix Mode' }, a + 9, LISTS.mixMode, head()),
     );
@@ -274,7 +274,7 @@ const bits = (key, o, at, shift, width, options, more = {}) => ({ key, ...o, con
 export function masterParams() {
   const at = (n) => HEAD + n, midi = { section: 'main', group: 'MIDI' }, dig = { section: 'main', group: 'Digital audio' }, tempo = { section: 'main', group: 'Tempo' }, out = [];
   out.push(
-    list('chan', { ...midi, label: 'Studio Channel', help: 'Program changes on it choose the studio. Each effects bus has its own channel.' }, at(0x30), LISTS.channel),
+    list('chan', { ...midi, label: 'Studio Channel', help: 'Program changes on it select the studio. Each effects bus has its own channel.' }, at(0x30), LISTS.channel),
     { key: 'dev', ...midi, label: 'SysEx ID', control: 'list', options: range(0, 128).map((v) => [v, String(v)]), help: 'Set the device ID here to the same number, or to 127, which always works.', get: (d) => d[at(0x0b)], set: (d, v) => { d[at(0x0b)] = v; } },
     list('io', { section: 'main', group: 'Inputs and outputs', label: 'I/O Config', help: 'Whose input sources, input levels and outputs count: those of the studio, or those of the Master.' }, at(0x0c), LISTS.ioConfig, { relayout: true }),
     list('clock', { ...dig, label: 'Clock Source', help: 'Another source than Int needs its signal, or there is no sound.' }, at(0x0e), LISTS.clock), bits('word', { ...dig, label: 'Word Length' }, at(0x10), 4, 2, LISTS.word), bits('dither', { ...dig, label: 'Dither Type' }, at(0x10), 6, 2, LISTS.dither), bits('format', { ...dig, label: 'Format' }, at(0x10), 2, 1, LISTS.format),

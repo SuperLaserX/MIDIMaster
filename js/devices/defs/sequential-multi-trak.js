@@ -202,9 +202,9 @@ const pp2 = (i) => String(i).padStart(2, '0');
 export default {
   simulate,
   unitSetup: [
-    { name: 'MIDI mode', value: '1, 3 or 4', where: 'Hold MIDI MODE and turn PARAMETER VALUE', need: 'everything: MIDI is off in mode 0.', required: true },
+    { name: 'MIDI mode', value: '1, 3 or 4', where: 'Hold MIDI MODE and {turn} turn PARAMETER VALUE', need: 'everything: MIDI is off in mode 0.', required: true },
   ],
-  coverage: 'Edits the Multi-Trak programs (all 40 parameters A0-D9), the ten stacks and splits and the four sequences (notes with voice, velocity and length; MIDI files in and out), reads and stores the 100 programs, sets the MIDI mode and a program per voice, and keeps them in the Branch Library. Checked by running the 2.2 OS in an emulator.',
+  coverage: 'Edits the Multi-Trak programs (all 40 parameters), the ten stacks and splits and the four sequences (MIDI files in and out). Reads and stores the 100 programs. Sets the MIDI mode and a program per voice. Checked with its own OS 2.2 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): its writes go to memory only, so the test writes program 99 (the slot Send
@@ -244,7 +244,7 @@ export default {
       notLive: true,
       warning: () => 'The Multi-Trak takes no parameter changes over MIDI: Store a program (or Send, which writes program 99) and select it to hear it. MIDI must be on (MIDI mode 1, 3 or 4 on the panel).',
       groupInfo: { Waves: { note: 'One oscillator: saw, triangle and square can sound together.' }, LFO: { note: 'B2 and B3 are one switch: triangle or square.' } },
-      sendAll: { label: 'Send (writes program 99 and selects it)', build: (data, ctx) => [programFrame(data, 99), [0xc0 | ((ctx?.channel ?? 0) & 15), 99]] },
+      sendAll: { memory: true, label: 'Send (writes program 99 and selects it)', build: (data, ctx) => [programFrame(data, 99), [0xc0 | ((ctx?.channel ?? 0) & 15), 99]] },
       toSyx: (data) => programFrame(data, 99),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m)) return decodeProgram(m).data; return null; },
       slots: {

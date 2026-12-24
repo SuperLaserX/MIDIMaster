@@ -28,5 +28,5 @@ export default nordEditor({
     { name: 'Memory Protect', value: 'Off', where: 'Shift + Slot A, item 1', need: 'storing.', more: 'It is on from the factory.' },
     { name: 'Performance Mode', value: 'On', where: 'Perf Mode button', need: 'work on performances.', more: 'In Program Mode it works too, only slower.' },
   ],
-  coverage: 'Edits the programs and performances of the Nord Lead A1 and A1R: every value with the unit\'s own lists and texts, both morphs, live in slots A-D. Reads and stores all eight program banks and four performance banks. The System, MIDI and Sound menus are set on the unit: it does not send them.',
+  coverage: 'Edits Nord Lead A1 and A1R programs and performances, live in slots A-D. Reads and stores all eight program banks and four performance banks. Not covered: the System, MIDI and Sound menus (the unit does not send them). Checked with its own OS in an emulator, not on hardware.',
 });

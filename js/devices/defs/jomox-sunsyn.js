@@ -63,7 +63,7 @@ async function rewrite(api, { title, text, button, change }) {
   try {
     g.setBusy?.(1, `Waiting for the ${NAME}: Menu, Midi, SysEx, BDump`);
     const now = await listen(api), next = M.withSounds(now, change(now));
-    if (!(await api.confirm('Now the way back', `On the ${NAME} ${LOAD_STEPS}. When it shows "Ready now for reception", choose Send. Leave it alone for ${SECONDS} seconds.`, 'Send'))) { take(g, now); return null; }
+    if (!(await api.confirm('Now the way back', `On the ${NAME} ${LOAD_STEPS}. When it shows "Ready now for reception", select Send. Leave it alone for ${SECONDS} seconds.`, 'Send'))) { take(g, now); return null; }
     st.before = now;
     g.setBusy?.(1, `Sending to the ${NAME}: do not touch it`);
     const bytes = M.dumpOf(next, chOf(g.ctx));
@@ -71,7 +71,7 @@ async function rewrite(api, { title, text, button, change }) {
     await g.client.send(bytes);
     await sleep(g.transport?.sim ? 50 : bytes.length * 0.32 + 1500);
     let copy = next, diff = [], checked = false;
-    if (await api.confirm('Check it?', `Sent. If its display still says "Ready now for reception" and its figures counted nothing, it did not arrive: send again. To compare what arrived, choose Check, then ${DUMP_STEPS}.`, 'Check')) {
+    if (await api.confirm('Check it?', `Sent. If its display still says "Ready now for reception" and its figures counted nothing, it did not arrive: send again. To compare what arrived, select Check, then ${DUMP_STEPS}.`, 'Check')) {
       copy = await listen(api); checked = true; diff = M.differences(next, copy);
     }
     if (!diff.length) M.clearEdits(st);
@@ -101,7 +101,7 @@ const single = {
   key: 'single', page: 'Single', icon: '♪', label: 'Single', size: M.SINGLE, init: M.initSingle, autoLoad: false,
   params: PARAMS, sections: SECTIONS, layout: LAYOUT, cols: 2,
   name: (d) => M.nameOf('singles', d), nameField: nameField('singles'),
-  note: `Heard live in the single chosen on the ${NAME}. Settings without a controller are heard after Store and Send changes.`,
+  note: `Heard live in the single selected on the ${NAME}. Settings without a controller are heard after Store and Send changes.`,
   receive: (raw, d, ctx) => ((raw[0] & 0xf0) === 0xb0 && (raw[0] & 15) === chOf(ctx) ? fromKnob(d, raw[1], raw[2]) : null),
   sendAll: { label: 'Send single', build: singleControllers },
   actions: [SEND],
@@ -110,7 +110,7 @@ const single = {
     names: (b, ctx) => names(stateOf(ctx), 'singles', upTo(128, b * 128)), namesOnOpen: false, name: (d) => M.nameOf('singles', d),
     scanBank: async (api, b, onName) => { const st = await readMemory(api); upTo(128).forEach((i) => onName(i, M.nameOf('singles', itemAt(st, 'singles', b * 128 + i)))); },
     scanNote: SCAN,
-    note: `Program changes choose 000-127. No message chooses 128-255: choose it on the ${NAME} first, then Edit.`,
+    note: `Program changes select 000-127. No message selects 128-255: select it on the ${NAME} first, then Edit.`,
     fetch: async (api, b, i) => {
       const st = await needCopy(api), n = b * 128 + i, d = itemAt(st, 'singles', n), ctx = api.g.ctx;
       if (n < 128) api.send(choose(n, ctx));
@@ -141,7 +141,7 @@ const multi = {
     names: (_b, ctx) => names(stateOf(ctx), 'multis', upTo(M.MULTIS)), namesOnOpen: false, name: (d) => M.nameOf('multis', d),
     scanBank: async (api, _b, onName) => { const st = await readMemory(api); upTo(M.MULTIS).forEach((i) => onName(i, M.nameOf('multis', itemAt(st, 'multis', i)))); },
     scanNote: SCAN,
-    note: `With the ${NAME} in Multi mode a program change chooses a multi.`,
+    note: `With the ${NAME} in Multi mode a program change selects a multi.`,
     fetch: async (api, _b, i) => itemAt(await needCopy(api), 'multis', i),
     recall: (_b, i, ctx) => choose(i, ctx),
     storeQuestion: (_b, i) => `Put this multi into ${M.AREAS.multis.name(i)}? ${HERE}`,
@@ -219,16 +219,16 @@ const libraryItems = (msgs) => msgs.filter(M.isOurs).flatMap((raw, m) => {
 const neverSend = (b) => (b[0] === 0xf0 && b[1] === 0x31 && (b[2] !== 0x7f || b[4] & 0x70) ? 'This message can overwrite the operating system or its waves.' : null);
 
 const def = {
-  coverage: `Edits the ${NAME}'s singles live by its controllers, and its 256 singles and 128 multis in the editor's copy of its memory. It sends and takes that memory only from its panel: the editor says when, and what to press. For OS 2.02; checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits the ${NAME}'s singles live by its controllers. Edits its 256 singles and 128 multis in the editor's copy of its memory. The unit sends and takes that memory only from its panel: the editor says what to press. Checked with its own OS 2.02 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x31] },
   deviceId: false, identity: false, // its message has the receive channel in it, and it answers no request
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 100 : slideTime(b)),
   unitSetup: [
-    { name: 'BDump / BLoad', value: 'chosen when the editor asks', required: true, where: 'Menu, Midi, SysEx', need: 'reading and sending singles and multis.', more: 'BDump sends the memory; BLoad waits for one. OSUpt, beside them, is not needed.' },
+    { name: 'BDump / BLoad', value: 'selected when the editor asks', required: true, where: 'Menu, Midi, SysEx', need: 'reading and sending singles and multis.', more: 'BDump sends the memory; BLoad waits for one. OSUpt, beside them, is not needed.' },
     { name: 'SysEx', value: 'on', required: true, where: 'Menu, Midi, Enabl, Page, SysEx', need: 'taking the memory back.' },
-    { name: 'RxCh', value: 'the channel chosen here', where: 'Menu, Midi, Chann', need: 'playing and editing live, and taking the memory back.' },
+    { name: 'RxCh', value: 'the channel selected here', where: 'Menu, Midi, Chann', need: 'playing and editing live, and taking the memory back.' },
     { name: 'FixCC', value: 'on', where: 'Menu, Midi, Enabl', need: 'editing live.' },
-    { name: 'PrgCh', value: 'on', where: 'Menu, Midi, Enabl', need: 'choosing singles and multis from here.' },
+    { name: 'PrgCh', value: 'on', where: 'Menu, Midi, Enabl', need: 'selecting singles and multis from here.' },
   ],
   describe, recognise: M.isDump, isOwn: M.isOurs, isRequest: () => false, neverSend,
   simulate, libraryItems,
@@ -236,7 +236,7 @@ const def = {
   pages: [{ key: 'changes', label: 'Changes', icon: '⇄', view: changesPage }],
   panelDump: { text: `${DUMP_STEPS[0].toUpperCase()}${DUMP_STEPS.slice(1)}. It sends for ${SECONDS} seconds`, quiet: 3000, expect: 1 },
   midiNotes: [
-    'Program change 0-127 chooses a single, or a multi in Multi mode. Bank select does nothing in OS 2.02.',
+    'Program change 0-127 selects a single, or a multi in Multi mode. Bank select does nothing in OS 2.02.',
     'Controllers: 14 Cutoff, 15 Resonance, 44-47 Envelope 1, 48-51 Envelope 2, 40-43 the routing amounts, 88 the panel\'s switches; each setting\'s tooltip says when it has none.',
     'After a program change the unit takes the bytes of any SysEx message for more program changes, until another channel message arrives. The editor sends controller 119 for that.',
   ],

@@ -355,7 +355,7 @@ const multiMode = (c) => [M.setMode(c, MODE.multi)];
 const request = (label, fn) => ({ label, bytes: (ctx) => M.request(ch(ctx), fn) });
 
 export default {
-  coverage: 'Edits every program, combination, drum kit, effect, the multi with its 32 parts and modify kits, and the global settings; reads, opens and stores the unit\'s own 128 programs, 128 combinations, 128 effects, 2 drum kits and 4 multis; opens its fixed programs, combinations, kits and effects.',
+  coverage: 'Edits every program, combination, drum kit, effect, the multi (32 parts, modify kits) and the global settings. Reads and stores the unit\'s 128 programs, 128 combinations, 128 effects, 2 drum kits and 4 multis; opens the fixed ones. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x42], model: X.FAMILY_ID, deviceIdDefault: 0 },
   unitName: NAME, simulate, gapAfter, describe,
   recognise: isMsg, isOwn: isMsg, isRequest: (raw) => { const fn = X.parse(raw)?.fn; return fn === FN.modeReq || fn === FN.mapReq || (fn >= 0x20 && fn <= 0x2c); },

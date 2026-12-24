@@ -234,7 +234,7 @@ export function buildYS(M) {
     fetch: readMulti,
     sendParam: (p, _v, d, ctx) => change(chOf(ctx), 0x10, p.offset, d[p.offset]),
     receive: (raw) => setupOf(raw)?.slice(4) ?? null,
-    sendAll: { label: 'Send', title: 'Put the unit in MULTI mode and send all eight parts', build: (d, ctx) => [...toMulti(chOf(ctx)), multiMsg(chOf(ctx), systemNow(ctx), P.shareNotes(Uint8Array.from(d)))] },
+    sendAll: { memory: true, label: 'Send', title: 'Put the unit in MULTI mode and send all eight parts', build: (d, ctx) => [...toMulti(chOf(ctx)), multiMsg(chOf(ctx), systemNow(ctx), P.shareNotes(Uint8Array.from(d)))] },
     toSyx: (d, ctx) => multiMsg(chOf(ctx), systemNow(ctx), d),
     fromSyx: (msgs) => { const s = msgs.map(setupOf).find(Boolean); return s ? P.shareNotes(s.slice(4)) : null; },
     actions: [{ label: 'Init', title: 'One part with all 8 notes on channel 1, not sent until you press Send', run: (api) => api.setData(P.initMulti()) }],
@@ -279,7 +279,7 @@ export function buildYS(M) {
       : 'Name, tempo, effect and track voices of a song. The TQ5 never reports them, so this page starts empty. Send on the Song page sends them with the notes.',
     ...(M.songRequest ? {
       request: (ctx) => dumpRequestHeader(chOf(ctx), SQ), match: (r) => !!songOf(r), decode: songOf,
-      sendAll: { label: 'Send', title: 'Replace the setup of the song selected in the sequencer', build: (d, ctx) => songMsg(chOf(ctx), P.shareNotes(Uint8Array.from(d), 3)) },
+      sendAll: { memory: true, label: 'Send', title: 'Replace the setup of the song selected in the sequencer', build: (d, ctx) => songMsg(chOf(ctx), P.shareNotes(Uint8Array.from(d), 3)) },
     } : {}),
     receive: (raw) => songOf(raw),
     toSyx: (d, ctx) => songMsg(chOf(ctx), d),

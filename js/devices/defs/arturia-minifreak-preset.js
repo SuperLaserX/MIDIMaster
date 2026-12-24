@@ -212,7 +212,7 @@ export const seqLength = (d) => pick(d, SEQ + 5, 64) + 1;
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (v) => `${NOTES[v % 12]}${Math.floor(v / 12) - 2}`;
 const play = [
-  words(SEQ, 'play', 'Arp / Seq', 'Mode', ['Off', 'Arp', 'Seq', 'Arp + Seq'], { help: 'The unit\'s own buttons choose Arp or Seq, never both' }),
+  words(SEQ, 'play', 'Arp / Seq', 'Mode', ['Off', 'Arp', 'Seq', 'Arp + Seq'], { help: 'The unit\'s own buttons select Arp or Seq, never both' }),
   one(SEQ + 1, 'play', 'Arp / Seq', 'tempo', 'Tempo', { unit: 'BPM', format: (v) => `${textOf(T.ONE.tempo[1], v)} BPM` }),
   words(SEQ + 2, 'play', 'Arp / Seq', 'Time Div', DIV), base(SEQ + 3, 'play', 'Arp / Seq', 'Gate Length', { control: 'knob', knobScale: 'raw', format: (v) => `${1 + pick2(v, 99)} %`, parse: (t) => { const n = number(t); return n === null ? null : choice(Math.max(0, Math.min(98, Math.round(n) - 1)), 99); } }),
   one(SEQ + 4, 'play', 'Arp / Seq', 'swing', 'Swing'), knob(SEQ + 29, 'play', 'Arp / Seq', 'Spice', T.ONE.volume1[1]), knob(SEQ + 30, 'play', 'Arp / Seq', 'Dice', T.ONE.volume1[1], { generator: false, help: 'The random pattern that Spice brings in' }),

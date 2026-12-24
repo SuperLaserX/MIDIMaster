@@ -87,11 +87,11 @@ const inSlot = (m) => D.isSlotSound(m) && m[7] === unit.slot;
 const sound = {
   key: 'sound', page: 'Synth sound', icon: '◆', label: 'Synth sound', size: D.SOUND_SIZE, init: D.initSound, params: SOUND, cols: 3, layout: SOUND_LAYOUT, groupInfo: GROUP_INFO,
   name: D.nameOf, nameField: nameField(null),
-  note: 'The synth section of the chosen slot. Its name counts when it is stored.',
+  note: 'The synth section of the selected slot. Its name counts when it is stored.',
   target: { label: 'Slot', title: 'The slot whose synth this page reads and edits', options: () => SLOTS.map((l, i) => [i, l]), value: () => unit.slot, set: (v) => { unit.slot = Number(v); } },
   request: () => D.askSound(unit.slot), match: inSlot, decode: D.decode,
   sendParam: (_p, _v, d, ctx) => { mirrorSound(ctx, d); return D.encodeSlotSound(unit.slot, d); },
-  sendAll: { label: 'Send to the slot', title: 'Send the sound to the chosen slot (heard at once, not stored)', build: (d, ctx) => { mirrorSound(ctx, d); return D.encodeSlotSound(unit.slot, d); } },
+  sendAll: { label: 'Send to the slot', title: 'Send the sound to the selected slot (heard at once, not stored)', build: (d, ctx) => { mirrorSound(ctx, d); return D.encodeSlotSound(unit.slot, d); } },
   receive: (raw, data, ctx) => {
     if (raw[0] === 0xf0) return inSlot(raw) ? D.decode(raw) : null;
     // a controller reaches the slot in focus: only a program that was read tells which one that is
@@ -109,7 +109,7 @@ const sound = {
     fetch: (api, _b, i) => soundAsk(api, i, `Synth sound ${D.soundPlace(i)}`), fetchName: (api, _b, i) => nameOr(soundAsk(api, i)),
     play: async (api, _b, i) => { const d = await soundAsk(api, i, `Synth sound ${D.soundPlace(i)}`); mirrorSound(api.ctx, d); api.send([D.encodeSlotSound(unit.slot, d)]); },
     store: (_b, i, _ctx, d) => D.encodeStoredSound(i, d),
-    note: 'Play puts the sound into the chosen slot. Store needs Memory Protection Off on the unit.',
+    note: 'Play puts the sound into the selected slot. Store needs Memory Protection Off on the unit.',
   },
   generator: true, category: () => 'other-synth', toCommon: soundToCommon, fromCommon: soundFromCommon,
 };
@@ -154,5 +154,5 @@ export default {
   ],
   objects: [program, sound],
   usage: 'Use the USB port or the MIDI sockets, whichever the MIDI Global channel on the unit names.',
-  coverage: `Edits every value of a ${NAME} or Stage 2 EX program (both slots, morphs, zones, outputs) and of its synth sounds live, reads and stores all 400 programs, the five Live programs and 300 synth sounds, for OS 3.00. Pianos and samples are chosen by number: the unit does not tell their names over MIDI. The System, Sound, MIDI and Extern menu settings are not reachable. Checked against the unit's own OS in an emulator.`,
+  coverage: `Edits ${NAME} and Stage 2 EX programs and synth sounds live; reads and stores them all (OS 3.00). Pianos and samples show by number: the unit does not send their names. Not covered: the System, Sound, MIDI and Extern menus. Checked with its own OS in an emulator, not on hardware.`,
 };

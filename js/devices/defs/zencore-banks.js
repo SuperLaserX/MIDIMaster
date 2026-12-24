@@ -103,7 +103,7 @@ function banksView(root, g, { Z, F, object, model, places }, state) {
   const slotBanks = () => (typeof obj.slots.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots.banks);
   const countOf = (b) => (typeof obj.slots.count === 'function' ? obj.slots.count(b, g.ctx) : obj.slots.count);
   async function fromUnit() {
-    if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('Select the MIDI output on the Connect page first.', 'warn'); return; }
     const boxes = slotBanks().map(([v, l]) => [v, l, h('input', { type: 'checkbox', checked: v !== 0 })]);
     const ok = await dialog(`Read tones from the ${model}`, h('div.col', h('p.small.muted', 'Each one read becomes a bank here. Initial tones and repeats are left out.'), boxes.map(([, l, b]) => h('label.row', b, l))),
       [{ label: 'Cancel', value: false }, { label: 'Read', value: true, primary: true }]);
@@ -213,7 +213,7 @@ function banksView(root, g, { Z, F, object, model, places }, state) {
     toast(`${plural(n, 'file')} saved. For the ${model}: the card's ROLAND/SOUND folder.`, 'good', 6000);
   }
   async function toUnit() {
-    if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('Select the MIDI output on the Connect page first.', 'warn'); return; }
     const all = chosen(st.banks, st.ticked).flatMap((x) => x.tones);
     const tones = all.filter((t) => !t.model);
     if (!tones.length) { toast(`These tones play ${needsText(all[0])}, which cannot be sent.`, 'warn', 6000); return; }
@@ -318,10 +318,10 @@ function banksView(root, g, { Z, F, object, model, places }, state) {
     drop.addEventListener('drop', guard(async (e) => { e.preventDefault(); drop.classList.remove('over'); await openFiles(await dropped(e.dataTransfer)); }, 'Open files'));
     keepScroll(box, () => {
       clear(box).append(
-        shortNote('Whole banks of tones in one step: ZEN-Core .svz files, and the .bin banks the software synthesizer saves with Export, For Plug-in. A software bank saved again as .svz is the file its Export For Hardware makes, without choosing the tones one by one. Sound packs (.exz, .sdz) are bound to their licence and are not opened. A tone that plays a sound model, an expansion\'s waves or a newer effect is marked under Needs.'),
+        shortNote('Whole banks of tones in one step: ZEN-Core .svz files, and the .bin banks the software synthesizer saves with Export, For Plug-in. A software bank saved again as .svz is the file its Export For Hardware makes, without selecting the tones one by one. Sound packs (.exz, .sdz) are bound to their licence and are not opened. A tone that plays a sound model, an expansion\'s waves or a newer effect is marked under Needs.'),
         h('div.row', h('button.btn.primary', { disabled: busy, onclick: guard(async () => { const f = await pickFiles('.svz,.bin', true); if (f?.length) await openFiles(f); }, 'Open files') }, 'Open files...'),
           h('button.btn', { disabled: busy, title: 'Every sound file in a folder and its sub-folders', onclick: guard(async () => { const f = await pickFolder(); if (f?.length) await openFiles(f); }, 'Open a folder') }, 'Open a folder...'),
-          places ? h('button.btn', { disabled: busy || !g.connected, title: g.connected ? 'The user tones and the tones of the clips, as banks' : 'Choose the MIDI output on the Connect page first', onclick: guard(fromUnit, 'Read tones') }, `Read from the ${model}...`) : null,
+          places ? h('button.btn', { disabled: busy || !g.connected, title: g.connected ? 'The user tones and the tones of the clips, as banks' : 'Select the MIDI output on the Connect page first', onclick: guard(fromUnit, 'Read tones') }, `Read from the ${model}...`) : null,
           h('button.btn', { disabled: busy, title: 'Tones of the Head Library, to save them as files', onclick: guard(fromLibrary, 'Head Library') }, 'From the Head Library...')),
         st.job ? status : null, drop,
         st.errors.length ? h('details', { open: st.errors.length < 6 }, h('summary', `${plural(st.errors.length, 'item')} not read`), h('ul.small', st.errors.map((e) => h('li', h('b', e.file), ` ${e.text}`)))) : null,

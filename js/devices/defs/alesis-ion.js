@@ -177,7 +177,7 @@ const first = (msgs, op, size) => { for (const m of msgs) { const d = m[5] === o
 const step = (label, bytes, match, entry, seconds) => ({ label, bytes: () => bytes, accept: (raw) => match(raw) && !!sound(raw), expect: 1, timeout: seconds * 1000 + 5000, retry: 1, entry, group: entry, seconds });
 
 const def = {
-  coverage: 'Edits every setting of the Ion\'s programs (oscillators, FM, sync, filters, mixer, drive, envelopes, LFOs, sample and hold, modulation, tracking generator, effect, arpeggiator) and of its setups of four parts, for all four banks. Knobs of the panel show in the editor. The unit\'s global settings can only be set on the unit.',
+  coverage: 'Edits every setting of the Ion\'s programs and of its setups of four parts, for all four banks. Knobs of the panel show in the editor. Not covered: the unit\'s global settings (panel only). Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: ION },
   deviceId: false,
   identity: false,
@@ -195,7 +195,7 @@ const def = {
   unitSetup: [
     { name: 'rgb write protect', value: 'off', where: 'GLOBAL pages', need: 'Store in the red, green and blue banks.', more: 'While it is on, the unit takes programs only for the user bank and says nothing about the others.' },
     { name: 'panel send midi', value: 'on - nrpn', where: 'GLOBAL pages', need: 'the editor to follow the knobs.', more: 'With "on - cc" only the settings with a controller number of their own show here.' },
-    { name: 'midi pgm change', value: 'program change', where: 'GLOBAL pages', need: 'Play.', more: 'Play chooses the program by bank select and program change.' },
+    { name: 'midi pgm change', value: 'program change', where: 'GLOBAL pages', need: 'Play.', more: 'Play selects the program by bank select and program change.' },
   ],
   objects: [
     {
@@ -213,13 +213,13 @@ const def = {
       category: T.category,
       patchKinds: ['program'],
       toCommon: T.toCommon, fromCommon: T.fromCommon,
-      note: 'Changes go to the edit buffer of the chosen part.',
+      note: 'Changes go to the edit buffer of the selected part.',
       sendAll: { label: 'Send to edit buffer', title: 'Sends the whole program to the edit buffer of the part; it is not stored', build: sendBuffer },
       toSyx: (d) => msg.programDump(USER, 0, d),
       fromSyx: (msgs) => first(msgs, 0x01, PROGRAM_SIZE),
       slots: {
         label: 'Programs', banks: BANKS, count: COUNT, slotLabel: (_b, i) => pp3(i),
-        note: (b) => (b === USER ? 'Play chooses the program on the unit: changes there that are not stored are lost.' : 'Store works here only while "rgb write protect" is off on the unit.'),
+        note: (b) => (b === USER ? 'Play selects the program on the unit: changes there that are not stored are lost.' : 'Store works here only while "rgb write protect" is off on the unit.'),
         writable: () => true, scannable: () => true,
         name: getName,
         /** A bank comes as one message of 15 seconds. */
@@ -241,7 +241,7 @@ const def = {
       multi: {
         page: 'MIDI channels', label: 'Parts', tab: 'parts', count: PARTS,
         section: (i) => `p${i}`, partLabel: (i) => `Part ${PART[i]}`, channels: CHANNELS,
-        note: 'To edit a part\'s program, choose the part on the Program page.',
+        note: 'To edit a part\'s program, select the part on the Program page.',
         columns: [{ label: 'On', params: ['Part'], role: 'on' }, { label: 'Program', params: ['Bank', 'Program'], role: 'patch' }, { label: 'MIDI channel', params: ['MIDI channel'], role: 'channel' }, { label: 'MIDI / local', params: ['MIDI / local'] }, { label: 'Level', params: ['Level'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Lowest key', params: ['Lowest key'] }, { label: 'Highest key', params: ['Highest key'] }],
       },
       name: getName, setName,

@@ -87,7 +87,7 @@ export function patternsPage(root, g) {
       options: Array.from({ length: D.COUNT }, (_, k) => ({ value: String(k), label: `${pp2(k)} (${patternSummary(pats[k])})` })) }], 'Copy/Append');
     if (!r) return;
     const to = Number(r.to), src = pats[st.n], dst = pats[to];
-    if (to === st.n) { toast('Choose another pattern.', 'warn', 3000); return; }
+    if (to === st.n) { toast('Select another pattern.', 'warn', 3000); return; }
     const bytes = D.appendPattern(dst.bytes, src.bytes);
     if (!bytes) { toast(src.empty ? 'This pattern is empty.' : 'The TOM appends only onto a pattern of the same time signature, up to 99 measures.', 'warn', 5000); return; }
     try {
@@ -174,7 +174,7 @@ export function patternsPage(root, g) {
       { style: `height:${RH}px; line-height:${RH}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis` })));
     return h('div.col',
       h('div.row', { style: 'align-items:flex-start; gap:8px; flex-wrap:nowrap' }, labels, h('div', { style: 'overflow-x:auto; flex:1; min-width:0' }, el)),
-      between ? h('p.small.muted', `${between} note${between > 1 ? 's fall' : ' falls'} between the steps of this grid (drawn narrower): choose a finer grid to edit ${between > 1 ? 'them' : 'it'}, or pick ${between > 1 ? 'them' : 'it'} in the list.`) : null);
+      between ? h('p.small.muted', `${between} note${between > 1 ? 's fall' : ' falls'} between the steps of this grid (drawn narrower): select a finer grid to edit ${between > 1 ? 'them' : 'it'}, or pick ${between > 1 ? 'them' : 'it'} in the list.`) : null);
   }
 
   const sel = (value, options, onchange, attrs = {}) => h('select', { ...attrs, onchange: (ev) => onchange(ev.target.value) }, options.map(([v, t]) => h('option', { value: String(v), selected: String(v) === String(value) }, t)));

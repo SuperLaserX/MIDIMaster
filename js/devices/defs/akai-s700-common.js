@@ -20,6 +20,8 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes, paramIO, clamp, tidy } from './translate-helpers.js';
 import { ask, sleep, wireMs, wordAt, putWord, peakOf, waveCard } from './akai-sampler-common.js';
+import { importSample, saveSample, wordsText } from './akai-wav.js';
+import { toB64, fromB64 } from '../../core/sample/keep.js';
 
 export const SOUNDS = 16, PROGRAMS = 32, SOUND_SIZE = 155, SYSTEM_SIZE = 12, PROGRAM_SIZE = 4 * SOUNDS, MAX_WORDS = 32752;
 const B = 128, FAMILY = 'akai-s700', PACK = 60, HEAD = 9; // B: the sound's own 27 values follow the programs'
@@ -267,6 +269,31 @@ function translators(model, id) {
   return { sound, program, wave };
 }
 const same = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
+// ------------------------------------------------------------------ WAV files (akai-wav.js)
+/** The rates of its own table: the unit takes a sample at any period, and plays it at the nearest of these keys. */
+export const RATES = Array.from({ length: 42 }, (_, i) => ({ hz: Math.round(1e9 / periodOf(36 + i)), period: periodOf(36 + i) }));
+/**
+ * Where a new sound of so many words plays: all of it, or up to the end of its loop. -> { points: { mode, end, loop }, words
+ * (at least SHORTEST: silence is added), tell }
+ */
+export function pointsFor(words, loop) {
+  const tell = [], long = Math.max(words, SHORTEST); let mode = 1, end = long, at = 0;
+  const kind = loop?.alternate ? 4 : 2, least = kind === 4 ? 200 : 10, size = loop ? loop.end + 1 - loop.start : 0;
+  if (loop && size >= least && loop.end + 1 >= SHORTEST) {
+    mode = kind; end = loop.end + 1; at = loop.start;
+    if (end < words) tell.push('It loops: the part after the loop is stored and does not sound.');
+  } else if (loop) tell.push(size < least ? `Its loop is shorter than ${least} words, the shortest of the unit: it becomes One shot.` : `Its loop ends before word ${SHORTEST}, the lowest End of the unit: it becomes One shot.`);
+  if (words < long) tell.push(`Silence was added up to ${SHORTEST} words, the shortest sound of the unit.`);
+  return { points: { mode, end, loop: at }, words: long, tell };
+}
+const OWN = SOUND_SIZE - B; // a sound's own values, without the programs'
+/** The sound's values for a sample that came with settings. at: the word of the unit's memory the sample began at. */
+function withStored(was, now, x, words) {
+  const o = Uint8Array.from(was), n = was[B], p = points(Uint8Array.from([...new Uint8Array(B), ...x.sound]));
+  o.set(x.sound, B); o[B] = n; o[AT.rate] = now[AT.rate];
+  const end = clamp(p.end - x.at, SHORTEST, Math.max(words, SHORTEST));
+  setPoints(o, { start: clamp(p.start - x.at, 0, end - SHORTEST), end, loop: Math.max(0, p.loop - x.at) }, 'end'); return o;
+}
 const waveTitle = (d) => (peakOf(wavePart(d)) > 1 ? `${wordsOf(d)} words, peak ${peakOf(wavePart(d))}%` : 'Silence');
 
 // ------------------------------------------------------------------ demo mode: answers as their OS does
@@ -308,7 +335,7 @@ function simulator(count, lossy = false) {
 
 // ------------------------------------------------------------------ the definition of either model
 export function makeDef({ id, model, keyboard }) {
-  const cur = { sound: 0, program: 0, quick: false, g: null }, tr = translators(model, id);
+  const cur = { sound: 0, program: 0, quick: false, g: null, extra: null }, tr = translators(model, id);
   const soundList = (ctx) => Array.from({ length: stateOf(ctx).count || SOUNDS }, (_, i) => [i, `Sound ${i + 1}`]);
   const forget = (...keys) => { for (const k of keys) cur.g?.loadedKeys?.delete(k); };
   const soundTarget = { label: 'Sound', title: `The sound of the ${model} edited here`, options: soundList, value: () => cur.sound, set: (v) => { cur.sound = Number(v); forget('sound', 'wave'); } };
@@ -323,7 +350,7 @@ export function makeDef({ id, model, keyboard }) {
     return busy(api, async () => { const s = await readSound(api, n, model), p = points(s); return readWave(api, n, Math.min(p.end, MAX_WORDS) - p.start, model); });
   }
   /** Replace the wave of a sound: its settings and the part overwritten are read first, and the settings put back after. */
-  async function replaceWave(api, d, n, title, text, after) {
+  async function replaceWave(api, d, n, title, text, after, checkFirst = false) {
     const words = wordsOf(d), g = api.g, st = stateOf(g);
     if (words < 1 || words > MAX_WORDS || wavePart(d).some((v) => v > 127)) throw new Error(`This is no ${model} sample.`);
     if (!(await api.confirm(title, `${text} Takes up to a minute and a half. Do not play or touch the ${model} meanwhile.`, title))) return;
@@ -335,18 +362,61 @@ export function makeDef({ id, model, keyboard }) {
       st.before = { n, sound: was, wave: old };
       g.setBusy?.(1, 'Sending the sample'); let ok = await sendWave(api, d, n); if (!ok) { g.setBusy?.(1, 'Sending the sample again'); ok = await sendWave(api, d, n); }
       if (!ok) throw new Error(`The ${model} did not take the whole sample. Send it again, or use Put back.`);
-      const now = await readSound(api, n, model), want = after(now, was);
-      await g.client.send(st.lossy && same(points(now), points(want)) ? msg(st.ch, 10, n, careful(want)) : putSound(st, want, n)); await readSound(api, n, model); forget('sound'); st.waveAt = { n, start: 0 };
-      const p = points(st.sounds[n]); let good = true;
-      if (p.start === 0 && p.end === words) { const back = await readWave(api, n, words, model, 'Checking what it holds'); good = wavePart(back).every((v, i) => v === d[HEAD + i]); }
+      const now = await readSound(api, n, model), want = after(now, was), whole = (s) => { const p = points(s); return p.start === 0 && p.end === words; };
+      const check = async () => { const back = await readWave(api, n, words, model, 'Checking what it holds'); return wavePart(back).every((v, i) => v === d[HEAD + i]); };
+      let good = true; const early = checkFirst && !whole(want) && whole(now); if (early) good = await check(); // the unit sends from Start to End: now it is all of it
+      await g.client.send(st.lossy && same(points(now), points(want)) ? msg(st.ch, 10, n, careful(want)) : putSound(st, want, n)); await readSound(api, n, model); forget('sound'); st.waveAt = { n, start: 0, hash: hashBytes(d) };
+      if (!early && whole(st.sounds[n])) good = await check();
       api.toast(good ? 'Sent: the unit took every packet.' : 'Read back different. Send again.', good ? 'good' : 'warn', 6000);
     });
   }
-  const sendAction = (api) => replaceWave(api, Uint8Array.from(api.data), cur.sound, 'Send sample', `Replaces the sample of sound ${cur.sound + 1} in the ${model}.`, (now, was) => {
+  const extraOf = (d) => (cur.extra?.hash === hashBytes(d) ? cur.extra : null);
+  const modeText = (m) => MODES.find(([v]) => v === m)?.[1];
+  function sendAction(api) {
+    const d = Uint8Array.from(api.data), x = extraOf(d), n = cur.sound;
+    const text = !x ? '' : x.sound ? ' Its settings (points, tune, LFO, filter, level, release) are replaced with those saved with the WAV file.' : ` Its mode becomes ${modeText(x.points.mode)}, End ${wordsText(x.points.end)}.`;
+    return replaceWave(api, d, n, 'Send sample', `Replaces the sample of sound ${n + 1} in the ${model}.${text}`, (now, was) => {
+      if (x?.sound) return withStored(was, now, x, wordsOf(d));
+      const o = newWave(now, was);
+      if (x) { o[AT.mode] = x.points.mode; setPoints(o, { start: 0, end: x.points.end, loop: x.points.loop }, 'end'); }
+      return o;
+    }, true);
+  }
+  const newWave = (now, was) => {
     const o = Uint8Array.from(was); for (const k of ['start', 'len', 'end', 'loop', 'loopLen']) put16(o, AT[k], w16(now, AT[k])); // filter, level and the rest stay
     for (const k of ['tune', 'key', 'rate', 'reversed']) o[AT[k]] = now[AT[k]];
     setPoints(o, points(o), 'end'); return o;
-  });
+  };
+  const noWave = (g) => (g.loadedKeys?.has('wave') ? null : 'Read or import a sample first');
+  const UNIT = { family: FAMILY, model, words: MAX_WORDS, rates: RATES };
+  function saveWav(api) {
+    const d = Uint8Array.from(api.data), n = cur.sound, words = wordsOf(d), st = stateOf(api.g), x = extraOf(d), keep = { head: toB64(d.subarray(0, HEAD)) }; let loop = null, p = null;
+    const held = st.waveAt?.n === n && st.waveAt.hash === hashBytes(d); // the unit's sound holds this sample: its values as they are now
+    if (x?.points && !held) { keep.points = x.points; p = x.points; } else {
+      const s = held ? st.sounds[n]?.subarray(B) : x?.sound, at = held ? st.waveAt.start : x?.at ?? 0;
+      if (s) { keep.sound = toB64(s); keep.at = at; const q = points(Uint8Array.from([...new Uint8Array(B), ...s])); p = { mode: s[AT.mode - B], end: Math.min(words, q.end - at), loop: Math.max(0, q.loop - at) }; }
+    }
+    if (p) { if (p.mode === 2 || p.mode === 4) loop = { start: p.loop, end: p.end - 1, ...(p.mode === 4 ? { alternate: true } : {}) }; } else { const l = at21(d, 3); if (l > 0 && l < words) loop = { start: l, end: words - 1 }; }
+    saveSample(api, wavePart(d), { ...UNIT, name: `${model} sound ${n + 1}`, rate: Math.round(1e9 / Math.max(1, at21(d, 0))), loop: loop && loop.end > loop.start ? loop : null, keep });
+  }
+  async function importWav(api) {
+    const r = await importSample(api, UNIT); if (!r) return;
+    let words = r.d.length >> 1, head, extra = null, tell = [];
+    if (r.keep) {
+      head = fromB64(r.keep.head);
+      const s = r.keep.sound ? fromB64(r.keep.sound) : null, p = r.keep.points;
+      if (head.length !== HEAD || head.some((v) => v > 127) || !at21(head, 0) || (s && (s.length !== OWN || !valid(Uint8Array.from([...new Uint8Array(B), ...s])) || !(r.keep.at >= 0))) || (p && (![1, 2, 4].includes(p.mode) || !(p.end >= SHORTEST && p.end <= words) || !(p.loop >= 0 && p.loop < p.end)))) throw new Error('The settings file is damaged.');
+      if (s) extra = { sound: s, at: r.keep.at }; else if (p) extra = { points: { mode: p.mode, end: p.end, loop: p.loop } };
+    } else {
+      const p = pointsFor(words, r.loop); words = p.words; tell = p.tell; extra = { points: p.points };
+      head = [...u21(r.rate.period), ...u21(p.points.mode === 1 ? 0 : p.points.loop), ...u21(words)];
+    }
+    const d = initWave(words); d.set(head); d.set(r.d, HEAD);
+    cur.extra = extra && { ...extra, hash: hashBytes(d) };
+    const st = stateOf(api.g); if (st.waveAt) st.waveAt.hash = null; // what is on the page now is the file's
+    api.setData(d); api.refresh?.();
+    api.toast(`Imported "${r.name}". ${[r.text, ...tell].join(' ')} Send sample puts it into the ${model}.`, 'good', 12000);
+  }
   async function putBack(api) {
     const b = stateOf(api.g).before; if (!b) { api.toast(`No sample was sent to the ${model} since it was connected.`, 'info', 4000); return; }
     await replaceWave(api, b.wave, b.n, 'Put sample back', `Replaces the sample of sound ${b.n + 1} with the one it had before the last send, with its settings.`, () => b.sound);
@@ -365,7 +435,7 @@ export function makeDef({ id, model, keyboard }) {
     warning,
     note: `Changes are heard at once. The ${model} forgets them when it is switched off: save them to its disk or in the Branch Library.`,
     sendParam: (p, v, d, ctx) => soundOut(d, ctx),
-    sendAll: { label: 'Send', title: 'Send these values to the sound chosen', build: (d, ctx) => soundOut(d, ctx) },
+    sendAll: { memory: true, label: 'Send', title: 'Send these values to the sound selected', build: (d, ctx) => soundOut(d, ctx) },
     toSyx: (d) => soundMsg(d, cur.sound), fromSyx: (msgs) => msgs.map(soundOf).find(Boolean) ?? null,
     generator: { send: 'all', parts: [{ key: 'lfo', label: 'LFO', groups: ['LFO'] }, { key: 'out', label: 'Filter, level, release', groups: ['Filter', 'Level', 'Release'] }, { key: 'pitch', label: 'Tune', groups: ['Pitch'] }, { key: 'mode', label: 'Mode', groups: ['Points'] }] },
     ...tr.sound,
@@ -379,15 +449,15 @@ export function makeDef({ id, model, keyboard }) {
     warning,
     note: 'Which keys play each sound. A sound whose High key is below its Low key is silent in this program.',
     sendParam: (p, v, d, ctx) => programOut(d, ctx, [Math.floor(p.offset / 4)]),
-    sendAll: { label: 'Send', title: 'Send this program to the unit', build: (d, ctx) => programOut(d, ctx, [...Array(stateOf(ctx).count || SOUNDS).keys()]) },
-    actions: [{ label: 'Play this one', title: 'Choose this program on the unit (a program change)', run: (api) => { api.send([0xc0 | (stateOf(api.g).ch ?? 0), cur.program]); } }],
+    sendAll: { memory: true, label: 'Send', title: 'Send this program to the unit', build: (d, ctx) => programOut(d, ctx, [...Array(stateOf(ctx).count || SOUNDS).keys()]) },
+    actions: [{ label: 'Play this one', title: 'Select this program on the unit (a program change)', run: (api) => { api.send([0xc0 | (stateOf(api.g).ch ?? 0), cur.program]); } }],
     toSyx: (d) => Array.from({ length: SOUNDS }, (_, i) => { const s = Uint8Array.from(stateOf(cur.g).sounds[i] || initSound(i)); s.set(d.subarray(4 * i, 4 * i + 4), 4 * cur.program); return soundMsg(s, i); }),
     fromSyx: (msgs) => { const s = []; for (const m of msgs) { const d = soundOf(m); if (d) s[m[5]] = d; } return s.length ? programFrom(s, cur.program) : null; },
     ...tr.program,
   };
   const wave = {
     key: 'wave', page: 'Sample', icon: '∿', label: 'Sample', autoLoad: false, fetchOnOpen: false, init: () => initWave(), notLive: true, target: soundTarget, cols: 4,
-    fetch: async (api) => { const d = await fetchWave(api); const st = stateOf(api.g); st.waveAt = { n: cur.sound, start: points(st.sounds[cur.sound]).start }; return d; },
+    fetch: async (api) => { const d = await fetchWave(api); const st = stateOf(api.g); st.waveAt = { n: cur.sound, start: points(st.sounds[cur.sound]).start, hash: hashBytes(d) }; cur.extra = null; return d; },
     params: [
       fact('length', 'Length', (d) => `${wordsOf(d).toLocaleString('en')} words, 12 bit`, `From Start to End; at most ${MAX_WORDS.toLocaleString('en')} words a sound`),
       fact('rate', 'Sampling rate', (d) => `${(1e6 / Math.max(1, at21(d, 0))).toFixed(1)} kHz`, 'The rate its original key plays at'),
@@ -396,10 +466,12 @@ export function makeDef({ id, model, keyboard }) {
     ],
     groupInfo: { Sample: { wide: true, envelope: false, draw: ({ data }) => { const n = wordsOf(data), l = at21(data, 3); return waveCard(wavePart(data), n, l > 0 && l < n ? [[l, 'Loop']] : []); } } },
     name: () => '',
-    note: `The ${model} sends the sample between Start and End of the sound chosen, up to 25 seconds. Samples are lost when it is switched off: save them in the Branch Library.`,
+    note: `The ${model} sends the sample between Start and End of the sound selected, up to 25 seconds. Samples are lost when it is switched off: save them in the Branch Library or as WAV.`,
     actions: [
-      { label: 'Send sample', title: 'Send this sample to the sound chosen: it replaces the one there. Filter, level, release and LFO stay', run: sendAction },
+      { label: 'Send sample', title: 'Send this sample to the sound selected: it replaces the one there. Filter, level, release and LFO stay', run: sendAction },
       { label: 'Put back', title: 'Send the sample and settings that sound had before the last send from here', run: putBack },
+      { label: 'Import WAV', title: 'Load a WAV or AIFF file, or a ZIP file of Save as WAV, into this page', run: importWav },
+      { label: 'Save as WAV', title: 'Save this sample as a WAV file with its loop, and its settings beside it', disabled: noWave, run: saveWav },
     ],
     toSyx: (d) => waveMsg(d, cur.sound), fromSyx: (msgs) => msgs.map(waveOf).find(Boolean) ?? null,
     ...tr.wave,
@@ -417,7 +489,7 @@ export function makeDef({ id, model, keyboard }) {
       sys('pc', 'Program change', 5, { dynamic: locked, options: [[0, 'On'], [255, 'Off']], get: (d) => (d[5] ? 255 : 0) }),
       sys('wheel', 'Pitch wheel', 4, { min: 0, max: 12, format: (v) => `${v} st`, help: 'How far the pitch wheel bends, in semitones' }),
       sys('pressure', 'Pressure sens', 7, { min: 0, max: 99, help: 'How much key pressure does. On the unit it is with LFO DEPTH' }),
-      sys('now', 'Program now', 6, { readOnly: true, options: [[0, '']], get: () => 0, set: () => {}, dynamic: (d) => ({ options: [[0, d[3] ? String(32 - Math.min(31, d[6])) : 'Not told while Omni is off']] }), help: 'The program chosen on the unit. Play this one on the Program page changes it' }),
+      sys('now', 'Program now', 6, { readOnly: true, options: [[0, '']], get: () => 0, set: () => {}, dynamic: (d) => ({ options: [[0, d[3] ? String(32 - Math.min(31, d[6])) : 'Not told while Omni is off']] }), help: 'The program selected on the unit. Play this one on the Program page changes it' }),
     ],
     name: () => '',
     warning,
@@ -447,7 +519,7 @@ export function makeDef({ id, model, keyboard }) {
   }
   const chan = (ctx) => stateOf(ctx).ch ?? 0;
   const def = {
-    coverage: `Edits every value the ${model} sends over MIDI: its sounds (mode, start, end and loop, LFO, filter, level, release, tune), the key ranges of its 32 programs and its MIDI settings; reads and sends the samples. Checked against its own OS running in an emulator, not yet on a real ${model}.`,
+    coverage: `Edits every value the ${model} sends over MIDI: its sounds, the key ranges of its 32 programs and its MIDI settings. Reads and sends the samples, WAV files too. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x47] },
     sds: false, // its dump is a forerunner of the Sample Dump Standard, with other messages
     minGap: 5,
@@ -466,6 +538,6 @@ export function makeDef({ id, model, keyboard }) {
     objects: [sound, program, wave, midi],
     midiNotes: ['Notes, velocity, pitch bend, program change 1-32, pressure, modulation wheel.'],
   };
-  def._test = { simulator, stateOf, cur, readWave, sendWave, askSystem, readSound, readAll, wordAt };
+  def._test = { importWav, saveWav, simulator, stateOf, cur, readWave, sendWave, askSystem, readSound, readAll, wordAt };
   return def;
 }

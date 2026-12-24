@@ -73,30 +73,63 @@ export function entryName(label) {
 }
 
 /** Save a finished dump in the Branch Library: each bank of sounds as an entry of its own, named after the
- *  bank ("ROM M"), the rest together ("Settings and other data"; dumpEntries); returns the number of entries. */
+ *  bank ("ROM M"), the rest together ("Settings and other data"; dumpEntries); returns the saved entries. */
 async function saveDump(g, results, { base, notes, when }) {
   const lib = g.host.library;
   const device = g.entry.id;
   const entries = dumpEntries(results, soundTester(g));
+  const put = async (e) => ({ ...e, id: await lib.put(e) });
   if (entries.length < 2) {
     const msgs = results.flatMap((r) => r.messages);
-    await lib.put({ device, name: base, bytes: joinMsgs(msgs), kind: 'sysex', notes });
-    return 1;
+    return [await put({ device, name: base, bytes: joinMsgs(msgs), kind: 'sysex', notes })];
   }
   const created = Date.now(); // one time for the whole dump: the Branch Library lists its entries together, in order
+  const saved = [];
   for (const e of entries) {
     // a bank fetched one sound per request (step.entry) lists its first and last request, not all 128
     const what = e.merged.length > 3 ? `${e.merged[0]} to ${e.merged[e.merged.length - 1]} (${e.merged.length} requests)` : e.merged.join('; ');
-    await lib.put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}` });
+    saved.push(await put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}` }));
   }
-  return entries.length;
+  return saved;
+}
+
+// ------------------------------------------------------------ a saved dump: its message and the Head Library
+// The message of a saved dump has buttons: "Open" (the entry on the Branch Library page) and "Add to Head Library"
+// (the defaults, no dialog: each bank its own sub-library, named after the device; mainlib-panel.js addEntriesQuiet).
+// A complete dump started with "Also add the sounds to the Head Library" ticked does the add by itself. The buttons
+// act only while this device is the open one.
+const stillOpen = (g) => { const open = g.host.shell?.device; return open ? open.entry?.id === g.entry.id : !g.destroyed; };
+
+/** Add saved Branch Library entries to the Head Library with the defaults. Returns the sentence that says where. */
+export async function addToHeadLibrary(g, saved) {
+  const lib = await g.host.shell?.mainLibrary?.();
+  if (!lib) throw new Error('The Head Library could not be opened.');
+  const { addEntriesQuiet } = await import('./views/mainlib-panel.js');
+  const r = await addEntriesQuiet(g, lib, saved);
+  if (!r.patches) return 'Head Library: nothing in the dump to add.';
+  const where = lib.state === 'connected' ? `in the folder "${lib.folderName}"`
+    : lib.state === 'disconnected' ? `in this browser until the folder "${lib.folderName}" has permission again`
+      : 'in this browser (no library folder is selected)';
+  return `Head Library: ${r.patches} patch${r.patches === 1 ? '' : 'es'} added as ${r.subs === 1 ? 'one sub-library' : `${r.subs} sub-libraries`}, kept ${where}.`;
+}
+
+/** The buttons of a saved dump's message. added: the Head Library has it already. */
+function savedActions(g, saved, added = false) {
+  if (!saved.length || !stillOpen(g)) return [];
+  const open = { label: 'Open', title: 'Show it on the Branch Library page', run: () => { if (stillOpen(g)) g.nav('librarian', { open: saved[0].id }); } };
+  if (added || !g.host.shell?.mainLibrary) return [open];
+  return [open, {
+    label: 'Add to Head Library', title: `Each bank becomes its own sub-library, named after the ${g.entry.model}`,
+    run: () => addToHeadLibrary(g, saved).then((said) => toast(said, 'good', 8000), (err) => g.error(err, 'Add to Head Library')),
+  }];
 }
 
 /**
  * Start a complete dump of `steps` (fullDumpSteps, the ones the user chose) in the background.
- * Resolves when it is over (saved, cancelled or nothing received).
+ * Resolves when it is over (saved, cancelled or nothing received). opts.headLibrary: also add what was saved to
+ * the Head Library (the tick in the Complete dump dialog); else the message offers it as a button.
  */
-export function startCompleteDump(g, steps) {
+export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
   const model = g.entry.model;
   const timed = steps.some((s) => s.seconds);
   const total = estimateSeconds(steps);
@@ -121,7 +154,7 @@ export function startCompleteDump(g, steps) {
         update(g, job, { last: 'Waiting for a read in progress' });
         await Promise.race([g.client.drain(), new Promise((r) => abort.signal.addEventListener('abort', r))]);
       }
-      run = await runFullDump({ transport: g.transport, client: g.client, ctx: g.ctx }, steps, {
+      run = await runFullDump({ transport: g.transport, client: g.client, ctx: g.ctx, refusal: g.def?.refusal }, steps, {
         cancelled: () => cancel || g.destroyed,
         signal: abort.signal,
         onStep: (i, s) => {
@@ -135,7 +168,7 @@ export function startCompleteDump(g, steps) {
       });
       // def.afterFullDump (opt-in): the device's own clean-up once the dump is over (see fulldump.js)
       if (g.def?.afterFullDump && !g.destroyed && run.results.some((r) => r.count)) {
-        update(g, job, { last: 'Putting the device settings back' });
+        update(g, job, { last: 'Putting the unit settings back' });
         await g.def.afterFullDump({ g, ctx: g.ctx, client: g.client, results: run.results, messages: run.messages, send: (m) => g.client.send(Uint8Array.from(m))?.catch?.((err) => g.error(err, 'Complete dump')) });
       }
     } catch (err) { g.error(err, 'Complete dump'); } finally { offClose?.(); end(g, job); }
@@ -144,15 +177,29 @@ export function startCompleteDump(g, steps) {
     if (g.destroyed) { cancel = true; keep = true; }
     if (cancel && !keep) { toast(`${model}: complete dump cancelled.`, 'warn'); return; }
     const results = run.results.filter((r) => r.count);
-    if (!results.length) { toast(`${model}: the complete dump got no reply. Check the MIDI ports and the device ID on the Connect page.`, 'bad', 8000); return; }
+    // requests that the unit answered with a refusal (def.refusal): not saved, and named as that
+    const refused = run.results.filter((r) => !r.count && r.refused);
+    const refusedText = refused.length ? `the ${model} refused ${refused.length === 1 ? `the request "${refused[0].label}"` : `${refused.length} requests`} (${refused[0].refused})` : '';
+    if (!results.length) {
+      toast(refused.length ? `${model}: nothing to save: ${refusedText}. Check the mode of the unit and its MIDI settings.`
+        : `${model}: the complete dump got no reply. Check the MIDI ports and the device ID on the Connect page.`, 'bad', 8000);
+      return;
+    }
     // step.silentOk: answered in some modes only (the TG33's multi edit buffer): its silence is not a gap
-    const empty = run.results.filter((r) => !r.count && !r.step?.silentOk).map((r) => r.label);
+    const empty = run.results.filter((r) => !r.count && !r.refused && !r.step?.silentOk).map((r) => r.label);
     const when = new Date().toLocaleString();
     const base = cancel ? 'Partial dump' : 'Complete dump';
     try {
-      const n = await saveDump(g, run.results, { base, when, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : 'no reply'}`).join('; ')}` });
-      toast(`${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}.`, 'good', 12000);
+      const saved = await saveDump(g, run.results, { base, when, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : r.refused ? `refused (${r.refused})` : 'no reply'}`).join('; ')}` });
+      const n = saved.length;
+      const said = `${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}${refusedText ? `; ${refusedText}` : ''}.`;
       g.emit('library');
+      if (!cancel && !g.demo) g.host.device?.update?.({ backupOffer: 'done' }); // the Connect page's "Back up" line is answered
+      let added = null;
+      if (headLibrary && !cancel) {
+        try { added = await addToHeadLibrary(g, saved); } catch (err) { g.error(err, 'Add to Head Library'); }
+      }
+      toast(added ? `${said} ${added}` : said, 'good', 12000, { actions: savedActions(g, saved, !!added) });
     } catch (err) { g.error(err, 'Saving the complete dump'); }
   })());
 }
@@ -186,8 +233,17 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
     busy: () => `Recording SysEx: ${job.count} message(s)`,
     stop: (save = true) => finish(save),
   });
+  let refusedBy = null; // the text of a refusal that came (def.refusal): not recorded
   function take(d) {
     if (closed) return;
+    let no = null;
+    try { no = g.def?.refusal?.(d, g.ctx) || null; } catch { no = null; }
+    if (no) {
+      refusedBy = String(no);
+      update(g, job, { last: `Refused: ${refusedBy}` });
+      if (requestBytes && !messages.length) finish(true); // the answer to the request: nothing more comes
+      return;
+    }
     messages.push(Uint8Array.from(d));
     update(g, job, { count: messages.length, bytes: job.bytes + d.length, last: describeMessage(d, g.def?.describe || g.host.shell?.device?.instance?.decode) });
     clearTimeout(timer);
@@ -240,13 +296,17 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
     offClose();
     end(g, job);
     if (!save) { if (!g.destroyed) toast('Recording cancelled.', 'warn'); return; }
-    if (!messages.length) { toast(`${model}: nothing was received.`, 'warn'); return; }
+    if (!messages.length) { toast(refusedBy ? `${model}: nothing to save: the ${model} refused the request (${refusedBy}).` : `${model}: nothing was received.`, 'warn', refusedBy ? 8000 : undefined); return; }
     const label = name || 'Recorded dump';
     const when = `${model}, ${new Date().toLocaleString()}`;
     const said = [notes, ...rebuiltNotes].filter(Boolean).join(' ');
     try {
-      await g.host.library.put({ device: g.entry.id, name: label, bytes: joinMsgs(messages), kind: 'sysex', notes: said ? `${when}: ${said}` : when });
-      toast(`${model}: "${label}" saved in the Branch Library (${messages.length} message${messages.length === 1 ? '' : 's'}, ${job.bytes} bytes).${rebuiltNotes.length ? ` ${rebuiltNotes.join(' ')}` : ''}`, rebuiltNotes.length ? 'warn' : 'good', rebuiltNotes.length ? 12000 : 8000);
+      const entry = { device: g.entry.id, name: label, bytes: joinMsgs(messages), kind: 'sysex', notes: said ? `${when}: ${said}` : when };
+      const id = await g.host.library.put(entry);
+      // a complete dump started on the unit (name): the same buttons as one made of requests
+      if (name && !g.demo) g.host.device?.update?.({ backupOffer: 'done' });
+      toast(`${model}: "${label}" saved in the Branch Library (${messages.length} message${messages.length === 1 ? '' : 's'}, ${job.bytes} bytes).${rebuiltNotes.length ? ` ${rebuiltNotes.join(' ')}` : ''}`, rebuiltNotes.length ? 'warn' : 'good', rebuiltNotes.length || name ? 12000 : 8000,
+        { actions: name ? savedActions(g, [{ ...entry, id }]) : [] });
       g.emit('library', label);
     } catch (err) { g.error(err, 'Saving the dump'); }
   }

@@ -260,8 +260,8 @@ const program = {
   key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, init: initProgram, params: PARAMS, cols: 3, name: () => '',
   layout: LAYOUT.map((group) => ({ group })),
   groupInfo: { [G.vca]: { note: 'With VCA Gate only Depth Level counts.' }, [G.env]: { note: 'Moves the filter, and the pitch by the VCO\'s EG Depth.' } },
-  target: { label: 'Changes go to', title: 'The unit has no way in but its memory: program 11 is written and chosen', options: () => [['off', 'Nowhere'], ['on', putBack() ? 'Program 11, then put back' : 'Program 11 (overwritten)']], value: () => (unit.live ? 'on' : 'off'), set: (v) => { unit.live = v === 'on'; unit.g?.emit?.('badge', 'program'); } },
-  badge: () => (unit.live ? { text: 'Live', kind: 'live', title: 'Each change is written to program 11 and chosen; notes held end' } : { text: 'Not sent', kind: '', title: 'Choose "Changes go to" to hear changes on the unit' }),
+  target: { label: 'Changes go to', title: 'The unit has no way in but its memory: program 11 is written and selected', options: () => [['off', 'Nowhere'], ['on', putBack() ? 'Program 11, then put back' : 'Program 11 (overwritten)']], value: () => (unit.live ? 'on' : 'off'), set: (v) => { unit.live = v === 'on'; unit.g?.emit?.('badge', 'program'); } },
+  badge: () => (unit.live ? { text: 'Live', kind: 'live', title: 'Each change is written to program 11 and selected; notes held end' } : { text: 'Not sent', kind: '', title: 'Select "Changes go to" to hear changes on the unit' }),
   warning: (ctx) => {
     const d = ctx?.data?.program, over = d ? changed(d) : [];
     const half = over.length ? `MIDI cannot carry ${over.length > 3 ? `${over.length} settings` : over.map((p) => `${p.group} ${p.label}`).join(', ')} as set here, so the unit plays the nearest sound (sliders up to 127). A tape recording carries it exactly.` : '';
@@ -270,7 +270,7 @@ const program = {
   note: 'Each change ends the notes held. The unit cannot send its programs: the Memory page reads a recording of its TAPE OUT. The WRITE button on the unit keeps the sound you hear under any number; record the tape again afterwards.',
   // Depth Level of the VCA has a controller, which leaves the notes and the memory alone
   sendParam: (p, v, d, ctx) => (!unit.live ? null : p.key === 'level' && v < 128 ? [0xb0 | chOf(ctx), 7, v] : p.key === 'egPanel' ? null : play(d, ctx)),
-  sendAll: { label: 'Send', title: 'Write program 11 and choose it', build: play, question: () => (putBack() ? null : 'This overwrites program 11 of the AX60. Go on?') },
+  sendAll: { label: 'Send', title: 'Write program 11 and select it', build: play, question: () => (putBack() ? null : 'This overwrites program 11 of the AX60. Go on?') },
   fromSyx: (msgs) => { for (const m of msgs) { const p = memoryOf(m); if (p) return p.programs.slice(0, SIZE); } return null; },
   generator: { send: 'all', parts: [{ key: 'osc', label: 'VCO', groups: [G.vco] }, { key: 'vcf', label: 'Filter', groups: [G.vcf] }, { key: 'env', label: 'Envelopes', groups: [G.vca, G.env] }, { key: 'lfo', label: 'LFO', groups: [G.lfo] }, { key: 'play', label: 'Chorus', groups: [G.play] }], exclude: ['sampler'] },
   slots: {
@@ -416,15 +416,15 @@ function simulate() {
 
 export default {
   simulate,
-  coverage: 'Edits every setting of a program and of the split presets; plays a program through program 11, within what MIDI carries (sliders 0-127 of 255); chooses programs; reads and writes the unit\'s own tape recordings, which carry everything. The unit has no message that sends a program back.',
+  coverage: 'Edits a program and the split presets. Plays a program through program 11, within what MIDI carries (sliders 0-127 of 255). Reads and writes the unit\'s tape recordings, which carry everything. The unit has no message that sends a program back. Checked with its own OS in an emulator, not on hardware.',
   // no def.sysex: the messages have no device ID
   minGap: 5,
   gapAfter: (b) => (b[0] === 0xf0 || (b[0] & 0xf0) === 0xc0 ? 10 : 0),
   deviceIds: compatibleIds('akai-ax60'),
   unitSetup: [
     { name: 'MEMORY PROTECT', value: 'Off', where: 'Switch on the rear panel', need: 'hearing what is sent and loading a tape.', required: true, more: 'The switch locks the memory itself, and everything sent goes through the memory.' },
-    { name: 'SPLIT', value: 'Off (its lights are out)', where: 'SPLIT button', need: 'hearing the program on the whole keyboard.', more: 'With a split on, the program chosen here plays on the Upper side only.' },
-    { name: 'MIDI channel', value: 'The channel chosen here', where: 'MIDI button, a blue button for 1-8 or a white one for 9-16, then MIDI again', need: 'hearing what is sent and choosing programs.', required: true },
+    { name: 'SPLIT', value: 'Off (its lights are out)', where: 'SPLIT button', need: 'hearing the program on the whole keyboard.', more: 'With a split on, the program selected here plays on the Upper side only.' },
+    { name: 'MIDI channel', value: 'The channel selected here', where: 'MIDI button, a blue button for 1-8 or a white one for 9-16, then MIDI again', need: 'hearing what is sent and selecting programs.', required: true },
   ],
   recognise: (raw) => !!memoryOf(raw),
   isOwn: (raw) => !!memoryOf(raw),

@@ -15,7 +15,7 @@ const nameIn = (f) => (F.isKitFile(f) ? F.kitName(f) : null);
 /** The drive in a folder the user chose: the drive itself, or its KIT folder. */
 export async function openFolder(root) {
   const kit = root.name.toLowerCase() === 'kit' ? root : await child(root, 'KIT');
-  if (!kit) throw new Error('No KIT folder in there. Choose the MultiPad\'s USB drive itself, or a copy of it.');
+  if (!kit) throw new Error('No KIT folder in there. Select the MultiPad\'s USB drive itself, or a copy of it.');
   const handles = new Map(), kits = [];
   for await (const [n, x] of kit.entries()) if (x.kind === 'file' && F.isKitName(n)) handles.set(parseInt(n, 10) - 1, x);
   for (const k of [...handles.keys()].sort((a, b) => a - b)) kits.push({ k, name: nameIn(await bytesOf(handles.get(k))) });
@@ -86,7 +86,7 @@ export function drivePage(root, g, def) {
     const list = dr ? dr.kits : Array.from({ length: F.KITS }, (_, k) => ({ k, name: '' }));
     const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { view.scroll = wrap.scrollTop; } }, h('table.list', h('thead', h('tr', h('th', ''), h('th', 'Kit'), h('th', { title: 'A program change over MIDI' }, 'On the MultiPad'))),
       h('tbody', list.map((x) => h('tr', h('td', { style: 'width: 8em' }, dr ? h('button.btn.small', { disabled: x.name == null, onclick: open(x) }, x.k === dr.open ? 'Open again' : 'Open') : ''), h('td', x.name || !dr ? label(x) : `${F.kitNumber(x.k)} ${x.name == null ? '(damaged)' : ''}`),
-        h('td', h('button.btn.small', { disabled: !g.connected, title: 'Choose this kit on the MultiPad (Program Change Switch on)', onclick: choose(x.k) }, 'Select')))))));
+        h('td', h('button.btn.small', { disabled: !g.connected, title: 'Select this kit on the MultiPad (Program Change Switch on)', onclick: choose(x.k) }, 'Select')))))));
     body.append(h('div.card.wide', h('div.row', h('b', dr ? dr.label : 'No drive open'), h('span.muted', dr ? `${dr.kits.length} kits, ${dr.waves.waves.length ? `${dr.waves.waves.length} waves` : 'no wave names (open the whole drive for them)'}` : 'Single kits: Open kit file on the Kit page.')), wrap));
     setTimeout(() => { if (view.scroll) wrap.scrollTop = view.scroll; }, 0);
   }

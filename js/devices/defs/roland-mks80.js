@@ -144,7 +144,7 @@ function readMemory(api, again = false) {
 }
 /** The patch or tone chosen next on the panel: the unit sends it. */
 function hearChosen(api) {
-  const tr = api.g?.transport, how = `Choose a patch on the ${NAME} now: it sends it.`;
+  const tr = api.g?.transport, how = `Select a patch on the ${NAME} now: it sends it.`;
   if (!tr?.on) return Promise.reject(new Error('No MIDI input is open.'));
   api.toast?.(how, 'info', 15000);
   return new Promise((resolve, reject) => {
@@ -176,7 +176,7 @@ const performance = {
   key: 'performance', page: 'Patch', icon: '\u25a4', label: 'Patch', size: M.PATCH, init: M.initPatch, params: M.PATCH_PARAMS.map((p) => (p.key.startsWith('l_') ? { ...p, dynamic: (d) => ({ hidden: d[0] === 3 }) } : p.key === 'split' ? { ...p, dynamic: (d) => ({ hidden: d[0] !== 1 }) } : p.key === 'balance' ? { ...p, dynamic: (d) => ({ hidden: d[0] === 3 }) } : p.key === 'mode' ? { ...p, relayout: true } : p)),
   cols: 2, layout: PATCH_CARDS, autoLoad: false, fetchOnOpen: false, generator: false, name: () => '',
   note: 'A patch names one or two tones and says how they are played. Edit the tones on the Tone page.',
-  fetch: async (api) => { const got = await hearChosen(api); if (!got.performance) throw new Error('A tone came, not a patch. Press PATCH on the unit and choose one.'); return got.performance; },
+  fetch: async (api) => { const got = await hearChosen(api); if (!got.performance) throw new Error('A tone came, not a patch. Press PATCH on the unit and select one.'); return got.performance; },
   sendParam: (p, _v, d, ctx) => {
     const s = stateOf(ctx), ch = chOf(ctx), g = M.groupOf(p), out = [remember(s, M.iprMsg(ch, 'patch', g, p.number, d[p.offset]))];
     // the number alone is only kept for storing: the tone itself goes with it
@@ -211,11 +211,11 @@ const tone = {
     tone.switched = false;
     if (known) return known.slice();
     const d = (await hearChosen(api)).tone[g];
-    if (!d) throw new Error(`No ${SECTION[g]} tone came. Choose a patch on the unit.`);
+    if (!d) throw new Error(`No ${SECTION[g]} tone came. Select a patch on the unit.`);
     return d;
   },
   sendParam: (p, _v, d, ctx) => { const s = stateOf(ctx); s.edit[target] = Uint8Array.from(d); return remember(s, M.iprMsg(chOf(ctx), 'tone', target, p.number, d[p.offset])); },
-  sendAll: { label: 'Send', title: `Play it in the chosen section of the ${NAME} without storing it`, build: (d, ctx) => { const s = stateOf(ctx); s.edit[target] = M.tidyTone(d); return remember(s, M.toneMsg(chOf(ctx), target, d)); } },
+  sendAll: { label: 'Send', title: `Play it in the selected section of the ${NAME} without storing it`, build: (d, ctx) => { const s = stateOf(ctx); s.edit[target] = M.tidyTone(d); return remember(s, M.toneMsg(chOf(ctx), target, d)); } },
   receive: (raw, d) => { const x = M.parse(raw); return x?.group === target ? applyTone(x, d) : null; },
   toSyx: (d, ctx) => M.toneMsg(chOf(ctx), target, d),
   fromSyx: (msgs) => itemsOf(msgs).find((x) => x.object === 'patch')?.data ?? null,
@@ -231,7 +231,7 @@ const tone = {
       if (p) { const next = Uint8Array.from(p); next[target === 2 ? 15 : 3] = i; api.g.setObjectData?.('performance', next); }
       api.g.setObjectData?.('patch', d);
     },
-    note: 'Tones have no names. Play puts the tone into the section chosen above.',
+    note: 'Tones have no names. Play puts the tone into the section selected above.',
   },
   actions: [{ label: 'Read memory', title: `Read the ${NAME}'s memory again, after something was stored on the unit itself`, run: async (api) => { try { await readMemory(api, true); api.toast?.('Memory read', 'good', 1500); } catch (err) { api.toast?.(err.message, 'warn', 8000); } } }],
   toCommon: M.toCommon, fromCommon: M.fromCommon,
@@ -302,7 +302,7 @@ const memoryRequest = { label: 'Memory (64 patches, 64 tones)', bytes: (ctx) => 
 
 export default {
   simulate,
-  coverage: `Edits every setting of a patch and of a tone live, both sections, and reads and stores the whole memory with nothing to press on the unit. From its own operating system; checked against that running in an emulator, not on a real ${NAME}.`,
+  coverage: 'Edits every setting of a patch and of a tone live, both sections. Reads and stores the whole memory with nothing to press on the unit. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41] },
   deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request
   answer,
@@ -327,7 +327,7 @@ export default {
   unitSetup: [
     { name: 'MIDI Function', value: 'III', required: true, need: 'everything this editor does.', more: 'In I and II the unit takes no SysEx and sends back what it gets.' },
     { name: 'MIDI Input Selector', value: 'MIDI', where: 'On the back', required: true, need: 'everything this editor does.', more: 'Set to Programmer, the unit does not hear MIDI IN.' },
-    { name: 'MIDI Channel', value: 'the channel chosen here', where: 'Hold the MIDI Channel button and press Bank 1-8 for 1-8, Number 1-8 for 9-16', required: true, need: 'everything this editor does.', more: 'The display shows SELECT MIDI CH.' },
+    { name: 'MIDI Channel', value: 'the channel selected here', where: 'Hold the MIDI Channel button and press Bank 1-8 for 1-8, Number 1-8 for 9-16', required: true, need: 'everything this editor does.', more: 'The display shows SELECT MIDI CH.' },
     { name: 'Protect', value: 'OFF', need: 'storing.' },
     { name: 'Memory Area', value: 'INT', need: 'the internal memory.', more: 'A and B are the two halves of a cartridge.' },
   ],
@@ -348,7 +348,7 @@ export default {
   sendQuestion: (msgs) => { const n = 4 * Math.min(M.PAGES, msgs.filter(isPage).length); return n ? `This replaces ${n === M.PLACES ? 'all 64 patches and 64 tones' : `patches and tones 11 to ${number(n - 1)}`} in the memory of the ${NAME}. Its Protect switch must be OFF.` : null; },
   objects: [performance, tone],
   midiNotes: [
-    'Program change 1-64 chooses patches 11-88 (MIDI Function III).',
+    'Program change 1-64 selects patches 11-88 (MIDI Function III).',
     'Controllers 7 volume, 64 hold; pitch bend; channel pressure as aftertouch. 1 modulation, 5 and 65 do nothing.',
     'In SPL2 the Upper section plays on the MIDI channel, Lower on the next one.',
   ],

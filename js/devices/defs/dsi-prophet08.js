@@ -156,7 +156,7 @@ const ch = (ctx) => (ctx?.channel ?? 0);
 export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, page 6'), dsiParam('MIDI Parameter Receive', 'All or NRPN', 'GLOBAL, page 4 (MParam Rec)')],
-  coverage: 'Edits the Prophet \'08 programs (both layers: every parameter with its value lists, the 4 x 16-step sequencers as step grids, the name), live by NRPN; reads and stores the 256 programs and the globals; keeps them in the Branch Library. From the manuals 1.0 / 1.3 and the Tetra OS\'s reading of the format (the Prophet \'08 OS is encrypted).',
+  coverage: 'Edits the Prophet \'08 programs live (both layers, the 4 x 16-step sequencers as step grids, the name). Reads and stores the 256 programs and the globals. Built from the manuals 1.0 / 1.3 and the Tetra OS\'s reading of the format: the Prophet \'08 OS is encrypted. Not checked on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity: IDENT.describeIdentity,

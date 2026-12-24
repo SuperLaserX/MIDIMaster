@@ -268,7 +268,7 @@ const sound = {
   actions: [{ label: 'Init', title: 'The unit\'s own starting sound, without a pattern', run: (api) => { const d = C.initSound(); d.set(api.data.slice(88, 92), 88); api.setData(d); api.send(sound.sendAll.build(d, api.ctx)); } }],
   slots: {
     label: 'Stored sounds', banks: BANKS, count: PADS, slotLabel: (_b, i) => C.two(i + 1), name: (d) => sound.name(d), writable: () => true, namesOnOpen: false,
-    note: `The 24 sounds of each stored program. Edit takes one into the sound chosen above; Store replaces one in its stored program. ${GAP_NOTE}`,
+    note: `The 24 sounds of each stored program. Edit takes one into the sound selected above; Store replaces one in its stored program. ${GAP_NOTE}`,
     recall: () => null,
     fetchName: async (api, b, i) => sound.name(await readSound(api, BUFFER, i, [openPlace(api.ctx, b)])),
     scanBank: (api, b, onName, stop) => quietly(async () => {
@@ -320,14 +320,14 @@ const awaitOnSend = (raw) => { const m = parse(raw); return m?.type === 0x01 && 
 const fromPlace = (n) => (raw) => { const m = parse(raw); return C.isDump(m) && m.loc === BUFFER && (m.type !== 0x11 || m.n === n); };
 
 export default {
-  coverage: 'Edits every value of the 24 sounds of a program (oscillators, FM, crack, filter, modulations, envelopes, LFOs, output, keys), their patterns of up to 128 steps, the four effects, the program and the settings; reads and stores the 50 programs and single sounds in them, for OS 1.03.',
+  coverage: 'Edits every value of the 24 sounds of a program, their patterns of up to 128 steps, the four effects, the program and the settings, for OS 1.03. Reads and stores the 50 programs and single sounds in them. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], model: 0x11, deviceIdDefault: 0x7f },
   identity: (raw) => raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 0x3e && raw[6] === 0x11,
   minGap: 2,
   // measured in the unit's own system: it is deaf for 415 ms while it writes a program into its flash memory
   gapAfter: (b) => { const m = parse(b); return m?.type !== 0x07 ? 0 : m.what === C.STORE ? 600 : m.what === C.DUMP ? 0 : 350; },
   unitSetup: [
-    { name: 'GlobalChn', value: 'the channel chosen here, or omni', where: 'Global page', need: 'Play and program changes.' },
+    { name: 'GlobalChn', value: 'the channel selected here, or omni', where: 'Global page', need: 'Play and program changes.' },
     { name: 'Ctl. Send', value: 'SysEx', where: 'Global page', need: 'the editor to follow the unit\'s knobs.' },
   ],
   recognise: (raw) => C.isDump(parse(raw)),

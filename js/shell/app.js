@@ -5,10 +5,12 @@
 import { MidiTransport } from '../core/midi/transport.js';
 import { listenRescan } from '../core/midi/rescan.js';
 import { MidiInputs, slotsOf, effectiveMapping, outChannel, InputPacer, newMappingId } from '../core/midi/inputs.js';
-import { Settings, rememberDevice, recentDevices, clearRecent, connectedDevices, saveConnected } from '../core/settings.js';
+import { Settings, rememberDevice, recentDevices, clearRecent, connectedDevices, saveConnected, resumePage, continueTarget, pinnedDevices } from '../core/settings.js';
+import { UX } from '../core/ux.js';
 import { applyTheme } from '../core/theme.js';
-import { h, clear, toast, confirmDialog } from '../core/ui/dom.js';
+import { h, clear, toast, toastRule, confirmDialog } from '../core/ui/dom.js';
 import { mountKeyboard } from '../core/ui/keyboard.js';
+import { controlReadout } from '../core/ui/readout.js';
 import { icon as iconEl } from '../core/ui/icons.js';
 import { Emitter } from '../core/emitter.js';
 import { library, openDb } from '../core/library.js';
@@ -18,6 +20,7 @@ import { homeView } from './home.js';
 import { settingsView } from './settings-view.js';
 import { monitorView } from './monitor.js';
 import { mainLibraryView } from './mainlibrary.js';
+import { mountMessages } from './messages.js';
 
 const LEGACY = { connect: 'intro', program: 'program', library: 'library', samples: 'samples', keymaps: 'keymaps', import: 'import', discover: 'program', remote: 'program' };
 
@@ -25,6 +28,7 @@ export class Shell extends Emitter {
   constructor() {
     super();
     this.settings = new Settings();
+    this.ux = UX; // the user's decisions on how the app behaves (core/ux.js)
     this.demo = new URLSearchParams(location.search).has('demo');
     this.real = new MidiTransport();
     this.transport = this.real;
@@ -130,11 +134,16 @@ export class Shell extends Emitter {
       docks: document.getElementById('dock'),
       dockButtons: document.getElementById('dock-buttons'),
       keyboard: document.getElementById('keyboard-dock'),
+      app: document.getElementById('app'),
+      navToggle: document.getElementById('btn-nav'),
+      navScrim: document.getElementById('nav-scrim'),
     };
     this.keyboard = mountKeyboard(this.el.keyboard, this.keyboardApp(), this.settings.value.keyboard);
+    controlReadout(this.el.view); // the control under the pointer, named whole in one line at the lower edge of the page
     this.applyKeyboardVisibility();
     this.settings.on('change', (v, patch) => { applyTheme(v); this.applyKeyboardVisibility(); if (patch?.inputs) this.inputs.reopen(); this.emit('settings', v); });
-    this.real.on('ready', (access) => this.inputs.attach(access));
+    this.watchMidi();
+    this.startChrome();
     document.getElementById('btn-panic').addEventListener('click', () => this.panic());
     document.getElementById('btn-settings').addEventListener('click', () => this.go('#/settings'));
     // the busy line of a running dump leads to the Branch Library page, which shows it
@@ -175,8 +184,91 @@ export class Shell extends Emitter {
     // Rescan ports (core/midi/rescan.js): every MIDIMaster tab leaves MIDI for a moment; one that cannot says why
     listenRescan(() => (this.deviceJob() ? 'a dump or recording is running (wait for it or stop it)'
       : this.device?.instance?.leaveAsks?.() ? `the ${[this.device.entry?.maker, this.device.entry?.model].filter(Boolean).join(' ') || 'device'} page has changes not sent or saved yet` : null));
+    // core/ux.js start 'open' (decision D1): with no page asked for, the device used last opens at once
+    if (UX.start === 'open' && !location.hash.replace(/^#\/?/, '')) {
+      const t = continueTarget({ demo: this.demo, resume: UX.resumeLastPage });
+      if (t && getDevice(t.id)?.openable) history.replaceState(null, '', `#/d/${encodeURIComponent(t.id)}`);
+    }
     this.route();
     if (!this.demo) this.startMidi();
+  }
+
+  /**
+   * MIDI has started (the transport's 'ready'): by startMidi, by Enable MIDI on a Connect page or by the port scan.
+   * 'midi-ready' lets an open device select its ports (generic/module.js start()), whichever of them started it.
+   */
+  watchMidi() { this.real.on('ready', (access) => this.midiStarted(access)); }
+
+  /** MIDI started: the controller inputs open, the open device selects its ports (generic/module.js start()). */
+  midiStarted(access) {
+    this.inputs.attach(access);
+    this.emit('midi-ready');
+    this.renderTop();
+  }
+
+  /** The parts of the frame that are not a page: connection link, messages, keys for the sidebar and the page. */
+  startChrome() {
+    const { conn, navToggle, navScrim, keyboard } = this.el;
+    conn?.addEventListener('click', () => this.openConnection());
+    conn?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); this.openConnection(); } });
+    // a message that sends the person to the Connect page offers the way there
+    toastRule((text) => {
+      const dev = this.device;
+      const key = dev?.instance?.pages?.[0]?.key;
+      if (!key || !/\bConnect page\b|Check the MIDI connection/.test(text)) return null;
+      if (dev.page === key && !this.onShellPage) return null; // it is the page shown
+      return { actions: [{ label: 'Open Connect', title: `Open the Connect page of the ${dev.entry.model}`, run: () => this.openConnection() }] };
+    });
+    // the session's messages behind the bell: an error that came while the person looked at the unit is still there
+    const bell = document.getElementById('btn-messages'), panel = document.getElementById('msg-panel');
+    if (bell && panel) this.messages = mountMessages(this, { bell, panel, count: document.getElementById('bell-count') });
+    document.getElementById('skip-link')?.addEventListener('click', () => this.focusPage());
+    navToggle?.addEventListener('click', () => this.toggleNav());
+    navScrim?.addEventListener('click', () => this.toggleNav(false));
+    window.addEventListener('keydown', (ev) => {
+      // F6: from the sidebar to the page and back
+      if (ev.key === 'F6' && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+        ev.preventDefault();
+        if (this.el.nav.contains(document.activeElement)) { this.toggleNav(false); this.focusPage(); } else this.focusNav();
+      } else if (ev.key === 'Escape' && this.navOpen) { this.toggleNav(false); navToggle?.focus(); }
+    });
+    // messages in the corner stand above the audition keyboard, whatever its height
+    const dockHeight = () => document.documentElement.style.setProperty('--dock-h', `${keyboard.hidden ? 0 : Math.round(keyboard.getBoundingClientRect().height)}px`);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(dockHeight).observe(keyboard);
+    this.dockHeight = dockHeight;
+    dockHeight();
+  }
+
+  /** Keyboard focus to the first control of the page (the skip link, F6). */
+  focusPage() {
+    const main = this.el.view;
+    const first = [...main.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')].find((x) => !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null);
+    (first || main).focus();
+  }
+
+  /** Keyboard focus to the sidebar: the entry of the page shown, else the first one. */
+  focusNav() {
+    if (this.el.nav.offsetParent === null) this.toggleNav(true); // a narrow window: the sidebar is a drawer
+    (this.el.nav.querySelector('[aria-current="page"]') || this.el.nav.querySelector('button'))?.focus();
+  }
+
+  /** A narrow window (900 px and less) has the sidebar as a drawer over the page: open or close it. */
+  toggleNav(open = !this.navOpen) {
+    this.navOpen = !!open;
+    this.el.app?.classList.toggle('nav-open', this.navOpen);
+    if (this.el.navScrim) this.el.navScrim.hidden = !this.navOpen;
+    this.el.navToggle?.setAttribute('aria-expanded', String(this.navOpen));
+  }
+
+  /**
+   * The connection in the top bar, and "Open Connect" of a message: the open device's Connect page; with no device
+   * open, the Connected card of the device list (its scan button gets the focus).
+   */
+  openConnection() {
+    const dev = this.device;
+    if (dev) { this.go(`#/d/${encodeURIComponent(dev.entry.id)}/${dev.instance.pages[0].key}`); return; }
+    this.homeFocus = 'scan';
+    this.go('#/');
   }
 
   /**
@@ -193,9 +285,7 @@ export class Shell extends Emitter {
         if ((await navigator.permissions.query({ name: 'midi', sysex: true })).state !== 'granted') return;
       }
       if (this.real.access) return;
-      await this.real.init();
-      this.emit('midi-ready');
-      this.renderTop();
+      await this.real.init(); // 'ready' follows: midiStarted()
     } catch { /* the pages offer Enable MIDI */ }
   }
 
@@ -206,13 +296,18 @@ export class Shell extends Emitter {
       client: { noteOn: (ch, n, v) => send([0x90 | ch, n, v]), noteOff: (ch, n) => send([0x80 | ch, n, 0]), sendNow: (b) => send(b), sendAt: send },
       get connected() { return !!shell.transport.output; },
       get transport() { return shell.transport; },
-      keyboardSettings: () => shell.settings.value.keyboard,
-      error: (e, c) => shell.error(e, c),
+      // no device open (core/ux.js keyboardWithoutDevice, decision D9): the keyboard is hidden, so its keys play nothing
+      keyboardSettings: () => (shell.keyboardOff() ? { ...shell.settings.value.keyboard, computerKeys: false } : shell.settings.value.keyboard),
+      error: (e, c, o) => shell.error(e, c, o),
     };
   }
 
+  /** True while the audition keyboard has no device to play (and the decision is to hide it then). */
+  keyboardOff() { return !UX.keyboardWithoutDevice && !this.device; }
+
   applyKeyboardVisibility() {
-    this.el.keyboard.hidden = !this.settings.get('keyboard.show') || (this.device && this.device.instance.keyboard === false);
+    this.el.keyboard.hidden = !this.settings.get('keyboard.show') || this.keyboardOff() || !!(this.device && this.device.instance.keyboard === false);
+    this.dockHeight?.();
   }
 
   send(bytes, at) {
@@ -270,9 +365,11 @@ export class Shell extends Emitter {
     return m;
   }
 
-  error(err, context = '') {
+  /** An error: a message that stays until it is closed (the person may be looking at the unit when it comes).
+   *  opts.sticky: false: the page shows the error itself (the editor's banner), so the message goes after 8 s. */
+  error(err, context = '', opts = {}) {
     console.error(err);
-    toast(`${context ? context + ': ' : ''}${err?.message || err}`, 'bad', 6000);
+    toast(`${context ? context + ': ' : ''}${err?.message || err}`, 'bad', 8000, { sticky: opts.sticky !== false, actions: opts.actions });
   }
 
   // ------------------------------------------------------------ routing
@@ -346,6 +443,7 @@ export class Shell extends Emitter {
   }
 
   showShellPage(name) {
+    if (this.navOpen) this.toggleNav(false); // the sidebar as a drawer (a narrow window) closes when a page opens
     this.view?.destroy?.();
     this.page = name;
     this.onShellPage = true; // a device may have a page of the same key ('settings')
@@ -388,7 +486,10 @@ export class Shell extends Emitter {
     this.keyboard.setChannel(host.device.value.channel ?? 0);
     this.mountDocks();
     this.renderNav();
-    this.showDevicePage(page || instance.pages[0].key, params);
+    // no page asked for: the page shown last when the ports are remembered (core/ux.js resumeLastPage, decision D11),
+    // else Connect; showDevicePage falls back to Connect when that page is no longer there
+    const resume = resumePage(host.device.value, { demo: this.demo, resume: UX.resumeLastPage });
+    this.showDevicePage(page || resume || instance.pages[0].key, params);
   }
 
   closeDevice() {
@@ -413,20 +514,32 @@ export class Shell extends Emitter {
   showDevicePage(key, params = {}) {
     if (!this.device) return;
     const { instance, entry } = this.device;
+    if (this.navOpen) this.toggleNav(false);
     this.view?.destroy?.();
     const main = clear(this.el.view);
     main.scrollTop = 0;
     if (key !== 'monitor' && !instance.pages.some((p) => p.key === key)) key = instance.pages[0].key;
+    let failed = false;
     try {
       this.view = key === 'monitor' ? monitorView(main, this) : instance.render(key, main, params) || null;
     } catch (err) {
       console.error(err);
+      failed = true;
       this.view = null;
       main.append(h('div.notice.bad', `Failed to open view: ${err.message}`));
     }
     this.device.page = key;
     this.page = key;
     this.onShellPage = false;
+    // remembered for the next time the device opens, and for Continue on the device list (the label is shown there);
+    // not a page that failed to open
+    if (key !== 'monitor' && !failed) {
+      const dev = this.device.host?.device;
+      const label = instance.pages.find((p) => p.key === key)?.label || '';
+      // lastWorkPage: the last page that is not the first one (Connect), which the Connect page offers as the next step
+      const work = key !== instance.pages[0]?.key && dev?.value?.lastWorkPage !== key ? { lastWorkPage: key } : null;
+      if (dev?.update && (dev.value.lastPage !== key || dev.value.lastPageLabel !== label || work)) dev.update({ lastPage: key, lastPageLabel: label, ...work });
+    }
     const hash = `#/d/${encodeURIComponent(entry.id)}/${key}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
     this.renderNav();
@@ -454,7 +567,7 @@ export class Shell extends Emitter {
       /** Replace the MIDI transport for this module (demo mode). */
       useTransport(t) { shell.transport = t; shell.renderTop(); },
       nav: (page, params) => shell.showDevicePage(page, params),
-      error: (err, ctx) => shell.error(err, ctx),
+      error: (err, ctx, opts) => shell.error(err, ctx, opts),
       setStatus(nodes) { clear(shell.el.status).append(...[].concat(nodes || [])); },
       setOnline(v) { shell.online = v; shell.renderTop(); },
       setBusy(n, text) {
@@ -525,13 +638,19 @@ export class Shell extends Emitter {
       item('Head Library', '❖', this.page === 'library', () => this.go('#/library')),
       item('MIDI Monitor', '≡', this.page === 'monitor', () => this.go('#/monitor')),
       item('Settings', '⚙', this.page === 'settings', () => this.go('#/settings')));
+    // the person's own picks (the star on a device card): they stay, whatever was opened since
+    const pinned = pinnedDevices().map(getDevice).filter((d) => d?.openable);
+    if (pinned.length) {
+      nav.append(h('div.nav-sep'), h('div.nav-head', 'My devices'));
+      for (const d of pinned) nav.append(item(d.title, 'star', false, () => this.go(`#/d/${d.id}`)));
+    }
     const recent = recentDevices().map(getDevice).filter(Boolean);
     if (recent.length) {
       nav.append(h('div.nav-sep'), h('div.nav-head.nav-head-row', h('span', 'Recent'),
         h('button.nav-clear', { title: 'Clear the list of recently opened devices', onclick: (ev) => { ev.stopPropagation(); this.clearRecent(); } }, 'Clear')));
       for (const d of recent) nav.append(item(d.title, '·', false, () => this.go(`#/d/${d.id}`)));
     }
-    // devices found by the last port scan (front page, Force MIDI Rescan)
+    // devices found by the last port scan (the device list, Find my units)
     const found = (connectedDevices()?.devices || []).filter((d) => d.id && getDevice(d.id));
     if (found.length) {
       nav.append(h('div.nav-sep'), h('div.nav-head', 'Connected'));
@@ -543,12 +662,18 @@ export class Shell extends Emitter {
     const conn = clear(this.el.conn);
     const t = this.transport;
     clear(this.el.crumb).append(this.device ? [h('span.crumb-sep', '/'), h('b', this.device.entry.title)] : '');
-    if (!t.access && t === this.real) conn.append(h('span.dot'), h('span', 'MIDI off'));
-    else if (!t.output && !t.input) conn.append(h('span.dot'), h('span', 'No ports'));
+    // the connection is a link: to the open device's Connect page, else to the Connected card of the device list
+    const where = this.device ? `Open the Connect page of the ${this.device.entry.model}.` : 'Show the connected units on the device list.';
+    if (!t.access && t === this.real) { conn.append(h('span.dot'), h('span', 'MIDI off')); conn.title = `MIDI is off. ${where}`; }
+    else if (!t.output && !t.input) { conn.append(h('span.dot'), h('span', 'No ports')); conn.title = `No MIDI port is selected. ${where}`; }
     else {
+      // one name when the input and the output have the same one
+      const inName = t.input?.name || '', outName = t.output?.name || '';
+      const ports = inName && inName === outName ? inName : `${inName || '-'} / ${outName || '-'}`;
       conn.append(h('span.dot' + (t.link === 'lost' || t.link === 'missing' ? '' : this.online ? '.on' : t.output ? '.half' : '')),
         this.demo && t !== this.real ? h('span.badge.live', 'DEMO') : null,
-        h('span', `${t.input?.name || '-'} / ${t.output?.name || '-'}${t.link === 'lost' ? ' (reconnecting)' : t.link === 'missing' ? ' (not connected)' : ''}`));
+        h('span', `${ports}${t.link === 'lost' ? ' (reconnecting)' : t.link === 'missing' ? ' (not connected)' : ''}`));
+      conn.title = `Input: ${inName || 'none'}. Output: ${outName || 'none'}. ${where}`;
     }
   }
 }

@@ -750,7 +750,7 @@ export default {
   simulate,
   unitSetup: [{ ...dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL'), more: 'The instrument names can be read over USB only.' },
     dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL'), dsiControl('MIDI Control', 'GLOBAL')],
-  coverage: 'Edits the Prophet X / XL programs: both layers, every named parameter of the 4096 bytes with the values, ranges and texts of its own OS 2.2.2 (two sampled instruments with their bank, type and instrument, two oscillators, filter, four envelopes, four LFOs, sixteen mod slots and five fixed mods, two effects, unison and chord memory, arpeggiator, the 64-step poly sequencer as step grids, A/B Mode, Voices and Split Point, the names), live by NRPN; programs read are clamped and brought up to date as the Prophet X loads them; reads the instrument names of every bank; reads and stores the 1536 programs; the 35 globals; reads and writes the play lists (10 sets of 4 lists) and the 64 alternative tunings (MIDI Tuning Standard, read when the Prophet X sends them); keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
+  coverage: 'Edits the Prophet X / XL programs live: both layers, every named parameter. Reads and stores the 1536 programs, the globals, play lists and alternative tunings; reads the instrument names. Checked with its own OS 2.2.2 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: isIdentity,
   describeIdentity,
@@ -833,7 +833,7 @@ export default {
       // the Prophet X sends them on its own too (Global > Send Playlist, Dump All Banks)
       receive: (raw) => (isPlaylists(raw) ? Uint8Array.from(raw.slice(4, -1)) : null),
       warning: () => 'Each set holds four lists of four programs (the Prophet X\'s Play List button). Changes go to the Prophet X when you press Send.',
-      sendAll: { label: 'Send to the Prophet X', title: 'Writes all play lists into the Prophet X. The message goes twice: the Prophet X keeps the whole lists only from the second.', build: (data) => playlistsMessages(data) },
+      sendAll: { memory: true, label: 'Send to the Prophet X', title: 'Writes all play lists into the Prophet X. The message goes twice: the Prophet X keeps the whole lists only from the second.', build: (data) => playlistsMessages(data) },
       toSyx: (data) => playlistsMessages(data).flat(),
       fromSyx: (msgs) => { for (const m of msgs) if (isPlaylists(m)) { const d = Uint8Array.from(m.slice(4, -1)); return takePlaylists(d, d.subarray(128)); } return null; },
       patchKinds: ['playlist'],
@@ -854,7 +854,7 @@ export default {
       // Send One Scale / Send All Scales: each tuning the Prophet X sends (the last one stays on the page; a recording or
       // the complete dump keeps them all)
       receive: (raw) => (isTuning(raw) ? decodeTuning(raw).data : null),
-      sendAll: { label: 'Send to the slot', title: 'Writes this tuning into its slot (2-65 in Alt. Tunings) on the Prophet X and selects it', build: (data) => tuningFrame(data) },
+      sendAll: { memory: true, label: 'Send to the slot', title: 'Writes this tuning into its slot (2-65 in Alt. Tunings) on the Prophet X and selects it', build: (data) => tuningFrame(data) },
       actions: TUNING_PRESETS.map(([label, title, make]) => ({ label, title: `${title} (not sent until you press Send to the slot)`, run: (api) => api.setData(make(api.data)) })),
       toSyx: (data) => tuningFrame(data),
       fromSyx: (msgs) => { for (const m of msgs) if (isTuning(m)) return decodeTuning(m).data; return null; },

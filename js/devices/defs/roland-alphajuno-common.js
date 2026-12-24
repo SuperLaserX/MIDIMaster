@@ -74,9 +74,9 @@ export function makeAlphaJuno({ id, name, mks = false }) {
     const tr = api.g?.transport, what = kind === 'tone' ? 'tone' : kind === 'patch' ? 'patch' : 'chord memory';
     const setting = mks ? { tone: 'TX TONE APR', patch: 'TX PATCH APR', chord: 'TX C.M. APR' }[kind] : 'MIDI EXCL';
     if (!tr?.on) return Promise.reject(new Error('No MIDI input is open.'));
-    api.toast?.(`Choose the ${what} on the ${NAME} now: it sends it when ${setting} is ON.`, 'info', 15000);
+    api.toast?.(`Select the ${what} on the ${NAME} now: it sends it when ${setting} is ON.`, 'info', 15000);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { off?.(); reject(new Error(`Nothing arrived. The ${NAME} sends a ${what} when it is chosen on its panel and ${setting} is ON.`)); }, 60000);
+      const timer = setTimeout(() => { off?.(); reject(new Error(`Nothing arrived. The ${NAME} sends a ${what} when it is selected on its panel and ${setting} is ON.`)); }, 60000);
       timer.unref?.();
       const off = tr.on('sysex', (raw) => { const x = M.isOwn(raw) && M.parse(raw); if (x?.op === 'apr' && x.kind === kind) { clearTimeout(timer); off(); resolve(x.data); } });
       if (tr.sim?.panelChoice && typeof tr._reply === 'function') tr._reply(tr.sim.panelChoice(kind), 200);
@@ -137,10 +137,10 @@ export function makeAlphaJuno({ id, name, mks = false }) {
         writable: (b) => b === 0,
         readable: (b) => b === 0 || !!fw.tables(),
         names: (b, ctx) => (b ? (fw.tables() ? upTo(64).map((i) => word('tone', preset(i))) : upTo(64).map(() => '')) : tonePage.slots.names(b, ctx)),
-        fetch: async (api, b, i) => { if (!b) return tonePage.slots.fetch(api, b, i); const d = preset(i); if (!d) throw new Error(`The ${NAME} does not send its presets in a dump. Choose one on its panel, or use Load from firmware.`); return d; },
+        fetch: async (api, b, i) => { if (!b) return tonePage.slots.fetch(api, b, i); const d = preset(i); if (!d) throw new Error(`The ${NAME} does not send its presets in a dump. Select one on its panel, or use Load from firmware.`); return d; },
       }),
       recall: (b, i, ctx) => (mks ? M.iprMsg(chOf(ctx), 'patch', 0, 64 * b + i) : pc(ctx, 64 * b + i)),
-      note: (b) => (!mks && b ? `Presets are not in the dump. Choosing one on the panel shows it here; Load from firmware reads them all from a file.`
+      note: (b) => (!mks && b ? `Presets are not in the dump. Selecting one on the panel shows it here; Load from firmware reads them all from a file.`
         : `Read names: ${dumpSteps('tone', b)}. ${mks ? 'Play puts the tone into the patch being played.' : ''}`.trimEnd()),
     },
     toCommon: M.toCommon, fromCommon: M.fromCommon,
@@ -153,7 +153,7 @@ export function makeAlphaJuno({ id, name, mks = false }) {
       ...patchPage, page: 'Patch', icon: '▤', label: 'Patch', init: M.initPatch, cols: 2, namesFrom: ['tone'], generator: false,
       params: M.patchParams(toneName),
       layout: PATCH_CARDS,
-      groupInfo: { [PG.play]: { note: 'c.m. plays the chord memory chosen here from one key.' } },
+      groupInfo: { [PG.play]: { note: 'c.m. plays the chord memory selected here from one key.' } },
       note: 'A patch is a tone with how it is played. Edit the tone itself on the Tone page.',
       slots: { ...patchPage.slots, label: 'Patches', banks: [[0, 'Group A'], [1, 'Group B']], recall: (b, i, ctx) => pc(ctx, 64 * b + i), note: (b) => `Read names: ${dumpSteps('patch', b)}.` },
       ...M.native('patch', M.initPatch, 'the whole patch (its tone is a number: it plays what the MKS-50 has there)'),
@@ -242,19 +242,19 @@ export function makeAlphaJuno({ id, name, mks = false }) {
 
   const def = {
     simulate,
-    coverage: `Edits all 36 settings of a tone and its name${mks ? ', patches and chord memories,' : ''} live. The ${NAME} sends its memory only from its panel: the editor says what to press. From its own operating system; checked against that running in an emulator, not on a real ${NAME}.`,
+    coverage: `Edits all 36 settings of a tone and its name${mks ? ', patches and chord memories,' : ''} live. The ${NAME} sends its memory only from its panel: the editor says what to press. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x41] },
     deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request or a data request
     deviceIds: compatibleIds(id),
     gapAfter: (b) => (b[0] === 0xf0 && b[2] === 0x37 ? 60 : b[0] === 0xf0 && b[2] === 0x35 ? 20 : b[0] === 0xf0 ? 4 : (b[0] & 0xf0) === 0xc0 ? 20 : 0),
     unitSetup: mks ? [
-      { name: 'MIDI CHANNEL', value: 'the channel chosen here', where: 'In the list that starts with TUNE', required: true, need: 'everything this editor does.' },
+      { name: 'MIDI CHANNEL', value: 'the channel selected here', where: 'In the list that starts with TUNE', required: true, need: 'everything this editor does.' },
       { name: 'MIDI EXCL', value: 'ON', where: 'A setting of each patch, with its other parameters', required: true, need: 'editing from here.', more: 'The patches of the factory have it ON. The Patch page shows it too, but cannot switch it on again once it is off.' },
-      { name: 'TX PATCH APR, TX TONE APR', value: 'ON', where: 'In the list that starts with TUNE', need: 'showing here what you choose on the MKS-50.', more: 'They are OFF when it leaves the factory. TX C.M. APR does the same for the chord memory.' },
+      { name: 'TX PATCH APR, TX TONE APR', value: 'ON', where: 'In the list that starts with TUNE', need: 'showing here what you select on the MKS-50.', more: 'They are OFF when it leaves the factory. TX C.M. APR does the same for the chord memory.' },
       { name: 'MEM. PROTECT', value: 'OFF', where: 'In the list that starts with TUNE', need: 'storing.' },
     ] : [
-      { name: 'MIDI CH', value: 'the channel chosen here', where: 'MIDI FUNC. button, until the screen shows it', required: true, need: 'everything this editor does.' },
-      { name: 'MIDI EXCL', value: 'ON', where: 'MIDI FUNC. button, until the screen shows it, then the dial', required: true, need: 'editing from here, and showing what you choose on the panel.', more: 'It is OFF when it leaves the factory. To keep it past switching off, hold WRITE and press MIDI FUNC. while it shows.' },
+      { name: 'MIDI CH', value: 'the channel selected here', where: 'MIDI FUNC. button, until the screen shows it', required: true, need: 'everything this editor does.' },
+      { name: 'MIDI EXCL', value: 'ON', where: 'MIDI FUNC. button, until the screen shows it, then the {turn} dial', required: true, need: 'editing from here, and showing what you select on the panel.', more: 'It is OFF when it leaves the factory. To keep it past switching off, hold WRITE and press MIDI FUNC. while it shows.' },
       { name: 'Memory protect', value: 'OFF', need: 'storing.', more: 'The screen shows "Memory Protected" while it is on.' },
     ],
     recognise: usable, isOwn: M.isOwn, isRequest: (raw) => raw[2] === 0x41 && M.isOwn(raw),
@@ -267,15 +267,15 @@ export function makeAlphaJuno({ id, name, mks = false }) {
       if (!list.length) return null;
       for (const k of [...stateOf(ctx).copies.keys()]) if (list.some((x) => k.startsWith(x.kind))) stateOf(ctx).copies.delete(k); // no longer what the unit holds
       const n = (k) => list.filter((x) => x.kind === k).reduce((s, x) => s + x.items.length, 0), parts = ['tone', 'patch', 'chord'].filter(n).map((k) => `${n(k)} ${k}${n(k) > 1 ? (k === 'patch' ? 'es' : 's') : ''}`);
-      return `This replaces ${parts.join(' and ')} in the memory of the ${NAME}, which cannot be read back first. On the ${NAME}: ${mks ? 'choose Bulk*Load (with the star) and the group these belong to, and start it. It takes one group each time: send each group by itself' : loadSteps('tone', 0)}. Go on?`;
+      return `This replaces ${parts.join(' and ')} in the memory of the ${NAME}, which cannot be read back first. On the ${NAME}: ${mks ? 'select Bulk*Load (with the star) and the group these belong to, and start it. It takes one group each time: send each group by itself' : loadSteps('tone', 0)}. Go on?`;
     },
     objects,
     midiNotes: mks ? [
-      'Program change 1-64 chooses patches A11-A88, 65-128 B11-B88.',
+      'Program change 1-64 selects patches A11-A88, 65-128 B11-B88.',
       'Controllers 1 modulation, 5 portamento time, 7 volume, 64 hold, 65 portamento; pitch bend, channel pressure; RPN 0 the bender range in mono; 123-127 all notes off, omni, mono, poly.',
       'Which of these a patch takes is set in the patch (MIDI messages taken).',
     ] : [
-      'Program change 1-64 chooses the memory M-11 to M-88, 65-128 the presets P-11 to P-88.',
+      'Program change 1-64 selects the memory M-11 to M-88, 65-128 the presets P-11 to P-88.',
       'Controllers 1 modulation, 5 portamento time, 7 volume, 64 hold, 65 portamento; pitch bend, channel pressure; 122, 123-127 local, all notes off, omni, mono, poly.',
       'Each of these can be switched off with the MIDI FUNC. button.',
     ],

@@ -218,7 +218,7 @@ export function systemParams() {
   add('touch', 'Touch Curve', G, 0x1c, { options: list(['Table-1', 'Table-2', 'Table-3', 'Table-4', 'Fixed 64', 'Fixed127']) }); add('patchsel', 'Patch Selects', G, 0x1d, { options: list(['Live', 'Held']) });
   const FOOT = list(['Unused', 'Sustain', 'Sostenuto', 'SysCTRL1', 'SysCTRL2', 'SysCTRL3', 'SysCTRL4', 'Play/Stop', 'PlayTop/Stop', 'RecPlay/Stop', 'Record', 'Stop', 'Rewind', 'FastForward', 'Mute', 'Step Advance']);
   add('footL', 'FtSw L', G, 0x1f, { options: FOOT }); add('footR', 'FtSw R', G, 0x20, { options: FOOT });
-  bit('autobus', 'AutoSelect FXBus', G, 5, { help: 'On: a sound chosen brings its FX bus.' }); bit('reset', 'Track ParamReset', G, 3, { help: 'On: a sound chosen for a track starts with the track\'s settings at their normal values.' });
+  bit('autobus', 'AutoSelect FXBus', G, 5, { help: 'On: a sound selected brings its FX bus.' }); bit('reset', 'Track ParamReset', G, 3, { help: 'On: a sound selected for a track starts with the track\'s settings at their normal values.' });
   add('zero', 'Auto-Zero Cross', G, 0x34, { options: OFF_ON }); add('playfx', 'Playlist FX Load', G, 0x27, { shift: 4, bits: 1, options: OFF_ON, ...newer });
   add('scsi', 'SCSI Device ID', G, 0x40, { options: upTo(8).map((v) => [v, String(v)]), ...newer }); add('scsiterm', 'SCSI Termination', G, 0x41, { options: OFF_ON, ...newer });
   G = 'MIDI';

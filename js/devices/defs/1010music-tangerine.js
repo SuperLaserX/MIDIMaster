@@ -24,12 +24,12 @@ export function demoPreset(name = 'Demo beat', k = 0) {
 const BOX = boxDef(F, P, TRANSLATE, PAGE, {
   id: 'tangerine', settings: 'nanobox-tangerine.tml',
   programNote: 'Sends this program change. The Tangerine counts the presets of its card by name, the first is 1; MIDI ProgChg must be on',
-  coverage: 'Presets (preset.xml on the Tangerine\'s SD card): 8 pads with every setting of their mode, modulations, slices and multisample zones, 16 sequences, delay and reverb; and its settings file. The Tangerine sends and takes no presets over MIDI. Live over MIDI: playing pads, a mixer for each pad, start and stop, clock, choosing presets, and the controllers a preset assigns. Not included: recording and WAV files; automation in sequences is kept, not shown.',
+  coverage: 'Edits presets and the settings file on the Tangerine\'s SD card: the unit sends and takes no presets over MIDI. Live over MIDI: pads, pad mixer, transport, clock, presets, assigned controllers. Not covered: recording, WAV files; sequence automation is kept, not shown. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
     { name: 'MIDI GlobIn', value: 'the channel of this connection, or Omni', need: 'playing pads from here.', more: 'Omni is the start value.' },
     { name: 'MIDI Pads', value: 'On', need: 'playing pads with notes 36 to 43.', more: 'On is the start value.' },
     { name: 'MIDI CC In', value: 'the channel of this connection, or Omni', need: 'the mixer on the Live page.', more: 'It is None at first.' },
-    { name: 'MIDI ProgChg', value: 'On', need: 'choosing presets from the editor.', more: 'It is Off at first.' },
+    { name: 'MIDI ProgChg', value: 'On', need: 'selecting presets from the editor.', more: 'It is Off at first.' },
   ],
   midiNotes: ['Presets: folders in Presets on its SD card.', 'Live, on its MIDI GlobIn channel: notes 36 to 43 play the pads. A pad with a MIDI In channel plays there at the pitch of the notes.'],
   sections: [{ key: 'pads', label: 'Pads' }, { key: 'pad', label: 'Pad' }, { key: 'mods', label: 'Modulations' }, { key: 'slices', label: 'Slices' }, { key: 'multi', label: 'Multisample' }, { key: 'fx', label: 'Effects' }, { key: 'song', label: 'Song' }],

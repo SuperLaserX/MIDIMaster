@@ -308,7 +308,7 @@ const modSections = [{ key: 'mods', label: 'FXMods' }, { key: 'ctl', label: 'LFO
 const each = (n, f) => Object.fromEntries(range(0, n).map(f));
 const algorithmNote = (d) => { const a = M.algorithmAt(d), n = M.unitsFor(a); return n ? `${P.widthText(FX[a].w)}, ${count(n)}.` : ''; };
 export default {
-  coverage: 'Edits studios (inputs with pads and EQs, sends, eight effects buses in mono, stereo or 5.1, mix, outputs, quick pages, 40 FXMods, LFOs, ASRs, FUNs), chains of up to eight effects and FX presets of all 249 algorithms with every value text of OS 1.90, the Master settings and the RSP8 remote control; reads and writes all IDs 1-999 by name, dumps the user banks. Presets, chains and settings change live; a studio is heard after Store and play.',
+  coverage: 'Edits studios, effect chains, FX presets (all 249 algorithms), the Master settings and the RSP8 remote control. Reads and writes all IDs 1-999 by name. Presets, chains and settings change live; a studio is heard after Store and play. Checked with its own OS 1.90 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x07], deviceIdDefault: 0 },
   identity: { family: [0x32, 0x00] },
   describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 7 && raw[6] === 0x32 ? `KSP8 (OS ${raw[12]}.${raw[13]}${raw[14]})` : null),
@@ -316,7 +316,7 @@ export default {
   unitSetup: [
     { name: 'SysEx ID', value: 'the device ID set here', where: 'STUDIO button, MASTER soft key', need: 'everything this editor reads and sends.', required: true, more: 'It is 0 on a new unit. Device ID 127 reaches a KSP8 with any SysEx ID.' },
     { name: 'StudioChanl', value: '1 to 16, not None', where: 'STUDIO button, MASTER soft key', need: 'playing a studio from here, and storing one.', more: 'It is 9 on a new unit. The editor reads which it is.' },
-    { name: 'Edit pages', value: 'saved or left', when: 'while editing here', need: 'choosing and storing studios: the unit waits while it asks whether to save.' },
+    { name: 'Edit pages', value: 'saved or left', when: 'while editing here', need: 'selecting and storing studios: the unit waits while it asks whether to save.' },
   ],
   minGap: 20,
   gapAfter,
@@ -388,7 +388,7 @@ export default {
     'Object types: 141 FX presets, 146 chains, 145 studios, 100 with ID 38 (Master) and 39 (RSP8). READ (0A), WRITE (09), LOAD (01, part of an object), DIR (04), DIRBANK (0C) and READBANK (0B) work with them.',
     'Never send DUMP, LOAD or WRITE with types 0 to 3: they reach the unit\'s memory and flash. Message 1B writes to the DSPs.',
     'The studio that plays refuses LOAD and WRITE. After a program change the unit needs up to half a second before it takes a studio.',
-    'A program change on the studio channel chooses a studio, on a bus\'s channel its preset or chain: ID = bank x 100 + program, the bank by controller 32.',
+    'A program change on the studio channel selects a studio, on a bus\'s channel its preset or chain: ID = bank x 100 + program, the bank by controller 32.',
     'After a WRITE that made a table of the unit grow, OS 1.90 can go on with an old copy of the Master settings until one byte of them is loaded: this editor does so after storing.',
   ],
 };

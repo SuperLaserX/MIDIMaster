@@ -127,14 +127,14 @@ const press = (cc, v) => (api) => api.send([[0xb0 | channelOf(api.ctx), cc, v]])
 const layoutOf = (params) => [...new Set(params.map((p) => p.group))].map((group) => ({ group }));
 
 export default {
-  coverage: 'Edits every value of a Little Phatty preset, the settings and the performance sets, sends tuning scales, reads and stores the 100 presets, for OS 3.12 and 3.21. Checked against the units\' own OS in an emulator (Stage and Slim with both, Tribute with 3.12), not on hardware.',
+  coverage: 'Edits every value of a Little Phatty preset, the settings and the performance sets, for OS 3.12 and 3.21. Sends tuning scales. Reads and stores the 100 presets. Checked with its own OS in an emulator (Tribute with 3.12 only), not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x05 },
   deviceId: false,
   identity: ours,
   describeIdentity: (raw) => (ours(raw) ? `${raw[8] === 0 && raw[9] === 0 ? 'Little Phatty Tribute Edition' : raw[8] === 0 && raw[9] === 1 ? 'Little Phatty Stage' : raw[8] === 0 && raw[9] === 2 ? 'Slim Phatty' : 'Phatty'} (${versionText(raw[12] | (raw[13] << 7))})` : null),
   unitSetup: [
     { name: 'MIDI CH IN', value: '1-16', where: 'MASTER > MIDI CH IN', need: 'knob changes and Play.', more: 'Read from the unit when it connects. Dumps work on any channel, also when it is OFF.' },
-    { name: 'PROGRAM CHANGE', value: 'SND: ON RCV: ON', where: 'MASTER > PROGRAM CHANGE', need: 'Play, and to follow the preset chosen on the unit.' },
+    { name: 'PROGRAM CHANGE', value: 'SND: ON RCV: ON', where: 'MASTER > PROGRAM CHANGE', need: 'Play, and to follow the preset selected on the unit.' },
     { name: 'MIDI MERGE', value: 'OFF', where: 'MASTER > MIDI SETUP', need: 'reading from the unit.' },
   ],
   minGap: 10,
@@ -201,7 +201,7 @@ export default {
     {
       key: 'tuning', page: 'Tuning scales', icon: '♪', label: 'Tuning scale', size: TSIZE, autoLoad: false, init: initTuning, params: tuningParams, cols: 4, name: tuningName, mainlib: false,
       nameField: { length: TNAME_LEN, chars: CHARS, get: tuningName, set: putTuningName, help: 'Letters, digits, space and !#$%&()*?@-' },
-      layout: layoutOf(tuningParams), note: 'The unit cannot be asked for its scales. Store sends this one; choose it on the Settings page or in a preset.',
+      layout: layoutOf(tuningParams), note: 'The unit cannot be asked for its scales. Store sends this one; select it on the Settings page or in a preset.',
       sendParam: () => null, toSyx: (d) => tuningMessage(1, d),
       fromSyx: (msgs) => { const m = msgs.find(isTuning); return m ? decodeTuning(m) : null; },
       receive: (raw, _d, ctx) => { followed(raw, ctx); return null; },

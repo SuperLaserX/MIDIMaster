@@ -183,7 +183,7 @@ export function voiceParams4(M) {
       P(k('fin'), L.fin, a + 2, 15, g('Oscillator'), s, {
         relayout: true,
         dynamic: (d) => ({ label: `${L.fin}(${mode(d)})`, options: Array.from({ length: M.finLimit && !(d[b + 11] & 0x3c) ? 8 : 16 }, (_, i) => [i, freq(d, d[b + 11], i)]) }),
-        help: M.finLimit ? `Fine frequency: 0-15, and 0-7 while CRS is 0-3 (the ${M.name} refuses more there; choosing such a CRS brings FIN back to 7).` : 'Fine frequency 0-15.',
+        help: M.finLimit ? `Fine frequency: 0-15, and 0-7 while CRS is 0-3 (the ${M.name} refuses more there; selecting such a CRS brings FIN back to 7).` : 'Fine frequency 0-15.',
       });
       P(k('osw'), L.osw, a + 3, 7, g('Oscillator'), s, { options: opts(T.OSW) });
       P(k('shft'), L.shft, a + 4, 3, g('EG'), s, { options: opts(T.SHFT) });

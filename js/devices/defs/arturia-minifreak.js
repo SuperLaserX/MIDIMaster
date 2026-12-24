@@ -127,7 +127,7 @@ export default {
     { name: 'Program Change', value: 'Yes', where: 'Utility, MIDI', need: 'the Preset list.' },
     { name: 'Knob Send CC', value: 'Yes', where: 'Utility, MIDI', need: 'showing the unit\'s knobs here.' },
   ],
-  coverage: 'Over the USB link (Chrome, Edge or the desktop app): edits every value of a preset live, with the matrix, effects, sequence and shapers, follows the unit, reads and stores the 512 presets and sets its settings. Over MIDI alone: its 40 controls and preset choice.',
+  coverage: 'Over the USB link (Chrome, Edge or the desktop app): edits every value of a preset live, follows the unit, reads and stores the 512 presets and sets its settings. Over MIDI alone: its 40 controls and preset selection. Checked with its own firmware in an emulator, not on hardware.',
   speedTest: { only: true },
   deviceId: false,
   minGap: 2,

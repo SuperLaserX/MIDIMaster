@@ -16,7 +16,7 @@ const def = drumModule({
     foot: ['HAt (hi-hat pedal)', 'Adu (next drum set)'],
     pchg: 'PChg', ctrl: 'Ctrl', thruHelp: 'Pass what comes in on to MIDI Out. The panel\'s third choice, FLo, cannot be read or set over MIDI', dot: '',
   },
-  coverage: 'Edits the DM5\'s drum sets (61 notes, each with one of its 548 voices by name, volume, pan, pitch, output and group; root, trigger and footswitch notes), its trigger setup, program change table and MIDI settings. Reads, loads and stores its 21 sets. Every value was checked against the DM5\'s own OS v1.02 running in an emulator, not yet on a real DM5.',
+  coverage: 'Edits the DM5\'s drum sets (61 notes, each with one of its 548 voices by name), trigger setup, program change table and MIDI settings. Reads, loads and stores its 21 sets. Checked with its own OS v1.02 in an emulator, not on hardware.',
   midiNotes: [
     'Notes: the set\'s 61 notes from its root note, with velocity.',
     'Program change 0-127 loads the drum set its program change table gives (PChg On).',

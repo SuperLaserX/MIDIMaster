@@ -63,7 +63,7 @@ test('MKS-80 memory: read whole with one request, each page acknowledged', async
 });
 
 test('MKS-80 choosing on the panel: heard by the pages, also those not open', async () => {
-  const x = open(); x.sim.handle([0xc0, 6]); const got = await patch.fetch(x.api); assert.deepEqual(got, x.sim.memory().patch[6]); assert.match(x.said[0], /Choose a patch/);
+  const x = open(); x.sim.handle([0xc0, 6]); const got = await patch.fetch(x.api); assert.deepEqual(got, x.sim.memory().patch[6]); assert.match(x.said[0], /Select a patch/);
   assert.deepEqual(x.ctx.data.patch, x.sim.memory().tone[6]);
   x.t.emit('sysex', Uint8Array.from(M.iprMsg(0, 'tone', 1, 24, 3))); assert.equal(x.ctx.data.patch[24], 3); x.t.emit('sysex', Uint8Array.from(M.iprMsg(0, 'patch', 2, 6, 44))); assert.equal(x.ctx.data.performance[18], 44);
   // our own message come back changes nothing

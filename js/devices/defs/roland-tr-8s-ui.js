@@ -374,7 +374,7 @@ export function samplesPage(root, g) {
     const kits = st.used.get(slot.tone) || [];
     const to = h('select', others.map((s) => h('option', { value: s.tone }, `${S.toneLabel(s.tone)} ${s.header.name}`)));
     const body = h('div.col',
-      h('p.small', `Every instrument that plays ${S.toneLabel(slot.tone)} ${slot.header.name} gets the sample chosen here, keeping its own settings; each kit changed is saved (WRITE kit, which also saves any other unsaved change of that kit). The current kit stays current.`),
+      h('p.small', `Every instrument that plays ${S.toneLabel(slot.tone)} ${slot.header.name} gets the sample selected here, keeping its own settings; each kit changed is saved (WRITE kit, which also saves any other unsaved change of that kit). The current kit stays current.`),
       h('label.field', 'Replace with', to),
       h('p.small.muted', kits.length ? `As read: ${kits.map((u) => `${S.kitLabel(u.kit)} ${st.kits?.[u.kit]?.name || ''} ${S.INSTRUMENTS[u.inst]}`).join(', ')}. The current kit is read again first (its unsaved edits count too).` : 'No kit uses it as read; the current kit is read again first.'));
     if (!(await dialog(`Replace ${slot.header.name} in every kit`, body, [{ label: 'Cancel', value: false }, { label: 'Replace and save', value: true, primary: true }]))) return;

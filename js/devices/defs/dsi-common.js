@@ -127,7 +127,7 @@ export function voiceCatalogue(m) {
     114: ['sub1', 'Sub Osc 1 Level', 'Oscillator 1', N, 'A square wave an octave below oscillator 1.'],
     115: ['sub2', 'Sub Osc 2 Level', 'Oscillator 2', N, 'A square wave two octaves below oscillator 2.'],
     116: m.nrpn116 || ['fbVol', 'Feedback Volume', 'Feedback', N],
-    117: ['editorByte', 'Editor Byte', 'Program', N, 'Kept for the editor software; the synth does not use it.'],
+    117: ['editorByte', 'Editor Byte', 'Program', N, 'Kept for the editor software; the unit does not use it.'],
     118: ['split', 'Split Point', 'Program', NOTES_C3, 'The key where layer B starts in Split mode.'],
     119: ['kbdMode', 'Keyboard Mode', 'Program', named(['Normal', 'Stack', 'Split']), 'Layer A only, both layers stacked, or split at the split point.'],
   };

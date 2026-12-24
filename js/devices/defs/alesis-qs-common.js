@@ -329,7 +329,7 @@ export function qsDefinition(o) {
       { key: 'curve', label: 'Curve', group: 'Keyboard', offset: 4, options: [[0, 'WEIGHT'], [1, 'PLASTC'], [2, 'MAXMUM']], send: (v) => msg.edit(0, [0, 1, 1], v) },
       { key: 'transpose', label: 'Transpose', group: 'Keyboard', ...s8(5, -12, 12), send: (v) => msg.edit(0, [0, 1, 2], v) },
       { key: 'mode', label: 'Mode', group: 'Keyboard', offset: 6, options: [gl.normal, gl.solo, ...Array.from({ length: 16 }, (_, i) => `${gl.out}${pp2(i + 1)}`)].map((t, i) => [i, t]),
-        help: `${gl.normal}: the keys play the program or the whole mix. ${gl.solo}: the chosen mix channel only. ${gl.out}: they only send, on that channel`, send: (v) => msg.edit(0, [0, 1, 3], v) },
+        help: `${gl.normal}: the keys play the program or the whole mix. ${gl.solo}: the selected mix channel only. ${gl.out}: they only send, on that channel`, send: (v) => msg.edit(0, [0, 1, 3], v) },
     ] : []),
     cc('ctrlA', 'Controller A', 'Controllers', 7, [0, 2, 0]), cc('ctrlB', 'Controller B', 'Controllers', 8, [0, 2, 1]),
     cc('ctrlC', 'Controller C', 'Controllers', 9, [0, 2, 2]), cc('ctrlD', 'Controller D', 'Controllers', 10, [0, 2, 3]),
@@ -338,7 +338,7 @@ export function qsDefinition(o) {
     ...(o.keyboard && !old ? [{ key: 'admode', label: 'A-D mode', group: 'Controllers', offset: 19, options: [[0, 'LOCAL'], [1, 'MIDI'], [2, 'BOTH']], help: 'Where the unit\'s own controllers go: its sounds, MIDI Out or both', send: (v) => msg.edit(0, [0, 3, 3], v) }] : []),
     ...(old ? [] : [{ key: 'gm', label: 'General MIDI', group: 'MIDI', offset: 17, options: L.OFF_ON, help: 'ON puts the unit in its General MIDI mix', send: (v) => msg.edit(0, [0, 0, 1], v) }]),
     { key: 'prgsel', label: 'Program select', group: 'MIDI', offset: 13, options: [[0, 'OFF'], [1, 'ON'], ...Array.from({ length: 16 }, (_, i) => [i + 2, `CH ${pp2(i + 1)}`])],
-      help: 'ON: program changes choose programs. CH: on that channel they choose mixes', send: (v) => msg.edit(0, PRG_SELECT, v) },
+      help: 'ON: program changes select programs. CH: on that channel they select mixes', send: (v) => msg.edit(0, PRG_SELECT, v) },
     ...(o.keyboard ? [] : [{ key: 'mixgroup', label: 'Mix group channel', group: 'MIDI', offset: 16, options: [[0, 'OFF'], ...Array.from({ length: 16 }, (_, i) => [i + 1, pp2(i + 1)])], help: 'Notes on this channel play every mix channel whose Group is ON', send: (v) => msg.edit(0, MIX_GROUP, v) }]),
     ...(o.early ? [
       { key: 'knobs', label: 'Edit mode', group: 'MIDI', offset: 14, options: [[0, 'IMMEDIATE'], [1, 'PASS-THRU']], help: 'How the unit\'s knobs take over a value: at once, or after passing it', send: (v) => msg.edit(0, [0, old ? 4 : 5, 2], v) },
@@ -563,7 +563,7 @@ export function qsDefinition(o) {
         slots: {
           label: 'Programs', banks: BANKS, count: 128, slotLabel: (_b, i) => pp3(i),
           names: (b) => (b ? PROGRAM_NAMES[b - 1] : null),
-          note: 'Play and Edit of a preset choose it on the unit: changes there that are not stored are lost.',
+          note: 'Play and Edit of a preset select it on the unit: changes there that are not stored are lost.',
           writable: (b) => b === USER,
           name: programName,
           fetchName: async (api, _b, i) => programName(await read(api, 0x01, i, 0x00)),
@@ -590,7 +590,7 @@ export function qsDefinition(o) {
         multi: {
           page: 'MIDI channels', label: 'Channels', tab: 'channels', count: 16,
           section: (i) => `ch${i + 1}`, partLabel: (i) => `Channel ${i + 1}`,
-          note: 'A mix has one program on each MIDI channel. To edit a channel\'s program, choose the channel on the Program page.',
+          note: 'A mix has one program on each MIDI channel. To edit a channel\'s program, select the channel on the Program page.',
           columns: [{ label: 'On', params: ['On'], role: 'on' }, { label: 'Program', params: ['Program'], role: 'patch' }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Output', params: ['Output'] },
             { label: 'Effect level', params: ['Effect level'] }, { label: 'MIDI in', params: ['MIDI in'] }, { label: 'MIDI out', params: ['MIDI out'] }, o.keyboard ? { label: 'Keyboard', params: ['Keyboard'] } : { label: 'Group', params: ['Group'] }],
         },
@@ -606,7 +606,7 @@ export function qsDefinition(o) {
         slots: {
           label: 'Mixes', banks: BANKS, count: 100, slotLabel: (_b, i) => pp2(i),
           names: (b) => (b ? MIX_NAMES[b - 1] : null),
-          note: 'Play and Edit of a preset choose it on the unit: changes there that are not stored are lost.',
+          note: 'Play and Edit of a preset select it on the unit: changes there that are not stored are lost.',
           writable: (b) => b === USER,
           name: mixName,
           namesOnOpen: true,

@@ -91,7 +91,7 @@ export const { def, _test } = zencoreSynth({
     { name: 'Device ID', value: '17', where: 'SYSTEM: MIDI', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
     { name: 'Tx Edit', value: 'ON', where: 'SYSTEM: MIDI Tx', need: 'following what you change on the unit.' },
   ],
-  coverage: 'Edits the scene of a Jupiter-X or Jupiter-Xm with its five parts, zones, effects and arpeggios, the tones of parts 1-4 (ZEN-Core, JUPITER-X, JUPITER-8, JX-8P, JUNO-106, SH-101, RD-PIANO) and the system settings, and keeps user scenes. Built from Roland\'s published documents and the readable files of update 3.03: the units\' own program is encrypted. Not checked on hardware. Drum kits, vocoder tones and what is inside user tones cannot be reached over MIDI.',
+  coverage: 'Edits the scene of a Jupiter-X or Jupiter-Xm, the tones of parts 1-4 and the system settings. Keeps user scenes. Not covered: drum kits, vocoder tones, the inside of user tones (not over MIDI). Built from Roland\'s documents and update 3.03: the OS is encrypted. Not checked on hardware.',
 });
 // what only the bigger model has (marked "not used with JUPITER-Xm" in the MIDI Implementation)
 for (const p of def.objects.find((o) => o.key === 'system').params) if (/^(Wheel[12]|11-15|Aft Sens$)/.test(p.label) || p.group.startsWith('Color set')) p.help = 'JUPITER-X only';

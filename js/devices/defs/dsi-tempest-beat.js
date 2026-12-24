@@ -818,7 +818,7 @@ export const BEAT_OBJECT = {
     } finally { api.g.setBusy?.(0); }
   },
   receive: (raw) => (isBeat(raw) && raw[3] === BEAT_CMD ? decodeBeat(raw) : isFile(raw) && raw[3] === FILE_CMD.beat ? decodeFile(raw).data : null),
-  sendAll: { label: 'Send to the current beat', title: 'Send the whole beat (5F): it replaces the beat selected on the Tempest, in its RAM', build: (data) => beatFrame(data) },
+  sendAll: { memory: true, label: 'Send to the current beat', title: 'Send the whole beat (5F): it replaces the beat selected on the Tempest, in its RAM', build: (data) => beatFrame(data) },
   actions: [
     {
       label: 'Send to beat pad...',
@@ -878,7 +878,7 @@ export const PROJECT_OBJECT = {
     } finally { api.g.setBusy?.(0); }
   },
   receive: (raw) => (isFile(raw) && raw[3] === FILE_CMD.project ? decodeFile(raw).data : null),
-  sendAll: { label: 'Send to the Tempest', title: 'Send the project and its beats (5E, then 5C for each beat): they replace the project in the Tempest\'s RAM', build: (data) => projectFrames(data) },
+  sendAll: { memory: true, label: 'Send to the Tempest', title: 'Send the project and its beats (5E, then 5C for each beat): they replace the project in the Tempest\'s RAM', build: (data) => projectFrames(data) },
   actions: [saveFileAction('project', (d) => projectName(d))],
   toSyx: (data) => projectFrames(data).flat(),
   fromSyx: (msgs) => { if (msgs.some(isProject)) return decodeProject(msgs); for (const m of msgs) if (isFile(m) && m[3] === FILE_CMD.project) return decodeFile(m).data; return null; },

@@ -49,7 +49,7 @@ export function nanoSynth(o) {
     live: ({ d, s, h, slider, ch }) => {
       const xy = [['X', 'macroxcc'], ['Y', 'macroycc']].map(([t, n]) => [t, F.getSetting(s, n) - 1]).filter(([, cc]) => cc >= 0), cc = assigned(d);
       return [
-        h('div.card.wide', h('h3', 'X/Y pad'), xy.length ? h('table.list', h('tbody', xy.map(([t, n]) => slider(`xy${t}`, `${t} (CC ${n})`, 'As the finger on the pad', (v) => [0xb0 | ch, n, v])))) : h('div.empty', 'Choose controllers for X Mod and Y Mod on the Settings page, and on the unit.')),
+        h('div.card.wide', h('h3', 'X/Y pad'), xy.length ? h('table.list', h('tbody', xy.map(([t, n]) => slider(`xy${t}`, `${t} (CC ${n})`, 'As the finger on the pad', (v) => [0xb0 | ch, n, v])))) : h('div.empty', 'Select controllers for X Mod and Y Mod on the Settings page, and on the unit.')),
         h('div.card.wide', h('h3', 'Controllers the preset uses'), cc.length ? h('table.list', h('tbody', cc.map((x) => slider(`${x.chan}/${x.cc}`, `CC ${x.cc}, Ch ${x.chan + 1}: ${x.does.join(', ')}`, '', (v) => [0xb0 | x.chan, x.cc, v])))) : h('div.empty', 'None. Add a modulation with source CC on the Preset page.')),
       ];
     },

@@ -212,7 +212,7 @@ export function zencoreSynth(cfg) {
     fromSyx: (msgs) => { const r = Z.fromSyx({ ...SCENE, init: sceneInit }, msgs, (a) => sceneOf(a)?.base ?? null); return r?.complete ? r.data : null; },
     toCommon: (d) => ST.toCommon(d), fromCommon: (c, base) => ST.fromCommon(c, base),
     namesFrom: ['tone', 'scene'],
-    note: `The scene being played. Write it on the ${N} or store it here in a user scene to keep it. To edit a part's sound, choose the part on a tone page.`,
+    note: `The scene being played. Write it on the ${N} or store it here in a user scene to keep it. To edit a part's sound, select the part on a tone page.`,
     multi: {
       page: 'MIDI channels', label: 'Parts', count: 5, section: (i) => `part${i + 1}`, partLabel: (i) => PART_NAMES[i],
       columns: [
@@ -268,7 +268,7 @@ export function zencoreSynth(cfg) {
       key, page, label, icon, namesFrom: ['tone'],
       fetch: load,
       ...(onePart ? {} : { target: { label: 'Edit', title: 'The part whose tone this page edits', options: () => range(4, (i) => [String(i), `Part ${i + 1}`]), value: () => String(target.part), set: (v) => { target.part = Number(v); target.chosen = true; } } }),
-      note: `The tone ${onePart ? 'of part 1' : 'of the chosen part'}, heard at once. Write it as a user tone on the ${N} to keep it.`,
+      note: `The tone ${onePart ? 'of part 1' : 'of the selected part'}, heard at once. Write it as a user tone on the ${N} to keep it.`,
       sendAll: { label: `Send to ${N}`, title: 'Write the whole tone into the part', build: (d, ctx) => writeObject(Z, ctx.deviceId, L, base(), d) },
       slots: {
         label: 'Tones', banks: groups.map((g) => [g.index, g.name]), count: (b) => GROUPS[b].count, slotLabel: (b, i) => num(i + 1, 4), needs: 'sysex', name: nm,
@@ -285,7 +285,7 @@ export function zencoreSynth(cfg) {
             if (nm(d) === g.names[i] || t > 7) { if (nm(d) !== g.names[i]) api.toast?.(`Part ${part() + 1} answers with "${nm(d)}".`, 'warn'); return d; }
           }
         },
-        note: (b) => (GROUPS[b] === USER ? `Play puts the tone on ${onePart ? 'part 1' : 'the chosen part'}. User tones are written on the ${N}; complete dumps hold them.` : `Play puts the tone on ${onePart ? 'part 1' : 'the chosen part'}, Edit also reads it.`),
+        note: (b) => (GROUPS[b] === USER ? `Play puts the tone on ${onePart ? 'part 1' : 'the selected part'}. User tones are written on the ${N}; complete dumps hold them.` : `Play puts the tone on ${onePart ? 'part 1' : 'the selected part'}, Edit also reads it.`),
       },
     };
   }

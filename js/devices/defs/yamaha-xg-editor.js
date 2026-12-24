@@ -103,7 +103,7 @@ export function xgEditor({ X, name, labels, rest = 0, step: more = {}, kitOf = n
     // the first 16 channels are those of the socket the editor is on
     channel: (s, g) => { const p = partOfSetup(g.objectData?.parts, s); const c = p < 0 ? 127 : g.objectData.parts[p * X.PART_SIZE + 4]; return c < 16 ? c : null; },
     ...kitTexts,
-    note: 'Choosing a kit for the part loads that kit\'s own settings here again.',
+    note: 'Selecting a kit for the part loads that kit\'s own settings here again.',
   };
 
   // ---------------------------------------------------------------- libraries and the complete dump

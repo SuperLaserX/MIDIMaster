@@ -117,5 +117,5 @@ export default trinityDef({
     { name: 'Enable Program Change, Enable Bank Change', value: 'checked', where: 'GLOBAL, page 2', need: 'Solo and MOSS programs: the editor selects one before it edits it.' },
     { name: 'Protect: Program, Combination, Song', value: 'not checked', where: 'GLOBAL, page 2', need: 'Store.' },
   ],
-  coverage: 'Edits programs, Solo and MOSS programs, combinations, song settings, drum kits, user scales, category names and pedals; reads and stores all banks; opens and sends .PCG and .SNG disk files.',
+  coverage: 'Edits programs, Solo and MOSS programs, combinations, song settings, drum kits, user scales, category names and pedals. Reads and stores all banks. Opens and sends .PCG and .SNG disk files. Checked with its own OS in an emulator, not on hardware.',
 });

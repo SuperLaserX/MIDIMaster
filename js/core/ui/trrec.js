@@ -31,7 +31,7 @@ export function trRec(opts) {
   const label = (i) => (opts.stepLabel ? opts.stepLabel(i) : String(i + 1));
 
   const el = h('div.trrec', { tabindex: 0, title: 'Keys 1-8 and Q-I: the steps (Shift: accent); Up / Down: the instrument; Left / Right: the page' });
-  const instSel = h('select.trrec-inst', { title: 'The instrument the steps set (a pad or key played on a MIDI input chooses it too)', onchange: () => select(instSel.value, true) },
+  const instSel = h('select.trrec-inst', { title: 'The instrument the steps set (a pad or key played on a MIDI input selects it too)', onchange: () => select(instSel.value, true) },
     opts.instruments.map((x) => h('option', { value: String(x.key), title: x.title ?? '' }, x.label)));
   const velIn = h('input.trrec-vel', { type: 'number', min: 1, max: 127, value: vel, title: 'The velocity a click sets (Shift+click: accent, velocity ' + accentVel + ')' });
   velIn.addEventListener('change', () => { vel = clamp(Math.round(Number(velIn.value) || vel), 1, 127); velIn.value = String(vel); opts.onVelocity?.(vel); });

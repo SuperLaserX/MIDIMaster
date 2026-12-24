@@ -17,7 +17,7 @@ function demo(F, P) {
 const it = nanoSynth({
   id: '1010music-lemondrop', unit: 'Lemondrop', mark: 1, ext: '.nnl', settings: 'nanobox-lemondrop.xml', TEXTS, CELLS, DESTS, osc: 'grainosc', oscNames: ['GR1', 'GR2'], start: 'Samples\\1Oclock.wav', demo,
   unshown: ['unisonmode', 'unisondetune', 'unisonspread', 'unisonvcount'], // in every preset, on no page of the unit
-  coverage: 'Presets (.nnl files on the Lemondrop\'s SD card): both grain oscillators, the wave oscillator, filters, envelopes, LFOs, the step sequence, modulations, both effects, X/Y pad and keyboard; and its settings file. The Lemondrop sends and takes no presets over MIDI. Live over MIDI: X and Y, assigned controllers, choosing presets. Not included: recording and WAV files.',
+  coverage: 'Edits presets and the settings file on the Lemondrop\'s SD card: the unit sends and takes no presets over MIDI. Live over MIDI: X and Y, assigned controllers, presets. Not covered: recording, WAV files. Checked with its own OS in an emulator, not on hardware.',
 });
 export default it.def;
 export const _test = it;

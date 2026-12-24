@@ -315,8 +315,8 @@ const slots = (object, label) => ({
   recall: (card, i, ctx) => { state.slot[object] = (card ? COUNT : 0) + i; return choose(object, state.slot[object], ctx); },
   store: (card, i, ctx, d) => { const n = (card ? COUNT : 0) + i; state.slot[object] = n; return [dump(object, n, d, ctx), pick(object, n, ctx)]; },
   note: object === 'single'
-    ? 'Edit reads the single and chooses it on the K5. What is being edited there is lost unless stored. After reading, the K5 needs 2 seconds before it takes changes.'
-    : 'Edit reads the multi and chooses it on the K5.',
+    ? 'Edit reads the single and selects it on the K5. What is being edited there is lost unless stored. After reading, the K5 needs 2 seconds before it takes changes.'
+    : 'Edit reads the multi and selects it on the K5.',
 });
 const nameBox = (object) => ({
   length: 8, get: nameOf(object), set: setName(object), chars: NAME_CHARS, help: 'Eight characters: capitals, digits, space and !"#&()*+-./:=?',
@@ -349,12 +349,12 @@ const wtTable = (d, s) => ({ name: nameOf('single')(d), frameLength: CYCLE, fram
 const wtInto = (d, s, x) => { const out = Uint8Array.from(d); if (!fromCycle(out, s, x)) throw new Error('This wave is silent.'); return out; };
 
 export default {
-  coverage: 'Edits the K5\'s and K5m\'s singles and multis: every value as the display writes it, internal and card memory. Changes to a single are heard at once, a multi after Store. System settings and links are set on the unit: it has no MIDI messages for them. Checked with the unit\'s own program in an emulator.',
+  coverage: 'Edits the K5\'s and K5m\'s singles and multis, internal and card memory. Changes to a single are heard at once, a multi after Store. Not covered: system settings, links (no MIDI messages; set them on the unit). Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x40], deviceIdDefault: 0 },
   unitSetup: [
-    { name: 'EXCLUSIVE RCV and TRS', value: 'ON', where: 'MIDI, cursor to <EXCLUSIVE> RCV and TRS, dial', need: 'everything this editor reads and sends.', required: true, more: 'Both are off (--) on a K5 as it left the factory: it then ignores this editor.' },
-    { name: 'RCV and TRS channel', value: 'the device ID set here, plus 1, for both', where: 'MIDI, cursor to <SYSTEM> TRS and RCV, dial', need: 'everything this editor reads and sends.', required: true, more: 'Needed with OMNI on too. Device ID 0 is channel 1.' },
-    { name: 'PGM', value: 'SINGLE', where: 'MIDI, cursor to PGM, dial', need: 'choosing singles from here.', more: 'At MULTI a program change chooses a multi, and changes to a single are not heard.' },
+    { name: 'EXCLUSIVE RCV and TRS', value: 'ON', where: 'MIDI, cursor to <EXCLUSIVE> RCV and TRS, {turn} dial', need: 'everything this editor reads and sends.', required: true, more: 'Both are off (--) on a K5 as it left the factory: it then ignores this editor.' },
+    { name: 'RCV and TRS channel', value: 'the device ID set here, plus 1, for both', where: 'MIDI, cursor to <SYSTEM> TRS and RCV, {turn} dial', need: 'everything this editor reads and sends.', required: true, more: 'Needed with OMNI on too. Device ID 0 is channel 1.' },
+    { name: 'PGM', value: 'SINGLE', where: 'MIDI, cursor to PGM, {turn} dial', need: 'selecting singles from here.', more: 'At MULTI a program change selects a multi, and changes to a single are not heard.' },
     { name: 'PROTECT', value: 'OFF', where: 'Switch on the back panel', need: 'Store, and sending dumps to the memory.' },
   ],
   minGap: 5, // DIN MIDI only
@@ -443,7 +443,7 @@ export default {
         return out;
       },
       sendAll: { label: 'Send to K5', title: 'Play it on the K5 without storing it (about 14 seconds)', build: playSingle },
-      note: 'Choose a single below to edit it: the K5 cannot send the sound being played. Changes are heard at once while it is in SINGLE mode; Store keeps them.',
+      note: 'Select a single below to edit it: the K5 cannot send the sound being played. Changes are heard at once while it is in SINGLE mode; Store keeps them.',
       actions: [{ label: 'Init', title: 'The K5\'s own INIT single, into the editor and the sound being played', run: async (api) => { const d = initSingle(); api.setData(d); api.send(playSingle(d, api.ctx)); } }],
       slots: slots('single', 'Singles'),
       toCommon: TR.singleToCommon, fromCommon: TR.singleFromCommon,
@@ -460,7 +460,7 @@ export default {
         ],
         note: 'Each section plays its single on its own channel; one with POLY 0 is silent. Changes are heard after Store on the Multi page.',
       },
-      note: 'Changes are heard after Store: the K5 takes a multi only into its memory. Store also chooses it.',
+      note: 'Changes are heard after Store: the K5 takes a multi only into its memory. Store also selects it.',
       actions: [{ label: 'Init', title: 'The K5\'s own INIT multi, into the editor', run: async (api) => { api.setData(initMulti()); } }],
       slots: slots('multi', 'Multis'),
       toCommon: TR.multiToCommon, fromCommon: TR.multiFromCommon,

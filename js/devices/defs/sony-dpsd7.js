@@ -273,7 +273,7 @@ function fromCommon(c, base) {
 
 export default {
   ...K.def,
-  coverage: `Edits the DPS-D7's programs (all seven delay structures with every parameter, name and value text its EDIT pages show, input, output, EQ, autopan, the four MIDI controls, the name), reads and writes the 256 user memories, plays any memory a program change holds, and edits the program changes, the MIDI channel and the system settings. The unit takes no single parameter changes: Send writes a memory and plays it. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the DPS-D7's programs (seven delay structures, EQ, autopan, MIDI controls). Reads and writes the 256 user memories. Also program changes, MIDI channel, system settings. No single parameter changes: Send writes a memory and plays it. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
   identity: { family: [0x01, 0x00], model: [0x01, 0x00] },
   objects: [program, midi, system],
   midiNotes: [

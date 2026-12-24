@@ -228,7 +228,7 @@ const tableObj = (o, { id, target, what, msg }) => ({
   fetch: async (api) => Uint8Array.from((await ask(api, M.request(dev(api.ctx), id + 0x40, unit[target]), is(id, (m) => m.data[0] === unit[target]))).slice(1)),
   target: { label: 'Table', options: () => four(what), value: () => unit[target], set: (v) => { unit[target] = Number(v); } },
   sendParam: known(o.key, 'the values of a table', (d, ctx) => msg(dev(ctx), unit[target], d)),
-  sendAll: { label: 'Send to unit', title: 'Replace the chosen table in the unit', build: (d, ctx) => msg(dev(ctx), unit[target], d) },
+  sendAll: { label: 'Send to unit', title: 'Replace the selected table in the unit', build: (d, ctx) => msg(dev(ctx), unit[target], d) },
   toSyx: (d, ctx) => msg(dev(ctx), unit[target], d),
   fromSyx: (msgs) => { const m = msgs.map((r) => X.parse(r)).find((x) => x?.id === id); return m ? Uint8Array.from(m.data.slice(1)) : null; },
   receive: (raw) => { const m = X.parse(raw); return m?.id === id && m.data[0] === unit[target] ? Uint8Array.from(m.data.slice(1)) : null; },
@@ -268,11 +268,11 @@ const tableData = (t) => P.positionData(t.list, t.name);
 const tableMsg = (d, n, t) => M.table(n, t, TABLE_NAME.get(d), P.positionList(d));
 const positionsObj = {
   key: 'setup', page: 'Wave positions', icon: '∿', label: 'Wave positions', size: P.TABLE_SIZE, notLive: true, init: () => P.positionData([0, ...Array(59).fill(X.NO_WAVE), 1]), params: P.POSITION_PARAMS, cols: 1,
-  note: 'The wave at each position of a user wavetable; -1 leaves it to the unit, which blends the waves on both sides. The Wave does not send its tables when asked: on the Wave, SysEx Transfer, Tables, Wavetable. Send to unit replaces the chosen one.',
+  note: 'The wave at each position of a user wavetable; -1 leaves it to the unit, which blends the waves on both sides. The Wave does not send its tables when asked: on the Wave, SysEx Transfer, Tables, Wavetable. Send to unit replaces the selected one.',
   groupInfo: { Waves: { wide: true, note: 'Waves: 0-299 fixed, 300-1299 user. Positions 0 and 60 need one. Drawing and importing: Wavetable tools.', draw: ({ data }) => P.curve(P.positionList(data).map((n) => (n >= 0 ? 1 : 0)), { bars: true, label: 'Positions with a wave of their own' }) } },
   target: { label: 'Table', options: () => P.USER_TABLES.map((t) => [t, P.tableLabel(t)]), value: () => unit.table, set: (v) => { unit.table = Number(v); } },
   name: (d) => TABLE_NAME.get(d), setName: (d, n) => TABLE_NAME.set(d, n), nameField: TABLE_NAME,
-  sendAll: { label: 'Send to unit', title: 'Replace the chosen wavetable in the unit', build: (d, ctx) => tableMsg(d, dev(ctx), unit.table), question: () => `This replaces wavetable ${unit.table} in the Wave. What it holds now cannot be read first.` },
+  sendAll: { label: 'Send to unit', title: 'Replace the selected wavetable in the unit', build: (d, ctx) => tableMsg(d, dev(ctx), unit.table), question: () => `This replaces wavetable ${unit.table} in the Wave. What it holds now cannot be read first.` },
   toSyx: (d, ctx) => tableMsg(d, dev(ctx), unit.table),
   fromSyx: (msgs) => { const m = msgs.map((r) => X.parse(r)).find((x) => x?.id === 0x03); return m ? tableData(X.tableOf(m.data)) : null; },
   receive: (raw) => { const m = X.parse(raw); if (m?.id !== 0x03 || m.data[0] < X.FIRST_USER_TABLE) return null; unit.table = m.data[0]; return tableData(X.tableOf(m.data)); },
@@ -385,7 +385,7 @@ const def = {
     { name: 'Panel transmit', value: 'Sys-Ex', where: 'MIDI Parameters', need: 'following what you change on the panel.', more: 'The Global page here can switch it on too.' },
     { name: 'PrgChange Mode', value: 'multi or combined', where: 'Miscellaneous Global Parameters', need: 'opening performances from here.', more: 'The Global page here can set it too.' },
   ],
-  coverage: 'Edits every sound, performance and global setting, the tuning tables, velocity curves, program maps and user wavetables. Stores sounds into bank a and all 256 performances. The Wave sends only sounds a001-a008 and performance B120 when asked; the rest comes from its SysEx Transfer page.',
+  coverage: 'Edits sounds, performances, global settings, tuning tables, velocity curves, program maps and user wavetables. Stores sounds into bank a and all 256 performances. When asked, the Wave sends only sounds a001-a008 and performance B120: the rest comes from its SysEx Transfer page. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x3e], deviceIdDefault: ALL },
   /** Performances, program changes and settings are worked off later than the next message comes in: a store needs them in turn. */
   gapAfter: (b) => {

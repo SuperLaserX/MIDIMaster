@@ -10,12 +10,12 @@ export default dwDevice({
   layout: ['osc1', 'osc2', 'noise', 'vcf', 'chorus', 'assign', 'vcfEg', 'vcaEg', 'mg', 'joy', 'porta'],
   unitSetup: [
     { name: 'MIDI enable', value: '2', where: 'Parameter 82', required: true, need: 'everything but notes.', more: 'On 1 the unit takes notes only: no program changes, controllers or editing.' },
-    { name: 'MIDI channel', value: 'the channel chosen here', where: 'Parameter 81', required: true, need: 'choosing and reading programs.', more: 'Omni is on after every power-on, and then any channel works. Edits carry no channel.' },
+    { name: 'MIDI channel', value: 'the channel selected here', where: 'Parameter 81', required: true, need: 'selecting and reading programs.', more: 'Omni is on after every power-on, and then any channel works. Edits carry no channel.' },
     { name: 'WRITE switch', value: 'ENABLE', where: 'Rear panel', required: true, need: 'Store.', when: 'only to store', more: 'On DISABLE the unit refuses every store. Editing works.' },
   ],
   midiNotes: [
     'Notes 24 to 108 without velocity, pitch bend; controllers 1 (OSC modulation), 2 (VCF modulation), 7 volume, 64 damper, 65 portamento, 123 to 127 modes.',
-    'Program change 1-64 chooses 11-88; higher numbers start again at 11. The same number again reloads the program.',
+    'Program change 1-64 selects 11-88; higher numbers start again at 11. The same number again reloads the program.',
     'It always sends on channel 1, and its editing messages carry no channel: two DW-6000s on one cable take the same edits.',
     'The DW-6000 sends no parameter changes: after editing on its panel press Get from device.',
   ],

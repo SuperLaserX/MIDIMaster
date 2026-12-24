@@ -86,7 +86,7 @@ const patterns = {
   key: 'pattern', page: 'Patterns', icon: '♫', label: 'Pattern', size: 1, mainlib: false, cols: 2, init: () => new Uint8Array(1), name: (d) => `Pattern ${d[0] + 1}`,
   params: [{ key: 'pattern', label: 'Pattern', group: 'Pattern', offset: 0, size: 1, options: range(PATTERNS).map((n) => [n, `Pattern ${n + 1}`]), control: 'list', send: (v, ctx) => [0xc0 | chan(ctx), v] }],
   note: 'Chooses the pattern that plays next. Patterns themselves cannot be edited over MIDI.',
-  sendAll: { label: 'Send', title: 'Choose this pattern', needs: 'pc', build: (d, ctx) => [0xc0 | chan(ctx), d[0]] },
+  sendAll: { label: 'Send', title: 'Select this pattern', needs: 'pc', build: (d, ctx) => [0xc0 | chan(ctx), d[0]] },
   actions: [
     { label: 'Play', title: 'Start the sequencer (MIDI Start; tempo and clock are the unit\'s own setting)', run: (api) => api.send([0xfa]) },
     { label: 'Stop', title: 'Stop the sequencer', run: (api) => api.send([0xfc]) },
@@ -95,7 +95,7 @@ const patterns = {
 
 export default {
   simulate,
-  coverage: 'Edits every kit setting of the LXR-02 that MIDI reaches, live, loads its 64 kits, chooses its 64 patterns, and opens and saves the kit files of its card, for OS 1.6.1. Checked against the unit\'s own program in an emulator, not on hardware. The unit sends no values, so nothing can be read over MIDI; steps, songs and global settings cannot be reached.',
+  coverage: 'Edits every kit setting of the LXR-02 that MIDI reaches, live (OS 1.6.1). Loads its 64 kits, selects its 64 patterns, opens and saves kit files. The unit sends no values: nothing can be read over MIDI. Not covered: steps, songs, global settings. Checked with its own OS in an emulator, not on hardware.',
   deviceId: false, identity: false, panic: false, controllers: false,
   minGap: 2,
   link: ({ output = '' } = {}) => ({ key: /lxr/i.test(output) ? 'usb' : 'din', label: /lxr/i.test(output) ? 'USB' : 'MIDI IN', can: ['cc', 'pc', 'notes'], note: 'The unit only listens: nothing can be read. DIN and USB take the same messages.' }),

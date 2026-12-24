@@ -412,7 +412,7 @@ function fromCommon(c, base) {
 
 export default {
   ...K.def,
-  coverage: `Edits what the DPS-M7 plays, heard at once: 20 modulations, two pre-effects, a post-effect and an envelope with every parameter, name and value text its EDIT pages show, the harmony scales of the pitch shifters, input, output, the four MIDI controls with their ranges, the name. Reads the playing program, reads and writes the 256 user memories, loads any memory or preset, and edits the program changes, the MIDI channel and the system settings. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits what the DPS-M7 plays, live: modulations, pre-effects, post-effect, envelope, harmony scales, MIDI controls, name. Reads and writes the 256 user memories; loads any memory or preset. Also program changes, MIDI channel, system settings. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
   identity: { family: [0x01, 0x00], model: [0x03, 0x00] },
   objects: [program, midi, system],
   midiNotes: [

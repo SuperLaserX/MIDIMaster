@@ -60,7 +60,7 @@ export function makeDef(model) {
     sendParam: (_p, _v, d, ctx) => editPatch(d, ctx),
     sendAll: { label: 'Send to the slot', build: (d, ctx) => { const u = mine(ctx); return u ? later(() => u.load(D.unpack(d)).catch((e) => u.g.error(e, 'Sending the patch'))) : D.upload(0, D.unpack(d)); } },
     toSyx: (d) => D.upload(0, D.unpack(d)), fromSyx: (msgs) => { const p = D.patchesIn(msgs)[0]?.patch; return p ? D.pack(p) : null; },
-    note: 'Changes are heard at once in the chosen slot. The modules and cables are on the Patch page.',
+    note: 'Changes are heard at once in the selected slot. The modules and cables are on the Patch page.',
     actions: [
       { label: 'Open .pch…', title: 'Open a patch file', run: async (api) => { const [f] = await pickFiles('.pch,.syx') || []; if (f) await Unit.of(api.g, model).load(await patchFromFile(f)); } },
       { label: 'Save .pch…', title: 'Save as a patch file', run: async (api) => saveFile(D.unpack(api.data)) },
@@ -72,7 +72,7 @@ export function makeDef(model) {
       fetch: async (api, b, i) => { const p = await Unit.of(api.g, model).stored(b, i); if (!p) throw new Error(`${place(b, i)} is empty.`); return D.pack(p); },
       store: (b, i, ctx, d) => { const u = mine(ctx); return u ? later(() => u.keep(D.unpack(d), b, i).catch((e) => u.g.error(e, 'Store'))) : [...D.upload(0, D.unpack(d)), D.ask.store(0, b, i)]; },
       play: async (api, b, i) => { if (!await Unit.of(api.g, model).recall(b, i)) api.toast(`${place(b, i)} is empty.`, 'warn'); },
-      note: () => 'Play loads a patch into the chosen slot.',
+      note: () => 'Play loads a patch into the selected slot.',
     },
     toCommon, fromCommon,
   };

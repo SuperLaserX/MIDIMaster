@@ -130,3 +130,18 @@ test('U-110 through the app: a whole dump goes back whole, into OS 2.00', skip, 
     assert.ok(!u.lines().join().includes('Buffer'));
   } finally { x.t.stop(); x.client.dispose?.(); }
 });
+
+// What a user did before a block run: notes that still sound, a read of the memory, a patch played by its number. (A run of
+// blocks alone to an idle unit hides work the unit does later; here it does none: the pauses of the editor hold.)
+for (const v of ['203', '200']) test(`U-110 OS ${v} through the app: notes sounding, a read and a play, then a whole dump at once`, skip, async () => {
+  const u = await unit(v), x = app(u), chord = Array.from({ length: 16 }, (_, i) => [40 + 2 * i, 100]).flat();
+  try {
+    await connect(x.api); const mem = Array.from({ length: 64 }, () => random(patch)), all = random(maps), dump = [...mem.flatMap((d, i) => U.placeMsgs(2, i, d)), ...U.mapMsgs(2, all), U.setupMsg(2, system.init()), ...U.patchMsgs(2, mem[5])].map((m) => Uint8Array.from(m));
+    const out = def.tidySend(dump.flatMap((m) => def.rewriteOnSend(m, x.g.ctx)), x.g.ctx);
+    x.t.put([0x90, ...chord]); await new Promise((r) => setTimeout(r, 100)); assert.ok(u.level.filter((l) => l).length >= 16, 'voices sound');
+    await T.readMemory(x.api); await patch.slots.play(x.api, 0, 9); same(await T.readPatch(x.api), place(u, 9).slice(0, U.PATCH), 'the patch played by its number');
+    x.t.put([0x90, ...chord]); x.send(out); x.t.put([0x80, ...chord]); await x.settle(500);
+    mem.forEach((d, i) => same(place(u, i).slice(0, U.PATCH), d, `place ${i + 1}`)); same(u.bytes(MAPS, U.MAPS), U.cleanMaps(all)); same(u.bytes(TEMP, U.PATCH), mem[5]);
+    assert.ok(!/Buffer|Error/i.test(u.lines().join()), u.lines().join('|'));
+  } finally { x.t.stop(); x.client.dispose?.(); }
+});

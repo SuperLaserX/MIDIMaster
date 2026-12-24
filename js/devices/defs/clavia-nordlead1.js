@@ -3,5 +3,5 @@
 import { nordLead } from './clavia-nordlead-common.js';
 
 export default nordLead('nl1', {
-  coverage: "Edits the Nord Lead's programs, percussion kits and performances: every byte with the unit's own lists, live by controllers or as whole sounds in slots A-D. Reads and stores programs, kits and performances (internal 1-40 and the memory card), and takes a complete dump that can be sent back.",
+  coverage: 'Edits the Nord Lead\'s programs, percussion kits and performances, live by controllers or as whole sounds in slots A-D. Reads and stores programs, kits and performances (internal 1-40 and the memory card). Checked with its own OS in an emulator, not on hardware.',
 });

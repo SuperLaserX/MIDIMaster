@@ -115,9 +115,9 @@ export async function playInto(g, obj, d) {
   const P = intoCfg(obj);
   const st = intoState(g, obj);
   const slot = intoSlot(g, obj);
-  if (slot == null) { toast(P.none?.(g.ctx) || 'Choose the slot to play into first.', 'warn'); return false; }
+  if (slot == null) { toast(P.none?.(g.ctx) || 'First select the slot to play into.', 'warn'); return false; }
   const label = intoLabel(g, obj, slot);
-  if (!g.connected) { toast(`Choose the MIDI ports on the Connect page first: Play writes into ${label}.`, 'warn'); return false; }
+  if (!g.connected) { toast(`First select the MIDI ports on the Connect page: Play writes into ${label}.`, 'warn'); return false; }
   if (st.asking) return false; // a question is open
   // Play now goes to another slot: the one holding a result is settled first
   if (st.pending && st.pending.slot !== slot && !(await askInto(g, obj, 'slot', label))) return false;
@@ -257,9 +257,9 @@ export function generatorView(root, g, params, obj) {
     }
     const slot = intoSlot(g, obj);
     const held = slot == null ? null : heldName(g, obj, slot);
-    intoEl.append(h('p.small', { title: 'Before the first Play the slot is read and kept (here and in the Branch Library). Leaving this page asks whether to keep the result or put the program back.' },
-      slot == null ? (cfg.playInto.none?.(g.ctx) || 'Choose the slot on the object\'s page.')
-        : `Play writes into ${intoLabel(g, obj, slot)}${held ? ` (now ${said(held)})` : ''}, chosen on the ${page} page. Its program is kept first.`));
+    intoEl.append(h('p.small', { title: 'Before the first Play, MIDIMaster reads the slot and keeps a backup, here and in the Branch Library. When you leave this page, it asks whether to keep the result or put the program back.' },
+      slot == null ? (cfg.playInto.none?.(g.ctx) || 'Select the slot on the page of the object.')
+        : `Play writes into ${intoLabel(g, obj, slot)}${held ? ` (now ${said(held)})` : ''}, selected on the ${page} page. Its program is kept first.`));
   }
   const askKeep = async () => { if (await confirmDialog('Keep the result', `${cap(into.pending.label)} keeps the Generator's result. The backup stays in the Branch Library ("${into.pending.entryName}").`, 'Keep it')) await settleInto(g, obj, 'kept'); };
   if (into) {
@@ -449,7 +449,7 @@ export function generatorView(root, g, params, obj) {
     const writable = slots?.store && banksOf().some(([b]) => slots.writable?.(b, g.ctx) !== false);
     const intoAt = into ? intoSlot(g, obj) : null;
     return [
-      mode !== 'none' ? h('button.btn.small', { title: into ? (intoAt == null ? 'Choose the slot to play into first' : `Write it into ${intoLabel(g, obj, intoAt)} and load it (what that slot holds is kept first)`) : 'Send to the unit to hear it (nothing is stored)', onclick: () => play(d) }, 'Play') : null,
+      mode !== 'none' ? h('button.btn.small', { title: into ? (intoAt == null ? 'First select the slot to play into' : `Write it into ${intoLabel(g, obj, intoAt)} and load it (what that slot holds is kept first)`) : 'Send to the unit to hear it (nothing is stored)', onclick: () => play(d) }, 'Play') : null,
       h('button.btn.small', { title: `Open it on the ${page} page`, onclick: () => toEditor(d) }, 'Edit'),
       writable ? h('button.btn.small', { title: 'Write it into a memory slot of the unit', onclick: () => store(d).catch((err) => g.error(err, 'Store')) }, 'Store…') : null,
       cfg.file?.save || obj.toSyx ? h('button.btn.small', { title: cfg.file?.saveLabel || 'Save as a .syx file', onclick: () => save(d).catch((err) => g.error(err, 'Save')) }, 'Save') : null,
@@ -495,7 +495,7 @@ export function generatorView(root, g, params, obj) {
       [0, 0.05, 0.1, 0.25].map((s) => h('option', { value: String(s), selected: s === st.spread }, `Spread ${Math.round(s * 100)} %`)));
     const keepBoxes = parts.map((p) => h('label.small.gen-keep', h('input', { type: 'checkbox', checked: st.keep.has(p.key), onchange: (e) => { if (e.target.checked) st.keep.add(p.key); else st.keep.delete(p.key); } }), ` ${p.label}`));
     const generate = async () => {
-      if (st.how !== 'random' && (!st.a || !st.b)) { toast('Choose both parents (A and B) first.', 'warn'); return; }
+      if (st.how !== 'random' && (!st.a || !st.b)) { toast('First select both parents (A and B).', 'warn'); return; }
       const a = st.a || current();
       const opts = { random: rng(Date.now()), keep: [...st.keep], spread: st.spread, ctx: g.ctx, options: st.options };
       if (!cfg.progress) { st.kids = brood(obj, a, st.b || a, st.how, st.n, opts); render(); return; }
@@ -540,7 +540,7 @@ export function generatorView(root, g, params, obj) {
     place();
     const corners = st.pad === 'four' ? [['bl', 'A'], ['br', 'B'], ['tl', 'C'], ['tr', 'D']].map(([at, t]) => h(`span.gen-corner.${at}`, t)) : null;
     const pad = h('div.gen-pad', { tabindex: 0, role: 'slider', 'aria-label': 'Morph pad (arrow keys move it)',
-      title: st.pad === 'four' ? 'A bottom left, B bottom right, C top left, D top right' : 'Across and up set the two chosen settings' }, corners, dot);
+      title: st.pad === 'four' ? 'A bottom left, B bottom right, C top left, D top right' : 'Across and up set the two selected settings' }, corners, dot);
     const setXY = (x, y) => { st.xy = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))]; place(); moved(); };
     const fromEvent = (e) => { const r = pad.getBoundingClientRect(); setXY((e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height); };
     pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture?.(e.pointerId); fromEvent(e); });
@@ -552,12 +552,12 @@ export function generatorView(root, g, params, obj) {
     });
     const keep = () => {
       const d = result();
-      if (!d) { toast('Choose A and B first.', 'warn'); return; }
+      if (!d) { toast('Select A and B first.', 'warn'); return; }
       toEditor(st.a && st.b ? withName(obj, d, morphName(obj, st.a, st.b)) : d);
     };
     return h('div.card', h('div.card-head', h('h2', `${obj.label} Morpher`)),
       h('p.muted.small', { title: `Every amount moves from A to B in a straight line; lists and switches change half way. ${mode === 'auto' ? `The first move sends the whole ${what}, then only what changed.` : ''} The pad sets two settings on top, or blends four sounds.` },
-        mode === 'none' ? 'Slide from A to B; Keep opens the result.' : mode === 'into' ? 'Slide from A to B; the result is written into the slot above and plays as you move.' : 'Slide from A to B; the result plays on the unit as you move.'),
+        mode === 'none' ? 'Slide from A to B. Keep opens the result.' : mode === 'into' ? 'Slide from A to B. The result goes into the slot above and plays as you move.' : 'Slide from A to B. The result plays on the unit as you move.'),
       st.pad === 'four' ? null : h('div.row', h('span', 'A'), slider, h('span', 'B'), tLabel),
       h('div.row.gen-morph', pad,
         h('div.col', padSel,
@@ -585,7 +585,7 @@ export function generatorView(root, g, params, obj) {
       }
     };
     return h('div.card', h('div.card-head', h('h2', 'Patch Maker')),
-      h('p.muted.small', { title: `A new ${what} put together part by part from others; a part whose sound is not chosen yet stays as the first part's sound.` }, 'Take each part from another sound.'),
+      h('p.muted.small', { title: `A new ${what} put together part by part from others. A part with no sound selected yet keeps the sound of the first part.` }, 'Take each part from another sound.'),
       h('div.table-wrap', h('table.list.gen-parts', h('tbody', parts.map((p) => h('tr', h('td', p.label), h('td', sel(p.key))))))),
       h('div.row', h('button.btn', { onclick: build }, mode === 'none' ? `Build and open` : 'Build, play and open')));
   }

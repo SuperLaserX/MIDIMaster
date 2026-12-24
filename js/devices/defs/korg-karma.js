@@ -11,7 +11,7 @@ import { KORG_KARMA_SETUP } from './unit-setup-common.js';
 
 const { def, test } = buildKorgTriton(KORG_KARMA, {
   setup: KORG_KARMA_SETUP,
-  coverage: 'Edits every KARMA object over MIDI, every value as the KARMA shows it (read from its OS 2.0): programs (oscillators, filters, amps, LFOs, EGs, five insert and two master effects, the Performance Editor), EXB-MOSS programs (13 oscillator models), combinations (8 timbres), songs (16 tracks, Tone Adjust, meter and tempo, mute, play loops, names, patterns, RPPR), cue lists, global settings (user scales, category names, KARMA controllers) and 64 drum kits (drum map). The KARMA functions whole: one module in a program, four in a combination or song, the 1190 preset GEs with their own parameter names and ranges, both scenes, RT parameters, dynamic MIDI, seeds, chord triggers, and the 320 user GEs. Each change is heard at once; Store, Play and Edit for every memory with names; the UTILITY commands; the realtime controls; its PCG, SNG and KGE files; complete dumps bank by bank and the Head Library.',
+  coverage: 'Edits every KARMA object over MIDI: programs, EXB-MOSS programs, combinations, songs, cue lists, global settings, drum kits and the KARMA functions with the user GEs. Every value as the KARMA shows it, read from its OS 2.0. Not checked on hardware.',
 });
 export default def;
 export const _test = test;

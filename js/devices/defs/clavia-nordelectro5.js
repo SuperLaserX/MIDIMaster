@@ -91,7 +91,7 @@ export default {
   minGap: 5,
   gapAfter: (b) => ((b[0] & 0xf0) === 0xc0 ? 200 : b[0] !== 0xf0 ? 0 : D.isStored(b) ? 100 : D.isEdit(b) ? 60 : 0),
   unitSetup: [
-    { name: 'Program', value: 'a program selected', where: 'PROG dial; the LED of Live 1-3 and Set List off', need: 'everything: the unit does not send or take Live programs and set lists.', required: true },
+    { name: 'Program', value: 'a program selected', where: '{turn} PROG dial; the LED of Live 1-3 and Set List off', need: 'everything: the unit does not send or take Live programs and set lists.', required: true },
     { name: 'Channel Global', value: 'the channel on this page', where: MENU('MIDI', 2), need: 'live edits and Play.' },
     { name: 'Control Change Mode and Program Change Mode', value: 'Send/Receive', where: MENU('MIDI', '6 and 7'), need: 'live edits and Play.' },
     { name: 'Memory Protect', value: 'Off', where: MENU('SYSTEM', 1), need: 'storing.' },
@@ -119,5 +119,5 @@ export default {
   ],
   objects: [program],
   usage: 'Use the USB port or the MIDI sockets: the unit listens to both.',
-  coverage: `Edits every value of a ${NAME} program live, stores programs 1:01 to 3:28 and reads all 400, for OS 2.04. Over MIDI the unit stores no other places: send the program and press STORE on the unit. Live programs, set lists and the menus are not reachable. Pianos and samples are chosen by number: the unit does not tell their names. Checked against the unit's own OS in an emulator, not on hardware.`,
+  coverage: `Edits ${NAME} programs live (OS 2.04). Reads all 400; stores 1:01 to 3:28. For other places, send the program and press STORE on the unit. Pianos and samples show by number: the unit does not send their names. Not covered: Live programs, set lists, menus. Checked with its own OS in an emulator, not on hardware.`,
 };

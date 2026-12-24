@@ -52,7 +52,7 @@ export function listsPage(root, g, def) {
     const facts = !b ? [h('td.muted', { colSpan: 2 }, 'empty')] : what === 'patterns' ? (() => { const p = M.decodePattern(b); return [h('td', S.beatsText(p.length)), h('td', String(p.hits.length))]; })()
       : (() => { const s = M.decodeSong(b); return [h('td', String(s.steps.length)), h('td', s.tempo ? `${s.tempo}${s.changes.length ? ` and ${s.changes.length} change${s.changes.length > 1 ? 's' : ''}` : ''}` : 'as set')]; })();
     return h(`tr${sel ? '.sel' : ''}`, h('td.mono', String(i + 1)), h('td', h(`button.btn.small${sel ? '.primary' : '.ghost'}`, { onclick: () => { list.at[what] = i; render(); }, title: `Show this ${word} below` }, b ? nameOf(what, b) : 'empty')), ...facts,
-      h('td.row', b && i < 127 && what === 'patterns' ? h('button.btn.small.ghost', { disabled: !g.connected, title: 'Choose it on the MD16, by program change (needs RX PATT/SONG on)', onclick: () => choose(what, i) }, 'Choose') : null,
+      h('td.row', b && i < 127 && what === 'patterns' ? h('button.btn.small.ghost', { disabled: !g.connected, title: 'Select it on the MD16, by program change (needs RX PATT/SONG on)', onclick: () => choose(what, i) }, 'Select') : null,
         b ? h('button.btn.small.ghost', { title: `Clear ${word} ${i + 1} (Send writes it; Undo above brings it back)`, onclick: () => put(what, i, null) }, 'Clear') : null));
   }
 
@@ -73,7 +73,7 @@ export function listsPage(root, g, def) {
         field('Auto voice', toggle((p.flags >> 4) & 1, (v) => edit((n) => { n.flags = (n.flags & ~16) | v << 4; }), 'Finds a free voice by itself'))),
       ...[0, 4].map((ab) => h('div.row', OWN.filter((o) => o[2] === ab).map(([label, byte, shift, options]) => field(label, select(options, (p.steps[byte] >> shift) & 15, (v) => edit((n) => { n.steps[byte] = (n.steps[byte] & ~(15 << shift)) | v << shift; })))))),
       h('div.row', h('span.small.muted', { title: 'The voices in the stereo output' }, 'Stereo mix'), upTo(8).map((k) => field(String(k + 1), toggle((p.mix >> (7 - k)) & 1, (v) => edit((n) => { n.mix = (n.mix & ~(128 >> k)) | (v ? 128 >> k : 0); }), `Voice ${k + 1}`)))),
-      shortNote('The pattern brings these when it is chosen: they replace the ones of the Setup page.'))),
+      shortNote('The pattern brings these when it is selected: they replace the ones of the Setup page.'))),
     h('div.card.wide', h('h2', 'Sounds', h('span.muted', `  ${p.sounds.length} in this pattern`)), h('div.col',
       shortNote('What its hits play. A pattern keeps its own sounds: a change here changes every hit with that sound.'),
       h('div.table-wrap.kit-wrap', h('table.list.kit-table', h('thead', h('tr', h('th', 'No.'), h('th', 'Hits'), P.SOUND_FIELDS.map((f) => h('th', { title: `${f[1]}: ${f[6]}` }, f[7])))),

@@ -73,7 +73,7 @@ async function send(api, unit) {
   try {
     const w = follow(api, steps(unit, '<Read from>'), (b) => (isAsk(b) ? b[5] : null)); demo(api, unit, 'read'); const done = await w;
     if (!done.size) throw new Error(`The MPC60 did not ask. ${steps(unit, '<Read from>')}. ${NOTHING}`);
-    api.toast(done.size === INPUTS ? 'The MPC60 fetched all 8 inputs. Check compares them.' : `Only ${done.size} of 8 inputs were fetched by the MPC60.`, done.size === INPUTS ? 'good' : 'warn', 6000);
+    api.toast(done.size === INPUTS ? 'The MPC60 took all 8 inputs. Check compares them.' : `The MPC60 took only ${done.size} of 8 inputs.`, done.size === INPUTS ? 'good' : 'warn', 6000);
   } finally { cur.offer = null; }
 }
 /** Reads the inputs back and names those that differ from the page: a message cut short on the way is taken all the same. */
@@ -89,7 +89,7 @@ export const objects = [1, 2].map((unit) => ({
   layout: [{ group: 'ME-35T' }, { group: 'Settings for Input', wide: true, rows: Array.from({ length: INPUTS }, (_, i) => ({ label: `Input ${i + 1}`, keys: ORDER.map((k) => k + i) })) }],
   note: `The MPC60's settings for an ME-35T audio trigger. ${unit === 1 ? '' : 'This is its second set. '}They pass one input at a time, with ${PAGE} open.`,
   fetch: (api) => read(api, unit),
-  actions: [{ label: 'Send', title: `${steps(unit, '<Read from>')}: it fetches the values of this page`, run: (api) => send(api, unit) }, { label: 'Check', title: `Compare with the MPC60. ${steps(unit, '<Send to>')}`, run: (api) => check(api, unit) }],
+  actions: [{ label: 'Send', title: `${steps(unit, '<Read from>')}: it takes the values of this page`, run: (api) => send(api, unit) }, { label: 'Check', title: `Compare with the MPC60. ${steps(unit, '<Send to>')}`, run: (api) => check(api, unit) }],
   toSyx: setMsgs, fromSyx: (l) => setsIn(l)[0]?.data ?? null,
 }));
 

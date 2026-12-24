@@ -12,7 +12,7 @@ import { asList } from '../objects.js';
 import { translationView, filterRows, filterBar, chooseSub, folderStatus, kindLabel, settingsView, subLabel } from '../../../core/ui/mainlib.js';
 import { deviceRef, newSubName } from '../../../core/mainlib/format.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
-import { fitFor, sendToDevice } from '../sendto.js';
+import { fitFor, sendToDevice, fileActions, runFileAction, sendKeeps, sendAsks } from '../sendto.js';
 import { choicesForm, settleChoices, rememberOpen, openBadge } from './choices.js';
 import { fullDumpSteps } from '../fulldump.js';
 import { entryName } from '../dumpjob.js';
@@ -29,6 +29,59 @@ export function bankNamer(def) {
 }
 /** Whether a Branch Library entry carries the name a complete dump gives a bank (not one the user chose). */
 const isBank = (def, name) => (fullDumpSteps(def) || []).some((s) => [s.entry, s.label].some((x) => x && entryName(x) === name));
+
+/**
+ * Head Library patches of a Branch Library entry: its SysEx, or for a file kind (def.files) whose entry gives
+ * patches(bytes) -> [{object, name, data, tags}], those as patches of the editor's objects.
+ */
+export async function entryPatchesOf(g, e) {
+  const def = g.def;
+  const kind = e.kind && e.kind !== 'sysex' ? (def?.files || []).find((k) => k.kind === e.kind) : null;
+  if (!kind) return patchesOfMessages(g, e.name, sysexMessages(e.bytes));
+  const out = [];
+  for (const p of (await kind.patches?.(e.bytes)) || []) {
+    const obj = def.objects?.find((o) => o.key === p.object);
+    if (obj) out.push(patchFromObject(g.entry, def, obj, p.data, { name: p.name, tags: p.tags || [], source: { file: e.name, ...(p.slot ? { slot: p.slot } : {}) } }));
+  }
+  return out;
+}
+
+/** Head Library patches from SysEx messages of this device. */
+export async function patchesOfMessages(g, name, msgs) {
+  // the dump came from this device: its unreadable SysEx stays its data, its sub-library is a device one
+  if (g.def?.recognise) return (await importSysex(msgs, { file: name, hint: g.entry.id, device: g.entry.id })).patches;
+  return [dataPatch(g.entry, name, msgs, { source: { file: name } })];
+}
+
+/**
+ * Add Branch Library entries to the Head Library with the defaults and no dialog (the Complete dump tick and the
+ * button of a saved dump's message, dumpjob.js): each bank its own new sub-library, named after the device.
+ * Returns {patches, subs}: how many patches went into how many new sub-libraries.
+ */
+export async function addEntriesQuiet(g, lib, entries) {
+  const def = g.def;
+  const bankOf = bankNamer(def);
+  const banks = new Map(); // bank name -> entries, in order
+  for (const e of entries) { const b = bankOf(e.name); if (!banks.has(b)) banks.set(b, []); banks.get(b).push(e); }
+  let patches = 0;
+  let subs = 0;
+  let done = 0;
+  try {
+    for (const [bank, list] of banks) {
+      const found = [];
+      for (const e of list) {
+        g.setBusy(1, `Adding to the Head Library ${++done}/${entries.length}: ${e.name}`);
+        found.push(...await entryPatchesOf(g, e));
+      }
+      if (!found.length) continue;
+      const sub = await lib.createSub(newSubName(bank, { model: g.entry.model, bank: isBank(def, bank), subs: lib.subs() }), { device: deviceRef(g.entry) });
+      subs++;
+      await lib.addPatches(sub, found, []);
+      patches += found.length;
+    }
+  } finally { g.setBusy(0); }
+  return { patches, subs };
+}
 
 const PAGE = 200;
 // performances (and combinations, multis) are not listed here: the panel offers sounds (2026-11-30)
@@ -75,7 +128,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
       h('div.row.ml-bulk',
         h('button.btn.small', { disabled: !listed.length, onclick: () => tick(!allShown, listed) }, allShown ? 'Select none' : `Select all ${q || st.subMine ? 'shown ' : ''}(${listed.length})`),
         ticked.length ? h('button.btn.small', { onclick: () => tick(false, ticked) }, `Clear selection (${ticked.length})`) : null,
-        h('button.btn.small.danger', { disabled: !ticked.length, title: 'Remove the ticked sub-libraries from the Head Library (their files stay in the library folder: Find detached files on the Head Library page deletes them)', onclick: guard(() => unregisterSubs(ticked), 'Unregister') }, ticked.length ? `Unregister ${ticked.length}...` : 'Unregister...')),
+        h('button.btn.small.danger', { disabled: !ticked.length, title: 'Remove the ticked sub-libraries from the Head Library. Their files stay in the library folder until Find detached files on the Head Library page deletes them.', onclick: guard(() => unregisterSubs(ticked), 'Unregister') }, ticked.length ? `Unregister ${ticked.length}...` : 'Unregister...')),
       listed.length ? h('div.table-wrap.ml-subs-table', h('table.list',
         h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Select all shown', checked: allShown, onchange: (e) => tick(e.target.checked, listed) })), h('th', 'Sub-library'), h('th', 'Device'), h('th', 'Patches'))),
         h('tbody', listed.map((s) => {
@@ -89,8 +142,8 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const local = lib.state === 'none';
     const names = subs.slice(0, 5).map((s) => `"${s.name}"`).join(', ') + (subs.length > 5 ? ` and ${subs.length - 5} more` : '');
     const msg = local
-      ? `${names} ${subs.length === 1 ? 'is' : 'are'} kept only in this browser (no library folder is chosen yet): unregistering deletes ${subs.length === 1 ? 'it' : 'them'}. Continue?`
-      : `Remove ${subs.length} sub-librar${subs.length === 1 ? 'y' : 'ies'} from the Head Library (${names})? Their files stay in the library folder; Find detached files on the Head Library page deletes them.`;
+      ? `Unregister deletes ${names}: ${subs.length === 1 ? 'it is' : 'they are'} kept only in this browser (no library folder is selected yet). Continue?`
+      : `Remove ${subs.length} sub-librar${subs.length === 1 ? 'y' : 'ies'} from the Head Library (${names})? Their files stay in the library folder until Find detached files on the Head Library page deletes them.`;
     if (!(await confirmDialog(`Unregister ${subs.length} sub-librar${subs.length === 1 ? 'y' : 'ies'}`, msg, local ? 'Delete' : 'Unregister', true))) return;
     g.setBusy(1, `Unregistering ${subs.length} sub-libraries`);
     try { await lib.unregisterMany(subs.map((s) => s.id)); } finally { g.setBusy(0); }
@@ -149,7 +202,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
       subs.length ? null : h('div.small.muted', 'No sub-libraries yet. Import files on the Head Library page, or add this device\'s data with "Add editor data" or a dump\'s "Add to Head Library".'),
       subs.length ? h('div.row', only) : null,
       subs.length ? filterBar(base, st.f, () => { st.limit = PAGE; render(); }, { subs }) : null,
-      subs.length ? h('div.small.muted', `Tick patches (or all shown: a sub-library or search results) and Send to store them on the ${g.entry.model}; patches of other models are translated.`) : null,
+      subs.length ? h('div.small.muted', `Tick patches (or all shown: a sub-library or search results), then click Send to store them on the ${g.entry.model}. Patches of other models are translated.`) : null,
       bulk,
       subs.length ? (page.length ? h('div.table-wrap.ml-table', h('table.list',
         h('thead', h('tr', h('th', all), h('th', 'Name'), h('th', 'Category'), h('th', 'From'), h('th', 'Kind'), h('th', 'Loads as'), h('th', ''))),
@@ -165,7 +218,8 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const badge = !m ? h('span.badge', 'no translator')
       : m.mode === 'native' ? h('span.badge.live', `${m.obj.label}`)
         : m.mode === 'translate' ? h('span.badge.ram', { title: `From the ${r.model} through the shared synth model` }, `${m.obj.label}, translated`)
-          : h('span.badge', 'SysEx');
+          : m.mode === 'file' ? h('span.badge.live', m.file.label)
+            : h('span.badge', 'SysEx');
     const canStore = m?.obj?.slots?.store;
     const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), disabled: !m?.obj, onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); render(); } });
     return h('tr' + (st.open?.row.id === r.id && st.open?.row.sub === r.sub ? '.sel' : ''), { onclick: guard(() => openRow(r), 'Open') },
@@ -176,8 +230,9 @@ export function mainLibraryPanel(g, { sendMessages }) {
       h('td.small', kindLabel(r.kind)),
       h('td', badge, openBadge(r.open?.[g.entry.id] || 0, `Translation choices for the ${g.entry.model} left for later: Load it to set them`)),
       h('td.row', { onclick: (ev) => ev.stopPropagation() },
-        m && m.mode !== 'data' ? h('button.btn.small.primary', { title: 'Put it in the editor (nothing is sent)', onclick: guard(() => load(r), 'Load') }, 'Load') : null,
-        m?.obj?.sendAll ? h('button.btn.small', { title: `Load it and send it to the ${g.entry.model}'s edit buffer (heard at once; no memory slot changes)`, onclick: guard(() => sendToBuffer(r), 'Send to device') }, 'Send to device') : null,
+        m?.obj ? h('button.btn.small.primary', { title: 'Put it in the editor (nothing is sent)', onclick: guard(() => load(r), 'Load') }, 'Load') : null,
+        ...fileActions(m).map((a) => h('button.btn.small.primary', { title: a.title, onclick: guard(() => runFileAction(g, st.lib, r, a), a.label) }, a.label)),
+        m?.obj?.sendAll ? h('button.btn.small', { title: sendKeeps(m.obj) ? `Load it and send it to the ${g.entry.model}. This replaces data in its memory: it asks first.` : `Load it and send it to the ${g.entry.model}'s edit buffer (heard at once; no memory slot changes)`, onclick: guard(() => sendToBuffer(r), 'Send to device') }, 'Send to device') : null,
         canStore ? h('button.btn.small', { title: `Write it into a ${g.entry.model} memory slot`, onclick: guard(() => storeTo(r), 'Store') }, 'Store to...') : null,
         m?.mode === 'data' ? h('button.btn.small', { title: `Send the stored SysEx to the ${g.entry.model}`, onclick: guard(() => sendData(r), 'Send') }, 'Send') : null));
   }
@@ -242,18 +297,18 @@ export function mainLibraryPanel(g, { sendMessages }) {
     g.nav(c.obj.key);
   }
 
-  /** Load a patch and send it to the device's edit buffer (obj.sendAll). */
+  /** Load a patch and send it to the device's edit buffer (obj.sendAll). A send that writes what the unit keeps asks first. */
   async function sendToBuffer(r) {
-    if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
     const c = await convert(r);
     if (!c) return;
     if (!(await confirmTranslation(c, 'Send'))) return;
-    // a unit whose "edit buffer" send writes into its memory asks first (sendAll.question, views/editor.js)
-    const q = c.obj.sendAll.question?.(c.data, g.ctx);
+    // a whole send that writes into the unit's memory asks first (sendAll.question or sendAll.memory: sendto.js sendAsks)
+    const q = sendAsks(g, c.obj, c.data);
     if (q && !(await confirmDialog(c.obj.sendAll.label || 'Send', q, c.obj.sendAll.label || 'Send', true))) return;
     g.setObjectData(c.obj.key, c.data);
     remember(c, r);
-    await sendMessages(`"${c.patch.name}" to the edit buffer`, asList(c.obj.sendAll.build(c.data, g.ctx)).map((m) => Uint8Array.from(m)), { asked: !!q });
+    await sendMessages(`"${c.patch.name}" to the ${q ? g.entry.model : 'edit buffer'}`, asList(c.obj.sendAll.build(c.data, g.ctx)).map((m) => Uint8Array.from(m)), { asked: !!q });
   }
 
   async function storeTo(r) {
@@ -278,11 +333,11 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const form = choicesForm(c.choices);
     const ok = await dialog(`Store "${c.patch.name}"`, h('div.col',
       h('div.row', h('label.field', 'Bank', bankSel), h('label.field', 'Slot', slotSel)),
-      h('p.small.c-warn', 'This replaces what is in that slot on the device.'),
+      h('p.small.c-warn', 'This replaces what is in that slot on the unit.'),
       c.mode === 'translate' ? translationView(c.report, c.mode) : null, form.el), [
       { label: 'Cancel', value: false }, { label: 'Store', value: true, danger: true }]);
     if (!ok) return;
-    if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
     if (c.choices.length) await answer(c, form.read());
     const bank = Number(bankSel.value);
     const i = Number(slotSel.value);
@@ -303,7 +358,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
     if (!objs.length) { toast(`Nothing is in the editor yet: read the ${g.entry.model} on the Connect page, or open a patch.`, 'warn'); return; }
     const boxes = objs.map((o) => h('input', { type: 'checkbox', checked: true }));
     const r = await dialog('Add editor data to the Head Library', h('div.col',
-      h('p.small.muted', 'Each chosen object becomes one Head Library patch with all its settings.'),
+      h('p.small.muted', 'Each selected object becomes one Head Library patch with all its settings.'),
       objs.map((o, i) => h('label.row', boxes[i], `${o.label}${o.name ? `: ${o.name(g.objectData[o.key])}` : ''}`))), [
       { label: 'Cancel', value: false }, { label: 'Next', value: true, primary: true }]);
     if (!r) return;
@@ -313,27 +368,8 @@ export function mainLibraryPanel(g, { sendMessages }) {
     await addTo(patches, [], `${g.entry.model} sounds`);
   }
 
-  /**
-   * Head Library patches of a Branch Library entry: its SysEx, or for a file kind (def.files) whose entry gives
-   * patches(bytes) -> [{object, name, data, tags}], those as patches of the editor's objects.
-   */
-  async function entryPatches(e) {
-    const kind = e.kind && e.kind !== 'sysex' ? (def?.files || []).find((k) => k.kind === e.kind) : null;
-    if (!kind) return patchesOf(e.name, sysexMessages(e.bytes));
-    const out = [];
-    for (const p of (await kind.patches?.(e.bytes)) || []) {
-      const obj = def.objects?.find((o) => o.key === p.object);
-      if (obj) out.push(patchFromObject(g.entry, def, obj, p.data, { name: p.name, tags: p.tags || [], source: { file: e.name, ...(p.slot ? { slot: p.slot } : {}) } }));
-    }
-    return out;
-  }
-
-  /** Head Library patches from SysEx messages of this device. */
-  async function patchesOf(name, msgs) {
-    // the dump came from this device: its unreadable SysEx stays its data, its sub-library is a device one
-    if (def?.recognise) return (await importSysex(msgs, { file: name, hint: g.entry.id, device: g.entry.id })).patches;
-    return [dataPatch(g.entry, name, msgs, { source: { file: name } })];
-  }
+  const entryPatches = (e) => entryPatchesOf(g, e);
+  const patchesOf = (name, msgs) => patchesOfMessages(g, name, msgs);
 
   /** Add SysEx messages (a recorded dump or part of one) to the Head Library. */
   async function addMessages(name, msgs) {

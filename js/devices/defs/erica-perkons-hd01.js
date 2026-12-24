@@ -103,7 +103,7 @@ const patterns = {
   key: 'pattern', page: 'Patterns', icon: '♫', label: 'Pattern', size: 1, mainlib: false, cols: 2, init: () => new Uint8Array(1), name: (d) => `Pattern ${d[0] + 1}`,
   params: [{ key: 'pattern', label: 'Pattern', group: 'Pattern', offset: 0, size: 1, options: range(PATTERNS).map((n) => [n, `Pattern ${n + 1}`]), control: 'list', send: (v, ctx) => patternMsg(v, ctx) }],
   note: 'Chooses a pattern of the current bank; it starts when the playing one ends. With KIT LINK on it brings its kit, which the Kit page cannot show. Steps cannot be edited over MIDI.',
-  sendAll: { label: 'Send', title: 'Choose this pattern', needs: 'pc', build: (d, ctx) => patternMsg(d[0], ctx) },
+  sendAll: { label: 'Send', title: 'Select this pattern', needs: 'pc', build: (d, ctx) => patternMsg(d[0], ctx) },
 };
 
 const setup = {
@@ -130,7 +130,7 @@ const setup = {
 
 export default {
   simulate,
-  coverage: 'Edits all 44 voice settings of the Perkons HD-01 live and follows its knobs, chooses its patterns, and opens and saves its kit files (with LFO and BBD) and settings files, for OS 1.3.0. Checked against the unit\'s own program in an emulator, not on hardware. A whole kit cannot be read over MIDI; steps cannot be reached.',
+  coverage: 'Edits all 44 voice settings of the Perkons HD-01 live and follows its knobs, for OS 1.3.0. Selects its patterns; opens and saves its kit and settings files. Not covered: reading a whole kit over MIDI; steps. Checked with its own OS in an emulator, not on hardware.',
   deviceId: false, identity: false, controllers: false,
   minGap: 2,
   link: () => ({ key: 'din', label: 'MIDI IN and OUT', can: ['cc', 'pc', 'notes'], note: 'The unit sends its knobs, but never a whole kit.' }),

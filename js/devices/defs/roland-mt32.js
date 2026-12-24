@@ -9,5 +9,5 @@ export default la({
   waves: MT_PCM_USE.map((n, i) => `${i + 1}${n ? ` (${n})` : ''}`),
   prefer: () => 1,
   systemNote: 'The MT-32 keeps nothing you send when it is switched off. Send your sounds again after switching it on.',
-  coverage: 'Edits the MT-32\'s tones, patches, eight parts, rhythm setup and system settings, with the ranges of its own OS (1.0.7). The MT-32 forgets everything at power off: keep your sounds in a dump or the Head Library.',
+  coverage: 'Edits the MT-32\'s tones, patches, eight parts, rhythm setup and system settings (OS 1.0.7). The MT-32 forgets everything at power off: keep your sounds in a dump or the Head Library. Checked with its own OS in an emulator, not on hardware.',
 });

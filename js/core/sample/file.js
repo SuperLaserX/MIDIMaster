@@ -2,7 +2,7 @@
 // written in any of the usual formats.
 //
 //   probe(file)      (async; a File or Blob, read in small pieces) -> { kind: 'wav' | 'aiff' | 'other', rate, bits, float, channels,
-//                    frames, extended, problem }   problem: why the sound cannot be read, or null
+//                    frames, extended, oddChunk, problem }   oddChunk: a chunk of odd length before the sound; problem: why the sound cannot be read, or null
 //   readAudio(bytes) -> { rate, bits, float, channels: [Float32Array], frames }
 //   wavBytes({ channels, rate, bits, float, dither }) -> Uint8Array   16, 24 or 32-bit whole numbers, or 32-bit float
 
@@ -11,7 +11,7 @@ import { parseWav, parseAiff } from '../wav.js';
 export const AUDIO_FILE = /\.(wav|wave|aif|aiff|aifc)$/i;
 const text = (v, o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
 const view = async (file, at, n) => new DataView(await file.slice(at, at + n).arrayBuffer());
-const other = (problem) => ({ kind: 'other', rate: 0, bits: 0, float: false, channels: 0, frames: 0, extended: false, problem });
+const other = (problem) => ({ kind: 'other', rate: 0, bits: 0, float: false, channels: 0, frames: 0, extended: false, oddChunk: false, problem });
 
 export async function probe(file) {
   if (file.size < 12) return other('The file is empty');
@@ -36,6 +36,7 @@ export async function probe(file) {
       have = true;
     } else if (aiff && id === 'SSND') data = Math.min(n, file.size - at - 8) - 8;
     if (have && data >= 0) break;
+    if (wav && n & 1) out.oddChunk = true;
     at += 8 + n + (n & 1);
   }
   if (!have || data < 0 || !out.channels || !out.rate) return { ...out, problem: 'The file is damaged' };

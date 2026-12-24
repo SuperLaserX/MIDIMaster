@@ -17,10 +17,10 @@ const { def, _test } = gtEditor({
   more: {
     keyboard: false,
     unitSetup: [
-      { name: 'USB:Driver Mode', value: 'Standard for the MIDI jacks, Advanced for USB', where: 'SYSTEM until USB:, then PARAMETER > to USB:Driver Mode', need: 'every message of this editor.', required: true, more: 'In Advanced, as it leaves the factory, the MIDI jacks are dead and MIDI goes through USB. Switch the unit off and on after a change.' },
-      { name: 'MIDI:Device ID', value: 'ID = 1', where: 'SYSTEM until MIDI:, then PARAMETER > to MIDI:Device ID', need: 'every message of this editor.', required: true, more: 'SysEx device ID 0 on this page. For another number, set one less here.' },
+      { name: 'USB:Driver Mode', value: 'Standard for DIN, Advanced for USB', where: 'Press SYSTEM until USB: shows. Press {right} PARAMETER > until this page shows.', need: 'every message of this editor.', required: true, more: 'The factory setting is Advanced: the MIDI jacks do not work then. After a change, switch the unit off and on.' },
+      { name: 'MIDI:Device ID', value: 'ID = 1', where: 'Press SYSTEM until MIDI: shows. Press {right} PARAMETER > until this page shows.', need: 'every message of this editor.', required: true, more: 'ID = 1 is SysEx device ID 0 on this page. For another number, set one less here.' },
     ],
-    coverage: 'Edits every setting stored: both FX, the two preamp channels, both loops and all other effects with their order, pedals and twelve assigns, quick settings, auto riff phrases, harmonist scales, the system preamp, custom amps, speakers, overdrives and wahs, system settings and the program map. Opens the presets, which the unit keeps read only.',
+    coverage: 'Edits every stored setting: both FX, preamp channels, loops, the other effects and their order, pedals, assigns, custom amps, speakers, overdrives and wahs, system settings, program map. Reads the presets; the unit does not let them be changed. Checked with its own OS in an emulator, not on hardware.',
   },
 });
 export default def;

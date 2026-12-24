@@ -78,7 +78,7 @@ const def = buildDX7II({
   pced: dx7sPced(MICRO_NAMES_DX7S),
   sysParams: dx7sSysParams,
   sysInit: SYS_INIT_DX7S,
-  coverage: 'Edits the DX7s\'s voices, performances, system setup, micro tunings and fractional scaling. Every voice parameter with its additional settings, the performance, system setup, micro tuning, fractional scaling and the Branch Library, with the DX7s\'s own page names, value texts and ranges; a performance plays voice A only, and settings the DX7s neither shows nor uses are kept read-only; the system setup as its MIDI and exclusive pages show it; the 64 internal voices and the cartridge\'s in the slot list. Checked against the DX7s\'s own software running in an emulator, not yet on a real DX7s.',
+  coverage: 'Edits the DX7s\'s voices (every parameter), performances, system setup, micro tunings and fractional scaling. Lists the 64 internal voices and the cartridge\'s. A performance plays voice A only. Settings the DX7s does not use stay read-only. Checked with its own OS in an emulator, not on hardware.',
 });
 
 export default def;

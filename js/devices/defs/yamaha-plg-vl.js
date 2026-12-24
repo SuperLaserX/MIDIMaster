@@ -119,8 +119,8 @@ export function sendParam(p, _v, d, ctx) {
 
 /** The whole page to the board: a voice of its own first (only then it takes an element), its values, the element, the system. */
 export function boardMessages(d, ctx) {
-  if (d[ASSIGN] >= PARTS) throw new Error('Choose the part the board plays first (Part Assign).');
-  if (!OWN_BANKS.includes(d[PART + 1])) throw new Error('Choose a voice of the board first (Bank 033 or 081): with another one it takes no VL element.');
+  if (d[ASSIGN] >= PARTS) throw new Error('Select the part the board plays first (Part Assign).');
+  if (!OWN_BANKS.includes(d[PART + 1])) throw new Error('Select a voice of the board first (Bank 033 or 081): with another one it takes no VL element.');
   const own = new Set(), part = [];
   toParts(d, ctx, [1, 2, 3]);
   for (const p of voiceParams) {
@@ -164,7 +164,7 @@ const pageObject = (name) => ({
   groupInfo: { 'Not on the unit\'s screens': { note: 'Kept by the board, without a screen.' } },
   note: (ctx) => {
     const d = ctx?.data?.[KEY], off = d && d[ASSIGN] >= PARTS;
-    return `${off ? 'The board plays no part: choose one at Part Assign. ' : ''}Send only: the ${name} passes no answers of the board. After choosing a voice the page does not show its values; the first change of a VL element setting sends the page's whole element. Volume, pan and effect sends are on the Parts page.`;
+    return `${off ? 'The board plays no part: select one at Part Assign. ' : ''}Send only: the ${name} passes no answers of the board. After selecting a voice the page does not show its values; the first change of a VL element setting sends the page's whole element. Volume, pan and effect sends are on the Parts page.`;
   },
   sendAll: { label: 'Send to the board', title: 'Send the part, the whole voice and the breath settings to what plays now (about 5 s); no memory is changed', build: boardMessages },
   toSyx, fromSyx: (msgs) => { const r = apply(msgs); return r.count ? r.data : null; },
@@ -173,7 +173,7 @@ const pageObject = (name) => ({
     names: (bank) => (bank < 2 ? PRESETS[bank] : null), writable: (bank) => bank >= F.CUS,
     recall: (bank, slot, ctx) => {
       const d = (ctx.data ?? {})[KEY] ?? init();
-      if (d[ASSIGN] >= PARTS) throw new Error('Choose the part the board plays first (Part Assign).');
+      if (d[ASSIGN] >= PARTS) throw new Error('Select the part the board plays first (Part Assign).');
       d.set([33, bank, slot], PART + 1); if (ctx.data) ctx.data[KEY] = d;
       const h = held(ctx); h.element = null; toParts(d, ctx, [1, 2, 3]); h.g?.emit('object', KEY);
       return choice(d, ctx);
@@ -211,7 +211,7 @@ export function withPlgVl(def, name) {
     return out;
   };
   return Object.assign(def, {
-    coverage: `${def.coverage} With a PLG100-VL plug-in board: its page with the part, the voices, every parameter of the VL element and the memories.`,
+    coverage: `${def.coverage} Also edits a PLG100-VL plug-in board: part, voices, VL element, memories.`,
     connectOptions: [...(def.connectOptions ?? []), { key: SETTING, label: 'A PLG100-VL board is fitted', default: false, help: `Adds the page PLG100-VL. The ${name} does not tell over MIDI which boards it has.` }],
     recognise: (raw) => recognise(raw) || !!parseBoard(raw),
     isOwn: (raw) => isOwn(raw) || !!parseBoard(raw),

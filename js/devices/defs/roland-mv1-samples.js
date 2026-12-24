@@ -25,13 +25,13 @@ export const NAME = {
 const CLIP = ['Press [SEQ], then [SECTION SELECT].'];
 const BROWSE = ['Press the [VALUE] dial: the BROWSER screen appears.', 'Turn the [VALUE] dial to WAVE FILE and press it.', 'Turn the dial to the sample and press it. Folders start with "F:"; pressing the dial opens one. [LOAD] plays the sample first.'];
 export const GUIDE = [
-  { title: 'Load a sample into a looper clip', steps: ['INST 1 or INST 2 has to be a looper track. To make it one: hold [CLEAR] and press [INST 1] or [INST 2], choose OK, then looper. This deletes the track and its clips.', ...CLIP, 'Press [INST 1] or [INST 2].', 'Press an unlit pad [1]-[16]: an empty clip. A clip that holds a sample takes no other; delete the clip first.', ...BROWSE], note: 'Looper samples are 44.1 kHz.' },
+  { title: 'Load a sample into a looper clip', steps: ['INST 1 or INST 2 has to be a looper track. To make it one: hold [CLEAR] and press [INST 1] or [INST 2], select OK, then looper. This deletes the track and its clips.', ...CLIP, 'Press [INST 1] or [INST 2].', 'Press an unlit pad [1]-[16]: an empty clip. A clip that holds a sample takes no other; delete the clip first.', ...BROWSE], note: 'Looper samples are 44.1 kHz.' },
   { title: 'Load a sample into a tone', steps: ['Select the clip whose tone should play the sample: [SEQ], [SECTION SELECT], the track button, a pad.', ...BROWSE], note: 'Tracks of the type "tone".' },
   { title: 'Load a sample onto a drum pad', steps: ['Select a clip of a drum kit track: [SEQ], [SECTION SELECT], the track button, a pad.', 'Press [NOTE], then the pad of the drum instrument.', ...BROWSE] },
   { title: 'Load a sample as a vocal take', steps: ['Press [SONG], then [VOCAL].', 'Press an unlit pad [1]-[16]: "[REC] RecStandby" appears. A recorded take is not replaced; delete it first.', ...BROWSE] },
   { title: 'See and free the memory', steps: ['Hold [SHIFT] and press [SYSTEM]: the UTILITY screen appears.', 'MEMORY INFO: U.SmplUsage is the memory of tones, drum kits and vocal takes, LooperUsage the looper\'s, Fragment how scattered it is.', 'SAMPLE DELETE removes samples from a project. Looper samples go by deleting their clip.', 'LOOPER OPTIMIZE joins the looper\'s free memory.'] },
 ];
-export const OPEN = ['Save the project: nothing else works in STORAGE MODE. Then unplug the USB cable from the MV-1, which has to run on its AC adaptor.', 'Hold [SHIFT] and press [SYSTEM]: the UTILITY screen appears.', 'Turn the [VALUE] dial to STORAGE MODE and press it. "PLEASE CONNECT USB CABLE" appears.', 'Plug in the USB cable. The card appears on this computer as a drive.', 'Press "Open the card..." here and choose that drive.'];
+export const OPEN = ['Save the project: nothing else works in STORAGE MODE. Then unplug the USB cable from the MV-1, which has to run on its AC adaptor.', 'Hold [SHIFT] and press [SYSTEM]: the UTILITY screen appears.', 'Turn the [VALUE] dial to STORAGE MODE and press it. "PLEASE CONNECT USB CABLE" appears.', 'Plug in the USB cable. The card appears on this computer as a drive.', 'Press "Open the card..." here and select that drive.'];
 export const CLOSE = ['Eject the drive safely on this computer.', 'Unplug the USB cable: the MV-1 returns to normal operation.', 'Plug the cable in again to use MIDI.'];
 
 /** Sounds of our own for demo mode. */
@@ -54,7 +54,7 @@ export const mv1SamplesPage = samplesPage({
   bank: { match: /\.svz$/i, read: readBankList, note: 'The names in this bank. Its sound is stored scrambled, so it is not played or taken out here, and the bank is never changed. On the MV-1: WAVE FILE, then this bank, then the sample.' },
   pack: { match: /\.(exz|sdz)$/i, note: 'Licensed pack: not opened' },
   open: OPEN, close: CLOSE,
-  openNote: 'A card reader works as well, and so does a copy of the card. No sound can be sent over MIDI. Only the folder ROLAND/MV/SAMPLE is used: projects, clips and sounds are never touched. If the browser refuses the drive itself, choose its ROLAND folder. Samples can also be prepared without the card and saved on this computer.',
+  openNote: 'A card reader works as well, and so does a copy of the card. No sound can be sent over MIDI. Only the folder ROLAND/MV/SAMPLE is used: projects, clips and sounds are never touched. If the browser refuses the drive itself, select its ROLAND folder. Samples can also be prepared without the card and saved on this computer.',
   guide: GUIDE,
   limitsNote: 'By the manual, for empty memory: 12 minutes mono or 6 stereo at 44.1 kHz for tones, kits and vocal takes together, about 60 seconds for the looper. It does not say how stereo counts in the looper, or how other rates and 24-bit count. What a project uses now is on the MV-1: MEMORY INFO.',
   demo: demoFiles,

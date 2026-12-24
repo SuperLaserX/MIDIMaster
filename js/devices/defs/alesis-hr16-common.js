@@ -53,7 +53,7 @@ export function hr16Definition(k) {
     });
   }
   const ask = (api, bytes, match, timeout) => api.g.client.request(Uint8Array.from(bytes), { match: (_m, raw) => match(raw), timeout }).then((r) => r.raw ?? r);
-  const wrongModel = (mem) => { if (M.isB(mem) !== k.b) throw new Error(`This memory is an ${k.b ? 'HR-16' : 'HR-16:B'}'s: choose that model on the front page.`); return mem; };
+  const wrongModel = (mem) => { if (M.isB(mem) !== k.b) throw new Error(`This memory is an ${k.b ? 'HR-16' : 'HR-16:B'}'s: select that model on the front page.`); return mem; };
   /** Wait for the memory the unit sends from its panel; who asks meanwhile gets the same one. */
   function listen(api) {
     const st = stateOf(api.g);
@@ -110,7 +110,7 @@ export function hr16Definition(k) {
     await g.client.send(Uint8Array.from(bytes));
     await sleep(wireMs(bytes.length) + RESTART_MS);
     if (!k.b && !st.remote) {
-      if (!(await api.confirm('Check it?', `Sent. ${The} shows SELECT SONG when it has started again. To check what arrived, choose Check, then on ${NAME}: ${SEND_STEPS}.`, 'Check'))) return null;
+      if (!(await api.confirm('Check it?', `Sent. ${The} shows SELECT SONG when it has started again. To check what arrived, select Check, then on ${NAME}: ${SEND_STEPS}.`, 'Check'))) return null;
     } else {
       if (!m.head[at(0x82e6)]) return null; // SYSTEM EXCL goes off: it answers no more
       // (ECHO MIDI IN on: its answer can be lost, the question comes back)
@@ -413,7 +413,7 @@ export function hr16Definition(k) {
       start: () => [0xfa], cont: () => [0xfb],
       stop: (ctx) => { stateOf(ctx).playing = false; return [0xfc]; },
       clock: 'always',
-      unitNote: `${The} plays the pattern or song chosen on its panel, as stored in it, at the tempo here. It needs CLOCK SOURCE: MIDI & INTERNAL.`,
+      unitNote: `${The} plays the pattern or song selected on its panel, as stored in it, at the tempo here. It needs CLOCK SOURCE: MIDI & INTERNAL.`,
     },
     preview: {
       label: 'Editor plays', unitLabel: `${k.name} plays`,
@@ -479,7 +479,7 @@ export function hr16Definition(k) {
   }
 
   const def = {
-    coverage: `Edits the ${k.name}'s patterns (hits, length, drum set of 16 pads: voice, volume, pan, pitch, output), songs with their tempo changes, and settings. ${k.b ? 'Drum set changes are heard at once in the pattern selected from the editor.' : 'It sends its memory only from its panel: the editor says when, and what to press.'} Checked against its own OS (${k.b ? 'v2.00' : 'v1.07 and v1.09'}) running in an emulator, not yet on a real ${k.name}.`,
+    coverage: `Edits the ${k.name}'s patterns, songs with their tempo changes, and settings. ${k.b ? 'Drum set changes are heard at once in the pattern selected from the editor.' : 'The unit sends its memory only from its panel: the editor says what to press.'} Checked with its own OS (${k.b ? 'v2.00' : 'v1.07 and v1.09'}) in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x01 },
     minGap: 20,
     unitSetup: [

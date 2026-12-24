@@ -46,7 +46,7 @@ const { def, _test } = jvGen2({
   unitSetup: [
     { name: 'COMPUTER switch', value: 'MIDI', where: `rear panel; switch the ${NAME} off first`, need: 'the MIDI connectors: everything this editor reads and sends.', required: true },
   ],
-  coverage: `Edits the ${NAME}'s patches, performances, rhythm sets and system settings, read from and written to the unit. Every parameter has the ranges, defaults and preset names of the ${NAME}'s own firmware; names and option texts are those of the JV-2080, whose parameters it shares (the ${NAME} shows numbers only). Patch, performance and rhythm memories, the built-in Session sounds, the expansion board and bank select. Checked with the unit's own SysEx routines, not on hardware.`,
+  coverage: `Edits the ${NAME}'s patches, performances, rhythm sets and system settings. Reads and writes the patch, performance and rhythm memories. Also the Session sounds and the expansion board. Names and option texts are the JV-2080's: the ${NAME} shows numbers only. Checked with its own SysEx routines in an emulator, not on hardware.`,
 });
 
 export default def;

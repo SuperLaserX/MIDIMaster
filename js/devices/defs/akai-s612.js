@@ -13,6 +13,8 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes, paramIO, clamp, tidy } from './translate-helpers.js';
 import { ask, sleep, wireMs, wordAt, putWord, peakOf, waveCard } from './akai-sampler-common.js';
+import { importSample, saveSample, wordsText } from './akai-wav.js';
+import { toB64, fromB64 } from '../../core/sample/keep.js';
 
 export const WORDS = 32256, BLOCKS = 126, SIZE = 32, SAMPLE_SIZE = 2 * WORDS;
 const BASE = 0x8200, SHORTEST = 100, FAMILY = 'akai-s612'; // it refuses a loop under 100 words
@@ -100,7 +102,7 @@ export function initSettings() {
 const states = new WeakMap();
 function stateOf(x) {
   const key = x?.loadedKeys ?? x?.loaded ?? x ?? states;
-  if (!states.has(key)) states.set(key, { ch: null, old: null, off: 0, checked: false, checking: false, before: null });
+  if (!states.has(key)) states.set(key, { ch: null, old: null, off: 0, checked: false, checking: false, before: null, read: null, extra: null });
   return states.get(key);
 }
 const NO_ANSWER = 'The S612 does not answer. Connect its MIDI IN and MIDI OUT, and let it finish sampling or using the disk.';
@@ -158,12 +160,14 @@ async function readSample(api, progress = 'Reading the sample') {
   return d;
 }
 const reading = async (api) => { try { return await readSample(api); } finally { api.g.setBusy?.(0); } };
-async function writeSample(api, d, title, text) {
+/** settings (was -> wanted): the settings that go with the sample, sent after it; null leaves the unit's. */
+async function writeSample(api, d, title, text, settings = null) {
   const g = api.g, st = stateOf(g);
   if (d.length !== SAMPLE_SIZE || d.some((v) => v > 127)) throw new Error('This is no S612 sample.');
   if (!(await api.confirm(title, `${text} Takes about a minute and a half. Do not play or touch the S612 meanwhile.`, title))) return;
   try {
-    st.before = await readSample(api, 'Reading the sample on the S612 first');
+    const was = settings && await askSettings(api);
+    st.before = { sample: await readSample(api, 'Reading the sample on the S612 first'), settings: was };
     for (let i = 0; i < BLOCKS; i++) {
       for (const m of blockMsgs(d, i, st.ch)) {
         const r = await ask(api, m, isAck, 1000);
@@ -172,14 +176,83 @@ async function writeSample(api, d, title, text) {
       if (i % 6 === 0) g.setBusy?.(1, `Sending the sample: ${Math.round((100 * i) / BLOCKS)}%`);
     }
     const back = await readSample(api, 'Checking what it holds'), n = back.reduce((k, v, i) => k + (v !== d[i]), 0);
-    api.toast(n ? `Read back different in ${n} places. Send again.` : 'Sent and read back: the same.', n ? 'warn' : 'good', 6000);
+    const kept = !settings || await putSettings(api, settings(was)); if (kept && settings && st.extra?.hash === hashBytes(d)) st.extra.sent = true;
+    api.toast(n ? `Read back different in ${n} places. Send again.` : kept ? 'Sent and read back: the same.' : 'The sample is the same. The S612 did not take its settings: set them on the Sound page.', n || !kept ? 'warn' : 'good', 6000);
   } finally { g.setBusy?.(0); }
 }
-const sendSample = (api) => writeSample(api, Uint8Array.from(api.data), 'Send sample', 'Replaces the sample in the S612 with this one.');
+/** All settings at once, read back; what the TUNE knob adds is taken off. True when the unit holds them. */
+async function putSettings(api, d) {
+  const g = api.g, st = stateOf(g);
+  g.loadedKeys?.delete('sound'); // the Sound page reads them again
+  for (let i = 0; i < 2; i++) {
+    await g.client.send(outgoing(d, st));
+    const back = await askSettings(api), knob = signed(back[AT.tune]) - signed(d[AT.tune]);
+    if (back.every((v, k) => v === d[k])) return true;
+    if (!knob) return false;
+    st.off = clamp(st.off + knob, -8, 8); st.checked = true;
+  }
+  return false;
+}
+
+// ------------------------------------------------------------------ WAV files (akai-wav.js)
+const KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+/** The rates of its keys C2 to C5, 4 to 32 kHz: no message holds the one used, so the user says it. */
+export const RATES = Array.from({ length: 37 }, (_, i) => ({ hz: Math.round(4000 * 2 ** (i / 12)), key: `${KEYS[i % 12]}${2 + Math.floor(i / 12)}` })).map((x) => ({ ...x, text: `own pitch at key ${x.key}` }));
+const UNIT = { family: FAMILY, model: 'S612', words: WORDS, rates: RATES };
+/** The points of a new sound: all of it, or up to the end of its loop. -> { points: { scan, end, loop }, tell } */
+export function pointsFor(words, loop) {
+  const tell = []; let scan = 2, end = words, at = 0;
+  if (loop && loop.end + 1 - loop.start >= SHORTEST) {
+    scan = loop.alternate ? 1 : 3; end = loop.end + 1; at = loop.start;
+    if (end < words) tell.push('It loops: the part after the loop is stored and does not sound.');
+  } else if (loop) tell.push(`Its loop is shorter than ${SHORTEST} words, the shortest of the S612: it becomes One shot.`);
+  if (words < WORDS) tell.push('The rest of the memory becomes silence.');
+  return { points: { scan, end: clamp(end, SHORTEST, WORDS - 1), loop: at }, tell };
+}
+const withPoints = (d, p) => { const o = Uint8Array.from(d); o[AT.scan] = p.scan; setPoints(o, { start: 0, end: p.end, loop: p.loop }, 'end'); return o; };
+/** What came with the sample on the page from its files, if it is still that sample. */
+const extraOf = (st, d) => (st.extra?.hash === hashBytes(d) ? st.extra : null), withSet = (x) => (x?.settings || x?.points ? x : null);
+function sendSample(api) {
+  const d = Uint8Array.from(api.data), x = withSet(extraOf(stateOf(api.g), d));
+  const text = !x ? '' : x.settings ? ' Its settings (points, LFO, output, pitch) are replaced with those saved with the WAV file.' : ` Its points are set too: ${x.points.scan === 2 ? 'One shot' : x.points.scan === 3 ? 'Looping' : 'Alternating'}, End ${wordsText(x.points.end)}.`;
+  return writeSample(api, d, 'Send sample', `Replaces the sample in the S612 with this one.${text}`, x && ((was) => (x.settings ? Uint8Array.from(x.settings) : withPoints(was, x.points))));
+}
+async function saveWav(api) {
+  const g = api.g, st = stateOf(g), d = Uint8Array.from(api.data), was = extraOf(st, d), x = withSet(was);
+  const known = x && !x.sent ? x.settings : g.loadedKeys?.has('sound') ? Uint8Array.from(g.objectData.sound) : st.read?.hash === hashBytes(d) ? st.read.settings : x?.settings, more = known || x?.points;
+  const r = await api.form('Save as WAV', [
+    { key: 'name', label: 'Name', value: 'S612 sample', maxlength: 40 },
+    { key: 'rate', label: 'Sampling rate', type: 'select', value: String(RATES.some((q) => q.hz === was?.hz) ? was.hz : 16000), options: [...RATES].reverse().map((q) => ({ value: String(q.hz), label: `${(q.hz / 1000).toFixed(1)} kHz: sampled at key ${q.key}` })) },
+    ...(more ? [{ key: 'with', label: 'Settings', type: 'select', value: 'yes', options: [{ value: 'yes', label: x && !x.sent ? 'As imported with the sample' : 'With those of the S612 (loop, LFO, output, pitch)' }, { value: 'no', label: 'Only the sample' }] }] : []),
+  ], 'Save', `The S612 does not say at which rate it sampled. The rate sets the speed at which other programs play the file, not the samples in it.${more ? '' : ' Its settings were not read, so the file has no loop.'}`);
+  if (!r) return;
+  const hz = Number(r.rate), keep = { hz }; let loop = null;
+  if (more && r.with !== 'no') {
+    const p = known ? { ...points(known), scan: known[AT.scan] } : { ...x.points, back: false };
+    if (known) keep.settings = toB64(known); else keep.points = x.points;
+    if (p.scan !== 2 && !p.back) loop = { start: p.loop, end: p.end - 1, ...(p.scan === 1 ? { alternate: true } : {}) };
+  }
+  saveSample(api, d, { ...UNIT, name: r.name || 'S612 sample', rate: hz, loop, keep });
+}
+async function importWav(api) {
+  const r = await importSample(api, UNIT); if (!r) return;
+  const st = stateOf(api.g), d = initSample(); let extra = null, tell = [];
+  if (r.keep) {
+    if (r.d.length !== SAMPLE_SIZE) throw new Error('The settings file is damaged.');
+    if (r.keep.settings) { const s = fromB64(r.keep.settings); if (s.length !== SIZE || !valid(s)) throw new Error('The settings file is damaged.'); extra = { settings: s }; } else if (r.keep.points) {
+      const { scan, end, loop } = r.keep.points; if (![1, 2, 3].includes(scan) || !(end >= SHORTEST && end < WORDS) || !(loop >= 0 && loop <= end - SHORTEST)) throw new Error('The settings file is damaged.'); extra = { points: { scan, end, loop } };
+    }
+    extra = { hz: r.keep.hz, ...extra };
+  } else { const p = pointsFor(r.d.length >> 1, r.loop); extra = { hz: r.rate.hz, points: p.points }; tell = p.tell; }
+  d.set(r.d);
+  st.extra = { ...extra, hash: hashBytes(d) };
+  api.setData(d); api.refresh?.();
+  api.toast(`Imported "${r.name}". ${[r.text, ...tell].join(' ')} Send sample puts it into the S612.`, 'good', 12000);
+}
 async function putSampleBack(api) {
-  const d = stateOf(api.g).before;
-  if (!d) { api.toast('No sample was sent to the S612 since it was connected.', 'info', 4000); return; }
-  await writeSample(api, d, 'Put sample back', 'Replaces the sample in the S612 with the one it had before the last send.');
+  const b = stateOf(api.g).before;
+  if (!b) { api.toast('No sample was sent to the S612 since it was connected.', 'info', 4000); return; }
+  await writeSample(api, b.sample, 'Put sample back', `Replaces the sample in the S612 with the one it had before the last send${b.settings ? ', and its settings' : ''}.`, b.settings && (() => b.settings));
 }
 
 // ------------------------------------------------------------------ Head Library
@@ -284,7 +357,10 @@ const sound = {
 };
 const sample = {
   key: 'sample', page: 'Sample', icon: '∿', label: 'Sample', size: SAMPLE_SIZE, autoLoad: false, fetchOnOpen: false, init: initSample, notLive: true,
-  fetch: (api) => { open = api.g; return reading(api); },
+  fetch: async (api) => {
+    open = api.g; const st = stateOf(api.g), settings = await askSettings(api), d = await reading(api);
+    st.read = { hash: hashBytes(d), settings }; st.extra = null; return d;
+  },
   params: [
     fact('peak', 'Peak', (d) => `${peakOf(d)}%`, 'The loudest point; 100% is as loud as it stores'),
     fact('size', 'Length', () => '32,256 words, 12 bit', 'Always the whole memory. It lasts 1 second at 32 kHz to 8 seconds at 4 kHz'),
@@ -293,10 +369,12 @@ const sample = {
   cols: 3,
   groupInfo: { Sample: { wide: true, envelope: false, draw: ({ data }) => waveCard(data, WORDS) } },
   name: () => '',
-  note: 'The S612 loses its sample when it is switched off: save it in the Branch Library. Reading takes about 25 seconds.',
+  note: 'The S612 loses its sample when it is switched off: save it in the Branch Library or as WAV. Reading takes about 25 seconds.',
   actions: [
     { label: 'Send sample', title: 'Send this sample: it replaces the one in the S612', run: sendSample },
     { label: 'Put back', title: 'Send the sample the S612 had before the last send from here', run: putSampleBack },
+    { label: 'Import WAV', title: 'Load a WAV or AIFF file, or a ZIP file of Save as WAV, into this page', run: importWav },
+    { label: 'Save as WAV', title: 'Save this sample as a WAV file with its loop, and its settings beside it', disabled: (g) => (g.loadedKeys?.has('sample') ? null : 'Read or import a sample first'), run: saveWav },
   ],
   toSyx: (d) => sampleMsgs(d),
   fromSyx: (msgs) => sampleOf(msgs.filter(isUnit)),
@@ -304,12 +382,12 @@ const sample = {
 };
 
 const def = {
-  coverage: 'Edits every setting the S612 keeps with its sample (scanning, start, end and splice points, LFO, filter, decay, tune, transpose, mono / poly), and reads and sends the sample. Checked against its own OS (v1.0 and v1.1) running in an emulator, not yet on a real S612.',
+  coverage: 'Edits every setting the S612 keeps with its sample (scanning, start, end and splice points, LFO, filter, decay, tune, transpose, mono / poly). Reads and sends the sample, WAV files too. Checked with its own OS (v1.0 and v1.1) in an emulator, not on hardware.',
   sysex: { manufacturer: [0x47] },
   sds: false, // it does not know the Sample Dump Standard
   minGap: 5,
   unitSetup: [
-    { name: 'MIDI CH', value: '0 (all channels) or 1-9', where: 'MIDI CHANNEL UP / DOWN buttons', need: 'answering the editor.', more: 'The editor finds the channel by itself. At 0 the S612 takes messages and notes on every channel.' },
+    { name: 'MIDI CH', value: '0 (all channels) or 1-9', where: 'MIDI CHANNEL {up} UP / {down} DOWN buttons', need: 'answering the editor.', more: 'The editor finds the channel by itself. At 0 the S612 takes messages and notes on every channel.' },
     { name: 'NEW, OVERDUB', value: 'Off (lights out)', where: 'REC MODE buttons', need: 'reading and sending the sample.', required: true },
   ],
   recognise: (b) => !!settingsOf(b) || isBlock(b),
@@ -320,5 +398,5 @@ const def = {
   objects: [sound, sample],
   midiNotes: ['Notes 36-96 (others are moved by octaves), velocity, pitch bend, CC 1 vibrato depth, CC 64 hold, CC 123-127 (all notes off, omni, mono, poly). No program change.'],
 };
-def._test = { simulate, libraryItems, readSample, writeSample, askSettings, stateOf, outgoing, checkTune, AT, wordAt };
+def._test = { importWav, saveWav, extraOf, simulate, libraryItems, readSample, writeSample, askSettings, stateOf, outgoing, checkTune, AT, wordAt };
 export default def;

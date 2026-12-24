@@ -22,7 +22,7 @@ const saveFile = (api) => (api.download ?? downloadBlob)(F.writeKit(api.data), `
 async function saveCard(api) {
   if (!C.cardOf(api.g)) { await C.chooseCard(api.g); if (!C.cardOf(api.g)) return; }
   const f = await C.saveKit(api.g, api.data, { form: api.form, confirm: api.confirm });
-  if (f) api.toast(`${F.fileKitName(f)} is written and read back the same. Dismount the card, then choose the kit on the SamplePad Pro.`, 'good', 6000);
+  if (f) api.toast(`${F.fileKitName(f)} is written and read back the same. Dismount the card, then select the kit on the SamplePad Pro.`, 'good', 6000);
 }
 
 /** The tables of a kit: each note once in a table; pads that share a note go to a second one. The key says which pad is which. */
@@ -63,14 +63,14 @@ function simulate() {
 const cardPage = { key: 'samplepad-card', label: 'Card', icon: '▤', view: (root, g) => { if (g.demo && !C.cardOf(g)) C.setCard(g, demoCard()); return C.cardPage(root, g, def); } };
 
 const def = {
-  coverage: 'Kits: edits the kit files on the SamplePad Pro\'s SD card (17 pads and triggers: internal sound or two WAV files by velocity, level, pan, tune, reverb, mode, sensitivity, note, mute group). The SamplePad Pro sends and takes no kits over MIDI. Live over MIDI: playing its pads and choosing kits. Not included: the ten kits in the unit itself, its settings, and WAV files.',
+  coverage: 'Edits the kit files on the SamplePad Pro\'s SD card: 17 pads and triggers. The SamplePad Pro sends and takes no kits over MIDI. Live over MIDI: pads, kit selection. Not covered: the ten kits in the unit itself, its settings, WAV files. Checked with its own OS in an emulator, not on hardware.',
   // no def.sysex: the unit has no SysEx of its own and does not answer the identity request
   deviceId: false,
   identity: false,
   unitSetup: [
-    { name: 'LOAD SAMPLES/KITS VIA USB', value: 'opened', where: 'Menu', need: 'opening its card here without a card reader.', more: 'Dismount the drive on the computer first, then hold UP and LEFT on the unit to leave.' },
-    { name: 'RECEIVE CHANNEL', value: 'the channel of this connection, or ALL', where: 'Menu, MIDI', need: 'playing pads and choosing kits.' },
-    { name: 'RECEIVE PROGRAM CHANGES', value: 'YES', where: 'Menu, MIDI', need: 'choosing kits from the editor.' },
+    { name: 'LOAD SAMPLES/KITS VIA USB', value: 'opened', where: 'Menu', need: 'opening its card here without a card reader.', more: 'Dismount the drive on the computer first, then hold {up} UP and {left} LEFT on the unit to leave.' },
+    { name: 'RECEIVE CHANNEL', value: 'the channel of this connection, or ALL', where: 'Menu, MIDI', need: 'playing pads and selecting kits.' },
+    { name: 'RECEIVE PROGRAM CHANGES', value: 'YES', where: 'Menu, MIDI', need: 'selecting kits from the editor.' },
   ],
   describe: () => null,
   recognise: () => false,
@@ -95,14 +95,14 @@ const def = {
     nameField: { length: F.NAME_LENGTH, upper: true, chars: F.NAME_CHARS, help: 'The name of the file on the card: 8 capital letters and digits', get: F.kitName, set: F.setKitName },
     category: () => 'drums', patchKinds: ['rhythm'],
     toCommon: T.kitToCommon, fromCommon: T.kitFromCommon,
-    note: 'A kit is a file on the SD card: changes are heard after it is saved there and chosen again on the SamplePad Pro.',
+    note: 'A kit is a file on the SD card: changes are heard after it is saved there and selected again on the SamplePad Pro.',
     actions: [
       { label: 'Save to card', title: 'As a new kit or in place of one, read back to check', run: saveCard },
       { label: 'Open kit file', title: 'A single .KIT file', run: openFile },
       { label: 'Save as file', title: 'A .KIT file on this computer', run: saveFile },
     ],
   }],
-  midiNotes: ['Kits: files in the KITS folder of its SD card.', 'Live, on its receive channel: notes play the pads that stand on them, program changes 1 to 10 choose the kits in the unit, 11 to 99 those of the card by name.'],
+  midiNotes: ['Kits: files in the KITS folder of its SD card.', 'Live, on its receive channel: notes play the pads set to them. Program changes 1 to 10 select the kits in the unit, 11 to 99 those of the card by name.'],
 };
 export default def;
 export const _test = { KIT_PARAMS, demoKit, demoCard, demoWaves, padMaps, saveCard, saveFile, openFile };

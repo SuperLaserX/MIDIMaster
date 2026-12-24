@@ -129,7 +129,7 @@ export function linkPage(root, g) {
       h('div', h('strong', L.open ? STATE_TEXT.open : busy ? STATE_TEXT.opening : STATE_TEXT[L.state]), L.open && L.unit ? h('span.muted', `  ${L.unit.map((x) => x.replace(/^app: /, 'OS ').replace(/^proto: /, 'link ')).join(', ')}`) : null),
       L.why ? h('div.c-warn.small', L.why) : null,
       h('div.row.wrap',
-        L.open ? h('button.btn', { onclick: run(() => L.disconnect()) }, 'Disconnect') : h('button.btn.primary', { disabled: busy || L.state === 'unsupported', title: 'Choose the MiniFreak in the list that opens; once is enough', onclick: run(() => L.connect({ ask: true })) }, 'Connect'),
+        L.open ? h('button.btn', { onclick: run(() => L.disconnect()) }, 'Disconnect') : h('button.btn.primary', { disabled: busy || L.state === 'unsupported', title: 'Select the MiniFreak in the list that opens; once is enough', onclick: run(() => L.connect({ ask: true })) }, 'Connect'),
         h('button.btn', { disabled: !L.open || !!g.job, title: 'The sound playing and the settings, into their pages', onclick: run(async () => { const d = await L.preset(0x200); L.playing = d; g.setObjectData('preset', d); g.setObjectData('global', await L.settings()); toast('Read.', 'good', 1500); }) }, 'Read sound and settings'),
         h('button.btn', { disabled: !L.open || !!g.job, title: 'Every preset and the settings, into the Branch Library', onclick: run(() => completeDump(g)) }, 'Complete dump')));
   };

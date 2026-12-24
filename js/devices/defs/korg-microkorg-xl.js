@@ -774,7 +774,7 @@ const XL = xlDevice({
     { name: 'ROUTING', value: 'not USB only', where: 'Full Edit mode, ROUTING page', need: 'any answer: with USB only the unit ignores its MIDI IN.', required: true, when: 'on the MIDI sockets' },
     { name: 'PROTECT', value: 'OFF', where: 'Full Edit mode, GLOBAL page', need: 'Store, and sending the global settings.' },
   ],
-  coverage: 'Edits the microKORG XL programs (both timbres, vocoder, both master effects, arpeggio) and the global settings with the CC map and user scale. Read from and sent to the unit (each change sends one parameter), Store into the 128 programs. Built from its OS 1.04 tables and display texts and checked against its receiver in an emulator of the board; not checked on a unit.',
+  coverage: 'Edits the microKORG XL programs (both timbres, vocoder, master effects, arpeggio) and the global settings. Each change sends one parameter. Stores into the 128 programs. Checked with its own OS 1.04 in an emulator, not on hardware.',
 });
 export default XL.def;
 

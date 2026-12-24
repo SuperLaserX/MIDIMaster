@@ -114,7 +114,7 @@ const performance = {
     ],
     note: 'Sixteen tracks, each on its own port and channel.',
   },
-  note: `Choose the same performance on the ${MODEL} to hear changes as you make them. Sounds, keys, pitch bend and the sends between effects are heard after Store only.`,
+  note: `Select the same performance on the ${MODEL} to hear changes as you make them. Sounds, keys, pitch bend and the sends between effects are heard after Store only.`,
   actions: [{ label: 'Init', title: 'Sixteen tracks on channels 1 to 16. Nothing is sent', run: async (api) => api.setData(P.initPerformance()) }],
   toSyx: (d, ctx) => performanceMessages(new Map([[0, d]]), 0, ctx),
   fromSyx: (msgs) => [...pairPerformances(X.readDumps(msgs).filter((d) => d.type === 3 || d.type === 4).flatMap((d) => d.files)).values()][0] ?? null,
@@ -194,7 +194,7 @@ function demoUnit() {
 }
 
 export default {
-  coverage: `Edits the ${MODEL}'s user sounds, user performances and global settings. The sounds in the unit's own banks and the names of most MultiFX types are in a memory that no OS update holds. Checked with the last OS in an emulator.`,
+  coverage: `Edits the ${MODEL}'s user sounds, user performances and global settings. The sounds in the unit's own banks and the names of most MultiFX types are in a memory that no OS update holds. Checked with its own OS in an emulator, not on hardware.`,
   sysex: { manufacturer: [X.MAKER], deviceIdDefault: 0 }, identity: false, minGap: 20,
   unitSetup: [
     { name: 'System excl.', value: 'On', where: 'MIDI page with 1. Common channel, item 9', need: 'everything this editor reads and sends.', required: true, more: 'Off: the unit neither answers nor takes anything.' },

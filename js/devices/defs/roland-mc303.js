@@ -483,7 +483,7 @@ async function unitReady(api, { within = 3000, back = 5000 } = {}) {
       if ((await waitMode(c, dev, 'MC', { within: back })) != null) throw new Error(BACK_FROM_SM);
       mode = null;
     }
-    if (mode !== 'MC') throw new Error('The MC-303 does not answer, so Start was not sent. Check that its MIDI OUT reaches the input chosen on the Connect page, and that it is not in the middle of a bulk dump (EXIT).');
+    if (mode !== 'MC') throw new Error('The MC-303 does not answer, so Start was not sent. Check that its MIDI OUT reaches the input selected on the Connect page, and that it is not in the middle of a bulk dump (EXIT).');
     checkFor = api; // the Start or Continue that follows is checked (below)
     return true;
   } finally { busy(api, 0); }
@@ -534,13 +534,13 @@ const KITS = {
   label: (what) => `Kit sent with this ${what === 'song' ? 'song' : 'pattern'}`,
   nameLength: KIT.KIT_NAME_LENGTH,
   nameHelp: 'Up to 12 characters, the length of the MC-303\'s drum map name. The MC-303 keeps no kit: the editor does (Branch Library) and its .syx file carries the name.',
-  note: (what) => `A saved kit (Drum setup page, Save kit) whose per-drum settings the editor sends into the MC-303's drum map with this ${what === 'song' ? 'song' : 'pattern'}: when you choose it here, when the editor plays it, and when the MC-303 is started from here. The MC-303 reloads its rhythm set's own map whenever a pattern is chosen, so the kit holds until then; nothing is stored on the MC-303. After choosing a pattern on the MC-303 itself, use "Send a saved kit" on the Drum setup page.`,
+  note: (what) => `A saved kit (Drum setup page, Save kit) whose per-drum settings the editor sends into the MC-303's drum map with this ${what === 'song' ? 'song' : 'pattern'}: when you select it here, when the editor plays it, and when the MC-303 is started from here. The MC-303 reloads its rhythm set's own map whenever a pattern is selected, so the kit holds until then; nothing is stored on the MC-303. After selecting a pattern on the MC-303 itself, use "Send a saved kit" on the Drum setup page.`,
   words: {
     apply: 'Send a saved kit…',
-    applyTitle: 'Send a saved kit\'s per-drum settings (pitch, level, pan, sends, choke group, note on / off) into the MC-303\'s drum map now, so part R plays with them. Temporary: the MC-303 loads its rhythm set\'s own map again when a pattern or rhythm set is chosen. Nothing is stored on the MC-303 and its rhythm set is not changed.',
+    applyTitle: 'Send a saved kit\'s per-drum settings (pitch, level, pan, sends, choke group, note on / off) into the MC-303\'s drum map now, so part R plays with them. Temporary: the MC-303 loads its rhythm set\'s own map again when a pattern or rhythm set is selected. Nothing is stored on the MC-303 and its rhythm set is not changed.',
     applyDialog: 'Send a saved kit',
     applyButton: 'Send',
-    applyNote: 'The kit\'s per-drum settings go into the MC-303\'s drum map now. Temporary: it loads its rhythm set\'s own map again when a pattern or rhythm set is chosen. Nothing is stored on the MC-303.',
+    applyNote: 'The kit\'s per-drum settings go into the MC-303\'s drum map now. Temporary: it loads its rhythm set\'s own map again when a pattern or rhythm set is selected. Nothing is stored on the MC-303.',
     saveTitle: 'Keep this kit by name (Branch Library, and the Head Library if you like), or save it as a .syx file: the MC-303 forgets it when it loads its rhythm set again',
   },
   /** The map shown as a kit (the editor's values: read the map first). */
@@ -587,7 +587,7 @@ const DRUM_KIT = {
   playTitle: 'Play an instrument when its name is clicked. In Normal mode the MC-303 plays what comes in at MIDI IN on the part PART SELECT shows: press PART SELECT, then PART R, to hear the kit.',
   actions: [{ label: 'Reset to the rhythm set', title: 'Put the rhythm set\'s own per-drum settings back into this drum map on the MC-303 (it reloads the set): every change made here is replaced. A kit you saved stays saved.', run: kitDefaults }, ...kitActions(KITS)],
   status: kitStatus,
-  note: 'Temporary: the MC-303 loads this kit again from its rhythm set whenever a rhythm set or a pattern is chosen, and when its mode changes. Save kit keeps it by name; choose it as "Kit sent with this pattern" (or song) on the Pattern and Song pages and the editor sends it with them. "Send a saved kit" sends one now, e.g. after a pattern was chosen on the MC-303.',
+  note: 'Temporary: the MC-303 loads this kit again from its rhythm set whenever a rhythm set or a pattern is selected, and when its mode changes. Save kit keeps it by name; select it as "Kit sent with this pattern" (or song) on the Pattern and Song pages and the editor sends it with them. "Send a saved kit" sends one now, for example after a pattern was selected on the MC-303.',
 };
 
 // ------------------------------------------------------------------ the sequencer (roland-mc303-seq.js)
@@ -1028,7 +1028,7 @@ const SEQ_PENDING = { label: 'Changes not sent…', title: 'The changes kept in 
 const SEQ_GETALL = { label: 'Get all', title: 'Read the MC-303\'s whole sequencer memory again (about 6 minutes): the editor\'s copy, kept in the Branch Library', run: async (api) => { await readMemory(api, { keep: true }); busy(api, 0); api.toast('Sequencer memory read', 'good', 1500); } };
 // What each page is (its note's first sentence shows; the rest under More), as the MC-303's manual explains them.
 const SEQ_INFO = {
-  variations: ['Variations', '⧉', 'Variations L-01..Q-50: 300 slots, each a saved twist on a pattern: the pattern it plays plus which parts and rhythm groups are muted. Variation Write at the MC-303 (SHIFT + FUNC + pad 13) stores the pattern playing now, with its mutes, into one; choosing a variation plays its pattern with those mutes. A song step can be a variation.', SQ.variationParams, Array.from({ length: SQ.VAR.count }, (_, v) => ({ key: `v${v}`, label: `${'LMNOPQ'[Math.floor(v / 50)]}-${pad2((v % 50) + 1)}` })), 'Variation'],
+  variations: ['Variations', '⧉', 'Variations L-01..Q-50: 300 slots, each a saved twist on a pattern: the pattern it plays plus which parts and rhythm groups are muted. Variation Write at the MC-303 (SHIFT + FUNC + pad 13) stores the pattern playing now, with its mutes, into one; selecting a variation plays its pattern with those mutes. A song step can be a variation.', SQ.variationParams, Array.from({ length: SQ.VAR.count }, (_, v) => ({ key: `v${v}`, label: `${'LMNOPQ'[Math.floor(v / 50)]}-${pad2((v % 50) + 1)}` })), 'Variation'],
   rpsSets: ['RPS sets', '▣', 'RPS (Realtime Phrase Sequencing) sets: each of the 30 sets gives the 16 keyboard pads a phrase each. A phrase is a preset RPS phrase (E-01..I-11) or one part of a pattern; while a pattern plays, pressing a pad (RPS SET on) plays its phrase in time with it. The Pads page shows the sets as pads.', SQ.rpsParams, Array.from({ length: SQ.RPS.sets }, (_, s) => ({ key: `s${s}`, label: `RPS set ${s + 1}` })), 'Set'],
   patternSets: ['Pattern sets', '▣', 'Pattern sets: 30 sets of 16 pads, each pad selecting a pattern, to switch patterns live by pad (PTN SET on). Each set also holds the arpeggiator settings used with it: style, motif, beat pattern, shuffle, accent and octave range. The Pads page shows the pads.', SQ.patternSetParams, Array.from({ length: SQ.PSET.sets }, (_, s) => ({ key: `s${s}`, label: `Pattern set ${s + 1}` })), 'Set'],
   songSetups: ['Song setup', '≣', 'Each song\'s tempo and effects (Song Setup Write on the unit). The Song page edits its patterns.', SQ.songSetupParams, Array.from({ length: SQ.SSET.count }, (_, n) => ({ key: `s${n}`, label: `Song ${n + 1}` })), 'Song'],
@@ -1176,10 +1176,10 @@ function keepSong(g, i, song) {
 
 export default {
   unitSetup: [
-    { name: 'Sync Mode', value: 'rEt (REMOTE)', where: 'Hold SHIFT, press pad 16, SELECT ▶ until 5y1 shows, turn VALUE to rEt, press EXIT', need: 'MC-303 plays: Play and Stop from here.', more: 'Sound Module mode sets it back to int.' },
+    { name: 'Sync Mode', value: 'rEt (REMOTE)', where: 'Hold SHIFT, press pad 16, SELECT ▶ until 5y1 shows, {turn} turn VALUE to rEt, press EXIT', need: 'MC-303 plays: Play and Stop from here.', more: 'Sound Module mode sets it back to int.' },
     { name: 'Bulk Dump display', value: 'rEC ▶ iuE', where: 'Hold SHIFT and FUNC, press pad 16, then SELECT ▶', need: 'sending patterns and songs.', more: 'The editor shows these steps when it sends.' },
   ],
-  coverage: 'Edits the MC-303\'s sound module (system and effects, the 16 parts with a MIDI channels page and a mixer, the two drum maps) and its sequencer: user patterns (drum grid, piano roll, event list, knob motion, MIDI files), songs, RPS and pattern sets, variations, song and pattern setups; the preset patterns and phrases from a copy of its data ROM (read only). The sequencer changes are sent in a guided bulk receive.',
+  coverage: 'Edits the MC-303\'s sound module (system, effects, 16 parts, two drum maps) and its sequencer: user patterns, songs, RPS and pattern sets, variations, setups. Sequencer changes are sent in a guided bulk receive. Preset patterns and phrases come from a copy of its data ROM (read only). Checked on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 45,
   recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
@@ -1202,7 +1202,7 @@ export default {
     identify: (bytes, fileName) => { const k = KIT.kitFromMessages(sysexMessages(bytes)); return k ? { name: k.name || String(fileName ?? 'Kit').replace(/\.[^.]+$/, ''), notes: KIT.kitInfo(k).title } : null; },
     rename: (bytes, name) => ({ bytes: KITS.rename(bytes, name), name: KIT.cleanName(name) || name }),
     actions: [
-      { label: 'Send to MC-303', title: 'Send this kit\'s per-drum settings into the MC-303\'s drum map now (MAP1, the map part R plays; MAP2 when it was made there and a part uses MAP2). Temporary: the MC-303 loads its rhythm set\'s own map again when a pattern or rhythm set is chosen; nothing is stored on it.', run: async (api, e) => { const k = kitOfBytes(e.bytes); const m = k?.map === 1 && mapUser(api.g.objectData.parts ?? SM.partsDefaults(), 1) != null ? 1 : 0; api.toast(await applyKit(api, e.bytes, { map: m, why: 'apply' }), 'good', 2500); } },
+      { label: 'Send to MC-303', title: 'Send this kit\'s per-drum settings into the MC-303\'s drum map now (MAP1, the map part R plays; MAP2 when it was made there and a part uses MAP2). Temporary: the MC-303 loads its rhythm set\'s own map again when a pattern or rhythm set is selected; nothing is stored on it.', run: async (api, e) => { const k = kitOfBytes(e.bytes); const m = k?.map === 1 && mapUser(api.g.objectData.parts ?? SM.partsDefaults(), 1) != null ? 1 : 0; api.toast(await applyKit(api, e.bytes, { map: m, why: 'apply' }), 'good', 2500); } },
       { label: 'To Head Library', title: 'Keep this kit in the Head Library too (sub-library "MC-303 drum kits")', run: async (api, e) => { const sub = await addKitToHead(api.g, { name: e.name, bytes: e.bytes }); api.toast(sub ? `Kept in the Head Library (${sub})` : 'The Head Library is not open.', sub ? 'good' : 'warn', 3000); } },
     ],
   }],
@@ -1227,7 +1227,7 @@ export default {
     putBack: {
       title: 'Putting the MC-303 back',
       hold: 'The MC-303 is being put back after the editor played or read it (about 2 s): try again when it is done.',
-      leave: 'The MC-303 is being put back after the editor played or read it (about 2 s). Leaving now stops that: its parts may keep the sounds the editor set until you open it again and play and stop a pattern, or switch it off and on.',
+      leave: 'The MC-303 is being put back to its own sounds (about 2 s). If you leave now, its parts may keep the sounds the editor set until you play and stop a pattern here again, or switch it off and on.',
       done: (_t, ms) => `MC-303 put back (${(ms / 1000).toFixed(1)} s).`,
       stopped: 'The MC-303 was not fully put back: its parts may keep the sounds the editor set. Open it again and play and stop a pattern, or switch it off and on.',
     },
@@ -1252,7 +1252,7 @@ export default {
       // opens at once from the data ROM the editor holds (never from the unit)
       open: (api, b, i) => (b === 'U' ? openUserPattern(api.g, i) : presetSlot(api.g, b, i)),
       offline: (b) => b !== 'U',
-      getTitle: (b) => (b === 'U' ? 'Read this pattern from the MC-303' : 'Open this preset again from the copy of the MC-303\'s data ROM. A preset opens by itself when chosen; the copy is asked for once, then kept in the Branch Library (the MC-303 does not send presets).'),
+      getTitle: (b) => (b === 'U' ? 'Read this pattern from the MC-303' : 'Open this preset again from the copy of the MC-303\'s data ROM. A preset opens by itself when selected; the copy is asked for once, then kept in the Branch Library (the MC-303 does not send presets).'),
       keep: (api, b, i, p) => { if (b === 'U') keepUserPattern(api.g, i, p); },
       itemKey: (b, i) => (b === 'U' ? `pat:${i}` : null),
       // Send: the pattern kept in the editor's copy, then the guided Send of every change

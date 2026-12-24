@@ -23,9 +23,10 @@ test('every choice at the ends of a dynamic control is stored as shown', async (
   const src = fs.readFileSync(new URL('../js/devices/registry.js', import.meta.url), 'utf8');
   const bad = [];
   let checked = 0;
-  // WRITE_SHOWN_PART=1/2: only every second editor, starting with the first (two runs side by side cover them all)
+  // WRITE_SHOWN_PART=1/2: only every second editor, starting with the first (two runs side by side cover them all);
+  // WRITE_SHOWN_ONLY=<id>,<id>: these editors only
   const [part, parts] = (process.env.WRITE_SHOWN_PART || '1/1').split('/').map(Number);
-  const editors = [...src.matchAll(/'([\w-]+)':\s*\(\)\s*=>\s*import\('\.\/(defs\/[^']+)'\)/g)].filter((_, i) => i % parts === part - 1);
+  const editors = [...src.matchAll(/'([\w-]+)':\s*\(\)\s*=>\s*import\('\.\/(defs\/[^']+)'\)/g)].filter((m, i) => (process.env.WRITE_SHOWN_ONLY ? process.env.WRITE_SHOWN_ONLY.split(',').includes(m[1]) : i % parts === part - 1));
   for (const m of editors) {
     const { default: def } = await import(`../js/devices/${m[2]}`);
     const data = {};
@@ -53,6 +54,6 @@ test('every choice at the ends of a dynamic control is stored as shown', async (
       }
     }
   }
-  assert.ok(checked > 1000, `only ${checked} checked`);
+  if (!process.env.WRITE_SHOWN_ONLY) assert.ok(checked > 1000, `only ${checked} checked`);
   assert.deepEqual(bad.slice(0, 60), [], `${bad.length} values`);
 });

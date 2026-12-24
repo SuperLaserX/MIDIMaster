@@ -266,7 +266,7 @@ export function la(cfg) {
   const targetPicker = { label: 'Edit', title: places ? 'The string or part whose tone you edit' : 'The part whose tone and timbre you edit', options: (ctx) => { held.ctx = ctx; return placeNames.map((t, p) => [String(p), t]); }, value: () => String(target.part), set: (v) => { target.part = Number(v); show(held.ctx); } };
   const channelNote = (ctx) => { if (cfg.channels === false) return ''; const d = ctx?.loaded?.has?.('performance') ? ctx.data.performance : null; const c = d?.[22 + target.part]; return c === undefined ? '' : c > 15 ? ` Part ${target.part + 1} has no MIDI channel (MIDI channels page).` : ` Part ${target.part + 1} plays on MIDI channel ${c + 1}.`; };
   const timbrePicker = places ? { ...targetPicker, title: 'The part whose timbre you edit', options: () => [['0', 'Part 1'], ['1', 'Part 2']], value: () => String(timbreTarget.part), set: (v) => { timbreTarget.part = Number(v); } } : targetPicker;
-  const toneNote = cfg.toneNote ?? `Each part plays its own copy of a tone; you edit the copy of the part chosen under Edit. ${own ? 'Store keeps it as an internal tone.' : `Store keeps it as an internal tone until the ${model} is switched off.`}`;
+  const toneNote = cfg.toneNote ?? `Each part plays its own copy of a tone; you edit the copy of the part selected under Edit. ${own ? 'Store keeps it as an internal tone.' : `Store keeps it as an internal tone until the ${model} is switched off.`}`;
   const toneSlots = {
     label: 'Tones', banks: TONE_BANKS, count: (b) => (b === 3 ? rCount : 64), slotLabel: (b, i) => `${GROUPS[groupOf(b)]}${two(i + 1)}`, name: (d) => readText(d, 0),
     names: (b) => (b ? cfg.names[groupOf(b)] : null),
@@ -458,7 +458,7 @@ export function la(cfg) {
       {
         key: 'timbre', page: words.timbre, icon: '◇', label: words.timbre, size: TIMBRE, mainlib: false, init: initTimbre, params: timbreParams, autoLoad: true,
         fetch: async (api) => { const d = await read(api, partBase(), TIMBRE); d[7] = 0; ext?.timbreRead?.(api, timbreTarget.part, d); return d; }, receive: receiver(() => [[partBase(), 7, 0]]), cols: 3, target: timbrePicker,
-        note: (ctx) => `A ${words.timbre.toLowerCase()} is a tone with its pitch, bender and ${d110 ? 'output' : 'reverb'} settings. You edit the one of the part chosen under Edit.${channelNote(ctx)}${BLIND}`,
+        note: (ctx) => `A ${words.timbre.toLowerCase()} is a tone with its pitch, bender and ${d110 ? 'output' : 'reverb'} settings. You edit the one of the part selected under Edit.${channelNote(ctx)}${BLIND}`,
         sendAll: sendAll((d, ctx) => { ext?.toneChanged?.(timbreTarget.part, d); return write(devOf(ctx), partBase(), d.slice(0, 7)); }, 'Send it to the part (not stored)'),
         toSyx: (d, ctx) => write(devOf(ctx), AT.timbres, d).flat(), fromSyx: fromSyx('timbre'), slots: timbreSlots,
       },
@@ -474,7 +474,7 @@ export function la(cfg) {
         } }),
         ...(d110 ? { name: (d) => readText(d, 0), setName: (d, s) => writeText(d, 0, s), nameField: nameField(0, () => AT.system + 0x17), slots: patchSlots } : {}),
         toCommon: TR.setupToCommon, fromCommon: TR.setupFromCommon,
-        note: `The eight parts and the rhythm part as they play now. Choosing a tone here replaces the edited tone of that part.${d110 ? ' Store keeps the patch.' : ''}${cfg.partsNote ?? ''}${BLIND}`,
+        note: `The eight parts and the rhythm part as they play now. Selecting a tone here replaces the edited tone of that part.${d110 ? ' Store keeps the patch.' : ''}${cfg.partsNote ?? ''}${BLIND}`,
         sendAll: sendAll((d, ctx) => writeSetup(ctx, d), 'Send reverb, channels and all parts (not stored)'),
         toSyx: (d, ctx) => writeSetup(ctx, d).flat(), fromSyx: fromSyx('performance'),
       },
@@ -490,7 +490,7 @@ export function la(cfg) {
         },
         toCommon: TR.rhythmToCommon, fromCommon: TR.rhythmFromCommon,
         note: cfg.rhythmNote ? cfg.rhythmNote : own ? 'The tone each key of the rhythm part plays. There is one setup; changes are kept.' : `The tone each key of the rhythm part plays. Changes are lost when the ${model} is switched off.${BLIND}`,
-        sendAll: sendAll((d, ctx) => writeRhythm(ctx, d), `Replaces the rhythm setup of the ${model}`), toSyx: (d, ctx) => writeRhythm(ctx, d).flat(), fromSyx: fromSyx('rhythm'),
+        sendAll: { ...sendAll((d, ctx) => writeRhythm(ctx, d), `Replaces the rhythm setup of the ${model}`), memory: cfg.rhythmKept ?? (!cfg.rhythmNote && own) }, toSyx: (d, ctx) => writeRhythm(ctx, d).flat(), fromSyx: fromSyx('rhythm'),
       },
       {
         key: 'system', page: 'System', icon: '⚙', label: 'System', size: systemParams.length, autoLoad: true, init: initSystem, params: systemParams, cols: 3,
@@ -505,7 +505,7 @@ export function la(cfg) {
   };
   ext?.objects?.(def.objects);
   if (blind) for (const o of def.objects) { delete o.fetch; delete o.receive; delete o.autoLoad; } // no reading; follow() fills the pages
-  async function showText(api) { const r = await api.form('Show a text', [{ key: 'text', label: 'Text', type: 'text', value: '' }], 'Send', `Up to ${cfg.lcd} characters. ${d10 ? 'It stays until you choose another part or patch on the unit.' : big ? places ? 'It stays until you change the page.' : `EXIT on the ${model} clears it.` : 'It stays until the display changes.'}`); if (r) api.send(display(api.ctx, r.text)); }
+  async function showText(api) { const r = await api.form('Show a text', [{ key: 'text', label: 'Text', type: 'text', value: '' }], 'Send', `Up to ${cfg.lcd} characters. ${d10 ? 'It stays until you select another part or patch on the unit.' : big ? places ? 'It stays until you change the page.' : `EXIT on the ${model} clears it.` : 'It stays until the display changes.'}`); if (r) api.send(display(api.ctx, r.text)); }
   const display = (ctx, text) => dt1(MODEL, devOf(ctx), [0x20, 0, 0], Array.from(writeText(new Uint8Array(cfg.lcd || 0), 0, String(text ?? ''), cfg.lcd)));
 
   // -------------------------------------------------------- demo unit

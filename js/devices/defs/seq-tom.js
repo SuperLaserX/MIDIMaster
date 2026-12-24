@@ -129,7 +129,7 @@ const info = (key, label, get, help) => ({
 });
 const INFO = [
   info('percent', 'Remaining', (d, kb) => `${D.percentFree(d, kb)} %`, 'As the TOM shows it (Control 5, Memory Status, page 1).'),
-  info('free', 'Free bytes', (d, kb) => D.freeBytes(d, kb), 'Room left in the RAM chosen on the Patterns page (8 KB from the factory): a note takes 3 bytes, 4 after a gap of 256 ticks or more.'),
+  info('free', 'Free bytes', (d, kb) => D.freeBytes(d, kb), 'Room left in the RAM selected on the Patterns page (8 KB from the factory): a note takes 3 bytes, 4 after a gap of 256 ticks or more.'),
   info('bytes', 'Memory in use', (d) => `${d.length} bytes`, 'What the program dump carries: 82DC up to the end pointer (602 bytes when cleared).'),
   info('patterns', 'Patterns used', (d) => memorySummary(d).patterns, 'Of 100 (00-99).'),
   info('songs', 'Songs used', (d) => memorySummary(d).songs, 'Of 100 (00-99).'),
@@ -180,7 +180,7 @@ function libraryItems(msgs) {
 export function sendProblem(mem, kb = 8) {
   const p = D.parseMemory(mem);
   if (!p.valid) return 'This memory would not pass the TOM\'s own check: it would clear itself.';
-  if (!D.fits(mem, kb)) return `It needs ${mem.length} bytes from 82DC: more than ${kb} KB of RAM holds (choose the RAM on the Patterns page).`;
+  if (!D.fits(mem, kb)) return `It needs ${mem.length} bytes from 82DC: more than ${kb} KB of RAM holds (select the RAM on the Patterns page).`;
   return null;
 }
 
@@ -200,7 +200,7 @@ export default {
     { name: 'Option 8', value: 'on', where: 'CONTROL, then Function Select down to MIDI Options', need: 'setting the pan of a sound.' },
     { name: 'Option 2', value: 'off', where: 'CONTROL, then Function Select down to MIDI Options', need: 'setting a sound to volume 00.' },
   ],
-  coverage: 'Reads and sends the TOM\'s whole program (its 100 patterns and 100 songs, as its program dump carries them), edits every pattern (time signature, measures, improv, stack, every note with its sound, pan, tuning, volume, reverse and improv) and song (initial tempo, human factor, patterns, sub songs, repeats, tempo and volume changes), sets each instrument\'s tuning, volume and pan, plays its sounds, and keeps the program in the Branch Library. Checked by running its v1.6 OS in an emulator.',
+  coverage: 'Reads and sends the TOM\'s whole program: 100 patterns and 100 songs. Edits every pattern and song and each instrument\'s tuning, volume and pan; plays its sounds. Checked with its own OS v1.6 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x01] },
   recognise: (raw) => D.isDump(raw),
   isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x01 && [0x00, 0x0e, 0x7f].includes(raw[2]),
@@ -226,7 +226,7 @@ export default {
       notLive: true,
       request: () => D.REQUEST, match: (raw) => D.isDump(raw), decode: (raw) => D.decodeDump(raw),
       warning: () => 'The TOM sends and takes all its patterns and songs at once (a few seconds). Edit them on the Patterns and Songs pages; Send replaces everything on the unit, which then restarts. Stop it first.',
-      sendAll: { label: 'Send all patterns and songs (replaces them, the TOM restarts)', build: (data, ctx) => { const why = sendProblem(data, ramOf(ctx)); if (why) throw new Error(why); return D.dumpFrame(data); } },
+      sendAll: { memory: true, label: 'Send all patterns and songs (replaces them, the TOM restarts)', build: (data, ctx) => { const why = sendProblem(data, ramOf(ctx)); if (why) throw new Error(why); return D.dumpFrame(data); } },
       toSyx: (data) => D.dumpFrame(data),
       fromSyx: (msgs) => { for (const m of msgs) if (D.isDump(m)) return D.decodeDump(m); return null; },
       toCommon: memToCommon, fromCommon: memFromCommon,

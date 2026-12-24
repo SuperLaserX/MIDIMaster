@@ -494,7 +494,7 @@ const program = {
     { key: 'pictures', page: 'Pictures', icon: '▣', param: 'icon', after: 'main', note: 'The picture on the unit\'s display.', label: (v) => ICON_NAMES[v], draw: ({ value }) => drawIcon(value) },
   ],
   nameField: { length: CHARS, get: nameText, set: setName, chars: `${range(0x20, 0x7e).filter((c) => c !== 0x60).map((c) => String.fromCharCode(c)).join('')}°`, label: 'Name', help: 'Up to 14 characters. Goes to the unit with Store' },
-  note: 'Changes are heard at once; a new type, structure or order takes the unit two seconds. Name, picture, protection, controllers and the PLAY page reach the unit with Store only. After a type was changed from here, the unit shows its edit page and takes no program changes until PLAY is pressed on it or a memory is played from here.',
+  note: 'Changes are heard at once; a new type, structure or order takes the unit two seconds. Name, picture, protection, controllers and the PLAY page reach the unit with Store only. After a type change from here, the unit shows its edit page. It then takes no program changes until you press PLAY on it or play a memory from here.',
   warning: () => (unit.unsure ? 'The unit does not send the name, picture, controllers and PLAY page of what plays: those shown may not be its own. Play or Edit a memory to have them right.' : null),
   fetch: readPlaying,
   sendParam: (p, _v, d, ctx) => {
@@ -801,7 +801,7 @@ const step = (n) => { const bank = BANKS[Math.floor(n / BANK)]; return { label: 
 export default withFirmware({
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // it does not answer an identity request
-  coverage: 'Edits what the DPS-V77 plays, heard at once: the 61 types of the two effects and the three of the two equalizers with every parameter, name and value text its EDIT pages show, the five structures and the levels. Name, picture, protection, the six controllers and the PLAY page go with Store. Reads what plays, reads and writes the 198 user programs, opens the 198 presets and the 67 programs of a new unit. System page: MIDI, the program change table, pedals, noise gate, display, morphing, clock. Set on the unit only: EXCLV, Panel transmit, the digital input.',
+  coverage: 'Edits what the DPS-V77 plays, live: both effects (61 types), both equalizers, structures and levels. Reads and writes the 198 user programs. Also the System page. Name, picture, protection, controllers and the PLAY page go with Store. Set on the unit only: EXCLV, Panel transmit, the digital input. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
     { name: 'MIDI Receive Switch, EXCLV', value: 'on', where: 'SYSTEM, MIDI, Rx-Sw', need: 'everything this editor reads and sends.', required: true },
     { name: 'MIDI channel', value: 'the channel here', where: 'SYSTEM, MIDI, Basic', need: 'everything this editor reads and sends, also with omni on.', required: true },

@@ -111,7 +111,7 @@ export function grooveRecorder(g, def, page) {
       h('span.small.muted', 'Count-in'), choice([[0, 'Off'], [1, '1 bar'], [2, '2 bars']], rs.countIn, (v) => { rs.countIn = v; }, { title: 'Bars counted in before recording starts' }),
       h('span.small.muted', 'Click'), choice([['off', 'Off'], ['count', 'Count-in'], ['on', 'On']], rs.click, (v) => { rs.click = v; }, { title: 'The metronome, in the browser' }),
       h('span.small.muted', 'Quantize'), choice(grids, rs.quantize, (v) => { rs.quantize = v; }, { title: 'Notes start on this grid (Grid: the page\'s); lengths stay as played' }),
-      choice([['overdub', 'Overdub'], ['replace', 'Replace']], rs.mode, (v) => { rs.mode = v; }, { title: 'Overdub adds to the part; Replace clears what the recording passes over in the parts and lanes it records' }),
+      choice([['overdub', 'Overdub'], ['replace', 'Replace']], rs.mode, (v) => { rs.mode = v; }, { title: 'Overdub adds to the part. Replace clears what the recording passes over in the parts and lanes it records.' }),
       h('span.small.muted', 'Into'), choice([['part', 'This part'], ['channel', 'By channel']], rs.into, (v) => { rs.into = v; }, { title: 'This part: everything goes to the part shown. By channel: each part takes its own channel' }),
       fromList.length > 2 ? h('span.small.muted', 'From') : null,
       fromList.length > 2 ? choice(fromList, rs.from, (v) => { rs.from = v; }, { title: 'Where the notes come from: the MIDI inputs of Settings, the unit\'s own keys or pads' }) : null,

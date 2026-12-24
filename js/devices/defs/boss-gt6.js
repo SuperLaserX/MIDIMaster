@@ -21,7 +21,7 @@ const { def, _test } = gtEditor({
       { name: load, value: 'on the display', where, need: 'reading, storing and the system settings.', required: true, more: 'The GT-6 answers and stores only while it shows this page. Changes of the patch are heard on every page. EXIT leaves it.' },
       { name: 'MIDI:Device ID', value: 'ID = 1', where: 'UTILITY until MIDI:, then PARAMETER > to MIDI:Device ID', need: 'every message of this editor.', required: true, more: 'SysEx device ID 0 on this page. For another number, set one less here.' },
     ],
-    coverage: 'Edits every setting stored: the effects with their order, pedals and eight assigns, auto riff phrases, harmonist scales, custom amps, overdrives and wahs, system settings and the program map. Opens the presets and the quick settings, which the unit keeps read only.',
+    coverage: 'Edits every stored setting: the effects and their order, pedals, eight assigns, auto riff phrases, harmonist scales, custom amps, overdrives and wahs, system settings, program map. Opens the presets and the quick settings, which the unit keeps read only. Checked with its own OS in an emulator, not on hardware.',
   },
 });
 export default def;

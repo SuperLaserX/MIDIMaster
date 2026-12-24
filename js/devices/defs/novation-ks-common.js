@@ -459,7 +459,7 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
   };
   return {
     deviceIds: ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
-    coverage: `Edits every value of a ${name} program and performance and the global settings, reads the 600 programs, stores programs and performances, for OS 2.1. Performances are read from the unit's own Dump menu: it cannot be asked for them. Checked against the unit's own OS in an emulator, not on hardware.`,
+    coverage: `Edits every value of a ${name} program and performance and the global settings, for OS 2.1. Reads the 600 programs; stores programs and performances. The unit cannot be asked for performances: send them from its own Dump menu. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x42, deviceIdDefault: 0x7f },
     unitSetup,
     minGap: 20,

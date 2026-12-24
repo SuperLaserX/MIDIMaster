@@ -63,7 +63,7 @@ export function diskImportView(root, app) {
 
   root.append(
     h('h1', 'Disk Import'),
-    h('div.sub', 'Load programs, keymaps and samples from Kurzweil files and disk or CD images on this computer, choose what you need, and send it to the K2000 over MIDI. Samples travel as Sample Dumps, which take about a minute per second of 44.1 kHz audio.'),
+    h('div.sub', 'Load programs, keymaps and samples from Kurzweil files and disk or CD images on this computer, select what you need, and send it to the K2000 over MIDI. Samples travel as Sample Dumps, which take about a minute per second of 44.1 kHz audio.'),
     h('div.card.row', { style: { marginBottom: '12px' } },
       h('button.btn.primary', { onclick: openFiles }, 'Open files...'),
       h('button.btn', { onclick: openFolder, title: 'Scan a folder (and its subfolders) for Kurzweil files and disc images' }, 'Open folder...'),
@@ -303,7 +303,7 @@ From the Head Library` },
     const cur = session.current;
     if (session.jobState) right.append(renderJob());
     if (!cur) {
-      if (!session.jobState) right.append(h('div.card', h('div.empty', 'Choose a file on the left to see what it contains.')));
+      if (!session.jobState) right.append(h('div.card', h('div.empty', 'Select a file on the left to see what it contains.')));
       return;
     }
     if (cur.loading) { right.append(h('div.card', h('div.empty', `Reading ${cur.label}...`))); return; }
@@ -390,7 +390,7 @@ From the Head Library` },
     if (plan.replacements.length) {
       notes.push(h('div.notice.warn', `Replaces ${plan.replacements.length} object${plan.replacements.length === 1 ? '' : 's'} in K2000 RAM: `,
         plan.replacements.slice(0, 12).map((s) => `${typeName(s.type)} ${s.newId}${session.existingNames.get(`${s.type}:${s.newId}`) ? ` "${session.existingNames.get(`${s.type}:${s.newId}`)}"` : ''}`).join(', '),
-        plan.replacements.length > 12 ? ', ...' : '', '. Choose free IDs or another bank to keep them.'));
+        plan.replacements.length > 12 ? ', ...' : '', '. Select free IDs or another bank to keep them.'));
     }
     if (plan.skipped.length) {
       notes.push(h('div.notice', `Not sent (${plan.skipped.length}): `,

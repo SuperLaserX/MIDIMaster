@@ -172,7 +172,7 @@ export function trinityDef({ name, unitSetup, coverage, pages = P.TR, translate 
     name: (d) => X.text(d, L.at, 16), setName: (d, n) => X.putText(d, L.at, 16, n),
     nameField: P.nameField(L.at, { keys: nameKeys, send: (d, ctx) => whole('multi')(d, ctx) }),
     fetch: readEdit.multi, sendParam: (_p, _v, d, ctx) => whole('multi')(d, ctx),
-    sendAll: { label: 'Send', title: 'Replace the multi', build: whole('multi') },
+    sendAll: { memory: true, label: 'Send', title: 'Replace the multi', build: whole('multi') },
     toSyx: (d, ctx) => M.multi(ch(ctx), d), fromSyx: first([FN.multi], SIZE.multi),
     receive: (raw) => { const m = X.parse(raw); return m?.fn === FN.multi && m.data.length >= SIZE.multi ? m.data : null; },
     actions: [{ label: 'Init', title: 'A plain starting point; replaces the multi', run: (api) => { const d = I.initMulti(); api.setData(d); api.send(whole('multi')(d, api.ctx)); } }],
@@ -193,7 +193,7 @@ export function trinityDef({ name, unitSetup, coverage, pages = P.TR, translate 
     nameField: P.nameField(0, { keys: nameKeys, send: (d, ctx) => M.kit(ch(ctx), unit.kit, d) }),
     fetch: (api) => readKit(api, unit.kit),
     sendParam: (p, _v, d, ctx) => { unit.last = { kind: 'kit', at: now() }; return p.note === undefined ? M.kit(ch(ctx), unit.kit, d) : [...enter('kit', ctx), M.kitParam(ch(ctx), unit.kit, p.note, p.item, readParam(d, p))]; },
-    sendAll: { label: 'Send', title: 'Replace the kit in the unit', build: (d, ctx) => M.kit(ch(ctx), unit.kit, d) },
+    sendAll: { memory: true, label: 'Send', title: 'Replace the kit in the unit', build: (d, ctx) => M.kit(ch(ctx), unit.kit, d) },
     toSyx: (d, ctx) => M.kit(ch(ctx), unit.kit, d), fromSyx: first([FN.kit], SIZE.kit),
     receive: (raw, d, ctx) => {
       const m = X.parse(raw);

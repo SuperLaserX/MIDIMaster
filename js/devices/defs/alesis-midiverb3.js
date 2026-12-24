@@ -296,9 +296,9 @@ async function readMemory(api) {
 /** Factory program n: a program change through the unit's map selects it, then the memory dump holds it as the edit buffer. */
 async function readFactory(api, n, last) {
   const has = (m) => m[MEM.current] === n && !m[MEM.edited], edit = (m) => m.slice(MEM.edit, MEM.edit + SIZE);
-  const m = last?.mem ?? await readMemory(api).catch((err) => { throw new Error(`${err.message} A unit with software 1.00 does not answer: choose program ${pad3(n)} on it and send the data from its MIDI page (Snd, then STORE).`); });
+  const m = last?.mem ?? await readMemory(api).catch((err) => { throw new Error(`${err.message} A unit with software 1.00 does not answer: select program ${pad3(n)} on it and send the data from its MIDI page (Snd, then STORE).`); });
   if (has(m)) return edit(m);
-  const pc = Array.from(m.slice(MEM.map, MEM.map + 128)).indexOf(n), panel = `Or choose program ${pad3(n)} on the unit, then press Get from device.`;
+  const pc = Array.from(m.slice(MEM.map, MEM.map + 128)).indexOf(n), panel = `Or select program ${pad3(n)} on the unit, then press Get from device.`;
   if (!m[MEM.progChange]) throw new Error(`Program change is off on the MIDIVerb III: switch it on (MIDI button, Pon). ${panel}`);
   if (pc < 0) throw new Error(`No number of the unit's MIDI program map selects program ${pad3(n)}: give it one on the Memory page. ${panel}`);
   api.send([[0xc0 | (m[MEM.channel] & 15), pc]]);
@@ -392,7 +392,7 @@ function fromCommon(c, base) {
 
 // ------------------------------------------------------------------ definition
 const def = {
-  coverage: 'Edits the MIDIVerb III\'s programs (each value shown as its display shows it; parameter names from the Alesis manuals, since the unit shows none), its MIDI settings and its MIDI program map, and shows the 100 factory programs. Sends each change as you make it, sends programs to play or to store, and reads and writes all the unit\'s data at once. Checked against the MIDIVerb III\'s own software running in an emulator, not yet on a real MIDIVerb III.',
+  coverage: 'Edits the MIDIVerb III\'s programs live, its MIDI settings and its MIDI program map. Shows the 100 factory programs. Reads and writes all the unit\'s data at once. Parameter names come from the Alesis manuals: the unit shows none. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x03 },
   // a program message writes 34 EEPROM bytes (each polled at 06D6) while MIDI waits in a 256-byte ring
   minGap: 400,
@@ -466,7 +466,7 @@ const def = {
       note: 'Everything the unit keeps: the MIDI settings, the program map, the current program and its edit buffer, and user programs 100-199 (edit those on the Program page). MIDI settings and the map travel only in the all-data dump: Send replaces all of it, after which the unit restarts.',
       actions: [
         { label: 'Send all data', title: 'Send the whole memory (3.5 KB): user programs 100-199, the current program, MIDI settings and map; the unit takes about 10 s and restarts', run: async (api) => {
-          const ok = await api.confirm('Send all data', 'This replaces all user programs 100-199, the MIDI settings and the program map of the MIDIVerb III with what this page holds. The unit stores it (about 10 seconds) and restarts.', 'Send');
+          const ok = await api.confirm('Send all data', 'This replaces user programs 100-199, the MIDI settings and the program map of the MIDIVerb III. The unit stores the data (about 10 seconds) and restarts.', 'Send');
           if (ok) api.send(msg.dump(api.data));
         } },
         { label: 'Factory contents', title: 'What a reset (INT. PROG + STORE at power-on) leaves: factory programs in 100-199, channel 1, Pon, Eon, the map 000-127 to themselves', run: async (api) => {

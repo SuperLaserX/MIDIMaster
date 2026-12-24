@@ -13,6 +13,7 @@ import { charRange } from '../generic/namefield.js';
 import { pack, unpack, encodeSound, decodeSound, recallFrames, initSound as mrSound, initPerformance as mrPerformance } from './ensoniq-mr-common.js';
 import { asrxTranslator } from './ensoniq-asrx-translate.js';
 import * as P from './ensoniq-asrx-params.js';
+import { sampleFiles } from './ensoniq-asrx-wav.js';
 
 export const KIND = { system: 0, sound: 1, tracks: 2, kit: 3 };
 const TAGS = { GBL1: 0, PRG1: 1, PRF1: 2, DRM1: 3 }, NOW = 0x3fff, SEND_BANK = 0;
@@ -232,17 +233,17 @@ const played = (obj, kind) => ({
   autoLoad: false, warning: () => (st.hear?.key === obj ? null : 'Changes are not heard yet: press Hear edits, or Send when done.'),
   sendParam: (p, _v, d, ctx) => live(obj, p, d, ctx),
   name: nameOf, setName,
-  note: 'The ASR-X has no edit buffer for sounds and kits: Hear edits plays every change through the program chosen under "Send to" and puts that back afterwards.',
+  note: 'The ASR-X has no edit buffer for sounds and kits: Hear edits plays every change through the program selected under "Send to" and puts that back afterwards.',
   target: target(obj),
   sendAll: {
-    label: 'Send', title: 'Put it into the program chosen and play it. This replaces that program of RAM000.',
+    label: 'Send', title: 'Put it into the program selected and play it. This replaces that program of RAM000.',
     question: (_d, ctx) => (st.hear?.key === obj && st.hear.slot === st.slot[obj] ? null : `Put it into ${place(SEND_BANK, st.slot[obj])}? This replaces ${replaces(ctx, st.slot[obj])}.`),
     build: (d, ctx) => play(kind, d, st.slot[obj], ctx),
   },
   toSyx: (d, ctx) => dump(devOf(ctx), kind, st.slot[obj], encode(kind, d)), fromSyx: (msgs) => pickOf(msgs, kind),
 });
 const hearActions = (obj, kind) => [
-  { label: 'Hear edits', title: 'Play every change, through the program chosen', needs: 'reply', available: () => st.hear?.key !== obj, run: hearOn(obj, kind) },
+  { label: 'Hear edits', title: 'Play every change, through the program selected', needs: 'reply', available: () => st.hear?.key !== obj, run: hearOn(obj, kind) },
   { label: 'Stop hearing edits', title: 'Put that program back as it was', needs: 'reply', available: () => st.hear?.key === obj, run: hearOff },
 ];
 const nameTo = (obj, kind) => (d, ctx) => (st.hear?.key === obj ? [change(devOf(ctx), kind, st.hear.slot, kind === KIND.sound ? 1 : 0, 0, P.NAME, d.subarray(P.NAME, P.NAME + 12))] : null);
@@ -298,7 +299,7 @@ const setup = {
   sendParam: (p, _v, d, ctx) => (p.whole ? dump(devOf(ctx), KIND.tracks, NOW, d) : real(p, d).flatMap(([o, n]) => { const m = change(devOf(ctx), KIND.tracks, NOW, 0, 0, o, d.subarray(o, o + n)); return [m, m]; })),
   name: nameOf, setName, nameField: { length: P.NAME_LENGTH, get: nameOf, set: setName, chars, help: 'Up to 11 letters, digits and signs. The unit does not show it.', send: (d, ctx) => change(devOf(ctx), KIND.tracks, NOW, 0, 0, P.NAME, d.subarray(P.NAME, P.NAME + 12)) },
   note: 'The 16 tracks and the effects of the sequence that plays now. Changes are heard at once; the unit keeps them with the sequence.',
-  sendAll: { label: 'Send', title: 'Send all of it (heard at once)', build: (d, ctx) => dump(devOf(ctx), KIND.tracks, NOW, d) },
+  sendAll: { memory: true, label: 'Send', title: 'Send all of it (heard at once)', build: (d, ctx) => dump(devOf(ctx), KIND.tracks, NOW, d) },
   actions: [{ label: 'Init', title: 'A piano on every track, a drum kit on track 10', run: (api) => api.setData(initTracks()) }],
   multi: {
     page: 'MIDI channels', label: 'Tracks', count: P.PARTS, section: (i) => `part${i + 1}`, partLabel: (i) => `Track ${i + 1}`, on: (i, d) => d[P.PART_AT + i * P.PART + 0x27] !== 0,
@@ -324,11 +325,13 @@ const single = (kind, n, entry, seconds) => ({ label: entry, entry, bytes: (ctx)
 const step = (b, i) => ({ label: place(b, i), group: `Sounds and kits ${P.bankLabel(b)}`, entry: `Sounds and kits ${P.bankLabel(b)}`, bytes: (ctx) => ask(devOf(ctx), KIND.sound, at(b, i)), expect: 1, timeout: 6000, seconds: 0.4, silentOk: true, accept: (raw) => parse(raw)?.n === at(b, i), end: refused });
 export default {
   simulate,
-  coverage: 'Edits every setting of the ASR-X\'s sounds (16 layers, insert effect), drum kits, the 16 tracks with the 40 insert effects and the global reverb, and its system. Reads all sounds and kits, stores the 256 of RAM000 and RAM001. Not covered: samples (load them on the unit) and sequences, which it does not send. The unit has no names for its waves: they are those of its own drum sounds, or Ensoniq\'s for the same kind of wave in the MR units. Checked by running the unit\'s own software 2.67 in an emulator, not on a unit.',
+  coverage: 'Edits the ASR-X\'s sounds (16 layers, insert effect), drum kits, 16 tracks, effects and system. Reads all sounds and kits, stores the 256 of RAM000 and RAM001. Samples as WAV files on its floppy disks. Not covered: sequences, which the unit does not send. Checked with its own OS 2.67 in an emulator, not on hardware.',
   unitSetup: [
     { name: 'SysEx Device ID', value: 'the number set here', where: 'System/MIDI, MIDI settings', need: 'everything, when it is not 0.' },
-    { name: 'Bank&ProgChgRecv', value: 'On', where: 'System/MIDI, MIDI settings', need: 'choosing sounds from here.' },
+    { name: 'Bank&ProgChgRecv', value: 'On', where: 'System/MIDI, MIDI settings', need: 'selecting sounds from here.' },
   ],
+  sds: false, // it answers no sample dump message; samples go by floppy, on the Sample files page
+  pages: [sampleFiles],
   sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
   minGap: 2,
   gapAfter: pause,
@@ -355,7 +358,7 @@ export default {
     { label: 'System settings', bytes: (ctx) => ask(devOf(ctx), KIND.system) },
   ],
   midiNotes: [
-    'Bank Select (controller 0 = 0, controller 32 = bank) and a program change choose a sound for the track of that MIDI channel: banks 0 and 1 are RAM, 8 drums, 9 other sounds, 10 drum kits.',
+    'Bank Select (controller 0 = 0, controller 32 = bank) and a program change select a sound for the track of that MIDI channel: banks 0 and 1 are RAM, 8 drums, 9 other sounds, 10 drum kits.',
     'The pads play notes 36 (C2) and up.',
   ],
   _test: { st, P, parse, dump, change, spans, encodeSystem, encodeSound, decodeSound },

@@ -68,7 +68,7 @@ export const channelOf = (ctx) => channelIn(F, ctx);
 
 export default motherEditor({
   F, name: 'Grandmother', USB: /grandmother/i, firmware: [1, 1, 3], answer: 0,
-  coverage: 'Reads and stores all 48 settings and the controller numbers, sends tuning scales, and moves or follows everything the unit does over MIDI, for firmware 1.1.3. The unit keeps no presets and cannot say where its knobs stand. Checked against the unit\'s own firmware in an emulator; not yet with a unit.',
+  coverage: 'Reads and stores all 48 settings and the controller numbers, sends tuning scales, and moves or follows everything the unit does over MIDI, for firmware 1.1.3. The unit keeps no presets and cannot say where its knobs stand. Checked with its own firmware in an emulator, not on hardware.',
   unitSetup: [
     { name: 'Firmware', value: '1.1.3', where: 'This page names it when the unit answers', need: 'every setting and the tuning scales.', more: 'Settings travel over MIDI since the 1.1 versions; Multi Trig Reset Speed and tuning scales came later.' },
     { name: 'MIDI OUT Filter - Panel Knobs', value: 'ON', where: 'Hold HOLD and SYNC until SYNC blinks, then G#2 + G#0, G0', need: 'following the unit\'s knobs.', more: 'It can also be switched on the Settings page. SYNC ends the unit\'s settings mode.' },

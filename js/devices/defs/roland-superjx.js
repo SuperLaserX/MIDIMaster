@@ -104,7 +104,7 @@ export function patchParams({ upper, lower, balance, jx10 = false }) {
   };
   const [a, b] = [upper, lower];
   return [
-    { ...list('mode', 'KEY MODE', PG.play, 24, [[0, 'Dual'], [1, 'Split'], [2, `${a[1]} whole`], [3, `${b[1]} whole`], [4, 'X-fade'], [5, 'T-voice']], 'X-fade: how hard you play moves from one tone to the other. T-voice: how hard you play chooses the tone.'),
+    { ...list('mode', 'KEY MODE', PG.play, 24, [[0, 'Dual'], [1, 'Split'], [2, `${a[1]} whole`], [3, `${b[1]} whole`], [4, 'X-fade'], [5, 'T-voice']], 'X-fade: how hard you play moves from one tone to the other. T-voice: how hard you play selects the tone.'),
       get: modeOf, set: (d, v) => { d[24] = v > 3 ? 0 : v; d[51] = v > 3 ? v - 3 : 0; } },
     fader('balance', 'BALANCE', PG.play, 18, `The level of the two tones against each other. ${balance} BALANCE on the display.`),
     fader('detune', 'DUAL DETUNE', PG.play, 19, 'How far the two tones are apart.', { format: centredText }),
@@ -124,7 +124,7 @@ export function patchParams({ upper, lower, balance, jx10 = false }) {
         const none = (key, label, at, base, help) => ({ key: `${k}${key}`, label: `${x[0]} ${label}`, group: PG.send, offset: at, size: 1, options: upTo(129).map((v) => [v === 0 ? 128 : v - 1, v === 0 ? 'OFF' : base(v - 1)]), help });
         return [
           { key: `${k}SendCh`, label: `${x[0]} CHANNEL`, group: PG.send, offset: 53 + i, size: 1, options: [[16, 'As the MIDI setting'], ...upTo(16).map((v) => [v, String(v + 1)])], help: 'The channel this half of the keyboard sends on with this patch.' },
-          none('SendPc', 'PROGRAM', 55 + i, (v) => String(v + 1), 'The program change sent when this patch is chosen.'), none('SendVol', 'VOLUME', 57 + i, String, 'The volume sent when this patch is chosen.'),
+          none('SendPc', 'PROGRAM', 55 + i, (v) => String(v + 1), 'The program change sent when this patch is selected.'), none('SendVol', 'VOLUME', 57 + i, String, 'The volume sent when this patch is selected.'),
         ];
       }),
       list('sendMode', 'KEY MODE', PG.send, 59, [[4, 'OFF'], [0, 'Split'], [1, 'Upper'], [2, 'Lower'], [3, 'Layer']], 'How the keyboard is shared for the notes it sends. MIDI SEND KEY MODE on the display.'),

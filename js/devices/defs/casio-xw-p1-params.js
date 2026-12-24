@@ -246,7 +246,7 @@ function organParams() {
   const bars = [0, 5, 1, 2, 6, 3, 7, 8, 4].map((b) => P(O, 0, DRAWBARS[b], 'Drawbars', { ...x, block: b, control: 'fader' }));
   // a chosen wave brings its own drawbars and vibrato (the unit does so, even for the wave it has)
   const waveAt = field(O, 5, x);
-  const organWave = P(O, 5, 'Wave', 'Click and vibrato', { ...x, options: list('Sine', 'Vintage'), relayout: true, help: 'Choosing one also sets the drawbars to 888 000 000 and the vibrato to its start', get: (d) => stored(d, waveAt),
+  const organWave = P(O, 5, 'Wave', 'Click and vibrato', { ...x, options: list('Sine', 'Vintage'), relayout: true, help: 'Selecting one also sets the drawbars to 888 000 000 and the vibrato to its start', get: (d) => stored(d, waveAt),
     set: (d, v) => { put(d, waveAt, v); for (let b = 0; b < 9; b++) put(d, field(O, 0, { ...x, block: b }), [0, 1, 5].includes(b) ? 8 : 0); put(d, field(O, 6, x), 64); put(d, field(O, 7, x), 0); } });
   const percussion = (bit, label) => ({ ...P(O, 1, label, 'Percussion', { ...x, options: ONOFF }), key: `perc${bit + 2}`, get: (d) => (stored(d, perc) >> bit) & 1, set: (d, v) => { put(d, perc, (stored(d, perc) & ~(1 << bit)) | (v << bit)); } });
   return { params: [...bars, percussion(0, 'Second'), percussion(1, 'Third'), P(O, 2, 'Decay', 'Percussion', x), onOff(O, 3, 'Key on click', 'Click and vibrato', x), onOff(O, 4, 'Key off click', 'Click and vibrato', x), organWave,

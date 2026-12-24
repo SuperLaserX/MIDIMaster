@@ -81,8 +81,8 @@ test('Microverb 4: library items and the shared model', () => {
   assert.deepEqual(Array.from(eff.fromCommon(eff.toCommon(d), d).data), Array.from(d));
   const c = eff.toCommon(V.presetProgram(2));
   assert.ok(c.effects.reverb, 'a reverb preset');
-  // from another model: a program whose configuration holds the wanted effect
-  const hall = MV4.default.objects.find((o) => o.key === 'effect').toCommon(MV4.presetData(1));
+  // from another model: a program whose configuration holds the wanted effect (its start program is a concert hall)
+  const mv4 = MV4.default.objects.find((o) => o.key === 'effect'), hall = mv4.toCommon(mv4.init());
   const r = eff.fromCommon(hall);
   assert.ok(/HALL|ROOM|REVERB|PLATE/.test(V.ALGORITHMS[V.baseRecord(r.data[0], r.data[1])[1]].name));
   assert.equal(V.fitProgram(Uint8Array.from(r.data)), 0);

@@ -30,7 +30,7 @@ export function choicesForm(choices, { title = true } = {}) {
       ordered(c).map(([v, l]) => h('option', { value: String(v), selected: String(v) === cur }, v === c.suggested ? `${l} (suggested)` : l)),
       h('option', { value: NONE, selected: cur === NONE }, 'None (decide later)'));
     const always = h('input', { type: 'checkbox' });
-    const alwaysRow = h('label.row.small', { title: `Adds "${c.wanted}" = the value chosen to your Equivalents, so this choice is made by itself next time` }, always, 'Always use this');
+    const alwaysRow = h('label.row.small', { title: `Adds "${c.wanted}" = the selected value to your Equivalents. MIDIMaster then makes this choice by itself next time.` }, always, 'Always use this');
     const sync = () => { alwaysRow.hidden = sel.value === NONE; };
     sel.addEventListener('change', sync);
     sync();
@@ -45,7 +45,7 @@ export function choicesForm(choices, { title = true } = {}) {
     return { el, read };
   });
   const el = choices.length ? h('div.col.ml-choices',
-    title ? h('b.c-warn', { title: 'These values have no one-to-one match on this model. Choose one, or None to decide later: the patch then shows them as open.' }, `Choices (${choices.length})`) : null,
+    title ? h('b.c-warn', { title: 'These values have no one-to-one match on this model. Select one, or select None to decide later. The patch then shows them as open.' }, `Choices (${choices.length})`) : null,
     rows.map((r) => r.el)) : null;
   return { el, read: () => rows.map((r) => r.read()) };
 }
@@ -102,7 +102,7 @@ export function openChoicesNotice(g, obj) {
     h('div.row',
       h('span.grow', { title: o.choices.filter((c) => c.value === null).map((c) => `${c.what}: ${c.wanted}`).join('\n') },
         `${n} open choice${n === 1 ? '' : 's'} from "${o.name}"${o.from ? ` (${o.from})` : ''}.`),
-      h('button.btn.small', { onclick: () => chooseInEditor(g, obj).catch((err) => g.error?.(err, 'Open choices')) }, 'Choose...')));
+      h('button.btn.small', { onclick: () => chooseInEditor(g, obj).catch((err) => g.error?.(err, 'Open choices')) }, 'Select...')));
 }
 
 async function chooseInEditor(g, obj) {
@@ -118,7 +118,7 @@ async function chooseInEditor(g, obj) {
   let patch = null;
   try { lib = await g.host?.shell?.mainLibrary?.(); patch = lib && o.sub ? await lib.getPatch(o.sub, o.id) : null; } catch { lib = null; }
   const pending = await settleChoices({ lib, sub: o.sub, patch, deviceId: g.entry.id, obj, data, answered, from: o.from, to: g.entry.model });
-  g.setObjectData(obj.key, data);
+  g.setObjectData(obj.key, data, { edit: true, key: 'choices', sent: false }); // (a change of the sound; nothing is sent)
   rememberOpen(g, obj, { ...o, choices: answered });
   toast(pending.length ? `${pending.length} choice(s) still open.` : `Set. Nothing was sent: use the page's send button to hear it on the ${g.entry.model}.`, 'info', 5000);
 }

@@ -23,6 +23,7 @@ import { osParams, osDescribe, osRowsByAddr, osStore, osText, TAGS } from './rol
 import * as M from './roland-system8-mem.js';
 import * as TR from './roland-system8-translate.js';
 import * as INST from './roland-system8-install.js';
+import * as PRESETS from './roland-system8-presets.js';
 import * as SD from './roland-system8-sd.js';
 import { SYSTEM8_SETUP } from './unit-setup-common.js';
 
@@ -599,15 +600,16 @@ export const SYSTEM_PARAMS = [
   })),
 ];
 // ------------------------------------------------------------------ simulator (demo mode, tests)
-function simulate() {
+/** engineInit: a PLUG-OUT engine's default patch, for the sounds that play and the patches of the PLUG-OUT slots. */
+function simulate(engineInit = null) {
   const mem = new Map(); // packed address -> byte
   const put = (bases, d, structs = M.FULL) => structs.forEach((st, k) => st.leaves.forEach(([p, n], j) => { for (let i = 0; i < n; i++) mem.set(bases[k] + p + i, d[st.starts[j] + i]); }));
   const leafStarts = new Map();
   const addLeaves = (bases, structs) => structs.forEach((st, k) => st.leaves.forEach(([p, n]) => leafStarts.set(bases[k] + p, n)));
-  const demo = initPatch();
+  const demo = engineInit ? engineInit() : initPatch();
   for (let t = 0; t < 3; t++) { put(M.tempBases(t), demo); addLeaves(M.tempBases(t), M.FULL); }
   for (let s = 0; s < 4; s++) for (let p = 0; p < 64; p++) {
-    const d = initPatch(); setName(d, `${['SYSTEM-8', 'PLG1', 'PLG2', 'PLG3'][s]} ${slotLabel(0, p)}`);
+    const d = engineInit && s ? engineInit() : initPatch(); setName(d, `${['SYSTEM-8', 'PLG1', 'PLG2', 'PLG3'][s]} ${slotLabel(0, p)}`);
     put(M.slotBases(s, p), d); addLeaves(M.slotBases(s, p), M.FULL);
   }
   for (let n = -1; n < 64; n++) { const d = initPerf(); if (n >= 0) setPerfName(d, `Perf ${slotLabel(0, n)}`); put([perfBase(n)], d, [S_PERF]); addLeaves([perfBase(n)], [S_PERF]); }
@@ -728,7 +730,7 @@ function simulate() {
 /** What the open ports carry (see the header). */
 function link({ input, output } = {}) {
   const name = String(output || input || '');
-  if (/SYSTEM-8 CTRL/i.test(name)) return { key: 'ctrl', label: 'USB (SYSTEM-8 CTRL)', short: 'USB CTRL', can: ['sysex', 'pc', 'notes', 'cc'], note: 'Roland SysEx (every read and write), program change and bank select. Checked on the unit.' };
+  if (/SYSTEM-8 CTRL/i.test(name)) return { key: 'ctrl', label: 'USB (SYSTEM-8 CTRL)', short: 'USB CTRL', can: ['sysex', 'pc', 'notes', 'cc'], gap: 5, note: 'Roland SysEx (every read and write), program change and bank select. Checked on the unit.' };
   if (/SYSTEM-8/i.test(name)) return { key: 'usb', label: 'USB (SYSTEM-8)', short: 'USB', can: ['notes', 'cc', 'pc'], note: 'Notes, CC, program change and bank select; the unit ignores DT1 and answers no RQ1 on this port (checked).' };
   return { key: 'din', label: `MIDI (${name || 'DIN'})`, short: 'DIN', can: ['notes', 'cc', 'pc'], note: 'The DIN sockets: notes, CC, program change and bank select. The MIDI chart lists SysEx, but the parameter RQ1/DT1 over DIN is unchecked, so this editor reads and writes only over USB (SYSTEM-8 CTRL).' };
 }
@@ -790,7 +792,8 @@ const fullDump = [
 
 const recall = (slot) => (_bank, i, ctx) => [[0xb0 | channel(ctx), 0, 85], [0xb0 | channel(ctx), 32, slot], [0xc0 | channel(ctx), i]];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-/** The current patch of patch mode in the setup block (01 50 00 08-09: slot x 64 + patch; 13: the slot of PATCH), or null. */
+/** The current patch of patch mode in the setup block (01 50 00 08-09: slot x 64 + patch; 13: the slot of PATCH;
+ *  07: PATCH or PERFORM), or null. */
 async function currentPatch(api) {
   const r = await api.g.client.request(Uint8Array.from(rq1(M.SYSTEM_BASE, 0x18, dev(api.ctx))), {
     collect: (_m, raw) => { const p = DATA(raw.raw ?? raw); return !!p && p.addr === M.SYSTEM_BASE; },
@@ -799,23 +802,41 @@ async function currentPatch(api) {
   const m = r?.messages?.[0];
   const p = m && DATA(m.raw ?? m);
   if (!p || p.data.length < 0x14) return null;
-  return { number: (p.data[8] << 4) | p.data[9], slot: p.data[0x13] };
+  return { number: (p.data[8] << 4) | p.data[9], slot: p.data[0x13], perform: p.data[7] };
 }
 /** Play in a slot list: bank select 85 / slot and the program change, as recall sends them. Over SYSTEM-8 CTRL the
  *  editor then waits until the setup block shows that patch as the current one (patch mode) and writes the sound the
  *  unit has just loaded into its temporary patch back to it (the three structs, unchanged). Reported by the user
  *  (2026-11-30): after a program change that switches PLUG-OUT, the engine sometimes stays silent until a temporary
- *  patch is sent; writing the same values back makes the engine take every value again once it is loaded. */
+ *  patch is sent; writing the same values back makes the engine take every value again once it is loaded.
+ *  Measured on the unit (2026-12-24, its USB audio): every program change it takes in patch mode flips the setup
+ *  block's PATCH or PERFORM byte (07), and while that byte is 1 it plays no note (its own engine and the PLUG-OUTs,
+ *  every channel, both USB ports; writing the sound back changes nothing). The same program change once more puts the
+ *  byte back to 0, so Play sends it again when the unit shows 1. */
 async function playSlot(api, slot, i) {
-  api.send(recall(slot)(slot, i, api.ctx));
+  const select = () => api.send(recall(slot)(slot, i, api.ctx));
+  select();
   if (!api.g?.client?.request || (api.g.can && !api.g.can('sysex'))) return; // USB (SYSTEM-8) or DIN: the program change only
   const want = slot * 64 + i;
   const label = `${slot ? `PLUG-OUT ${slot}` : 'SYSTEM-8'} ${slotLabel(0, i)}`;
-  let cur = null;
-  for (let t = 0; t < PLAY_POLL.tries && cur?.number !== want; t++) { await wait(t ? PLAY_POLL.ms : PLAY_POLL.ms / 2); cur = await currentPatch(api).catch(() => null); }
+  const shown = async (ok) => {
+    let cur = null;
+    for (let t = 0; t < PLAY_POLL.tries && !(cur && ok(cur)); t++) { await wait(t ? PLAY_POLL.ms : PLAY_POLL.ms / 2); cur = await currentPatch(api).catch(() => null); }
+    return cur;
+  };
+  let cur = await shown((c) => c.number === want);
   if (cur?.number !== want) {
     api.toast(`The SYSTEM-8 did not show ${label} as its patch: in patch mode it takes the program change on SYSTEM: MIDI Patch Ch (the editor's channel) with Rx Prog Chg and Rx Bank Sel on.`, 'warn', 9000);
     return;
+  }
+  if (cur.perform === 1) {
+    await wait(PLAY_SETTLE_MS);
+    select();
+    cur = await shown((c) => c.number === want && c.perform === 0);
+    if (cur?.perform !== 0) {
+      api.toast(`The SYSTEM-8 plays no note after this program change. Select ${label} on the unit.`, 'warn', 9000);
+      return;
+    }
   }
   await wait(PLAY_SETTLE_MS);
   const bases = M.tempBases(0);
@@ -856,13 +877,13 @@ const SECTIONS = [{ key: 'panel', label: 'Panel' }, { key: 'effects', label: 'Ef
 // Checked on the unit 2026-11-27 with two power cycles (tools/system8/persist_test.py): DT1 writes into user memory,
 // plain or a whole bank between the patch-bank brackets with flag 1 or flag 0 (Roland's plugin), before or after the
 // brackets, in the SYSTEM-8 slot and in PLUG-OUT slots, were all gone: the unit keeps them until it is switched off.
-const KEEP_NOTE = 'The SYSTEM-8 keeps what Store writes only until it is switched off: to keep a patch or performance, select it on the unit and press WRITE.';
+const KEEP_NOTE = 'The SYSTEM-8 keeps what Store writes only until it is switched off: to keep a patch or performance, select it on the unit and press WRITE. To keep all of them in one step, use "Save to SD card..." with "Everything, for RESTORE".';
 const STORE_NOTE = `Store writes the sound (patch, effects/chord memory and step sequencer structs) into user memory over SYSTEM-8 CTRL, the way Roland's plugin writes patches. ${KEEP_NOTE} Play sends bank select 85/0-3 and a program change (taken on both USB ports); over SYSTEM-8 CTRL it then waits for the unit to switch and sends the loaded sound back to its temporary patch, so a newly loaded PLUG-OUT engine takes every value.`;
 
 // "Save to SD card..." (roland-system8-sd.js): the PLUG-OUTs the editor knows, for a patch whose slot is unknown
 const engineList = async () => Object.values((await import('./roland-system8-plugouts.js')).ENGINES).map(({ model, version, name }) => ({ model, version, name }));
 const saveToCard = async (api, page) => SD.saveAction(api, { page, engines: await engineList(), initSound: initPatch });
-const SD_TITLE = 'Write a file the SYSTEM-8 can load from its SD card (UTILITY: IMPORT loads one patch at a time into the edit buffer; WRITE on the unit keeps it)';
+const SD_TITLE = 'Write a file the SYSTEM-8 can load from its SD card (UTILITY: IMPORT loads one patch at a time into the edit buffer; WRITE on the unit keeps it. A file with everything is kept in one step by UTILITY: RESTORE)';
 
 export default {
   unitSetup: [...SYSTEM8_SETUP,
@@ -887,7 +908,7 @@ export default {
     kind: 'plugout', label: 'PLUG-OUT container', accept: '.dat,.Dat', ext: '.Dat',
     identify: (bytes, filename) => INST.identify(bytes, filename),
     actions: [
-      { label: 'Install...', needs: 'sysex', title: 'Install this PLUG-OUT into the slot it is built for over SYSTEM-8 CTRL (a background transfer of about 15 s), then restore a patch bank if you choose one', run: (api, entry) => INST.installAction(api, entry) },
+      { label: 'Install...', needs: 'sysex', headLibrary: true, title: 'Install this PLUG-OUT into the slot it is built for over SYSTEM-8 CTRL (a background transfer of about 25 s), then restore a patch bank if you select one', run: (api, entry, opts) => INST.installAction(api, entry, opts) },
       { label: 'Back up this slot', needs: 'sysex', title: 'Save the container of the PLUG-OUT in the slot this file is built for and the 64 patches of that slot in the Branch Library', run: (api, entry) => INST.backupAction(api, INST.readContainer(entry.bytes).slot) },
     ],
   }],
@@ -908,7 +929,7 @@ export default {
       layout: PANEL_LAYOUT,
       groupInfo: SOUND_GROUP_INFO,
       cols: 4,
-      note: 'Every change is sent at once to the temporary patch over SYSTEM-8 CTRL. WRITE on the unit (or Store here) keeps it.',
+      note: 'Every change is sent at once to the temporary patch over SYSTEM-8 CTRL. Press WRITE on the unit to keep it.',
       actions: [
         { label: 'Save to SD card...', title: SD_TITLE, run: (api) => saveToCard(api, 'patch') },
       ],
@@ -940,8 +961,10 @@ export default {
       nameField: s8NameField(NAME_AT, undefined, null),
       note: 'The patch memory of PLUG-OUT slots 1-3: each patch read and stored whole (its three structs) as raw data. Each PLUG-OUT has its own editor in the device list (SYSTEM-8 PLUG-OUT JUPITER-8, SH-101, JUNO-106 ...). Names use the same 16 characters at 0x80. PLUG-OUT containers (Code8_<slot>.Dat) are kept and installed on the Branch Library page.',
       actions: [
-        { label: 'Install a PLUG-OUT from the Head Library...', needs: 'sysex', title: 'Choose a PLUG-OUT file kept in the Head Library and install it into the slot it is made for (the same install as on the Branch Library page)', run: (api) => INST.installFromHeadLibraryAction(api) },
+        { label: 'Install a PLUG-OUT from the Head Library...', needs: 'sysex', title: 'Select a PLUG-OUT file kept in the Head Library and install it into the slot it is made for (the same install as on the Branch Library page)', run: (api) => INST.installFromHeadLibraryAction(api) },
         { label: 'Save to SD card...', title: SD_TITLE, run: (api) => saveToCard(api, 'plugout') },
+        { label: 'Import default patches...', needs: 'sysex', title: 'Replace the 64 patches of a slot by a patch bank file of its plug-in, or by a backup in the Branch Library', run: (api) => PRESETS.patchesAction(api, { source: 'file' }) },
+        { label: 'Fill with basic sounds...', needs: 'sysex', title: 'Replace the 64 patches of a slot by 64 copies of the basic sound of its PLUG-OUT', run: (api) => PRESETS.patchesAction(api, { source: 'basic' }) },
         { label: 'Back up a PLUG-OUT slot...', needs: 'sysex', title: 'Save the container of a slot (from the Branch Library or the Roland Cloud file) and its 64 patches in the Branch Library', run: (api) => INST.backupAction(api) },
         { label: 'Show the PLUG-OUT slots', needs: 'sysex', title: 'Read the slot records (70 00 01 00): which PLUG-OUT and version each slot holds', run: async (api) => { const u = await INST.readSlots(api); api.toast(`OS ${INST.versionText(u.os)}: ${u.slots.map((s) => `${s.slot ? `PLUG-OUT ${s.slot}` : 'slot 0'} ${INST.slotText(s)}`).join(', ')}`, 'info', 10000); return u; } },
       ],
@@ -1024,4 +1047,4 @@ export default {
 
 export const _test = { simulate, LEAVES, PARAMS, PERF_PARAMS, initPatch, initPerf, libraryItems, link, unit, playSlot, setPlaySettle: (ms, poll) => { PLAY_SETTLE_MS = ms; Object.assign(PLAY_POLL, poll || {}); } };
 /** What the PLUG-OUT engine editors (roland-system8-engines.js) share with this definition. */
-export const SHARED = { unit, TARGETS, sendParam, readFullAt, readName, simulate, link, DATA, recall, playSlot, SECTIONS, STORE_NOTE, slotLabel, dev, initPatch, PARAMS, SOUND_GROUP_INFO, SOUND_GROUPS, s8Generator };
+export const SHARED = { unit, TARGETS, sendParam, readFullAt, readName, simulate, link, DATA, recall, playSlot, currentPatch, SECTIONS, STORE_NOTE, slotLabel, dev, initPatch, PARAMS, SOUND_GROUP_INFO, SOUND_GROUPS, s8Generator };

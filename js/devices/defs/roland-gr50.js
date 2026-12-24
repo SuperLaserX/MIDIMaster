@@ -43,7 +43,7 @@ function extend(K) {
   common({ key: 'curve', offset: 19, label: 'Velo Curve', group: 'Velocity', options: list(['1', '2', '3', '4']), default: 3, help: 'How the picking strength becomes velocity.' });
   for (const q of STRINGS) {
     const at = stringAt(q), section = `st${q + 1}`;
-    add({ key: `s${q + 1}mode`, offset: at, section, label: 'Mode', group: 'String', options: list(['1st single', '2nd single', 'Dual', 'Velo Switch', 'Velo X-fade', 'Velo Mix']), relayout: true, help: 'Which of the two tones the string plays. The Velo modes choose or mix them by the picking strength.' });
+    add({ key: `s${q + 1}mode`, offset: at, section, label: 'Mode', group: 'String', options: list(['1st single', '2nd single', 'Dual', 'Velo Switch', 'Velo X-fade', 'Velo Mix']), relayout: true, help: 'Which of the two tones the string plays. The Velo modes select or mix them by the picking strength.' });
     add({ key: `s${q + 1}sense`, offset: at + 1, section, label: 'Mode Sense', group: 'String', options: list(['1', '2', '3', '4']), help: 'How the Velo modes follow the picking strength.', dynamic: (d) => ({ hidden: (d?.[at] ?? 0) < 3 }) });
     for (const [k, group] of [[0, '1st tone'], [1, '2nd tone']]) {
       const o = at + (k ? 11 : 2), key = `s${q + 1}t${k + 1}`;
@@ -58,8 +58,8 @@ function extend(K) {
   }
   for (const k of [0, 1]) {
     const at = branchAt(k), section = `ext${k}`, key = `e${'ab'[k]}`;
-    add({ key: `${key}chan`, offset: at, section, label: 'MIDI Channel', group: 'Branch', options: CHANNELS, default: k ? NONE : 0, dynamic: (d) => (d?.[at + 1] ? { options: CHANNELS.filter(([c]) => c <= 10 || c === NONE || c === d[at]) } : {}), help: 'In Mono the strings use this channel and the five after it: choose 1 to 11. Above 11 the GR-50 sends wrong messages.' });
-    add({ key: `${key}mode`, offset: at + 1, section, label: 'MIDI Mode', group: 'Branch', options: list(['Poly', 'Mono']), help: 'Poly: all strings on one channel, with the program of string 1. Mono: six channels, each string with its own program.', after: (d, v) => (v && d[at] > 10 && d[at] < NONE ? 'Mono needs six channels: choose MIDI Channel 1 to 11.' : null) });
+    add({ key: `${key}chan`, offset: at, section, label: 'MIDI Channel', group: 'Branch', options: CHANNELS, default: k ? NONE : 0, dynamic: (d) => (d?.[at + 1] ? { options: CHANNELS.filter(([c]) => c <= 10 || c === NONE || c === d[at]) } : {}), help: 'In Mono the strings use this channel and the five after it: select 1 to 11. Above 11 the GR-50 sends wrong messages.' });
+    add({ key: `${key}mode`, offset: at + 1, section, label: 'MIDI Mode', group: 'Branch', options: list(['Poly', 'Mono']), help: 'Poly: all strings on one channel, with the program of string 1. Mono: six channels, each string with its own program.', after: (d, v) => (v && d[at] > 10 && d[at] < NONE ? 'Mono needs six channels: select MIDI Channel 1 to 11.' : null) });
     add({ key: `${key}level`, offset: at + 2, section, label: 'Output Level', group: 'Branch', max: 100, default: 100 });
     add({ key: `${key}bend`, offset: at + 3, section, label: 'Bender Range', group: 'Branch', options: [[0, 'CHR'], ...list(Array.from({ length: 64 }, (_, i) => String(i + 1)), 1)], default: 12, help: 'Set the same range on the instrument that plays. CHR: semitones only.' });
     for (const q of STRINGS) {
@@ -166,7 +166,7 @@ function extend(K) {
       fetchName: async (api, _b, i) => readText(await read(api, GR_AT.patches + i * PATCH, NAME_LENGTH), 0, NAME_LENGTH),
       store: (_b, i, ctx, d) => write(devOf(ctx), GR_AT.patches + i * PATCH, clean(d)),
       writable: () => true, autoNames: [0],
-      note: () => 'Store keeps the patch with the numbers of its tones. Store an edited tone on the Tone page first and choose it here.',
+      note: () => 'Store keeps the patch with the numbers of its tones. Store an edited tone on the Tone page first and select it here.',
     },
   };
   function whole(d, ctx) { const c = clean(d); for (let p = 0; p < 12; p++) want(p, c); return write(devOf(ctx), GR_AT.temp, c); }
@@ -349,10 +349,10 @@ export default la({
   prefer: (img) => ([...img.keys()].some((a) => a >= GR_AT.temp && a < GR_AT.chain + CHAIN) ? 1.6 : 0.7),
   unitSetup: [
     { name: 'Exclu Unit#', value: '17', where: 'SYSTEM, then PARAMETER right twice', need: 'everything this editor reads and sends.', required: true, more: '17 from the factory: device ID 10 (hex). For another number set the device ID on this page to it.' },
-    { name: 'Play page', value: 'a patch name', where: 'PLAY', need: 'patches chosen here to change the number on the display.' },
+    { name: 'Play page', value: 'a patch name', where: 'PLAY', need: 'patches selected here to change the number on the display.' },
   ],
-  toneNote: 'Every string plays its own copies of two tones, parts 1 and 2 one each. You edit the copy chosen under Edit. Store keeps it as an internal tone.',
-  rhythmNote: 'The rhythm sound each key of the rhythm part plays. There is one setup; changes are kept.',
+  toneNote: 'Every string plays its own copies of two tones, parts 1 and 2 one each. You edit the copy selected under Edit. Store keeps it as an internal tone.',
+  rhythmNote: 'The rhythm sound each key of the rhythm part plays. There is one setup; changes are kept.', rhythmKept: true,
   extend,
-  coverage: 'Edits the GR-50\'s patches, tones, timbres, parts, rhythm setup, patch chains and system, with the ranges and texts of its own OS (1.14). Reads and writes the internal memory; a memory card is reached from the unit\'s panel only.',
+  coverage: 'Edits the GR-50\'s patches, tones, timbres, parts, rhythm setup, patch chains and system (OS 1.14). Reads and writes the internal memory. Not covered: a memory card (panel only). Checked with its own OS in an emulator, not on hardware.',
 });

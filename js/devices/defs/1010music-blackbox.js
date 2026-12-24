@@ -28,12 +28,12 @@ function pickSlices(d, p, n) { const was = P.padOf(d); P.pick(d, 'pad', p); BOX.
 const BOX = boxDef(F.FORMAT, P.PARAMS, T, PAGE, {
   id: 'blackbox', settings: 'settings.tml',
   programNote: 'Sends this program change. The Blackbox counts the presets of its card by name, the first is 1; PGM In must be on',
-  coverage: 'Presets (preset.xml on the Blackbox\'s SD card): 16 pads with every setting of their mode, modulations, slices and multisample zones, 16 sequences of four layers, sections and song, delay, reverb and EQ; and its settings file. The Blackbox sends and takes no presets over MIDI. Live over MIDI: playing pads, sequences and sections, clock, choosing presets, and the controllers a preset assigns. Not included: recording and WAV files; automation in sequences is kept, not shown.',
+  coverage: 'Edits presets and the settings file on the Blackbox\'s SD card: the unit sends and takes no presets over MIDI. Live over MIDI: pads, sequences, sections, clock, presets, assigned controllers. Not covered: recording, WAV files; sequence automation is kept, not shown. Checked with its own OS in an emulator, not on hardware.',
   unitSetup: [
     { name: 'Global In', value: 'the channel of this connection, or Omni', need: 'playing pads, sequences and sections from here.', more: 'Omni is the start value.' },
-    { name: 'PGM In', value: 'On', need: 'choosing presets from the editor.', more: 'It is Off at first.' },
+    { name: 'PGM In', value: 'On', need: 'selecting presets from the editor.', more: 'It is Off at first.' },
   ],
-  midiNotes: ['Presets: folders in Presets on its SD card.', 'Live, on its Global In channel: notes 36 to 51 play the pads, 52 to 67 start sequences, 2 to 33 choose sections, 34 and 35 the section before and after. USB and the MIDI sockets take the same.'],
+  midiNotes: ['Presets: folders in Presets on its SD card.', 'Live, on its Global In channel: notes 36 to 51 play the pads, 52 to 67 start sequences, 2 to 33 select sections, 34 and 35 the section before and after. USB and the MIDI sockets take the same.'],
   sections: [{ key: 'pads', label: 'Pads' }, { key: 'pad', label: 'Pad' }, { key: 'mods', label: 'Modulations' }, { key: 'slices', label: 'Slices' }, { key: 'multi', label: 'Multisample' }, { key: 'song', label: 'Song' }, { key: 'fx', label: 'Effects' }, { key: 'eq', label: 'EQ' }],
   names: [{ label: 'Section name', section: 'song', card: 'Name of the section shown', length: 31, help: 'Up to 31 letters, digits and signs', get: (d) => F.sectionName(d, P.sectionOf(d)), set: (d, t) => { F.setSectionName(d, P.sectionOf(d), t); return d; } }],
   kitColumns: [['file', 'File', 'The WAV file'], ['mode', 'Mode', 'What the pad does with its sample'], ['gaindb', 'Level', ''], ['panpos', 'Pan', ''], ['pitch', 'Pitch', 'In semitones'], ['outputbus', 'Output', ''], ['fx1send', 'FX1', 'Send to the delay'], ['fx2send', 'FX2', 'Send to the reverb'], ['chokegrp', 'Excl', 'Pads of one group cut each other off'], ['padnote', 'Note', 'The note that plays it on the Global In channel']],

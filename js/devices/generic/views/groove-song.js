@@ -110,7 +110,7 @@ export function view(root, g, def) {
     return p ?? null;
   }
   async function get() {
-    if (pendingHere() && !(await confirmDialog('Get song', 'Your edits to this song are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
+    if (pendingHere() && !(await confirmDialog('Get song', 'Your edits to this song are not sent, and a read loses them. Read it from the unit anyway?', 'Read'))) return;
     try {
       ss.song = await grooveRead(g, def, slotLabel(ss.index), (a) => S.read(a, ss.index));
       ss.dirty = false;

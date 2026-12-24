@@ -401,7 +401,7 @@ export function wavetableSlots(g) {
 }
 /** The WaveTable item of a row (its stored bytes). */
 export async function readWavetable(g, slot) {
-  if (slot === 'new' || !Number(slot)) throw new Error('Choose one of the modwave\'s wavetables to read.');
+  if (slot === 'new' || !Number(slot)) throw new Error('Select one of the modwave\'s wavetables to read.');
   const r = await linkOf(g).run((reads) => reads.read(Number(slot)));
   return r.data;
 }

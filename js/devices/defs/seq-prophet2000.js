@@ -366,7 +366,7 @@ function liveOut(kind, data, p) {
 }
 const liveAction = () => ({
   get label() { return live.on ? 'Live: on' : 'Live: off'; },
-  title: 'Live on (for every page of this Prophet): each change is sent at once (the whole record, into the slot chosen above), as Prophet2012\'s online mode does. Off: the buttons send.',
+  title: 'Live on (for every page of this Prophet): each change is sent at once (the whole record, into the slot selected above), as Prophet2012\'s online mode does. Off: the buttons send.',
   run: (api) => { live.on = !live.on; live.last = { sound: [-1, 0], preset: [-1, 0], map: [-1, 0] }; api.refresh(); },
 });
 const liveNote = (kind, what) => (live.on ? ` Live: each change is sent at once as the whole ${what}${kind === 'sound' ? ' (memory positions only with the button; the root key and map slots only after the sound was read with Edit)' : ''}.` : '');
@@ -387,7 +387,7 @@ async function saveFile(bytes, name) {
 export default {
   credits: 'With ideas and concepts adopted from Prophet2012. Thanks to its creator, Marius Goebel.',
   simulate,
-  coverage: 'Edits the Prophet 2000 / 2002 / 2002+ sounds (the analog settings, loops, root key, tuning, rate and every map slot\'s key range and mix), presets (maps, keyboard mode, LFO, stack, arpeggiator, MIDI) and maps (the global scalings), live or by Send; shows what each map plays (its keys and scaled settings); copies sounds, settings and maps on the unit; sends samples (WAV / AIFF / .p2s at 16, 31 or 42 kHz, 12 bits, with their loop and root key) and reads them by Sample Dump, making room in the sample memory as the unit does; backs up and restores the whole unit with its samples (Prophet2012\'s .p2k files) and opens its .p2s / .p2p / .p2m files; keeps everything in the Branch Library. Checked by running its v3.0, v4.x and v4.3B OS in an emulator.',
+  coverage: 'Edits the Prophet 2000 / 2002 / 2002+ sounds, presets and maps, live or by Send. Sends and reads samples (Sample Dump); backs up and restores the whole unit with its samples. Checked with its v3.0, v4.x and v4.3B OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x01], deviceIdDefault: 0 },
   minGap: 20,
   gapAfter: (bytes) => (isRequest(bytes) ? GAP_REQUEST : bytes?.[2] === 0x11 && (bytes[3] === 0x7e || bytes[3] === 0x7f) ? 6000 : isSound(bytes) ? 80 : 0),
@@ -435,7 +435,7 @@ export default {
     {
       key: 'sound', page: 'Sounds', icon: '∿', label: 'Sound', size: SOUND_SIZE, init: initSound, params: SOUND_PARAMS, cols: 3, layout: SOUND_LAYOUT, notLive: true,
       name: () => '',
-      warning: () => `The Prophet takes no single-value changes: Send writes the whole sound into the slot chosen above (its sample, memory positions and map slots stay as they are on the unit).${liveNote('sound', 'sound')}`,
+      warning: () => `The Prophet takes no single-value changes: Send writes the whole sound into the slot selected above (its sample, memory positions and map slots stay as they are on the unit).${liveNote('sound', 'sound')}`,
       sendParam: (p, v, data) => liveOut('sound', data, p),
       groupInfo: {
         Amplifier: { envelope: { keys: { attack: 'ampAttack', decay: 'ampDecay', sustain: 'ampSustain', release: 'ampRelease' } } },
@@ -444,7 +444,7 @@ export default {
         Unused: { table: true, note: 'Bytes the OS keeps but never uses (docs/devices/seq-prophet2000.md).' },
       },
       target: target('sound', SOUNDS, soundName),
-      sendAll: { label: 'Send to the slot', build: (data) => selectThen(requestSound(cur.sound), soundFrame(data, cur.sound)) },
+      sendAll: { memory: true, label: 'Send to the slot', build: (data) => selectThen(requestSound(cur.sound), soundFrame(data, cur.sound)) },
       actions: [liveAction(), {
         label: 'Send with memory positions', title: 'Sends the sound as 30h + n: the Prophet takes its memory positions and map slots as they are here (only for positions read from this unit)',
         run: async (api) => {
@@ -500,7 +500,7 @@ export default {
       key: 'preset', page: 'Presets', icon: '◆', label: 'Preset', size: PRESET_SIZE, init: initPreset, params: PRESET_PARAMS, cols: 3, notLive: true,
       layout: ['Maps', 'Keyboard', 'LFO', 'Stack', 'Arpeggiator', 'MIDI', 'MIDI Options', 'Unused'].map((group) => ({ group })),
       name: () => '',
-      warning: () => `Send writes the whole preset into the slot chosen above and selects it.${liveNote('preset', 'preset')}`,
+      warning: () => `Send writes the whole preset into the slot selected above and selects it.${liveNote('preset', 'preset')}`,
       sendParam: (p, v, data) => liveOut('preset', data, p),
       actions: [liveAction(), {
         label: 'Open .p2p', title: 'Load a Prophet2012 preset file (.p2p) into this page',
@@ -512,7 +512,7 @@ export default {
       }, { label: 'Save .p2p', title: 'Save this page\'s preset as a Prophet2012 preset file (.p2p)', run: (api) => saveFile(writeP2p(api.data), `${presetName(cur.preset)}.p2p`) }],
       groupInfo: { Unused: { table: true, note: 'Bytes the OS keeps but never uses (docs/devices/seq-prophet2000.md).' } },
       target: target('preset', PRESETS, presetName),
-      sendAll: { label: 'Send to the slot', build: (data) => selectThen(requestPreset(cur.preset), presetFrame(data, cur.preset)) },
+      sendAll: { memory: true, label: 'Send to the slot', build: (data) => selectThen(requestPreset(cur.preset), presetFrame(data, cur.preset)) },
       toSyx: (data) => presetFrame(data, 0),
       fromSyx: (msgs) => { for (const m of msgs) if (isPreset(m)) return presetOf(m); return null; },
       slots: {
@@ -555,7 +555,7 @@ export default {
       }, { label: 'Save .p2m', title: 'Save this page\'s map as a Prophet2012 map file (.p2m)', run: (api) => saveFile(writeP2m(api.data), `${mapName(cur.map)}.p2m`) }],
       groupInfo: { Unused: { table: true, note: 'Bytes the OS keeps but never uses (docs/devices/seq-prophet2000.md).' } },
       target: target('map', MAPS, mapName),
-      sendAll: { label: 'Send to the slot', build: (data) => selectThen(requestMap(cur.map), mapFrame(data, cur.map)) },
+      sendAll: { memory: true, label: 'Send to the slot', build: (data) => selectThen(requestMap(cur.map), mapFrame(data, cur.map)) },
       toSyx: (data) => mapFrame(data, 0),
       fromSyx: (msgs) => { for (const m of msgs) if (isMap(m)) return mapOf(m); return null; },
       slots: {

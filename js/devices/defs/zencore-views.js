@@ -68,8 +68,8 @@ export function zencoreViews(Z, TR) {
   const rest = [...new Set(T.params.map((p) => p.group))].filter((x) => !seen.has(x)); // Tone, Pitch, Bend, Structure, MFX ...
   const mfxRows = P4.map((i) => ({ label: `Control ${i}`, keys: [`mfx_src${i}`, `mfx_dst${i}`, `mfx_sens${i}`] }));
   layout.unshift(...rest.map((group) => (group === 'MFX' ? { group, wide: true } : group === 'MFX control' ? { group, rows: mfxRows } : { group })));
-  groupInfo.Structure = { note: 'How partials 1 + 2 and 3 + 4 work together: sync, ring modulation or cross modulation. Only the chosen structure\'s levels are shown.' };
-  groupInfo['MFX control'] = { note: 'Controllers that move settings of the chosen MFX type.' };
+  groupInfo.Structure = { note: 'How partials 1 + 2 and 3 + 4 work together: sync, ring modulation or cross modulation. Only the selected structure\'s levels are shown.' };
+  groupInfo['MFX control'] = { note: 'Controllers that move settings of the selected MFX type.' };
 
   // ---------------------------------------------------------------- what both objects share
   function common(L, { base, isBase, needs = 'sysex', what = 'the unit' }) {

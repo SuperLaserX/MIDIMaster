@@ -9,6 +9,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes } from './translate-helpers.js';
 import * as M from './casio-rz1-memory.js';
 import * as S from './casio-rz1-model.js';
+import { sampleWav } from './casio-rz1-wav.js';
 
 const { pp2, stateOf } = S;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -220,7 +221,7 @@ const groove = {
     lengthTicks: true, lengths: S.lengthsOf,
     limits: { grid: 1, length: 99 * 99 * 12, velocity: [1, 127] },
     getTitle: () => 'Read the RZ-1\'s memory again; this pattern as it is there',
-    note: () => 'A hit is normal (velocity 64), ACCENT (over 96) or MUTE (48 and under). TOM 1 and TOM 2, TOM 3 and BD, RIM and SD, the two HH, CLAPS and RIDE, COWBELL and CRASH, SAMPLE 1 and 2, 3 and 4: one of the two a step. A pattern without hits is deleted. Time signature, step, swing and silent bars: Pattern list.',
+    note: () => 'A hit is normal (velocity 64), ACCENT (over 96) or MUTE (48 and under). One of each pair a step: TOM 1 / TOM 2, TOM 3 / BD, RIM / SD, the two HH, CLAPS / RIDE, COWBELL / CRASH, SAMPLE 1 / 2, SAMPLE 3 / 4. A pattern without hits is deleted. Time signature, step, swing, silent bars: Pattern list.',
   },
   songs: {
     label: 'Song', count: M.SONGS, slotLabel: (i) => `${pp2(i + 1)} ${shown ? S.songWord(S.songAt(shown, i)) : ''}`.trim(),
@@ -247,7 +248,7 @@ const groove = {
     tempo: { min: 40, max: 250, step: 1 },
     start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc],
     clock: 'always',
-    unitNote: 'The RZ-1 plays the pattern or song chosen on its panel, as stored in it. With CLOCK=EXT (MIDI CLOCK key) it follows the tempo here, with CLOCK=INT its own.',
+    unitNote: 'The RZ-1 plays the pattern or song selected on its panel, as stored in it. With CLOCK=EXT (MIDI CLOCK key) it follows the tempo here, with CLOCK=INT its own.',
   },
   preview: {
     label: 'Editor plays', unitLabel: 'RZ-1 plays',
@@ -345,7 +346,7 @@ const listsPage = {
 
 const initMemory = () => M.buildMemory(M.startMemory()), initSamples = () => new Uint8Array(M.SAMPLE_SIZE);
 const def = {
-  coverage: 'Edits the RZ-1\'s 100 patterns, 20 songs with their chains, tempo and MIDI settings, and reads and sends its four samples. It must be stopped, with MIDI IN and OUT connected. Checked against its own OS running in an emulator, not yet on a real RZ-1.',
+  coverage: 'Edits the RZ-1\'s 100 patterns, 20 songs with their chains, tempo and MIDI settings. Reads and sends its four samples, also as WAV files. The unit must be stopped, with MIDI IN and OUT connected. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x44], model: 0x01 },
   unitSetup: [
     { name: 'Display', value: 'PLAY PTN or PLAY SONG, stopped', required: true, where: 'the PATTERN or SONG key; START/STOP stops it', need: 'reading and sending its memory.', more: 'It ignores the editor while it plays, records, or shows another page. The editor finds its MIDI channel by itself.' },
@@ -376,10 +377,11 @@ const def = {
       params: SAMPLE_PARAMS, cols: 2,
       groupInfo: Object.fromEntries([0, 1, 2, 3].map((i) => [`SAMPLE ${i + 1}`, { draw: sampleCard(i), envelope: false }])),
       name: () => '',
-      note: 'The four samples as one memory: save them in the Branch Library, send them back. Reading takes 16 seconds.',
+      note: 'The four samples as one memory: save them in the Branch Library or as WAV files, send them back. Reading takes 16 seconds.',
       actions: [
         { label: 'Send samples', title: 'Send these four samples: they replace those on the RZ-1', run: sendSamples },
         { label: 'Put back', title: 'Send the samples the RZ-1 had before the last send from here', run: putSamplesBack },
+        ...sampleWav(readSamples),
       ],
       toSyx: (d) => M.memoryMessage(d),
       fromSyx: (msgs) => { const m = msgs.find(isSamples); return m ? M.memoryOf(m) : null; },

@@ -78,5 +78,5 @@ export default {
   simulate: drumSimulator(D, demo),
   ...drumDef(D, program, texts),
   usage: 'Connect both MIDI sockets: MIDI Out carries the programs.',
-  coverage: 'Reads and stores all 400 programs of the Nord Drum 2 and edits the six channels live, for OS 3.0x. Its OS is scrambled, so nothing could be checked against the unit\'s own code: the program layout comes from the maker\'s factory banks and its bank manager, names and controllers from the manual. How the unit scales controller values is assumed. System settings and Edit Group are not reachable. Not checked on hardware.',
+  coverage: 'Reads and stores all 400 programs of the Nord Drum 2 and edits the six channels live, for OS 3.0x. Built from the maker\'s factory banks, bank manager and manual: its OS is scrambled. How the unit scales controller values is assumed. Not covered: system settings, Edit Group. Not checked on hardware.',
 };

@@ -279,7 +279,7 @@ test('the drum kit wording: Send a saved kit, Reset to the rhythm set, Kit sent 
   const K = def.groove.drumKits;
   assert.equal(K.label('pattern'), 'Kit sent with this pattern');
   assert.equal(K.label('song'), 'Kit sent with this song');
-  assert.match(K.note('song'), /with this song: when you choose it here, when the editor plays it, and when the MC-303 is started from here/);
+  assert.match(K.note('song'), /with this song: when you select it here, when the editor plays it, and when the MC-303 is started from here/);
   const d = device();
   const el = GK.kitSelect(d.g, def, 'song:0', { what: 'song' });
   assert.ok(el.textContent.startsWith('Kit sent with this song'));

@@ -41,9 +41,12 @@
     --wa-form-control-toggle-size: round(1.15em, 1px);
     --wa-button-transform-active: scale(0.98);
 
-    /* Focus: the accent */
-    --wa-focus-ring-width: 0.125rem;
-    --wa-focus-ring-offset: 0.0625rem;
+    /* Focus: the accent, 2 px wide (px, not rem: 0.125rem is 1.75 px at the 14 px root and was drawn as 1 px) */
+    --wa-focus-ring-width: 2px;
+    --wa-focus-ring-offset: 2px;
+
+    /* One height for lists, fields, buttons and square icon buttons (28 px at the 14 px root) */
+    --ctl-h: 2rem;
 
     /* Tooltips */
     --wa-tooltip-font-size: var(--wa-font-size-xs);
@@ -81,10 +84,15 @@
     --wa-color-brand-on-quiet: var(--wa-color-brand-60);
     --wa-color-brand-on-normal: var(--wa-color-brand-70);
     --wa-color-brand-on-loud: var(--accent-ink, #1b1406);
-    --wa-color-focus: color-mix(in oklab, var(--wa-color-brand-50) 70%, transparent);
+    --wa-color-focus: var(--accent, var(--wa-color-brand-50));
 
+    /* The edge of a control whose edge is its only sign (a field, a list, a knob's disc, an empty step): 3:1 or
+       more against the card, the page and a raised surface (WCAG 1.4.11; tests/contrast.test.js). --track is a
+       range hint behind a value (a knob's track, a fader's slot), not a control edge. */
+    --control-line: #646974;
+    --track: #4a4e57;
     --wa-form-control-background-color: #101114;
-    --wa-form-control-border-color: #34373e;
+    --wa-form-control-border-color: var(--control-line);
 
     --wa-color-shadow: rgb(0 0 0 / 0.45);
     --wa-tooltip-background-color: #2a2c32;
@@ -122,10 +130,12 @@
     --wa-color-brand-on-quiet: var(--wa-color-brand-30);
     --wa-color-brand-on-normal: var(--wa-color-brand-20);
     --wa-color-brand-on-loud: var(--accent-ink, #1b1406);
-    --wa-color-focus: color-mix(in oklab, var(--wa-color-brand-50) 80%, black);
+    --wa-color-focus: var(--accent, var(--wa-color-brand-40));
 
+    --control-line: #868b96;
+    --track: #c3c7cf;
     --wa-form-control-background-color: #ffffff;
-    --wa-form-control-border-color: #d0d3da;
+    --wa-form-control-border-color: var(--control-line);
 
     --wa-color-shadow: rgb(20 22 30 / 0.08);
     --wa-tooltip-background-color: #1f2024;
@@ -135,6 +145,7 @@
 
   /* Compact density (Settings): tighter spacing everywhere */
   :root[data-density='compact'] {
+    --ctl-h: 1.786rem; /* 25 px */
     --wa-space-scale: 0.8;
     --wa-form-control-padding-block: 0.36em;
     --wa-form-control-padding-inline: 0.6em;

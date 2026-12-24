@@ -88,7 +88,7 @@ const layoutOf = (params) => [...new Set(params.map((p) => p.group))].map((group
 const isSlot = (i) => (raw) => kindOf(raw) === TYPE.preset && raw[5] === i;
 
 export default {
-  coverage: 'Edits every value of a Sub Phatty preset, with the ones the panel reaches only in shift mode, the settings and the controller numbers, sends tuning scales, reads and stores the 128 presets, for firmware 2.0 and 2.2. Checked against the unit\'s own firmware in an emulator, not on hardware.',
+  coverage: 'Edits every value of a Sub Phatty preset (also the shift-mode ones), the settings and the controller numbers, for firmware 2.0 and 2.2. Sends tuning scales. Reads and stores the 128 presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x06 },
   deviceId: false,
   identity: ours,
@@ -149,7 +149,7 @@ export default {
       fromSyx: (msgs) => { const m = msgs.find(isTuning); return m ? decodeTuning(m) : null; },
       actions: [{ label: 'Init', title: 'Equal temperament', run: (api) => api.setData(initTuning()) }],
       slots: {
-        label: 'Tuning scales', banks: [[0, 'Scales (1-31)']], count: () => TUNINGS - 1, slotLabel: (_b, i) => String(i + 1), name: tuningName, note: () => 'Scale 0 is equal temperament. The unit\'s own keys choose 0-24, the Settings page all.',
+        label: 'Tuning scales', banks: [[0, 'Scales (1-31)']], count: () => TUNINGS - 1, slotLabel: (_b, i) => String(i + 1), name: tuningName, note: () => 'Scale 0 is equal temperament. The unit\'s own keys select 0-24, the Settings page all.',
         store: (_bank, i, _ctx, d) => tuningMessage(i + 1, d),
       },
     },

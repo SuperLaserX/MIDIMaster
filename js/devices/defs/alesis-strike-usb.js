@@ -39,7 +39,7 @@ export async function stop(g, { confirm = askUser, say = toast } = {}) {
   if (!isOn(g)) return true;
   if (!(await confirm('Give the card back to the Strike', ['Eject the drive on the computer first, so that everything is written to the card.'], 'It is ejected'))) return false;
   end(g); await send(g, CARD_SHARED);
-  say('The Strike uses its card again. Choose the kit once more on the Strike to hear a changed one.', 'good', 5000);
+  say('The Strike uses its card again. Select the kit once more on the Strike to hear a changed one.', 'good', 5000);
   return true;
 }
 /** The button and the line under it, for the Card page. */

@@ -351,7 +351,7 @@ function systemParams(m) {
       const knob = (r) => /^KNOB(\d) SETTING/.exec(r[5])?.[1];
       add('com', (r) => (knob(r) ? ['panel', 'Knobs on the play screen'] : r[0] < 5 ? ['panel', 'Tuner'] : r[0] < 9 ? ['panel', 'Bank switches'] : r[0] < 12 ? ['panel', 'Pedals'] : r[0] < 14 ? ['panel', 'Unit'] : ['gk', 'In use']),
         (r) => (knob(r) ? { label: `Knob ${knob(r)}`, control: 'list', generator: false, options: KNOBS[m], dynamic: (d) => { const v = readParam(d, { offset: at + r[0], nibbles: 4 }); return KNOBS[m].some(([x]) => x === v) ? {} : { options: [...KNOBS[m], [v, `No. ${v}`]] }; } } : {}), (r) => r[0] === 0);
-      out.push({ ...rowParam(syValues, rowsOf(block)[0], { at, key: 'com', section: 'panel', group: 'Unit', send }), ...patchList(object), label: 'Patch', readOnly: true, generator: false, help: 'Choose patches on the patch page' });
+      out.push({ ...rowParam(syValues, rowsOf(block)[0], { at, key: 'com', section: 'panel', group: 'Unit', send }), ...patchList(object), label: 'Patch', readOnly: true, generator: false, help: 'Select patches on the patch page' });
     } else if (name === 'control') add('ctl', (r) => ['ctl', r[0] === 63 ? 'Mode' : controlRow(r)[1]], (r) => (r[0] === 63 ? {} : { label: controlRow(r)[0].replace(/ preference$/, ' set by') }));
     else if (name === 'led') add('led', () => ['led', 'LED colours'], (r) => ({ label: r[5].replace(/PREFERENCE$/, 'set by') }));
     else if (name === 'midi') add('midi', (r) => ['midi', r[0] < 10 ? 'MIDI' : 'Controllers sent']);

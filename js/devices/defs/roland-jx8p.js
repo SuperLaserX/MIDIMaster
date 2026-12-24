@@ -51,7 +51,7 @@ function tidyPatch(d) {
 const initPatch = () => Uint8Array.from([0, 20, 0, 0, 0, 0, 70, 0, 1]);
 const fader = (key, text, group, offset, help, more = {}) => ({ key, label: text, group, offset, size: 1, min: 0, max: 127, control: 'fader', help, ...more });
 const PATCH_PARAMS = [
-  { key: 'tone', label: 'TONE', group: PG.tone, offset: 7, size: 1, ...programList({ object: 'tone', count: 128, label: (v) => `${label(v >> 5, v & 31)}${v > 63 ? ` ${T.PRESET_NAMES[v - 64]}` : ''}`, slot: (v) => (v > 63 ? null : [v >> 5, v & 31]) }), get: toneOf, set: (d, v) => { d[7] = v & 31; d[8] = UNIT[v >> 5 & 3]; }, help: 'I internal, C cartridge, P presets 1-32, -P presets 33-64. Choosing one loads it on the JX-8P.' },
+  { key: 'tone', label: 'TONE', group: PG.tone, offset: 7, size: 1, ...programList({ object: 'tone', count: 128, label: (v) => `${label(v >> 5, v & 31)}${v > 63 ? ` ${T.PRESET_NAMES[v - 64]}` : ''}`, slot: (v) => (v > 63 ? null : [v >> 5, v & 31]) }), get: toneOf, set: (d, v) => { d[7] = v & 31; d[8] = UNIT[v >> 5 & 3]; }, help: 'I internal, C cartridge, P presets 1-32, -P presets 33-64. Selecting one loads it on the JX-8P.' },
   { key: 'assign', label: 'KEY MODE', group: PG.key, offset: 3, size: 1, options: ASSIGN, help: 'Unison 2: the second voice an octave lower. Solo 1: one voice. Solo 2: all six voices on one key.' },
   fader('detune', 'UNISON DETUNE', PG.key, 6, 'How far the voices of a unison are apart.', { format: T.fineText }),
   { key: 'porta', label: 'PORTAMENTO', group: PG.porta, offset: 2, size: 1, options: [[0, 'OFF'], [1, 'ON']], get: (d) => (d[2] ? 1 : 0), set: (d, v) => { d[2] = v ? 127 : 0; if (v && d[3] === 0) d[3] = 4; else if (!v && d[3] === 4) d[3] = 0; }, help: 'Switching it on takes Poly 2 in place of Poly 1, as on the panel.' },
@@ -116,12 +116,12 @@ async function fetchTone(api, b, i) {
 async function fetchPlaying(api, kind) {
   if (kind === 'tone') {
     let out = null;
-    await hear(api, { say: `Choose a tone on the ${NAME} now: it sends it.`, demo: ['now'], first: 60000, next: 60000, none: SILENT, onTone: (_b, _i, d) => { out = d; return true; } });
+    await hear(api, { say: `Select a tone on the ${NAME} now: it sends it.`, demo: ['now'], first: 60000, next: 60000, none: SILENT, onTone: (_b, _i, d) => { out = d; return true; } });
     return out;
   }
   const tr = api.g?.transport;
   if (!tr?.on) throw new Error('No MIDI input is open.');
-  api.toast?.(`Choose a patch on the ${NAME} now: it sends it.`, 'info', 15000);
+  api.toast?.(`Select a patch on the ${NAME} now: it sends it.`, 'info', 15000);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { off(); reject(new Error(SILENT)); }, 60000); timer.unref?.();
     const off = tr.on('sysex', (raw) => { const x = parse(raw); if (x?.op === 'apr' && x.kind === 'patch') { clearTimeout(timer); off(); resolve(x.data); } });
@@ -130,7 +130,7 @@ async function fetchPlaying(api, kind) {
 }
 
 // ------------------------------------------------------------------ pages
-const fw = firmwarePresets({ id: 'roland-jx8p', unit: NAME, what: 'preset tones', why: `The ${NAME} sends a preset only when it is chosen on its panel.`, file: `the ${NAME}'s program EPROM (ROM A, 16 KB)`, size: T.PRESETS * TONE, find: T.findPresets });
+const fw = firmwarePresets({ id: 'roland-jx8p', unit: NAME, what: 'preset tones', why: `The ${NAME} sends a preset only when it is selected on its panel.`, file: `the ${NAME}'s program EPROM (ROM A, 16 KB)`, size: T.PRESETS * TONE, find: T.findPresets });
 const preset = (n) => { const t = fw.tables(); return t ? T.tidyTone(t.subarray(TONE * n, TONE * n + TONE)) : null; };
 const receive = (kind, size, tidy) => (raw, d) => {
   const x = parse(raw);
@@ -164,7 +164,7 @@ const tone = {
     recall: (b, i, ctx) => [0xc0 | chOf(ctx), 32 * b + i],
     store: (b, i, ctx, d) => { if (b > 1) return null; keep(ctx, b, i, T.tidyTone(d)); return storeMsgs(chOf(ctx), 32 * b + i, d); },
     storeQuestion: (b, i) => `This replaces tone ${label(b, i)} on the ${NAME}. ${b ? 'The PROTECT switch of the cartridge' : 'The memory protect switch on its back'} must be OFF, or nothing is stored. The display shows WRITTEN TONE.`,
-    note: (b) => (b > 1 ? 'Edit: from Load from firmware, or choose the preset on the panel.' : `Read names: ${readSteps(b)}. Each one is kept here with all its settings.`),
+    note: (b) => (b > 1 ? 'Edit: from Load from firmware, or select the preset on the panel.' : `Read names: ${readSteps(b)}. Each one is kept here with all its settings.`),
   },
   toCommon: T.toCommon, fromCommon: T.fromCommon,
 };
@@ -238,15 +238,15 @@ const writes = (msgs) => msgs.map(parse).filter((x) => x?.op === 'write').map((x
 
 const def = {
   simulate,
-  coverage: `Edits all 44 settings of a tone, its name and the patch being played, live, and stores tones. The ${NAME} answers no requests: it sends a tone when you choose it on the panel, and the editor listens. From its own operating system (3.1 and 2.1); checked against that running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits all 44 settings of a tone, its name and the patch being played, live, and stores tones. The ${NAME} answers no requests: it sends a tone when you select it on the panel. Checked with its own OS (3.1 and 2.1) in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x41] },
   deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request or a data request
   deviceIds: compatibleIds('roland-jx8p'),
   gapAfter: (b) => (b[0] === 0xf0 && b[2] === 0x34 ? 800 : b[0] === 0xf0 && b[2] === 0x35 ? 40 : b[0] === 0xf0 ? 10 : (b[0] & 0xf0) === 0xc0 ? 20 : 0),
   unitSetup: [
-    { name: 'MIDI CH', value: 'the channel chosen here', where: 'MIDI button, tone button 1 twice (function 11), EDIT knob', required: true, need: 'everything this editor does.' },
+    { name: 'MIDI CH', value: 'the channel selected here', where: 'MIDI button, tone button 1 twice (function 11), EDIT knob', required: true, need: 'everything this editor does.' },
     { name: 'EXCLUSIVE', value: 'ON', where: 'MIDI button, tone buttons 2 and 6 (function 26), EDIT knob', required: true, need: 'editing from here, and reading the tones.', more: 'To keep the MIDI settings past switching off: memory protect OFF, then press WRITE. The display shows WRITTEN MIDI.' },
-    { name: 'P. CHANGE', value: 'ON', where: 'MIDI button, tone buttons 1 and 2 (function 12), EDIT knob', need: 'choosing tones from here, and reading them.' },
+    { name: 'P. CHANGE', value: 'ON', where: 'MIDI button, tone buttons 1 and 2 (function 12), EDIT knob', need: 'selecting tones from here, and reading them.' },
     { name: 'Memory protect', value: 'OFF', where: 'The switch on the back', need: 'storing.' },
   ],
   recognise: (raw) => !!parse(raw), isOwn, isRequest: () => false,
@@ -263,7 +263,7 @@ const def = {
   },
   objects: [tone, patch],
   midiNotes: [
-    'Program change 1-32 chooses the internal tones, 33-64 the cartridge, 65-128 the presets 1-64.',
+    'Program change 1-32 selects the internal tones, 33-64 the cartridge, 65-128 the presets 1-64.',
     'Controllers 1 modulation, 5 portamento time, 7 volume, 64 hold, 65 portamento; pitch bend, channel pressure; 122, 123-127 local, all notes off, omni, mono, poly.',
     'Each of these can be switched off with the MIDI button.',
   ],

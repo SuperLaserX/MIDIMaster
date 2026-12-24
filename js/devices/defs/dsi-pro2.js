@@ -342,7 +342,7 @@ export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, item 9', 'MIDI Sysex Enable'), dsiCable('MIDI Sysex Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 10'),
     dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 7'), dsiControl('MIDI Control Enable', 'GLOBAL, item 8')],
-  coverage: 'Edits the Pro 2 programs: every byte of the 1024 with the values, ranges and texts of its own OS 1.4 (oscillators, filters, envelopes, LFOs, the 16 mod slots, delays, keyboard, arpeggiator, the 16-track sequencer with its values, rests, ties, slews and velocities as step grids, the track mutes, the 20-character name), live by NRPN; reads and stores the 792 programs; the globals of its global menu and the 64 hotkeys; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
+  coverage: 'Edits the Pro 2 programs live: every parameter, the 16-track sequencer as step grids and the name. Reads and stores the 792 programs. Also the globals and the 64 hotkeys. Checked with its own OS 1.4 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity: IDENT.describeIdentity,

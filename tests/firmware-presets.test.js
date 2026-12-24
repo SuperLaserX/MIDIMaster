@@ -41,7 +41,7 @@ test('a plain image, a .zip, one in another, two chips, swapped bytes', async ()
   const z = zip([['readme.txt', Uint8Array.from([65, 66])], ['u1.bin', b]]);
   for (const files of [[{ name: 'a', bytes: b }], [{ name: 'a.zip', bytes: z }], [{ name: 'b.zip', bytes: zip([['a.zip', z]]) }], [{ name: 'o', bytes: odd }, { name: 'e', bytes: even }], [{ name: 's', bytes: swapped }]]) assert.deepEqual(await fw.read(files), table());
   assert.deepEqual((await firmwareFiles([{ name: 'a.zip', bytes: z }])).map((f) => f.name), ['readme.txt', 'u1.bin']);
-  await assert.rejects(fw.read([{ name: 'other.bin', bytes: new Uint8Array(4096) }]), /other\.bin: no Test presets in it\. Choose its EPROM/);
+  await assert.rejects(fw.read([{ name: 'other.bin', bytes: new Uint8Array(4096) }]), /other\.bin: no Test presets in it\. Select its EPROM/);
   await assert.rejects(fw.read([{ name: 'x.rar', bytes: new Uint8Array(64) }]), /unpack/);
 });
 

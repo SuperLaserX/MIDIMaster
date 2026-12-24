@@ -176,7 +176,7 @@ const preset = {
   note: 'What plays now: changes are heard at once. Store keeps it.',
   groupInfo: { 'Key ranges': { note: 'For the manuals and MIDI.' }, Reverb: { note: 'A new type brings its own times.' }, Depths: { note: 'Vibrato and chorus, for each mode.' } },
   fetch: fetchNow(M.currentSound), sendParam: sendSound, receive: receiveSound,
-  badge: (g) => (stateOf(g).stale ? { text: 'Read again', kind: 'warn', title: 'Another preset was chosen on the unit. Click to read it.', onclick: () => reread(g) } : null),
+  badge: (g) => (stateOf(g).stale ? { text: 'Read again', kind: 'warn', title: 'Another preset was selected on the unit. Click to read it.', onclick: () => reread(g) } : null),
   sendAll: { label: 'Send preset', title: 'Send the whole preset into what plays now (not stored)', build: (d, ctx) => send(ctx, M.soundDump(dev(ctx), d)) },
   toSyx: (d, ctx) => M.soundDump(dev(ctx), d), fromSyx: fromSyxPiece([7, 8], M.currentSound),
   actions: [{ label: 'Init', title: 'A plain organ to start from', run: (api) => { const d = T.initSound(); api.setData(d); api.send(send(api.ctx, M.soundDump(dev(api.ctx), d))); } }],
@@ -187,7 +187,7 @@ const preset = {
     fetch: fetchSound, play: playSound,
     storeQuestion: (b, i, ctx) => question(`preset ${soundLabel(b, i)}`, M.AT.parts(b, i), soundNames(stateOf(ctx), b)?.[i]),
     ...storing(M.putSound),
-    note: 'Named by the two keys that choose them: bank key, then number key.',
+    note: 'Named by the two keys that select them: bank key, then number key.',
   },
   generator: { exclude: ['Upper zone 1', 'Upper zone 2', 'Upper zone 3', 'Lower zone 1', 'Lower zone 2', 'Pedal zone', 'Key ranges', 'Split and coupler', 'Assignable knobs', 'Assignable buttons'] },
   toCommon: T.soundToCommon, fromCommon: T.soundFromCommon,
@@ -201,7 +201,7 @@ const bankWords = (st) => { const list = upTo(M.BANKS).map((b) => (soundNames(st
 const bank = {
   key: 'bank', page: 'Bank', icon: '▤', label: 'Bank of presets', size: M.BANK, init: initBank, autoLoad: false, notLive: true, cols: 3, name: bankWord, category: () => 'none',
   params: upTo(M.PER_BANK).map((i) => text(`p${i}`, i ? `${KEYS[i]} ${i}` : 'C', 'Presets', (d) => M.soundName(M.soundIn(d, i)))),
-  note: 'Eleven presets in one piece: choose a bank below to read, move or replace it whole.',
+  note: 'Eleven presets in one piece: select a bank below to read, move or replace it whole.',
   slots: {
     label: 'Banks', banks: [[0, 'Bank keys C-B']], count: M.BANKS, slotLabel: (_b, i) => `Bank ${KEYS[i]}`, name: bankWord, namesOnOpen: false,
     names: (_b, ctx) => bankWords(stateOf(ctx)), ...scan(() => M.AT.preset(0, 0), M.PRESET * M.PER_BANK + 0x743 * (M.BANKS - 1), bankWords),
@@ -233,7 +233,7 @@ const cabinet = {
     fetch: loadCabinet, play: loadCabinet,
     storeQuestion: (_b, i, ctx) => question(`cabinet ${i + 1}`, M.AT.cabinet(i), cabinetNames(stateOf(ctx))?.[i]),
     ...storing((_b, i, d) => [{ at: M.AT.cabinet(i), bytes: d }]),
-    note: 'Edit and Play choose the cabinet for the preset that plays.',
+    note: 'Edit and Play select the cabinet for the preset that plays.',
   },
   ...T.native('cabinet', M.cabinetName, M.CABINET, () => T.initCabinet()),
 };
@@ -252,7 +252,7 @@ const wheels = {
     fetch: loadWheels, play: loadWheels,
     storeQuestion: (b, i, ctx) => question(`${typeName(b)} set ${i + 1}`, M.AT.wheels(Number(b), i), wheelNames(stateOf(ctx), Number(b))?.[i]),
     ...storing((b, i, d) => [{ at: M.AT.wheels(Number(b), i), bytes: d.slice(1) }]),
-    note: 'Edit and Play choose the set for the preset that plays.',
+    note: 'Edit and Play select the set for the preset that plays.',
   },
   ...T.native('wheels', M.wheelsName, M.WHEELSET + 1, () => T.initWheels()),
 };
@@ -267,7 +267,7 @@ const settings = {
   key: 'settings', page: 'Settings', icon: '☰', label: 'Settings', size: M.CONTROL + M.SYSTEM, init: T.initSettings, params: P.SETTINGS_PARAMS, sections: P.SETTINGS_SECTIONS, layout: groups(P.SETTINGS_PARAMS), cols: 3,
   autoLoad: true, mainlib: false, name: () => '', category: () => 'none',
   note: 'For the whole unit. Changes count at once.',
-  groupInfo: { 'Set on the unit': { note: 'Menu MIDI. The unit takes these from its panel only.' }, 'Lower and pedal': { note: 'Below: what a preset of each bank brings with it when it is chosen.' } },
+  groupInfo: { 'Set on the unit': { note: 'Menu MIDI. The unit takes these from its panel only.' }, 'Lower and pedal': { note: 'Below: what a preset of each bank brings with it when it is selected.' } },
   fetch: fetchNow(M.settingsOf), sendParam: sendSetting,
   receive: (raw, d, ctx) => (raw[0] === 0xf0 ? takeDump(raw, d, ctx, { [M.KIND.CONTROL]: 0, [M.KIND.SYSTEM]: M.CONTROL }) : settingsChange(raw, d, ctx)),
   toSyx: (d, ctx) => M.settingsDump(dev(ctx), d), fromSyx: fromSyxPiece([9, 10], M.settingsOf),
@@ -340,7 +340,7 @@ const skipOnSend = (raw) => {
 };
 
 const def = {
-  coverage: 'Edits everything in an XK-3c: presets with their lower and pedal parts and external zones, Leslie cabinets, custom tone wheels and settings, live; stores each into its place, or the whole setup. From its OS 1.024, checked against that OS in an emulator; not on hardware.',
+  coverage: 'Edits everything in an XK-3c, live: presets with their lower and pedal parts and external zones, Leslie cabinets, custom tone wheels and settings. Stores each into its place, or the whole setup. Checked with its own OS 1.024 in an emulator, not on hardware.',
   simulate: () => simulate(emptyMemory),
   sysex: { manufacturer: [0x55], deviceIdDefault: 16 },
   minGap: 2, link: () => ({ key: 'din', label: 'DIN MIDI', gap: 5 }), // it reads its MIDI IN by interrupt and works a message off in under a millisecond
@@ -362,7 +362,7 @@ const def = {
   objects: [preset, bank, cabinet, wheels, settings, memory],
   midiNotes: [
     'Notes play the upper, lower and pedal parts, each on its own channel. The second MIDI IN is for a lower manual and pedals, or a second input: menu MIDI.',
-    'Bank select (controller 0) 0-11 and program change 0-11 choose a preset: bank key, then number key. 0 is Cancel, 11 the drawbars as they stand.',
+    'Bank select (controller 0) 0-11 and program change 0-11 select a preset: bank key, then number key. 0 is Cancel, 11 the drawbars as they stand.',
     'Controllers 12-20 set the upper drawbars, 21-29 the lower ones, in steps of 16; 80, 81 and 82 any drawbar of the upper, lower and pedal part.',
   ],
 };

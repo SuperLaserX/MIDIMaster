@@ -19,7 +19,7 @@ export const data = {
 export const DR = drSynth({
   id: 'roland-sc33', name: 'SC-33', data, ident: U.ident, tune: tuneText, applyTone: true, identity: false, levelOff: true,
   gs: { voiceLimit: true, chain: true, receiveBank: true, fallback: false, kitRound: 0 },
-  coverage: 'Every setting the SC-33 keeps, named and shown as its display shows it: the 128 tones of Single mode with their LOW and SUB tones, the drum set, the program map, and in Multi mode (GS) the 16 parts, both drum maps, reverb, chorus and master settings.',
+  coverage: 'Edits every setting the SC-33 keeps: the 128 tones of Single mode with their LOW and SUB tones, the drum set, the program map, and in Multi mode (GS) the 16 parts, both drum maps, reverb, chorus and master settings. Checked with its own OS in an emulator, not on hardware.',
   noAnswer: 'No answer. The SC-33 sends this only in Single mode with its Bulk Load page on the display.',
   singleNote: 'For Single mode, with the Bulk Load page on the display.',
   unitSetup: [

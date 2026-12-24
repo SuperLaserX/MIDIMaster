@@ -239,13 +239,13 @@ export function makeEditor({ vx90 }) {
       [G.env2]: { note: 'The VCO pitch; also the filter when "Filter follows" says so.' },
       [G.split]: { note: 'The unit\'s own keyboard only.' },
     },
-    target: { label: 'Changes go to', title: 'The unit has no way in but its memory: program 00 is written and chosen', options: () => [['off', 'Nowhere'], ['on', liveText()]], value: () => (unit.live ? 'on' : 'off'), set: (v) => { unit.live = v === 'on'; unit.g?.emit?.('badge', 'program'); } },
-    badge: () => (unit.live ? { text: 'Live', kind: 'live', title: 'Each change is written to program 00 and chosen; notes held end' } : { text: 'Not sent', kind: '', title: 'Choose "Changes go to" to hear changes on the unit' }),
+    target: { label: 'Changes go to', title: 'The unit has no way in but its memory: program 00 is written and selected', options: () => [['off', 'Nowhere'], ['on', liveText()]], value: () => (unit.live ? 'on' : 'off'), set: (v) => { unit.live = v === 'on'; unit.g?.emit?.('badge', 'program'); } },
+    badge: () => (unit.live ? { text: 'Live', kind: 'live', title: 'Each change is written to program 00 and selected; notes held end' } : { text: 'Not sent', kind: '', title: 'Select "Changes go to" to hear changes on the unit' }),
 warning: () => (unit.live ? null : 'Changes are not sent yet: set "Changes go to" to hear them.'),
     note: `Each change ends the notes held. To keep a sound on any number, press WRITE on the ${model}. The unit cannot send its programs: the All programs page reads a recording of its TAPE OUT. After a WRITE on the unit, read it again: the editor puts back the programs it knows.`,
     // the level alone has a controller, which leaves the notes and the memory alone
     sendParam: (p, v, d, ctx) => (!unit.live ? null : p.key === 'level' ? [0xb0 | chOf(ctx), 7, v] : play(d, ctx)),
-    sendAll: { label: 'Send', title: 'Write program 00 and choose it', build: play, question: () => (unit.known ? null : `This overwrites program 00 of the ${model}, which cannot be read back first. Go on?`) },
+    sendAll: { label: 'Send', title: 'Write program 00 and select it', build: play, question: () => (unit.known ? null : `This overwrites program 00 of the ${model}, which cannot be read back first. Go on?`) },
     toSyx: (d) => memoryMsg(d),
     fromSyx: (msgs) => { for (const m of msgs) { const p = programsOf(m); if (p) return p.slice(0, SIZE); } return null; },
     generator: { send: 'all', parts: [{ key: 'osc', label: 'Oscillator', groups: [G.vco, G.mix] }, { key: 'vcf', label: 'Filter', groups: [G.vcf] }, { key: 'env', label: 'Envelopes', groups: [G.env1, G.env2] }, { key: 'vca', label: 'VCA', groups: [G.vca] }, { key: 'lfo', label: 'LFO', groups: [G.lfo] }, { key: 'play', label: 'Playing and wheels', groups: [G.play, G.wheel, G.split] }], exclude: ['sampler', 'split', 'splitKey'] },
@@ -264,7 +264,7 @@ warning: () => (unit.live ? null : 'Changes are not sent yet: set "Changes go to
       store: (b, i, ctx, d) => storeInto(at(b, i), d, ctx),
       storeQuestion: (b, i) => { const n = at(b, i); return n === 0 ? `Store the sound into program 00? This replaces what is there${unit.known ? '' : ', which cannot be read back first'}.` : `Store the sound into program ${two(n)}? The programs before it are sent again from the editor's copy: what was changed on the ${model} itself since then is lost.`; },
       note: (b) => (b === 0 ? (unit.known ? 'Names and Edit come from the editor\'s copy.' : 'The unit writes from program 00 on, so other numbers need a copy of its programs first (All programs page).')
-        : unit.known ? `Out of reach over MIDI: the AX73 loses bytes of longer messages. Send the sound, then hold WRITE on the unit and choose the number.` : 'Play works; Edit and Store need a copy of the programs (All programs page).'),
+        : unit.known ? `Out of reach over MIDI: the AX73 loses bytes of longer messages. Send the sound, then hold WRITE on the unit and select the number.` : 'Play works; Edit and Store need a copy of the programs (All programs page).'),
     },
     toCommon, fromCommon,
   };
@@ -361,7 +361,7 @@ warning: () => (unit.live ? null : 'Changes are not sent yet: set "Changes go to
   const tooLong = (raw) => { const p = programsOf(raw); return p && p.length > most * SIZE ? `the ${model} loses bytes of messages with more than ${most} programs; use a tape recording (All programs page)` : null; };
   return {
     simulate,
-    coverage: 'Edits all 40 settings and the name of a program, heard through program 00; chooses programs; reads and writes the unit\'s own tape recordings (one bank or all 100). The unit has no message that sends a program back.',
+    coverage: 'Edits all 40 settings and the name of a program, heard through program 00. Selects programs. Reads and writes the unit\'s own tape recordings (one bank or all 100). The unit has no message that sends a program back. Checked with its own OS in an emulator, not on hardware.',
     // no def.sysex: the messages have no device ID
     minGap: 5,
     // worked off at about 1400 bytes a second at worst: leave it time for 1000
@@ -369,8 +369,8 @@ warning: () => (unit.live ? null : 'Changes are not sent yet: set "Changes go to
     deviceIds: compatibleIds(vx90 ? 'akai-vx90' : 'akai-ax73'),
     unitSetup: [
       { name: 'EDIT', value: 'Off (its light is out)', where: 'EDIT button', need: 'hearing what is sent.', required: true, more: 'In Edit mode the unit still takes programs into its memory, but no program change.' },
-      { name: 'MIDI PC', value: 'ENA', where: `EDIT, BANK, then ${E.pc.slice(1).split('').join(' and ')} (${E.pc}), VALUE`, need: 'hearing what is sent and choosing programs.', required: true },
-      { name: 'MIDI CH', value: 'The channel chosen here', where: `EDIT, BANK, then ${E.ch.slice(1).split('').join(' and ')} (${E.ch}), VALUE`, need: 'hearing what is sent and choosing programs.', required: true },
+      { name: 'MIDI PC', value: 'ENA', where: `EDIT, BANK, then ${E.pc.slice(1).split('').join(' and ')} (${E.pc}), VALUE`, need: 'hearing what is sent and selecting programs.', required: true },
+      { name: 'MIDI CH', value: 'The channel selected here', where: `EDIT, BANK, then ${E.ch.slice(1).split('').join(' and ')} (${E.ch}), VALUE`, need: 'hearing what is sent and selecting programs.', required: true },
     ],
     recognise: (raw) => !!programsOf(raw),
     isOwn: (raw) => !!programsOf(raw),

@@ -97,7 +97,7 @@ const liveset = {
 };
 const globalObj = {
   ...flat, key: 'global', page: 'Global', label: 'Global', icon: '⚙', size: T.size.global, params: P.GLOBAL, init: P.initGlobal,
-  note: 'Changes stay here until Send writes them into the unit. After a new MIDI Global Ch, choose it on the Connect page too.',
+  note: 'Changes stay here until Send writes them into the unit. After a new MIDI Global Ch, select it on the Connect page too.',
   fetch: (api) => inTurn(() => readGlobal(api)),
   sendAll: { label: 'Send', needs: 'sysex', title: 'Write the global settings into the unit', build: (d, ctx) => [M.global(ch(ctx), seen(d))] },
   toSyx: (d, ctx) => M.global(ch(ctx), d), fromSyx: firstOf('global'), receive: (raw) => { const m = parse(raw); return m?.good && m.fn === FN.global ? seen(m.data) : null; },
@@ -114,11 +114,11 @@ const CAN = ['sysex', 'cc', 'pc', 'notes', 'reply'], usbName = /\bprologue\b/i;
 export default {
   unitName: 'prologue', deviceId: false, // the channel in a message (3g) is the MIDI channel
   unitSetup: [
-    { name: 'MIDI Global Ch', value: 'the channel chosen here', where: 'GLOBAL EDIT, page GLOBAL 5', need: 'everything this editor reads and sends.', required: true },
+    { name: 'MIDI Global Ch', value: 'the channel selected here', where: 'GLOBAL EDIT, page GLOBAL 5', need: 'everything this editor reads and sends.', required: true },
     { name: 'MIDI Rx CC, MIDI Rx Prog Chg', value: 'On', where: 'GLOBAL EDIT, page GLOBAL 6', need: 'live knob moves and opening programs.' },
     { name: 'MIDI Route', value: 'USB+MIDI', where: 'GLOBAL EDIT, page GLOBAL 5', need: 'use over the MIDI IN socket.' },
   ],
-  coverage: 'Edits every program (both timbres with the multi engine, the effects, the arpeggiator and the program settings), the live sets, the global settings, and the user scales and octaves; reads, stores and dumps all 500 programs. User oscillators and effects are chosen here but loaded with Korg\'s own Librarian.',
+  coverage: 'Edits every program, the live sets, the global settings and the user scales and octaves. Reads, stores and dumps all 500 programs. User oscillators and effects: select them here, load them with Korg\'s own software. Checked with its own OS in an emulator, not on hardware.',
   gapAfter,
   link: ({ output = '', input = '' } = {}) => (usbName.test(input) || usbName.test(output) ? { key: 'usb', label: `USB (${output || input})`, short: 'USB', can: CAN, note: 'The prologue has two USB ports. The editor needs SOUND (out) and KBD/KNOB (in), on Windows the second ones; MIDI IN and MIDI OUT are its sockets.' }
     : { key: 'din', label: `MIDI (${output || 'DIN'})`, short: 'DIN', can: CAN, note: 'Needs both MIDI cables: the prologue answers at MIDI OUT what came in at MIDI IN.' }),

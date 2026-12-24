@@ -525,7 +525,7 @@ export function makeQuadraverb(FW, opt) {
     // the PROGRAM TABLE page's own two values: the entry it shows (8502; choosing one shows its program, 8503) and
     // that entry's program (8503, written into the table too)
     { key: 'm2', group: 'Program change table', label: 'Table page: MIDI program shown', offset: 2, options: Array.from({ length: 128 }, (_, n) => [n, String(n).padStart(3, '0')]),
-      help: 'PROGRAM TABLE page, first value: the program change number the page shows (kept by the unit; choosing it shows its table entry)',
+      help: 'PROGRAM TABLE page, first value: the program change number the page shows (kept by the unit; selecting it shows its table entry)',
       send: (v) => msg.param(5, tablePage(2), v), after: (d, v) => { d[3] = d[TABLE_AT + v]; return null; } },
     { key: 'm3', group: 'Program change table', label: 'Table page: its program', offset: 3, options: Array.from({ length: USER_COUNT }, (_, p) => [p, `Program ${pad2(p)}`]),
       help: 'PROGRAM TABLE page, second value: the program of the entry shown (written into the table too)',
@@ -672,7 +672,7 @@ export function makeQuadraverb(FW, opt) {
     unitSetup: [
       { name: 'SYSEX ENABLE', value: 'ON', where: 'MIDI page', need: 'everything this editor reads and sends.', required: true },
     ],
-    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, each page with the label and value texts its display shows), shows the ${PRESET_COUNT} factory programs, and sets the MIDI page. Reads and writes the current program, single programs and all 100 at once, and sends each change as you make it. The MIDI page can be sent but not read back. ${opt.emulated ? `Checked against its own ${opt.emulated} firmware in an emulator, not on hardware.` : 'Not checked on hardware.'}`,
+    coverage: `Edits the ${NAME}'s programs live (all ${CONFIGS.length} configurations) and sets the MIDI page. Shows the ${PRESET_COUNT} factory programs. Reads and writes the current program, single programs and all 100 at once. The MIDI page can be sent but not read back. ${opt.emulated ? `Checked with its own ${opt.emulated} firmware in an emulator, not on hardware.` : 'Not checked on hardware.'}`,
     sysex: { manufacturer: [0x00, 0x00, 0x0e], model: opt.model },
     minGap: 20,
     describe,

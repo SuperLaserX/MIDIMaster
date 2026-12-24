@@ -94,7 +94,7 @@ const objectOf = { tones: 'tone', perfs: 'performance' };
 const audition = (kind, d, ctx) => [M.message(kind, M.tidy[kind](d)), pc(ctx, 0)];
 async function hearOn(api, kind) {
   const s = stateOf(api.g)[kind], K = KINDS[kind];
-  if (!(await api.confirm('Hear edits', `The ${NAME} has no edit buffer over MIDI. Every change here goes into ${scratch(kind)} and plays from there; what it holds now comes back when you stop. Stop before you close the browser, or the last edit stays there. Put the ${NAME} on ${BANK_OF[kind]}.${s.copy ? '' : ` It has to send its ${K.word}s once first: ${dumpSteps(kind)}.`}`, 'Start'))) return;
+  if (!(await api.confirm('Hear edits', `The ${NAME} has no edit buffer over MIDI. Every change here goes into ${scratch(kind)} and plays from there. What it holds now comes back when you stop. Stop before you close the browser, or the last edit stays there. Put the ${NAME} on ${BANK_OF[kind]}.${s.copy ? '' : ` It has to send its ${K.word}s once first: ${dumpSteps(kind)}.`}`, 'Start'))) return;
   await need(api, kind);
   s.hear = true;
   api.g.leaveGuards?.set(`ms6-${kind}`, { asks: () => s.hear, ask: async () => { hearOff(api, kind); return true; } });
@@ -156,8 +156,8 @@ const tone = {
     },
     // 64 on is the next bank: with the unit on bank 6 every tone of the user's can be chosen
     recall: (b, i, ctx) => pc(ctx, b < 0 ? i : toneIndex(b, i)),
-    note: (b) => (b < 0 ? `Play: put the ${NAME} on Bank ${-b} first, no message chooses a bank. It does not send its presets; Load from firmware reads them from a file.`
-      : `Play: put the ${NAME} on Bank 6 first, no message chooses a bank. Edit waits until it sends its tones once: ${dumpSteps('tones')}.`),
+    note: (b) => (b < 0 ? `Play: put the ${NAME} on Bank ${-b} first, no message selects a bank. It does not send its presets; Load from firmware reads them from a file.`
+      : `Play: put the ${NAME} on Bank 6 first, no message selects a bank. Edit waits until it sends its tones once: ${dumpSteps('tones')}.`),
   },
   toCommon, fromCommon,
 };
@@ -207,7 +207,7 @@ const performance = {
     ...memorySlots('perfs', (_b, i) => i, perfWord),
     label: 'Performances', banks: [[0, 'Bank 8']], count: M.PERFS, slotLabel: (_b, i) => KINDS.perfs.name(i), name: perfWord,
     recall: (_b, i, ctx) => pc(ctx, i),
-    note: `Play: put the ${NAME} on Bank 8 first, no message chooses a bank. Edit waits until it sends its performances once: ${dumpSteps('perfs')}.`,
+    note: `Play: put the ${NAME} on Bank 8 first, no message selects a bank. Edit waits until it sends its performances once: ${dumpSteps('perfs')}.`,
   },
   ...nativePerf(M.PERF, M.initPerf),
 };
@@ -256,13 +256,13 @@ function sendQuestion(msgs, ctx) {
 
 const def = {
   simulate,
-  coverage: `Edits all 59 settings of a tone and the six instruments of a performance, stores banks 6, 7 and 8, and plays every change while Hear edits is on. The ${NAME} sends its memory only from its panel: the editor says what to press. From its OS 8; checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits all 59 settings of a tone and the six instruments of a performance. Stores banks 6, 7 and 8. Plays every change while Hear edits is on. The ${NAME} sends its memory only from its panel: the editor says what to press. Checked with its own OS 8 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x36] },
   deviceId: false, identity: false, // its messages carry no number, and it answers nothing
   unitSetup: [
-    { name: 'Bank', value: '6 for tones, 8 for performances', where: 'BANK until the first digit shows it', required: true, need: 'hearing what is chosen or edited here.', more: 'No MIDI message chooses a bank. On Bank 6 program changes 65-96 reach Bank 7.' },
-    { name: 'Basic MIDI channel', value: 'the channel chosen here, or 0 (omni)', where: 'Bank 8, PLAY/EDIT, 8 1, VALUE UP or DOWN', required: true, need: 'choosing tones and performances.', more: 'The instruments of a performance play on their own channels.' },
-    { name: 'Save tones / performances', value: 'when the editor asks', where: 'Bank 8, PLAY/EDIT, 7 1 (tones) or 7 2 (performances), VALUE UP', need: 'reading the memory: Edit, and Store past the first place.', more: 'It shows St or SP, then dn when it is done. Storing needs nothing on the unit.' },
+    { name: 'Bank', value: '6 for tones, 8 for performances', where: 'BANK until the first digit shows it', required: true, need: 'hearing what is selected or edited here.', more: 'No MIDI message selects a bank. On Bank 6 program changes 65-96 reach Bank 7.' },
+    { name: 'Basic MIDI channel', value: 'the channel selected here, or 0 (omni)', where: 'Bank 8, PLAY/EDIT, 8 1, VALUE {up} UP or {down} DOWN', required: true, need: 'selecting tones and performances.', more: 'The instruments of a performance play on their own channels.' },
+    { name: 'Save tones / performances', value: 'when the editor asks', where: 'Bank 8, PLAY/EDIT, 7 1 (tones) or 7 2 (performances), VALUE {up} UP', need: 'reading the memory: Edit, and Store past the first place.', more: 'It shows St or SP, then dn when it is done. Storing needs nothing on the unit.' },
   ],
   recognise: (raw) => !!M.kindOf(raw),
   isOwn: M.isOwn, isRequest: () => false,
@@ -272,7 +272,7 @@ const def = {
   midiNotes: [
     'Notes 24-119 with velocity, pitch bend, channel pressure; controllers 1 modulation, 7 volume, 64 sustain pedal, 123 all notes off, 124 omni off, 125 omni on.',
     'Omni off sets the basic channel to 1.',
-    'Program change 1-64 chooses 11-88 of the bank shown, 65-128 the same numbers of the next bank.',
+    'Program change 1-64 selects 11-88 of the bank shown, 65-128 the same numbers of the next bank.',
     'With MIDI overflow on (Bank 8, 8 2) notes past the sixth voice go out again on MIDI OUT.',
   ],
 };

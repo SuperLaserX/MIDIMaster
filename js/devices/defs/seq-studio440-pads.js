@@ -65,7 +65,7 @@ export function padsPage(root, g) {
   root.append(
     h('h1', 'Pads'),
     h('div.sub', { title: 'Keys 35-60 play the pads of the MIDI program\'s two kits (several keys play the same pad), key 61 switches ALT PARAMS, keys 65-96 are pitch keys. The 440 sends a pad it plays itself as two notes (the pitch key, then the pad\'s key: left PAD1-8 36 40 43 47 46 44 49 39, right 48 50 52 53 55 57 59 60).' },
-      'Play the 440\'s pads, pitch keys and MIDI programs. Notes go on the MIDI channel chosen on the Connect page (the 440\'s MIDI IN channel).'),
+      'Play the 440\'s pads, pitch keys and MIDI programs. Notes go on the MIDI channel selected on the Connect page (the 440\'s MIDI IN channel).'),
     body);
   render();
   return { destroy() {} };

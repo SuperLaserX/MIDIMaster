@@ -645,7 +645,7 @@ export function buildKorgX(model) {
       ...Array.from({ length: 16 }, (_, t) => ({ ...O.nameBox(O.TRACK_NAME_AT(t, model), `Track ${t + 1}`, songName), part: t })),
       ...O.PATTERN_NAMES.map((at, k) => ({ ...O.nameBox(at, 'Name', songName), section: 'Patterns', card: `Pattern U${pad(k, 2)}` })),
     ],
-    note: `The current song of the ${who}'s sequencer: each change goes to it at once (Sequencer mode). Names, patterns, RPPR and Send go in the sequencer memory, which is read from the ${who} just before each write, so its other songs stay as they are. Songs and their events are made on the ${who}.`,
+    note: `The current song of the ${who}'s sequencer. Each change is sent at once (Sequencer mode). Names, patterns, RPPR and Send write the sequencer memory; the editor reads it first, so the other songs stay. Make songs and their events on the ${who}.`,
     warning: seqWarning,
     sendAll: {
       label: `Send to ${who}`, title: `The song into the ${who}'s sequencer memory (read from the ${who} first: its other songs stay)`, build: songWhole,
@@ -679,7 +679,7 @@ export function buildKorgX(model) {
     warning: seqWarning,
     toCommon: (d) => cueListToCommon(d, model),
     fromCommon: (c, base) => cueListFromCommon(c, base, model),
-    note: `Each change goes in the ${who}'s sequencer memory, which is read from the ${who} just before each write, so its songs and other cue lists stay as they are.`,
+    note: `Each change writes the ${who}'s sequencer memory. The editor reads it first, so the songs and other cue lists stay.`,
     sendAll: {
       label: `Send to ${who}`, title: `The cue list into the ${who}'s sequencer memory (read from the ${who} first: the rest stays)`, build: cueWhole,
       question: () => `Write the page into cue list C${pad(O.cueState.list, 2)}? The ${who}'s sequencer memory is read from it first and goes back with only that cue list changed (Memory Protect Song off).`,
@@ -712,7 +712,7 @@ export function buildKorgX(model) {
     receive: receive('drumkit'),
     nameField: O.nameBox(0, 'Name', itemWhole('drumkit')),
     note: `GLOBAL > Drum Kit: each change reaches the kit at once (the ${who} goes to Global for it). Send to ${who} writes the kit into memory, kept over power off. The GM kits (${kitCount(model)}-${kitCount(model) + gmKitCount(model) - 1}) are in ROM.`,
-    sendAll: { label: `Send to ${who}`, title: `Write this kit into the ${who}`, build: itemWhole('drumkit') },
+    sendAll: { memory: true, label: `Send to ${who}`, title: `Write this kit into the ${who}`, build: itemWhole('drumkit') },
     toSyx: (d, ctx) => msg.kits(ctx, d, 1, O.kitState.kit),
     fromSyx: fromSyx('drumkit', 0x52, [0x50]),
     toCommon: (d) => TR.kitToCommon(d),
@@ -731,7 +731,7 @@ export function buildKorgX(model) {
     receive: receive('arppattern'),
     nameField: O.nameBox(0, 'Name', itemWhole('arppattern')),
     note: `GLOBAL > Arpeggio Pattern: each change reaches the user pattern at once; Send to ${who} writes it into memory, kept over power off (${arpLabel(5, model)}-${arpLabel(4 + model.arpUsers, model)}; ${arpLabel(0, model)}-${arpLabel(4, model)} are fixed).`,
-    sendAll: { label: `Send to ${who}`, title: `Write this pattern into the ${who}`, build: itemWhole('arppattern') },
+    sendAll: { memory: true, label: `Send to ${who}`, title: `Write this pattern into the ${who}`, build: itemWhole('arppattern') },
     toSyx: (d, ctx) => msg.arps(ctx, d, 1, O.arpState.pattern),
     fromSyx: fromSyx('arppattern', 0x69, [0x50]),
     toCommon: (d) => patternToCommon(d, model),
@@ -749,7 +749,7 @@ export function buildKorgX(model) {
     receive: receive('setup'),
     nameField: O.nameBox(0, 'Name', itemWhole('setup')),
     note: `GLOBAL > Ext. Control (knob SELECT C): each change reaches the set at once; Send to ${who} writes it into memory, kept over power off.`,
-    sendAll: { label: `Send to ${who}`, title: `Write this set into the ${who}`, build: itemWhole('setup') },
+    sendAll: { memory: true, label: `Send to ${who}`, title: `Write this set into the ${who}`, build: itemWhole('setup') },
     toSyx: (d, ctx) => msg.exts(ctx, d, 1, O.extState.set),
     fromSyx: fromSyx('setup', 0x6e, [0x50]),
     actions: [...commands('setup'), ...L.saveOne('setup', '.X1extc', () => O.extState.set)],
@@ -784,10 +784,10 @@ export function buildKorgX(model) {
     return { ...w, ok: (raw) => { const good = w.ok(raw); if (good) seq.image = seqOf(m); return good; } };
   }
 
-  const COVERAGE_LE = `Edits every ${who} object over ${model.usb ? 'USB or MIDI' : 'MIDI'}, every value as the ${who} shows it (read from its OS ${model.os}): programs (oscillators, filters, amps, LFOs, EGs, arpeggiator, insert and master effects with each type's settings, the Performance Editor), combinations (8 timbres, MIDI channels page), songs (16 tracks, effects, arpeggiators, track names, play / mute, play loops, patterns, RPPR) and cue lists, global settings (user scales, category names, audio inputs), drum kits (drum map) and user arpeggio patterns (step grid). Each change is heard at once; Store, Play and Edit for every memory with names; the UTILITY commands (copy, swap, init, GM Initialize, step editing...); the realtime controls; ${who} PCG and .SNG files (songs and cue lists); complete dumps and the Head Library.`;
+  const COVERAGE_LE = `Edits every ${who} object over ${model.usb ? 'USB or MIDI' : 'MIDI'}, live: programs, combinations (MIDI channels page), songs and cue lists, global settings, drum kits and user arpeggio patterns. Stores, plays and edits every memory. Imports and exports ${who} PCG and .SNG files. For OS ${model.os}. Not checked on hardware.`;
   const def = {
     unitSetup: model.unitSetup ?? (LE ? KORG_TRITON_LE_SETUP : KORG_X_SETUP),
-    coverage: LE ? COVERAGE_LE : `Edits every ${who} object over USB or MIDI, every value as the ${who} shows it (read from its OS 1.05): programs (oscillators, filters, amps, LFOs, EGs, arpeggiator, insert and master effects with each type's settings, the Performance Editor), combinations and multis (8 timbres / 16 tracks with Tone Adjust, MIDI channels page), global settings (user scales, category names), drum kits (drum map)${model.ext ? ', user arpeggio patterns (step grid) and external control sets' : ' and user arpeggio patterns (step grid)'}. Each change is heard at once; Store, Play and Edit for every memory with names; the UTILITY commands (copy, swap, init, GM Initialize, step editing...); the realtime controls; Korg's ${model.editor} files and TRITON / KARMA PCG import and export; complete dumps and the Head Library.`,
+    coverage: LE ? COVERAGE_LE : `Edits every ${who} object over USB or MIDI, live: programs, combinations and multis (MIDI channels page), global settings, drum kits${model.ext ? ', user arpeggio patterns and external control sets' : ' and user arpeggio patterns'}. Stores, plays and edits every memory. Imports and exports Korg's ${model.editor} files and TRITON / KARMA PCG files. For OS 1.05. ${model.ext ? 'Checked on hardware.' : 'Not checked on hardware.'}`,
     sysex: { manufacturer: [0x42], model: model.family ?? M.MODEL, deviceIdDefault: 0 },
     minGap: 2,
     unitName: who,

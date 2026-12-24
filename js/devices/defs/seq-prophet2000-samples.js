@@ -48,7 +48,7 @@ export function portIo(g) {
  */
 export async function runJob(g, title, fn, ui = null) {
   if (g.p2kJob) { toast('A transfer is already running.', 'warn'); return null; }
-  if (!g.connected || !g.transport?.input || !g.transport?.output) { toast('Choose both MIDI ports on the Connect page first: this needs both cables.', 'warn'); return null; }
+  if (!g.connected || !g.transport?.input || !g.transport?.output) { toast('Select both MIDI ports on the Connect page first: this needs both cables.', 'warn'); return null; }
   g.p2kJob = title;
   await g.client.drain?.();
   g.host.exclusive = true;
@@ -169,7 +169,7 @@ export function samplesPage(root, g) {
       { key: 'root', label: 'Root key (the key it was recorded at)', type: 'select', value: root ? String(root) : '', options: keyOptions('Keep the sound\'s') },
     ];
     if (channels.length > 1) fields.push({ key: 'chan', label: 'Channels', type: 'select', value: 'mix', options: [{ value: 'mix', label: 'Both, mixed' }, { value: '0', label: 'Left only' }, { value: '1', label: 'Right only' }] });
-    const r = await formDialog(`Send ${title} to sound ${n + 1}`, fields, 'Send', `${channels[0].length} frames at ${fileRate} Hz${loop ? `, a loop ${loop.start}-${loop.end}` : ''}. The sample is made 12-bit; when sound ${n + 1}'s memory is too small the Prophet deletes it and gives it new memory at the top of its half first (a few seconds).`);
+    const r = await formDialog(`Send ${title} to sound ${n + 1}`, fields, 'Send', `${channels[0].length} frames at ${fileRate} Hz${loop ? `, a loop ${loop.start}-${loop.end}` : ''}. The sample is made 12-bit. If sound ${n + 1}'s memory is too small, the Prophet first deletes the sound and gives it new memory at the top of its half (a few seconds).`);
     if (!r) return;
     const f32 = channels.length > 1 && r.chan !== 'mix' ? channels[Number(r.chan)] : mixToMono(channels);
     const srate = Number(r.rate);

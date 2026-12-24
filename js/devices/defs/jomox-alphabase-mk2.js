@@ -10,5 +10,5 @@ import { editorOf } from './jomox-alphabase-common.js';
 export default editorOf({
   NAME: 'Alpha Base Mk II', LOCK: 'Edit Lock', M, X, T, simulate,
   kitsNote: ' It sends them as they were last kept with Shift/Cancel and Step 1.',
-  coverage: `Edits the Alpha Base Mk II's kits live, every setting of the eleven instruments, reverb, delay and pans, names them and stores them in its memory; edits its patterns with accents, pitch, Roll/Flam, shuffle, lengths and the first Edit Lock of a step. It sends a kit or pattern only when started on its panel, and a pattern is stored there. Multi kits, settings, samples, and the second and third Edit Lock are only on the unit. Checked against its OS running in an emulator, not on hardware.`,
+  coverage: 'Edits and stores the Alpha Base Mk II\'s kits, live. Edits patterns (first Edit Lock only). Start each kit or pattern transfer on the unit\'s panel; patterns are stored there. Not covered: multi kits, settings, samples, Edit Locks 2 and 3. Checked with its own OS in an emulator, not on hardware.',
 });

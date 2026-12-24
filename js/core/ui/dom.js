@@ -127,20 +127,68 @@ const TOAST_KIND = {
   info: ['neutral', 'circle-info'], good: ['success', 'circle-check'], warn: ['warning', 'triangle-exclamation'], bad: ['danger', 'circle-exclamation'],
 };
 
-/** A short message in the corner (kind: info, good, warn, bad), gone after ms milliseconds. */
-export function toast(message, kind = 'info', ms = 4000) {
+// Rules that add to a message before it is shown: the shell gives a message that names the Connect page the
+// button "Open Connect" (shell/app.js), so that the many places that say it need no code of their own.
+const toastRules = [];
+/** Add a rule fn(text, kind) -> {actions: [...]} | null for every toast with a plain text. Returns its remover. */
+export function toastRule(fn) {
+  toastRules.push(fn);
+  return () => { const i = toastRules.indexOf(fn); if (i >= 0) toastRules.splice(i, 1); };
+}
+const STICKY_MOST = 3; // messages that stay until closed: the oldest goes when a fourth comes
+
+// Every message is also given to listeners: the shell keeps the session's messages behind the bell (shell/messages.js).
+const toastSeen = [];
+/** Call fn({text, kind, actions, sticky}) for every message shown. Returns its remover. */
+export function onToast(fn) {
+  toastSeen.push(fn);
+  return () => { const i = toastSeen.indexOf(fn); if (i >= 0) toastSeen.splice(i, 1); };
+}
+
+/**
+ * A short message in the corner (kind: info, good, warn, bad), gone after ms milliseconds.
+ * opts.actions: [{label, run(), title?}]: buttons under the text; a click closes the message, then runs.
+ * opts.sticky: the message stays until it is closed (errors: the person may be looking at the unit). The same
+ * text shown again takes the place of the first.
+ */
+export function toast(message, kind = 'info', ms = 4000, opts = {}) {
   const box = typeof document === 'undefined' ? null : document.getElementById('toasts');
   if (!box) return null;
+  const actions = [...(opts.actions || [])];
+  if (typeof message === 'string') {
+    for (const rule of [...toastRules]) {
+      let more = null;
+      try { more = rule(message, kind)?.actions; } catch { more = null; }
+      for (const a of more || []) if (!actions.some((x) => x.label === a.label)) actions.push(a);
+    }
+  }
+  const sticky = !!opts.sticky;
+  const text = typeof message === 'string' ? message : String(message?.textContent ?? message);
+  for (const fn of [...toastSeen]) { try { fn({ text, kind, actions, sticky }); } catch (err) { console.error(err); } }
+  let item = null;
+  const close = () => { if (typeof item?.hide === 'function') item.hide(); else item?.remove(); };
+  const row = actions.length ? h('div.toast-actions', actions.map((a) => h('button.btn.small', {
+    type: 'button', title: a.title || null,
+    onclick: () => { close(); Promise.resolve().then(() => a.run?.()).catch((err) => console.error(err)); },
+  }, a.label))) : null;
+  if (sticky) {
+    const kept = [...(box.children || box.childNodes || [])].filter((x) => x.dataset?.sticky);
+    for (const x of kept.filter((x) => x.dataset.sticky === text)) x.remove();
+    const left = kept.filter((x) => x.parentNode);
+    for (const x of left.slice(0, Math.max(0, left.length - (STICKY_MOST - 1)))) x.remove();
+  }
   if (box.tagName === 'WA-TOAST' && globalThis.customElements?.get('wa-toast-item')) {
     const [variant, name] = TOAST_KIND[kind] || TOAST_KIND.info;
-    const item = h('wa-toast-item', { variant, duration: ms, class: `toast-${kind}` }, h('wa-icon', { slot: 'icon', name }), message);
-    box.append(item);
-    return item;
+    // duration 0: no timer (the item's own close button stays)
+    item = h('wa-toast-item', { variant, duration: sticky ? 0 : ms, class: `toast-${kind}` }, h('wa-icon', { slot: 'icon', name }), message, row);
+  } else {
+    item = h('div.toast.' + kind, message, row, sticky ? h('button.toast-close', { type: 'button', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, '×') : null);
+    if (!sticky) setTimeout(() => item.remove(), ms);
   }
-  const t = h('div.toast.' + kind, message);
-  box.appendChild(t);
-  setTimeout(() => t.remove(), ms);
-  return t;
+  if (sticky) item.dataset.sticky = text;
+  item.close = close;
+  box.append(item);
+  return item;
 }
 
 // ------------------------------------------------------------ dialogs

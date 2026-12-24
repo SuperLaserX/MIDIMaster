@@ -358,7 +358,7 @@ export default {
     { name: 'Rx program change', value: 'ON', where: 'MIDI button, page "Rx program change"', need: 'selecting patches from here.' },
     { name: 'Tx edit data', value: 'ON', where: 'MIDI button, page "Tx edit data"', need: 'seeing here what you change on the faders.', more: 'The JD-800 sends the changes of the tones only, not those of Common and Effects: use Get from device for them.' },
   ],
-  coverage: 'Edits the JD-800\'s patches, multi setup, special setup and system settings, with the ranges and texts of its own OS (1.01). Reads and writes the 64 internal patches and the internal special setup; patches of a DATA card can be played and read, not stored.',
+  coverage: 'Edits the JD-800\'s patches, multi setup, special setup and system settings (OS 1.01). Reads and writes the 64 internal patches and the internal special setup. Patches of a DATA card can be played and read, not stored. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   identity: false,
   minGap: 20,
@@ -412,7 +412,7 @@ export default {
         note: 'The parts play in MULTI mode. The special part plays the special setup, a sound per key.',
       },
       note: 'For MULTI mode. Changes are stored in the JD-800 at once. The effects of the parts are on the System page.',
-      sendAll: { label: 'Send to JD-800', title: 'The channels, levels and effects of the parts, not their patches', build: (data, ctx) => R.writeParts(multiBuilt, data, ctx.deviceId) },
+      sendAll: { memory: true, label: 'Send to JD-800', title: 'The channels, levels and effects of the parts, not their patches', build: (data, ctx) => R.writeParts(multiBuilt, data, ctx.deviceId) },
       toSyx: (data, ctx) => R.writeParts(multiBuilt, data, ctx.deviceId).flat(), fromSyx: fromSyx(multiBuilt, 'multi'),
     },
     {

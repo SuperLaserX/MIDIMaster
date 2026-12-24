@@ -380,7 +380,7 @@ export function esqDevice(model) {
 
   return {
     simulate: () => simulate(M, params, master),
-    coverage: `Edits every parameter of the ${M.name}'s programs, including the bits its panel does not show, and its master settings${M.keys ? '; reads, edits and sends its sequences and songs, with MIDI files in and out' : ''}; reads, names and stores the 40 programs. Checked by running the ${M.name}'s own software (${M.version[1]}.${String(M.version[0]).padStart(2, '0').replace(/0$/, '')}) in an emulator, not on a unit.`,
+    coverage: `Edits every parameter of the ${M.name}'s programs (also the bits its panel does not show) and its master settings${M.keys ? '; reads, edits and sends its sequences and songs, with MIDI files' : ''}. Reads, names and stores the 40 programs. Checked with its own OS ${M.version[1]}.${String(M.version[0]).padStart(2, '0').replace(/0$/, '')} in an emulator, not on hardware.`,
     unitSetup: [
       { ...enable, required: true, more: 'The longest choice, the one with "SX" or "SYS". It cannot be set over MIDI, and may be off when the unit is reset.' },
       ...(M.keys ? [{ name: 'Sequencer', value: 'stopped', need: 'sending and storing programs, and sending sequences.', required: true }] : []),

@@ -306,7 +306,7 @@ export function tsDevice(model) {
   const part = (key, page, icon, label, size, list, count, init, cmd, make, match, to, from, more) => ({
     key, page, icon, label, size, init, request: (ctx) => command(devOf(ctx), cmd), match, decode: body,
     params: list, sendParam: (_p, _v, d, ctx) => make(devOf(ctx), d), cols: 4, layout: groups(list), namesFrom: ['program'], sections: trackSections(count),
-    sendAll: { label: 'Send', title: `Send all of it (heard at once${key === 'preset' ? ', not stored' : ''})`, build: (d, ctx) => make(devOf(ctx), d) },
+    sendAll: { memory: key !== 'preset', label: 'Send', title: `Send all of it (heard at once${key === 'preset' ? ', not stored' : ''})`, build: (d, ctx) => make(devOf(ctx), d) },
     toSyx: (d, ctx) => make(devOf(ctx), d), fromSyx: (msgs) => { const m = msgs.find(match); return m ? body(m) : null; },
     generator: false, toCommon: to, fromCommon: from, ...more,
   });
@@ -314,10 +314,10 @@ export function tsDevice(model) {
 
   return {
     simulate: () => simulate(M, params),
-    coverage: `Edits every parameter of the ${M.name}'s programs with their pitch tables, wave lists and drum maps, its 74 effects with their variations, its presets and its 12 tracks; reads, names and stores the 120 programs and 120 presets; reads, edits and sends its sequences and songs, with MIDI file import and export. Not covered: sampled sounds (they come from disk), and the SYSTEM and MIDI settings, which the unit does not send. Checked by running the unit's own software 3.10 in an emulator, not on a unit.`,
+    coverage: `Edits the ${M.name}'s programs, effects, presets and tracks. Reads, names and stores the 120 programs and 120 presets. Edits sequences and songs (MIDI file import and export). Not covered: sampled sounds (from disk); SYSTEM and MIDI settings (the unit does not send them). Checked with its own OS 3.10 in an emulator, not on hardware.`,
     unitSetup: [
       { name: 'SYS-EX', value: 'ON', where: 'Third MIDI page (press the MIDI button three times)', need: 'everything: the unit takes no SysEx otherwise.', required: true, more: 'It is OFF when the unit is reset. DEVICE-ID, beside it, is the ID set here plus one.' },
-      { name: 'PROG-CHG', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'choosing and opening programs from the editor.' },
+      { name: 'PROG-CHG', value: 'ON', where: 'Second MIDI page (press the MIDI button twice)', need: 'selecting and opening programs from the editor.' },
     ],
     sysex: { manufacturer: [0x0f], deviceIdDefault: 0 },
     minGap: 30,
@@ -453,7 +453,7 @@ export function tsDevice(model) {
     ],
     midiNotes: [
       'The device ID is DEVICE-ID on the unit\'s third MIDI page less one.',
-      'Bank Select LSB 0 to 4 chooses U0, U1, R2, R3 or R4; program changes 1-60 its programs, 61-120 its presets.',
+      'Bank Select LSB 0 to 4 selects U0, U1, R2, R3 or R4; program changes 1-60 its programs, 61-120 its presets.',
     ],
     _model: M,
   };

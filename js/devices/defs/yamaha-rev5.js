@@ -197,7 +197,7 @@ const effect = {
   name: nameOf,
   category: () => 'none',
   patchKinds: ['effect'],
-  sendAll: { label: 'Send', title: `Write this into the memory chosen above (${USER[0]}-${USER[1]}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
+  sendAll: { label: 'Send', title: `Write this into the memory selected above (${USER[0]}-${USER[1]}) and play it`, question: (d, ctx) => storeQuestion(unit.target, d, ctx), build: (d, ctx) => memorySend(unit.target, d, ctx) },
   slots: {
     label: 'Memories', banks: [[0, 'ROM 1-30'], [1, `User ${USER[0]}-${USER[1]}`], [2, `ROM 91-${MEMORIES}`]],
     count: (bank) => LISTS[bank][1] - LISTS[bank][0] + 1,
@@ -449,7 +449,7 @@ function gapAfter(bytes) {
 const requestStep = (kind, n, label, group, entry, is, seconds) => ({ label, group, entry, bytes: (ctx) => M.request(chOf(ctx), kind, n), expect: 1, timeout: 3000, seconds, accept: (raw) => { const x = M.parse(raw); return !!x && is(x); } });
 
 export default {
-  coverage: `Edits the REV5's memories (all 39 program types with every parameter, name and value text its display shows, initial delay, first reflections, the three-band equaliser, balance, output level and phase, BYPASS, MUTE, EQ ON, the title), reads and writes the user memories 31-90, plays any memory, and edits the program change tables A-D. The unit takes no single parameter changes: Send writes a memory and plays it. Its MIDI channel and foot switch range are set on the unit only. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the REV5's memories (all 39 program types). Reads and writes user memories 31-90. Also program change tables A-D. No single parameter changes: Send writes a memory and plays it. Set on the unit only: MIDI channel, foot switch range. Checked with its own OS V${FIRMWARE.version} in an emulator, not on hardware.`,
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // and it answers no identity request (no such code in the OS)
   unitSetup: [

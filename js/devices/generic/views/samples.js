@@ -15,7 +15,7 @@ export function samplesView(root, g) {
 
   async function withSds(fn) {
     if (st.sds) { toast('A transfer is already running', 'warn'); return null; }
-    if (!g.connected || !g.transport.input) { toast('Choose both MIDI ports on the Connect page first.', 'warn'); return null; }
+    if (!g.connected || !g.transport.input) { toast('First select both MIDI ports on the Connect page.', 'warn'); return null; }
     await g.client.drain();
     const sds = new SampleDump(g.transport, g.deviceId);
     sds.packetGap = g.host.settings.value.midi.sdsPacketGap;
@@ -47,7 +47,7 @@ export function samplesView(root, g) {
     let wav;
     try { wav = parseWav(await file.arrayBuffer()); } catch (err) { g.error(err, 'WAV'); return; }
     const r = await formDialog(`Send ${file.name}`, [
-      { key: 'number', label: 'Sample number on the device', type: 'number', value: Number(num.value), min: first, max: 16383 },
+      { key: 'number', label: 'Sample number on the unit', type: 'number', value: Number(num.value), min: first, max: 16383 },
       { key: 'rate', label: 'Sample rate', type: 'select', value: String(wav.sampleRate), options: [...new Set([wav.sampleRate, 48000, 44100, 32000, 22050])].map((x) => ({ value: String(x), label: `${x} Hz (about ${Math.ceil(sdsTransferSeconds(Math.round(wav.frames * (x / wav.sampleRate))))} s)` })) },
     ], 'Send', `${wav.frames} frames, ${wav.channels.length} channel(s); stereo files are mixed to mono.`);
     if (!r) return;
@@ -67,7 +67,7 @@ export function samplesView(root, g) {
 
   root.append(
     h('h1', 'Samples'),
-    h('div.sub', { title: `Each sampler numbers its samples its own way: check the ${g.entry.model} manual if a sample lands somewhere unexpected.` }, 'Sample Dump Standard transfers. Over DIN MIDI, one second of 44.1 kHz audio takes about 45 seconds.'),
+    h('div.sub', { title: `Each sampler numbers its samples in its own way. If a sample arrives in an unexpected place, see the ${g.entry.model} manual.` }, 'Sample Dump Standard transfers. Over DIN MIDI, one second of 44.1 kHz audio takes about 45 seconds.'),
     h('div.card.col',
       h('div.row', h('label.field', 'Sample number', num),
         h('button.btn.primary', { onclick: receive }, 'Receive as WAV'),

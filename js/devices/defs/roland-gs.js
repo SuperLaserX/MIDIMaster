@@ -188,7 +188,7 @@ export function gsModule(M) {
     p(0x1b, 'Velocity offset', 11, { group: 'Keys and velocity' });
     p(0x1d, 'Lowest key', 12, { format: noteText, group: 'Keys and velocity', control: 'list' });
     p(0x1e, 'Highest key', 13, { format: noteText, group: 'Keys and velocity', control: 'list' });
-    if (M.receiveBank) p(0x23, 'Receive bank select', 0x18, { options: OFFON, control: 'switch', get: (d) => (d[o + 0x18] ? 0 : 1), set: (d, v) => { d[o + 0x18] = v ? 0 : 1; }, group: 'Receive', help: 'CC 0 chooses a variation of the tone.' },
+    if (M.receiveBank) p(0x23, 'Receive bank select', 0x18, { options: OFFON, control: 'switch', get: (d) => (d[o + 0x18] ? 0 : 1), set: (d, v) => { d[o + 0x18] = v ? 0 : 1; }, group: 'Receive', help: 'CC 0 selects a variation of the tone.' },
       { addr: [0x40, 0x10 | b, 0x23], len: 1, get: (d) => [d[o + 0x18] ? 0 : 1], put: (d, v) => { d[o + 0x18] = v[0] ? 0 : 1; } });
     TONE_MODIFY.forEach((label, i) => p(0x30 + i, label, 0x10 + i, { min: 0x0e, max: i === 2 ? M.cutoffMax ?? 0x72 : 0x72, format: signed(64), group: 'Tone', help: 'Added to the tone\'s own value.' }));
     const scale = blockWire([0x40, 0x10 | b, 0x40], o + 0x1a, 12);
@@ -437,7 +437,7 @@ export function gsModule(M) {
       nameField: [0, 1].map((m) => box(`Map ${m + 1}`, m * MAP_SIZE + NAME_AT, 12, mapNameWire[m])),
       setName: (d, name) => box('', NAME_AT, 12, mapNameWire[0]).set(d, name),
       name: (d) => mapName(d, 0),
-      note: 'Choosing a kit for a drum part loads that kit\'s own values into its map.',
+      note: 'Selecting a kit for a drum part loads that kit\'s own values into its map.',
       sendAll: { label: `Send to ${M.name}`, title: 'Send both drum maps', build: drumsMessages },
       toSyx: flat(drumsMessages), fromSyx: fromSyx('drums'),
       toCommon: TR.drumsToCommon, fromCommon: TR.drumsFromCommon,

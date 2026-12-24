@@ -82,7 +82,7 @@ export function makeBit({ id, model, name, reads }) {
     key: kind, size: KINDS[kind].init().length, init: KINDS[kind].init, autoLoad: false, name: () => '', ...more,
     note: `The ${name} takes no single settings over MIDI: Hear edits plays every change through program ${label(KINDS[kind].scratch)}. Store keeps it.`,
     sendParam: (_p, _v, d, ctx) => (stateOf(ctx).hear[kind] ? play(kind)(d, ctx) : null), actions: actions(kind),
-    sendAll: { label: 'Send', title: `Write program ${label(KINDS[kind].scratch)} and choose it`, build: play(kind), question: (_d, ctx) => lost(kind, ctx) },
+    sendAll: { label: 'Send', title: `Write program ${label(KINDS[kind].scratch)} and select it`, build: play(kind), question: (_d, ctx) => lost(kind, ctx) },
     toSyx: (d, ctx) => M.storeMsg(dev(ctx), KINDS[kind].scratch, d),
     fromSyx: (msgs) => { for (const m of msgs) { const x = M.programOf(m); if (x && kindOf(x.n) === kind) return x.data; } return null; },
   });
@@ -118,14 +118,14 @@ export function makeBit({ id, model, name, reads }) {
   const channel = (raw) => ` (channel ${(raw[2] & 15) + 1})`;
   return {
     simulate,
-    coverage: `Edits all 63 settings of a program and the splits and doubles, chooses and stores all 99${reads ? ', and reads them back' : ''}. ${reads ? '' : `The ${name} never sends anything, so what it holds cannot be read. `}Its MIDI settings travel in no message. From its own operating system; checked against that running in an emulator, not on a real ${name}.`,
+    coverage: `Edits all 63 settings of a program and the splits and doubles. Selects and stores all 99${reads ? ', and reads them back' : ''}. ${reads ? '' : `The ${name} never sends anything: what it holds cannot be read. `}Not covered: MIDI settings (in no message). Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x25] },
     deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request
     deviceIds: compatibleIds(id),
     gapAfter: (b) => (b[0] === 0xf0 ? 12 : (b[0] & 0xf0) === 0xc0 ? 20 : 0),
     unitSetup: [
-      ...(reads ? [{ name: 'Program Change (71)', value: '1', where: 'ADDRESS, 7 1, then ON', required: true, need: 'choosing programs and hearing edits from here.', more: 'It is off again each time the unit is switched on. Reading and storing work without it.' }] : []),
-      { name: 'Receive Channel (73)', value: 'the channel chosen here', where: 'ADDRESS, 7 3, then OFF or ON', required: true, need: 'everything this editor does.', more: 'It is 1 each time the unit is switched on. Omni does not help: programs still need the channel.' },
+      ...(reads ? [{ name: 'Program Change (71)', value: '1', where: 'ADDRESS, 7 1, then ON', required: true, need: 'selecting programs and hearing edits from here.', more: 'It is off again each time the unit is switched on. Reading and storing work without it.' }] : []),
+      { name: 'Receive Channel (73)', value: 'the channel selected here', where: 'ADDRESS, 7 3, then OFF or ON', required: true, need: 'everything this editor does.', more: 'It is 1 each time the unit is switched on. Omni does not help: programs still need the channel.' },
     ],
     recognise: (raw) => isOwn(raw) && !!M.programOf(raw), isOwn, isRequest: (raw) => isOwn(raw) && raw[3] === 9,
     describe: (raw) => {
@@ -156,7 +156,7 @@ export function makeBit({ id, model, name, reads }) {
     objects: [program, combo],
     midiNotes: [
       'Notes with velocity, pitch bend, modulation wheel, controller 64 sustain pedal; 123 all notes off, 124 omni off, 125 omni on.',
-      'Program change 1-75 chooses a program, 76-99 a split or double.',
+      'Program change 1-75 selects a program, 76-99 a split or double.',
       `Its MIDI settings (${reads ? '68-76' : '68-73'}) go back to their start values each time it is switched on, and no message sets them.`,
     ],
     _test: { stateOf, play, hearOn, hearOff, program, combo },

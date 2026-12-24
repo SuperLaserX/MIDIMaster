@@ -4,23 +4,24 @@
 
 import { h } from './dom.js';
 
-/** The symbols pages and docks use, and the icon each stands for. */
+/** The symbols pages and docks use, and the icon each stands for. One icon for one meaning: no two symbols share
+ *  an icon, and no two look alike at 16 px (tests/icons.test.js). Only bundled icons (vendor/icons/sync-icons.mjs). */
 export const GLYPH_ICONS = {
   '◉': 'plug', // Connect
   '◆': 'sliders', // an object editor (patch, voice, performance...)
   '◇': 'table-list', // parameters, other settings pages
   '▦': 'table-cells-large', // galleries (every value of a parameter as a picture)
   '⇶': 'layer-group', // MIDI channels of a multitimbral device
-  '♪': 'music', // controllers, notes
+  '♪': 'gauge-high', // controllers (a dial; '◆' has the sliders)
   '♫': 'music', // patterns, songs
   '⇆': 'right-left', // input mappings
-  '⇄': 'arrow-right-arrow-left', // program changes
+  '⇄': 'sort', // program changes (up, down; the arrow pair looked like the input mappings)
   '☰': 'book', // Branch Library
   '❖': 'database', // Head Library
   '∿': 'wave-square', // samples, motion
   '⌨': 'terminal', // SysEx console
   '⋔': 'diagram-project', // algorithms
-  '▤': 'table-list', // maps, rhythm sets, modules
+  '▤': 'grip', // maps, rhythm sets, modules, objects
   '◎': 'circle-dot', // effects, templates
   '◫': 'table-columns', // performances
   '♯': 'hashtag', // micro tuning

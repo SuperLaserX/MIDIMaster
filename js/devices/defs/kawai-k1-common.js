@@ -140,8 +140,8 @@ function singleParams() {
     C(0x03, 0x0a, 'Volume', 'Common', volume),
     C(0x0e, AM, 'Sources', 'Common', { shift: 2, bits: 1, options: [[0, '2'], [1, '4']], relayout: true, help: '2: sources 1 and 2, 16 notes. 4: all four sources, 8 notes' }),
     C(0x1b, AM, 'Poly mode', 'Common', { bits: 2, options: list(['PL1', 'PL2', 'SOLO']), help: 'PL1: a repeated note cuts off the one before. PL2: it overlaps it. SOLO: one note at a time' }),
-    C(0x24, AM, 'AM S1.S2', 'Common', { shift: 3, bits: 2, am: true, options: list(['OFF', '2>1', 'REV']), help: 'Source 2 modulates source 1 (ring modulation); the level of source 2 sets how much. REV sounds as 2>1: choosing it on the unit also swaps the two sources' }),
-    C(0x25, AM, 'AM S3.S4', 'Common', { shift: 5, bits: 2, am: true, options: list(['OFF', '4>3', 'REV']), dynamic: NEEDS_FOUR, help: 'Source 4 modulates source 3. REV sounds as 4>3: choosing it on the unit also swaps the two sources' }),
+    C(0x24, AM, 'AM S1.S2', 'Common', { shift: 3, bits: 2, am: true, options: list(['OFF', '2>1', 'REV']), help: 'Source 2 modulates source 1 (ring modulation); the level of source 2 sets how much. REV sounds as 2>1: selecting it on the unit also swaps the two sources' }),
+    C(0x25, AM, 'AM S3.S4', 'Common', { shift: 5, bits: 2, am: true, options: list(['OFF', '4>3', 'REV']), dynamic: NEEDS_FOUR, help: 'Source 4 modulates source 3. REV sounds as 4>3: selecting it on the unit also swaps the two sources' }),
     C(0x1a, 0x11, 'KS curve', 'Common', { shift: 2, bits: 3, options: numbers(5), help: 'The key scaling every KS setting uses. 1 even, 2 mostly high keys, 3 mostly low keys, 4 rises in the middle, 5 a split in the middle' }),
     C(0x19, 0x0f, 'Pitch bend', 'Common', { bits: 4, min: 0, max: 12, help: 'Range in semitones' }),
     C(0x18, 0x0c, 'Prs > freq', 'Common', { ...plusMinus, help: 'Pitch by key pressure, for the sources with Prs > freq on' }),
@@ -340,8 +340,8 @@ export function kawaiK1({ id, model, outputs, drums = false }) {
     store: (card, i, ctx, d) => [sound(object, d, { card, slot: i }, ctx), ...(card ? [] : object === 'single' ? chosen(d, i, ctx) : [select(object, i, ctx)])],
     ...(object === 'multi' ? { storeQuestion: (card, i, _ctx, d) => (playable(d) ? null : `The Poly numbers add up to ${fixedNotes(d)}, and the ${model} plays at most 8: it would store this multi but play INIT instead. Store it into ${slotText(card, i)} all the same?`) } : {}),
     note: object === 'single'
-      ? `Edit reads the single and chooses it on the ${model} (RCV PGM on NORM). What is being edited there is lost unless stored.`
-      : `Edit reads the multi and chooses it on the ${model} (RCV PGM on NORM).`,
+      ? `Edit reads the single and selects it on the ${model} (RCV PGM on NORM). What is being edited there is lost unless stored.`
+      : `Edit reads the multi and selects it on the ${model} (RCV PGM on NORM).`,
   });
   const common = (object, file) => ({
     size: SIZES[object], params: P[object], init: INIT[object], name: nameOf, cols: 3, receive,
@@ -362,14 +362,14 @@ export function kawaiK1({ id, model, outputs, drums = false }) {
     step(`Singles ${I}A-1 to ${I}D-8${c}`, 'single', card, 0, extra), step(`Singles ${i}A-1 to ${i}D-8${c}`, 'single', card, 32, extra), step(`32 multis${c}`, 'multi', card, 0, extra)]; };
 
   return {
-    coverage: `Edits the ${model}'s singles and multis: every value as the display writes it, internal and card memory. Changes to a single are heard at once, a multi after Store.${drums ? ' The drum section is set on the unit only: it has no MIDI messages.' : ' For the K1, K1m and K1r.'} Checked with the unit's own OS in an emulator.`,
+    coverage: `Edits the ${model}'s singles and multis, internal and card memory. Changes to a single are heard at once, a multi after Store.${drums ? ' Not covered: the drum section (no MIDI messages; set it on the unit).' : ' For the K1, K1m and K1r.'} Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x40], deviceIdDefault: 0 },
     unitSetup: [
-      { name: 'RCV EXCL', value: 'ON', where: 'SYSTEM, choose RCV with +YES / -NO, then SYSTEM until RCV EXCL', need: 'everything this editor reads and sends.', required: true },
-      { name: 'RCV CH', value: 'the device ID set here, plus 1', where: 'SYSTEM, choose RCV with +YES / -NO, then SYSTEM until RCV CH', need: 'everything this editor reads and sends.', required: true, more: `The ${model} takes SysEx only on its receive channel. Device ID 0 is channel 1.` },
-      { name: 'RCV PGM', value: 'NORM', where: 'SYSTEM, choose RCV with +YES / -NO, then SYSTEM until RCV PGM', need: 'choosing singles and multis from here.' },
+      { name: 'RCV EXCL', value: 'ON', where: 'SYSTEM, select RCV with +YES / -NO, then SYSTEM until RCV EXCL', need: 'everything this editor reads and sends.', required: true },
+      { name: 'RCV CH', value: 'the device ID set here, plus 1', where: 'SYSTEM, select RCV with +YES / -NO, then SYSTEM until RCV CH', need: 'everything this editor reads and sends.', required: true, more: `The ${model} takes SysEx only on its receive channel. Device ID 0 is channel 1.` },
+      { name: 'RCV PGM', value: 'NORM', where: 'SYSTEM, select RCV with +YES / -NO, then SYSTEM until RCV PGM', need: 'selecting singles and multis from here.' },
       { name: 'INT PROTECT', value: 'OFF', where: 'SYSTEM until INT PROTECT, then -NO', need: 'Store, and sending banks to the memory.' },
-      { name: 'Memory side', value: 'internal', where: 'The display shows I or i before the sound\'s number, not E or e', need: 'choosing internal sounds from here.', more: `A program change picks a sound of the side the ${model} is on, internal or card.` },
+      { name: 'Memory side', value: 'internal', where: 'The display shows I or i before the sound\'s number, not E or e', need: 'selecting internal sounds from here.', more: `A program change picks a sound of the side the ${model} is on, internal or card.` },
     ],
     // DIN MIDI only
     minGap: 5,
@@ -420,7 +420,7 @@ export function kawaiK1({ id, model, outputs, drums = false }) {
           return out;
         },
         sendAll: { label: `Send to ${model}`, title: `Play it on the ${model}, all but the source switches (about 3 seconds); nothing is stored`, build: sendSingle },
-        note: `Choose a single below to edit it: the ${model} cannot send the sound being edited. Changes are heard at once while it is in SINGLE mode; Store keeps them.`,
+        note: `Select a single below to edit it: the ${model} cannot send the sound being edited. Changes are heard at once while it is in SINGLE mode; Store keeps them.`,
         actions: [{ label: 'Init', title: `The ${model}'s own INIT single, into the editor and the sound being played`, run: async (api) => { const d = initSingle(); api.setData(d); api.send(sendSingle(d, api.ctx)); } }],
         slots: slots('single', 'Singles'),
         toCommon: TR.singleToCommon, fromCommon: TR.singleFromCommon,

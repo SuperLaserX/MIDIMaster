@@ -421,7 +421,7 @@ const KEPT_NOTE = KEPT.map(([p]) => p);
 export default {
   simulate,
   unitSetup: [dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL'), dsiParam('MIDI Param Rcv', 'NRPN', 'GLOBAL')],
-  coverage: 'Edits the Prophet Rev2 programs: both layers, every named parameter of the 2048 bytes with the values, ranges and texts of its own OS 1.2.5 (oscillators, mixer, filter, three envelopes, four LFOs, eight mod slots and five fixed mods, effect, unison and chord memory, arpeggiator, the 4-track gated sequencer and the 64-step poly sequencer as step grids, A/B Mode and Split Point, the names), live by NRPN; programs read are clamped and upgraded as the Rev2 loads them; reads and stores the 1024 programs; the 34 globals; keeps them in the Branch Library; the Generator page (genetics: mix, morph, mutate, random; the morpher with a pad; the patch maker).',
+  coverage: 'Edits the Prophet Rev2 programs live: both layers, every named parameter. Reads and stores the 1024 programs and the globals. Checked with its own OS 1.2.5 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,

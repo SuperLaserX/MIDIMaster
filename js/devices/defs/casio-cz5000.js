@@ -113,7 +113,7 @@ const onOff = [[0, 'Off'], [1, 'On']];
 const common = { section: 'common', size: 1 };
 const inMono = (i) => (d) => ({ hidden: !d[B.mono] || i >= d[B.channels] });
 export const PLAY_PARAMS = [
-  { ...common, key: 'mono', label: 'MIDI mode on the unit', group: 'Mode', offset: B.mono, options: [[0, 'P.MODE'], [1, 'M.MODE']], relayout: true, help: 'Choose what the unit\'s MIDI page shows: only its panel can switch it. P.MODE: one tone on one channel. M.MODE: up to eight channels, one note each.' },
+  { ...common, key: 'mono', label: 'MIDI mode on the unit', group: 'Mode', offset: B.mono, options: [[0, 'P.MODE'], [1, 'M.MODE']], relayout: true, help: 'Select what the unit\'s MIDI page shows: only its panel can switch it. P.MODE: one tone on one channel. M.MODE: up to eight channels, one note each.' },
   { ...common, key: 'channels', label: 'Channels', group: 'Mode', offset: B.channels, min: 1, max: 8, relayout: true, dynamic: (d) => ({ hidden: !d[B.mono] }), help: 'CC 126. How many channels play, from the receive channel up.' },
   { ...common, key: 'solo', label: 'Solo', group: 'Mode', offset: B.solo, options: onOff, control: 'switch', dynamic: (d) => ({ hidden: !!d[B.mono] }), help: 'CC 126 / 127: one note at a time.' },
   { ...common, key: 'key', label: 'Key Transpose', group: 'Pitch', offset: B.key, options: KEYS.map((n, i) => [i, i === 5 ? 'C (0)' : `${n} (${i > 5 ? '+' : ''}${i - 5})`]) },
@@ -226,7 +226,7 @@ async function readSequence(api) {
 
 export default {
   simulate,
-  coverage: 'Edits every setting of a tone as you play, reads all 64 tones and stores the 32 memories, sets up to eight M.MODE channels, glide, portamento, transpose and bend range, and backs up the sequencer.',
+  coverage: 'Edits every setting of a tone as you play. Reads all 64 tones and stores the 32 memories. Sets up to eight M.MODE channels, glide, portamento, transpose and bend range. Backs up the sequencer. Checked against the MIDI code in its program ROM and the manual. Not checked on hardware.',
   sysex: { manufacturer: [0x44], deviceIdDefault: 0 },
   deviceId: false, identity: false, // the messages carry the MIDI channel, and an identity request is not answered
   minGap: 20,
@@ -236,8 +236,8 @@ export default {
   unitSetup: [
     { name: 'PROTECT', value: 'Off', where: 'PROTECT switch on the back', need: 'sending and storing tones.', required: true, more: 'With it on the unit ignores every tone sent to it, edits too, without a message. Reading works.' },
     { name: 'NORMAL', value: 'On (not Tone Mix, Key Split or the sequencer)', need: 'reading and sending tones.', required: true, more: 'In the other modes the unit answers no request.' },
-    { name: 'KBCH / CH', value: 'The channel chosen here', where: 'The MIDI page in NORMAL mode, CURSOR and VALUE keys', need: 'everything this editor does.', required: true },
-    { name: 'PRG', value: 'ENA', where: 'The MIDI page in NORMAL mode, CURSOR and VALUE keys', need: 'choosing tones from here.' },
+    { name: 'KBCH / CH', value: 'The channel selected here', where: 'The MIDI page in NORMAL mode, CURSOR and VALUE keys', need: 'everything this editor does.', required: true },
+    { name: 'PRG', value: 'ENA', where: 'The MIDI page in NORMAL mode, CURSOR and VALUE keys', need: 'selecting tones from here.' },
     { name: 'P.MODE / M.MODE', value: 'M.MODE', where: 'The MIDI page in NORMAL mode', need: 'a tone for each MIDI channel.', when: 'for several channels' },
   ],
   recognise: (raw) => isToneReply(raw) || isToneStore(raw) || isLongSequence(raw) || isSequenceStore(raw),
@@ -297,7 +297,7 @@ export default {
         writable: (b) => b === 0x20,
         note: (b) => (b === 0 ? 'The presets are in ROM.' : 'Memory tones have no names.'),
       },
-      note: 'Changes are lost when another tone is chosen: Store keeps them. This editor was not checked on a CZ-5000.',
+      note: 'Changes are lost when another tone is selected: Store keeps them. This editor was not checked on a CZ-5000.',
       toCommon: toneToCommon, fromCommon: toneFromCommon,
     },
     {

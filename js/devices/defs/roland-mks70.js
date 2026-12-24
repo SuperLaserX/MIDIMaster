@@ -80,7 +80,7 @@ function hear(g, take, { first, next, start = null }) {
     Promise.resolve().then(() => start?.()).catch((err) => { clearTimeout(timer); off(); s.waiting = null; reject(err); });
   });
 }
-const SILENT = `Nothing arrived. SYSTEM EXCLUSIVE and PATCH PROG CHANGE must be ON in the ${NAME}'s MIDI settings, and CONTROL CHANNEL the channel chosen here.`;
+const SILENT = `Nothing arrived. SYSTEM EXCLUSIVE and PATCH PROG CHANGE must be ON in the ${NAME}'s MIDI settings, and CONTROL CHANNEL the channel selected here.`;
 /** Chooses a patch and waits for it and its two tones. */
 async function choose(g, n) {
   let patch = null, tones = 0;
@@ -101,7 +101,7 @@ const demo = (g, f) => { const tr = g.transport; if (tr.sim?.panelDump && typeof
 /** The tone or patch playing: the unit sends it only when one is chosen. */
 async function hearPlaying(api, kind) {
   let got = null;
-  api.toast?.(`Choose a patch on the ${NAME} now: it sends it with its two tones.`, 'info', 15000);
+  api.toast?.(`Select a patch on the ${NAME} now: it sends it with its two tones.`, 'info', 15000);
   await hear(api.g, (k, _n, d, half) => { if (k === kind && (k === 'patch' || half === unit.half)) got = d; return !!got; }, { first: 60000, next: 3000, start: () => demo(api.g, (sim) => sim.panelPatch()) });
   if (!got) throw new Error(SILENT);
   return got;
@@ -109,7 +109,7 @@ async function hearPlaying(api, kind) {
 
 // ------------------------------------------------------------------ pages
 const fw = firmwarePresets({ id: 'roland-mks70', unit: NAME, what: 'preset tones', why: `The ${NAME} sends a preset only while it plays.`, file: `the ${NAME}'s program EPROM (ROM A, 32 KB)`, size: S.PRESETS * TONE, find: S.findPresets });
-const preset = (i) => { const t = fw.tables(); if (!t) throw new Error(`Use Load from firmware for the presets, or choose a patch that plays this one.`); return T.tidyTone(t.subarray(TONE * i, TONE * i + TONE)); };
+const preset = (i) => { const t = fw.tables(); if (!t) throw new Error(`Use Load from firmware for the presets, or select a patch that plays this one.`); return T.tidyTone(t.subarray(TONE * i, TONE * i + TONE)); };
 const PROTECT = 'The memory protect of the unit must be OFF, or nothing is stored.';
 const halfOf = (d) => { unit.now[unit.half] = Uint8Array.from(d); };
 const wholeTone = (d, ctx) => { halfOf(d); return toneMsg(chOf(ctx), unit.half, d); };
@@ -143,7 +143,7 @@ const tone = {
     },
     store: (b, i, ctx, d) => { if (b) return null; stateOf(ctx).tone.set(i, T.tidyTone(d)); return S.storeMsg(chOf(ctx), 'tone', i, T.tidyTone(d)); },
     storeQuestion: (_b, i) => `This replaces tone ${i + 1} on the ${NAME}. ${PROTECT} Patches that use it change too.`,
-    note: (b) => (b ? 'Edit: from Load from firmware.' : 'Play one: choose it as TONE on the Patch page.'),
+    note: (b) => (b ? 'Edit: from Load from firmware.' : 'Play one: select it as TONE on the Patch page.'),
   },
   toCommon: T.toCommon, fromCommon: T.fromCommon,
 };
@@ -152,7 +152,7 @@ const PARAMS = S.patchParams({ upper: ['A', 'A'], lower: ['B', 'B'], balance: 'A
 const PAIRS = { bend: [23, 52] };
 const patch = {
   key: 'patch', page: 'Patch', icon: '▤', label: 'Patch', kind: 'performance', size: S.PATCH, init: S.initPatch, name: S.patchName, params: PARAMS, cols: 2, layout: S.patchLayout('A', 'B', false), autoLoad: false, fetchOnOpen: false, generator: false, namesFrom: ['tone'],
-  note: 'How the two tones are played. Choosing a TONE loads both from the memory again.',
+  note: 'How the two tones are played. Selecting a TONE loads both from the memory again.',
   fetch: (api) => hearPlaying(api, 'patch'),
   sendParam: (p, _v, d, ctx) => {
     if (p.key === 'aTone' || p.key === 'bTone') { unit.now.a = unit.now.b = null; return wholePatch(d, ctx); } // a number alone changes no sound
@@ -168,12 +168,12 @@ const patch = {
     label: 'Patches', count: PATCHES, banks: [[0, 'Internal'], [1, 'Cartridge']], slotLabel: (b, i) => `${b ? 'C' : 'I'}-${S.patchLabel(i)}`, name: S.patchName, namesOnOpen: false, needs: 'reply', storeNeeds: 'sysex', recallNeeds: 'channel',
     writable: (b) => b === 0,
     scanBank: async (api, b, onName) => { for (const i of upTo(PATCHES)) onName(i, S.patchName(await choose(api.g, 64 * b + i)).trim()); },
-    scanNote: () => `The ${NAME} chooses the 64 patches one after another, about 30 seconds, and stays on the last one.`,
+    scanNote: () => `The ${NAME} selects the 64 patches one after another, about 30 seconds, and stays on the last one.`,
     fetch: async (api, b, i) => { const d = await choose(api.g, 64 * b + i), now = unit.now[unit.half]; if (now) api.g.setObjectData?.('tone', Uint8Array.from(now)); return d; },
     recall: (b, i, ctx) => [0xc0 | chOf(ctx), 64 * b + i],
     store: (b, i, ctx, d) => { if (b) return null; const w = S.tidyPatch(d); stateOf(ctx).patch.set(i, w); return S.storeMsg(chOf(ctx), 'patch', i, S.pack(w)); },
     storeQuestion: (_b, i) => `This replaces patch I-${S.patchLabel(i)} on the ${NAME}. ${PROTECT}`,
-    note: (b) => (b ? 'The cartridge is read only from here. Its patches bring their tones to the Tone page.' : 'Edit chooses the patch and brings its two tones to the Tone page.'),
+    note: (b) => (b ? 'The cartridge is read only from here. Its patches bring their tones to the Tone page.' : 'Edit selects the patch and brings its two tones to the Tone page.'),
   },
   toCommon: S.patchToCommon, fromCommon: S.patchFromCommon(false, T.CHARS),
 };
@@ -232,16 +232,16 @@ function libraryItems(msgs) {
 
 const def = {
   simulate,
-  coverage: `Edits both tones and the patch being played, live, with their names, and stores them. The ${NAME} answers no requests: the editor chooses a patch and it sends it. From its own operating systems (1.08 and 1.03); checked against those running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits both tones and the patch being played, live, with their names, and stores them. The ${NAME} answers no requests: the editor selects a patch and the unit sends it. Checked with its own OS (1.08 and 1.03) in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x41] },
   deviceId: false, identity: false, // the messages carry the MIDI channel; no answer to an identity request or a data request
   deviceIds: compatibleIds('roland-mks70'),
   gapAfter: (b) => (b[0] === 0xf0 ? (b[2] === 0x37 ? 20 : b[2] === 0x35 && b[5] === CPATCH ? 150 : b[2] === 0x35 ? 40 : 10) : (b[0] & 0xf0) === 0xc0 ? 60 : 0),
   unitSetup: [
-    { name: 'CONTROL CHANNEL', value: 'the channel chosen here', where: 'MIDI settings, 12 on the display', required: true, need: 'everything this editor does.' },
+    { name: 'CONTROL CHANNEL', value: 'the channel selected here', where: 'MIDI settings, 12 on the display', required: true, need: 'everything this editor does.' },
     { name: 'SYSTEM EXCLUSIVE', value: 'ON', where: 'MIDI settings, 14 on the display', required: true, need: 'editing, storing and reading.' },
-    { name: 'PATCH PROG CHANGE', value: 'ON', where: 'MIDI settings, 13 on the display', required: true, need: 'choosing and reading patches.' },
-    { name: 'CHANNEL A and CHANNEL B', value: 'other channels', where: 'MIDI settings, 21 and 31 on the display', need: 'the two tones to stay as the patch has them.', more: 'On the same channel a program change could choose a tone instead of a patch.' },
+    { name: 'PATCH PROG CHANGE', value: 'ON', where: 'MIDI settings, 13 on the display', required: true, need: 'selecting and reading patches.' },
+    { name: 'CHANNEL A and CHANNEL B', value: 'other channels', where: 'MIDI settings, 21 and 31 on the display', need: 'the two tones to stay as the patch has them.', more: 'On the same channel a program change could select a tone instead of a patch.' },
     { name: 'Memory protect', value: 'OFF', where: 'On the unit', need: 'storing.' },
   ],
   recognise: (raw) => ['whole', 'store'].includes(parse(raw)?.op) || !!S.blockOf(raw), isOwn: S.isOwn, isRequest: () => false,

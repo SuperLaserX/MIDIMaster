@@ -175,7 +175,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
   /** Said on the page whose kind of program is not the current one. */
   const otherKind = (object) => {
     if (object === 'program' && synced.mossprogram) return `The ${who} has an EXB-MOSS program now (MOSS Program page). A change here replaces it in the edit buffer.`;
-    if (object === 'mossprogram' && synced.program) return `The ${who} has no EXB-MOSS program now: choose one of bank F. A change here replaces its program in the edit buffer.`;
+    if (object === 'mossprogram' && synced.program) return `The ${who} has no EXB-MOSS program now: select one of bank F. A change here replaces its program in the edit buffer.`;
     return null;
   };
   const currentCombi = M.serial(async (api) => {
@@ -655,7 +655,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
       ...O.PATTERN_NAMES.map((at, k) => ({ ...O.nameBox(at, 'Name', multiName), section: 'Patterns', card: `Pattern U${pad(k, 2)}` })),
     ],
     warning: () => (seq.image ? null : seqNeedsRead),
-    note: `The ${who}'s current ${W.one}: each change goes to it at once (${W.mode}). Names, patterns, RPPR and Send go in the ${W.memory}, which is read from the ${who} just before each write, so its other ${W.many} stay as they are. New ${W.many}, ${songs ? 'their events' : 'and'} ${songs ? 'and ' : ''}pattern data are made on the ${who}.`,
+    note: `The ${who}'s current ${W.one}. Each change is sent at once (${W.mode}). Names, patterns, RPPR and Send write the ${W.memory}; the editor reads it first, so the other ${W.many} stay. Make new ${W.many}${songs ? ', their events' : ''} and pattern data on the ${who}.`,
     sendAll: {
       label: SEND, title: `The ${W.one} into the ${who}'s ${W.memory} (read from the ${who} first: its other ${W.many} stay)`, build: multiWhole,
       question: () => `Write the page into ${seq.n != null ? `${W.one} ${num(seq.n)}` : `the ${who}'s current ${W.one}`}? The ${W.memory} is read from the ${who} first and goes back with only that ${W.one} changed (Memory Protect ${W.One} off).`,
@@ -690,7 +690,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
     nameField: O.nameBox(0, 'Name', cueChange),
     warning: () => (seq.image ? null : seqNeedsRead),
     toCommon: (d) => cueListToCommon(d, model), fromCommon: (c, base) => cueListFromCommon(c, base, model),
-    note: `Each change goes in the ${who}'s ${W.memory}, which is read from the ${who} just before each write, so its songs and other cue lists stay as they are.`,
+    note: `Each change writes the ${who}'s ${W.memory}. The editor reads it first, so the songs and other cue lists stay.`,
     sendAll: {
       label: SEND, title: `The cue list into the ${who}'s ${W.memory} (read from the ${who} first: the rest stays)`, build: cueWhole,
       question: () => `Write the page into cue list C${pad(O.cueState.list, 2)}? The ${who}'s ${W.memory} is read from it first and goes back with only that cue list changed (Memory Protect Song off).`,
@@ -714,7 +714,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
   const itemObject = (object, state, key, single) => ({
     size: SZ[object], fetch: stored(object, () => state[key]), params: PARAMS[object], name: O.nameOf,
     sendParam: itemSend(object), receive: receive(object), nameField: O.nameBox(0, 'Name', itemWhole(object)),
-    sendAll: { label: SEND, title: `Write this ${object === 'drumkit' ? 'kit' : 'pattern'} into the ${who}`, build: itemWhole(object) },
+    sendAll: { memory: true, label: SEND, title: `Write this ${object === 'drumkit' ? 'kit' : 'pattern'} into the ${who}`, build: itemWhole(object) },
     toSyx: (d, ctx) => ITEM[object].at(ctx, d, state[key]), fromSyx: fromSyx(object, single),
   });
   const kitObject = {
@@ -759,7 +759,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
       send: (d, ctx) => geWrite(d, ctx), help: 'Up to 32 printable ASCII characters; sent with the whole GE',
     },
     note: `The ${who}'s 320 user GEs, as sounds use them (GE Select 1190-1509). The ${who} has no page that edits one: it is read, named, moved and stored whole.`,
-    sendAll: { label: SEND, title: `Write this GE into the ${who}`, build: (d, ctx) => geWrite(d, ctx) },
+    sendAll: { memory: true, label: SEND, title: `Write this GE into the ${who}`, build: (d, ctx) => geWrite(d, ctx) },
     toSyx: (d, ctx) => msg.ge(ctx, d, geState.n),
     fromSyx: (msgs) => { for (const r of msgs) if (M.dumpWhere(r)?.object === 'userge') { const it = L.dumpItems(r)[0]; if (it) return it.data; } return null; },
     receive: (raw) => { const w = M.dumpWhere(raw); return w?.object === 'userge' && !w.all && w.bank * 32 + w.n === geState.n ? L.dumpItems(raw)[0]?.data ?? null : null; },

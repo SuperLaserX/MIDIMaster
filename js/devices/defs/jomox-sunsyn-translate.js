@@ -61,7 +61,7 @@ export function fromCommon(c) {
       if (o.sync) put(d, 'sync', 1, 'VCO sync');
     }
   });
-  tones.slice(2, 4).forEach((o, i) => { const x = semis(o), oct = Math.round(clamp(x / 12, -1, 1)); set(`rco${i + 1}.level`, o.level ?? 1); put(d, `rco${i + 1}.oct`, oct + 1); put(d, `rco${i + 1}.tune`, clamp(16 * (x - 12 * oct), -128, 127)); say('approximated', `RCO ${i + 1}: level and pitch; choose its wave`); });
+  tones.slice(2, 4).forEach((o, i) => { const x = semis(o), oct = Math.round(clamp(x / 12, -1, 1)); set(`rco${i + 1}.level`, o.level ?? 1); put(d, `rco${i + 1}.oct`, oct + 1); put(d, `rco${i + 1}.tune`, clamp(16 * (x - 12 * oct), -128, 127)); say('approximated', `RCO ${i + 1}: level and pitch; select its wave`); });
   if (tones.length > 4) say('dropped', `oscillators 5-${tones.length}`);
   if (noise) set('noise', noise.level ?? 0.5, 'noise');
   if (c?.mix?.crossMod) say('dropped', 'cross modulation'); if (c?.mix?.ring) say('dropped', 'ring modulation');

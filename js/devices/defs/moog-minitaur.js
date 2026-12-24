@@ -97,7 +97,7 @@ const isSlot = (i) => (raw) => kindOf(raw) === TYPE.preset && raw[5] === i;
 const scales = tuningParams.filter((p) => p.key !== 'root');
 
 export default {
-  coverage: 'Edits every value of a Minitaur preset, with the ones its panel does not have, the settings, controller numbers and CV inputs, sends tuning scales, reads and stores the 128 presets, for firmware 2.1 and 2.2. Checked against the unit\'s own firmware in an emulator, not on hardware.',
+  coverage: 'Edits every value of a Minitaur preset (also the ones its panel does not have), the settings, controller numbers and CV inputs, for firmware 2.1 and 2.2. Sends tuning scales. Reads and stores the 128 presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x08 },
   deviceId: false,
   identity: ours,

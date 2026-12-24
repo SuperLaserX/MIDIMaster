@@ -168,7 +168,7 @@ test('the pages say what they are: Drum setup, Variations, RPS sets, Pattern set
   const obj = (k) => def.objects.find((o) => o.key === k);
   assert.match(obj('drums').note, /^The drum kit the MC-303 plays now, a row per instrument of the rhythm set/);
   assert.match(obj('drums').note, /MAP1 is the kit of part R; MAP2 the kit of a part set to Use for rhythm part MAP2/);
-  assert.match(obj('drums').kit.note, /^Temporary: .*whenever a rhythm set or a pattern is chosen, and when its mode changes/);
+  assert.match(obj('drums').kit.note, /^Temporary: .*whenever a rhythm set or a pattern is selected, and when its mode changes/);
   assert.match(obj('variations').note({}, null), /^Variations L-01\.\.Q-50: 300 slots/);
   assert.match(obj('rpsSets').note({}, null), /Realtime Phrase Sequencing/);
   assert.match(obj('patternSets').note({}, null), /arpeggiator settings/);

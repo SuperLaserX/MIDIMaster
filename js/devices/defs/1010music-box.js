@@ -44,7 +44,7 @@ export function boxDef(F, P, T, S, O) {
   async function sliceEven(api) {
     if (F.get(api.data, 'pad', P.padOf(api.data), 'cellmode') !== 2) return api.toast('Set the pad\'s mode to Slicer first.', 'warn');
     const r = await api.form('Slices of equal length', [{ key: 'n', label: 'Slices', type: 'select', value: '16', options: [2, 4, 8, 16, 32, 64, 128].map((n) => ({ value: String(n), label: String(n) })) }], 'Slice'); if (!r) return;
-    const d = Uint8Array.from(api.data); if (!evenSlices(d, Number(r.n))) return api.toast('The length of this sample is not known: open the card and choose the file again.', 'warn', 5000);
+    const d = Uint8Array.from(api.data); if (!evenSlices(d, Number(r.n))) return api.toast('The length of this sample is not known: open the card and select the file again.', 'warn', 5000);
     api.g.setObjectData('preset', d);
   }
 

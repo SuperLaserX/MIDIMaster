@@ -451,7 +451,7 @@ export default {
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // it does not answer an identity request
   keyboard: false, // it takes no notes
-  coverage: 'Edits what the DPS-V55 plays, heard at once: the 45 effect types with every parameter, name and value text its Edit pages show, the two structures, on and off, master level and name. Reads what plays, reads and writes the 200 user programs, reads the 200 presets. System page: channel, omni, MIDI Out or Thru, BYPASS key, tap mode, the 128 program changes. The unit has no message for its BYPASS key and does not tell which memory plays.',
+  coverage: 'Edits what the DPS-V55 plays, live: the 45 effect types, both structures, level, name. Reads and writes the 200 user programs; reads the 200 presets. Also the System page. The unit has no message for its BYPASS key and does not tell which memory plays. Checked with its own OS 1.02 in an emulator, not on hardware.',
   unitSetup: [
     { name: 'PLAY page', value: 'shown', where: 'press EXIT until the program name shows', need: 'everything: on its other pages the unit takes no MIDI.', required: true },
     { name: 'MIDI Out', value: 'Out', where: 'SYSTEM, MIDI Out', need: 'reading from the unit.', required: true },

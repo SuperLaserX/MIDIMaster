@@ -438,7 +438,7 @@ const system = {
 };
 
 const def = {
-  coverage: `Edits the SRV-2000's current setting (Reverb and Non linear values, EQ, Room simulate, further levels) with the texts its display shows, recalls and writes its 32 memories, loads its 16 LOAD PRESET settings and sets its program change map and OMNI. The SRV-2000 has no MIDI OUT: nothing is read back. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits the SRV-2000's current setting (Reverb and Non linear values, EQ, Room simulate, levels). Recalls and writes its 32 memories; loads its 16 LOAD PRESET settings; sets the program change map and OMNI. The SRV-2000 has no MIDI OUT: nothing is read back. Checked with its own OS v${FIRMWARE.version} in an emulator, not on hardware.`,
   // no def.sysex: SysEx goes on the unit's MIDI channel, there is no device ID
   minGap: 30,
   link,

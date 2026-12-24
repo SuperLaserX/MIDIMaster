@@ -62,14 +62,14 @@ async function rewrite(api, { title, text, button, change }) {
   try {
     g.setBusy?.(1, `Waiting for the ${NAME}: Midi Mode, dMP, ENTER`);
     const now = await listen(api), next = M.sealed(change(now));
-    if (!(await api.confirm('Now the way back', `On the ${NAME} ${LOAD_STEPS}. It waits for the memory; then choose Send. Leave it alone for ${SECONDS} seconds: it counts, and ends on pattern P01.`, 'Send'))) { take(g, now); return null; }
+    if (!(await api.confirm('Now the way back', `On the ${NAME} ${LOAD_STEPS}. It waits for the memory; then select Send. Leave it alone for ${SECONDS} seconds: it counts, and ends on pattern P01.`, 'Send'))) { take(g, now); return null; }
     st.before = now;
     g.setBusy?.(1, `Sending to the ${NAME}: do not touch it`);
     const bytes = M.dumpOf(next);
     await g.client.send(Uint8Array.from(bytes));
     await sleep(g.transport?.sim ? 50 : bytes.length * 0.32 + 1500);
     let copy = next, diff = [], checked = false;
-    if (await api.confirm('Check it?', `Sent. If the display still shows Ld, the ${NAME} did not take it: press SHIFT and send again. To compare what arrived, choose Check, then ${DUMP_STEPS}.`, 'Check')) {
+    if (await api.confirm('Check it?', `Sent. If the display still shows Ld, the ${NAME} did not take it: press SHIFT and send again. To compare what arrived, select Check, then ${DUMP_STEPS}.`, 'Check')) {
       copy = await listen(api); checked = true; diff = M.differences(next, copy);
     }
     if (!diff.length) M.clearEdits(st);
@@ -108,7 +108,7 @@ const kit = {
   layout: [...SOUNDS.map((x) => ({ group: x.label })), { group: 'Level' }], cols: 2,
   groupInfo: Object.fromEntries([...SOUNDS.map((x) => x.label), 'Level'].map((g) => [g, { envelope: false }])),
   name: () => '', category: () => 'none', patchKinds: ['rhythm'],
-  note: `Heard live in PERF mode, in the kit chosen on the ${NAME}. It never says how its knobs stand: read a kit under Kits first. The levels are not part of a kit.`,
+  note: `Heard live in PERF mode, in the kit selected on the ${NAME}. It never says how its knobs stand: read a kit under Kits first. The levels are not part of a kit.`,
   receive: (raw, d, ctx) => {
     if ((raw[0] & 0xf0) !== 0xb0 || (raw[0] & 15) !== ((ctx?.channel ?? 0) & 15)) return null;
     const at = raw[1] - CC;
@@ -124,7 +124,7 @@ const kit = {
     names: (_b, ctx) => names(stateOf(ctx), 'kits', upTo(M.KITS), kitWord), namesOnOpen: false, name: kitWord,
     scanBank: async (api, _b, onName) => { const st = await readMemory(api); upTo(M.KITS).forEach((i) => onName(i, kitWord(itemAt(st, 'kits', i)))); },
     scanNote: `After this, on the stopped ${NAME}, ${DUMP_STEPS}. It sends its whole memory in ${SECONDS} seconds.`,
-    note: 'Kits have no names: the list shows Pitch and the two Tunes. Edit plays the kit through the controllers; the kit chosen on the unit stays. ROM kits r00-r99 are never sent: choose one on the unit, Store Kit into F.., then Get all.',
+    note: 'Kits have no names: the list shows Pitch and the two Tunes. Edit plays the kit through the controllers; the kit selected on the unit stays. ROM kits r00-r99 are never sent: select one on the unit, Store Kit into F.., then Get all.',
     fetch: async (api, _b, i) => {
       const st = await needCopy(api), was = api.g.objectData?.kit ?? initKit(), d = Uint8Array.from(was);
       d.set(itemAt(st, 'kits', i));
@@ -222,7 +222,7 @@ const groove = {
     tempo: { min: 38, max: 292, step: 1 }, clock: 'always',
     start: (ctx) => { const st = stateOf(ctx), n = st.place.patterns; return [...(st.page !== 'song' && n < 63 ? [[0xc0 | (ctx.channel & 15), n + 1]] : []), [0xfa]]; },
     stop: () => [[0xfc]], cont: () => [[0xfb]],
-    unitNote: `The ${NAME} plays what it has stored, with Clock select on Mid. For a song choose SONG and the song on the unit. P64 can only be chosen there.`,
+    unitNote: `The ${NAME} plays what it has stored, with Clock select on Mid. For a song select SONG and the song on the unit. P64 can only be selected there.`,
   },
   preview: {
     label: 'Editor plays',
@@ -301,15 +301,15 @@ const libraryItems = (msgs) => msgs.filter(M.isOurs).flatMap((raw, m) => {
 });
 
 const def = {
-  coverage: `Edits the ${NAME}'s kits live by its controllers, and its 100 kits, 64 patterns with every step's own sounds, tracks and LFOs, and 10 songs in the editor's copy of its memory. It sends and takes that memory only from its panel: the editor says when, and what to press. For OS 2.09; checked against that OS running in an emulator, not on a real ${NAME}.`,
+  coverage: `Edits the ${NAME}'s kits live by its controllers. Edits its 100 kits, 64 patterns and 10 songs in the editor's copy of its memory. The unit sends and takes that memory only from its panel: the editor says what to press. Checked with its own OS 2.09 in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x31] },
   deviceId: false, identity: false, // its one message has no number of its own, and it answers no request
   unitSetup: [
-    { name: 'dMP / Ld', value: 'chosen when the editor asks', required: true, where: 'SHIFT + Midi Mode, UP until it shows, ENTER', need: 'reading and sending patterns, songs and kits.', more: 'dMP sends the memory; Ld waits for one. With the sequencer stopped.' },
-    { name: 'Midi Channel', value: 'the channel chosen here', where: 'SHIFT + Midi Channel, UP or DOWN, ENTER', need: 'playing and editing live.' },
-    { name: 'Midi Mode', value: 'SM1', where: 'SHIFT + Midi Mode, UP or DOWN until it shows, ENTER', need: 'playing the drums from the editor.', more: 'In SM2 ranges of notes play one drum at a pitch.' },
+    { name: 'dMP / Ld', value: 'selected when the editor asks', required: true, where: 'SHIFT + Midi Mode, {up} UP until it shows, {enter} ENTER', need: 'reading and sending patterns, songs and kits.', more: 'dMP sends the memory; Ld waits for one. With the sequencer stopped.' },
+    { name: 'Midi Channel', value: 'the channel selected here', where: 'SHIFT + Midi Channel, {up} UP or {down} DOWN, {enter} ENTER', need: 'playing and editing live.' },
+    { name: 'Midi Mode', value: 'SM1', where: 'SHIFT + Midi Mode, {up} UP or {down} DOWN until it shows, {enter} ENTER', need: 'playing the drums from the editor.', more: 'In SM2 ranges of notes play one drum at a pitch.' },
     { name: 'PERF', value: 'lit', need: 'hearing a kit\'s knobs.', more: 'In PATT and SONG the steps bring their own sounds.' },
-    { name: 'Clock select', value: 'Mid', where: 'SHIFT + Clock select, UP or DOWN until it shows, ENTER', need: 'Start, Stop and the tempo from the editor.' },
+    { name: 'Clock select', value: 'Mid', where: 'SHIFT + Clock select, {up} UP or {down} DOWN until it shows, {enter} ENTER', need: 'Start, Stop and the tempo from the editor.' },
   ],
   describe, recognise: M.isDump, isOwn: M.isOurs, isRequest: () => false,
   simulate, libraryItems, groove,
@@ -319,7 +319,7 @@ const def = {
     'Midi Mode SM1: 36 BASS DRUM, 40 SNARE DRUM, 42 and 44 HI HAT closed and open, 37 Rim Shot, 39 Hand Clap, 49 and 50 Crash, 51 and 52 Ride, 46 and 47 noise.',
     'Midi Mode SM2: 36-51 BASS DRUM, 52-67 SNARE DRUM, 68-83 CLOSED HI HAT, 84-99 OPEN HI HAT, each at its pitch.',
     'Controllers 100-116 are the sound knobs in their order on the panel, 117-119 the levels. Pitch bend moves the BASS DRUM\'s Pitch.',
-    'Program change 1-63 chooses pattern P01-P63. No message chooses P64 or a kit.',
+    'Program change 1-63 selects pattern P01-P63. No message selects P64 or a kit.',
   ],
 };
 def._test = { stateOf, kit, pattern, global, memory, groove, listen, readMemory, rewrite, sendChanges, pending, libraryItems, simulate, kitIntoSteps };

@@ -265,7 +265,7 @@ async function readUserBank(api) {
 const TR = wedgeTranslator({ ALGORITHMS, paramInfo, start: startProgram, fitProgram, setName, nameOf, SIZE, at: RAW, count: NP, family: 'alesis-midiverb4', model: 'alesis-midiverb4' });
 
 export default {
-  coverage: 'Edits the MIDIVerb 4\'s programs (32 configurations, each value shown as its display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs and stores them into user slots. Checked against the MIDIVerb 4\'s own software (v1.04 and v1.03) running in an emulator, not yet on a real MIDIVerb 4.',
+  coverage: 'Edits the MIDIVerb 4\'s programs (32 configurations), its global settings and its program change table. Reads the current program and the user bank; stores programs into user slots. Checked with its own OS (v1.04 and v1.03) in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x11 },
   minGap: 20,
   describe,

@@ -79,7 +79,7 @@ export function paramView(id, i, valueBefore = 0, machineOf = () => 0) {
   }
   if (id === ALL) return { ...out, format: signed, help: i < 8 ? 'Moves this synthesis parameter of all tracks' : 'Moves this parameter of all tracks' };
   if (id === EIGHT) {
-    if (i < 8) return { ...out, help: 'Sets the parameter chosen below' };
+    if (i < 8) return { ...out, help: 'Sets the parameter selected below' };
     if (i % 2 === 0) return { ...out, options: TRACK_LIST };
     return { ...out, options: targets(machineOf(valueBefore)) };
   }
@@ -182,7 +182,7 @@ const OUTPUTS = list('A', 'B', 'C', 'D', 'E', 'F', 'MAIN'), ON = list('OFF', 'ON
 export const GLOBAL_PARAMS = [
   { key: 'base', label: 'BASE CHANNEL', group: 'Control', section: 'settings', offset: G.base, options: [[0x7f, '--'], ...range(13).map((v) => [v, `${v + 1}-${v + 4}`])], help: 'Four channels: tracks 1-4 on the first, 5-8 on the second and so on. Notes come in on the first. With "--" the unit takes no notes and no controllers.' },
   { key: 'local', label: 'LOCAL CTRL', group: 'Control', section: 'settings', offset: G.local, options: ON },
-  { key: 'pcIn', label: 'PRG CHANGE IN', group: 'Control', section: 'settings', offset: G.prg, shift: 0, bits: 1, options: ON, help: 'A program change chooses the pattern' },
+  { key: 'pcIn', label: 'PRG CHANGE IN', group: 'Control', section: 'settings', offset: G.prg, shift: 0, bits: 1, options: ON, help: 'A program change selects the pattern' },
   { key: 'pcOut', label: 'PRG CHANGE OUT', group: 'Control', section: 'settings', offset: G.prg, shift: 1, bits: 1, options: ON },
   { key: 'pcCh', label: 'PRG CHANGE CHANNEL', group: 'Control', section: 'settings', offset: G.prg, shift: 2, bits: 5, options: [[0, 'BASE'], ...range(16, 1).map((v) => [v, String(v)])] },
   { key: 'knob', label: 'MKII KNOB RESOLUTION', group: 'Control', section: 'settings', offset: G.knob, options: list('24', '32') },

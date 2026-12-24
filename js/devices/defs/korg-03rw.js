@@ -16,5 +16,5 @@ export default ai2Def({
     { name: 'PROGRAM protect', value: 'OFF', where: 'GLOBAL, page 3A', need: 'storing programs.' },
     { name: 'COMBINATION protect', value: 'OFF', where: 'GLOBAL, page 3B', need: 'storing combinations.' },
   ],
-  coverage: 'Edits every program, combination, the multi, both drum kits and the global settings; reads, opens and stores the 100 programs and 100 combinations of the unit and of each bank of a program card; opens the 129 fixed programs. The unit takes changes to the tracks of its multi but does not give them.',
+  coverage: 'Edits programs, combinations, the multi, both drum kits and the global settings. Reads and stores the 100 programs and 100 combinations of the unit and of a program card; opens the 129 fixed programs. The unit takes changes to its multi\'s tracks but does not send them. Checked with its own OS in an emulator, not on hardware.',
 });

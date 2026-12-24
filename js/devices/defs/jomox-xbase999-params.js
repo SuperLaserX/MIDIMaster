@@ -207,7 +207,7 @@ export function xbaseParams(unit) {
   }
   TRACKS.forEach((group, t) => {
     const at = H(S.notes[t]), own = { section: 'tracks', group: `${group} out`, offset: P.tracks[t] };
-    ps.push({ ...own, key: `t${t}.ch`, label: 'Channel', bits: 4, control: 'list', options: each((k) => [k, `Ch${String(k + 1).padStart(2, '0')}`]), help: `The MIDI channel it sends on${!FULL && t < 2 ? '. OS 1.13 forgets it when a kit is chosen or at power-on and sends on 1, until the next pattern starts' : ''}` });
+    ps.push({ ...own, key: `t${t}.ch`, label: 'Channel', bits: 4, control: 'list', options: each((k) => [k, `Ch${String(k + 1).padStart(2, '0')}`]), help: `The MIDI channel it sends on${!FULL && t < 2 ? '. OS 1.13 forgets it when a kit is selected or at power-on and sends on 1, until the next pattern starts' : ''}` });
     ps.push({ ...own, key: `t${t}.len`, label: 'Length', shift: 7, bits: 1, options: [[0, 'Sta'], [1, 'Leg']], help: 'Sta: every step starts its note. Leg: the same note on the next step goes on' });
     ps.push(...each((k, o) => ({ section: 'tracks', key: `t${t}.on${k + 1}`, label: `Step ${k + 1} On`, group, offset: o + at, shift: 7, bits: 1, options: [[0, '-'], [1, 'on']] })));
     ps.push(...each((k, o) => ({ section: 'tracks', key: `t${t}.note${k + 1}`, label: `Step ${k + 1} Note`, group, offset: o + at, bits: 6, min: 0, max: 63, format: noteText, parse: parseNote })));

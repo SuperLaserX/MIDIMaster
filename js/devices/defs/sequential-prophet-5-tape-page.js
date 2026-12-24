@@ -135,7 +135,7 @@ export function tapePage(root, g) {
           h('b.grow', 'Tape and files'),
           h('button.btn.primary', { onclick: loadWav, title: 'A recording of SAVE TO TAPE (any rate, mono or stereo): the 40 programs, or one bank if BANK SELECT was held' }, 'Load recording (WAV)'),
           h('button.btn', { onclick: loadSyx, title: 'Program dumps of the MIDI kit (OS 10.5 files without F7 are read too)' }, 'Load .syx'),
-          h('button.btn', { onclick: fromLibrary, title: 'The programs of a Branch Library entry (e.g. a complete dump)' }, 'From Branch Library')),
+          h('button.btn', { onclick: fromLibrary, title: 'The programs of a Branch Library entry (for example a complete dump)' }, 'From Branch Library')),
         h('div.small.muted', { title: 'Saving: back-panel RECORD on Disable, hold RECORD (front), press SAVE TO TAPE; with BANK SELECT also held, only a bank (select the bank before the one you want). Loading: back-panel RECORD on Enable, hold RECORD (and BANK SELECT for a bank), press LOAD FROM TAPE, then play the WAV; the unit restarts when all arrived with the right checksum. Pressing LOAD FROM TAPE right after a save verifies the tape instead.' },
           'Record SAVE TO TAPE from CASSETTE OUT, or play a WAV into CASSETTE IN after pressing LOAD FROM TAPE (hold RECORD with either). A tape holds one file (40 programs) or one bank; it loads into the file shown.'),
         st.source ? h('div.small', `Programs from: ${st.source}`) : null),

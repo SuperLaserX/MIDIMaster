@@ -4,7 +4,7 @@ import { D50_FAMILY } from './roland-d50.js';
 
 export default d50({
   id: 'roland-d550', family: D50_FAMILY, model: 'D-550', identity: false, switches: true, chaseInDual: true, panelStore: true, banks: 'panel',
-  coverage: 'Edits every setting of a D-550 patch: patch, two tones, four partials. Changes are heard at once, and Store writes an internal patch. The 64 patches and reverb types 17-32 are also read and sent as one memory, started on the unit. Reverb types 17-32 can be edited in that copy: decay, high decay, pre-delay, early reflections and diffusion of a reverb, times and gains of a delay, raw values of the others. Checked against the D-550\'s own OS 1.00 to 1.02 in an emulator, not on hardware.',
+  coverage: 'Edits every setting of a D-550 patch, live: patch, two tones, four partials. Store writes an internal patch. Reads and sends the 64 patches and reverb types 17-32 as one memory, started on the unit; you can edit those reverb types. Checked with its own OS 1.00 to 1.02 in an emulator, not on hardware.',
   unitSetup: [
     { name: 'Exclu', value: 'ON', where: 'MIDI, then >> to page MIDI-3', need: 'everything this editor reads and sends.', required: true, more: 'Off as shipped. P-Dump also sends each patch you select on the panel.' },
     { name: 'MIDICH', value: 'the editor\'s MIDI channel', where: 'MIDI, page MIDI-1', need: 'everything this editor reads and sends.', required: true },

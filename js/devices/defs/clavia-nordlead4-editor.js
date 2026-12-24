@@ -129,11 +129,11 @@ export function nordEditor({ D, model, banks, perfBanks, count, perfCount = coun
     },
     toSyx: (d) => D.encodeProgram(unit.slot, d),
     fromSyx: (msgs) => { for (const m of msgs) if (D.isProgram(m)) return D.decodeProgram(m); return null; },
-    note: 'Changes are heard at once in the chosen slot.', actions: [...(P.edits || []).map(editButton), files.action],
+    note: 'Changes are heard at once in the selected slot.', actions: [...(P.edits || []).map(editButton), files.action],
     slots: slots('program', {
       recall: (b, i, ctx) => focused(ctx, unit.slot, ...programChange(ctx, b, i)),
       play: async (api, b, i) => { const d = await fetchStored(api, 'program', b, i); mirror(api.ctx, unit.slot, d); api.send(D.encodeProgram(unit.slot, d)); },
-      note: () => 'Play puts a program into the chosen slot. Store writes into the memory at once.',
+      note: () => 'Play puts a program into the selected slot. Store writes into the memory at once.',
     }),
     toCommon: translate.programToCommon, fromCommon: translate.programFromCommon,
   };

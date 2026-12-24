@@ -224,7 +224,7 @@ function bankChoice(p, model) {
   const options = model.boardFor?.includes(which) ? [...known, ...Array.from({ length: 254 }, (_, i) => [i + 2, sampleBankName(model, i + 2)]).filter(([id]) => !known.some(([k]) => k === id))] : known;
   return {
     ...p, min: 0, max: 255, format: undefined, options, relayout: true, // the sample beside it shows the bank's list
-    ...(options !== known ? { help: `${model.board}: the number is the board's own id. Choose the board once on the unit and read the sound to see it` } : {}),
+    ...(options !== known ? { help: `${model.board}: the number is the board's own id. Select the board once on the unit and read the sound to see it` } : {}),
     dynamic: (d) => { const v = d[p.offset]; return options.some(([id]) => id === v) ? {} : { options: [...options, [v, `${sampleBankName(model, v)}: not on the ${model.name}`]] }; },
   };
 }
