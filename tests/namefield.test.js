@@ -82,9 +82,10 @@ test('name fields: a Rename action next to a name box is caught', () => {
 test('name fields: every editor that names its sounds has one, with the device\'s length and characters', async () => {
   const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
   let boxes = 0;
+  const failed = []; // one editor's fault does not hide the others'
   for (const id of DEF_IDS) {
     const def = await loadDef(id);
-    for (const o of def.objects || []) {
+    for (const o of def.objects || []) try {
       const where = `${id}:${o.key}`;
       const fields = [].concat(o.nameField || []);
       if (!fields.length) {
@@ -128,8 +129,9 @@ test('name fields: every editor that names its sounds has one, with the device\'
           for (const m of out) assert.ok(m.length >= 2 && m[0] >= 0x80, `${what}: a MIDI message`);
         }
       }
-    }
+    } catch (e) { failed.push(e.message.startsWith(id) ? e.message.split('\n')[0] : `${id}:${o.key}: ${e.message.split('\n')[0]}`); }
   }
+  assert.deepEqual(failed, []);
   assert.ok(boxes >= 120, `name boxes found: ${boxes}`);
 });
 

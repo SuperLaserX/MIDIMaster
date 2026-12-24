@@ -31,13 +31,14 @@ export function introView(root, g) {
   const idOut = h('div.small.mono.muted');
 
   function showIdentity(raw) {
+    if (def?.identity === false) return;
     const d = raw ? Uint8Array.from(raw) : null;
-    clear(idOut).append(d ? (def?.describeIdentity?.(d) || describeUniversal(d, entry.sysex || '')) : `No identity reply (normal for most instruments made before about 1995).${setupHint(def)}`);
+    clear(idOut).append(d ? (def?.describeIdentity?.(d) || describeUniversal(d, entry.sysex || '')) : `No identity reply. That is normal for most units made before about 1995.${setupHint(def)}`);
   }
 
   const chSel = h('select', { title: 'Used by the audition keyboard, the Controllers page and messages sent on a channel', onchange: () => { g.channel = Number(chSel.value); } },
     Array.from({ length: 16 }, (_, i) => h('option', { value: i, selected: i === g.channel }, `Channel ${i + 1}`)));
-  const devId = h('input', { type: 'number', min: 0, max: 127, value: g.deviceId, title: 'The number the instrument expects in its SysEx messages (often 0, 1 or 16; some call it the system channel)', onchange: () => { g.deviceId = Number(devId.value); } });
+  const devId = h('input', { type: 'number', min: 0, max: 127, value: g.deviceId, title: 'The number the unit expects in its SysEx messages: often 0, 1 or 16. Some units call it the system channel.', onchange: () => { g.deviceId = Number(devId.value); } });
   const ports = portPicker({
     transport: g.transport,
     input: host.device.value.input,
@@ -51,7 +52,7 @@ export function introView(root, g) {
     onChange: (names) => { host.rememberPorts(names); g.renderStatus(); if (names.output) g.identify().then((r) => { showIdentity(r); g.loadStandard(); }); },
   });
 
-  const sysexName = entry.sysex ? `${manufacturerName(entry.sysex)} (${entry.sysex})` : 'unknown';
+  const sysexName = def?.noSysex ? 'none: it takes no SysEx' : entry.sysex ? `${manufacturerName(entry.sysex)} (${entry.sysex})` : 'unknown';
   // what this editor is: a badge and one line, the details behind "More"
   const hold = firmwareHold(entry.id);
   const level = def ? badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram') : badge('Generic MIDI');
@@ -95,7 +96,7 @@ export function introView(root, g) {
         sum ? h('div.small.muted', { title: sum.title }, sum.line) : null,
         // a slot test cut short: its copy is kept until it is back
         kept ? h('div.notice.warn.row', h('span.grow', `The last test did not put back ${kept.label}.`),
-          h('button.btn.small', { disabled: !g.connected || g.demo, title: 'Write the copy the test kept back into it, and read it back to check', onclick: putBack }, 'Put it back')) : null,
+          h('button.btn.small', { disabled: !g.connected || g.demo, title: 'Store the copy that the test kept, then read it back to check', onclick: putBack }, 'Put it back')) : null,
         h('div.row',
           plan ? h('button.btn', {
             disabled: !g.connected || g.demo || !!g.cannot?.(needs),
@@ -110,11 +111,11 @@ export function introView(root, g) {
       try {
         g.setBusy(1, `Putting back ${kept.label}`);
         const ok = await putBackBackup(g);
-        toast(ok ? `${kept.label} is back as it was.` : `${kept.label} did not read back as the copy; the copy is kept.`, ok ? 'good' : 'warn', 6000);
+        toast(ok ? `${kept.label} is back as it was.` : `${kept.label} did not read back as the copy. The copy is kept.`, ok ? 'good' : 'warn', 6000);
       } catch (err) { g.error(err, 'Put it back'); } finally { g.setBusy(0); draw(); }
     }
     async function run() {
-      if (plan.method === 'slot' && !(await confirmDialog('Measure speed', `The test writes ${plan.label} on the ${entry.model}. It reads it and keeps a copy first, and writes it back after (read back to check).`, 'Measure'))) return;
+      if (plan.method === 'slot' && !(await confirmDialog('Measure speed', `The test changes ${plan.label} on the ${entry.model}. First it reads it and keeps a copy. After the test it stores the copy again and reads it back to check.`, 'Measure'))) return;
       const msg = h('div.small.mono');
       draw(msg);
       try {
@@ -151,7 +152,7 @@ export function introView(root, g) {
         h('h1', entry.title.startsWith(`${entry.maker} `) ? entry.title.slice(entry.maker.length + 1) : entry.title),
         status,
         def?.credits ? h('div.notice.credits', [].concat(def.credits).map((t) => h('div', t))) : null,
-        g.demo ? h('div.notice', 'Demo mode: a simulated device answers.') : null)),
+        g.demo ? h('div.notice', 'Demo mode: a simulated unit answers.') : null)),
     h('div.grid.cols-2',
       h('div.card.col',
         cardTitle('plug', 'MIDI ports'),

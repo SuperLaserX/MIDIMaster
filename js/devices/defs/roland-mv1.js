@@ -12,6 +12,10 @@ import { zencore, nameOf, setName, instByName, instName } from './zencore-layout
 import { zencoreTranslator } from './zencore-translate.js';
 import { zencoreViews } from './zencore-views.js';
 import { zencoreSim } from './zencore-sim.js';
+import { zencoreFiles } from './zencore-files.js';
+import { zencoreBanksPage } from './zencore-banks.js';
+import { mv1SamplesPage } from './roland-mv1-samples.js';
+import { withPanel } from './zencore-panel.js';
 import * as C from './roland-mv1-clip.js';
 import * as SG from './roland-mv1-song.js';
 import { looperClip, typeOf, sampleName, LOOPER } from './roland-mv1-looper.js';
@@ -22,6 +26,7 @@ const ID = 'roland-mv1';
 const Z = zencore({ model: MODEL, limits: { k_output_assign: 1, comp_output_assign: 1 } });
 const TR = zencoreTranslator(Z, { id: ID, model: 'MV-1' });
 const V = zencoreViews(Z, TR);
+const F = zencoreFiles(Z);
 
 // ------------------------------------------------------------------ addresses
 const BB = 128 * 128; // one step of the second address byte
@@ -88,6 +93,14 @@ function soundObject(kind, first, spec) {
     _target: target,
   };
 }
+
+/** The tone page: notes go to the clip's track, after its clip was selected there (program change n = clip n, measured). */
+const tonePage = (obj) => withPanel(obj, {
+  Z, base: () => slotAddress('tone', obj._target.bank, obj._target.i),
+  audition: (ctx) => (obj._target.bank === 0 ? { why: 'Choose a clip under Edit to hear the tone.' }
+    : { channel: (ctx.data?.global?.[obj._target.bank - 1] ?? obj._target.bank - 1) & 15, program: obj._target.i, title: 'Selects this clip on its track and plays a note' }),
+  store: { bank: 0, label: 'Store as user tone', read: (api, bank, i) => Z.read(api.g.client, api.ctx.deviceId, Z.tone, slotAddress('tone', bank, i)) },
+});
 
 // ------------------------------------------------------------------ the project's effects and sections
 // The effect blocks are Roland's published ones; every value of theirs and of the sections was written and read back on
@@ -546,19 +559,20 @@ function simulate() {
 }
 
 export default {
-  coverage: 'Edits the MV-1\'s ZEN-Core tones and drum kits: those of the loaded project\'s clips and the 64 user tones and 64 user drum kits. Edits the project\'s clips (notes, motion and settings), sections, song order, tempo, tracks and effects, and the system\'s MIDI settings. Edits looper clips (settings and MFX, not the samples). Vocal data is only in complete dumps.',
+  coverage: 'Edits the MV-1\'s ZEN-Core tones and drum kits: those of the loaded project\'s clips and the 64 user tones and 64 user drum kits. Edits the project\'s clips (notes, motion and settings), sections, song order, tempo, tracks and effects, and the system\'s MIDI settings. Edits looper clips (settings and MFX). Samples as files on the SD card: listen, edit, convert, copy. Vocal data is only in complete dumps.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 30,
   speedTest: { only: true, read: { dump: 'tone' } }, // requests only: a write would change the project or the user memory
   describe, recognise, isOwn, isRequest: (raw) => isOwn(raw) && raw[7] === 0x11,
   link, linkNeeds: { sysex: 'the USB port MV-1 as input' },
-  simulate, requests, fullDump: requests.map((r) => r.label), afterFullDump: repairDump, libraryItems, skipOnSend,
+  simulate, requests, fullDump: requests.map((r) => r.label), afterFullDump: repairDump, libraryItems, skipOnSend, readFile: F.readFile,
+  pages: [zencoreBanksPage({ Z, F, object: 'tone', model: 'MV-1', places: { read: (api, bank, i) => Z.read(api.g.client, api.ctx.deviceId, Z.tone, slotAddress('tone', bank, i)) } }), mv1SamplesPage],
   objects: [
-    soundObject('tone', 1, { key: 'tone', page: 'Tone', icon: '◆', label: 'Tone', autoLoad: true }),
+    tonePage(soundObject('tone', 1, { key: 'tone', page: 'Tone', icon: '◆', label: 'Tone', autoLoad: true })),
     soundObject('kit', 4, { key: 'kit', page: 'Drum kit', icon: '▦', label: 'Drum kit' }),
     clipObject, looperObject, tracksObject, projectObject, systemObject,
   ],
   groove,
 };
 
-export const _test = { LOOP, loopTarget, Z, TR, V, MODEL, AREAS, requests, slotAddress, owner, covered, repairDump, instName, skipOnSend, link, C, TRK, SYSTEM, SYSTEM_START, groove, clipBase, clipTarget, FX, FX_BASE };
+export const _test = { F, LOOP, loopTarget, Z, TR, V, MODEL, AREAS, requests, slotAddress, owner, covered, repairDump, instName, skipOnSend, link, C, TRK, SYSTEM, SYSTEM_START, groove, clipBase, clipTarget, FX, FX_BASE };

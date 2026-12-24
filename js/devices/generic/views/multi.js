@@ -38,6 +38,7 @@
 //                                        the whole kit); without it each parameter goes the normal way
 
 import { h, clear, toast, badge } from '../../../core/ui/dom.js';
+import { plainIcons } from '../../../core/ui/inline-icons.js';
 import { readParam, writeShown, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
 import { lazySelect } from './lazyselect.js';
@@ -79,7 +80,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
     const value = readParam(data(), p);
     if (p.options) {
       // a long list (a part's programs) holds its choice only until it is used: the table is drawn at once (row 78)
-      const sel = lazySelect(p.options, () => readParam(data(), view(p0)), { title: p.help || p.label, disabled: p.readOnly, onchange: () => change(p0, Number(sel.value)) });
+      const sel = lazySelect(p.options, () => readParam(data(), view(p0)), { title: plainIcons(p.help) || p.label, disabled: p.readOnly, onchange: () => change(p0, Number(sel.value)) });
       return sel;
     }
     const { min, max } = paramRange(p);

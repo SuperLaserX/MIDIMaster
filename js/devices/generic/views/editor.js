@@ -110,6 +110,16 @@
 //                                        names it, a column per setting, Show all notes, a switch between the maps in
 //                                        use, the kit's own actions, a row's name playing its note; kit.section: the
 //                                        table is that section's tab only (the other sections show their cards)
+//   panel: (e) => {render(body, bar), shows(p), change?(p, v, ctl), settle?(), sync?(), received?(), sent?()}
+//                                        a page body of the definition's own instead of the section tabs and cards, made of
+//                                        this editor's controls: e has {g, obj, st, data, view, control, groupCard, graph,
+//                                        write, shown, render, send, api, slots, fetch, sendWhole, params}. render draws it
+//                                        (bar: the place of the section tabs); shows(p): is p on the page now; change: a
+//                                        control moved (default: write it, then shown); settle(): called before the object is
+//                                        read, sent whole, stored, exported, another target chosen or the page left; sync():
+//                                        at the start of every redraw; received(): the unit is about to change the data;
+//                                        sent(): the whole object went out. First user: the ZEN-Core tone page
+//                                        (defs/zencore-panel.js)
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
 //     question(data, ctx) -> text        (opt-in) asked first, with Cancel, for a send that writes into the unit's
 //                                        memory (a unit without an edit buffer: name the slot and what it holds)
@@ -206,6 +216,7 @@
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
+import { rich, plainIcons } from '../../../core/ui/inline-icons.js';
 import { knob, fader, selectField, numberField, switchField } from '../../../core/ui/controls.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
 import { findStepLanes, stepModel } from '../step-lanes.js';
@@ -233,7 +244,7 @@ export function editorView(root, g, params = {}, obj) {
   const barEl = h('div'); // the section tabs: kept across renders, so keyboard focus stays on them
   const body = h('div');
   const slotsEl = h('div');
-  root.append(head, obj.slots ? h('div.row.editor-split', h('div.grow', barEl, body), slotsEl) : h('div', barEl, body));
+  root.append(head, obj.panel ? h('div', barEl, body) : obj.slots ? h('div.row.editor-split', h('div.grow', barEl, body), slotsEl) : h('div', barEl, body));
 
   const send = (out, key) => sendOut(g, out, key);
   const api = objectApi(g, obj, { refresh: () => render() });
@@ -246,6 +257,7 @@ export function editorView(root, g, params = {}, obj) {
   // ------------------------------------------------------------ device I/O
   async function fetchObject() {
     if (!canFetch(obj)) return;
+    panel?.settle?.();
     try {
       g.setBusy(1, `Reading ${obj.label}`);
       g.loading.add(obj.key);
@@ -271,20 +283,30 @@ export function editorView(root, g, params = {}, obj) {
     const onMsg = (_msg, raw) => {
       if (!raw || isEcho(g, raw)) return;
       const next = obj.receive(raw, data(), g.ctx);
-      if (next) { g.objectData[obj.key] = Uint8Array.from(next); render(); }
+      if (next) { panel?.received?.(); g.objectData[obj.key] = Uint8Array.from(next); render(); }
     };
     g.client.on('unsolicited', onMsg);
     offs.push(() => g.client.off?.('unsolicited', onMsg));
   }
 
   function change(p, v, ctl) {
+    if (panel?.change) panel.change(p, v, ctl);
+    else if (write(p, v)) shown(p, ctl);
+  }
+  /** Set a parameter and send it (quiet: not sent); false when the value is the one it has. */
+  function write(p, v, quiet = false) {
     const d = data();
-    if (!writeShown(d, p, v, g.ctx)) return;
+    if (!writeShown(d, p, v, g.ctx)) return false;
+    if (quiet) return true;
     const value = readParam(d, p);
     const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
     if (out) send(out, out.sendKey === undefined ? `${obj.key}:${p.sendKey || p.key}` : out.sendKey);
+    return true;
+  }
+  /** The page after parameter p was changed with control ctl. */
+  function shown(p, ctl) {
     ctl?.setState?.(null);
-    const said = p.after?.(d, value, g.ctx);
+    const said = p.after?.(data(), readParam(data(), p), g.ctx);
     if (said) toast(said, 'info');
     if (p.relayout || p.after || shownSetChanged() || !follow(p.key)) render();
     else { renderHead(); for (const name of drawn.keys()) paint(name); for (const el of patterns.values()) el.refresh?.(); }
@@ -309,7 +331,7 @@ export function editorView(root, g, params = {}, obj) {
     let s = '';
     const inGrid = new Set(gridLanes.flat());
     for (const p of obj.params || []) {
-      if (!p.dynamic || p.hidden || inGrid.has(p) || (sections && p.section !== undefined && p.section !== st.section)) continue;
+      if (!p.dynamic || p.hidden || inGrid.has(p) || (panel ? !panel.shows(p) : sections && p.section !== undefined && p.section !== st.section)) continue;
       try { s += p.dynamic(d, g.ctx).hidden ? '1' : '0'; } catch { s += '?'; }
     }
     for (const l of gridLanes) s += l.every((p) => asView(p).hidden) ? 'x' : 'o';
@@ -375,20 +397,20 @@ export function editorView(root, g, params = {}, obj) {
     const kind = controlKind(p);
     let el;
     if (kind === 'switch') {
-      el = switchField({ label, value, options: listOptions(p).slice(0, 2), readOnly: p.readOnly, title: p.help || p.label, onChange: (v) => change(p0, v, el) });
+      el = switchField({ label, value, options: listOptions(p).slice(0, 2), readOnly: p.readOnly, title: plainIcons(p.help) || p.label, onChange: (v) => change(p0, v, el) });
     } else if (kind === 'select' || kind === 'cc') {
       const opts = (kind === 'cc' ? ccOptions(p) : listOptions(p)).map(([v, l]) => ({ value: v, label: l }));
       if (!opts.some((o) => o.value === value)) opts.push({ value, label: String(value) });
       el = selectField({ label, value, options: opts, readOnly: p.readOnly, onChange: (v) => change(p0, v, el) });
-      el.title = p.help || p.label;
+      el.title = plainIcons(p.help) || p.label;
     } else if (kind === 'number') {
       const { min, max } = paramRange(p);
       el = numberField({ label, value, min, max, readOnly: p.readOnly, format: p.format || p.unit ? (v) => formatParam(p, v) : null, onChange: (v) => change(p0, v, el) });
-      el.title = p.help || `${p.label}: ${min}-${max}`;
+      el.title = plainIcons(p.help) || `${p.label}: ${min}-${max}`;
     } else {
       const { min, max } = paramRange(p);
       el = (kind === 'fader' ? fader : knob)({
-        label, value, min, max, readOnly: p.readOnly, format: (v) => formatParam(p, v), onChange: (v) => change(p0, v, el), title: p.help || p.label,
+        label, value, min, max, readOnly: p.readOnly, format: (v) => formatParam(p, v), onChange: (v) => change(p0, v, el), title: plainIcons(p.help) || p.label,
         parse: (text, cur) => parseParam(p, text, cur), scale: scaleOf(p0, p),
       });
     }
@@ -421,7 +443,7 @@ export function editorView(root, g, params = {}, obj) {
         shownControls.set(p0.key, inp);
         shownAs.set(p0.key, { sig: sigOf(p, v0), v: v0, table: true });
         if (!p.readOnly) mappable(inp, p0);
-        return h('tr', h('td.mono', p.label), h('td.small', p.help || ''), h('td', inp), shown, h('td.small.muted.mono', `${min}-${max}`));
+        return h('tr', h('td.mono', p.label), h('td.small', rich(p.help || '')), h('td', inp), shown, h('td.small.muted.mono', `${min}-${max}`));
       }))));
   }
 
@@ -533,9 +555,25 @@ export function editorView(root, g, params = {}, obj) {
         h('div.params', r.keys.map((k) => byKey.get(k)).filter(Boolean).map((p) => control(p, name, typeof r.label === 'string' ? r.label : undefined))))));
     } else content = h('div.params', ps.map((p) => control(p, name)));
     return h('div.card' + (wide || info?.wide ? '.wide' : ''), h('div.card-head', h('h2', name)),
-      info?.note ? shortNote(info.note) : null,
+      typeof info?.note === 'function' ? graphNote(name, info.note) : info?.note ? shortNote(info.note) : null,
       draw ? (() => { const holder = h('div.card-draw'); drawn.set(name, { el: null, draw, holder }); paint(name); return holder; })() : null,
       content);
+  }
+
+  /** A panel's note that depends on the values (groupInfo note as a function of the data), renewed after every change. */
+  function graphNote(name, text) {
+    const holder = h('div.small.muted'), id = `note:${name}`;
+    drawn.set(id, { el: null, draw: ({ data: d }) => h('div', text(d)), holder });
+    paint(id);
+    return holder;
+  }
+
+  /** An envelope or EQ graph (groupInfo's envelope / eq) of a panel, redrawn after every change. id: its own name. */
+  function graph(id, spec) {
+    const holder = h('div.card-draw');
+    drawn.set(id, { el: null, draw: graphsFor(id, [], spec), holder });
+    paint(id);
+    return holder;
   }
 
   function targetSelect() {
@@ -543,7 +581,7 @@ export function editorView(root, g, params = {}, obj) {
     if (!t) return null;
     const sel = h('select', {
       title: t.title || '',
-      onchange: () => { t.set(sel.value); g.loadedKeys?.delete(obj.key); render(); if (g.connected) fetchObject(); },
+      onchange: () => { panel?.settle?.(); t.set(sel.value); g.loadedKeys?.delete(obj.key); render(); if (g.connected) fetchObject(); },
     }, t.options(g.ctx).map(([v, l]) => h('option', { value: v, selected: String(v) === String(t.value()) }, l)));
     return h('label.row.target', h('span.muted', t.label), sel);
   }
@@ -642,10 +680,10 @@ export function editorView(root, g, params = {}, obj) {
       if (p.section === undefined) return sections; // drawn in every section
       has.add(p.section);
     }
-    const list = sections.filter((x) => x.gallery || x.key === obj.kit?.section || x.key === obj.multi?.tab || has.has(x.key) || sectionNames(x.key).length);
+    const list = sections.filter((x) => (x.gallery && (x.gallery.shown?.(d) ?? true)) || x.key === obj.kit?.section || x.key === obj.multi?.tab || has.has(x.key) || sectionNames(x.key).length);
     return list.length ? list : sections;
   }
-  const sectionsSig = () => (sections ? sectionsShown().map((x) => x.key).join('\n') : '');
+  const sectionsSig = () => (sections && !panel ? sectionsShown().map((x) => x.key).join('\n') : '');
   let shownSectionsSig = '';
   /** The section shown is one of the list: else the nearest one that is (the one before on a tie). */
   function settleSection(list) {
@@ -692,12 +730,18 @@ export function editorView(root, g, params = {}, obj) {
   }
 
   function render() {
+    panel?.sync?.();
     renderHead();
     drawn.clear();
     patterns.clear();
     gridLanes.length = 0;
     shownControls.clear();
     shownAs.clear();
+    if (panel) {
+      hiddenSig = hiddenNow();
+      panel.render(clear(body), barEl);
+      return;
+    }
     // the sections with something to draw: the one shown moves to the nearest of them when it has nothing now
     const shownSections = sectionsShown();
     if (shownSections) settleSection(shownSections);
@@ -746,14 +790,17 @@ export function editorView(root, g, params = {}, obj) {
 
   // sendAll.question (opt-in): a send that writes into the unit's memory asks first
   async function sendWhole() {
+    panel?.settle?.();
     const q = obj.sendAll.question?.(data(), g.ctx);
     if (q && !(await confirmDialog(obj.sendAll.label, q, obj.sendAll.label, true))) return;
     send(obj.sendAll.build(data(), g.ctx));
+    panel?.sent?.();
     renderHead(); // a warning can depend on what was sent (DEQ7: the memory it plays)
   }
 
   // ------------------------------------------------------------ files
   function exportSyx() {
+    panel?.settle?.();
     const bytes = obj.toSyx(data(), g.ctx);
     downloadBlob(syxBytes(bytes), `${safeFileName(`${g.entry.model} ${obj.name?.(data()) || obj.label}`)}.syx`, 'application/octet-stream');
   }
@@ -830,6 +877,7 @@ export function editorView(root, g, params = {}, obj) {
   }
 
   async function loadSlot(i) {
+    panel?.settle?.();
     try {
       g.setBusy(1, `Reading ${obj.slots.slotLabel?.(st.bank, i) ?? i + 1}`);
       const d = await obj.slots.fetch(api, st.bank, i);
@@ -849,6 +897,7 @@ export function editorView(root, g, params = {}, obj) {
   }
 
   async function storeSlot(i) {
+    panel?.settle?.();
     const label = obj.slots.slotLabel?.(st.bank, i) ?? String(i + 1);
     const q = obj.slots.storeQuestion?.(st.bank, i, g.ctx, data()) || `Store the editor contents into ${label}? This replaces what is there.`;
     if (!(await confirmDialog('Store', q, 'Store', true))) return;
@@ -894,10 +943,13 @@ export function editorView(root, g, params = {}, obj) {
     const later = () => { st.readsTimer = setTimeout(f, 0); };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later); else later();
   };
+  // a page body of the definition's own (obj.panel)
+  const panel = obj.panel?.({ g, obj, st, data, view, control, groupCard, graph, write, shown, render, send, api, fetch: fetchObject, sendWhole, params: paramByKey,
+    slots: () => { renderSlots(); autoNames(); return slotsEl; } }) || null;
   render();
   // a definition's kept state is put back first (def.restore, module.js): it may hold what this page shows
   if (g.restoring) offs.push(g.on('restored', () => (g.loadingStandard ? offs.push(g.on('standard-loaded', openReads)) : openReads())));
   else if (g.loadingStandard) offs.push(g.on('standard-loaded', openReads));
   else afterPaint(openReads);
-  return { destroy() { alive = false; clearTimeout(st.jobTimer); clearTimeout(st.readsTimer); for (const off of offs) off?.(); } };
+  return { destroy() { panel?.settle?.(); alive = false; clearTimeout(st.jobTimer); clearTimeout(st.readsTimer); for (const off of offs) off?.(); } };
 }

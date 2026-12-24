@@ -495,7 +495,7 @@ export function dspRefusal(d) {
 // A change the unit would refuse is not sent and taken back, as the unit's own pages refuse it: each set remembers the
 // program before it (set -> send -> after, editor.js change()).
 const BEFORE = new WeakMap();
-const REFUSED = new WeakMap(); // ctx -> the reason the unit last refused a program (0A n), until the program is read again
+const REFUSED = new WeakMap(); // ctx.data (ctx itself is a new object at every use) -> the reason the unit last refused a program (0A n), until the program is read again
 const remember = (d) => BEFORE.set(d, Uint8Array.from(d));
 function takeBack(d) {
   const r = dspRefusal(d);
@@ -1043,15 +1043,15 @@ const def = {
       init: () => startProgram([0x82]),
       request: () => requestMessage(EDIT_BUFFER),
       match: (raw) => parseProgram(raw)?.n === EDIT_BUFFER,
-      decode: (raw, ctx) => { if (ctx) REFUSED.delete(ctx); return parseProgram(raw).data; },
+      decode: (raw, ctx) => { if (ctx?.data) REFUSED.delete(ctx.data); return parseProgram(raw).data; },
       // the unit sends 0F when its BYPASS key changes a block, 0A when it could not run a program sent to it (it then
       // plays the program it had recalled again)
       receive: (raw, data, ctx) => {
         if (isOp(OP.bypass)(raw) && raw.length >= 9) { const d = Uint8Array.from(data); d[P.bypass] = ((raw[6] << 1) | (raw[7] >> 6)) & 0xff; return d; }
-        if (isOp(OP.refused)(raw) && ctx) { REFUSED.set(ctx, raw[6]); return Uint8Array.from(data); }
+        if (isOp(OP.refused)(raw) && ctx?.data) { REFUSED.set(ctx.data, raw[6]); return Uint8Array.from(data); }
         return null;
       },
-      warning: (ctx) => (ctx && REFUSED.has(ctx) ? `The Quadraverb 2 could not run the program sent to it (${REFUSALS[REFUSED.get(ctx)] ?? REFUSED.get(ctx)}) and went back to the program it had recalled. Read the program from the unit before editing on.` : null),
+      warning: (ctx) => (ctx?.data && REFUSED.has(ctx.data) ? `The Quadraverb 2 could not run the program sent to it (${REFUSALS[REFUSED.get(ctx.data)] ?? REFUSED.get(ctx.data)}) and went back to the program it had recalled. Read the program from the unit before editing on.` : null),
       params: programParams,
       name: nameOf,
       setName,

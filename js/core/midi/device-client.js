@@ -75,7 +75,8 @@ export class DeviceClient extends Emitter {
    *                         schedule.js's look-ahead later, in order)
    * opts.gapAfter        -> extra ms before the next message (e.g. the time a long message takes)
    * client.gapAfterFn(bytes) -> ms: the device's own pause after any message it is sent (set by the
-   *                         generic module from def.gapAfter); the longer of the two applies
+   *                         generic module from def.gapAfter plus the time on the cable, pacing.js); the longer
+   *                         of the two applies. Both count from the start of the message
    * While `hold` is set (a text: why), requests that wait for a reply are refused with it; messages
    * sent without one still go out (a complete dump sets it: another request would cut it short).
    * With an output but no input port (transport.input null), requests that wait for a reply are refused at once:

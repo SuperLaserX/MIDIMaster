@@ -15,7 +15,7 @@ for (const [name, file, args] of [
   ['MR-Rack 1.53: messages, stored sounds and kits', 'check_messages', ['rack']],
   ['MR-61/76 2.11: messages, stored sounds and kits', 'check_messages', ['mr']],
   ['ZR-76 3.03: messages, stored sounds and kits', 'check_messages', ['zr']],
-  ['MR-Rack 1.53: the display shows what the editor says', 'check_editor', ['rack', 'system', 'kit']],
+  ['MR-Rack 1.53: the display shows what the editor says', 'check_editor', ['rack', 'system', 'kit', 'dest']],
 ]) test(name, { skip }, () => {
   const { stdout, stderr } = spawnSync(process.execPath, [tool(file), ...args], { encoding: 'utf8' });
   const m = /(\d+) checks, (\d+) differences/.exec(stdout);

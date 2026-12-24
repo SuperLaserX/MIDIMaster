@@ -99,7 +99,27 @@ export function zencoreTranslator(Z, { id, model }) {
   }
 
   /** The exact bytes of a family member's object, or null when its layout is another one. */
-  const exact = (c, what, L) => { if (c.extra?.family !== FAMILY || !c.extra[what]) return null; const b = fromBase64(c.extra[what]); return b.length === L.size ? b : null; };
+  const exact = (c, what, L) => {
+    if (c.extra?.family !== FAMILY || !c.extra[what]) return null;
+    const b = fromBase64(c.extra[what]);
+    return b.length === L.size ? b : what === 'tone' ? otherSize(b, L) : null;
+  };
+  /**
+   * The same tone from a model whose Synth Partial blocks, a tone's last four, are a byte shorter or longer: that byte is
+   * reserved. Those with the longer block (Jupiter-X) also store the portamento curve one higher.
+   */
+  function otherSize(b, L) {
+    const [mine, theirs] = [29, 30].includes(Z.options.synthPartial) ? [Z.options.synthPartial, 59 - Z.options.synthPartial] : [];
+    const head = L.size - 4 * mine;
+    if (!mine || b.length !== head + 4 * theirs) return null;
+    const d = new Uint8Array(L.size);
+    d.set(b.subarray(0, head));
+    for (let p = 0; p < 4; p++) d.set(b.subarray(head + p * theirs, head + p * theirs + 29), head + p * mine);
+    const curve = Z.tone.byKey.get('c_portamento_curve_type');
+    const [lo, hi] = Z.options.portamentoCurve;
+    d[curve.offset] = Math.max(lo, Math.min(hi, d[curve.offset] + (mine === 30 ? 1 : -1)));
+    return d;
+  }
 
   function envInto(set, p, k, e) {
     if (k === 'tvf') { set(`${p}_tvf_env_level_0`, 0); set(`${p}_tvf_env_level_4`, 0); }

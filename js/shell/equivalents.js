@@ -20,17 +20,17 @@ export function equivalentsCard(lib, { guard = (fn) => fn, onClose = null } = {}
 
   function render() {
     st.draft ??= lib.aliases();
-    const where = lib.state === 'none' ? 'Kept in this browser until a library folder is chosen.' : `Saved in ${lib.folderName || 'the library folder'}/aliases.json.`;
+    const where = lib.state === 'none' ? 'Kept in this browser until you select a library folder.' : `Saved in ${lib.folderName || 'the library folder'}/aliases.json.`;
     clear(el).append(
       h('div.card-head.row',
         h('h2.grow', 'Equivalents', h('span.small.muted', ` ${cleanGroups(st.draft).length}`)),
         h('button.btn.small', { title: 'A new group of names', onclick: () => { st.draft.push({ kind: 'osc-wave', names: [] }); render(); } }, 'Add group'),
         onClose ? h('button.btn.small', { onclick: onClose }, 'Close') : null),
-      h('div.small.muted', { title: `Used when a patch is translated for another model: the report shows these as the same feature, and open choices are answered by them. ${where}` },
-        'Names that mean the same feature on different instruments.'),
+      h('div.small.muted', { title: `MIDIMaster uses these names when it translates a patch for another model. The report shows them as the same feature, and they answer open choices. ${where}` },
+        'Names that different models use for the same feature.'),
       st.draft.length ? h('div.table-wrap', h('table.list.ml-equiv-table',
-        h('thead', h('tr', h('th', 'Kind'), h('th', { title: 'A built-in feature these names are, or none: the names are the same as each other' }, 'Feature'), h('th', 'Names'), h('th', ''))),
-        h('tbody', st.draft.map((g, i) => row(g, i))))) : h('div.empty', 'No groups yet. "Always use this" in a translation choice adds one, or use Add group.'),
+        h('thead', h('tr', h('th', 'Kind'), h('th', { title: 'The built-in feature these names stand for. None: the names only mean the same as each other.' }, 'Feature'), h('th', 'Names'), h('th', ''))),
+        h('tbody', st.draft.map((g, i) => row(g, i))))) : h('div.empty', 'No groups yet. Click Add group, or use "Always use this" in a translation choice.'),
       builtInTable());
   }
 
@@ -38,16 +38,16 @@ export function equivalentsCard(lib, { guard = (fn) => fn, onClose = null } = {}
     const kindSel = h('select', { title: 'What the names are', onchange: () => { g.kind = kindSel.value; if (g.id && !feature(g.kind, g.id)) delete g.id; changed(); } },
       KIND_CHOICES.map(([v, l]) => h('option', { value: v, selected: v === g.kind }, l)));
     const featSel = h('select', { title: 'The built-in feature these names are', disabled: !FEATURES[g.kind], onchange: () => { if (featSel.value) g.id = featSel.value; else delete g.id; changed(); } },
-      h('option', { value: '', selected: !g.id }, 'None: the names are one'),
+      h('option', { value: '', selected: !g.id }, 'None: the names mean the same'),
       (FEATURES[g.kind] || []).map((x) => h('option', { value: x.id, selected: x.id === g.id, title: x.about || '' }, x.label)));
-    const names = h('wa-tag-input', { size: 'small', placeholder: 'Type a name, then Enter', value: [...g.names], 'aria-label': 'Names' });
+    const names = h('wa-tag-input', { size: 'small', placeholder: 'Type a name, then press Enter', value: [...g.names], 'aria-label': 'Names' });
     names.addEventListener('change', () => { g.names = [...(names.value || [])]; changed(); });
     const complete = cleanGroups([g]).length === 1;
     return h('tr',
       h('td', kindSel),
       h('td', featSel),
       h('td.grow', names,
-        !complete ? h('div.small.c-warn', g.id ? 'Add a name.' : 'Add two names, or choose a feature.') : null,
+        !complete ? h('div.small.c-warn', g.id ? 'Add a name.' : 'Add two names, or select a feature.') : null,
         g.note ? h('div.small.muted', g.note) : null),
       h('td', h('button.btn.small.danger', { title: 'Remove this group', onclick: () => { st.draft.splice(i, 1); changed(); } }, 'Remove')));
   }

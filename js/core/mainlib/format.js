@@ -60,12 +60,25 @@ export function makePatch(p) {
 
 export function isPatch(o) { return o && o.format === PATCH_FORMAT && o.id && o.device?.id; }
 
+/** What a shared model (common.js) holds, whatever the editor calls its object: 'sound' (one synth sound), 'rhythm' (a drum kit)
+ *  or null. Sounds load into sounds and kits into kits: a Moog "preset" or a Waldorf "sound" is a Roland "patch". */
+export function sharedKind(c) {
+  if (['patch', 'program'].includes(c?.kind) && (c.osc || c.filter || c.amp)) return 'sound';
+  return ['rhythm', 'drumkit'].includes(c?.kind) && c.notes ? 'rhythm' : null;
+}
+/** The same for an index row; rows written before `as` existed are judged by their kind. */
+export function rowKind(r) {
+  if (!r.hasCommon || 'as' in r) return r.as ?? null;
+  if (/^(ensoniq-|akai-mpc|sequential-prophet200|kurzweil-pc3)/.test(r.device || '')) return null; // there these words mean something else
+  return { sound: 'sound', preset: 'sound', tone: 'sound', patch: 'sound', program: 'sound', voice: 'sound', single: 'sound', kit: 'rhythm', drumkit: 'rhythm', rhythm: 'rhythm' }[r.kind] ?? null;
+}
+
 /** The row kept for a patch in sublibrary.json (enough to list and filter without opening it).
  *  open: {<device id>: n} open translation choices (patch.choices, devices/patches.js), only when there are some. */
 export function indexRow(p) {
   const open = {};
   for (const [dev, list] of Object.entries(p.choices || {})) { const n = (list || []).filter((c) => c.value === null).length; if (n) open[dev] = n; }
-  return { id: p.id, name: p.name, kind: p.kind, device: p.device.id, model: p.device.model, types: p.device.types, category: p.category.id, tags: p.tags, samples: p.samples.length, native: !!p.native?.bytes, hasCommon: !!p.common, links: p.links?.length || 0, ...(Object.keys(open).length ? { open } : {}) };
+  return { id: p.id, name: p.name, kind: p.kind, device: p.device.id, model: p.device.model, types: p.device.types, category: p.category.id, tags: p.tags, samples: p.samples.length, native: !!p.native?.bytes, hasCommon: !!p.common, ...(p.common ? { as: sharedKind(p.common) } : {}), links: p.links?.length || 0, ...(Object.keys(open).length ? { open } : {}) };
 }
 
 export function makeSub(name, extra = {}) {

@@ -180,6 +180,7 @@ function param(rec, timbre) {
   if (p >= 422 && p <= 429) Object.assign(out, { label: `Step ${p - 421}`, options: [[0, 'OFF'], [1, 'ON']] });
   if (p === 225 || p === 404) out.options = [[0, 'OFF'], [1, 'ON']];
   if (p === 29) out.format = (v) => (v > 0 ? `+${v}` : String(v));
+  if (p >= 238 && p <= 269) out.label = `${out.label} ${((p - 238) >> 1) + 1}`; // the OS name has no band number
   if (HELP[p]) out.help = HELP[p];
   if (CLAMPED.has(p)) out.get = (d) => Math.max(min, Math.min(max, d[out.offset]));
   return out;
@@ -239,6 +240,19 @@ const titleOf = (s) => s && s.replace(/\./g, ' ').replace(/\s+/g, ' ').trim().to
 // ---- master effects: each slot's 20 parameters take their name, range and texts from the effect type
 const FX_BASE = [286, 310];
 const fxType = (d, s) => FX_TYPES[d[FX_BASE[s]] & 0x7f] || FX_TYPES[0];
+/**
+ * Effect parameter k (0-19; -1 the assigns) is out of use: no effect, or it belongs to the other position of BPM SYNC / LFO
+ * SYNC. In that position the OS writes nothing to its sound processor for it (every effect with a sync switch, checked in
+ * the emulator: a time in ms or a frequency with the switch off, a note with it on).
+ */
+export function fxIdle(d, s, k) {
+  const { t, params } = fxType(d, s), name = params[k]?.[0], on = (sw) => { const i = params.findIndex((q) => q[0] === sw); return i < 0 ? null : !!d[FX_BASE[s] + 4 + i]; };
+  if (!t) return true;
+  if (name === 'LFO FREQ') return on('LFO SYNC') === true;
+  if (name === 'SYNC.NOTE') return on('LFO SYNC') === false;
+  const same = params.map((q, i) => (q[0] === name ? i : -1)).filter((i) => i >= 0); // a time in ms, then as a note
+  return name !== undefined && same.length === 2 && on('BPM SYNC') !== null && (same[1] === k) !== on('BPM SYNC');
+}
 function fxParams(s) {
   const b = FX_BASE[s];
   const g = `MST FX${s + 1}`;
@@ -260,7 +274,7 @@ function fxParams(s) {
     out.push({
       key: `fx${s + 1}_knob${k - 1}`, id: 0x50, sub: (s ? 0x30 : 0) + k, offset: b + k, bits: 5, shift: 0, min: 0, max: 19, label: lab, group: g, section: 'fx',
       help: `The effect parameter knob ${k - 1} controls (CTRL-${k - 1} on the MST FX page).`,
-      dynamic: (d) => { const t = fxType(d, s); return { options: Array.from({ length: 20 }, (_, i) => [i, t.params[i]?.[0] || `Param ${i + 1}`]) }; },
+      dynamic: (d) => { const t = fxType(d, s); return { ...(t.t ? {} : { hidden: true, idle: true }), options: Array.from({ length: 20 }, (_, i) => [i, t.params[i]?.[0] || `Param ${i + 1}`]) }; },
     });
   }
   for (let k = 0; k < 20; k++) {
@@ -271,7 +285,7 @@ function fxParams(s) {
         if (!q) return { hidden: true };
         const [name, , min, max, bias, spec] = q;
         const f = textOf(spec, min);
-        return { label: titleOf(name) || `Param ${k + 1}`, min, max, bias, options: listOptions(spec, min, max) || undefined, format: f || undefined };
+        return { ...(fxIdle(d, s, k) ? { hidden: true, idle: true } : {}), label: titleOf(name) || `Param ${k + 1}`, min, max, bias, options: listOptions(spec, min, max) || undefined, format: f || undefined };
       },
       // as the OS getter: the byte signed, less the bias, clamped into the range (bit 7 set reads the minimum)
       get: (d) => { const q = fxType(d, s).params[k]; return q ? Math.max(q[2], Math.min(q[3], ((d[b + 4 + k] << 24) >> 24) - q[4])) : d[b + 4 + k]; },
@@ -512,7 +526,7 @@ export const GENERATOR = {
  * family / member (identity reply bytes; member null: any), version (the simulator's identity version bytes),
  * program / global (parameter lists), genres, initGlobal, coverage. For a relative with another program (the RK-100S): size,
  * globalSize, count (programs), label (program number -> text), init, keepGlobal, toSend, translate ({ to, from }), sections,
- * groupInfo, generator, slots (banks, count, no, recall, store note), multiNote, channelMap false (no "By channel" card), protect false (no Memory Protect), globalNote,
+ * groupInfo, generator, slots (banks, count, no, recall, store note), multiNote, protect false (no Memory Protect), globalNote,
  * globalSections, tooShort (its answer to an incomplete dump), modes false (7F is answered 26).
  */
 export function xlDevice(cfg) {
@@ -684,7 +698,7 @@ export function xlDevice(cfg) {
         multi: {
           page: 'MIDI channels', label: 'Timbres', count: 2, section: (i) => ['t1', 't2'][i], partLabel: (i) => ['Timbre 1', 'Timbre 2'][i],
           columns: [
-            { label: 'MIDI channel', params: ['MIDI Ch'], ...(cfg.channelMap === false ? {} : { role: 'channel' }) },
+            { label: 'MIDI channel', params: ['MIDI Ch'] }, // no `role`: timbre 1 has no channel of its own, so no list by channel
             { label: 'Voice Assign', params: ['Voice Assign'] },
             { label: 'Level', params: ['Level'] },
             { label: 'Transpose', params: ['Transpose'] },

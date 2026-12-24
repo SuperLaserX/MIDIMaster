@@ -59,7 +59,7 @@ export function settingsView(root, shell) {
   function accessField() {
     const web = v().midi.access === 'web';
     if (!t.webSupported || (!t.nativeLink && !web)) return null;
-    const sel = h('select', { title: 'Automatic: MIDIMaster opens the MIDI ports itself, only those in use, and sees devices come and go. Web MIDI: the browser opens them. MIDIMaster reloads when you change this.', onchange: () => { s.update({ midi: { access: sel.value } }); location.reload(); } },
+    const sel = h('select', { title: 'Automatic: MIDIMaster opens the MIDI ports itself, only those in use, and sees when a unit connects or disconnects. Web MIDI: the browser opens them. MIDIMaster reloads when you change this.', onchange: () => { s.update({ midi: { access: sel.value } }); location.reload(); } },
       h('option', { value: 'auto', selected: !web }, 'Automatic (native MIDI)'),
       h('option', { value: 'web', selected: web }, 'Web MIDI'));
     return h('label.field', 'MIDI access', sel);
@@ -83,7 +83,7 @@ export function settingsView(root, shell) {
       h('label.field', 'Default output', mk(outputs, 'defaultOutput')),
       accessField(),
       rescanButton({ transport: t, small: false })),
-    h('div.small.muted', `${inputs.length} input(s), ${outputs.length} output(s). Each device remembers its own ports; these are used when a device has none yet.`));
+    h('div.small.muted', `${inputs.length} input(s), ${outputs.length} output(s). Each device remembers its own ports. These are for a device that has none yet.`));
   }
 
   // MIDI inputs: up to 4 controllers that play the open device and drive mapped functions
@@ -95,7 +95,7 @@ export function settingsView(root, shell) {
     if (!t.supported) return;
     if (!t.access) {
       inputsBox.append(h('div.row', h('button.btn.primary', { onclick: async () => { try { await t.init(); fillPorts(); fillInputs(); } catch (err) { shell.error(err, 'MIDI'); } } }, 'Enable MIDI'),
-        h('span.small.muted', 'Controllers can be chosen once MIDI is allowed.')));
+        h('span.small.muted', 'Allow MIDI first, then select the controllers.')));
       return;
     }
     const names = shell.inputs.portNames();
@@ -121,23 +121,23 @@ export function settingsView(root, shell) {
           flag('enabled', 'On', 'Listen to this controller'),
           flag('thru', 'Plays the open device', 'Notes, pitch bend, aftertouch, program changes and unmapped controllers go to the open device'),
           chSel) : null,
-        x.port && x.port === devIn ? h('div.small.c-warn', 'This is also the open device\'s input port: with "Plays the open device" on, its own keys are heard twice (turn Local off on the device, or the option here).') : null);
+        x.port && x.port === devIn ? h('div.small.c-warn', 'This is also the input port of the open device. With "Plays the open device" on, its own keys sound twice. Set Local to Off on the unit, or untick the option here.') : null);
     }),
-    h('div.small.muted', 'What a controller sends goes to the device that is open. Mapped controllers change that device\'s parameter instead (below; each device\'s Input mappings page can override them).'));
+    h('div.small.muted', 'What a controller sends goes to the open device. A mapped controller changes a parameter of that device instead. The mappings are below; the Input mappings page of each device can override them.'));
   }
   const mappings = mappingTable(shell, {
     list: () => v().inputs?.mappings || [],
     save: (list) => s.update({ inputs: { mappings: list } }),
-    empty: 'No global mappings yet. Add one, e.g. CC 74 to Filter Cutoff (Learn picks the controller you move).',
+    empty: 'No global mappings yet. Add one, for example CC 74 to Filter Cutoff. Learn takes the controller you move.',
   });
 
   const libInfo = h('span.small.muted', '...');
-  library.count().then((n) => { libInfo.textContent = `${n} stored dump(s)`; }).catch(() => { libInfo.textContent = 'not available'; });
+  library.count().then((n) => { libInfo.textContent = `${n} saved dump(s)`; }).catch(() => { libInfo.textContent = 'not available'; });
 
   function render() {
     clear(root).append(
       h('h1', 'Settings'),
-      h('div.sub', 'These settings apply to every device. Each device page has its own MIDI ports, channel and device ID.'),
+      h('div.sub', 'These settings apply to every device. The MIDI ports, channel and device ID of a device are on its Connect page.'),
       h('div.grid.cols-2',
         h('div.card.col',
           cardTitle('palette', 'Appearance'),
@@ -160,11 +160,11 @@ export function settingsView(root, shell) {
         h('div.card.col',
           cardTitle('gauge-high', 'MIDI timing'),
           h('div.row',
-            num('midi.sysexGap', { label: 'Gap between SysEx messages (ms)', min: 0, max: 5000, help: 'Older instruments need 100-200 ms.' }),
+            num('midi.sysexGap', { label: 'Gap between SysEx messages (ms)', min: 0, max: 5000, help: 'Older units need 100-200 ms.' }),
             num('midi.replyTimeout', { label: 'Reply timeout (ms)', min: 200, max: 30000 })),
           h('div.row',
             num('midi.bytesPerSecond', { label: 'Throughput (bytes/s)', min: 300, max: 3125, help: 'Used to size timeouts of long dumps. MIDI carries at most 3125 bytes/s.' }),
-            num('midi.sdsPacketGap', { label: 'Sample Dump packet gap (ms)', min: 10, max: 500, help: 'Used when a device does not acknowledge packets.' })),
+            num('midi.sdsPacketGap', { label: 'Sample Dump packet gap (ms)', min: 10, max: 500, help: 'Used when a unit does not acknowledge packets.' })),
           toggle('midi.filterRealtime', 'Hide clock and active sensing in the monitor')),
         h('div.card.col',
           cardTitle('music', 'Audition keyboard'),
@@ -183,7 +183,7 @@ export function settingsView(root, shell) {
           h('div.row', libInfo, h('span.grow'),
             h('button.btn.small.danger', {
               onclick: async () => {
-                if (!(await confirmDialog('Clear library', 'Delete every SysEx dump stored in this browser for all devices?', 'Delete all', true))) return;
+                if (!(await confirmDialog('Clear library', 'Delete all SysEx dumps saved in this browser, for all devices?', 'Delete all', true))) return;
                 await library.clear(); libInfo.textContent = '0 stored dumps'; toast('Library cleared', 'good');
               },
             }, 'Clear library')),

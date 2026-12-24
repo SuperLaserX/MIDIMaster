@@ -50,13 +50,15 @@ export function parse(raw) {
   return { kind, n: raw[7] | (raw[8] << 7), data };
 }
 const refused = (raw) => isAsrx(raw) && raw[5] === 0x7f;
-/** Pause after a message (ms). Measured in the emulator with rows of 160 to 200 of the same message: a change of the track setup keeps the
- * unit busy for about 50 ms, one of a sound or kit for 75 ms, and past some twenty waiting ones the rest is lost. Whole dumps and the
- * system it takes as fast as MIDI brings them. */
+/** Pause after a message (ms). Measured in the emulator with rows of the same message: a change of the track setup, whatever it is, makes
+ * the unit load the insert effect again from a copy, which it writes back 190 to 640 ms later. A change that comes in the very moment it writes
+ * back is answered and lost, about one in 1000 at any pause: so each goes twice. 30 ms between the two choke the unit while it shows the page
+ * of its insert effect, the full pause does not. A change of a sound or kit takes 75 ms. Past some twenty waiting ones the rest is lost.
+ * Whole dumps and the system it takes as fast as MIDI brings them. */
 const pause = (b) => {
   if ((b[0] & 0xf0) === 0xc0) return 60;
   if (!isAsrx(b)) return 0;
-  if (b[5] === 5) return b[6] === KIND.tracks ? 70 : b[6] === KIND.system ? 5 : 90;
+  if (b[5] === 5) return b[6] === KIND.tracks ? 360 : b[6] === KIND.system ? 5 : 90;
   return b[5] === 2 ? 60 : 0;
 };
 // the system block of software 1.12 is shorter: the editor keeps the size of 2.67, the block's own first number says how much is there
@@ -293,7 +295,7 @@ const setup = {
   request: (ctx) => ask(devOf(ctx), KIND.tracks, NOW), match: (raw) => parse(raw)?.kind === KIND.tracks, decode: (raw) => parse(raw).data,
   params: tracks, cols: 4, layout: groups(tracks), namesFrom: ['sound', 'kit'],
   sections: [...Array.from({ length: P.PARTS }, (_, t) => ({ key: `part${t + 1}`, label: `Track ${t + 1}` })), { key: 'effects', label: 'Effects' }],
-  sendParam: (p, _v, d, ctx) => (p.whole ? dump(devOf(ctx), KIND.tracks, NOW, d) : real(p, d).map(([o, n]) => change(devOf(ctx), KIND.tracks, NOW, 0, 0, o, d.subarray(o, o + n)))),
+  sendParam: (p, _v, d, ctx) => (p.whole ? dump(devOf(ctx), KIND.tracks, NOW, d) : real(p, d).flatMap(([o, n]) => { const m = change(devOf(ctx), KIND.tracks, NOW, 0, 0, o, d.subarray(o, o + n)); return [m, m]; })),
   name: nameOf, setName, nameField: { length: P.NAME_LENGTH, get: nameOf, set: setName, chars, help: 'Up to 11 letters, digits and signs. The unit does not show it.', send: (d, ctx) => change(devOf(ctx), KIND.tracks, NOW, 0, 0, P.NAME, d.subarray(P.NAME, P.NAME + 12)) },
   note: 'The 16 tracks and the effects of the sequence that plays now. Changes are heard at once; the unit keeps them with the sequence.',
   sendAll: { label: 'Send', title: 'Send all of it (heard at once)', build: (d, ctx) => dump(devOf(ctx), KIND.tracks, NOW, d) },

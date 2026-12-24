@@ -32,6 +32,7 @@
 // The page's state (the map shown, Show all notes, Play notes, the table's scroll) is kept across redraws in `st`.
 
 import { h } from '../../../core/ui/dom.js';
+import { plainIcons } from '../../../core/ui/inline-icons.js';
 import { readParam, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { noteName } from '../../../core/music.js';
 import { sendOut } from '../objects.js';
@@ -76,14 +77,14 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
       let v = value;
       const caption = h('span', v === v1 ? l1 : l0);
       const btn = h(`button.btn.small.toggle.switch${v === v1 ? '.on' : ''}`, {
-        title: p.help || p.label, disabled: !!p.readOnly,
+        title: plainIcons(p.help) || p.label, disabled: !!p.readOnly,
         onclick: () => { v = v === v1 ? v0 : v1; btn.classList.toggle('on', v === v1); caption.textContent = v === v1 ? l1 : l0; change(p0, v); dim(v); },
       }, h('span.lamp'), caption);
       return btn;
     }
     if (p.options) {
       // a long list (a key's drumsamples) holds its choice only until it is used: the table is drawn at once (row 78)
-      const sel = lazySelect(p.options, () => readParam(data(), view(p0)), { title: p.help || p.label, disabled: !!p.readOnly, onchange: () => { const v = Number(sel.value); change(p0, v); dim(v); } });
+      const sel = lazySelect(p.options, () => readParam(data(), view(p0)), { title: plainIcons(p.help) || p.label, disabled: !!p.readOnly, onchange: () => { const v = Number(sel.value); change(p0, v); dim(v); } });
       return sel;
     }
     const { min, max } = paramRange(p);
@@ -92,7 +93,7 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
     const show = (v) => { const t = p.format ? formatParam(p, v) : ''; shown.textContent = t === String(v) ? '' : t; };
     show(value);
     const inp = h('input', {
-      type: 'number', min, max, value, disabled: !!p.readOnly, title: `${p.help || p.label} (${min}-${max})`,
+      type: 'number', min, max, value, disabled: !!p.readOnly, title: `${plainIcons(p.help) || p.label} (${min}-${max})`,
       onchange: () => {
         const v = Math.max(min, Math.min(max, Math.round(Number(inp.value) || 0)));
         inp.value = v;
@@ -119,7 +120,7 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
 
   const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { s.scroll = wrap.scrollTop; } },
     h('table.list.kit-table',
-      h('thead', h('tr', h('th', 'Note'), h('th', 'Instrument'), columns.map((c) => h('th', { title: c.help || c.label }, c.label)))),
+      h('thead', h('tr', h('th', 'Note'), h('th', 'Instrument'), columns.map((c) => h('th', { title: plainIcons(c.help) || c.label }, c.label)))),
       h('tbody', rows)));
   setTimeout(() => { if (s.scroll) wrap.scrollTop = s.scroll; }, 0);
 

@@ -14,6 +14,7 @@ import { librarianView } from './views/librarian.js';
 import { samplesView } from './views/samples.js';
 import { consoleView } from './views/console.js';
 import { setupHint } from './unit-setup.js';
+import { waitAfter } from './pacing.js';
 import { paramsView } from './views/params.js';
 import { editorView } from './views/editor.js';
 import { multiView } from './views/multi.js';
@@ -55,7 +56,11 @@ export class GenericContext extends Emitter {
     // (the EX5 after a large drum kit); every path that sends through the client honours it.
     // (def.skipOnSend(bytes, ctx) -> reason: messages the Branch Library leaves out when it sends a dump back,
     // views/librarian.js.)
-    if (def?.gapAfter) this.client.gapAfterFn = (bytes) => def.gapAfter(bytes, this.ctx);
+    // Counted from the message's end: the time on the cable is added (pacing.js), at the speed this port was measured at.
+    if (def?.gapAfter) {
+      this.client.ownPause = (bytes) => def.gapAfter(bytes, this.ctx);
+      this.client.gapAfterFn = (bytes) => waitAfter(entry.id, Number(def.gapAfter(bytes, this.ctx)) || 0, bytes, this.wireBps());
+    }
     // def.answer(raw) -> message | null: a unit that waits for a word from us in the middle of its own message (the
     // Hydrasynth's pieces) gets it at once, past the queue; it is part of the transfer, whoever asked for that.
     this.offs = [
@@ -81,6 +86,12 @@ export class GenericContext extends Emitter {
     // timeout); over DIN MIDI (def.link key 'din') no reply comes faster than the wire's 3125 bytes/s
     const replyBps = this.link?.key === 'din' ? Math.min(sp?.receiveBps || m.bytesPerSecond, DIN_BPS) : sp?.receiveBps || m.bytesPerSecond;
     return { deviceId: this.deviceId, minGap: this.demo ? 10 : Math.max(this.def?.minGap ?? 0, gap), timeout: m.replyTimeout, bytesPerSecond: bps, replyBps };
+  }
+
+  /** Bytes a second a message travels at on the open port: a cable's, unless replies were measured coming in faster (USB). */
+  wireBps() {
+    const back = this.link?.key === 'din' ? 0 : this.measuredSpeed()?.receiveBps || 0;
+    return this.demo ? 1e6 : back > 2 * DIN_BPS ? back : DIN_BPS;
   }
 
   /** The speed measured on the Connect page, when it was measured on the port open now (else null). */
@@ -352,6 +363,7 @@ export class GenericContext extends Emitter {
 
   /** Universal identity request; many devices from the mid-1990s on answer it. */
   async identify() {
+    if (this.def?.identity === false) return null; // it answers none: nothing is sent, nothing is waited for
     try {
       const raw = await this.client.identity(0x7f, 1200);
       this.identityReply = raw;
@@ -365,7 +377,7 @@ export class GenericContext extends Emitter {
   renderStatus() {
     const items = [];
     if (this.connected) items.push(h('span.badge', `Ch ${this.channel + 1}`));
-    if (this.def?.sysex) items.push(h('span.badge', `ID ${this.deviceId}`));
+    if (this.def?.sysex && this.def.deviceId !== false) items.push(h('span.badge', `ID ${this.deviceId}`));
     const link = this.link;
     if (link) items.push(h('span.badge', { title: link.note || `Connected over ${link.label}: ${link.can.join(', ')}` }, link.short || link.label));
     // def.status(g) -> [{label, value, title?, warn?} | {icon, title, run(g)}]: the device's own gauges (e.g. its free
@@ -462,7 +474,7 @@ export function createGenericModule(entry, def = null) {
         ...defPages.filter((p) => !p.first),
         ...generatorPages,
         def?.params?.length ? { key: 'params', label: def.paramsPage || 'Parameters', icon: '◇', view: paramsView } : null,
-        { key: 'play', label: 'Controllers', icon: '♪', view: playView },
+        def?.controllers === false ? null : { key: 'play', label: 'Controllers', icon: '♪', view: playView }, // false: ordinary controllers are sound settings there
         { key: 'inputs', label: 'Input mappings', icon: '⇆', view: inputsView },
         { key: 'librarian', label: 'Branch Library', icon: '☰', view: librarianView },
         sampler ? { key: 'samples', label: 'Samples (SDS)', icon: '∿', view: samplesView } : null,

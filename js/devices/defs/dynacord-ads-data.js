@@ -1,7 +1,7 @@
 // The bytes of the Dynacord ADS and ADS-K (software 2.00) and their translator. Every range and text is what their own operating
 // systems draw for the value (tools/dynacord/check_ads.mjs); docs/devices/dynacord-ads.md. What the ADD-two has too: dynacord-common.js.
 import {
-  COMMON_MODEL, emptyReport, tidy, CMD as SAME, NAME, MIXES, upTo, two, list, OFF_ON, plain, around, amount, note, noteText, THRESHOLD, MIDI_IN, layer, envelope, lfo, levelSettings, pitchSettings, keySettings, tracking, keyBy, modulation, names, kindOf, KINDS,
+  COMMON_MODEL, emptyReport, tidy, CMD as SAME, NAME, upTo, two, list, OFF_ON, plain, around, amount, note, noteText, THRESHOLD, MIDI_IN, layer, envelope, lfo, levelSettings, pitchSettings, keySettings, tracking, keyBy, modulation, names, kindOf, KINDS,
   protocol, mixModel, levels, kitNotes, pickNotes, cleanName, kept, keptMix, pair,
 } from './dynacord-common.js';
 export { NAME, upTo, two, noteText, TARGETS, MIXES, STEPS, SAMPLES, sampleText, CHARS, CHAIN, CHAIN_PARAMS, CHAIN_SECTIONS, initChain, SAMPLE, sampleNumber, sampleName, sampleLength, RATES, SAMPLE_PARAMS, initSample } from './dynacord-common.js';

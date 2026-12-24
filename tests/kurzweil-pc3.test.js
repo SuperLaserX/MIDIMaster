@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import def from '../js/devices/defs/kurzweil-pc3.js';
 import * as D from '../js/devices/defs/kurzweil-pc3-data.js';
 import * as M from '../js/devices/defs/kurzweil-pc3-model.js';
-import { view } from '../js/devices/defs/kurzweil-pc3-params.js';
+import { view, startEffect } from '../js/devices/defs/kurzweil-pc3-params.js';
 import { newKb3 } from '../js/devices/defs/kurzweil-pc3-def.js';
 
 const { T, P, HEAD } = M, flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);
@@ -138,6 +138,23 @@ test('the shared model: a program comes back whole, another device\'s sound beco
   const parts = s.fromCommon({ model: 1, kind: 'performance', parts: [{ channel: 3, transpose: 5, low: 10, high: 60 }, { on: false }] }).data; assert.equal(M.zonesOf(parts), 2); assert.equal(s.toCommon(parts).parts[0].channel, 3);
 });
 
+test('the shared model: effects chains and effects come back whole, another device\'s effects become boxes', () => {
+  const chain = obj('chain'), preset = obj('preset'), start = (id) => { const d = preset.init(); startEffect(d, HEAD, id); return d; }, near = (a, b, t, what) => assert.ok(Math.abs(a - b) <= t, `${what}: ${a} for ${b}`);
+  for (const o of [chain, preset]) same(o.fromCommon(o.toCommon(o.init())).data.subarray(HEAD), o.init().subarray(HEAD));
+  // what the unit's own texts say of its standard values
+  const fx = (id) => preset.toCommon(start(id)).effects;
+  assert.deepEqual([fx(1).reverb.seconds, fx(4).reverb.type, fx(100).reverb.type, fx(343).reverb], [3.4, 'Booth (Classic Place)', 'LaserVerb', undefined]);
+  assert.deepEqual([fx(403).delay.ms, fx(152).delay.ms, fx(171).delay.ms, fx(106).delay.ms], [250, 1000, 1000, 250]); assert.equal(fx(403).modulation.hz, 1); assert.equal(fx(295).modulation.rate, 1);
+  const src = { model: 1, kind: 'effect', effects: { reverb: { type: 'PLATE', level: 0.4, seconds: 5, preDelayMs: 40 }, delay: { type: 'ECHO', ms: 400, level: 0.5, feedback: 0.3 }, modulation: { type: 'FLANGER', hz: 0.5, level: 0.7 }, eq: { type: 'EQ', level: 1 } } };
+  const { data, report } = chain.fromCommon(src), c = chain.toCommon(data).effects;
+  assert.deepEqual(chain.toCommon(data).extra.algorithms, ['Flanger 1', '4-Tap Delay', 'MiniVerb']); assert.deepEqual(report.dropped, ['Effect eq']); assert.match(c.reverb.type, /^Plate/);
+  near(c.reverb.seconds, 5, 0, 'time'); near(c.reverb.preDelayMs, 40, 1, 'pre-delay'); near(c.delay.ms, 400, 10, 'delay'); near(c.delay.feedback, 0.3, 0, 'feedback'); near(c.modulation.hz, 0.5, 0.05, 'rate'); near(c.reverb.level, 0.4, 0, 'level');
+  same(M.readObject(T.CHAIN, M.objectForm(T.CHAIN, data)).subarray(HEAD), data.subarray(HEAD));
+  assert.deepEqual(preset.toCommon(preset.fromCommon(src).data).extra.algorithms, ['Flan+Dly+Rvrb ms']);
+  // a single effect into a chain and back
+  const one = start(200), boxed = chain.fromCommon(preset.toCommon(one)).data; assert.equal(M.boxesOf(boxed), 1); same(preset.fromCommon(chain.toCommon(boxed)).data.subarray(HEAD), one.subarray(HEAD));
+});
+
 test('blocks, pads, sends and organ values follow the unit', () => {
   const o = obj('program'), param = (k) => o.params.find((p) => p.key === k), now = (k, d) => param(k).dynamic?.(d, { names: {} }) ?? {}, l = M.layerAt(0), d = o.init();
   const amp = d.slice(l + 0xce, l + 0xe4);
@@ -149,6 +166,7 @@ test('blocks, pads, sends and organ values follow the unit', () => {
   param('fx.type1').set(d, 1); assert.equal(now('fx.send1', d).options.at(-1)[1], '100%'); assert.equal(param('fx.send1').get(d), 0);
   d[l + 0x31] = 77; param('globals').set(d, 1); assert.equal(param('GLFO2.min').get(d), 77);
   for (const at of [M.HEAD + M.P.FLAGS, l + 0x84, l + 0x94]) assert.ok(!D.K_COMMON.some((x) => M.HEAD + x[0] === at) && !D.K_LAYER.some((x) => l + x[0] === at), 'the unit gives these numbers another meaning');
+  for (const [second, first] of [[5, 2], [7, 3], [9, 4], [11, 51], [22, 15], [23, 16], [34, 45]]) assert.deepEqual(D.FUNCS[second], D.FUNCS[first], 'factory programs use a second number for these');
   const k = newKb3(); param('kb3.upper').set(k, 5); assert.equal(k[l + 0x84], 45); param('kb3.pedal').set(k, 2); assert.equal(k[l + 6] & 0xc0, 0x80);
   param('pitch.coarse').set(k, 3); assert.deepEqual([0xa4, 0xba, 0xe6, 0xfc].map((x) => k[l + x]), [3, 3, 3, 3]);
 });

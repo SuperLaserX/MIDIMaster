@@ -10,8 +10,17 @@ const plus = (v) => (v > 0 ? `+${v}` : String(v));
 const KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
 export const noteName = (v) => `${KEYS[v % 12]}${Math.floor(v / 12) - 1}`;
 
+/**
+ * A unit of another family that has these blocks (the SD-90 and SD-80): {rows: {block: rows}, cards: {block: (i) => card or undefined},
+ * fx: {kind: {[type]: {name?, p?}}}, waves: {id, names}}; what is not given is the XV-5050's.
+ */
+const UNITS = new Map();
+export const addUnit = (model, unit) => { UNITS.set(model, unit); };
+
 /** Rows of a block on one unit. */
 export function rowsOf(model, key) {
+  const own = UNITS.get(model)?.rows?.[key];
+  if (own) return own;
   const d = DIFFS[model]?.[key];
   return Array.isArray(d) ? d : d ? BLOCKS[key].map((r, i) => d[i] ?? r) : BLOCKS[key];
 }
@@ -21,9 +30,10 @@ function listLook(list, min) {
   const amount = list.length > 18 && (list[0] === 'REAL' || !/^(OFF|PERFORM|[A-Z]{3,}|-|1\/ 4)$/.test(list[0])) && list.filter((s) => /^([-+LRDA]?\d|[A-G][#b]?-?\d)/.test(s)).length > list.length * 0.6;
   return amount ? { format: (v) => list[v - min] ?? String(v) } : { options: list.map((s, i) => [min + i, s]) };
 }
-/** Control and texts of a row's look. bias: what 0 is stored as (64 for signed bytes, 0 in effect parameters). */
+/** Control and texts of a row's look (an array: a list of its own, or [value, text] pairs). bias: what 0 is stored as (64 for signed bytes, 0 in effect parameters). */
 export function lookOf(look, min, bias = 64) {
   if (typeof look === 'number') return listLook(TEXTS[look], min);
+  if (Array.isArray(look)) return Array.isArray(look[0]) ? { options: look } : listLook(look, min);
   const unit = look.slice(2);
   if (look[0] === 'n') return unit ? { format: (v) => `${v}${unit}` } : {};
   return look[0] === '+' ? { format: (v) => `${plus(v - bias)}${unit}` } : {};
@@ -53,16 +63,16 @@ const withNow = (list, v, label) => (list.some(([x]) => x === v) ? list : [...li
 
 /**
  * Wave group type, group ID and wave L / R of a tone or a rhythm key's wave: parameters at a known distance from each other.
- * caps: {jv80, samples}: what the unit can hold.
+ * caps: {jv80, samples}: what the unit can hold; {rom: {id, names}}: it has a wave ROM of its own under this group ID and nothing else.
  */
 export const waveParams = (caps) => ({
-  type: (label) => ({ label, relayout: true, wave: 'type', dynamic: (d, _c, p) => ({ options: withNow([[0, 'INT'], ...(caps.jv80 ? [[1, 'SR-JV80']] : []), [2, 'SRX'], ...(caps.samples ? [[3, 'SAMPLE']] : [])], d[p.offset], (v) => `${TEXTS[p.list][v]} (not on this unit)`) }) }),
+  type: (label) => ({ label, relayout: true, wave: 'type', dynamic: (d, _c, p) => ({ options: withNow([[0, 'INT'], ...(caps.jv80 ? [[1, 'SR-JV80']] : []), ...(caps.rom ? [] : [[2, 'SRX']]), ...(caps.samples ? [[3, 'SAMPLE']] : [])], d[p.offset], (v) => `${TEXTS[p.list][v]} (not on this unit)`) }) }),
   id: (label) => ({
     label, relayout: true, wave: 'id',
     dynamic: (d, _c, p) => {
       const type = d[p.offset - 1];
       const now = p.read(d);
-      if (type === 0) return { options: withNow([[1, 'INT']], now, (v) => `ID ${v}`) };
+      if (type === 0) return { options: withNow([[caps.rom?.id ?? 1, 'INT']], now, (v) => `ID ${v}`) };
       if (type === 1) return { options: withNow(Object.keys(SRJV_TITLES).map((k) => [Number(k), boardLabel(k)]), now, (v) => boardLabel(v)) };
       if (type === 2) return { options: withNow(Object.keys(SRX_TITLES).map((k) => [Number(k), srxLabel(k)]), now, (v) => srxLabel(v)) };
       return { input: 'number' };
@@ -73,7 +83,7 @@ export const waveParams = (caps) => ({
     dynamic: (d, _c, p) => {
       const type = d[p.offset - back - 1];
       const id = readN(d, p.offset - back);
-      const list = waveList(type, id);
+      const list = !caps.rom ? waveList(type, id) : type === 0 && id === caps.rom.id ? (caps.rom.list ??= numberOptions(caps.rom.names.length, (i) => caps.rom.names[i])) : null;
       const now = p.read(d);
       return list ? { options: withNow(list, now, (v) => String(v)) } : { input: 'number', format: (v) => (v ? String(v) : 'OFF') };
     },
@@ -100,7 +110,7 @@ export function fxTypes(model, kind) {
     made.set(id, own ? own.map(([from, name, dest, other]) => ({
       name, from, ...(dest === null ? {} : { dest }),
       p: SHARED[kind][from].p.map((x, i) => (other[i] ? [x[0], x[1], other[i][0], other[i][1], other[i][2], other[i][3]] : x)),
-    })) : SHARED[kind].map((t, i) => ({ ...t, from: i })));
+    })) : SHARED[kind].map((t, i) => ({ ...t, ...UNITS.get(model)?.fx?.[kind]?.[i], from: i })));
   }
   return made.get(id);
 }
@@ -196,7 +206,7 @@ export function blockParams(model, block, { group, caps }) {
     const label = labelOf(block, i, row);
     const at = offset;
     offset += bytes;
-    const p = { block, index: i, label, offset: at, min, max, default: def, group: group ?? CARDS[block]?.(i) ?? 'Settings', ...(bytes > 1 ? { nibbles: bytes } : {}), ...(typeof look === 'number' ? { list: look } : {}) };
+    const p = { block, index: i, label, offset: at, min, max, default: def, group: group ?? UNITS.get(model)?.cards?.[block]?.(i) ?? CARDS[block]?.(i) ?? 'Settings', ...(bytes > 1 ? { nibbles: bytes } : {}), ...(typeof look === 'number' ? { list: look } : {}) };
     if (/^Name \d/.test(label)) return { ...p, label, kind: 'char', hidden: true };
     if (fx && at >= fx.first) return { ...p, ...fxRow(model, kind, (at - fx.first) / 4), min: min - ZERO, max: max - ZERO, default: 0 };
     if (/ type$/.test(label) && fx) return { ...p, options: fxTypes(model, kind).map((t, v) => [v, t.name]), max: Math.min(max, fxTypes(model, kind).length - 1), relayout: true, fx: kind, help: 'A new type starts with its own first values.' };

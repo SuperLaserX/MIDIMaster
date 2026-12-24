@@ -21,7 +21,7 @@ import { clamp, tidy, nearestName, effectKind, hashBytes, optionFeatures, featur
 import { INT_A_WAVES, INT_B_WAVES } from './roland-jv2080-waves.js';
 import { SRJV80_BOARDS } from './roland-srjv80.js';
 
-const FAMILY = 'roland-jv';
+const JV_FAMILY = 'roland-jv';
 const MODEL_ID = 'roland-jv2080';
 // LFO waves (TRI SIN SAW SQR TRP S&H RND CHS), filter types (OFF LPF BPF HPF PKG) and the INT waves that
 // are plain synth waves ('JP-8 Saw A', 'Synth Pulse1', 'Triangle'...) by the Head Library alias table
@@ -42,7 +42,6 @@ function jvWaveOf(name) {
   for (const [id, b] of Object.entries(SRJV80_BOARDS)) { const n = b.waves?.indexOf(name) ?? -1; if (n >= 0) return [2, Number(id), n]; }
   return null;
 }
-const ALL_INT = [...INT_A_WAVES, ...INT_B_WAVES];
 
 // Block sizes by object: a patch, performance or rhythm set of one unit is laid over the other's block by block (the
 // JV-1080 has no Clock source and Category in a patch and shorter parts; the rest is byte for byte the same)
@@ -54,13 +53,27 @@ const LAYOUT = {
 
 /**
  * B: {patch, perf, rhythm} parameter lists (params with section and label) of roland-jv2080.js or a unit with the same data.
- * unit: that unit's id and name, and efxFirst(type): the values EFX parameters 1-12 start with, if known.
+ * unit: that unit's id and name, and efxFirst(type): the values EFX parameters 1-12 start with, if known. A unit with the same
+ * tones but other waves and effects (roland-mc505-common.js) also gives family, waves {[group ID]: names}, synthWaves {feature:
+ * [its wave names]} and effects(tools) -> { of(g, tones), into(set, effects, report, tones, get) }.
  */
 export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
+  const FAMILY = unit.family ?? JV_FAMILY;
+  const LISTS = Object.entries(unit.waves ?? { 1: INT_A_WAVES, 2: INT_B_WAVES }).map(([id, names]) => [Number(id), names]);
+  const ALL_INT = LISTS.flatMap(([, names]) => names);
+  /** [type, id, n] of the internal wave at place i of all. */
+  const intWave = (i) => { for (const [id, names] of LISTS) { if (i < names.length) return [0, id, i]; i -= names.length; } return null; };
+  const waveName = unit.waves ? (type, id, n) => (type === 0 ? unit.waves[id]?.[n] : null) ?? null : jvWaveName;
+  const waveNamed = unit.waves ? (name) => { const i = ALL_INT.indexOf(name); return i < 0 ? null : intWave(i); } : jvWaveOf;
+  const featureOf = unit.synthWaves ? (name) => Object.keys(unit.synthWaves).find((id) => unit.synthWaves[id].includes(name)) : (name) => ownFeature('osc-wave', name, MODEL_ID);
+  const synthWave = unit.synthWaves
+    ? (id) => { const own = unit.synthWaves[id]?.[0], name = own ?? unit.synthWaves.saw[0]; return { index: ALL_INT.indexOf(name), name, exact: !!own }; }
+    : (id) => romSynthWave(id, MODEL_ID, ALL_INT, id === 'feedback' ? 'Synth Saw 2' : 'JP-8 Saw A');
+  const synthOptions = () => (unit.synthWaves ? Object.values(unit.synthWaves).map(([name]) => [ALL_INT.indexOf(name), name]) : ownSynthWaves(MODEL_ID, ALL_INT).map(([i, nm]) => [i, nm]));
   /** Data kept from a unit of the family, into this unit's layout; values outside this unit's ranges become its nearest. */
   function restore(kind, params, d, x, r) {
     const src = fromBase64(x[kind]);
-    const [from, to] = [LAYOUT[x.model]?.[kind], LAYOUT[unit.id][kind]];
+    const [from, to] = [LAYOUT[x.model]?.[kind], LAYOUT[unit.id]?.[kind]];
     if (x.model === unit.id || !from) d.set(src.subarray(0, d.length));
     else {
       let [a, b] = [0, 0];
@@ -97,8 +110,8 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
   // ------------------------------------------------------------ shared pieces
   const waveOf = (g, s) => {
     const [type, id, n] = [g(s, 'Wave group type'), g(s, 'Wave group ID'), g(s, 'Wave number')];
-    const name = jvWaveName(type, id, n);
-    return name ? (type === 0 && ownFeature('osc-wave', name, MODEL_ID)) || `rom:${name}` : `jv-wave:${type}-${id}-${n}`;
+    const name = waveName(type, id, n);
+    return name ? (type === 0 && featureOf(name)) || `rom:${name}` : `jv-wave:${type}-${id}-${n}`;
   };
   const env4 = (g, s, k) => ({
     attack: g(s, `${k}-env time 1`) / 127, decay: (g(s, `${k}-env time 2`) + g(s, `${k}-env time 3`)) / 254,
@@ -111,24 +124,23 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     if (own) t = own.slice(1).map(Number);
     const rom = /^rom:(.*)$/.exec(w);
     if (!t && rom) {
-      t = jvWaveOf(rom[1]);
+      t = waveNamed(rom[1]);
       if (t && t[0] === 2) r.approximated.push(`Wave ${rom[1]} is on the SR-JV80-${String(t[1]).padStart(2, '0')} board (it must be installed)`);
       if (!t) {
         const i = nearestName(rom[1], ALL_INT);
-        if (i >= 0) { t = i < INT_A_WAVES.length ? [0, 1, i] : [0, 2, i - INT_A_WAVES.length]; r.approximated.push(`Wave ${rom[1]} → ${ALL_INT[i]}`); }
+        if (i >= 0) { t = intWave(i); r.approximated.push(`Wave ${rom[1]} → ${ALL_INT[i]}`); }
       }
     }
     if (!t) {
-      const sw = romSynthWave(w, MODEL_ID, ALL_INT, w === 'feedback' ? 'Synth Saw 2' : 'JP-8 Saw A');
-      t = jvWaveOf(sw.name);
+      const sw = synthWave(w);
+      t = waveNamed(sw.name);
       if (!sw.exact && choices) {
-        const tOf = (i) => (i < INT_A_WAVES.length ? [0, 1, i] : [0, 2, i - INT_A_WAVES.length]);
-        const options = ownSynthWaves(MODEL_ID, ALL_INT).map(([i, nm]) => [i, nm]);
+        const options = synthOptions();
         if (!options.some(([i]) => i === sw.index)) options.push([sw.index, sw.name]);
         const ch = featureChoice(`OSC ${k} wave`, 'osc-wave', w, options, sw.index, {
           apply: (x, v, init) => {
             const labels = ['Wave group type', 'Wave group ID', 'Wave number'];
-            const tt = v === null ? labels.map((l) => readParam(init, P(s, l))) : tOf(v);
+            const tt = v === null ? labels.map((l) => readParam(init, P(s, l))) : intWave(v);
             labels.forEach((l, j) => writeParam(x, P(s, l), tt[j]));
           },
         });
@@ -146,8 +158,10 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     set(s, `${k}-env time 4`, (e.release ?? 0) * 127);
   };
 
-  /** Effects of a patch or performance common block: EFX, chorus, reverb (sends: the tones'). */
-  function effectsOf(g, sends) {
+  /** Effects of a patch or performance common block: EFX, chorus, reverb, by what the tones used send (a performance: all). */
+  function jvEffects(g, on) {
+    const top = (l) => (on ? Math.max(0, ...on.map((s) => g(s, l) / 127)) : 1);
+    const sends = { efx: !on || on.some((s) => g(s, 'Output assign') === 1), chorus: top('Chorus send level'), reverb: top('Reverb send level') };
     const out = {};
     const efx = optionsOf(PP, 'common', 'EFX type')[g('common', 'EFX type')];
     if (sends.efx) out.modulation = { type: efx, level: g('common', 'EFX mix out send') / 127 };
@@ -224,6 +238,8 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     }
   }
 
+  const fx = unit.effects?.({ efxNames: () => optionsOf(PP, 'common', 'EFX type'), fitEfx }) ?? { of: jvEffects, into: effectsInto };
+
   // ------------------------------------------------------------ patch
   const TONES = ['t0', 't1', 't2', 't3'];
   function patchToCommon(d) {
@@ -236,11 +252,6 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     }));
     const ft = FILTERS[g(t, 'Filter type')];
     const s63 = (s, l) => (g(s, l) - 63) / 63;
-    const sends = {
-      efx: on.some((s) => g(s, 'Output assign') === 1),
-      chorus: Math.max(0, ...on.map((s) => g(s, 'Chorus send level') / 127)),
-      reverb: Math.max(0, ...on.map((s) => g(s, 'Reverb send level') / 127)),
-    };
     const [a1, a2] = [osc[0]?.level ?? 0, osc[1]?.level ?? 0];
     const lfo = (n) => ({ wave: LFO_WAVES[g(t, `LFO${n} waveform`)], rate: g(t, `LFO${n} rate`) / 127, fade: g(t, `LFO${n} delay time`) / 127 });
     return {
@@ -263,7 +274,7 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
       },
       amp: { level: g('common', 'Patch level') / 127, lfo1: s63(t, 'LFO1 level depth'), lfo2: s63(t, 'LFO2 level depth'), env: env4(g, t, 'A'), pan: 'off' },
       lfo: [lfo(1), lfo(2)],
-      effects: effectsOf(g, sends),
+      effects: fx.of(g, on),
       extra: { family: FAMILY, model: unit.id, patch: toBase64(d), match: hashBytes(d.subarray(12)) },
     };
   }
@@ -347,7 +358,7 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     if (v.octave !== undefined) set('common', 'Octave shift', 3 + v.octave, 'Octave shift');
     if (a.level !== undefined) set('common', 'Patch level', a.level * 127, 'Patch level');
     if (a.pan && a.pan !== 'off') r.dropped.push(`Pan mode ${a.pan}`);
-    effectsInto(set, c.effects, r, used, (l) => { const q = PP('common', l); return { dynamic: q.dynamic, data: d, value: readParam(d, q) }; });
+    fx.into(set, c.effects, r, used, (l) => { const q = PP('common', l); return { dynamic: q.dynamic, data: d, value: readParam(d, q) }; });
     if (c.tone && (c.tone.bass || c.tone.treble)) r.dropped.push('Tone (bass/treble)');
     if (c.velocity?.depths && Object.keys(c.velocity.depths).length) r.dropped.push('Velocity depths');
     if (c.controller?.depths && Object.keys(c.controller.depths).length) r.dropped.push('Controller depths');
@@ -361,7 +372,8 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
   }
 
   // ------------------------------------------------------------ performance
-  const PARTS = Array.from({ length: 16 }, (_, i) => `p${i}`);
+  const has = new Set(B.perf.map((q) => q.section)), PARTS = Array.from({ length: 16 }, (_, i) => `p${i}`).filter((s) => has.has(s)); // the MC-505 has 1-7 and 10 only
+  const PLAYED = PARTS.filter((s) => s !== 'p9');
   function perfToCommon(d) {
     const { g } = io(FP, d);
     const parts = PARTS.map((s) => ({
@@ -372,10 +384,9 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
       transpose: g(s, 'Coarse tune') - 48, fine: g(s, 'Fine tune') - 50,
       low: g(s, 'Key range lower'), high: g(s, 'Key range upper'), rhythm: s === 'p9',
     }));
-    const sends = { efx: true, chorus: 1, reverb: 1 };
     return {
       model: COMMON_MODEL, kind: 'performance', keyMode: 'multi', tempo: g('common', 'Tempo'), parts,
-      effects: effectsOf((sec, l) => readParam(d, FP(sec, l)), sends),
+      effects: fx.of((sec, l) => readParam(d, FP(sec, l)), null),
       extra: { family: FAMILY, model: unit.id, performance: toBase64(d), match: hashBytes(d.subarray(12)) },
     };
   }
@@ -389,10 +400,8 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     // keyboard key modes play every part from one channel; the JV plays them on the parts' channels
     if (layered && new Set(parts.map((p) => p.channel)).size > 1) r.approximated.push(`${c.keyMode} → parts on one channel (part 1's), so they play together`);
     const ch0 = typeof parts[0]?.channel === 'number' ? parts[0].channel : 0;
-    let n = 0;
     parts.slice(0, 16).forEach((p, i) => {
-      const s = PARTS[n === 9 ? ++n : n];
-      n++;
+      const s = PLAYED[i];
       if (!s) { r.dropped.push(`Part ${i + 1}`); return; }
       const k = Number(s.slice(1)) + 1;
       set(s, 'Receive switch', p.on === false ? 0 : 1, `Part ${k} receive switch`);
@@ -417,7 +426,7 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     if (parts.length) r.approximated.push(`Part patches left to choose (another model's program numbers do not apply to the ${unit.name})`);
     if (typeof c.tempo === 'number') set('common', 'Tempo', c.tempo, 'Tempo');
     if (c.arpeggio?.on) r.dropped.push(`Arpeggio (the ${unit.name} has none)`);
-    effectsInto(set, c.effects, r, [], (l) => { const q = FP('common', l); return { dynamic: q.dynamic, data: d, value: readParam(d, q) }; });
+    fx.into(set, c.effects, r, [], (l) => { const q = FP('common', l); return { dynamic: q.dynamic, data: d, value: readParam(d, q) }; });
     return { data: d, report: tidy(r) };
   }
 

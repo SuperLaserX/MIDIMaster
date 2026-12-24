@@ -17,7 +17,7 @@
 
 import {
   xlDevice, xlMessages, xlRelative, convertPcm, programToCommon, programFromCommon, GENERATOR as XL_GENERATOR,
-  PROGRAM as XL_PROGRAM, GLOBAL as XL_GLOBAL, pcmOptions, nameOf, setName, VMODE, pack, unpack, _test as XL_TEST,
+  PROGRAM as XL_PROGRAM, fxIdle, GLOBAL as XL_GLOBAL, pcmOptions, nameOf, setName, VMODE, pack, unpack, _test as XL_TEST,
 } from './korg-microkorg-xl.js';
 import { programList } from '../generic/program-list.js';
 import { emptyReport } from '../../core/mainlib/common.js';
@@ -133,7 +133,6 @@ function ownParam(p) {
   if (q.help) q.help = ownText(q.help);
   if (HELP[p.rec]) q.help = HELP[p.rec];
   if (p.rec === 230) q.label = 'Byte 208 bit 6';
-  if (p.group === 'Bands') q.label = `${p.label} ${((p.rec - 238) >> 1) + 1}`;
   if (p.rec === 28) Object.assign(q, { offset: 351 });
   if (p.rec === 29) Object.assign(q, { offset: 8, shift: 0, bits: 4, get: (d) => Math.max(-3, Math.min(3, (d[8] & 15) - 8)) });
   if (p.rec === 58) Object.assign(q, { max: PCM_NAMES.length - 1, options: pcmOptions(PCM_NAMES), help: 'Wave Select of OSC1 wave PCM/DWGS. The names are those of the parameter guide: the unit keeps its own in its wave memory.' });
@@ -157,18 +156,9 @@ const RIBBON = [
   { rec: 437, sub: 7, offset: 346, shift: 0, bits: 7, max: 127, label: 'Modulation Assign', group: 'Short Ribbon', options: Array.from({ length: 128 }, (_, i) => [i, `CC#${String(i).padStart(2, '0')}`]), help: 'The control change the short ribbon sends as Modulation.' },
   { rec: 438, sub: 8, offset: 346, shift: 7, bits: 1, max: 1, label: 'Modulation Lock', group: 'Short Ribbon', options: [[0, 'Lock Off'], [1, 'Lock On']], help: 'Lock On: the modulation stays when the finger leaves the ribbon.' },
 ].map((p) => ({ key: `p${p.rec}`, id: 0x70, min: 0, section: 'ribbon', ...p }));
-// The XL's display texts for this editor: without its quotation marks ("OFF"), the degree sign of its font as °
-const plain = (t) => (typeof t === 'string' ? t.replace(/^"(.*)"$/, '$1').replace(/\x1e/g, '°') : t);
+// The XL's display texts for this editor: without its quotation marks ("OFF")
+const plain = (t) => (typeof t === 'string' ? t.replace(/^"(.*)"$/, '$1') : t);
 const plainText = (q) => ({ ...q, ...(q.options ? { options: q.options.map(([v, t]) => [v, plain(t)]) } : {}), ...(q.format ? { format: (...a) => plain(q.format(...a)) } : {}) });
-/** Effect parameter k (0-19) is out of use: no effect, or it belongs to the other position of BPM SYNC / LFO SYNC. */
-function fxIdle(d, s, k) {
-  const { t, params } = XL_TEST.fxType(d, s), name = params[k]?.[0], on = (sw) => { const i = params.findIndex((q) => q[0] === sw); return i < 0 ? null : !!d[FX[s] + 4 + i]; };
-  if (!t) return true;
-  if (name === 'LFO FREQ') return on('LFO SYNC') === true;
-  if (name === 'SYNC.NOTE') return on('LFO SYNC') === false;
-  const same = params.map((q, i) => (q[0] === name ? i : -1)).filter((i) => i >= 0); // a time in ms, then as a note
-  return name !== undefined && same.length === 2 && on('BPM SYNC') !== null && (same[1] === k) !== on('BPM SYNC');
-}
 function shown(p) {
   const q = plainText(p), m = p.section === 'fx' && !p.key.endsWith('_type') && /^fx(\d)_(?:p(\d+))?/.exec(p.key);
   if (!q.dynamic && !m) return q;
@@ -291,7 +281,6 @@ const GENERATOR = {
   parts: XL_GENERATOR.parts.map((q) => ({ ...q, label: q.label.replace(/ EGs$/, ' Envelopes'), test: (p) => q.test({ ...p, group: OLD_GROUP[p.group] || p.group }) })),
 };
 const RK = xlDevice({
-  channelMap: false, // Timbre 1 has no channel of its own
   name: 'RK-100S', deviceId: ID, id: MODEL_ID,
   family: [0x22, 0x01], member: [0x01, 0x00], version: [0x02, 0x01, 0x01, 0x00], // as OS 1.02 answers
   program: PROGRAM, global: GLOBAL, size: PROGRAM_SIZE, globalSize: GLOBAL_SIZE, count: PROGRAMS, label: progLabel,

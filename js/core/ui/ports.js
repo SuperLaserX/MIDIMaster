@@ -12,13 +12,13 @@ import { rescanPorts } from '../midi/rescan.js';
  * again: Rescan ports (core/midi/rescan.js) does that with every MIDIMaster tab. Another site using MIDI keeps
  * Chrome's MIDI running.
  */
-export const MISSING_PORT_HELP = 'The browser looks for MIDI devices when its MIDI starts and can miss one connected or switched on '
-  + 'later (some makers\' USB drivers). Rescan ports starts it over: every MIDIMaster tab reloads for a moment. Still missing? '
-  + 'Another page or program using MIDI (a web synth, a DAW, MIDI-OX) keeps the browser\'s MIDI running or holds the port: '
-  + 'close it, then Rescan ports again.';
+export const MISSING_PORT_HELP = 'The browser looks for MIDI units when its MIDI starts. It can miss a unit that you connect or switch on '
+  + 'later (the USB drivers of some makers). Rescan ports starts the search again: every MIDIMaster tab reloads for a moment. '
+  + 'If the port is still missing, another page or program that uses MIDI (a web synth, a DAW, MIDI-OX) holds the port '
+  + 'or keeps the MIDI of the browser running. Close it, then click Rescan ports again.';
 
 /** The same with native MIDI (core/midi/native.js): the list is the system's own. */
-export const MISSING_PORT_HELP_NATIVE = 'Check its cable, power and driver, then Rescan ports.';
+export const MISSING_PORT_HELP_NATIVE = 'Check its cable, power and driver, then click Rescan ports.';
 export const missingPortHelp = (transport) => (transport?.native ? MISSING_PORT_HELP_NATIVE : MISSING_PORT_HELP);
 
 /**
@@ -27,7 +27,7 @@ export const missingPortHelp = (transport) => (transport?.native ? MISSING_PORT_
  */
 export const rescanButton = ({ transport = null, small = true } = {}) => h(small ? 'button.btn.small' : 'button.btn', {
   type: 'button',
-  title: `Look for MIDI devices again (a device connected or switched on after MIDIMaster opened).${transport?.native ? '' : ' Every MIDIMaster tab reloads for a moment.'}`,
+  title: `Look for MIDI units again: for a unit that you connected or switched on after MIDIMaster opened.${transport?.native ? '' : ' Every MIDIMaster tab reloads for a moment.'}`,
   onclick: async (ev) => {
     const btn = ev?.currentTarget;
     if (btn) btn.disabled = true;
@@ -40,8 +40,8 @@ export const rescanButton = ({ transport = null, small = true } = {}) => h(small
 }, 'Rescan ports');
 
 /** What to say of the chosen ports when they do not work, or ''. */
-export const linkText = (transport) => (transport?.link === 'lost' ? 'Reconnecting: the device is switched off, or another program uses its port.'
-  : transport?.link === 'missing' ? 'The device is not connected. It is used again when it is back.' : '');
+export const linkText = (transport) => (transport?.link === 'lost' ? 'Reconnecting: the unit is switched off, or another program uses its port.'
+  : transport?.link === 'missing' ? 'The unit is not connected. MIDIMaster uses it again when it is back.' : '');
 
 /** The note when no listed port matches the device's own (USB) port names, or null. expect: {input, output} regexes. */
 export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, label = 'the device', transport = null) {
@@ -69,7 +69,7 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
     clear(outSel).append(h('option', { value: '' }, '(none)'), ...outputs.map((p) => h('option', { value: p.name }, p.name)));
     inSel.value = transport.input?.name || input || '';
     outSel.value = transport.output?.name || output || '';
-    status.textContent = inputs.length + outputs.length ? linkText(transport) : 'No MIDI ports found. Connect your interface, then Rescan ports.';
+    status.textContent = inputs.length + outputs.length ? linkText(transport) : 'No MIDI ports found. Connect your interface, then click Rescan ports.';
     clear(missing).append(missingPortNote(expect, { inputs, outputs }, label, transport) || '');
   }
 
@@ -92,7 +92,7 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
   function render() {
     clear(wrap);
     if (!transport.supported) {
-      wrap.append(h('div.notice.bad', 'This browser has no Web MIDI. Use Google Chrome or Microsoft Edge, and open MIDIMaster from http://localhost (run start.bat). In other browsers MIDIMaster can open the ports itself once "npm install" has been run in its folder.'));
+      wrap.append(h('div.notice.bad', 'This browser has no Web MIDI. Use Google Chrome or Microsoft Edge, and open MIDIMaster from http://localhost (run start.bat). In other browsers, MIDIMaster can open the ports itself after you run "npm install" in its folder.'));
       return;
     }
     if (!transport.access) {

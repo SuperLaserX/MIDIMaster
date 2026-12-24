@@ -217,7 +217,7 @@ test('Quadraverb 2 unit model: the MOD check of a program load (797D), GLOBAL ru
   assert.deepEqual(bp.send(1, {}, x), E.bypassMessage(x[E.P.bypass]));
   assert.deepEqual(E.bypassMessage(0x66), [0xf0, 0, 0, 0x0e, 0x0f, 0x0f, 0x33, 0x00, 0xf7]);
   assert.equal(prog.receive(Uint8Array.from(E.bypassMessage(0x81)), x, {})[E.P.bypass], 0x81);
-  const ctx = {};
+  const ctx = {data: {} };
   assert.ok(prog.receive(Uint8Array.from([0xf0, 0, 0, 0x0e, 0x0f, 0x0a, 1, 0xf7]), x, ctx));
   assert.match(prog.warning(ctx), /EFFECT MEMORY IS FULL/);
   prog.decode(Uint8Array.from(E.programMessage(E.EDIT_BUFFER, x)), ctx);
@@ -297,4 +297,14 @@ test('Quadraverb 2 presets: Edit reads one from the unit through the program tab
   await assert.rejects(prog.slots.fetch(off, 2, 9), /MIDI PROGRAM CHANGE to TABLE/);
   assert.deepEqual(Array.from(sim.state.edit), Array.from(was));
   await assert.rejects(prog.slots.fetch({ ...api, g: { connected: false } }, 2, 9), /Connect the Quadraverb 2/);
+});
+
+test('Quadraverb 2: a program it could not run is said, though the app hands out a new ctx at every use', () => {
+  const data = {}, ctx = () => ({ channel: 0, data });
+  const d = prog.init();
+  assert.equal(prog.warning(ctx()), null);
+  assert.ok(prog.receive(Uint8Array.from([0xf0, 0, 0, 0x0e, 0x0f, 0x0a, 1, 0xf7]), d, ctx()), 'the refusal (0A) is taken');
+  assert.match(prog.warning(ctx()), /could not run the program/);
+  prog.decode(E.programMessage(E.EDIT_BUFFER, d), ctx());
+  assert.equal(prog.warning(ctx()), null, 'gone once the program is read');
 });

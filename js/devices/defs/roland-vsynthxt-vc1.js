@@ -16,21 +16,19 @@
 // rest of each block is "Extension" (kept, not used).
 
 import { readParam, writeParam } from '../../core/model/memmap.js';
-import { dt1, dt1Chunks, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/roland.js';
+import { dt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/roland.js';
+import { MODEL, ALEN, REVERB, REVERB_SIZE, parse, dt1s } from './roland-d50-sysex.js';
+import { liveReverbObject } from './roland-d50-reverb.js';
 import { RANGES, LISTS, CHARSET, NAMES, LABELS, INIT, PRESET_NAMES } from './roland-vsynthxt-vc1-fw.js';
 import { vc1Translator } from './roland-vsynthxt-vc1-translate.js';
 import { changedAt } from '../generic/namefield.js';
 
-export const MODEL = [0x14];
-const ALEN = 3;
-const CMDS = [0x12, 0x42]; // DT1 and the handshake DAT carry the same address + data
+export { MODEL, REVERB, REVERB_SIZE, parse, dt1s };
 export const A3 = (s) => addrToInt(s.trim().split(/\s+/).map((x) => parseInt(x, 16)));
 const hex3 = (a) => intToAddr(a, ALEN).map((x) => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
 export const PATCH_SIZE = 448;
 export const TEMP = 0;
 export const MEMORY = A3('02 00 00');
-export const REVERB = A3('03 60 00');
-export const REVERB_SIZE = 0x178;
 export const memoryPatch = (n) => MEMORY + n * PATCH_SIZE;
 /** D-50 patch numbers 11-88: bank 1-8, number 1-8. */
 export const patchNo = (n) => `${(n >> 3) + 1}${(n & 7) + 1}`;
@@ -242,13 +240,10 @@ export function writeName(d, at, n, name) {
 export const patchDefaults = () => Uint8Array.from(INIT);
 
 // ------------------------------------------------------------------ SysEx
-export const parse = (raw) => parseDt1(raw, MODEL, ALEN, CMDS);
 export const rq1Msg = (dev, addr, size) => {
   const body = [...intToAddr(addr, ALEN), ...intToAddr(size, ALEN)];
   return [0xf0, 0x41, dev & 0x7f, ...MODEL, 0x11, ...body, checksum(body), 0xf7];
 };
-/** DT1 messages for `data` at `addr`, 256 bytes per message as the D-50 sends them. */
-export const dt1s = (dev, addr, data) => dt1Chunks(MODEL, dev, intToAddr(addr, ALEN), data, 256);
 
 /**
  * Bytes of a patch assembled from DT1/DAT messages: picks the patch (temporary area or memory
@@ -457,6 +452,7 @@ const recallMsgs = (bank, i, ctx) => (bank ? [[0xb0 | channelOf(ctx), 0, 87], [0
 const readName = async (api, i) => decodeText(await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(memoryPatch(i) + 0x180, ALEN), 18), 0, 18);
 /** Make `bank` the one SysEx reaches, and remember it for the next session. */
 function setCurrent(api, bank) {
+  if (bank !== vc1.current) api?.g?.slotNames?.reverb?.clear?.(); // each bank has its own reverb types
   vc1.current = bank;
   vc1.candidates = [];
   if (bank) api?.g?.host?.device?.update?.({ vc1Bank: bank });
@@ -514,7 +510,7 @@ export default {
     { name: 'VC-1 mode', value: 'on', where: 'V-CARD, then touch VC-1 (D-50)', need: 'everything this editor reads and sends.', required: true },
     { name: 'Exclusive', value: 'On', where: 'MODE, SYSTEM, MIDI', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
   ],
-  coverage: 'Edits the patches of the XT\'s VC-1 ("D-50") engine. Every setting of the D-50 patch (patch, upper and lower tone common, four partials) with the XT\'s own ranges, names and value displays, plus the VC-1\'s six extra patch settings; the patch being played, the 64 patches of the current bank and the reverb data 17-32. D-50 SysEx files and the XT bank files VC1_I1-I8.P10 import as VC-1 patches; the current bank saves as a .P10 file.',
+  coverage: 'Edits the patches of the XT\'s VC-1 ("D-50") engine. Every setting of the D-50 patch (patch, upper and lower tone common, four partials) with the XT\'s own ranges, names and value displays, plus the VC-1\'s six extra patch settings; the patch being played, the 64 patches of the current bank and its reverb types 17-32 (each type with its own page of settings). D-50 SysEx files and the XT bank files VC1_I1-I8.P10 import as VC-1 patches; the current bank saves as a .P10 file.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x00 },
   minGap: 30,
   // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch
@@ -609,6 +605,11 @@ export default {
           : `The editor reaches the 64 patches (11-88) of the bank selected on the VC-1${vc1.current ? ` (${VC1_BANK_NAMES[vc1.current - 1]})` : ''}. Play selects a patch on channel ${channelOf(ctx) + 1}. Store writes the editor\'s patch into patch memory.${!vc1.current && vc1.candidates.length ? ' Which bank it is cannot be told from its names (the factory Internal 1-6 are copies of Preset 1-6): Play a patch in the list of its bank to select it.' : ''}`),
       },
     },
+    liveReverbObject({
+      model: 'VC-1', channelOf: (ctx) => ctx.deviceId, bankLabel: currentLabel,
+      // the preset banks are fixed; when the bank is not known, Store asks first as for a patch
+      writable: () => !(vc1.current >= 9),
+    }),
   ],
 };
 

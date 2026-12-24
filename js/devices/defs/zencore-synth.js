@@ -14,6 +14,9 @@ import { zencore, nameOf, setName, ALL_CATEGORIES, NAME_LENGTH } from './zencore
 import { zencoreTranslator, CATEGORY_IDS } from './zencore-translate.js';
 import { zencoreViews } from './zencore-views.js';
 import { zencoreSim } from './zencore-sim.js';
+import { zencoreFiles } from './zencore-files.js';
+import { zencoreBanksPage } from './zencore-banks.js';
+import { withPanel } from './zencore-panel.js';
 import { sceneBlocks, writeObject, changeObject, negatives } from './zencore-scene.js';
 import { modelTranslator, sceneTranslator } from './zencore-synth-translate.js';
 import { SCREEN, SYN0_VIEWS, SYNTH_EFFECTS } from './zencore-synth-names.js';
@@ -37,6 +40,7 @@ export function zencoreSynth(cfg) {
   const Z = zencore({ model: MODEL, categories: 50, mfxTypes: 93, chorusTypes: 9, reverbTypes: 7, ...SYNTH_EFFECTS, ...cfg.zencore });
   const TR = zencoreTranslator(Z, { id: cfg.id, model: N });
   const V = zencoreViews(Z, TR);
+  const F = zencoreFiles(Z);
   const category = { min: 0, max: 50, options: ALL_CATEGORIES.map((t, i) => [i, t]), format: undefined };
   const B = sceneBlocks(Z, {
     ...cfg.structs, 'ToneName': [16, []], 'ToneCom': [23, [[16, 1, 0, 'Category', null, 0, 50]]], 'User Pattern': [LINES * (2 + 2 * STEPS), []],
@@ -286,10 +290,17 @@ export function zencoreSynth(cfg) {
     };
   }
   const zBase = () => at(2, target.part);
-  const zcoreObject = {
+  const zcoreObject = withPanel({
     ...V.tone({ base: zBase, isBase: (a) => (a >= at(2) && a < at(2, 4) ? a - (a % BB) : null), what: N }),
     ...tonePage({ key: 'tone', page: 'Tone', label: 'Tone', icon: '◆', kinds: ['zcore'], base: zBase, L: Z.tone, nameAt: 0, fetchOne: (api) => read(api, Z.tone, zBase()) }),
-  };
+  }, {
+    Z, base: zBase,
+    audition: (ctx) => {
+      const scene = ctx.data?.scene;
+      const p = SCENE.byKey.get(`p${target.part + 1}_receive_channel`);
+      return { channel: scene && p ? (readParam(scene, p) - 1) & 15 : target.part };
+    },
+  });
   zcoreObject.sendAll = { ...zcoreObject.sendAll, build: (d, ctx) => Z.write(ctx.deviceId, Z.tone, zBase(), d) };
 
   /** The page of a model tone: its parameters, its MFX and its name and category. bb: the area's second address byte. */
@@ -535,7 +546,10 @@ export function zencoreSynth(cfg) {
     ...(cfg.ports ? { ports: cfg.ports } : {}),
     ...(cfg.describeIdentity ? { describeIdentity: cfg.describeIdentity } : {}),
     simulate, requests, fullDump: requests.map((r) => r.label), afterFullDump: repairDump, libraryItems, rewriteOnSend,
+    // the MV-1 answers for a sound file unless this one was chosen as the device
+    readFile: (file, bytes, { chosen = false } = {}) => (chosen ? F.readFile(file, bytes) : null),
+    pages: [zencoreBanksPage({ Z, F, object: 'tone', model: N, places: null })],
     objects: [sceneObject, zcoreObject, modelObject, syn0Object, rdObject, systemObject].filter(Boolean),
   };
-  return { def, _test: { Z, TR, V, B, MODEL, SCENE, SYSTEM, RD, RAW_TONE, PART, GROUPS, AREAS, requests, sceneInit, sceneAddr, userToneAddr, sceneOf, areaOf, toneAt, toneBytes, target, repairDump, covered, TEMP_SCENE, SETUP, negatives } };
+  return { def, _test: { Z, TR, V, B, F, MODEL, SCENE, SYSTEM, RD, RAW_TONE, PART, GROUPS, AREAS, requests, sceneInit, sceneAddr, userToneAddr, sceneOf, areaOf, toneAt, toneBytes, target, repairDump, covered, TEMP_SCENE, SETUP, negatives } };
 }

@@ -193,7 +193,7 @@ test('microKORG XL: every value the editor writes equals what the OS parameter s
       if (t !== null) d[[286, 310][+fxk[1] - 1]] = t;
       const q = p.dynamic ? { ...p, ...p.dynamic(d) } : p;
       const rec = p.rec ?? (fxk ? (+fxk[1] === 1 ? 323 : 371) + +fxk[2] - 1 : null);
-      if (rec === null || q.hidden) continue;
+      if (rec === null || (q.hidden && !q.idle)) continue;
       const step = Math.max(1, Math.floor((q.max - q.min) / 40));
       for (let v = q.min; v <= q.max; v += step, n++) {
         const mine = Uint8Array.from(d);
@@ -239,7 +239,7 @@ test('microKORG XL: every stored byte reads as the OS getter reads it (out-of-ra
         if (seen.has(x[p.offset])) continue;
         seen.add(x[p.offset]);
         const q = p.dynamic ? { ...p, ...p.dynamic(x) } : p;
-        if (q.hidden) continue;
+        if (q.hidden && !q.idle) continue;
         mx.restore();
         for (let k = 0; k < 346; k++) mx.bus.w8(buf + k, x[k]);
         const os = mx.call(recs[rec].get, [buf, p.id, p.sub, 0], [], 400000) | 0;
@@ -277,6 +277,29 @@ function simApi(sim) {
   };
   return { g: { client }, ctx };
 }
+
+test('microKORG XL: only the settings in use show: ms or note by BPM Sync, Hz or note by LFO Sync; bands numbered; degrees', () => {
+  const d = XL.initProgram(), P = (k) => XL.PROGRAM.find((p) => p.key === k);
+  const seen = () => XL.PROGRAM.filter((p) => /^fx1_p/.test(p.key)).map((p) => p.dynamic(d)).filter((q) => !q.hidden).map((q) => q.label);
+  const set = (label, v) => XL.PROGRAM.filter((p) => /^fx1_p/.test(p.key)).find((p) => p.dynamic(d).label === label).set(d, v);
+  assert.deepEqual([d[286], seen(), P('fx1_knob1').dynamic(d).hidden], [0, [], true]);
+  for (const t of FX_TYPES.slice(1)) {
+    P('fx1_type').set(d, t.t);
+    for (const on of [0, 1]) {
+      for (const [sw, l] of [['BPM SYNC', 'BPM Sync'], ['LFO SYNC', 'LFO Sync']]) if (t.params.some((q) => q[0] === sw)) set(l, on);
+      assert.equal(new Set(seen()).size, seen().length, `${t.name}: no name twice`);
+      if (t.params.some((q) => q[0] === 'LFO SYNC')) assert.deepEqual([seen().includes('LFO Freq'), seen().includes('Sync Note')], [!on, !!on], t.name);
+    }
+  }
+  P('fx1_type').set(d, 6); set('BPM Sync', 0);
+  const delay = () => P('fx1_p5').dynamic(d).hidden ? P('fx1_p8').dynamic(d) : P('fx1_p5').dynamic(d);
+  assert.match(shown({ ...delay(), dynamic: null }, d, 45), /^\d/);
+  assert.deepEqual([!!P('fx1_p5').dynamic(d).hidden, !!P('fx1_p8').dynamic(d).hidden], [false, true]);
+  assert.deepEqual([P('p238').label, P('p239').label, P('p269').label], ['Pan 1', 'Level 1', 'Level 16']);
+  for (const p of XL.PROGRAM) for (const [, t] of (p.dynamic?.(d) || p).options || []) assert.doesNotMatch(String(t), /[\x00-\x1f]/, p.key);
+  for (const t of FX_TYPES) { P('fx1_type').set(d, t.t); for (const p of XL.PROGRAM.filter((q) => /^fx1_p/.test(q.key))) for (const [, x] of p.dynamic(d).options || []) assert.doesNotMatch(String(x), /[\x00-\x1f]/, `${t.name} ${p.key}`); }
+  assert.ok(!prog.multi.columns.some((c) => c.role === 'channel'), 'no list by channel: timbre 1 has none of its own');
+});
 
 test('microKORG XL: live edits (41), Store, fetch and names against the simulator', async () => {
   const sim = def.simulate();

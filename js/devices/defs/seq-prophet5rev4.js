@@ -225,7 +225,7 @@ function toCommon(d) {
     osc,
     filter: { type: 'lpf', cutoff: u(d[17], 127), resonance: u(d[18], 127), envDepth: u(d[40], 127), env: env(43, 45, 47, 49) },
     amp: { level: 1, env: env(44, 46, 48, 50) },
-    lfo: { rate: u(d[21], 127), depth: u(d[22], 127), wave: d[24] ? 'triangle' : d[23] ? 'saw' : d[25] ? 'square' : 'triangle' },
+    lfo: [{ rate: u(d[21], 127), depth: u(d[22], 127), wave: d[24] ? 'triangle' : d[23] ? 'saw' : d[25] ? 'square' : 'triangle' }],
     extra: { family: FAMILY, model: FAMILY, program: toBase64(d.subarray(0, PROGRAM_SIZE)), match: hashBytes(d.subarray(0, PROGRAM_SIZE)) },
   };
 }
@@ -261,10 +261,11 @@ function fromCommon(c, base) {
   }
   if (c.voice?.mode === 'mono') set(52, 1, 'mono (unison)');
   if (c.voice?.glide != null) set(13, c.voice.glide * 127, 'glide');
-  if (c.lfo) {
-    if (c.lfo.rate != null) set(21, c.lfo.rate * 127, 'LFO rate');
-    if (c.lfo.depth != null) set(22, c.lfo.depth * 127, 'LFO depth');
-    const w = c.lfo.wave;
+  const lfo = Array.isArray(c.lfo) ? c.lfo[0] : c.lfo;
+  if (lfo) {
+    if (lfo.rate != null) set(21, lfo.rate * 127, 'LFO rate');
+    if (lfo.depth != null) set(22, lfo.depth * 127, 'LFO depth');
+    const w = lfo.wave;
     if (w) { set(23, w === 'saw' || w === 'saw-down' ? 1 : 0); set(24, w === 'triangle' || w === 'sine' ? 1 : 0); set(25, w === 'square' ? 1 : 0); r.mapped.push('LFO wave'); }
   }
   d[FORMAT_AT] = FORMAT;

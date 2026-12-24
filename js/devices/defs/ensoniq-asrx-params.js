@@ -2,7 +2,7 @@
 // and value texts are the parameter tables of its own software 2.67 (docs/devices/ensoniq-asrx.md). The blocks are those of the MR
 // units, whose module gives the sizes, places, effects and value helpers (ensoniq-mr-params.js); a wave, bank or list of its own is here.
 import { programList } from '../generic/program-list.js';
-import { CHORUS, REVERB, TUNINGS, CONTROLLERS, CATEGORIES, GM_ALIAS } from './ensoniq-mr-fw.js';
+import { REVERB, TUNINGS, CONTROLLERS, CATEGORIES, GM_ALIAS } from './ensoniq-mr-fw.js';
 import { WAVES, SOUNDS, REVERBS } from './ensoniq-asrx-fw.js';
 import * as MR from './ensoniq-mr-params.js';
 
@@ -111,7 +111,7 @@ export function soundParams() {
     own('alias', 'GM Alias', 0x20, { options: list(GM_ALIAS), help: 'The General MIDI sound it stands for.' }),
     own('tuning', 'PitchTbl', 0x18, { options: list(TUNINGS) }), own('bendup', 'Pitch Bend Up', 0x19, { bits: 8, signed: true, options: bend(true) }), own('benddown', 'Pitch Bend Down', 0x1a, { bits: 8, signed: true, options: bend(false) }),
     own('held', 'PitchBendMode', 0x21, { options: [[0, 'Normal'], [1, 'Held']], help: 'Held: bends only the keys held down.' }), own('restrike', 'RestrikeLimt', 0x22, { options: [[0, 'Default'], ...upTo(16).map((v) => [v + 1, String(v + 1)])], help: 'How many voices a layer keeps for one key struck again.' }),
-    ...insert({ at: INSERT + 0x16, mod: INSERT + 8, none: true, which: MR.soundInsert, set: MR.setSoundInsert, mix: [['inmix', 'Input Mix', INSERT + 0x14, 20], ['inrev', 'GlobalReverb Amt', INSERT + 0x13, ''], ['incho', 'Chorus Mix', INSERT + 0x12, 20]] }, { section: 'effect', whole: true }),
+    ...insert({ at: INSERT + 0x16, mod: INSERT + 8, none: true, which: MR.soundInsert, set: MR.setSoundInsert, mix: [['inmix', 'Input Mix', INSERT + 0x14, 20], ['inrev', 'GlobalReverb Amt', INSERT + 0x13, '']] }, { section: 'effect', whole: true }),
     ...upTo(LAYERS).flatMap(layerParams),
   ];
 }
@@ -162,7 +162,7 @@ export function kitParams(base = 0) {
 const TRACK_BUSES = [[-1, 'Prog'], ...PAD_BUSES];
 const biased = (show = sign, min = -64, max = 63) => ({ size: 1, bias: 64, ...shown(show, min, max) });
 const RECV = [['ProgramChngeRecv', 0x32, 0], ['Bank Select Recv', 0x32, 1], ['Data Entry Recv', 0x32, 2], ['Pitch Bend Recv', 0x32, 3], ['Mod Wheel(1)Recv', 0x32, 4], ['FootPedal(4)Recv', 0x32, 5], ['Volume(7)Recv', 0x32, 6], ['Pan(10)Recv', 0x32, 7], ['Expressn(11)Recv', 0x33, 0], ['Sustain/SostRecv', 0x33, 1], ['SysCTRL1 Recv', 0x33, 2], ['SysCTRL2 Recv', 0x33, 3], ['SysCTRL3 Recv', 0x33, 4], ['SysCTRL4 Recv', 0x33, 5]];
-export const REVERB_AT = 0x3ca, CHORUS_AT = 0x3a6;
+export const REVERB_AT = 0x3ca;
 export const reverbOf = (d) => REVERBS.findIndex(([, v]) => v.every((x, i) => s16(d, REVERB_AT + 2 * i) === x));
 export const setReverb = (d, i) => REVERBS[i]?.[1].forEach((x, k) => put16(d, REVERB_AT + 2 * k, x));
 export function perfParams() {
@@ -193,17 +193,15 @@ export function perfParams() {
   }
   const S = FX + 0x32, at = (n) => S + 2 * n + 1, E = { section: 'effects' }; // the low byte of a shell parameter
   out.push({ key: 'control', label: 'InsertCntrlTrack', group: 'Insert effect', ...E, offset: 0x19, size: 1, options: [[0, 'Off'], ...upTo(16).map((v) => [v + 1, String(v + 1).padStart(2, '0')])], help: 'The track whose sound brings its own insert effect.' });
-  out.push(...insert({ at: FX + 0x72, mod: FX + 4, words: true, which: MR.perfInsert, set: MR.setPerfInsert, mix: [['inmix', 'Input Mix', at(13), 20], ['inrev', 'GlobalReverb Amt', at(6), ''], ['incho', 'Chorus Mix', at(4), 20]] }, E));
+  out.push(...insert({ at: FX + 0x72, mod: FX + 4, words: true, which: MR.perfInsert, set: MR.setPerfInsert, mix: [['inmix', 'Input Mix', at(13), 20], ['inrev', 'GlobalReverb Amt', at(6), '']] }, E));
   const fx = (key, label, group, offset, spec, more) => out.push({ key, label, group, ...E, word: true, offset, size: 1, ...MR.effectValue(spec), ...more });
   const word = (key, label, group, offset, spec) => out.push({ key, label, group, ...E, ...MR.effectValue(spec), get: (d) => s16(d, offset), set: (d, v) => put16(d, offset, v), spot: () => offset });
-  let G = 'Global reverb';
+  const G = 'Global reverb';
   const kinds = REVERBS.map(([n], i) => [i, `${String(i + 1).padStart(2, '0')} ${n}`]);
   out.push({ key: 'reverb', label: 'Global Reverb', group: G, ...E, min: -1, max: 7, options: kinds, get: reverbOf, set: setReverb, relayout: true, spans: () => [[REVERB_AT, 12]], dynamic: (d) => ({ options: reverbOf(d) < 0 ? [[-1, 'Own values'], ...kinds] : kinds }) });
   fx('light', 'LightReverb Amt', G, at(8), ['', 0, 63, '']); fx('medium', 'MedReverb Amt', G, at(9), ['', 32, 95, '']); fx('wet', 'WetReverb Amt', G, at(10), ['', 64, 127, '']); fx('return', 'Return Level', G, at(26), ['', 0, 127, '']);
   REVERB[3].forEach((p, i) => word(`rev${i}`, p[0], G, REVERB_AT + 2 * i, p));
-  G = 'Global chorus, not on the panel';
-  fx('chomix', 'Input Mix', G, at(5), ['', 0, 127, 20]); fx('chorev', 'GlobalReverb Amt', G, at(7), ['', 0, 127, '']);
-  CHORUS[3].forEach((p, i) => word(`cho${i}`, p[0], G, CHORUS_AT + 2 * i, p));
+  // The global chorus of the MR units: its bytes are here, but no bus leads to it and the unit never loads its settings. Not shown.
   return out;
 }
 
@@ -212,7 +210,7 @@ export const PANEL_ONLY = 'Changed on the unit only.';
 export function systemParams() {
   const out = [], add = (key, label, group, offset, more) => out.push({ key, label, group, offset, size: 1, ...more });
   const bit = (key, label, group, b, more) => add(key, label, group, 0x17, { shift: b, bits: 1, options: OFF_ON, ...more });
-  const newer = { dynamic: (d) => ({ hidden: d.length <= 0x40 }) }; // not in software 1.12, whose block is 64 bytes
+  const newer = { dynamic: (d) => ({ hidden: ((d[2] << 8) | d[3]) === 0x40 }) }; // not in software 1.12, whose block says it is 64 bytes long
   let G = 'Pitch';
   add('bendup', 'Pitch Bend Up', G, 9, { bits: 8, signed: true, options: bend(true) }); add('benddown', 'Pitch Bend Down', G, 8, { bits: 8, signed: true, options: bend(false) });
   add('bendmode', 'PitchBendMode', G, 0x1a, { options: list(['Prog', 'Normal', 'Held']), help: 'Held: bends only the keys held down.' }); add('fine', 'Fine Tuning', G, 0x0a, { bits: 8, signed: true, ...shown(MR.cents, -128, 127) }); add('tuning', 'PitchTbl', G, 0x0b, { options: list(TUNINGS) });

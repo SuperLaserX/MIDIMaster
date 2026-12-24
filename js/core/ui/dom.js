@@ -1,5 +1,7 @@
 // Tiny DOM helpers: element builder, toasts, dialogs, file I/O.
 
+import { rich } from './inline-icons.js';
+
 // Views build markup with conditional children (`cond ? el : null`). Native
 // append() would insert the text "null"; make append/prepend skip empty values
 // so every call site behaves like h().
@@ -107,16 +109,17 @@ export function contextMenu(ev, items) {
 /**
  * A note shown by its first sentence, with the rest behind "More": long explanations stay available
  * but out of the way. Short notes are shown whole. cls: the element's classes ('small.muted').
+ * For texts of ours only: {up}, {down} ... become small icons beside their word (inline-icons.js).
  */
 export function shortNote(text, cls = 'small.muted') {
   if (!text) return null;
   const t = String(text).trim();
-  if (t.length <= 170) return h(`div.${cls}`, t);
-  const m = t.match(/^([\s\S]{20,170}?[.!?])\s+(?=[A-Z(0-9"])/);
-  if (m) return h(`details.note-more.${cls}`, h('summary', m[1]), h('div', t.slice(m[0].length)));
+  if (t.length <= 170) return h(`div.${cls}`, rich(t));
+  const m = t.match(/^([\s\S]{20,170}?[.!?])\s+(?=[A-Z(0-9"{])/);
+  if (m) return h(`details.note-more.${cls}`, h('summary', rich(m[1])), h('div', rich(t.slice(m[0].length))));
   // one long sentence: the start of it, and the whole text when opened
   const cut = t.lastIndexOf(' ', 140);
-  return h(`details.note-more.cut.${cls}`, h('summary', h('span', `${t.slice(0, cut > 60 ? cut : 140).replace(/[,;:(]+$/, '')}…`)), h('div', t));
+  return h(`details.note-more.cut.${cls}`, h('summary', h('span', rich(`${t.slice(0, cut > 60 ? cut : 140).replace(/[,;:(]+$/, '').replace(/\{[a-z]*$/, '')}…`))), h('div', rich(t)));
 }
 
 // kind -> Web Awesome variant and icon of a toast

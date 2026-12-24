@@ -233,7 +233,7 @@ function tools(g) {
   const send = (bytes, at) => (at === undefined ? g.transport.send(bytes) : g.transport.send(bytes, at));
   // The time a device needs for messages it was sent: their bytes at DIN speed and its own pause after each (the
   // definition's gapAfter: an EX5 takes 0.3 s for a voice and answers no request meanwhile). Reads wait for it.
-  const pauseAfter = (m) => { try { return Number(g.client.gapAfterFn?.(m)) || 0; } catch { return 0; } };
+  const pauseAfter = (m) => { try { return Number((g.client.ownPause || g.client.gapAfterFn)?.(m)) || 0; } catch { return 0; } };
   const busyFor = (msgs, gap = 0) => msgs.reduce((t, m) => t + Math.max(gap, (m.length / 3125) * 1000 * 1.05 + pauseAfter(m)), 0);
   return { send, pauseAfter, busyFor };
 }
@@ -274,7 +274,7 @@ async function timedRead(g, read) {
 export async function measureSpeed(g, { onProgress = () => {}, gaps = SPEED_GAPS } = {}) {
   const plan = speedPlan(g.def);
   if (!plan) throw new Error(`The ${g.entry.model} editor has nothing the test can use.`);
-  if (!g.connected) throw new Error('Choose the MIDI ports on the Connect page first.');
+  if (!g.connected) throw new Error('First select the MIDI ports on the Connect page.');
   if (g.job) throw new Error(`Wait for the ${g.job.title.toLowerCase()} to finish, then measure.`);
   // the reads made when the device connects first (a JV-2080's board search puts its temporary patch back at the end)
   if (g.loadingStandard) {
@@ -286,7 +286,7 @@ export async function measureSpeed(g, { onProgress = () => {}, gaps = SPEED_GAPS
   const t = plan.method === 'edit' ? editTarget(g, plan.obj) : plan.method === 'slot' ? slotTarget(g, g.def) : declaredTarget(g, g.def);
   if (t.slot && pendingBackup(g)) {
     onProgress('Putting back the slot an earlier test left...');
-    if (!(await putBackBackup(g))) throw new Error(`${pendingBackup(g).label} did not read back as the copy kept by the earlier test: check it on the ${g.entry.model} (the copy is kept).`);
+    if (!(await putBackBackup(g))) throw new Error(`${pendingBackup(g).label} did not read back as the copy that the earlier test kept. Check it on the ${g.entry.model}. The copy is kept.`);
   }
   return measureWrite(g, t, { onProgress, gaps });
 }
@@ -522,11 +522,11 @@ export function planTitle(plan) {
   const lead = 'Finds the fastest pace this port takes: ';
   const label = lowerFirst(plan.label);
   switch (plan.method) {
-    case 'edit': return `${lead}changes are sent to the ${label} edit buffer at shrinking gaps and read back, then the edit buffer is put back. Nothing in memory is written.`;
-    case 'target': return `${lead}changes are sent to the ${label} at shrinking gaps and read back, then it is put back as it was. Nothing in memory is written.`;
-    case 'whole': return `${lead}the whole ${label} is sent at shrinking gaps and read back, then put back as it was. Nothing in memory is written.`;
-    case 'slot': return `${lead}${label} is read and a copy kept, then written at shrinking gaps and read back, then written back as it was and checked. It asks first.`;
-    default: return `Finds the pace this port takes without writing anything: small requests (${label}) in bursts at shrinking gaps, counting the answers${plan.obj ? `, and a read of the ${lowerFirst(plan.obj.label)} timed` : ''}.`;
+    case 'edit': return `${lead}the test sends changes to the ${label} edit buffer at shrinking gaps and reads them back. Then it puts the edit buffer back. It stores nothing in memory.`;
+    case 'target': return `${lead}the test sends changes to the ${label} at shrinking gaps and reads them back. Then it puts the ${label} back as it was. It stores nothing in memory.`;
+    case 'whole': return `${lead}the test sends the whole ${label} at shrinking gaps and reads it back. Then it puts it back as it was. It stores nothing in memory.`;
+    case 'slot': return `${lead}the test asks first. It reads ${label} and keeps a copy. It stores ${label} at shrinking gaps and reads it back. Then it stores the copy again and checks it.`;
+    default: return `Finds the pace this port takes and changes nothing: the test sends small requests (${label}) in bursts at shrinking gaps and counts the answers${plan.obj ? `. It also times a read of the ${lowerFirst(plan.obj.label)}` : ''}.`;
   }
 }
 

@@ -26,11 +26,6 @@ const bare = (name) => (name ?? '').replace(/^\d+ /, '');
 const modelOf = (id) => String(id).replace('roland-xv-', '');
 const MFX = { flanger: 15, phaser: 4, tremolo: 62, rotary: 8, eq: 1, delay: 17, reverb: 24 };
 
-const waveOf = (g, s, k) => {
-  const [type, id, n] = [g(s, k.type), g(s, k.id), g(s, k.l)];
-  const name = waveName(type, id, n);
-  return name ? (type === 0 && ownFeature('osc-wave', name, JV)) || `rom:${name}` : `xv-wave:${type}-${id}-${n}`;
-};
 const TONE_WAVE = { type: 'Wave group type', id: 'Wave group ID', l: 'Wave number L (mono)', r: 'Wave number R' };
 const KEY_WAVE = { type: 'Wave 1 group type', id: 'Wave 1 group ID', l: 'Wave 1 number L (mono)', r: 'Wave 1 number R' };
 /** [type, id, number] of a wave name: internal, then on a board. */
@@ -41,12 +36,24 @@ function find(name, jv80 = true) {
   return null;
 }
 
-/** B: {patch, performance, rhythm} as built in roland-xv.js; unit: {id, name, parts}. */
+/**
+ * B: {patch, performance, rhythm} as built in roland-xv.js; unit: {id, name, parts}. A unit of another family with these blocks also
+ * gives family, waves ({id: its wave group ID, names, synth: {shared wave id: its name}}) and rhythmBanks (bank MSBs of rhythm sets).
+ */
 export function xvTranslator(B, unit) {
+  const family = unit.family ?? FAMILY;
+  const rom = unit.waves;
+  const synth = rom && Object.entries(rom.synth).map(([id, label]) => ({ value: rom.names.indexOf(label) + 1, label, id }));
+  const waveOf = (g, s, k) => {
+    const [type, id, n] = [g(s, k.type), g(s, k.id), g(s, k.l)];
+    const name = !rom ? waveName(type, id, n) : type === 0 && id === rom.id ? rom.names[n - 1] : null;
+    const plain = !name || type !== 0 ? null : rom ? synth.find((f) => f.label === name)?.id : ownFeature('osc-wave', name, JV);
+    return name ? plain || `rom:${name}` : `xv-wave:${type}-${id}-${n}`;
+  };
   const model = modelOf(unit.id);
   const mfxName = (t) => bare(fxTypes(model, 'mfx')[t]?.name);
   const finder = (params) => {
-    const map = new Map(params.map((p) => [`${p.section}|${p.label}`.toLowerCase(), p]));
+    const map = new Map(params.map((p) => [`${p.section}|${p.plain ?? p.label}`.toLowerCase(), p]));
     return (section, label) => { const p = map.get(`${section}|${label}`.toLowerCase()); if (!p) throw new Error(`${unit.name}: no parameter ${section} ${label}`); return p; };
   };
   const [PP, FP, RP] = [B.patch.params, B.performance.params, B.rhythm.params].map(finder);
@@ -55,7 +62,7 @@ export function xvTranslator(B, unit) {
     g: (s, l) => readParam(d, P(s, l)),
     set: (s, l, v, what) => { if (v === undefined || v === null || Number.isNaN(v)) return; put(d, P(s, l), Math.round(v)); if (what) r.mapped.push(what); },
   });
-  const keep = (kind, d) => ({ family: FAMILY, model: unit.id, [kind]: toBase64(d), sizes: B[kind].parts.map((p) => p.size), match: hashBytes(d.subarray(12)) });
+  const keep = (kind, d) => ({ family, model: unit.id, [kind]: toBase64(d), sizes: B[kind].parts.map((p) => p.size), match: hashBytes(d.subarray(12)) });
   /** Data kept from an XV into this one's blocks; values this unit does not have become its nearest. */
   function restore(kind, d, x, r) {
     const src = fromBase64(x[kind]);
@@ -101,12 +108,17 @@ export function xvTranslator(B, unit) {
   function setWave(set, P, s, k, o, n, r, choices) {
     const w = String(o.wave || 'saw');
     const own = /^xv-wave:(\d)-(\d+)-(\d+)$/.exec(w);
-    const rom = /^rom:(.*)$/.exec(w);
+    const named = /^rom:(.*)$/.exec(w);
     let t = own ? own.slice(1).map(Number) : null;
-    if (!t && rom) {
-      t = find(rom[1]);
-      if (t?.[0] === 1) r.approximated.push(`Wave ${rom[1]} is on the ${boardLabel(t[1])} board (it must be installed)`);
-      if (!t) { const i = nearestName(rom[1], WAVES); if (i >= 0) { t = [0, 1, i + 1]; r.approximated.push(`Wave ${rom[1]} → ${WAVES[i]}`); } }
+    if (rom && !t) {
+      const i = named ? nearestName(named[1], rom.names) : -1;
+      if (i >= 0 && rom.names[i] !== named[1]) r.approximated.push(`Wave ${named[1]} → ${rom.names[i]}`);
+      t = [0, rom.id, i >= 0 ? i + 1 : placeFeatureReported(r, choices ?? [], `OSC ${n} wave`, 'osc-wave', w, synth, 'saw', { apply: (d, v, init) => put(d, P(s, k.l), v === null ? readParam(init, P(s, k.l)) : v) })];
+    }
+    if (!t && named) {
+      t = find(named[1]);
+      if (t?.[0] === 1) r.approximated.push(`Wave ${named[1]} is on the ${boardLabel(t[1])} board (it must be installed)`);
+      if (!t) { const i = nearestName(named[1], WAVES); if (i >= 0) { t = [0, 1, i + 1]; r.approximated.push(`Wave ${named[1]} → ${WAVES[i]}`); } }
     }
     if (!t) {
       const x = romSynthWave(w, JV, WAVES, WAVES.includes('JP-8 Saw A') ? 'JP-8 Saw A' : WAVES.find((y) => /saw/i.test(y)));
@@ -132,7 +144,7 @@ export function xvTranslator(B, unit) {
     if (sends.reverb && rt) {
       const kind = rt === 1 ? REVERBS[slot('reverb', 1)] : ['', '', 'SRV ROOM', 'SRV HALL', 'SRV PLATE', 'GM2'][rt];
       const level = (g('Reverb level') / 127) * sends.reverb;
-      const time = slot('reverb', rt === 5 ? 4 : 2) / 127;
+      const time = slot('reverb', rt === 5 && !rom ? 4 : 2) / 127;
       if (kind === 'DELAY' || kind === 'PAN-DLY') out.delay ??= { type: kind === 'DELAY' ? 'mono-long' : 'panning-lr', time, feedback: slot('reverb', 4) / 127, level };
       else out.reverb = { type: kind, level, time };
     }
@@ -228,7 +240,7 @@ export function xvTranslator(B, unit) {
   function patchFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.patch) return restore('patch', d, c.extra, r);
+    if (c.extra?.family === family && c.extra.patch) return restore('patch', d, c.extra, r);
     const { set } = io(PP, d, r);
     const oscs = (c.osc || []).filter((o) => o && o.on !== false);
     if (!oscs.length) oscs.push({ wave: 'saw' });
@@ -300,7 +312,7 @@ export function xvTranslator(B, unit) {
 
   // ------------------------------------------------------------ performance
   const PARTS = Array.from({ length: 32 }, (_, i) => `p${i}`);
-  const isRhythm = (bank) => [86, 88, 90, 92, 120].includes(bank >> 7);
+  const isRhythm = (bank) => (unit.rhythmBanks ?? [86, 88, 90, 92, 120]).includes(bank >> 7);
   function perfToCommon(d) {
     const { g } = io(FP, d);
     const parts = PARTS.map((s) => ({
@@ -313,7 +325,7 @@ export function xvTranslator(B, unit) {
   function perfFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.performance) return restore('performance', d, c.extra, r);
+    if (c.extra?.family === family && c.extra.performance) return restore('performance', d, c.extra, r);
     const { set } = io(FP, d, r);
     const parts = (c.parts || []).filter(Boolean);
     const layered = ['single', 'dual', 'layer', 'split', 'velocity-switch'].includes(c.keyMode);
@@ -362,7 +374,7 @@ export function xvTranslator(B, unit) {
   function rhythmFromCommon(c, base) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
-    if (c.extra?.family === FAMILY && c.extra.rhythm) return restore('rhythm', d, c.extra, r);
+    if (c.extra?.family === family && c.extra.rhythm) return restore('rhythm', d, c.extra, r);
     const { set } = io(RP, d, r);
     const quiet = emptyReport();
     for (const k of KEYS) for (const w of [1, 2, 3, 4]) set(`k${k}`, `Wave ${w} switch`, 0);

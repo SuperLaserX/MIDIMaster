@@ -8,11 +8,14 @@
 //   required  true: the editor, or a main part of it (reading sounds), cannot work without it. Left out: only the functions `need` names
 //   when      optional: when it applies ('on the MIDI sockets', 'OS 2 and later')
 //   more      optional: details, behind "More"
+// where, need, more and when are our words: {up}, {down}, {left}, {right}, {plus}, {minus}, {play}, {stop} ... put a small
+// icon beside the word after it ("PAGE {right} twice"; ../../core/ui/inline-icons.js). name and value are the unit's: shown as written.
 // Only settings the editor cannot make itself over MIDI. Families share theirs in ../defs/unit-setup-common.js.
 // An editor that needs nothing has no `unitSetup` and is on the NONE list of tests/unit-setup.test.js.
 
 import { h } from '../../core/ui/dom.js';
 import { icon } from '../../core/ui/icons.js';
+import { rich } from '../../core/ui/inline-icons.js';
 
 export const SETUP_TITLE = 'Set on the unit first';
 const OPTIONAL_TITLE = 'For some functions';
@@ -29,11 +32,11 @@ export const setupHint = (def) => (setupItems(def).some((x) => x.required) ? ` S
 function row(x) {
   const need = `Needed for ${x.need}`;
   return h('li',
-    h('div.unit-setup-line', h('b', x.name), h('span.unit-setup-value', x.value), x.when ? h('span.small.muted', x.when) : null),
-    x.where ? h('div.unit-setup-where', x.where) : null,
+    h('div.unit-setup-line', h('b', x.name), h('span.unit-setup-value', x.value), x.when ? h('span.small.muted', rich(x.when)) : null),
+    x.where ? h('div.unit-setup-where', rich(x.where)) : null,
     x.more
-      ? h('details.note-more.small.muted', h('summary', need), h('div', x.more))
-      : h('div.small.muted', need));
+      ? h('details.note-more.small.muted', h('summary', rich(need)), h('div', rich(x.more)))
+      : h('div.small.muted', rich(need)));
 }
 
 /** The box, or null for a device that needs nothing. */

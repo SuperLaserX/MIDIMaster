@@ -31,7 +31,7 @@
 //   ("Osc 1 wave: SUPER SAW -> HyperSaw (the same feature)", aliases.js).
 
 import { readParam, writeParam, formatParam } from '../core/model/memmap.js';
-import { makePatch, toBase64, fromBase64 } from '../core/mainlib/format.js';
+import { makePatch, toBase64, fromBase64, sharedKind } from '../core/mainlib/format.js';
 import { categorize } from '../core/mainlib/categories.js';
 import { deviceTypes } from '../core/mainlib/devicetypes.js';
 import { feature, nameFor, same, isNear, sameLine, resolveChoice } from '../core/mainlib/aliases.js';
@@ -94,6 +94,7 @@ export function patchFromObject(entry, def, obj, data, meta = {}) {
     device: { id: entry.id, maker: entry.maker, model: entry.model, types: deviceTypes(entry) },
     category: categorize(name, devCat),
     tags: meta.tags || [],
+    notes: meta.notes || '',
     source: meta.source || {},
     settings: settingsOf(obj, d),
     params: paramsOf(obj, d),
@@ -127,10 +128,21 @@ const SAME_KIND = [['patch', 'program', 'voice', 'single'], ['performance', 'com
 /** Patch kinds an object takes: its own (obj.patchKinds or obj.key) and their equivalents. */
 export const kindsOf = (obj) => [...new Set((obj.patchKinds || [obj.key]).flatMap((k) => SAME_KIND.find((g) => g.includes(k)) || [k]))];
 
+const shared = new WeakMap();
+/** What an object holds in the shared model's terms ('sound', 'rhythm' or null), whatever its key is (format.js sharedKind). */
+export function sharedKindOf(obj) {
+  if (!obj.toCommon || !obj.fromCommon) return null;
+  if (!shared.has(obj)) { let k = null; try { k = sharedKind(obj.toCommon(obj.init())); } catch { /* none */ } shared.set(obj, k); }
+  return shared.get(obj);
+}
+
 /** How (if at all) `patch` can be loaded into object `obj` of device `entry`: 'native' | 'translate' | null. */
 export function loadMode(entry, def, obj, patch) {
   const kinds = kindsOf(obj);
-  if (!kinds.includes(patch.kind)) return null;
+  if (!kinds.includes(patch.kind)) {
+    const as = sharedKind(patch.common); // another word for the same thing: a "sound", a "preset", a "tone"
+    return as && patch.device.id !== entry.id && sharedKindOf(obj) === as ? 'translate' : null;
+  }
   const native = patch.device.id === entry.id || (def.deviceIds || []).includes(patch.device.id);
   if (native && patch.native?.bytes) return 'native';
   if (patch.common && obj.fromCommon) return 'translate';
@@ -156,7 +168,9 @@ export function objectFromPatch(entry, def, obj, patch, opts = {}) {
   }
   if (mode === 'translate') {
     const mapping = opts.mapping !== undefined ? opts.mapping || [] : savedMapping(patch.device?.id, entry.id, obj.key) || [];
-    const common = mapping.length ? withoutPaths(patch.common, mapping.map((m) => m.path)) : patch.common;
+    const { lfo } = patch.common; // Prophet-6, OB-6 and Prophet-5 sounds stored before 2026-12-24 have one LFO outside a list
+    const whole = lfo && !Array.isArray(lfo) ? { ...patch.common, lfo: [lfo] } : patch.common;
+    const common = mapping.length ? withoutPaths(whole, mapping.map((m) => m.path)) : whole;
     const res = obj.fromCommon(common, obj.init());
     const { data } = res;
     const report = { mapped: [], approximated: [], dropped: [], ...res.report };
@@ -167,7 +181,7 @@ export function objectFromPatch(entry, def, obj, patch, opts = {}) {
     const choices = answerChoices(entry, res.choices, patch, opts.answers);
     applyChoices(obj, data, choices);
     featureReport(report, common, obj, data, patch.device?.id, entry.id, choices);
-    applyMapping(obj, data, patch.common, mapping, report, entry.id);
+    applyMapping(obj, data, whole, mapping, report, entry.id);
     return { data, mode, report, choices, mapping };
   }
   return null;

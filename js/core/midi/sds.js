@@ -109,8 +109,10 @@ export class SampleDump {
     this.t.send(buildHeader(this.dev, number, 16, periodNs, samples.length, loopStart, loopEnd, loop ? 0x00 : 0x7f));
     // Allow the K2000 time to allocate memory; it replies ACK or NAK/CANCEL.
     let reply = await this._waitUniversal(isHandshake, 4000);
+    // EOS always answers WAIT first, then ACK
+    if (reply?.[3] === SUB.WAIT) reply = await this._waitUniversal((r) => [SUB.ACK, SUB.NAK, SUB.CANCEL].includes(r[3]), 30000);
     let openLoop = !reply;
-    if (reply && (reply[3] === SUB.CANCEL || reply[3] === SUB.NAK)) throw new Error('The K2000 rejected the sample header (memory full or bad sample number).');
+    if (reply && (reply[3] === SUB.CANCEL || reply[3] === SUB.NAK)) throw new Error('The device rejected the sample header (memory full or bad sample number).');
 
     const packets = Math.ceil(samples.length / 40);
     let p = 0;
@@ -129,7 +131,7 @@ export class SampleDump {
         if (!reply) { openLoop = true; } else if (reply[3] === SUB.WAIT) {
           reply = await this._waitUniversal((r) => [SUB.ACK, SUB.NAK, SUB.CANCEL].includes(r[3]), 30000);
         }
-        if (reply && reply[3] === SUB.CANCEL) throw new Error('The K2000 cancelled the transfer.');
+        if (reply && reply[3] === SUB.CANCEL) throw new Error('The device cancelled the transfer.');
         if (reply && reply[3] === SUB.NAK) {
           if (++retries > 5) throw new Error(`Packet ${p} failed repeatedly.`);
           continue;
@@ -143,7 +145,7 @@ export class SampleDump {
     return { packets, openLoop };
   }
 
-  /** Request a sample from the K2000. Returns {samples: Int16Array, sampleRate, loopStart, loopEnd, loop, bits}. */
+  /** Request a sample from the unit. Returns {samples: Int16Array, sampleRate, loopStart, loopEnd, loop, bits, missing}. */
   async receive(number, onProgress) {
     this.cancelled = false;
     const headerP = this._waitUniversal((r) => r[3] === SUB.HEADER, 5000);
@@ -162,7 +164,7 @@ export class SampleDump {
 
     await new Promise((resolve, reject) => {
       let timer = null;
-      const arm = () => { clearTimeout(timer); timer = setTimeout(() => { off(); filled ? resolve() : reject(new Error('Sample data stopped arriving.')); }, 3000); };
+      const arm = (ms = 3000) => { clearTimeout(timer); timer = setTimeout(() => { off(); filled ? resolve() : reject(new Error('Sample data stopped arriving.')); }, ms); };
       const off = this.t.on('sysex', (raw) => {
         if (raw[1] !== 0x7e || raw[3] !== SUB.PACKET) return;
         if (this.cancelled) { off(); clearTimeout(timer); reject(new Error('Cancelled')); return; }
@@ -182,12 +184,12 @@ export class SampleDump {
         if (filled >= length) { off(); clearTimeout(timer); resolve(); } else arm();
       });
       this.t.send(handshake(this.dev, SUB.ACK, 0)); // accept the header
-      arm();
+      arm(8000); // the first packet can take its time: 3.5 s on an Emulator IV
     });
 
     return {
       samples: out.subarray(0, filled), sampleRate: rateFromPeriod(periodNs), bits,
-      loopStart, loopEnd, loop: loopType !== 0x7f,
+      loopStart, loopEnd, loop: loopType !== 0x7f, missing: length - filled, // words announced that never came
     };
   }
 }

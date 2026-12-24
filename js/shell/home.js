@@ -191,7 +191,7 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
     if (rest.length) {
       grid.append(h('section.dev-section.pending',
         h('h2.dev-section-head', 'Not yet available', h('span.count', String(rest.length))),
-        h('div.dev-section-note', 'These open the generic MIDI tools (controllers, programs, SysEx Branch Library and console) until an editor is built.'),
+        h('div.dev-section-note', 'These devices have no editor yet. They open the generic MIDI tools: controllers, programs, a SysEx Branch Library and a SysEx console.'),
         h('div.dev-groups', rowGroups(rest))));
     }
     if (!list.length) grid.append(h('div.empty', 'No device matches.'));
@@ -229,18 +229,18 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
     const last = connectedDevices();
     const devs = last?.devices || [];
     const notes = [];
-    if (last?.silent?.length) notes.push(`No answer from ${last.silent.join(', ')} (devices made before about 1995 often do not answer; open them from the list below).`);
+    if (last?.silent?.length) notes.push(`No answer from ${last.silent.join(', ')} (units made before about 1995 often do not answer: open them from the list below).`);
     if (last?.busy?.length) notes.push(`In use by another program: ${last.busy.join(', ')}.`);
     clear(connBox).append(h('div.card.col',
       h('div.card-head-row', h('span.card-title', icon('plug'), h('h2', 'Connected')), h('span.grow'), scan.running ? h('span.spinner') : null, scan.running ? scan.progress : null,
-        h('button.btn.small.primary', { disabled: scan.running, title: 'Ask every MIDI port which device is on it', onclick: runScan }, 'Force MIDI Rescan'),
+        h('button.btn.small.primary', { disabled: scan.running, title: 'Ask each MIDI port which unit is on it', onclick: runScan }, 'Force MIDI Rescan'),
         last && !scan.running ? h('button.btn.small', { title: 'Forget the scan (here and in the sidebar)', onclick: () => shell.clearConnected() }, 'Clear') : null),
-      h('div.small.muted', { title: 'Each output gets an identity request, then the editors\' read requests. Do not scan while another program is sending data to a device.' },
-        'Force MIDI Rescan asks every listed MIDI port which device is on it, then shows what answered here. It only sends read requests.'),
-      devs.length ? h('div.dev-grid', devs.map(connectedCard)) : last && !scan.running ? h('div.small.muted', 'No device was recognised.') : null,
+      h('div.small.muted', { title: 'Do not scan while another program sends data to a unit. Each output gets an identity request, then the read requests of the editors.' },
+        'Force MIDI Rescan asks each listed MIDI port which unit is on it and shows the answers here. It sends only read requests.'),
+      devs.length ? h('div.dev-grid', devs.map(connectedCard)) : last && !scan.running ? h('div.small.muted', 'No known device answered.') : null,
       last && !scan.running ? h('div.small.muted', `Scanned ${new Date(last.at).toLocaleString()}. ${notes.join(' ')}`) : null,
       // a device's port missing from the scan (row 78; 2026-12-22: the browser missed a device that arrived later)
-      last && !scan.running ? h('div.row.port-missing-row', shortNote(`A device's port not listed? ${missingPortHelp(shell.real)}`), rescanButton({ transport: shell.real })) : null));
+      last && !scan.running ? h('div.row.port-missing-row', shortNote(`Is the port of a unit not in the list? ${missingPortHelp(shell.real)}`), rescanButton({ transport: shell.real })) : null));
   }
   async function runScan() {
     scan.running = true;

@@ -152,7 +152,7 @@ test('missing port note: shown when no listed port matches the device\'s own nam
     globalThis.location = { reload() {} };
     const note = missingPortNote(expect, { inputs: [{ name: 'MIDI (OCTA-CAPTURE)' }], outputs: [{ name: 'MIDI (OCTA-CAPTURE)' }] }, 'the microX');
     assert.match(note.textContent, /No USB port of the microX is listed\./);
-    assert.match(note.textContent, /Rescan ports starts it over/);
+    assert.match(note.textContent, /Rescan ports starts the search again/);
     assert.ok(note.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Rescan ports').length === 1);
     assert.ok(!note.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Reload').length, 'no Reload button any more');
     // an output-only device (the volca nubass)

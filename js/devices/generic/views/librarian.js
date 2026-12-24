@@ -249,7 +249,11 @@ export function librarianView(root, g) {
         bar.style.width = `${Math.round(((i + 1) / msgs.length) * 100)}%`;
       }
       if (last) await waitUntil(last);
-      if (refused || unanswered) toast(`Sent ${title}, but ${[refused ? `${refused} refused by the ${g.entry.model}` : '', unanswered ? `${unanswered} not answered` : ''].filter(Boolean).join(' and ')}.`, 'warn', 8000);
+      // def.afterSend(api, messages) -> {lost, unread} (labels): a unit that can lose what it is sent has it read back
+      const back = g.def?.afterSend ? await g.def.afterSend(objectApi(g, g.def.objects[0]), msgs) : null;
+      const faults = [refused ? `${refused} refused by the ${g.entry.model}` : '', unanswered ? `${unanswered} not answered` : '',
+        back?.lost?.length ? `not kept: ${back.lost.join(', ')}` : '', back?.unread?.length ? `could not be read back: ${back.unread.join(', ')}` : ''].filter(Boolean);
+      if (faults.length) toast(`Sent ${title}, but ${faults.join('; ')}.`, 'warn', 10000);
       else toast(`Sent ${title}`, 'good');
     } catch (err) { g.error(err, 'Send'); } finally { st.sending = false; box.remove(); }
   }

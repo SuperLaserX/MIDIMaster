@@ -3,7 +3,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
-import { BEATS, FREQ } from './boss-gt-kit-params.js';
+import { BEATS } from './boss-gt-kit-params.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v)), num = (v) => typeof v === 'number' && Number.isFinite(v);
 const hz = (t) => parseFloat(t) * (/kHz/.test(t) ? 1000 : 1);
@@ -22,28 +22,34 @@ export function writeName(d, name, at, n) {
 export function gtTranslator(P, { family, model }) {
   const K = P.byKey, get = (d, key) => readParam(d, K.get(key)), text = (d, key) => { const p = K.get(key), v = get(d, key); return p.options ? p.options.find(([x]) => x === v)?.[1] ?? '' : p.format(v); };
   const nameOf = (d, at = P.NAME, n = P.CHARS) => readName(d, at, n), setName = (d, t, at = P.NAME, n = P.CHARS) => writeName(d, t, at, n);
-  /** Where an effect sits: the effect of the chain, and its number among the kinds of it. */
-  const home = (tag) => { for (const e of P.EFFECTS) { const kind = e.kinds?.findIndex(([t]) => t === tag) ?? -1; if (kind >= 0) return { e, kind }; } const e = P.EFFECTS.find((x) => x.tag === tag); return e ? { e, kind: -1 } : null; };
-  const has = (tag) => !!home(tag), on = (d, tag) => { const h = home(tag); return !!h && P.isOn(d, h.e) && (h.kind < 0 || get(d, `${h.e.key}_kind`) === h.kind); };
+  /** Where an effect can sit: the effect of the chain, its number among the kinds of it, and the keys of its settings there. */
+  const homes = (tag) => { const at = P.EFFECTS.flatMap((e) => { const kind = e.kinds?.findIndex(([t]) => t === tag) ?? -1; return kind >= 0 ? [{ e, kind, key: (n) => `${e.prefixed ? `${e.key}_` : ''}${tag.toLowerCase()}_${n}` }] : []; }), e = P.EFFECTS.find((x) => x.tag === tag); return at.length ? at : e ? [{ e, kind: -1, key: (n) => `${tag.toLowerCase()}_${n}` }] : []; };
+  /** The one of its places where an effect is on. */
+  const has = (tag) => homes(tag).length > 0, on = (d, tag) => homes(tag).find((h) => P.isOn(d, h.e) && (h.kind < 0 || get(d, `${h.e.key}_kind`) === h.kind));
   const sub = (d, e) => P.kindOf(d, e)?.[0] ?? e.name;
   /** The effects that are on, in the order of the chain. */
   const summary = (d) => P.chainOf(d).map((n) => P.EFFECTS[n]).filter((e) => e.on != null && P.isOn(d, e)).map((e) => sub(d, e)).join(' > ') || 'No effect on';
   const eqOf = (d, k) => { const dB = (n) => get(d, `${k}_${n}`) - 20, mid = (name, x) => ({ name, kind: 'peak', hz: hz(text(d, `${k}_${x}_f`)), q: parseFloat(text(d, `${k}_${x}_q`)), gain: dB(`${x}_eq`) }); return [{ name: 'Low', kind: 'lowshelf', hz: 100, gain: dB('low_eq') }, mid('Low mid', 'lo_mid'), mid('High mid', 'hi_mid'), { name: 'High', kind: 'highshelf', hz: 10000, gain: dB('high_eq') }]; };
   /** A time in ms; a note length is worked out from the patch's tempo. */
   const time = (d, key, step = 1) => { const p = K.get(key), v = get(d, key), note = p.note?.(v); return note ? Math.round(BEATS[note] * 60000 / (40 + get(d, 'mst_master_bpm'))) : v * step; };
-  const LINES = [['FL', 'Flanger'], ['PH', 'Phaser'], ['VB', 'Vibrato'], ['CE', 'Chorus', 'ce_effect_level'], ['2CE', 'Chorus', '2ce_lo_level', '2ce_lo_rate', '2ce_lo_depth'], ['TR', 'Tremolo'], ['PAN', 'Auto pan'], ['AW', 'Wah', 'aw_level']];
+  const LINES = [['FL', 'Flanger'], ['PH', 'Phaser'], ['VB', 'Vibrato'], ['CE', 'Chorus', 'effect_level'], ['2CE', 'Chorus', 'lo_level', 'lo_rate', 'lo_depth'], ['TR', 'Tremolo'], ['PAN', 'Auto pan'], ['UV', 'Uni-V'], ['RT', 'Rotary', null, 'rate_fast'], ['AW', 'Wah', 'level']];
+
+  const PREAMP = ['pre_volume', 'pre_gain', 'pre_a_gain'].find((k) => K.has(k)), AMP = K.has('pre_type') ? 'pre_type' : 'pre_a_type'; // the later units have no Volume and Master, the GT-8 two channels
+  const SHIFT = has('PS') ? ['PS', 'ps1'] : ['HR', 'hr1'], shifted = (d, k) => ({ type: 'Pitch shifter', cents: 100 * (get(d, k(`${SHIFT[1]}_pitch`)) - 24) + get(d, k(`${SHIFT[1]}_fine`)) - 50, level: clamp01(get(d, k(`${SHIFT[1]}_level`)) / 100) });
+  const FINE = K.has('dd_dlytime_f'), limits = (d) => !!on(d, 'LM') || (K.has('cs_type') && !!on(d, 'CS') && get(d, 'cs_type') === 1);
 
   function toCommon(d) {
-    const effects = {}, pct = (k) => clamp01(get(d, k) / 100), is = (tag) => on(d, tag);
-    if (is('CS') || is('LM')) { const type = is('LM') ? 'limiter' : 'compressor'; effects.dynamics = { type, level: 1, stages: [{ type }] }; }
+    const effects = {}, pct = (k) => clamp01(get(d, k) / 100), full = (k) => clamp01(get(d, k) / K.get(k).max), is = (tag) => on(d, tag);
+    if (is('CS') || is('LM') || is('ACS')) { const type = limits(d) ? 'limiter' : 'compressor'; effects.dynamics = { type, level: 1, stages: [{ type }] }; }
     if (is('NS')) effects.dynamics = { type: effects.dynamics?.type ?? 'gate', level: 1, stages: [...(effects.dynamics?.stages ?? []), { type: 'gate' }] };
-    if (is('OD')) effects.distortion = { type: text(d, 'od_type'), drive: pct('od_drive'), level: 1 };
-    else if (is('PRE')) effects.distortion = { type: text(d, 'pre_type'), drive: pct('pre_volume'), level: 1 };
-    if (is('EQ')) effects.eq = { type: 'EQ', bands: eqOf(d, 'eq') }; else if (is('SEQ')) effects.eq = { type: 'EQ', bands: eqOf(d, 'seq') };
-    for (const [tag, type, lev, rate = `${tag.toLowerCase()}_rate`, depth = `${tag.toLowerCase()}_depth`] of LINES) if (!effects.modulation && is(tag)) effects.modulation = { type: tag === 'TR' && K.has('tr_mode') && get(d, 'tr_mode') ? 'Auto pan' : type, rate: pct(rate), depth: pct(depth), level: lev ? pct(lev) : 1 };
-    if (is('HR')) effects.pitch = get(d, 'hr_hr1_mode') === 4 ? { type: 'Harmonist', level: pct('hr_hr1_level') } : { type: 'Pitch shifter', cents: 100 * (get(d, 'hr_hr1_pitch') - 24) + get(d, 'hr_hr1_fine') - 50, level: pct('hr_hr1_level') };
-    if (is('DD')) { const note = K.get('dd_dlytime').note?.(get(d, 'dd_dlytime')); effects.delay = { type: 'Delay', ms: time(d, 'dd_dlytime', 20) + (note ? 0 : get(d, 'dd_dlytime_f')), feedback: pct('dd_feedback'), level: pct('dd_effect_level') }; }
-    else if (is('SDD')) effects.delay = { type: 'Delay', ms: time(d, 'sdd_dlytime'), feedback: pct('sdd_feedback'), level: pct('sdd_effect_level') };
+    if (is('OD')) effects.distortion = { type: text(d, 'od_type'), drive: full('od_drive'), level: 1 };
+    else if (is('PRE')) effects.distortion = { type: text(d, AMP), drive: full(PREAMP), level: 1 };
+    if (is('EQ')) effects.eq = { type: 'EQ', bands: eqOf(d, 'eq') }; else if (is('SEQ')) effects.eq = { type: 'EQ', bands: eqOf(d, is('SEQ').key('').slice(0, -1)) };
+    for (const [tag, type, lev, rate = 'rate', depth = 'depth'] of LINES) if (!effects.modulation && is(tag)) { const { key } = is(tag); effects.modulation = { type: tag === 'TR' && K.has('tr_mode') && get(d, 'tr_mode') ? 'Auto pan' : type, rate: pct(key(rate)), depth: pct(key(depth)), level: lev ? pct(key(lev)) : 1 }; }
+    if (is('HR') && (!K.has('hr_hr1_mode') || get(d, 'hr_hr1_mode') === 4)) effects.pitch = { type: 'Harmonist', level: pct(is('HR').key('hr1_level')) }; else if (is(SHIFT[0])) effects.pitch = shifted(d, is(SHIFT[0]).key);
+    if (is('DD') && K.has('dd_d1_time') && /^Dual/.test(text(d, 'dd_type'))) effects.delay = { type: 'Delay', ms: time(d, 'dd_d1_time'), feedback: pct('dd_d1_feedback'), level: pct('dd_d1_level') };
+    else if (is('DD')) { const note = K.get('dd_dlytime').note?.(get(d, 'dd_dlytime')); effects.delay = { type: 'Delay', ms: time(d, 'dd_dlytime', FINE ? 20 : 1) + (note || !FINE ? 0 : get(d, 'dd_dlytime_f')), feedback: pct('dd_feedback'), level: pct('dd_effect_level') }; }
+    else if (is('SDD')) { const { key } = is('SDD'); effects.delay = { type: 'Delay', ms: time(d, key('dlytime')), feedback: pct(key('feedback')), level: pct(key('effect_level')) }; }
     if (is('RV')) { const seconds = (get(d, 'rv_rev_time') + 1) / 10, pre = get(d, 'rv_pre_delay'); effects.reverb = { type: text(d, 'rv_type'), seconds, time: seconds / 10, preDelayMs: pre, preDelay: clamp01(pre / 500), level: pct('rv_effect_level') }; }
     const data = Array.from(d);
     return { model: COMMON_MODEL, kind: 'effect', name: nameOf(d), effects, extra: { family, model, type: summary(d), data, match: hashBytes(data) } };
@@ -55,31 +61,33 @@ export function gtTranslator(P, { family, model }) {
     if (x?.family === family && Array.isArray(x.data) && x.data.length === P.SIZE) { r.mapped.push('Patch (exact)'); const d = P.fit(x.data); if (c.name && c.name !== nameOf(d)) setName(d, c.name); return { data: d, report: tidy(r) }; }
     const d = P.blank(), fx = c?.effects ?? {}, live = (e) => (e && (e.level ?? 1) > 0 ? e : null), done = new Set(), used = new Set();
     const put = (key, v, what) => { if (num(v)) { const p = K.get(key); writeParam(d, p, Math.max(p.min ?? 0, Math.min(p.plainMax ?? p.max ?? v, Math.round(v)))); if (what) r.approximated.push(what); } }, pick = (key, i) => writeParam(d, K.get(key), i);
-    /** Switch an effect on; false when its place in the unit holds another one already. */
-    const use = (tag, k, what) => { const h = home(tag); done.add(k); if (!h || used.has(h.e.key)) { r.dropped.push(`${what}: ${h ? `${h.e.name} is in use` : 'not in this unit'}`); return false; } used.add(h.e.key); pick(`${h.e.key}_on`, 1); if (h.kind >= 0) pick(`${h.e.key}_kind`, h.kind); r.mapped.push(`${what} as ${tag}`); return true; };
+    /** Switch an effect on, and give the keys of its settings; false when its place in the unit holds another one already. */
+    const use = (tag, k, what) => { const all = homes(tag), h = all.find((x) => !used.has(x.e.key)); done.add(k); if (!h) { r.dropped.push(`${what}: ${all.length ? `${all[0].e.name} is in use` : 'not in this unit'}`); return false; } used.add(h.e.key); pick(`${h.e.key}_on`, 1); if (h.kind >= 0) pick(`${h.e.key}_kind`, h.kind); r.mapped.push(`${what} as ${tag}`); return h.key; };
     if (c?.name) setName(d, c.name);
     const dyn = live(fx.dynamics), stages = dyn ? (Array.isArray(dyn.stages) ? dyn.stages : [dyn]) : [], squeeze = stages.find((s) => /comp|limit/i.test(s?.type ?? '')), gate = stages.find((s) => /gate|suppress/i.test(s?.type ?? ''));
-    if (squeeze) use(/limit/i.test(squeeze.type) || squeeze.ratio > 10 ? 'LM' : 'CS', 'dynamics', 'Dynamics');
+    if (squeeze) { const limit = /limit/i.test(squeeze.type) || squeeze.ratio > 10; use(limit && !K.has('cs_type') ? 'LM' : 'CS', 'dynamics', 'Dynamics'); if (K.has('cs_type')) pick('cs_type', limit ? 1 : 0); }
     if (gate) use('NS', 'dynamics', 'Gate');
     const dist = live(fx.distortion);
-    if (dist && use('OD', 'distortion', 'Distortion')) { const t = String(dist.type ?? ''), o = K.get('od_type').options, like = (re) => o.find(([, n]) => re.test(n))?.[0], hit = o.find(([, n]) => n === t)?.[0] ?? (/metal/i.test(t) ? like(/metal/i) : /fuzz/i.test(t) ? like(/fuzz/i) : /over|\bod\b|tube|warm/i.test(t) ? like(/od/i) : like(/dist/i)); pick('od_type', hit ?? 0); put('od_drive', num(dist.drive) ? 100 * clamp01(dist.drive) : NaN, 'Drive'); }
+    if (dist && use('OD', 'distortion', 'Distortion')) { const t = String(dist.type ?? ''), o = K.get('od_type').options, like = (re) => o.find(([, n]) => re.test(n))?.[0], hit = o.find(([, n]) => n === t)?.[0] ?? (/metal/i.test(t) ? like(/metal/i) : /fuzz/i.test(t) ? like(/fuzz/i) : /over|\bod\b|tube|warm/i.test(t) ? like(/od/i) : like(/dist/i)); pick('od_type', hit ?? 0); put('od_drive', num(dist.drive) ? K.get('od_drive').max * clamp01(dist.drive) : NaN, 'Drive'); }
     const bands = (Array.isArray(fx.eq?.bands) ? fx.eq.bands : []).filter((b) => num(b?.gain) && b.gain);
     if (bands.length && use('EQ', 'eq', 'EQ')) {
       const low = bands.find((b) => /low/.test(b.kind ?? '')), high = bands.find((b) => /high/.test(b.kind ?? '')), mids = bands.filter((b) => b !== low && b !== high), two = mids.slice(0, 2);
       if (low) put('eq_low_eq', low.gain + 20, 'EQ low'); if (high) put('eq_high_eq', high.gain + 20, 'EQ high');
       if (two.length === 1 && two[0].hz >= 1000) two.unshift(null);
-      two.forEach((b, i) => { if (!b) return; const k = i ? 'eq_hi_mid' : 'eq_lo_mid'; put(`${k}_eq`, b.gain + 20, 'EQ mid'); if (num(b.hz) && b.hz > 0) pick(`${k}_f`, nearest(FREQ, b.hz)); if (num(b.q) && b.q > 0) pick(`${k}_q`, Math.max(0, Math.min(5, Math.round(Math.log2(b.q)) + 1))); });
+      two.forEach((b, i) => { if (!b) return; const k = i ? 'eq_hi_mid' : 'eq_lo_mid'; put(`${k}_eq`, b.gain + 20, 'EQ mid'); if (num(b.hz) && b.hz > 0) pick(`${k}_f`, nearest(K.get(`${k}_f`).options, b.hz)); if (num(b.q) && b.q > 0) pick(`${k}_q`, Math.max(0, Math.min(5, Math.round(Math.log2(b.q)) + 1))); });
       const left = mids.length - two.filter(Boolean).length; if (left > 0) r.dropped.push(`${left} EQ band${left > 1 ? 's' : ''}`);
     }
     const mod = live(fx.modulation) ?? (live(fx.chorus) ? { type: 'chorus', ...fx.chorus } : null), pitch = live(fx.pitch), scaled = (v) => (num(v) ? 100 * clamp01(v) : NaN);
     if (mod) {
-      const t = String(mod.type ?? ''), pan = /pan/i.test(t), tag = /flang/i.test(t) ? 'FL' : /phas/i.test(t) ? 'PH' : /vibr/i.test(t) ? 'VB' : pan && has('PAN') ? 'PAN' : pan || /trem/i.test(t) ? 'TR' : /wah/i.test(t) ? 'AW' : 'CE', k = tag.toLowerCase();
+      const t = String(mod.type ?? ''), pan = /pan/i.test(t), tag = /uni-?v/i.test(t) && has('UV') ? 'UV' : /flang/i.test(t) ? 'FL' : /phas/i.test(t) ? 'PH' : /vibr/i.test(t) ? 'VB' : /rotar|leslie/i.test(t) && has('RT') ? 'RT' : pan && has('PAN') ? 'PAN' : pan || /trem/i.test(t) ? 'TR' : /wah/i.test(t) ? 'AW' : 'CE';
       done.add('chorus');
-      if (use(tag, 'modulation', 'Modulation')) { if (tag === 'TR' && K.has('tr_mode')) pick('tr_mode', pan ? 1 : 0); if (tag === 'VB') pick('vb_trigger', 1); put(`${k}_rate`, scaled(mod.rate), 'Modulation rate'); put(`${k}_depth`, scaled(mod.depth), 'Modulation depth'); if (tag === 'CE') put('ce_effect_level', scaled(mod.level), 'Modulation level'); }
+      const k = use(tag, 'modulation', 'Modulation');
+      if (k) { if (tag === 'TR' && K.has('tr_mode')) pick('tr_mode', pan ? 1 : 0); if (tag === 'VB') pick(k('trigger'), 1); put(k(tag === 'RT' ? 'rate_fast' : 'rate'), scaled(mod.rate), 'Modulation rate'); put(k('depth'), scaled(mod.depth), 'Modulation depth'); if (tag === 'CE') put('ce_effect_level', scaled(mod.level), 'Modulation level'); }
     }
-    if (pitch && use('HR', 'pitch', 'Pitch')) { const cents = Math.max(-2400, Math.min(2400, num(pitch.cents) ? pitch.cents : num(pitch.semitones) ? 100 * pitch.semitones : 0)), semis = Math.round(cents / 100); pick('hr_hr1_mode', 1); put('hr_hr1_pitch', semis + 24); put('hr_hr1_fine', cents - 100 * semis + 50); put('hr_hr1_level', num(pitch.level) ? scaled(pitch.level) : 50); }
+    const move = pitch && use(SHIFT[0], 'pitch', 'Pitch');
+    if (move) { const k = move(SHIFT[1]), cents = Math.max(-2400, Math.min(2400, num(pitch.cents) ? pitch.cents : num(pitch.semitones) ? 100 * pitch.semitones : 0)), semis = Math.round(cents / 100); pick(`${k}_mode`, 1); put(`${k}_pitch`, semis + 24); put(`${k}_fine`, cents - 100 * semis + 50); put(`${k}_level`, num(pitch.level) ? scaled(pitch.level) : 50); }
     const delay = live(fx.delay);
-    if (delay && use('DD', 'delay', 'Delay')) { const ms = Math.round(delay.ms ?? (num(delay.time) && delay.time <= 1 ? 1000 * delay.time : NaN)), fine = K.has('dd_dlytime_f'); if (ms > 1800) r.approximated.push(`Delay ${ms} ms -> 1800 ms`); if (num(ms)) { const m = Math.min(1800, Math.max(0, ms)); put('dd_dlytime', fine ? Math.floor(m / 20) : m, 'Delay time'); if (fine) put('dd_dlytime_f', m % 20); } put('dd_feedback', scaled(delay.feedback ?? 0), 'Feedback'); put('dd_effect_level', scaled(delay.level), 'Delay level'); }
+    if (delay && use('DD', 'delay', 'Delay')) { const ms = Math.round(delay.ms ?? (num(delay.time) && delay.time <= 1 ? 1000 * delay.time : NaN)), fine = FINE; if (ms > 1800) r.approximated.push(`Delay ${ms} ms -> 1800 ms`); if (num(ms)) { const m = Math.min(1800, Math.max(0, ms)); put('dd_dlytime', fine ? Math.floor(m / 20) : m, 'Delay time'); if (fine) put('dd_dlytime_f', m % 20); } put('dd_feedback', scaled(delay.feedback ?? 0), 'Feedback'); put('dd_effect_level', scaled(delay.level), 'Delay level'); }
     const reverb = live(fx.reverb);
     if (reverb && use('RV', 'reverb', 'Reverb')) {
       const t = String(reverb.type ?? ''), sec = reverb.seconds ?? (num(reverb.time) && reverb.time <= 1 ? 10 * reverb.time : NaN), o = K.get('rv_type').options, like = (re) => o.find(([, n]) => re.test(n))?.[0], same = o.find(([, n]) => n === t)?.[0];

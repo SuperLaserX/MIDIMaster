@@ -51,11 +51,11 @@ export function selfTestCard(g) {
   const sync = () => {
     // an output alone is "connected" (sending works), but the tests read the replies (a Matrix-1000 report, 2026-12-03)
     const noInput = g.connected && !g.transport.input;
-    const why = !g.connected ? 'Choose the MIDI ports first.' : noInput ? `Choose a MIDI input: the tests read the ${g.entry.model}'s replies.` : g.job ? `${g.job.title} is running.` : '';
+    const why = !g.connected ? 'First select the MIDI ports.' : noInput ? `Select a MIDI input: the tests read the replies of the ${g.entry.model}.` : g.job ? `${g.job.title} is running.` : '';
     btn.disabled = !!why;
-    btn.title = why || `Reads the ${g.entry.model}'s data and checks it. Writes nothing unless you allow it.`;
+    btn.title = why || `Reads the data of the ${g.entry.model} and checks it. Changes nothing unless you allow it.`;
     warn.hidden = !noInput;
-    warn.textContent = noInput ? `Choose a MIDI input first (the port the ${g.entry.model}'s MIDI OUT goes to).` : '';
+    warn.textContent = noInput ? `First select a MIDI input: the port that the MIDI OUT of the ${g.entry.model} goes to.` : '';
   };
   sync();
   const offs = [g.transport.on?.('connection', sync), g.on('refresh', sync)];
@@ -75,9 +75,9 @@ async function start(g) {
   const go = await dialog('Device tests', h('div.col',
     h('ul.small', plan.map((t) => h('li', t.label, t.writes ? h('span.muted', ' (writes)') : null,
       t.button ? h('span.muted', { title: `Needs ${t.button}: the tests do not wait for it.` }, ' (skipped: needs a button on the unit)') : null))),
-    writes ? h('label.setting-row', { title: 'Only the edit buffer is changed, one setting at a time, and put back. You are asked before each one. Memory slots are never written.' },
+    writes ? h('label.setting-row', { title: 'The tests change only the edit buffer, one setting at a time, and put it back. MIDIMaster asks before each one. The tests never store into memory slots.' },
       h('div.grow', h('div', 'Also run the write tests'), h('div.small.muted', 'Asked before each one. Needed to confirm the editor on hardware.')), sw) : null,
-    h('div.small.muted', 'Do not play or edit on the device while the tests run.')),
+    h('div.small.muted', 'Do not play or edit on the unit while the tests run.')),
   [{ label: 'Cancel', value: false }, { label: 'Run tests', value: true, primary: true }]);
   if (!go) return;
   await run(g, { writes: !!sw?.checked, writesOffered: writes });
@@ -115,7 +115,7 @@ async function run(g, { writes, writesOffered = false }) {
       writes,
       app: { name: 'MIDIMaster', version: await version() },
       shouldStop: () => stop,
-      confirm: (t) => confirmDialog('Write test', `${t.label}? Only the edit buffer changes, and it is put back. Memory slots are not written.`, 'Run it'),
+      confirm: (t) => confirmDialog('Write test', `${t.label}? Only the edit buffer changes, and the test puts it back. Nothing is stored into memory slots.`, 'Run it'),
       onStep: (s) => {
         bar.value = Math.round(((s.index + (s.result ? 1 : 0)) / s.count) * 100);
         if (!s.result) {

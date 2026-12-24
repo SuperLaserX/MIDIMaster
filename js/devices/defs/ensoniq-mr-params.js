@@ -86,7 +86,8 @@ export const soundInsert = (d) => (d[HAS_INSERT] ? effectAt(d, INS + 0x16) : -1)
 export const perfInsert = (d) => effectAt(d, FX + 0x72);
 
 const MOD_SOURCES = () => list(TEXTS[34][1].split(';'));
-/** The insert effect's parameters. o: { at: family word, mod, mix: [[label, offset, fmt]...], which(d), set(d, e), none, sub } */
+/** The insert effect's parameters. o: { at: family word, mod, mix: [[label, offset, fmt]...], which(d), set(d, e), none, sub }
+ * Dest Min and Max of a time or rate start after the tempo values: every unit of the line shows and uses a lower one as the first after them. */
 function insertParams(o, common) {
   const out = [], G = 'Insert effect', there = (d) => o.which(d) >= 0;
   const add = (key, label, group, more) => out.push({ key, label, group, ...common, ...more });
@@ -103,12 +104,13 @@ function insertParams(o, common) {
   for (let n = 0; n < Math.max(...EFFECTS.map((e) => e[3].length - e[4].length)); n++) slot(n, HIDDEN, rest);
   const M = 'Insert modulation', aim = (d) => EFFECTS[o.which(d)]?.[3][d[o.mod + 1]];
   add('modsrc', 'Mod Src', M, { offset: o.mod, size: 1, options: MOD_SOURCES(), dynamic: (d) => ({ hidden: !there(d) }) });
-  const range = (key, label, k, of) => add(key, label, M, { offset: o.mod + 2 + 2 * k, size: 2, bits: 16, signed: true, get: (d) => s16(d, o.mod + 2 + 2 * k), set: (d, v) => put16(d, o.mod + 2 + 2 * k, v), min: 0, max: 127, spot: () => o.mod + 2 + 2 * k,
-    dynamic: (d) => (!there(d) ? { hidden: true } : of ? (aim(d) ? effectValue(aim(d)) : {}) : {}) });
+  const reach = (p) => (/Sys$/.test(effectText(p[3], 0)) ? [p[0], SYNC.length, p[2], p[3]] : p);
+  const range = (key, label, k, of) => add(key, label, M, { offset: o.mod + 2 + 2 * k, size: 2, bits: 16, signed: true, get: (d) => { const v = s16(d, o.mod + 2 + 2 * k), p = of && there(d) && aim(d); return p ? Math.max(v, reach(p)[1]) : v; }, set: (d, v) => put16(d, o.mod + 2 + 2 * k, v), min: 0, max: 127, spot: () => o.mod + 2 + 2 * k,
+    dynamic: (d) => (!there(d) ? { hidden: true } : of ? (aim(d) ? effectValue(reach(aim(d))) : {}) : {}) });
   range('modsmin', 'Mod Src Min', 0); range('modsmax', 'Mod Src Max', 1);
   add('moddest', 'Dest', M, { offset: o.mod + 1, size: 1, min: 0, max: 31, options: list(upTo(32).map(String)), relayout: true,
     spans: () => [[o.mod + 1, 1], [o.mod + 6, 4]],
-    after: (d) => { const p = aim(d); if (p) { put16(d, o.mod + 6, p[1]); put16(d, o.mod + 8, p[2]); } },
+    after: (d) => { const p = aim(d); if (p) { put16(d, o.mod + 6, reach(p)[1]); put16(d, o.mod + 8, p[2]); } },
     dynamic: (d) => { const e = EFFECTS[o.which(d)]; return e ? { options: [...e[4]].map((i) => [i, e[3][i][0]]).concat(e[4].includes(d[o.mod + 1]) ? [] : [[d[o.mod + 1], e[3][d[o.mod + 1]]?.[0] ?? `Parameter ${d[o.mod + 1]}`]]) } : { hidden: true }; } });
   range('moddmin', 'Dest Min', 2, true); range('moddmax', 'Dest Max', 3, true);
   return out;

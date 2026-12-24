@@ -25,6 +25,7 @@ const NONE = new Set([
   'emu-xl7', 'emu-mp7', 'emu-px7', 'emu-proteus2500',
   'emu-audity2000', 'emu-proteus2000', // (and the sixteen above) answer to every device ID (7F); their settings are all on the Setup page
   'roland-scc1', 'roland-scb55', // cards without a panel
+  'creative-mb10', // no display, no settings of its own
   'korg-wavestation', 'korg-wavestation-ad', 'korg-wavestation-sr', // the editor sets Parameters and Memory Protect by MIDI
   'korg-rk100s', // no Memory Protect; the SysEx filter is on in its OS's own settings and has no known panel setting (docs/devices/korg-rk100s.md)
   'korg-ns5r', // no switch for SysEx; memory protect is on the Global page

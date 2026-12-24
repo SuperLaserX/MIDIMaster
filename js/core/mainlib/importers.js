@@ -15,7 +15,8 @@
 //                     3rd Wave (packs/): patches with the samples and wavetables they use, the whole file kept
 //   .json             Head Library patch files (one, or an array)
 //   .j8k              SysEx (JP-8000/8080 plug-in banks), as .syx
-//   other formats     a definition's readFile(name, bytes) hook (the JP-8000's WinJPLib .pat/.pfm, the
+//   .svz (.bin)       ZEN-Core sound files and software banks (devices/defs/zencore-files.js)
+//   other formats     a definition's readFile(name, bytes) hook, sync or async (the JP-8000's WinJPLib .pat/.pfm, the
 //                     V-Synth XT's .p00 patch files, VC-2 .p02 patch files and VC-1 .P10 bank files)
 //   .iso .bin .img (+ .cue)  disk and CD images: every importable file inside is imported
 //   .zip              archives: every importable file inside (Mac resource forks skipped)
@@ -37,12 +38,13 @@ import { categorize } from './categories.js';
 import { parseWav, aiffToWav } from '../wav.js';
 import { BlobSource, BytesSource } from '../disk/source.js';
 import { isZip } from '../disk/zip.js';
+import { isSvz } from '../../devices/defs/zencore-svz.js';
 import { PackSet, PACK_FILE, importPackFile, isMultisample, packOrder } from './packs/index.js';
 
-export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|zip|iso|bin|img|ima|cue)$/i;
-const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|zip)$/i;
+export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|svz|zip|iso|bin|img|ima|cue)$/i;
+const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|svz|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|svz|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
@@ -109,7 +111,7 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
       const scored = cands.map((d) => ({ d, s: d.def.prefer ? d.def.prefer(gm) : 1 })).sort((a, b) => b.s - a.s || (b.d.id === hint) - (a.d.id === hint));
       best = scored[0].d;
       const tied = scored.filter((x) => x.s === scored[0].s).map((x) => x.d);
-      if (tied.length > 1 && best.id !== hint) report.push({ file, note: `${gm.length} message(s) fit ${tied.map((d) => getDevice(d.id).model).join(' and ')} equally; read as ${getDevice(best.id).model}.` });
+      if (tied.length > 1 && best.id !== hint) report.push({ file, note: `${gm.length} message(s) fit ${tied.map((d) => getDevice(d.id).model).join(' and ')} equally; read as ${getDevice(best.id).model}. If that is wrong, choose the device under 'from:' and import again.` });
     }
     if (!byDef.has(best.id)) byDef.set(best.id, []);
     byDef.get(best.id).push(...gm);
@@ -184,7 +186,7 @@ function objectPatch(entry, def, it, file) {
   for (const obj of objs) {
     let data = it.data || null;
     if (!data) { try { data = obj.fromSyx?.(it.msgs) ?? null; } catch { data = null; } }
-    if (data) return patchFromObject(entry, def, obj, data, { name: it.name || '', source: { file, slot: it.label } });
+    if (data) return patchFromObject(entry, def, obj, data, { name: it.name || '', source: { file, slot: it.label }, ...(it.tags ? { tags: it.tags } : {}), ...(it.notes ? { notes: it.notes } : {}) });
   }
   return null;
 }
@@ -206,25 +208,30 @@ function linkParts(entry, def, main, parts, file, out) {
   }
 }
 
-/** Files a definition reads itself (readFile hook): {patches, samples, report} or null. */
-async function importByDefs(bytes, file) {
-  for (const { id, def } of await mappedDefs()) {
+/**
+ * Files a definition reads itself (readFile(name, bytes, {chosen}) hook; chosen: it is the device asked for):
+ * {patches, samples, report} or null. `device` is asked first. The items
+ * may carry a note for the report (items.note: what was left out, or why there are none).
+ */
+async function importByDefs(bytes, file, device = null) {
+  const defs = await mappedDefs();
+  for (const { id, def } of [...defs.filter((d) => d.id === device), ...defs.filter((d) => d.id !== device)]) {
     if (!def.readFile) continue;
     let items = null;
-    try { items = def.readFile(file, bytes); } catch { items = null; }
+    try { items = await def.readFile(file, bytes, { chosen: id === device }); } catch { items = null; }
     if (!items) continue;
     const entry = getDevice(id);
     const out = [];
     for (const it of items) {
       // an item without an object (e.g. a JP-8000 RPS pattern from a .ptn file) is kept as its messages
-      const made = objectPatch(entry, def, it, file) || (it.msgs?.length ? dataPatch(entry, it.label, it.msgs, { name: it.name, source: { file, slot: it.label } }) : null);
+      const made = objectPatch(entry, def, it, file) || (it.msgs?.length ? dataPatch(entry, it.label, it.msgs, { name: it.name, source: { file, slot: it.label }, kind: it.kind, settings: it.settings, notes: it.notes }) : null);
       if (!made) continue;
       out.push(made);
       linkParts(entry, def, made, it.parts || [], file, out);
     }
     const counts = {};
     for (const p of out) counts[p.kind] = (counts[p.kind] || 0) + 1;
-    return { patches: out, samples: [], report: [{ file, device: entry.model, counts }] };
+    return { patches: out, samples: [], report: [{ file, device: entry.model, counts, ...(items.note ? { [out.length ? 'note' : 'error']: items.note } : {}) }] };
   }
   return null;
 }
@@ -375,7 +382,7 @@ async function importOne(name, getBytes, src, opts) {
   const sx = { file: name, hint: opts.hint, device: opts.device };
   if (/\.(mid|midi)$/.test(lower) || isSmf(bytes)) return importSysex(smfSysex(bytes), sx);
   if (bytes[0] !== 0xf0) {
-    const own = await importByDefs(bytes, name);
+    const own = await importByDefs(bytes, name, opts.device);
     if (own) return own;
     if (/\.(pat|pfm)$/.test(lower)) return { patches: [], samples: [], report: [{ file: name, error: 'not a file layout the Head Library knows' }] };
   }
@@ -390,8 +397,8 @@ async function importZip(f, opts, depth = 0) {
   const wanted = [];
   for (const e of files) {
     if (INSIDE_ZIP.test(e.name)) { if (depth < 1 || !/\.zip$/i.test(e.name)) wanted.push(e); }
-    // a .bin inside is a 3rd Wave multisample when it says so; other .bin files (firmware...) stay out
-    else if (/\.bin$/i.test(e.name) && e.size > 48 && e.size < 1 << 26 && isMultisample(await zip.read(e).catch(() => new Uint8Array(0)))) wanted.push(e);
+    // a .bin inside is a 3rd Wave multisample or a ZEN-Core bank when it says so; other .bin files (firmware...) stay out
+    else if (/\.bin$/i.test(e.name) && e.size > 48 && e.size < 1 << 26 && ((b) => isMultisample(b) || isSvz(b))(await zip.read(e).catch(() => new Uint8Array(0)))) wanted.push(e);
   }
   // a pack's samples are read before the patches that use them
   const packed = wanted.some((e) => PACK_FILE.test(e.name));
@@ -464,7 +471,7 @@ export async function importFiles(files, opts = {}) {
     opts.pack.where = { archive: '', path: f.path || f.name };
     opts.pack.trail = f.path || f.name;
     try {
-      if (/\.(iso|img|ima)$/i.test(f.name) || (/\.bin$/i.test(f.name) && (f.blob?.size || 0) > 1 << 20 && !isMultisample(new Uint8Array(await f.blob.slice(0, 16).arrayBuffer())))) merge(out, await importImage(f, null, opts));
+      if (/\.(iso|img|ima)$/i.test(f.name) || (/\.bin$/i.test(f.name) && (f.blob?.size || 0) > 1 << 20 && !((b) => isMultisample(b) || isSvz(b))(new Uint8Array(await f.blob.slice(0, 48).arrayBuffer())))) merge(out, await importImage(f, null, opts));
       else if (/\.zip$/i.test(f.name)) merge(out, await importZip(f.blob ? f : { name: f.name, bytes: Uint8Array.from(f.bytes) }, opts));
       else if (IMPORTABLE.test(f.name)) merge(out, await importOne(f.name, () => bytesOf(f), f.blob ? new BlobSource(f.blob, f.name) : null, opts));
       else out.report.push({ file: f.name, error: 'not a format the Head Library reads yet' });

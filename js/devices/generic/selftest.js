@@ -160,7 +160,7 @@ export async function runSelfTests(g, { writes = false, confirm = async () => fa
         g.identityReply = identity;
         r.status = 'pass';
         r.detail = hexBytes(identity);
-      } catch { r.status = 'none'; r.detail = 'no reply (normal for many devices made before about 1995)'; }
+      } catch { r.status = 'none'; r.detail = 'no reply (normal for many units made before about 1995)'; }
       return;
     }
     if (kind === 'read') {
@@ -192,7 +192,7 @@ export async function runSelfTests(g, { writes = false, confirm = async () => fa
       const b = Uint8Array.from(await loadObject(g, obj));
       const d = diffs(a, b);
       r.status = d.length ? 'warn' : 'pass';
-      r.detail = d.length ? `differs from the first read at byte ${d.join(', ')} (the device may keep changing values there)` : 'the same bytes as the first read';
+      r.detail = d.length ? `differs from the first read at byte ${d.join(', ')} (the unit may keep changing values there)` : 'the same bytes as the first read';
       if (d.length) r.data = { bytes: hexBytes(b) };
       return;
     }

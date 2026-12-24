@@ -7,14 +7,15 @@
 // written (XV-3080 1.11: 0xE9EB48 compares each write with the list at 0xD3DF5E, then 0xE9DF48 loads), so selecting needs
 // no MIDI channel and no receive switch.
 
-import { readText, readParam, writeParam } from '../../core/model/memmap.js';
+import { readText } from '../../core/model/memmap.js';
 import { rq1, dt1, dt1Chunks, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
 import { categoryFromRoland } from '../../core/mainlib/categories.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
+import { xvBlocks, TONE_CARDS, ENVELOPES, NAME_HELP } from './roland-xv-build.js';
 import { GM2_PATCHES, GM2_RHYTHM } from './roland-xv-fw.js';
 import { SRJV80_BOARDS } from './roland-srjv80.js';
 import { boardLists } from './roland-jv-boards.js';
-import { blockParams, rowsOf, fxFirst, fxTypes, FX, SRJV_TITLES, SRX_TITLES, boardLabel, srxLabel, noteName, num3 } from './roland-xv-map.js';
+import { rowsOf, fxTypes, SRJV_TITLES, SRX_TITLES, boardLabel, srxLabel, noteName, num3 } from './roland-xv-map.js';
 import { xvTranslator, setXvName } from './roland-xv-translate.js';
 
 export const MODEL = [0x00, 0x10];
@@ -33,7 +34,6 @@ const partPatch = (p) => A('11 00 00 00') + p * A('00 20 00 00');
 const USER = { performance: A('20 00 00 00'), patch: A('30 00 00 00'), rhythm: A('40 00 00 00') };
 const USER_STEP = { performance: A('00 01 00 00'), patch: A('00 01 00 00'), rhythm: RHYTHM_AT };
 export const userAddress = (kind, n) => USER[kind] + n * USER_STEP[kind];
-const NAME_HELP = 'Letters, digits, space and ASCII punctuation';
 const KEYS = range(88, (i) => 21 + i); // A0 to C8
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -74,7 +74,7 @@ export function xv(cfg) {
   const { name: N, model } = cfg;
   const caps = { jv80: cfg.jv80, samples: cfg.samples };
   const BANKS = banksOf(cfg);
-  const sizeOf = (fw) => rowsOf(model, fw).reduce((s, r) => s + r[1], 0);
+  const { build, soundPicker, defaults, cardOrder, nameFieldOf } = xvBlocks({ sysex: MODEL, model, caps, bankOptions: (...a) => bankOptions(...a), programOptions: (...a) => programOptions(...a) });
 
   // ------------------------------------------------------------------ names of banks and numbers
   // SR-JV80 patches: a board can hold others than its built-in list (roland-jv-boards.js)
@@ -106,65 +106,7 @@ export function xv(cfg) {
     return list.some(([v]) => v === now) ? list : [...list, [now, num3(now + 1)]];
   }
 
-  // ------------------------------------------------------------------ objects from blocks
-  /** blocks: [{fw, key, address, section, group?, label?(l)}]; rebase(address): where the object being edited lies. */
-  function build(blocks, rebase = (a) => a) {
-    const params = [];
-    const parts = [];
-    let offset = 0;
-    for (const b of blocks) {
-      const size = sizeOf(b.fw);
-      parts.push({ address: b.address, offset, size, fw: b.fw, section: b.section });
-      for (const q of blockParams(model, b.fw, { group: b.group, caps })) {
-        const at = q.offset;
-        const p = { ...q, key: `${b.key}_${q.index}`, section: b.section, offset: offset + at, address: b.address + at };
-        if (b.label) p.label = b.label(p.label);
-        // the card's name is left out on the card: what stays starts with a capital
-        if (p.label.startsWith(`${p.group} `)) p.label = `${p.group} ${p.label.charAt(p.group.length + 1).toUpperCase()}${p.label.slice(p.group.length + 2)}`;
-        const typeOffset = offset;
-        p.typeOffset = typeOffset;
-        const raw = { nibbles: p.nibbles, offset: p.offset, bias: p.bias };
-        p.read = (d) => readParam(d, raw);
-        if (q.dynamic) p.dynamic = (d, ctx) => q.dynamic(d, ctx, p);
-        const n = p.nibbles || 1;
-        p.send = (_v, ctx, d) => dt1(MODEL, ctx.deviceId, intToAddr(rebase(p.address)), Array.from(d.slice(p.offset, p.offset + n)));
-        if (p.fx) {
-          // chosen on the page: the type's first values; from one sound to another (from): the sound's own
-          const f = FX[p.fx];
-          p.after = (d, v) => { d.set(fxFirst(model, p.fx, v), typeOffset + f.first); return null; };
-          p.send = (v, ctx, d, from) => [
-            dt1(MODEL, ctx.deviceId, intToAddr(rebase(p.address)), [v]),
-            ...dt1Chunks(MODEL, ctx.deviceId, intToAddr(rebase(p.address) + f.first), from ? d.slice(typeOffset + f.first, typeOffset + f.first + f.params * 4) : Uint8Array.from(fxFirst(model, p.fx, v))),
-          ];
-        }
-        delete p.kind;
-        params.push(p);
-      }
-      offset += size;
-    }
-    return { size: offset, params, parts, rebase };
-  }
-  /** Three bytes MSB, LSB, program as a bank list and a program list: the unit loads the sound, so all three go out. */
-  function soundPicker(built, part, first, kinds, labels) {
-    const at = part.offset + first;
-    const row = (l) => built.params.find((p) => p.offset === at + l);
-    const [m, l, p] = [row(0), row(1), row(2)];
-    const send = (_v, ctx, d) => dt1(MODEL, ctx.deviceId, intToAddr(built.rebase(part.address + first)), Array.from(d.slice(at, at + 3)));
-    Object.assign(m, {
-      label: labels[0], size: 2, min: 0, max: 0x3fff, default: m.default * 128 + l.default, relayout: true, input: undefined, send,
-      get: (d) => d[at] * 128 + d[at + 1], set: (d, v) => { d[at] = v >> 7; d[at + 1] = v & 127; },
-      dynamic: (d, ctx) => ({ options: bankOptions(kinds, d[at] * 128 + d[at + 1], ctx) }), bank: true,
-    });
-    Object.assign(p, { label: labels[1], send, dynamic: (d, ctx) => ({ options: programOptions(kinds, d[at], d[at + 1], d[at + 2], ctx) }), format: undefined, options: undefined, program: true });
-    built.params.splice(built.params.indexOf(l), 1);
-  }
-
-  const defaults = (built) => {
-    const d = new Uint8Array(built.size);
-    for (const p of built.params) if (!p.dynamic || !p.get) writeParam(d, { ...p, dynamic: undefined, options: undefined }, p.default); else p.set(d, p.default);
-    return d;
-  };
-
+  // ------------------------------------------------------------------ objects
   const target = { patch: { key: 'patch', part: null }, rhythm: { key: 'patch', part: null } };
   const tempBase = (kind) => (target[kind].part === null ? TEMP_PATCH : partPatch(target[kind].part)) + (kind === 'rhythm' ? RHYTHM_AT : 0);
 
@@ -219,9 +161,6 @@ export function xv(cfg) {
   }
 
   // ------------------------------------------------------------------ reading and writing
-  /** Card order: the signal path first, then the rest as the unit stores it. */
-  const cardOrder = (built, first) => [...new Set([...first, ...built.params.map((p) => p.group)])].filter((g) => g !== 'Name' && built.params.some((p) => p.group === g)).map((group) => ({ group }));
-  const TONE_CARDS = ['Key', 'Wave', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Pitch', 'Filter', 'Amplifier', 'LFO 1', 'LFO 2', 'Pan', 'Output'];
   const nameOf = (d) => readText(d, 0, 12);
   const isSplit = (d) => d[13] === 1; // Tone type MULTI-PARTIAL
   const partsFor = (built, d) => (built === patchBuilt && cfg.samples && !isSplit(d) ? built.parts.filter((p) => p.fw !== 'split') : built.parts);
@@ -416,25 +355,6 @@ export function xv(cfg) {
     value: () => target[kind].key,
     set: (v) => { target[kind].key = v; target[kind].part = v === 'patch' ? null : Number(v.slice(1)); },
   });
-  const nameFieldOf = (built) => ({
-    ...byteName({ at: 0, length: 12 }), chars: charRange(32, 126), group: 'Name', help: NAME_HELP,
-    send: (d, ctx, before) => paramChanges(built, built.params.filter((p) => p.group === 'Name').slice(0, 12).map((p) => p.key), d, ctx, before),
-  });
-
-  // ------------------------------------------------------------------ envelope graphs
-  const envelopeOf = (prefix, levels, extra = {}) => (ps) => {
-    const key = (label) => ps.find((p) => p.label === label)?.key;
-    const times = [1, 2, 3, 4].map((i) => key(`${prefix}-env time ${i}`));
-    const lv = levels.map((i) => key(`${prefix}-env level ${i}`));
-    if ([...times, ...lv].some((k) => !k)) return false;
-    return prefix === 'A' ? { times, levels: [...lv, 0], start: 0, sustain: 2, ...extra } : { times, levels: lv.slice(1), start: lv[0], sustain: 2, ...extra };
-  };
-  const ENVELOPES = {
-    Pitch: { envelope: envelopeOf('P', [0, 1, 2, 3, 4], { bipolar: true }) },
-    Filter: { envelope: envelopeOf('F', [0, 1, 2, 3, 4]) },
-    Amplifier: { envelope: envelopeOf('A', [1, 2, 3]) },
-  };
-
   // ------------------------------------------------------------------ simulator (demo mode, tests)
   function simulate() {
     const mem = new Map();

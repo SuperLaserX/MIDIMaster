@@ -4,9 +4,9 @@
 // Each word belongs to one step of the reverb chip's fixed program (DELAY_STEPS, GAIN_STEPS). How the steps form a
 // reverb or a pair of delays, and the laws that give Roland's own values: docs/devices/roland-d50.md.
 
-import { REVERB, REVERB_SIZE, MODEL, dt1s, parse } from './roland-vsynthxt-vc1.js';
+import { MODEL, ALEN, REVERB, REVERB_SIZE, dt1s, parse } from './roland-d50-sysex.js';
 import { shortNote } from '../../core/ui/dom.js';
-import { addrToInt } from '../../core/midi/roland.js';
+import { addrToInt, intToAddr, readBlock } from '../../core/midi/roland.js';
 
 export const TYPE_BYTES = REVERB_SIZE / 2;
 export const RATE = 32000;
@@ -417,27 +417,54 @@ function pageParams() {
   return out;
 }
 
+/** What the page says about the type in it: it grows (`fix`: what to do), or only its raw values can be edited. */
+function typeWarning(x, fix) {
+  const loop = x && growing(x);
+  if (loop) return shortNote(`This type never dies away: ${loop} has a gain of 1 or more: the sound grows until it howls. ${fix}`);
+  return x && !readReverb(x) && !readDelay(x) ? 'A gate or another kind of type: only its raw values can be edited, under Expert.' : null;
+}
+const howls = (x) => (x && growing(x) ? 'This type never dies away: its sound grows until it howls. ' : '');
+const page = () => ({
+  key: 'reverb', page: 'Reverb types', icon: '≋', label: 'Reverb type', size: TYPE_BYTES, init: startType, notLive: true, mainlib: false,
+  params: pageParams(), cols: 2, sections: [{ key: 'main', label: 'Reverb type' }, { key: 'expert', label: 'Expert' }], name: typeName, fromSyx,
+});
+
+/** The page for a unit that reads and takes single types by address (the V-Synth XT's VC-1, checked on the unit). */
+export function liveReverbObject({ model, channelOf, bankLabel, writable }) {
+  const read = async (api, k, n = 1) => {
+    const b = await readBlock(api.g.client, MODEL, channelOf(api.ctx), intToAddr(REVERB + k * REVERB_SIZE, ALEN), n * REVERB_SIZE, { quiet: 1500 });
+    return Array.from({ length: n }, (_, t) => Uint8Array.from({ length: TYPE_BYTES }, (_x, i) => b[t * REVERB_SIZE + 2 * i] | b[t * REVERB_SIZE + 2 * i + 1] << 4));
+  };
+  return {
+    ...page(),
+    note: `The 16 reverb types of the bank selected on the ${model}. Edit loads a type. Store writes it to the ${model}. A patch uses it when its Reverb Type is 17-32.`,
+    warning: (ctx) => typeWarning(ctx.data?.reverb, 'Lower the gain below 2048 under Expert before you Store it. It can be loud: turn the volume down first.'),
+    toSyx: (x, ctx) => toSyx(x, channelOf(ctx)),
+    slots: {
+      label: 'Reverb types', banks: () => [[0, bankLabel()]], count: 16, writable, slotLabel: (_b, i) => String(17 + i), name: typeName,
+      fetch: async (api, _b, i) => (await read(api, i))[0],
+      scanBank: async (api, _b, onName) => { (await read(api, 0, 16)).forEach((x, i) => onName(i, typeName(x))); },
+      store: (_b, i, ctx, x) => dt1s(channelOf(ctx), REVERB + i * REVERB_SIZE, halves(x)),
+      storeQuestion: (_b, i, _ctx, x) => `${howls(x)}Replace reverb type ${17 + i} on the ${model} with this one? Every patch of this bank that uses it changes.`,
+      note: () => 'To copy a type: Edit it, then Store it in another place.',
+    },
+  };
+}
+
 /** The page of the reverb types: it works on the copy of the memory. copy(source) -> {mem, reverbs: Set} | null */
 export function reverbObject({ model, thing, copyOf, copyIn, missing, channelOf, actions }) {
   return {
-    key: 'reverb', page: 'Reverb types', icon: '≋', label: 'Reverb type', size: TYPE_BYTES, init: startType, notLive: true, mainlib: false,
-    params: pageParams(), cols: 2,
-    sections: [{ key: 'main', label: 'Reverb type' }, { key: 'expert', label: 'Expert' }],
-    name: typeName, actions,
+    ...page(), actions,
     note: `The ${model} takes reverb types only with its whole ${thing}: Read ${thing}, edit a type, Store it, Send ${thing}. The change is heard after that.`,
-    warning: (ctx) => {
-      const x = ctx.data?.reverb, loop = x && growing(x);
-      if (loop) return shortNote(`This type never dies away: ${loop} has a gain of 1 or more: the sound grows until it howls. Lower the gain below 2048 under Expert before you Store and Send ${thing}. It can be loud: turn the volume down if the unit already has it.`);
-      return x && !readReverb(x) && !readDelay(x) ? 'A gate or another kind of type: only its raw values can be edited, under Expert.' : null;
-    },
-    toSyx: (x, ctx) => toSyx(x, channelOf(ctx)), fromSyx,
+    warning: (ctx) => typeWarning(ctx.data?.reverb, `Lower the gain below 2048 under Expert before you Store and Send ${thing}. It can be loud: turn the volume down if the unit already has it.`),
+    toSyx: (x, ctx) => toSyx(x, channelOf(ctx)),
     slots: {
       label: 'Reverb types', banks: [[0, 'In the copy']], count: 16, writable: (_b, ctx) => !!copyIn(ctx), slotLabel: (_b, i) => String(17 + i), name: typeName, namesOnOpen: false,
       fetch: async (api, _b, i) => { const c = copyOf(api.g); if (!c) throw missing(); return typeOf(c.mem, i); },
       scanBank: async (api, _b, onName) => { const c = copyOf(api.g); if (!c) throw missing(); for (let i = 0; i < 16; i++) onName(i, typeName(typeOf(c.mem, i))); },
       scanNote: () => '',
       store: (_b, i, ctx, x) => { const c = copyIn(ctx); if (!c) throw missing(); putType(c.mem, i, x); c.reverbs.add(i); return []; },
-      storeQuestion: (_b, i, _ctx, x) => `${x && growing(x) ? 'This type never dies away: its sound grows until it howls. ' : ''}Put this type into the copy as ${17 + i}? The unit is not changed until Send ${thing}.`,
+      storeQuestion: (_b, i, _ctx, x) => `${howls(x)}Put this type into the copy as ${17 + i}? The unit is not changed until Send ${thing}.`,
       note: (_b, ctx) => (copyIn(ctx) ? `To copy a type: Edit it, then Store it in another place. All patches ${thing === 'memory' ? '' : 'of the bank '}set to that number then use it.` : `Press Read ${thing} first.`),
     },
   };

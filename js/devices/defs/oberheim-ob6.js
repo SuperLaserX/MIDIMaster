@@ -251,7 +251,7 @@ function toCommon(d) {
     voice: { mode: d[84] ? 'mono' : 'poly', glide: d[16] ? u(d[14], 127) : 0 }, osc,
     filter: { type, slope: 12, cutoff: u(d[19], 255), resonance: u(d[20], 255), envDepth: (d[29] - 127) / 127, env: env(35, 37, 39, 41) },
     amp: { level: u(d[27], 127), env: env(36, 38, 40, 42) },
-    lfo: { rate: u(d[59], 255), depth: u(d[63], 255), wave: ['sine', 'saw', 'saw-down', 'square', 'random'][d[62]] },
+    lfo: [{ rate: u(d[59], 255), depth: u(d[63], 255), wave: ['sine', 'saw', 'saw-down', 'square', 'random'][d[62]] }],
     extra: { family: FAMILY, model: FAMILY, program: toBase64(first(d)), match: hashBytes(first(d)) },
   };
 }

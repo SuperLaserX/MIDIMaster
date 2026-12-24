@@ -6,7 +6,8 @@
 // into its parts too (obj.linkedParts, below).
 
 import { h, clear, toast, dialog, confirmDialog } from '../../core/ui/dom.js';
-import { objectFromPatch, kindsOf } from '../patches.js';
+import { objectFromPatch, kindsOf, sharedKindOf } from '../patches.js';
+import { rowKind, sharedKind } from '../../core/mainlib/format.js';
 import { asList } from './objects.js';
 import { checkStored, notStored } from './storecheck.js';
 import { translationView } from '../../core/ui/mainlib.js';
@@ -30,7 +31,9 @@ export function fitFor(g, r) {
     if (same(r.device) && r.native !== false) return { obj, mode: 'native' };
     if (r.hasCommon && obj.fromCommon) return { obj, mode: 'translate' };
   }
-  return null;
+  // no object uses that word: one that holds the same thing (a "sound" or a "preset" is a "patch")
+  const as = r.device === g.entry.id ? null : rowKind(r), obj = as && (def?.objects || []).find((o) => sharedKindOf(o) === as);
+  return obj ? { obj, mode: 'translate' } : null;
 }
 
 /** The writable (bank, slot) positions of an object's memory, in order. */
@@ -131,7 +134,7 @@ export async function sendToDevice(g, lib, rows) {
     const showSaved = () => { savedNote.textContent = savedMapping(from.id, g.entry.id, obj.key) ? `Your saved map for the ${from.model} applies.` : ''; };
     showSaved();
     const mapBtn = h('button.btn.small', {
-      title: `Choose where each setting of the ${from.model} sound goes on the ${g.entry.model}`,
+      title: `Select where each setting of the ${from.model} sound goes on the ${g.entry.model}`,
       onclick: async () => {
         const res = await mapDialog({ obj, patch: first.patch, fromModel: from.model, toModel: g.entry.model, mapping: first.mapping, saved: !!savedMapping(from.id, g.entry.id, obj.key) });
         if (!res) return;
@@ -192,7 +195,7 @@ export async function sendToDevice(g, lib, rows) {
   if (mode === 'editor' || mode === 'buffer') {
     const c = first || await convert(lib, g, jobs[0]);
     if (!c) return;
-    if (mode === 'buffer' && !g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+    if (mode === 'buffer' && !g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
     // a unit whose "edit buffer" send writes into its memory asks first (sendAll.question, views/editor.js)
     const q = mode === 'buffer' && obj.sendAll.question?.(c.data, g.ctx);
     if (q && !(await confirmDialog(obj.sendAll.label || 'Send', q, obj.sendAll.label || 'Send', true))) return;
@@ -218,7 +221,7 @@ export async function sendToDevice(g, lib, rows) {
     return;
   }
 
-  if (!g.connected) { toast('Choose the MIDI output on the Connect page first.', 'warn'); return; }
+  if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
   const k0 = Number(startSel.value);
   const n = Math.min(jobs.length, slots.length - k0);
   const done = [];
@@ -262,7 +265,7 @@ export async function sendToDevice(g, lib, rows) {
     }
     if (held?.length) await sendPaced(g, g.def.tidySend(held, g.ctx), (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`));
   } finally { g.setBusy(0); }
-  toast(`Stored ${done.length} ${obj.label.toLowerCase()}(s)${done.length ? ` into ${done[0]}${done.length > 1 ? ` - ${done[done.length - 1]}` : ''}` : ''}${partsStored ? ` with ${partsStored} of their patches` : ''}.${failed.length ? ` ${failed.length} could not be read.` : ''}${lost.length ? ` Not kept or not checked: ${lost.join(', ')}.` : ''}${stopped ? ' Stopped; the rest was not sent.' : ''}`, failed.length || lost.length || stopped ? 'warn' : 'good', 6000);
+  toast(`Stored ${done.length} ${obj.label.toLowerCase()}(s)${done.length ? ` into ${done[0]}${done.length > 1 ? ` - ${done[done.length - 1]}` : ''}` : ''}${partsStored ? ` with ${partsStored} of their patches` : ''}.${failed.length ? ` ${failed.length} could not be read.` : ''}${lost.length ? ` Not kept or not checked: ${lost.join(', ')}.` : ''}${stopped ? ' Stopped. The rest was not sent.' : ''}`, failed.length || lost.length || stopped ? 'warn' : 'good', 6000);
 }
 
 // ------------------------------------------------------------ a performance's own patches
@@ -301,7 +304,7 @@ export async function linkedParts(g, lib, r, perfObj) {
     if (!patch) continue;
     const named = perfObj.linkedParts?.object;
     const obj = named ? g.def.objects.find((o) => o.key === named)
-      : fitFor(g, { kind: patch.kind, device: patch.device.id, native: !!patch.native?.bytes, hasCommon: !!patch.common })?.obj;
+      : fitFor(g, { kind: patch.kind, device: patch.device.id, native: !!patch.native?.bytes, hasCommon: !!patch.common, as: sharedKind(patch.common) })?.obj;
     if (!obj) continue;
     const res = objectFromPatch(g.entry, g.def, obj, patch);
     if (!res) continue;

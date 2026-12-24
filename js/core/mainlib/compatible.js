@@ -9,6 +9,8 @@
 export const COMPATIBLE = [
   ['roland-jp8000', 'roland-jp8080'],
   ['korg-m1', 'korg-m1r'],
+  ['dynacord-ads', 'dynacord-ads-k'], // the same messages and mixes: docs/devices/dynacord-ads.md
+  ['yamaha-sy55', 'yamaha-tg55'], // one OS for both: docs/devices/yamaha-sy55.md
   ['crumar-bit99', 'crumar-bit01'], // the same bytes and values: docs/devices/crumar-bit99.md
   ['korg-x5dr', 'korg-x5d'], // one OS, the same records and sounds: docs/devices/korg-x5dr.md
   ['yamaha-dx7', 'yamaha-tx7', 'yamaha-dx5', 'yamaha-dx9', 'yamaha-tx816'],
@@ -30,6 +32,10 @@ export const COMPATIBLE = [
   ['roland-d50', 'roland-d550', 'roland-d05'],
   ['roland-d110', 'roland-d10', 'roland-d20'], // the same waves, tones, timbres and rhythm sounds; the D-20's preset tones have the same names and numbers, voiced a little differently
   ['roland-mt32', 'roland-cm32l', 'roland-mt100'], // the same tones and parts; the D-110 has other waves and goes through its translator
+  ['roland-alphajuno1', 'roland-alphajuno2', 'roland-hs80', 'roland-mks50'], // the same 36 tone settings and record: docs/devices/roland-alphajuno.md
+  ['roland-juno106', 'roland-mks7'], // the same 18-byte sound and messages (MKS-7 melody and chord); noise / dynamics, sub, HPF and chorus differ and are adapted: docs/devices/roland-juno106.md
+  ['roland-jx8p', 'roland-jx10', 'roland-mks70'], // the same 44 tone settings and record; patches differ (JX-10 and MKS-70 share theirs): docs/devices/roland-jx10.md
+  ['korg-dw8000', 'korg-ex8000'], // the same programs and messages: docs/devices/korg-dw8000.md
   ['roland-sc55', 'roland-sc155'], // the same tones, kits and limits: docs/devices/roland-sc55.md
   ['roland-sc88', 'roland-sc88vl'], // the same memory, tones and ranges: docs/devices/roland-sc88.md
   ['roland-sc88pro', 'roland-sk88pro'], // the same memory: docs/devices/roland-sk88pro.md

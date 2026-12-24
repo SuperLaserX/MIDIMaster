@@ -149,7 +149,7 @@ export class Shell extends Emitter {
       told.add(name);
       toast(err?.code === 'missing' ? `"${name}" is not connected.`
         : this.real.native ? `"${name}" is switched off, or in use by another program (MIDI-OX, a DAW, a browser tab using MIDI). MIDIMaster connects again by itself.`
-          : `"${name}" is in use by another program (MIDI-OX, a DAW, another MIDIMaster tab or window?). Close it there, then choose the port again.`, 'bad', 10000);
+          : `"${name}" is in use by another program (MIDI-OX, a DAW, another MIDIMaster tab or window?). Close it there, then select the port again.`, 'bad', 10000);
     };
     this.real.on('connection', () => told.clear());
     this.real.on('link', (now, before) => {
@@ -234,7 +234,8 @@ export class Shell extends Emitter {
     g?.stopOperations?.(); // name reads, connect-time reads (generic/module.js)
     if (!g?.stopOperations) client?.cancelAll?.('Stopped (panic)');
     this.keyboard.allOff();
-    try { for (let ch = 0; ch < 16; ch++) { this.send([0xb0 | ch, 120, 0]); this.send([0xb0 | ch, 123, 0]); } } catch { /* no output */ }
+    // def.panic: false: CC 120 and 123 are sound settings on this unit (Erica LXR-02), so only the held notes are ended.
+    if (g?.def?.panic !== false) try { for (let ch = 0; ch < 16; ch++) { this.send([0xb0 | ch, 120, 0]); this.send([0xb0 | ch, 123, 0]); } } catch { /* no output */ }
     const job = this.deviceJob();
     if (job && ask && !this._panicAsking) {
       this._panicAsking = true;
@@ -255,7 +256,7 @@ export class Shell extends Emitter {
    * mappings (its Input mappings page). Called from a control's context menu (core/ui, agent A's hook).
    */
   async mapControl(g, obj, p) {
-    if (!this.canMapControls()) { toast('Choose a controller in Settings, MIDI inputs first.', 'warn', 5000); return null; }
+    if (!this.canMapControls()) { toast('First select a controller in Settings, MIDI inputs.', 'warn', 5000); return null; }
     const dev = g.host.device;
     const own = dev.value.inputMappings || [];
     const [{ editMapping }, { mappableParams }] = await Promise.all([import('../core/ui/mappings.js'), import('../devices/generic/views/inputs.js')]);
@@ -324,7 +325,7 @@ export class Shell extends Emitter {
         // a job may give its own text (dumpjob.js job.leave); a transfer saves nothing in the Branch Library
         const text = running.leave ?? (running.kind === 'transfer'
           ? `${running.title} is running on the ${model}. Leaving the ${model} stops it.`
-          : `A ${running.title.toLowerCase()} of the ${model} is running (${running.count} messages so far). Leaving the ${model} stops it; what has arrived is saved in its Branch Library.`);
+          : `A ${running.title.toLowerCase()} of the ${model} is running (${running.count} messages so far). Leaving the ${model} stops it. What has arrived is saved in its Branch Library.`);
         const ok = await confirmDialog('Leave the device?', text, 'Leave and stop it', true);
         if (!ok) return;
       }
@@ -347,6 +348,7 @@ export class Shell extends Emitter {
   showShellPage(name) {
     this.view?.destroy?.();
     this.page = name;
+    this.onShellPage = true; // a device may have a page of the same key ('settings')
     const main = clear(this.el.view);
     main.scrollTop = 0;
     const fn = { home: homeView, settings: settingsView, monitor: monitorView, library: mainLibraryView }[name] || homeView;
@@ -374,7 +376,7 @@ export class Shell extends Emitter {
       // says which file and which name
       if (/does not provide an export named|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(err?.message))) {
         console.error(err);
-        toast(`Opening ${entry.title}: ${err.message}. The files the server sends do not match each other: reload the page (Ctrl+Shift+R); if that does not help, the server has an older copy of that file.`, 'bad', 15000);
+        toast(`Opening ${entry.title}: ${err.message}. The files the server sends do not match each other. Reload the page (Ctrl+Shift+R). If that does not help, the server has an older copy of that file.`, 'bad', 15000);
       } else this.error(err, `Opening ${entry.title}`);
       this.transport = this.real;
       this.go('#/');
@@ -424,6 +426,7 @@ export class Shell extends Emitter {
     }
     this.device.page = key;
     this.page = key;
+    this.onShellPage = false;
     const hash = `#/d/${encodeURIComponent(entry.id)}/${key}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
     this.renderNav();
@@ -509,12 +512,12 @@ export class Shell extends Emitter {
       nav.append(
         item('All devices', '‹', false, () => this.go('#/'), { class: 'nav-back' }),
         h('div.nav-device', h('div.nav-maker', entry.maker), h('div.nav-model', entry.model)),
-        ...instance.pages.map((p) => item(p.label, p.icon || '•', this.page === p.key, () => this.showDevicePage(p.key), { dataset: { page: p.key } })),
+        ...instance.pages.map((p) => item(p.label, p.icon || '•', !this.onShellPage && this.page === p.key, () => this.showDevicePage(p.key), { dataset: { page: p.key } })),
         h('div.nav-sep'),
         ...this.device.docks.map((d) => item(d.spec.label, d.spec.icon || '▣', d.api.isOpen, () => d.api.toggle(), { title: `Show or hide the ${d.spec.label} beside any page` })),
         item('MIDI Monitor', '≡', this.page === 'monitor', () => this.showDevicePage('monitor')),
         item('Head Library', '❖', this.page === 'library', () => this.go('#/library')),
-        item('Settings', '⚙', this.page === 'settings', () => this.go('#/settings')));
+        item('Settings', '⚙', this.onShellPage && this.page === 'settings', () => this.go('#/settings')));
       return;
     }
     nav.append(

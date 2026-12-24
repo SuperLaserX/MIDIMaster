@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import def, { _test, MODEL, A3, memoryPatch, patchNo, nameOf, toneName, pOf, PATCH_SIZE, REVERB } from '../js/devices/defs/roland-vsynthxt-vc1.js';
+import def, { _test, MODEL, A3, memoryPatch, patchNo, nameOf, toneName, pOf, PATCH_SIZE, REVERB, parse as vc1Parse } from '../js/devices/defs/roland-vsynthxt-vc1.js';
 import { RANGES, LISTS, CHARSET, INIT, PRESETS } from '../js/devices/defs/roland-vsynthxt-vc1-fw.js';
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 import { dt1Chunks, intToAddr, checksum } from '../js/core/midi/roland.js';
@@ -277,4 +277,18 @@ test('VC-1: banks by bank select 87/0-13, their names and the selected bank', as
   await s.scanBank(api, 0, () => {});
   assert.equal(label0(), 'Current bank (Internal 6)');
   await assert.rejects(s.scanBank(api, 2, () => {}), /Play one of its patches first/);
+});
+
+test('VC-1: reverb types 17-32 are read by address, edited and stored one by one', async () => {
+  const R = await import('../js/devices/defs/roland-d50-reverb.js');
+  const obj = def.objects.find((o) => o.key === 'reverb'), ctx = { deviceId: 0, data: {} };
+  const mem = new Uint8Array(16 * 0x178);
+  const take = (raw) => { const p = vc1Parse(raw), a = p.addr[0] * 16384 + p.addr[1] * 128 + p.addr[2] - REVERB; p.data.forEach((v, i) => { mem[a + i] = v; }); };
+  const x = R.startType(); R.writeReverb(x, { decay: 1.5 });
+  for (const i of [0, 3, 15]) for (const m of obj.slots.store(0, i, ctx, x)) take(m);
+  assert.deepEqual([0, 1, 3, 15].map((i) => mem.subarray(i * 0x178, (i + 1) * 0x178).some((v) => v)), [true, false, true, true], 'only the places stored');
+  assert.deepEqual(obj.fromSyx(obj.slots.store(0, 3, ctx, x)), x, 'a file of one type comes back');
+  assert.deepEqual(Array.from({ length: 188 }, (_, i) => mem[3 * 0x178 + 2 * i] | mem[3 * 0x178 + 2 * i + 1] << 4), [...x], 'low half first');
+  assert.match(obj.slots.storeQuestion(0, 3, ctx, x), /^Replace reverb type 20 on the VC-1/);
+  assert.equal(obj.notLive, true, 'nothing is written before Store');
 });

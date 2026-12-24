@@ -1,11 +1,12 @@
-// GEM Equinox: a sound as the unit keeps it (class 4 in the ROM, class 5 in the user banks), traced in the unit's own sound editor
+// GEM Equinox: a sound as the unit keeps it (class 4 in the unit's own banks, class 5 in the user banks), traced in the unit's own sound editor
 // (loader 010D669A, clamps 010D1800, element routines 010DC502-010DFAB2) and checked against those routines running in
-// tools/gem/mios_board.mjs (tests/gem-equinox-sound-emu.test.js). Offsets and facts: docs/devices/gem-equinox.md.
+// tools/gem/mios_board.mjs (tests/gem-equinox-emu.test.js). Offsets and facts: docs/devices/gem-equinox.md.
 //
 // Object: u24 size, class, bank, program, name 10, signature, 0, then the content.
 // Content: u16 size and the body; when the word after the size is FFFFh there are up to three bodies ("dynamic layers"), each found by the
 // long at +8 / +0Ch of the first one. Body: 16h bytes of head, element 1, element 2 (at the word +4).
-// Element: 214h bytes of settings, the wave's zone table (4 bytes a zone), its playback programs, then eight envelopes.
+// Element: 214h bytes of settings, the wave's zone table (4 bytes a zone: u16, offset in the body), eight envelopes, then the wave's playback
+// data, which the zones point into.
 const u16 = (b, o) => (b[o] << 8) | b[o + 1];
 const s16 = (b, o) => (u16(b, o) << 16) >> 16;
 const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
@@ -14,7 +15,7 @@ const p32 = (b, o, v) => { p16(b, o, v >>> 16); p16(b, o + 2, v & 0xffff); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
 
 export const CLASS_SOUND = 5;
-export const SIGN = { rom: 0xc2, layers: 0xc4, samples: 0xc5, user: 0xc6 };
+export const SIGN = { rom: 0xc2, kit: 0xc4, samples: 0xc5, user: 0xc6 };
 export const NAME = 10;
 export const HEAD = 0x16;
 export const SETTINGS = 0x214;
@@ -25,12 +26,11 @@ export const ALGORITHMS = [
   { name: 'Stereo', code: 5, stereo: true },
 ];
 export const FILTERS = ['Off', 'Low Pass', 'High Pass', 'Band Pass', 'Par. boost', 'Param. cut'];
-const FILTER_CODE = [0x28, 0x10, 0x08, 0x28, 0x20, 0x18];
+const FILTER_CODE = [0x28, 0x10, 0x08, 0x00, 0x20, 0x18];
 export const LFO_WAVES = ['Sine', 'Triangle', 'Saw', 'Square', 'Random', 'Sample/Hold'];
 export const LFO_SYNC = ['off', 'on', 'midi'];
 export const VECTORS = ['Forward', 'Inverse', 'Altern. 1', 'Altern. 2'];
 export const DYN_MODES = ['disable', 'switch', 'Floating'];
-export const SCALE_MODES = ['Off', 'On', 'Sample/Hold'];
 
 const word = (off, min, max, signed = min < 0) => ({ min, max, get: (b, e) => (signed ? s16(b, e + off) : u16(b, e + off)), set: (b, e, v) => p16(b, e + off, v) });
 /** Kept as value x 128 (the unit cuts towards zero when it reads it back) or value x 256. */
@@ -45,7 +45,7 @@ const key = (get, set) => ({ min: 0, max: 88, key: true, get, set });
 export const FIELDS = {
   'wave.vector': { label: 'Vector', ...bits(0, 3, 3, VECTORS) },
   'wave.scale': { label: 'Scale', ...key((b, e) => (u16(b, e + 0x32) ? u16(b, e + 0x32) - 0x14 : 0), (b, e, v) => p16(b, e + 0x32, v ? v + 0x14 : 0)) },
-  'wave.scaleMode': { label: 'Scale mode', list: SCALE_MODES, min: 0, max: 2, get: (b, e) => ({ 0: 0, 1: 1, 3: 2 })[b[e] & 7] ?? 0, set: (b, e, v) => { b[e] = (b[e] & 0xf8) | [0, 1, 3][v]; } },
+  'wave.scaleMode': { label: 'Scale mode', min: 0, max: 2, get: (b, e) => ({ 0: 0, 1: 1, 3: 2 })[b[e] & 7] ?? 0, set: (b, e, v) => { b[e] = (b[e] & 0xf8) | [0, 1, 3][v]; } },
   'wave.transpose': { label: 'Transpose', min: -64, max: 64, get: (b, e) => Math.trunc(s16(b, e + 0x2c) / 64), set: (b, e, v) => p16(b, e + 0x2c, v * 64) },
   'wave.fine': { label: 'Fine pitch', ...word(0x2e, -64, 64) },
   'wave.pitchAT': { label: 'Pitch aftertouch', ...x256(0x44) },
@@ -54,7 +54,7 @@ export const FIELDS = {
   'wave.dynSens': { label: 'Dyn sens', min: -7, max: 127, get: (b, e) => (((u16(b, e + 0x1a) + 1) & 0xff) === 2 ? Math.trunc(s16(b, e + 0x1c) / 128) : s16(b, e + 0x1c)), set: (b, e, v) => p16(b, e + 0x1c, ((u16(b, e + 0x1a) + 1) & 0xff) === 2 ? clamp(v, -7, 7) * 128 : clamp(v, 0, 127)) },
   'wave.dyn2': { label: 'Dyn threshold', ...word(0x1e, 0, 100) },
   'wave.phaseLock': { label: 'Phase lock', ...bits(0x24, 0, 1, ['Off', 'On']) },
-  'wave.off': { label: 'Wave off', ...bits(0x24, 1, 1, ['Off', 'On']) },
+  'wave.off': { label: 'Turn wave off', ...bits(0x24, 1, 1, ['Off', 'On']) },
   'amp.volume': { label: 'Volume', ...word(0x30, 0, 127) },
   'amp.velocity': { label: 'Veloc.vol', ...x128(0x54) },
   'amp.aftertouch': { label: 'A/T vol', ...x128(0x56) },
@@ -67,12 +67,12 @@ export const FIELDS = {
   'pitch.velRate': { label: 'Vel. to rate', ...x128(0x4a) },
   'pitch.velEnv': { label: 'Vel. envelope', ...x128(0x4c) },
   'pitch.atEnv': { label: 'A/T envelope', ...x128(0x4e) },
-  'filter.type': { label: 'Type', list: FILTERS, min: 0, max: 5, get: (b, e) => { if (!b[e + 0x25]) return 0; const i = FILTER_CODE.indexOf(b[e + 0x23] & 0x38, 1); return i < 0 ? 0 : i; }, set: (b, e, v) => { b[e + 0x23] = (b[e + 0x23] & ~0x38) | FILTER_CODE[v]; b[e + 0x25] = v ? 1 : 0; } },
+  'filter.type': { label: 'Type', list: FILTERS, min: 0, max: 5, get: (b, e) => { if (!b[e + 0x25]) return 0; const i = FILTER_CODE.indexOf(b[e + 0x23] & 0x38); return i < 0 ? 0 : i; }, set: (b, e, v) => { b[e + 0x23] = (b[e + 0x23] & ~0x38) | FILTER_CODE[v]; b[e + 0x25] = v ? 1 : 0; } },
   'filter.cutoff': { label: 'Cut off', ...word(0x7a, 0, 191) },
   'filter.resonance': { label: 'Resonance', ...word(0x7c, 0, 127) },
   'filter.velCutoff': { label: 'Vel. cutoff', ...x256(0x80) },
-  'filter.velReson': { label: 'Vel. reson.', ...x256(0x7e) },
-  'filter.atCutoff': { label: 'A/T cutoff', ...x256(0x88) },
+  'filter.velReson': { label: 'Vel. reson.', ...x256(0x88) },
+  'filter.atCutoff': { label: 'A/T cutoff', ...x256(0x7e) },
   'filter.atReson': { label: 'A/T reson', ...x256(0x8a) },
   'filter.depth': { label: 'Env. depth', ...x256(0x86, 10) },
   'filter.velEnv': { label: 'Vel envelope', ...x128(0x8c) },
@@ -92,6 +92,16 @@ export const FIELDS = {
   'lfo.ampAT': { label: 'Amplitude, aftertouch', ...x256(0x5a) },
   'lfo.filter': { label: 'Filter', ...x256(0x82) },
   'lfo.filterAT': { label: 'Filter, aftertouch', ...x256(0x84) },
+  // Only element 2 of Dual3 and Dual4, in place of the loudness settings.
+  'bal.balance': { label: 'Balance', ...word(0x30, -127, 127) },
+  'bal.velocity': { label: 'Dyn.sens.', ...x128(0x54) },
+  'bal.aftertouch': { label: 'Touch.sens', ...x128(0x56) },
+  'bal.env': { label: 'Bal. env.', list: ['off', 'on'], ...word(0x6c, 0, 1) },
+  'bal.envAmount': { label: 'Env. am. s.', ...word(0x6e, -7, 7) },
+  'bal.envDyn': { label: 'Env. dyn. s.', ...x128(0x70) },
+  'bal.keyOff': { label: 'Key off e. r. dyn', ...x128(0x2a) },
+  'bal.lfo': { label: 'LFO', ...x256(0x74) },
+  'bal.lfoAT': { label: 'LFO, aftertouch', ...x256(0x72) },
 };
 
 /** Envelopes in the order they are kept, with the word that holds their offset. Key on ones can loop. */
@@ -164,7 +174,9 @@ function parseElement(b, e, end, code, index) {
   const first = u16(b, e + ENVELOPES[0].off);
   for (const d of ENVELOPES) envelopes[d.id] = readEnvelope(b, u16(b, e + d.off), d, straight && d.id.startsWith('amp'));
   const last = u16(b, e + ENVELOPES[7].off) + envelopes.ampOff.size;
-  return { settings: b.slice(e, e + SETTINGS), zones, wave: b.slice(e + SETTINGS, first), base: e, envelopes, tail: b.slice(last, end) };
+  const zoneTable = []; for (let o = e + SETTINGS; o < first; o += 4) zoneTable.push([u16(b, o), u16(b, o + 2) - last]);
+  if (zoneTable.length !== zones) throw new Error('Not an Equinox sound');
+  return { settings: b.slice(e, e + SETTINGS), zones: zoneTable, envelopes, data: b.slice(last, end) };
 }
 
 /** The bytes of a sound object (from its size on) as layers of elements. Throws when it is not one. */
@@ -189,13 +201,13 @@ export function buildSound(s) {
   const bodies = s.layers.map((l) => {
     const b = [...l.head];
     l.elements.forEach((el, i) => {
-      const e = b.length, set = [...el.settings], wave = [...el.wave], straight = straightAmp(l.head[3], i);
+      const e = b.length, set = [...el.settings], straight = straightAmp(l.head[3], i), zones = [];
       if (i === 1) p16(b, 4, e);
-      for (let z = 0; z < el.zones; z++) p16(wave, z * 4 + 2, u16(wave, z * 4 + 2) + e - el.base);
-      p16(set, 0x26, el.zones);
-      let at = e + SETTINGS + wave.length; const envs = [];
+      p16(set, 0x26, el.zones.length);
+      let at = e + SETTINGS + el.zones.length * 4; const envs = [];
       for (const d of ENVELOPES) { p16(set, d.off, at); const x = writeEnvelope(el.envelopes[d.id], d, straight && d.id.startsWith('amp')); envs.push(...x); at += x.length; }
-      b.push(...set, ...wave, ...envs, ...el.tail);
+      el.zones.forEach(([v, rel], z) => { p16(zones, z * 4, v); p16(zones, z * 4 + 2, rel + at); });
+      b.push(...set, ...zones, ...envs, ...el.data);
     });
     if (l.head[3] === 2) p16(b, 4, HEAD);
     p16(b, 0, b.length); return b;
@@ -209,21 +221,30 @@ export function buildSound(s) {
   return [(size >> 16) & 255, (size >> 8) & 255, size & 255, s.cls, s.bank, s.program, ...[...s.name.padEnd(NAME).slice(0, NAME)].map((c) => c.charCodeAt(0) & 0x7f), s.sign, s.byte11, ...content, ...s.end];
 }
 
+/** The LFO is one for the whole layer (the unit writes it to both elements); only the amounts are per element. */
+export const SHARED = ['lfo.wave', 'lfo.rate', 'lfo.delay', 'lfo.sync'];
+/** In place, on any bytes: an envelope of the element at `e` of the body at `body`; a curve; and a curve written there. */
+export function envelopeOf(b, body, e, id, balance = false) {
+  const def = ENVELOPES.find((x) => x.id === id);
+  return readEnvelope(b, body + u16(b, e + def.off), def, balance && id.startsWith('amp'));
+}
+export const curveAt = readCurve;
+export function putCurve(b, e, id, pts, balance = false) { setCurve({ settings: b.subarray(e, e + SETTINGS) }, id, pts, balance); }
 export const getField = (el, id) => FIELDS[id].get(el.settings, 0);
 export function setField(el, id, v) { const f = FIELDS[id]; f.set(el.settings, 0, clamp(v, f.min, f.max)); }
 export const waveName = (el) => String.fromCharCode(...el.settings.slice(2, 14)).replace(/\0.*$/s, '').trimEnd();
 export const usesSample = (el) => !!(el.settings[0] & 0x20);
 export const getCurve = (el, id) => readCurve(el.settings, CURVES[id].off);
-export function setCurve(el, id, pts) {
-  const c = CURVES[id]; if (![2, 4, 7].includes(pts.length)) throw new Error('A curve has 2, 4 or 7 points');
+/** `balance`: element 2 of Dual3 and Dual4, whose volume curve is the balance's (-63..63). */
+export function setCurve(el, id, pts, balance = false) {
+  const c = balance && id === 'volume' ? { ...CURVES.volume, min: -63, max: 63 } : CURVES[id]; if (![2, 4, 7].includes(pts.length)) throw new Error('A curve has 2, 4 or 7 points');
   writeCurve(el.settings, c.off, pts.map(([x, y], i) => [i === 0 ? 1 : i === pts.length - 1 ? 44 : x, clamp(y, c.min, c.max)]));
 }
-/** Gives an element the wave of another one: its name, key map, zones and playback programs go together. */
+/** Gives an element the wave of another one: its name, key map, zones and playback data go together. */
 export function copyWave(to, from) {
   for (const [a, n] of [[2, 12], [0x0e, 4], [0x90, 88]]) for (let i = 0; i < n; i++) to.settings[a + i] = from.settings[a + i];
   to.settings[0] = (to.settings[0] & 0x1f) | (from.settings[0] & 0xe0);
-  to.wave = from.wave.slice(); to.zones = from.zones;
-  for (let z = 0; z < to.zones; z++) p16(to.wave, z * 4 + 2, u16(to.wave, z * 4 + 2) + to.base - from.base);
+  to.zones = from.zones.map((z) => [...z]); to.data = from.data.slice();
 }
 export const algorithmOf = (l) => (l.head[3] === 5 && l.elements[1] && l.elements[1].settings[0x24] & 4 ? 5 : ALGORITHMS.findIndex((a) => a.code === l.head[3]));
 /** Keys (21-108) and velocities (0-127) a layer plays: the ends of the keyboard are kept as 0 and 127. */

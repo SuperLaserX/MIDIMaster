@@ -64,10 +64,11 @@ const BY_ROLE = [
   [/^korg-(m1(?!\d)|m3(?!r)|m50|t[123](?!\d)|01-?w|x3|n[23]64|trinity(?!-?rack)|triton|karma|tr$|oasys|kronos|nautilus|krome)/, 'workstation'],
   [/^yamaha-(ex-?[57]|v-?50|ys-?200|tq-?5|sy-?(55|77|85|99)|w-?[57](?!\d)|motif(?!-?rack)|mox|mo-?[68](?!\d)|montage|modx)/, 'workstation'],
   [/^roland-(d-?20(?!\d)|w-?[35]0(?!\d)|mv-?30(?!\d)|jv-?1000|xp-?(50|60|80)|fantom(?!-?xr))/, 'workstation'],
-  [/^kurzweil-(k2(000|vx|500|600|661)|pc3)/, 'workstation'],
+  [/^kurzweil-(k2(000|vx|500|600|661|700|088)|pc[34])/, 'workstation'],
+  [/^gem-equinox$/, 'workstation'],
   [/^kawai-k5000w$/, 'workstation'],
   [/^ensoniq-(esq-?1|sq-?80(?!-?m)|sq-?[12]|vfx-?sd|sd-?[12]|ks-?32|ts-?1[02]|kt-?(76|88)|zr-?76|mr-?(61|76)|eps(?!-?m)|asr-?(10|88))/, 'workstation'],
-  [/^((emu|e-?mu)-(emulator-?(2|3|ii|iii)(?![\d])|e-?iii?(?![\d])|emax)|fairlight-cmi)/, 'workstation'], // 8-track (EII), 16-track (Emax)
+  [/^((emu|e-?mu)-(emulator-?(2|3|ii|iii)(?![\d])|e-?iii?(?![\d])|emax|e4$)|fairlight-cmi)/, 'workstation'], // 8-track (EII), 16-track (Emax), 48-track (EOS)
 ];
 
 /** Synthesizers (catalog type syn) by their primary synthesis method: [id pattern, family], the first match wins. */
@@ -97,6 +98,7 @@ const BY_SYNTHESIS = [
   [/^1010music-fireball$/, 'wave'],
   [/^1010music-lemondrop$/, 'sampler'],
   [/^casio-(cz|vz)/, 'digital'], // phase distortion
+  [/^casio-xw-p1$/, 'rompler'], // PCM tones and layers; one solo synth voice of synth and PCM waves
   [/^roland-(d-?(0?5|10|50|110|550)(?!\d)|mt-?(32|100)|cm-?(32|64)|gr-?50(?!\d))/, 'digital'], // LA synthesis; the GR-50: a guitar synthesizer
   [/^yamaha-(sy-?35|tg-?33)/, 'digital'], // vector synthesis
   [/^ensoniq-(esq-?m|sq-?80-?m)/, 'digital'], // digital waves, analog filters
@@ -107,25 +109,25 @@ const BY_SYNTHESIS = [
   [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
   [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars)/, 'analog'],
   [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident|volca-?nubass)/, 'analog'], // the MS-20, not the MS2000; the volca nubass: a Nutube oscillator
-  [/^(akai-(ax|vx)|alesis-andromeda|kawai-sx|crumar-bit|siel-|elka-synthex|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-(pulse|rocket)|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
+  [/^(akai-(ax|vx)|alesis-andromeda|kawai-sx|crumar-bit|siel-|elka-(synthex|em-?22)|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-(pulse|rocket)|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
   // virtual analog
   [/^access-virus/, 'va'],
   [/^novation-(supernova|nova|k-?station|a-?station|ks-?(\d|rack)|xiosynth|x-?station|ultranova|mininova|peak|summit)/, 'va'],
-  [/^roland-(v-?synth|jp-?80[08]0|sh-?(32|201|01)(?!\d)|gaia|system-?[18](?!\d)|jd-?x[ia]|jupiter-?xm?(?![a-z\d])|juno-?x(?![a-z\d]))/, 'va'],
+  [/^roland-(v-?synth|jp-?80[08]0|jp-?08(?!\d)|ju-?06(?!\d)|jx-?03(?!\d)|sh-?(32|201|01)(?!\d)|gaia|system-?[18](?!\d)|jd-?x[ia]|jupiter-?xm?(?![a-z\d])|juno-?x(?![a-z\d]))/, 'va'],
   [/^(clavia-)?(nord-?(lead|modular|wave)|micro-?modular)/, 'va'],
   [/^korg-(ms-?2000|microkorg|radias|r3|z1|prophecy|kingkorg|rk-?100s)/, 'va'],
   [/^boss-sy-?(200|300|1000)/, 'va'], // guitar synthesizers
   [/^waldorf-(q(?![a-z])|q-?rack|q-?plus|micro-?q|blofeld|kyra|streichfett|stvc)/, 'va'], // the Q, not the Quantum
   [/^(yamaha-(an-?1x|reface-?cs)|alesis-(micron|ion)|akai-miniak|studiologic-sledge|redsound-)/, 'va'],
   // ROMplers
-  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|cm-?32p|fantom-?xr|integra|sound-?canvas|scb?-?d?\d|sk-?88|em-?\d)/, 'rompler'],
+  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|cm-?32p|fantom-?xr|integra|sound-?canvas|scb?-?d?\d|sd-?[89]0(?!\d)|sk-?88|em-?\d)/, 'rompler'],
   [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|p3|z3|micro-?x|x50)/, 'rompler'], // micro-?x / x50: the microX and the X50 (one OS 1.05; no song sequencer)
   [/^yamaha-(mu|sw1000xg|db-?[56]0xg|tg-?(55|100|300|500)(?!\d)|motif-?rack|cs-?[126]x)/, 'rompler'],
   [/^kurzweil-(k1000|k1200|1000[pshg]x|pc|forte)/, 'rompler'],
   [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|virtuoso|xtreme|audity|carnaval|proformance)/, 'rompler'],
   [/^ensoniq-(sq|vfx|mr)/, 'rompler'], // the SQ-R, VFX and MR Rack (the keyboards with a sequencer are workstations)
   [/^(alesis-(qs|quadrasynth|s4)|kawai-(k1|k4|gmega|gb-?1))/, 'rompler'], // k1: also the K11
-  [/^(360-midi-bass|boss-ds-?330|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-spectrum)/, 'rompler'],
+  [/^(360-midi-bass|boss-ds-?330|hammond-gm-?1000|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-spectrum)/, 'rompler'],
   // a percussion sound module goes with the drum machines
   [/^(emu|e-?mu)-procussion/, 'drum'],
 ];

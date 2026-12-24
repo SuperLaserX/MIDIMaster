@@ -7,6 +7,7 @@ import { SampleDump } from '../../../core/midi/sds.js';
 import { sdsRequestNumber } from '../sds-ids.js';
 import { chooseSub, translationView } from '../../../core/ui/mainlib.js';
 import { objectFromPatch } from '../../patches.js';
+import { rowKind } from '../../../core/mainlib/format.js';
 import { TYPES, TYPE_BY_ID, T, typeName, maxId, validId, firstFreeId } from '../model/types.js';
 import { Soundblock } from '../model/soundblock.js';
 import { build, parse, MSG } from '../protocol.js';
@@ -183,7 +184,7 @@ export function libraryView(root, app) {
     const all = (await lib.getSub(sub)).patches;
     const rows = all.filter((r) => r.device === 'kurzweil-k2000');
     // other instruments' sounds become K2000 programs through the translator (model/translate.js)
-    const others = all.filter((r) => r.device !== 'kurzweil-k2000' && r.hasCommon && SOUND_KINDS.includes(r.kind));
+    const others = all.filter((r) => r.device !== 'kurzweil-k2000' && r.hasCommon && (SOUND_KINDS.includes(r.kind) || rowKind(r) === 'sound'));
     if (!rows.length && !others.length) { toast('That sub-library has no K2000 items or sounds to translate.', 'warn'); return; }
     const boxes = rows.map((r) => h('input', { type: 'checkbox', checked: r.kind === 'program' }));
     const oboxes = others.map(() => h('input', { type: 'checkbox' }));

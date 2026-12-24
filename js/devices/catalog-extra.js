@@ -12,6 +12,16 @@ export const CATALOG_FIXES = {
   // the K1rII has an entry of its own below (docs/devices/kawai-k1.md)
   'kawai-k1': { cpu: ['uPD78310'] },
   'evolution-evs1': { cpu: ['8051'], sysex: '00 20 08' },
+  'roland-mks80': { cpu: ['8031'] }, // docs/devices/roland-mks80.md
+  'roland-juno106': { cpu: ['uPD7810'] }, // docs/devices/roland-juno106.md
+  'roland-mks7': { cpu: ['uPD7810'] }, // docs/devices/roland-mks7.md
+  'roland-u110': { cpu: ['P8098'] }, // docs/devices/roland-u110.md
+  'roland-u220': { cpu: ['P8098'] }, // docs/devices/roland-u220.md
+  'roland-u20': { cpu: ['P8098'] }, // docs/devices/roland-u220.md
+  'hammond-gm1000': { cpu: ['M37702'], sysex: '55' },
+  // the scan found no CPU: SH-2A code (docs/devices/hammond-xk3c.md)
+  'hammond-xk3c': { cpu: ['SH-2A'], sysex: '55' },
+  'gem-equinox': { cpu: ['68360 (CPU32+)'], sysex: '2F' }, // docs/devices/gem-equinox.md
   'kawai-k3': { model: 'K3/K3m', cpu: ['8051'] },
   'kawai-k11': { cpu: ['TMP90C051F (TLCS-90)'] },
   'kawai-gmega': { cpu: ['TMP90C051F (TLCS-90)'] },
@@ -31,12 +41,20 @@ export const CATALOG_FIXES = {
   'sony-dpsf7': { cpu: ['H8/500'] },
   'sony-dpsm7': { cpu: ['H8/500'] },
   'sony-dpsr7': { cpu: ['H8/500'] },
+  // the scan said MIDI: OS 2.45 has an RS-232 port only, the II+ is the MIDI model (intdocs/lanes/cheetah-ensoniq.md, row 20)
+  'dki-synergy': { midi: 'N', cpu: ['Z80'] },
+  // the scan guessed a piano and a 6809 alone: an analog synthesizer, its OS is TMS7002 code (docs/devices/elka-em22.md)
+  'elka-em22': { type: 'syn', midi: 'Y', cpu: ['TMS7002', '6809'] },
   // the scan found no CPU: H8/500 code (docs/devices/sony-hrmp5.md)
   'sony-hrmp5': { cpu: ['H8/500'] },
   // the scan said 68000: H8/3006 code (docs/devices/boss-gt3.md)
   'boss-gt3': { cpu: ['H8/300H'] },
   // the scan found no CPU: H8/3002 code (docs/devices/boss-gt5.md)
   'boss-gt5': { cpu: ['H8/300H'] },
+  // the scan said 68000: H8S/2312 code (docs/devices/boss-gt6.md)
+  'boss-gt6': { cpu: ['H8S'] },
+  'boss-gt8': { cpu: ['H8S'] },
+  'boss-gtpro': { cpu: ['H8S'] },
   // the scan found no CPU: H8/3067 code (docs/devices/boss-vf1.md)
   'boss-vf1': { cpu: ['H8/300H'] },
   // the scan found no CPU: H8/3002 code (docs/devices/boss-gx700.md)
@@ -180,6 +198,18 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-system8-jupiter8', maker: 'Roland', model: 'SYSTEM-8 PLUG-OUT JUPITER-8', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['Roland BMC'], archives: ['Roland System 8_sys_v132 .zip'], evidence: { added: 'by hand, 2026-11-27; from the plug-out region 0 image and plugin script' }, strings: [],
+  },
+  {
+    id: 'roland-jp08', maker: 'Roland', model: 'JP-08', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['Roland BMC'], archives: ['boutique_sys_121.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-boutique.md' }, strings: [],
+  },
+  {
+    id: 'roland-ju06', maker: 'Roland', model: 'JU-06', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['Roland BMC'], archives: ['boutique_sys_121.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-boutique.md' }, strings: [],
+  },
+  {
+    id: 'roland-jx03', maker: 'Roland', model: 'JX-03', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['Roland BMC'], archives: ['boutique_sys_121.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-boutique.md' }, strings: [],
   },
   {
     id: 'roland-system8-sh101', maker: 'Roland', model: 'SYSTEM-8 PLUG-OUT SH-101', type: 'syn', midi: 'Y', sysex: '41',
@@ -617,6 +647,11 @@ export const CATALOG_EXTRA = [
     id: 'casio-fz20m', maker: 'Casio', model: 'FZ-20M', type: 'smp', midi: 'Y', sysex: '44',
     cpu: ['NEC V50'], archives: ['Casio/FZ-10M/Casio FZ-1 FZ-10M FZ-20M (MAME fz1 merged).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // The XW-P1: OS 1.11 from the maker's updater (docs/devices/casio-xw-p1.md).
+  {
+    id: 'casio-xw-p1', maker: 'Casio', model: 'XW-P1', type: 'syn', midi: 'Y', sysex: '44',
+    cpu: ['ARM (v4T)'], archives: ['Casio/XW-P1/XW-P1 Updater for Win-1_11-131218.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
   // The SQ-80M: the SQ-80 as a rack (docs/devices/ensoniq-esq1.md).
   {
     id: 'ensoniq-sq80m', maker: 'Ensoniq', model: 'SQ-80M', type: 'syn', midi: 'Y', sysex: '0F',
@@ -763,6 +798,11 @@ export const CATALOG_EXTRA = [
     id: 'kurzweil-k2661', maker: 'Kurzweil', model: 'K2661', type: 'syn', midi: 'Y', sysex: '07',
     cpu: [], archives: ['Kurzweil/K2661/'], evidence: { added: 'by hand, 2026-12-23; from the OS 1.30 update' }, strings: [],
   },
+  // The KSP8: an effects processor with the K2600's KDFX as a unit of its own (docs/devices/kurzweil-ksp8.md).
+  {
+    id: 'kurzweil-ksp8', maker: 'Kurzweil', model: 'KSP8', type: 'fx', midi: 'Y', sysex: '07',
+    cpu: ['68331 (CPU32)'], archives: ['Kurzweil/KSP8/'], evidence: { added: 'by hand, 2026-12-24; from the OS 1.90 update' }, strings: [],
+  },
   // The K1000's family: one operating system in several units, each with its own sounds (docs/devices/kurzweil-k1000.md).
   {
     id: 'kurzweil-k1000-os2', maker: 'Kurzweil', model: 'K1000 (OS 2)', type: 'syn', midi: 'Y', sysex: '07',
@@ -801,6 +841,19 @@ export const CATALOG_EXTRA = [
   {
     id: 'kurzweil-pc3', maker: 'Kurzweil', model: 'PC3', type: 'syn', midi: 'Y', sysex: '07',
     cpu: ['SH-3'], archives: ['Kurzweil/PC3/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.21 update' }, strings: [],
+  },
+  // The PC4, K2700 and K2088: one OS and one editor, each with its own sounds (docs/devices/kurzweil-pc4.md).
+  {
+    id: 'kurzweil-pc4', maker: 'Kurzweil', model: 'PC4', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['ARM'], archives: ['Kurzweil/PC4/'], evidence: { added: 'by hand, 2026-12-24; from the OS 2.00 update' }, strings: [],
+  },
+  {
+    id: 'kurzweil-k2700', maker: 'Kurzweil', model: 'K2700', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['ARM'], archives: ['Kurzweil/K2700/'], evidence: { added: 'by hand, 2026-12-24; from the OS 2.01 update' }, strings: [],
+  },
+  {
+    id: 'kurzweil-k2088', maker: 'Kurzweil', model: 'K2088', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['ARM'], archives: ['Kurzweil/K2088/'], evidence: { added: 'by hand, 2026-12-24; from the OS 1.07 update' }, strings: [],
   },
   // The Micro Modular: its own OS file, one slot, one bank (docs/devices/clavia-nordmodular.md).
   {
@@ -923,6 +976,16 @@ export const CATALOG_EXTRA = [
     id: 'clavia-nordelectro5', maker: 'Clavia', model: 'Nord Electro 5', type: 'pno', midi: 'Y', sysex: '33',
     cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 5/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.04 update' }, strings: [],
   },
+  // The LXR-02 (docs/devices/erica-lxr02.md); the Sonic Potions LXR before it is another device.
+  {
+    id: 'erica-lxr02', maker: 'Erica Synths', model: 'LXR-02', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['ARM Cortex-M7'], archives: ['Erica Synths/LXR-02'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  // The Perkons HD-01 (docs/devices/erica-perkons-hd01.md).
+  {
+    id: 'erica-perkons-hd01', maker: 'Erica Synths', model: 'Perkons HD-01', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['ARM Cortex-M7 + M4'], archives: ['Erica Synths/Perkons HD-01'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
   // The Nord Drum 2 and 3P: from the makers' manuals, banks and bank managers, their OS is scrambled (docs/devices/clavia-norddrum2.md).
   {
     id: 'clavia-norddrum2', maker: 'Clavia', model: 'Nord Drum 2', type: 'drm', midi: 'Y', sysex: '33',
@@ -967,6 +1030,16 @@ export const CATALOG_EXTRA = [
     id: 'roland-scd70', maker: 'Roland', model: 'SC-D70', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-2'], archives: ['Roland/SC-D70'], evidence: { added: 'by hand, 2026-12-23; from its update' }, strings: [],
   },
+  // An audio interface and mixer with the XV-5050's kind of sound generator (docs/devices/roland-sd90.md).
+  {
+    id: 'roland-sd90', maker: 'Roland', model: 'SD-90', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-3'], archives: ['Roland/SD-90'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // The SD-90's sound generator with user memories and without the mixer (docs/devices/roland-sd80.md).
+  {
+    id: 'roland-sd80', maker: 'Roland', model: 'SD-80', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-3'], archives: ['Roland/SD-80'], evidence: { added: 'by hand, 2026-12-24; from its flash image' }, strings: [],
+  },
   // Two of the SC-55 generation (docs/devices/roland-sc55.md).
   {
     id: 'roland-sc50', maker: 'Roland', model: 'SC-50', type: 'syn', midi: 'Y', sysex: '41',
@@ -977,6 +1050,10 @@ export const CATALOG_EXTRA = [
     cpu: ['H8/532'], archives: ['Roland SCB55_MKII.zip'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
   },
   // The Proteus 2000's relatives: the models its two OS 2.26 files name by a number in the unit (docs/devices/emu-proteus2000.md).
+  {
+    id: 'emu-e4', maker: 'E-mu', model: 'Emulator IV / EOS', type: 'smp', midi: 'Y', sysex: '18',
+    cpu: [], archives: ['E-mu/Emulator IV'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
   {
     id: 'emu-proteus1000', maker: 'E-mu', model: 'Proteus 1000', type: 'syn', midi: 'Y', sysex: '18',
     cpu: ['MCF5206e'], archives: ['E-mu/Proteus 2000/ProteusV2.26OS64Voice.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
@@ -1057,9 +1134,43 @@ export const CATALOG_EXTRA = [
     id: 'korg-rk100s', maker: 'Korg', model: 'RK-100S', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['SuperH SH-2A (big endian)'], archives: ['Korg/RK-100S/RK100S_Updater_0102.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // The KingKORG (docs/devices/korg-kingkorg.md); the KingKORG NEO is another device with other sounds.
+  {
+    id: 'korg-kingkorg', maker: 'Korg', model: 'KingKORG', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['ARM926EJ-S (Toshiba TMPA9xx)'], archives: ['Korg/Kingkorg/KingKORG_Updater_0113.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The minilogue (docs/devices/korg-minilogue.md); the minilogue xd is another device.
+  {
+    id: 'korg-minilogue', maker: 'Korg', model: 'minilogue', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['ARM Cortex-M3'], archives: ['Korg/minilogue'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  // The monologue (docs/devices/korg-monologue.md).
+  {
+    id: 'korg-monologue', maker: 'Korg', model: 'monologue', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['ARM Cortex-M3'], archives: ['Korg/monologue'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  // The prologue, 8 and 16 voices (docs/devices/korg-prologue.md).
+  {
+    id: 'korg-prologue', maker: 'Korg', model: 'prologue', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['ARM Cortex-M4'], archives: ['Korg/prologue'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  // Built from Korg's documents: no system file (docs/devices/korg-kingkorg-neo.md).
+  {
+    id: 'korg-kingkorg-neo', maker: 'Korg', model: 'KingKORG NEO', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: [], archives: ['Korg/KingKorg NEO'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The RADIAS and the RADIAS-R, one program (docs/devices/korg-radias.md).
   {
     id: 'korg-radias', maker: 'Korg', model: 'RADIAS', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['SuperH SH-3 (big endian)'], archives: ['Korg/Radias/RADIAS_Updater_V200.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The TG55 runs the SY55's program (docs/devices/yamaha-sy55.md).
+  {
+    id: 'yamaha-tg55', maker: 'Yamaha', model: 'TG55', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: ['H8/532'], archives: ['Yamaha/Yamaha_SY55_OS_V1.06.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'roland-mc505', maker: 'Roland', model: 'MC-505', type: 'seq', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland MC-505 OS 1.07'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
 ];

@@ -66,7 +66,7 @@ export function mrTranslator(M, params, kitParams, perfParams, P = MR, U = UNITS
       filter: { type: 'lpf', slope: [12, 18, 24, 24, 24, 24, 24][g(f, 'filter')], ...(U.resonance ? resonant(g, f) : {}), cutoff: u(g(f, 'fc1')), keyTrack: g(f, 'fc1key') / 8, envDepth: u(g(f, 'fc1env')), lfo1: depth('fc1src', 'fc1amt', 'LFO'), env: env(f, 2) },
       amp: { level: Math.max(0, ...on.map((n) => fromDb(g(n, 'vol')))), lfo1: depth('ampsrc', 'ampamt', 'LFO'), pan: on.every((n) => Math.abs(g(n, 'pan')) < 2) ? 'off' : 'manual', env: env(f, 3) },
       lfo: [{ wave: LFO_WAVE[g(f, 'lfowave')] ?? 'triangle', rate: u(g(f, 'lforate'), 99), fade: u(g(f, 'lfodelay'), 99) }],
-      effects: effects(P.soundInsert(d), u(d[P.INSERT + 0x14]), P.soundInsert(d) >= 0 ? nz({ reverb: u(d[P.INSERT + 0x13]), chorus: u(d[P.INSERT + 0x12]) }) : BUS_SENDS[get(d, 'bus')] ?? {}),
+      effects: effects(P.soundInsert(d), u(d[P.INSERT + 0x14]), P.soundInsert(d) >= 0 ? nz({ reverb: u(d[P.INSERT + 0x13]), chorus: U.chorusBus ? u(d[P.INSERT + 0x12]) : 0 }) : BUS_SENDS[!U.chorusBus && get(d, 'bus') === 1 ? 0 : get(d, 'bus')] ?? {}),
       velocity: { on: true, depths: nz({ cutoff: depth('fc1src', 'fc1amt', 'Velocity'), level: depth('ampsrc', 'ampamt', 'Velocity') || u(g(f, 'e3lev'), 99) }) },
       extra: exact('sound', d),
     };

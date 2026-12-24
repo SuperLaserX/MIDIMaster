@@ -98,6 +98,18 @@ function client(def) {
   const g = { ctx: { deviceId: 0, channel: 0, names: {} }, demo: true, slotNames: {}, setSlotName() {}, setBusy() {}, leaveGuards: new Map(), client: { send: async (m) => { ask(m); }, drain: async () => {}, request: async (msg, { match }) => { for (const raw of ask(msg)) if (match(null, raw)) return { raw }; throw new Error('no answer'); } } };
   return { sim, sent, g, api: { g, confirm: async () => true, toast() {}, refresh() {}, data: null } };
 }
+test('Dest Min and Max of a time or rate start after the tempo values, on all units', () => {
+  for (const def of [rack, mr, zr]) for (const o of def.objects.filter((x) => x.params.some((p) => p.key === 'moddmin'))) {
+    const d = o.init(); let n = 0;
+    EFFECTS.forEach((fx, e) => fx[3].forEach((p, i) => {
+      if (!fx[4].includes(i) || !/Sys$/.test(P.effectText(p[3], 0))) return;
+      put(d, by(o, 'insert'), e); put(d, by(o, 'moddest'), i); n++;
+      for (const k of ['moddmin', 'moddmax']) { const q = by(o, k), v = view(q, d); assert.equal(v.min, 11); put(d, q, 0); assert.equal(readParam(d, q), 11, 'a lower one shows as the first'); }
+    }));
+    assert.ok(n > 20);
+  }
+});
+
 test('the simulator answers the editor: reads, names, Store, Hear edits puts the program back, the complete dump', async () => {
   for (const def of [rack, zr]) {
     const { sim, sent, g, api } = client(def), s = obj(def, 'sound'), k = obj(def, 'kit'), names = [];
