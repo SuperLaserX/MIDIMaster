@@ -782,11 +782,10 @@ async function romFromLibrary(g) {
   for (const e of list) { try { return openDataRom(Uint8Array.from(e.bytes)); } catch { /* not an MC-303 data ROM: the next */ } }
   return null;
 }
-/** Keep the opened data ROM in the Branch Library (once; never in the demo). */
+/** Keep the opened data ROM in the Branch Library (never in the demo). A file is asked for only when no readable one is there. */
 async function keepRom(g, rom) {
   const lib = g.host?.library;
   if (g.demo || !lib || !g.entry?.id) return;
-  if ((await lib.list(g.entry.id)).some((e) => e.kind === ROM_KIND)) return;
   await lib.put({ device: g.entry.id, name: `MC-303 data ROM (IC 8) ${rom.version}`.trim(), bytes: rom.bytes, kind: ROM_KIND, notes: ROM_NOTE });
   g.emit?.('library');
 }

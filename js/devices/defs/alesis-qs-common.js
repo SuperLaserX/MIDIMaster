@@ -16,6 +16,7 @@ import { blockChain } from './fx-blocks.js';
 import * as P from './alesis-qs-params.js';
 import * as DATA from './alesis-qs-data.js';
 import { qsTranslator } from './alesis-qs-translate.js';
+import { DEMO_PATCHES, demoKit } from './demo-sounds.js';
 
 const { getBits, setBits, FX_AT, SOUND_AT, SOUND_BITS, DRUM_BITS, PROGRAM_SIZE, EFFECT_SIZE, DATA_SIZE, MIX_SIZE } = P;
 export const GLOBAL_SIZE = 20;
@@ -352,7 +353,7 @@ export function qsDefinition(o) {
   // ---------------------------------------------------------------- reading and choosing
   const read = (api, op, n, answer) => api.request(msg.request(op, n), (raw) => isDump(raw, answer, n), body);
   // the older units: a program names its effect (byte 0: number, preset or user); the later ones keep both under one number
-  const effectNo = (p) => p[0] & 127, presetFx = (p) => (old && p[0] >> 7 ? fromBase64(DD[`EFFECTS_${o.set}`]).slice(effectNo(p) * EFFECT_SIZE, (effectNo(p) + 1) * EFFECT_SIZE) : null);
+  const effectNo = (p) => p[0] & 127, presetFx = (p) => (old && p[0] >> 7 ? o.effects.tables().slice(effectNo(p) * EFFECT_SIZE, (effectNo(p) + 1) * EFFECT_SIZE) : null);
   const readUser = async (api, n) => { const p = await read(api, 0x01, n, 0x00); return join(p, presetFx(p) ?? await read(api, 0x07, old ? effectNo(p) : n, 0x06)); };
   const storeProgram = (n, d) => { const p = Uint8Array.from(programOf(d)); if (old) p[0] = n; return [msg.dump(0x00, n, p), msg.dump(0x06, n, effectOf(d))]; };
   const readProgram = async (api, e) => join(await read(api, 0x03, e, 0x02), await read(api, 0x09, e ? 1 : 0, 0x08));
@@ -383,9 +384,24 @@ export function qsDefinition(o) {
     return d;
   };
 
+  /** Programs and mixes of our own for the demo unit: every effect configuration is among them, and a drum kit. */
+  let madeUp = null;
+  function made() {
+    if (madeUp) return madeUp;
+    const DRUM_NAMES = Object.values(DRUM_SOUNDS).flatMap((l) => l.slice(1));
+    const list = DEMO_PATCHES.slice(0, 8).map((p) => T.programFromCommon(structuredClone(p), newProgram()).data);
+    list.push(T.programFromCommon({ model: 1, kind: 'rhythm', name: 'Demo Kit', notes: demoKit(1, DRUM_NAMES).filter((x) => x.kind !== 'whistle').slice(0, 40).map((x) => ({ note: x.note, name: DRUM_NAMES[x.sound], level: x.level, pan: x.pan })) }, newProgram()).data);
+    list.forEach((d, i) => d.set(fxDefault(i % DD.FX_DEFAULTS.length), PROGRAM_SIZE));
+    const mixes = ['Demo Layer', 'Demo Band', 'Demo Wide', 'Demo Mix'].map((name, i) => {
+      const d = setName(newMix(), L.MIX_NAME_AT, name);
+      for (let c = 0; c < 16; c++) setBits(d, L.MIX_CH_AT + L.MIX_CH_BITS * c + PROG_AT, 7, (c * (i + 1) + i) % 128);
+      return d;
+    });
+    return madeUp = { programs: list, mixes };
+  }
   // ---------------------------------------------------------------- demo mode: a unit answering as its OS does
   function simulate() {
-    const demo = DD[`DEMO_${o.set}`], dp = demo.programs.map((t) => fromBase64(t)), dm = demo.mixes.map((t) => fromBase64(t));
+    const { programs: dp, mixes: dm } = made();
     const preset = (b, n) => { const d = Uint8Array.from(dp[(b * 128 + n) % dp.length]); if (b) setName(d, L.PROG_NAME_AT, PROGRAM_NAMES[b - 1][n]); return d; };
     const presetMix = (b, n) => { const d = Uint8Array.from(dm[(b * 100 + n) % dm.length]); if (b) setName(d, L.MIX_NAME_AT, MIX_NAMES[b - 1][n]); return d; };
     const st = {
@@ -643,7 +659,7 @@ export function qsDefinition(o) {
   // the unit's own addresses of the global settings, for the simulated unit
   const GLOBAL_OPS = [[17, [0, 0, 1]], [1, [0, 0, 2]], [2, [0, 0, 3]], ...(o.keyboard ? [[3, [0, 1, 0]], [4, [0, 1, 1]], [5, [0, 1, 2]], [6, [0, 1, 3]], ...(old ? [] : [[19, [0, 3, 3]]])] : [[16, MIX_GROUP]]), ...(o.early ? [[14, [0, old ? 4 : 5, 2]], [15, [0, old ? 5 : 6, 0]]] : []),
     [7, [0, 2, 0]], [8, [0, 2, 1]], [9, [0, 2, 2]], [10, [0, 2, 3]], ...(o.reset ? [[18, [0, 3, 1]]] : []), [11, PEDAL(0)], [12, PEDAL(2)], [13, PRG_SELECT]];
-  def._test = { PROGRAM_PARAMS, MIX_PARAMS, GLOBAL_PARAMS, simulate, initProgram: newProgram, ownList, initMix: newMix, initGlobal, libraryItems, translator: T, unit, last, body, KEY_SOUNDS, DRUM_SOUNDS, GROUPS, DRUM_GROUPS, PROGRAM_NAMES, MIX_NAMES, join, isDump, demo: () => DD[`DEMO_${o.set}`] };
+  def._test = { PROGRAM_PARAMS, MIX_PARAMS, GLOBAL_PARAMS, simulate, initProgram: newProgram, ownList, initMix: newMix, initGlobal, libraryItems, translator: T, unit, last, body, KEY_SOUNDS, DRUM_SOUNDS, GROUPS, DRUM_GROUPS, PROGRAM_NAMES, MIX_NAMES, join, isDump, demo: made };
   return def;
 }
 const DRUM_CARD_2 = ['fxlevel', 'fxbus', 'velpitch', 'velfilt', 'velcurve', 'decay', 'mute'];

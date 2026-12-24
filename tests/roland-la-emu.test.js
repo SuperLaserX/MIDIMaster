@@ -106,7 +106,7 @@ for (const id of Object.keys(DEFS).filter((x) => !process.env.LA_UNIT || x === p
     for (const it of items.filter((x) => x.object)) assert.ok(objOf(id, it.object).fromSyx(it.msgs), `${it.label} reads back`);
     const n = await unit(rom);
     const c2 = connect(n, def);
-    c2.push(dump);
+    c2.push(dump.flatMap((x) => def.rewriteOnSend?.(x, ctx) ?? [x])); // as the editor sends a dump back
     const again = def.requests.flatMap((r) => c2.handle(Uint8Array.from(r.bytes(ctx))));
     const flat = (list) => list.filter(kept).map((x) => { const y = Array.from(x); if (d10ish(id) && x[5] === 7) { y[y.length - 2] = 0; for (let i = 8; i < y.length - 2; i++) if ((((x[6] << 7) | x[7]) + i - 8) % 38 === 37) y[i] = 0; } return y; }); // the last byte of a D-10 patch is unused and always kept as 0
     const kept = (x) => !d10ish(id) || !(x[5] === 3 && x[6] === 4); // the patch that plays is taken in patch mode only: roland-d10-emu.test.js

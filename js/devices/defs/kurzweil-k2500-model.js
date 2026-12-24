@@ -1,4 +1,4 @@
-// Kurzweil K2500 (and K2600) objects as the editor keeps them, and the forms they travel in. Read from the K2500's OS 5.01
+// Kurzweil K2500 (and K2600, K2661) objects as the editor keeps them, and the forms they travel in. Read from the K2500's OS 5.01
 // (docs/devices/kurzweil-k2500.md); tests/kurzweil-k2500-emu.test.js runs the OS's own expand and store routines on every
 // factory program against this file.
 //
@@ -47,7 +47,7 @@ export const layersOf = (d) => Math.min(P.LAYERS, d[HEAD + 2]);
 export const layerAt = (n) => HEAD + P.HEAD + n * P.LAYER;
 export const isKb3 = (d) => !!(d[HEAD + 3] & 0x40);
 export const hasKdfx = (d) => isKb3(d) || d.subarray(HEAD + 0x31, HEAD + 0x38).some(Boolean);
-/** Where a layer stands in a K2600 triple: 1, 2 or 3; 0 for a layer of its own. */
+/** Where a layer stands in a K2600's or K2661's triple: 1, 2 or 3; 0 for a layer of its own. */
 export const tripleAt = (d, n) => d[layerAt(n) + 6] >> 6;
 const hasTriple = (d) => range(0, layersOf(d)).some((n) => tripleAt(d, n));
 const EARLY = new Set([0x68, 0x69, 0x78, 0x79, 0x7a]);

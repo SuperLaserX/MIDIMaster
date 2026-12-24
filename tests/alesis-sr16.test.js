@@ -6,6 +6,7 @@ import def, { _test as T } from '../js/devices/defs/alesis-sr16.js';
 import * as M from '../js/devices/defs/alesis-sr16-memory.js';
 import * as S from '../js/devices/defs/alesis-sr16-model.js';
 import { SOUNDS } from '../js/devices/defs/alesis-sr16-data.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import { songStepPatterns, flattenSong, songToSmf } from '../js/devices/generic/groove/model.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
 
@@ -33,6 +34,18 @@ test('SR-16: parameters read back what is written and touch no other', () => {
   }
   assert.equal(set.params[0].options.length, 233 + 1);
   assert.equal(new Set(S.PADS.map(([n]) => n)).size, 12);
+});
+
+const files = firmware('Alesis/Alesis SR16 (v1.04) Firmware _ Sound ROMs.zip');
+test('SR-16 presets: the tables here are those of the firmware', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(await S.firmware.read(files), S.firmware.tables());
+});
+test('SR-16: init and demo hold no factory preset', () => {
+  const sets = new Set(Array.from({ length: 50 }, (_, i) => S.presetSet(i).join())), pats = new Set(Array.from({ length: 100 }, (_, i) => S.presetPattern(i).slice(14).join()));
+  const m = def.simulate().state.memory;
+  assert.ok(!sets.has(set.init().join()));
+  for (let i = 0; i < 50; i++) { assert.ok(!sets.has(S.userSet(m.head, i).join())); assert.ok(!sets.has(S.userSet(S.emptyMemory().head, i).join())); eq(S.cleanSet(S.plainSet(i)), S.plainSet(i)); }
+  for (const p of m.patterns) if (p) { assert.ok(!pats.has(p.slice(14).join())); eq(M.encodePattern(M.decodePattern(p)), p); }
 });
 
 test('SR-16: packing, patterns and songs there and back', () => {

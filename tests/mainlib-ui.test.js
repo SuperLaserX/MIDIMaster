@@ -148,6 +148,8 @@ test('Branch Library Head Library panel: badges, translated load, add a dump', a
   const msgs = o00.slots.store(0, 5, { deviceId: 0x10 }, d).map((m) => Uint8Array.from(m));
   const before = (await lib.getSub(sub)).patches.length;
   const p = panel.addMessages('A dump', msgs);
+  await settle(4);
+  change(openDialog().findAll((e) => e.tagName === 'SELECT')[0], sub);
   await answer('Add');
   await p;
   await settle();
@@ -226,7 +228,7 @@ test('Branch Library panel: a new sub-library made from a device is that device\
   const p = panel.addMessages('My_JP_dump', msgs);
   await settle(4);
   const dlg = openDialog();
-  change(dlg.findAll((e) => e.tagName === 'SELECT')[0], ''); // New sub-library...
+  assert.equal(dlg.findAll((e) => e.tagName === 'SELECT')[0].value, '', 'a new sub-library is the default (the user, 2026-12-23)');
   assert.equal(dlg.findAll((e) => e.tagName === 'INPUT')[0].value, 'My JP dump', 'underscores become spaces');
   await answer('Add');
   await p;
@@ -823,4 +825,13 @@ test('Branch Library: sending a dump back waits for the unit answer where the de
   assert.deepEqual(log.map(([how, b]) => `${how} ${b[2].toString(16)}`), ['request 11', 'request 11', 'request 11', 'send 51'], 'program writes wait for their answer; the rest is sent as before');
   assert.ok(toastBox.textContent.includes('1 refused by the Test unit') && toastBox.textContent.includes('1 not answered'), toastBox.textContent);
   view.destroy();
+});
+
+test('the name offered for a new sub-library says what is in it, never "Complete dump" (the user, 2026-12-23)', async () => {
+  const { newSubName } = await import('../js/core/mainlib/format.js');
+  for (const n of ['Complete dump', 'Partial dump', 'Complete dump 2', 'Settings and other data', 'dump', '', 'New sub-library']) assert.equal(newSubName(n, { model: 'TherapSID' }), 'TherapSID', n);
+  assert.equal(newSubName('ROM M', { model: 'Virus TI2', bank: true }), 'Virus TI2 ROM M');
+  assert.equal(newSubName('My_JP_dump', { model: 'JP-8000' }), 'My JP dump');
+  assert.equal(newSubName('Complete dump', { model: 'TherapSID', subs: [{ name: 'TherapSID' }, { name: 'therapsid 2' }] }), 'TherapSID 3');
+  assert.equal(newSubName('', {}), 'New sub-library');
 });

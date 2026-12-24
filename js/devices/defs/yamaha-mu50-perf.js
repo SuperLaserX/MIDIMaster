@@ -9,8 +9,8 @@
 // bytes, and nine more that are the same everywhere), 31-34 pp 00 (35 bytes a part, the switches packed into the detune).
 
 import * as X from './yamaha-mu50-xg.js';
-import { PRESET_DATA } from './yamaha-mu50-data.js';
-import { fromBase64 } from '../../core/mainlib/format.js';
+import { PRESETS } from './yamaha-mu50-data.js';
+import { plainPerformance, demoPerformance } from './yamaha-mu-presets.js';
 
 export const PERF_SIZE = 208;
 export const PERF_PARTS = 4;
@@ -55,13 +55,10 @@ export function applyStored(msgs, base) {
   }
   return { data: d, count, slot };
 }
-const ROM = fromBase64(PRESET_DATA);
-/** A preset performance (0-127: the same 32 four times). */
-export function preset(n) {
-  const r = Array.from(ROM.subarray((n % 32) * 196, (n % 32) * 196 + 196));
-  return Uint8Array.from([...r.slice(0, 56), ...[0, 1, 2, 3].flatMap((p) => unpackPart(r.slice(56 + p * STORED_PART, 56 + (p + 1) * STORED_PART)))]);
-}
-export const perfInit = () => preset(0);
+export const PRESET_NAMES = PRESETS.map((x) => x.trim());
+export const RECORD = 196;
+/** A preset performance from its record in the ROM (76000h): the parts packed. */
+export const fromRecord = (r) => Uint8Array.from([...r.slice(0, 56), ...[0, 1, 2, 3].flatMap((p) => unpackPart(Array.from(r.slice(56 + p * STORED_PART, 56 + (p + 1) * STORED_PART))))]);
 export const perfName = (d) => String.fromCharCode(...d.subarray(0, 12)).trimEnd();
 
 // ------------------------------------------------------------------ parameters
@@ -163,6 +160,10 @@ export const PERF = [
   ...effectParams(),
   ...partParams(),
 ];
+const START = plainPerformance({ size: PERF_SIZE, PERF, partAt, types: Object.entries(FX).map(([kind, f]) => ({ kind, list: X.EFFECT_TYPES[kind], at: fxAt(f.type), load: (t, d) => loadPerfType(kind, t, d) })) });
+export const perfInit = () => Uint8Array.from(START);
+/** The demo unit's preset n (128 places for the 32). */
+export const demoPreset = (n) => demoPerformance(START, partAt, PRESET_NAMES[n % 32], n % 32);
 export const perfVoice = (d, p) => X.voiceName(bankMsb(d[at0(p, 1)]), bankLsb(d[at0(p, 1)]), d[at0(p, 0)]);
 
 /** The message(s) for one changed parameter (its value already in d). */

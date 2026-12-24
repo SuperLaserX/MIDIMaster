@@ -11,11 +11,14 @@ export const CATALOG_FIXES = {
   // the K4r has an entry of its own below (docs/devices/kawai-k4.md)
   // the K1rII has an entry of its own below (docs/devices/kawai-k1.md)
   'kawai-k1': { cpu: ['uPD78310'] },
+  'evolution-evs1': { cpu: ['8051'], sysex: '00 20 08' },
   'kawai-k3': { model: 'K3/K3m', cpu: ['8051'] },
   'kawai-k11': { cpu: ['TMP90C051F (TLCS-90)'] },
   'kawai-gmega': { cpu: ['TMP90C051F (TLCS-90)'] },
   'kawai-k4': { model: 'K4', cpu: ['uPD78310'] },
   'kawai-k5': { model: 'K5/K5m', cpu: ['V40 (uPD70208)'] },
+  // the scan guessed an H8 (docs/devices/casio-fz1.md)
+  'casio-fz1': { cpu: ['NEC V50'] },
   // the scan found MIDI strings only ("Y?"); the v1.02 firmware's MIDI receiver and dumps are mapped
   // (docs/devices/viscount-efx10.md)
   'viscount-efx10': { midi: 'Y' },
@@ -30,14 +33,75 @@ export const CATALOG_FIXES = {
   'sony-dpsr7': { cpu: ['H8/500'] },
   // the scan found no CPU: H8/500 code (docs/devices/sony-hrmp5.md)
   'sony-hrmp5': { cpu: ['H8/500'] },
+  // the scan said 68000: H8/3006 code (docs/devices/boss-gt3.md)
+  'boss-gt3': { cpu: ['H8/300H'] },
+  // the scan found no CPU: H8/3002 code (docs/devices/boss-gt5.md)
+  'boss-gt5': { cpu: ['H8/300H'] },
+  // the scan found no CPU: H8/3067 code (docs/devices/boss-vf1.md)
+  'boss-vf1': { cpu: ['H8/300H'] },
+  // the scan found no CPU: H8/3002 code (docs/devices/boss-gx700.md)
+  'boss-gx700': { cpu: ['H8/300H'] },
+  // the scan found no CPU: H8/3002 code (docs/devices/boss-sx700.md)
+  'boss-sx700': { cpu: ['H8/300H'] },
+  // the scan found no CPU: H8/510 code (docs/devices/boss-se70.md)
+  'boss-se70': { cpu: ['H8/500'] },
   // the scan found no CPU: F2MC-16L code (docs/devices/sony-dpsv55.md)
   'sony-dpsv55': { cpu: ['F2MC-16L'] },
   // the scan guessed a 68000: H8/300H code (docs/devices/sony-dpsv77.md)
   'sony-dpsv77': { cpu: ['H8/300H'] },
+  // the scan guessed between three: HD63B03 code (docs/devices/cheetah-ms6.md)
+  'cheetah-ms6': { cpu: ['HD6303'] },
+  // the scan guessed a 6809 family processor: Mitsubishi 740 family code, an M50734 (docs/devices/kawai-r100.md)
+  'kawai-r100': { cpu: ['M50734'] },
+  // the scan found no CPU: Mitsubishi 740 family code, an M50734 (docs/devices/cheetah-md16.md)
+  'cheetah-md16': { model: 'MD16', cpu: ['M50734'] },
+  // the scan guessed an H8: 8031 code; the Bit One, in one entry with the Bit 01, has no sound data over MIDI (docs/devices/crumar-bit99.md)
+  'crumar-bit99': { sysex: '25', cpu: ['8051'] },
+  'crumar-bit01': { model: 'Bit 01', sysex: '25', cpu: ['8051'] },
+  // the scan guessed a 6502 or an H8: 6809 code (docs/devices/dynacord-addone.md)
+  'dynacord-addone': { cpu: ['6809'] },
+  'dynacord-addtwo': { cpu: ['68000'] },
+  'dynacord-ads': { cpu: ['68000'] },
+  'dynacord-ads-k': { cpu: ['68000'] },
+  // the scan found no CPU: PIC17C43 code (docs/devices/jomox-airbase99.md)
+  'jomox-airbase99': { cpu: ['PIC17C43'] },
+  // the scan guessed an H8: PIC17C4x code (docs/devices/jomox-xbase09.md)
+  'jomox-xbase09': { cpu: ['PIC17C4x'] },
 };
 for (const c of GENERATED) if (CATALOG_FIXES[c.id]) Object.assign(c, CATALOG_FIXES[c.id]);
 
 export const CATALOG_EXTRA = [
+  // the AirBase 99's board with its own OS and samples (docs/devices/jomox-jazbase.md)
+  {
+    id: 'jomox-jazbase', maker: 'Jomox', model: 'JazBase', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['PIC17C43'], archives: ['Jomox/AirBase 99/AirBase99_HexBinaries.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // their OS comes as MIDI files, which the scan does not read (docs/devices/jomox-xbase999.md)
+  {
+    id: 'jomox-xbase888', maker: 'Jomox', model: 'XBase 888', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['PIC17C7xx'], archives: ['Jomox/XBase 888/X888_OS113.MID'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'jomox-xbase999', maker: 'Jomox', model: 'XBase 999', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['PIC17C7xx'], archives: ['Jomox/XBase 999/X999_OS145.MID'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'jomox-sunsyn', maker: 'Jomox', model: 'SunSyn', type: 'syn', midi: 'Y', sysex: '',
+    cpu: ['PIC17C7xx'], archives: ['Jomox/Sunsyn/SUNOS_202.MID'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'jomox-neuronium', maker: 'Jomox', model: 'Resonator Neuronium', type: 'syn', midi: 'Y', sysex: '',
+    cpu: ['PIC17C7xx'], archives: ['Jomox/Resonator Neuronium/RESOS201.MID'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // its OS is a raw image for its Dream processor, which the scan does not read (docs/devices/jomox-alphabase-mk2.md)
+  {
+    id: 'jomox-alphabase-mk2', maker: 'Jomox', model: 'Alpha Base Mk II', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['Dream SAM5000 (P16XT)'], archives: ['Jomox/Alpha Base/AlphaMk2.bin'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'jomox-alphabase', maker: 'Jomox', model: 'Alpha Base', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['Dream SAM5000 (P16XT)'], archives: ['Jomox/Alpha Base/AlphaBas.bin'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // XG tone generators that take MIDI and never answer: one operating system in three versions (docs/devices/yamaha-db50xg.md)
   {
     id: 'yamaha-db50xg', maker: 'Yamaha', model: 'DB50XG', type: 'syn', midi: 'Y', sysex: '43',
@@ -54,6 +118,30 @@ export const CATALOG_EXTRA = [
   {
     id: 'yamaha-mu1000', maker: 'Yamaha', model: 'MU1000', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['SH-2 (SH7043)'], archives: ['Yamaha/MU1000/mu1r1_uw.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'yamaha-mu15', maker: 'Yamaha', model: 'MU15', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: ['H8S'], archives: ['Yamaha/MU15/Yamaha MU15 (MAME mu15).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'yamaha-vl1', maker: 'Yamaha', model: 'VL1', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: ['68000 (TMP68301)'], archives: ['Yamaha/VL1/Yamaha VL1 (MAME vl1).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'yamaha-vl1m', maker: 'Yamaha', model: 'VL1-m', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'yamaha-vl7', maker: 'Yamaha', model: 'VL7', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'yamaha-vl70m', maker: 'Yamaha', model: 'VL70-m', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: ['H8/300H'], archives: ['Yamaha/VL70-m/Yamaha_VL70-m_Ver1.11.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'yamaha-sw1000xg', maker: 'Yamaha', model: 'SW1000XG', type: 'syn', midi: 'Y', sysex: '43',
+    cpu: ['H8/300H'], archives: ['Yamaha/SW1000XG/Yamaha SW1000XG (MAME sw1000xg).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // the parametric EQ that runs the YDG2030's EPROM: a port tells the OS which of the two it is in
   {
@@ -175,15 +263,15 @@ export const CATALOG_EXTRA = [
   // The Little Phatty Stage and Tribute; the Slim Phatty has the same format (docs/devices/moog-little-phatty.md).
   {
     id: 'moog-little-phatty', maker: 'Moog', model: 'Little Phatty', type: 'syn', midi: 'Y', sysex: '04 05',
-    cpu: ['8051'], archives: ['LP_Stage_StageII_v3_12_680_Update_WIN.zip', 'LP_Tribute_v3_12_680_Update_WIN.zip'], evidence: { added: 'by hand, 2026-12-22; from its OS 3.12 image' }, strings: [],
+    cpu: ['8051'], archives: ['LP_Stage_StageII_v3_12_680_Update_WIN.zip', 'LP_Tribute_v3_12_680_Update_WIN.zip', 'StageSystem_v3_21_691.zip', 'Slim Phatty Firmware.zip'], evidence: { added: 'by hand, 2026-12-22; from its OS 3.12 and 3.21 images' }, strings: [],
   },
   {
     id: 'moog-sub-phatty', maker: 'Moog', model: 'Sub Phatty', type: 'syn', midi: 'Y', sysex: '04 06',
-    cpu: ['TMS320F28069'], archives: ['Sub Phatty v2 Update_WIN.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.0.1' }, strings: [],
+    cpu: ['TMS320F28069'], archives: ['Sub Phatty v2 Update_WIN.zip', 'Sub Phatty Firmware v2.2.0.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.0.1 and 2.2.0' }, strings: [],
   },
   {
     id: 'moog-minitaur', maker: 'Moog', model: 'Minitaur', type: 'syn', midi: 'Y', sysex: '04 08',
-    cpu: ['TMS320F28069'], archives: ['Minitaur_v2_1_WIN.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.1.1' }, strings: [],
+    cpu: ['TMS320F28069'], archives: ['Minitaur_v2_1_WIN.zip', 'Minitaur Firmware v2.2.1.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.1.1 and 2.2.1' }, strings: [],
   },
   {
     id: 'moog-sub-37', maker: 'Moog', model: 'Sub 37 / Subsequent 37', type: 'syn', midi: 'Y', sysex: '04 0C',
@@ -192,6 +280,10 @@ export const CATALOG_EXTRA = [
   {
     id: 'moog-grandmother', maker: 'Moog', model: 'Grandmother', type: 'syn', midi: 'Y', sysex: '04 16',
     cpu: ['TMS320F28069'], archives: ['Grandmother_Firmware_v1_1_3.syx'], evidence: { added: 'by hand, 2026-12-23; from its firmware 1.1.3' }, strings: [],
+  },
+  {
+    id: 'moog-matriarch', maker: 'Moog', model: 'Matriarch', type: 'syn', midi: 'Y', sysex: '04 17',
+    cpu: ['TMS320F2837x'], archives: ['Matriarch Firmware v1.3.0.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 1.3.0' }, strings: [],
   },
   {
     id: 'moog-taurus-3', maker: 'Moog', model: 'Taurus 3', type: 'syn', midi: 'Y', sysex: '04 07',
@@ -341,6 +433,15 @@ export const CATALOG_EXTRA = [
     id: 'korg-x5', maker: 'Korg', model: 'X5', type: 'syn', midi: 'Y', sysex: '42',
     cpu: ['NEC V25 (x86)'], archives: ['Korg_X5DR_v12.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // The other 01/W models (OS 58 and 62; the rack from 35 on): the 01/W's editor (docs/devices/korg-01w.md).
+  {
+    id: 'korg-01wpro', maker: 'Korg', model: '01/W Pro', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['NEC V50'], archives: ['Korg 01Wfd-ROM-62 (latest OS version).zip', 'Korg 01Wfd-Pro-Prox_v58.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'korg-01rw', maker: 'Korg', model: '01R/W', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['NEC V50'], archives: ['Korg 01RW (latest OS version).rar', 'Korg01rw_rack-fw62-TothCsaba.zip', 'Korg_01RW_09.20.1991_v27.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The microX (OS 1.05, shared with the X50): SH-3 image read for every parameter (docs/devices/korg-microx.md).
   {
     id: 'korg-microx', maker: 'Korg', model: 'microX', type: 'syn', midi: 'Y', sysex: '42',
@@ -398,6 +499,46 @@ export const CATALOG_EXTRA = [
   {
     id: 'twisted-electrons-therapsid', maker: 'Twisted Electrons', model: 'TherapSID', type: 'syn', midi: 'Y', sysex: '64',
     cpu: ['ATmega1284P (AVR)'], archives: ['Twisted-Electrons/TherapSID/TherapSID 4.0.syx'], evidence: { added: 'by hand, 2026-12-21' }, strings: [],
+  },
+  // The Wave (docs/devices/waldorf-wave.md).
+  {
+    id: 'waldorf-wave', maker: 'Waldorf', model: 'Wave', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['68000'], archives: ['Waldorf/Wave/w2sys_1700.bin'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The M (docs/devices/waldorf-m.md).
+  {
+    id: 'waldorf-m', maker: 'Waldorf', model: 'M', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['STM32L4 (Cortex-M4)'], archives: ['Waldorf/M_FW_1_11.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Quantum and the Iridiums: one OS, patches as files (docs/devices/waldorf-quantum.md).
+  {
+    id: 'waldorf-quantum', maker: 'Waldorf', model: 'Quantum', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['i.MX6 (ARM Cortex-A9)'], archives: ['Waldorf/Quantum_OS_4.0.6.zip', 'Waldorf/Quantum_OS_3.3.0.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'waldorf-quantum-mk2', maker: 'Waldorf', model: 'Quantum MK2', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['i.MX6 (ARM Cortex-A9)'], archives: ['Waldorf/Quantum_OS_4.0.6.zip', 'Waldorf/Quantum_OS_3.3.0.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'waldorf-iridium', maker: 'Waldorf', model: 'Iridium', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['i.MX6 (ARM Cortex-A9)'], archives: ['Waldorf/Iridium/Iridium_OS_4.0.6.zip', 'Waldorf/Iridium/Iridium_OS_3.3.0.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'waldorf-iridium-keyboard', maker: 'Waldorf', model: 'Iridium Keyboard', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['i.MX6 (ARM Cortex-A9)'], archives: ['Waldorf/Iridium/IridiumKB_OS_4.0.6.zip', 'Waldorf/Iridium/IridiumKB_OS_3.3.0.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'waldorf-iridium-core', maker: 'Waldorf', model: 'Iridium Core', type: 'syn', midi: 'Y', sysex: '3E',
+    cpu: ['i.MX6 (ARM Cortex-A9)'], archives: ['Waldorf/Iridium/Iridium-Core_OS_4.0.6.zip', 'Waldorf/Iridium/Iridium-Core_OS_3.3.0.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The 3rd Wave (24 voices, keyboard and desktop) and its 8-voice module, two parts (docs/devices/groove-3rdwave.md).
+  {
+    id: 'groove-synthesis-3rd-wave', maker: 'Groove Synthesis', model: '3rd Wave', type: 'syn', midi: 'Y', sysex: '00 02 4A',
+    cpu: [], archives: ['w3_2_0d.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'groove-synthesis-3rd-wave-8m', maker: 'Groove Synthesis', model: '3rd Wave 8M', type: 'syn', midi: 'Y', sysex: '00 02 4A',
+    cpu: [], archives: ['w3_8Mv2_0d.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // The Pulse Plus: the Pulse with audio, CV and Gate connections, an OS image of its own (docs/devices/waldorf-pulse.md).
   {
@@ -467,6 +608,15 @@ export const CATALOG_EXTRA = [
     id: 'casio-cz1000', maker: 'Casio', model: 'CZ-1000', type: 'syn', midi: 'Y', sysex: '44',
     cpu: ['uPD7811'], archives: ['Casio CZ-101 EPROM Firmware.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
   },
+  // The FZ-10M and FZ-20M: the FZ-1 as racks, 2 MB inside, each with its own build of the OS (docs/devices/casio-fz1.md).
+  {
+    id: 'casio-fz10m', maker: 'Casio', model: 'FZ-10M', type: 'smp', midi: 'Y', sysex: '44',
+    cpu: ['NEC V50'], archives: ['Casio/FZ-10M/Casio FZ-1 FZ-10M FZ-20M (MAME fz1 merged).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  {
+    id: 'casio-fz20m', maker: 'Casio', model: 'FZ-20M', type: 'smp', midi: 'Y', sysex: '44',
+    cpu: ['NEC V50'], archives: ['Casio/FZ-10M/Casio FZ-1 FZ-10M FZ-20M (MAME fz1 merged).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The SQ-80M: the SQ-80 as a rack (docs/devices/ensoniq-esq1.md).
   {
     id: 'ensoniq-sq80m', maker: 'Ensoniq', model: 'SQ-80M', type: 'syn', midi: 'Y', sysex: '0F',
@@ -485,6 +635,11 @@ export const CATALOG_EXTRA = [
   {
     id: 'kawai-k4r', maker: 'Kawai', model: 'K4r', type: 'syn', midi: 'Y', sysex: '40',
     cpu: ['uPD78310'], archives: ['Kawai_K4r_ROM_v1.4_P207C.zip', 'Kawai k4r V1.3.zip', 'Kawai K4R V1.2.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // The Ion: the Micron's bigger brother with four parts and a knob for most settings (docs/devices/alesis-ion.md).
+  {
+    id: 'alesis-ion', maker: 'Alesis', model: 'Ion', type: 'syn', midi: 'Y', sysex: '00 00 0E',
+    cpu: ['ColdFire (MCF5206e)'], archives: ['Alesis/Ion/Ion_OS_v106.zip', 'Alesis/Ion/Ion_OS_v105.zip', 'Alesis/Ion/Ion_OS_v103.zip', 'Alesis/Ion/Ion_OS_v102.zip', 'Alesis/Ion/Ion_OS_v100.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // The DR-880: drum machine with bass and guitar effects (docs/devices/boss-dr880.md).
   {
@@ -511,6 +666,51 @@ export const CATALOG_EXTRA = [
     id: 'alesis-andromeda-a6', maker: 'Alesis', model: 'Andromeda A6', type: 'syn', midi: 'Y', sysex: '00 00 0E',
     cpu: ['ColdFire (MCF5307)'], archives: ['Alesis/Andromeda A6/a6v14012.zip', 'Alesis/Andromeda A6/a6syxv14001.zip'],
     evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The DM10 drum module: a Blackfin, its OS and sound ROM as SysEx files (docs/devices/alesis-dm10.md).
+  {
+    id: 'alesis-dm10', maker: 'Alesis', model: 'DM10', type: 'drm', midi: 'Y', sysex: '00 00 0E',
+    cpu: ['Blackfin'], archives: ['Alesis/DM10/DM10_Firmware_Updates_08052014.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Strike drum module: a Blackfin; its OS is inside the maker's update for Windows (docs/devices/alesis-strike.md).
+  {
+    id: 'alesis-strike', maker: 'Alesis', model: 'Strike', type: 'drm', midi: 'Y', sysex: '00 00 0E',
+    cpu: ['Blackfin'], archives: ['Alesis/Strike/Strike_Feature_Update_v1.5_PC.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Strike MultiPad: kits as files on its own USB drive, no SysEx (docs/devices/alesis-strike-multipad.md).
+  {
+    id: 'alesis-strike-multipad', maker: 'Alesis', model: 'Strike MultiPad', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['Alesis/Strike MultiPad/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The SamplePad Pro: kits as files on its SD card, no SysEx (docs/devices/alesis-samplepad-pro.md).
+  {
+    id: 'alesis-samplepad-pro', maker: 'Alesis', model: 'SamplePad Pro', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['Alesis/SamplePad Pro/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The blackbox: presets as files on its SD card, no SysEx (docs/devices/1010music-blackbox.md).
+  {
+    id: '1010music-blackbox', maker: '1010music', model: 'Blackbox', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['1010music/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The nanobox Lemondrop: presets as files on its SD card, no SysEx (docs/devices/1010music-nanobox.md).
+  {
+    id: '1010music-lemondrop', maker: '1010music', model: 'Lemondrop', type: 'syn', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['1010music/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The nanobox Fireball: presets as files on its SD card, no SysEx (docs/devices/1010music-nanobox.md).
+  {
+    id: '1010music-fireball', maker: '1010music', model: 'Fireball', type: 'syn', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['1010music/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The nanobox Razzmatazz: presets as files on its SD card, no SysEx (docs/devices/1010music-nanobox.md).
+  {
+    id: '1010music-razzmatazz', maker: '1010music', model: 'Razzmatazz', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['1010music/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The nanobox Tangerine: presets as files on its SD card, no SysEx (docs/devices/1010music-nanobox.md).
+  {
+    id: '1010music-tangerine', maker: '1010music', model: 'Tangerine', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['1010music/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
   // The HR-16:B: the HR-16 with other voices and an OS that answers over MIDI (docs/devices/alesis-hr16.md).
   {
@@ -558,6 +758,11 @@ export const CATALOG_EXTRA = [
     id: 'kurzweil-k2600', maker: 'Kurzweil', model: 'K2600', type: 'syn', midi: 'Y', sysex: '07',
     cpu: [], archives: ['Kurzweil/K2600/'], evidence: { added: 'by hand, 2026-12-23; from the OS 4.11 update' }, strings: [],
   },
+  // The K2661: the K2600's editor with this unit's digital outputs and General MIDI sounds (docs/devices/kurzweil-k2661.md).
+  {
+    id: 'kurzweil-k2661', maker: 'Kurzweil', model: 'K2661', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: [], archives: ['Kurzweil/K2661/'], evidence: { added: 'by hand, 2026-12-23; from the OS 1.30 update' }, strings: [],
+  },
   // The K1000's family: one operating system in several units, each with its own sounds (docs/devices/kurzweil-k1000.md).
   {
     id: 'kurzweil-k1000-os2', maker: 'Kurzweil', model: 'K1000 (OS 2)', type: 'syn', midi: 'Y', sysex: '07',
@@ -582,6 +787,20 @@ export const CATALOG_EXTRA = [
   {
     id: 'kurzweil-1000gx', maker: 'Kurzweil', model: '1000GX', type: 'syn', midi: 'Y', sysex: '07',
     cpu: ['68000'], archives: ['Kurzweil/Kurzweil K1000 GX Chip Data.zip.zip'], evidence: { added: 'by hand, 2026-12-23; from its EPROMs' }, strings: [],
+  },
+  // The PC2 (76 and 88 keys) and the PC1X: one definition (docs/devices/kurzweil-pc2.md).
+  {
+    id: 'kurzweil-pc2', maker: 'Kurzweil', model: 'PC2', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['CPU32'], archives: ['Kurzweil/PC2/'], evidence: { added: 'by hand, 2026-12-23; from the OS 4.00 update' }, strings: [],
+  },
+  {
+    id: 'kurzweil-pc1x', maker: 'Kurzweil', model: 'PC1X', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['CPU32'], archives: ['Kurzweil/PC1X/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.02 update' }, strings: [],
+  },
+  // The PC3: an edit buffer, 32 layers, 16 zones (docs/devices/kurzweil-pc3.md).
+  {
+    id: 'kurzweil-pc3', maker: 'Kurzweil', model: 'PC3', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['SH-3'], archives: ['Kurzweil/PC3/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.21 update' }, strings: [],
   },
   // The Micro Modular: its own OS file, one slot, one bank (docs/devices/clavia-nordmodular.md).
   {
@@ -618,10 +837,20 @@ export const CATALOG_EXTRA = [
     id: 'arturia-polybrute', maker: 'Arturia', model: 'PolyBrute', type: 'syn', midi: 'Y', sysex: '00 20 6B',
     cpu: ['STM32F4 (Cortex-M4F)'], archives: ['Arturia/PolyBrute/polybrute__3_1_1_1875.pbf'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // The Deckard's Dream MK1 (OS 1.x) and MK2 (OS 2.x): one program format (docs/devices/black-corporation-deckards-dream.md).
+  {
+    id: 'black-corporation-deckards-dream', maker: 'Black Corporation', model: 'Deckard\'s Dream', type: 'syn', midi: 'Y', sysex: '00 48 06',
+    cpu: ['STM32F4 (Cortex-M4F)'], archives: ['Black Corporation/Deckard\'s Dream/dd2.3.0.bin', 'Black Corporation/Deckard\'s Dream/dd1.5.0.bin'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
   // The DeepMind 12, 6 and 12D: one firmware (encrypted) and one message set (docs/devices/behringer-deepmind12.md).
   {
     id: 'behringer-deepmind-12', maker: 'Behringer', model: 'DeepMind 12/6/12D', type: 'syn', midi: 'Y', sysex: '00 20 32',
     cpu: [], archives: ['Behringer/DeepMind 12/DeepMind-Firmware-v.1.1.2.zip'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // The RD-8 (MKI), OS 2.0.6 (docs/devices/behringer-rd8.md).
+  {
+    id: 'behringer-rd-8', maker: 'Behringer', model: 'RD-8', type: 'drm', midi: 'Y', sysex: '00 20 32',
+    cpu: ['STM32F4 (Cortex-M4)'], archives: ['Behringer/RD-8/RD-8.bin'], evidence: { added: 'by hand, 2026-12-23; from its OS' }, strings: [],
   },
   {
     id: 'roland-jupiter-x', maker: 'Roland', model: 'Jupiter-X / Xm', type: 'syn', midi: 'Y', sysex: '41',
@@ -689,10 +918,54 @@ export const CATALOG_EXTRA = [
     id: 'clavia-nordelectro4', maker: 'Clavia', model: 'Nord Electro 4', type: 'pno', midi: 'Y', sysex: '33',
     cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 4/'], evidence: { added: 'by hand, 2026-12-23; from the OS 1.22 update' }, strings: [],
   },
+  // The Nord Electro 5 D and HP: one OS (docs/devices/clavia-nordelectro5.md).
+  {
+    id: 'clavia-nordelectro5', maker: 'Clavia', model: 'Nord Electro 5', type: 'pno', midi: 'Y', sysex: '33',
+    cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 5/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.04 update' }, strings: [],
+  },
+  // The Nord Drum 2 and 3P: from the makers' manuals, banks and bank managers, their OS is scrambled (docs/devices/clavia-norddrum2.md).
+  {
+    id: 'clavia-norddrum2', maker: 'Clavia', model: 'Nord Drum 2', type: 'drm', midi: 'Y', sysex: '33',
+    cpu: [], archives: ['Clavia/Nord Drum 2 OS v3.00 Update.zip'], evidence: { added: 'by hand, 2026-12-23; from the manual and the factory banks' }, strings: [],
+  },
+  {
+    id: 'clavia-norddrum3p', maker: 'Clavia', model: 'Nord Drum 3P', type: 'drm', midi: 'Y', sysex: '33',
+    cpu: [], archives: ['Clavia/Update Nord Drum 3 OS v1.24.zip'], evidence: { added: 'by hand, 2026-12-23; from the manual and the factory banks' }, strings: [],
+  },
   // The Boss DS-330's program in a Sound Canvas (docs/devices/roland-sc33.md).
   {
     id: 'roland-sc33', maker: 'Roland', model: 'SC-33', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['H8/532'], archives: ['Roland/SC-33'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // The SC-88 without its user buttons, on a later OS (docs/devices/roland-sc88.md).
+  {
+    id: 'roland-sc88vl', maker: 'Roland', model: 'SC-88VL', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['H8/510'], archives: ['ROLAND_SC88_VL (1.04).zip'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // The SC-88 with a third tone map, insertion effects and patches (docs/devices/roland-sc88pro.md).
+  {
+    id: 'roland-sc88pro', maker: 'Roland', model: 'SC-88Pro', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['H8/510'], archives: ['Roland/SC-88Pro'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // The SC-88Pro with a keyboard (docs/devices/roland-sk88pro.md).
+  {
+    id: 'roland-sk88pro', maker: 'Roland', model: 'SK-88Pro', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['H8/510'], archives: ['Roland/SK-88Pro'], evidence: { added: 'by hand, 2026-12-23; from its program ROM' }, strings: [],
+  },
+  // The Sound Canvas with four groups of 16 parts and four tone maps (docs/devices/roland-sc8850.md).
+  {
+    id: 'roland-sc8850', maker: 'Roland', model: 'SC-8850', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2'], archives: ['Roland/SC-8850'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // The SC-8850 with two groups of parts and no display (docs/devices/roland-sc8820.md).
+  {
+    id: 'roland-sc8820', maker: 'Roland', model: 'SC-8820', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2'], archives: ['Roland/SC-8820'], evidence: { added: 'by hand, 2026-12-23; from its update' }, strings: [],
+  },
+  // The SC-8820's sound generator in a USB audio interface (docs/devices/roland-scd70.md).
+  {
+    id: 'roland-scd70', maker: 'Roland', model: 'SC-D70', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2'], archives: ['Roland/SC-D70'], evidence: { added: 'by hand, 2026-12-23; from its update' }, strings: [],
   },
   // Two of the SC-55 generation (docs/devices/roland-sc55.md).
   {
@@ -768,5 +1041,25 @@ export const CATALOG_EXTRA = [
   {
     id: 'emu-proteus2500', maker: 'E-mu', model: 'Proteus 2500', type: 'syn', midi: 'Y', sysex: '18',
     cpu: ['MCF5307'], archives: ['E-mu/Command Station'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Machinedrum SPS-1 and SPS-1UW, both generations (docs/devices/elektron-machinedrum.md).
+  {
+    id: 'elektron-machinedrum', maker: 'Elektron', model: 'Machinedrum', type: 'drm', midi: 'Y', sysex: '00 20 3C',
+    cpu: ['ColdFire (MCF5206e)'], archives: ['Elektron/Machinedrum'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The Monomachine SFX-60 and SFX-6, both generations (docs/devices/elektron-monomachine.md).
+  {
+    id: 'elektron-monomachine', maker: 'Elektron', model: 'Monomachine', type: 'syn', midi: 'Y', sysex: '00 20 3C',
+    cpu: ['ColdFire (MCF5206e)'], archives: ['Elektron/Monomachine'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The RK-100S keytar, a microKORG XL inside (docs/devices/korg-rk100s.md).
+  {
+    id: 'korg-rk100s', maker: 'Korg', model: 'RK-100S', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['SuperH SH-2A (big endian)'], archives: ['Korg/RK-100S/RK100S_Updater_0102.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
+  },
+  // The RADIAS and the RADIAS-R, one program (docs/devices/korg-radias.md).
+  {
+    id: 'korg-radias', maker: 'Korg', model: 'RADIAS', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: ['SuperH SH-3 (big endian)'], archives: ['Korg/Radias/RADIAS_Updater_V200.zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
 ];

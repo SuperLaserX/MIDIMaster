@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import srv, * as S from '../js/devices/defs/roland-srv2000.js';
 import * as M from '../js/devices/defs/roland-srv2000-common.js';
 
@@ -28,24 +29,23 @@ test('SRV-2000: display texts from the firmware', () => {
 
 test('SRV-2000: the 16 LOAD PRESET settings, as the manual\'s example settings', () => {
   const d = S.preset(0);
-  assert.equal(S.PRESETS[0][0], 'VOCAL I');
-  assert.deepEqual(['rPd', 'rRt', 'rHf', 'rSel', 'rOut', 'rHiQ', 'rHiF', 'rHiB', 'rMidQ', 'rMidF', 'rMidB', 'rLowF', 'rLowB', 'rRd', 'rA', 'rAt', 'rEd', 'rLvl'].map((k) => label(k, d)),
-    ['40', '3.0', '0.53', 'H37', '60', '0.7', '7.68', '-6', '0.8', '0.72', '+2', '0.32', '+3', '5', '1', '8', '3', '30']);
+  assert.equal(S.PRESET_NAMES[0], 'VOCAL I');
+  assert.equal(label('mode', d), 'Reverb');
   const nl = S.preset(15);
   assert.equal(label('mode', nl), 'Non linear');
-  assert.deepEqual(['nPd', 'nRt', 'nGate', 'nOut', 'nHiQ', 'nHiF', 'nHiB'].map((k) => label(k, nl)), ['10', '-.9', '223', '83', '0.9', '7.04', '+5']);
   assert.equal(label('rPd', nl), '160 (sent as 127)', 'the Reverb half keeps 160 ms, which a message cannot carry');
   for (let i = 0; i < 16; i++) assert.equal(hex(M.fromMemory(M.toMemory(S.preset(i)))), hex(S.preset(i)));
 });
 
 test('SRV-2000: messages as the firmware parses them', () => {
-  const d = S.preset(0);
+  const d = S.preset(0); M.setValue(d, 'rRt', 30); M.setValue(d, 'rHiB', -6);
   const a1 = M.apr1(2, d);
   assert.equal(a1.length, 30);
   assert.deepEqual(a1.slice(0, 7), [0xf0, 0x41, 0x35, 2, 0x51, 0x20, 1]);
   assert.deepEqual(a1.slice(9, 13), [14, 1, 0, 0], 'REV TIME 30 in nibbles, low first');
   assert.equal(a1[18], 0x7a, 'HI -6 as 7 bits');
-  const a2 = M.apr2(0, S.preset(15));
+  const inverse = S.preset(15); M.setValue(inverse, 'nRt', -9);
+  const a2 = M.apr2(0, inverse);
   assert.equal(a2.length, 27);
   assert.deepEqual(a2.slice(9, 13), [7, 15, 15, 15], 'REV TIME -0.9 as a 16-bit nibble word');
   assert.deepEqual(M.parse(a2).values.nRt, -9);
@@ -100,7 +100,7 @@ test('SRV-2000: every value is one of its options, every option has the display\
 });
 
 test('SRV-2000: translator exact within the family, approximate from others', () => {
-  const d = S.preset(9);
+  const d = S.preset(9); M.setValue(d, 'rSel', 15); M.setValue(d, 'rRt', 30);
   const c = effect.toCommon(d);
   assert.equal(c.effects.reverb.type, 'P-A');
   assert.equal(c.effects.reverb.seconds, 3);
@@ -126,11 +126,18 @@ test('SRV-2000: the demo model takes the editor\'s messages, answers nothing', (
   send(effect.slots.store(0, 20, { channel: 0 }, S.preset(12)));
   assert.equal(hex(sim.state.memories[20]), hex(S.preset(12)));
   send(effect.slots.recall(0, 3, { channel: 0 }));
-  assert.equal(hex(sim.state.current), hex(S.preset(3)));
+  assert.equal(hex(sim.state.current), hex(sim.state.memories[3]));
   send(system.sendParam(system.params.find((p) => p.key === 'pc7'), 20, null, { channel: 0 }));
   send([0xc0, 7]);
   assert.equal(hex(sim.state.current), hex(S.preset(12)));
   send(effect.sendAll.build(S.preset(5), { channel: 4 }));
   assert.equal(hex(sim.state.current), hex(S.preset(12)), 'another channel: ignored');
   assert.deepEqual(srv.link({ output: 'x' }).can, ['sysex', 'cc', 'pc']);
+});
+
+const file = firmware('Roland/Roland SRV-2000 - Version 1.5.zip'), old = firmware('Roland/Roland SRV-2000 - Version 1.2.zip');
+test('SRV-2000: the 16 settings from the firmware, from the one chip or the two', { skip: !(file && old) && NO_FIRMWARE }, async () => {
+  const t = await S.firmware.read(file); assert.equal(hex(S.firmware.needed(t)), hex(S.firmware.tables())); assert.equal(hex(await S.firmware.read(old)), hex(t));
+  assert.ok(effect.actions.some((a) => a.label === 'Load from firmware…'));
+  for (let i = 0; i < 16; i++) assert.notEqual(hex(effect.init()), hex(S.preset(i)), 'a new setting is no preset');
 });

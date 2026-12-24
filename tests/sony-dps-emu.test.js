@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 const TOOLS = new URL('../tools/sony/dps/board.mjs', import.meta.url);
 const have = async (model) => existsSync(TOOLS) && (await import(TOOLS.href)).haveRom(model);
 
-for (const [model, steps] of [['d7', 30], ['d7_140', 26]]) {
+for (const [model, steps] of [['d7', 32], ['d7_140', 28]]) {
   test(`DPS-D7: the editor against its own firmware run in an emulator: ${model} (skipped without the image)`, { timeout: 600000 }, async (t) => {
     if (!(await have(model))) { t.skip('firmware or tools not present'); return; }
     const { check } = await import('../tools/sony/dps/check_d7.mjs');

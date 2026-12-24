@@ -1,4 +1,4 @@
-// The Object files page of the K2500 and K2600: .KRZ, .K25 and .K26 files, from this computer, from disk and CD images or from
+// The Object files page of the K2500, K2600 and K2661: .KRZ, .K25 and .K26 files, from this computer, from disk and CD images or from
 // the Head Library, and what is chosen of them sent to the unit with the samples it uses. What was opened stays while the
 // editor is open, and a transfer goes on when another page is shown.
 
@@ -53,7 +53,7 @@ export function filesPage(root, K, _params, { def }) {
       if (!lib.subs().length) { toast('The Head Library is empty.', 'warn'); return; }
       const sub = await chooseSub(lib, 'Send from the Head Library', { allowNew: false, okLabel: 'Next', device: g.entry });
       if (!sub) return;
-      const rows = (await lib.getSub(sub)).patches.filter((r) => /^kurzweil-k2[056]00$/.test(r.device) && r.kind !== 'song'), by = new Map();
+      const rows = (await lib.getSub(sub)).patches.filter((r) => /^kurzweil-k2(000|500|600|661)$/.test(r.device) && r.kind !== 'song'), by = new Map();
       for (const r of rows) { const p = await lib.getPatch(sub, r.id); if (p.native?.objects || p.native?.bytes) { const k = p.source?.file || 'No file'; by.set(k, [...(by.get(k) ?? []), p]); } } // one file at a time: another file's IDs mean other objects
       if (!by.size) { toast('There is no Kurzweil material in it.', 'warn'); return; }
       const names = [...by.keys()], sel = h('select', names.map((n, i) => h('option', { value: i }, `${n} (${by.get(n).length})`)));

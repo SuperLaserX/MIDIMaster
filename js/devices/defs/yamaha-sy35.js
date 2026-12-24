@@ -11,6 +11,8 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { charRange } from '../generic/namefield.js';
 import * as B from './yamaha-sy35-bulk.js';
 import * as F from './yamaha-sy35-fw.js';
+import { sy35Presets } from './yamaha-sy35-presets.js';
+import { withFirmware } from './firmware-presets.js';
 import { SHAPES } from './yamaha-tg33-vector-data.js';
 import { KINDS, readVector, vectorWrites } from './yamaha-sy35-vector.js';
 import { sy35Translator } from './yamaha-sy35-translate.js';
@@ -180,17 +182,17 @@ const BANKS = [[0, 'Preset'], [1, 'Internal'], [2, 'Card']];
 const PRESET = 0, INTERNAL = 1;
 const place = (i) => `${(i >> 3) + 1}${(i & 7) + 1}`;
 export const voiceSlot = (b, i) => `${'PIC'[b]}${place(i)}`;
-const PRESET_MEM = Uint8Array.from(atob(F.PRESETS), (c) => c.charCodeAt(0));
+export const firmware = sy35Presets(F);
 const ascii = (d, at) => String.fromCharCode(...d.subarray(at, at + 8)).replace(/[^\x20-\x7e]/g, ' ');
 const voiceName = (d) => ascii(d, 2);
 const multiName = voiceName;
-const presetVoice = (i) => B.voiceIn(PRESET_MEM, i);
-const presetMulti = (i) => B.multiIn(PRESET_MEM, i);
-export const PRESET_VOICES = Array.from({ length: 64 }, (_, i) => voiceName(presetVoice(i)).trim());
-export const PRESET_MULTIS = Array.from({ length: 16 }, (_, i) => multiName(presetMulti(i)).trim());
+const presetVoice = (i) => B.voiceIn(firmware.tables(), i);
+const presetMulti = (i) => B.multiIn(firmware.tables(), i);
+export const presetVoices = () => Array.from({ length: 64 }, (_, i) => voiceName(presetVoice(i)).trim());
+export const presetMultis = () => Array.from({ length: 16 }, (_, i) => multiName(presetMulti(i)).trim());
 /** The 64 places of a bank as options: number and name. */
-export const voiceOptions = (bank, names) => Array.from({ length: 64 }, (_, i) => {
-  const name = bank === PRESET ? PRESET_VOICES[i] : bank === INTERNAL ? names?.get?.(`${INTERNAL}:${i}`) : null;
+export const voiceOptions = (bank, names, presets = bank === PRESET ? presetVoices() : null) => Array.from({ length: 64 }, (_, i) => {
+  const name = bank === PRESET ? presets[i] : bank === INTERNAL ? names?.get?.(`${INTERNAL}:${i}`) : null;
   return [i, `${voiceSlot(bank, i)}${name ? ` ${name.trim()}` : ''}`];
 });
 // the octaves the SY35 draws as small signs of its own are -2 and -1
@@ -295,7 +297,7 @@ const scan = (kind) => async (api, bank, onName) => {
 };
 const VOICE_SLOTS = {
   label: 'Voices', banks: [[INTERNAL, 'Internal'], [PRESET, 'Preset']], count: 64, slotLabel: voiceSlot, autoNames: [INTERNAL],
-  names: (bank) => (bank === PRESET ? PRESET_VOICES : null), name: voiceName, scanBank: scan('voice'),
+  names: (bank) => (bank === PRESET ? presetVoices() : null), name: voiceName, scanBank: scan('voice'),
   fetch: async (api, bank, i) => {
     const d = bank === PRESET ? presetVoice(i) : B.voiceIn(await kept(api), i);
     if (d[0] !== 0xa5) throw new Error(`${voiceSlot(bank, i)} holds no voice (the SY35 shows NO DATA!).`);
@@ -307,7 +309,7 @@ const VOICE_SLOTS = {
     + ' Play sends a program change (PROG.CHANGE common): the SY35 takes it from the bank chosen there, and not while it is editing.',
 };
 const MULTI_SLOTS = {
-  label: 'Multis', banks: [[INTERNAL, 'Internal'], [PRESET, 'Preset']], count: 16, slotLabel: voiceSlot, names: (bank) => (bank === PRESET ? PRESET_MULTIS : null), name: multiName,
+  label: 'Multis', banks: [[INTERNAL, 'Internal'], [PRESET, 'Preset']], count: 16, slotLabel: voiceSlot, names: (bank) => (bank === PRESET ? presetMultis() : null), name: multiName,
   scanBank: scan('multi'),
   fetch: async (api, bank, i) => (bank === PRESET ? presetMulti(i) : Uint8Array.from(B.multiIn(await kept(api), i))),
   recall: (_b, i, ctx) => [0xc0 | chOf(ctx), 64 + i],
@@ -316,19 +318,23 @@ const MULTI_SLOTS = {
 
 // ------------------------------------------------------------------ demo mode: an SY35 in memory
 function simulate() {
-  const mem = Uint8Array.from(PRESET_MEM);
+  const mem = new Uint8Array(B.MEMORY_SIZE);
+  for (let i = 0; i < 16; i++) { const m = initMulti(); NAME.set(m, `Demo ${place(i)}`); mem.set(B.checked(m), B.multiAt(i)); }
   for (let i = 0; i < 64; i++) {
-    const d = i < SHAPES.length ? initVoice() : B.voiceIn(mem, i);
-    if (i < SHAPES.length) { NAME.set(d, `Demo ${place(i)}`); const s = SHAPES[i].vec(); for (const [o, v] of vectorWrites(d, 'level', s.steps, s.loop)) d[o] = v; }
+    const d = initVoice();
+    NAME.set(d, `Demo ${place(i)}`);
+    // the voices after the vector shapes: other waves, with the settings the SY35 loads with them
+    if (i >= SHAPES.length) [(i * 7) % F.AWM_WAVES.length, (i * 11) % F.FM_WAVES.length].forEach((w, el) => { d[BASE[el]] = w; waveLoads(d, el, w); });
+    if (i < SHAPES.length) { const s = SHAPES[i].vec(); for (const [o, v] of vectorWrites(d, 'level', s.steps, s.loop)) d[o] = v; }
     mem.set(B.checked(d), i * B.VOICE_SIZE);
   }
-  const st = { mem, edit: B.voiceIn(mem, 0), editing: false, multi: -1, protect: false, exclusive: true, preset: false };
+  const st = { mem, edit: B.voiceIn(mem, 0), editing: false, multi: -1, protect: false, exclusive: true };
   return {
     state: st,
     handle(b) {
       if ((b[0] & 0xf0) === 0xc0) { // program change common: a voice of the bank, then the multis; not while editing
         if (st.editing) return null;
-        if (b[1] < 64) { st.edit = B.voiceIn(st.preset ? PRESET_MEM : st.mem, b[1]); st.multi = -1; } else if (b[1] < 80) st.multi = b[1] - 64;
+        if (b[1] < 64) { st.edit = B.voiceIn(st.mem, b[1]); st.multi = -1; } else if (b[1] < 80) st.multi = b[1] - 64;
         return null;
       }
       if (!st.exclusive) return null;
@@ -360,7 +366,7 @@ const VECTOR_UNIT = {
 };
 const EXCLUSIVE = { name: 'EXCLUSIVE', value: 'on', where: 'Edit/Utility key, MIDI: EXCLUSIVE page', need: 'everything this editor reads and sends.', required: true, more: 'It is off from the factory. BASIC Rcv.CH on the same MIDI pages must be the device number set here, or omni.' };
 
-export default {
+const def = {
   simulate,
   unitSetup: [
     EXCLUSIVE,
@@ -435,4 +441,6 @@ export default {
 };
 
 const TR = sy35Translator(VOICE, MULTI);
+export default withFirmware(def, firmware, ['voice', 'multi']);
+
 export const _test = { BASE, presetVoice, presetMulti, waveLoads, NOTES };

@@ -10,7 +10,7 @@
 import { named } from '../../core/model/memmap.js';
 import { byteName } from '../generic/namefield.js';
 import { toCommon, fromCommon } from './waldorf-stvc-translate.js';
-import { FACTORY } from './waldorf-stvc-factory.js';
+import { demoSounds } from './demo-sounds.js';
 
 export const SIZE = 64;
 export const COUNT = 126;
@@ -163,8 +163,11 @@ const REFRESH = [at('tone'), at('attack')];
  *  one controller of each pair makes it do so. */
 export const editMsgs = (d, ctx) => { const c = clean(d); return [msg.sound(EDIT, c, ctx), ...REFRESH.map((p) => [0xb0 | channel(ctx), ...ccOf(p, c)])]; };
 
-/** Strings alone with the ensemble on: the OS's own start sound. */
-export const initSound = () => Uint8Array.from(FACTORY[0]);
+/** Strings alone with the ensemble on. */
+export function initSound() {
+  const d = new Uint8Array(SIZE); d[21] = 1; for (const [k, v] of Object.entries({ ensemble: 1, crescendo: 32, release: 64, split: 1, splitKey: 60, sustain: 1, attack: 20, decay: 64 })) d[at(k).offset] = v;
+  return nameField.set(d, 'Init');
+}
 const soundName = (d) => nameField.get(d);
 
 // ------------------------------------------------------------------ what the unit sends from its System menu
@@ -202,8 +205,9 @@ async function readAll(api, onSound, stop) {
 
 // ------------------------------------------------------------------ demo mode: an STVC in memory
 export function simulate() {
-  const blank = () => Uint8Array.from(FACTORY[0]);
-  const st = { mem: Array.from({ length: COUNT }, (_, i) => Uint8Array.from(FACTORY[i + 1] || FACTORY[0])), edit: Uint8Array.from(FACTORY[1]), global: Uint8Array.from(FACTORY_SETTINGS) };
+  const blank = initSound, vocoder = (d, i) => { d[at('vocoder').offset] = 1; return nameField.set(d, `Demo Vocoder ${i + 1}`); };
+  const mem = [...demoSounds(COUNT / 3, (p) => fromCommon(p, blank()).data), ...demoSounds(8, (p) => fromCommon(p, blank()).data).map(vocoder)];
+  const st = { mem: Array.from({ length: COUNT }, (_, i) => mem[i] ?? blank()), edit: Uint8Array.from(mem[0]), global: Uint8Array.from(FACTORY_SETTINGS) };
   return {
     state: st, blank,
     /** What the unit sends for a line of its Action menu. */
@@ -346,4 +350,4 @@ export default {
   requests: [],
 };
 
-export const _test = { ROWS, SETTINGS, SOURCES, DESTS, FACTORY, unit, hertz, waitFor, readAll };
+export const _test = { ROWS, SETTINGS, SOURCES, DESTS, unit, hertz, waitFor, readAll };

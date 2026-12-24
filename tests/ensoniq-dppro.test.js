@@ -161,6 +161,17 @@ test('DP Pro: translator exact within the family, approximate from others', () =
   assert.equal(M.presetName(x).trim(), 'Other');
 });
 
+test('DP Pro: ROM presets are read from the unit', async () => {
+  const sim = dppro.simulate(), asked = [], sent = [];
+  const client = { request: async (m, { match }) => { asked.push(hex(m)); for (const r of sim.handle(m)) if (match(null, Uint8Array.from(r))) return { raw: Uint8Array.from(r) }; throw new Error('no reply'); } };
+  const api = { ctx: ctx(M.emptyPreset()), send: (x) => sent.push(...x), g: { client } };
+  assert.equal(hex(await preset.slots.fetch(api, 3, 4)), hex(M.factory(3, 4)));
+  assert.deepEqual(asked, [hex(M.requestPreset(0, 3, 4))]);
+  assert.equal(sent.length, 2, 'and loaded there');
+  assert.equal(await preset.slots.fetchName(api, 2, 0), preset.slots.names(2)[0]);
+  await assert.rejects(preset.slots.fetch({ ...api, g: { client, connected: false } }, 2, 0), /Connect the DP Pro first/);
+});
+
 test('DP Pro: pacing, library items, complete dump, Set on the unit first', () => {
   const g = (m) => T.gapAfter(Uint8Array.from(m));
   assert.ok(g([0xc0, 1]) >= 1500 && g(M.systemDump(0, M.initSystem())) >= 1993 * 0.32 + 1500);

@@ -26,7 +26,7 @@ export function simulator(F) {
   }
   function set(u, e) {
     if (u.kind === 'program') {
-      const [i, ...a] = u.entries[0]; if (i === X.TYPE) { if (a[0] && !X.isDrum(e.d)) { const old = F.kgsOf(e.d), l = Array.from({ length: 128 }, (_, k) => { const x = old[k] ?? F.newKeygroup(k); p16(x, K.at(4), k); p16(x, K.at(5), k); return x; }); e.d = F.joinKg(e.d, l); } p16(e.d, P.at(X.TYPE), a[0]); return done; }
+      const [i, ...a] = u.entries[0]; if (i === X.TYPE) { if (a[0] && !X.isDrum(e.d)) { const old = F.kgsOf(e.d), l = Array.from({ length: 128 }, (_, k) => { const x = old[k] ?? F.newKeygroup(k); p16(x, K.at(4), k); p16(x, K.at(5), k); for (let z = 1; z < 5; z++) p16(x, Z.at(7, z), 0); return x; }); e.d = F.joinKg(e.d, l); p16(e.d, P.at(0x0a), 0); p16(e.d, P.at(0x45), 0); } p16(e.d, P.at(X.TYPE), a[0]); return done; }
       if (i === 0x09) { const n = decode('w', a)[0]; if (X.isDrum(e.d)) return err(258); if (n < 1 || n > 128) return err(4); const l = F.kgsOf(e.d).slice(0, n); while (l.length < n) l.push(F.newKeygroup()); e.d = F.joinKg(e.d, l); return done; }
     }
     if (u.kind === 'multi') {

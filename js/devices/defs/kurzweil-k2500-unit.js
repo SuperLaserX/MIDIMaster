@@ -1,4 +1,4 @@
-// What the K2500 / K2600 pages for songs, samples and object files share: the K2000's client (kurzweil-k2000/client.js) on the
+// What the K2500 / K2600 / K2661 pages for songs, samples and object files share: the K2000's client (kurzweil-k2000/client.js) on the
 // editor's own message queue, the unit's lists and free memory, the Sample Dump Standard, and the K2000's words changed to
 // the unit's in the errors of the K2000 modules these pages use.
 
@@ -43,7 +43,7 @@ export function freeId(type, list, from = RAM_FROM) {
   return null;
 }
 
-/** The sample number to ask for sample `id`, part `sub` (from 0): the OS adds 1 to it (K2500 1AA1A26, K2600 D4F96). */
+/** The sample number to ask for sample `id`, part `sub` (from 0): the OS adds 1 to it (K2500 1AA1A26, K2600 D4F96, K2661 D2A9C). */
 export const askNumber = (id, sub = 0) => ((id - 1) & 0x3ff) | ((sub & 15) << 10);
 
 const KEPT = new WeakMap();

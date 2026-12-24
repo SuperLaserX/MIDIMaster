@@ -19,5 +19,5 @@ test('DPS-M7: the editor against its own firmware run in an emulator (skipped wi
   const { check } = await import('../tools/sony/dps/check_m7.mjs');
   const report = await check('m7', { quick: true });
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
-  assert.equal(report.length, 49, 'every step ran');
+  assert.equal(report.length, 51, 'every step ran');
 });

@@ -1,20 +1,20 @@
-// Moog's semi-modular synths of the "CodeBox" family (Grandmother; the Matriarch 1.3.0 has the same messages with longer
-// tables): settings, what the unit does live, and its controllers. They keep no presets.
-// Read from firmware run in an emulator; every value and where it comes from: docs/devices/moog-grandmother.md.
+// Moog's semi-modular synths of the "CodeBox" family (Grandmother; Matriarch, with longer tables): settings, what the unit does
+// live, and its controllers. They keep no presets. The pages: moog-mother-editor.js.
+// Read from firmware run in an emulator; every value and where it comes from: docs/devices/moog-grandmother.md, moog-matriarch.md.
 //
 // SysEx F0 04 <model> <type> ..., 17 bytes and longer. The unit's own ID stands before the F7 (7F: any unit); the byte before
 // that is 1 in an answer, and a message with a 1 there is ignored. The answer ends right after that 1 (firmware 1.1.3; Moog's
 // text has the ID there too, so both lengths are read).
 //   23 id hi lo      set a setting, stored about a second later          3E id      ask for one: the answer is a 23
-//   37 unit id v     set a live value (number 400 + n, 7 bits a byte)      no request returns one
-//   18 01 / 18 00 n  ask for / write controller numbers. The answer has type 00, which is also the firmware's: never sent back
+//   37 unit id v     set a live value (number 400 + n, Matriarch 100 + n)   no request returns one; as NRPN 400 + n on both
+//   18 01 / 18 00 n  ask for / write controller numbers. The Grandmother's answer has type 00, which is also the firmware's: never sent back
 // Never sent: 00 (firmware), 11 (erase), 38 (marks the firmware invalid), 10, 12-17, 19, 1A, 1D, 22, 29, 2A, 31, 34, 35, 39, 3A.
 
 import { u16, put16, percent, list, FULL } from './moog-codebox.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 export const TYPE = { map: 0x18, set: 0x23, live: 0x37, ask: 0x3e };
-const ANY = 0x7f, NRPN = 400, MSIZE = 128, HEAD_MAP = 16;
+const NRPN = 400, ANY = 0x7f, MSIZE = 128, HEAD_MAP = 16;
 
 /** Clock divisions in quarter notes, 24 to 1/48 (the unit's own table), with MIDI clock counted in the emulator. */
 export const DIVISIONS = ['6 whole', '4 whole', '3 whole', '4 whole triplet', '2 whole', 'Whole + 1/2', '2 whole triplet', 'Whole', '1/2 dotted', 'Whole triplet', '1/2', '1/4 dotted', '1/2 triplet', '1/4', '1/8 dotted', '1/4 triplet', '1/8', '1/16 dotted',
@@ -29,6 +29,8 @@ export const setting = (id, group, label, options, more = {}) => ({ key: `s${id}
 export const amountOf = (id, group, label, min, max, more = {}) => ({ key: `s${id}`, id, group, label, min, max, control: 'number', ...more });
 /** A live value: its number, how many values it has. `setting`: the setting that is the same thing in the unit. */
 export const live = (id, group, label, options, more = {}) => ({ key: `p${id}`, id, group, label, ...(options ? { max: options.length - 1, ...list(options) } : { max: FULL, control: 'knob', ...percent }), ...more });
+/** One whose switch on the unit wins at once: shown and followed, not sent. */
+export const followed = (id, group, label, options, more = {}) => ({ ...live(id, group, label, options), readOnly: true, help: 'Shows the switch on the unit once it is moved: a value sent over MIDI goes back at once', ...more });
 /** One the unit takes and does nothing with. */
 export const inert = (id, max, label) => live(id, 'Not used', label, null, { max, format: undefined, parse: undefined, control: undefined, readOnly: true, hidden: true });
 /** A live value that is a setting as well: it is on the Settings page. */
@@ -38,15 +40,16 @@ const placed = (rows, i) => rows.map((r) => ({ ...r, offset: 2 * i(r), size: 2, 
 
 /**
  * One model. settings: rows in page order, the ids from 0 without a gap; panel: the same from 1; delivered: the controller
- * numbers it comes with, {controller: number}; start: values of an empty unit, {settings: [...], panel: {...}}.
+ * numbers it comes with, {controller: number}; start: values of an empty unit, {settings: [...], panel: {...}}; first: the number
+ * live value 0 would have in SysEx.
  */
-export function mother({ model, settings, panel, delivered, start }) {
+export function mother({ model, settings, panel, delivered, start, first = 400 }) {
   const HEAD = [0xf0, 0x04, model];
   const padded = (m) => [...HEAD, ...m, ...new Array(12 - m.length).fill(0), ANY, 0xf7];
   const M = {
     set: (id, v) => padded([TYPE.set, id, v >> 7, v & 127]),
     ask: (id) => padded([TYPE.ask, id]),
-    live: (id, v) => { const n = NRPN + id, m = [...HEAD, TYPE.live, ANY, n >> 7, n & 127, v >> 7, v & 127]; return [...m, ...new Array(16 - m.length).fill(0), 0xf7]; },
+    live: (id, v) => { const n = first + id, m = [...HEAD, TYPE.live, ANY, n >> 7, n & 127, v >> 7, v & 127]; return [...m, ...new Array(16 - m.length).fill(0), 0xf7]; },
     mapRequest: () => [...HEAD, TYPE.map, 1, ...new Array(11).fill(0), 0xf7],
     /** pairs [controller, number]; number 0 takes the controller off */
     map: (pairs) => [...HEAD, TYPE.map, 0, pairs.length, ...new Array(10).fill(0), ...pairs.flatMap(([cc, id]) => [cc, id >> 7, id & 127]), 0xf7],
@@ -95,7 +98,8 @@ export function mother({ model, settings, panel, delivered, start }) {
   const LOW = range(31).map((i) => i + 1).filter((n) => n !== 2 && n !== 6), HIGH = [...range(31).map((i) => 65 + i).filter((n) => n !== 68), ...range(18).map((i) => 102 + i)];
   const mine = [...LOW, ...HIGH];
   const nameFor = (p) => (p.setting === undefined ? `${p.group}: ${p.label}` : `Settings: ${p.label}`);
-  const CHOICES = [[0, 'None'], ...panelRows.filter((p) => !p.readOnly).map((p) => [p.id, nameFor(p)]).sort((a, b) => a[1].localeCompare(b[1])), ...panelRows.filter((p) => p.readOnly).map((p) => [p.id, `Not used: ${p.label}`])];
+  const unused = (p) => p.readOnly && p.hidden;
+  const CHOICES = [[0, 'None'], ...panelRows.filter((p) => !unused(p)).map((p) => [p.id, nameFor(p)]).sort((a, b) => a[1].localeCompare(b[1])), ...panelRows.filter(unused).map((p) => [p.id, `Not used: ${p.label}`])];
   const G = { low: 'Controllers 1-31 (fine)', high: 'Controllers 65-95', top: 'Controllers 102-119', rest: 'Reserved' };
   const own = (cc) => ({ get: (d) => d[cc], set: (d, v) => { if (v) for (let i = 0; i < MSIZE; i++) if (d[i] === v) d[i] = 0; d[cc] = v; } });
   const mapRows = [
@@ -107,7 +111,7 @@ export function mother({ model, settings, panel, delivered, start }) {
   const decodeMap = (raw) => { const d = new Uint8Array(MSIZE); for (let i = HEAD_MAP; i + 2 < raw.length - 1; i += 3) d[raw[i] & 127] = (raw[i + 1] << 7) | raw[i + 2]; return d; };
 
   return {
-    M, kindOf, valueOf,
+    model, first, M, kindOf, valueOf,
     settings: settingRows, initSettings, withSetting, allSettings, settingCount: settings.length, SSIZE, bySetting,
     panel: panelRows, initPanel, PSIZE, byLive, control,
     map: mapRows, initMap, decodeMap, MSIZE,

@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import { writeParam } from '../js/core/model/memmap.js';
 import sn2, * as SN from '../js/devices/defs/novation-supernova2.js';
 import nova2 from '../js/devices/defs/novation-nova2.js';
-import { MONO_NAMES, POLY_NAMES, MONO_RECORDS, POLY_RECORDS } from '../js/devices/defs/novation-supernova2-arp.js';
+import nova from '../js/devices/defs/novation-nova.js';
+import sn1 from '../js/devices/defs/novation-supernova.js';
+import { MONO_NAMES, POLY_NAMES } from '../js/devices/defs/novation-supernova2-arp.js';
+import { firmware as presets } from '../js/devices/defs/novation-supernova2-presets.js';
+import { firmware, member, NO_FIRMWARE } from './helpers/firmware.js';
 
 const obj = (def, key) => def.objects.find((o) => o.key === key);
 const P = (o, label) => obj(sn2, o).params.find((p) => p.label === label);
@@ -15,13 +19,27 @@ const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const step = (d, s) => [d[3 + 3 * s], (d[4 + 3 * s] << 4) | d[5 + 3 * s]];
 
 test('the tables: 117 mono records (M 011-127), 128 poly records, 128 names each', () => {
-  assert.equal(MONO_RECORDS.length, 117);
-  assert.equal(POLY_RECORDS.length, 128);
+  assert.equal(presets.tables().length, 130 * (117 + 128));
   assert.equal(MONO_NAMES.length, 128);
   assert.equal(POLY_NAMES.length, 128);
   assert.equal(MONO_NAMES[0], 'UP');
   assert.equal(MONO_NAMES[127], 'HARM DN3');
   assert.equal(POLY_NAMES[104], 'BD');
+});
+
+for (const [zip, one] of [['supernova-ii-keyboard-os-2.zip'], ['nova-ii-keyboard-os2.zip'], ['nova-laptop-os3.zip'], ['supernova-os2.zip'], ['Novation Supernova II EPROM Pack.zip', 'Supernova II Rack OS V2.0 0x03CEE713.BIN']]) {
+  const files = firmware(`Novation/${zip}`);
+  test(`the tables here are those of ${one ?? zip}`, { skip: !files && NO_FIRMWARE }, async () => {
+    assert.deepEqual(await presets.read(one ? await member(files, one) : files), presets.tables());
+  });
+}
+test('Load from firmware is on the Arp patterns page of all four, once; init is no preset', () => {
+  for (const def of [sn2, nova2, nova, sn1]) {
+    assert.equal(obj(def, 'pattern').actions.filter((a) => a === presets.action).length, 1);
+    assert.equal(def.files.filter((f) => f === presets.file).length, 1); assert.equal(typeof def.restore, 'function');
+    const init = obj(def, 'pattern').init().slice(1).join();
+    for (let n = 11; n < 128; n++) assert.notEqual(SN.presetPattern(13, n).slice(1).join(), init);
+  }
 });
 
 test('a mono preset: the OS converter 1D840 (highest note, steps, the n-th held note)', () => {

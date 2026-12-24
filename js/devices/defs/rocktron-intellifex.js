@@ -16,13 +16,14 @@
 //         presets 2-80, the program map (128 bytes, XRAM 0001) and the globals (6 bytes, 1BE9-1BEE)
 // The unit leaves about 2 s between those messages (0633; 2.05-2.14 s in the emulator) while the receiver writes its EEPROM (0C9B).
 
-import { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE } from './rocktron-intellifex-fw.js';
+import { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_BASE, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE } from './rocktron-intellifex-fw.js';
+import { findRecords, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange } from '../generic/namefield.js';
 import { fxGenerator } from './fx-generator.js';
 
-export { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, ROM_PRESETS, CTRL_DEFAULT, RESTORE, FIRMWARE };
+export { CONFIGS, PAGES, TWO_TAP_TIMES, UTIL, ROM_NAMES, CTRL_DEFAULT, RESTORE, FIRMWARE };
 
 const HDR = [0xf0, 0x00, 0x00, 0x29, 0x02];
 export const OP = { preset: 0x28, userFirst: 0x2a, userNext: 0x2b };
@@ -110,8 +111,30 @@ export function fitPreset(d) {
 }
 const fitted = (d) => { const x = Uint8Array.from(d); fitPreset(x); return x; };
 
+// The unit answers no request and dumps user presets only: its 80 factory presets are here for their list and as the start of a
+// configuration, from the user's own firmware when it was opened. In the ROM: the titles, the default assignments, the presets.
+const ROM_COUNT = ROM_NAMES.length, ROM_SIZE = 55, ROM_PRESETS_AT = TITLE_LEN * ROM_COUNT + 32;
+export const firmware = firmwarePresets({
+  id: 'rocktron-intellifex', unit: 'Intellifex', what: 'factory presets', file: 'its program EPROM (32 KB)', size: ROM_PRESETS_AT + ROM_SIZE * ROM_COUNT,
+  shipped: () => unpackDiffs(ROM_PRESETS, ROM_COUNT, hex(ROM_BASE)),
+  find: (b) => { const at = findRecords(b, ROM_NAMES.slice(0, 8), TITLE_LEN), end = at + ROM_PRESETS_AT + ROM_SIZE * ROM_COUNT; return at < 0 || end > b.length ? null : b.slice(at, end); },
+  needed: (w) => w.slice(ROM_PRESETS_AT),
+});
 /** Factory preset n (81 + n on the unit) as the 55 ROM bytes. */
-export const romRecord = (n) => hex(ROM_PRESETS[n]);
+export const romRecord = (n) => firmware.tables().slice(ROM_SIZE * n, ROM_SIZE * (n + 1));
+/** The first factory preset with configuration cfg, or -1. */
+export const presetWith = (cfg) => ROM_NAMES.findIndex((_, n) => (romRecord(n)[0] & 7) === cfg);
+/** A preset of our own for configuration cfg: levels up, pans in the middle, HUSH, ducker and gate off. */
+function plainPreset(cfg, title) {
+  const d = new Uint8Array(P_SIZE); d[0] = cfg;
+  CONFIGS[cfg].params.forEach((p, i) => {
+    const { label, count } = PAGES[p], n = Number(label.match(/\d$/)?.[0] ?? 0), at = (x) => Math.round(x * (count - 1));
+    d[1 + i] = /LVL|^LEVEL/.test(label) ? 44 : /^PAN/.test(label) ? at(n ? (n % 2 ? 0.2 : 0.8) : 0.5) : /^(PITCH|FINE|DIRIN|MIX)/.test(label) ? at(0.5) : /^(HUSH|DUCKER|GATE$|MUTE|D TYPE|REV TYPE|DIRECT)/.test(label) ? 0
+      : /^(REGEN|DEPTH|RATE)/.test(label) ? at(0.25) : /^(DELAY|DLY TIME|PREDELAY)/.test(label) && count > 2 ? at(0.1 + 0.08 * n) : at(0.5);
+  });
+  setName(d, title); d.set(hex(CTRL_DEFAULT), CTRL_AT);
+  return d;
+}
 /** Factory preset n as a user preset: what FACTORY RESTORE writes (10ED: configuration bits 0-2, 6+ as 0;
  *  ROM title; the default controller assignments 2064). */
 export function factoryPreset(n) {
@@ -127,15 +150,17 @@ export const presetMessage = (d, code = OP.preset) => message(code, fitted(d));
 
 // ------------------------------------------------------------------ user data (globals, map, presets)
 /** The user data after FACTORY RESTORE with ENTER CODE 249 (108A) or 10 (10AF). */
-export function restoredUserData(code = 249) {
+export function restoredUserData(code = 249, preset = factoryPreset) {
   const r = RESTORE[String(code)];
   const s = new Uint8Array(SYS_SIZE);
   s[G.marker] = r.marker;
   s.set(r.globals, 1);
   s.set(r.map, MAP_AT);
-  for (let n = 0; n < USER_COUNT; n++) s.set(factoryPreset(n), PRESETS_AT + n * P_SIZE);
+  for (let n = 0; n < USER_COUNT; n++) s.set(preset(n), PRESETS_AT + n * P_SIZE);
   return s;
 }
+/** User data of our own: a preset of each configuration in turn. */
+const ownUserData = () => restoredUserData(249, (n) => plainPreset(n % CONFIGS.length, `PRESET ${n + 1}`));
 export const userPreset = (s, n) => s.slice(PRESETS_AT + n * P_SIZE, PRESETS_AT + (n + 1) * P_SIZE);
 /** The 82 messages of DUMP USER DATA (054F): 2Ah + preset 1, 2Bh + presets 2-80, the map, the globals. */
 export function userDataMessages(s) {
@@ -269,7 +294,7 @@ export const systemParams = [
 
 // ------------------------------------------------------------------ simulator
 function simulate() {
-  const st = { user: restoredUserData(249), loadPage: 'any', presetTarget: 0, rx: -1, current: 0 };
+  const st = { user: ownUserData(), loadPage: 'any', presetTarget: 0, rx: -1, current: 0 };
   const accepts = (what) => st.loadPage === 'any' || st.loadPage === what;
   return {
     state: st,
@@ -412,9 +437,9 @@ function fromCommon(c, base) {
   const cfg = pickConfig(fx);
   if (cfg < 0) {
     r.dropped.push('No effect in the source sound: the preset keeps its configuration and settings');
-    return { data: Uint8Array.from(base || factoryPreset(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || plainPreset(0, 'INIT')), report: tidy(r) };
   }
-  let n = ROM_PRESETS.findIndex((h) => (parseInt(h.slice(0, 2), 16) & 7) === cfg);
+  let n = presetWith(cfg);
   if (n < 0) n = 0;
   const d = factoryPreset(n);
   r.approximated.push(`Configuration ${CONFIGS[cfg].name}, starting from factory preset ${81 + n} "${ROM_NAMES[n].trim()}"`);
@@ -457,7 +482,7 @@ function fromCommon(c, base) {
 // ------------------------------------------------------------------ definition
 const pad3 = (n) => String(n).padStart(3, ' ');
 let rxIndex = -1;
-export default {
+const def = {
   unitSetup: [
     { name: 'PRESET LOAD', value: 'shown', where: 'Recall a user preset, then MIDI DUMP/LOAD', need: 'sending a preset.' },
     { name: 'PRESET DUMP or DUMP USER DATA', value: 'started', where: 'Recall a user preset, then MIDI DUMP/LOAD', need: 'reading: the Intellifex cannot be asked for its data.' },
@@ -476,7 +501,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Preset', icon: '◆', label: 'Preset', size: P_SIZE, notLive: true,
-      init: () => factoryPreset(0),
+      init: () => plainPreset(0, 'INIT'),
       fetch: receivePreset,
       receive: (raw) => { if (!isIntellifex(raw) || op(raw) !== OP.preset) return null; const u = unpack(raw); return u.ok && u.data.length === P_SIZE ? u.data : null; },
       params: presetParams,
@@ -527,7 +552,7 @@ export default {
     },
     {
       key: 'system', page: 'User data', icon: '⚙', label: 'User data', size: SYS_SIZE, notLive: true,
-      init: () => restoredUserData(249),
+      init: ownUserData,
       fetch: receiveUserData,
       receive: (raw, data) => {
         if (!isIntellifex(raw) || (op(raw) !== OP.userFirst && op(raw) !== OP.userNext)) return null;
@@ -566,5 +591,7 @@ export default {
     'Controllers: each preset has eight assignments (NUMB = controller 0-120, PARA = parameter, ULIM / LLIM = range); controller changes are taken while the current preset is a user preset (1AF1: below 81).',
   ],
 };
+
+export default withFirmware(def, firmware, ['effect']);
 
 export const _test = { simulate, toCommon, fromCommon, pickConfig, listen };

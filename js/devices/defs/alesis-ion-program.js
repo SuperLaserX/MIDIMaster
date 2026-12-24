@@ -26,16 +26,16 @@ export function programModel(unit, change) {
   if (ion) {
     // the Ion keeps Fine on the side of the semitone it has: -10 cents under semitone 3 is 90 cents over semitone 2
     for (const o of ['o1', 'o2', 'o3']) {
-      const semi = rowOf.get(`${o}.semi`), fine = rowOf.get(`${o}.fine`), tune = (d, s, f) => { const x = Math.max(-7 * PITCH - 999, Math.min(7 * PITCH + 999, s * PITCH + f)), n = Math.trunc(x / PITCH); semi.own(d, n); fine.own(d, x - n * PITCH); };
+      const semi = rowOf.get(`${o}.semi`), fine = rowOf.get(`${o}.fine`), tune = (d, s, f) => { const x = Math.max(-7 * PITCH - 995, Math.min(7 * PITCH + 995, s * PITCH + f)), n = Math.trunc(x / PITCH); semi.own(d, n); fine.own(d, Math.max(-995, Math.min(995, x - n * PITCH))); };
       for (const r of [semi, fine]) { r.own = r.set; more[r.key] = [semi.key, fine.key]; }
       semi.set = (d, v) => { const f = fine.get(d); tune(d, v, v * f < 0 ? 0 : f); };
       fine.set = (d, v) => { const s = semi.get(d); if (s * v < 0) tune(d, s, v); else fine.own(d, v); };
     }
-    for (const f of ['f1', 'f2']) { // the frequency ends at 20 kHz with most filter types
-      const type = rowOf.get(`${f}.type`), freq = rowOf.get(`${f}.freq`), own = type.set;
-      type.set = (d, v) => { own(d, v); if (freq.get(d) > P.topFreq(v)) freq.set(d, P.topFreq(v)); };
-    }
+    // the frequency ends at 20 kHz with most filter types: the unit keeps a higher one until the frequency is sent again
+    const mode = rowOf.get('f2.mode'), own = mode.set;
+    mode.set = (d, v) => { own(d, v); const freq = rowOf.get('f2.freq'); if (!v) freq.set(d, Math.min(freq.get(d), P.topFreq(d[0x4d]))); };
   } else {
+    for (const f of ['f1', 'f2']) { const type = rowOf.get(`${f}.type`), freq = rowOf.get(`${f}.freq`), own = type.set; type.set = (d, v) => { own(d, v); freq.set(d, Math.min(freq.get(d), P.topFreq(v))); }; }
     const preset = rowOf.get('t.preset'), points = rowOf.get('t.points'), own = points.set;
     preset.set = (d, v) => { d[P.PRESET_AT] = v; P.applyPreset(d); };
     points.set = (d, v) => { own(d, v); P.applyPreset(d); };
@@ -52,11 +52,10 @@ export function programModel(unit, change) {
   const params = rows.map((r) => {
     const p = { key: r.key, label: r.label, group: r.group, section: r.section, offset: r.at, get: r.get, set: r.set, send: (_v, ctx, d) => sendRow(r, ctx, d) };
     for (const k of ['options', 'min', 'max', 'format', 'help', 'step', 'relayout']) if (r[k] !== undefined) p[k] = r[k];
-    if (r.slot !== undefined && r.field > 1) p.label = `${r.label} ${r.slot + 1}`;
-    else if (r.slot !== undefined) p.label = `${r.label} ${r.slot + 1}`;
+    if (r.slot !== undefined) p.label = `${r.label} ${r.slot + 1}`;
     if (r.key === 'v.poly') p.help = 'Monophonic plays one note at a time';
     if (r.hidden || r.view || r.options) {
-      p.dynamic = (d) => { const x = listOf(r, d); if (r.hidden?.(d) || x.hidden) return { hidden: true }; const { label, min, max, format } = x; return x.options ? { label: r.view ? label : p.label, options: known(x.options, r.get(d)), min: undefined, max: undefined } : { label: r.view ? label : p.label, options: undefined, min, max, format }; };
+      p.dynamic = (d) => { const x = listOf(r, d); if (r.hidden?.(d) || x.hidden === true) return { hidden: true }; const { label, min, max, format } = x; return x.options ? { label: r.view ? label : p.label, options: known(x.options, r.get(d)), min: undefined, max: undefined } : { label: r.view ? label : p.label, options: undefined, min, max, format }; };
     }
     return p;
   });
@@ -82,9 +81,9 @@ export function programModel(unit, change) {
     for (const o of rows) if (o.key !== 'fx.type' && o.key !== 'fz.type') { const first = o.options ? o.options[0]?.[0] : Math.max(o.min ?? 0, 0); if (first !== undefined && o.slot === undefined && o.point === undefined) o.set(d, first); }
     putName(d, 0, 'Init');
     if (ion) { for (const [at, v] of START_ION) d[at] = v; return d; }
-    rows.forEach((r) => { if (r.nrpn === null || r.fx || /^f[xz]\./.test(r.key) || r.slot !== undefined || r.point !== undefined) return; const v = D.MICRON_START[r.nrpn], x = listOf(r, d); if (v !== undefined) r.set(d, r.plain || !x.options ? v : x.options[v]?.[0] ?? 0); });
-    rowOf.get('t.preset').set(d, 1); d[0x120] = 12; d[0x11f] = 1; d[0x8b] = 12;
-    putWord(d, 0x123, 0x00012001); putName(d, 0x127, 'Init', 16);
+    rows.forEach((r) => { if (r.nrpn === null || r.fx || /^f[xz]\./.test(r.key) || r.slot !== undefined || r.point !== undefined) return; const v = D.MICRON_START[r.nrpn], x = listOf(r, d); if (v !== undefined) r.set(d, r.plain ? v : x.options ? x.options[v]?.[0] ?? 0 : Math.max(x.min, v)); });
+    rowOf.get('t.preset').set(d, 1); d[0x120] = 12; d[0x11f] = 1; d[0x8b] = 12; d[0x9f] = 0x40; d[0xa0] = 4; d[0xa1] = 0xb0; // the last three: the Ion's arpeggiator, kept by the unit
+    putWord(d, P.ID_AT, 0x00012001); putName(d, P.NAME2_AT, 'Init', 16);
     return d;
   }
   const model = {
@@ -119,7 +118,7 @@ export function programModel(unit, change) {
   }
   return model;
 }
-/** What the Ion's own routine for a new program writes (300d9b9c's checks pass it unchanged), over zeros. */
+/** A new program of the Ion's own (its routine 30098448), with the oscillators at their middle octave; over zeros. */
 const START_ION = [[0x0f, 3], [0x10, 0x80], [0x11, 0xb3], [0x12, 1], [0x21, 0x73], [0x22, 0x48], [0x23, 9], [0x24, 0x80], [0x25, 0x73], [0x26, 0x73], [0x27, 0x22], [0x2d, 100], [0x2e, 0], [0x2f, 0], [0x36, 100], [0x4b, 0], [0x4c, 1], [0x4d, 1], [0x3f, 3], [0x40, 255], [0x41, 3], [0x42, 255], [0x48, 100], [0x4a, 100], [0x53, 100], [0x61, 0], [0x62, 50],
   ...[0, 1, 2].flatMap((i) => [[0x69 + i, 0], [0x6c + i, 0], [0x6f + i, 100], [0x72 + 2 * i, 1], [0x73 + 2 * i, 0], [0x78 + 2 * i, 0], [0x79 + 2 * i, 0], [0x81 + i, 3], [0x84 + i, 0]]),
   [0x8d, 0xcd], [0x8f, 0xcd], [0x92, 0x1c], [0x94, 0xcd], [0x96, 3], [0x97, 0x44], [0x98, 0], [0x99, 0], [0x9a, 0], [0x9b, 0], [0x95, 0], [0x9d, 0x61], [0x9e, 2], [0x9f, 0x40], [0xa0, 4], [0xa1, 0xb0], [0xef, 0], [0xf0, 1],

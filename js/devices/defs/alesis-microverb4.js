@@ -22,10 +22,11 @@
 // sent back goes as 100 single programs (02 n, def.rewriteOnSend). The unit echoes what it receives (soft thru).
 // Checked against the C4C v1.02 firmware run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
-import { ALGORITHMS, FORMATS, PRESETS, USER_BASE, PRESET_AB, USER_FACTORY, FIRMWARE } from './alesis-microverb4-fw.js';
+import { ALGORITHMS, FORMATS, PRESET_BASE, PRESETS, PRESET_AB, FIRMWARE } from './alesis-microverb4-fw.js';
+import { findRecords, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 import { wedgeTranslator } from './alesis-wedge-translate.js';
 
-export { ALGORITHMS, FORMATS, PRESETS, USER_BASE, PRESET_AB, USER_FACTORY, FIRMWARE };
+export { ALGORITHMS, FORMATS, FIRMWARE };
 const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x12];
 export const SIZE = 4; // [program number, base (0 = preset, 1 = user factory), Edit A, Edit B]
 const REC = 26;
@@ -35,8 +36,24 @@ const dev = (ctx) => (ctx?.channel ?? 0) & 0x0f;
 export const isMicroverb4 = (raw) => raw?.[0] === 0xf0 && HDR.every((b, i) => raw[i] === b);
 const op = (raw) => raw[6];
 
+// A program over MIDI is a number and two values; the 200 records behind the numbers stay in the ROM. The editor holds them, or
+// takes them from the user's own EPROM: the presets (C2A2), the programs of the user bank (after 128 of those), Edit A / B of the presets (200h before).
+const RECORDS = REC * 200, AB = 200, USER_AT = REC * 128;
+export const firmware = firmwarePresets({
+  id: 'alesis-microverb4', unit: 'Microverb 4', what: 'built-in programs', file: 'its EPROM (64 KB)', size: USER_AT + REC * 100 + 0x200,
+  shipped: () => Uint8Array.from([...unpackDiffs(PRESETS, 200, hex(PRESET_BASE)), ...unpackDiffs(PRESET_AB, 1, new Uint8Array(AB))]),
+  find: (b) => {
+    const own = unpackDiffs(PRESETS, 200, hex(PRESET_BASE));
+    const at = findRecords(b, Array.from({ length: 8 }, (_, n) => own.slice(REC * n + 2, REC * n + 10)), REC, 2);
+    return at < 0x200 || at + USER_AT + REC * 100 > b.length ? null
+      : b.slice(at - 0x200, at + USER_AT + REC * 100);
+  },
+  needed: (w) => Uint8Array.from([...w.subarray(0x200, 0x200 + REC * 100), ...w.subarray(0x200 + USER_AT), ...w.subarray(0, AB)]),
+});
+/** User program n as a reset writes it (after the presets' Edit A / B; bit 7 of A: builds on the user bank's); only from the user's own firmware. */
+const resetProgram = (n) => { const w = firmware.whole(), a = w?.[0x100 + 2 * n]; return w ? Uint8Array.from([n, a >> 7, a & 0x7f, w[0x101 + 2 * n]]) : null; };
 /** The 26-byte program a user program builds on: preset n (base 0) or the user bank's factory program n. */
-export const baseRecord = (n, base) => hex((base ? USER_BASE : PRESETS)[Math.min(99, n)]);
+export const baseRecord = (n, base) => { const at = REC * (Math.min(99, n) + (base ? 100 : 0)); return firmware.tables().slice(at, at + REC); };
 const recName = (r) => String.fromCharCode(...r.slice(2, 10)).trimEnd();
 const algOf = (d) => ALGORITHMS[baseRecord(d[0], d[1])[1]];
 export const nameOf = (d) => recName(baseRecord(d[0], d[1]));
@@ -72,9 +89,9 @@ const fromCurrent = (m) => Uint8Array.from([m[7], m[10] & 1, m[8], m[9]]);
 const fromAll = (m) => Array.from({ length: 100 }, (_, n) => Uint8Array.from([n, m[9 + 3 * n] & 1, m[7 + 3 * n], m[8 + 3 * n]]));
 
 /** Preset n as a program (its Edit A / B from table C0A2, base 0). */
-export const presetProgram = (n) => Uint8Array.from([n, 0, PRESET_AB[n][0], PRESET_AB[n][1]]);
-/** User program n as a reset leaves it (table C1A2: bit 7 of A = builds on the user factory program). */
-export const userFactoryProgram = (n) => Uint8Array.from([n, USER_FACTORY[n][0] >> 7, USER_FACTORY[n][0] & 0x7f, USER_FACTORY[n][1]]);
+export const presetProgram = (n) => Uint8Array.from([n, 0, ...firmware.tables().subarray(RECORDS + 2 * n, RECORDS + 2 * n + 2)]);
+/** A user program of our own: number n on its user bank program, both knobs in the middle. */
+export const plainProgram = (n) => { const a = ALGORITHMS[baseRecord(n, 1)[1]]; return Uint8Array.from([n, 1, a.knobs[0].max >> 1, a.knobs[1].max >> 1]); };
 
 const sendCurrent = (_v, ctx, data) => msg.current(ctx, fitted(data));
 const params = [
@@ -98,7 +115,7 @@ const params = [
 
 // ------------------------------------------------------------------ simulator
 function simulate() {
-  const st = { current: userFactoryProgram(0), user: Array.from({ length: 100 }, (_, n) => userFactoryProgram(n)), channel: 0 };
+  const st = { current: plainProgram(0), user: Array.from({ length: 100 }, (_, n) => plainProgram(n)), channel: 0 };
   const ok = (p) => { const a = algOf(p); return p[2] <= a.knobs[0].max && p[3] <= a.knobs[1].max; };
   return {
     state: st,
@@ -176,10 +193,11 @@ function fromCommon(c, base) {
   }
   const { data: r, report } = TR.fromCommon(c, null);
   const cfg = r[1];
-  let n = PRESETS.findIndex((h) => hex(h)[1] === cfg);
+  const find = (bank) => Array.from({ length: 100 }, (_, i) => i).findIndex((i) => baseRecord(i, bank)[1] === cfg);
+  let n = find(0);
   let b = 0;
-  if (n < 0) { n = USER_BASE.findIndex((h) => hex(h)[1] === cfg); b = 1; }
-  if (n < 0) { report.dropped.push('No program uses that configuration: kept the current program'); return { data: Uint8Array.from(base || presetProgram(0)), report }; }
+  if (n < 0) { n = find(1); b = 1; }
+  if (n < 0) { report.dropped.push('No program uses that configuration: kept the current program'); return { data: Uint8Array.from(base || plainProgram(0)), report }; }
   const d = b ? Uint8Array.from([n, 1, 0, 0]) : presetProgram(n);
   const a = ALGORITHMS[cfg];
   [0, 1].forEach((k) => {
@@ -194,7 +212,7 @@ function fromCommon(c, base) {
 }
 
 // ------------------------------------------------------------------ definition
-export default {
+const def = {
   coverage: 'Edits the user programs and the current program: Edit A, Edit B and the program they build on, each knob value shown as the display shows it, with the setting it changes. Names and configurations of the presets and factory programs are built in. Checked against the Microverb 4\'s own software running in an emulator, not yet on a real Microverb 4.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x12 },
   minGap: 20,
@@ -212,7 +230,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Current program', size: SIZE, autoLoad: true,
-      init: () => userFactoryProgram(0),
+      init: () => plainProgram(0),
       request: (ctx) => msg.request(ctx, 0x40),
       match: (raw) => isMicroverb4(raw) && op(raw) === 0,
       decode: fromCurrent,
@@ -229,17 +247,19 @@ export default {
       fromSyx: (msgs) => { const m = msgs.find((r) => isMicroverb4(r) && (op(r) === 0 || op(r) === 2)); return m ? fromCurrent(m) : null; },
       actions: [{ label: 'Store', title: 'Store the current program into its user number', run: (api) => api.send(msg.store(api.ctx)) }],
       slots: {
-        label: 'Programs', banks: [[0, 'User'], [1, 'Preset']], count: 100,
-        slotLabel: (bank, i) => `${bank ? 'Pset' : 'User'} ${pad2(i)}`,
-        note: (bank) => (bank ? 'Presets are built into the Microverb 4; Edit loads one as the start of the user program of the same number. ' : 'User program n always builds on preset n or factory program n. ')
-          + 'Play sends Controller 0 (0 = Preset, 1 = User bank) and a program change.',
-        names: (bank) => (bank === 1 ? PRESETS.map((h) => recName(hex(h))) : null),
+        label: 'Programs', banks: () => [[0, 'User'], [1, 'Preset'], ...(firmware.own ? [[2, 'Factory user']] : [])], count: 100,
+        slotLabel: (bank, i) => `${bank === 1 ? 'Pset' : 'User'} ${pad2(i)}`,
+        note: (bank) => (bank === 2 ? 'The user programs as a reset writes them, from your firmware. Edit opens one here; Store puts it into its user number; Play sends it as the current program. ' : bank ? 'Presets are built into the Microverb 4; Edit loads one as the start of the user program of the same number. ' : 'User program n always builds on preset n or factory program n. ')
+          + (bank === 2 ? '' : 'Play sends Controller 0 (0 = Preset, 1 = User bank) and a program change.'),
+        names: (bank) => (bank === 1 || (bank === 2 && firmware.own) ? Array.from({ length: 100 }, (_, n) => (bank === 1 ? recName(baseRecord(n, 0)) : nameOf(resetProgram(n)))) : null),
         writable: (bank) => bank === 0,
         name: nameOf,
         recall: (bank, i, ctx) => [[0xb0 | dev(ctx), 0x00, bank === 1 ? 0 : 1], [0xc0 | dev(ctx), i]],
-        fetch: async (api, bank, i) => (bank === 1 ? presetProgram(i) : (await readUser(api))[i]),
+        // a factory user program is not a slot of the unit: it goes to the current program
+        play: async (api, bank, i) => { if (bank === 2) await api.send(msg.current(api.ctx, fitted(resetProgram(i)))); else await api.send([[0xb0 | dev(api.ctx), 0x00, bank === 1 ? 0 : 1], [0xc0 | dev(api.ctx), i]]); },
+        fetch: async (api, bank, i) => (bank === 1 ? presetProgram(i) : bank === 2 ? resetProgram(i) : (await readUser(api))[i]),
         scanBank: async (api, bank, onName) => {
-          const progs = bank === 1 ? Array.from({ length: 100 }, (_, n) => presetProgram(n)) : await readUser(api);
+          const progs = bank ? Array.from({ length: 100 }, (_, n) => (bank === 1 ? presetProgram(n) : resetProgram(n))) : await readUser(api);
           progs.forEach((d, i) => onName(i, nameOf(d)));
         },
         // user program i builds on program i: the editor's base choice and knob values go there
@@ -258,5 +278,7 @@ export default {
     'CC 124 / 125: Omni off / on.',
   ],
 };
+
+export default withFirmware(def, firmware, ['effect']);
 
 export const _test = { simulate, recordOf };

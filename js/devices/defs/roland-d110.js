@@ -5,7 +5,7 @@ import { D110_A, D110_B, D110_R, PCM1, PCM2 } from './roland-la-fw.js';
 const three = (n) => String(n).padStart(3, '0');
 
 export default la({
-  id: 'roland-d110', model: 'D-110', rom: 'd110', d110: true, lcd: 32, keyRange: true, deviceIds: ['roland-d10'],
+  id: 'roland-d110', model: 'D-110', rom: 'd110', d110: true, lcd: 32, keyRange: true, deviceIds: ['roland-d10', 'roland-d20'],
   names: [D110_A, D110_B, [], D110_R],
   waves: [...PCM1, ...PCM2].map((n, i) => `${three(i + 1)} ${n}`),
   prefer: (img) => ([...img.keys()].some((a) => (a >= AT.patches && a < AT.tones) || (a >= AT.system + 0x17 && a < AT.system + 0x21)) ? 1.6 : 0.8),

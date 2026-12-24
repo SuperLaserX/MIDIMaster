@@ -5,6 +5,7 @@
 import { muTables } from './yamaha-xg-mu.js';
 import { muPerformance } from './yamaha-xg-mu-perf.js';
 import { muTranslator } from './yamaha-xg-mu-translate.js';
+import { muPresets } from './yamaha-mu-presets.js';
 import { muSimulator } from './yamaha-xg-mu-sim.js';
 import { xgEditor } from './yamaha-xg-editor.js';
 
@@ -57,37 +58,59 @@ export function muEditor(unit) {
     for (const p of [1, 9]) await ask(p, 1500);
     return X.moduleOfParts(d, last, [0, 1, 9]);
   }
-  // settings asked for one by one: the request, what answers it
+  // the system's requests after the settings block, which every mode answers: key (of a parameter in it), request, what answers it
   const MORE = [
-    ...X.MORE_ADDR.map((a) => ({ ask: (ctx) => X.ownAsk(ctx, [0, 0, a]), answer: ownAnswer([0, 0, a], false) })),
-    ...(X.adStereo ? [{ ask: (ctx) => X.ownAsk(ctx, [0x11, 0, 0], X.XG), answer: (raw) => { const m = X.parseXg(raw); return !!m && !m.bulk && eq(m.addr, [0x11, 0, 0]); } }] : []),
+    ...X.MORE_ADDR.map((a, i) => ({ key: `set${unit.settingsMore[i][0]}`, ask: (ctx) => X.ownAsk(ctx, [0, 0, a]), answer: ownAnswer([0, 0, a], false) })),
+    ...(X.adStereo ? [{ key: 'adStereo', ask: (ctx) => X.ownAsk(ctx, [0x11, 0, 0], X.XG), answer: (raw) => { const m = X.parseXg(raw); return !!m && !m.bulk && eq(m.addr, [0x11, 0, 0]); } }] : []),
   ];
-  async function readSystem(api) {
-    const last = api.g.objectData.system?.[7];
-    const msgs = [await api.request(X.xgRequest(api.ctx, [0, 0, 0]), answerTo([0, 0, 0]), bytes)];
+  const XG_BLOCK = { key: 'volume', ask: (ctx) => X.xgRequest(ctx, [0, 0, 0]), answer: answerTo([0, 0, 0]) };
+  /** The mode first: in PFM only what the unit answers there is asked for. What is left out keeps its value from before (Map: for the
+   *  voice names) or a start value; the page does not show it. */
+  async function readSystem(api, last = api.g.objectData.system?.[7]) {
+    const msgs = [await api.request(X.ownRequest(api.ctx, [0, 0, 0]), ownAnswer([0, 0, 0], true), bytes)];
     await rest(api);
-    msgs.push(await api.request(X.ownRequest(api.ctx, [0, 0, 0]), ownAnswer([0, 0, 0], true), bytes));
-    await rest(api);
-    for (const m of MORE) { msgs.push(await api.request(m.ask(api.ctx), m.answer, bytes)); await rest(api); }
-    const { data } = X.applySystem(msgs, X.systemInit());
-    data[7] = await readModule(api, last);
+    const mode = await readModule(api, last);
+    for (const m of [XG_BLOCK, ...MORE]) {
+      if (mode === MODE.PERFORM && X.PFM_SILENT.has(m.key)) continue;
+      msgs.push(await api.request(m.ask(api.ctx), m.answer, bytes));
+      await rest(api);
+    }
+    const before = mode === MODE.PERFORM ? api.g.objectData.system : null;
+    const { data } = X.applySystem(msgs, before ? Uint8Array.from(before) : X.systemInit());
+    data[7] = mode;
     return data;
   }
+  /** What reading a preset needs of the system: performance channel, dump interval, mode. */
+  async function readSettings(api) {
+    const msg = await api.request(X.ownRequest(api.ctx, [0, 0, 0]), ownAnswer([0, 0, 0], true), bytes);
+    await rest(api);
+    const { data } = X.applySystem([msg], Uint8Array.from(api.g.objectData.system ?? X.systemInit()));
+    data[7] = await readModule(api, api.g.objectData.system?.[7]);
+    return data;
+  }
+  /** In PFM some units do not tell their Map: what the names on the Performance page go by. */
+  const mapNote = (ctx) => {
+    const p = X.PFM_SILENT.has('set12') && X.PARAMS.system.find((x) => x.key === 'set12');
+    return p ? ` The voice names of bank 000 are those of the Map ${p.options.find(([v]) => v === (ctx.data?.system?.[p.offset] ?? 1))?.[1]}: the ${N} does not send its Map in PFM.` : '';
+  };
+  /** The settings the page leaves out in PFM, in words. */
+  const SILENT = X.PARAMS.system.filter((p) => X.PFM_SILENT.has(p.key)).map((p) => p.label).join(', ').replace(/, ([^,]*)$/, ' and $1');
   /** Parts, effects, drum setups: not there in the mode PFM. */
   async function readXg(api, key) {
     let data;
     try { data = await readObject(api, key); } catch (err) {
       const mode = await readModule(api).catch(() => null);
-      if (mode === MODE.PERFORM) { setMode(api.g, mode); throw new Error(`The ${N} is in the sound module mode PFM: use the Performance page, or change the mode on the System page.`); }
+      if (mode === MODE.PERFORM) { await setMode(api, mode); throw new Error(`The ${N} is in the sound module mode PFM: use the Performance page, or change the mode on the System page.`); }
       throw err;
     }
-    if (key === 'parts') setMode(api.g, X.moduleOfParts(data, api.g.objectData.system?.[7]));
+    if (key === 'parts') await setMode(api, X.moduleOfParts(data, api.g.objectData.system?.[7]));
     return data;
   }
-  function setMode(g, mode) {
-    const s = g.objectData.system;
+  async function setMode(api, mode) {
+    const { g } = api, s = g.objectData.system;
     if (!s || s[7] === mode) return;
-    const d = Uint8Array.from(s);
+    // out of PFM: the settings that were silent there are read now
+    const d = s[7] === MODE.PERFORM && X.PFM_SILENT.size ? await readSystem(api, mode) : Uint8Array.from(s);
     d[7] = mode;
     g.objectData.system = d;
     g.emit('object', 'system');
@@ -132,8 +155,7 @@ export function muEditor(unit) {
     for (const m of X.moduleMessages(mode, api.ctx)) await g.client.send(Uint8Array.from(m));
     await (g.demo ? null : pause(500));
     for (const k of ['effects', 'parts', 'drums', 'performance']) { g.loadedKeys?.delete(k); delete g.objectData[k]; }
-    const d = Uint8Array.from(api.data);
-    d[7] = await readModule(api, mode);
+    const d = await readSystem(api, mode); // the change itself sets some of it back
     api.setData(d);
     for (const k of ['effects', 'parts', 'drums', 'performance']) g.emit('object', k);
     if ((d[7] === MODE.PERFORM) !== (mode === MODE.PERFORM)) api.toast(`The ${N} did not change to ${modeName(mode)}.`, 'warn', 6000);
@@ -180,6 +202,12 @@ export function muEditor(unit) {
   };
   const live = (p, v, d, ctx) => apart(X.sendParam(p, v, d, ctx), ctx);
   const perfChannel = (ctx) => { const c = ctx.data?.system?.[X.SETTINGS_AT + 6] ?? 0; return c > 15 ? 0 : c; };
+  const recall = (bank, slot, ctx) => { const c = perfChannel(ctx); return [[0xb0 | c, 0, bank === 'pre' ? 1 : 2], [0xb0 | c, 32, 0], [0xc0 | c, slot]]; };
+  const PRE = muPresets({
+    id: unit.family, unit: N, names: unit.data.PRESETS, P, perform: MODE.PERFORM, pfm: 'PFM', seconds: Math.round(P.EDIT_ORDER.length * SECONDS / 10) * 10, readSystem: readSettings, recall: (n, ctx) => recall('pre', n, ctx),
+    ask: (ctx, addr) => X.ownAsk(ctx, addr, P.MODEL), answer: (addr) => ownAnswer(addr, false, P.MODEL), values: (raw) => X.parseOwn(raw).data, restOf,
+    rom: unit.romFile ? { record: unit.data.PRESET_SIZE, file: unit.romFile } : null,
+  });
   const NAME = {
     length: 12,
     help: '12 characters: letters, digits, signs and spaces.',
@@ -230,7 +258,7 @@ export function muEditor(unit) {
       {
         key: 'system', page: 'System', icon: '⚙', label: 'System', size: X.SYSTEM_SIZE, autoLoad: true,
         init: X.systemInit, fetch: readSystem, params: X.PARAMS.system, sendParam: X.sendParam,
-        note: `${LIVE} The sound module mode decides which pages work: Effects, Parts and Drum setup in ${WORK}, Performance in PFM.`,
+        note: (ctx) => `${X.modeOf(ctx) === MODE.PERFORM && SILENT ? `In PFM the ${N} does not send ${SILENT}: change the sound module to read ${X.PFM_SILENT.size > 1 ? 'and set them' : 'it'}. ` : ''}${LIVE} The sound module mode decides which pages work: Effects, Parts and Drum setup in ${WORK}, Performance in PFM.`,
         sendAll: { label: `Send to ${N}`, build: X.systemMessages },
         toSyx: (d, ctx) => X.systemMessages(d, ctx).flat(),
         fromSyx: (msgs) => { const r = X.applySystem(msgs, X.systemInit()); return r.count ? r.data : null; },
@@ -286,18 +314,19 @@ export function muEditor(unit) {
         name: P.perfName, nameField: NAME, setName: (d, name) => NAME.set(d, name),
         fetch: readPerformance, sendParam: P.sendPerf,
         note: (ctx) => (X.modeOf(ctx) === MODE.PERFORM
-          ? `${LIVE} Changes are lost when another performance is chosen: Store keeps them. Reading what is played now takes about ${Math.round(P.EDIT_ORDER.length * SECONDS / 10) * 10} s; a memory is read in ${Math.ceil(P.BLOCKS.length * SECONDS)} s.${P.plugins ? ' A memory\'s settings for plug-in boards come only with the memory: read it, not what is played, to keep them.' : ''}`
+          ? `${LIVE} Changes are lost when another performance is chosen: Store keeps them. Reading what is played now takes about ${Math.round(P.EDIT_ORDER.length * SECONDS / 10) * 10} s; a memory is read in ${Math.ceil(P.BLOCKS.length * SECONDS)} s.${P.plugins ? ' A memory\'s settings for plug-in boards come only with the memory: read it, not what is played, to keep them.' : ''}${mapNote(ctx)}`
           : 'Live edits and Play need the sound module mode PFM (System page). The memories can be read and stored in every mode.'),
         sendAll: { label: `Send to ${N}`, title: `Send the whole performance to what plays now (about ${Math.ceil(P.EDIT_ORDER.length * 0.04)} s); no memory is changed`, build: P.editMessages },
         toSyx: (d, ctx) => P.storedMessages(d, 0, ctx).flat(),
         fromSyx: (msgs) => { const r = P.applyStored(msgs, P.perfInit()); return r.count ? r.data : null; },
         slots: {
           label: 'Memory', banks: [['int', 'Internal'], ['pre', 'Preset']], count: P.memories, slotLabel: (_b, i) => n3(i), name: P.perfName,
+          note: (bank) => (bank === 'pre' ? PRE.note : ''),
           names: (bank) => (bank === 'pre' ? Array.from({ length: P.memories }, (_, i) => P.PRESET_NAMES[i % P.PRESET_NAMES.length]) : null),
           writable: (bank) => bank === 'int',
-          fetch: (api, bank, slot) => (bank === 'pre' ? Promise.resolve(P.preset(slot)) : readStored(api, slot)),
+          fetch: (api, bank, slot) => (bank === 'pre' ? PRE.fetch(api, slot) : readStored(api, slot)),
           fetchName: async (api, _bank, slot) => P.perfName(await readStored(api, slot, [P.STORED_BLOCKS[0]])),
-          recall: (bank, slot, ctx) => { const c = perfChannel(ctx); return [[0xb0 | c, 0, bank === 'pre' ? 1 : 2], [0xb0 | c, 32, 0], [0xc0 | c, slot]]; },
+          recall,
           store: (_bank, slot, ctx, data) => P.storedMessages(data, slot, ctx),
         },
         toCommon: TR.perfToCommon, fromCommon: TR.perfFromCommon,
@@ -305,5 +334,6 @@ export function muEditor(unit) {
     ],
   };
 
-  return { def, _test: { X, P, TR, readSystem, readXg, readPerformance, readStored, readModule, changeModule, libraryItems, neverSend, live } };
+  PRE.onto(def);
+  return { def, _test: { X, P, PRE, TR, readSystem, readXg, readPerformance, readStored, readModule, changeModule, libraryItems, neverSend, live } };
 }

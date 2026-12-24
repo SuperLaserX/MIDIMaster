@@ -1,4 +1,4 @@
-// The Samples page of the K2500 and K2600: the unit's samples, WAV files in and out by Sample Dump, each part's root key,
+// The Samples page of the K2500, K2600 and K2661: the unit's samples, WAV files in and out by Sample Dump, each part's root key,
 // volume, loop and name, and new keymaps made of samples. Samples in ROM can only be listed: the unit does not send them.
 
 import { h, clear, toast, formDialog, confirmDialog, downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';

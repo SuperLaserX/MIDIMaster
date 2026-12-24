@@ -6,23 +6,23 @@ import { DeviceClient } from '../js/core/midi/device-client.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import mv4, * as M from '../js/devices/defs/alesis-midiverb4.js';
 import wedge, * as W from '../js/devices/defs/alesis-wedge.js';
+import { firmwareFiles, findRecords } from '../js/devices/defs/firmware-presets.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 
 const obj = (k) => mv4.objects.find((o) => o.key === k);
 const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const ctx = { channel: 0 };
+/** The demo unit's presets: made up. */
+const demo = M._test.simulate().state.presets, preset = (n) => Uint8Array.from(demo[n]);
 
-test('MIDIVerb 4: 32 configurations, presets and user defaults within their maxima (v1.04 tables)', () => {
+test('MIDIVerb 4: 32 configurations, starting values and demo programs within their maxima (v1.04 tables)', () => {
   assert.equal(M.ALGORITHMS.length, 32);
   assert.equal(M.ALGORITHMS[3].name, 'CONCERT HALL');
-  for (const list of [M.PRESETS, M.USER_FACTORY]) {
-    assert.equal(list.length, 128);
-    for (const h of list) {
-      const d = Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
-      M.ALGORITHMS[d[1]].max.forEach((m, i) => assert.ok(d[10 + i] <= m, `${M.nameOf(d)} ${i}`));
-    }
-  }
-  assert.equal(M.nameOf(M.presetData(0)), 'Bypass');
-  assert.equal(M.nameOf(M.userFactoryData(1)), 'Basilica');
+  assert.deepEqual([demo.length, M.PRESET_NAMES.length], [128, 128]);
+  assert.deepEqual(demo.map(M.nameOf), M.PRESET_NAMES);
+  M.ALGORITHMS.forEach((_, c) => assert.deepEqual([M.startProgram(c)[1], M.fitProgram(M.startProgram(c))], [c, 0]));
+  for (const d of demo) assert.equal(M.fitProgram(Uint8Array.from(d)), 0, M.nameOf(d));
+  assert.deepEqual(M.PRESET_NAMES.slice(0, 2), ['Bypass', 'Classicl']);
   for (const a of M.ALGORITHMS) {
     for (let i = 0; i < 16; i++) {
       const p = M.paramInfo(a, i);
@@ -33,7 +33,7 @@ test('MIDIVerb 4: 32 configurations, presets and user defaults within their maxi
 
 test('MIDIVerb 4: parameters and system settings read as the LCD shows them', () => {
   const eff = obj('effect');
-  const d = M.presetData(1); // Classicl
+  const d = preset(1); // Classicl
   const shown = eff.params.map((p) => view(p, d)).filter((p) => !p.hidden && /^p\d+$/.test(p.key));
   assert.ok(shown.length >= 8);
   for (const p of shown) assert.ok(p.options.some((o) => o[0] === readParam(d, p)), `${p.label} = ${readParam(d, p)}`);
@@ -80,6 +80,15 @@ test('MIDIVerb 4 against its simulator: read, edit, configuration change, store,
   await c.send(Uint8Array.from(eff.slots.store(0, 9, ctx, data)));
   await c.drain();
   assert.deepEqual(Array.from(await eff.slots.fetch(api, 0, 9)), Array.from(data));
+  // a preset is recalled on the unit: with PChg On, or through the table (tbL), which is as before afterwards; OFF: an error, nothing changed
+  const table = Uint8Array.from(sim.system);
+  for (const mode of [1, 2]) { sim.pchg = mode; for (const n of [3, 127]) assert.deepEqual((await eff.slots.fetch(api, 1, n)).slice(1), demo[n].slice(1), `PChg ${mode}, preset ${n}`); }
+  await c.drain();
+  assert.deepEqual(sim.system, table);
+  sim.pchg = 0; const held = Uint8Array.from(sim.edit);
+  await assert.rejects(eff.slots.fetch(api, 1, 5), /PChg/); await c.drain(); assert.deepEqual(sim.edit, held);
+  await assert.rejects(eff.slots.fetch({ ...api, g: { connected: false } }, 1, 5), /Connect the/);
+  sim.pchg = 2;
   const sys = obj('global');
   const s = await sys.fetch(api);
   const foot = sys.params.find((p) => p.key === 'foot');
@@ -97,16 +106,21 @@ test('MIDIVerb 4: complete dump items, and programs through the shared model (al
   assert.equal(items.filter((i) => i.object === 'effect').length, 129);
   const eff = obj('effect');
   for (const n of [1, 30, 70, 120]) {
-    const d = M.presetData(n);
+    const d = preset(n);
     assert.deepEqual(Array.from(eff.fromCommon(eff.toCommon(d), d).data), Array.from(d), M.nameOf(d));
   }
   // a Wedge hall becomes a MIDIVerb 4 CONCERT HALL and back to a Wedge LARGE HALL
   const wEff = wedge.objects.find((o) => o.key === 'effect');
-  const toMv = eff.fromCommon(wEff.toCommon(W.presetData(0)));
+  const toMv = eff.fromCommon(wEff.toCommon(W.startProgram(20)));
   assert.equal(M.ALGORITHMS[toMv.data[1]].name, 'CONCERT HALL');
   const back = wEff.fromCommon(eff.toCommon(toMv.data));
   assert.equal(W.ALGORITHMS[back.data[1]].name, 'LARGE HALL');
   const room = eff.fromCommon({ effects: { reverb: { type: 'Room', level: 0.4 }, delay: { time: 0.2, feedback: 0.3, level: 0.3 } } });
   assert.equal(M.ALGORITHMS[room.data[1]].name, 'REALROOM+DELAY');
   assert.ok(M.ALGORITHMS[room.data[1]].max.every((m, i) => room.data[10 + i] <= m));
+});
+
+const rom = firmware('Alesis/Alesis Midiverb IV Firmware v1.04.zip');
+test('the preset names are those of the EPROM', { skip: rom ? false : NO_FIRMWARE }, async () => {
+  assert.ok((await firmwareFiles(rom)).some((f) => findRecords(f.bytes, M.PRESET_NAMES.map((n) => n.padEnd(8)), M.SIZE, 2) >= 0));
 });

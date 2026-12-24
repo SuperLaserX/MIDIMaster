@@ -28,10 +28,12 @@
 
 import { FIRMWARE, ALGS, TABLES, PAIRS, PATCH, PRESETS } from './lexicon-lxp5-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
-import { readParam } from '../../core/model/memmap.js';
+import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange, changedAt } from '../generic/namefield.js';
 import { fxGenerator } from './fx-generator.js';
+import { neutralIndex } from './neutral-values.js';
+import { unitPresets, withUnitPresets } from './unit-presets.js';
 
 export { FIRMWARE, ALGS, TABLES, PAIRS, PATCH, PRESETS };
 
@@ -109,8 +111,6 @@ export function setName(d, name, len = MRC_NAME_LEN) {
   const s = String(name).replace(/[^\x20-\x7e]/g, ' ').slice(0, len).padEnd(len, ' ');
   for (let i = 0; i < len; i++) d[NAME_AT + i] = s.charCodeAt(i);
 }
-const hex = (s) => Uint8Array.from(s.match(/../g).map((x) => parseInt(x, 16)));
-export const romPreset = (i) => hex(PRESETS[i][1]);
 export const PRESET_NAMES = PRESETS.map((p) => p[0]);
 /** A ROM preset of another algorithm than a (loaded first, so a load over it sets the algorithm up from scratch). */
 export const otherPreset = (a) => (a === 2 ? 56 : 0);
@@ -299,6 +299,22 @@ const PARAM_BY_KEY = new Map(effectParams.map((p) => [p.key, p]));
 export const paramOf = (key) => PARAM_BY_KEY.get(key);
 export const findItem = (a, name, page) => ITEMS.find((x) => x.a === a && x.it.name === name && (page == null || x.page === page))?.it || null;
 
+/** A setup of our own to start from: algorithm a with neutral settings, no patches, the value knob on nothing. */
+export function startSetup(a, name = '') {
+  const d = new Uint8Array(SIZE), t = a === 2 ? 2 : 1;
+  d[0] = t;
+  for (const p of effectParams) {
+    if (!/^a[12]p/.test(p.key) || p.dynamic(d).hidden) continue;
+    const o = p.options;
+    if (/^FINE/.test(p.label) && !/^-/.test(o[0][1])) continue; // the fine part of a delay time: 0
+    writeParam(d, p, o[neutralIndex(p.label === 'PREDLY' ? 'PDLY' : p.label, o.map(([, x]) => String(x)))][0]);
+  }
+  d[0] = a; d[KNOB_AT] = NONE;
+  for (let k = 0; k < 4; k++) { d[PATCH_AT + 5 * k] = NONE; d[PATCH_AT + 5 * k + 2] = NONE; }
+  if (name) setName(d, name, NAME_LEN);
+  return d;
+}
+
 /** Parameter messages that set the active setup to register d (algorithm first, as the MRC sends a setup; the patch outputs are the unit's). */
 export function editMessages(d, ch = 0) {
   const out = [paramMessage(PP.alg, d[0], ch)];
@@ -362,6 +378,10 @@ export const settingsParams = [
 ];
 
 // ------------------------------------------------------------------ simulator
+/** What the simulated unit holds as ROM preset i: the unit's name for it, neutral settings. */
+export const demoPreset = (i) => { const d = startSetup(PRESETS[i][1], PRESET_NAMES[i]); d[1 + 11] = 40 + (i % 40); return d; };
+/** Where the simulator gets its ROM presets (the emulator checks and tests give it the EPROM's). */
+export const demoRom = { of: demoPreset };
 /**
  * The unit's own handling of loads, parameter messages and sources, as the v1.12 firmware does it (checked against it in
  * tools/lexicon/emu/check_editor.mjs): the same value is ignored; a load copies the register, clears the panel steps and
@@ -493,7 +513,7 @@ export function simulate() {
     if (n < 0x80) s[66] = NONE;
     if (n === EDIT) s.set(st.kept, 0);
     else {
-      const r = n < 0x80 ? st.registers[n] : romPreset(Math.min(n - 0x80, PRESETS.length - 1));
+      const r = n < 0x80 ? st.registers[n] : demoRom.of(Math.min(n - 0x80, PRESETS.length - 1));
       s.set(r.slice(0, 24), 0); s.fill(0, 24, 32); s.set(r.slice(24, 37), 32); s.set(r.slice(37, 57), 45);
     }
     for (let k = 0; k < 4; k++) { st.last[k] = raw(k); if (s[45 + 5 * k] === 0x44) s[49 + 5 * k] = st.last[k] & 0xff; } // 22E5
@@ -592,7 +612,7 @@ function libraryItems(msgs) {
 // toCommon: DLY/RVB becomes effects.delay (DELAY, FDBK) and effects.reverb (RTIME, SIZE, PREDLY, RLVL); PTCH/DLY
 // effects.pitch (PITCH on: the interval), effects.delay (MDELAY, MFDBK) and effects.reverb; each value as a
 // fraction of the MRC's steps. Exact bytes in extra (family 'lexicon-lxp5'). fromCommon: the same family loads
-// the bytes; anything else picks the algorithm (pitch -> PTCH/DLY), starts from its first ROM preset, sets what
+// the bytes; anything else picks the algorithm (pitch -> PTCH/DLY), starts from neutral settings, sets what
 // maps and keeps the name of the register it replaces.
 const FAMILY = 'lexicon-lxp5';
 function frac(d, name) {
@@ -637,11 +657,10 @@ function fromCommon(c, base) {
   const a = on(fx.pitch) || /PITCH|SHIFT|OCTAV|HARMON/i.test(String(fx.modulation?.type || '')) ? 2 : on(fx.reverb) || on(fx.delay) ? 1 : -1;
   if (a < 0) {
     r.dropped.push('No effect in the source sound: the register keeps its algorithm and settings');
-    return { data: Uint8Array.from(base || romPreset(56)), report: tidy(r) };
+    return { data: Uint8Array.from(base || startSetup(1)), report: tidy(r) };
   }
-  const n = PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === a);
-  const d = romPreset(n);
-  r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from ROM preset ${n + 1} (${PRESET_NAMES[n]})`);
+  const d = startSetup(a);
+  r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from neutral settings`);
   if (fx.reverb) { setFrac(d, 'RTIME', fx.reverb.time, r, 'Reverb time'); setFrac(d, 'SIZE', fx.reverb.size, r, 'Room size'); setFrac(d, 'RLVL', fx.reverb.level, r, 'Reverb level'); if (a === 1) setFrac(d, 'PREDLY', fx.reverb.preDelay, r, 'Pre-delay'); }
   if (fx.delay) { setFrac(d, a === 1 ? 'DELAY' : 'MDELAY', fx.delay.time, r, 'Delay time'); setFrac(d, a === 1 ? 'FDBK' : 'MFDBK', fx.delay.feedback, r, 'Delay feedback'); }
   for (const k of Object.keys(fx)) if (!['reverb', 'delay', 'pitch', 'modulation'].includes(k)) r.dropped.push(`Effect ${k}`);
@@ -671,13 +690,22 @@ function sendParam(p, v, d, ctx) {
  * `back`: the setup read back after (the patch outputs are the unit's).
  */
 export function presetMessages(i, ch = 0, back = true) {
-  const j = otherPreset(parseInt(PRESETS[i][1].slice(0, 2), 16));
-  return [paramMessage(PP.preset, j, ch), paramMessage(PP.alg, parseInt(PRESETS[j][1].slice(0, 2), 16), ch), paramMessage(PP.preset, i, ch), ...(back ? [requestMessage(REQ.setup, null, ch)] : [])];
+  const j = otherPreset(PRESETS[i][1]);
+  return [paramMessage(PP.preset, j, ch), paramMessage(PP.alg, PRESETS[j][1], ch), paramMessage(PP.preset, i, ch), ...(back ? [requestMessage(REQ.setup, null, ch)] : [])];
 }
+const readSetup = (api) => api.request(requestMessage(REQ.setup, null, chOf(api.ctx)), isSetup, (r) => registerOf(parse(r).data));
+/** ROM preset i from the unit: it loads the preset, then sends its active setup. The patch outputs are the moment's: left out. */
+export const kept = unitPresets({ id: FAMILY, unit: 'LXP-5', what: 'ROM presets', count: PRESETS.length, size: SIZE, read: async (api, i) => {
+  api.send(presetMessages(i, chOf(api.ctx), false));
+  const d = await readSetup(api);
+  if (nameOf(d) !== PRESET_NAMES[i]) throw new Error(`The LXP-5 has "${nameOf(d)}" loaded, not preset ${i + 1}. Try again.`);
+  for (let k = 0; k < 4; k++) d[PATCH_AT + 5 * k + 4] = 0;
+  return d;
+} });
 /** Messages that load register n whose algorithm is a: over a ROM preset of the other algorithm first (presetMessages), then 6n 71. */
 export function registerLoadMessages(n, a, ch = 0, back = true) {
   const j = otherPreset(a);
-  return [paramMessage(PP.preset, j, ch), paramMessage(PP.alg, parseInt(PRESETS[j][1].slice(0, 2), 16), ch), loadMessage(n, ch), ...(back ? [requestMessage(REQ.setup, null, ch)] : [])];
+  return [paramMessage(PP.preset, j, ch), paramMessage(PP.alg, PRESETS[j][1], ch), loadMessage(n, ch), ...(back ? [requestMessage(REQ.setup, null, ch)] : [])];
 }
 /** The setup d sent as a dump over the other algorithm first (42h), so the unit sets it up from scratch and keeps the delays. */
 export function setupLoadMessages(d, ch = 0) {
@@ -733,7 +761,7 @@ const groupInfo = {
   'Bytes (exact)': { table: true, note: 'Parameters 0-22 as typed numbers (the MRC pages above set them in its steps).' },
   'Value knob': { note: 'What the value knob on the unit sets while a program plays.' },
 };
-export default {
+const def = {
   coverage: 'Edits the LXP-5\'s active setup (both algorithms with every page of the Lexicon MRC remote and its value texts, the delay coarse / FINE pairs read as one time, the four patches and their outputs, what the value knob sets, the name), its settings (footswitch, memory protect, MIDI sources) and its 128 registers, and shows the 65 ROM presets. Sends each change as you make it, reads the setup and the registers, stores and loads registers, finds and teaches the MIDI channel, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
   sysex: { manufacturer: [0x06], model: 0x05 },
   minGap: 20,
@@ -761,7 +789,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Setup', icon: '◆', label: 'Active setup', size: SIZE,
-      init: () => romPreset(56),
+      init: () => startSetup(1, 'INIT'),
       request: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)),
       match: isSetup,
       decode: (raw) => registerOf(parse(raw).data),
@@ -843,7 +871,7 @@ export default {
         label: 'Registers and presets', banks: [[0, 'Registers 1-128'], [1, 'Presets 1-65 (ROM)']],
         count: (bank) => (bank ? PRESETS.length : 128),
         slotLabel: (bank, i) => `${bank ? 'P' : 'R'}${i + 1}`,
-        note: (bank) => (bank ? 'ROM presets (programs 128-192): Edit loads one from the editor\'s own copy; Play loads it on the unit, as its panel does.'
+        note: (bank) => (bank ? 'Edit reads the preset from the unit, which has to be connected. The LXP-5 loads it for that, so store your changes first. Each is read once and kept in the Branch Library. Play loads it on the unit, as its panel does.'
           : 'Edit reads the register; Store writes it; Play loads it.'),
         names: (bank) => (bank === 1 ? PRESET_NAMES : null),
         writable: (bank) => bank === 0,
@@ -855,9 +883,9 @@ export default {
           const ch = chOf(api.ctx);
           if (bank === 1) api.send(presetMessages(i, ch, false));
           else api.send(registerLoadMessages(i, (await fetchRegister(api, i))[0], ch, false));
-          api.setData(await api.request(requestMessage(REQ.setup, null, ch), isSetup, (r) => registerOf(parse(r).data)));
+          api.setData(await readSetup(api));
         },
-        fetch: async (api, bank, i) => (bank === 1 ? romPreset(i) : fetchRegister(api, i)),
+        fetch: async (api, bank, i) => (bank === 1 ? kept.fetch(api, i) : fetchRegister(api, i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { PRESET_NAMES.forEach((s, i) => onName(i, s)); return; }
           for (let i = 0; i < 128; i++) onName(i, nameOf(await fetchRegister(api, i)));
@@ -887,5 +915,7 @@ export default {
     'The ROM presets (programs 128-192) are loaded with 41h; the value knob and the panel send their changes as 2n messages.',
   ],
 };
+
+export default withUnitPresets(def, kept);
 
 export const _test = { simulate, toCommon, fromCommon, sendParam, describe, libraryItems, registerOf, withParam, withSysParam };

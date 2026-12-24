@@ -22,10 +22,12 @@
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
-import { FIRMWARE, MODELS, TEXTS } from './digitech-meq-fw.js';
+import { FIRMWARE, MODELS, TEXTS, FACTORY } from './digitech-meq-fw.js';
+import { findBytes, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 
 export { FIRMWARE, MODELS, TEXTS };
 
+const FAMILY = 'digitech-meq';
 export const PROG = 35;
 export const COUNT = 99;
 export const BANDS = 31;
@@ -53,8 +55,24 @@ export const bandLabel = (m, b) => (m === 0 ? b.name : `${sectionName(m, b.secti
 // ------------------------------------------------------------------ what the editor knows of the unit
 const unit = { model: 1, target: 0, dump: null };
 export const modelOf = (byte) => MODELS.findIndex((x) => x.byte === byte);
-export const first = (m = unit.model) => hex(MODELS[m].first);
-export const factory = (i, m = unit.model) => hex(MODELS[m].factory[i]);
+// The unit holds its 10 factory programs only until its first power-up has written them into programs 1-10: they are here for their list, from
+// the user's own firmware when it was opened. The MEQ 28 and MEQ 14 share theirs.
+const FLAT = Uint8Array.from({ length: PROG }, (_, i) => (i < BANDS ? 12 : 7)), TEN = 10;
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'MEQ', what: 'factory programs', file: 'its program EPROM (32 KB)', size: 2 * TEN * PROG, shipped: () => unpackDiffs(FACTORY, 2 * TEN, FLAT),
+  find: (b) => { // a pointer for each model at C482h; the image is known by the models' filter columns
+    if (b.length !== 0x8000 || MODELS.some((x) => findBytes(b, Uint8Array.from(x.columns, (v) => v ?? 255)) < 0)) return null;
+    const at = [0, 2, 4].map((k) => ((b[0x4482 + k] << 8) | b[0x4483 + k]) - 0x8000), set = (a) => b.subarray(a, a + TEN * PROG);
+    const ok = at.every((a) => a >= 0 && a + TEN * PROG <= b.length && set(a).every((v, i) => v <= (i % PROG < BANDS ? 24 : 15))) && at[0] === at[1];
+    return ok ? Uint8Array.from([...set(at[0]), ...set(at[2])]) : null;
+  },
+});
+export const factory = (i, m = unit.model) => { const n = (m === 2 ? TEN : 0) + i; return firmware.tables().slice(PROG * n, PROG * (n + 1)); };
+const memoryWith = (m, program) => Uint8Array.from([...hex(MODELS[m].settings), ...Array.from({ length: COUNT }, (_, i) => [...program(i)]).flat()]);
+/** The memory after the first power-up: the 10 factory programs, then flat ones. */
+export const first = (m = unit.model) => memoryWith(m, (i) => (i < TEN ? factory(i, m) : FLAT));
+/** A memory of our own: ten simple curves, then flat programs. */
+const ownMemory = (m = unit.model) => memoryWith(m, (i) => (i < TEN ? FLAT.map((v, c) => (c < BANDS ? 12 + Math.round(((i + 1) / 2) * Math.cos((c * (i + 2)) / 10)) : v)) : FLAT));
 export const programFromDump = (dump, i) => Uint8Array.from(dump.slice(AT.programs + PROG * i, AT.programs + PROG * (i + 1)));
 export function programIntoDump(dump, i, d) { dump.set(d.slice(0, PROG), AT.programs + PROG * i); }
 
@@ -202,7 +220,7 @@ const sectionsOf = (dump, ch, m) => {
 const loadsOf = (m, secs) => MODELS[m].loads[String(secs.reduce((a, s) => a | (1 << s), 0))] || [];
 function simulate() {
   const m0 = unit.model;
-  const st = { model: m0, dump: first(m0), edit: null, current: 0, bypass: false };
+  const st = { model: m0, dump: ownMemory(m0), edit: null, current: 0, bypass: false };
   // its channels on MIDI channel 1: with the first power-up's "every channel" the unit answers no request
   for (let i = 0; i < MODELS[m0].sections; i++) st.dump[AT.channels + i] = 1;
   st.edit = programFromDump(st.dump, 0);
@@ -276,7 +294,7 @@ function libraryItems(msgs) {
 // levels[] the output level texts; the exact bytes and the model in extra (family 'digitech-meq'). fromCommon: the same
 // model loads the bytes; another MEQ model or another device's graphic EQ: each band takes the gain of the source band
 // nearest in frequency (per channel when the source has channels), levels by their text.
-const FAMILY = 'digitech-meq';
+
 function toCommon(d) {
   const m = unit.model;
   const bs = bandsOf(m);
@@ -293,7 +311,7 @@ function fromCommon(c, base) {
     r.mapped.push(`Program (exact, ${x.model})`);
     return { data: Uint8Array.from(x.data, (v) => v & 0xff), report: tidy(r) };
   }
-  const d = Uint8Array.from(base?.length === PROG ? base : factory(0, m));
+  const d = Uint8Array.from(base?.length === PROG ? base : FLAT);
   const eq = c?.effects?.eq;
   const src = Array.isArray(eq?.sections) && eq.sections.length ? eq.sections : Array.isArray(eq?.bands) ? [eq.bands] : null;
   if (!src) {
@@ -377,7 +395,7 @@ const def = {
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: PROG,
-      init: () => factory(0),
+      init: () => Uint8Array.from(FLAT),
       fetch: async (api) => programFromDump(await fetchAll(api), unit.target),
       receive: (raw) => {
         const m = parse(raw);
@@ -414,13 +432,13 @@ const def = {
         slotLabel: (bank, i) => (bank ? `F${i + 1}` : programText(i)),
         note: (bank) => (bank ? 'The 10 programs the first power-up writes into programs 1-10 (the MEQ 28 and MEQ 14 share them; the MEQ 7 has its own): Edit loads one from the editor\'s own copy.'
           : 'Edit and Read names read the whole memory (the unit answers on its first channel, and only when that one is 1-16); Store writes one program; Play sends a program change.'),
-        names: (bank) => (bank === 1 ? MODELS[unit.model].factory.map((h) => name(hex(h))) : null),
+        names: (bank) => (bank === 1 ? Array.from({ length: TEN }, (_, i) => name(factory(i))) : null),
         writable: (bank) => bank === 0,
         name: (d) => name(d),
         recall: (bank, i, ctx) => { if (bank) return []; unit.target = i; return loadChannels(chOf(ctx)).map((c) => programChange(i, c)); },
         fetch: async (api, bank, i) => { if (bank === 1) return factory(i); unit.target = i; return programFromDump(unit.dump || await fetchAll(api), i); },
         scanBank: async (api, bank, onName) => {
-          if (bank === 1) { MODELS[unit.model].factory.forEach((h, i) => onName(i, name(hex(h)))); return; }
+          if (bank === 1) { for (let i = 0; i < TEN; i++) onName(i, name(factory(i))); return; }
           const d = await fetchAll(api);
           for (let i = 0; i < COUNT; i++) onName(i, name(programFromDump(d, i)));
         },
@@ -429,7 +447,7 @@ const def = {
     },
     {
       key: 'system', page: 'Settings', icon: '⚙', label: 'Settings', size: DUMP_SIZE, notLive: true,
-      init: () => first(),
+      init: () => ownMemory(),
       fetch: async (api) => fetchAll(api),
       receive: (raw) => { const m = parse(raw); if (m?.kind !== 'all') return null; learn(m); unit.dump = Uint8Array.from(m.data); return m.data; },
       params: settingsParams,
@@ -458,4 +476,4 @@ const def = {
 };
 
 export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, drawColumns, gapAfter };
-export default def;
+export default withFirmware(def, firmware, ['effect']);

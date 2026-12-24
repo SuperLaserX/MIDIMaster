@@ -4,7 +4,7 @@
 // N frames fills N waves from the chosen one (frame k -> wave slot + k); read takes the waves dump and gives waves
 // slot..31. What is read or sent here also goes into the Waves page's memory (g.vs), so both pages show the same.
 import {
-  WAVE_COUNT, WAVE_SAMPLES, WAVES_BYTES, WAVES, waveSamples, setWaveSamples, wavesFrame, wavesOf, isWaves, requestFrame, sdsWave,
+  WAVE_COUNT, WAVE_SAMPLES, WAVES_BYTES, WAVES, waveSamples, setWaveSamples, wavesFrame, wavesOf, isWaves, requestFrame, sdsWave, isSdsHeader, sdsSamples,
 } from './sequential-prophet-vs-format.js';
 import { toWords } from '../../core/wavetable/table.js';
 import { splitSysex } from '../../core/ui/dom.js';
@@ -42,7 +42,13 @@ export function vsWavetables() {
     help: 'Read takes all 32 user waves (one dump) and opens those from the chosen wave on. Send writes each wave by sample dump; the other waves stay. The Waves page shows the same memory.',
     slots: Array.from({ length: WAVE_COUNT }, (_, n) => ({ id: n, label: `From wave ${n}` })),
     toDevice: (table, { slot = 0 } = {}) => tableToWaves(table, slot).flatMap((w) => sdsWave(w.n, w.samples)),
-    fromDevice: (raw) => wavesToTable(wavesOf(raw)),
+    // the waves dump, or sample dumps (a header, then its packets, for each wave), as toDevice makes them
+    fromDevice: (raw) => {
+      if (!isSdsHeader(raw[0])) return wavesToTable(wavesOf(raw));
+      const starts = raw.flatMap((m, i) => (isSdsHeader(m) ? [i] : []));
+      const frames = starts.map((s, k) => Float32Array.from(sdsSamples(raw[s], raw.slice(s + 1, starts[k + 1])), (v) => v / 2048));
+      return { name: 'VS waves', frameLength: WAVE_SAMPLES, frames };
+    },
     async read(g, slot = 0) {
       const raw = await ask(g, requestFrame(WAVES), isWaves, 12000);
       const mem = wavesOf(raw);

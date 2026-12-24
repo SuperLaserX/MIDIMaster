@@ -11,7 +11,8 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import * as FW from './sony-dpsm7-fw.js';
 import * as M from './sony-dps-common.js';
-import { makeKit, range, list, cap, bit, shown, dateWord, numeric, clampTo, controlOptions, hzText, nearestOf, keepInRange, knob, PHASE, ON } from './sony-dps-kit.js';
+import { neutralize } from './sony-dps-start.js';
+import { makeKit, onTwoLines, range, list, cap, bit, shown, dateWord, numeric, clampTo, controlOptions, hzText, nearestOf, keepInRange, knob, PHASE, ON } from './sony-dps-kit.js';
 
 const { FIRMWARE, KINDS, BLOCKS, LISTS, TEXTS, SCALES } = FW;
 export { FIRMWARE, KINDS, BLOCKS, LISTS, SCALES };
@@ -86,9 +87,10 @@ const K = makeKit({
   live: { from: HEAD, to: DATE, whole: (p) => !!p.whole, pick: clean, buffer: [0xfcce, SIZE], version: [0x180, 'ver 1.04'] },
   seconds: 10.5, settle: (x) => (x.kind === 'edit' ? 2 : 25), // in the emulator none is lost without a pause
   scanNote: 'Read names takes 10 seconds: the unit sends all its memories.', timeUnits: LISTS.timeUnit, demo: [0, 1, 2, 7, 16, 37, 55, 66, 79, 93],
+  demoPreset: (n) => setName(start({ mod: (n % 20) + 1, pre1: n % 6, pre2: 0, post: n % 7 ? 0 : 2, env: n % 4 }, n), onTwoLines(K.PRESET_NAMES[n])),
 });
 const { unit, fresh, values: V, midi, system } = K;
-export const { ROM, BYPASS, preset, programRequest, programDump, usersDump, parse, levelText, initMidi, initSystem, playMessages, numberText } = K;
+export const { ROM, BYPASS, preset, demoRom, programRequest, programDump, usersDump, parse, levelText, initMidi, initSystem, playMessages, numberText } = K;
 
 // ------------------------------------------------------------------ values
 /** Seconds in the steps of the envelope and rotor times: hundredths, tenths from 1 s, seconds from 10 s. */
@@ -240,22 +242,32 @@ function add(id, [name, type, lo, hi, one, two = null, texts = null, hi2, texts2
     });
   }
 }
-const firstWith = (test) => K.ROMS.find((d) => test(kindsOf(d)));
-/** Change a kind: its values come from the first preset that has it, whatever else the program has stays. */
-function setMod(d, k) { if (d[2] !== k) changeBlock(d, 0, () => { const from = firstWith((x) => x.mod === k); d.fill(0, MOD, DATE); d[2] = k; d.set(from.subarray(MOD, MOD + LEN.mod[k]), MOD); }); }
-function setEnv(d, k) { if ((d[3] & 15) !== k) changeBlock(d, 4, () => { const from = firstWith((x) => x.env === k); d.fill(0, ENV, ENV + 0x20); d[3] = (d[3] & 0xf0) | k; d.set(from.subarray(ENV, ENV + LEN.env[k]), ENV); }); }
-function setFx(d, slot, k) {
+/** Neutral values into a block's parameters. Scales and pitches stay at no shift. */
+const plain = (d, block, seed) => neutralize(unit, d, params.filter((p) => p.block === block && ![32, 68, 70].includes(p.type)), { seed });
+/** Change a kind: it starts with neutral values, whatever else the program has stays. seed: another one of them. */
+function setMod(d, k, seed = 0) { if (d[2] !== k) changeBlock(d, 0, () => { d.fill(0, MOD, DATE); d[2] = k; if (SHIFTERS.includes(k)) { d[MODE] = HARMONY; noScale(d); } plain(d, `mod${k}`, seed); }); }
+function setEnv(d, k, seed = 0) { if ((d[3] & 15) !== k) changeBlock(d, 4, () => { d.fill(0, ENV, ENV + 0x20); d[3] = (d[3] & 0xf0) | k; plain(d, `env${k}`, seed); }); }
+function setFx(d, slot, k, seed = 0) {
   if (kindsOf(d)[slot] === k) return;
   changeBlock(d, 1 + Object.keys(FX).indexOf(slot), () => {
-    const at = FX[slot], where = [slot, 'pre1', 'pre2', 'post'].find((s) => firstWith((x) => x[s] === k)), from = firstWith((x) => x[where] === k);
-    d.fill(0, at, at + 16); d.set(from.subarray(FX[where], FX[where] + LEN.fx[k]), at);
+    d.fill(0, FX[slot], FX[slot] + 16);
     if (slot === 'pre1') d[1] = (d[1] & 0x0f) | (k << 4); else if (slot === 'pre2') d[1] = (d[1] & 0xf0) | k; else d[3] = (d[3] & 0x0f) | (k << 4);
+    plain(d, `${slot}${k}`, seed);
   });
 }
+/** A new program with these kinds, its MIDI controls off. */
+export function start({ mod = 0, pre1 = 0, pre2 = 0, post = 0, env = 0 } = {}, seed = 0) {
+  const d = new Uint8Array(SIZE); d.fill(0x20, DATA, DATA + NAME);
+  plain(d, 'input', seed); plain(d, 'output', seed);
+  for (const n of range(1, 4)) { d[3 + n] = 125; setWord(d, targetAt(n), NO_TARGET); fullRange(d, n); }
+  setMod(d, mod, seed); setFx(d, 'pre1', pre1, seed); setFx(d, 'pre2', pre2, seed); setFx(d, 'post', post, seed); setEnv(d, env, seed);
+  return d;
+}
+const NEW = { mod: 1 }; // a new program: a chorus
 const WORDS = { SEQ: 'stereo EQ', SXE: 'stereo exciter + EQ', DEX: 'dynamic exciter', GTE: 'gate', CMP: 'compressor', EVF: 'envelope follower', EG1: 'envelope generator 1', EG2: 'envelope generator 2' };
 const modWord = (k) => BLOCKS[`mod${k}`]?.[0][0].replace(' on/off', '') ?? '';
 const kindList = (k, n = 99) => KINDS[k].filter(([x]) => x <= n).map(([x, t]) => [x, x ? `${t} ${k === 'mod' ? modWord(x) : WORDS[t]}` : 'off']);
-const START = 'A new one starts from the first preset that has it';
+const START = 'A new one starts with plain settings';
 const fxParam = (key, label, help) => ({ key, label, group: 'Effects', section: 'main', offset: key === 'post' ? 3 : 1, options: kindList('fx', key === 'post' ? 4 : 5), control: 'list', whole: true, get: (d) => kindsOf(d)[key], set: (d, v) => setFx(d, key, v), help: `${help} ${START}` });
 params.push(
   fxParam('pre1', 'Pre-effect 1', 'Before the modulation.'),
@@ -289,7 +301,7 @@ for (const [slot, title] of Object.entries(SLOTS)) for (const [k, rows] of Objec
 }
 const STAGE = /^(attack|decay|sustain|release|start|hold) (time|level|curve)$/;
 for (const [k] of KINDS.env.filter(([n]) => n)) BLOCKS[`env${k}`].forEach((r) => add(`env${k}`, r, ['env', STAGE.test(r[0]) ? 'Shape' : /^(detector|input|signal)/.test(r[0]) ? 'Detector' : /^(trigger|threshold|hyst)/.test(r[0]) ? 'Trigger' : 'Envelope', SHORT(r[0])], (d) => (d[3] & 15) === k, r[4] === ENV + 1 && k > 1 ? () => ({ whole: true }) : null)); // the trigger has a second place in the unit that only a whole program sets
-const LIST0 = menusOf(preset(0)).options;
+const LIST0 = menusOf(Uint8Array.from({ length: SIZE }, (_, i) => (i === 2 ? NEW.mod : 0))).options;
 range(1, 4).forEach((n) => {
   const group = `Control ${n}`, end = (key, label, at, help) => ({ key: `${key}${n}`, label, group, section: 'control', offset: at, whole: true, ...V.percents(0, 1024), size: 2, dynamic: (d) => rangeShape(d, n, at), help });
   params.push(
@@ -301,7 +313,7 @@ range(1, 4).forEach((n) => {
 });
 const program = {
   ...K.programPart, key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => start(NEW),
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'mod', label: 'Modulation' }, { key: 'notes', label: 'Harmony' }, { key: 'notes2', label: 'Harmony, voice 2' }, { key: 'delay', label: 'Delays' }, { key: 'levels', label: 'Levels' }, { key: 'fx', label: 'Pre/post-effects' }, { key: 'env', label: 'Envelope' }, { key: 'control', label: 'MIDI controls' }],
   groupInfo,
@@ -344,10 +356,10 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'DPS-M7', type: kindText(d), data, match: hashBytes(data) } };
 }
-/** Values inside the ranges of the unit's pages; an unknown combination becomes preset 1. */
+/** Values inside the ranges of the unit's pages; an unknown combination becomes a new program. */
 export function fit(d) {
   const o = clean(Uint8Array.from(d.subarray(0, SIZE)));
-  if (!o || kindsOf(o).post > 4) return preset(0);
+  if (!o || kindsOf(o).post > 4) return start(NEW);
   if (SHIFTERS.includes(o[2]) && o[SCALE]) for (const [int] of voices(o)) for (const [at, lo, hi] of [[KEY, 1, 12], [int, 1, 29], [int + 1, 1, 29]]) o[at] = Math.max(lo, Math.min(hi, o[at]));
   for (const n of range(1, 4)) {
     if (!menusOf(o).info.has(word(o, targetAt(n)))) { o[3 + n] = 125; setWord(o, targetAt(n), NO_TARGET); fullRange(o, n); }
@@ -363,7 +375,7 @@ function fromCommon(c, base) {
     r.mapped.push('Program (exact)');
     return { data: fit(Uint8Array.from(x.data, (y) => y & 0xff)), report: tidyReport(r) };
   }
-  const fx = c?.effects || {}, has = (k) => fx[k] && (fx[k].level ?? 1) > 0, done = [], d = base?.length === SIZE ? Uint8Array.from(base) : preset(0), both = (k, name, v) => { const w = rowsOf(`mod${k}`); for (const i of [0, 1]) { const a = w(name, i); if (a !== null) setWord(d, a, v); } };
+  const fx = c?.effects || {}, has = (k) => fx[k] && (fx[k].level ?? 1) > 0, done = [], d = base?.length === SIZE ? Uint8Array.from(base) : start(NEW), both = (k, name, v) => { const w = rowsOf(`mod${k}`); for (const i of [0, 1]) { const a = w(name, i); if (a !== null) setWord(d, a, v); } };
   if (c?.name) setName(d, String(c.name));
   const m = has('modulation') ? fx.modulation : has('chorus') ? { type: 'Chorus', ...fx.chorus } : null, p = !m && has('pitch') ? fx.pitch : null, e = !m && !p && has('delay') ? fx.delay : null;
   if (m) {

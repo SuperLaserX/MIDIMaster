@@ -9,8 +9,8 @@ const { MODE, PART_SIZE, PARTS } = MU;
 const KITS = new Set(Object.keys(TG_KITS).map(Number));
 
 /** X: the unit's tables; startOf(key, mode), loadKit(mode, d, setup, msb, pgm): yamaha-xg-boards.js;
- *  identity: of a unit that answers (the MU15), its reply from the model bytes on. */
-export function boardSimulator({ X, name, startOf, loadKit, docMode = true, identity = null }) {
+ *  identity: of a unit that answers (the MU15), its reply from the model bytes on; pushLimits: false where the note limits do not take each other along. */
+export function boardSimulator({ X, name, startOf, loadKit, docMode = true, identity = null, pushLimits = true }) {
   const own = { mode: MODE.XG, voice: [], kit: [[0, 0, 0], [0, 0, 0]] };
   const load = (mem, p) => { const o = p * PART_SIZE, m = mem.parts[o + 7]; if (m > 1) loadKit(own.mode, mem.drums, m - 2, mem.parts[o + 1], mem.parts[o + 3]); };
   function start(mem, mode) {
@@ -59,7 +59,7 @@ export function boardSimulator({ X, name, startOf, loadKit, docMode = true, iden
     }
     return null;
   }
-  const sim = xgSimulator({ X, name, identity: identity ?? [0, 0, 0, 0, 0, 0], more, refuse: true, firstKit: [127, 0, 0], firstDrumMode: 3, sharedKits: true })();
+  const sim = xgSimulator({ X, name, identity: identity ?? [0, 0, 0, 0, 0, 0], more, refuse: true, firstKit: [127, 0, 0], firstDrumMode: 3, sharedKits: true, pushLimits })();
   start(sim.mem, MODE.XG);
   const { handle } = sim;
   sim.own = own;

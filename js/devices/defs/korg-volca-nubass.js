@@ -16,6 +16,7 @@
 // editor sends, tests/korg-volca-nubass.vectors.json.
 
 import * as P from './korg-volca-nubass-pattern.js';
+import { withFirmware } from './firmware-presets.js';
 import { soundTranslator, patternTranslator, pitchCents, ccForCents } from './korg-volca-nubass-translate.js';
 
 const ch = (ctx) => (ctx?.channel ?? 0) & 15;
@@ -51,7 +52,7 @@ export function simulate(o = {}) {
   const st = {
     channel: o.channel ?? 0, rxShort: o.rxShort ?? true, clockAuto: o.clockAuto ?? true,
     knobs: initSound(), held: [], bend: 0, position: 0, playing: false, clocks: 0,
-    patterns: Array.from({ length: 16 }, (_, n) => P.factoryPattern(n)), current: P.factoryPattern(0), buffer40: null,
+    patterns: Array.from({ length: 16 }, (_, n) => P.demoPattern(n)), current: P.demoPattern(0), buffer40: null,
     panel: Uint8Array.from(P.PANEL_DEFAULT), saved: 0,
   };
   // after FUNC + MEMORY at power-on memory 1 holds the panel's defaults too (0x080125F8)
@@ -166,7 +167,8 @@ const patternObject = {
     {
       label: 'Factory pattern…', title: 'Load one of the 16 patterns the nubass ships with (what FUNC + MEMORY at power-on restores)',
       run: async (api) => {
-        const pick = await api.form('Factory pattern', [{ key: 'n', label: 'Pattern', type: 'select', value: '0', options: Array.from({ length: 16 }, (_, n) => ({ value: String(n), label: `${n + 1}${P.FACTORY_EMPTY.includes(n) ? ' (empty)' : ''}` })) }], 'Load');
+        const empty = P.factoryEmpty();
+        const pick = await api.form('Factory pattern', [{ key: 'n', label: 'Pattern', type: 'select', value: '0', options: Array.from({ length: 16 }, (_, n) => ({ value: String(n), label: `${n + 1}${empty.includes(n) ? ' (empty)' : ''}` })) }], 'Load');
         if (pick) api.setData(P.factoryPattern(Number(pick.n)));
       },
     },
@@ -178,7 +180,7 @@ const patternObject = {
   fromCommon: (c, base) => PATTERN_TR.fromCommon(c, base),
 };
 
-export default {
+const def = {
   simulate,
   unitSetup: [
     { name: 'MIDI RX ShortMessage', value: 'On', where: 'Switch on holding FUNC, step 7, then REC to save', need: 'everything this editor plays.', required: true, more: 'On from the factory.' },
@@ -201,5 +203,7 @@ export default {
   libraryItems,
   objects: [soundObject, patternObject],
 };
+
+export default withFirmware(def, P.firmware, ['pattern']);
 
 export const _test = { link, unit, isOwn, CAN, ccMsgs };

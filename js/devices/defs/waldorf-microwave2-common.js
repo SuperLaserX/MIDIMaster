@@ -62,6 +62,7 @@ export function microwave2Definition({ id, xt }) {
         envelope: (_ps, d) => ({ times: Array.from({ length: 8 }, (_, i) => `s${125 + 2 * i}`), levels: Array.from({ length: 8 }, (_, i) => `s${126 + 2 * i}`), start: 0, sustain: d[144] }),
         note: 'Eight stages. The key on loop ends at the last stage before the key is released.',
       },
+      'User pattern': { note: 'The arpeggiator\'s own rhythm: a step that is on plays, one that is off is a rest.', steps: { lanes: { '': 'Play' }, end: 'User pattern length' } },
       'Free envelope': { envelope: false }, 'Modulations': { envelope: false }, 'LFO 1': { envelope: false }, 'LFO 2': { envelope: false }, 'Control delay': { envelope: false }, 'Modifier 1': { envelope: false }, 'Modifier 2': { envelope: false }, 'Modifier 3': { envelope: false }, 'Modifier 4': { envelope: false },
       Effect: { note: xt ? '' : 'The delays need the XT\'s main board.' },
     },

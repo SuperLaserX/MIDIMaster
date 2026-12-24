@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import def, { PARAMS, COUNT, initSound, kindOf, editMsgs, decodeSettings, _test } from '../js/devices/defs/waldorf-stvc.js';
+import streichfett from '../js/devices/defs/waldorf-streichfett.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
 
 const FW = 're/waldorf/step6/stvc/stvc130.mid';
@@ -141,6 +142,19 @@ test('the unit\'s knobs, switches and sound buffer dump move the editor', opt, a
   assert.ok(seen.size >= 14, `${[...seen]}`);
   const [m] = await action(1);
   assert.deepEqual([...sound.receive(Uint8Array.from(m), initSound(), ctx)], [...d]);
+});
+
+// OS 1.30 holds the Streichfett's 12 sounds as LEGACY A1-C4: strings, Solo and the octaves the same, tone on the longer knob
+const SF = 're/waldorf/step6/streichfett/Streichfett-V114.mid';
+test('a Streichfett sound comes over as the OS itself holds it', { skip: !ok || !fs.existsSync(SF) }, async () => {
+  const table = (file, at, n) => Buffer.from(String(spawnSync('python', ['-I', '-c', "import sys; sys.path.insert(0, 'tools/waldorf'); import sf_emu; at, n = int(sys.argv[2]), int(sys.argv[3]); print(sf_emu.image(open(sys.argv[1], 'rb').read())[at:at + n].hex())", file, String(at), String(n)]).stdout).trim(), 'hex');
+  const legacy = table(FW, 0x1D630 + 31 * 64, 12 * 64), rom = table(SF, 0xAB28, 288), sfSound = streichfett.objects.find((o) => o.key === 'sound'); // 0802D630, 0800DB28
+  assert.deepEqual([legacy.length, rom.length], [768, 288]);
+  for (let i = 0; i < 12; i++) {
+    const s = sfSound.init(); s.set(rom.subarray(24 * i, 24 * i + 18)); const o = sound.fromCommon(sfSound.toCommon(s), sound.init()).data, theirs = Uint8Array.from(legacy.subarray(64 * i, 64 * i + 64)); assert.match(sound.name(theirs), /^LEGACY/);
+    for (const b of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]) assert.equal(o[b], theirs[b], `LEGACY ${i} byte ${b}`);
+    assert.ok(Math.abs(o[6] - theirs[6]) <= 1, `LEGACY ${i} tone ${o[6]} ${theirs[6]}`);
+  }
 });
 
 test('OS update messages are never let through', () => {

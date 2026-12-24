@@ -4,11 +4,12 @@
 import * as data from './yamaha-mu1000-data.js';
 import { SWITCH } from './yamaha-xg-mu.js';
 import { muEditor } from './yamaha-xg-mu-editor.js';
+import { withPlgVl } from './yamaha-plg-vl.js';
 
 const { def, _test } = muEditor({
   name: 'MU1000', family: 'yamaha-mu1000', data,
   parts: 64, channelHelp: 'The MIDI channel the part receives: A01-A16 at the input MIDI IN A, B01-B16 at MIDI IN B, C and D only through the computer connection (USB or TO HOST).',
-  modes: [[0, 'XG'], [1, 'GS'], [3, 'PFM']], kitBank127: true, perfAll: false, keysFromPfm: true, rcvOn: 'RcvSysOn', reservePool: 32,
+  modes: [[0, 'XG'], [1, 'GS'], [3, 'PFM']], kitBank127: true, perfAll: false, keysFromPfm: true, pfmDeaf: true, rcvOn: 'RcvSysOn', reservePool: 32,
   insertions: 4, wide: [5, 6, 7, 8, 95, 96, 97, 98, 104, 118], wideAsked: true, eqTypeLast: true, insertName: 'Insertion', insertPart: 'Ins# Part', eqType5: 'Concert', eqLock: 'Mlt EQ Lock',
   partEq: true, eqShapes: false, pushLimits: false, mapAt: 12,
   // the places of an A/D part it uses; the others stay at 0
@@ -26,5 +27,5 @@ const { def, _test } = muEditor({
   relatives: ['yamaha-mu128', 'yamaha-mu100', 'yamaha-mu90', 'yamaha-mu80', 'yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'],
   identity: [0x1c, 0x04, 0x0a, 0, 0, 1],
 });
-export default def;
+export default withPlgVl(def, 'MU1000');
 export { _test };

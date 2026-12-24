@@ -27,12 +27,12 @@ function unit(o) {
 
 test('M500: messages', () => {
   assert.deepEqual(M.request(3, 1), [0xf0, 0x32, 3, 0x41, 0xf7]);
-  const d = M.dump(0, 1, S.preset(0));
+  const d = M.dump(0, 1, S.demoPreset(0));
   assert.equal(d.length, 267);
-  assert.deepEqual(d.slice(0, 12), [0xf0, 0x32, 0, 1, 0, 0, 1, 0, 0, 0x47, 0, 0x61]);
+  assert.deepEqual(d.slice(0, 12), [0xf0, 0x32, 0, 1, 0, 0, 1, 0, 0, 0x47, 0, 0x61]); // length, then 'Ga' of the title
   const x = M.parse(d);
   assert.ok(x.ok && x.t === 1);
-  assert.deepEqual(x.data, S.preset(0));
+  assert.deepEqual(x.data, S.demoPreset(0));
   d[20] ^= 1;
   assert.equal(M.parse(d).ok, false, 'checksum');
   // 50 patches: a checksum after each 256 bytes, then the pause the unit needs
@@ -44,14 +44,15 @@ test('M500: messages', () => {
   assert.equal(M.parse(M.dump(0, 3, bank, { pad: 0 })).ok, true);
   assert.equal(M.parse([0xf0, 0x32, 0, 1, 0, 0, 1, 0, 0xf7]).ok, false, 'cut short');
   assert.equal(M.parse([0xf0, 0x43, 0, 1, 0xf7]), null);
-  assert.match(m500.describe(M.dump(0, 1, S.preset(0))), /current patch: Gate Snare/);
+  assert.match(m500.describe(M.dump(0, 1, S.demoPreset(0))), /current patch: Gate Snare/);
 });
 
-test('M500: factory patches, names, texts', () => {
+test('M500: factory patch names, texts', () => {
   assert.equal(S.PRESET_NAMES.length, 78);
   assert.deepEqual([S.PRESET_NAMES[0], S.PRESET_NAMES[77]], ['Gate Snare', 'M Key=Fade']);
-  const d = S.preset(0);
-  assert.deepEqual(S.orderOf(d), [2]);
+  const d = S.initPatch();
+  S.setOrder(d, [2]);
+  d[S.LISTS.gRetrig.offset] = S.LISTS.gPreDelay.lo;
   assert.deepEqual(cards(d), ['Patch', 'Effects', 'Gate', 'Filter', 'Links', 'MIDI'], 'only the chosen effects');
   assert.equal(text('gRetrig', d), 'Off', 'a stored value below the page\'s range shows as on the unit');
   assert.deepEqual([S.LISTS.cThresh.texts[0], S.LISTS.cThresh.texts[1], S.LISTS.cThresh.texts.at(-1)], ['Auto', '-30 dB', '+15 dB']);
@@ -64,8 +65,7 @@ test('M500: factory patches, names, texts', () => {
 });
 
 test('M500: effect chains by the ASSIGN rules', () => {
-  // every factory patch's chain, LED mask included, is one the rules allow
-  for (let i = 0; i < 78; i++) { const d = S.preset(i); const e = u8(d); S.setOrder(e, S.orderOf(d)); assert.deepEqual(e.slice(0x23, 0x27), d.slice(0x23, 0x27), S.PRESET_NAMES[i]); }
+  // (the emulator check compares every factory patch's chain, LED mask included, with the rules)
   assert.deepEqual(S.allowedAfter([2]), [1, 6, 7], 'after a gate: De-Ess, Pan, Fade');
   assert.deepEqual(S.allowedAfter([4]), [2, 5, 6, 7], 'the Comp and the De-Ess exclude each other');
   const d = S.initPatch();
@@ -104,7 +104,7 @@ test('M500: values the unit ties together', () => {
 
 test('M500: Send, and storing one patch in the bank', async () => {
   const u = unit();
-  const d = S.preset(4);
+  const d = S.demoPreset(4);
   const [m] = patch.sendAll.build(d, u.api.ctx);
   u.sim.handle(u8(m));
   assert.deepEqual(await patch.fetch(u.api), M.sealed(d));
@@ -127,6 +127,21 @@ test('M500: Send, and storing one patch in the bank', async () => {
   assert.deepEqual(dead.sent.map((x) => x[3]), [0x43]);
   assert.deepEqual(patch.slots.recall(1, 0, { channel: 2 }), [0xc2, 50]);
   cache.bank = null;
+});
+
+test('M500: a factory patch is read from the unit', async () => {
+  const u = unit();
+  u.sim.state.functions[0x6062 - 0x6001] = 0;
+  await assert.rejects(patch.slots.fetch(u.api, 1, 3), /PATCH CHANGES is off/);
+  assert.deepEqual(u.sent.map((x) => x[3]), [0x46], 'nothing is loaded then');
+  u.sim.state.functions[0x6062 - 0x6001] = 1;
+  u.sim.state.functions[0x6052 - 0x6001] = 4;
+  u.sent.length = 0;
+  assert.deepEqual(await patch.slots.fetch(u.api, 1, 3), S.demoPreset(3));
+  assert.deepEqual(u.sent[1], [0xc4, 53], 'on the MIDI channel of the audio channel being edited');
+  u.sim.state.functions[0x6052 - 0x6001] = 0x11;
+  await assert.rejects(patch.slots.fetch(u.api, 1, 3), /CHAN Ch1 is Off/);
+  await assert.rejects(patch.slots.fetch({ ...u.api, g: { ...u.api.g, connected: false } }, 1, 3), /Connect the M500 first/);
 });
 
 test('M500: settings change only their own bytes', async () => {
@@ -155,14 +170,14 @@ test('M500: envelopes, library, complete dump', async () => {
   const [again] = m500.rewriteOnSend(msgs[0], { deviceId: 2 });
   assert.ok(again.includes(0xfe) && again[2] === 2);
   assert.match(m500.sendQuestion(msgs).text, /all 50 user patches.*all 16 envelopes.*all settings/);
-  assert.equal(m500.sendQuestion([M.dump(0, 1, S.preset(0))]), null);
+  assert.equal(m500.sendQuestion([M.dump(0, 1, S.demoPreset(0))]), null);
   assert.ok(m500.gapAfter(again) > again.length * 0.32);
   cache.envs = null;
 });
 
 test('M500: translator', () => {
-  const d = S.preset(50);
-  assert.equal(S.nameOf(d), 'Exp Comp');
+  const d = S.initPatch();
+  S.setOrder(d, [3, 4]);
   const c = patch.toCommon(d);
   assert.deepEqual(c.effects.dynamics.stages.map((s) => s.type), ['expander', 'compressor']);
   assert.deepEqual(patch.fromCommon(c).data, M.sealed(d), 'exact back');

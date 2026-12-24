@@ -1,4 +1,4 @@
-// The Songs page of the K2500 and K2600: the unit's songs with the settings of its EditSong COMMON and ARRANGE pages, each
+// The Songs page of the K2500, K2600 and K2661: the unit's songs with the settings of its EditSong COMMON and ARRANGE pages, each
 // track's channel, the events in the shared pattern editors, MIDI files in and out, and the Head Library. It works as the
 // K2000's (kurzweil-k2000/views/songs.js) and uses its modules: song.js the format, songgroove.js the events as a pattern,
 // drums.js which tracks play a drum kit.
@@ -170,7 +170,7 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
       if (!lib.subs().length) { toast('The Head Library is empty.', 'warn'); return; }
       const sub = await chooseSub(lib, 'Load from the Head Library', { allowNew: false, okLabel: 'Next', device: g.entry });
       if (!sub) return;
-      const rows = (await lib.getSub(sub)).patches.filter((r) => /^kurzweil-k2[056]00$/.test(r.device) && r.kind === 'song'); // one format
+      const rows = (await lib.getSub(sub)).patches.filter((r) => /^kurzweil-k2(000|500|600|661)$/.test(r.device) && r.kind === 'song'); // one format
       if (!rows.length) { toast('There are no Kurzweil songs in it.', 'warn'); return; }
       const sel = h('select', rows.map((r, i) => h('option', { value: i }, `${r.name}${r.device === K.id ? '' : ` (${r.model})`}`)));
       if (!(await dialog('Load from the Head Library', h('label.field', 'Song', sel), [{ label: 'Cancel', value: false }, { label: 'Open', value: true, primary: true }]))) return;

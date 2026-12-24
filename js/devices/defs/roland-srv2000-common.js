@@ -42,6 +42,16 @@ export function setValue(d, key, v) {
   else d[o] = v & 0xff;
 }
 
+/** A plain setting of our own: a 2.0 s hall, a 1.0 s Non linear, no EQ. The presets are kept as differences from it. */
+export function initial() {
+  const d = new Uint8Array(SIZE), all = {
+    rPd: 20, rRt: 20, rHf: 60, rSel: 13, rOut: 60, rHiQ: 7, rHiF: 100, rHiB: 0, rMidQ: 7, rMidF: 60, rMidB: 0, rLowF: 10, rLowB: 0, rRd: 5, rA: 1, rAt: 8, rEd: 3, rLvl: 30,
+    nPd: 10, nRt: 10, nGate: 200, nOut: 80, nHiQ: 7, nHiF: 100, nHiB: 0, nMidQ: 7, nMidF: 60, nMidB: 0, nLowF: 10, nLowB: 0,
+  };
+  for (const [k, v] of Object.entries(all)) setValue(d, k, v);
+  return d;
+}
+
 // ------------------------------------------------------------------ messages (Roland's 1985 format, type 51h)
 const nib4 = (v) => [v & 15, (v >> 4) & 15, (v >> 8) & 15, (v >> 12) & 15];
 const b7 = (v) => v & 0x7f;

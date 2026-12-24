@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import def, { _test as T, SOUND_PARAMS, initSound } from '../js/devices/defs/korg-volca-nubass.js';
 import * as P from '../js/devices/defs/korg-volca-nubass-pattern.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import { pitchCents, ccForCents, FAMILY } from '../js/devices/defs/korg-volca-nubass-translate.js';
 
 const obj = (k) => def.objects.find((o) => o.key === k);
@@ -79,19 +80,26 @@ test('nubass: the pattern dump packs 960 bytes Korg\'s way and back', () => {
   assert.match(def.describe(U(P.msg.patternRequest(0, 2))), /no MIDI OUT/);
 });
 
+const files = firmware('korg/volca nubass/volca_nubass_updater_0107.zip');
+test('nubass factory patterns: the tables here are those of the 1.07 update', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(await P.firmware.read(files), P.firmware.tables());
+});
+test('nubass: init and demo hold no factory pattern', () => {
+  const rom = new Set(Array.from({ length: 10 }, (_, n) => P.factoryPattern(n).join()));
+  for (const d of [pattern.init(), def.simulate().state.current, ...def.simulate().state.patterns]) assert.ok(P.isPattern(d) && !rom.has(d.join()));
+});
+
 test('nubass: factory patterns and CLEAR ALL', () => {
   for (let n = 0; n < 16; n++) assert.ok(P.isPattern(P.factoryPattern(n)), `factory ${n + 1}`);
-  assert.deepEqual(P.FACTORY_EMPTY, [10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(P.factoryEmpty(), [10, 11, 12, 13, 14, 15]);
   const c = P.initPattern();
   assert.equal(readParam(c, pattern.params.find((p) => p.key === 's1on')), 0);
   assert.equal(readParam(c, pattern.params.find((p) => p.key === 's1act')), 1);
   assert.equal(readParam(c, pattern.params.find((p) => p.key === 's1note')), 128);
-  // factory pattern 1 step 1: E2, on, slide short
-  const f = P.factoryPattern(0);
+  const f = P.initPattern(); P.setStepOn(f, 0, true); P.setSlide(f, 0, 1);
   assert.equal(readParam(f, pattern.params.find((p) => p.key === 's1note')), 0x28);
   assert.equal(readParam(f, pattern.params.find((p) => p.key === 's1slide')), 1);
-  // factory pattern 8 has motion on DECAY (knob slot 7) on every step, and MOTION on
-  const m = P.factoryPattern(7);
+  const m = P.initPattern(); m[P.O.motionOn] = 1; P.setMotion(m, 0, 6, 0, 0x7b);
   assert.equal(readParam(m, pattern.params.find((p) => p.key === 'motion')), 1);
   assert.equal(P.getMotion(m, 0, 6, 0), 0x7b);
   assert.equal(P.KNOBS[P.SLOT_CC[6]][0], 'ATTACK');
@@ -133,10 +141,10 @@ test('nubass: editing a pattern as the panel does', () => {
   const g = P.stepsGrid({ params: pattern.params });
   assert.equal(g.lanes.length, 6);
   for (const l of g.lanes) assert.equal(l.steps.filter(Boolean).length, 16, l.label);
-  const mg = P.motionGrid({ params: pattern.params, data: P.factoryPattern(7) });
+  const mg = P.motionGrid({ params: pattern.params, data: P.demoPattern(1) });
   assert.equal(mg.length, 64);
   for (const l of mg.lanes) assert.equal(l.steps.filter(Boolean).length, 64, l.label);
-  assert.equal(mg.groups.filter((x) => !x.folded).map((x) => x.label).join(), 'ATTACK');
+  assert.equal(mg.groups.filter((x) => !x.folded).map((x) => x.label).join(), 'CUTOFF');
 });
 
 test('nubass: the pattern page sends to the memory chosen, asking first', async () => {
@@ -173,7 +181,7 @@ test('nubass: the editor\'s messages, as the 1.07 receiver took them in the emul
   edited[P.O.trps + 3] = 2; edited[P.O.acc + 4] = 1; edited[P.O.acc + 9] = 2;
   P.setMotion(edited, 2, 0, 1, 99); P.setMotion(edited, 2, 6, 0, 5); P.setMotion(edited, 15, 10, 3, 127);
   edited[P.O.motionOn] = 1;
-  const pats = [...Array.from({ length: 10 }, (_, n) => [`factory ${n + 1}`, P.factoryPattern(n)]), ['edited', edited]];
+  const pats = [...Array.from({ length: 10 }, (_, n) => [`demo ${n + 1}`, P.demoPattern(n)]), ['edited', edited]];
   for (const [label, d] of pats) {
     for (const mem of label === 'edited' ? [0, 1, 15] : [0, 15]) {
       T.unit.memory = mem;

@@ -7,7 +7,7 @@ import { makeDsp256 } from './digitech-dsp256-common.js';
 const M = makeDsp256(FW, { id: 'digitech-dsp256xl', name: 'DSP-256XL' });
 
 export const {
-  FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, FIRST, isDsp256, pairs, unpairs,
+  FIRMWARE, CONFIGS, TABLES, UTILITY, firmware, presetWith, firstPowerUp, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, isDsp256, pairs, unpairs,
   requestAll, programMessage, allMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle,
   PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf,
   findPage, writeAndLoad, settingsParams, blocksOf, _test,

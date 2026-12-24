@@ -1,10 +1,11 @@
-// Kurzweil K2500 and K2600: the Songs, Samples and Object files pages and what they are made of, on the editors' demo units
+// Kurzweil K2500, K2600 and K2661: the Songs, Samples and Object files pages and what they are made of, on the editors' demo units
 // (which answer as the operating systems do in tests/kurzweil-k2500-songs-emu.test.js).
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import k2500 from '../js/devices/defs/kurzweil-k2500.js';
 import k2600 from '../js/devices/defs/kurzweil-k2600.js';
+import k2661 from '../js/devices/defs/kurzweil-k2661.js';
 import * as F from '../js/devices/defs/kurzweil-k2500-files.js';
 import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import { toolsOf } from '../js/devices/defs/kurzweil-k2500-unit.js';
@@ -32,7 +33,7 @@ before(() => {
 });
 after(() => { URL.createObjectURL = realUrl; restore(); });
 
-for (const [UNIT, def] of [['K2500', k2500], ['K2600', k2600]]) {
+for (const [UNIT, def] of [['K2500', k2500], ['K2600', k2600], ['K2661', k2661]]) {
 const obj = (key) => def.objects.find((o) => o.key === key);
 async function unit() {
   const sim = def.simulate(), errors = [], lib = await new MainLibrary(new KvStore(null), { pickFolder: async () => new MemoryFolder() }).load();
@@ -51,7 +52,7 @@ test(`${UNIT}: the Songs page: settings live, a step added and written, a MIDI f
   change(tempo, '96');
   assert.ok(await waitFor(() => u.at(T.SONG, 200).data[1] === 96), 'the tempo is in the unit');
   const GM = u.root.findAll((e) => e.classList.contains('p-label') && e.textContent === 'GM');
-  assert.equal(GM.length, UNIT === 'K2600' ? 1 : 0, 'GM Mode is the K2600\'s');
+  assert.equal(GM.length, UNIT === 'K2500' ? 0 : 1, 'GM Mode is the K2600\'s and K2661\'s');
   button(u.root, 'Add step').click(); await settle(3);
   button(u.root, 'Write').click(); assert.ok(await waitFor(() => !!openDialog())); await answer('Write');
   assert.ok(await waitFor(() => song.decodeSong(u.at(T.SONG, 200).data).steps.length === 2), 'two steps in the unit');
@@ -162,7 +163,7 @@ test(`${UNIT}: Head Library: programs carry what they use, and go back into a fi
   const p = obj('program').init(); M.put16(p, M.layerAt(0) + 0x9c, 230);
   const file = krzFile([{ type: T.PROGRAM, id: 230, name: 'Prog', data: M.objectForm(T.PROGRAM, p) }, { type: T.KEYMAP, id: 230, name: 'Map', data: M.objectForm(T.KEYMAP, F.keymapFor(def, [{ id: 230, root: 60 }])) }, { type: T.SAMPLE, id: 230, name: 'Smp', data: d }, { type: T.SAMPLE, id: 231, name: 'Lone', data: d }], words);
   const { importFiles } = await import('../js/core/mainlib/importers.js');
-  const r = await importFiles([{ name: UNIT === 'K2500' ? 'A.K25' : 'A.K26', bytes: file }]);
+  const r = await importFiles([{ name: UNIT === 'K2500' ? 'A.K25' : 'A.K26', bytes: file }], UNIT === 'K2661' ? { device: def.unitId } : {}); // both units write .K26
   assert.deepEqual(r.patches.map((x) => [x.kind, x.name, x.device.id, x.samples.length]), [['program', 'Prog', def.unitId, 1], ['sample', 'Lone', def.unitId, 1]]);
   assert.equal(r.report[0].device, UNIT); assert.equal(r.samples.length, 2);
   const again = await F.fileFromPatches(def, r.patches, async (id) => r.samples.find((s) => s.id === id), 'A'), items = F.describe(def, again);

@@ -12,7 +12,8 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import { programChoices } from '../generic/program-list.js';
-import { FIRMWARE, TYPES, HEAD, PRE, POST, PARAMS, TEXTS, ASSIGN, LISTS, FACTORY, PRESETS, CHARS, TIMES } from './yamaha-spx990-fw.js';
+import { FIRMWARE, TYPES, HEAD, PRE, POST, PARAMS, TEXTS, ASSIGN, LISTS, FACTORY, PRESETS, PRESET_BASE, CHARS, TIMES } from './yamaha-spx990-fw.js';
+import { findRecords, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 import * as M from './yamaha-spx990-common.js';
 
 export { FIRMWARE, TYPES, PRE, POST, PARAMS, ASSIGN, LISTS, FACTORY };
@@ -65,15 +66,36 @@ const shapeOf = (k, unit = '') => {
 };
 
 // ------------------------------------------------------------------ memories
-const ROMS = PRESETS.map(M.unhex);
+// The unit sends its user memories only: its 80 presets are here for their list and as the start of a main effect, from the user's own
+// firmware when it was opened.
+const shipped = unpackDiffs(PRESETS, ROM, M.unhex(PRESET_BASE)), ROW = SIZE + 1; // in the ROM each has a check byte
+const titles = (from) => range(from, from + 9).map((n) => shipped.subarray(SIZE * n, SIZE * n + M.TITLE));
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'SPX990', what: 'presets', file: 'its program EPROM (128 KB)', size: ROW * ROM, shipped: () => shipped,
+  find: (b) => { // P1-P50 and P51-P80 lie apart
+    const out = new Uint8Array(ROW * ROM);
+    for (const [from, count] of [[0, 50], [50, 30]]) {
+      const at = findRecords(b, titles(from), ROW);
+      if (at < 0 || at + ROW * count > b.length) return null;
+      for (let i = 0; i < count; i++) {
+        const r = b.subarray(at + ROW * i, at + ROW * (i + 1));
+        if (!TYPES[r[O.type] - 1] || M.checkByte(r) !== r[SIZE]) return null;
+        out.set(r, ROW * (from + i));
+      }
+    }
+    return out;
+  },
+  needed: (w) => w.filter((_, i) => i % ROW !== SIZE),
+});
+const rom = (n) => firmware.tables().subarray(SIZE * n, SIZE * (n + 1));
 /** Preset n (0-79). */
-export const preset = (n) => Uint8Array.from(ROMS[n]);
+export const preset = (n) => Uint8Array.from(rom(n));
 export const typeOf = (d) => d[O.type];
 export const typeName = (t) => TYPES[t - 1]?.[0] ?? `type ${t}`;
 export const nameOf = (d) => titleOf(d).trim() || typeName(typeOf(d));
-const PRESET_NAMES = ROMS.map((d) => M.tidy(titleOf(d)));
+const PRESET_NAMES = range(0, ROM - 1).map((n) => M.tidy(titleOf(shipped.subarray(SIZE * n, SIZE * (n + 1)))));
 /** The first preset with main effect t: where a newly chosen type starts from. */
-export const presetWith = (t) => ROMS.findIndex((d) => typeOf(d) === t);
+export const presetWith = (t) => range(0, ROM - 1).findIndex((n) => typeOf(rom(n)) === t);
 const intelligent = (d) => (M.word(d, O.data) ? 1 : 0); // the pitch effects' first value: Intelli
 /** The main effect's values: [{off, name, k, sets}]; sets: 1 shown with Intelli OFF (and for every other effect), 2 with ON. */
 const MAIN = TYPES.map((T) => {
@@ -165,7 +187,7 @@ const effectParams = [
     key: 'type', label: 'Main effect', group: 'Memory', section: 'main', offset: O.type, options: TYPES.flatMap((T, i) => (T ? [[i + 1, T[0]]] : [])), control: 'list',
     help: 'The kind of main effect. On the unit it comes with the memory; here a new one starts from the first preset that has it',
     after: (d, t) => {
-      const from = ROMS[presetWith(t)];
+      const from = rom(presetWith(t));
       if (PRESET_NAMES.includes(M.tidy(titleOf(d)))) d.set(from.subarray(0, M.TITLE), 0); // still a preset's title: the new one's
       d.set(from.subarray(O.data, O.pre), O.data);
       d.set(from.subarray(O.on, O.control[0]), O.on);
@@ -264,7 +286,7 @@ const readMemory = async (api, m) => (await request(api, M.request(chOf(api.ctx)
 
 const effect = {
   key: 'effect', page: 'Memory', icon: '◆', label: 'Memory', size: SIZE, cols: 4, notLive: true, namesFrom: ['effect', 'system'],
-  init: () => preset(0),
+  init: () => initial(),
   params: effectParams,
   sections: [{ key: 'main', label: 'Main effect' }, { key: 'pre', label: 'First effect (PreFx)' }, { key: 'post', label: 'Last effect (PostFx)' }, { key: 'control', label: 'Controllers' }],
   groupInfo,
@@ -456,10 +478,19 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'SPX990', type, data, match: hashBytes(data) } };
 }
-/** Values inside the ranges the unit's pages have for the memory's effects; an unknown main effect becomes preset 1's. */
+/** A memory of our own: a plain reverb, the first and last effect off. */
+export function initial(title = 'Init', type = 'Hall', seconds = 2) {
+  const d = new Uint8Array(SIZE); d[O.type] = NAMED('Reverb')[0];
+  for (const [part, at] of ENDS) d.set(M.unhex(FACTORY[part][0]), at + 2);
+  const out = setTitle(fit(d), title), put = (re, text) => { const x = find(out, re); writeAt(out, x, nearest((v) => valueText(x.k, v), PARAMS[x.k][0], PARAMS[x.k][1], String(text))); };
+  out[O.on] = 1; M.setWord(out, O.data + HEAD[1][1][0], 100);
+  for (const [re, x] of [[/^RevTyp$/, type], [/^RevTime$/, seconds], [/^HiRatio$/, 0.6], [/^IniDly$/, 20], [/^Diffuse$/, 8], [/^Density$/, 3], [/^RevDly$/, 10], [/^Er\/Rev$/, 60], [/^LPF$/, '10k'], [/^TrgLvl$/, 50]]) put(re, x);
+  return out;
+}
+/** Values inside the ranges the unit's pages have for the memory's effects; an unknown main effect becomes initial()'s. */
 export function fit(d) {
   const o = Uint8Array.from(d.subarray(0, SIZE));
-  if (!TYPES[typeOf(o) - 1]) o.set(ROMS[0].subarray(O.data), O.data);
+  if (!TYPES[typeOf(o) - 1]) o.set(initial().subarray(O.data), O.data);
   for (const [, at, list] of ENDS) if (!list[o[at + 1]]) o[at + 1] = 0;
   for (const x of shownValues(o)) { const [lo, hi] = PARAMS[x.k], v = readAt(o, x), c = Math.max(lo, Math.min(hi, v)); if (c !== v) writeAt(o, x, c); }
   O.control.forEach((at, n) => {
@@ -484,7 +515,7 @@ function fromCommon(c, base) {
   else if (has('reverb')) { t = T('Reverb'); used = ['reverb']; }
   else if (has('delay')) { t = T((fx.delay.ms ?? 0) > 740 ? 'Dly-LCR' : 'St.Echo'); used = ['delay']; }
   else if (mod) { const w = words(fx[mod]); t = T(/flang/.test(w) ? 'Flanger' : /phas/.test(w) ? 'Phaser' : /pan/.test(w) ? 'AutoPan' : /symph/.test(w) ? 'Symphon' : 'FM.Cho'); used = [mod]; }
-  const d = t ? preset(presetWith(t)) : base?.length === SIZE ? Uint8Array.from(base) : preset(0);
+  const d = t ? preset(presetWith(t)) : base?.length === SIZE ? Uint8Array.from(base) : initial();
   if (c?.name) setTitle(d, String(c.name));
   if (!t) r.dropped.push('No reverb, delay or modulation in the source: the memory keeps its effect');
   const put = (y, v) => { const n = y && Number.isFinite(v) ? nearest((z) => valueText(y.k, z), PARAMS[y.k][0], PARAMS[y.k][1], String(v)) : null; if (n === null) return false; writeAt(d, y, n); return true; };
@@ -531,8 +562,10 @@ function fromCommon(c, base) {
 }
 
 // ------------------------------------------------------------------ demo mode: the unit as its OS acts
+/** Memory n of the demo unit: made up. */
+const demoMemory = (n) => initial(`Demo ${n}`, ['Hall', 'Room', 'Vocal', 'Plate'][n % 4], 0.5 + (n * 7 % 40) / 10);
 export function simulate() {
-  const st = { memories: FACTORY.user.map((n) => preset(n - 1)), system: initSystem(), scales: initScales(), playing: 1, buffer: preset(0) };
+  const st = { memories: range(1, MEMORIES).map(demoMemory), system: initSystem(), scales: initScales(), playing: 1, buffer: demoMemory(1) };
   const channel = () => st.system[S.channel + st.system[S.bank]];
   const mine = (ch) => channel() === 0 || ch === ((channel() - 1) & 15);
   return {
@@ -541,7 +574,7 @@ export function simulate() {
       if (channel() >= 17) return [];
       if ((b[0] & 0xf0) === 0xc0) {
         const n = mine(b[0] & 15) ? M.word(st.system, 256 * st.system[S.bank] + 2 * (b[1] & 0x7f)) : 0, x = M.placeOf(n);
-        if (x && x.area < 2) { st.playing = n; st.buffer = x.area ? Uint8Array.from(st.memories[x.m - 1]) : preset(x.m - 1); } // no card in it
+        if (x && x.area < 2) { st.playing = n; st.buffer = x.area ? Uint8Array.from(st.memories[x.m - 1]) : demoMemory(x.m); } // no card in it
         return [];
       }
       const x = M.parse(b);
@@ -596,7 +629,7 @@ function gapAfter(bytes) {
 }
 const requestStep = (kind, n, label, group, entry, is, seconds) => ({ label, group, entry, bytes: (ctx) => M.request(chOf(ctx), kind, n), expect: 1, timeout: 3000, seconds, accept: (raw) => { const x = M.parse(raw); return !!x && is(x); } });
 
-export default {
+const def = {
   coverage: `Edits the SPX990's memories (all 36 main effects, the first and the last effect with every type, every name and value text its display shows, balance, BYPASS, what the two controllers move, the title), reads and writes the 100 user memories, plays any memory, and edits the user scales of the pitch effects, the program change tables A-D, the MIDI channels, controllers and foot switch. The unit takes no single parameter changes: Send writes a memory and plays it. Input mode, memory protect and the memory card are used on the unit only. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // and it answers no identity request (checked in the emulator)
@@ -635,5 +668,7 @@ export default {
     'The two controllers move the parameter the memory names. Notes trigger the effects with MidiTrg and set the pitch from Base Key; MIDI clock sets the tempo of the tempo echoes with Trig. at MIDI.',
   ],
 };
+
+export default withFirmware(def, firmware, ['effect']);
 
 export const _test = { unit, effect, scales, system, effectParams, sysParams, scaleParams, toCommon, fromCommon, describe, libraryItems, gapAfter, playMessages, eqBandsOf, place, MAIN };

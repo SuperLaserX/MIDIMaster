@@ -127,6 +127,8 @@ export function dxTranslator(P) {
       const v = fromBase64(x.vced);
       d.set(v.subarray(0, Math.min(VOICE_SIZE, v.length)));
       if (v.length < VOICE_SIZE) d[OPON] = 0x3f;
+      // an FS1R voice (yamaha-fs1r-translate.js) comes with what a DX cannot keep of it
+      if (x.fs1r) { report.mapped.push('the operators, algorithm, envelopes, LFO and pitch EG'); report.approximated.push(...(x.approximated || [])); report.dropped.push(...(x.dropped || [])); } else
       report.mapped.push(`every voice parameter (${x.model || 'DX'} voice, same format)`);
       if (P.applyExtra) P.applyExtra(d, x, report);
       else if (x.aced) report.dropped.push(`the ${x.model} additional parameters (ACED) this model does not have`);

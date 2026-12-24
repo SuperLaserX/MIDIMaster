@@ -66,8 +66,8 @@ const key = (offset) => ({ offset, min: 0, max: 127, format: noteName });
 // ------------------------------------------------------------------ effects
 const TYPES = EFFECTS.map((x, i) => [i, `${String(i).padStart(2, '0')} ${x}`]);
 /** The effects at `at`, from change number `no` on; third: the unit has Paralel3 with its levels. */
-/** third3: with Paralel3. The 03R/W has none, and in its effect 2 the plates and the spring keep EQ High before EQ Low. */
-export function fxParams(at, no, third3 = true) {
+/** third3: with Paralel3. The 03R/W has none, and (turned) in its effect 2 the plates and the spring keep EQ High before EQ Low. */
+export function fxParams(at, no, third3 = true, turned = !third3) {
   const lead = third3 ? 11 : 7; // the numbers before effect 1's own
   const out = [];
   for (const e of [0, 1]) {
@@ -85,7 +85,7 @@ export function fxParams(at, no, third3 = true) {
         dynamic: (d) => { const h = F.halves(d[p.type]); return none(d) || (half && !h?.[1]) ? { hidden: true } : h ? { label: `${h[half]} DRY:EFF` } : {}; },
       })),
       ...list(7, (i) => {
-        const row = (d) => { const r = F.ROWS[d[p.type]]?.[i]; return r && !third3 && e && F.PLATES.includes(d[p.type]) && r.at > 14 ? { ...r, at: 31 - r.at } : r; };
+        const row = (d) => { const r = F.ROWS[d[p.type]]?.[i]; return r && turned && e && F.PLATES.includes(d[p.type]) && r.at > 14 ? { ...r, at: 31 - r.at } : r; };
         return {
           key: `fx${e + 1}v${i + 1}`, label: `Value ${i + 1}`, ...own, offset: p.rows + 9 + i, min: -99, max: 500, no: first + i, value: true,
           get: (d) => { const r = row(d); return r ? F.readRow(d, p.rows, r) : 0; }, set: (d, v) => { const r = row(d); if (r) F.writeRow(d, p.rows, r, Math.max(r.min, Math.min(r.max, v))); },

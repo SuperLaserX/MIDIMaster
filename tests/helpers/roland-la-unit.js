@@ -33,7 +33,8 @@ export function connect(m, def, model = 'LA') {
   const sent = [];
   const handle = (d) => {
     sent.push(Array.from(d));
-    return m.midi([Array.from(d)], { quiet: d[0] === 0xf0 && d[4] === 0x11 ? (m.kind === 'gr50' ? 250 : 90) : 25, limit: 30000 }).map((x) => Uint8Array.from(x));
+    const pause = def.gapAfter?.(d) ?? 0; // the unit's time, not the test's
+    return m.midi([Array.from(d)], { quiet: d[0] === 0xf0 && d[4] === 0x11 ? (m.kind === 'gr50' ? 250 : 90) : 25 + pause, limit: 30000 }).map((x) => Uint8Array.from(x));
   };
   const t = new LoopbackTransport({ id: 'roland-la', model, sysex: '41' }, { ...def, simulate: () => ({ handle }) });
   const client = new DeviceClient(t, { minGap: 0, timeout: 1500 });

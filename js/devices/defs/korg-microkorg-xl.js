@@ -43,25 +43,25 @@ const NAMES = {
   0x21: 'write completed', 0x22: 'write error', 0x23: 'data load completed', 0x24: 'data load error', 0x26: 'data format error',
 };
 /** The messages under a model ID (the function byte follows the ID). */
-export function xlMessages(id) {
+export function xlMessages(id, dumps = DUMPS) {
   const at = 3 + id.length;
   const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x42 && (raw[2] & 0xf0) === 0x30 && id.every((b, i) => raw[3 + i] === b);
   const fn = (raw) => (isOwn(raw) ? raw[at] : -1);
   const hdr = (ctx, f) => [0xf0, 0x42, 0x30 | ((ctx?.deviceId ?? 0) & 15), ...id, f];
   const msg = {
     programRequest: (ctx) => [...hdr(ctx, 0x10), 0xf7],
-    oneProgramRequest: (ctx, n) => [...hdr(ctx, 0x1c), n & 0x7f, 0x00, 0xf7],
+    oneProgramRequest: (ctx, n) => [...hdr(ctx, 0x1c), n & 0x7f, n >> 7, 0xf7],
     globalRequest: (ctx) => [...hdr(ctx, 0x0e), 0xf7],
     program: (ctx, data) => [...hdr(ctx, 0x40), ...pack(data), 0xf7],
-    oneProgram: (ctx, n, data) => [...hdr(ctx, 0x4c), n & 0x7f, 0x00, ...pack(data), 0xf7],
+    oneProgram: (ctx, n, data) => [...hdr(ctx, 0x4c), n & 0x7f, n >> 7, ...pack(data), 0xf7],
     global: (ctx, data) => [...hdr(ctx, 0x51), ...pack(data), 0xf7],
-    writeProgram: (ctx, n) => [...hdr(ctx, 0x11), n & 0x7f, 0x00, 0xf7],
+    writeProgram: (ctx, n) => [...hdr(ctx, 0x11), n & 0x7f, n >> 7, 0xf7],
     /** 41: parameter ID and sub ID (0-3FFFh) and the shown value (signed), each LSB first (the OS receiver). */
     param: (ctx, id, sub, value) => [...hdr(ctx, 0x41), ...w14(id), ...w14(sub), ...w14(value & 0x3fff), 0xf7],
   };
-  const progNo = (raw) => raw[at + 1];
+  const progNo = (raw) => raw[at + 1] | ((raw[at + 2] & 1) << 7);
   const dumpData = (raw) => unpack(raw.slice(fn(raw) === 0x4c ? at + 3 : at + 1, -1));
-  const sized = (m) => DUMPS[fn(m)] !== undefined && m.length > at + 2 && m[m.length - 1] === 0xf7 && dumpData(m).length >= DUMPS[fn(m)];
+  const sized = (m) => dumps[fn(m)] !== undefined && m.length > at + 2 && m[m.length - 1] === 0xf7 && dumpData(m).length >= dumps[fn(m)];
   return { id, at, isOwn, fn, hdr, msg, progNo, dumpData, sized };
 }
 const XLM = xlMessages(XL_ID);
@@ -371,7 +371,14 @@ function writeValue(d, p, v) {
 const FAMILY = 'korg-microkorg-xl';
 const XL_MODEL = 'korg-microkorg-xl';
 const PCM_LISTS = { 'korg-microkorg-xl': PCM_NAMES, 'korg-microkorg-xl-plus': PCM_NAMES_XL_PLUS };
+const plain = (n) => n.toUpperCase().replace(/[ .]/g, '');
 const MODEL_NAMES = { 'korg-microkorg-xl': 'microKORG XL', 'korg-microkorg-xl-plus': 'microKORG XL+' };
+/** Another device whose programs carry their XL form in `extra` (the RK-100S): its name and PCM/DWGS list. */
+export function xlRelative(id, name, waves) { MODEL_NAMES[id] = name; PCM_LISTS[id] = waves; RELATIVES.add(id); }
+const RELATIVES = new Set();
+// between a relative and the XL / XL+ a wave the other lacks becomes the first one of its kind
+const KINDS = [/PAD|CHOIR/, /FLUT|FLT/, /BASS|A\.?BS/, /TOY|PIANO|GRAND/, /EP\d?$|EP\b|REP|WEP/, /CLAV/, /ORG|REED/, /STR/, /BRASS|HORN/, /BELL|KARIMBA|XYLO|TWINK|ZINGLE|METAL/, /GUITAR|POP/, /CHIP|SQU/];
+const kindOf = (n) => KINDS.findIndex((k) => k.test(n.toUpperCase()));
 /** A program from one model on the other (XL <-> XL+): the same 346 bytes, but waves 1-28 of PCM/DWGS differ. The
  *  wave select (timbre byte +19) moves to the wave of the same name (WURLY EP, SYNPAD1, SYNPAD2 have other numbers);
  *  a wave the other model lacks keeps its number (as Korg's XL+ Sound Editor imports XL library data, unchanged). */
@@ -380,11 +387,17 @@ export function convertPcm(d, from, to, r) {
   if (!a || !b || a === b) return d;
   for (const t of [1, 2]) {
     const o = TIMBRE[t] + 19, w = d[o];
-    if (w >= 64) continue;
-    const k = b.indexOf(a[w]);
+    if (w >= a.length) continue;
+    const k = b.findIndex((n) => plain(n) === plain(a[w]));
     const plays = (d[TIMBRE[t] + 16] & 15) === 6 && (t === 1 || VMODE(d) !== 0);
     if (k >= 0 && k !== w) { d[o] = k; if (plays) r?.mapped.push(`timbre ${t} PCM/DWGS ${a[w]} (wave ${w + 1} -> ${k + 1})`); }
-    if (k < 0 && plays) r?.approximated.push(`timbre ${t} PCM/DWGS ${a[w]}: not on the ${MODEL_NAMES[to]}, wave ${w + 1} plays ${b[w]}`);
+    if (k < 0 && (RELATIVES.has(from) || RELATIVES.has(to))) {
+      const kind = kindOf(a[w]), near = Math.max(0, kind < 0 ? 0 : b.findIndex((n) => kindOf(n) === kind));
+      d[o] = near;
+      if (plays) r?.approximated.push(`timbre ${t} PCM/DWGS ${a[w]}: ${b[near]} (not on the ${MODEL_NAMES[to]})`);
+      continue;
+    }
+    if (k < 0 && plays) r?.approximated.push(`timbre ${t} PCM/DWGS ${a[w]}: not on the ${MODEL_NAMES[to]}, wave ${w + 1} plays ${b[w] ?? 'nothing'}`);
   }
   return d;
 }
@@ -455,6 +468,7 @@ export function programFromCommon(c, base, model = XL_MODEL) {
       const out = Uint8Array.from(d.slice(0, PROGRAM_SIZE));
       r.mapped.push(`the whole program (${MODEL_NAMES[from]})`);
       convertPcm(out, from, model, r);
+      for (const what of c.extra.lost || []) r.approximated.push(`${what} (not on the ${MODEL_NAMES[model]})`);
       return { data: out, report: r };
     }
   }
@@ -496,15 +510,24 @@ export const GENERATOR = {
 /**
  * The definition of a microKORG XL family model. cfg: name ('microKORG XL'), deviceId, id (the SysEx model ID),
  * family / member (identity reply bytes; member null: any), version (the simulator's identity version bytes),
- * program / global (parameter lists), genres, initGlobal, coverage.
+ * program / global (parameter lists), genres, initGlobal, coverage. For a relative with another program (the RK-100S): size,
+ * globalSize, count (programs), label (program number -> text), init, keepGlobal, toSend, translate ({ to, from }), sections,
+ * groupInfo, generator, slots (banks, count, no, recall, store note), multiNote, channelMap false (no "By channel" card), protect false (no Memory Protect), globalNote,
+ * globalSections, tooShort (its answer to an incomplete dump), modes false (7F is answered 26).
  */
 export function xlDevice(cfg) {
   const { name, deviceId, family, member, version } = cfg;
-  const { at, isOwn, fn, hdr, msg: m, progNo, dumpData, sized } = xlMessages(cfg.id);
+  const { size: SIZE = PROGRAM_SIZE, globalSize: GSIZE = GLOBAL_SIZE, count: COUNT = PROGRAMS, label: progLabelOf = progLabel, init = initProgram, protect = true } = cfg;
+  const { keepGlobal = unitGlobal, toSend = globalToSend, generator = GENERATOR, sections = SECTIONS, tooShort = 0x26 } = cfg;
+  const translate = cfg.translate || { to: (d) => programToCommon(d, deviceId), from: (c, base) => programFromCommon(c, base, deviceId) };
+  const slotNo = cfg.slots?.no ?? progOf, recall = cfg.slots?.recall ?? programChange;
+  const dumps = { 0x40: SIZE, 0x4c: SIZE, 0x51: GSIZE };
+  const { at, isOwn, fn, hdr, msg: m, progNo, dumpData, sized } = xlMessages(cfg.id, dumps);
   const PROG = cfg.program, GLOB = cfg.global;
 
   // ---- reading
-  const REPLY_BYTES = { 0x40: 398 + at, 0x4c: 400 + at, 0x51: 121 + at };
+  const packed = (n) => n + Math.ceil(n / 7);
+  const REPLY_BYTES = { 0x40: packed(SIZE) + 2 + at, 0x4c: packed(SIZE) + 4 + at, 0x51: packed(GSIZE) + 6 + at };
   async function ask(api, bytes, want, ok = () => true) {
     const c = api.g.client;
     const timeout = (c.s?.timeout ?? 2500) + ((REPLY_BYTES[want] ?? 200) / (c.s?.replyBps || c.s?.bytesPerSecond || 2900)) * 1000 + 1000;
@@ -515,11 +538,11 @@ export function xlDevice(cfg) {
   }
   let busy = Promise.resolve();
   const serial = (f) => (...args) => { const run = busy.then(() => f(...args)); busy = run.catch(() => {}); return run; };
-  const fetchProgram = serial(async (api) => dumpData(await ask(api, m.programRequest(api.ctx), 0x40)).slice(0, PROGRAM_SIZE));
-  const readOne = async (api, n) => dumpData(await ask(api, m.oneProgramRequest(api.ctx, n), 0x4c, (r) => progNo(r) === n)).slice(0, PROGRAM_SIZE);
-  const fetchSlot = serial(async (api, g, i) => readOne(api, progOf(g, i)));
-  const scanPrograms = serial(async (api, g, onName) => { for (let i = 0; i < 16; i++) onName(i, nameOf(await readOne(api, progOf(g, i)))); });
-  const fetchGlobal = serial(async (api) => dumpData(await ask(api, m.globalRequest(api.ctx), 0x51)).slice(0, GLOBAL_SIZE));
+  const fetchProgram = serial(async (api) => dumpData(await ask(api, m.programRequest(api.ctx), 0x40)).slice(0, SIZE));
+  const readOne = async (api, n) => dumpData(await ask(api, m.oneProgramRequest(api.ctx, n), 0x4c, (r) => progNo(r) === n)).slice(0, SIZE);
+  const fetchSlot = serial(async (api, g, i) => readOne(api, slotNo(g, i)));
+  const scanPrograms = serial(async (api, g, onName) => { for (let i = 0; i < (cfg.slots?.count ?? 16); i++) onName(i, nameOf(await readOne(api, slotNo(g, i)))); });
+  const fetchGlobal = serial(async (api) => dumpData(await ask(api, m.globalRequest(api.ctx), 0x51)).slice(0, GSIZE));
 
   // ---- Branch Library
   function libraryItems(msgs) {
@@ -528,12 +551,12 @@ export function xlDevice(cfg) {
     for (const x of msgs) {
       const f = fn(x);
       if (f === 0x4c && x.length > at + 6) {
-        const one = dumpData(x).slice(0, PROGRAM_SIZE);
-        items.push({ key: `p:${progNo(x)}:${items.length}`, label: `Program ${progLabel(progNo(x))}`, name: nameOf(one), object: 'program', single: one, msgs: [x] });
+        const one = dumpData(x).slice(0, SIZE);
+        items.push({ key: `p:${progNo(x)}:${items.length}`, label: `Program ${progLabelOf(progNo(x))}`, name: nameOf(one), object: 'program', single: one, msgs: [x] });
       } else if (f === 0x40) {
         edits.push({ key: `e${edits.length}`, label: 'Program (edit buffer)', name: nameOf(dumpData(x)), object: 'program', msgs: [x] });
       } else {
-        const glob = f === 0x51 ? dumpData(x).slice(0, GLOBAL_SIZE) : null;
+        const glob = f === 0x51 ? dumpData(x).slice(0, GSIZE) : null;
         items.push({ key: `x${items.length}`, label: isOwn(x) ? `${name} ${NAMES[x[at]] || 'message'}` : 'Other message', name: '', object: glob ? 'global' : null, ...(glob ? { single: glob } : {}), msgs: [x] });
       }
     }
@@ -548,23 +571,23 @@ export function xlDevice(cfg) {
     const f = fn(x);
     if (ANSWERS.includes(f)) return `answers of the ${name} (not data it takes)`;
     if (REQUESTS.includes(f)) return `requests (they ask the ${name} for data)`;
-    if (DUMPS[f] !== undefined && !sized(x)) return 'incomplete dumps';
+    if (dumps[f] !== undefined && !sized(x)) return 'incomplete dumps';
     return null;
   }
   function awaitOnSend(x) {
     const f = fn(x);
     const is = (...list) => (raw) => list.includes(fn(raw));
     if (f === 0x11) return { answer: is(0x21, 0x22, 0x24, 0x26), ok: is(0x21), timeout: 5000 };
-    if (DUMPS[f] !== undefined) return { answer: is(0x23, 0x24, 0x26), ok: is(0x23), timeout: 5000 + Math.round((x.length / 2900) * 1000) };
+    if (dumps[f] !== undefined) return { answer: is(0x23, 0x24, 0x26), ok: is(0x23), timeout: 5000 + Math.round((x.length / 2900) * 1000) };
     return null;
   }
   function fromSyx(msgs) {
     const x = msgs.find((r) => fn(r) === 0x40) || msgs.find((r) => fn(r) === 0x4c);
     if (!x) return null;
     const d = dumpData(x);
-    return d.length >= PROGRAM_SIZE ? d.slice(0, PROGRAM_SIZE) : null;
+    return d.length >= SIZE ? d.slice(0, SIZE) : null;
   }
-  const globalFromSyx = (msgs) => { const g = msgs.find((r) => fn(r) === 0x51); return g ? dumpData(g).slice(0, GLOBAL_SIZE) : null; };
+  const globalFromSyx = (msgs) => { const g = msgs.find((r) => fn(r) === 0x51); return g ? dumpData(g).slice(0, GSIZE) : null; };
 
   // ---- live edits: the 41 of a parameter at its shown value; the name sends its 8 characters (sub IDs 0-7); the
   // formant hold levels (16 bits, which the 41 setter of the OS writes only in part) and the other `whole`
@@ -585,33 +608,35 @@ export function xlDevice(cfg) {
   // SysEx filter), 11 writes, 41 changes through the OS records (no answer), Memory Protect (22 / 24), the unlisted
   // 12 / 4E / 7F.
   function simulate() {
-    const programs = Array.from({ length: PROGRAMS }, (_, i) => setName(initProgram(), `Prog ${progLabel(i)}`));
+    const programs = Array.from({ length: COUNT }, (_, i) => setName(init(), `Prog ${progLabelOf(i)}`));
     const glob = cfg.initGlobal();
-    glob[2] &= 0x7f;
+    if (protect) glob[2] &= 0x7f;
     const s = { current: 0, edit: Uint8Array.from(programs[0]) };
-    const locked = () => (glob[2] & 0x80) !== 0;
+    const locked = () => protect && (glob[2] & 0x80) !== 0;
     const reply = (f, ...data) => [[...hdr({ deviceId: glob[4] & 15 }, f), ...data, 0xf7]];
     const byIdSub = new Map(PROG.filter((p) => p.id !== undefined).map((p) => [`${p.id}/${p.sub}`, p]));
     return {
       state: s, programs, glob,
       handle(d) {
         const st = d[0] & 0xf0;
-        if (st === 0xc0) { s.current = d[1] & 127; s.edit = Uint8Array.from(programs[s.current]); return []; }
+        if (COUNT > 128 && st === 0xb0 && d[1] === 0x20) { s.bank = d[2]; return []; }
+        if (st === 0xc0) { s.current = Math.min(COUNT - 1, (COUNT > 128 ? (s.bank || 0) * 128 : 0) + (d[1] & 127)); s.edit = Uint8Array.from(programs[s.current]); return []; }
         if (d[0] !== 0xf0) return null;
         if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, glob[4] & 15, 0x06, 0x02, 0x42, ...idBytes, 0xf7]];
         if (d[1] === 0x42 && d[2] === 0x50 && d[3] === 0x00) return [[0xf0, 0x42, 0x50, 0x01, (glob[4] & 15) | ((glob[9] & 0x20) ? 0 : 0x10), d[4], ...idBytes, 0xf7]];
         if (!isOwn(d) || (d[2] & 15) !== (glob[4] & 15)) return null;
-        const pn = d[at + 1] & 0x7f;
+        const pn = (d[at + 1] & 0x7f) | (COUNT > 128 ? (d[at + 2] & 1) << 7 : 0);
+        if ([0x1c, 0x4c, 0x11].includes(d[at]) && pn >= COUNT) return reply(0x26);
         switch (d[at]) {
           case 0x10: return reply(0x40, ...pack(s.edit));
-          case 0x1c: return reply(0x4c, pn, 0, ...pack(programs[pn]));
+          case 0x1c: return reply(0x4c, pn & 0x7f, pn >> 7, ...pack(programs[pn]));
           case 0x0e: return reply(0x51, ...pack(glob));
-          case 0x40: if (!sized(d)) return reply(0x26); s.edit = dumpData(d).slice(0, PROGRAM_SIZE); return reply(0x23);
-          case 0x4c: if (!sized(d)) return reply(0x26); if (locked()) return reply(0x24); programs[progNo(d)] = dumpData(d).slice(0, PROGRAM_SIZE); return reply(0x23);
-          case 0x51: if (!sized(d)) return reply(0x26); if (locked()) return reply(0x24); glob.set(unitGlobal(dumpData(d), glob)); return reply(0x23);
+          case 0x40: if (!sized(d)) return reply(tooShort); s.edit = dumpData(d).slice(0, SIZE); return reply(0x23);
+          case 0x4c: if (!sized(d)) return reply(tooShort); if (locked()) return reply(0x24); programs[progNo(d)] = dumpData(d).slice(0, SIZE); return reply(0x23);
+          case 0x51: if (!sized(d)) return reply(tooShort); if (locked()) return reply(0x24); glob.set(keepGlobal(dumpData(d), glob)); return reply(0x23);
           case 0x12: return reply(0x42, 0x00, 0x00, 0x00, 0x04); // mode request: OS 1.04 answers this constant
           case 0x4e: return d.length === at + 4 ? reply(0x23) : []; // mode change: no effect
-          case 0x7f: if (d[at + 1] < 2) { s.flag = d[at + 1]; return reply(0x23); } return d[at + 1] === 2 ? reply(0x7f, 0x03, s.flag ?? 0) : reply(0x26);
+          case 0x7f: if (cfg.modes === false) return reply(0x26); if (d[at + 1] < 2) { s.flag = d[at + 1]; return reply(0x23); } return d[at + 1] === 2 ? reply(0x7f, 0x03, s.flag ?? 0) : reply(0x26);
           case 0x11: if (locked()) return reply(0x22); programs[pn] = Uint8Array.from(s.edit); return reply(0x21);
           case 0x41: { // OS 1.04 answers no 41 (the MIDI implementation says 23 / 24)
             const r14 = (lo, hi) => lo | (hi << 7);
@@ -638,7 +663,7 @@ export function xlDevice(cfg) {
       if (!isOwn(raw)) return null;
       const n = NAMES[raw[at]];
       if (!n) return null;
-      return [0x11, 0x1c, 0x4c].includes(raw[at]) && raw.length > at + 2 ? `${name} ${n} ${progLabel(progNo(raw))}` : `${name} ${n}`;
+      return [0x11, 0x1c, 0x4c].includes(raw[at]) && raw.length > at + 2 ? `${name} ${n} ${progLabelOf(progNo(raw))}` : `${name} ${n}`;
     },
     identity: (raw) => describeId(raw),
     describeIdentity: (raw) => (describeId(raw) ? `Korg ${name} (OS ${raw[12]}.${String(raw[10]).padStart(2, '0')})` : null),
@@ -653,18 +678,19 @@ export function xlDevice(cfg) {
     awaitOnSend,
     objects: [
       {
-        key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, autoLoad: true,
-        init: initProgram, fetch: fetchProgram, params: PROG, name: nameOf, cols: 3, sections: SECTIONS,
+        key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, autoLoad: true,
+        groupInfo: { ...cfg.groupInfo, 'Arpeggio Steps': { note: 'The arpeggio pattern: a step that is on plays, one that is off is a rest. Last Step sets how many play.', steps: { lanes: { '': 'Play' }, end: 'Last Step' } } },
+        init, fetch: fetchProgram, params: PROG, name: nameOf, cols: 3, sections,
         multi: {
           page: 'MIDI channels', label: 'Timbres', count: 2, section: (i) => ['t1', 't2'][i], partLabel: (i) => ['Timbre 1', 'Timbre 2'][i],
           columns: [
-            { label: 'MIDI channel', params: ['MIDI Ch'], role: 'channel' },
+            { label: 'MIDI channel', params: ['MIDI Ch'], ...(cfg.channelMap === false ? {} : { role: 'channel' }) },
             { label: 'Voice Assign', params: ['Voice Assign'] },
             { label: 'Level', params: ['Level'] },
             { label: 'Transpose', params: ['Transpose'] },
           ],
           on: (i, d) => i === 0 || VMODE(d) !== 0,
-          note: 'Timbre 1 plays on the global MIDI channel (Global page). Timbre 2 plays in LAYER, SPLIT and MULTI; in MULTI on its own channel (GLOBAL: the global channel). Store the program to keep it.',
+          note: cfg.multiNote ?? 'Timbre 1 plays on the global MIDI channel (Global page). Timbre 2 plays in LAYER, SPLIT and MULTI; in MULTI on its own channel (GLOBAL: the global channel). Store the program to keep it.',
         },
         emptySection: (section, d) => (section === 't2' ? `Timbre 2 plays in LAYER, SPLIT and MULTI programs; this is ${['SINGLE', 'LAYER', 'SPLIT', 'MULTI'][VMODE(d)]}.` : ''),
         sendParam: (p, v, data, ctx) => paramMessages(p, v, data, ctx),
@@ -672,8 +698,8 @@ export function xlDevice(cfg) {
         sendAll: { label: `Send to ${name}`, title: 'Send the whole program to the edit buffer', build: (data, ctx) => m.program(ctx, data) },
         toSyx: (data, ctx) => m.program(ctx, data),
         fromSyx,
-        toCommon: (d) => programToCommon(d, deviceId),
-        fromCommon: (c, base) => programFromCommon(c, base, deviceId),
+        toCommon: translate.to,
+        fromCommon: translate.from,
         setName,
         // the name as one text box (generic/namefield.js): 8 characters, printable ASCII (the OS font 0C00749C has a
         // glyph for each; a '.' or '!' lights the dot of the cell before it); each changed character sent as its 41
@@ -683,36 +709,37 @@ export function xlDevice(cfg) {
           help: 'Printable ASCII',
           send: (d, ctx, before) => changedAt(d, before, 0, 8).map((i) => m.param(ctx, 0, i, d[i])),
         },
-        generator: GENERATOR,
+        generator,
         actions: [
-          { label: 'Init', title: 'INIT PROGRAM of the OS, into the editor and the edit buffer', run: async (api) => { const d = initProgram(); api.send(m.program(api.ctx, d)); api.setData(d); } },
+          { label: 'Init', title: 'INIT PROGRAM of the OS, into the editor and the edit buffer', run: async (api) => { const d = init(); api.send(m.program(api.ctx, d)); api.setData(d); } },
         ],
         slots: {
-          label: 'Programs', banks: cfg.genres.map((n, g) => [g, `${g + 1} ${n}`]), count: 16,
-          slotLabel: (g, i) => progLabel(progOf(g, i)), name: nameOf,
-          recall: (g, i, ctx) => programChange(ctx, progOf(g, i)),
+          label: 'Programs', banks: cfg.slots?.banks ?? cfg.genres.map((n, g) => [g, `${g + 1} ${n}`]), count: cfg.slots?.count ?? 16,
+          slotLabel: (g, i) => progLabelOf(slotNo(g, i)), name: nameOf,
+          recall: (g, i, ctx) => recall(ctx, slotNo(g, i)),
           fetch: fetchSlot,
           scanBank: scanPrograms,
-          store: (g, i, ctx, data) => [m.program(ctx, data), m.writeProgram(ctx, progOf(g, i))],
+          store: (g, i, ctx, data) => [m.program(ctx, data), m.writeProgram(ctx, slotNo(g, i))],
           writable: () => true,
           autoNames: [0],
-          note: (_g, ctx) => `The PROGRAM GENRE dial, with the categories of bank A and bank B. Play sends a program change on the global channel (${(ctx.deviceId & 15) + 1}). Store needs Memory Protect off.`,
+          note: cfg.slots?.note ?? ((_g, ctx) => `The PROGRAM GENRE dial, with the categories of bank A and bank B. Play sends a program change on the global channel (${(ctx.deviceId & 15) + 1}). Store needs Memory Protect off.`),
         },
       },
       {
-        key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_SIZE, autoLoad: true,
+        key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GSIZE, autoLoad: true,
         init: cfg.initGlobal, fetch: fetchGlobal, params: GLOB, cols: 3, notLive: true,
-        sections: [{ key: 'global', label: 'Global' }, { key: 'cc', label: 'CC Map' }],
-        note: `Changes stay in the editor until Send: the ${name} writes the global settings into its memory and needs Memory Protect off for it.`,
-        sendAll: { label: `Send to ${name}`, title: 'Write the global settings (needs Memory Protect off)', build: (data, ctx) => m.global(ctx, globalToSend(Uint8Array.from(data), ctx?.deviceId ?? 0)) },
+        sections: cfg.globalSections ?? [{ key: 'global', label: 'Global' }, { key: 'cc', label: 'CC Map' }],
+        ...(cfg.globalNamesFrom ? { namesFrom: cfg.globalNamesFrom } : {}),
+        note: cfg.globalNote ?? `Changes stay in the editor until Send: the ${name} writes the global settings into its memory and needs Memory Protect off for it.`,
+        sendAll: { label: `Send to ${name}`, title: `Write the global settings${protect ? ' (needs Memory Protect off)' : ''}`, build: (data, ctx) => m.global(ctx, toSend(Uint8Array.from(data), ctx?.deviceId ?? 0)) },
         toSyx: (data, ctx) => m.global(ctx, data),
         fromSyx: globalFromSyx,
       },
     ],
     fullDump: [
       { request: 'Current program', expect: 1, accept: (raw) => fn(raw) === 0x40 },
-      // one Branch Library entry for the 128 programs (entry), not one per program
-      ...Array.from({ length: PROGRAMS }, (_, n) => ({ label: `Program ${progLabel(n)}`, group: 'Programs', entry: 'Programs', bytes: (ctx) => m.oneProgramRequest(ctx, n), expect: 1, seconds: 0.2, accept: (raw) => fn(raw) === 0x4c && progNo(raw) === n })),
+      // one Branch Library entry for all programs (entry), not one per program
+      ...Array.from({ length: COUNT }, (_, n) => ({ label: `Program ${progLabelOf(n)}`, group: 'Programs', entry: 'Programs', bytes: (ctx) => m.oneProgramRequest(ctx, n), expect: 1, seconds: 0.2, accept: (raw) => fn(raw) === 0x4c && progNo(raw) === n })),
       { request: 'Global', expect: 1, accept: (raw) => fn(raw) === 0x51 },
     ],
     requests: [

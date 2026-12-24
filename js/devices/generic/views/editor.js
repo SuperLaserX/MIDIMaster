@@ -101,7 +101,8 @@
 //                                        Hz, db(v, key) -> dB, qv(v, key) -> Q (on the eq or a band;
 //                                        default: the number the value shows, "8.0 kHz" = 8000). The
 //                                        handles drag frequency and gain, the wheel over one sets its Q.
-//   sendParam(p, v, data, ctx)           used when a parameter has no send()
+//   sendParam(p, v, data, ctx)           used when a parameter has no send(); its list may carry sendKey (null: messages
+//                                        still queued are never replaced by the next change of the same control)
 //   layout: [{group, rows?: [{label, keys}], wide?}]  optional card order, row layout, full-width cards; only the groups
 //                                        it lists are drawn (list every group of the params)
 //   kit: {...}                           a drum map as one table instead of the cards and the section tabs (views/kit.js,
@@ -207,6 +208,7 @@ import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, 
 import { icon } from '../../../core/ui/icons.js';
 import { knob, fader, selectField, numberField, switchField } from '../../../core/ui/controls.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
+import { findStepLanes, stepModel } from '../step-lanes.js';
 import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
 import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions } from '../../../core/model/memmap.js';
@@ -280,7 +282,7 @@ export function editorView(root, g, params = {}, obj) {
     if (!writeShown(d, p, v, g.ctx)) return;
     const value = readParam(d, p);
     const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
-    if (out) send(out, `${obj.key}:${p.sendKey || p.key}`);
+    if (out) send(out, out.sendKey === undefined ? `${obj.key}:${p.sendKey || p.key}` : out.sendKey);
     ctl?.setState?.(null);
     const said = p.after?.(d, value, g.ctx);
     if (said) toast(said, 'info');
@@ -291,6 +293,7 @@ export function editorView(root, g, params = {}, obj) {
   // ------------------------------------------------------------ controls
   const view = (p) => (p.dynamic ? { ...p, ...p.dynamic(data(), g.ctx) } : p);
   const paramByKey = new Map((obj.params || []).map((p) => [p.key, p]));
+  const asView = (p) => { try { return view(p); } catch { return p; } };
   const shownControls = new Map(); // key -> the control shown for it (graphs move them along)
 
   // A change can alter other controls: a dynamic parameter's list, label or range (the SYSTEM-8's waves follow its
@@ -300,13 +303,16 @@ export function editorView(root, g, params = {}, obj) {
   const shownAs = new Map(); // key -> {sig, v, group}
   const sigOf = (p, v) => (p.dynamic ? JSON.stringify([p.label, p.readOnly, p.min, p.max, p.input, p.control, p.options?.map((o) => o[1]), formatParam(p, v)]) : '');
   let hiddenSig = '';
+  const gridLanes = []; // the lanes drawn as step grids: a step that hides empties its cell, only a whole lane redraws
   const hiddenNow = () => {
     const d = data();
     let s = '';
+    const inGrid = new Set(gridLanes.flat());
     for (const p of obj.params || []) {
-      if (!p.dynamic || p.hidden || (sections && p.section !== undefined && p.section !== st.section)) continue;
+      if (!p.dynamic || p.hidden || inGrid.has(p) || (sections && p.section !== undefined && p.section !== st.section)) continue;
       try { s += p.dynamic(d, g.ctx).hidden ? '1' : '0'; } catch { s += '?'; }
     }
+    for (const l of gridLanes) s += l.every((p) => asView(p).hidden) ? 'x' : 'o';
     return s;
   };
   // a change can also empty another section or fill one (the section list follows): see sectionsShown()
@@ -476,15 +482,25 @@ export function editorView(root, g, params = {}, obj) {
     };
   }
 
+  /** The numbered steps of a card (step-lanes.js), with those hidden now, or null. A lane with none shown is left out. */
+  function stepsOf(p0, name, info) {
+    const all = obj.params.filter((p) => !p.hidden && p.group === p0.group && p.section === p0.section);
+    const byKey = new Map(all.map((p) => [p.key, p]));
+    const found = findStepLanes(all.map((p) => ({ ...asView(p), hidden: false })), name, !!info?.steps);
+    if (!found) return null;
+    const lanes = found.lanes.map((l) => ({ ...l, params: l.params.map((p) => byKey.get(p.key)) })).filter((l) => l.params.some((p) => !asView(p).hidden));
+    return lanes.length ? { ...found, lanes, used: new Set(lanes.flatMap((l) => l.params)) } : null;
+  }
+
   function groupCard(name, ps, rows, wide) {
     const byKey = new Map(ps.map((p) => [p.key, p]));
     const info = obj.groupInfo?.[name];
     const draw = info?.draw || graphsFor(name, ps, info);
     let content;
-    if (info?.table) content = paramTable(ps);
-    else if (info?.pattern) {
-      const model = info.pattern({ data: data(), params: obj.params, ctx: g.ctx });
-      content = patternEditor({
+    // numbered steps without a drawing of their own: the same step grid, under the card's other controls
+    const found = info?.table || info?.pattern || info?.draw || info?.steps === false || (rows && !info?.steps) ? null : stepsOf(ps[0], name, info);
+    const stepGrid = (model) => {
+      const el = patternEditor({
         model,
         view: st.patternView[name],
         onView: (v) => { st.patternView[name] = v; },
@@ -495,7 +511,18 @@ export function editorView(root, g, params = {}, obj) {
         // a group's header controls read without the group's name ("Track 1 Seq Length" under Track 1: "Seq Length")
         header: (x, kind) => (x.header?.length ? h('div.params', x.header.map((p) => control(p, undefined, kind === 'group' ? x.label : undefined))) : null),
       });
-      patterns.set(name, content);
+      patterns.set(name, el);
+      return el;
+    };
+    if (info?.table) content = paramTable(ps);
+    else if (info?.pattern) content = stepGrid(info.pattern({ data: data(), params: obj.params, ctx: g.ctx }));
+    else if (found) {
+      wide = true;
+      for (const l of found.lanes) gridLanes.push(l.params);
+      hiddenSig = hiddenNow(); // (the grid shows its own hidden steps)
+      const others = ps.filter((p) => !found.used.has(p));
+      content = h('div.col', others.length ? h('div.params', others.map((p) => control(p, name))) : null,
+        stepGrid(stepModel(ps, found, { steps: info?.steps || {}, value: (p) => readParam(data(), view(p)), view, group: name, all: obj.params, data })));
     }
     else if (rows) {
       // row labels longer than a number ("Sources", "Knob 1") get a column of their own width
@@ -668,6 +695,7 @@ export function editorView(root, g, params = {}, obj) {
     renderHead();
     drawn.clear();
     patterns.clear();
+    gridLanes.length = 0;
     shownControls.clear();
     shownAs.clear();
     // the sections with something to draw: the one shown moves to the nearest of them when it has nothing now
@@ -758,7 +786,7 @@ export function editorView(root, g, params = {}, obj) {
         h('td.small' + (old ? '.muted' : ''), old ? { title: 'Remembered from the last time; not read from the device again yet' } : {}, names.get(i) ?? ''),
         h('td.row.slot-btns',
           s.recall || s.play ? h('button.btn.small', gate(s.recallNeeds, { title: 'Select this slot on the device', onclick: () => playSlot(i) }), 'Play') : null,
-          s.fetch ? h('button.btn.small', gate(slotNeeds(), { title: 'Read this slot into the editor', onclick: () => loadSlot(i) }), 'Edit') : null,
+          s.fetch && s.readable?.(st.bank, g.ctx) !== false ? h('button.btn.small', gate(slotNeeds(), { title: 'Read this slot into the editor', onclick: () => loadSlot(i) }), 'Edit') : null,
           writable ? h('button.btn.small', gate(s.storeNeeds ?? slotNeeds(), { title: 'Save the editor contents into this slot', onclick: () => storeSlot(i) }), 'Store') : null)));
     }
     const note = typeof s.note === 'function' ? s.note(st.bank, g.ctx) : s.note;

@@ -14,7 +14,7 @@
 // A knob turned on the panel comes as NRPN (alesis-a6-panel.js): follow below puts it in the open program or mix.
 // The OS takes the dumps 02 and 06 but never uses them: the editor changes the edit buffers with 0E only.
 import { charRange } from '../generic/namefield.js';
-import { fromBase64 } from '../../core/mainlib/format.js';
+import { demoSounds } from './demo-sounds.js';
 import { pack, unpack } from './alesis-qs-common.js';
 import * as P from './alesis-a6-params.js';
 import * as DATA from './alesis-a6-data.js';
@@ -89,7 +89,7 @@ const stepEdits = (first, i, v, d) => {
 const noteWire = (d, i) => P.s16(d, 1598 + 2 * i) * 2;
 
 // ---------------------------------------------------------------- parameters from rows
-const LIST = (r, d) => { const v = r.get(d); return r.options.some(([x]) => x === v) ? r.options : [...r.options, [v, v === 0 ? '--------' : `${v}`]]; };
+const LIST = (r, d) => { const v = r.get(d); return r.options.some(([x]) => x === v) ? r.options : [...r.options, [v, v === 0 ? '--------' : (r.options === P.PROGRAM_SOURCES && P.SOURCES.find(([x]) => x === v)?.[1]) || `${v}`]]; };
 const SECTIONS = [['osc1', 'Osc 1'], ['osc2', 'Osc 2'], ['mixer', 'Mixer'], ['filt1', 'Filter 1'], ['filt2', 'Filter 2'], ['post', 'Output'], ['env1', 'Env 1 (pitch)'], ['env2', 'Env 2 (filter)'], ['env3', 'Env 3 (amp)'], ['lfo1', 'LFO 1'], ['lfo2', 'LFO 2'], ['lfo3', 'LFO 3'], ['shtrack', 'S&H, tracking'], ['keys', 'Keyboard'], ['seq', 'Sequencer'], ['arp', 'Arpeggiator'], ['fx', 'Effects']];
 const SHORT = Object.fromEntries(SECTIONS.map(([k, t]) => [k, t.replace(/ \(.*/, '')]));
 // in a mix these belong to the mix or its channel (Mix page): the unit takes no edit of them for the channel's program
@@ -172,7 +172,32 @@ const GROUP_INFO = {
   Stages: { envelope: (ps) => { const m = /^e(\d)\./.exec(ps[0]?.key ?? ''); return m ? envelopeGraph(Number(m[1])) : false; } },
 };
 
-const initProgram = () => setName(fromBase64(DATA.INIT), 'Init');
+/** A plain program of our own: one saw wave through filter 2, open. What the unit keeps in every program (sources without an effect,
+ * triggers, a straight tracking curve) is set as it does. */
+const START = [
+  [/\.(src|csrc|trsrc|resrc|msrc)$/, 1], [/\.clvl$/, 32767], [/\.con$/, 1], [/\.trpol$|\.repol$|\.restage$/, 2], [/^[qa]\.trsrc$/, 47], [/^[lqa]\d?\.tron$/, 1], [/\.trvox$/, 1],
+  [/^o\d\.width$/, 32768], [/^o1\.saw$/, 1], [/^o1\.assign$/, 1], [/^x\.o1$/, 32767], [/^x\.nzsrc$/, 1],
+  [/^f\d\.freq$/, 65535], [/^p\.f2lp$/, 32768], [/^p\.src$/, 0], [/^p\.level$/, 32767], [/pan$/, 32768], [/^p\.out$/, 1],
+  [/^l\d\.rate$/, 500], [/^l\d\.shape$/, 2], [/^l\d\.duty$|^l\d\.level$/, 32768], [/^l\d\.ticks$/, 24], [/^l\d\.trlvl$/, 1],
+  [/^e\d\.(a|r2|pol|susped|ltype|smooth)$/, 1], [/^e\d\.d2$/, 250], [/^e[12]\.(d2l|sus|r2l)$/, 32768], [/^e3\.(d2l|sus)$/, 32767], [/^e\d\.level$/, 65535], [/^e\d\.base$/, 60], [/^e\d\.ls$/, 2], [/^e\d\.le$/, 4], [/^e\d\.m2\.dst$/, 6],
+  [/^h\.rate$/, 500], [/^[hqa]\.ticks$/, 6], [/^[ht]\.lvl$/, 32767], [/^t\.size$/, 15], [/^t\.x1$|^t\.y1$/, -32767], [/^t\.x16$|^t\.y16$/, 32767],
+  [/^g\.time$/, 50], [/^g\.osc$/, 3], [/^w\.(up|down)$/, 2], [/^w\.o\d$/, 1], [/^w\.mod$/, 65535], [/^[cqa]\.tempo$/, 250], [/^[qa]\.sync$/, 1],
+  [/^q\.(keytrig|loop)$/, 1], [/^q\.length$/, 15], [/^q\.count$/, 255], [/^q\.s\d+\.vel$/, 100], [/^q\.s\d+\.gate$/, 50], [/^q\.s\d+\.type$/, 1], [/^a\.length$/, 100], [/^a\.octave$/, 1], [/^x2\.m\.dst$/, 2],
+];
+/** Bytes without a parameter that are the same in every program and mix of the unit. */
+const PROGRAM_FIXED = [[0, 0xa6], [1, 10], ...[602, 618, 634, 650, 666].map((at) => [at, 16]), [680, 127], [681, 255], [682, 1], [684, 1]];
+const MIX_FIXED = [[0, 0xb6], [1, 10], ...Array.from({ length: CHANNELS }, (_, c) => [P.channelAt(c) + 14, 63])];
+const applyStart = (d, params, list) => { for (const [re, v] of list) for (const p of params) if (re.test(p.key)) p.set(d, v); return d; };
+let plainProgram = null;
+function initProgram() {
+  if (!plainProgram) {
+    const d = new Uint8Array(P.PROGRAM_SIZE);
+    for (const [at, v] of PROGRAM_FIXED) d[at] = v;
+    applyStart(d, PROGRAM_PARAMS, START); P.applyCurve(d, P.curveTable(0)); P.setFxType(d, DFX.program, 0);
+    plainProgram = P.deriveProgram(setName(d, 'Init'));
+  }
+  return Uint8Array.from(plainProgram);
+}
 
 // ---------------------------------------------------------------- a whole program as edits
 const ENABLES = /\.(on|tron|reon|mon|con)$/;
@@ -231,7 +256,15 @@ function sendMix(d) {
   }
   return inPlace(TARGET_MIX, [...out, ...edits([...CHANNEL_1, ...nameEdits(d)])]);
 }
-const initMix = () => { const d = P.deriveMix(fromBase64(DATA.DEMO_MIXES[0])); for (let c = 0; c < CHANNELS; c++) { const b = P.channelAt(c); d[b + 22] = c === 0 ? 1 : 0; d[b + 23] = 0; d[b + 24] = 0; P.put16(d, b + 6, 32767); P.put16(d, b + 8, 32768); d[b + 25] = 0; d[b + 26] = 127; d[b + 28] = 0; d[b + 29] = 0; d[b + 30] = c; d[b + 31] = c; } P.deriveMix(d); return setName(d, 'Init'); };
+/** A plain mix of our own: channel 1 on, each channel with User program 000 on its own MIDI channel. */
+const MIX_START = [[/^c\.tempo$/, 250], [/^x1\.main$/, 1], [/^ch\d+\.(level)$/, 32767], [/^ch\d+\.d?pan$/, 32768], [/^ch\d+\.(out|kbd|c4|c5|c6)$/, 1], [/^ch\d+\.ticks$/, 6], [/^ch\d+\.hi$/, 127]];
+function initMix() {
+  const d = new Uint8Array(P.MIX_SIZE);
+  for (const [at, v] of MIX_FIXED) d[at] = v;
+  applyStart(d, MIX_PARAMS, MIX_START); P.setFxType(d, DFX.mix, 0);
+  for (let c = 0; c < CHANNELS; c++) { const b = P.channelAt(c); d[b + 22] = c ? 0 : 1; d[b + 30] = c; d[b + 31] = c; }
+  return P.deriveMix(setName(d, 'Init'));
+}
 
 // ---------------------------------------------------------------- the global settings: changed one by one, never as a dump
 // The dump also holds the tuning tables of the unit's own sixteen voices, so the editor only reads it.
@@ -259,7 +292,7 @@ const DUMPS_TO = [3, 22];
 const store = (op, first) => (b, i, _ctx, d) => (b < first ? msg.dump(op, [b, i], d) : [msg.edit(...DUMPS_TO, 2), msg.dump(op, [b, i], d), msg.edit(...DUMPS_TO, 0)]);
 /** A store on a card is read back: a write protected one takes nothing. The two bytes that count its banks are the unit's. */
 const kept = (reader, first, counts) => async (api, b, i, d) => { if (b < first) return true; await wait(300); const x = await reader(api, b, i); return d.every((v, k) => v === x[k] || k === counts || k === counts + 1); };
-const slotNote = (first, text) => (b) => (b < first ? text : `This bank is on a memory card in the unit. It is read only when you choose Edit; after that Store works too, if the card is not write protected. ${text}`);
+const slotNote = (first, text) => (b) => (b < first ? text : `This bank is on a memory card in the unit. It is read only when you choose Edit or Read names; after that Store works too, if the card is not write protected. ${text}`);
 /** Which half of the steps the unit's knobs are on: a step takes the value it already has, or its twin eight steps on does. */
 async function findHalf(api, d) {
   const lanes = P.PROGRAM_ROWS.filter((r) => r.step && r.step[1] < STEPS / 2), twin = (r) => rowOf.get(r.key.replace(/s\d+/, `s${r.step[1] + 9}`));
@@ -368,7 +401,12 @@ function follow(g) {
 
 // ---------------------------------------------------------------- demo mode: a unit answering as its OS does
 function simulate() {
-  const demo = DATA.DEMO_PROGRAMS.map((t) => fromBase64(t)), mixes = DATA.DEMO_MIXES.map((t) => fromBase64(t));
+  const demo = demoSounds(10, (p) => T.fromCommon(p, initProgram()).data);
+  const mixes = ['Demo Layers', 'Demo Split', 'Demo Band', 'Demo Wide'].map((name, i) => { // of our own: a few channels with the programs above
+    const d = setName(initMix(), name);
+    for (let c = 0; c < 2 + i; c++) { const b = P.channelAt(c); d[b + 22] = 1; d[b + 24] = (3 * i + c) % 10; P.put16(d, b + 8, 32768 + (c & 1 ? 1 : -1) * 6000 * i); if (i === 1) d[b + (c ? 25 : 26)] = c ? 60 : 59; }
+    return P.deriveMix(d);
+  });
   const some = (list, n) => Uint8Array.from(list[n % list.length]);
   const st = { mode: 0, channel: 0, step: 0, user: Array.from({ length: COUNT }, (_, n) => some(demo, n)), mixes: Array.from({ length: COUNT }, (_, n) => some(mixes, n)), buffers: [], mix: some(mixes, 0), global: initGlobal(), bank: 0, stage: 0, point: 0, route: 0, cc: 0, letter: 0, number: 0, tab: 0, card: null /* { programs, mixes }: lists of banks */ };
   const programBanks = () => 2 + (st.card?.programs.length ?? 0), mixBanks = () => 1 + (st.card?.mixes.length ?? 0), copy = (d) => (d ? Uint8Array.from(d) : null);
@@ -530,9 +568,9 @@ const def = {
         label: 'Programs', banks: PROGRAM_BANKS, count: COUNT, slotLabel: (_b, i) => pp3(i),
         names: (b) => PRESETS[b],
         note: slotNote(CARD_PROGRAMS, 'Play chooses the program on the unit: changes there that are not stored are lost. In a mix it becomes the program of the channel being edited.'),
-        writable: (b) => b === USER || cards.program.has(b), scannable: (b) => b === USER, stored: kept(readStored, CARD_PROGRAMS, 1948),
+        writable: (b) => b === USER || cards.program.has(b), scannable: () => true, stored: kept(readStored, CARD_PROGRAMS, 1948),
         name: getName,
-        namesOnOpen: true,
+        namesOnOpen: (b) => b === USER || cards.program.has(b), // a card bank by its button until it has answered
         fetchName: async (api, b, i) => getName(await readStored(api, b, i)),
         fetch: readStored,
         store: store(0x00, CARD_PROGRAMS),
@@ -573,9 +611,9 @@ const def = {
         label: 'Mixes', banks: MIX_BANKS, count: COUNT, slotLabel: (_b, i) => pp3(i),
         names: (b) => MIXES[b],
         note: slotNote(CARD_MIXES, 'Play chooses the mix on the unit: changes there that are not stored are lost.'),
-        writable: (b) => b === USER || cards.mix.has(b), scannable: (b) => b === USER, stored: kept(readStoredMix, CARD_MIXES, 848),
+        writable: (b) => b === USER || cards.mix.has(b), scannable: () => true, stored: kept(readStoredMix, CARD_MIXES, 848),
         name: getName,
-        namesOnOpen: true,
+        namesOnOpen: (b) => b === USER || cards.mix.has(b),
         fetchName: async (api, b, i) => getName(await readStoredMix(api, b, i)),
         fetch: readStoredMix,
         store: store(0x04, CARD_MIXES),

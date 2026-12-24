@@ -30,6 +30,16 @@ const receiver = (L) => (raw, data) => { const p = parseDt1(raw, MODEL), d = Uin
 
 // ------------------------------------------------------------------ what an address holds
 const STEP = A(0, 2); // from one user patch to the next
+// What the sequencer's step cards do (reference manual, SEQUENCER): each step moves between its MIN and MAX along its curve
+const stepNote = (what, target) => `${what} Each step moves between its Min and Max along its curve. Heard when ${target} is assigned to SEQ1 or SEQ2 under the sequencer's targets; steps after Loop length do not play.`;
+const stepCard = (what, target, lane) => ({ note: stepNote(what, target), steps: { lanes: { [`${lane} MIN`]: 'Min', [`${lane} MAX`]: 'Max' } } });
+const CURVES = { note: 'How each step moves between its Min and Max values: one of 13 curves, numbered as on the unit.', steps: { lanes: { CURVE: 'Curve' } } };
+const PITCH_STEPS = stepCard('The pitch of each step in semitones: +7 is seven semitones up, -12 an octave down, 0 the note you play.', 'PITCH', 'PITCH');
+const CUTOFF_STEPS = stepCard('The filter cutoff of each step, 0 to 100.', 'CUTOFF', 'FILTER CUTOFF'), LEVEL_STEPS = stepCard('The level of each step, 0 to 100.', 'LEVEL', 'INST LEVEL');
+const SEQ_STEPS = {
+  'SEQ pitch steps': PITCH_STEPS, 'Pitch steps': PITCH_STEPS, 'SEQ filter cutoff steps': CUTOFF_STEPS, 'Filter cutoff steps': CUTOFF_STEPS,
+  'SEQ level steps': LEVEL_STEPS, 'Level steps': LEVEL_STEPS, 'SEQ1 step curves': CURVES, 'SEQ2 step curves': CURVES,
+};
 const OBJECT = { patch: ['patch', 'patchBass'], system: ['system', 'setup'], variation: ['variation', 'variationBass'] };
 /** {key, object, label, m, move, ...} of an address, or null. */
 function place(a) {
@@ -229,6 +239,7 @@ const patchObject = (m) => {
     groupInfo: {
       Place: { note: 'Where each effect and output sits.', draw: drawChain(m), wide: true },
       EQUALIZER1: { eq: gtEq('eq1') }, EQUALIZER2: { eq: gtEq('eq2') },
+      ...SEQ_STEPS,
     },
     note: `Edits the ${what} patch being played (${what} mode). Store keeps it in a user patch.`,
     actions: FOLLOW_ACTIONS,
@@ -246,6 +257,7 @@ const patchObject = (m) => {
   };
 };
 const variationObject = (m) => ({
+  groupInfo: SEQ_STEPS,
   key: OBJECT.variation[m], page: `${MODES[m]} variations`, icon: '▤', label: `${MODES[m]} variation`, size: VARI.size, notLive: true, cols: 3,
   init: () => setVariationName(P.fillKind(m, new Uint8Array(VARI.size)), 'INIT'), params: P.VARI_PARAMS[m],
   receive: () => null,

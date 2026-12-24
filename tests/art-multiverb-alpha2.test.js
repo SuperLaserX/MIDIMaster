@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
+import { ALPHA2_ZIP, artRom } from './helpers/art-alpha.js';
+import { NO_FIRMWARE } from './helpers/firmware.js';
 import alpha, * as A from '../js/devices/defs/art-multiverb-alpha2.js';
 
 const eff = alpha.objects.find((o) => o.key === 'effect');
@@ -48,14 +50,14 @@ test('Alpha 2: effect types, configurations and LCD texts from the v2.02 tables'
   assert.deepEqual([A.CTRL[4], A.CTRL[64], A.CTRL[124], A.CTRL[127], A.CTRL[128]], ['MC  4:FOOT CTLR.', 'MC 64:DAMPER PED', 'NOTE ON VELOCITY', 'PITCH BEND WHEEL', 'OFF']);
   assert.deepEqual([A.X15[0], A.X15[4], A.X15[10]], ['#0 BYPASS', '#4 EQUALIZER', '#10 SPECL FX']);
   assert.deepEqual([A.PM_TITLES.param, A.PM_TITLES.controller, A.PM_TITLES.none], ['#1 IS CONTROLING', '#1 CONTROLLER IS', 'MIDI DataMONITOR']);
-  assert.equal(A.FACTORY.length, 115);
+  assert.equal(A.FACTORY_TITLES.length, 115);
   assert.deepEqual([A.FACTORY_TITLES[0], A.FACTORY_TITLES[99], A.FACTORY_TITLES[114]], ['OPEN CHAMBER REV', ' '.repeat(16), 'ORIENTAL SWEEP  ']);
   // the descriptors' "off" values: the reverb goes silent while X-15 switch #6 is off
   assert.deepEqual([A.TYPES[9].params[6].off, A.TYPES[9].params[6].x15, A.TYPES[25].params[0].off], [0, 6, 0x80]);
 });
 
 test('Alpha 2 packed presets: the firmware\'s own packing (6CDB) and recall (6A38), from the emulator', () => {
-  assert.equal(VECTORS.length, 115 + 1 + 54);
+  assert.equal(VECTORS.length, 1 + 54);
   for (const v of VECTORS) {
     const p = hex(v.packed);
     const what = v.n !== undefined ? `preset ${v.n + 1}` : `configuration ${v.cfg}`;
@@ -64,18 +66,28 @@ test('Alpha 2 packed presets: the firmware\'s own packing (6CDB) and recall (6A3
     assert.equal(A.packedLength(p), p.length);
     assert.ok(p.length >= 22 && p.length <= 80);
   }
-  assert.deepEqual(Array.from(A.factoryEdit(0)), Array.from(hex(VECTORS[0].expanded)));
   const e = A.emptyEdit();
   assert.ok(A.isEmptyPreset(e));
   assert.equal(A.nameOf(e), '');
   assert.equal(A.summary(e), '<no effects>');
-  assert.equal(A.summary(A.factoryEdit(0)), '4 EQL+AES+LPF+REV');
-  assert.equal(A.nameOf(A.factoryEdit(0)), 'OPEN CHAMBER REV');
-  for (let n = 0; n < 115; n++) assert.equal(A.fitEdit(A.factoryEdit(n)), 0, `factory preset ${n + 1} in range`);
+  assert.equal(A.summary(A.startPreset(['reverb'], 'X')), '1 REV');
+});
+
+test('Alpha 2 factory presets in the v2.02 image: unpacked, in range, every value with a text, packed again', async (t) => {
+  const rom = await artRom(ALPHA2_ZIP, A.packedLength);
+  if (!rom) { t.skip(NO_FIRMWARE); return; }
+  assert.equal(rom[0].length, 115);
+  rom[0].forEach((p, n) => {
+    const f = A.unpack(p);
+    assert.equal(A.titleOf(f), A.FACTORY_TITLES[n]);
+    assert.equal(A.fitEdit(Uint8Array.from(f)), 0, `factory preset ${n + 1} in range`);
+    assert.deepEqual(Array.from(A.pack(f)), Array.from(p));
+    for (const q of visible(f)) { const v = view(q, f); if (!v.readOnly) assert.ok(v.options?.some(([o]) => o === readParam(f, v)), `preset ${n + 1} ${q.key}`); }
+  });
 });
 
 test('Alpha 2 messages: header, pairs, presets, all presets, recall', () => {
-  const d = A.factoryEdit(3);
+  const d = A.startPreset(['gate'], 'My Gate Reverb');
   const m = A.msg.edit(d, { channel: 4 });
   assert.deepEqual(m.slice(0, 5), [0xf0, 0x1a, 4, 0x11, 0x05]);
   assert.equal(m.length, 202);
@@ -97,13 +109,19 @@ test('Alpha 2 messages: header, pairs, presets, all presets, recall', () => {
   // an empty preset from 116 on goes through STORE (05 + 0A), which gives its memory back (06 n n 02 n n does not)
   assert.deepEqual(A.storeMessage(130, A.emptyEdit(), ctx).map((m) => m[4]), [0x05, 0x0a]);
   assert.equal(A.storeMessage(130, d, ctx)[7], pk.length);
-  assert.match(alpha.describe(Uint8Array.from(A.msg.preset(130, pk, ctx))), /preset 131 "AMBIENT TALK REV"/);
+  assert.match(alpha.describe(Uint8Array.from(A.msg.preset(130, pk, ctx))), /preset 131 "My Gate Reverb"/);
   assert.match(alpha.describe(Uint8Array.from(A.msg.getSetting(0x20, ctx))), /request MIDI CHANNEL/);
   assert.ok(alpha.isRequest(Uint8Array.from(A.msg.getAll(ctx))) && !alpha.isRequest(Uint8Array.from(m)));
 });
 
 test('Alpha 2 preset editor: chain, effects in use, configuration changes, Performance MIDI', () => {
-  const d = A.factoryEdit(0); // OPEN CHAMBER REV: LOW-PASS > REGEN-DDL-S > REVERB-3, the delay not in use
+  // LOW-PASS > REGEN-DDL-S > REVERB-3, the delay not in use
+  const d = A.initEdit(27);
+  for (const k of ['useEq', 'useAes', 'use0', 'use2', 'pm0', 'pm1']) writeParam(d, param(k), 1);
+  writeParam(d, param('t9p2'), 21);
+  writeParam(d, param('pm1p'), 1);
+  writeParam(d, param('pm0p'), A.paramList(27).find((p) => p.t === 9 && p.i === 6).n);
+  writeParam(d, param('pm0l'), A.textsOf(9, 6).indexOf('40%'));
   assert.equal(A.cfgOf(d), 27);
   assert.deepEqual(groups(d), ['Chain', 'X-15 FX ON/OFF', 'MIX', 'EQUALIZER', 'A.E.S.', 'LOW-PASS', 'REVERB-3',
     'PERFORMANCE MIDI #1', 'PERFORMANCE MIDI #2', 'PERFORMANCE MIDI #3', 'PERFORMANCE MIDI #4', 'PERFORMANCE MIDI #5', 'PERFORMANCE MIDI #6', 'PERFORMANCE MIDI #7', 'PERFORMANCE MIDI #8', 'PERFORMANCE MIDI runtime']);
@@ -112,7 +130,7 @@ test('Alpha 2 preset editor: chain, effects in use, configuration changes, Perfo
   const decay = param('t9p2');
   assert.equal(decay.label, 'DECAY');
   assert.equal(readParam(d, decay), d[22]);
-  assert.equal(view(decay, d).options.find(([v]) => v === readParam(d, decay))[1], '2.4s');
+  assert.equal(view(decay, d).options.find(([v]) => v === readParam(d, decay))[1], A.valueText(9, 2, 21));
   // ADD EFFECT: the delay comes in with its defaults and X-15 switch #7 DELAY on
   d[19] = 99;
   writeParam(d, param('use1'), 1);
@@ -159,12 +177,12 @@ test('Alpha 2 preset editor: chain, effects in use, configuration changes, Perfo
   assert.deepEqual(Array.from(d.slice(A.E.pm + 12, A.E.pm + 18)), [4, 0, 0x7f, 0, 0, 0xff]);
   // sending sets each assignment's recalled value as the unit expects for STORE (6AEE)
   const sent = A.prepare(d);
-  assert.equal(sent[A.E.pm + 6 + 4], sent[4]);
+  assert.equal(sent[A.E.pm + 6 + 4], sent[A.E.mix + sent[A.E.pm + 6 + 3] - 1]);
   A.setName(d, 'My Alpha Preset!!');
   assert.equal(eff.name(d), 'My Alpha Preset!');
-  // every visible parameter of every factory preset shows a text for its value
+  // every visible parameter of every demo preset shows a text for its value
   for (let n = 0; n < 115; n++) {
-    const f = A.factoryEdit(n);
+    const f = A.demoRom({ b: 0, n });
     for (const p of visible(f)) {
       const v = view(p, f);
       if (v.readOnly) continue;
@@ -200,16 +218,18 @@ test('Alpha 2 against its simulator: edit buffer, presets, store, settings', asy
   assert.equal(A.nameOf(A.unpack(sim.presets[149])), 'OPEN CHAMBER REV');
   assert.equal(readParam(A.unpack(sim.presets[149]), lvl), 40);
   // a preset written packed (06) and read back (46)
-  const f = A.factoryEdit(20);
+  const f = A.startPreset(['gate', 'delay'], 'GATE AND DELAY');
   await c.send(Uint8Array.from(eff.slots.store(0, 160, ctx, f)));
   await c.drain();
   assert.deepEqual(Array.from(await eff.slots.fetch(api, 0, 160)), Array.from(f));
-  assert.deepEqual(Array.from(await eff.slots.fetch(api, 0, 7)), Array.from(A.factoryEdit(7)), 'a factory preset in ROM');
+  assert.deepEqual(Array.from(await eff.slots.fetch(api, 0, 7)), Array.from(A.demoRom({ b: 0, n: 7 })), 'a factory preset: recalled by the unit, read from its edit buffer');
+  assert.equal(A.nameOf(sim.edit), 'OPEN CHAMBER REV', 'the edit buffer is put back');
+  assert.equal(A.factory.size, 1);
   assert.equal(A.nameOf(await eff.slots.fetch(api, 0, 170)), '', 'empty from 116 on');
   // names of all 200 presets from one 4B request
   const names = [];
   await eff.slots.scanBank(api, 0, (i, s) => { names[i] = s; });
-  assert.deepEqual([names[0], names[149], names[160], names[199]], ['OPEN CHAMBER REV', 'OPEN CHAMBER REV', 'DEEP GATED SNARE', '']);
+  assert.deepEqual([names[0], names[149], names[160], names[199]], ['OPEN CHAMBER REV', 'OPEN CHAMBER REV', 'GATE AND DELAY', '']);
   // recall
   await c.send(Uint8Array.from(eff.slots.recall(0, 160, ctx)[0]));
   await c.drain();
@@ -238,7 +258,7 @@ test('Alpha 2 against its simulator: edit buffer, presets, store, settings', asy
 
 test('Alpha 2: library items, complete dump steps and the shared model', () => {
   const sim = A._test.simulate();
-  sim.state.presets[130] = A.pack(A.factoryEdit(5));
+  sim.state.presets[130] = A.pack(A.startPreset(['delay'], 'MY DELAY'));
   const out = [
     ...sim.handle(Uint8Array.from(A.msg.getAll(ctx))),
     ...sim.handle(Uint8Array.from(A.msg.getMap(ctx))),
@@ -246,21 +266,24 @@ test('Alpha 2: library items, complete dump steps and the shared model', () => {
     ...sim.handle(Uint8Array.from(A.msg.getEdit(ctx))),
   ].map((m) => Uint8Array.from(m));
   assert.ok(out.every((m) => alpha.recognise(m)));
+  A.factory.clear();
   const items = alpha.libraryItems(out);
-  const presets = items.filter((x) => x.object === 'effect' && x.label.startsWith('Preset'));
+  const presets = items.filter((x) => x.label.startsWith('Preset'));
   assert.equal(presets.length, 200);
-  assert.equal(presets[130].name, A.FACTORY_TITLES[5].trim());
+  assert.equal(presets[130].name, 'MY DELAY');
   assert.equal(presets[0].name, 'OPEN CHAMBER REV');
+  assert.deepEqual([presets[0].object, presets[130].object, presets[199].object], [null, 'effect', 'effect'], 'a factory preset not read yet has no values');
+  assert.deepEqual(presets[0].msgs, [A.msg.presetRom(0, ctx)]);
   const s = items.find((x) => x.object === 'system');
   assert.equal(s.msgs.length, 1 + A.SETTINGS.length - 1);
   assert.ok(items.some((x) => x.label === 'Edit buffer'));
   assert.equal(alpha.fullDump.find((x) => x.request === 'Settings').expect, A.SETTINGS.length + 2);
   // translator: exact within the family; other effects to a configuration that has them
   for (let n = 0; n < 115; n += 9) {
-    const d = A.prepare(A.factoryEdit(n));
+    const d = A.demoRom({ b: 0, n });
     assert.deepEqual(Array.from(eff.fromCommon(eff.toCommon(d), null).data), Array.from(d));
   }
-  const c = eff.toCommon(A.factoryEdit(0));
+  const c = eff.toCommon(A.startPreset(['reverb'], 'Hall'));
   assert.deepEqual([c.kind, c.effects.reverb.type, c.extra.family], ['effect', 'HALL', 'art-multiverb']);
   const r = eff.fromCommon({ model: 1, kind: 'effect', effects: { reverb: { type: 'Plate', time: 0.2, level: 1 }, delay: { time: 0.2, feedback: 0.5, level: 0.5 }, chorus: { type: 'Chorus', rate: 0.3, depth: 0.5, level: 1 } } }, null);
   const cfg = A.cfgOf(r.data);

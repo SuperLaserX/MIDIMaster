@@ -67,7 +67,7 @@ function setReverb(d, table, p, fx, r) {
 export function tscFromCommon(c, base) {
   const r = emptyReport(), mine = own(c, 'tsc', S.TSC_SIZE);
   if (mine) { r.mapped.push('the whole total sound control'); return { data: mine, report: r }; }
-  const d = Uint8Array.from(base?.length === S.TSC_SIZE ? base : S.presetTsc(0)), fx = c?.effects ?? {};
+  const d = Uint8Array.from(base?.length === S.TSC_SIZE ? base : S.firstTsc()), fx = c?.effects ?? {};
   if (c?.name) S.putName(d, 0, 12, String(c.name));
   if (fx.reverb) { setReverb(d, D.TSC, { on: 0xa8, type: 0xa9, time: 0xaa, level: 0xae }, fx.reverb, r); put(d, D.TSC, 0xab, fx.reverb.preDelay); } else r.dropped.push('no reverb in the source sound');
   if (fx.delay || fx.modulation || fx.chorus) r.dropped.push('delay and modulation (this has an EQ and a reverb)');
@@ -93,7 +93,7 @@ export function gfxToCommon(d) {
 export function gfxFromCommon(c, base) {
   const r = emptyReport(), mine = own(c, 'gfx', S.GFX_SIZE);
   if (mine) { r.mapped.push('the whole guitar effect'); return { data: mine, report: r }; }
-  const d = Uint8Array.from(base?.length === S.GFX_SIZE ? base : S.presetGfx(0)), fx = c?.effects ?? {}, b = BLOCKS[0];
+  const d = Uint8Array.from(base?.length === S.GFX_SIZE ? base : S.firstGfx()), fx = c?.effects ?? {}, b = BLOCKS[0];
   if (c?.name) S.putName(d, 0, 12, String(c.name));
   d[12] = 0;
   for (const x of [b.amp, b.fx, b.delay, b.reverb]) d[at(x[0])] = 0;

@@ -12,7 +12,9 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import { programChoices } from '../generic/program-list.js';
-import { FIRMWARE, TYPES, EQ, INITIAL, REF, LEVEL, PARAMS, TEXTS, FACTORY, PRESETS, CHARS, TIMES } from './yamaha-rev5-fw.js';
+import { FIRMWARE, TYPES, EQ, INITIAL, REF, LEVEL, PARAMS, TEXTS, FACTORY, CHARS, TIMES } from './yamaha-rev5-fw.js';
+import { needsUnit } from './unit-presets.js';
+import { neutral } from './yamaha-fx-start.js';
 import * as M from './yamaha-rev5-common.js';
 
 export { FIRMWARE, TYPES, PARAMS, FACTORY, EQ, INITIAL, REF, LEVEL };
@@ -41,13 +43,20 @@ export function setTitle(d, text) {
 }
 
 // ------------------------------------------------------------------ memories
-const ROMS = PRESETS.map(M.unhex); // by program type
-/** The ROM memory of program type t (1-39). */
-export const preset = (t) => Uint8Array.from(ROMS[t - 1]);
+/** Neutral settings of program type t (1-39) under its ROM memory's title. The ROM memories' own settings are read from the unit. */
+export function start(t, seed = 0) {
+  const d = setTitle(new Uint8Array(SIZE), typeName(t));
+  d[O.type] = t;
+  for (const [i, [off, k]] of wordsOf(t).entries()) { const p = par(k); M.setWord(d, O.data + off, neutral(p.name, p.min, p.max, (v) => valueText(k, v), seed && seed + i)); }
+  return d;
+}
+/** What the demo unit's ROM memories hold, by program type: made up, or what a check puts here (the EPROM's). */
+export const demoRom = { of: null };
+export const demoPreset = (t) => (demoRom.of ? Uint8Array.from(demoRom.of[t - 1]) : start(t, t));
 export const typeOf = (d) => d[O.type];
 export const typeName = (t) => TYPES[t - 1]?.[0] ?? `type ${t}`;
 export const nameOf = (d) => titleOf(d).trim() || typeName(typeOf(d));
-const PRESET_NAMES = ROMS.map((d) => M.tidy(titleOf(d)));
+const PRESET_NAMES = TYPES.map(([name]) => name); // each type's name is its ROM memory's title
 
 const shapes = new Map();
 const shapeOf = (k) => { if (!shapes.has(k)) { const p = par(k); shapes.set(k, { signed: p.signed, ...shape((v) => valueText(k, v), p.min, p.max) }); } return shapes.get(k); };
@@ -94,10 +103,10 @@ const key = (id, label, offset, bit, help) => ({ key: id, label, group: 'Memory'
 const effectParams = [
   {
     key: 'type', label: 'Program type', group: 'Memory', section: 'main', offset: O.type, options: TYPES.map((T, i) => [i + 1, T[0]]), control: 'list',
-    help: 'The kind of effect (that of the 39 ROM memories). A new one starts from its ROM memory\'s settings',
+    help: 'The kind of effect (that of the 39 ROM memories). A new one starts with neutral settings',
     after: (d, v) => {
       const own = PRESET_NAMES.includes(M.tidy(titleOf(d))); // still a ROM memory's title: the new type's then
-      d.set(ROMS[v - 1].subarray(own ? 0 : O.data), own ? 0 : O.data);
+      d.set(start(v).subarray(own ? 0 : O.data), own ? 0 : O.data);
     },
   },
   key('bypass', 'BYPASS', O.keys, 0, 'The BYPASS key: On plays the direct sound only. Kept with the memory'),
@@ -173,7 +182,7 @@ const readMemory = async (api, m) => (await request(api, M.request(chOf(api.ctx)
 
 const effect = {
   key: 'effect', page: 'Memory', icon: '◆', label: 'Memory', size: SIZE, cols: 4, notLive: true, namesFrom: ['effect', 'system'],
-  init: () => preset(1),
+  init: () => start(1),
   params: effectParams,
   sections: [{ key: 'main', label: 'Effect' }, { key: 'internal', label: 'Internal parameters' }, { key: 'early', label: 'First reflections and level' }, { key: 'eq', label: 'Equaliser' }],
   groupInfo,
@@ -194,11 +203,13 @@ const effect = {
     count: (bank) => LISTS[bank][1] - LISTS[bank][0] + 1,
     slotLabel: (bank, i) => String(memOf(bank, i)),
     names: (bank) => (bank === 1 ? null : range(...LISTS[bank]).map((m) => PRESET_NAMES[typeOfMemory(m) - 1])),
-    note: (bank) => (bank === 1 ? 'Edit reads a memory and plays it; Store writes the one edited here.' : 'The unit\'s ROM memories, one of each type: Edit opens one here and plays it.'),
+    note: (bank) => (bank === 1 ? 'Edit reads a memory and plays it; Store writes the one edited here.' : 'Edit reads the memory from the unit, which has to be connected, and plays it. There is one ROM memory for each type.'),
     writable: (bank) => bank === 1,
     name: nameOf,
     fetch: async (api, bank, i) => {
-      const m = memOf(bank, i), d = bank === 1 ? await readMemory(api, m) : preset(typeOfMemory(m));
+      const m = memOf(bank, i);
+      if (bank !== 1) needsUnit(api, 'REV5', 'its ROM memories');
+      const d = await readMemory(api, m);
       if (bank === 1) unit.target = m;
       const out = playMessages(m, api.ctx);
       if (out.length) api.send(out);
@@ -307,10 +318,10 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'REV5', type, data, match: hashBytes(data) } };
 }
-/** Values inside the ranges the unit's pages have for the memory's type; an unknown type becomes ROM memory 1. */
+/** Values inside the ranges the unit's pages have for the memory's type; an unknown type becomes the first. */
 export function fit(d) {
   const o = Uint8Array.from(d.subarray(0, SIZE));
-  if (!TYPES[typeOf(o) - 1]) o.set(ROMS[0].subarray(O.data), O.data);
+  if (!TYPES[typeOf(o) - 1]) o.set(start(1).subarray(O.data), O.data);
   for (const [off, k] of wordsOf(typeOf(o))) {
     const p = par(k), v = wordAt(o, off, k), c = Math.max(p.min, Math.min(p.max, v));
     if (c !== v) M.setWord(o, O.data + off, c);
@@ -330,10 +341,10 @@ function fromCommon(c, base) {
   let t = 0, used = [];
   if (has('delay') && has('reverb')) { t = 31; used = ['delay', 'reverb']; }
   else if (mod && has('reverb')) { t = 32; used = [mod, 'reverb']; }
-  else if (has('reverb')) { t = named(REVERB.filter((y) => find(preset(y), RE.seconds)), fx.reverb) ?? 1; used = ['reverb']; }
+  else if (has('reverb')) { t = named(REVERB.filter((y) => find(start(y), RE.seconds)), fx.reverb) ?? 1; used = ['reverb']; }
   else if (has('delay')) { t = 8; used = ['delay']; if ((fx.delay.ms ?? 0) > 1400) t = 7; }
   else if (mod) { t = named(MODULATION, fx[mod]) ?? 11; used = [mod]; }
-  const d = t ? preset(t) : base?.length === SIZE ? Uint8Array.from(base) : preset(1);
+  const d = t ? start(t) : base?.length === SIZE ? Uint8Array.from(base) : start(1);
   if (c?.name) setTitle(d, String(c.name));
   if (!t) r.dropped.push('No reverb, delay or modulation in the source: the memory keeps its effect');
   const set = (re, v, name, u = '') => { const p = find(d, re), n = p && Number.isFinite(v) ? parseText((y) => valueText(p.k, y), PARAMS[p.k][1], PARAMS[p.k][2], `${v}${u}`) : null; if (n === null) return; M.setWord(d, O.data + p.off, n); r.approximated.push(name); };
@@ -376,8 +387,8 @@ function fromCommon(c, base) {
 
 // ------------------------------------------------------------------ demo mode: the unit as its OS acts
 export function simulate() {
-  const rom = (m) => preset(typeOfMemory(m));
-  const st = { memories: range(1, MEMORIES).map((m) => (isUser(m) ? preset(FACTORY.user[m - USER[0]]) : rom(m))), system: initSystem(), bank: 0, channel: 0, playing: 1, buffer: preset(1) };
+  const rom = (m) => demoPreset(typeOfMemory(m));
+  const st = { memories: range(1, MEMORIES).map((m) => (isUser(m) ? demoPreset(FACTORY.user[m - USER[0]]) : rom(m))), system: initSystem(), bank: 0, channel: 0, playing: 1, buffer: demoPreset(1) };
   const mine = (ch) => st.channel === 0 || ch === st.channel - 1;
   return {
     state: st,

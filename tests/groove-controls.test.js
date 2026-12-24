@@ -199,6 +199,22 @@ test('event list: a column for each of the device\'s note fields (the MC-303\'s 
   } finally { restore(); }
 });
 
+test('event list: a note field with options is a dropdown; a value outside them stays listed', async () => {
+  const restore = installFakeDom();
+  try {
+    const { eventList } = await import('../js/core/ui/eventlist.js');
+    let got = null;
+    const el = eventList({ events: [{ part: 'A', tick: 0, note: 60, vel: 100, gate: 24 }, { part: 'A', tick: 24, note: 60, vel: 100, gate: 24, alt: 7 }], ppq: 96, part: 'A',
+      noteFields: [{ key: 'alt', label: 'ALT', options: [[0, 'OFF'], [1, 'ON']] }], onChange: (e) => { got = e; } });
+    const [a, b] = el.findAll((e) => e.tagName === 'SELECT');
+    assert.deepEqual(a.findAll((e) => e.tagName === 'OPTION').map((o) => o.textContent), ['OFF', 'ON']);
+    assert.deepEqual(b.findAll((e) => e.tagName === 'OPTION').map((o) => o.textContent), ['7', 'OFF', 'ON']);
+    a.selectedIndex = 1;
+    a.onchange ? a.onchange({ target: a }) : a.dispatchEvent({ type: 'change', target: a });
+    assert.equal(got[0].alt, 1);
+  } finally { restore(); }
+});
+
 test('the editor plays a pattern: messages by tick, a loop scheduled ahead, notes ended on stop', async () => {
   const { patternMessages, createPlayer } = await import('../js/devices/generic/groove/player.js');
   const p = { ppq: 96, length: 384, tempo: 120, parts: [{ key: 'R', channel: 9 }, { key: '1', channel: 0 }, { key: '2', channel: 1, mute: true }],

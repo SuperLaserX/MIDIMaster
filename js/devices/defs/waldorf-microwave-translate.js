@@ -62,6 +62,10 @@ export function soundFromCommon(c, base) {
     r.mapped.push('the whole sound (the same instrument)');
     return { data: cleanSound(fromBase64(c.extra.sound)), report: r };
   }
+  if (c?.extra?.microwave1) { // a sound of the Waldorf M that is one of the Microwave's (waldorf-m-translate.js)
+    r.mapped.push('the sound (an M\'s, value by value)');
+    return { data: cleanSound(fromBase64(c.extra.microwave1)), report: r };
+  }
   const d = Uint8Array.from(base?.length === SOUND ? base : initSound());
   const U = (b, v, what) => { if (num(v)) { d[b] = fromUnit(v); if (what) r.mapped.push(what); } };
   const B = (b, v, what) => { if (num(v)) { d[b] = fromBipolar(v); if (what) r.mapped.push(what); } };

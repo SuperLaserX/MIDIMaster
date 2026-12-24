@@ -3,6 +3,7 @@
 //
 // def.groove (intdocs/GROOVEBOX_CONTROLS.md §5; every part optional):
 //   pages: ['pattern', 'song', 'pads', 'mixer']   the pages, in order (default: each page whose part is given)
+//   noteOctave: -2                                the number of note 0's octave as the unit names it (default -1: 60 is C4)
 //   parts: [{ key, label, kind: 'drum' | 'melodic' | 'step', channel }]   the pattern parts (the codec may give others)
 //   kitsLocal: true                              kits() answers from the editor's copy, without MIDI: read again when
 //                                                 another pattern is chosen (a drum map that belongs to the pattern)

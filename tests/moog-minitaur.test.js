@@ -11,7 +11,9 @@ const { M } = F;
 const obj = (key) => mini.objects.find((o) => o.key === key);
 const param = (o, key) => obj(o).params.find((p) => p.key === key);
 const ctx = (data = {}) => ({ channel: 3, data, loaded: new Set(Object.keys(data)), names: {} });
-const at = (p, d) => ({ ...p, ...(p.dynamic ? p.dynamic(d) : {}) });
+/** A unit whose firmware was read. */
+const unitOf = (build, more = {}) => ctx({ global: F.initGlobal(build), ...more });
+const at = (p, d, c = ctx()) => ({ ...p, ...(p.dynamic ? p.dynamic(d, c) : {}) });
 const whole = (m) => typeof m[0] === 'number';
 
 test('every byte belongs to a parameter or a name; options are lists; every group and section is listed', () => {
@@ -55,6 +57,45 @@ test('the message of all presets becomes one for each: an unused place has the n
   assert.deepEqual([maps.length, [...maps[0].data].join()], [1, [...F.initMap()].join()]);
 });
 
+test('a shorter message of presets, as Moog\'s factory file: empty places and a second preset of one number are left out', () => {
+  const one = (n, name) => M.preset(n, F.putName(F.initPreset(), name));
+  const its = [one(0, 'A'), one(1, 'B'), one(0, 'Init'), one(99, 'C'), one(99, 'D'), one(0, 'Init')];
+  const file = [...its[0].slice(0, 3), 1, 1, 0, ...its[0].slice(6, 31), 1, ...its.flatMap((m, i) => [...m.slice(32, -1), ...(i < 5 ? [0, 0, 0, 0, 0, 0, 1] : [])]), 0xf7];
+  assert.deepEqual(mini.libraryItems([file]).map((x) => [x.name, x.msgs[0][5]]), [['A', 0], ['B', 1], ['C', 99]]);
+});
+
+test('firmware 2.1 and 2.2: what differs is shown and sent as the unit has it', () => {
+  const o = obj('preset'), old = unitOf(211), now = unitOf(221), d = F.initPreset();
+  const show = (k, c) => { const p = at(param('preset', k), d, c); return formatParam(p, p.get(d)); };
+  assert.deepEqual([show('p0f', old), show('p0f', now), at(param('preset', 'p0f'), d, old).label], ['1 octave', 'Off', 'Frequency range']);
+  param('preset', 'p1a').set(d, 5);
+  assert.deepEqual([show('p1a', old), show('p1a', now)], ['Off', 'Filter envelope']);
+  assert.deepEqual([at(param('preset', 'p40'), d, old).hidden, at(param('preset', 'p40'), d, now).hidden], [true, undefined]);
+  param('preset', 'p3e').set(d, 16383); assert.deepEqual([show('p3e', old), show('p3e', now)], ['127 ms', '9.77 s']);
+  // velocity: 0-127, then 0-16383
+  const edit = (key, v, c) => { const p = param('preset', key); p.set(d, v); return o.sendParam(p, v, d, c); };
+  assert.deepEqual(edit('p15', 99, old), [[0xb0, 89, 99]]);
+  assert.deepEqual(edit('p15', 99 * 128 - 1, now), [[0xb0, 89, 99]]);
+  assert.ok(whole(edit('p15', 99, now)) && whole(edit('p15', 99, ctx())), 'a value no controller has, or a unit not read');
+  assert.equal(at(param('preset', 'p15'), d, old).max, 127);
+  param('preset', 'p15').set(d, 16383);
+  const sent = (c) => param('preset', 'p15').get(F.decodePreset(o.sendAll.build(d, c).flat()));
+  assert.deepEqual([sent(old), sent(now)], [127, 16383]);
+  // hard sync, LFO wave: a controller of their own since 2.2
+  assert.deepEqual([edit('p0f', 1, now), edit('p1a', 5, now)], [[[0xb0, 80, 64]], [[0xb0, 85, 107]]]);
+  assert.ok(whole(edit('p0f', 1, old)));
+  assert.deepEqual([80, 85, 112].map((cc) => [F.initMap(old)[cc], F.initMap(now)[cc]]), [[0, 0x0f], [0, 0x1a], [0, 0x40]]);
+  // settings
+  const g = obj('global'), count = (c) => g.sendAll.build(c.data.global, c).length;
+  assert.deepEqual([count(old), count(now)], [24, 25]);
+  assert.equal(formatParam(param('global', 'build'), 221), '2.2.1');
+  assert.ok(!count(now) || !g.sendAll.build(now.data.global, now).some((m) => m[4] === 0x17), 'the pitch CV hardware setting is never sent');
+  // a preset of 2.1 brought over: the same depth and delay
+  const x = F.initPreset(); param('preset', 'p16').set(x, 127); param('preset', 'p3e').set(x, 8000);
+  const y = F.upgraded(x), say = (k, z, c) => at(param('preset', k), z, c).format(param('preset', k).get(z));
+  assert.equal(param('preset', 'p16').get(y), 16383); assert.equal(say('p3e', y, now), say('p3e', x, old));
+});
+
 test('its own messages only; no dangerous one is ever built or taken', () => {
   for (const m of [M.panel(F.initPreset()), M.preset(1, F.initPreset()), M.global(F.initGlobal()), ...F.mapAll(F.initMap())]) assert.ok(mini.recognise(m));
   for (const m of [M.request(3), M.mapRequest(), M.inputsRequest(), M.set(3, 1), [0xf0, 4, 8, 0, ...new Array(60).fill(0), 0xf7], [0xf0, 4, 6, 4, 0xf7], M.panel(F.initPreset()).slice(0, 100)]) assert.ok(!mini.recognise(m));
@@ -74,10 +115,9 @@ test('live edits: controllers with the values the unit takes, else the whole pan
   const edit = (key, v, c = ctx()) => { const p = param('preset', key); p.set(d, v); return o.sendParam(p, v, d, c); };
   assert.deepEqual(edit('p11', 16383), [[0xb3, 19, 127], [0xb3, 51, 127]]);
   assert.deepEqual(edit('p24', 7), [[0xb3, 107, 112]]);
-  assert.deepEqual(edit('p15', 99), [[0xb3, 89, 99]]);
-  for (const k of ['p3c', 'p3d', 'p3e', 'p3f', 'p0f', 'p1a']) assert.ok(whole(edit(k, 1)), `${k}: no controller carries it`);
+  for (const k of ['p3c', 'p3d', 'p3e', 'p3f', 'p0f', 'p1a', 'p15']) assert.ok(whole(edit(k, 1)), `${k}: no controller carries it`);
   assert.deepEqual(edit('p1c', 9), [[0xb3, 3, 54], [0xb3, 35, 110]], 'the clock division is a place of the LFO rate');
-  for (const p of o.params.filter((q) => q.cc !== undefined && F.usable(q, q.cc) && q.via !== 'raw' && q.key !== 'p1c')) {
+  for (const p of o.params.filter((q) => q.cc !== undefined && F.usable(q, q.cc) && q.via !== 'velocity' && !q.since && q.key !== 'p1c')) {
     for (const v of p.options ? p.options.map(([x]) => x) : [0, 129, 8192, 16256]) {
       const x = F.initPreset(); p.set(x, v);
       let y = F.initPreset(); for (const m of o.sendParam(p, v, x, ctx())) y = F.withControl(y, null, m[1], m[2]) ?? y;
@@ -101,7 +141,8 @@ test('channels come from the unit\'s settings; its own knobs are followed', () =
   assert.equal(channelOf(c), 6); assert.equal(channelOf(ctx()), 3);
   assert.deepEqual(o.slots.recall(0, 42, c), [[0xc6, 42]]);
   assert.equal(get('p11', [0xb8, 19, 5]), (5 << 7) | 127);
-  assert.equal(get('p16', [0xb8, 90, 100]), 99);
+  assert.equal(get('p16', [0xb8, 90, 100]), 100 << 7);
+  assert.equal(param('preset', 'p16').get(o.receive([0xb0, 90, 100], F.initPreset(), unitOf(211))), 99, '2.1 sends one too much');
   assert.equal(get('p27', [0xb8, 83, 2]), 1);
   assert.equal(o.receive([0xb8, 103, 5], F.initPreset(), c), null);
   assert.equal(o.receive([0xb6, 19, 5], F.initPreset(), c), null);
@@ -114,7 +155,7 @@ test('settings go one by one, trims never', () => {
   const g = F.initGlobal(), o = obj('global');
   assert.deepEqual(M.set(0x12, 5), [0xf0, 4, 8, 0x23, 0x12, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xf7]);
   assert.deepEqual(o.sendParam(param('global', 'transpose'), 5, (param('global', 'transpose').set(g, 5), g), ctx()), [M.set(0x12, 5)]);
-  assert.equal(o.sendAll.build(g, ctx()).length, 24);
+  assert.equal(o.sendAll.build(g, ctx()).length, 25);
   assert.equal(o.sendParam(param('global', 'g30'), 1, g, ctx()), null);
   assert.equal(formatParam(param('global', 'transpose'), 5), '-19');
 });
@@ -147,7 +188,7 @@ test('the demo unit answers, stores and follows', async () => {
   assert.equal(F.presetName(F.decodePreset(ask(M.request(3)))), 'Mine');
   unit.handle([0xb0, 71, 64]); unit.handle([0xb0, 90, 100]);
   const now = F.decodePreset(ask(M.request(3)));
-  assert.deepEqual([param('preset', 'p0c').get(now), param('preset', 'p16').get(now)], [1, 100]);
+  assert.deepEqual([param('preset', 'p0c').get(now), param('preset', 'p16').get(now)], [1, 100 * 128 - 1]);
   const c = F.initMap(); c[19] = 0; c[F.CV] = 0x11;
   for (const k of ['c19', 'v0']) unit.handle(obj('map').sendParam(param('map', k), 0, c));
   assert.deepEqual([...await obj('map').fetch({ request: async (m) => ask(m) })], [...c]);
@@ -160,7 +201,7 @@ test('the translator: its own preset exactly, and every value it knows without t
     const d = F.decodePreset(unit.handle(M.request(4, n))[0]);
     const put = (k, v) => param('preset', k).set(d, v);
     if (n % 5 === 0) { put('p0f', n % 2); put('p0d', (n * 977) % 16384); }
-    put('p1a', n % 5); put('p24', n % 8); put('p15', n); put('p23', n * 100);
+    put('p1a', n % 5); put('p24', n % 8); put('p15', n * 129); put('p16', 16383 - n * 100); put('p23', n * 100);
     const c = o.toCommon(d);
     assert.deepEqual([...o.fromCommon(c, o.init()).data], [...d]);
     delete c.extra;
@@ -169,4 +210,9 @@ test('the translator: its own preset exactly, and every value it knows without t
     const pitch = (x) => ((param('preset', 'p0d').get(x) - 8192) / 8192) * (param('preset', 'p0f').get(x) ? 36 : 12.05);
     assert.ok(Math.abs(pitch(data) - pitch(d)) < 0.02, `${n} oscillator 2 pitch ${pitch(d)} ${pitch(data)}`);
   }
+  // the filter envelope in place of the LFO is a pitch envelope in the shared model
+  const d = F.initPreset(); param('preset', 'p1a').set(d, 5); param('preset', 'p23').set(d, 8192);
+  const c = o.toCommon(d);
+  assert.ok(c.pitch.envDepth > 0.49 && !c.pitch.lfo1); delete c.extra;
+  assert.ok(o.fromCommon(c, o.init()).report.dropped.includes('Pitch envelope'));
 });

@@ -13,7 +13,7 @@ test('SPX1000: the editor against its own firmware run in an emulator (skipped w
   if (!tools() || !(await import(TOOLS.href)).present()) { t.skip('firmware or tools not present'); return; }
   const { check } = await import('../tools/yamaha/spx1000/check_editor.mjs');
   const report = await check({ quick: true });
-  assert.ok(report.length === 13, `every step ran (${report.length})`);
+  assert.ok(report.length === 14, `every step ran (${report.length})`);
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
 });
 

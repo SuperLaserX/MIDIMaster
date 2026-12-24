@@ -11,7 +11,9 @@ const { M } = F;
 const obj = (key) => sp.objects.find((o) => o.key === key);
 const param = (o, key) => obj(o).params.find((p) => p.key === key);
 const ctx = (data = {}) => ({ channel: 3, data, loaded: new Set(Object.keys(data)), names: {} });
-const at = (p, d) => ({ ...p, ...(p.dynamic ? p.dynamic(d) : {}) });
+/** A unit whose firmware was read. */
+const unitOf = (build, more = {}) => ctx({ global: F.initGlobal(build), ...more });
+const at = (p, d, c = ctx()) => ({ ...p, ...(p.dynamic ? p.dynamic(d, c) : {}) });
 
 test('every byte belongs to a parameter or a name; options are lists; every group and section is listed', () => {
   for (const o of sp.objects) {
@@ -30,7 +32,7 @@ test('every byte belongs to a parameter or a name; options are lists; every grou
 
 test('messages: the unit\'s layout, read back exactly, the sum of a preset 0', () => {
   const d = F.initPreset(), m = M.preset(7, d);
-  assert.deepEqual(m.slice(0, 26), [0xf0, 4, 6, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0x60, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 0, 7]);
+  assert.deepEqual(m.slice(0, 26), [0xf0, 4, 6, 5, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0x60, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 0, 7]);
   assert.deepEqual([m.length, M.panel(d).length, M.global(F.initGlobal()).length, M.request(0).length], [420, 420, 525, 17]);
   assert.ok(m.slice(1, -1).every((v) => v < 128));
   const back = F.decodePreset(m);
@@ -49,6 +51,27 @@ test('a bank message becomes one message for each preset, settings and controlle
   const [g] = sp.libraryItems([M.global(F.initGlobal())]);
   assert.ok(g.msgs.every((m) => F.kindOf(m) !== F.TYPE.global), 'the unit does not take the whole message');
   assert.ok(sp.sendItems);
+});
+
+test('firmware 2.0 and 2.2: what differs is shown and sent as the unit has it', () => {
+  const o = obj('preset'), g = obj('global'), old = unitOf(201), now = unitOf(220), d = F.initPreset();
+  const edit = (key, v, c) => { const p = param('preset', key); p.set(d, v); return o.sendParam(p, v, d, c); };
+  // delayed transpose: a word of the preset without a controller
+  assert.deepEqual([at(param('preset', 'p4f'), d, old).hidden, at(param('preset', 'p4f'), d, now).hidden], [true, undefined]);
+  assert.equal(edit('p4f', 1, now).length, 420);
+  // the output level lost its controller
+  assert.deepEqual(edit('p3e', 128, old), [[0xb0, 7, 1], [0xb0, 39, 0]]);
+  assert.ok(edit('p3e', 128, now).length === 420 && edit('p3e', 128, ctx()).length === 420);
+  assert.deepEqual([F.initMap(old)[0x3e], F.initMap(now)[0x3e]], [7, 0xff]);
+  assert.deepEqual(edit('p3e', 128, unitOf(220, { map: F.initMap(old) })), [[0xb0, 7, 1], [0xb0, 39, 0]], 'a unit that kept it');
+  // settings
+  const ids = (c) => g.sendAll.build(c.data.global, c).filter((m) => m[3] === 0x23).map((m) => m[4]);
+  assert.deepEqual(ids(now).filter((id) => !ids(old).includes(id)).sort((a, b) => a - b), [9, 10, 28]);
+  assert.equal(formatParam(param('global', 'build'), 220), '2.2.0');
+  // a preset of format 6 follows the setting, as the unit makes it
+  const six = Uint8Array.from(F.box.closed(d, 0)); six[2 * 130 + 1] = 6; param('preset', 'p4f').set(six, 0);
+  const raw = [...M.panel(d).slice(0, 23), ...Array.from({ length: 132 }, (_, i) => { const w = u16(six, i); return [0x40 | (w >> 12), (w >> 6) & 63, w & 63]; }).flat(), 0xf7];
+  assert.deepEqual([param('preset', 'p4f').get(F.decodePreset(raw)), u16(F.decodePreset(raw), 130)], [2, 7]);
 });
 
 test('its own messages only; no dangerous one is ever built or taken', () => {
@@ -73,7 +96,7 @@ test('live edits: controllers with the values the unit takes, else the whole pan
   assert.deepEqual(edit('p56', 1280), [[0xb3, 79, 10]]);
   assert.equal(edit('p56', 1281).length, 420, 'between two steps');
   assert.equal(edit('p60', 1)[0][2], 1);
-  for (const p of o.params.filter((q) => q.cc !== undefined)) {
+  for (const p of o.params.filter((q) => q.cc !== undefined && !q.until)) {
     for (const v of p.options ? p.options.map(([x]) => x) : [0, 128, 8192, 16256]) {
       const x = F.initPreset(); p.set(x, v);
       let y = F.initPreset(); for (const m of o.sendParam(p, v, x, ctx())) y = F.withControl(y, null, m[1], m[2]) ?? y;
@@ -96,7 +119,7 @@ test('channels come from the unit\'s settings', () => {
   const c = ctx({ global: g });
   assert.equal(channelOf(c), 6); assert.equal(channelOf(ctx()), 3);
   assert.deepEqual(o.slots.recall(0, 42, c), [[0xc6, 42]]);
-  assert.equal(u16(o.receive([0xb8, 19, 5], F.initPreset(), c), 17 + 0x13), 5 << 7);
+  assert.equal(u16(o.receive([0xb8, 19, 5], F.initPreset(), c), 17 + 0x13), (5 << 7) | 127);
   assert.equal(o.receive([0xb6, 19, 5], F.initPreset(), c), null);
   // the module page has a new context for each message: the two halves of a knob still make one value
   let d = F.initPreset(); for (const m of [[0xb8, 19, 5], [0xb8, 51, 3]]) d = o.receive(m, d, ctx({ global: g })) ?? d;
@@ -145,6 +168,7 @@ test('the translator: its own preset exactly, and every value it knows without t
   const KEYS = ['p13', 'p14', 'p09', 'p0a', 'p0c', 'p0b', 'p49', 'p1e', 'p15', 'p16', 'p4b', 'p01', 'p02', 'p03', 'p04', 'p05', 'p06', 'p07', 'p08', 'p2a', 'p2c', 'p28', 'p29', 'p50', 'p3f', 'p11', 'p26', 'p45', 'p18', 'p19'];
   for (let n = 0; n < 128; n++) {
     const d = F.decodePreset(unit.handle(M.request(1, n))[0]);
+    param('preset', 'p26').set(d, n % 6 === 5 ? 0 : n * 100);
     if (n % 5 === 0) param('preset', 'p0f').set(d, (n * 977) % 16384);
     if (n % 7 === 0) param('preset', 'p0b').set(d, 3000 + n);
     const c = o.toCommon(d);

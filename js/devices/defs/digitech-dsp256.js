@@ -13,7 +13,7 @@ const M = makeDsp256(FW, {
 });
 
 export const {
-  FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, FIRST, isDsp256, pairs, unpairs,
+  FIRMWARE, CONFIGS, TABLES, UTILITY, firmware, presetWith, firstPowerUp, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, isDsp256, pairs, unpairs,
   requestAll, programMessage, allMessage, cutMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle,
   PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf,
   findPage, writeAndLoad, settingsParams, blocksOf, _test,

@@ -5,7 +5,7 @@ import * as data from './yamaha-mu80-data.js';
 import { muEditor } from './yamaha-xg-mu-editor.js';
 
 const { def, _test } = muEditor({
-  name: 'MU80', family: 'yamaha-mu80', data,
+  name: 'MU80', family: 'yamaha-mu80', data, romFile: "the MU80's program ROM (512 KB)",
   insertName: 'Distortion', insertPart: 'Dist Part', eqType5: 'Classic',
   // the parts' and drum setups' bytes mean the same there; the effects' do not (another LFO table)
   relatives: ['yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'],

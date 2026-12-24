@@ -10,6 +10,8 @@ import dm5, { _test as B } from '../js/devices/defs/alesis-dm5.js';
 const UNITS = [['D4', d4, A, 0x06, 501], ['DM5', dm5, B, 0x13, 548]];
 const eq = (a, b, m) => assert.deepEqual(Array.from(a), Array.from(b), m);
 const P = (obj, key) => obj.params.find((p) => p.key === key);
+/** Set n of the demo unit (made up). */
+const madeSet = (T, n) => Uint8Array.from(T.simulate().state.sets[n]);
 
 /** The api of fetch / play / store with the demo unit behind it. */
 function apiOf(sim, sent = []) {
@@ -22,7 +24,7 @@ for (const [name, def, T, model, voices] of UNITS) {
   const [set, setup] = def.objects;
 
   test(`${name}: messages carry the model, the checksum and channel 7F`, () => {
-    const m = T.msg.edit(T.factorySet(0));
+    const m = T.msg.edit(madeSet(T, 0));
     assert.equal(m.length, 343);
     eq(m.slice(0, 7), [0xf0, 0, 0, 0x0e, model, 0x7f, 1]);
     assert.equal(m[341], m.slice(7, 341).reduce((a, x) => a + x, 0) & 0x7f);
@@ -71,7 +73,7 @@ for (const [name, def, T, model, voices] of UNITS) {
   });
 
   test(`${name}: an edit marks the Setup page's set as changed, so sending settings keeps the unit's mark`, () => {
-    const data = { system: T.initSetup() }, d = T.factorySet(0);
+    const data = { system: T.initSetup() }, d = madeSet(T, 0);
     writeParam(d, P(set, 'n0.vol'), 12);
     P(set, 'n0.vol').send(12, { data }, d);
     assert.equal(readParam(data.system, P(setup, 'edited')), 1);
@@ -88,12 +90,12 @@ for (const [name, def, T, model, voices] of UNITS) {
       eq(sim.state.edit, c);
     }
     assert.equal(sim.state.errors, 0);
-    for (let n = 0; n < 21; n++) eq(cleanSet(T.factorySet(n), T.COUNTS), T.factorySet(n));
+    for (let n = 0; n < 21; n++) eq(cleanSet(madeSet(T, n), T.COUNTS), madeSet(T, n));
   });
 
   test(`${name}: a complete dump reads into library entries and sends back`, async () => {
     const sim = def.simulate();
-    sim.handle(Uint8Array.from(T.msg.set(3, T.factorySet(8))));
+    sim.handle(Uint8Array.from(T.msg.set(3, madeSet(T, 8))));
     const results = def.fullDump.map((s) => ({ step: s, messages: sim.handle(Uint8Array.from(s.bytes({}))).map((m) => Uint8Array.from(m)).filter(s.accept) }));
     assert.ok(results.every((r) => r.messages.length === 1));
     assert.deepEqual([...new Set(def.fullDump.map((s) => s.entry))], ['Setup', 'Edit buffer', 'Drum sets']);
@@ -106,7 +108,7 @@ for (const [name, def, T, model, voices] of UNITS) {
     const items = def.libraryItems(msgs);
     assert.equal(items.filter((x) => x.object === 'set').length, 22);
     const other = def.simulate();
-    other.state.edit = T.factorySet(5); other.state.sets.reverse();
+    other.state.edit = madeSet(T, 5); other.state.sets.reverse();
     for (const m of msgs) other.handle(m);
     eq(other.state.edit, sim.state.edit);
     other.state.sets.forEach((d, i) => eq(d, sim.state.sets[i]));
@@ -114,7 +116,7 @@ for (const [name, def, T, model, voices] of UNITS) {
   });
 
   test(`${name}: the notes table: 61 rows from the root, each named by its voice`, () => {
-    const d = T.factorySet(0);
+    const d = madeSet(T, 0);
     writeParam(d, P(set, 'root'), 40);
     const [map] = set.kit.maps(d);
     assert.equal(map.kit.notes.length, 61);
@@ -132,7 +134,7 @@ for (const [name, def, T, model, voices] of UNITS) {
   });
 
   test(`${name}: Head Library: exact between the same units; a set of another device by note and name`, () => {
-    const d = T.factorySet(10), c = set.toCommon(d);
+    const d = madeSet(T, 10), c = set.toCommon(d);
     assert.equal(c.kind, 'rhythm');
     assert.equal(c.notes.length, 61);
     eq(set.fromCommon(c, set.init()).data, d);
@@ -147,7 +149,7 @@ for (const [name, def, T, model, voices] of UNITS) {
 }
 
 test('D4 and DM5: a set crosses over with its notes, levels, pan, pitch and modes, the voices by name', () => {
-  const src = A.factorySet(0), r = dm5.objects[0].fromCommon(d4.objects[0].toCommon(src), dm5.objects[0].init());
+  const src = madeSet(A, 3), r = dm5.objects[0].fromCommon(d4.objects[0].toCommon(src), dm5.objects[0].init());
   for (let i = 0; i < 61; i++) {
     const a = 29 + 5 * i;
     eq([r.data[a], r.data[a + 1] & 0x78, r.data[a + 3], r.data[a + 4]], [src[a], src[a + 1] & 0x78, src[a + 3], src[a + 4]]);

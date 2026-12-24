@@ -6,7 +6,7 @@ import { SWITCH } from './yamaha-xg-mu.js';
 import { muEditor } from './yamaha-xg-mu-editor.js';
 
 const { def, _test } = muEditor({
-  name: 'MU90', family: 'yamaha-mu90', data,
+  name: 'MU90', family: 'yamaha-mu90', data, romFile: "the MU90's program ROM (1 MB)",
   insertions: 2, wide: [5, 6, 7, 8], insTailApart: true, insertName: 'Insertion', insertPart: 'Ins# Part', eqType5: 'Concert', eqLock: 'Mlt EQ Lock',
   partEq: true, eqShapes: false, pushLimits: false, waitsInterval: true, keysAfterDump: 2500,
   // the places of an A/D part it uses; the others stay at 0

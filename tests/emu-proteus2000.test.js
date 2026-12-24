@@ -36,6 +36,13 @@ test('connecting: sound ROMs, names, and what the display says about arpeggiator
   const [reply] = u.send(Uint8Array.from([0xf0, 0x7e, 0x7f, 6, 1, 0xf7])); assert.ok(def.identity(reply));
 });
 
+test('names of ROM patterns come from the patterns (0C gives the user patterns\' whatever the ROM); a list kept from before is read again', async () => {
+  const u = unit(), arps = () => u.ctx.settings.p2k.roms[0].arps, own = ['Demo Up', 'Demo Down'], scan = async (b) => { const l = []; await obj('pattern').slots.scanBank(u.api, b, (i, n) => { l[i] = n; }); return l; };
+  await def.connectTasks[0].run(u.api); assert.deepEqual(arps(), own); assert.deepEqual(await scan(4), own); assert.equal((await scan(0)).length, 100);
+  u.ctx.settings.p2k = { ...u.ctx.settings.p2k, romArps: undefined, roms: u.ctx.settings.p2k.roms.map((r) => ({ ...r, arps: ['Demo pattern', 'Blank'] })) };
+  await def.connectTasks[0].run(u.api); assert.deepEqual(arps(), own);
+});
+
 test('every value of every page: in range, sent alone, and the unit then holds the page', async () => {
   for (const key of ['preset', 'setup', 'map', 'tuning', 'pattern']) {
     const u = unit(); u.ctx.settings.p2k = { ...M.layout, arp: true }; await u.load('setup'); const o = obj(key), d = await u.load(key); let k = 0;

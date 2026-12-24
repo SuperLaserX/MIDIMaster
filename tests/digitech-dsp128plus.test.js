@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import dsp, * as D from '../js/devices/defs/digitech-dsp128plus.js';
 
+const FIRST = D.firstPowerUp();
 const V = JSON.parse(fs.readFileSync(new URL('./digitech-dsp128plus.vectors.json', import.meta.url), 'utf8'));
 const prog = dsp.objects.find((o) => o.key === 'effect');
 const sys = dsp.objects.find((o) => o.key === 'system');
@@ -43,31 +45,30 @@ test('DSP-128 Plus: configurations, pages and display texts', () => {
 });
 
 test('DSP-128 Plus: factory programs, start programs and the first power-up memory', () => {
-  assert.equal(D.FACTORY.length, 128);
-  assert.equal(D.FIRST.length, D.DUMP_SIZE);
-  for (let i = 0; i < 128; i++) assert.deepEqual(D.programFromDump(D.FIRST, i), D.factory(i), `user ${i + 1} = factory ${i + 1}`);
-  assert.deepEqual(Array.from(D.FIRST.slice(D.AT.settings)), new Array(51).fill(0), 'channel 1, no controllers');
+  assert.equal(FIRST.length, D.DUMP_SIZE);
+  for (let i = 0; i < 128; i++) assert.deepEqual(D.programFromDump(FIRST, i), D.factory(i), `user ${i + 1} = factory ${i + 1}`);
+  assert.deepEqual(Array.from(FIRST.slice(D.AT.settings)), new Array(51).fill(0), 'channel 1, no controllers');
   D.STARTS.forEach((h, c) => assert.equal(D.start(c)[0], c));
   // every factory and start program value is within its page's range
-  for (const d of [...D.FACTORY, ...D.STARTS].map((h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16))))) {
+  for (const d of [...Array.from({ length: 128 }, (_, i) => D.factory(i)), ...D.STARTS.map((_, c) => D.start(c))]) {
     for (const pg of D.CONFIGS[d[0]].params) assert.ok(d[pg.p] <= pg.max, `${D.CONFIGS[d[0]].name} ${pg.label} ${d[pg.p]}`);
   }
 });
 
 test('DSP-128 Plus: messages match what the v2.00 firmware takes and sends', () => {
   assert.deepEqual(D.requestAll(), V.request.msg);
-  const all = D.allMessage(D.FIRST);
+  const all = D.allMessage(FIRST);
   assert.equal(all.length, V.request.length);
   assert.deepEqual(all.slice(0, 24), V.request.head);
   assert.deepEqual(all.slice(-7), V.request.tail);
   const back = D.parse(Uint8Array.from(all));
   assert.deepEqual([back.kind, back.complete, back.programs], ['all', true, 128]);
-  assert.deepEqual(back.data, D.FIRST);
+  assert.deepEqual(back.data, FIRST);
   // a 41h message cut after program 2 writes programs 1-2 only (the firmware kept the rest)
   const cut = V.cut;
   const d1 = Uint8Array.from(cut.programs[0]);
   const d2 = Uint8Array.from(cut.programs[1]);
-  assert.deepEqual(D.writeMessage(d2, 1, 0, Uint8Array.from([...d1, ...D.FIRST.slice(12)])), cut.msg);
+  assert.deepEqual(D.writeMessage(d2, 1, 0, Uint8Array.from([...d1, ...FIRST.slice(12)])), cut.msg);
   assert.deepEqual(D.writeMessage(d1, 0, 0, null).slice(0, 8), [0xf0, 0, 0, 0x10, 0, 3, 0x41, 0]);
   assert.equal(D.writeMessage(d2, 1, 0, null), null, 'no message that would overwrite program 1 unread');
   const m = D.parse(Uint8Array.from(cut.msg));
@@ -75,12 +76,13 @@ test('DSP-128 Plus: messages match what the v2.00 firmware takes and sends', () 
   assert.match(dsp.describe(Uint8Array.from(cut.msg)), /programs 1-2/);
   // simulator against the firmware's vectors
   const sim = dsp.simulate();
+  sim.state.dump = Uint8Array.from(FIRST);
   const reply = sim.handle(D.requestAll());
   assert.deepEqual(Array.from(reply[0]), all);
   sim.handle(cut.msg);
   assert.deepEqual(D.programFromDump(sim.state.dump, 1), d2);
   assert.deepEqual(D.programFromDump(sim.state.dump, 2), D.factory(2));
-  const mem = Uint8Array.from(D.FIRST);
+  const mem = Uint8Array.from(FIRST);
   D.programIntoDump(mem, 5, Uint8Array.from(V.dump.program6));
   mem[D.AT.channel] = V.dump.channel;
   mem[D.AT.links + 23] = 64;
@@ -110,7 +112,7 @@ test('DSP-128 Plus: program editor pages, configuration switch and live sends', 
   const names = visible(prog, d).filter((p) => p.group !== 'Bytes (exact)').map((p) => p.label);
   assert.deepEqual(names, ['Configuration', 'LP', 'rL', 'rd', 'dL', 'd', 'F', 'CL', 'Cd', 'SP', 'DE']);
   assert.equal(textOf(prog, 'config', d), 'A  1');
-  assert.equal(textOf(prog, 'c1p1', d), 'LP12');
+  assert.equal(textOf(prog, 'c1p1', d), D.textOf(1, 1, d[1]));
   for (const p of prog.params) {
     const v = view(p, d);
     if (v.hidden || !v.options) continue;
@@ -131,7 +133,7 @@ test('DSP-128 Plus: program editor pages, configuration switch and live sends', 
   assert.match(dsp.describe(out[0]), /programs 1-1 \(memory message cut there\), then program change 1/);
   u.target = 4;
   assert.deepEqual(prog.sendParam(D.paramOf('c9p1'), 3, d, { channel: 2 }), [], 'programs 1-4 unknown: nothing sent');
-  u.dump = Uint8Array.from(D.FIRST);
+  u.dump = Uint8Array.from(FIRST);
   out = prog.sendParam(D.paramOf('c9p1'), 3, d, { channel: 2 });
   assert.equal(out[0].length, 8 + 2 * 12 * 5 + 2);
   assert.deepEqual(Array.from(out[0].slice(-2)), [0xc2, 4]);
@@ -154,7 +156,7 @@ test('DSP-128 Plus: program editor pages, configuration switch and live sends', 
 });
 
 test('DSP-128 Plus: MIDI settings pages', () => {
-  const f = Uint8Array.from(D.FIRST);
+  const f = Uint8Array.from(FIRST);
   assert.equal(textOf(sys, 'channel', f), 'CH 1');
   assert.deepEqual(sys.params.find((p) => p.key === 'channel').options.slice(-2).map(([, t]) => t), ['CH o', 'CH n']);
   const links = sys.params.filter((p) => p.section === 'links' && p.options);
@@ -170,7 +172,7 @@ test('DSP-128 Plus: MIDI settings pages', () => {
 });
 
 test('DSP-128 Plus: library items and translator', () => {
-  const items = dsp.libraryItems([Uint8Array.from(D.allMessage(D.FIRST))]);
+  const items = dsp.libraryItems([Uint8Array.from(D.allMessage(FIRST))]);
   assert.equal(items.filter((i) => i.object === 'effect').length, 128);
   assert.equal(items.find((i) => i.object === 'system').data.length, D.DUMP_SIZE);
   const d = D.factory(0);
@@ -187,4 +189,11 @@ test('DSP-128 Plus: library items and translator', () => {
     const v = view(p, fl.data);
     if (!v.hidden && v.options) assert.ok(v.options.some(([x]) => x === readParam(fl.data, v)), `${p.key} translated value has an option`);
   }
+});
+
+const file = firmware('DigiTech/digitech_dsp-128plus.zip');
+test('DSP-128 Plus: the factory programs from the firmware; Init and the demo unit hold none of them', { skip: !file && NO_FIRMWARE }, async () => {
+  assert.ok(Buffer.from(await D.firmware.read(file)).equals(Buffer.from(D.firmware.tables())));
+  assert.ok(prog.actions.some((a) => a.label === 'Load from firmware…'));
+  assert.notDeepEqual(dsp.simulate().state.dump, FIRST); assert.deepEqual(prog.init(), D.start(1));
 });

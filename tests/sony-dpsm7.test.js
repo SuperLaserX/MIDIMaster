@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 
 import { readParam, writeParam, formatParam, paramRange } from '../js/core/model/memmap.js';
 import m7, * as D from '../js/devices/defs/sony-dpsm7.js';
-import * as FW from '../js/devices/defs/sony-dpsm7-fw.js';
 import * as M from '../js/devices/defs/sony-dps-common.js';
 
 const { _test: T } = D, { unit, program, midi, system } = T, U8 = (m) => Uint8Array.from(m), hex = M.hex;
@@ -18,11 +17,10 @@ const set = (d, key, v) => { writeParam(d, view(P(key), d), v); return d; };
 const named = (d, name) => view(program.params.find((p) => p.name === name && !view(p, d).hidden), d);
 const whole = (d, what) => { assert.equal(hex(D.fit(d)), hex(d), `${what}: inside the ranges`); assert.equal(hex(D.expand(D.compress(d))), hex(d), `${what}: stored whole`); };
 
-test('DPS-M7: every preset comes back from its stored form, byte for byte, and its message', () => {
+// D.preset: the demo unit's presets, made up; the unit's own are compared in the emulator
+test('DPS-M7: every program comes back from its stored form, byte for byte, and its message', () => {
   for (let i = 0; i < D.ROM; i++) {
-    const d = D.preset(i), r = D.compress(d), rom = FW.PRESETS[i]; whole(d, `P${i + 1}`);
-    const o = U8(d); if ([5, 6, 7].includes(d[2]) && !d[114]) o.fill(0, 115, d[2] === 6 ? 120 : 118); // the OS sets these when it loads the program
-    assert.ok([d, o].some((x) => hex(D.compress(x)).startsWith(rom)), `P${i + 1}`);
+    const d = D.preset(i), r = D.compress(d); whole(d, `P${i + 1}`);
     assert.equal(T.recordLength(r, 0), r.length); assert.ok(T.genuine(r));
     const x = D.parse(U8(D.programDump(5, 130, d))); assert.deepEqual([x.kind, x.n, x.ch, hex(x.data)], ['program', 130, 5, hex(d)]);
     const y = D.parse(U8(T.bufferDump(3, d))); assert.deepEqual([y.kind, y.ch, hex(y.data)], ['buffer', 3, hex(d)]);
@@ -57,14 +55,14 @@ test('DPS-M7: every parameter of every modulation and effect reads, shows, write
 });
 
 test('DPS-M7: a phase is the sign of its level', () => {
-  const d = D.preset(0), l = named(d, 'output 1 level ch1'), f = named(d, 'output 1 phase ch1');
+  const d = D.preset(0), l = named(d, 'output 1 level ch1'), f = named(d, 'output 1 phase ch1'); writeParam(d, f, 1);
   assert.deepEqual([M.word(d, l.offset), readParam(d, l), readParam(d, f)], [0xfc00, 1024, 1]);
   writeParam(d, l, 512); assert.deepEqual([M.word(d, l.offset), readParam(d, f)], [0xfe00, 1]);
   writeParam(d, f, 0); assert.equal(M.word(d, l.offset), 512); writeParam(d, l, 0); writeParam(d, f, 1); assert.equal(M.word(d, l.offset), 0x8000, 'as the unit writes an inverse 0');
   writeParam(d, l, 1); assert.equal(M.word(d, l.offset), 0xffff);
 });
 
-test('DPS-M7: a new modulation or effect starts from a preset and keeps the rest', () => {
+test('DPS-M7: a new modulation or effect starts with neutral values and keeps the rest', () => {
   const d = D.preset(9); T.setName(d, 'Mine'); set(d, 'pre1', 1); const io = hex(d.subarray(0x10, 0x30));
   for (const k of [5, 0, 20, 8, 1]) { set(d, 'mod', k); assert.equal(D.kindsOf(d).mod, k); whole(d, `modulation ${k}`); }
   for (const [slot, n] of [['pre2', 5], ['post', 4], ['env', 3], ['pre2', 0]]) { set(d, slot, n); assert.equal(D.kindsOf(d)[slot], n); whole(d, slot); }
@@ -74,10 +72,10 @@ test('DPS-M7: a new modulation or effect starts from a preset and keeps the rest
 });
 
 test('DPS-M7: MIDI controls: targets by the unit\'s names, ranges in their own values', () => {
-  const d = D.preset(78), names = D.targetsOf(d), v = (k) => { const p = view(P(k), d); return formatParam(p, readParam(d, p)); };
-  assert.equal(names.get(M.word(d, 8)), 'LFO 1 frequency sync'); assert.deepEqual([v('from1'), v('upto1')], ['1.07 Hz', '8.00 Hz']); assert.equal(v('upto2'), '11.92 Hz');
+  const d = D.start({ mod: 11 }), v = (k) => { const p = view(P(k), d); return formatParam(p, readParam(d, p)); };
+  set(d, 'to1', [...D.targetsOf(d)].find(([, t]) => t === 'LFO 1 frequency sync')[0]); assert.deepEqual([v('from1'), v('upto1')], ['0.01 Hz', '40.00 Hz']); set(d, 'from1', 107); assert.equal(v('from1'), '1.07 Hz');
   for (let i = 0; i < D.ROM; i++) { const x = D.preset(i), n = D.targetsOf(x); for (const k of [8, 10, 12, 14]) assert.ok(n.has(M.word(x, k)), `P${i + 1}`); }
-  const e = D.preset(0), at = (n) => [...D.targetsOf(e)].find(([, t]) => t === n)[0];
+  const e = D.start({ mod: 1, env: 2 }), at = (n) => [...D.targetsOf(e)].find(([, t]) => t === n)[0];
   set(e, 'cc1', 1); set(e, 'to1', at('effect level sync')); assert.deepEqual([M.word(e, 0x160), M.word(e, 0x162)], [0, 1024], 'the whole range of what it moves');
   set(e, 'to2', at('start level')); assert.deepEqual([M.word(e, 0x164), M.word(e, 0x166)], [0xfc00, 0x400]);
   set(e, 'to3', at('output 1 phase ch1')); assert.deepEqual([M.word(e, 0x168), M.word(e, 0x16a)], [0x400, 0xfc00]);
@@ -102,7 +100,7 @@ test('DPS-M7: live: one value, or the whole program where the unit needs it; pre
   const l = named(d, 'output 1 level ch2'); assert.deepEqual(program.sendParam(l, 1, d, ctx()).map((x) => { const y = D.parse(U8(x)); return [y.kind, y.at, hex(y.data)]; }), [['edit', l.offset, hex(d.subarray(l.offset, l.offset + 2))]]);
   assert.deepEqual(program.nameField[1].send(d, ctx()).map((x) => D.parse(U8(x)).kind), ['buffer']);
   const sim = m7.simulate(), asked = [], c = ctx(), api = { ctx: c, send: (o) => { for (const x of o) { asked.push(x[4]); sim.handle(U8(x)); } }, g: { client: { request: async (msg, { match }) => { asked.push(msg[4]); for (const x of sim.handle(U8(msg))) if (match(null, U8(x))) return { raw: U8(x) }; throw new Error('timeout'); } } } };
-  assert.equal(hex(await program.slots.fetch(api, 0, 55)), hex(D.preset(55))); assert.deepEqual(asked, [0x2a], 'a preset: opened here, loaded there'); assert.equal(hex(await program.fetch(api)), hex(D.preset(55)));
+  assert.equal(hex(await program.slots.fetch(api, 0, 55)), hex(D.preset(55))); assert.deepEqual(asked, [0x2a, 0x41, 0x41], 'a preset: loaded there, read as it plays; never asked for by 16h'); assert.equal(hex(await program.fetch(api)), hex(D.preset(55)));
   const e = D.preset(66); api.send(program.slots.store(1, 40, c, e)); assert.equal(hex(sim.state.buffer), hex(e)); assert.equal(hex(await program.slots.fetch(api, 1, 40)), hex(e));
   assert.ok(m7.requests.every((r) => r.bytes(c)[4] < 0x16)); assert.deepEqual(sim.handle(U8(D.programRequest(0, 300))), []);
   assert.equal(midi.actions.length, 0);
@@ -124,7 +122,7 @@ test('DPS-M7: demo model, files, descriptions, pacing', () => {
   reset(); const sim = m7.simulate(), raws = m7.fullDump.map((s) => { const r = U8(sim.handle(U8(s.bytes({ channel: 0 })))[0]); assert.ok(s.entry && s.accept(r)); assert.ok(r.length * 0.64 < s.timeout); return r; });
   assert.equal(raws[0].length, 32137);
   const items = m7.libraryItems(raws); assert.deepEqual([items.length, items.at(-1).object, items[0].name], [12, 'system', D.nameOf(D.preset(0))]);
-  assert.match(m7.describe(items[0].msgs[0]), /^DPS-M7 program U1: .+ \(SCH \+ EG2\)/); assert.match(m7.describe(U8(T.loadMessage(0, 256))), /load P1$/);
+  assert.match(m7.describe(items[0].msgs[0]), /^DPS-M7 program U1: .+ \(SCH \+ SXE\)/); assert.match(m7.describe(U8(T.loadMessage(0, 256))), /load P1$/);
   const buf = U8(T.bufferDump(0, D.preset(4))); assert.equal(hex(program.fromSyx([buf])), hex(D.preset(4))); assert.ok(m7.gapAfter(buf) > buf.length * 0.32);
   assert.ok(m7.skipOnSend(U8(D.programDump(0, 300, D.preset(0)))) && !m7.skipOnSend(buf));
 });

@@ -10,13 +10,12 @@ import { toast } from '../../core/ui/dom.js';
 import { byteName, changedAt, charRange, LCD_A00 } from '../generic/namefield.js';
 import * as X from './yamaha-fb01-sysex.js';
 import { VOICE, CONFIG, SYSTEM, BANKS, OP_AT, PARTS, instAt, shareNotes } from './yamaha-fb01-params.js';
-import { ROM_VOICES, ROM_CONFIGS, SINE_VOICE } from './yamaha-fb01-fw.js';
+import { ROM_VOICES, ROM_CONFIGS } from './yamaha-fb01-fw.js';
 import { ALGORITHMS4, eg4Graph } from './yamaha-dx4.js';
 import { algorithmCard, algorithmGallery } from './yamaha-dx-draw.js';
 import { voiceGenerator } from './yamaha-dx-voice.js';
 import { fb01VoiceTranslator, configToCommon, configFromCommon } from './yamaha-fb01-translate.js';
 
-const hex = (s) => Uint8Array.from(s.match(/../g), (x) => parseInt(x, 16));
 const sys = (ctx) => (ctx?.deviceId ?? 0) & 15;
 const unit = { inst: 0 }; // the instrument the Voice page edits
 const BANK_WAIT = 12000; // a bank takes the FB-01 5 s to send (it pauses between voices)
@@ -25,8 +24,22 @@ const VOICE_NAME = { ...byteName({ at: 0, length: 7, map: LCD_A00 }), chars: cha
 const CONFIG_NAME = { ...byteName({ at: 0, length: 8, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00), help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL' };
 export const voiceName = (d) => VOICE_NAME.get(d).trim();
 export const configName = (d) => CONFIG_NAME.get(d).trim();
-export const initVoice = () => VOICE_NAME.set(hex(SINE_VOICE), 'Init');
-export const initConfig = () => hex(ROM_CONFIGS[0]);
+/** One sine: OP1 alone at full level, no LFO depth, both outputs. */
+export function initVoice() {
+  const d = new Uint8Array(X.VOICE_SIZE); d.set([200, 0x80, 0, 0x78, 0xc0, 0, 0x40], 8);
+  for (const [op, b] of Object.entries(OP_AT)) d.set([op === '1' ? 0 : 127, 0, 0, 1, 31, 0x80, 0, 15], b); return VOICE_NAME.set(d, 'Init');
+}
+/** All 8 notes for instrument 1, instrument n on channel n, voice 1 of bank 3 on each. */
+export function initConfig(notes = [8], name = 'Init') {
+  const d = new Uint8Array(X.CONFIG_SIZE); d.set([1, 100, 0, 50, 2], 8);
+  for (let i = 0; i < PARTS; i++) d.set([notes[i] ?? 0, i, 127, 0, 2, 0, 0, 2, 127, 64, 0, 0, 2, 0, 2], instAt(i)); return CONFIG_NAME.set(d, name);
+}
+/** The demo unit's configurations 17-20: what their names say. */
+const demoConfig = (name) => {
+  const notes = { 'mono 8': Array(8).fill(1), dual: [4, 4], split: [4, 4] }[name], d = initConfig(notes, name.padStart(8)), at = instAt(1);
+  if (name === 'mono 8') for (let i = 0; i < PARTS; i++) { d[instAt(i) + 5] = i; d[instAt(i) + 13] = 1; } else if (notes) d[at + 1] = 0;
+  if (name === 'dual') d[at + 6] = 5; if (name === 'split') { d[at + 2] = 59; d[instAt(0) + 3] = 60; } return d;
+};
 
 const is = (kind, ok = () => true) => (raw) => { const m = X.parse(raw); return m?.kind === kind && ok(m); };
 
@@ -177,12 +190,12 @@ const configObj = {
   toSyx: (d, ctx) => X.currentDump(sys(ctx), d),
   fromSyx: (msgs) => { for (const r of msgs) { const m = X.parse(r); if (m?.kind === 'current' || m?.kind === 'config') return shareNotes(m.data); if (m?.kind === 'configs') return shareNotes(m.list[0]); } return null; },
   actions: [
-    { label: 'Init', title: 'The ROM configuration 17 "single": one instrument with all 8 notes', run: (api) => { const d = initConfig(); api.setData(d); api.send(X.currentDump(sys(api.ctx), d)); } },
+    { label: 'Init', title: 'One instrument with all 8 notes', run: (api) => { const d = initConfig(); api.setData(d); api.send(X.currentDump(sys(api.ctx), d)); } },
   ],
   slots: {
     label: 'Configurations', banks: [[0, 'User 1-16'], [1, 'ROM 17-20']], count: (b) => (b ? 4 : 16),
     slotLabel: (b, i) => String(16 * b + i + 1),
-    names: (b) => (b ? ROM_CONFIGS.map((c) => configName(hex(c))) : null),
+    names: (b) => (b ? ROM_CONFIGS : null),
     autoNames: [0],
     scannable: (b) => !b,
     scanBank: async (api, _b, onName) => { (await ask(api, X.requestConfigs(sys(api.ctx)), is('configs'))).list.forEach((c, i) => onName(i, configName(c))); },
@@ -223,7 +236,7 @@ function simulate() {
       { name: Uint8Array.from('user 2  ', (c) => c.charCodeAt(0)), voices: ROM_VOICES[1].map(named) },
       ...ROM_VOICES.map((l, b) => ({ name: Uint8Array.from(`rom${b + 1}    `, (c) => c.charCodeAt(0)), voices: l.map(named) })),
     ],
-    configs: [...Array.from({ length: 16 }, (_, i) => CONFIG_NAME.set(initConfig(), `  user${String(i + 1).padStart(2)}`)), ...ROM_CONFIGS.map(hex)],
+    configs: [...Array.from({ length: 16 }, (_, i) => CONFIG_NAME.set(initConfig(), `  user${String(i + 1).padStart(2)}`)), ...ROM_CONFIGS.map(demoConfig)],
     current: initConfig(), voices: [], system: { 0x20: 0, 0x21: 1, 0x23: 0, 0x24: 127 },
   };
   const load = (i) => {
@@ -241,7 +254,7 @@ function simulate() {
     st.current[at + 11] = v[0x3a] & 0x7f; st.current[at + 12] = v[0x3b] & 15; st.current[at + 13] = v[0x3a] >> 7; st.current[at + 14] = (v[0x3b] >> 4) & 7;
   };
   const use = (c) => { st.current = shareNotes(Uint8Array.from(c)); const keep = Uint8Array.from(st.current); for (let i = 0; i < PARTS; i++) load(i); st.current = keep; };
-  use(ROM_CONFIGS.map(hex)[0]);
+  use(demoConfig(ROM_CONFIGS[0]));
   return {
     state: st,
     handle(raw) {

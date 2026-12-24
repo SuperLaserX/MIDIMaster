@@ -5,7 +5,7 @@
 //   value     what to set it to, as the unit shows it ('On')
 //   where     the exact buttons or pages to it; left out when they are not known for certain (never guessed)
 //   need      what works only with it, short, read after "Needed for" ('Store.', 'everything this editor reads.')
-//   required  true: the editor cannot work without it. Left out: only the functions `need` names
+//   required  true: the editor, or a main part of it (reading sounds), cannot work without it. Left out: only the functions `need` names
 //   when      optional: when it applies ('on the MIDI sockets', 'OS 2 and later')
 //   more      optional: details, behind "More"
 // Only settings the editor cannot make itself over MIDI. Families share theirs in ../defs/unit-setup-common.js.

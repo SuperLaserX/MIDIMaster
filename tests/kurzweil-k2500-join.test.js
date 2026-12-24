@@ -1,9 +1,10 @@
-// Kurzweil K2500 and K2600: Head Library patches of different files, joined into one file for sending (fileFromPatches).
+// Kurzweil K2500, K2600 and K2661: Head Library patches of different files, joined into one file for sending (fileFromPatches).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import k2500 from '../js/devices/defs/kurzweil-k2500.js';
 import k2600 from '../js/devices/defs/kurzweil-k2600.js';
+import k2661 from '../js/devices/defs/kurzweil-k2661.js';
 import * as F from '../js/devices/defs/kurzweil-k2500-files.js';
 import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import { programKeymaps, keymapSamples } from '../js/devices/kurzweil-k2000/disk/importer.js';
@@ -14,7 +15,7 @@ import { importFiles } from '../js/core/mainlib/importers.js';
 import { krzFile } from './helpers/kurzweil-files.js';
 
 const { T } = M;
-for (const [UNIT, def] of [['K2500', k2500], ['K2600', k2600]]) {
+for (const [UNIT, def] of [['K2500', k2500], ['K2600', k2600], ['K2661', k2661]]) {
   const obj = (key) => def.objects.find((o) => o.key === key), ext = UNIT === 'K2500' ? 'K25' : 'K26';
   const param = (key, label) => obj(key).params.find((p) => p.label === label);
   /** A file with a program -> keymap -> sample, program -> studio -> preset, a setup -> program and a velocity map, all from ID 200. */

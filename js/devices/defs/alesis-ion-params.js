@@ -33,13 +33,15 @@ const opts = (list, from = 0) => ({ options: list.map((x, i) => (Array.isArray(x
 const I = D.ION_LIST, IT = D.ION_TEXT, M = D.MICRON_LIST, MT = D.MICRON_TEXT;
 /** A Micron list whose texts stand for other stored values: `order` holds the stored value of each. */
 const ordered = (list, order) => ({ options: list.map((t, i) => [order[i], t]) });
+const cents = (n, zero = '0.0') => ({ min: -n, max: n, format: (v) => `${v ? sign(v) + (v / 10).toFixed(1) : zero} c`, step: 10 });
 const K = {
   pct, spct,
-  level10: num(-1000, 1000, (v) => `${sign(v)}${(v / 10).toFixed(1)} %`),
+  // the Ion writes 0 without a decimal, the Micron 100
+  level10: by(num(-1000, 1000, (v) => `${v ? sign(v) + (v / 10).toFixed(1) : 0} %`), num(-1000, 1000, (v) => `${sign(v)}${(v / 10).toFixed(Math.abs(v) === 1000 ? 0 : 1)} %`)),
   half: { min: -50, max: 50, format: (v) => `${50 - v}% - ${50 + v}%`, help: 'Share of filter 1 - share of filter 2' },
   ext: { min: -100, max: 100, format: (v) => (v ? `${Math.abs(v)}% f${v < 0 ? 1 : 2}` : 'center'), help: 'Center: left to filter 1, right to filter 2. 100% f1 or f2: both to that filter' },
   pan: { min: -100, max: 100, format: (v) => (v ? `${Math.abs(v)}% ${v < 0 ? 'L' : 'R'}` : 'center') },
-  fine: { min: -999, max: 999, format: (v) => `${sign(v)}${(v / 10).toFixed(1)} c`, step: 10 },
+  fine: by(cents(995, '0'), cents(999)), // the Ion takes no more than 99.5 cents by number
   env: by(listed(IT.env, ' ms'), listed(MT.env)), sus: by(hold(IT.env, ' ms'), hold(MT.env)), rel: by(hold(IT.rel, ' ms'), hold(MT.rel)),
   cut: by(listed(IT.cut, ' Hz'), listed(MT.cut)), lfo: by(listed(IT.lfo, ' Hz'), listed(MT.lfo)), fxrate: by(listed(IT.fx, ' Hz'), listed(MT.fx)),
   porta: by(listed(IT.porta, ' ms'), listed(MT.porta)),
@@ -101,7 +103,7 @@ FILT.forEach((f, i) => {
   const g = `Filter ${i + 1}`, k = `f${i + 1}`;
   add(`${k}.type`, 'filt', g, 'Type', u8(f.type), list('filter'), 0x70c + i, f.mic[0]);
   if (i) add('f2.mode', 'filt', g, 'Frequency is', u8(0x4b), by(opts(M.offset.map((t) => t.replace('fltr', 'filter'))), opts(M.offset)), 'mode', 0x30);
-  add(`${k}.freq`, 'filt', g, 'Frequency', u16(f.freq), K.cut, i ? 0x701 : 0x700, f.mic[1], { step: 8, hidden: i ? (d) => d[0x4b] : undefined, view: (d, unit) => (unit === 'ion' ? { max: topFreq(d[f.type]) } : {}) });
+  add(`${k}.freq`, 'filt', g, 'Frequency', u16(f.freq), K.cut, i ? 0x701 : 0x700, f.mic[1], { step: 8, hidden: i ? (d) => d[0x4b] : undefined, view: (d) => ({ max: topFreq(d[f.type]) }) });
   if (i) add('f2.off', 'filt', g, 'Frequency offset', s16(0x4e), num(-400, 400, (v) => `${sign(v)}${(v / 100).toFixed(2)} oct`), 0x702, 0x9e, { step: 5, hidden: (d) => !d[0x4b] });
   add(`${k}.res`, 'filt', g, 'Resonance', u8(f.res), K.pct, 0x706 + i, f.mic[2]);
   add(`${k}.key`, 'filt', g, 'Keytrack', s16(f.key), num(-100, 200, (v) => `${sign(v)}${v} %`), 0x70a + i, f.mic[3]);
@@ -171,7 +173,7 @@ export function applyPreset(d) { const p = d[PRESET_AT]; if (p > 0 && p < 10) D.
 
 // ---------------------------------------------------------------- effects
 // The first effect: type, mix and seven bytes whose meaning goes by the type. Bit 0 of "tempo sync" is 0 for on.
-const FXK = {
+export const FXK = {
   p: K.pct, s: K.spct, rate: K.fxrate, shape: by(opts(I.fxShape), opts(M.fxShape)), stages: by(opts(I.fxStages), opts(M.fxStages.map((t) => t.replace(' phaser', '')))),
   sync: by(opts(I.fxSync), ordered(M.tempoSync, [1, 0])), synth: by(opts(I.fxSynth), opts(M.fxSynth)), analysis: by(opts(I.fxAnalysis), opts(M.fxAnalysis)),
   ms: num(1, 80, (v) => `${v} ms`),
@@ -192,13 +194,16 @@ const syncAt = (d) => FX1[d[FX]]?.findIndex(([, k]) => k === 'sync') ?? -1;
 /** True while the effect's LFO runs at its own rate. */
 const ownRate = (d) => { const i = syncAt(d); return i < 0 || !!d[ARGS + i]; };
 const limits = (type, i) => { const k = FXK[FX1[type]?.[i]?.[1]]; if (!k) return null; const x = k.ion ?? k; return x.options ? [0, x.options.length - 1] : [x.min, x.max]; };
+/** The byte that stands for the place in the Micron's list turned round. */
+const turned = (type, i) => FX1[type]?.[i]?.[1] === 'sync';
 /** Another first effect: its bytes stay as far as the new type allows, as on the units. */
 export function setFx1(d, type, unit) {
-  const old = d[FX], keep = Array.from({ length: 7 }, (_, i) => { const v = (d[ARGS + i] << 24) >> 24; return unit !== 'ion' && FX1[old]?.[i]?.[1] === 'sync' ? (v ? 0 : 1) : v; }); // the Micron keeps the places in its lists
+  if (type === d[FX]) return;
+  const old = d[FX], keep = Array.from({ length: 7 }, (_, i) => { const v = (d[ARGS + i] << 24) >> 24; return unit !== 'ion' && turned(old, i) ? (v ? 0 : 1) : v; }); // the Micron keeps the places in its lists
   d[FX] = type;
   keep.forEach((v, i) => {
     const r = limits(type, i), kind = FX1[type]?.[i]?.[1];
-    if (!r) { if (unit !== 'ion' && type) d[ARGS + i] = 0; return; }
+    if (!r) { if (unit !== 'ion') d[ARGS + i] = v & 255; return; }
     const x = Math.max(r[0], Math.min(r[1], v));
     d[ARGS + i] = (unit !== 'ion' && kind === 'sync' ? (x ? 0 : 1) : x) & 255;
   });
@@ -217,6 +222,7 @@ const ms = (max) => num(1, max, (v) => `${v} ms`), SYNC2 = opts(M.fx2Sync), REVE
 const BEAT2 = { options: M.fx2Time.map((t, i) => [12 + i, t]) };
 export const FX2_LIST = [[], [['Delay time', ms(680)], ['Regeneration', K.pct], ['Brightness', K.pct], ['Tempo sync', SYNC2], ['Delay time', BEAT2]], [['Delay time', ms(340)], ['Regeneration', K.pct], ['Brightness', K.pct], ['Tempo sync', SYNC2], ['Delay time', BEAT2]], [['Delay left', ms(340)], ['Regeneration', K.pct], ['Brightness', K.pct], ['Delay right', ms(340)]], REVERB, REVERB, REVERB];
 export function setFx2(d, type) {
+  if (type === d[FX2]) return;
   d[FX2] = type;
   (FX2_LIST[type] ?? []).forEach(([, k], i) => { const v = PLACE2[i].get(d), lo = k.options ? k.options[0][0] : k.min, hi = k.options ? k.options.at(-1)[0] : k.max; PLACE2[i].set(d, Math.max(lo, Math.min(hi, v))); });
 }
@@ -235,7 +241,7 @@ add('a.mult', 'arp', 'Tempo', 'Tempo multiplier', bits(0x9d, 5, 3), by(opts(I.ar
 add('a.tempo', 'arp', 'Tempo', 'Program tempo', u16(0xa0), by(num(500, 2500, (v) => `${(v / 10).toFixed(1)} bpm`)), 0x207, undefined, { step: 10 });
 
 // ---------------------------------------------------------------- the Micron's category and knobs
-export const CATEGORY_AT = 0x17;
+export const CATEGORY_AT = 0x17, ID_AT = 0x124, NAME2_AT = 0x128; // a Micron program ends with its number and its name once more
 add('g.cat', 'voice', 'Program', 'Category', u8(CATEGORY_AT), by(null, opts(M.category, 2)), undefined, 0x9a, { plain: true });
 const SKIP_KNOBS = new Set([0x9a, 0x9b, 0x9c, 0x9d]);
 ['x', 'y', 'z'].forEach((k, i) => add(`g.${k}`, 'voice', 'Program', `Knob ${k}`, u8(0x63 + i), by(null, { knobs: true }), undefined, 0x9b + i, { plain: true }));
@@ -247,6 +253,8 @@ export function knobChoices(names) {
   out.push([0xe6, 'FX: balance'], [0xe7, 'FX1: type'], ...range(0, 7, (i) => [0xe8 + i, `FX1: parameter ${i + 1}`]), [0xf5, 'FX2: type'], ...range(0, 4, (i) => [0xf6 + i, `FX2: parameter ${i + 1}`]));
   return out.filter(([v]) => v < 256);
 }
+
+export const BEATS = K.sync.mic.options.map(([, t], i) => [i, t]), LFO_RATE = K.fxrate.mic, NOTES = [...'C Db D Eb E F Gb G Ab A Bb B'.split(' ')];
 
 const LISTS = { sh: 'sh.in', track: 't.in', source: /^m\d+\.src$/, knobs: /^g\.[xyz]$/ };
 /** The settings of a unit: 'ion', 'micron' or 'miniak', each with its text and the number that changes it. */

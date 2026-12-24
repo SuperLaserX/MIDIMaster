@@ -9,9 +9,9 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { clamp, hashBytes, tidy } from './translate-helpers.js';
-import { PC_NAMES, FACTORY_KITS } from './kawai-k11-data.js';
+import { PC_NAMES } from './kawai-k11-data.js';
 
-const FAMILY = 'kawai-k11', SRC = 36, NAME = 72, TWO = 80, SEC = 19, PCV = 22, STANDARD_KIT = FACTORY_KITS[0], MUTED = 26;
+const FAMILY = 'kawai-k11', SRC = 36, NAME = 72, TWO = 80, SEC = 19, PCV = 22, MUTED = 26;
 const SHAPES = ['triangle', 'saw', 'square', 'random'];
 const SHAPE_FROM = { triangle: 0, sine: 0, 'triangle-mod': 0, saw: 1, 'saw-up': 1, 'saw-down': 1, square: 2, pulse: 2, random: 3, 'sample-hold': 3, 'sample-glide': 3, noise: 3 };
 const half = (v, c, span) => Math.max(-1, Math.min(1, (v - c) / span)), unit = (v, m) => clamp(v * m, 0, m);
@@ -116,8 +116,9 @@ export function k11Translator({ id, init, fitSingle, tidySingle, nameAt, putName
   function kitFromCommon(c, base) {
     const r = emptyReport(), same = own(c, 'kit', 128, r);
     if (same) return same;
-    const d = Uint8Array.from(base?.length === 128 ? base : STANDARD_KIT); let n = 0, out = 0;
-    for (const x of c.notes || []) { if (!(x?.note >= 0 && x.note < 128)) continue; if (STANDARD_KIT[x.note] === MUTED) out++; else { d[x.note] = STANDARD_KIT[x.note]; n++; } }
+    const d = Uint8Array.from(base?.length === 128 ? base : Array(128).keys()); let n = 0, out = 0;
+    // the drum sounds are numbered by their General MIDI keys
+    for (const x of c.notes || []) { if (!(x?.note >= 0 && x.note < 128)) continue; if (x.note === MUTED) out++; else { d[x.note] = x.note; n++; } }
     if (n) r.approximated.push(`${n} key(s): the drum sounds of the factory kit DR1 on the same keys`);
     if (out) r.dropped.push(`${out} key(s) where the factory kit has no drum sound`);
     if (c.name) r.dropped.push('The name (the kits have fixed ones)');

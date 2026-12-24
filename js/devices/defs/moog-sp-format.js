@@ -1,12 +1,13 @@
-// Moog Sub Phatty: the words of a preset and of the settings, and the controllers. Read from its firmware 2.0.1 run in an
-// emulator; names and value texts from Moog's own firmware 2.0 sheets (controllers, shift mode). The unit has no display.
+// Moog Sub Phatty: the words of a preset and of the settings, and the controllers. Read from its firmware 2.0.1 and 2.2.0
+// run in an emulator; names and value texts from Moog's own firmware 2.0 sheets (controllers, shift mode). The unit has no display.
+// The two versions differ in one word of a preset and a few settings: see `older`.
 // Every word and where it comes from: docs/devices/moog-sub-phatty.md.
 
 import { codebox, word, u16, put16, percent, curve, ms, readMs, hz, readHz, toControl, fromControl, rowsFrom, table, share, around, list, ONOFF, hex2, NAME_LEN, presetName, putName, DIVISIONS, TYPE, FULL } from './moog-codebox.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 export const PRESETS = 128;
-const WORDS = 132, GLOBALS = 167, VERSION = 6, FIRST = 17; // parameter n is word 17 + n
+const WORDS = 132, GLOBALS = 167, VERSION = 7, FIRST = 17; // parameter n is word 17 + n
 const at = (id) => FIRST + id;
 
 /** What the unit does with a preset of an older system when it takes or loads it. */
@@ -23,13 +24,22 @@ function migrate(d, version) {
     for (const i of [0x52, 0x53, 0x54, 0x55]) p(i, Math.max(0, Math.floor(Math.log((Math.exp(g(i) * 0.0009838305413722992) + 925) / 1000) / T)));
     p(0x2b, 3); p(0x72, g(0x71) ? 1 : 0);
   }
-  for (const i of [0x51, 0x1a, 0x1b, 0x1c, 0x1d]) p(i, Math.floor(Math.log((g(i) * 10) / FULL + 1) / 0.00014636485138908029));
+  if (version < 6) for (const i of [0x51, 0x1a, 0x1b, 0x1c, 0x1d]) p(i, Math.floor(Math.log((g(i) * 10) / FULL + 1) / 0.00014636485138908029));
+  p(0x60, 2); // delayed transpose came with 2.2: as the setting says
   p(WORDS - 2, VERSION);
   return o;
 }
 export const box = codebox({ model: 0x06, words: WORDS, globals: GLOBALS, version: VERSION, versionAt: WORDS - 2, presets: PRESETS, migrate });
-export const { M, kindOf, decodePreset, decodeGlobal, decodeMap, decodeMany } = box;
-export const PSIZE = box.bytes, GSIZE = box.gbytes;
+export const { kindOf, decodePreset, decodeMap, decodeMany } = box;
+/** The settings of the editor end with a word of its own: the firmware (220 = 2.2.0), from the identity answer; 0 = not known. */
+export const PSIZE = box.bytes, GSIZE = box.gbytes + 2;
+const BUILD = GLOBALS;
+export const M = { ...box.M, global: (g) => box.M.global(g.subarray(0, box.gbytes)) };
+export function decodeGlobal(raw, build = 0) { const d = new Uint8Array(GSIZE); d.set(box.decodeGlobal(raw)); put16(d, BUILD, build); return d; }
+export const buildOf = (ctx) => { const g = ctx?.data?.global; return g && ctx.loaded?.has?.('global') ? u16(g, BUILD) : 0; };
+/** Known to be older than 2.2. A unit whose version was not read is shown as 2.2. */
+export const older = (ctx) => { const b = buildOf(ctx); return b > 0 && b < 220; };
+export const versionText = (b) => (b ? `${Math.floor(b / 100)}.${Math.floor(b / 10) % 10}.${b % 10}` : 'not read');
 export { TYPE, NAME_LEN, presetName, putName, DIVISIONS };
 
 // ------------------------------------------------------------------ preset parameters
@@ -82,22 +92,25 @@ const ROWS = [
   knob(0x15, 22, G.filter, 'EG amount', { ...around(5, '', 2), help: 'The panel scale, -5 to +5' }), knob(0x16, 27, G.filter, 'KB amount', { ...share, help: 'The filter follows the keys' }), pick(0x4b, 109, G.filter, 'Filter poles', ['1 (6 dB/oct)', '2 (12 dB/oct)', '3 (18 dB/oct)', '4 (24 dB/oct)'], 32),
   ...env(G.fenv, [23, 24, 25, 26], [0x05, 0x06, 0x07, 0x08], { delay: [0x43, 103], hold: [0x44, 105], speed: [0x60, 117], kb: [0x56, 79], level: [0x18, 110], time: [0x55, 86], trig: [0x5d, 114], reset: [0x31, 82], repeat: [0x54, 112], gate: [0x57, 90] }),
   ...env(G.aenv, [28, 29, 30, 31], [0x01, 0x02, 0x03, 0x04], { delay: [0x41, 104], hold: [0x42, 106], speed: [0x61, 118], kb: [0x5b, 80], level: [0x19, 92], time: [0x5a, 87], trig: [0x5e, 115], reset: [0x30, 83], repeat: [0x59, 113], gate: [0x5c, 91] }),
-  knob(0x3e, 7, G.out, 'Output level'), flag(0x1b, 88, G.out, 'Release', 'Off: the sound ends with the key'), pick(0x3f, 89, G.out, 'KB octave', ['-2', '-1', '0', '+1', '+2'], 16),
+  knob(0x3e, 7, G.out, 'Output level', { ...percent, until: 220 }), flag(0x1b, 88, G.out, 'Release', 'Off: the sound ends with the key'), pick(0x3f, 89, G.out, 'KB octave', ['-2', '-1', '0', '+1', '+2'], 16),
+  ['p4f', G.out, 'Delayed transpose', { ...word(at(0x4f), 2), ...list(['Off', 'On', 'Global']), help: 'On: a new KB octave or Transpose leaves the held notes as they are. Global: as in the Settings', dynamic: (_d, ctx) => (older(ctx) ? { hidden: true } : {}) }],
   pick(0x1a, 111, G.out, 'Note priority', ['Low', 'High', 'Last note', 'Global'], 32),
   // kept by the unit itself, or read by no code of the firmware
   hidden('slot', G.rest, 'Preset number', 0), hidden('p1f', G.rest, 'Clock division, from the LFO rate', at(0x1f)),
-  ...[0, 0x1c, 0x22, 0x23, 0x24, 0x2e, ...range(12).map((i) => 0x32 + i), 0x47, 0x4c, 0x4d, 0x4f, 0x52, 0x53, 0x58, 0x5f, ...range(15).map((i) => 0x62 + i)].map((id) => hidden(`p${hex2(id)}`, G.rest, `Parameter ${hex2(id).toUpperCase()}`, at(id))),
+  ...[0, 0x1c, 0x22, 0x23, 0x24, 0x2e, ...range(12).map((i) => 0x32 + i), 0x47, 0x4c, 0x4d, 0x52, 0x53, 0x58, 0x5f, ...range(15).map((i) => 0x62 + i)].map((id) => hidden(`p${hex2(id)}`, G.rest, `Parameter ${hex2(id).toUpperCase()}`, at(id))),
   hidden('ver', G.rest, 'Preset format', WORDS - 2), hidden('sum', G.rest, 'Checksum', WORDS - 1),
 ];
 const SECTION = { [G.osc1]: 'sound', [G.osc2]: 'sound', [G.mixer]: 'sound', [G.pitch]: 'sound', [G.lfo]: 'mod', [G.mod]: 'mod', [G.filter]: 'filter', [G.fenv]: 'filter', [G.aenv]: 'amp', [G.out]: 'amp', [G.rest]: 'amp' };
 export const presetParams = table(ROWS, SECTION);
 const live = presetParams.filter((p) => p.cc !== undefined);
 
-/** The unit's own "Initialize preset". */
-export function initPreset() {
+/** The unit's own plain preset; before 2.2 it was silent, its levels all 0. */
+export function initPreset(build = 0) {
   const d = new Uint8Array(PSIZE);
-  for (const [i, v] of [[0x2c, 1], [0x26, 0x2000], [0x51, 0x2000], [0x29, 0x800], [0x2a, 0x1000], [0x31, 1], [0x21, 0x2000], [0x30, 9], [0x27, 0x1000], [0x3a, 2], [0x39, 2], [0x57, FULL], [0x4f, FULL], [0x3b, 1], [0x5c, 3], [0x5f, 1], [0x59, 2], [0x50, 2],
-    [0x61, 12], [0x62, 1], [0x6d, 3], [0x68, 3], [0x2b, 3], [0x71, 1], [0x72, 1], [WORDS - 2, VERSION]]) put16(d, i, v);
+  if (!(build > 0 && build < 220)) for (const [i, v] of [[0x14, FULL], [0x15, 150], [0x1a, 0x2000], [0x24, FULL], [0x2f, 9600], [0x30, 12], [0x37, 0x800], [0x57, 0]]) put16(d, i, v);
+  else for (const [i, v] of [[0x30, 9], [0x57, FULL]]) put16(d, i, v);
+  for (const [i, v] of [[0x2c, 1], [0x26, 0x2000], [0x51, 0x2000], [0x29, 0x800], [0x2a, 0x1000], [0x31, 1], [0x21, 0x2000], [0x27, 0x1000], [0x3a, 2], [0x39, 2], [0x4f, FULL], [0x3b, 1], [0x5c, 3], [0x5f, 1], [0x59, 2], [0x50, 2],
+    [0x61, 12], [0x62, 1], [0x6d, 3], [0x68, 3], [0x2b, 3], [0x71, 1], [0x72, 1], [0x60, 2], [WORDS - 2, VERSION]]) put16(d, i, v);
   return putName(d, 'Init');
 }
 
@@ -112,7 +125,8 @@ const usable = (p) => (p.via !== 'knob' ? HIGH : p.wide14 ? LOW : MAPPABLE);
 const numbers = new Map([LOW, HIGH, MAPPABLE].map((l) => [l, [[NONE, 'None'], ...l.map((n) => [n, String(n)])]]));
 // the legato pedal is no preset value (its word is never read): it has a controller only
 const mapped = [...live, { id: 0x4f, cc: 68, group: G.out, label: 'Legato pedal', via: 64 }];
-export function initMap() { const d = new Uint8Array(MSIZE).fill(NONE); for (const p of mapped) d[p.id] = p.cc; return d; }
+/** Moog's numbers. Output level lost its controller 7 with 2.2; a unit that had it before the update may keep it. */
+export function initMap(ctx) { const d = new Uint8Array(MSIZE).fill(NONE); for (const p of mapped) if (!p.until || older(ctx)) d[p.id] = p.cc; return d; }
 export const mapFrom = (pairs) => { const d = new Uint8Array(MSIZE).fill(NONE); for (const [cc, id] of pairs) if (id > 0 && id < MSIZE) d[id] = cc; return d; };
 export const mapPairs = (d) => mapped.filter((p) => d[p.id] !== NONE).map((p) => [d[p.id], p.id]);
 /** Every controller nobody uses, taken off what it moved before (parameter 0). */
@@ -129,7 +143,8 @@ export const mapParams = [
 
 // ------------------------------------------------------------------ live edits
 /** The controller messages that bring parameter p to its value in d; null when only the whole panel can. */
-export function controlOf(p, d, map, channel) {
+export function controlOf(p, d, map, channel, ctx) {
+  if (!map && p.until && !older(ctx)) return null;
   const cc = map ? map[p.id] : p.cc;
   return p.via === undefined || !usable(p).includes(cc) ? null : toControl(p, p.get(d), cc, channel);
 }
@@ -146,7 +161,8 @@ export function withControl(d, map, cc, v) {
 // ------------------------------------------------------------------ settings
 const PORTS = ['Off', 'DIN', 'USB', 'Both'];
 const CH = range(16).map((i) => String(i + 1));
-const S = { midi: 'MIDI', filter: 'MIDI out', keys: 'Keyboard and panel', load: 'Loading a preset' };
+const S = { midi: 'MIDI', filter: 'MIDI out', keys: 'Keyboard and panel', load: 'Loading a preset', chain: 'Poly chain', unit: 'Unit' };
+const NEW = { since: 220, dynamic: (d) => (u16(d, BUILD) > 0 && u16(d, BUILD) < 220 ? { hidden: true } : {}) };
 const G_ROWS = [
   g16('chin', 5, 3, S.midi, 'MIDI in channel', CH), g16('chout', 6, 4, S.midi, 'MIDI out channel', CH), g16('insel', 19, 16, S.midi, 'MIDI input', PORTS, { help: 'Without the port the editor is on, its knobs and Play do nothing' }), g16('outsel', 20, 17, S.midi, 'MIDI output', PORTS, { help: 'Where the unit\'s knobs and keys go; dumps are always answered' }),
   ['pc', S.midi, 'Program change', { ...word(17, 3), ...list(['Off', 'Receive', 'Send', 'Receive and send']), readOnly: true, help: 'Not settable over MIDI. The unit\'s Initialize globals brings both back' }], g16('dev', 14, 11, S.midi, 'Device ID', range(16).map(String), { help: 'For MIDI master tuning messages only' }),
@@ -154,26 +170,30 @@ const G_ROWS = [
   g16('bits14', 18, 15, S.filter, '14-bit controllers', ['Off', 'On', 'Filter and frequency only'], { command: 0x1c }), g16('outf', 1, 0, S.filter, 'MIDI out filter', ['Off', 'No volume', 'Keys and wheels only', 'Keys only']),
   g16('local', 166, 26, S.keys, 'Local control', ONOFF), g16('prio', 7, 5, S.keys, 'Note priority', ['Low', 'High', 'Last note'], { help: 'For presets set to Global' }), g16('knob', 3, 2, S.keys, 'Knob mode', ['Snap', 'Pass-thru', 'Relative'], { help: 'What a knob does when it stands elsewhere than the stored value' }),
   ['at', S.keys, 'Aftertouch to cutoff', { ...word(163, 127), id: 24, control: 'knob', format: (v) => (v ? String(v) : 'Off'), help: '127 is the widest' }],
+  g16('delayed', 8, 0x1c, S.keys, 'Delayed transpose', ONOFF, { ...NEW, help: 'For presets set to Global. On: a new KB octave or Transpose leaves the held notes as they are' }),
   g16('store', 27, 21, S.keys, 'Store by holding buttons', ONOFF, { help: 'Hold a bank button, then a patch button, to store' }),
   ['tune', S.keys, 'Tuning scale', { ...word(160, 31), id: 22, ...list([[0, '0 Equal temperament'], ...range(31).map((i) => [i + 1, String(i + 1)])]) }],
   g16('uvol', 9, 6, S.load, 'Use preset volume', ONOFF), g16('uwheel', 26, 20, S.load, 'Use preset mod wheel', ONOFF), g16('uoct', 15, 12, S.load, 'Use preset KB octave', ONOFF),
+  g16('polyn', 13, 0x0a, S.chain, 'Voice number', ['Off', ...range(15).map((i) => String(i + 1))], { ...NEW, help: 'This unit\'s place in a chain of Moog units' }), g16('polymax', 12, 9, S.chain, 'Voices in the chain', CH, NEW),
+  ['build', S.unit, 'Firmware', { ...word(BUILD, 999), readOnly: true, format: versionText, help: 'Read from the unit with its settings' }],
   // trimmed at the factory, or kept by the unit itself
-  ...[[0, 'Settings mark'], [2, 'Trim: output level'], [4, 'Current preset'], [8, 'Word 8'], [10, 'Trim: oscillator 1 wave'], [11, 'Trim: oscillator 2 wave'], [12, 'Word 12'], [13, 'Word 13'], [16, 'Word 16'], [23, 'Word 23'], [24, 'Word 24'], [25, 'Word 25'], ...range(132).map((i) => [28 + i, `Panel word ${i}`]),
+  ...[[0, 'Settings mark'], [2, 'Trim: output level'], [4, 'Current preset'], [10, 'Trim: oscillator 1 wave'], [11, 'Trim: oscillator 2 wave'], [16, 'Word 16'], [23, 'Word 23'], [24, 'Word 24'], [25, 'Word 25'], ...range(132).map((i) => [28 + i, `Panel word ${i}`]),
     [161, 'Word 161'], [162, 'Word 162'], [164, 'Smooth cutoff controller'], [165, 'Fine tune']].map(([i, label]) => hidden(`g${i}`, G.rest, label, i)),
 ];
 export const globalParams = table(G_ROWS);
-/** The settings of a unit after its own "Initialize globals". */
-export function initGlobal() {
-  const d = new Uint8Array(GSIZE);
-  for (const [i, v] of [[0, 0xb420], [2, 6250], [3, 2], [7, 2], [8, 0x2000], [9, 1], [10, 13391], [11, 13391], [12, 3], [14, 1], [15, 1], [17, 3], [19, 3], [20, 3], [26, 1], [27, 1], [161, 1], [163, 32], [164, 1], [165, 0x2000], [166, 1]]) put16(d, i, v);
-  const p = initPreset();
+/** The settings of a unit after its own "Initialize globals", with firmware `build`. */
+export function initGlobal(build = 0) {
+  const d = new Uint8Array(GSIZE), old = build > 0 && build < 220;
+  for (const [i, v] of [[0, old ? 0xb420 : 0x1c60], [BUILD, build], [24, old ? 0 : 2], [2, 6250], [3, 2], [7, 2], [8, old ? 0x2000 : 0], [9, 1], [10, 13391], [11, 13391], [12, 3], [14, 1], [15, 1], [17, 3], [19, 3], [20, 3], [26, 1], [27, 1], [161, 1], [163, 32], [164, 1], [165, 0x2000], [166, 1]]) put16(d, i, v);
+  const p = initPreset(build);
   d.set(p, 56);
   return d;
 }
 const settable = globalParams.filter((p) => p.id !== undefined);
+const missing = (p, d) => p.since && u16(d, BUILD) > 0 && u16(d, BUILD) < p.since;
 /** A tuning scale chosen as the unit's own shift mode does: kept in the settings, and loaded (RPN 3). */
 const loadTuning = (v, channel) => [[0xb0 | channel, 101, 0], [0xb0 | channel, 100, 3], [0xb0 | channel, 6, 0], [0xb0 | channel, 38, v]];
 /** One setting as the unit takes it at once and stores it. */
-export const settingOf = (p, d, channel) => (p.id === undefined ? null : [p.command ? M.command(p.command, p.get(d)) : M.set(p.id, p.get(d)), ...(p.key === 'tune' ? loadTuning(p.get(d), channel) : [])]);
+export const settingOf = (p, d, channel) => (p.id === undefined || missing(p, d) ? null : [p.command ? M.command(p.command, p.get(d)) : M.set(p.id, p.get(d)), ...(p.key === 'tune' ? loadTuning(p.get(d), channel) : [])]);
 /** All settings one by one, the channel last: the unit's own trim values stay out of it. */
-export const settingsOf = (d, channel) => [...settable].sort((a, b) => (a.key === 'chin') - (b.key === 'chin')).flatMap((p) => settingOf(p, d, channel));
+export const settingsOf = (d, channel) => [...settable].sort((a, b) => (a.key === 'chin') - (b.key === 'chin')).flatMap((p) => settingOf(p, d, channel) ?? []);

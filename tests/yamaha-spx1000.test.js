@@ -16,7 +16,7 @@ const E = (d, label, group) => effect.params.find((p) => p.label === label && (!
 const fresh = () => Object.assign(unit, { bank: null, target: 99, er: 0, erRead: false, sysRead: false });
 
 test('SPX1000: dumps and requests: nybbles, count, checksum', () => {
-  const d = D.preset(27), m = M.memoryDump(2, 45, d), x = M.parse(m);
+  const d = D.start(28), m = M.memoryDump(2, 45, d), x = M.parse(m);
   assert.deepEqual(m.slice(0, 6), [0xf0, 0x43, 2, 0x7e, 0x02, 0x0a]);
   assert.deepEqual([x.kind, x.ch, x.m, x.ok, hex(x.data)], ['memory', 2, 45, true, hex(d)]);
   m[20] ^= 1;
@@ -27,11 +27,11 @@ test('SPX1000: dumps and requests: nybbles, count, checksum', () => {
   assert.equal(M.parse([0xf0, 0x43, 0, 0x7e, 0, 0, 0xf7]), null);
 });
 
-test('SPX1000: every shown parameter of the ROM memories has its text; the page can write every choice', () => {
+test('SPX1000: every shown parameter of a new memory has its text; the page can write every choice', () => {
   for (let n = 0; n < 40; n++) {
-    const d = D.preset(n);
+    const d = D.start(n + 1);
     assert.equal(d[O.type], n + 1);
-    assert.equal(hex(D.fit(d)), hex(d), `ROM memory ${n + 1} is inside its ranges`);
+    assert.equal(hex(D.fit(d)), hex(d), `type ${n + 1} is inside its ranges`);
     for (const p of effect.params) {
       const v = view(p, d);
       if (v.hidden) continue;
@@ -48,7 +48,7 @@ test('SPX1000: every shown parameter of the ROM memories has its text; the page 
 });
 
 test('SPX1000: only what the unit shows: multi effect parts, equaliser, dynamic filter', () => {
-  const d = D.preset(27);
+  const d = D.start(28);
   const labels = () => effect.params.filter((p) => !view(p, d).hidden).map((p) => `${p.group}/${p.label}`);
   writeParam(d, E(d, 'Chorus'), 0);
   assert.ok(!labels().some((l) => l.startsWith('Chorus/')));
@@ -63,24 +63,24 @@ test('SPX1000: only what the unit shows: multi effect parts, equaliser, dynamic 
   assert.ok(labels().some((l) => l.startsWith('Dynamic filter/')) && !labels().some((l) => /band/.test(l)));
 });
 
-test('SPX1000: a new program type starts from its ROM memory, an own title kept; typed values', () => {
-  const d = D.setTitle(D.preset(0), 'Äbc My sound');
+test('SPX1000: a new program type starts with neutral values, an own title kept; typed values', () => {
+  const d = D.setTitle(D.start(1), 'Äbc My sound');
   assert.equal(D.titleOf(D.setTitle(d, 'My sound')), 'My sound');
   const p = E(d, 'Program type');
   writeParam(d, p, 12); p.after?.(d, 12, ctx());
   assert.equal(D.nameOf(d), 'My sound');
-  assert.equal(hex(d.subarray(16, 126)), hex(D.preset(11).subarray(16, 126)));
+  assert.equal(hex(d.subarray(16, 126)), hex(D.start(12).subarray(16, 126)));
   assert.equal(d[O.type], 12);
-  const q = D.preset(0), w = E(q, 'Program type');
+  const q = D.start(1), w = E(q, 'Program type');
   writeParam(q, w, 25); w.after(q, 25, ctx());
-  assert.equal(hex(q), hex(D.preset(24)), 'a title nobody changed follows the type');
-  const r = D.preset(0), t = E(r, 'REV TIME');
+  assert.equal(hex(q), hex(D.start(25)), 'a title nobody changed follows the type');
+  const r = D.start(1), t = E(r, 'REV TIME');
   assert.match(String(formatParam(t, t.parse('2.6s'))), /^2\.6/);
 });
 
 test('SPX1000: Send stores in a user memory and plays it with a program change', () => {
   fresh(); unit.target = 52;
-  const c = ctx(), d = D.preset(5), out = effect.sendAll.build(d, c);
+  const c = ctx(), d = D.start(6), out = effect.sendAll.build(d, c);
   assert.deepEqual([M.parse(out[0]).kind, M.parse(out[0]).m], ['memory', 52]);
   assert.deepEqual(out.at(-1), [0xc0, 51]);
   c.data.system.fill(0, 0, 512); c.data.system[128 * 2 + 9] = 52; c.data.system[S.channel + 2] = 0;
@@ -104,8 +104,15 @@ test('SPX1000: patterns and settings change the unit only once read', () => {
   fresh();
 });
 
+test('SPX1000: the pattern the editor starts with is inside the page\'s ranges', () => {
+  for (const n of [0, 1, 2, 3]) {
+    const d = D.startEr(n);
+    for (const p of D._test.erParams) { const x = readParam(d, p); assert.ok(x >= p.min && x <= p.max, `${n} ${p.key} ${x}`); }
+  }
+});
+
 test('SPX1000: the demo model acts as the OS', () => {
-  const sim = spx.simulate(), one = (m) => sim.handle(Uint8Array.from(m)), d = D.preset(20);
+  const sim = spx.simulate(), one = (m) => sim.handle(Uint8Array.from(m)), d = D.start(21);
   one(M.memoryDump(0, 60, d)); one(M.memoryDump(0, 5, d));
   assert.equal(hex(sim.state.memories[59]), hex(d));
   assert.notEqual(hex(sim.state.memories[4]), hex(d), 'ROM');
@@ -118,7 +125,7 @@ test('SPX1000: the demo model acts as the OS', () => {
 });
 
 test('SPX1000: translator exact within the family, approximate from others', () => {
-  const d = D.preset(32), back = effect.fromCommon(effect.toCommon(d), effect.init());
+  const d = D.start(33), back = effect.fromCommon(effect.toCommon(d), effect.init());
   assert.equal(hex(back.data), hex(d));
   const x = effect.fromCommon({ kind: 'effect', name: 'Other', effects: { reverb: { level: 0.5, seconds: 2.5 }, delay: { level: 0.3, ms: 300 } } }, effect.init()).data;
   assert.deepEqual([x[O.type], D.nameOf(x)], [33, 'Other']);
@@ -127,7 +134,7 @@ test('SPX1000: translator exact within the family, approximate from others', () 
 });
 
 test('SPX1000: pacing, library items, complete dump, Set on the unit first', () => {
-  const g = (m) => spx.gapAfter(Uint8Array.from(m)), dump = M.memoryDump(0, 41, D.preset(0));
+  const g = (m) => spx.gapAfter(Uint8Array.from(m)), dump = M.memoryDump(0, 41, D.start(1));
   assert.ok(g([0xc0, 1]) >= 380 && g(dump) >= 700 + dump.length * 0.32);
   assert.ok(spx.recognise(Uint8Array.from(dump)) && !spx.recognise(Uint8Array.from(M.request(0, 'S'))));
   const items = spx.libraryItems([dump, M.erDump(0, 2, er.init()), M.settingsDump(0, D.initSystem())].map((m) => Uint8Array.from(m)));
@@ -136,4 +143,20 @@ test('SPX1000: pacing, library items, complete dump, Set on the unit first', () 
   assert.ok(spx.fullDump.every((s) => s.entry && s.seconds > 0));
   assert.match(spx.describe(Uint8Array.from(dump)), /memory 41/);
   for (const u of spx.unitSetup) for (const [k, n] of [['name', 50], ['value', 45], ['where', 90], ['need', 80], ['more', 170]]) assert.ok((u[k] ?? '').length <= n, `${u.name} ${k}`);
+});
+
+test('SPX1000: a ROM memory is read from the unit; the editor holds its title only', async () => {
+  const sim = spx.simulate(), sent = [], rom = Uint8Array.from({ length: M.SIZE }, (_, i) => D.demoPreset(3)[i]);
+  rom[M.O.data] = 77; // settings no table of the editor has
+  sim.state.memories[3] = rom;
+  const take = (m) => { sent.push(...m); return m.flatMap((x) => sim.handle(Uint8Array.from(x))); };
+  const api = { ctx: { channel: 0, data: {}, names: {} }, send: take, g: { connected: true, client: { request: async (b, { match }) => { const raw = Uint8Array.from(take([b])[0]); assert.ok(match(null, raw)); return { raw }; } } } };
+  const d = await effect.slots.fetch(api, 0, 3);
+  assert.equal(hex(d), hex(rom));
+  assert.equal(hex(sim.state.buffer), hex(rom), 'and played');
+  assert.equal(await effect.slots.fetchName(api, 0, 3), effect.slots.names(0)[3]);
+  const before = sent.length;
+  await assert.rejects(effect.slots.fetch({ ...api, g: { connected: false } }, 0, 0), /Connect the SPX1000 first/);
+  assert.equal(sent.length, before);
+  assert.match(effect.slots.note(0), /^Edit reads the memory from the unit, which has to be connected/);
 });

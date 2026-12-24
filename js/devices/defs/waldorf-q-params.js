@@ -140,8 +140,13 @@ export const PATTERN_PARAMS = Q.whole(PATTERN, 'main', [
   ...Array.from({ length: STEPS }, (_, i) => [...STEP.map(([label, spec], o) => stepParam(i, o, label, spec)), ...Array.from({ length: 8 }, (_x, k) => stepParam(i, 8 + k, `Note ${k + 1}`, NOTE, true))]).flat(),
   ...Q.nameChars(8, 16, 'main'),
 ], 'p');
-const stepRows = (h, first, n) => Array.from({ length: HALF }, (_, k) => h * HALF + k).map((i) => ({ label: `Step ${i + 1}`, keys: Array.from({ length: n }, (_, o) => `p${stepAt(i) + first + o}`) }));
-export const PATTERN_LAYOUT = [{ group: 'Pattern' }, { group: 'Transpose' }, { group: 'Display' }, ...[0, 1].flatMap((h) => [{ group: stepGroup('Steps', h), wide: true, rows: stepRows(h, 0, STEP.length) }, { group: stepGroup('Notes', h), wide: true, rows: stepRows(h, 8, 8) }])];
+const BARS = LENGTHS.map((l) => l.replace(/ Bars?$/, 'b'));
+export const PATTERN_INFO = Object.fromEntries([0, 1].flatMap((h) => [
+  [stepGroup('Steps', h), { note: 'What each step plays and sends. Cutoff: added to the filters. Velocity: how hard the step plays. CtrVal1 and 2: the modulation sources Seq. CV1 and Seq. CV2. StepLen: how long until the next step; NoteLen: how long the notes sound (both note values, b = bars). Hold: the notes ring on into the next step.',
+    steps: { end: 'p1', height: 56, short: { StepLen: BARS, NoteLen: BARS } } }],
+  [stepGroup('Notes', h), { note: 'Up to eight notes on each step, played together; off leaves one out.', steps: { end: 'p1', height: 48 } }],
+]));
+export const PATTERN_LAYOUT = [{ group: 'Pattern' }, { group: 'Transpose' }, { group: 'Display' }, ...[0, 1].flatMap((h) => [{ group: stepGroup('Steps', h), wide: true }, { group: stepGroup('Notes', h), wide: true }])];
 
 // ------------------------------------------------------------------ settings
 const PROGRAM = list(['off', 'Num', 'Num+Bank']);

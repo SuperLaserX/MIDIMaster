@@ -17,14 +17,20 @@ const NONE = new Set([
   'art-multiverb-alpha2', 'art-multiverb-alpha2-se', 'art-multiverb-alpha-se',
   'arturia-microfreak', // its settings that matter (channels, Knob Send CCs) travel over MIDI
   'waldorf-microq', 'waldorf-q', 'waldorf-qplus', // takes changes whatever its Ctl. receive says; every setting is on the Global page
+  'waldorf-m', // takes every message as it comes; its own controllers are on when it leaves the factory
   'waldorf-pulse', 'waldorf-pulse-plus', 'waldorf-streichfett', // answer to every device ID (7F), nothing to switch on
   'yamaha-db50xg', 'yamaha-db60xg', // boards without a panel
   'emu-proteus1000', 'emu-b3', 'emu-b3-128', 'emu-xtremelead1', 'emu-xtremelead1-128', 'emu-mophatt',
   'emu-mophatt-128', 'emu-planetearth', 'emu-planetearth-128', 'emu-virtuoso2000', 'emu-orbit3', 'emu-vintagepro',
   'emu-xl7', 'emu-mp7', 'emu-px7', 'emu-proteus2500',
-  'emu-proteus2000', // (and the sixteen above) answers to every device ID (7F); its settings are all on the Setup page
+  'emu-audity2000', 'emu-proteus2000', // (and the sixteen above) answer to every device ID (7F); their settings are all on the Setup page
   'roland-scc1', 'roland-scb55', // cards without a panel
+  'korg-wavestation', 'korg-wavestation-ad', 'korg-wavestation-sr', // the editor sets Parameters and Memory Protect by MIDI
+  'korg-rk100s', // no Memory Protect; the SysEx filter is on in its OS's own settings and has no known panel setting (docs/devices/korg-rk100s.md)
   'korg-ns5r', // no switch for SysEx; memory protect is on the Global page
+  'akai-z4', // answers as it comes; every setting is on the Setup page
+  'akai-s5000', // answers as it comes, whatever its device ID
+  'elektron-machinedrum', // answers every SysEx as it comes; controllers, clock and channels are on the Global page
   'lexicon-lxp15', 'lexicon-lxp1', 'lexicon-lxp5', 'digitech-dsp128plus',
 ]);
 // Known to need an entry, not written yet: take it off when its def.unitSetup exists.

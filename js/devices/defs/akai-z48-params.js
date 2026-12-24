@@ -10,7 +10,7 @@ const num = { control: 'number', input: 'number', generator: false }, once = { g
 const LEVEL = { min: -600, max: 60, format: L.dB, parse: L.typed(10) }, SEND = { min: -400, max: 60, format: L.dB, parse: L.typed(10), ...once }, TUNE = { min: -3600, max: 3600, format: L.cents, parse: L.typed(100), help: 'Semitones, to the cent' };
 const PAN = { min: 0, max: 100, format: L.PAN }, PCT = { min: 0, max: 100 }, KEY = { options: L.KEYS, ...listed }, SW = { options: L.OFFON };
 /** One item at byte o: kind of message, item, its index. */
-const at = (kind, tab, b, item, index, more = {}) => { const o = b + tab.at(item, index); return { offset: o, size: 2, unit: { kind, item, index, type: tab.type(item), ...more }, get: (d) => g16(d, o), set: (d, v) => p16(d, o, v) }; };
+const at = (kind, tab, b, item, index, more = {}) => { const o = b + tab.at(item, index); return { offset: o, size: 2, io: { kind, item, index, type: tab.type(item), ...more }, get: (d) => g16(d, o), set: (d, v) => p16(d, o, v) }; };
 const guard = (p, there) => ({ ...p, get: (d) => (there(d) ? p.get(d) : p.options?.[0]?.[0] ?? p.min ?? 0), set: (d, v) => { if (there(d)) p.set(d, v); }, dynamic: (d, ctx) => (there(d) ? p.dyn?.(d, ctx) ?? {} : { hidden: true }) });
 
 // ------------------------------------------------------------------ programs
@@ -20,10 +20,11 @@ const byName = (cur, what, o) => {
   const now = (d) => X.gName(d, o), l = (d) => nameList(cur, what, now(d) ? [now(d)] : []);
   return { offset: o, size: 1, options: [[0, 'None']], control: 'list', ...once, get: (d) => Math.max(0, l(d).indexOf(now(d))), set: (d, v) => { const n = l(d)[v]; if (n !== undefined) X.pName(d, n, o); }, dyn: (d) => ({ options: l(d).map((n, i) => [i, !i ? 'None' : cur.cat && !cur.cat[what].some((x) => x.name === n) ? `${n} (not in the unit)` : `${n}`]) }) };
 };
+const pinGroup = (p) => `Connections ${8 * (p >> 3) + 1} to ${8 * (p >> 3) + 8}`;
 export function programParams(cur, mpc) {
   const I = (group, key, label, item, o = {}, index = null, section = 'common') => { const { dyn, ...r } = o; return { key, section, group, label, ...at('program', P, 0, item, index), sendKey: key, ...r, ...(dyn ? { dynamic: dyn } : {}) }; };
   const noDrum = (d) => ({ hidden: X.isDrum(d) }), user = (d) => ({ hidden: g16(d, P.at(0x31)) !== 0 }), porta = (d) => ({ hidden: !g16(d, P.at(0x45)) });
-  const shownPins = (d, p) => { let last = -1; for (let i = 0; i < X.PINS; i++) if (g16(d, P.at(0x21, i)) || g16(d, P.at(0x22, i))) last = i; return p <= last + 1; };
+  const shownPins = (d, p) => { let last = -1; for (let i = 0; i < X.PINS; i++) if (g16(d, P.at(0x21, i)) || g16(d, P.at(0x22, i))) last = i; return p >> 3 <= last + 1 >> 3; }; // (eight at a time: a free one is always in sight)
   const kgShown = (d) => Math.min(cur.kg, X.kgCount(d));
   const out = [
     { key: 'type', section: 'common', group: 'Program', label: 'Type', offset: P.at(3), size: 1, readOnly: true, options: [[0, 'KEYGROUP'], [1, 'DRUM']], get: (d) => g16(d, P.at(3)), set: () => {}, ...once, help: 'DRUM: a keygroup for each of the 128 notes. Change it with Change type' },
@@ -39,14 +40,14 @@ export function programParams(cur, mpc) {
     I('Portamento', 'portaRef', 'Reference', 0x46, { options: L.list(['SPEED', 'TIME']), dyn: porta }), I('Portamento', 'portaRate', 'Rate', 0x47, { ...PCT, dyn: porta }),
     I('Soft pedal', 'softLoud', 'Loudness Reduction', 0x12, { ...PCT, ...once }), I('Soft pedal', 'softAttack', 'Attack stretch', 0x13, { ...PCT, ...once }), I('Soft pedal', 'softFilter', 'Filter close', 0x14, { ...PCT, ...once }),
     I('Scale', 'scale', 'Scale', 0x31, { options: L.SCALES, ...once }), I('Scale', 'scaleKey', 'Key', 0x33, { options: L.list(L.NOTES), ...once }), ...L.NOTES.map((n, i) => I('Scale', `user${i}`, n, 0x34, { min: -50, max: 50, format: (v) => `${L.plus(v)} ct`, ...once, dyn: user }, i)),
-    { key: 'modKg', section: 'mod', group: 'Connections', label: 'Levels of', offset: 0, size: 1, options: [[0, 'ALL']], control: 'list', ...once, get: kgShown, set: (d, v) => { cur.kg = v; }, send: () => [], dynamic: (d) => ({ options: [[0, 'ALL'], ...Array.from({ length: X.kgCount(d) }, (_, i) => [i + 1, `Keygroup ${i + 1}`])] }), help: 'A connection has a level in each keygroup. ALL sets them alike and shows the first' },
+    { key: 'modKg', section: 'mod', group: 'Levels', label: 'Shown for', offset: 0, size: 1, options: [[0, 'ALL']], control: 'list', ...once, get: kgShown, set: (d, v) => { cur.kg = v; }, send: () => [], dynamic: (d) => ({ options: [[0, 'ALL'], ...Array.from({ length: X.kgCount(d) }, (_, i) => [i + 1, `Keygroup ${i + 1}`])] }), help: 'A connection has a level in each keygroup. ALL sets them alike and shows the first' },
     ...Array.from({ length: X.PINS }, (_, p) => {
-      const hid = (d) => ({ hidden: !shownPins(d, p) }), o = { section: 'mod', group: 'Connections', ...listed };
+      const hid = (d) => ({ hidden: !shownPins(d, p) }), o = { section: 'mod', group: pinGroup(p), ...listed };
       return [
         { ...I('', `src${p + 1}`, 'Source', 0x21, { options: L.list(L.SOURCES), dyn: hid, help: '>: its value when the note begins' }, p), ...o }, { ...I('', `dst${p + 1}`, 'Destination', 0x22, { options: L.list(L.DESTS), dyn: hid }, p), ...o },
-        { key: `lvl${p + 1}`, section: 'mod', group: 'Connections', label: 'Level', offset: X.levelAt(0, p), size: 1, min: -100, max: 100, format: L.plus, sendKey: `lvl${p + 1}`, unit: { level: p }, dynamic: (d) => ({ hidden: !shownPins(d, p) || !X.pinUsed(d, p), ...(g16(d, P.at(0x21, p)) === L.S.filtEnv ? { min: 0 } : {}) }),
+        { key: `lvl${p + 1}`, section: 'mod', group: pinGroup(p), label: 'Level', offset: X.levelAt(0, p), size: 1, min: -100, max: 100, format: L.plus, sendKey: `lvl${p + 1}`, io: { level: p }, dynamic: (d) => ({ hidden: !shownPins(d, p) || !X.pinUsed(d, p), ...(g16(d, P.at(0x21, p)) === L.S.filtEnv ? { min: 0 } : {}) }),
           get: (d) => X.s8(d[X.levelAt(Math.max(0, kgShown(d) - 1), p)] ?? 0), set: (d, v) => { const k = kgShown(d); for (let q = k ? k - 1 : 0; q < (k || X.kgCount(d)); q++) d[X.levelAt(q, p)] = v & 255; } },
-        { ...I('', `ctl${p + 1}`, 'Controller', 0x24, { control: 'cc', min: 0, max: 127, dyn: (d) => ({ hidden: ![L.S.ctrl, L.S.startCtrl].includes(g16(d, P.at(0x21, p))) }) }, p), section: 'mod', group: 'Connections', ...once },
+        { ...I('', `ctl${p + 1}`, 'Controller', 0x24, { control: 'cc', min: 0, max: 127, dyn: (d) => ({ hidden: ![L.S.ctrl, L.S.startCtrl].includes(g16(d, P.at(0x21, p))) }) }, p), section: 'mod', group: pinGroup(p), ...once },
       ];
     }).flat(),
     ...L.PADS.map((t, i) => ({ ...I(`Bank ${t[0]}`, `pad${t}`, t, 0x18, KEY, i, 'pads') })),
@@ -67,7 +68,7 @@ function keygroupParams(cur, k) {
   const zone = (z) => {
     const G = `Zone ${z}`, x = `z${z}`, Y = (key, label, item, o) => guard({ key: `${x}${key}_${N}`, section, group: G, label, ...at('zone', Z, b, item, z, { kg: k }), sendKey: `${x}${key}_${N}`, ...o }, there), o = b + Z.at(1, z);
     return [
-      guard({ key: `${x}Sample_${N}`, section, group: G, label: 'Sample', ...byName(cur, 'samples', o), unit: { kind: 'zone', item: 1, index: z, type: 's', kg: k, name: o } }, there),
+      guard({ key: `${x}Sample_${N}`, section, group: G, label: 'Sample', ...byName(cur, 'samples', o), io: { kind: 'zone', item: 1, index: z, type: 's', kg: k, name: o } }, there),
       Y('Level', 'Level', 0x02, LEVEL), Y('Pan', 'Pan', 0x03, PAN), Y('Tune', 'Tune', 0x06, TUNE), Y('Filter', 'Filter', 0x05, { min: -100, max: 100, format: L.plus }), Y('Out', 'Output', 0x04, { options: L.ZONE_OUT, ...listed }), Y('Pitch', 'Pitch', 0x07, { options: L.list(['CONST', 'TRACK']), ...once, help: 'CONST: every key plays the same pitch' }),
       Y('Play', 'Play mode', 0x08, { options: L.ZONE_PLAY, ...once }), Y('Start', 'Start', 0x09, { min: -9999, max: 9999, ...num, help: 'How far velocity moves its start, in samples' }), Y('Low', 'Low velocity', 0x0a, { min: 0, max: 127, ...once }), Y('High', 'High velocity', 0x0b, { min: 0, max: 127, ...once }),
       Y('Mute', 'Mute', 0x0c, { ...SW, ...once }), Y('Solo', 'Solo', 0x0d, { ...SW, ...once }),
@@ -86,7 +87,7 @@ function keygroupParams(cur, k) {
 }
 export const programLayout = [
   ...['Program', 'Level', 'Pitch', 'Aftertouch', 'Portamento', 'Soft pedal', 'Scale'].map((group) => ({ group })),
-  { group: 'Connections', wide: true, rows: [{ label: '', keys: ['modKg'] }, ...Array.from({ length: X.PINS }, (_, p) => ({ label: String(p + 1), keys: ['src', 'dst', 'lvl', 'ctl'].map((x) => `${x}${p + 1}`) }))] },
+  { group: 'Levels' }, ...Array.from({ length: X.PINS / 8 }, (_, b) => ({ group: pinGroup(8 * b), wide: true, rows: Array.from({ length: 8 }, (_, i) => ({ label: String(8 * b + i + 1), keys: ['src', 'dst', 'lvl', 'ctl'].map((x) => `${x}${8 * b + i + 1}`) })) })),
   ...['A', 'B', 'C', 'D', 'E', 'F'].map((b) => ({ group: `Bank ${b}` })),
   ...['Keys', 'Output', 'Zone 1', 'Zone 2', 'Zone 3', 'Zone 4', 'Amp envelope', ...BLOCK, 'Filter envelope', 'Aux envelope', 'LFO 1', 'LFO 2'].map((group) => ({ group })),
 ];
@@ -99,7 +100,7 @@ export const fxList = (mpc) => EFFECTS.map((_, e) => [e, fxName(mpc, e)]);
 export const fxParams = (e) => (e > 0 ? EFFECTS[e]?.[2].length ?? 0 : 0);
 /** A parameter of effect e: {label, min, max, options | format, parse}. */
 export function fxParam(e, i, mpc) {
-  const p = EFFECTS[e]?.[2][i]; if (!p) return null; const [name, min, max, x] = p, own = mpc && MPC_NAMES[`${e}.${i}`];
+  const p = i < fxParams(e) ? EFFECTS[e][2][i] : null; if (!p) return null; const [name, min, max, x] = p, own = mpc && MPC_NAMES[`${e}.${i}`];
   const twice = (n) => EFFECTS[e][2].filter(([t]) => t === n).length > 1, first = EFFECTS[e][2].findIndex(([t]) => t === name) === i, stereo = EFFECTS[e][0] === 'DELAY>STEREO';
   let label = own && !['Gain', 'Q', 'HF damp'].includes(own) ? own : name; if (twice(name)) label = stereo ? `${first ? 'L' : 'R'} ${name}` : first ? name : `Delay ${name}`;
   const text = typeof x === 'number' ? FX_TEXTS[x] : null, dec = typeof x === 'string' ? Number(x[0]) : 0, unit = typeof x === 'string' ? x.slice(1) : '', by = 10 ** dec;
@@ -115,12 +116,12 @@ export function multiParams(cur, mpc, links) {
       Q('Assign', 'Assign', 0x50, { options: L.list(['PART', 'FX']) }),
       Q('Target', 'Target', 0x51, { options: [[0, 'ALL']], ...listed, dyn: (d) => ({ options: fx(d) ? L.list(['FX A', 'FX B', 'FX C', 'FX D']) : [[0, 'ALL'], ...Array.from({ length: X.partCount(d) }, (_, i) => [i + 1, `Part ${i + 1}`])] }) }),
       Q('Dest', 'Destination', 0x52, { options: L.list(L.QLINK_DESTS), ...listed, dyn: (d) => (fx(d) ? { options: slot(d) } : {}) }),
-      Q('Change', 'Change', 0x53, { options: L.list(['REPLACE', 'OFFSET']) }), Q('Min', 'Minimum', 0x54, { min: -100, max: 100, format: L.plus }), Q('Max', 'Maximum', 0x55, { min: -100, max: 100, format: L.plus }),
+      Q('Change', 'Change', 0x53, { options: L.list(['REPLACE', 'OFFSET']), dyn: (d) => ({ hidden: fx(d) || g16(d, M.at(0x52, q)) >= L.DESTS.length }) }), Q('Min', 'Minimum', 0x54, { min: -100, max: 100, format: L.plus }), Q('Max', 'Maximum', 0x55, { min: -100, max: 100, format: L.plus }),
       Q('Ctrl', 'Controller', 0x56, { options: L.CTRL, ...listed, help: 'The MIDI controller that does the same' }), Q('Ch', 'MIDI channel', 0x57, { options: L.CH32, ...listed, dyn: (d) => ({ hidden: !fx(d) }) }),
     ];
   };
   const effect = (c) => {
-    const G = `Effect ${'ABCD'[c]}`, x = `fx${'ABCD'[c]}`, E = (key, label, item, i, o) => ({ key: `${x}${key}`, section: 'fx', group: G, label, offset: X.fxAt(c, i), size: 2, get: (d) => g16(d, X.fxAt(c, i)), set: (d, v) => p16(d, X.fxAt(c, i), v), sendKey: `${x}${key}`, unit: { fx: c, item, param: item === 0x50 ? i - 5 : null }, ...once, ...o });
+    const G = `Effect ${'ABCD'[c]}`, x = `fx${'ABCD'[c]}`, E = (key, label, item, i, o) => ({ key: `${x}${key}`, section: 'fx', group: G, label, offset: X.fxAt(c, i), size: 2, get: (d) => g16(d, X.fxAt(c, i)), set: (d, v) => p16(d, X.fxAt(c, i), v), sendKey: `${x}${key}`, io: { fx: c, item, param: item === 0x50 ? i - 5 : null }, ...once, ...o });
     return [
       E('Type', 'Effect', 0x31, 3, { options: fxList(mpc), control: 'list', help: 'The unit sets its parameters anew: they are read again' }), E('On', 'Enable', 0x40, 4, SW), E('Mute', 'Mute', 0x20, 0, { ...SW, help: 'Not kept without the effects board' }), E('In', 'Input', 0x21, 1, { options: L.FX_IN }), E('Out', 'Output', 0x22, 2, { options: L.FX_OUT, ...listed }),
       ...Array.from({ length: X.FX_PARAMS }, (_, i) => E(`P${i + 1}`, `Parameter ${i + 1}`, 0x50, 5 + i, { min: -60, max: 1500, dynamic: (d) => fxParam(g16(d, X.fxAt(c, 3)), i, mpc) ?? { hidden: true } })),
@@ -136,13 +137,13 @@ export function multiParams(cur, mpc, links) {
 }
 function partParams(cur, i) {
   const b = X.partAt(i), N = i + 1, section = `part${N}`, there = (d) => X.partCount(d) > i, o0 = b + T.at(0x0a, 0);
-  const I = (group, key, label, item, o = {}) => { const a = at('multi', T, b, item, 0); a.unit.index = i; return guard({ key: `${key}_${N}`, section, group, label, ...a, sendKey: `${key}_${N}`, ...once, ...o }, there); };
+  const I = (group, key, label, item, o = {}) => { const a = at('multi', T, b, item, 0); a.io.index = i; return guard({ key: `${key}_${N}`, section, group, label, ...a, sendKey: `${key}_${N}`, ...once, ...o }, there); };
   return [
-    guard({ key: `prog_${N}`, section, group: 'Part', label: 'Program', ...byName(cur, 'programs', o0), unit: { kind: 'multi', item: 0x0a, index: i, type: 's', name: o0 } }, there),
-    I('Part', 'ch', 'MIDI channel', 0x10, { options: L.CH32, ...listed }), I('Part', 'pMute', 'Mute', 0x11, SW), I('Part', 'pSolo', 'Solo', 0x12, { ...SW, help: 'Mutes the others; needs a program in the part' }), I('Part', 'pGroup', 'Group', 0x1f, { min: 0, max: 127, ...num }),
+    guard({ key: `prog_${N}`, section, group: 'Part', label: 'Program', ...byName(cur, 'programs', o0), io: { kind: 'multi', item: 0x0a, index: i, type: 's', name: o0 } }, there),
+    I('Part', 'ch', 'MIDI channel', 0x10, { options: L.CH32, ...listed, set: (d, v) => X.setPartChannel(d, i, v) }), I('Part', 'pMute', 'Mute', 0x11, SW), I('Part', 'pSolo', 'Solo', 0x12, { ...SW, help: 'Mutes the others; needs a program in the part' }), I('Part', 'pGroup', 'Group', 0x1f, { min: 0, max: 127, ...num }),
     I('Mix', 'pLevel', 'Level', 0x13, LEVEL), I('Mix', 'pPan', 'Pan', 0x15, PAN), I('Mix', 'pOut', 'Output', 0x14, { options: L.PART_OUT, ...listed }), I('Mix', 'pFx', 'FX', 0x16, { options: L.PART_FX }), I('Mix', 'pSend', 'Send', 0x17, { ...SEND, dyn: (d) => ({ hidden: !g16(d, b + T.at(0x16, 0)) }) }),
     I('Keys', 'pTune', 'Tune', 0x18, TUNE), I('Keys', 'pLow', 'Low key', 0x1a, { ...KEY, dyn: (d) => ({ options: L.KEYS.slice(0, g16(d, b + T.at(0x1b, 0)) + 1) }) }), I('Keys', 'pHigh', 'High key', 0x1b, { ...KEY, dyn: (d) => ({ options: L.KEYS.slice(g16(d, b + T.at(0x1a, 0))) }) }), I('Keys', 'priority', 'Priority', 0x1c, { options: L.list(['LOW', 'NORMAL', 'HIGH', 'HOLD']), help: 'Which parts give up voices first' }),
-    I('Keys', 'pFilter', 'MIDI filter', 0x40, { ...SW, help: 'What its channel ignores: the MIDI filter page' }),
+    I('Keys', 'pFilter', 'MIDI filter', 0x40, { ...SW, set: (d, v) => X.setFilter(d, i, v), help: 'What its channel ignores: the MIDI filter page. Counts for every part on the channel' }),
   ];
 }
 /** What a MIDI channel ignores: a byte for each of 101 kinds of message. */
@@ -150,7 +151,7 @@ export const maskParams = () => L.FILTER_TYPES.map((t, i) => ({ key: `m${i}`, gr
 
 // ------------------------------------------------------------------ samples
 export function sampleParams() {
-  const I = (group, key, label, item, o = {}, index = null) => { const a = H.at(item, index); return { key, group, label, offset: a, size: 4, get: (d) => g32(d, a), set: (d, v) => p32(d, a, v), sendKey: key, unit: { kind: 'sample', item, index, type: H.type(item) }, ...o }; };
+  const I = (group, key, label, item, o = {}, index = null) => { const a = H.at(item, index); return { key, group, label, offset: a, size: 4, get: (d) => g32(d, a), set: (d, v) => p32(d, a, v), sendKey: key, io: { kind: 'sample', item, index, type: H.type(item) }, ...o }; };
   const fact = (key, label, f, help) => ({ key, group: 'Recording', label, help, offset: 0, size: 1, readOnly: true, options: [[0, '']], get: () => 0, set: () => {}, dynamic: (d) => ({ options: [[0, f(d)]] }) }), len = (d) => g32(d, H.at(0x50)), rate = (d) => g32(d, H.at(0x51));
   const point = (group, key, label, item, index, o = {}) => I(group, key, label, item, { min: 0, max: 0x7fffffff, ...num, ...o, dynamic: (d) => ({ min: 0, max: Math.max(0, len(d) - 1), ...o.dyn?.(d) }) }, index);
   return [
@@ -176,7 +177,7 @@ export function setupTable(mpc) {
   sys('Display', 'noteDisplay', 'Note Display', 0x12, 'b', sw(['NOTE NUMBER', 'NOTE NAME'])); sys('Display', 'sort', 'Item sort', 0x1b, 'b', sw(['NAME', mpc ? 'CHRONIC' : 'CHRON'])); if (!mpc) sys('Display', 'contrast', 'Display Contrast', 0x11, 'b', { min: 1, max: 20 });
   sys('Display', 'date', 'Date', 0x13, 'b', sw(['DDMMYY', 'MMDDYY', 'YYMMDD'])); sys('Display', 'time', 'Time', 0x14, 'b', sw(['12 H', '24 H'])); sys('Display', 'waveScale', 'Waveform scale', 0x18, 'b', sw(['LINEAR', 'LOG'])); sys('Display', 'waveView', 'Waveform view', 0x19, 'b', sw(['RECTIFIED', 'BIPOLAR'])); sys('Display', 'waveFill', 'Waveform fill', 0x1a, 'b', out);
   sys('Digital', 'clock', 'System Clock', 0x30, 'b', { ...sw(['44.1kHz', '48kHz', '96kHz']), help: 'Counts after the unit is switched off and on' }); sys('Digital', 'sync', 'Digital Out Sync', 0x31, 'b', sw(['INTERNAL', 'DIGITAL IN', 'ADAT IN', 'WORDCLOCK'])); sys('Digital', 'format', 'Digital type', 0x32, 'b', sw(['PROFESSIONAL', 'CONSUMER'])); sys('Digital', 'adat', 'ADAT out 1/2', 0x33, 'b', sw(['L/R', '1/2']));
-  sys('System', 'defaults', 'Default items', 0x07, 'b', { ...out, help: 'An empty program and multi are made when it starts' }); sys('System', 'autoload', 'Autoload', 0x4d, 'b', { ...out, help: 'It loads the disk folder AUTOLOAD when it starts' }); sys('System', 'scsi', 'SCSI self ID', 0x02, 'b', { min: 0, max: 7 }); sys('System', 'midiFile', 'MIDI file type', 0x08, 'b', sw(['0', '1']));
+  sys('System', 'defaults', 'Default items', 0x07, 'b', { ...out, help: 'An empty program and multi are made when it starts' }); sys('System', 'autoload', 'Autoload', 0x4d, 'b', { ...out, help: 'It loads the disk folder AUTOLOAD when it starts' }); sys('System', 'scsi', 'SCSI self ID', 0x02, 'b', { options: Array.from({ length: 8 }, (_, i) => [i, String(i)]), control: 'list' }); sys('System', 'midiFile', 'MIDI file type', 0x08, 'b', sw(['0', '1']));
   sys('System', 'cdSpeed', 'CD-R write speed', 0x09, 'b', { options: [1, 2, 3, 4, 5, 6, 7].map((v) => [v, ['x2', 'x4', 'x6', 'x8', 'x12', 'x16', 'MAX'][v - 1]]) }); sys('System', 'cdMode', 'CD-R write mode', 0x0a, 'b', sw(['TEST+WRITE', 'TEST ONLY', 'WRITE ONLY'])); sys('System', 'panelLock', 'Panel lock', 0x10, 'b', { ...out, help: 'ON: the keys of the unit do nothing until this is OFF again' });
   if (mpc) { sys('Pads', 'padMode', 'Pad Assign', 0x50, 'b', sw(['DEFAULT', 'CHROMATIC'])); sys('Pads', 'padCh', 'Pad MIDI channel', 0x51, 'b', { options: L.CH32.slice(0, 16), control: 'list' }); sys('Pads', 'padStart', 'Chromatic from', 0x54, 'b', { ...KEY, readOnly: true, help: 'It can be read, not set, over MIDI' }); }
   rec('recIn', 'Input', 0x01, 'b', sw(mpc ? ['ANALOG IN', 'DIGITAL IN', 'MAIN OUT', 'ADAT 1/2', 'ADAT 3/4', 'ADAT 5/6', 'ADAT 7/8', 'INTERNAL(ANALOG)', 'INTERNAL(DIGITAL)'] : ['ANALOGUE', 'DIGITAL', 'MAIN OUT', 'ADAT 1-2', 'ADAT 3-4', 'ADAT 5-6', 'ADAT 7-8'])); rec('recMode', 'Mode', 0x02, 'b', sw(['STEREO', 'MONO L', 'MONO R', 'L-R MIX'])); rec('recMon', 'Monitor', 0x03, 'b', out);

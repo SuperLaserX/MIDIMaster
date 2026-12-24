@@ -19,14 +19,16 @@ const rig = (c = ctx()) => {
   return { sim, asked, api };
 };
 
-test('DPS-V55: every preset comes back from its message; eight hold a value outside its page', () => {
+// D.preset: the demo unit's presets, made up; the unit's own are compared in the emulator
+test('DPS-V55: every program comes back from its message; a value outside its page is kept, and shown inside', () => {
   assert.deepEqual([D.ROM, D.USERS, D.TYPES.size, Object.keys(D.PARAMS).length, D.SIZE, D.SYSTEM], [200, 200, 45, 169, 48, 258]);
-  const outside = [];
   for (const i of range(D.ROM)) {
     const d = D.preset(i), x = D.parse(U8(D.programDump(3, 207, d))); assert.deepEqual([x.kind, x.n, x.ch, hex(x.data)], ['program', 207, 3, hex(d)]); assert.ok(T.genuine(d));
-    if (hex(D.fit(d)) !== hex(d)) outside.push(i + 1); assert.equal(hex(D.fit(D.fit(d))), hex(D.fit(d))); assert.equal(hex(program.fromSyx([U8(program.toSyx(d, ctx()))])), hex(d)); assert.ok(D.nameText(d));
+    assert.equal(hex(D.fit(d)), hex(d)); assert.equal(hex(program.fromSyx([U8(program.toSyx(d, ctx()))])), hex(d)); assert.ok(D.nameText(d));
   }
-  assert.equal(outside.length, 8, outside.join()); assert.equal(D.nameText(D.preset(0)), 'Power Plate');
+  assert.equal(D.nameText(D.preset(0)), 'Power Plate');
+  const odd = T.blank(); D.setType(odd, 1, 29); const k = T.placesOf(odd, 1).find(([, id]) => /^Exciter/.test(D.PARAMS[id][0]))?.[0] ?? 0; odd[32 + 2 * k] = 0; odd[33 + 2 * k] = 32; // 8192
+  assert.equal(hex(D.parse(U8(D.programDump(0, 207, odd))).data), hex(odd)); assert.notEqual(hex(D.fit(odd)), hex(odd)); assert.equal(hex(D.fit(D.fit(odd))), hex(D.fit(odd))); assert.doesNotMatch(show(odd, D.keyOf(1, 29, k)), /undefined|NaN/);
   const whole = D.programDump(0, 207, D.preset(3)); assert.equal(D.parse(U8([...whole.slice(0, 60), 0xf7])), null, 'cut short'); assert.equal(D.parse(U8([0xf0, 0x4c, 0, 0x15, 1, 0, 0, 0, 0xf7])), null, 'another Sony unit');
   for (const v of [-32768, -1500, -1, 0, 1, 300, 32767]) assert.equal(D.parse(U8(D.valueMessage(0, 1, 7, v))).value, v);
 });
@@ -75,7 +77,10 @@ test('DPS-V55: what plays is read value by value and nothing is written; a silen
 test('DPS-V55: memories: names, Edit, Store', async () => {
   reset(); const { sim, asked, api } = rig(), d = D.preset(9); D.setName(d, 'Mine 5'); api.send(program.slots.store(3, 40, api.ctx, d)); assert.equal(hex(sim.state.users[140]), hex(d)); assert.equal(hex(sim.state.edit), hex(d));
   const names = []; await program.slots.scanBank(api, 3, (i, t) => { names[i] = t; }); assert.deepEqual([names[40], names[0], names.length], ['Mine 5', D.nameOf(D.preset(100)), 100]);
-  const n = asked.length; assert.equal(hex(await program.slots.fetch(api, 3, 40)), hex(d)); assert.deepEqual(asked.slice(n).map((x) => x.what ?? x.kind), ['program', 'load']); sim.state.users[5] = new Uint8Array(D.SIZE); await assert.rejects(program.slots.fetch(api, 2, 5), /206 holds no program/);
+  const n = asked.length; assert.equal(hex(await program.slots.fetch(api, 3, 40)), hex(d)); assert.deepEqual(asked.slice(n).map((x) => x.what ?? x.kind), ['program', 'load']);
+  assert.equal(hex(await program.slots.fetch(api, 1, 7)), hex(D.preset(107))); assert.deepEqual(asked.slice(-2).map((x) => [x.what ?? x.kind, x.n]), [['program', 107], ['load', 107]], 'a preset is read from the unit too'); assert.match(program.slots.note(0), /^Edit reads the preset from the unit, which has to be connected\. /);
+  sim.state.users[5] = new Uint8Array(D.SIZE); await assert.rejects(program.slots.fetch(api, 2, 5), /206 holds no program/);
+  api.g.connected = false; await assert.rejects(program.slots.fetch(api, 0, 0), /Connect the DPS-V55 first/); delete api.g.connected;
   assert.match(program.slots.storeQuestion(3, 40, ctx(new Map([['3:40', 'Mine 5']])), d), /memory 341 .*holds "Mine 5"/); assert.deepEqual([0, 1, 2, 3].map((b) => program.slots.writable(b)), [false, false, true, true]); assert.deepEqual([program.slots.slotLabel(1, 0), program.slots.slotLabel(3, 99)], ['101', '400']); reset();
 });
 

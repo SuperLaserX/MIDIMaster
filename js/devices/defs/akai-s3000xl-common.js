@@ -15,13 +15,17 @@ import { ask, sleep } from './akai-sampler-common.js';
 import { family, SETUP, CHARS, S8, s16, w16, put16, nameAt, putName, plus, OFFON, keys, channels, panText, tuneOf, tuneWord, ask1, isUnit } from './akai-s1000-common.js';
 import { UNITS, config, askPart, partMsg, partOf, answers as partAnswers } from './akai-s3000-common.js';
 import { keyMsg, dialMsg, demoScreen, screenPageOf, isScreen, drawInto, CELLS } from './akai-s1100-screen.js';
-import { EFFECTS_XL } from './akai-s3000xl-effects.js';
+import { EFFECT_NAMES, REVERB_NAMES } from './akai-s3000xl-effects.js';
 
 const COUNT = 50, FX = 96, RV = 32, PAIR = FX + RV, NUMBERS = 128, HEAD = 64, REC = 192, PARTS = 16, MULTI = 512, ALL = MULTI + PARTS * REC;
 /** ms a key is held for the unit to see it. */
 const hold = () => 500;
-const factory = () => fromBase64(EFFECTS_XL);
-export const effectAt = (n) => factory().slice(PAIR * n, PAIR * n + FX), reverbAt = (n) => factory().slice(PAIR * n + FX, PAIR * (n + 1));
+/** Plain records of our own, for the lists before a read, Init and the demo; the unit's own are read from it. */
+const FX_PLAIN = { 13: 1, 18: 99, 22: 20, 24: 26, 26: 50, 27: 40, 29: 50, 30: 50, 32: 10, 34: 10, 40: 2, 41: 10, 42: 30, 44: 10, 45: 60, 47: 20, 48: 30, 49: 1, 52: 10, 55: 10, 56: 50, 58: 8, 76: 20, 77: 66, 82: 20, 83: 66, 86: 20, 87: 66, 88: 99, 90: 99, 92: 30 }, RV_PLAIN = { 18: 10, 20: 50, 22: 66, 23: 40, 24: 80, 25: 50, 26: 50 };
+const plainOf = (o, size) => (name, more = {}) => { const d = new Uint8Array(size); for (const [i, v] of Object.entries({ ...o, ...more })) d[i] = v; return putName(d, name, 0); };
+const plainEffect = (name, reverb = 0) => { const d = plainOf(FX_PLAIN, FX)(name, { 95: reverb }); put16(d, 14, 1000); for (const [i, v] of [[72, 300], [80, 200], [84, 300]]) put16(d, i, v); return d; }, plainReverb = (name) => plainOf(RV_PLAIN, RV)(name);
+const plain = () => { const o = new Uint8Array(PAIR * COUNT); for (let i = 0; i < COUNT; i++) { o.set(plainEffect(EFFECT_NAMES[i], i), PAIR * i); o.set(plainReverb(REVERB_NAMES[i]), PAIR * i + FX); } return o; };
+export const effectAt = (n) => plain().slice(PAIR * n, PAIR * n + FX), reverbAt = (n) => plain().slice(PAIR * n + FX, PAIR * (n + 1));
 const startTable = () => Uint8Array.from({ length: 4 * NUMBERS }, (_, i) => i >> 7);
 const startHead = () => { const d = new Uint8Array(HEAD); d[0] = 2; putName(d, 'EFFECTS FILE'); d[17] = 255; return d; };
 const list = (l) => l.map((t, i) => [i, t]), level = { min: 0, max: 99 };
@@ -114,13 +118,13 @@ function multisOf(msgs) {
 
 const more = (u) => ({ model, cur, T, chan, busy, stateOf }) => {
   const key = { single: u.small ? 5 : 0, multi: u.small ? 17 : 4 }; Object.assign(cur, { fx: 0, rv: 0, pairs: null });
-  const names = (at) => Array.from({ length: COUNT }, (_, i) => nameAt(cur.pairs ?? factory(), PAIR * i + at)), listOf = (at) => names(at).map((n, i) => [i, `${i + 1} ${n}`]);
+  const names = (at) => Array.from({ length: COUNT }, (_, i) => nameAt(cur.pairs ?? plain(), PAIR * i + at)), listOf = (at) => names(at).map((n, i) => [i, `${i + 1} ${n}`]);
   const part = async (api, op, item, sel, at, n) => { const r = await ask(api, askPart(op, item, sel, at, n, chan(api.g)), (b) => { const p = partOf(b, op + 1); return !!p && p.sel === sel && p.item === item && p.at === at; }, 4000); if (!r) throw new Error(`The ${model} does not send its ${op === 0x41 ? 'multi' : 'effects'}.`); return partOf(r, op + 1).data; };
   const readAll = async (api) => { await T.ready(api); const d = new Uint8Array(PAIR * COUNT); for (let i = 0; i < COUNT; i += 5) { api.g.setBusy?.(1, `Reading the effects: ${2 * i}%`); d.set(await part(api, 0x2d, i, 2, 0, 5 * PAIR), PAIR * i); } cur.pairs = d; };
   const bank = (o) => {
     const { key: k, n, at, size, one, many, params, fix, start } = o, keep = (d) => { if (cur.pairs) cur.pairs.set(d, PAIR * cur[n] + at); }, out = (d, ctx) => partMsg(0x2e, cur[n], 2, at, fix(d), chan(ctx)), low = one.toLowerCase();
     return {
-      key: k, page: many, icon: o.icon, label: one, size, mainlib: false, init: () => start(0), params, cols: 4, name: (d) => nameAt(d, 0),
+      key: k, page: many, icon: o.icon, label: one, size, mainlib: false, init: start, params, cols: 4, name: (d) => nameAt(d, 0),
       target: { label: one, title: `The ${low} of the ${model} edited here`, options: () => listOf(at), value: () => cur[n], set: (v) => { cur[n] = Number(v); } },
       nameField: { ...FXNAME, get: (d) => nameAt(d, 0), set: (d, t) => putName(Uint8Array.from(d), t, 0), send: (d, ctx) => { keep(d); return partMsg(0x2e, cur[n], 2, at, d.subarray(0, 12), chan(ctx)); } },
       fetch: (api) => busy(api, async () => { await readAll(api); return cur.pairs.slice(PAIR * cur[n] + at, PAIR * cur[n] + at + size); }), note: `${o.note} The ${model} forgets changes when it is switched off.${u.effects ? '' : ' Needs the effects board EB16, an option.'}`,
@@ -129,8 +133,8 @@ const more = (u) => ({ model, cur, T, chan, busy, stateOf }) => {
       toSyx: (d) => partMsg(0x2e, cur[n], 2, at, fix(d)), fromSyx: (l) => { const p = l.map((b) => (at ? isReverb(b) : isEffect(b))).find(Boolean), q = l.map(isPair).find(Boolean); return p ? fix(p.data) : q ? fix(q.data.slice(at, at + size)) : null; },
     };
   };
-  const effect = bank({ key: 'effect', n: 'fx', at: 0, size: FX, one: 'Effect', many: 'Effects', icon: '≋', params: effectParams(() => listOf(FX)), fix: fixEffect, start: effectAt, note: 'Heard on Effects 1 or 2 when the program number playing has it there (Effect choice).' });
-  const reverb = bank({ key: 'reverb', n: 'rv', at: FX, size: RV, one: 'Reverb', many: 'Reverbs', icon: '⌂', params: reverbParams(), fix: fixReverb, start: reverbAt, note: 'Used by the effects that name it, and on Reverb 3 and 4.' });
+  const effect = bank({ key: 'effect', n: 'fx', at: 0, size: FX, one: 'Effect', many: 'Effects', icon: '≋', params: effectParams(() => listOf(FX)), fix: fixEffect, start: () => plainEffect('NEW EFFECT'), note: 'Heard on Effects 1 or 2 when the program number playing has it there (Effect choice).' });
+  const reverb = bank({ key: 'reverb', n: 'rv', at: FX, size: RV, one: 'Reverb', many: 'Reverbs', icon: '⌂', params: reverbParams(), fix: fixReverb, start: () => plainReverb('NEW REVERB'), note: 'Used by the effects that name it, and on Reverb 3 and 4.' });
   const FOUR = ['Effects 1', 'Effects 2', 'Reverb 3', 'Reverb 4'], tableOut = (d, ch) => partMsg(0x2e, 0, 1, 0, d.map((v) => Math.min(v, COUNT - 1)), ch), headOut = (d, ch) => partMsg(0x2e, 0, 0, 17, d.subarray(17, 23), ch);
   const choice = {
     key: 'fxmap', page: 'Effect choice', icon: '⇄', label: 'Effects of each program number', size: 4 * NUMBERS, mainlib: false, generator: false, init: startTable, cols: 4, name: () => '',
@@ -232,7 +236,7 @@ const PAGES = [['Single', 0], ['Multi', 4], ['Sample', 8], ['Effects', 12], ['Ed
 const xl = (u) => { const base = config(u); return {
   ...base, head0: ((d) => { d[114] = 25; return d; })(Uint8Array.from(base.head0)), keygroup0: ((d) => { d[162] = 25; d[168] = u.small ? 1 : 0; return d; })(Uint8Array.from(base.keygroup0)),
   misc0: [0, 0, 1, 0, 0, 0, 50, 9, 12, 255], miscTable: () => base.miscTable().filter((p) => !['fxOn', 'omni'].includes(p.key) && !(u.small && p.key === 'mLevel')).map((p) => (u.small && p.key === 'mTrans' ? { ...p, min: -50, max: 50, get: (d) => clamp((((d[7] - 9) & 255) ^ 128) - 128, -50, 50), set: (d, v) => { d[7] = (v + 9) & 255; } } : p)), /* the S2000: a wider transpose, no level by message */ version: (major, minor) => ({ major, version: `${major - 15}.${minor}` }), leavesHole: () => false, handshake: true, other: (s) => (s.major > 15 ? null : s.major > 9 ? 'S3000' : s.major > 4 ? 'S1100' : 'S1000'),
-  unit: () => ({ ...base.unit(), blocks: 1006, version: [0, 17], screen: demoScreen(1, [0, 4]), pairs: factory(), fxMap: startTable(), fxHead: startHead(), multi: startMulti() }), part: (p, d, n, ch) => base.part(p, d, n, ch, null),
+  unit: () => ({ ...base.unit(), blocks: 1006, version: [0, 17], screen: demoScreen(1, [0, 4]), pairs: plain(), fxMap: startTable(), fxHead: startHead(), multi: startMulti() }), part: (p, d, n, ch) => base.part(p, d, n, ch, null),
   afterMisc: (p, ch) => (!p || p.key === 'selected' ? partMsg(0x2e, 0, 1, 0, [], ch) : null), answers, more: more(u), midi: Tuning(u),
   coverage: (model) => `Edits every value the ${model} sends over MIDI: programs with their keygroups, the multi with its 16 parts (OS 1.50 and later), sample settings with 4 loops, the 50 effects and 50 reverbs with their choice and inputs, ${u.small ? '' : 'drum input and '}MIDI settings, tuning; reads, sends and deletes programs and samples, WAV files too. The rest (receive filters, disk${u.small ? '' : ', song play, hard disk recording'}) is worked ${u.small ? 'on the unit itself: its small display is not sent' : 'through its own screen, shown on the Screen page'}. Checked against its own OS running in an emulator, not yet on a real ${model}.`,
 }; };

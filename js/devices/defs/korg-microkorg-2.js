@@ -756,6 +756,7 @@ export default {
   objects: [
     {
       key: 'program', page: 'Program', icon: '◆', label: 'Program', size: PROGRAM_SIZE, autoLoad: true,
+      groupInfo: { 'Steps': { note: 'The arpeggio pattern: a step that is on plays, one that is off is a rest. Last Step sets how many play.', steps: { lanes: { '': 'Play' }, end: 'Last Step' } } },
       init: initProgram, fetch: fetchProgram, params: PROGRAM, name: nameOf, cols: 3, sections: SECTIONS,
       multi: {
         page: 'MIDI channels', label: 'Timbres', count: 2, section: (i) => ['t1', 't2'][i], partLabel: (i) => ['Timbre 1', 'Timbre 2'][i],

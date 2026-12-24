@@ -11,5 +11,5 @@ test('Little Phatty: the editor against its own OS 3.12 run in an emulator (skip
   const { check } = await import('../tools/moog/lp/check_lp.mjs');
   const report = await check({ quick: true });
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
-  assert.equal(report.length, 23, 'every step ran');
+  assert.equal(report.length, 25, 'every step ran');
 });

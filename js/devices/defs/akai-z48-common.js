@@ -103,13 +103,13 @@ let refs = 0;
 const nextRef = () => { refs = (refs + 1) & 0x3fff; return refs; };
 const states = new WeakMap(), stateOf = (x) => { const key = x?.loadedKeys ?? x?.loaded ?? x ?? states; if (!states.has(key)) states.set(key, { program: null, multi: null, sample: null }); return states.get(key); };
 async function busy(api, f) { try { return await f(); } finally { api.g.setBusy?.(0); } }
-const says = (r) => (r?.code === 0x45 ? ERRORS[X.decode('w', r.data)[0]] ?? `error ${X.decode('w', r.data)[0]}` : 'no answer');
+const says = (r) => (r?.code === 0x45 ? ERRORS[X.decode('w', r.data)[0]] ?? `error ${X.decode('w', r.data)[0]}` : r?.code === 0x52 ? 'its answer was not whole' : 'no answer');
 
 /** What a unit needs after a message before the next one, in ms. Sent without a pause, messages pile up: past about 95 the Z8 loses
  *  some, past 20 long ones the MPC4000 stops answering at all (both checked). About twice what the emulated units need. */
 export function gapAfter(b, mpc) {
   const p = parse(b); if (!p || p.code !== null) return 0; const u = X.unbatch(b), wire = b.length * 0.32;
-  if (!u) return p.item === 0x40 && p.sec !== 0x33 ? 300 : 20; if (!u.set) { const back = 24 + u.entries.reduce((a, [i]) => a + (u.kind === 'sample' ? 10 : u.kind === 'program' && i === 0x20 ? 8 : (u.kind === 'zone' && i === 1) || (u.kind === 'multi' && i === 0x0a) ? 22 : 4), 0); return Math.max(8, back * 0.32 - wire + 10, u.entries.length * (mpc ? 1.5 : 1)); }
+  if (!u) return p.item === 0x40 && p.sec !== 0x33 ? 300 : 20; if (!u.set) { const back = 24 + u.entries.reduce((a, [i]) => a + (u.kind === 'sample' ? 10 : u.kind === 'program' && i === 0x20 ? 9 : (u.kind === 'zone' && i === 1) || (u.kind === 'multi' && i === 0x0a) ? 22 : 4), 0); return Math.max(8, back * 0.4 - wire + 20, u.entries.length * (mpc ? 1.5 : 1)); }
   const [i] = u.entries[0]; if (u.kind === 'program' && (i === X.TYPE || i === 0x09)) return 400; if (u.kind === 'multi' && i === 0x0f) return 300; if (p.ref !== null) return 0; // (exchange waits for the answers)
   return Math.max(8, u.entries.length * (u.kind === 'fx' && i === 0x31 ? 40 : mpc ? 7 : 4) + 10 - wire);
 }
@@ -209,17 +209,19 @@ export function makeDef({ id, model, mpc, os, setup, extra = {} }) {
   /** What is changed while an answer is on its way stands. */
   const noted = (key, f) => (p, v, d, ctx) => { for (const x of cur.pending.values()) if (x.key === key && p.set) x.later.push([p, v]); return f(p, v, d, ctx); };
   function programParam(p, v, d, ctx) {
-    const u = p.unit, h = handleNow('program'); if (!u || !h || !own('program', d, ctx)) return [];
+    const u = p.io, h = handleNow('program'); if (!u || !h || !own('program', d, ctx)) return [];
     if (u.level !== undefined) return send('program', h, 0, [0x23, u.level, ...X.encode('w', Math.min(cur.kg, X.kgCount(d))), ...X.encode('sb', X.s8(d[X.levelAt(Math.max(0, cur.kg - 1), u.level)]))]);
     const m = send(u.kind, h, u.kg ?? 0, entry(u, u.name !== undefined ? gName(d, u.name) : v)); if (u.kind === 'program' && u.item === 0x21) return [m, ...follow('program', X.pinAsks(h, X.kgCount(d), u.index))]; return u.kind === 'program' && u.item === 0x31 ? [m, ...follow('program', X.scaleAsks(h))] : m; // (the user scale starts from the one chosen)
   }
   function multiParam(p, v, d, ctx) {
-    const u = p.unit, h = handleNow('multi'); if (!u || !h || !own('multi', d, ctx)) return [];
-    if (u.fx === undefined) { const m = send('multi', h, 0, entry(u, u.name !== undefined ? gName(d, u.name) : v)); const items = { 0x11: [0x11, 0x12], 0x12: [0x11, 0x12], 0x10: [0x40], 0x40: [0x40] }[p.section?.startsWith('part') ? u.item : -1]; return items ? [m, ...follow('multi', X.partAsks(h, X.partCount(d), items))] : m; }
+    const u = p.io, h = handleNow('multi'); if (!u || !h || !own('multi', d, ctx)) return [];
+    if (u.fx === undefined) { const m = send('multi', h, 0, entry(u, u.name !== undefined ? gName(d, u.name) : v)); const items = { 0x11: [0x11, 0x12], 0x12: [0x11, 0x12], 0x10: [0x40], 0x40: [0x40] }[p.section?.startsWith('part') ? u.item : -1]; if (!items) return m; const l = follow('multi', X.partAsks(h, X.partCount(d), items));
+      // a channel whose filter is now on, or that a part moved to: what it ignores was not read before
+      if (u.item === 0x40 ? v : u.item === 0x10) l.push(...follow('multi', X.multiAsks2(h, d, () => 0, [u.item === 0x10 ? v : g16(d, X.partAt(u.index) + T.at(0x10, 0))]))); return [m, ...l]; }
     const c = u.fx; if (u.item === 0x50) return send('fx', h, 0, [0x50, c, 0, u.param, ...X.encode('sd', v)]); if (u.item !== 0x31) return send('fx', h, 0, [u.item, c, ...(u.item === 0x40 ? [0] : []), v]);
     const one = X.multiAsks2(h, (() => { const x = newMulti(1); for (let i = 0; i < X.FX; i++) p16(x, X.fxAt(i, 3), i === c ? v : EMPTY_FX); return x; })(), (e) => (e === v ? fxParams(e) : 0)); return [send('fx', h, 0, [0x31, c, 0, ...X.encode('w', v)]), ...follow('multi', one)];
   }
-  function sampleParam(p, v, d, ctx) { const u = p.unit, e = cur.cat?.samples[cur.sample]; if (!u || !e || stateOf(ctx).sample !== gName(d)) return []; return [send('sample', e.h, 0, entry(u, v)), ...([0x20, 0x21, 0x26].includes(u.item) || (u.item >= 0x30 && u.item < 0x43) ? follow('sample', [...X.sampleAsks(e.h), ...X.sampleAsks2(e.h, d)]) : [])]; }
+  function sampleParam(p, v, d, ctx) { const u = p.io, e = cur.cat?.samples[cur.sample]; if (!u || !e || stateOf(ctx).sample !== gName(d)) return []; return [send('sample', e.h, 0, entry(u, v)), ...([0x20, 0x21, 0x26].includes(u.item) || (u.item >= 0x30 && u.item < 0x43) ? follow('sample', [...X.sampleAsks(e.h), ...X.sampleAsks2(e.h, d)]) : [])]; }
 
   // ---------------------------------------------------------------- pages
   const listOf = (l) => () => (cur.cat?.[l].length ? cur.cat[l].map((x, i) => [i, `${i + 1} ${x.name}`]) : [[0, '1']]);
@@ -284,7 +286,7 @@ export function makeDef({ id, model, mpc, os, setup, extra = {} }) {
     fetch: (api) => busy(api, async () => { cur.g = api.g; const d = initSetup(), a = setupAsks(), r = await exchange(api, a.map((x) => x.body)); if (!r[0]) throw silent(); a.forEach((x, i) => x.take(d, vals(r[i]))); return d; }), receive: receive('setup'),
     sendParam: noted('setup', (p, v, d) => { const m = message(setupBody(p.item, true, d)); return p.key === 'recTime' ? [m, ...follow('setup', [{ body: setupBody(p.item, false), take: (o, x) => { if (!Number.isFinite(x?.[0])) return false; p16(o, p.item.at, x[0]); return true; } }])] : m; }),
     sendAll: { label: 'Send', title: 'Send these settings; the clock, the panel lock and the play mode are left as they are', build: (d) => setupSets(d).map((b) => message(b)) },
-    actions: [{ label: 'Set the clock', title: 'Set its date and time from this computer', run: async (api) => { const t = new Date(); await must(api, [[0x20, (t.getFullYear() - 2000) & 127], [0x21, t.getMonth() + 1], [0x22, t.getDate()], [0x23, t.getDay()], [0x24, t.getHours()], [0x25, t.getMinutes()]].filter(([i]) => mpc ? i !== 0x20 : i !== 0x20).map((x) => [0x06, ...x]), 'the time'); api.toast('Date and time set, the year apart.', 'good', 4000); } }],
+    actions: [{ label: 'Set the clock', title: 'Set its date and time from this computer', run: async (api) => { const t = new Date(); await must(api, [[0x20, (t.getFullYear() - 2000) & 127], [0x21, t.getMonth() + 1], [0x22, t.getDate()], [0x23, t.getDay()], [0x24, t.getHours()], [0x25, t.getMinutes()]].filter(([i]) => mpc ? i !== 0x20 : i !== 0x20).map((x) => [0x06, ...x]), 'the time'); api.toast('Date and time set. Set the year on the unit.', 'good', 4000); } }],
     toSyx: (d) => setupSets(d).map((b) => message(b)), fromSyx: setupOf,
   };
 
@@ -300,18 +302,20 @@ export function makeDef({ id, model, mpc, os, setup, extra = {} }) {
     const u = a ? null : X.unbatch(b); if (u) return `${model}: ${u.set ? 'set' : 'ask for'} ${{ sample: 'settings of a sample', zone: `zones of keygroup ${u.kg + 1}`, keygroup: `keygroup ${u.kg + 1}`, program: 'settings of a program', multi: 'settings of a multi', fx: 'effects of a multi' }[u.kind]}`;
     return `${model}: ${a}${{ 0x04: 'system', 0x06: 'set the unit', 0x07: 'settings of the unit', 0x14: 'programs', 0x18: 'multis', 0x1c: 'samples', 0x32: 'set recording', 0x33: 'recording', 0x60: 'sample', 0x61: 'keygroup', 0x62: 'program', 0x63: 'multi', 0x64: 'effects' }[p.sec] ?? `section ${p.sec.toString(16)}`}`;
   }
+  const safe = (a, d, p) => { try { return a.take(d, vals(p)); } catch { return false; } };
   /** Requests with a number of their own, and what turns their answers into messages that can be sent back. */
   function step(label, extra, plan) {
     let asks = [], base = 0; const mine = (b) => { const p = parse(b); return p && p.ref !== null && p.ref >= base && p.ref < base + asks.length ? p : null; };
     return { label, quiet: 2500, timeout: 4000, silentOk: true, ...extra, bytes: () => { const l = plan().asks; asks = l; if (refs + l.length + 1 > 0x3fff) refs = 0; base = refs + 1; refs += l.length; return l.map((a, i) => message(a.body, base + i)); },
       accept: (b) => { const p = mine(b); return !!p && p.code !== 0x4f; }, expect: (got) => got.length >= asks.length,
-      rebuild: (got) => { const pl = plan(), d = pl.blank(), by = new Map(got.map((m) => { const p = parse(m); return [p.ref - base, p]; })); const whole = asks.every((a, i) => a.take(d, vals(by.get(i)))); return whole || pl.partly ? pl.file(d) : null; } };
+      /** The answers as messages to send back; what is missing or was cut is asked for again. */
+      rebuild: async (got, g) => { const pl = plan(), d = pl.blank(), by = new Map(got.map((m) => { const p = parse(m); return [p.ref - base, p]; })), bad = asks.filter((a, i) => !safe(a, d, by.get(i))); let whole = !bad.length; if (!whole && g) { const r = await exchange({ g }, bad.map((a) => a.body)); whole = bad.every((a, i) => safe(a, d, r[i])); } return whole || pl.partly ? pl.file(d) : null; } };
   }
   function dumpSteps() {
     const c = cur.cat ?? { programs: [], multis: [], samples: [] }, sh = cur.shapes ?? { programs: [], multis: [] };
     return [
-      step('Settings of the unit', { seconds: 1 }, () => ({ asks: setupAsks(), blank: initSetup, partly: true, file: (d) => setupSets(d).map((b) => message(b)) })),
-      ...c.programs.map((e, i) => { const s = sh.programs[i] ?? { n: 1, pins: null }; return step(`Program ${i + 1} ${e.name}`, { entry: 'Programs', group: 'Programs', seconds: 0.6 + 0.4 * s.n }, () => ({ asks: X.programAsks(e.h, s.n, s.pins), blank: () => pName(new Uint8Array(X.HEAD + X.KG * s.n), e.name), file: (d) => X.programFile(d) })); }),
+      step('Settings of the unit', { seconds: mpc ? 4 : 2 }, () => ({ asks: setupAsks(), blank: initSetup, partly: true, file: (d) => setupSets(d).map((b) => message(b)) })),
+      ...c.programs.map((e, i) => { const s = sh.programs[i] ?? { n: 1, pins: null }; return step(`Program ${i + 1} ${e.name}`, { entry: 'Programs', group: 'Programs', seconds: 0.6 + s.n * (0.3 + 0.012 * (s.pins?.length ?? X.PINS)) }, () => ({ asks: X.programAsks(e.h, s.n, s.pins), blank: () => pName(new Uint8Array(X.HEAD + X.KG * s.n), e.name), file: (d) => X.programFile(d) })); }),
       ...c.multis.map((e, i) => { const s = sh.multis[i]; return step(`Multi ${i + 1} ${e.name}`, { entry: 'Multis', group: 'Multis', separate: true, seconds: 1 + 0.06 * (s ? X.partCount(s) : 8) }, () => ({ asks: s ? [...X.multiAsks(e.h, X.partCount(s)), ...X.multiAsks2(e.h, s, fxParams)] : [], blank: () => pName(new Uint8Array(s?.length ?? X.MHEAD + X.PART_SIZE), e.name), file: (d) => X.multiFile(d, fxParams) })); }),
     ];
   }
@@ -345,7 +349,7 @@ export function makeDef({ id, model, mpc, os, setup, extra = {} }) {
     sendQuestion: (l) => { const n = l.filter((m) => { const u = X.unbatch(m); return (parse(m)?.item === 0x40 && [0x14, 0x18].includes(parse(m).sec)) || (u?.kind === 'program' && u.entries[0][0] === X.TYPE && u.entries[0][1] === 0 && !same(u.handle, NONE)); }).length; return n ? `Programs and multis of the same name in the ${model} are replaced, the others are added.` : null; },
     completeDump: async (g, { standard }) => { await survey(g); return standard(); }, completeDumpTitle: `Read every program, every multi and the settings of the ${model} and save them in the Branch Library`,
     get fullDump() { return dumpSteps(); },
-    afterFullDump: ({ results }) => { for (const r of results) if (r.step?.rebuild && r.count) { const l = r.step.rebuild(r.messages); r.messages = l ?? []; r.count = r.messages.length; } },
+    afterFullDump: async ({ g, results }) => { for (const r of results) if (r.step?.rebuild && r.count) { const l = await r.step.rebuild(r.messages, g); r.messages = l ?? []; r.count = r.messages.length; } },
     objects: [program, multi, mask, sample, setup_],
     midiNotes: ['Notes, velocity, release velocity, pitch bend, aftertouch (channel and poly), controllers and program changes, on two MIDI inputs (channels 1A to 16A and 1B to 16B).'], ...extra,
   };

@@ -23,6 +23,8 @@
 
 import { named } from '../../core/model/memmap.js';
 import * as SN2 from './novation-supernova2.js';
+import { firmware } from './novation-supernova2-presets.js';
+import { withFirmware } from './firmware-presets.js';
 import * as TR from './novation-supernova2-translate.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 
@@ -453,6 +455,7 @@ export function buildOS4(V) {
       { label: 'Total data', bytes: (ctx) => msg.totalRequest(ctx) },
     ],
   };
+  withFirmware(def, firmware, []); // the button comes with the SuperNova II's pattern page
   return { def, msg, isMine, typeOf, dataOf, nameOf };
 }
 

@@ -16,9 +16,11 @@
 // Checked by running the zip's hex on an AVR emulator (tools/sequential/p600g_board.mjs, check_p600g.mjs), no unit.
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
+import { sysexMessages } from '../../core/midi/smf.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { getField as origField, PARAMS as ORIG_PARAMS, isProgram as isOriginal, decodeProgram as decodeOriginal, programFrame as originalFrame } from './sequential-prophet-600.js';
 import { FACTORY_PROGRAMS_B64 } from './sequential-prophet-600-gligli-factory.js';
+import { firmwarePresets, withFirmware } from './firmware-presets.js';
 
 export const ID = [0x00, 0x61, 0x16];
 export const CMD_PRESET = 0x01, CMD_UPDATE_FW = 0x6b;
@@ -272,8 +274,20 @@ export function convertOriginal(prog, base = initPreset()) {
   set16(d, BY_KEY.get('lfoAmt').offset, o(prog, 'lfoAmt') ? (o(prog, 'lfoAmt') << 11) | 0x7ff : 0);
   return d;
 }
+// The set is no part of the firmware and the unit never sends it: GliGli's zip has it as a .syx beside the OS, 100 messages.
+export const firmware = firmwarePresets({
+  id: 'sequential-prophet-600-gligli', unit: 'Prophet-600', what: 'SCI factory programs', file: 'the .zip of GliGli\'s firmware 2.0, or Prophet600OriginalFactoryPatches.syx from it', size: 16 * PRESETS,
+  shipped: () => fromBase64(FACTORY_PROGRAMS_B64),
+  find: (b) => {
+    if (b[0] !== 0xf0 || b[1] !== 0x01 || b[2] !== 0x02 || b.length > 20000) return null;
+    const progs = sysexMessages(b).filter(isOriginal).map(decodeOriginal), out = new Uint8Array(16 * PRESETS);
+    if (new Set(progs.map((p) => p.pp)).size !== PRESETS) return null;
+    for (const p of progs) out.set(p.data, 16 * p.pp);
+    return out;
+  },
+});
 /** The SCI factory programs (16 bytes each, the original editor's format). */
-export const factoryPrograms = () => { const b = fromBase64(FACTORY_PROGRAMS_B64); return Array.from({ length: PRESETS }, (_, i) => b.subarray(16 * i, 16 * i + 16)); };
+export const factoryPrograms = () => { const b = firmware.tables(); return Array.from({ length: PRESETS }, (_, i) => b.subarray(16 * i, 16 * i + 16)); };
 
 // ------------------------------------------------------------------ translator (family "sequential-prophet-600-gligli")
 const FAMILY = 'sequential-prophet-600-gligli';
@@ -386,9 +400,16 @@ export function listenDump(api, { first = 60000, quiet = 2500 } = {}) {
 }
 
 // ------------------------------------------------------------------ demo mode
+/** Preset i of the demo: the basic patch with settings of our own. */
+function demoPreset(i) {
+  const d = initPreset(), put = (k, v) => s(d, k, v);
+  put('aSaw', i % 2 ? 0 : 1); put('aSqr', i % 2); put('aPW', 0x5000 + 0x800 * (i % 6)); put('bSaw', i % 3 ? 1 : 0); put('volB', 0x1000 * (i % 8));
+  put('freqBFine', 0x8000 + 0x200 * (i % 5)); put('cutoff', 0x3800 + 0x1400 * (i % 8)); put('resonance', 0x1800 * (i % 5));
+  put('filDec', 0x6000 + 0x1000 * (i % 7)); put('ampAtt', i % 4 === 3 ? 0x6000 : 0); put('ampRel', 0x3000 + 0x1000 * (i % 6)); put('unison', i % 10 === 9 ? 1 : 0);
+  return d;
+}
 function simulate() {
-  const factory = factoryPrograms();
-  const st = { slots: Array.from({ length: PRESETS }, (_, i) => (i < 40 ? convertOriginal(factory[i]) : null)), current: initPreset(), mode: 1, number: 0 };
+  const st = { slots: Array.from({ length: PRESETS }, (_, i) => (i < 40 ? demoPreset(i) : null)), current: initPreset(), mode: 1, number: 0 };
   return {
     state: st,
     handle(b) {
@@ -426,7 +447,6 @@ const wire = (bytes) => Math.ceil(bytes.length * 0.32);
 
 async function importOriginals(api) {
   const { pickFiles } = await import('../../core/ui/dom.js');
-  const { sysexMessages } = await import('../../core/midi/smf.js');
   const files = await pickFiles('.syx,.mid', true);
   if (!files.length) return;
   const progs = [];
@@ -450,7 +470,7 @@ async function storeOriginals(api, progs) {
   api.toast(`${out.length} preset${out.length === 1 ? '' : 's'} sent.`, 'good');
 }
 
-export default {
+const def = {
   simulate,
   coverage: 'Edits the presets of GliGli\'s Prophet-600 firmware 2.0 (every knob, switch and keypad parameter, the chord), stores them, plays them live by controllers, reads the presets the unit dumps from its panel, and imports the original Prophet-600 programs.',
   sysex: { manufacturer: ID, deviceIdDefault: 0 },
@@ -511,5 +531,7 @@ export default {
     },
   ],
 };
+
+export default withFirmware(def, firmware, ['preset']);
 
 export const _test = { CONT, CP_AT, SP_AT, simulate, toCommon, fromCommon, g, s, cache, unpack7 };

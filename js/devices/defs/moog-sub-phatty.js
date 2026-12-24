@@ -6,7 +6,7 @@
 //   receiver writes it to the wrong place): the editor sends each setting by itself.
 
 import { box, M, TYPE, kindOf, decodePreset, decodeGlobal, decodeMap, decodeMany, PRESETS, PSIZE, GSIZE, MSIZE, NAME_LEN, presetName, putName, G, presetParams, globalParams, mapParams,
-  initPreset, initGlobal, initMap, mapFrom, mapPairs, mapFree, mapAll, controlOf, withControl, settingOf, settingsOf } from './moog-sp-format.js';
+  initPreset, initGlobal, initMap, mapFrom, mapPairs, mapFree, mapAll, controlOf, withControl, settingOf, settingsOf, buildOf, versionText } from './moog-sp-format.js';
 import { u16, put16 } from './moog-codebox.js';
 import { CHARS, TSIZE, TUNINGS, TNAME_LEN, isTuning, decodeTuning, tuningMessage, tuningName, putTuningName, initTuning, tuningParams } from './moog-lp-format.js';
 import { toCommon, fromCommon } from './moog-sp-translate.js';
@@ -32,14 +32,14 @@ function simulator() {
     return box.closed(putName(d, `${NAMES[i % 8]} ${1 + (i >> 3)}`), i);
   };
   return () => {
-    const st = { presets: range(PRESETS).map(make), edit: null, now: 0, global: initGlobal(), map: initMap(), tunings: range(TUNINGS).map(() => null) };
+    const st = { presets: range(PRESETS).map(make), edit: null, now: 0, global: initGlobal(), map: initMap(), build: 220, tunings: range(TUNINGS).map(() => null) };
     const load = (n) => { st.now = n; st.edit = Uint8Array.from(st.presets[n]); put16(st.global, 4, n); };
     load(0);
     return {
       state: st,
       handle(m) {
         const s = m[0] & 0xf0;
-        if (m[0] === 0xf0 && m[1] === 0x7e && m[3] === 6 && m[4] === 1) return [[0xf0, 0x7e, 0x7f, 6, 2, 4, 0, 6, 0, 0, 0, 0, 0x49, 1, 0xf7]];
+        if (m[0] === 0xf0 && m[1] === 0x7e && m[3] === 6 && m[4] === 1) return [[0xf0, 0x7e, 0x7f, 6, 2, 4, 0, 6, 0, 0, 0, 0, st.build & 127, st.build >> 7, 0xf7]];
         if (isTuning(m)) { st.tunings[m[6] & 31] = decodeTuning(m); put16(st.global, 160, m[6] & 31); return []; }
         if (s !== 0xf0) {
           if ((m[0] & 15) !== u16(st.global, 5)) return [];
@@ -62,6 +62,8 @@ function simulator() {
 
 const LABEL = { [TYPE.bank]: 'Bank of presets', [TYPE.current]: 'Current preset', [TYPE.both]: 'Everything', [TYPE.panel]: 'Panel', [TYPE.global]: 'Settings', [TYPE.map]: 'Controller numbers', [TYPE.set]: 'One setting' };
 const labelOf = (raw) => (isTuning(raw) ? `Tuning scale ${raw[6]}` : kindOf(raw) === TYPE.preset ? `Preset ${raw[5] + 1}` : LABEL[kindOf(raw)]);
+const ASK = [0xf0, 0x7e, 0x7f, 6, 1, 0xf7];
+const buildIn = (raw) => raw[12] | (raw[13] << 7);
 const ours = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 4 && raw[6] === 0 && raw[7] === 6;
 const presetItem = (key, label, data, msgs) => ({ key, label, name: presetName(data), object: 'preset', data, msgs });
 const settingsItem = (key, data) => ({ key, label: 'Settings', name: '', object: 'global', data, msgs: settingsOf(data, u16(data, 5) & 15) });
@@ -86,11 +88,11 @@ const layoutOf = (params) => [...new Set(params.map((p) => p.group))].map((group
 const isSlot = (i) => (raw) => kindOf(raw) === TYPE.preset && raw[5] === i;
 
 export default {
-  coverage: 'Edits every value of a Sub Phatty preset, with the ones the panel reaches only in shift mode, the settings and the controller numbers, sends tuning scales, reads and stores the 128 presets, for firmware 2.0. Checked against the unit\'s own firmware in an emulator, not on hardware.',
+  coverage: 'Edits every value of a Sub Phatty preset, with the ones the panel reaches only in shift mode, the settings and the controller numbers, sends tuning scales, reads and stores the 128 presets, for firmware 2.0 and 2.2. Checked against the unit\'s own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x06 },
   deviceId: false,
   identity: ours,
-  describeIdentity: (raw) => (ours(raw) ? `Sub Phatty (build ${raw[12] | (raw[13] << 7)})` : null),
+  describeIdentity: (raw) => (ours(raw) ? `Sub Phatty (firmware ${versionText(buildIn(raw))})` : null),
   unitSetup: [
     { name: 'MIDI INPUT SEL. / MIDI OUTPUT SEL.', value: 'BOTH', where: 'Shift mode (Bank 4 + Activate Panel)', need: 'knob changes and Play, and to follow the unit\'s knobs.', more: 'Both are on as delivered. Dumps work always. Also on the Settings page.' },
     { name: 'MIDI IN CH.', value: '1-16', where: 'Shift mode (Bank 4 + Activate Panel)', need: 'knob changes and Play.', more: 'Read from the unit when it connects. Dumps work on any channel.' },
@@ -110,13 +112,13 @@ export default {
   sendItems: true, // a dump goes back as its items: the settings one by one
   objects: [
     {
-      key: 'preset', page: 'Preset', icon: '◆', label: 'Preset', size: PSIZE, autoLoad: true, init: initPreset, params: presetParams, cols: 4, name: presetName,
+      key: 'preset', page: 'Preset', icon: '◆', label: 'Preset', size: PSIZE, autoLoad: true, init: () => initPreset(), params: presetParams, cols: 4, name: presetName,
       nameField: { length: NAME_LEN, get: presetName, set: putName, send: (d) => M.panel(d), help: 'Letters, digits, space and signs. The unit has no display: names show here only.' },
       sections: [{ key: 'sound', label: 'Oscillators' }, { key: 'mod', label: 'Modulation' }, { key: 'filter', label: 'Filter' }, { key: 'amp', label: 'Amplifier' }],
       layout: layoutOf(presetParams),
       note: 'Changes are heard at once and are not stored: use Store to keep them.',
       request: () => M.request(0), match: (raw) => kindOf(raw) === TYPE.panel, decode: decodePreset,
-      sendParam: (p, _v, d, ctx) => (p.readOnly ? null : controlOf(p, d, loaded(ctx, 'map'), channelOf(ctx)) ?? M.panel(d)),
+      sendParam: (p, _v, d, ctx) => (p.readOnly ? null : controlOf(p, d, loaded(ctx, 'map'), channelOf(ctx), ctx) ?? M.panel(d)),
       sendAll: { label: 'Send to the unit', title: 'Send the whole preset to the panel (heard at once, not stored)', build: (d) => M.panel(d) },
       toSyx: (d) => M.panel(d),
       fromSyx: (msgs) => { const m = msgs.find((r) => [TYPE.panel, TYPE.preset, TYPE.current].includes(kindOf(r))); return m ? decodePreset(m) : null; },
@@ -125,7 +127,7 @@ export default {
         return (raw[0] & 0xf0) === 0xb0 && (raw[0] & 15) === outChannel(ctx) ? withControl(d, loaded(ctx, 'map'), raw[1], raw[2]) : null;
       },
       actions: [
-        { label: 'Init', title: 'Start from the unit\'s own plain preset (not sent until you change something or press Send)', run: (api) => api.setData(initPreset()) },
+        { label: 'Init', title: 'Start from the unit\'s own plain preset (not sent until you change something or press Send)', run: (api) => api.setData(initPreset(buildOf(api.ctx))) },
         { label: 'Activate panel', title: 'Hear the knobs as they stand (controller 95)', run: (api) => api.send([[0xb0 | channelOf(api.ctx), 95, 127]]) },
         { label: 'Panel off', title: 'Back to the preset (controller 95)', run: (api) => api.send([[0xb0 | channelOf(api.ctx), 95, 0]]) },
         { label: 'Legato on', title: 'Overlapping notes do not start the envelopes again (controller 68)', run: legato(127) }, { label: 'Legato off', title: 'Back to the envelopes\' trigger mode (controller 68)', run: legato(0) },
@@ -152,23 +154,28 @@ export default {
       },
     },
     {
-      key: 'map', page: 'Controller numbers', icon: '⇄', label: 'Controller numbers', size: MSIZE, autoLoad: true, init: initMap, params: mapParams, cols: 4, mainlib: false,
+      key: 'map', page: 'Controller numbers', icon: '⇄', label: 'Controller numbers', size: MSIZE, autoLoad: true, init: () => initMap(), params: mapParams, cols: 4, mainlib: false,
       layout: layoutOf(mapParams), note: 'The controller number of each parameter, in and out. Numbers below 32 give knobs their full resolution. Changes are stored at once.',
       request: () => M.mapRequest(), match: (raw) => kindOf(raw) === TYPE.map, decode: (raw) => mapFrom(decodeMap(raw)),
       sendParam: (p, v, d) => (p.readOnly ? null : v === 0xff ? M.map(mapFree(d)) : M.map([[d[p.id], p.id]])),
       sendAll: { label: 'Send to the unit', title: 'Store all controller numbers', build: mapAll }, toSyx: mapAll,
       fromSyx: (msgs) => { const m = msgs.find((r) => kindOf(r) === TYPE.map); return m ? mapFrom(decodeMap(m)) : null; },
       receive: (raw) => (kindOf(raw) === TYPE.map ? mapFrom(decodeMap(raw)) : null),
-      actions: [{ label: 'Moog\'s numbers', title: 'Back to the numbers the unit came with (press Send to store them)', run: (api) => api.setData(initMap()) }],
+      actions: [{ label: 'Moog\'s numbers', title: 'Back to the numbers the unit came with (press Send to store them)', run: (api) => api.setData(initMap(api.ctx)) }],
     },
     {
-      key: 'global', page: 'Settings', icon: '⚙', label: 'Settings', size: GSIZE, autoLoad: true, init: initGlobal, params: globalParams, cols: 3, mainlib: false,
+      key: 'global', page: 'Settings', icon: '⚙', label: 'Settings', size: GSIZE, autoLoad: true, init: () => initGlobal(), params: globalParams, cols: 3, mainlib: false,
       layout: layoutOf(globalParams), note: 'Changes work at once and are stored.',
-      request: () => M.request(4), match: (raw) => kindOf(raw) === TYPE.global, decode: decodeGlobal,
+      fetch: async (api) => {
+        const raw = await api.request(M.request(4), (r) => kindOf(r) === TYPE.global, (r) => r);
+        let build = 0;
+        try { build = await api.request(ASK, ours, buildIn); } catch { /* shown as not read */ }
+        return decodeGlobal(raw, build);
+      },
       sendParam: (p, _v, d, ctx) => (p.readOnly ? null : settingOf(p, d, channelOf(ctx))),
       sendAll: { label: 'Send to the unit', title: 'Store all settings', build: (d, ctx) => settingsOf(d, channelOf(ctx)) }, toSyx: (d) => M.global(d),
       fromSyx: (msgs) => { const m = msgs.find((r) => kindOf(r) === TYPE.global); return m ? decodeGlobal(m) : null; },
-      receive: (raw) => (kindOf(raw) === TYPE.global ? decodeGlobal(raw) : null),
+      receive: (raw, d) => (kindOf(raw) === TYPE.global ? decodeGlobal(raw, u16(d, (GSIZE >> 1) - 1)) : null),
     },
   ],
   requests: [

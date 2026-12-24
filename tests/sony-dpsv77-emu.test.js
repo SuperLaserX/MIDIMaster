@@ -19,5 +19,5 @@ test('DPS-V77: the editor against its own firmware run in an emulator (skipped w
   const { check } = await import('../tools/sony/dpsv77/check_v77.mjs');
   const report = await check({ quick: true });
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
-  assert.equal(report.length, 18, 'every step ran');
+  assert.equal(report.length, 19, 'every step ran');
 });

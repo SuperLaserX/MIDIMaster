@@ -15,10 +15,11 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { programList } from '../generic/program-list.js';
-import { FIRMWARE, TEXTS, RT_LIMITS, ROOM, STANDARD, PRESETS } from './roland-srv2000-fw.js';
+import { FIRMWARE, TEXTS, RT_LIMITS, ROOM, STANDARD, PRESET_NAMES, PRESETS } from './roland-srv2000-fw.js';
+import { findBytes, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 import * as M from './roland-srv2000-common.js';
 
-export { FIRMWARE, TEXTS, RT_LIMITS, ROOM, STANDARD, PRESETS };
+export { FIRMWARE, TEXTS, RT_LIMITS, ROOM, STANDARD, PRESET_NAMES };
 const { O, SIZE, MEMORIES } = M;
 const FAMILY = 'roland-srv2000';
 const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
@@ -138,7 +139,23 @@ export function nameOf(d) {
   if (nonlinear(d)) return `NON LIN ${rtText(v(d, 'nRt'))} ${text('gate', v(d, 'nGate'))}ms`;
   return `${selText(v(d, 'rSel'))} ${rtText(v(d, 'rRt'))}s${room(d) ? ' ROOM' : ''}`;
 }
-export const preset = (i) => M.unhex(PRESETS[i][1]);
+// The unit has no MIDI OUT: its 16 settings are here for "Preset…", from the user's own firmware when it was opened. In the ROM
+// they follow the table of what Room simulate sets, in the unit's memory format.
+const COUNT = PRESET_NAMES.length;
+function roomBytes(r) {
+  const d = M.initial(); for (const [k, x] of Object.entries(r)) M.setValue(d, k, x);
+  const m = M.toMemory(d); return [1, 2, 3, 4, 7, 10, 13, 6, 9, 12, 8, 11, 15, 16, 17, 18, 19].map((i) => m[i]);
+}
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'SRV-2000', what: 'preset settings', file: 'its program EPROM (32 KB, or the two of 16 KB)', size: SIZE * COUNT, shipped: () => unpackDiffs(PRESETS, COUNT, M.initial()),
+  find: (b) => {
+    const rooms = Uint8Array.from(ROOM.flatMap(roomBytes)), at = findBytes(b, rooms) + rooms.length;
+    if (at < rooms.length || at + SIZE * COUNT > b.length) return null;
+    return b.slice(at, at + SIZE * COUNT);
+  },
+  needed: (w) => Uint8Array.from(range(0, COUNT - 1).flatMap((i) => Array.from(M.fromMemory(w.subarray(SIZE * i, SIZE * (i + 1)))))),
+});
+export const preset = (i) => firmware.tables().slice(SIZE * i, SIZE * (i + 1));
 
 // ------------------------------------------------------------------ the translator
 const khz = (list, x) => parseFloat(text(list, x)) * 1000;
@@ -186,7 +203,7 @@ function fromCommon(c, base) {
     r.mapped.push(`Setting (exact, ${x.mode || 'SRV-2000'})`);
     return { data: d, report: tidy(r) };
   }
-  const d = Uint8Array.from(base?.length === SIZE ? base : preset(0));
+  const d = Uint8Array.from(base?.length === SIZE ? base : M.initial());
   const fx = c?.effects || {};
   const rv = fx.reverb;
   const secs = (e) => (Number.isFinite(e?.seconds) ? e.seconds : Number.isFinite(e?.time) ? e.time * 25 : null);
@@ -269,10 +286,16 @@ export function receive(current, values) {
   }
   return settle(d);
 }
+/** Memory i of the demo unit: made up, the sizes in turn. */
+function demoSetting(i) {
+  const d = M.initial();
+  M.setValue(d, 'rSel', 1 + (i * 4) % 15); M.setValue(d, 'rPd', (i * 7) % 60); M.setValue(d, 'rRt', 3 + (i * 5) % 40); if (i % 5 === 4) d[O.flags] = M.NONLINEAR;
+  return fit(d);
+}
 export function simulate(o = {}) {
   const st = {
     channel: o.channel ?? 0, omni: 0, copy: false, infinite: false,
-    current: preset(0), memories: [...range(0, 15).map(preset), ...range(16, 31).map(() => preset(0))], map: initSystem().slice(0, 128),
+    current: M.initial(), memories: range(0, MEMORIES - 1).map(demoSetting), map: initSystem().slice(0, 128),
   };
   return {
     state: st,
@@ -309,7 +332,7 @@ function describe(raw) {
   return `SRV-2000 Non linear values (APR 02): REV TIME ${rtText(x.nRt)}, GATE ${x.nGate} ms${x.flags & 1 ? '' : ', mode Reverb'}`;
 }
 /** The setting APR messages leave in the unit, from `base` (null without an APR). */
-export function fromMessages(msgs, base = preset(0)) {
+export function fromMessages(msgs, base = M.initial()) {
   let d = null;
   for (const raw of msgs) {
     const m = M.parse(raw);
@@ -350,7 +373,7 @@ const storeQuestion = (i) => `Write this setting into memory ${i + 1} of the SRV
 
 const effect = {
   key: 'effect', page: 'Reverb', icon: '◆', label: 'Reverb setting', size: SIZE, cols: 3,
-  init: () => preset(0),
+  init: M.initial,
   params,
   sections: [{ key: 'reverb', label: 'Reverb' }, { key: 'nonlinear', label: 'Non linear' }],
   layout: [{ group: 'Mode' }, { group: 'Reverb' }, { group: 'Reverb EQ' }, { group: 'Further level' }, { group: 'Non linear' }, { group: 'Non linear EQ' }],
@@ -374,7 +397,7 @@ const effect = {
     {
       label: 'Preset…', title: 'One of the 16 settings LOAD PRESET writes into memories 1-16 (WRITE + REVERB/NON LINEAR at power-on)',
       run: async (api) => {
-        const pick = await api.form('Preset', [{ key: 'n', label: 'Preset', type: 'select', value: '0', options: PRESETS.map(([n], i) => ({ value: String(i), label: `${i + 1} ${n}` })) }], 'Load');
+        const pick = await api.form('Preset', [{ key: 'n', label: 'Preset', type: 'select', value: '0', options: PRESET_NAMES.map((n, i) => ({ value: String(i), label: `${i + 1} ${n}` })) }], 'Load');
         if (pick) api.setData(preset(Number(pick.n)));
       },
     },
@@ -414,7 +437,7 @@ const system = {
   },
 };
 
-export default {
+const def = {
   coverage: `Edits the SRV-2000's current setting (Reverb and Non linear values, EQ, Room simulate, further levels) with the texts its display shows, recalls and writes its 32 memories, loads its 16 LOAD PRESET settings and sets its program change map and OMNI. The SRV-2000 has no MIDI OUT: nothing is read back. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
   // no def.sysex: SysEx goes on the unit's MIDI channel, there is no device ID
   minGap: 30,
@@ -433,5 +456,7 @@ export default {
     'Control change 7Ch / 7Dh (value 0) on the unit\'s channel: OMNI OFF / ON, for program changes only. Program change n recalls the memory the map gives for n. APR, recalls and program changes are ignored in Copy mode and while Infinite is on.',
   ],
 };
+
+export default withFirmware(def, firmware, ['effect']);
 
 export const _test = { link, isOwn, describe, libraryItems, toCommon, fromCommon, params, systemParams, effect, system, CAN, receive };

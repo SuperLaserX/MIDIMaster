@@ -26,6 +26,9 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange, changedAt } from '../generic/namefield.js';
 import { fxGenerator } from './fx-generator.js';
+import { neutralIndex } from './neutral-values.js';
+import { firmwarePresets, findRecords, withFirmware } from './firmware-presets.js';
+import { unitPresets, withUnitPresets } from './unit-presets.js';
 
 export { FIRMWARE, ALGS, TABLES, SRC, SCALE, PRESETS };
 
@@ -115,14 +118,7 @@ export function setName(d, name, len = MRC_NAME_LEN) {
   const s = String(name).replace(/[^\x20-\x7e]/g, ' ').slice(0, len).padEnd(len, ' ');
   for (let i = 0; i < len; i++) d[NAME_AT + i] = s.charCodeAt(i);
 }
-export const romPreset = (i) => Uint8Array.from(PRESETS[i][1].match(/../g).map((x) => parseInt(x, 16)));
-/** ROM preset i as the unit loads it (its preset selector, 06A6 -> 2FA4): the patches cleared, Src 0, Dest FFh (none), Scale 0. */
-export function presetData(i) {
-  const d = romPreset(i);
-  for (let k = 0; k < 4; k++) { d[SRC_AT + k] = 0; d[DEST_AT + k] = 0xff; d[SCALE_AT + k] = 0; }
-  return d;
-}
-export const PRESET_NAMES = PRESETS.map((p, i) => p[0] || `Preset ${i + 1} (${ALGS.find((a) => a.v === parseInt(p[1].slice(0, 2), 16))?.name ?? '?'})`);
+export const PRESET_NAMES = PRESETS.map(([name, a], i) => name || `Preset ${i + 1} (${ALGS.find((x) => x.v === a)?.name ?? '?'})`);
 
 /** The word the MRC sends for fader step v of an item. */
 export function stepWord(it, v) {
@@ -178,26 +174,29 @@ export function unitLoad(d) {
   return d;
 }
 
+/** A setup of our own to start from: algorithm a with neutral settings, the linked words as the unit sets them, no patches. */
+export function startSetup(a, name = '') {
+  const d = new Uint8Array(SIZE);
+  d[0] = a;
+  for (let n = 0; n < WORDS; n++) setWord(d, n, 0x8000);
+  for (const it of ALGS.find((x) => x.v === a).pages.flatMap((p) => p.items)) setWord(d, it.w, stepWord(it, neutralIndex(it.name, TABLES[it.t])));
+  for (const n of Object.keys(LINKS[a] || {})) applyLinks(d, Number(n));
+  if (name) setName(d, name);
+  return clearPatches(d);
+}
+/** No patches, as the unit leaves them when its preset selector loads a preset (06A6 -> 2FA4): Src 0, Dest FFh (none), Scale 0. */
+function clearPatches(d) {
+  for (let k = 0; k < 4; k++) { d[SRC_AT + k] = 0; d[DEST_AT + k] = 0xff; d[SCALE_AT + k] = 0; }
+  return d;
+}
+const noPatches = (d) => [0, 1, 2, 3].every((k) => d[SRC_AT + k] === 0 && d[DEST_AT + k] === 0xff && d[SCALE_AT + k] === 0);
+
 // ------------------------------------------------------------------ parameters
 const ITEMS = []; // {alg, page, it}
 for (const a of ALGS) a.pages.forEach((pg, pi) => pg.items.forEach((it) => ITEMS.push({ a: a.v, page: pi + 1, it })));
-/** Words the ROM presets keep between MRC steps for an item of this kind (shown with the step below). */
-function offGrid(a, it) {
-  const out = new Set();
-  for (const p of PRESETS) {
-    const d = Uint8Array.from(p[1].match(/../g).map((x) => parseInt(x, 16)));
-    const own = ALGS.find((x) => x.v === d[0])?.pages.flatMap((pg) => pg.items).find((x) => x.name === it.name);
-    if (!own || own.w === undefined) continue;
-    const w = wordOf(d, own.w);
-    if (stepOf(it, w) < 0) out.add(w);
-  }
-  return [...out].sort((x, y) => x - y);
-}
 function itemParam({ a, page, it }) {
   const opts = Array.from({ length: nSteps(it) }, (_, v) => [stepWord(it, v), TABLES[it.t][v]]);
-  for (const w of offGrid(a, it)) opts.push([w, wordText(it, w)]);
-  opts.sort((x, y) => x[0] - y[0]);
-  // a word between steps (from a dump or the Words table) is listed with the step below it
+  // a word between steps (from a dump, a ROM preset or the Words table) is listed with the step below it
   const withValue = (d) => {
     const w = wordOf(d, it.w);
     return opts.some(([x]) => x === w) ? opts : [...opts, [w, wordText(it, w)]].sort((x, y) => x[0] - y[0]);
@@ -293,7 +292,7 @@ export function editMessages(d, ch = 0) {
 /** The patch output for controller value v and Scale byte s (signed, 40h = 100 %), as the unit adds it to the word (30C4). */
 export const patchAmount = (v, s) => Math.trunc(((v & 0x7f) * 128 * (s < 128 ? s : s - 256)) / 64);
 function simulate() {
-  const st = { setup: presetData(0), registers: Array.from({ length: 128 }, () => new Uint8Array(SIZE)), program: 0, channel: 0, stored: 0, cc: new Uint8Array(96) };
+  const st = { setup: startSetup(1, 'DEMO'), registers: Array.from({ length: 128 }, () => new Uint8Array(SIZE)), program: 0, channel: 0, stored: 0, cc: new Uint8Array(96) };
   // a register load (6n 71, a program change): routine A of every word, whatever the algorithm was
   const loadRegister = (n) => { st.setup.set(st.registers[n]); unitLoad(st.setup); };
   // a setup dump: routine B of every word when the algorithm stays (the linked words follow their sources), routine A when it changes
@@ -395,7 +394,7 @@ function libraryItems(msgs) {
 // toCommon: REVERB / PLATE / INVERSE / GATE become effects.reverb (time = RTIME / TIME / SLOPE step, pre-delay,
 // size, level = FXLVL), DELAY 1 / 2 effects.delay (time, feedback), CHORUS 1 / 2 effects.chorus (rate, depth),
 // each as a fraction of the MRC's steps. Exact bytes in extra (family 'lexicon-lxp1'). fromCommon: the same
-// family loads the bytes; anything else picks the algorithm, starts from its first ROM preset, sets the steps
+// family loads the bytes; anything else picks the algorithm, starts from neutral settings, sets the steps
 // that map and keeps the name of the setup it replaces.
 const FAMILY = 'lexicon-lxp1';
 function frac(d, name) {
@@ -459,11 +458,10 @@ function fromCommon(c, base) {
   const a = pickAlgorithm(fx);
   if (a < 0) {
     r.dropped.push('No effect in the source sound: the setup keeps its algorithm and settings');
-    return { data: Uint8Array.from(base || presetData(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || startSetup(1)), report: tidy(r) };
   }
-  const n = Math.max(0, PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === a));
-  const d = presetData(n);
-  r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from ROM preset ${n + 1}`);
+  const d = startSetup(a);
+  r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from neutral settings`);
   if (fx.reverb && REVERB[a]) {
     setFrac(d, a === 7 ? 'TIME' : a === 6 ? 'SIZE' : 'RTIME', fx.reverb.time, r, 'Reverb time');
     setFrac(d, 'PDLY', fx.reverb.preDelay, r, 'Pre-delay');
@@ -480,6 +478,39 @@ function fromCommon(c, base) {
   if (base) for (let i = 0; i < NAME_LEN; i++) d[NAME_AT + i] = base[NAME_AT + i];
   return { data: d, report: tidy(r) };
 }
+
+// ------------------------------------------------------------------ ROM presets
+// No message makes the unit load one of its 16 presets: only the preset selector on its panel does. So the user selects it and
+// the editor reads the active setup, once (unit-presets.js); or all come from a copy of the user's EPROM.
+const ROM_SETUP = 59; // a preset as the EPROM holds it: algorithm, eleven words, name, patches, work bytes
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'LXP-1', what: 'ROM presets', why: 'The LXP-1 loads its presets only from the preset selector on its panel.',
+  file: "the LXP-1's program EPROM (32 KB)", size: PRESETS.length * ROM_SETUP,
+  find: (image) => {
+    const at = findRecords(image, PRESETS.map(([name]) => name || null), ROM_SETUP, 23);
+    const t = at < 0 ? null : image.slice(at, at + PRESETS.length * ROM_SETUP);
+    return t && PRESETS.every(([, a], i) => t[i * ROM_SETUP] === a) ? t : null;
+  },
+});
+/** ROM preset i of the user's EPROM as the unit loads it, or null. */
+function fromFirmware(i) {
+  const t = firmware.whole();
+  if (!t) return null;
+  const s = t.slice(i * ROM_SETUP, (i + 1) * ROM_SETUP);
+  return unitLoad(clearPatches(Uint8Array.from([...s.slice(0, 21), ...s.slice(23, 51)])));
+}
+async function readPreset(api, i) {
+  if (api.g?.demo) return startSetup(PRESETS[i][1]);
+  if (!(await api.confirm('Read a preset', `Turn the preset selector on the LXP-1 to preset ${i + 1}, then press Read. The setup on the unit is replaced.`, 'Read'))) throw new Error(`Preset ${i + 1} was not read.`);
+  const d = await api.request(requestMessage(REQ.setup, null, chOf(api.ctx)), isSetup, (r) => parse(r).data);
+  const same = PRESETS.findIndex((_, k) => k !== i && String(kept.get(k)) === String(d));
+  if (same >= 0) throw new Error(`The LXP-1 still has preset ${same + 1}. Turn its preset selector to ${i + 1} and try again.`);
+  if (d[0] !== PRESETS[i][1] || !noPatches(d)) throw new Error(`This is not preset ${i + 1}. Turn the preset selector on the LXP-1 to another position and back to ${i + 1}, then try again.`);
+  return d;
+}
+export const kept = unitPresets({ id: FAMILY, unit: 'LXP-1', what: 'ROM presets', count: PRESETS.length, size: SIZE, read: readPreset });
+/** ROM preset i: from the user's EPROM, kept from before, or read from the unit now. */
+export const romPreset = async (api, i) => fromFirmware(i) ?? kept.fetch(api, i);
 
 // ------------------------------------------------------------------ definition
 const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
@@ -541,7 +572,7 @@ const groupInfo = {
   'Page 1': { note: 'MRC page 1 (four faders).' },
   'Page 2': { note: 'MRC page 2.' },
 };
-export default {
+const def = {
   coverage: 'Edits the LXP-1\'s active setup (the eight algorithms with the page names and fader value texts of the Lexicon MRC remote; the ten parameter words also as exact numbers, with the words the unit sets from others; four patches; the name) and its 128 registers, and shows the 16 ROM presets. Sends each change as you make it, reads the setup and the registers, stores and loads registers, finds and teaches the MIDI channel, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
   sysex: { manufacturer: [0x06], model: 0x02 },
   minGap: 20,
@@ -569,7 +600,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Setup', icon: '◆', label: 'Active setup', size: SIZE,
-      init: () => presetData(0),
+      init: () => startSetup(1, 'INIT'),
       request: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)),
       match: isSetup,
       decode: (raw) => parse(raw).data,
@@ -637,13 +668,14 @@ export default {
         label: 'Registers and presets', banks: [[0, 'Registers 1-128'], [1, 'Presets 1-16 (ROM)']],
         count: (bank) => (bank ? PRESETS.length : 128),
         slotLabel: (bank, i) => `${bank ? 'P' : 'R'}${i + 1}`,
-        note: (bank) => (bank ? 'ROM presets (programs 128-143 of the unit, reached only from its panel): Edit loads one from the editor\'s own copy; Play sends it to the unit as the active setup.'
+        note: (bank) => (bank ? 'Edit asks you to select the preset on the LXP-1, then reads it: the unit has to be connected. Each is read once and kept in the Branch Library. Load from firmware gets all 16 from a copy of the EPROM. Play sends the preset as the active setup.'
           : 'Edit reads the register; Store writes it; Play loads it (a program change does the same).'),
         names: (bank) => (bank === 1 ? PRESET_NAMES : null),
         writable: (bank) => bank === 0,
         name: nameOf,
-        recall: (bank, i, ctx) => (bank ? loadMessages(presetData(i), chOf(ctx)) : [loadMessage(i, chOf(ctx))]),
-        fetch: async (api, bank, i) => (bank === 1 ? presetData(i) : fetchRegister(api, i)),
+        recall: (bank, i, ctx) => (bank ? null : [loadMessage(i, chOf(ctx))]),
+        play: async (api, bank, i) => { api.send(bank ? loadMessages(await romPreset(api, i), chOf(api.ctx)) : [loadMessage(i, chOf(api.ctx))]); },
+        fetch: async (api, bank, i) => (bank === 1 ? romPreset(api, i) : fetchRegister(api, i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { PRESET_NAMES.forEach((s, i) => onName(i, s)); return; }
           for (let i = 0; i < 128; i++) onName(i, nameOf(await fetchRegister(api, i)));
@@ -657,9 +689,11 @@ export default {
     'Requests (3n): 60 active setup, 61 rr register, 62 pp parameter (answered as 2n pp hb lo hi), 65 pp parameter (answered as 5n pp + four nibbles), 64 all registers.',
     'Dumps are sent in groups of eight bytes: one holding bit 7 of the next seven, then the seven. The count byte 38h is the number of bytes sent (56 = 49 data bytes).',
     'Parameter 40h loads register 64 whatever value it carries (the firmware passes the parameter number): the editor loads registers with 6n 71 rr.',
-    'The ROM presets (programs 128-143) are reached only from the panel; the editor sends them as setup dumps.',
+    'The ROM presets (programs 128-143) are reached only from the panel: the editor asks you to select one, reads it, and can send it as a setup dump.',
     'The knobs on the unit send their changes as 2n messages (preset select 40h, the two adjust knobs words 0 and 1).',
   ],
 };
+
+export default withFirmware(withUnitPresets(def, kept), firmware, ['effect']);
 
 export const _test = { simulate, toCommon, fromCommon, sendParam, describe, libraryItems, withParam };

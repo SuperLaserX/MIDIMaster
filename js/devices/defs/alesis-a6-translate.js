@@ -179,5 +179,5 @@ export function a6Translator({ PROGRAM_PARAMS, MIX_PARAMS, initProgram, initMix,
     P.deriveMix(d);
     return { data: d, report: tidy(r) };
   }
-  return { toCommon, fromCommon, mixToCommon, mixFromCommon, category: (d) => { const c = categoryFromName(getName(d)); return c && c !== 'none' ? c : 'other-synth'; } };
+  return { toCommon, fromCommon, mixToCommon, mixFromCommon, category: (d) => categoryFromName(getName(d))?.id ?? 'other-synth' };
 }

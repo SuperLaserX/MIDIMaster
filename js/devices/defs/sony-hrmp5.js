@@ -10,6 +10,8 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { toBase64 } from '../../core/mainlib/format.js';
 import { confirmDialog, downloadBlob } from '../../core/ui/dom.js';
 import { programChoices } from '../generic/program-list.js';
+import { firmwarePresets, findRecords, withFirmware } from './firmware-presets.js';
+import { unitPresets, withUnitPresets } from './unit-presets.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import * as FW from './sony-hrmp5-fw.js';
 import { signed, bytes64, UNITS, NUMBER, amount, parseText, svgOf } from './sony-values.js';
@@ -68,9 +70,17 @@ export function parse(raw) {
 // ------------------------------------------------------------------ the program
 const used = (d) => !!(d[0] & 0x80);
 
-const ROMS = FW.PRESETS.map((t) => { const d = bytes64(t); d[0] |= 0x80; return d; });
-export const ROM = ROMS.length;
-export const preset = (n) => Uint8Array.from(ROMS[n]);
+// The presets are in the unit: the editor has their names (21 characters, as the display breaks them) and reads one when it is opened.
+const ROM_TEXTS = FW.PRESET_NAMES.split('|'), PRESET_NAMES = ROM_TEXTS.map((t) => t.trim());
+export const ROM = ROM_TEXTS.length;
+/** The demo unit's presets. of: the check against the unit's own OS puts that unit's presets here. */
+export const demoRom = { of: null };
+export const preset = (n) => Uint8Array.from((demoRom.of ?? demoPreset)(n));
+/** A program of our own that stands for preset n. */
+function demoPreset(n) {
+  const d = start((n * 7) % KINDS.E1.length, (n * 3 + 2) % KINDS.E2.length); d[0] |= n % 5; d[ICON_AT] = n % ICONS.length;
+  return setName(fit(d), ROM_TEXTS[n]);
+}
 const SPECIAL = [[0x5c, '¥'], [0x7e, '→'], [0x7f, '←']];
 const charOf = (c) => SPECIAL.find(([v]) => v === c)?.[1] ?? (c < 0x20 || c > 0x7f ? ' ' : String.fromCharCode(c));
 export const nameText = (d) => Array.from(d.subarray(NAME, NAME + CHARS), charOf).join('').trimEnd();
@@ -88,6 +98,12 @@ export const kindOf = (d, b) => KINDS[BLOCKS[b].g][typeOf(d, b)] ?? KINDS[BLOCKS
 export const kindText = (d) => [2, 4].map((b) => kindOf(d, b)[1]).join(', ');
 export const nameOf = (d) => nameText(d).trim() || kindText(d);
 const genuine = (d) => (d[0] & 0x3f) < 5 && [1, 2, 3, 4].every((b) => typeOf(d, b) < (b & 1 ? 2 : KINDS[BLOCKS[b].g].length));
+/** A new program: two effects as they start, one after the other, flat equalizers, no controllers. */
+export function start(one = 0, two = 0) {
+  const d = new Uint8Array(SIZE); d[0] = 0x80; d[BLOCKS[2].at + 1] = d[BLOCKS[4].at + 1] = 255;
+  setType(d, 2, one); setType(d, 4, two);
+  return setName(d, '');
+}
 /** Another type in a block, as the unit's TYPE key does it: starting values; controllers that moved the block move nothing. */
 export function setType(d, b, type) {
   const { at, g } = BLOCKS[b]; if (d[at + 1] === type) return;
@@ -367,13 +383,30 @@ function stamped(d, now = new Date()) {
   return o;
 }
 const userName = (n, ctx) => ctx?.names?.program?.get?.(`1:${n}`);
-const PRESET_NAMES = ROMS.map(nameOf);
+// Only the unit's own panel loads a preset, and not while MIDI Bulk Receive is shown: the user loads it, the editor reads what plays
+// and keeps it (unit-presets.js); or all come from a copy of the user's EPROM.
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'HR-MP5', what: 'presets', why: 'The HR-MP5 loads its presets only from its own panel.', file: "the HR-MP5's program EPROM (128 KB)", size: ROM * SIZE,
+  find: (image) => { const at = findRecords(image, ROM_TEXTS.map((t) => setName(new Uint8Array(SIZE), t).slice(NAME, NAME + CHARS)), SIZE, NAME), t = at < 0 ? null : image.slice(at, at + ROM * SIZE); return t && range(0, ROM - 1).every((i) => genuine(t.subarray(i * SIZE, (i + 1) * SIZE))) ? t : null; },
+});
+/** Preset i of the user's EPROM, or null. */
+function fromFirmware(i) { const d = firmware.whole()?.slice(i * SIZE, (i + 1) * SIZE) ?? null; if (d) d[0] |= 0x80; return d; }
+async function readPreset(api, i) {
+  if (api.g.demo) return preset(i);
+  if (!(await api.confirm('Read a preset', `On the HR-MP5 press EXIT and load preset P${i + 1}. Then show MIDI Bulk Receive again (SYSTEM, MIDI1, B-Rx) and press Read.`, 'Read'))) throw new Error(`Preset P${i + 1} was not read.`);
+  const d = await readPlaying(api);
+  if (nameText(d) !== ROM_TEXTS[i].trimEnd()) throw new Error(`The HR-MP5 has "${nameOf(d)}" loaded, not preset P${i + 1}. Load P${i + 1} on it, show MIDI Bulk Receive again and try once more.`);
+  return d;
+}
+export const presets = unitPresets({ id: FAMILY, unit: 'HR-MP5', what: 'presets', count: ROM, size: SIZE, read: readPreset });
+/** Preset i: from the user's EPROM, kept from before, or read from the unit now. */
+const romPreset = async (api, i) => fromFirmware(i) ?? presets.fetch(api, i);
 const numberText = (n) => (n >= USERS ? `U${n - USERS + 1}` : `P${n + 1}`); // as the program change table counts: presets first
-const recallMessages = (bank, i, ctx) => (bank ? [clean(chOf(ctx)), ...[EDIT, PLAYING].map((to) => copy(chOf(ctx), i, to))] : playMessages(chOf(ctx), preset(i)));
+const recallMessages = (i, ctx) => [clean(chOf(ctx)), ...[EDIT, PLAYING].map((to) => copy(chOf(ctx), i, to))];
 
 const program = {
   key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => start(),
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'eq1', label: 'EQ 1' }, { key: 'fx1', label: 'Effect 1' }, { key: 'eq2', label: 'EQ 2' }, { key: 'fx2', label: 'Effect 2' }, { key: 'control', label: 'Controllers' }],
   layout,
@@ -407,16 +440,17 @@ const program = {
     count: (bank) => (bank ? USERS : ROM),
     slotLabel: (bank, i) => `${bank ? 'U' : 'P'}${i + 1}`,
     names: (bank) => (bank ? null : PRESET_NAMES),
-    note: (bank) => (bank ? 'Edit reads a program and plays it; Store writes the one edited here. Read names takes 15 seconds.' : 'Edit opens a preset here and plays it.'),
+    note: (bank) => (bank ? 'Edit reads a program and plays it; Store writes the one edited here. Read names takes 15 seconds.' : 'Edit asks you to load the preset on the HR-MP5, then reads it. Each is read once and kept in the Branch Library; reading borrows a user program for a moment, as Get from device does. Load from firmware gets all 100 from a copy of the EPROM. Play sends the preset to the unit.'),
     writable: (bank) => bank === 1,
     name: nameOf,
-    fetch: async (api, bank, i) => { const d = bank ? await readUser(api, i) : preset(i); api.send(recallMessages(bank, i, api.ctx)); return d; },
+    fetch: async (api, bank, i) => { const d = bank ? await readUser(api, i) : await romPreset(api, i); api.send(bank ? recallMessages(i, api.ctx) : playMessages(chOf(api.ctx), d)); return d; },
+    play: async (api, bank, i) => { api.send(bank ? program.slots.recall(bank, i, api.ctx) : playMessages(chOf(api.ctx), await romPreset(api, i))); },
     scanBank: async (api, _bank, onName) => {
       const seen = [];
       for (let i = 0; i < USERS; i++) { await unit.reading?.catch(() => null); let x; try { x = await askProgram(api, i); } catch (err) { if (err?.cancelled || i) throw err; throw new Error(NOT_READY, { cause: err }); } seen.push(used(x.data)); onName(i, used(x.data) ? nameOf(x.data) : ''); }
       unit.used = seen;
     },
-    recall: (bank, i, ctx) => (bank && unit.used?.[i] === false ? [] : recallMessages(bank, i, ctx)),
+    recall: (bank, i, ctx) => (!bank ? null : unit.used?.[i] === false ? [] : recallMessages(i, ctx)),
     store: (_bank, i, ctx, d) => { if (unit.owed?.n === i) unit.drop(); if (unit.used) unit.used[i] = true; const o = stamped(d); return [clean(chOf(ctx)), programDump(chOf(ctx), i, o), ...playMessages(chOf(ctx), o)]; },
     storeQuestion: (_bank, i, ctx, d) => { const now = userName(i, ctx); return `Write "${nameOf(d)}" into user program U${i + 1} of the HR-MP5${now ? `, which holds "${now}"` : ', replacing what it holds'}? A protected program is replaced too.`; },
   },
@@ -511,10 +545,10 @@ function toCommon(d) {
 const secondsOf = (d, b) => { const seconds = numberAt(d, b, /^Reverb Time/) / 1000, ms = numberAt(d, b, /^Predelay/); return { ...(Number.isFinite(seconds) ? { seconds, time: clamp01(seconds / 10) } : {}), ...(Number.isFinite(ms) ? { preDelayMs: ms, preDelay: clamp01(ms / 500) } : {}) }; };
 /** The delay time of a tempo and a note value ("8D", "16/3"). */
 function tempoMs(d, b) { const m = /^(\d+)(D|\/3)?$/.exec(textAt(d, b, /^Note$/)), quarter = 60000 / numberAt(d, b, /^Tempo/); return m ? quarter * (4 / Number(m[1])) * (m[2] === 'D' ? 1.5 : m[2] ? 2 / 3 : 1) : NaN; }
-/** Values inside the ranges of the unit's pages; no program at all becomes preset 1. */
+/** Values inside the ranges of the unit's pages; no program at all becomes a new one. */
 export function fit(d) {
   const o = Uint8Array.from(d.subarray(0, SIZE));
-  if (o.length < SIZE || !genuine(o)) return preset(0);
+  if (o.length < SIZE || !genuine(o)) return start();
   o[0] |= 0x80; o[ICON_AT] = Math.min(ICONS.length - 1, o[ICON_AT]);
   for (const p of params) {
     if (p.row && p.dynamic(o).hidden) continue;
@@ -534,7 +568,7 @@ function fromCommon(c, base) {
     const d = Uint8Array.from(x.data, (y) => y & 0xff);
     return { data: genuine(d) ? d : fit(d), report: tidyReport(r) };
   }
-  const fx = c?.effects || {}, on = (e) => (e && (e.level ?? 1) > 0 ? e : null), d = blank(base?.length === SIZE ? Uint8Array.from(base) : preset(0)), done = new Set(), taken = { 2: false, 4: false };
+  const fx = c?.effects || {}, on = (e) => (e && (e.level ?? 1) > 0 ? e : null), d = blank(base?.length === SIZE ? Uint8Array.from(base) : start()), done = new Set(), taken = { 2: false, 4: false };
   if (c?.name) setName(d, String(c.name));
   const use = (b, name) => { d[BLOCKS[b].at + 1] = 255; setType(d, b, typeNo(b, name)); setOn(d, b, 1); taken[b] = true; };
   const level = (b, e) => { if (Number.isFinite(e.level) && put(d, b, /^(Effect Balance|Delay Mix)/, Math.min(99, 100 * clamp01(e.level) * (/delay|reverb|echo/i.test(e.what) ? 0.5 : 1)))) r.approximated.push('Level as a balance of direct and effect sound'); };
@@ -613,10 +647,10 @@ function libraryItems(msgs) {
 const WIRE = 0.32;
 const step = (n) => ({ label: `User program U${n + 1}`, group: 'user programs', entry: `User programs U1-U${USERS}`, bytes: (ctx) => [clean(chOf(ctx)), programRequest(chOf(ctx), n)], expect: 1, timeout: 1500, seconds: 0.13, accept: (raw) => { const x = parse(raw); return x?.kind === 'program' && x.n === n; } });
 
-export default {
+export default withFirmware(withUnitPresets({
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // it does not answer an identity request
-  coverage: 'Edits what the HR-MP5 plays, heard at once: the 29 types of effect 1, the 20 of effect 2 and the two equalizers with every parameter, name and value text its EDIT pages show, the five structures, levels, the two pedals and four MIDI controllers, name and picture. Reads the playing program, reads and writes the 100 user programs, opens the 100 presets. System page: the program change table, what is received, display, tuner, clock. Set on the unit only: MIDI channel, omni, Direct Level Mode, the pedal\'s range.',
+  coverage: 'Edits what the HR-MP5 plays, heard at once: the 29 types of effect 1, the 20 of effect 2 and the two equalizers with every parameter, name and value text its EDIT pages show, the five structures, levels, the two pedals and four MIDI controllers, name and picture. Reads the playing program, reads and writes the 100 user programs, reads the 100 presets once you load them on the unit, or from its firmware. System page: the program change table, what is received, display, tuner, clock. Set on the unit only: MIDI channel, omni, Direct Level Mode, the pedal\'s range.',
   unitSetup: [
     { name: 'MIDI Bulk Receive', value: 'shown on the display', where: 'SYSTEM, MIDI1, B-Rx', need: 'everything this editor reads and sends.', required: true, more: 'Leave the unit on this page while you edit; it goes on working as usual, but takes no program changes. EXIT leaves it.' },
     { name: 'MIDI channel', value: 'the channel here', where: 'SYSTEM, MIDI1', need: 'everything this editor reads and sends, also with omni on.', required: true },
@@ -651,6 +685,6 @@ export default {
     'A message that was cut off is not forgotten: the OS takes the next one for its rest. The editor sends a key pressure (An 00 00), which the unit does not use, before its messages: that ends it.',
     'Other commands restart the unit or reach its memory directly. This editor never sends them.',
   ],
-};
+}, presets), firmware, ['program']);
 
 export const _test = { unit, fresh, program, system, params, message, playMessages, writes, setType, genuine, typeOf, stamped, initSystem, SYSTEM, CONTROLLERS, EDIT, PLAYING, shape, blank, PITCHER, copy, giveBack, restoreOwed };

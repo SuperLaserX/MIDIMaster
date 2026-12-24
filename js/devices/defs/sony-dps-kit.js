@@ -3,6 +3,7 @@
 // files and pacing. A unit gives what is its own (makeKit's argument): its program format, its tables, its sizes.
 
 import { programChoices } from '../generic/program-list.js';
+import { needsUnit } from './unit-presets.js';
 import * as M from './sony-dps-common.js';
 
 const { word, setWord, unhex } = M;
@@ -24,6 +25,8 @@ export const PHASE = list(['normal', 'inverse']), ON = list(['off', 'on']);
 export const bit = (at, mask) => ({ get: (d) => (d[at] & mask ? 1 : 0), set: (d, v) => { d[at] = (d[at] & ~mask) | (v ? mask : 0); } });
 /** A value of the unit's that is only shown: its text alone. */
 export const shown = (get, text) => ({ readOnly: true, get, set: () => {}, options: [[0, '--']], control: 'list', dynamic: (d) => ({ options: [[get(d), text(get(d))]] }) });
+/** A preset's name on the two lines of the display (23 characters each), as the units have them: what follows > on the second. */
+export const onTwoLines = (t) => { const i = t.search(/[>*]/); return i > 0 && i <= 23 ? `${t.slice(0, i).trimEnd().padEnd(23)}${t.slice(i)}` : t; };
 /** The names a block's rows have in the menu of the MIDI controls. */
 export const spread = (rows) => rows.flatMap(([name, , , , , two]) => (two === undefined ? [name] : [`${name} sync`, `${name} ch1`, `${name} ch2`]));
 export const controlOptions = (names) => [[125, 'off'], ...names.slice(0, 122).map((t, v) => [v, /^\d+$/.test(t) ? `Control ${t}` : `Control ${v} ${t}`]), ...[122, 123, 124].map((v) => [v, names[v]])];
@@ -47,6 +50,8 @@ export function keepInRange(d, p, top) {
  *   genuine (record -> its sum is right: what a unit answers for an empty memory is rubbish that may look like a program),
  *   single (one memory may be asked for only while the memories end below this address: over it the OS writes into them),
  *   seconds (of the dump of all memories), scanNote, timeUnits, settle(message, unit) (ms the OS needs after a dump, 25), demo (presets),
+ *   demoPreset(n) (a program of our own that stands for preset n in the demo unit; 
+ *   presets (i => preset i out of the user's firmware, or null) with noPresets (what to say without) and presetNote: the DPS-R7,
  *   live (the M7: it plays a program sent to its edit buffer, takes single values and loads a program by number): { from, to (the
  *     places in the program that are where the edit buffer has them and may be written one by one), whole(p) (a parameter after which
  *     the whole program must be sent), pick (the playing program out of the edit buffer as read), buffer (its address and length),
@@ -55,14 +60,17 @@ export function keepInRange(d, p, top) {
  *     of the switches in byte 2 of the MIDI settings), system (more SYSTEM parameters) } }
  */
 export function makeKit(u) {
-  const { live = null, synth = null, model: MODEL, label: LABEL, full: FULL, fs: FS, area: AREA, div: DIV = 1, expand, compress, stored = compress, recordLength, nameOf } = u, { LISTS, DB, DB_FINE, CHARS, FACTORY, PRESETS } = u.fw;
+  const { live = null, synth = null, model: MODEL, label: LABEL, full: FULL, fs: FS, area: AREA, div: DIV = 1, expand, compress, stored = compress, recordLength, nameOf } = u, { LISTS, DB, DB_FINE, CHARS, FACTORY } = u.fw;
   const HEAD = synth ? 4 : 2, MIDI = HEAD + 256, SWITCH = synth ? 'system exclusive receive' : 'bulk dump receive';
   const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
   /** What the editor knows of the unit. */
   const fresh = () => ({ target: 1, midiRead: false, sysRead: false, synthRead: false, time: 1, level: 0, q: 0, used: null, records: null, guarded: new Set(), replaced: null });
   const unit = fresh();
-  const ROMS = PRESETS.map((h) => expand(unhex(h))), ROM = ROMS.length, BYPASS = USERS + ROM, PRESET_NAMES = ROMS.map(nameOf);
-  const preset = (n) => Uint8Array.from(ROMS[n]);
+  // The presets are in the unit: the editor has their names and reads one when it is opened. The DPS-R7 is not asked for them.
+  const PRESET_NAMES = u.fw.PRESET_NAMES.split('|'), ROM = PRESET_NAMES.length, BYPASS = USERS + ROM;
+  /** The demo unit's presets. of: the checks against a unit's own OS put that unit's presets here. */
+  const demoRom = { of: null };
+  const preset = (n) => Uint8Array.from((demoRom.of ?? u.demoPreset)(n));
 
   // ---------------------------------------------------------------- messages
   /** The number a memory has in requests, dumps and the program change table: 0-255 user U1-U256, 256-355 presets, 356 BYPASS. */
@@ -216,6 +224,15 @@ export function makeKit(u) {
     if (!x.data) throw new Error(`Memory U${m} is empty`);
     note(m, x.data); return x.data;
   }
+  /** Preset i (0-99) out of the unit: asked for, or where a unit takes a program number, loaded there and read as it plays. */
+  async function readPreset(api, i) {
+    if (u.presets) { const d = u.presets(i) ?? (api.g.demo ? preset(i) : null); if (!d) throw new Error(u.noPresets); return d; }
+    needsUnit(api, LABEL, 'a preset');
+    if (!live) return (await ask(api, programRequest(chOf(api.ctx), USERS + i), (y) => y.kind === 'preset' && y.n === USERS + i, 1500)).data;
+    api.send([loadMessage(chOf(api.ctx), USERS + i)]);
+    for (let turn = 0; turn < 4; turn++) { const d = await readBuffer(api); if (nameOf(d) === PRESET_NAMES[i] || api.g.demo) return d; } // still loading: once more
+    throw new Error(`The unit did not load preset P${i + 1}`);
+  }
   /** The parts every unit's program object has. */
   const programPart = {
     namesFrom: ['program', 'midi', 'system'],
@@ -242,11 +259,12 @@ export function makeKit(u) {
       count: (bank) => (bank ? USERS : ROM),
       slotLabel: (bank, i) => `${bank ? 'U' : 'P'}${i + 1}`,
       names: (bank) => (bank ? null : PRESET_NAMES),
-      note: (bank) => (bank ? `Edit reads a memory; Store writes the one edited here. ${u.scanNote}` : live ? 'Edit opens a preset here and plays it.' : 'Edit opens a preset here; the unit plays it too if a program change holds it (MIDI page).'),
+      note: (bank) => (bank ? `Edit reads a memory; Store writes the one edited here. ${u.scanNote}` : u.presetNote ?? `Edit reads the preset from the unit, which has to be connected. ${live ? `The ${LABEL} loads it for that, so store your changes first.` : 'It plays there too if a program change holds it (MIDI page).'}`),
       writable: (bank) => bank === 1,
       name: nameOf,
       fetch: async (api, bank, i) => {
-        const d = bank ? await readMemory(api, i + 1) : preset(i);
+        if (!bank && live) return readPreset(api, i); // it plays already
+        const d = bank ? await readMemory(api, i + 1) : await readPreset(api, i);
         if (bank) unit.target = i + 1;
         const out = playMessages(bank ? i : USERS + i, api.ctx);
         if (out.length) api.send(out);
@@ -365,7 +383,7 @@ export function makeKit(u) {
         if (x.kind === 'request') {
           if (x.what === 'region') { const at = [[live.version[0], Array.from(live.version[1], (c) => c.charCodeAt(0))], [live.buffer[0], Array.from(st.buffer)]].find(([a, d]) => a === x.at && d.length >= x.n); return at ? [M.message(MODEL, ch, CMD.region, [x.at & 0x7f, (x.at >> 7) & 0x7f, x.at >> 14, ...M.pack(at[1].slice(0, x.n))])] : []; }
           if (live && !synth && x.what === 'program' && x.n >= USERS) return []; // its OS then answers nothing more until it is switched off: never asked for
-          if (x.what === 'program') return x.n < USERS ? (st.records[x.n] ? [recordDump(ch, x.n, st.records[x.n])] : []) : x.n < BYPASS ? [M.message(MODEL, ch, 0x1e | ((x.n >> 7) & 1), [x.n & 0x7f, ...M.pack(unhex(PRESETS[x.n - USERS]))])] : [];
+          if (x.what === 'program') return x.n < USERS ? (st.records[x.n] ? [recordDump(ch, x.n, st.records[x.n])] : []) : x.n < BYPASS ? [M.message(MODEL, ch, 0x1e | ((x.n >> 7) & 1), [x.n & 0x7f, ...M.pack(compress(preset(x.n - USERS)))])] : [];
           const one = { users: () => usersDump(ch, st.records), system: () => systemDump(ch, st.system), midi: () => midiDump(ch, st.midi), synth: () => synthDump(ch, st.synth) };
           if (synth && x.what === 'all') return [M.message(MODEL, ch, CMD.dumpAll, M.pack([...st.system, ...st.midi, ...st.synth, ...M.unpack(usersDump(ch, st.records).slice(5, -1))]))];
           return x.what === 'all' ? [one.system(), one.midi(), one.users()] : [one[x.what]()];
@@ -451,5 +469,5 @@ export function makeKit(u) {
     libraryItems,
     simulate,
   };
-  return { model: MODEL, single: u.single, unit, fresh, chOf, ROM, ROMS, BYPASS, PRESET_NAMES, preset, programRequest, programDump, usersDump, synthDump, request, ask, parse, levelText, values, initMidi, initSystem, playMessages, loadMessage, editMessage, bufferDump, regionRequest, storeQuestion, withClock, numberText, programPart, nameLines, midi, system, simulate, describe, libraryItems, gapAfter, def };
+  return { model: MODEL, single: u.single, unit, fresh, chOf, ROM, BYPASS, PRESET_NAMES, preset, demoRom, readPreset, programRequest, programDump, usersDump, synthDump, request, ask, parse, levelText, values, initMidi, initSystem, playMessages, loadMessage, editMessage, bufferDump, regionRequest, storeQuestion, withClock, numberText, programPart, nameLines, midi, system, simulate, describe, libraryItems, gapAfter, def };
 }

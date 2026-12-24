@@ -130,6 +130,7 @@ test('the rhythm track written by the editor is played measure by measure', skip
   assert.equal(patternLabel(5), 'P-16 8Beat 6');
   await assert.rejects(G.songs.write(api, 0, { steps: [{ pattern: 1, repeats: 501 }] }), /holds 500/);
   await G.songs.write(api, 0, song);
+  assert.equal((await G.songs.read(api, 0)).steps.length, 3); // both messages have gone out
   press(m, K.rhythm);
   assert.deepEqual(played(m, 3500).map((x) => x[1]), [40, 40, 42, 41]);
 });

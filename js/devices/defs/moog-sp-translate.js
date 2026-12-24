@@ -55,6 +55,7 @@ export function fromCommon(c, base) {
   }
   let d = initPreset();
   const io = paramIO(presetParams, r);
+  for (const k of ['p25', 'p26']) io.set(d, k, 0); // the plain preset has a vibrato on the mod wheel
   const put = (k, v, what) => { if (Number.isFinite(v)) io.set(d, k, v, what); };
   const level = (k, v, what) => { if (Number.isFinite(v)) put(k, fromUnit(Math.min(1, Math.abs(v)), FULL), what); };
   const semisOf = (o) => (o.coarse === 'wide-' ? -12 : o.coarse === 'wide+' ? 12 : Number(o.coarse) || 0) + (Number(o.fine) || 0) / 100;

@@ -30,7 +30,7 @@ function open() {
       const got = u.all(out);
       for (let t = 0; got.length < asks && t < 200; t += 4) { u.m.ms(4); got.push(...u.take()); }
       assert.equal(got.length, asks, `answers to ${p.key}`);
-      if (got.length) e.g.objectData[key] = X.applyMessages(key, got, e.g.objectData[key]).data;
+      if (got.length) { e.g.objectData[key] = X.applyMessages(key, got, e.g.objectData[key]).data; X.shareKit(e.g.objectData[key], p.part); } // as yamaha-xg-editor.js follow
     },
   };
 }
@@ -38,7 +38,7 @@ function open() {
 test('MU15: identity, start values, every parameter live, Send, in both sound module modes: the OS holds what the editor shows', opt, async () => {
   const { u, e, load, mode, live } = open();
   const id = u.ask([0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7]);
-  assert.deepEqual(Array.from(id), Array.from(def.simulate().handle([0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7])[0]));
+  assert.deepEqual(Array.from(id).slice(3), Array.from(def.simulate().handle([0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7])[0]).slice(3));
   for (const now of [MODE.XG, MODE.TG300B]) {
     const rnd = C.random(5 + now);
     await mode(now);
@@ -46,6 +46,7 @@ test('MU15: identity, start values, every parameter live, Send, in both sound mo
     for (const key of KEYS.slice(1)) same(X.startOf(key, now), await load(key), `${now} start ${key}`, SIZE[key]);
     for (const key of KEYS) {
       let n = 0;
+      await load(key); // the parts' kits have changed the drum setups
       for (const p of obj(key).params) {
         if (key === 'drums' && ![13, 36, 52, 91].includes(p.addr[1])) continue;
         const v = C.shown(p, e.g.objectData[key], e.g.ctx);
@@ -82,8 +83,8 @@ test('MU15: every effect type: taken, its start values, the highest and lowest v
   }
 });
 
-test('MU15: voices and kits in XG: the names of the display', opt, async () => {
-  const { u, e, load, live } = open();
+test('MU15: voices and kits in XG: the names of the display; voices in TG300B: the names in the voice data', opt, async () => {
+  const { u, e, load, live, mode } = open();
   await load('parts');
   const of = (label) => obj('parts').params.find((p) => p.part === 0 && p.label === label);
   let n = 0;
@@ -98,6 +99,22 @@ test('MU15: voices and kits in XG: the names of the display', opt, async () => {
     }
   }
   assert.ok(n > 1100, String(n));
+  // TG300B: the display says only *TG300B*; the OS keeps a pointer to the part's voice, whose name lies 8 bytes before it
+  await mode(MODE.TG300B);
+  await load('parts');
+  const l32 = (a) => u.m.mem.subarray(a, a + 4).reduce((s, x) => s * 256 + x, 0);
+  let t = 0;
+  for (const [bank] of C.shown(of('Bank'), e.g.objectData.parts, e.g.ctx).options) {
+    live('parts', of('Bank'), bank);
+    for (const [v, text] of C.shown(of('Voice'), e.g.objectData.parts, e.g.ctx).options.filter((_x, i) => i % 3 === (bank >> 7) % 3)) {
+      live('parts', of('Voice'), v);
+      u.m.ms(20);
+      const at = l32(0xc0200a);
+      assert.equal(String.fromCharCode(...u.m.mem.subarray(at - 8, at)).trim(), text.slice(4), `TG300B bank ${bank >> 7} ${text}`);
+      t++;
+    }
+  }
+  assert.ok(t > 900, String(t));
 });
 
 test('MU15: a kit chosen for a drum setup: its own settings, in both modes', opt, async () => {

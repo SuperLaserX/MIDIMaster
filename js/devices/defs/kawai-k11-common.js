@@ -30,7 +30,8 @@
 
 import { readParam } from '../../core/model/memmap.js';
 import { charRange } from '../generic/namefield.js';
-import { GM_NAMES, SP_NAMES, KIT_NAMES, PC_NAMES, FACTORY_PLACES, FACTORY_KITS } from './kawai-k11-data.js';
+import { GM_NAMES, SP_NAMES, KIT_NAMES, PC_NAMES, FACTORY_PLACES } from './kawai-k11-data.js';
+import { demoKit } from './demo-sounds.js';
 import { k11Translator } from './kawai-k11-translate.js';
 
 export const SECTIONS = 32, SEC = 19, SRC = 36, NAME = 72, TWO = 80, SINGLE = 81, PC = 30, PCV = 22, KIT = 128, PERF = 84, SYSTEM = 16, KITS = 7, PERFS = 64;
@@ -317,12 +318,15 @@ const valueFor = (d, s, n) => { const at = s * SRC; return n === 3 && d[at + 2] 
 function tracked(d, s, n) { const at = s * SRC; if (n === 15) d[at + 13] = d[at + 15] ? 0 : 60; else if (d[at + 2]) d[at + 4] = 36; else d[at + 3] = 60; }
 const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** A new kit: each key plays the drum sound of its own number. */
+const initKit = () => Uint8Array.from({ length: KIT }, (_, n) => n);
+
 // ------------------------------------------------------------------ demo mode: a unit in memory, answering as its OS does
 export function simulator(keyboard) {
   const st = stateOf({});
   Object.assign(st, { ready: true, system: initSystem(), sections: initSections(), other: initSections() });
   st.single = GM_NAMES.map((n, i) => putName(initSingle(sourcesAt(st, i)), NAME, n));
-  st.pc = PC_NAMES.map((n) => putName(initPc(), PCV, n)); st.kit = FACTORY_KITS.map((k) => u8(k));
+  st.pc = PC_NAMES.map((n) => putName(initPc(), PCV, n)); st.kit = KIT_NAMES.map((_, n) => { const d = initKit(); if (n) for (const x of demoKit(n, PC_NAMES)) d[x.note] = x.sound; return d; }); // made up
   if (keyboard) st.perf = Array.from({ length: PERFS }, () => initPerf());
   const top = [...systemParams('', true).map((p) => [`${p.kind || 0}/${p.num}`, p])], limits = new Map(top), sec = sectionParams(0, 0, '', 'x'), okay = (p, v) => !!p && (p.options ? p.options.some(([x]) => x === v) : v >= p.min && v <= p.max);
   const src = new Map(SINGLE_PARAMS.map((p) => [p.num, p]));
@@ -364,7 +368,7 @@ function missing(got, keyboard) { const c = {}; for (const x of got) c[x.kind] =
 export function kawaiK11({ id, model, keyboard }) {
   const seconds = keyboard ? SECONDS.k11 : SECONDS.gmega, long = keyboard ? '3½ minutes' : '2½ minutes', total = keyboard ? 620 : 298;
   const last = keyboard ? (x) => x.kind === 16 && x.i === PERFS - 1 : (x) => x.kind === 6;
-  const MAKE = { single: () => initSingle(), pc: initPc, kit: () => u8(FACTORY_KITS[0]), perf: initPerf };
+  const MAKE = { single: () => initSingle(), pc: initPc, kit: initKit, perf: initPerf };
   const P_SYSTEM = systemParams(model, keyboard);
   const P_SECTION = Array.from({ length: SECTIONS }, (_, s) => sectionParams(s, s * SEC, `x${s}`, 'x')).flat();
   const P_PERF = Array.from({ length: 4 }, (_, s) => sectionParams(s, s * SEC, `x${s}`, 'f')).flat();

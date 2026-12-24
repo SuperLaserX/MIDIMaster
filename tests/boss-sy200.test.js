@@ -4,8 +4,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
-import def, { toCc, fromCc, toCc14, fromCc14, ccFor, shownFor, factory, follow, controlMsgs, PARAMS, CONTROLS, simulate, _test as T } from '../js/devices/defs/boss-sy200.js';
-import { TYPES, KNOB2, FACTORY } from '../js/devices/defs/boss-sy200-data.js';
+import def, { toCc, fromCc, toCc14, fromCc14, ccFor, shownFor, factory, firmware, follow, controlMsgs, PARAMS, CONTROLS, simulate, _test as T } from '../js/devices/defs/boss-sy200.js';
+import { TYPES, KNOB2, MEMORY_NAMES } from '../js/devices/defs/boss-sy200-data.js';
+
+import { firmware as firmwareFiles, NO_FIRMWARE } from './helpers/firmware.js';
+
+const files = firmwareFiles('Boss/SY-200/sy200_sys_v103.zip');
+test('SY-200 factory memories: the table here is that of OS 1.03', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(firmware.needed(await firmware.read(files)), firmware.tables());
+});
 
 const V = JSON.parse(readFileSync(new URL('./boss-sy200.vectors.json', import.meta.url), 'utf8'));
 const setup = T.factoryNumbers(), ctx = { channel: 0, data: { setup } };
@@ -33,8 +40,9 @@ test('SY-200: 171 variations, knob 2 by variation, 128 factory memories', () => 
   assert.equal(KNOB2.join('').length, 171);
   const kinds = { 32: 'r', 31: 'a', 34: 'p', 16: 't' };
   V.knobs.forEach((t, i) => assert.equal(t.map((k) => kinds[k[1]]).join(''), KNOB2[i]));
-  assert.equal(FACTORY.length, 128);
-  for (const [name, type, variation, tempo] of FACTORY) assert.ok(name && name.length <= 16 && KNOB2[type][variation] && tempo >= 40 && tempo <= 250, name);
+  assert.equal(MEMORY_NAMES.length, 128);
+  const t = firmware.tables();
+  MEMORY_NAMES.forEach((name, n) => { const [type, variation, tempo] = t.subarray(3 * n); assert.ok(name && name.length <= 16 && KNOB2[type][variation] && tempo >= 40 && tempo <= 250, name); });
 });
 
 test('SY-200: every control reaches the unit and is followed back', () => {
@@ -59,7 +67,7 @@ test('SY-200: every control reaches the unit and is followed back', () => {
   const d = factory(0); d[T.O.memory] = 19;
   assert.deepEqual(msgsOf(P.memory, d), [[0xc0, 19]]);
   st.handle(Uint8Array.from([0xc0, 19]));
-  assert.equal(FACTORY[st.state.page[0]][0], 'ARPEGGIO 1');
+  assert.equal(MEMORY_NAMES[st.state.page[0]], 'ARPEGGIO 1');
 });
 
 test('SY-200: the factory controller numbers, OFF, other channels, the tempo on a number without a second half', () => {

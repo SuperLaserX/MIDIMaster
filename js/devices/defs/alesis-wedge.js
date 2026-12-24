@@ -26,18 +26,18 @@
 
 import { readText } from '../../core/model/memmap.js';
 import { byteName, charRange } from '../generic/namefield.js';
-import { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, MOD_SOURCES, MOD_AMOUNTS, FIRMWARE } from './alesis-wedge-fw.js';
+import { ALGORITHMS, FORMATS, PRESET_NAMES, MOD_SOURCES, MOD_AMOUNTS, FIRMWARE } from './alesis-wedge-fw.js';
 import { wedgeTranslator } from './alesis-wedge-translate.js';
+import { wedgePresets } from './alesis-wedge-presets.js';
 import { fxGenerator } from './fx-generator.js';
 
-export { ALGORITHMS, FORMATS, PRESETS, USER_FACTORY, FIRMWARE };
+export { ALGORITHMS, FORMATS, PRESET_NAMES, FIRMWARE };
 const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x15];
 export const SIZE = 38;
 const GLOBAL_SIZE = 9;
 const TABLE_AT = GLOBAL_SIZE; // the program change table follows the global bytes in the System data
 const SYSTEM_SIZE = GLOBAL_SIZE + 128;
 
-const hex = (s) => Uint8Array.from(s.match(/../g).map((x) => parseInt(x, 16)));
 const pad3 = (n) => String(n).padStart(3, '0');
 const dev = (ctx) => (ctx?.channel ?? 0) & 0x0f;
 const nib = (v) => [(v >> 4) & 15, v & 15];
@@ -70,8 +70,6 @@ export const nameOf = (d) => readText(d, 2, 12).trimEnd();
 export function setName(d, name) {
   for (let i = 0; i < 12; i++) d[2 + i] = Math.max(32, Math.min(127, String(name).charCodeAt(i) || 32));
 }
-export const presetData = (i) => hex(PRESETS[i]);
-export const userFactoryData = (i) => hex(USER_FACTORY[i]);
 const alg = (d) => ALGORITHMS[d[1]] || ALGORITHMS[0];
 const pageOf = (a, i) => a.pages.find((p) => p.page === i >> 2);
 
@@ -173,11 +171,18 @@ export function initSystem() {
   return s;
 }
 
+// ------------------------------------------------------------------ presets, starting values
+const PRESET = wedgePresets({ unit: 'Wedge', ALGORITHMS, PRESET_NAMES, paramInfo, setName, nameOf, SIZE, at: 14, count: 24, table: TABLE_AT, msg, is: isWedge, op, decode: decodeProgram });
+/** Neutral settings of a configuration. */
+export const startProgram = PRESET.start;
+const FIRST = ALGORITHMS.findIndex((a) => a.name.trim() === 'LARGE HALL');
+
 // ------------------------------------------------------------------ simulator (demo mode, tests)
 function simulate() {
   const st = {
-    edit: presetData(0), user: USER_FACTORY.map(hex), system: initSystem(), channel: 0, omni: false,
+    presets: PRESET_NAMES.map(PRESET.demo), user: Array.from({ length: 128 }, (_, n) => PRESET.demo(`User ${pad3(n)}`, n)), system: initSystem(), channel: 0, bank: 1, pchg: 2, edit: null, omni: false,
   };
+  st.edit = Uint8Array.from(st.presets[0]);
   const reply = {
     0x00: () => [msg.global({ channel: st.channel }, st.system)],
     0x01: () => [msg.table({ channel: st.channel }, st.system)],
@@ -191,8 +196,13 @@ function simulate() {
       if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) {
         return d.length === 7 ? [[0xf0, 0x7e, st.channel, 0x06, 0x02, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x15, 0x00, 0x01, 0x00, 0x02, 0x00, 0xf7]] : [];
       }
-      // program change (PChg tbL after a reset: the table maps n to User n); a recall sets the edit position to 0 (392D)
-      if ((d[0] & 0xf0) === 0xc0) { const n = d[1]; st.edit = Uint8Array.from(st.user[n] || st.edit); st.edit[0] = 0; return []; }
+      // program change (PChg tbL after a reset: through the table, which maps n to User n); a recall sets the edit position to 0 (392D)
+      if ((d[0] & 0xf0) === 0xb0) { if (d[1] === 0) st.bank = d[2] ? 1 : 0; return []; }
+      if ((d[0] & 0xf0) === 0xc0) {
+        const to = st.pchg === 2 ? st.system[TABLE_AT + d[1]] : st.bank << 7 | d[1]; // pchg: 0 OFF, 1 On, 2 tbL
+        if (st.pchg) { st.edit = Uint8Array.from((to & 0x80 ? st.user : st.presets)[to & 0x7f]); st.edit[0] = 0; }
+        return [];
+      }
       if (!isWedge(d)) return null;
       if (!st.omni && !(st.system[8] & 2) && d[5] !== st.channel) return [];
       const c = op(d);
@@ -291,9 +301,8 @@ async function readUserBank(api) {
 }
 
 // ------------------------------------------------------------------ definition
-const TR = wedgeTranslator({ ALGORITHMS, paramInfo, presetData, fitProgram, setName, nameOf, SIZE });
+const TR = wedgeTranslator({ ALGORITHMS, paramInfo, start: startProgram, fitProgram, setName, nameOf, SIZE });
 const BANKS = [[0, 'User'], [1, 'Preset']];
-const PRESET_NAMES = PRESETS.map((h) => nameOf(hex(h)));
 
 export default {
   coverage: 'Edits the Wedge\'s programs (all 28 configurations, each value shown as the Wedge\'s display shows it), its global settings and its program change table. Reads the current program and the user bank, sends programs, stores them into user slots, and sends each change as you make it. Checked against the Wedge\'s own software running in an emulator, not yet on a real Wedge.',
@@ -308,7 +317,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: SIZE, autoLoad: true,
-      init: () => presetData(0),
+      init: () => startProgram(FIRST),
       request: (ctx) => msg.request(ctx, 0x42),
       match: (raw) => isWedge(raw) && op(raw) === 0x02,
       decode: (raw) => decodeProgram(raw, 7),
@@ -348,16 +357,15 @@ export default {
       slots: {
         label: 'Programs', banks: BANKS, count: 128,
         slotLabel: (bank, i) => `${bank ? 'Pset' : 'User'} ${pad3(i)}`,
-        note: (bank) => (bank ? 'Preset programs are built into the Wedge: the editor shows them from its own copy. ' : 'Reading one user program reads the whole user bank (the Wedge cannot send single programs). ')
+        note: (bank) => (bank ? PRESET.note : 'Reading one user program reads the whole user bank (the Wedge cannot send single programs). ')
           + 'Play sends Controller 0 (0 = Preset, 1 = User bank) and a program change: the Wedge follows them when PChg is On.',
         names: (bank) => (bank === 1 ? PRESET_NAMES : null),
         writable: (bank) => bank === 0,
         name: nameOf,
         recall: (bank, i, ctx) => [[0xb0 | dev(ctx), 0x00, bank === 1 ? 0 : 1], [0xc0 | dev(ctx), i]],
-        fetch: async (api, bank, i) => (bank === 1 ? presetData(i) : (await readUserBank(api))[i]),
+        fetch: async (api, bank, i) => (bank === 1 ? PRESET.read(api, i) : (await readUserBank(api))[i]),
         scanBank: async (api, bank, onName) => {
-          const progs = bank === 1 ? PRESETS.map(hex) : await readUserBank(api);
-          progs.forEach((d, i) => onName(i, nameOf(d)));
+          (bank === 1 ? PRESET_NAMES : (await readUserBank(api)).map(nameOf)).forEach((name, i) => onName(i, name));
         },
         store: (bank, i, ctx, data) => msg.program(ctx, i, fitted(data)),
       },

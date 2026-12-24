@@ -1,8 +1,9 @@
-// Moog Minitaur: the words of a preset and of the settings, and the controllers. Read from its firmware 2.1.1 run in an
-// emulator; names and value texts from Moog's manual with its firmware 2.1 addendum. The unit has no display.
+// Moog Minitaur: the words of a preset and of the settings, and the controllers. Read from its firmware 2.1.1 and 2.2.1
+// run in an emulator; names and value texts from Moog's manual with its firmware 2.1 addendum and the 2.2.1 release notes. The unit
+// has no display. The two versions use one preset format, but three of its words differ in meaning: see `older`.
 // Every word and where it comes from: docs/devices/moog-minitaur.md.
 
-import { codebox, word, u16, put16, percent, curve, ms, readMs, hz, readHz, toControl, fromControl, rowsFrom, table, share, around, ONOFF, hex2, NAME_LEN, presetName, putName, DIVISIONS, TYPE, FULL } from './moog-codebox.js';
+import { codebox, word, u16, put16, percent, curve, ms, readMs, hz, readHz, toControl, fromControl, rowsFrom, table, share, around, list, ONOFF, hex2, NAME_LEN, presetName, putName, DIVISIONS, TYPE, FULL } from './moog-codebox.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 export const PRESETS = 128, INPUTS = 4;
@@ -20,14 +21,28 @@ function migrate(d, version) {
   return o;
 }
 export const box = codebox({ model: 0x08, words: WORDS, globals: GLOBALS, version: VERSION, versionAt: WORDS - 2, presets: PRESETS, sub: 1, gap: 16, inputs: INPUTS, migrate });
-export const { M, kindOf, decodePreset, decodeGlobal } = box;
-export const PSIZE = box.bytes, GSIZE = box.gbytes;
+export const { kindOf, decodePreset } = box;
+/** The settings of the editor end with a word of its own: the firmware (221 = 2.2.1), from the identity answer; 0 = not known. */
+export const PSIZE = box.bytes, GSIZE = box.gbytes + 2;
+const BUILD = GLOBALS;
+export const M = { ...box.M, global: (g) => box.M.global(g.subarray(0, box.gbytes)) };
+export function decodeGlobal(raw, build = 0) { const d = new Uint8Array(GSIZE); d.set(box.decodeGlobal(raw)); put16(d, BUILD, build); return d; }
+const loaded = (ctx, key) => (ctx?.data?.[key] && ctx.loaded?.has?.(key) ? ctx.data[key] : null);
+export const buildOf = (ctx) => { const g = loaded(ctx, 'global'); return g ? u16(g, BUILD) : 0; };
+/** Known to be older than 2.2. A unit whose version was not read is shown as 2.2. */
+export const older = (ctx) => { const b = buildOf(ctx); return b > 0 && b < 220; };
+export const versionText = (b) => (b ? `${Math.floor(b / 100)}.${Math.floor(b / 10) % 10}.${b % 10}` : 'not read');
 export { TYPE, NAME_LEN, presetName, putName, DIVISIONS };
 
-/** A message of several presets: a slot that was never stored has the number 0, so with all of them their places count. */
+/**
+ * A message of several presets: a slot that was never stored has the number 0, so with all of them their places count. In a
+ * shorter one (Moog's file of 100 presets) such a slot is left out, and of two presets with one number the first stays.
+ */
 export function decodeMany(raw) {
   const x = box.decodeMany(raw);
-  return x.presets.length === PRESETS ? { ...x, presets: x.presets.map(([, d], i) => [i, d]) } : x;
+  if (x.presets.length === PRESETS) return { ...x, presets: x.presets.map(([, d], i) => [i, d]) };
+  const seen = new Set();
+  return { ...x, presets: x.presets.filter(([n], i) => (n || !i) && !seen.has(n) && seen.add(n)) };
 }
 
 // ------------------------------------------------------------------ preset parameters
@@ -39,7 +54,7 @@ const clip = (x) => Math.max(0, Math.min(FULL, Math.round(x)));
 const RISE = 0.0005607605;
 const attack = curve(1, Math.exp(FULL * RISE), ms, readMs);
 const hold = { format: (v) => ms(Math.exp(v * RISE) - 0.925), parse: (t) => { const x = readMs(t); return x >= 0 ? clip(Math.log(Math.max(1, x + 0.925)) / RISE) : null; } };
-const delay = { format: (v) => ms(v * 0.0077519), parse: (t) => { const x = readMs(t); return x >= 0 ? clip(x / 0.0077519) : null; } };
+const delay = { help: 'Before the attack', format: (v) => ms(v * 0.0077519), parse: (t) => { const x = readMs(t); return x >= 0 ? clip(x / 0.0077519) : null; } };
 const fall = {
   format: (v) => { const x = v / FULL; return ms((500 * x) / (1.05 - x) + 1); },
   parse: (t) => { const y = readMs(t) - 1; return y >= -1 ? clip((1.05 * Math.max(0, y) * FULL) / (500 + Math.max(0, y))) : null; },
@@ -53,20 +68,26 @@ const beat = (d) => ({
 const setRate = (d, v) => { put16(d, at(0x1b), v); put16(d, at(0x1c), Math.floor((v * 21) / 16384)); };
 const semis = (n) => (n > 0 ? `+${n}` : String(n));
 const BEND = [0, 2, 3, 4, 5, 7, 12, 24];
-const step128 = { via: 'raw', min: 0, max: 127, control: 'knob' };
+/** Velocity: 0-16383 since firmware 2.2, 0-127 before. `top`: the value that would be 100 %. */
+const velocity = (id, cc, group, label, top) => [`p${hex2(id)}`, group, label, {
+  ...word(at(id)), id, cc, via: 'velocity', control: 'knob', format: (v) => `${((v * 100) / top).toFixed(1)} %`, parse: (t) => { const x = number(t); return x === null ? null : clip((x * top) / 100); },
+  dynamic: (d, ctx) => (older(ctx) ? { max: 127, format: (v) => String(v), parse: number } : {}),
+}];
+const OLD_TOP = 127;
 const SHORT = 'Turned on the unit itself, the editor does not follow: press Read';
 
-const env = (group, name, first, ccs, d, h) => [
+const WAVES = ['Triangle', 'Square', 'Saw', 'Ramp', 'S&H', 'Filter envelope'];
+const env = (group, first, ccs, d, h) => [
   knob(first, ccs[0], group, 'Attack', attack), knob(first + 1, ccs[1], group, 'Decay', fall), knob(first + 2, ccs[2], group, 'Sustain'),
   knob(first + 3, ccs[3], group, 'Release', { ...fall, help: 'Heard with the release switch on, or in decay and release mode 2' }),
-  knob(d[0], d[1], group, 'Delay', { ...delay, help: 'Before the attack' }), knob(h[0], h[1], group, 'Hold', { ...hold, help: `Between attack and decay. ${SHORT}` }),
+  knob(d[0], d[1], group, 'Delay', d[2]), knob(h[0], h[1], group, 'Hold', { ...hold, help: `Between attack and decay. ${SHORT}` }),
 ];
 
 const ROWS = [
   pick(0x0b, 70, G.vco1, 'Wave', ['Saw', 'Square'], 64),
   pick(0x0c, 71, G.vco2, 'Wave', ['Saw', 'Square'], 64),
   knob(0x0d, 17, G.vco2, 'Frequency', { ...around(12.05, 'st', 2), dynamic: (d) => around(val(d, 0x0f) ? 36 : 12.05, 'st', 2) }),
-  pick(0x0f, null, G.vco2, 'Frequency range', ['1 octave', '3 octaves'], 64, { help: 'Not on the panel' }),
+  pick(0x0f, 80, G.vco2, 'Hard sync', ONOFF.map(([, n]) => n), 64, { since: 220, help: 'VCO 2 follows VCO 1, and its frequency reaches 36 semitones each way', dynamic: (d, ctx) => (older(ctx) ? { label: 'Frequency range', options: [[0, '1 octave'], [1, '3 octaves']], help: 'Not on the panel. Hard sync needs firmware 2.2' } : {}) }),
   knob(0x0e, 18, G.vco2, 'Beat frequency', { ...beat(new Uint8Array(PSIZE).fill(1)), dynamic: beat, set: (d, v) => { put16(d, at(0x0e), v); put16(d, BEAT_HZ, 1); }, help: 'A steady beat against VCO 1' }),
   flag(0x10, 81, G.vco2, 'Note sync', 'Both oscillators start their wave with each note'),
   knob(0x09, 15, G.mixer, 'VCO 1 level'), knob(0x0a, 16, G.mixer, 'VCO 2 level'), knob(0x3b, 27, G.mixer, 'External input', share),
@@ -74,28 +95,43 @@ const ROWS = [
   flag(0x27, 83, G.pitch, 'Legato glide', 'Only between overlapping notes'),
   pick(0x24, 107, G.pitch, 'Bend up', BEND.map((n, i) => [i, semis(n)]), 16, { help: 'Semitones' }), pick(0x25, 108, G.pitch, 'Bend down', BEND.map((n, i) => [i, semis(-n || 0)]), 16, { help: 'Semitones' }),
   knob(0x1b, 3, G.mod, 'LFO rate', { ...rate, set: setRate, help: 'Also picks the clock division' }),
-  pick(0x1a, null, G.mod, 'LFO wave', ['Triangle', 'Square', 'Saw', 'Ramp', 'S&H', 'Off'], [0, 22, 43, 64, 86, 107], { help: 'Not on the panel' }),
+  pick(0x1a, 85, G.mod, 'LFO wave', WAVES, [0, 22, 43, 64, 86, 107], { since: 220, help: 'Filter envelope: the envelope takes the place of the LFO', dynamic: (d, ctx) => (older(ctx) ? { options: list([...WAVES.slice(0, 5), 'Off']).options, help: 'Not on the panel. The filter envelope needs firmware 2.2' } : {}) }),
   flag(0x1d, 87, G.mod, 'MIDI sync', 'The LFO follows the MIDI clock at the clock division'), pick(0x1c, 86, G.mod, 'Clock division', DIVISIONS, range(21).map((i) => Math.ceil((i * 128) / 21)), { set: (d, v) => setRate(d, Math.ceil((v * 16384) / 21)), help: 'Used with MIDI sync. It moves the LFO rate: the unit keeps no division of its own' }),
   flag(0x1e, 82, G.mod, 'LFO key trigger', 'The LFO starts again with each note'),
-  knob(0x23, 13, G.mod, 'VCO LFO amount'), knob(0x22, 12, G.mod, 'VCF LFO amount'), knob(0x41, 1, G.mod, 'Mod wheel', { ...percent, help: 'How much of the LFO is let through' }),
+  knob(0x23, 13, G.mod, 'VCO LFO amount'), pick(0x40, 112, G.mod, 'VCO LFO on VCO 2 only', ONOFF.map(([, n]) => n), 64, { since: 220, dynamic: (d, ctx) => (older(ctx) ? { hidden: true } : {}) }), knob(0x22, 12, G.mod, 'VCF LFO amount'), knob(0x41, 1, G.mod, 'Mod wheel', { ...percent, help: 'How much of the LFO is let through' }),
   knob(0x11, 19, G.filter, 'Cutoff', { ...curve(20, 1000, hz, readHz), help: 'By the panel scale, 20 Hz to 20 kHz' }), knob(0x12, 21, G.filter, 'Resonance'),
   knob(0x13, 22, G.filter, 'EG amount', { ...around(5, '', 2), help: 'The panel scale, -5 to +5' }), knob(0x14, 20, G.filter, 'KB amount', { ...share, help: 'The filter follows the keys' }),
-  ['p15', G.filter, 'Velocity to filter', { ...word(at(0x15), 127), id: 0x15, cc: 89, ...step128 }],
-  ...env(G.fenv, 'Filter', 0x05, [23, 24, 25, 26], [0x3e, 103], [0x3f, 105]),
-  ...env(G.aenv, 'Amplifier', 0x01, [28, 29, 30, 31], [0x3c, 104], [0x3d, 106]),
+  velocity(0x15, 89, G.filter, 'Velocity to filter', 17245),
+  ...env(G.fenv, 0x05, [23, 24, 25, 26], [0x3e, 103, { ...hold, help: `Before the attack. ${SHORT}`, dynamic: (d, ctx) => (older(ctx) ? delay : {}) }], [0x3f, 105]),
+  ...env(G.aenv, 0x01, [28, 29, 30, 31], [0x3c, 104, delay], [0x3d, 106]),
   flag(0x18, 72, G.aenv, 'Release', 'Off: the sound ends with the key'),
-  knob(0x3a, 7, G.out, 'Volume', { ...percent, help: 'Before the panel\'s volume knob' }), ['p16', G.out, 'Velocity to volume', { ...word(at(0x16), 127), id: 0x16, cc: 90, ...step128 }],
+  knob(0x3a, 7, G.out, 'Volume', { ...percent, help: 'Before the panel\'s volume knob' }), velocity(0x16, 90, G.out, 'Velocity to volume', 18203),
   pick(0x17, 73, G.out, 'Trigger mode', ['Legato on', 'Legato off', 'EG reset'], [0, 43, 86], { help: 'What overlapping notes do to the envelopes' }),
   pick(0x19, 91, G.out, 'Key priority', ['Low', 'High', 'Last'], [0, 43, 86], { help: 'Used while the setting is Per preset' }),
   // kept by the unit itself, or read by no code of the firmware
   hidden('slot', G.rest, 'Preset number', 0),
-  ...[0, 0x1f, 0x20, 0x21, ...range(16).map((i) => 0x2a + i), 0x40, ...range(26).map((i) => 0x42 + i), 0x5c, 0x5d, 0x5e, 0x5f].map((id) => hidden(`p${hex2(id)}`, G.rest, `Parameter ${hex2(id).toUpperCase()}`, at(id))),
+  ...[0, 0x1f, 0x20, 0x21, ...range(16).map((i) => 0x2a + i), ...range(26).map((i) => 0x42 + i), 0x5c, 0x5d, 0x5e, 0x5f].map((id) => hidden(`p${hex2(id)}`, G.rest, `Parameter ${hex2(id).toUpperCase()}`, at(id))),
   hidden('beat', G.rest, 'Beat in Hz', BEAT_HZ), hidden('ver', G.rest, 'Preset format', WORDS - 2), hidden('sum', G.rest, 'Checksum', WORDS - 1),
 ];
 const SECTION = { [G.vco1]: 'sound', [G.vco2]: 'sound', [G.mixer]: 'sound', [G.pitch]: 'sound', [G.mod]: 'mod', [G.filter]: 'filter', [G.fenv]: 'filter', [G.aenv]: 'amp', [G.out]: 'amp', [G.rest]: 'amp' };
 export const presetParams = table(ROWS, SECTION);
 const live = presetParams.filter((p) => p.id !== undefined);
 const byId = new Map(live.map((p) => [p.id, p]));
+
+/** A preset as a unit older than 2.2 takes it: its velocity amounts end at 127. */
+export function fitted(d, ctx) {
+  if (!older(ctx) || ![0x15, 0x16].some((id) => val(d, id) > OLD_TOP)) return d;
+  const o = Uint8Array.from(d);
+  for (const id of [0x15, 0x16]) if (val(d, id) > OLD_TOP) put16(o, at(id), Math.min(OLD_TOP, Math.round((val(d, id) * OLD_TOP) / FULL)));
+  return o;
+}
+/** A preset made with 2.1 or older with its velocity amounts and filter delay as 2.2 counts them. */
+export function upgraded(d) {
+  const o = Uint8Array.from(d);
+  for (const id of [0x15, 0x16]) if (val(d, id) <= OLD_TOP) put16(o, at(id), Math.round((val(d, id) * FULL) / OLD_TOP));
+  put16(o, at(0x3e), hold.parse(delay.format(val(d, 0x3e))));
+  return o;
+}
 
 /** The unit's own plain preset, "Init". */
 export function initPreset() {
@@ -125,7 +161,8 @@ export const mapParams = [
   ...[['PITCH', ANY, 'Pitch'], ['VOLUME', ANY, 'Volume'], ['FILTER', ANY, 'Filter only'], ['GATE', SWITCHES, 'Gate']].map(([label, options, plain], i) => ({ key: `v${i}`, group: MG.cv, label, offset: CV + i, options: first(options, plain), control: 'list', ...(i === 2 ? { help: 'The input always moves the filter; a parameter chosen here moves with it' } : {}) })),
   ...range(MSIZE).filter((cc) => cc < CV && !LOW.includes(cc) && !HIGH.includes(cc)).map((cc) => ({ key: `c${cc}`, group: MG.rest, label: `Controller ${cc}`, offset: cc, readOnly: true, hidden: true })),
 ];
-export function initMap() { const d = new Uint8Array(MSIZE); for (const p of live) if (p.cc) d[p.cc] = p.id; d[64] = 0x47; return d; }
+/** Moog's numbers; a unit older than 2.2 has none for the three parameters that came with it. */
+export function initMap(ctx) { const d = new Uint8Array(MSIZE); for (const p of live) if (p.cc && !(p.since && older(ctx))) d[p.cc] = p.id; d[64] = 0x47; return d; }
 const mine = [...LOW, ...HIGH];
 /** The map with what one answer says: the controllers or the CV inputs. */
 export function withMap(d, raw) {
@@ -140,20 +177,25 @@ export const mapOne = (d, cc) => (cc >= CV ? M.inputs([[cc, d[cc]]]) : M.map([[c
 export const mapAll = (d) => [M.map([...mine, 64].map((cc) => [cc, d[cc]])), M.inputs(cvPairs(d))];
 
 // ------------------------------------------------------------------ live edits
+/** The value a velocity amount takes from a controller, as 2.2 and as older ones count it. */
+const fromVelocity = (v, old) => (old || !v ? v : v * 128 - 1);
 /** The controller messages that bring parameter p to its value in d; null when only the whole panel can. */
-export function controlOf(p, d, map, channel) {
-  if (p.via === undefined) return null;
-  if (p.id === 0x1c) return controlOf(byId.get(0x1b), d, map, channel);
+export function controlOf(p, d, map, channel, ctx) {
+  if (p.via === undefined || (!map && p.since && buildOf(ctx) < p.since)) return null;
+  if (p.id === 0x1c) return controlOf(byId.get(0x1b), d, map, channel, ctx);
   const cc = map ? mine.find((n) => map[n] === p.id && usable(p, n)) : p.cc;
-  return cc === undefined || !usable(p, cc) ? null : toControl(p, p.get(d), cc, channel);
+  if (cc === undefined || !usable(p, cc)) return null;
+  if (p.via !== 'velocity') return toControl(p, p.get(d), cc, channel);
+  const x = range(128).find((n) => fromVelocity(n, older(ctx)) === p.get(d));
+  return !buildOf(ctx) || x === undefined ? null : [[0xb0 | channel, cc, x]];
 }
 /** The preset after a controller of the unit's; null when it moves nothing the editor can tell. */
-export function withControl(d, map, cc, v) {
+export function withControl(d, map, cc, v, ctx) {
   const own = cc >= 32 && cc < 64 ? cc - 32 : cc;
   const p = byId.get(map ? map[own] : [...byId.values()].find((q) => q.cc === own)?.id);
   if (!p || !usable(p, own)) return null;
-  // the unit sends a value of 128 steps one too high, and Legato glide as 0 or 2
-  const x = p.via === 'raw' ? Math.max(0, v - 1) : p.id === 0x27 ? Number(v > 0) : fromControl(p, p.get(d), own, cc, v);
+  // the unit sends Legato glide as 0 or 2, and before 2.2 a value of 128 steps one too high
+  const x = p.via === 'velocity' ? (older(ctx) ? Math.max(0, v - 1) : v << 7) : p.id === 0x27 ? Number(v > 0) : fromControl(p, p.get(d), own, cc, v);
   if (x === null) return null;
   const o = Uint8Array.from(d);
   p.set(o, x);
@@ -163,7 +205,7 @@ export function withControl(d, map, cc, v) {
 // ------------------------------------------------------------------ settings
 const PORTS = ['Off', 'DIN', 'USB', 'DIN and USB'];
 const CH = range(16).map((i) => String(i + 1));
-const S = { midi: 'MIDI', keys: 'Keys', panel: 'Panel', load: 'Loading a preset', chain: 'Poly chain' };
+const S = { midi: 'MIDI', keys: 'Keys', panel: 'Panel', load: 'Loading a preset', chain: 'Poly chain', unit: 'Unit' };
 const G_ROWS = [
   setting('chin', 5, 0x02, S.midi, 'MIDI in channel', CH), setting('chout', 6, 0x03, S.midi, 'MIDI out channel', CH),
   setting('insel', 19, 0x0c, S.midi, 'MIDI input', PORTS, { help: 'Without the port the editor is on, notes and Play do nothing' }), setting('outsel', 20, 0x0d, S.midi, 'MIDI output', PORTS, { help: 'Where the unit\'s knobs go; dumps are always answered' }),
@@ -178,19 +220,22 @@ const G_ROWS = [
   setting('lfophase', 15, 0x08, S.panel, 'LFO restarts with the clock', ONOFF, { help: 'With MIDI sync: in step with the clock division' }), setting('triplets', 16, 0x09, S.panel, 'Clock divisions', ['Without triplets', 'All 21'], { help: 'The clock division names on the Preset page are for All 21' }),
   setting('uvol', 11, 0x11, S.load, 'Use preset volume', ONOFF), setting('uwheel', 26, 0x10, S.load, 'Use preset mod wheel', ONOFF), setting('panel1', 35, 0x16, S.load, 'Preset 1 takes the panel', ONOFF, { help: 'On: preset 1 plays the knobs as they stand and cannot be read' }),
   setting('polyn', 13, 0x06, S.chain, 'Voice number', ['Off', ...range(15).map((i) => String(i + 1))], { help: 'This unit\'s place in a chain of Moog units' }), setting('polymax', 12, 0x05, S.chain, 'Voices in the chain', CH),
+  setting('cvstart', 36, 0x18, S.keys, 'Pitch CV start note', range(128).map(String), { since: 220, help: 'The note number at 0 V', dynamic: (d) => (u16(d, BUILD) > 0 && u16(d, BUILD) < 220 ? { hidden: true } : {}) }),
+  ['build', S.unit, 'Firmware', { ...word(BUILD, 999), readOnly: true, format: versionText, help: 'Read from the unit with its settings' }],
   // trimmed at the factory, or kept by the unit itself
-  ...[[0, 'Settings mark'], [28, 'Tuning scale last stored'], [30, 'Trim, high word'], [31, 'Trim, low word'], [32, 'Release switch in mode 2'], ...[4, 23, 24, 25, 27, 29, 33, ...range(14).map((i) => 36 + i)].map((i) => [i, `Word ${i}`])].map(([i, label]) => hidden(`g${i}`, G.rest, label, i)),
+  ...[[0, 'Settings mark'], [28, 'Tuning scale last stored'], [30, 'Trim, high word'], [31, 'Trim, low word'], [32, 'Release switch in mode 2'], [33, 'Pitch CV hardware'], ...[4, 23, 24, 25, 27, 29, ...range(13).map((i) => 37 + i)].map((i) => [i, `Word ${i}`])].map(([i, label]) => hidden(`g${i}`, G.rest, label, i)),
 ];
 export const globalParams = table(G_ROWS);
-/** The settings of a unit without any stored. */
-export function initGlobal() {
+/** The settings of a unit without any stored, with firmware `build`. */
+export function initGlobal(build = 0) {
   const d = new Uint8Array(GSIZE);
-  for (const [i, v] of [[0, 0xa528], [3, 2], [7, 3], [8, 24], [10, 1], [12, 2], [14, 1], [15, 1], [16, 1], [17, 1], [19, 3], [20, 3], [23, 2], [24, 1], [25, 1], [30, 0xffff], [31, 0xffff], [33, 0xffff], [34, 1], [35, 1]]) put16(d, i, v);
+  for (const [i, v] of [[0, 0xa528], [3, 2], [7, 3], [8, 24], [10, 1], [12, 2], [14, 1], [15, 1], [16, 1], [17, 1], [19, 3], [20, 3], [23, 2], [24, build && build < 220 ? 1 : 2], [25, 1], [30, 0xffff], [31, 0xffff], [33, build && build < 220 ? 0xffff : 0], [34, 1], [35, 1], [BUILD, build]]) put16(d, i, v);
   return d;
 }
 const settable = globalParams.filter((p) => !p.readOnly);
+const missing = (p, d) => p.since && u16(d, BUILD) > 0 && u16(d, BUILD) < p.since;
 /** One setting as the unit takes it at once and stores it. */
-export const settingOf = (p, d) => (p.readOnly ? null : [p.command ? M.command(p.command, p.get(d)) : M.set(p.id, p.get(d))]);
+export const settingOf = (p, d) => (p.readOnly || missing(p, d) ? null : [p.command ? M.command(p.command, p.get(d)) : M.set(p.id, p.get(d))]);
 /** All settings one by one: the unit's own trim values stay out of it. */
-export const settingsOf = (d) => settable.flatMap((p) => settingOf(p, d));
+export const settingsOf = (d) => settable.flatMap((p) => settingOf(p, d) ?? []);
 export const useTuning = (n, channel) => [[101, 0], [100, 3], [6, 0], [38, n]].map(([cc, v]) => [0xb0 | channel, cc, v]);

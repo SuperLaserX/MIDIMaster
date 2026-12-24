@@ -6,13 +6,27 @@
 //   A preset message (type 05) is stored at once, the panel message (type 04) goes to the edit buffer only. The "current
 //   preset" message (type 02) is stored too, over the preset selected now: never sent, only read.
 // The settings message holds the number of the preset in use: with another number the unit loads that one.
+// OS 3.12 has 52 settings, 3.21 has 53 in another order, and neither checks: settings go out in the layout of the unit they were
+//   last read from (unitOf), whatever the page or a file holds; before any were read, a send asks.
 
 import { PSIZE, GSIZE, FSIZE, TSIZE, PRESETS, TUNINGS, TYPE, M, G, CHARS, NAME_LEN, TNAME_LEN, two, kindOf, isTuning, decodePreset, decodeGlobal, decodeSets, decodeMany, decodeTuning, tuningMessage, tuningName, putTuningName, initTuning, presetName, putName,
-  presetParams, globalParams, setParams, tuningParams, initPreset, initGlobal, initSets, controlOf, withControl } from './moog-lp-format.js';
+  presetParams, globalParams, setParams, tuningParams, initPreset, initGlobal, initSets, controlOf, withControl, settingsFor, isNew, versionText } from './moog-lp-format.js';
+import { writeParam } from '../../core/model/memmap.js';
 import { toCommon, fromCommon } from './moog-lp-translate.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const globalOf = (ctx) => (ctx?.data?.global && ctx.loaded?.has?.('global') ? ctx.data.global : null);
+const UNIT = new WeakMap(); // a page's data -> the settings last read from its unit
+const unitOf = (ctx) => (ctx?.data && UNIT.get(ctx.data)) || null;
+/** Settings that came from the unit itself: its OS and model are known from here on. */
+function fromUnit(raw, ctx) { const g = decodeGlobal(raw); if (ctx?.data) UNIT.set(ctx.data, Uint8Array.from(g)); return g; }
+const forUnit = (d, ctx) => M.global(settingsFor(d, unitOf(ctx)));
+/** Asked before settings go to a unit whose OS is not known, or which has the other one. */
+function layoutQuestion(d, ctx) {
+  const u = unitOf(ctx), os = isNew(d) ? '3.21' : '3.12';
+  if (!u) return `The unit's settings have not been read, so its OS is not known. These are for OS ${os}: another version would mix them up. Send them?`;
+  return isNew(u) === isNew(d) ? null : `These settings are for OS ${os}, this unit has OS ${isNew(u) ? '3.21' : '3.12'}: it would mix them up. Open them on the Settings page and send them from there.`;
+}
 /** The channel the unit listens on: from its settings once read, else the module's. */
 export function channelOf(ctx) {
   const g = globalOf(ctx);
@@ -32,6 +46,15 @@ function followed(raw, ctx) {
 const select = (i, ctx) => { onPreset(ctx, i); return [[0xc0 | channelOf(ctx), i]]; };
 const slotName = (_bank, i) => two(i);
 
+/** Settings after one of their own controllers (the LFO's clock, SYNC LOCK), or null. */
+function settingControl(d, cc, v) {
+  const p = globalParams.find((x) => x.cc === cc);
+  if (!p || (cc === 87 && !isNew(d))) return null;
+  const o = Uint8Array.from(d);
+  writeParam(o, p, Math.min(p.options.length - 1, Math.floor(v / p.step)));
+  return o;
+}
+
 function simulator() {
   const NAMES = ['Phat Bass', 'Solo Lead', 'Sub Pulse', 'Taurus-ish', 'Wah Sync', 'Slow Sweep', 'Zap!', 'Arp Runner'];
   const make = (i) => {
@@ -44,19 +67,18 @@ function simulator() {
     return o;
   };
   return () => {
-    const st = { presets: range(101).map(make), edit: make(0), global: initGlobal(), sets: initSets(), tunings: range(TUNINGS).map(() => null) };
+    const st = { presets: range(101).map(make), edit: make(0), global: initGlobal(), sets: initSets(), tunings: range(TUNINGS).map(() => null) }; // a Stage with OS 3.21
     const load = (n) => { st.global[0] = n; st.edit = Uint8Array.from(st.presets[n]); };
     return {
       state: st,
       handle(m) {
         const s = m[0] & 0xf0;
-        if (m[0] === 0xf0 && m[1] === 0x7e && m[3] === 6 && m[4] === 1) return [[0xf0, 0x7e, 0x7f, 6, 2, 4, 0, 5, 0, 1, 0, 0, 0x28, 0x05, 0xf7]];
+        if (m[0] === 0xf0 && m[1] === 0x7e && m[3] === 6 && m[4] === 1) return [[0xf0, 0x7e, 0x7f, 6, 2, 4, 0, 5, 0, 1, 0, 0, 0x33, 0x05, 0xf7]];
         if (isTuning(m)) { st.tunings[Math.min(TUNINGS - 1, m[6])] = decodeTuning(m); return []; }
         if (s !== 0xf0) {
           if ((m[0] & 15) + 1 !== st.global[4]) return [];
           if (s === 0xc0 && m[1] < PRESETS && st.global[0x0e] & 4) load(m[1]);
-          else if (s === 0xb0 && m[1] === 102) st.global[0x26] = (st.global[0x26] & 0xfc) | (m[2] >> 6);
-          else if (s === 0xb0 && m[1] === 103) st.global[0x30] = Math.floor(m[2] / 6);
+          else if (s === 0xb0 && settingControl(st.global, m[1], m[2])) st.global = settingControl(st.global, m[1], m[2]);
           else if (s === 0xb0) st.edit = withControl(st.edit, m[1], m[2]) ?? st.edit;
           return [];
         }
@@ -85,18 +107,18 @@ const ours = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && ra
 const presetItem = (key, label, data, msgs) => ({ key, label, name: presetName(data), object: 'preset', data, msgs });
 
 /** Saved messages as single ones the unit stores: a whole dump becomes a message for each preset. */
-function items(msgs) {
+function items(msgs, ctx) {
   return msgs.flatMap((m, i) => {
     if (isTuning(m)) { const data = decodeTuning(m); return [{ key: String(i), label: labelOf(m), name: tuningName(data), object: 'tuning', data, msgs: [m] }]; }
     const k = kindOf(m);
     if (k === TYPE.preset || k === TYPE.panel || k === TYPE.current) { const data = decodePreset(m); return [presetItem(String(i), labelOf(m), data, [k === TYPE.current ? M.panel(data) : m])]; }
-    if (k === TYPE.global) return [{ key: String(i), label: 'Settings', name: '', object: 'global', data: decodeGlobal(m), msgs: [m] }];
+    if (k === TYPE.global) return [{ key: String(i), label: 'Settings', name: '', object: 'global', data: decodeGlobal(m), msgs: [unitOf(ctx) ? forUnit(decodeGlobal(m), ctx) : m] }];
     if (k === TYPE.sets) return [{ key: String(i), label: 'Performance sets', name: '', object: 'sets', data: decodeSets(m), msgs: [m] }];
     if (k !== TYPE.all && k !== TYPE.bulk) return [];
     const x = decodeMany(m);
     return [
       ...x.presets.map((d, n) => presetItem(`${i}.${n}`, `Preset ${two(n)}`, d, [M.preset(n, d)])),
-      ...(x.sets ? [{ key: `${i}.s`, label: 'Performance sets', name: '', object: 'sets', data: x.sets, msgs: [M.sets(x.sets)] }, { key: `${i}.g`, label: 'Settings', name: '', object: 'global', data: x.global, msgs: [M.global(x.global)] }] : []),
+      ...(x.sets ? [{ key: `${i}.s`, label: 'Performance sets', name: '', object: 'sets', data: x.sets, msgs: [M.sets(x.sets)] }, { key: `${i}.g`, label: 'Settings', name: '', object: 'global', data: x.global, msgs: [forUnit(x.global, ctx)] }] : []),
     ];
   });
 }
@@ -105,17 +127,23 @@ const press = (cc, v) => (api) => api.send([[0xb0 | channelOf(api.ctx), cc, v]])
 const layoutOf = (params) => [...new Set(params.map((p) => p.group))].map((group) => ({ group }));
 
 export default {
-  coverage: 'Edits every value of a Little Phatty preset, the settings and the performance sets, sends tuning scales, reads and stores the 100 presets, for OS 3.12. Checked against the unit\'s own OS in an emulator (Stage and Tribute), not on hardware. The Slim Phatty has the same format by Moog\'s chart; its OS was not available.',
+  coverage: 'Edits every value of a Little Phatty preset, the settings and the performance sets, sends tuning scales, reads and stores the 100 presets, for OS 3.12 and 3.21. Checked against the units\' own OS in an emulator (Stage and Slim with both, Tribute with 3.12), not on hardware.',
   sysex: { manufacturer: [0x04], model: 0x05 },
   deviceId: false,
   identity: ours,
-  describeIdentity: (raw) => (ours(raw) ? `${raw[8] === 0 && raw[9] === 0 ? 'Little Phatty Tribute Edition' : raw[8] === 0 && raw[9] === 1 ? 'Little Phatty Stage' : 'Phatty'} (build ${raw[12] | (raw[13] << 7)})` : null),
+  describeIdentity: (raw) => (ours(raw) ? `${raw[8] === 0 && raw[9] === 0 ? 'Little Phatty Tribute Edition' : raw[8] === 0 && raw[9] === 1 ? 'Little Phatty Stage' : raw[8] === 0 && raw[9] === 2 ? 'Slim Phatty' : 'Phatty'} (${versionText(raw[12] | (raw[13] << 7))})` : null),
   unitSetup: [
     { name: 'MIDI CH IN', value: '1-16', where: 'MASTER > MIDI CH IN', need: 'knob changes and Play.', more: 'Read from the unit when it connects. Dumps work on any channel, also when it is OFF.' },
     { name: 'PROGRAM CHANGE', value: 'SND: ON RCV: ON', where: 'MASTER > PROGRAM CHANGE', need: 'Play, and to follow the preset chosen on the unit.' },
+    { name: 'MIDI MERGE', value: 'OFF', where: 'MASTER > MIDI SETUP', need: 'reading from the unit.' },
   ],
   minGap: 10,
   gapAfter: (m) => ({ [TYPE.preset]: 60, [TYPE.global]: 40, [TYPE.sets]: 40, [TYPE.all]: 2000, [TYPE.bulk]: 2000 }[kindOf(m)] ?? (isTuning(m) ? 60 : 0)),
+  sendQuestion: (msgs, ctx) => {
+    const m = msgs.find((r) => [TYPE.global, TYPE.bulk].includes(kindOf(r)));
+    const text = m ? layoutQuestion(kindOf(m) === TYPE.bulk ? decodeMany(m).global : decodeGlobal(m), ctx) : null;
+    return text ? { title: 'Settings of another OS', text, ok: 'Send anyway' } : null;
+  },
   // a tuning message is everybody's: read in the library when it stands beside this unit's own
   recognise: (raw) => { const k = kindOf(raw); return k !== null && k !== TYPE.request; },
   isRequest: (raw) => kindOf(raw) === TYPE.request,
@@ -133,10 +161,10 @@ export default {
       nameField: { length: NAME_LEN, chars: CHARS, get: presetName, set: putName, send: (d) => M.panel(d), help: 'Letters, digits, space and !#$%&()*?@-' },
       sections: [{ key: 'sound', label: 'LFO and oscillators' }, { key: 'filter', label: 'Filter and envelopes' }, { key: 'arp', label: 'Keyboard and arpeggiator' }, { key: 'panel', label: 'Panel' }],
       layout: layoutOf(presetParams),
-      groupInfo: { [G.knobs]: { note: 'What each section\'s one knob points at.' }, [G.map]: { note: 'A controller for each section\'s knob. "Goes to" and "knob value" work after Store and Play.' } },
+      groupInfo: { [G.knobs]: { note: 'What each section\'s one knob points at.' }, [G.map]: { note: 'A controller for each section\'s knob. With OS 3.12 "Goes to" and "knob value" work after Store and Play.' } },
       note: 'Changes are heard at once and are not stored: use Store to keep them.',
       request: () => M.request('panel'), match: (raw) => kindOf(raw) === TYPE.panel, decode: decodePreset,
-      sendParam: (p, _v, d, ctx) => (p.readOnly || p.stored ? null : controlOf(p, d, channelOf(ctx)) ?? M.panel(d)),
+      sendParam: (p, _v, d, ctx) => (p.readOnly || (p.stored && !(unitOf(ctx) && isNew(unitOf(ctx)))) ? null : controlOf(p, d, channelOf(ctx)) ?? M.panel(d)),
       sendAll: { label: 'Send to the unit', title: 'Send the whole preset to the edit buffer (heard at once, not stored)', build: (d) => M.panel(d) },
       toSyx: (d) => M.panel(d),
       fromSyx: (msgs) => { const m = msgs.find((r) => [TYPE.panel, TYPE.preset, TYPE.current].includes(kindOf(r))); return m ? decodePreset(m) : null; },
@@ -186,17 +214,18 @@ export default {
     {
       key: 'global', page: 'Settings', icon: '⚙', label: 'Settings', size: GSIZE, autoLoad: true, init: initGlobal, params: globalParams, cols: 3, namesFrom: ['preset'],
       layout: layoutOf(globalParams), note: 'Changes work at once and are stored. Leave Program change send on: the editor then knows which preset the unit is on, which a settings change selects again.',
-      request: () => M.request('global'), match: (raw) => kindOf(raw) === TYPE.global, decode: decodeGlobal,
+      fetch: (api) => api.request(M.request('global'), (raw) => kindOf(raw) === TYPE.global, (raw) => fromUnit(raw, api.ctx)),
       sendParam: (p, _v, d, ctx) => {
         if (p.readOnly) return null;
         if (p.key === 'g0') return select(d[0], ctx);
-        return p.cc ? controlOf(p, d, channelOf(ctx)) : M.global(d);
+        return p.cc ? controlOf(p, d, channelOf(ctx)) : forUnit(d, ctx);
       },
-      sendAll: { label: 'Send to the unit', title: 'Store all settings', build: (d) => M.global(d) }, toSyx: (d) => M.global(d),
+      sendAll: { label: 'Send to the unit', title: 'Store all settings', question: (d, ctx) => (unitOf(ctx) ? null : layoutQuestion(d, ctx)), build: (d, ctx) => forUnit(d, ctx) }, toSyx: (d) => M.global(d),
       fromSyx: (msgs) => { const m = msgs.find((r) => kindOf(r) === TYPE.global); return m ? decodeGlobal(m) : null; },
       receive: (raw, d, ctx) => {
-        if (kindOf(raw) === TYPE.global) return decodeGlobal(raw);
-        return followed(raw, ctx) ? Uint8Array.from(d) : null;
+        if (kindOf(raw) === TYPE.global) return fromUnit(raw, ctx);
+        if (followed(raw, ctx)) return Uint8Array.from(d);
+        return (raw[0] & 0xf0) === 0xb0 && (raw[0] & 15) === (d[5] ? d[5] - 1 : ctx?.channel ?? 0) ? settingControl(d, raw[1], raw[2]) : null;
       },
     },
   ],

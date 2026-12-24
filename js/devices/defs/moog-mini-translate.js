@@ -22,6 +22,8 @@ export function toCommon(d) {
   const io = paramIO(presetParams);
   const g = (k) => io.get(d, k);
   const u = (k) => unit(g(k), FULL);
+  const vel = (k) => unit(g(k), g(k) > 127 ? FULL : 127); // up to 127: made before firmware 2.2
+  const byEnv = g('p1a') > 4;
   const env = (kind) => { const e = Object.fromEntries(STAGES.map((s, i) => [s, u(ENV[kind][i])])); return kind === 'amp' && !g('p18') ? { ...e, release: 0 } : e; };
   const tune = bipolar(g('p0d'), 8192, 8191) * span(d, io), coarse = Math.round(tune);
   return {
@@ -29,13 +31,13 @@ export function toCommon(d) {
     voice: { mode: 'mono', portamento: { on: !!g('p26'), time: u('p28') }, bendUp: BEND[g('p24')] ?? 2, bendDown: BEND[g('p25')] ?? 2 },
     osc: [
       { wave: g('p0b') ? 'square' : 'saw', coarse: 0, fine: 0, level: u('p09') },
-      { wave: g('p0c') ? 'square' : 'saw', coarse, fine: Math.round((tune - coarse) * 100), level: u('p0a') },
+      { wave: g('p0c') ? 'square' : 'saw', coarse, fine: Math.round((tune - coarse) * 100), level: u('p0a'), ...(g('p0f') ? { sync: true } : {}) },
     ],
-    pitch: { lfo1: g('p1a') > 4 ? 0 : u('p23') },
-    filter: { type: 'lpf', slope: 24, cutoff: u('p11'), resonance: u('p12'), keyTrack: Math.min(1, u('p14') * 2), envDepth: bipolar(g('p13'), 8192, 8191), lfo1: g('p1a') > 4 ? 0 : u('p22'), env: env('filter') },
+    pitch: { lfo1: byEnv ? 0 : u('p23'), ...(byEnv && g('p23') ? { envDepth: u('p23'), env: { attack: u('p05'), decay: u('p06') } } : {}) },
+    filter: { type: 'lpf', slope: 24, cutoff: u('p11'), resonance: u('p12'), keyTrack: Math.min(1, u('p14') * 2), envDepth: bipolar(g('p13'), 8192, 8191), lfo1: byEnv ? 0 : u('p22'), env: env('filter') },
     amp: { env: env('amp') },
     lfo: [{ wave: LFO[g('p1a')] ?? null, rate: u('p1b') }],
-    velocity: { on: g('p15') > 0 || g('p16') > 0, depths: { level: unit(g('p16'), 127), cutoff: unit(g('p15'), 127) } },
+    velocity: { on: g('p15') > 0 || g('p16') > 0, depths: { level: vel('p16'), cutoff: vel('p15') } },
     extra: { family: FAMILY, model: FAMILY, preset: toBase64(d), match: hashBytes(d.slice(2, PSIZE - 2)) },
   };
 }
@@ -66,12 +68,11 @@ export function fromCommon(c, base) {
     if (w !== 'saw' && w !== 'square') r.approximated.push(`${what}: ${w.replace(/^rom:/, '')} → ${square ? 'square' : 'saw'}`);
     level(vol, (o.level ?? 1) * (i ? Math.min(1, 1 + balance) : Math.min(1, 1 - balance)), `${what} level`);
     if (!i) return;
-    const semis = semisOf(o) - base1, wide = Math.abs(semis) > 12.05, full = wide ? 36 : 12.05;
-    put('p0f', wide ? 1 : 0);
+    const semis = semisOf(o) - base1, full = o.sync ? 36 : 12.05; // the wide range comes with hard sync
+    put('p0f', o.sync ? 1 : 0, 'Oscillator sync');
     put('p0d', fromBipolar(clamp(semis * 1000, -full * 1000, full * 1000) / (full * 1000), 8192, 8191, FULL), 'Oscillator 2 tuning');
-    if (Math.abs(semis) > full) r.approximated.push('Oscillator 2 tuning: beyond the unit\'s three octaves');
+    if (Math.abs(semis) > full) r.approximated.push(`Oscillator 2 tuning: beyond the unit's ${full === 36 ? 'three octaves' : 'octave'}`);
   });
-  if (tones[1]?.sync) r.dropped.push('Oscillator sync');
   if (tones.length > 2) r.dropped.push(`${tones.length - 2} oscillator(s) beyond two`);
   if (c.mix?.ring) r.dropped.push('Ring modulation');
   const f = c.filter || {};
@@ -107,7 +108,7 @@ export function fromCommon(c, base) {
   if (v.octave || v.transpose) r.dropped.push('Transpose (a setting of the unit, not of a preset)');
   if (v.mode === 'poly' || v.mode === 'unison') r.approximated.push('Played with one voice');
   const vel = c.velocity;
-  if (vel && vel.on !== false) { level('p16', vel.depths?.level ?? 0, 'Velocity to volume', 127); level('p15', vel.depths?.cutoff ?? 0, 'Velocity to cutoff', 127); }
+  if (vel && vel.on !== false) { level('p16', vel.depths?.level ?? 0, 'Velocity to volume'); level('p15', vel.depths?.cutoff ?? 0, 'Velocity to cutoff'); }
   if (vel && vel.on === false) { put('p16', 0); put('p15', 0); }
   if (c.effects && Object.values(c.effects).some((e) => e?.level)) r.dropped.push('Effects');
   d = putName(d, c.name || 'New');

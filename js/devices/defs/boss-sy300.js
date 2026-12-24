@@ -205,7 +205,7 @@ export default {
       groupInfo: {
         Place: { note: 'Where each effect and the SUB OUT tap sit.', draw: drawChain, wide: true },
         Input: { note: 'SYSTEM uses the input settings of the System page.' },
-        Sequencer: { note: 'Steps up to the loop length play.' },
+        Sequencer: { note: 'Each step shifts the pitch of this oscillator while you hold a note: +7 is seven semitones up, -12 an octave down, 0 the note you play. Depth scales all the shifts, Rate sets the speed, and the pattern repeats after Loop length steps.', steps: { lanes: { '': 'Pitch shift' } } },
       },
       note: 'Edits the patch being played. Store keeps it in a user patch.',
       actions: FOLLOW_ACTIONS,

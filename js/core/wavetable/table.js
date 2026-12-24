@@ -54,13 +54,14 @@ export function peakOf(frames) {
 
 /**
  * One cycle at another length, band-limited: its harmonics are kept up to the new length's Nyquist and nothing is
- * added (exact for a cycle; no aliasing when shortening). Same length: a copy.
+ * added (exact for a cycle; no aliasing when shortening). Lengthened, the cycle still passes through every sample it
+ * had: its own Nyquist harmonic is kept, as a cosine. Same length: a copy.
  */
 export function resampleCycle(x, length) {
   if (x.length === length) return Float32Array.from(x);
   if (!x.length) return new Float32Array(length);
-  // harmonics below both Nyquists; a shared Nyquist bin is dropped (its phase is ambiguous)
-  const keep = Math.max(1, Math.min(Math.ceil(x.length / 2), Math.ceil(length / 2)));
+  // harmonics below both Nyquists; shortening drops the bin at the new Nyquist (its phase is ambiguous there)
+  const keep = length > x.length ? Math.min(Math.floor(x.length / 2) + 1, Math.ceil(length / 2)) : Math.max(1, Math.ceil(length / 2));
   const b = bins(x, keep);
   return fromBins(b, length);
 }

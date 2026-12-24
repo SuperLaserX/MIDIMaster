@@ -11,23 +11,25 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { h } from '../../core/ui/dom.js';
 import { fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { needsUnit } from './unit-presets.js';
+import { varied } from './neutral-values.js';
+import { readParam, writeParam } from '../../core/model/memmap.js';
 import { programChoices } from '../generic/program-list.js';
-import { FIRMWARE, LISTS, TEMPLATE, PRESETS, FUNCTIONS } from './drawmer-m500-fw.js';
+import { FIRMWARE, LISTS, TEMPLATE, PRESET_NAMES, FUNCTIONS } from './drawmer-m500-fw.js';
 import * as M from './drawmer-m500-common.js';
 
-export { FIRMWARE, LISTS };
+export { FIRMWARE, LISTS, PRESET_NAMES };
 const { T, PATCH, USER, ENVELOPE, ENVELOPES, SHAPE } = M;
 const FAMILY = 'drawmer-m500';
 const FACTORY = 78;
+/** A function byte's place in a type 6 dump, whose first byte is 6001h. */
+const F = (a) => a - 0x6001;
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const devOf = (ctx) => (ctx?.deviceId ?? 0) & 0x7f;
 const chOf = (ctx) => (ctx?.channel ?? 0) & 15;
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 const template = fromBase64(TEMPLATE);
-const presetBytes = fromBase64(PRESETS);
-/** Factory patch 51 + i. */
-export const preset = (i) => Uint8Array.from(presetBytes.subarray(i * PATCH, i * PATCH + PATCH));
 
 // ------------------------------------------------------------------ names
 const CHARS = range(0x20, 0x7a).map((c) => String.fromCharCode(c)).join('');
@@ -39,7 +41,6 @@ function setNameAt(d, at, text) {
   return d;
 }
 export const nameOf = (d) => nameAt(d, 0);
-export const PRESET_NAMES = range(0, FACTORY - 1).map((i) => nameOf(preset(i)));
 
 // ------------------------------------------------------------------ effects and their order
 const FX = [null, 'De-Ess', 'Gate', 'Expand', 'Comp', 'Limit', 'Pan', 'Fade'];
@@ -376,6 +377,22 @@ export async function storePatch(api, n, d) {
   return out;
 }
 
+/** Factory patch 51 + i as the M500 plays it: a program change, then its edit memory (the title says it took the change). */
+async function readFactory(api, i) {
+  needsUnit(api, 'M500', 'its factory patches');
+  const f = await ask(api, T.functions, 'Functions');
+  if (!f[F(0x6062)]) throw new Error('PATCH CHANGES is off on the M500, so it cannot be asked for a factory patch. Set it to Yes (MIDI key, or the Settings page here) and try again.');
+  const side = f[F(0x6004)] & 1, ch = f[F(0x6052 + side)]; // Get reads the channel being edited
+  if (ch > 0x10) throw new Error(`CHAN Ch${side + 1} is Off on the M500, so it cannot be asked for a factory patch. Give it a MIDI channel (MIDI key, or the Settings page here) and try again.`);
+  await api.g.client.send(Uint8Array.from([0xc0 | (ch < 16 ? ch : chOf(api.ctx)), USER + i]));
+  await wait(LOADS.ms);
+  const d = await ask(api, T.patch, 'Current patch');
+  if (nameOf(d) !== PRESET_NAMES[i]) throw new Error(`The M500 did not load patch ${USER + 1 + i}: it holds "${nameOf(d)}".`);
+  return d;
+}
+/** The time a program change needs before the patch can be read. */
+export const LOADS = { ms: 400 };
+
 // ------------------------------------------------------------------ objects
 const patch = {
   key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: PATCH, cols: 4, notLive: true,
@@ -410,10 +427,10 @@ const patch = {
     count: (bank) => (bank ? FACTORY : USER),
     slotLabel: (bank, i) => String(bank ? USER + 1 + i : i + 1),
     names: (bank) => (bank ? PRESET_NAMES : null),
-    note: (bank) => (bank ? 'The factory patches are in the M500\'s ROM: Edit opens one here, Play sends its program change.' : 'Edit opens a patch here; Play sends its program change (needs PATCH CHANGES on). To write one, use Store… above.'),
+    note: (bank) => (bank ? 'Edit reads the patch from the unit, which has to be connected. The M500 loads it for that, so store your changes first. It needs PATCH CHANGES on; links can differ with the patch in the other channel. Play sends the program change.' : 'Edit opens a patch here; Play sends its program change (needs PATCH CHANGES on). To write one, use Store… above.'),
     writable: () => false,
     name: nameOf,
-    fetch: async (api, bank, i) => (bank ? preset(i) : patchIn(await readBank(api), i)),
+    fetch: async (api, bank, i) => (bank ? readFactory(api, i) : patchIn(await readBank(api), i)),
     scanBank: async (api, bank, onName) => { const b = await readBank(api, true); for (let i = 0; i < USER; i++) onName(i, nameOf(patchIn(b, i))); },
     recall: (bank, i, ctx) => [0xc0 | chOf(ctx), bank ? USER + i : i],
   },
@@ -507,8 +524,7 @@ const envelope = {
   },
 };
 
-// ---- the functions (settings); offsets are from 6001h, the first byte of a type 6 dump
-const F = (a) => a - 0x6001;
+// ---- the functions (settings)
 const S = (key, label, group, x = {}) => ({ key, label, group, offset: F(LISTS[key].offset), options: optionsOf(key), control: 'list', ...x });
 const OWN = 'Set on the M500 only: it applies this setting on its own page';
 const sysParams = [
@@ -560,9 +576,22 @@ export async function writeSettings(api, d) {
 }
 
 // ------------------------------------------------------------------ demo mode: the unit as its firmware acts
+/** Made-up patches under the factory titles: the template with a chain of effects, some values moved. */
+export function demoPreset(i) {
+  const d = setNameAt(Uint8Array.from(template), 0, PRESET_NAMES[i]);
+  const chain = [1 + (i % 7)];
+  for (let k = 0; k < i % 4; k++) { const next = allowedAfter(chain); if (next.length) chain.push(next[(i + k) % next.length]); }
+  setOrder(d, chain);
+  for (const p of params) if (chain.some((x) => FX[x] === p.group) && !p.dynamic?.(d, {}).hidden) { const v = readParam(d, p), at = p.options.findIndex(([x]) => x === v); if (at >= 0) writeParam(d, p, p.options[varied(at, p.options.length - 1, i + p.offset)][0]); }
+  keepThresholds(d, 0x5b);
+  d[0x0a] = 0;
+  setNameAt(d, 0, PRESET_NAMES[i]);
+  return M.sealed(d);
+}
 export function simulate(o = {}) {
-  const st = { bank: new Uint8Array(USER * PATCH), current: preset(0), envs: new Uint8Array(M.LENGTH[T.envs]), env: 0, functions: initSystem() };
+  const st = { bank: new Uint8Array(USER * PATCH), current: demoPreset(0), envs: new Uint8Array(M.LENGTH[T.envs]), env: 0, functions: initSystem() };
   st.functions[F(0x6061)] = o.deviceId ?? 0;
+  st.functions[F(0x6062)] = 1; // PATCH CHANGES, off on a fresh unit
   for (let i = 0; i < USER; i++) st.bank.set(fit(setNameAt(Uint8Array.from(template), 0, `Patch # ${String(i + 1).padStart(2, '0')}`)), i * PATCH);
   for (let i = 0; i < ENVELOPES; i++) { const e = initEnvelope(); setNameAt(e, SHAPE, `Env ${i + 1}`); putEnvelope(st.envs, i, e); }
   const send = (t) => {
@@ -575,7 +604,7 @@ export function simulate(o = {}) {
     handle(b) {
       if ((b[0] & 0xf0) === 0xc0) {
         const mine = [0x6052, 0x6053].some((a) => { const c = st.functions[F(a)]; return c === 0x10 || c === (b[0] & 15); });
-        if (mine && st.functions[F(0x6062)]) { const n = b[1] + 1; st.current = n <= USER ? patchIn(st.bank, n - 1) : preset(n - USER - 1); }
+        if (mine && st.functions[F(0x6062)]) { const n = b[1] + 1; st.current = n <= USER ? patchIn(st.bank, n - 1) : demoPreset(n - USER - 1); }
         return [];
       }
       const x = M.parse(b);
@@ -650,7 +679,7 @@ export default {
   unitSetup: [
     { name: 'DEVICE', value: 'Ch 1 (or Omni), not Off', where: 'MIDI key, last page', need: 'everything this editor reads and sends.', more: 'With another number, set the SysEx device ID here to that number minus 1.', required: true },
     { name: 'MEMORY PROTECT', value: 'Off', where: 'PATCH key, last page', need: 'storing patches 1-50.' },
-    { name: 'PATCH CHANGES', value: 'Yes', where: 'MIDI key, the PATCH CHANGES page', need: 'Play in the patch list.' },
+    { name: 'PATCH CHANGES', value: 'Yes', where: 'MIDI key, the PATCH CHANGES page', need: 'Play in the patch list, and reading factory patches.' },
   ],
   sysex: { manufacturer: [M.DRAWMER], deviceIdDefault: 0 },
   minGap: 60,

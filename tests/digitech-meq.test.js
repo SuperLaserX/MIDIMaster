@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import meq, * as M from '../js/devices/defs/digitech-meq.js';
 
 const V = JSON.parse(fs.readFileSync(new URL('./digitech-meq.vectors.json', import.meta.url), 'utf8'));
@@ -60,8 +61,8 @@ test('MEQ: first power-up memory and factory programs', () => {
     for (let i = 0; i < 10; i++) assert.deepEqual(M.programFromDump(f, i), M.factory(i, m));
     assert.deepEqual(Array.from(M.programFromDump(f, 50)), [...new Array(31).fill(12), 7, 7, 7, 7], 'flat programs 11-99');
   }
-  assert.deepEqual(M.MODELS[0].factory, M.MODELS[1].factory, 'the MEQ 28 and MEQ 14 share their factory programs');
-  assert.notDeepEqual(M.MODELS[2].factory, M.MODELS[1].factory);
+  assert.deepEqual(M.factory(4, 0), M.factory(4, 1), 'the MEQ 28 and MEQ 14 share their factory programs');
+  assert.notDeepEqual(M.factory(4, 2), M.factory(4, 1));
 });
 
 test('MEQ: messages match what the v1.06 firmware takes and sends (MEQ 14)', () => withModel(1, () => {
@@ -196,3 +197,11 @@ test('MEQ: library items and translator', () => withModel(1, () => {
   assert.equal(g.data[11], 24);
   assert.equal(g.data[16 + 2], 6, 'channel 2 takes the same bands');
 }));
+
+const file = firmware('DigiTech/digitech_meq.zip');
+test('MEQ: the factory programs from the firmware; Init and the demo unit hold none of them', { skip: !file && NO_FIRMWARE }, async () => {
+  assert.ok(Buffer.from(await M.firmware.read(file)).equals(Buffer.from(M.firmware.tables())));
+  await assert.rejects(M.firmware.read([{ name: 'x.bin', bytes: new Uint8Array(0x8000) }]), /no MEQ factory programs/);
+  assert.ok(prog.actions.some((a) => a.label === 'Load from firmware…'));
+  for (let m = 0; m < 3; m++) withModel(m, () => { const ten = Array.from({ length: 10 }, (_, i) => M.factory(i, m).join()), sim = meq.simulate().state.dump; for (let i = 0; i < 10; i++) assert.ok(!ten.includes(M.programFromDump(sim, i).join())); });
+});

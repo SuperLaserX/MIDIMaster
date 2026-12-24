@@ -16,6 +16,7 @@ import { pack, unpack } from './alesis-qs-common.js';
 import * as P from './alesis-dmpro-params.js';
 import * as DATA from './alesis-dmpro-data.js';
 import { dmproTranslator } from './alesis-dmpro-translate.js';
+import { demoKit, DEMO_KIT_NAMES } from './demo-sounds.js';
 
 const { getBits, setBits, KIT_SIZE, EFFECT_SIZE, DRUM_SIZE, GLOBAL_SIZE, TRIGGERS_SIZE, SETUP_BYTES, KIT_DATA, PADS, USER, pp2, pp3 } = P;
 const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x19];
@@ -137,7 +138,30 @@ const kitGrid = {
 };
 const trigRows = Array.from({ length: P.TRIGGERS }, (_, t) => ({ label: P.TRIG_NAMES[t], keys: ['note', 'up', 'seq', 'no'].map((k) => `t${t + 1}.${k}`).filter((k) => paramByKey.has(k)) }));
 
-const factoryKit = () => joinKit(fromBase64(DATA.DEMO_KITS[0]), fromBase64(DATA.DEMO_EFFECTS[0]));
+/** A kit of our own (n: which preset drums), with a plain room as its effect. Used for a new kit and by the demo unit. */
+const KIT_START = [
+  [/^p\d+\.(on|in|out2)$/, 1], [/^p\d+\.vol$/, 90], [/^p\d+\.pan$/, 3], [/^p\d+\.fxlevel$/, 15],
+  [/^rev\.level$/, 80], [/^rev\.type$/, 2], [/^rev\.(input|decay|high|density)$/, 50], [/^pitch\.(speed|depth)$/, 30], [/^eq\.hifreq$/, 5], [/^eq\.lofreq$/, 4],
+];
+const TRIG_KEYS = [36, 38, 37, 50, 47, 43, 49, 39, 57, 56, 51, 53, 42, 42, 44, 44], TRIG_UP = { 13: 46, 14: 46 };
+let kitStart = null;
+function madeKit(n, name) {
+  if (!kitStart) {
+    const d = joinKit(new Uint8Array(KIT_SIZE), new Uint8Array(EFFECT_SIZE)), sounds = P.DRUM_GROUPS.flatMap(([, g], i) => (PRESETS[i] ?? []).map((t, k) => ({ g: i, n: k, text: `${g} ${t}` })));
+    for (const p of KIT_PARAMS) if (p.min < 0) p.set(d, 0);
+    for (const [re, v] of KIT_START) for (const p of KIT_PARAMS) if (re.test(p.key)) p.set(d, v);
+    TRIG_KEYS.forEach((k, t) => { paramByKey.get(`t${t + 1}.note`).set(d, k - P.FIRST_NOTE + 1); if (TRIG_UP[t + 1]) paramByKey.get(`t${t + 1}.up`).set(d, TRIG_UP[t + 1] - P.FIRST_NOTE + 1); });
+    kitStart = { d, sounds, names: sounds.map((s) => s.text) };
+  }
+  const d = Uint8Array.from(kitStart.d), list = demoKit(n, kitStart.names), at = new Map(list.map((x) => [x.note, x]));
+  for (let i = 0; i < PADS; i++) {
+    const x = at.get(P.FIRST_NOTE + i) ?? list[(i * 3) % list.length], s = kitStart.sounds[x.sound];
+    for (const [k, v] of Object.entries({ group: s.g, drum: s.n, vol: Math.round(x.level * 99), pan: Math.round(3 + 3 * x.pan), mute: x.muteGroup })) padSet(d, i, k, v);
+  }
+  return setKitName(d, name);
+}
+const initKit = () => madeKit(0, 'Init');
+const initEffect = () => effectOf(initKit());
 
 // ---------------------------------------------------------------- a drum: the program of a pad
 const unit = { pad: 0 }; // which pad's drum is edited
@@ -155,7 +179,6 @@ const soundParams = (s) => P.SOUND_ROWS.map((row) => {
   return p;
 });
 const DRUM_PARAMS = [0, 1, 2, 3].flatMap(soundParams);
-const factoryDrum = () => fromBase64(DATA.DEMO_DRUMS[0]);
 /** A drum of one sound, with the OS's own starting values. */
 const SOUND_INIT = { vol: 99, pan: 3, freq: 99, overlap: 20, gate: 1 };
 function initDrum() {
@@ -232,7 +255,13 @@ const readDrum = (api, b, i) => (b === USER ? read(api, 0x01, i, 0x00) : readPre
 
 // ---------------------------------------------------------------- demo mode: a unit answering as its OS does
 function simulate() {
-  const kits = DATA.DEMO_KITS.map((t) => fromBase64(t)), fx = DATA.DEMO_EFFECTS.map((t) => fromBase64(t)), drums = DATA.DEMO_DRUMS.map((t) => fromBase64(t));
+  const made = DEMO_KIT_NAMES.map((t, n) => madeKit(n, t)), kits = made.map(kitOf), fx = made.map(effectOf);
+  const drums = Array.from({ length: 12 }, (_, n) => { // of our own: one or two sounds of a group
+    const d = setDrumName(initDrum(), `Demo ${n + 1}`), g = n % 12;
+    sndSet(d, 0, 'group', g); sndSet(d, 0, 'sound', 1 + ((n * 5) % (soundList(g).length - 1))); sndSet(d, 0, 'aenv.decay', 30 + 5 * n);
+    if (n % 3 === 2) { initSound(d, 1, true); sndSet(d, 1, 'group', g); sndSet(d, 1, 'sound', 2 + n); sndSet(d, 1, 'vol', 60); }
+    return d;
+  });
   const st = {
     drums: Array.from({ length: DRUMS }, (_, n) => Uint8Array.from(drums[n % drums.length])), kits: Array.from({ length: KITS }, (_, n) => Uint8Array.from(kits[n % kits.length])), effects: Array.from({ length: KITS }, (_, n) => Uint8Array.from(fx[n % fx.length])),
     kit: Uint8Array.from(kits[0]), fx: Uint8Array.from(fx[0]), pads: [], global: initSetup().slice(0, GLOBAL_SIZE), triggers: initSetup().slice(GLOBAL_SIZE),
@@ -329,7 +358,7 @@ function libraryItems(msgs) {
   msgs.forEach((raw, i) => {
     const n = raw[6];
     if (isDump(raw, 0x00) || isDump(raw, 0x02)) { const data = body(raw), user = raw[5] === 0; out.push({ key: user ? `d${n}` : `e${i}`, label: user ? `User drum ${pp3(n)}` : `Drum on ${P.noteText(P.FIRST_NOTE + n)} (edit buffer)`, name: drumName(data), object: 'drum', data, msgs: [raw] }); } else if (isDump(raw, 0x0e)) {
-      const f = fx.get(n), data = joinKit(body(raw), f === undefined ? fromBase64(DATA.DEMO_EFFECTS[0]) : body(msgs[f]));
+      const f = fx.get(n), data = joinKit(body(raw), f === undefined ? initEffect() : body(msgs[f]));
       if (f !== undefined) used.add(f);
       out.push({ key: n === EDIT ? `k${i}` : `k${n}`, label: n === EDIT ? 'Kit (edit buffer)' : `Kit ${pp2(n)}`, name: kitName(data), object: 'kit', data, msgs: f === undefined ? [raw] : [raw, msgs[f]] });
     } else if (i === glob || i === trig) {
@@ -339,7 +368,7 @@ function libraryItems(msgs) {
   msgs.forEach((raw, i) => { if (isDump(raw, 0x06) && !used.has(i)) out.push({ key: `f${i}`, label: describe(raw), name: '', object: null, msgs: [raw] }); });
   return out;
 }
-const T = dmproTranslator({ PRESETS, KIT_DATA, padGet, padSet, sndGet, sndSet, kitName, setKitName, drumName, setDrumName, drumText, factoryKit, initDrum, initSound, soundLists });
+const T = dmproTranslator({ PRESETS, KIT_DATA, padGet, padSet, sndGet, sndSet, kitName, setKitName, drumName, setDrumName, drumText, initKit, initDrum, initSound, soundLists });
 
 const nameKeys = (mode, f, d, at, n) => Array.from({ length: n }, (_, i) => msg.edit(mode, [f, i], getBits(d, at + 7 * i, 7), mode === DRUM ? unit.pad : 0));
 const step = (label, op, n, answer, entry, seconds) => ({ label, bytes: () => msg.request(op, n), accept: (raw) => isDump(raw, answer, n), expect: 1, timeout: 3000, retry: 1, entry, group: entry, seconds });
@@ -359,7 +388,7 @@ const def = {
   objects: [
     {
       key: 'kit', page: 'Kit', icon: '▦', label: 'Kit', size: KIT_DATA, autoLoad: true, namesFrom: ['drum'],
-      init: factoryKit,
+      init: initKit,
       fetch: (api) => readKit(api, EDIT),
       params: KIT_PARAMS, cols: 3,
       sections: [{ key: 'pads', label: 'Drums' }, { key: 'triggers', label: 'Triggers' }, { key: 'fx', label: 'Effects' }],
@@ -468,4 +497,4 @@ const def = {
   ],
 };
 export default def;
-export const _test = { msg, body, isDump, KIT_PARAMS, DRUM_PARAMS, SETUP_PARAMS, PRESETS, soundLists, padGet, padSet, sndGet, sndSet, kitName, drumName, joinKit, joinSetup, initDrum, factoryKit, factoryDrum, initSetup, simulate, libraryItems, unit, last, translator: T };
+export const _test = { msg, body, isDump, KIT_PARAMS, DRUM_PARAMS, SETUP_PARAMS, PRESETS, soundLists, padGet, padSet, sndGet, sndSet, kitName, drumName, joinKit, joinSetup, initDrum, initKit, initSetup, simulate, libraryItems, unit, last, translator: T };

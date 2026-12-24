@@ -19,5 +19,5 @@ test('HR-MP5: the editor against its own firmware run in an emulator (skipped wi
   const { check } = await import('../tools/sony/hrmp5/check_mp5.mjs');
   const report = await check({ quick: true });
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
-  assert.equal(report.length, 22, 'every step ran');
+  assert.equal(report.length, 24, 'every step ran');
 });

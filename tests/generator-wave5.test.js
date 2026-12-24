@@ -110,8 +110,8 @@ test('Wedge: the configuration first and its own part; "Same configuration only"
   const { obj } = await genObj('alesis-wedge');
   const W = await import('../js/devices/defs/alesis-wedge.js');
   const ctx = CTX();
-  const a = W.presetData(0); // Concert Hall
-  const b = W.presetData(40);
+  const a = W.startProgram(20); // LARGE HALL
+  const b = W.startProgram(8);
   assert.notEqual(a[1], b[1], 'two configurations');
   const { order } = G.genesOf(obj);
   assert.equal(order[0].key, 'config', 'made first');
@@ -158,8 +158,8 @@ test('Quadraverb 2: "Same block types only" per block; Lexicon and ART: the algo
   assert.equal(G.genesOf(obj).order[0].key, 'b0cfg', 'the block types first');
   // the LXP-1: a child of two setups of different algorithms has the pages of the one whose algorithm it took
   const L = await genObj('lexicon-lxp1');
-  const slots = L.obj.slots;
-  const presets = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => slots.fetch(null, 1, i)));
+  const LXP1 = await import('../js/devices/defs/lexicon-lxp1.js');
+  const presets = [1, 2, 3, 5, 6, 8].map((a) => LXP1.startSetup(a));
   const [x, y] = [presets[0], presets.find((d) => d[0] !== presets[0][0])];
   const dep = L.obj.params.filter((p) => p.dynamic && G.isGene(L.obj, p));
   for (let s = 1; s <= 10; s++) {

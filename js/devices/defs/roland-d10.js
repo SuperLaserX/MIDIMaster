@@ -173,13 +173,17 @@ function extend(K, id) {
     simApply(a, data, mem, loadPart) {
       for (const [p, off] of [[0, 4], [1, 2]]) if (a <= D10_AT.temp + off + 1 && a + data.length > D10_AT.temp + off) { mem.set(PARTS_AT + p * 16, mem.get(D10_AT.temp + off)); mem.set(PARTS_AT + p * 16 + 1, mem.get(D10_AT.temp + off + 1)); loadPart(p); }
     },
-    def: { groove: d10Groove({ read, write: (ctx, at, d) => write(devOf(ctx), at, d), patternAt: D10_AT.patterns, trackAt: D10_AT.track, kit, model, unitNote: K.unitNote }) },
+    def: {
+      // a dump sent back: the track's length goes on its own, as when the editor writes it (trackMessages)
+      rewriteOnSend: (raw) => (raw[0] === 0xf0 && raw[1] === 0x41 && raw[3] === 0x16 && raw[4] === 0x12 && raw[5] === 0x0c && !raw[6] && !raw[7] && raw.length > 12 ? trackMessages((at, d) => write(raw[2], at, d), D10_AT.track, Array.from(raw.slice(8, -2))) : null),
+      groove: d10Groove({ read, write: (ctx, at, d) => write(devOf(ctx), at, d), patternAt: D10_AT.patterns, trackAt: D10_AT.track, kit, model, unitNote: K.unitNote }),
+    },
   };
 }
 
 const ownAddress = (a) => (a >= D10_AT.temp && a < TONES_AT) || (a >= D10_AT.patches && a < A('08 00 00')) || (a >= D10_AT.rhythm && a < SYSTEM_AT);
 
-/** The D-10 and the D-20: one sound board, one SysEx map. */
+/** The D-10 and the D-20: one sound board, one SysEx map. unitNote: how the unit plays its patterns, track or song. */
 export const d10Family = ({ id, model, unitNote, ...cfg }) => la({
   id, model, rom: 'd110', d10: true, channels: false, lcd: 32, keyRange: false,
   names: [D110_A, D110_B, [], D110_R],
@@ -200,6 +204,7 @@ export default d10Family({
     { name: 'Exclu Unit#', value: '17', where: 'MIDI, then PAGE until Exclu Unit# shows', need: 'everything this editor reads and sends.', required: true, more: '17 is device ID 10 (hex). For another number set the device ID on this page to it.' },
     { name: 'ROM Play', value: 'Off', where: 'leave ROM Play', need: 'any answer: the D-10 answers nothing while it is on.', required: true },
   ],
+  readHint: (at) => (at >= A('05 00 00') ? 'An old OS (1.02) takes stored sounds, patterns and tuning over MIDI but cannot send them back.' : ''),
   systemNote: 'The D-10 forgets a tuning set here when it is switched off. MIDI channels, memory protect, tempo and clock mode are only on the unit.',
   coverage: 'Edits the D-10\'s tones, timbres, patches, parts, rhythm setup, rhythm patterns, rhythm track and tuning, with the ranges and texts of its own OS (1.06). Reads and writes the internal memory; a memory card is reached from the unit\'s panel only.',
 });

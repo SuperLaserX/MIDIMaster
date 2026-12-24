@@ -6,7 +6,7 @@ import { h, toast, dialog } from './dom.js';
 import { CATEGORIES, CATEGORY_LABEL } from '../mainlib/categories.js';
 import { ALL_TYPES } from '../mainlib/devicetypes.js';
 import { DEF_IDS, DEVICES, loadDef, getDevice } from '../../devices/registry.js';
-import { niceName, deviceRef } from '../mainlib/format.js';
+import { newSubName, deviceRef } from '../mainlib/format.js';
 import { loadMode } from '../../devices/patches.js';
 import { sameDevice, compatibleIds } from '../mainlib/compatible.js';
 
@@ -174,15 +174,17 @@ export function deviceSelect(value = '', { first = ['', 'No device (mixed)'], on
 /**
  * Ask for a sub-library: one of the registered ones or (allowNew) a new one with a name.
  * device: the catalog entry the data comes from; a new sub-library gets it as its device, and that
- * device's sub-libraries are listed first. Returns the sub-library id, or null.
+ * device's sub-libraries are listed first. The new one is chosen at first (the user, 2026-12-23), unless preferNew is
+ * false (moving patches); bank: `name` is a bank of the device (newSubName). Returns the sub-library id, or null.
  */
-export async function chooseSub(lib, title, { allowNew = true, name = '', okLabel = 'OK', note = null, device = null } = {}) {
+export async function chooseSub(lib, title, { allowNew = true, name = '', okLabel = 'OK', note = null, device = null, preferNew = true, bank = false } = {}) {
+  const offered = newSubName(name, { model: device?.model, bank, subs: lib.subs() });
   const subs = lib.subs().sort((a, b) => (b.device?.id === device?.id && !!device) - (a.device?.id === device?.id && !!device));
   const sel = h('select', [
-    ...subs.map((s) => h('option', { value: s.id }, subLabel(s))),
-    allowNew ? h('option', { value: '', selected: !subs.length }, 'New sub-library...') : null,
+    allowNew ? h('option', { value: '', selected: preferNew || !subs.length }, 'New sub-library...') : null,
+    ...subs.map((s, i) => h('option', { value: s.id, selected: !i && !(allowNew && preferNew) }, subLabel(s))),
   ]);
-  const nameInp = h('input', { type: 'text', value: niceName(name) || 'New sub-library' });
+  const nameInp = h('input', { type: 'text', value: offered });
   const nameRow = h('label.field', `Name of the new sub-library${device ? ` (a ${device.model} sub-library)` : ''}`, nameInp);
   const sync = () => { nameRow.hidden = sel.value !== ''; };
   sel.addEventListener('change', sync);
@@ -194,7 +196,7 @@ export async function chooseSub(lib, title, { allowNew = true, name = '', okLabe
   if (!r) return null;
   if (r.id) return r.id;
   if (!allowNew) return null;
-  return lib.createSub(r.name || niceName(name) || 'New sub-library', { device: deviceRef(device) });
+  return lib.createSub(r.name || offered, { device: deviceRef(device) });
 }
 
 /** One line telling where the library is kept, for headers. */

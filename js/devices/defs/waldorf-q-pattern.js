@@ -17,7 +17,7 @@ export const patterns = ({ X, P }) => ({ ask, dev, unit, readMode, readMulti, re
   const kept = readBack(ID.pattern, M.patternReq, X.cleanPattern, 0);
   const object = {
     key: 'pattern', page: 'Pattern', icon: '♫', label: 'Pattern', mainlib: false, // steps and notes, no sound
-    size: X.PATTERN, init: X.initPattern, params: P.PATTERN_PARAMS, sections: P.PATTERN_TABS, layout: P.PATTERN_LAYOUT, cols: 3, namesFrom: [], fetchOnOpen: false,
+    size: X.PATTERN, init: X.initPattern, params: P.PATTERN_PARAMS, sections: P.PATTERN_TABS, layout: P.PATTERN_LAYOUT, groupInfo: P.PATTERN_INFO, cols: 3, namesFrom: [], fetchOnOpen: false,
     note: 'The step sequencer. A pattern opened in Multi mode goes to the instrument chosen on the unit, and changes play at once; in Sound mode only Store sends them.',
     name, setName: (d, n) => NAME.set(d, n),
     nameField: { ...NAME, keys: nameKeys(16), send: (d, ctx, before) => (changedAt(d, before, 8, 16).length ? live(d, ctx) : []) },

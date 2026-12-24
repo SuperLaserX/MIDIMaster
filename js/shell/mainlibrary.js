@@ -6,7 +6,7 @@
 import { h, clear, toast, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, keepScroll } from '../core/ui/dom.js';
 import { importFiles, importSysex, IMPORTABLE } from '../core/mainlib/importers.js';
 import { originalFile } from '../core/mainlib/packs/index.js';
-import { fromBase64, niceName, deviceRef } from '../core/mainlib/format.js';
+import { fromBase64, newSubName, deviceRef } from '../core/mainlib/format.js';
 import { findDuplicates, applyDedup, addKnown, skipKnown } from '../core/mainlib/dedup.js';
 import { sameDevice } from '../core/mainlib/compatible.js';
 import { splitSysex } from '../core/midi/describe.js';
@@ -445,7 +445,7 @@ export function mainLibraryView(root, shell) {
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data; choosing one also keeps its SysEx that no editor reads as its data, and gives a new sub-library that device.';
     clear(controls).append(
-      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
+      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Choose files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Choose a folder...') : null,
       into, split, dev,
       h('span.grow'));
@@ -453,7 +453,7 @@ export function mainLibraryView(root, shell) {
   }
   function renderImport() {
     renderImportControls();
-    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
+    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, Alesis Strike .skt, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', guard(async (e) => {
@@ -525,10 +525,13 @@ export function mainLibraryView(root, shell) {
 
   /** Import `files` into sub-library `into`, or a new one named after `label`: {rows, subId, name, count, dupes, samples}. */
   async function importGroup({ label, files }, into, step) {
-    const name = niceName(label || (files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : `Import ${new Date().toLocaleDateString()}`));
+    // named after the folder or the file; a file name that says nothing ("dump.syx") or several files: after the device
+    const called = label || (files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : '');
+    const nameFor = (dev) => newSubName(called, { model: label ? '' : dev?.model, subs: st.lib.subs().filter((s) => s.id !== made) }).replace(/^New sub-library/, `Import ${new Date().toLocaleDateString()}`);
     // samples are written to the sub-library as they are read (a big disk image holds hundreds of WAVs): the
     // sub-library is made with the first one, its device set when the import is over
     let made = null;
+    let name = nameFor(getDevice(st.importDevice || ''));
     let saved = 0;
     const onSample = async (s) => {
       made ??= into ? null : await st.lib.createSub(name, { device: deviceRef(getDevice(st.importDevice || '')) });
@@ -571,8 +574,9 @@ export function mainLibraryView(root, shell) {
     // a new sub-library's device: the one chosen, else the only device the files held
     const found = [...new Set(keep.map((p) => p.device.id).filter((id) => getDevice(id)))];
     const device = deviceRef(getDevice(st.importDevice || (found.length === 1 ? found[0] : '')));
+    name = nameFor(device);
     const subId = into || made || (await st.lib.createSub(name, { device }));
-    if (made && device && !st.importDevice) await st.lib.editSub(made, { device });
+    if (made && device && !st.importDevice) await st.lib.editSub(made, { device, name });
     setBusy(`${step}Saving ${keep.length} item(s)${samples.length ? ` and ${samples.length} sample(s)` : ''}...`, 0);
     await st.lib.addPatches(subId, keep, samples, { onProgress: (d, n) => setBusy(`${step}Saving ${d}/${n}`, d / n) });
     return { rows, subId, name: st.lib.subs().find((x) => x.id === subId)?.name || name, count: keep.length, dupes: dupes.length, samples: sampleCount };
@@ -626,7 +630,7 @@ export function mainLibraryView(root, shell) {
   }
 
   async function bulkMove(rows) {
-    const to = await chooseSub(st.lib, `Move ${rows.length} item(s)`, { okLabel: 'Move' });
+    const to = await chooseSub(st.lib, `Move ${rows.length} item(s)`, { okLabel: 'Move', preferNew: false });
     if (!to) return;
     setBusy(`Moving ${rows.length} item(s)...`, 0);
     try {
@@ -897,7 +901,7 @@ export function mainLibraryView(root, shell) {
   }
 
   async function moveOne(row) {
-    const to = await chooseSub(st.lib, 'Move to', { okLabel: 'Move' });
+    const to = await chooseSub(st.lib, 'Move to', { okLabel: 'Move', preferNew: false });
     if (to && to !== row.sub) { await st.lib.movePatch(row.sub, to, row.id); toast('Moved.', 'good'); }
   }
 

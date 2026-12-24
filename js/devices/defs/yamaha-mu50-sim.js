@@ -10,7 +10,7 @@ const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 export function mu50Simulator() {
   const own = {
-    mode: MODE.XG, menu: false, edit: P.preset(0), memory: Array.from({ length: 128 }, (_, i) => P.preset(i)), int: false, bank: null,
+    mode: MODE.XG, menu: false, edit: P.demoPreset(0), memory: Array.from({ length: 128 }, (_, i) => P.demoPreset(i)), int: false, bank: null,
   };
   const place = ([h, m, l]) => {
     if (h !== 9) return null;
@@ -89,7 +89,7 @@ export function mu50Simulator() {
       if ((raw[0] & 0xf0) === 0xb0 && raw[1] === 0) own.bank = raw[2];
       if ((raw[0] & 0xf0) === 0xc0) {
         if (own.bank === 1) own.int = false; else if (own.bank === 2) own.int = true;
-        own.edit = own.int ? Uint8Array.from(own.memory[raw[1]]) : P.preset(raw[1]);
+        own.edit = own.int ? Uint8Array.from(own.memory[raw[1]]) : P.demoPreset(raw[1]);
       }
     }
     return handle(raw);

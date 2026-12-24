@@ -4,9 +4,10 @@
 import * as data from './yamaha-mu100-data.js';
 import { SWITCH } from './yamaha-xg-mu.js';
 import { muEditor } from './yamaha-xg-mu-editor.js';
+import { withPlgVl } from './yamaha-plg-vl.js';
 
 const { def, _test } = muEditor({
-  name: 'MU100R', family: 'yamaha-mu100', data,
+  name: 'MU100R', family: 'yamaha-mu100', data, romFile: "the MU100R's program ROM (2 MB)",
   insertions: 2, wide: [5, 6, 7, 8], insertName: 'Insertion', insertPart: 'Ins# Part', eqType5: 'Concert', eqLock: 'Mlt EQ Lock',
   partEq: true, eqShapes: false, pushLimits: false, outSel: true, mapAt: 12,
   // the places of an A/D part it uses; the others stay at 0
@@ -21,5 +22,5 @@ const { def, _test } = muEditor({
   relatives: ['yamaha-mu90', 'yamaha-mu80', 'yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'],
   identity: [0x00, 0x03, 0, 0, 0, 1],
 });
-export default def;
+export default withPlgVl(def, 'MU100R');
 export { _test };

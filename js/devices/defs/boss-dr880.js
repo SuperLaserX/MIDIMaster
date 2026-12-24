@@ -10,6 +10,7 @@
 import * as D from './boss-dr880-data.js';
 import * as M from './boss-dr880-memory.js';
 import * as S from './boss-dr880-model.js';
+import { withFirmware } from './firmware-presets.js';
 import * as T from './boss-dr880-translate.js';
 import { byteName } from '../generic/namefield.js';
 import { padLabel } from './drum-pads.js';
@@ -292,7 +293,7 @@ function simulate() {
   useq.songs[0] = { ...S.emptySong(), head: S.putName(S.emptySong().head, 0, 14, 'Demo Song'), steps: [500, 0, 500, 1000] };
   const st = {
     device: 0x10, waiting: true, loads: 0, kit: [0, 0], playing: false, partial: null,
-    files: { useq: M.buildUseq(useq), kit: rep(100, S.KIT_SIZE, () => S.firstKit()), tsc: rep(20, S.TSC_SIZE, S.presetTsc), gfx: rep(50, S.GFX_SIZE, S.presetGfx), sys: S.initSystem() },
+    files: { useq: M.buildUseq(useq), kit: rep(100, S.KIT_SIZE, () => S.firstKit()), tsc: rep(20, S.TSC_SIZE, S.firstTsc), gfx: rep(50, S.GFX_SIZE, S.firstGfx), sys: S.initSystem() },
   };
   return {
     state: st,
@@ -473,13 +474,13 @@ const def = {
       }),
     }),
     recordObject('tscs', {
-      key: 'tsc', page: 'Sound control', icon: '≋', label: 'Total sound control', size: S.TSC_SIZE, init: () => S.presetTsc(0), cols: 3,
+      key: 'tsc', page: 'Sound control', icon: '≋', label: 'Total sound control', size: S.TSC_SIZE, init: S.firstTsc, cols: 3,
       params: D.TSC.map((r) => param(r, { group: r[0] < 0xa8 ? 'Stereo EQ' : 'Ambience / reverb' })), layout: own(['Stereo EQ', 'Ambience / reverb']),
       patchKinds: ['effect'], toCommon: T.tscToCommon, fromCommon: T.tscFromCommon,
       note: 'The EQ and reverb over everything. Not live: it goes to the DR-880 through a user place and Send changes.',
     }),
     recordObject('gfxs', {
-      key: 'gfx', page: 'Guitar effects', icon: '♪', label: 'Guitar effect', size: S.GFX_SIZE, init: () => S.presetGfx(0), params: GFX_PARAMS, cols: 3,
+      key: 'gfx', page: 'Guitar effects', icon: '♪', label: 'Guitar effect', size: S.GFX_SIZE, init: S.firstGfx, params: GFX_PARAMS, cols: 3,
       patchKinds: ['effect'], toCommon: T.gfxToCommon, fromCommon: T.gfxFromCommon,
       note: 'The effects of the guitar input. Not live: it goes to the DR-880 through a user place and Send changes.',
     }),
@@ -512,5 +513,6 @@ const def = {
     'SysEx is taken and sent only on the BULK LOAD page (and sent from BULK DUMP).',
   ],
 };
-export default def;
+export const firmware = S.firmware;
+export default withFirmware(def, firmware, ['kit']);
 export const _test = { KIT_PARAMS, GFX_PARAMS, SYSTEM_PARAMS, simulate, libraryItems, pending, take, record, selectKit, memoryTitle, seconds };

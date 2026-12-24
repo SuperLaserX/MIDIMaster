@@ -20,7 +20,7 @@
 import * as FW from './art-multiverb-alpha2-fw.js';
 import { makeAlpha } from './art-multiverb-alpha2-common.js';
 
-export { TYPES, CONFIGS, TEXTS, UTIL, PAGES, PM_TITLES, FX_STATUS, CTRL, X15, DEFAULTS, FACTORY, FACTORY_TITLES, EMPTY, FIRMWARE } from './art-multiverb-alpha2-fw.js';
+export { TYPES, CONFIGS, TEXTS, UTIL, PAGES, PM_TITLES, FX_STATUS, CTRL, X15, DEFAULTS, FACTORY_TITLES, EMPTY, FIRMWARE } from './art-multiverb-alpha2-fw.js';
 export { SIZE, E, FX_SIZE, TITLE_LEN, N_PRESETS, T, SWITCH_OF_BIT, isAlpha } from './art-multiverb-alpha2-common.js';
 
 // firmware addresses the help texts name (v2.02)
@@ -36,7 +36,7 @@ export const N_FACTORY = A.N_FACTORY;
 export const {
   sizeOf, cfgOf, textsOf, labelOf, valueText, switchOf, fxOffset, inUse, paramList, paramName, CONFIG_NAMES, summary,
   initEdit, titleOf, nameOf, setName, isEmptyPreset, fitEdit, prepare, pack, unpack, packedLength,
-  factoryEdit, emptyEdit, romPreset, msg, presetsFrom, presetFrom, storeMessage,
+  emptyEdit, factory, startPreset, demoRom, msg, presetsFrom, presetFrom, storeMessage,
   S, SYS, ADDR, SETTINGS, initSystem, systemMessages, setConfig, _test,
 } = A;
 export default A.def;

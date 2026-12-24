@@ -72,7 +72,7 @@ test('texts: tone, registration with and without vocoder, tweaks, settings', () 
 });
 
 test('name: 16 characters the unit can show', () => {
-  const d = initSound(); assert.equal(sound.name(d), 'FREE');
+  const d = initSound(); assert.equal(sound.name(d), 'Init');
   sound.nameField.set(d, 'LFO->GENDER VOC.'); assert.equal(sound.name(d), 'LFO->GENDER VOC.'); assert.equal(sound.name(decodeSound(msg.sound(3, d, ctx()))), 'LFO->GENDER VOC.');
   assert.ok(!sound.nameField.allow(0x7b)); assert.equal(sound.nameField.send(d, ctx()).length, 3);
 });
@@ -91,7 +91,7 @@ test('reading waits for the unit\'s own dumps: sound, settings, a place, the nam
   assert.match(sound.slots.scanNote(0), /Dump all sounds/);
   const names = [];
   await sound.slots.scanBank(api, 1, (i, n) => { names[i] = n; });
-  assert.equal(names.length, 42); assert.equal(names[0], 'VOCODER CHOIR'); assert.equal(names[41], 'FREE');
+  assert.equal(names.length, 42); assert.equal(names[0], 'Demo Vocoder 1'); assert.equal(names[41], 'Init');
   api.g.transport.sim = null; // kept: nothing is asked again
   assert.deepEqual([...await sound.slots.fetch(api, 0, 4)], [...sim.state.mem[4]]);
   assert.deepEqual(sent.at(-1), [0xc0, 4]);
@@ -114,7 +114,7 @@ test('simulator: edits, stores, settings and a complete dump sent back', () => {
   const all = [...sim.panel('all'), ...sim.panel('global')].map((m) => Uint8Array.from(m));
   assert.equal(all.length, def.panelDump.expect); assert.ok(all.every(def.recognise));
   const items = def.libraryItems(all);
-  assert.equal(items.filter((i) => i.object === 'sound').length, COUNT); assert.equal(items[0].name, 'LUSH LEAD & PAD'); assert.equal(items[42].label, 'Sound B1');
+  assert.equal(items.filter((i) => i.object === 'sound').length, COUNT); assert.equal(items[0].name, 'Demo Pad'); assert.equal(items[42].label, 'Sound B1');
   assert.match(def.sendQuestion(all).text, /all 126/);
   const two = def.simulate(); two.state.mem.forEach((x) => x.fill(0));
   for (const i of items) for (const m of i.msgs) two.handle(m);
@@ -145,12 +145,6 @@ test('translator: the same sound comes back; the Streichfett\'s bytes land where
     const other = sfSound.fromCommon(sound.toCommon(d), sfSound.init()); // to a Streichfett and back
     assert.ok(Math.abs(127 - other.data[13] - d[13]) <= 1);
   }
-  // OS 1.30 holds the Streichfett's 12 sounds as LEGACY A1-C4: strings, Solo and the octaves the same, tone on the longer knob
-  sf.simulate().state.mem.forEach((s, i) => {
-    const o = sound.fromCommon(sfSound.toCommon(s), sound.init()).data; const theirs = _test.FACTORY[31 + i];
-    for (const b of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]) assert.equal(o[b], theirs[b], `LEGACY ${i} byte ${b}`);
-    assert.ok(Math.abs(o[6] - theirs[6]) <= 1, `LEGACY ${i} tone ${o[6]} ${theirs[6]}`);
-  });
   const r = sound.fromCommon({ model: 1, name: 'My Lead', voice: { mode: 'mono' }, osc: [{ wave: 'saw' }], filter: { cutoff: 0.4 }, amp: { env: { attack: 0, decay: 0.5, sustain: 0, release: 0.2 } }, velocity: { on: true, depths: { level: 0.5 } } }, sound.init());
   assert.equal(r.data[13], 0); assert.ok(r.data[6] >= 97); assert.deepEqual([...r.data.slice(27, 30)], [12, 64, 8]); assert.equal(sound.name(r.data), 'My Lead');
   assert.ok(r.report.dropped.some((x) => /Filter/.test(x)));

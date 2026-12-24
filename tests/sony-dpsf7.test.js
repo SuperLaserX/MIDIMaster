@@ -21,10 +21,10 @@ const whole = (d, what) => { assert.equal(hex(D.fit(d)), hex(d), `${what}: insid
 const of = (kind) => set(D.preset(0), 'kind', kind);
 const KINDS = FW.KINDS.map(([n]) => n).filter(Boolean);
 
-test('DPS-F7: every preset comes back from its stored form, byte for byte, and its message', () => {
+// D.preset: the demo unit's presets, made up; the unit's own are compared in the emulator
+test('DPS-F7: every program comes back from its stored form, byte for byte, and its message', () => {
   for (let i = 0; i < D.ROM; i++) {
     const d = D.preset(i), r = D.compress(d); whole(d, `P${i + 1}`);
-    assert.ok(hex(r).startsWith(FW.PRESETS[i]), `P${i + 1}`);
     assert.equal(T.recordLength(r, 0), r.length); assert.ok(T.genuine(r)); assert.equal(r.length % 2, 0);
     const x = D.parse(U8(D.programDump(5, 130, d))); assert.deepEqual([x.kind, x.n, x.ch, hex(x.data)], ['program', 130, 5, hex(d)]);
   }
@@ -66,7 +66,7 @@ test('DPS-F7: signed levels are one\'s complement, a phase turns the whole byte,
   writeParam(e, m, mode ^ 1); assert.deepEqual([e[a], e[a + 1]], both.map((x) => (36 - x) | (mode ? 0 : 0x80))); whole(e, 'mode'); writeParam(e, m, mode); assert.deepEqual([e[a] & 0x7f, e[a + 1] & 0x7f], both);
 });
 
-test('DPS-F7: a new effect starts from a preset and keeps the name and protection', () => {
+test('DPS-F7: a new effect starts with neutral values and keeps the name and protection', () => {
   const d = D.preset(9); T.setName(d, 'Mine'); set(d, 'protect', 1);
   for (const k of [12, 0, 11, 9, 8, 7, 6, 5, 4, 2, 1]) { set(d, 'kind', k); assert.equal(d[1], k); whole(d, `effect ${k}`); assert.deepEqual([D.nameOf(d), readParam(d, P('protect'))], ['Mine', 1]); }
   const was = hex(set(d, 'kind', 5)); d[2] ^= 1; const changed = hex(d); set(d, 'kind', 5); assert.equal(hex(d), changed, 'the same effect changes nothing'); assert.notEqual(changed, was);

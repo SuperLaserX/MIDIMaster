@@ -1,4 +1,4 @@
-// The Kurzweil K2500 family: one definition for the K2500 and the K2600, from what each unit's own operating system says
+// The Kurzweil K2500 family: one definition for the K2500, the K2600 and the K2661, from what each unit's own operating system says
 // (kurzweil-k2500-data.js and its neighbours, written by tools/k2500/build.py). See docs/devices/kurzweil-k2500.md.
 //
 // SysEx: F0 07 <device ID> 78 <message> ... F7, the K2000's messages (devices/kurzweil-k2000/protocol.js). Objects have a type
@@ -52,7 +52,7 @@ export function readDisk(bytes) {
 
 export function k2500Definition(u) {
   const { name: UNIT, data: D } = u, PAR = k2500Params(D, u), { NAMES, START } = D;
-  /** Object kinds with an editor page (the K2600 has no effects of the K2000's kind: its KDFX is always there). */
+  /** Object kinds with an editor page (the K2600 and K2661 have no effects of the K2000's kind: their KDFX is always there). */
   const KINDS = {
     program: { type: T.PROGRAM, label: 'Program', many: 'Programs' }, setup: { type: T.SETUP, label: 'Setup', many: 'Setups' }, keymap: { type: T.KEYMAP, label: 'Keymap', many: 'Keymaps' },
     studio: { type: T.STUDIO, label: 'Studio', many: 'Studios' }, preset: { type: T.PRESET, label: 'FX Preset', many: 'FX Presets' }, effect: { type: T.EFFECT, label: 'Effect', many: 'Effects' },
@@ -253,7 +253,7 @@ export function k2500Definition(u) {
     return {
       state: st,
       handle(raw) {
-        if (raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 1) return [[0xf0, 0x7e, st.id, 6, 2, 7, 0x78, 0, 3, 0, 0, ...(u.version ?? [5, 0, 1]), 0xf7]];
+        if (raw[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 6 && raw[4] === 1) return [[0xf0, 0x7e, st.id, 6, 2, 7, 0x78, 0, u.member ?? 3, 0, 0, ...(u.version ?? [5, 0, 1]), 0xf7]];
         if (raw[1] === 0x7e) return audio.handle(raw);
         if (!own(raw)) return null;
         if (raw[2] !== st.id && raw[2] !== 127) return [];
@@ -281,7 +281,8 @@ export function k2500Definition(u) {
   const page = (key, label, icon, show) => ({ key, label, icon, view: (root, g, params) => show(root, toolsOf(g, u, D), params) });
   const def = {
     coverage: u.coverage,
-    unitId: u.id, // which of the family (kurzweil-k2500-files.js)
+    unitId: u.id, triples: !!D.TRIPLE, // which of the family (kurzweil-k2500-files.js)
+    ...(u.deviceIds ? { deviceIds: u.deviceIds } : {}),
     pages: [
       page('songs', 'Songs', '♪', (root, K, params) => songsPage(root, K, params, { masterStart: D.MASTER })),
       page('samples', 'Samples', '∿', (root, K, params) => samplesPage(root, K, params, { def })),
@@ -290,6 +291,8 @@ export function k2500Definition(u) {
     dataKinds: ['song'], sds: false, // songs go as they are stored; Sample Dumps have the Samples page
     sysex: { manufacturer: [0x07], deviceIdDefault: 0 },
     identity: { family: [0x78, 0x00] },
+    /** The K2661 answers with a number of its own; the K2500 and K2600 answer alike (4, 3, or 2 without KDFX). */
+    describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 7 && raw[6] === 0x78 && raw[8] >= 2 ? `${raw[8] === 4 ? 'K2661' : `K2500 or K2600${raw[8] === 2 ? ' without KDFX' : ''}`} (OS ${raw[11]}.${raw[12]}${raw[13]})` : null),
     unitSetup: [
       { name: 'SysEx ID', value: 'the device ID set here', where: 'MIDI mode, RECEIVE page', need: 'everything this editor reads and sends.', required: true, more: 'Device ID 127 reaches the unit whatever its SysEx ID is.' },
       { name: 'ProgChgType', value: 'Extended', where: 'MIDI mode, RECEIVE page', need: 'choosing programs from here.' },

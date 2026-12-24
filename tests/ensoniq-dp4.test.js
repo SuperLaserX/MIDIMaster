@@ -48,11 +48,11 @@ test('DP/4: every algorithm of the OS table: 3 in no preset offered, the factory
   assert.match(view(alg, d).options.find(([v]) => v === 57)[1], /^Octave Divider \(no factory preset\)$/);
   assert.match(view(alg, d).help, /Inv\.Compressor has only Mix, Volume and Mod/);
   assert.match(view(alg, d).help, /only a preset that holds one reaches them/);
-  // defaults from the algorithm with the same OS parameter list; only the bytes of that list
+  // start like the algorithm with the same OS parameter list; only the bytes of that list
   const same = (a, b) => assert.deepEqual(Array.from(S.algDefaults(a)).slice(1), Array.from(S.algDefaults(b)).slice(1), `${a} as ${b}`);
   same(57, 14);
   same(18, 0);
-  assert.equal(hex(S.algDefaults(56).subarray(0, 8)), '38 25 1d 10 00 00 00 00', 'Ring Modulator: VandrPolFilter settings, its three parameters only');
+  { const b = S.algDefaults(56), v = S.algDefaults(28), at = new Set(M.algList(56).flatMap((pd) => (M.isWord(pd) ? [pd.o, pd.o + 1] : [pd.o]))); assert.ok(b.every((x, i) => !i || i >= 24 || x === (at.has(i) ? v[i] : 0)), 'Ring Modulator: as VandrPolFilter, its own parameters only'); }
   // a test algorithm held: shown, kept, its pages; any send of it asks first with the warning
   const held = Uint8Array.from(d);
   held[17] = 60;
@@ -253,6 +253,22 @@ test('DP/4: translator exact within the family, approximate from others', () => 
   const x = edit.fromCommon(other, M.initEdit()).data;
   assert.ok(x[17] && x[51], 'reverb and delay placed in units A and B');
   assert.equal(M.presetName(x), 'Other');
+});
+
+test('DP/4: ROM presets are read from the unit', async () => {
+  reset();
+  const sim = dp4.simulate(), asked = [];
+  const client = { request: async (m, { match }) => { asked.push(M.parse(m)); for (const r of sim.handle(m)) if (match(null, Uint8Array.from(r))) return { raw: Uint8Array.from(r) }; throw new Error('no reply'); } };
+  const sys = M.initSystem(), sent = [];
+  const api = { ctx: ctx(M.initEdit(), sys), send: (x) => sent.push(x), g: { client } };
+  assert.equal(hex(await T.preset1.slots.fetch(api, 1, 2)), hex(M.romPreset(0, 2)));
+  assert.equal(hex(await T.preset1.slots.fetch(api, 1, 3)), hex(M.romPreset(0, 3)));
+  assert.deepEqual(asked.map((x) => [x.what, x.t, x.select]), [['bank', 0, 1]], 'one bank, once');
+  sys[1308] = 1;
+  assert.equal(hex(await edit.slots.fetch(api, 1, 5)), hex(M.romPreset(3, 5, true)));
+  assert.equal(asked[1].select, 2, 'the alternate set');
+  assert.equal(sent.length, 1, 'and loaded there');
+  await assert.rejects(edit.slots.fetch({ ...api, g: { client, connected: false } }, 1, 5), /Connect the DP\/4 first/);
 });
 
 test('DP/4: pacing as the OS takes messages', () => {

@@ -13,6 +13,7 @@ import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import { programList } from '../generic/program-list.js';
 import { blockChain } from './fx-blocks.js';
 import { FIRMWARE } from './ensoniq-dppro-fw.js';
+import { needsUnit } from './unit-presets.js';
 import * as M from './ensoniq-dppro-common.js';
 
 const { SIZE, SYS_SIZE, LETTERS, BANKS, ALGS, MIXERS, TEXTS, TABLES, SYS, P, K, S, SONG, FINDER } = M;
@@ -271,7 +272,7 @@ const SYS_HELP = {
   79: 'The lowest frequency the parameters offer on the unit', 80: 'The highest gain the parameters offer on the unit',
 };
 const slotOfIndex = (v) => (v > 0 && v <= M.PRESET_COUNT ? M.ofIndex(v - 1) : null);
-const ROM_NAMES = new Map([2, 3].flatMap((b) => range(0, BANKS[b][2] - 1).map((n) => [`${b}:${n}`, M.presetName(M.factory(b, n)).trim()])));
+const ROM_NAMES = new Map([2, 3].flatMap((b) => range(0, BANKS[b][2] - 1).map((n) => [`${b}:${n}`, M.romName(b, n).trim()])));
 /** A preset picked in the system's lists: 0 none, then every preset by number and name. */
 const presetPick = (off) => {
   const label = (v) => { const at = slotOfIndex(v); return at ? M.presetNo(...at) : 'None'; };
@@ -328,7 +329,7 @@ const question = (bank, n, d, ctx) => {
 };
 const presetSend = (bank, n, d, ctx) => [M.presetDump(devOf(ctx), bank, n, M.finished(d)), ...recallMessages(bank, n, ctx)];
 const request = async (api, msg, ok, timeout) => M.parse(await api.g.client.request(Uint8Array.from(msg), { match: (_x, raw) => { const y = M.parse(raw); return !!y && ok(y); }, timeout }).then((r) => r.raw ?? r)).data;
-const readPreset = (api, bank, n) => (bank > 1 ? Promise.resolve(M.factory(bank, n)) : request(api, M.requestPreset(devOf(api.ctx), bank, n), (y) => y.kind === 'preset' && y.bank === bank && y.n === n, 3000));
+const readPreset = (api, bank, n) => { if (bank > 1) needsUnit(api, 'DP Pro', 'its ROM presets'); return request(api, M.requestPreset(devOf(api.ctx), bank, n), (y) => y.kind === 'preset' && y.bank === bank && y.n === n, 3000); };
 /** An unused RAM preset opens as an empty one with its name. */
 const usable = (d) => { if (M.isValid(d)) return Uint8Array.from(d); const e = M.emptyPreset(); M.setName(e, M.presetName(d)); return e; };
 
@@ -345,7 +346,7 @@ const swapAction = (label, title, from, to, swap) => ({
 });
 const preset = {
   key: 'preset', page: 'Presets', icon: '◆', label: 'Preset', size: SIZE, cols: 4, notLive: true, namesFrom: ['preset'],
-  init: () => M.factory(2, 0),
+  init: () => M.emptyPreset(),
   params: presetParams,
   sections: [
     { key: 'routing', label: 'Routing' }, { key: 'A', label: 'Algorithm A' }, { key: 'modA', label: 'Modulators A' }, { key: 'B', label: 'Algorithm B' }, { key: 'modB', label: 'Modulators B' },
@@ -374,7 +375,7 @@ const preset = {
     count: (bank) => BANKS[bank]?.[2] ?? 0,
     slotLabel: (bank, i) => M.presetNo(bank, i),
     names: (bank) => (bank > 1 ? range(0, BANKS[bank][2] - 1).map((n) => ROM_NAMES.get(`${bank}:${n}`)) : null),
-    note: (bank) => (bank > 1 ? 'The unit\'s ROM presets: Edit opens one here and loads it on the unit.' : 'Edit reads a preset and loads it on the unit; Store writes the one edited here.'),
+    note: (bank) => (bank > 1 ? 'Edit reads the preset from the unit, which has to be connected. It also loads there, so store your changes first.' : 'Edit reads a preset and loads it on the unit; Store writes the one edited here.'),
     writable: (bank) => bank < 2,
     name: (d) => M.presetName(d).trim(),
     fetch: async (api, bank, i) => {
@@ -383,7 +384,7 @@ const preset = {
       if (M.isValid(d)) { const out = recallMessages(bank, i, api.ctx); if (out.length) api.send(out); }
       return usable(d);
     },
-    fetchName: async (api, bank, i) => M.presetName(await readPreset(api, bank, i)).trim(),
+    fetchName: async (api, bank, i) => (bank > 1 ? ROM_NAMES.get(`${bank}:${i}`) : M.presetName(await readPreset(api, bank, i)).trim()),
     recall: (bank, i, ctx) => recallMessages(bank, i, ctx),
     store: (bank, i, ctx, d) => { unit.target = M.indexOf(bank, i); return presetSend(bank, i, d, ctx); },
     storeQuestion: (bank, i, ctx, d) => question(bank, i, d, ctx),
@@ -602,7 +603,7 @@ const bankRequest = (bank) => ({
 });
 
 export default {
-  coverage: `Edits presets (the 6 routings, both algorithms with every parameter, name and value text the unit shows, their 255 factory variations, modulators, Tweak knobs, LFOs, Finder types), reads and writes the 256 RAM presets, has the 134 ROM presets, and edits the system settings with the program map, Finder groups and songs. The unit takes no single parameter changes: Send writes a RAM preset and loads it. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
+  coverage: `Edits presets (the 6 routings, both algorithms with every parameter, name and value text the unit shows, their 255 factory variations, modulators, Tweak knobs, LFOs, Finder types), reads and writes the 256 RAM presets, reads the 134 ROM presets from the unit, and edits the system settings with the program map, Finder groups and songs. The unit takes no single parameter changes: Send writes a RAM preset and loads it. Validated in an emulator of its OS (v${FIRMWARE.version}), not on hardware.`,
   sysex: { manufacturer: [0x0f], model: 0x41, deviceIdDefault: 0 },
   unitSetup: [
     { name: 'Accept MIDI Msgs, Accept SysEx Msgs', value: 'Yes, Yes', where: 'System button, the page that shows both', need: 'everything this editor reads and sends.', required: true, more: 'Both are Yes on a unit started fresh.' },

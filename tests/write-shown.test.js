@@ -23,7 +23,10 @@ test('every choice at the ends of a dynamic control is stored as shown', async (
   const src = fs.readFileSync(new URL('../js/devices/registry.js', import.meta.url), 'utf8');
   const bad = [];
   let checked = 0;
-  for (const m of src.matchAll(/'([\w-]+)':\s*\(\)\s*=>\s*import\('\.\/(defs\/[^']+)'\)/g)) {
+  // WRITE_SHOWN_PART=1/2: only every second editor, starting with the first (two runs side by side cover them all)
+  const [part, parts] = (process.env.WRITE_SHOWN_PART || '1/1').split('/').map(Number);
+  const editors = [...src.matchAll(/'([\w-]+)':\s*\(\)\s*=>\s*import\('\.\/(defs\/[^']+)'\)/g)].filter((_, i) => i % parts === part - 1);
+  for (const m of editors) {
     const { default: def } = await import(`../js/devices/${m[2]}`);
     const data = {};
     for (const o of def?.objects || []) { try { data[o.key] = o.init?.(); } catch { /* needs the unit */ } }

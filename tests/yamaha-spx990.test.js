@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { readParam, writeParam, formatParam, paramRange } from '../js/core/model/memmap.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import spx, * as D from '../js/devices/defs/yamaha-spx990.js';
 import * as M from '../js/devices/defs/yamaha-spx990-common.js';
 
@@ -151,4 +152,14 @@ test('SPX990: pacing, library items, complete dump, Set on the unit first', () =
   assert.ok(spx.fullDump.every((s) => s.entry && s.seconds > 0));
   assert.match(spx.describe(Uint8Array.from(dump)), /memory U41/);
   for (const u of spx.unitSetup) for (const [k, n] of [['name', 50], ['value', 45], ['where', 90], ['need', 80], ['more', 170]]) assert.ok((u[k] ?? '').length <= n, `${u.name} ${k}`);
+});
+
+const file = firmware('Yamaha/yamaha_spx990.zip'), other = firmware('Yamaha/Yamaha SPX990.zip');
+test('SPX990: the presets from the firmware; Init and the demo unit hold none of them', { skip: !(file && other) && NO_FIRMWARE }, async () => {
+  const t = D.firmware.needed(await D.firmware.read(file)); assert.ok(hex(t) === hex(D.firmware.tables()), 'the version the editor was made from');
+  const u = D.firmware.needed(await D.firmware.read(other)); assert.deepEqual([...new Set(Array.from(u, (v, i) => (v === t[i] ? 0 : Math.floor(i / M.SIZE) + 1)))], [0, 51], 'another version has another P51');
+  assert.ok(effect.actions.some((a) => a.label === 'Load from firmware…'));
+  const all = new Set(Array.from({ length: 80 }, (_, i) => hex(D.preset(i)))), init = effect.init(); assert.ok(!all.has(hex(init)) && hex(D.fit(init)) === hex(init));
+  assert.deepEqual([D.typeName(init[O.type]), formatParam(E(init, 'RevTime'), readParam(init, E(init, 'RevTime')))], ['Reverb', '2.0']);
+  const { memories } = spx.simulate().state; assert.ok(memories.length === 100 && memories.every((d) => !all.has(hex(d))));
 });

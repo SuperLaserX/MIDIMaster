@@ -1,4 +1,4 @@
-// Object files (.KRZ, .K25, .K26) and samples of the K2500 and K2600: what a file holds, what of it the unit takes, sending
+// Object files (.KRZ, .K25, .K26) and samples of the K2500, K2600 and K2661: what a file holds, what of it the unit takes, sending
 // it over MIDI with its samples, and the same material as Head Library patches.
 //
 // Objects go as WRITE messages in the form the unit sends them (kurzweil-k2500-model.js). A sample's audio can only go by
@@ -6,7 +6,7 @@
 // put it, and the file's own sample object, with all its parts and its pointers moved there, is written to its ID; then the
 // spare ones are deleted. How the unit's sample memory behaves was run in both operating systems (tools/k2500/os_sds.py):
 // - deleting a sample frees its audio, except stretches other samples use, and moves later samples down to close the gap
-//   (K2500 1A6BF4A, K2600 9F19A). So a sample that is replaced is deleted before the new audio is sent, never after.
+//   (K2500 1A6BF4A, K2600 9F19A, K2661 as the K2600). So a sample that is replaced is deleted before the new audio is sent, never after.
 // - a WRITE does not check the pointers.
 
 import { Soundblock } from '../kurzweil-k2000/model/soundblock.js';
@@ -63,7 +63,7 @@ export const fileObjects = (krz) => ({ ...krz, objects: krz.objects.map((o) => (
  * 'unsupported', issue, refs, deps (refs in the same file), audio}].
  */
 export function describe(def, krz) {
-  const editable = new Set(Object.keys(SIZE).map(Number)), triples = def.unitId === 'kurzweil-k2600';
+  const editable = new Set(Object.keys(SIZE).map(Number)), { triples } = def;
   const items = krz.objects.map((o) => {
     const it = { key: keyOf(o.type, o.id), type: o.type, id: o.id, name: o.name, data: o.data, size: o.data.length, d: null, refs: [], status: 'ok', issue: null, audio: null };
     const no = (issue) => { it.status = 'unsupported'; it.issue = issue; };
@@ -89,7 +89,7 @@ export function describe(def, krz) {
         label(it.d, o.name, o.id);
         if (o.type === T.PROGRAM) {
           it.refs = programKeymaps(objectForm(T.PROGRAM, it.d)).map((id) => keyOf(T.KEYMAP, id));
-          if (!triples && hasTriples(it.d)) no('uses triples: for the K2600');
+          if (!triples && hasTriples(it.d)) no('uses triples: for the K2600 and K2661');
         } else if (o.type === T.KEYMAP) it.refs = keymapSamples(o.data).map((id) => keyOf(T.SAMPLE, id));
         for (const [p, type] of links(def, o.type, it.d)) { const v = p.get(it.d); if (v > 0) it.refs.push(keyOf(type, v)); }
       }

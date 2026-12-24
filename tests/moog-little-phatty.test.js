@@ -15,6 +15,7 @@ test('every bit belongs to a parameter or a name; options are lists; every group
   for (const o of lp.objects) {
     const seen = new Uint8Array(o.size), keys = new Set(), groups = new Set(o.layout.map((l) => l.group));
     for (const p of o.params) {
+      if (p.key === 'lock') continue; // shares its bit with OS 3.12's clock source
       for (let i = 0; i < (p.size || 1); i++) seen[p.offset + i] |= p.bits ? ((1 << p.bits) - 1) << (p.shift || 0) : 255;
       assert.ok(!keys.has(p.key), p.key); keys.add(p.key);
       assert.ok(groups.has(p.group), p.group);
@@ -30,13 +31,13 @@ test('messages: the unit\'s layout, read back exactly', () => {
   const d = F.initPreset();
   const m = M.preset(7, d);
   assert.deepEqual(m.slice(0, 23), [0xf0, 4, 5, 5, 3, 7, 0, 0, 0, 0, 0, 0, 1, 0x28, 5, 0, 0, 0, 0, 0, 0, 1, 0]);
-  assert.deepEqual([m.length, M.panel(d).length, M.global(F.initGlobal()).length, M.sets(F.initSets()).length], [193, 193, 105, 75]);
+  assert.deepEqual([m.length, M.panel(d).length, M.global(F.initGlobal()).length, M.sets(F.initSets()).length], [193, 193, 107, 75]);
   const noisy = Uint8Array.from({ length: F.PSIZE }, (_, i) => (i * 91 + 7) & 255);
   assert.deepEqual([...F.decodePreset(M.panel(noisy))], [...noisy]);
   assert.ok(m.slice(1, -1).every((v) => v < 128));
   const list = Array.from({ length: 101 }, (_, i) => F.putName(d, `P${i}`));
   const bulk = M.bulk(F.initGlobal(), F.initSets(), list);
-  assert.deepEqual([bulk.length, M.all(list).length], [17276, 17144]);
+  assert.deepEqual([bulk.length, M.bulk(F.initGlobal(680), F.initSets(), list).length, M.all(list).length], [17277, 17276, 17144]);
   assert.deepEqual([...F.decodeMany(bulk).global], [...F.initGlobal()]);
   const items = lp.libraryItems([bulk]);
   assert.equal(items.length, 102);
@@ -86,6 +87,45 @@ test('the channel and the preset in use come from the unit\'s settings', () => {
   // the module page has a new context for each message: the two halves of a knob still make one value
   let d = F.initPreset(); for (const m of [[0xb8, 19, 5], [0xb8, 51, 3]]) d = o.receive(m, d, ctx(g)) ?? d;
   assert.equal((0xffff - ((d[0x4b] << 8) | d[0x4c])) >> 2, (5 << 7) | 3);
+});
+
+test('settings: OS 3.12 and 3.21 each in their own layout, read back exactly', () => {
+  for (const [build, n] of [[680, 0x34], [690, 0x35], [691, 0x35]]) {
+    const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11) & 255);
+    const d = F.fromBytes(bytes, build, 2), m = M.global(d);
+    assert.deepEqual([m.length, m[12], m[13] | (m[14] << 7)], [n === 0x34 ? 105 : 107, 2, build]);
+    assert.deepEqual([...F.decodeGlobal(m)], [...d]);
+    assert.deepEqual([...M.global(F.decodeGlobal(m))], [...m]);
+  }
+  assert.match(lp.describeIdentity([0xf0, 0x7e, 0x7f, 6, 2, 4, 0, 5, 0, 2, 0, 0, 0x32, 5, 0xf7]), /Slim Phatty \(OS 3.21, build 690\)/);
+});
+
+test('settings go out in the layout of the unit they are for', async () => {
+  const o = obj('global'), old = F.initGlobal(680), now = F.initGlobal(691);
+  for (const [k, v] of [['g0e_4', 0], ['g2f_0', 1], ['g28', 9], ['g31', 7]]) { writeParam(old, param('global', k), v); writeParam(now, param('global', k), v); }
+  writeParam(now, param('global', 'lock'), 0);
+  const c = ctx(); c.data = {};
+  assert.ok(o.sendAll.question(old, c), 'the unit\'s OS is not known: asked');
+  assert.ok(lp.sendQuestion([M.global(old)], c));
+  assert.equal(lp.sendQuestion([M.panel(F.initPreset())], c), null);
+  const read = await o.fetch({ ctx: c, request: async (_m, match, decode) => { const raw = M.global(F.initGlobal(691)); assert.ok(match(raw)); return decode(raw); } });
+  c.data.global = read;
+  assert.equal(o.sendAll.question(old, c), null);
+  assert.match(lp.sendQuestion([M.global(old)], c).text, /3\.12.*3\.21/);
+  assert.equal(lp.sendQuestion([M.global(now)], c), null);
+  const sent = o.sendAll.build(old, c), back = F.decodeGlobal(sent);
+  assert.equal(sent.length, 107);
+  for (const k of ['g0e_4', 'g2f_0', 'g28', 'g31', 'g0e_7']) assert.equal(readParam(back, param('global', k)), readParam(old, param('global', k)), k);
+  assert.equal(readParam(back, param('global', 'lock')), 1, 'the new OS\'s own default');
+  assert.equal(lp.libraryItems([M.global(old)], c)[0].msgs[0].length, 107);
+  // and the other way
+  o.receive(M.global(F.initGlobal(680)), read, c);
+  const older = o.sendAll.build(now, c);
+  assert.equal(older.length, 105);
+  for (const k of ['g0e_4', 'g2f_0', 'g28', 'g31', 'g0e_7']) assert.equal(readParam(F.decodeGlobal(older), param('global', k)), readParam(now, param('global', k)), k);
+  assert.deepEqual([F.initGlobal(680), F.initGlobal(691)].map((d) => param('global', 'lock').dynamic(d).hidden), [true, false]);
+  assert.deepEqual(o.receive([0xb0, 87, 0], F.initGlobal(691), c)[0x2f] & 1, 0);
+  assert.equal(o.receive([0xb0, 87, 0], F.initGlobal(680), c), null);
 });
 
 test('values as the unit shows them; the Tribute\'s own settings', () => {

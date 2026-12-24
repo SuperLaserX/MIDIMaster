@@ -18,7 +18,7 @@ const MISSING = 0x20000000; // words: a place no sample area reaches
 export function nativeObjects(p) {
   const objs = (p.native?.objects || []).map((o) => ({ type: o.type, id: o.id, name: o.name, data: fromBase64(o.data) }));
   // K2000 patches made from a file before 2026-12-23 kept the file's 8-bit IDs
-  const old = p.native?.ids !== 'shown' && !/^kurzweil-k2[56]00$/.test(p.device?.id || '') && KURZWEIL_FILE.test(p.source?.file || '');
+  const old = p.native?.ids !== 'shown' && !/^kurzweil-k2(500|600|661)$/.test(p.device?.id || '') && KURZWEIL_FILE.test(p.source?.file || '');
   return old ? shownIds(objs) : objs;
 }
 

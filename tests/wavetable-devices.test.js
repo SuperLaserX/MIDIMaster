@@ -64,6 +64,9 @@ test('Prophet VS: 12-bit user waves, read from the waves dump, sent by sample du
   const t = fitTable(table(4, 128), hook).table;
   const mem = VS.tableIntoMemory(t, 28);
   t.frames.forEach((f, k) => assert.deepEqual(Array.from(waveSamples(mem, 28 + k)), Array.from(f, (v) => Math.round(v * 2048) + 0), `wave ${28 + k}`));
+  const dumps = hook.fromDevice(hook.toDevice(t, { slot: 5 }));
+  assert.equal(dumps.frames.length, 4);
+  dumps.frames.forEach((f, k) => assert.ok(eq(f, t.frames[k]), `sample dump ${k} reads back`));
   assert.throws(() => VS.tableToWaves(t, 29), /pass wave 31/);
   const dump = wavesFrame(mem);
   assert.ok(isWaves(dump));

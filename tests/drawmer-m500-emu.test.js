@@ -16,7 +16,7 @@ test('M500: the editor against its own firmware run in an emulator (skipped with
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
 });
 
-test('M500: the texts, template and factory patches are those the emulator gives (skipped without the image)', { timeout: 600000 }, async (t) => {
+test('M500: the texts, template and factory titles are those the emulator gives (skipped without the image)', { timeout: 600000 }, async (t) => {
   if (!(await ready())) { t.skip('firmware or tools not present'); return; }
   const { renderAll, render } = await import('../tools/drawmer/m500/m500_fw.mjs');
   const file = readFileSync(new URL('../js/devices/defs/drawmer-m500-fw.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

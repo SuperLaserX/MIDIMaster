@@ -16,6 +16,7 @@ import { padLabel } from './drum-pads.js';
 import { SOUNDS, RESET_HEAD } from './alesis-sr16-data.js';
 import * as M from './alesis-sr16-memory.js';
 import * as S from './alesis-sr16-model.js';
+import { withFirmware } from './firmware-presets.js';
 
 const { msg, pp2, stateOf } = S;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -165,13 +166,12 @@ function setToCommon(d) {
     extra: { family: FAMILY, model: FAMILY, set: toBase64(d), match: hashBytes(d) },
   };
 }
-// the notes (General MIDI) that suit each pad, and the sounds (first, last) of its kind with a usual one
+// the notes (General MIDI) that suit each pad, and the sounds of its kind (S.KIND)
 const PAD_FROM = [[36, 35], [38, 40], [42, 44], [46], [39, 37], [67, 68, 64, 63, 62], [48, 50], [45, 47], [41, 43], [51, 53, 59], [49, 57, 55, 52], [65, 66, 60, 61, 56, 54, 70, 69]];
-const KIND = [[0, 48, 12], [49, 107, 55], [108, 126, 109], [108, 126, 120], [191, 232, 221], [191, 232, 202], [139, 190, 149], [139, 190, 150], [139, 190, 151], [127, 132, 127], [133, 138, 133], [191, 232, 199]];
 function setFromCommon(c, base) {
   const r = emptyReport();
   if (c?.extra?.family === FAMILY && c.extra.set) { r.mapped.push('the whole drum set'); return { data: S.cleanSet(fromBase64(c.extra.set)), report: r }; }
-  const d = Uint8Array.from(base?.length === S.SET_SIZE ? base : S.presetSet(0));
+  const d = Uint8Array.from(base?.length === S.SET_SIZE ? base : S.plainSet());
   const notes = (c?.notes ?? []).filter((n) => typeof n?.note === 'number');
   const used = new Set();
   let exact = 0, near = 0;
@@ -182,7 +182,7 @@ function setFromCommon(c, base) {
     const name = String(n.name || n.sound || n.label || n.wave || '').replace(/^rom:/, '');
     const all = SOUNDS.findIndex((s) => s.toLowerCase() === name.trim().toLowerCase());
     if (all >= 0) { d[3 * p] = all; exact++; } else {
-      const [lo, hi, usual] = KIND[p];
+      const [lo, hi, usual] = S.KIND[p];
       const k = nearestName(name, SOUNDS.slice(lo, hi + 1));
       d[3 * p] = k >= 0 ? lo + k : usual; near++;
     }
@@ -213,12 +213,26 @@ function memFromCommon(c, base) {
 const isRawMemory = (raw) => { if (!M.isMemory(raw)) return false; try { M.parseMemory(M.memoryOf(raw)); return true; } catch { return false; } };
 
 // ---------------------------------------------------------------- demo mode: a unit answering as its OS does
+/** Six patterns of our own: a beat in eighths, busier from one to the next, with a short fill. */
+function demoPattern(i) {
+  const beats = 8, main = [], fill = [], hit = (list, tick, pad, vel) => list.push({ tick, pad, vel });
+  for (let e = 0; e < 2 * beats; e++) {
+    const tick = e * 48, q = e % 8;
+    if (q === 0 || q === 4 + (i % 3)) hit(main, tick, 0, 6);
+    if (q === 2 || q === 6) hit(main, tick, 1, 6);
+    hit(main, tick, i & 1 && q === 7 ? 3 : 2, e & 1 ? 3 : 5);
+    if (i > 2 && q === 3) hit(main, tick + 24, 5, 3);
+    if (e < 2 * beats - 4) { if (q === 0) hit(fill, tick, 0, 6); if (q === 2 || q === 6) hit(fill, tick, 1, 6); hit(fill, tick, 2, 4); } else hit(fill, tick, 6 + (e % 3), 5);
+  }
+  hit(fill, 0, 10, 6);
+  return M.encodePattern({ name: `DEMO ${i + 1}`, beats, kit: i, main, fill });
+}
 function simulate() {
   const demo = S.emptyMemory();
-  demo.patterns = demo.patterns.map((_, i) => (i < 6 ? S.presetPattern(i) : null));
+  demo.patterns = demo.patterns.map((_, i) => (i < 6 ? demoPattern(i) : null));
   demo.songs[0] = M.encodeSong({ name: 'DEMO', tempo: 118, steps: [{ preset: 0, number: 0, b: 0, fill: null }, { preset: 0, number: 0, b: 1, fill: 480 }, { preset: 1, number: 7, b: 0, fill: null }] });
-  for (let i = 0; i < S.SETS; i++) demo.head.set(S.presetSet(i), 0x86f8 - M.BASE + 36 * i);
-  const st = { memory: demo, set: S.presetSet(0), selected: 0, playing: false, refused: 0 };
+  for (let i = 0; i < S.SETS; i++) demo.head.set(S.plainSet(i), 0x86f8 - M.BASE + 36 * i);
+  const st = { memory: demo, set: S.plainSet(), selected: 0, playing: false, refused: 0 };
   return {
     state: st,
     handle(b) {
@@ -402,7 +416,7 @@ const def = {
   groove,
   objects: [
     {
-      key: 'set', page: 'Drum set', icon: '▦', label: 'Drum set', size: S.SET_SIZE, autoLoad: true, init: () => S.presetSet(0),
+      key: 'set', page: 'Drum set', icon: '▦', label: 'Drum set', size: S.SET_SIZE, autoLoad: true, init: () => S.plainSet(),
       request: () => msg.currentSet(), match: S.isSet, decode: S.setOf,
       params: SET_PARAMS, kit: kitTable, cols: 3,
       name: setTitle, category: () => 'none', patchKinds: ['rhythm'],
@@ -461,5 +475,6 @@ const def = {
     'Start, Stop, Continue and MIDI clock run it with CLOCK IN on.',
   ],
 };
-export default def;
+export const firmware = S.firmware;
+export default withFirmware(def, firmware, ['set']);
 export const _test = { SET_PARAMS, simulate, libraryItems, setToCommon, setFromCommon, memToCommon, memFromCommon, rewrite, readMemory, sendChanges, pending, setTitle, prepare };

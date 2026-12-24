@@ -21,7 +21,8 @@ test('DPS: bytes as 7-bit characters, whole groups and cut ones', () => {
   assert.equal(D.parse(U8([0xf0, 0x4c, 0, 0x11, 0x20, 1, 0xf7])), null);
 });
 
-test('DPS-D7: every preset comes back from its stored form; the parts at their default are left out', () => {
+// D.preset: the demo unit's presets, made up; the unit's own are compared in the emulator
+test('DPS-D7: every program comes back from its stored form; the parts at their default are left out', () => {
   for (let i = 0; i < D.ROM; i++) {
     const d = D.preset(i), r = D.compress(d);
     assert.equal(hex(D.expand(r)), hex(d), `P${i + 1}`);
@@ -38,7 +39,7 @@ test('DPS-D7: every parameter of every structure reads, shows and writes its val
   reset();
   assert.equal(new Set(program.params.map((p) => p.key)).size, program.params.length);
   for (let s = 1; s <= 7; s++) {
-    const d = D.preset(D.presetWith(s)); let shown = 0;
+    const d = D.start(s); let shown = 0;
     for (const p of program.params) {
       const v = view(p, d); if (v.hidden) continue; shown++;
       const x = readParam(d, v);
@@ -64,12 +65,12 @@ test('DPS-D7: times, levels and their units, shown and typed', () => {
   reset(); assert.equal(D.levelText(2048), '100.00 %'); assert.equal(p.parse('-6.00 dB'), 1026);
 });
 
-test('DPS-D7: preset P85 holds an autopan speed over the end of the dial: kept, shown as the unit does', () => {
-  const p = program.params.find((x) => x.type === 16), d = D.preset(84), v = readParam(d, p);
+test('DPS-D7: an autopan speed over the end of the dial, as preset P85 has: kept, shown as the unit does', () => {
+  const p = program.params.find((x) => x.type === 16), d = D.start(3); M.setWord(d, p.offset, 390); const v = readParam(d, p);
   assert.deepEqual([v, p.max, formatParam(p, v), formatParam(p, 290), readParam(D.fit(d), p)], [390, 290, '4.40 Hz', '20.00 Hz', 390]);
 });
 
-test('DPS-D7: a new structure starts from its first preset and keeps the shared part', () => {
+test('DPS-D7: a new structure starts with neutral values and keeps the shared part', () => {
   const d = D.preset(0), p = P('structure'), eq = hex(d.subarray(0x12, 0x32));
   setNameTo(d, 'My delay');
   for (const s of [4, 7, 1]) { writeParam(d, p, s); p.after(d, s); assert.equal(D.structOf(d), s); assert.equal(hex(D.fit(d)), hex(d)); assert.equal(hex(D.expand(D.compress(d))), hex(d)); assert.equal(hex(d.subarray(0x12, 0x32)), eq); assert.equal(D.nameOf(d), 'My delay'); }
@@ -108,7 +109,7 @@ test('DPS-D7: Send writes the memory and plays it by the program change that hol
 });
 
 test('DPS-D7: the room left counts once the memories are read', () => {
-  reset(); const c = ctx(), big = D.preset(36);
+  reset(); const c = ctx(), big = D.start(5); for (let i = 0x68; i < 0x130; i++) big[i] = 2; T.setName(big, 'The longest there is');
   assert.doesNotMatch(T.storeQuestion(1, big, c), /too full/);
   unit.used = Array(256).fill(0); assert.doesNotMatch(T.storeQuestion(1, big, c), /too full/);
   const n = D.compress(big).length; unit.used.fill(n, 0, Math.floor((0x6600 - 0x200) / n));
@@ -161,6 +162,15 @@ test('DPS-D7: files, descriptions, pacing, Set on the unit first', () => {
   assert.ok(d7.skipOnSend(U8(D.programDump(0, 300, D.preset(0)))) && !d7.skipOnSend(dump));
   assert.ok(d7.unitSetup.every((x) => x.where && x.need));
   assert.ok(raws[0].length * 0.64 < d7.fullDump[0].timeout, 'also when the unit leaves every second byte out');
+});
+
+test('DPS-D7: a preset is asked from the unit and played by its program change; without a unit the page says so', async () => {
+  reset(); const sim = d7.simulate(), sent = [], c = ctx(), api = { ctx: c, send: (o) => sent.push(...o), g: { client: { request: async (msg, { match }) => { sent.push(msg); for (const x of sim.handle(U8(msg))) if (match(null, U8(x))) return { raw: U8(x) }; throw new Error('no answer'); } } } };
+  assert.equal(hex(await program.slots.fetch(api, 0, 44)), hex(D.preset(44)));
+  assert.deepEqual(sent.map((m) => Array.from(m)), [D.programRequest(0, 300), [0xc0, 44]]);
+  assert.match(program.slots.note(0), /^Edit reads the preset from the unit, which has to be connected\. /);
+  api.g.connected = false; await assert.rejects(() => program.slots.fetch(api, 0, 44), /Connect the DPS-D7 first/);
+  assert.equal(program.slots.names(0).length, 100); reset();
 });
 
 test('DPS-D7: no direct memory command (20h, 40h, 7Fh) is ever sent', () => {

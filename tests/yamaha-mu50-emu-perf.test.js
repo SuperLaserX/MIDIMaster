@@ -19,12 +19,14 @@ const change = (u, e, mode) => u.onItsClock(() => T.changeModule(e.api('system',
 
 test('performances: read, every parameter, name, Send all, store, play', opt, async () => {
   const u = new U.Mu50Unit(def), e = U.editorOver(u, def), rnd = C.random(5), perf = obj('performance');
+  const { PRE } = T, rom = PRE.fw.open(fs.readFileSync(new URL('../re/yamaha/mu/img/mu50_106.bin', import.meta.url))), preset = (n) => P.fromRecord(rom.subarray(n * P.RECORD, (n + 1) * P.RECORD));
   await e.load('system');
   await assert.rejects(e.load('performance'), /PERFORM/);
+  await assert.rejects(u.onItsClock(() => perf.slots.fetch(e.api('performance'), 'pre', 5)), /PERFORM/, 'nothing is recalled in another mode');
   await change(u, e, X.MODE.PERFORM);
   await assert.rejects(e.load('parts'), /PERFORM/);
   const d = await e.load('performance');
-  assert.equal(C.differ(P.preset(0), d), '', 'the edit buffer is preset 1');
+  assert.equal(C.differ(preset(0), d), '', 'the edit buffer is preset 1');
   for (const p of P.PERF) {
     const v = C.shown(p, d, e.g.ctx);
     if (v.hidden) continue;
@@ -36,8 +38,8 @@ test('performances: read, every parameter, name, Send all, store, play', opt, as
   perf.nameField.set(d, 'MM:Test 1x+z');
   u.all(perf.nameField.send(d, e.g.ctx));
   assert.equal(C.differ(d, await e.load('performance')), '', 'live');
-  u.all(perf.sendAll.build(P.preset(17), e.g.ctx));
-  assert.equal(C.differ(P.preset(17), await e.load('performance')), '', 'Send all');
+  u.all(perf.sendAll.build(P.demoPreset(17), e.g.ctx));
+  assert.equal(C.differ(P.demoPreset(17), await e.load('performance')), '', 'Send all');
   u.all(perf.slots.store('int', 77, e.g.ctx, d));
   const read = await u.onItsClock(() => perf.slots.fetch(e.api('performance'), 'int', 77));
   assert.equal(C.differ(d, read), '', 'stored');
@@ -47,5 +49,7 @@ test('performances: read, every parameter, name, Send all, store, play', opt, as
   assert.match(u.show().join(' '), /MM:Test 1x\+z/);
   u.all(perf.slots.recall('pre', 5, e.g.ctx));
   u.m.ms(400);
-  assert.ok(u.show().join(' ').includes(P.perfName(P.preset(5))), u.show().join(' '));
+  assert.ok(u.show().join(' ').includes(P.perfName(preset(5))), u.show().join(' '));
+  const ninth = await u.onItsClock(() => perf.slots.fetch(e.api('performance'), 'pre', 9 + 32)); // recalled, read and kept
+  assert.equal(C.differ(preset(9), ninth), '', 'preset 10 by the editor'); assert.deepEqual(PRE.kept.get(9), ninth); PRE.kept.clear();
 });

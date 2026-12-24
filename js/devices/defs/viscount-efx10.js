@@ -22,13 +22,14 @@
 
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
-import { FIRMWARE, ALGOS, ROM_PRESETS, USER_PRESETS, SETTINGS, SIGNATURE, IDENTITY, MENUS } from './viscount-efx10-fw.js';
+import { FIRMWARE, ALGOS, ROM_TITLES, ROM_BASE, ROM_PRESETS, SETTINGS, SIGNATURE, IDENTITY, MENUS } from './viscount-efx10-fw.js';
+import { findRecords, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { charRange } from '../generic/namefield.js';
 
-export { FIRMWARE, ALGOS, ROM_PRESETS, USER_PRESETS, SETTINGS, SIGNATURE, IDENTITY, MENUS };
+export { FIRMWARE, ALGOS, ROM_TITLES, SETTINGS, SIGNATURE, IDENTITY, MENUS };
 
 export const SIZE = 64;
 export const TITLE_AT = 4;
@@ -121,18 +122,31 @@ export function unitDerived(d) {
   }
   return d;
 }
+// The unit sends its user presets only (MIDI BULK DUMP), so what a ROM preset sets is here, or comes from the user's own EPROM.
+// In the ROM: records of 81 bytes, two LCD lines, the 48 data bytes and the page count.
+const ROM_DATA = 48, ROM_ROW = 81, FACTORY_AT = 0x10000;
+export const firmware = firmwarePresets({
+  id: 'viscount-efx10', unit: 'EFX-10', what: 'ROM presets and factory user presets', file: 'its EPROM (128 KB)', size: ROM_ROW * ROM_COUNT + SIZE * USER_COUNT,
+  shipped: () => unpackDiffs(ROM_PRESETS, ROM_COUNT, hex(ROM_BASE)),
+  find: (b) => {
+    const at = findRecords(b, ROM_TITLES, ROM_ROW), end = FACTORY_AT + SIZE * USER_COUNT;
+    return at < 0 || at + ROM_ROW * ROM_COUNT > b.length || end > b.length ? null : Uint8Array.from([...b.subarray(at, at + ROM_ROW * ROM_COUNT), ...b.subarray(FACTORY_AT, end)]);
+  },
+  needed: (w) => Uint8Array.from({ length: ROM_DATA * ROM_COUNT }, (_, i) => w[ROM_ROW * Math.floor(i / ROM_DATA) + 32 + (i % ROM_DATA)]),
+});
+/** Factory user preset i (028 is 0) as the first power-up writes it; only from the user's own firmware. */
+const factoryUser = (i) => { const w = firmware.whole(), at = ROM_ROW * ROM_COUNT + SIZE * i; return w ? unitDerived(withChecksum(w.subarray(at, at + SIZE))) : null; };
+const romData = (a) => firmware.tables().slice(ROM_DATA * a, ROM_DATA * (a + 1));
 /** ROM preset a (001-027) as the edit buffer holds it after a recall (0DDD): LCD line 1, then the 48 data bytes,
  *  with what the recall computes (unitDerived). */
 export function romPreset(a) {
-  const r = ROM_PRESETS[a];
+  const line = ROM_TITLES[a];
   const d = new Uint8Array(SIZE);
-  for (let i = 0; i < 16; i++) d[i] = r.line1.charCodeAt(i);
-  d.set(hex(r.data), 16);
+  for (let i = 0; i < 16; i++) d[i] = line.charCodeAt(i);
+  d.set(romData(a), 16);
   d[CS_AT] = checksum(d);
   return unitDerived(d);
 }
-/** User preset 028 + n as the first power-up (032B) fills it from ROM (10000 + 40h n). */
-export const factoryUser = (n) => withChecksum(hex(USER_PRESETS[n]));
 
 // ------------------------------------------------------------------ pages and their values
 const expandRuns = (v) => v.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i));
@@ -259,12 +273,28 @@ function describeWhen(a, [n, v]) {
 export const presetParams = [
   { key: 'alg', group: 'Preset', label: 'Algorithm', offset: ALG_AT, options: ALG_NAMES.map((t, i) => [i, `${pad3(i + 1)} ${t}`]), relayout: true,
     help: 'On the unit you change algorithm by recalling its ROM preset (001-027, one per algorithm) and storing it; choosing one here sets the other values from that preset the same way.',
-    after: (d) => { const a = algOf(d); d.set(hex(ROM_PRESETS[a].data), ALG_AT); d[CS_AT] = checksum(d); unitDerived(d); return `Parameters set from ROM preset ${pad3(a + 1)} (${ROM_PRESETS[a].line1.slice(4).trim()}), as recalling it on the unit does.`; } },
+    after: (d) => { const a = algOf(d); d.set(romData(a), ALG_AT); d[CS_AT] = checksum(d); unitDerived(d); return `Parameters set from ROM preset ${pad3(a + 1)} (${ROM_TITLES[a].slice(4).trim()}), as recalling it on the unit does.`; } },
   ...ALGOS.flatMap((x, a) => x.pages.map((pg) => pageParam(a, pg))),
   ...Array.from({ length: TITLE_LEN }, (_, i) => ({ key: `title${i}`, group: 'Preset', label: `Title ${i + 1}`, offset: TITLE_AT + i, min: 0x20, max: 0x7f, kind: 'char', hidden: true })),
 ];
 const PARAMS_BY_KEY = new Map(presetParams.map((p) => [p.key, p]));
 export const paramOf = (a, n) => PARAMS_BY_KEY.get(`a${a}p${n}`);
+
+/** A preset of our own for algorithm a: the bytes no page edits as the unit needs them, every page set here (levels at
+ *  80%, times and feedback low, shifts and pans in the middle, controllers off). */
+function ownPreset(a, name) {
+  const d = romPreset(a);
+  for (const pg of ALGOS[a].pages) {
+    if (pg.kind === 'ctrl') continue;
+    const { raws, map } = pageInfo(a, pg);
+    const at = (x) => raws[Math.round(x * (raws.length - 1))];
+    writeParam(d, paramOf(a, pg.n), pg.kind === 'cc' ? raws.find((r) => map.get(r) === 'OFF') ?? raws[0]
+      : /LEVEL|LEV\b|VOL/.test(pg.label) ? at(0.8) : /TIME|DELAY|FEED|RESON|RATE|SPEED|DEPTH/.test(pg.label) ? at(0.2) : at(0.5));
+  }
+  setName(d, name);
+  d[CS_AT] = checksum(d);
+  return unitDerived(d);
+}
 
 /** A preset into user preset `index` (27-127), the end message, and the program changes that recall it: the unit ignores
  *  a program change to the program it already shows (07D1), so the one before goes first. */
@@ -278,7 +308,7 @@ function sendParam(p, v, d, ctx) {
 }
 
 // ------------------------------------------------------------------ settings and program map
-const progName = (i) => (i < ROM_COUNT ? `${pad3(i + 1)} ${ROM_PRESETS[i].line1.slice(4).trim()}` : pad3(i + 1));
+const progName = (i) => (i < ROM_COUNT ? `${pad3(i + 1)} ${ROM_TITLES[i].slice(4).trim()}` : pad3(i + 1));
 const PROGRAMS = Array.from({ length: 128 }, (_, i) => [i, progName(i)]);
 const DUMP_RANGE = [[0, 'SYSTEM'], ...Array.from({ length: USER_COUNT }, (_, i) => [USER_FIRST + i, `No.${pad3(USER_FIRST + i + 1)}`])];
 const flag = (key, label, bit, texts, help, group = 'MIDI') => ({ key, group, label, offset: SET_AT + S.flags, bits: 1, shift: bit, options: texts.map((t, i) => [i, t]), help });
@@ -386,7 +416,7 @@ async function receiveSystem(api) {
 // ------------------------------------------------------------------ simulator
 function simulate() {
   const st = {
-    system: initialSystem(), presets: Array.from({ length: USER_COUNT }, (_, n) => factoryUser(n)), edit: romPreset(0),
+    system: initialSystem(), presets: Array.from({ length: USER_COUNT }, (_, n) => ownPreset(n % ALGOS.length, `Preset ${n + 1}`)), edit: ownPreset(0, 'Init'),
     current: 0, mode: 'play', display: '', edits: 0,
   };
   const channel = () => st.system[SET_AT + S.channel] & 15;
@@ -575,7 +605,7 @@ function fromCommon(c, base) {
   const a = pickAlgorithm(fx);
   if (a < 0) {
     r.dropped.push('No effect in the source sound: the preset keeps its algorithm and settings');
-    return { data: withChecksum(Uint8Array.from(base || romPreset(0))), report: tidy(r) };
+    return { data: withChecksum(Uint8Array.from(base || ownPreset(0, 'Init'))), report: tidy(r) };
   }
   const d = romPreset(a);
   r.approximated.push(`Algorithm ${ALGOS[a].name}, starting from ROM preset ${pad3(a + 1)}`);
@@ -626,8 +656,8 @@ export const blocksOf = (a) => [...new Set(ALGOS[a].pages.filter((p) => !p.kind 
 const drawBlocks = ({ value }) => blockChain(blocksOf(value));
 
 // ------------------------------------------------------------------ definition
-const ROM_NAMES = ROM_PRESETS.map((r) => r.line1.slice(4).trim());
-export default {
+const ROM_NAMES = ROM_TITLES.map((t) => t.slice(4).trim());
+const def = {
   unitSetup: [
     { name: 'MIDI EDIT EXC.', value: 'SELECT : ON', where: 'MIDI menu', need: 'everything this editor reads and sends.', required: true },
   ],
@@ -649,7 +679,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Preset', icon: '◆', label: 'Preset', size: SIZE,
-      init: () => romPreset(0),
+      init: () => ownPreset(0, 'Init'),
       // the program on the unit: a ROM preset loads from the firmware, a user preset waits for its MIDI BULK DUMP
       fetch: (api) => (unit.program < USER_FIRST ? Promise.resolve(romPreset(unit.program)) : receivePreset(api, unit.program)),
       receive: (raw) => { const b = parseBlock(raw); return b?.ok && b.block >= USER_FIRST && b.block < 128 ? b.data : null; },
@@ -696,19 +726,20 @@ export default {
         draw: drawBlocks,
       }],
       slots: {
-        label: 'Presets', banks: [[0, 'User 028-128'], [1, 'ROM 001-027']],
-        count: (bank) => (bank ? ROM_COUNT : USER_COUNT),
-        slotLabel: (bank, i) => pad3(bank ? 1 + i : USER_FIRST + 1 + i),
-        note: (bank) => (bank ? 'ROM presets, one per algorithm: Edit loads one as a recall does. '
+        label: 'Presets', banks: () => [[0, 'User 028-128'], [1, 'ROM 001-027'], ...(firmware.own ? [[2, 'Factory 028-128']] : [])],
+        count: (bank) => (bank === 1 ? ROM_COUNT : USER_COUNT),
+        slotLabel: (bank, i) => pad3(bank === 1 ? 1 + i : USER_FIRST + 1 + i),
+        note: (bank) => (bank === 2 ? 'What the first power-up puts into 028-128, from your firmware. Edit opens one here; Store puts it into a user preset. Play selects what the unit holds at that number now. ' : bank ? 'ROM presets, one per algorithm: Edit loads one as a recall does. '
           : 'Edit waits for MIDI BULK DUMP of that preset; Read names waits for SYSTEM To No.128. Store sends the preset into that number (MIDI EDIT EXC. ON). ')
           + 'Play sends a program change (program = preset - 1: the program map as the first power-up sets it).',
-        names: (bank) => (bank === 1 ? ROM_NAMES : null),
+        names: (bank) => (bank === 1 ? ROM_NAMES : bank === 2 && firmware.own ? Array.from({ length: USER_COUNT }, (_, i) => nameOf(factoryUser(i))) : null),
         writable: (bank) => bank === 0,
         name: nameOf,
-        recall: (bank, i, ctx) => { const p = bank ? i : USER_FIRST + i; unit.program = p; return [[0xc0 | ((ctx?.channel ?? 0) & 15), p]]; },
-        fetch: async (api, bank, i) => (bank === 1 ? romPreset(i) : receivePreset(api, USER_FIRST + i)),
+        recall: (bank, i, ctx) => { const p = bank === 1 ? i : USER_FIRST + i; unit.program = p; return [[0xc0 | ((ctx?.channel ?? 0) & 15), p]]; },
+        fetch: async (api, bank, i) => (bank === 1 ? romPreset(i) : bank === 2 ? factoryUser(i) : receivePreset(api, USER_FIRST + i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { ROM_NAMES.forEach((s, i) => onName(i, s)); return; }
+          if (bank === 2) { for (let i = 0; i < USER_COUNT; i++) onName(i, nameOf(factoryUser(i))); return; }
           const all = await receiveAll(api);
           for (const [idx, d] of all.presets) onName(idx - USER_FIRST, nameOf(d));
         },
@@ -751,5 +782,7 @@ export default {
     'After a program change the unit needs about half a second before it takes a preset block (the editor waits 1 s); a program change to the program shown recalls nothing.',
   ],
 };
+
+export default withFirmware(def, firmware, ['effect']);
 
 export const _test = { simulate, toCommon, fromCommon, sem, SEM, sendParam, listen, describe };

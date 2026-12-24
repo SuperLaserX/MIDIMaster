@@ -24,6 +24,8 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
+import { needsUnit, unitPresets, withUnitPresets } from './unit-presets.js';
+import { varied } from './neutral-values.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
 export const SIZE = 98;
@@ -61,7 +63,7 @@ export function makeAlpha(FW, M) {
   const AT = M.AT;
   const WHO = M.name;
   const BROKEN = FW.BROKEN || [];
-  const N_FACTORY = SE ? FW.N_FACTORY : FW.FACTORY.length;
+  const N_FACTORY = SE ? FW.N_FACTORY : FW.FACTORY_TITLES.length;
   const N_MAP = SE ? 200 : 128; // MIDI program table entries
   const head = (ctx) => [0xf0, 0x1a, (ctx?.channel ?? 0) & 0x0f, 0x11];
 
@@ -367,22 +369,53 @@ export function makeAlpha(FW, M) {
   // Alpha 2: presets 1-115 are the factory presets in ROM until overwritten, 116-200 start empty.
   // SE: four ROM banks; a preset slot holds a packed preset in user RAM or a ROM reference {h, l}:
   // preset l of bank h - 1, or with h = 0 (OPEN) of the selected BANK; a preset past a bank's end is empty.
-  const BANKS = SE ? FW.BANKS : [{ name: 'FACTORY', presets: FW.FACTORY, titles: FW.FACTORY_TITLES }];
+  // The editor holds their titles only and reads a preset from the unit.
+  const BANKS = SE ? FW.BANKS : [{ name: 'FACTORY', titles: FW.FACTORY_TITLES }];
+  const FIRST = BANKS.map((_, b) => BANKS.slice(0, b).reduce((s, x) => s + x.titles.length, 0)); // each bank's first number among all of them
   const DEF = hex(DEFAULTS);
   const DEFAULT_BANK = SE ? (DEF[0xc0da - 0xc0b1] ?? 0) : 0;
-  const bankEdit = (b, n) => {
-    const list = BANKS[b]?.presets || [];
-    return n >= 0 && n < list.length ? unpack(hex(list[n])) : unpack(hex(FW.EMPTY));
-  };
-  const factoryEdit = (n) => bankEdit(DEFAULT_BANK, Math.max(0, Math.min(N_FACTORY - 1, n)));
   const emptyEdit = () => unpack(hex(FW.EMPTY));
-  /** What a preset slot holds when it is in ROM: Alpha 2 factory preset n (empty from 116 on); SE a
-   *  reference {h, l} resolved with the selected bank. */
-  const romPreset = (n, ref = null, bank = DEFAULT_BANK) => {
-    if (!SE) return n < N_FACTORY ? factoryEdit(n) : emptyEdit();
-    const r = ref || { h: 0, l: n };
-    return bankEdit(r.h ? r.h - 1 : bank, r.l);
+  /** The ROM preset a slot in ROM means, {b, n}: Alpha 2 factory preset n; SE a reference {h, l} resolved with the
+   *  selected bank. null: an empty preset. */
+  const romAt = (n, ref = null, bank = DEFAULT_BANK) => {
+    const r = SE && ref && ref !== true ? ref : { h: 0, l: n };
+    const at = { b: SE ? (r.h ? r.h - 1 : bank) : 0, n: r.l };
+    return at.n >= 0 && at.n < (BANKS[at.b]?.titles.length ?? 0) ? at : null;
   };
+  const inBank = (d) => settle(Uint8Array.from(d));
+  let session = null; // reading them all: the edit buffer and the BANK are put back once, at the end
+  async function openSession(api) {
+    const edit = await api.request(msg.getEdit(api.ctx), (r) => isAlpha(r) && id(r) === 0x05, (r) => unpair(r, 5, SIZE));
+    const was = await readBank(api);
+    return { edit, was, bank: was };
+  }
+  async function closeSession(api, s) {
+    if (s.bank !== s.was) await api.send(msg.setting(S.bank, s.was, api.ctx));
+    await api.send(msg.edit(prepare(s.edit), api.ctx));
+  }
+  /** A ROM preset from the unit: 09 n 4x recalls it into the edit buffer (on the SE from the selected BANK), 45 asks for
+   *  it. The BANK and the edit buffer are put back. */
+  const factory = unitPresets({
+    id: M.id, unit: WHO, what: 'factory presets', count: BANKS.reduce((s, b) => s + b.titles.length, 0), size: SIZE,
+    read: async (api, k) => {
+      const b = FIRST.findLastIndex((x) => x <= k), n = k - FIRST[b], s = session ?? await openSession(api);
+      try {
+        if (SE && s.bank !== b) { await api.send(msg.setting(S.bank, b, api.ctx)); s.bank = b; }
+        await api.send(msg.recallFactory(n, api.ctx));
+        const d = inBank(await api.request(msg.getEdit(api.ctx), (r) => isAlpha(r) && id(r) === 0x05, (r) => unpair(r, 5, SIZE)));
+        if (titleOf(d).trim() !== BANKS[b].titles[n].trim()) throw new Error(`The ${WHO} did not recall this preset. Try again.`);
+        return d;
+      } finally { if (!session) await closeSession(api, s); }
+    },
+  });
+  const readRom = (api, at) => (at ? factory.fetch(api, FIRST[at.b] + at.n) : Promise.resolve(emptyEdit()));
+  /** A ROM preset read before, or null. */
+  const keptRom = (at) => (at ? factory.get(FIRST[at.b] + at.n) : emptyEdit());
+  async function readAllFactory(api, onProgress) {
+    needsUnit(api, WHO, 'its factory presets');
+    session = await openSession(api);
+    try { return await factory.all(api, onProgress); } finally { const s = session; session = null; await closeSession(api, s); }
+  }
   /** The SLOT page text of a ROM reference (or user RAM). */
   const slotText = (ref) => {
     if (!ref) return FW.SLOT_PAGE?.ram?.[0] ?? 'USER RAM';
@@ -459,7 +492,10 @@ export function makeAlpha(FW, M) {
     if (raw[7] === 2) return { n, rom: true };
     return { n, packed: unpair(raw, 8, raw[7]) };
   }
-  const entryEdit = (n, e, bank = DEFAULT_BANK) => (e.rom ? romPreset(n, e.rom === true ? null : e.rom, bank) : e.data ? Uint8Array.from(e.data) : unpack(e.packed));
+  /** The edit buffer of a slot; a slot in ROM as `rom` gives it (what was read before, or null). */
+  const entryEdit = (n, e, bank = DEFAULT_BANK, rom = keptRom) => (e.rom ? rom(romAt(n, e.rom, bank)) : e.data ? Uint8Array.from(e.data) : unpack(e.packed));
+  const romTitle = (at) => (at ? BANKS[at.b].titles[at.n].trim() : '');
+  const entryName = (n, e, bank = DEFAULT_BANK) => (e.rom ? romTitle(romAt(n, e.rom, bank)) : nameOf(entryEdit(n, e, bank)));
   /** The messages that write an edit buffer as preset n. Alpha 2: the packed preset (06); an empty one from 116 on
    *  through the edit buffer and STORE (05 + 0A), as the panel deletes a preset: STORE (6AEE) gives the preset's memory
    *  back, while 06 n n 02 n n leaves it used until all presets are loaded again (0B clears the memory first, 6DC7;
@@ -720,14 +756,33 @@ export function makeAlpha(FW, M) {
   }
 
   // ---------------------------------------------------------------- simulator
+  // the demo unit's ROM presets: titled as the unit's, effects by the words of the title, values of our own
+  const KIND_WORDS = [[/GATE|REVERS|NONLIN/i, 'gate'], [/DELAY|DDL|ECHO|TAP|SLAP/i, 'delay'], [/CHORUS|ENSEMB/i, 'chorus'], [/FLANG|JET/i, 'flanger'], [/PHAS/i, 'phaser'], [/PAN/i, 'panner'], [/TREM/i, 'tremolo'], [/PITCH|HARMON|SHIFT|OCTAV/i, 'pitch'], [/REV|HALL|ROOM|PLATE|CHAMB|SPACE|CHURCH|CATH/i, 'reverb']];
+  /** A preset of our own with effects of these kinds, at the unit's defaults for each effect. */
+  function startPreset(kinds, name) {
+    const cfg = pickConfig(kinds), d = initEdit(cfg);
+    CONFIGS[cfg].forEach((t, k) => { if (kinds.includes(kindOf(t))) { d[E.present] |= 1 << k; addEffect(d, t); } });
+    setName(d, name);
+    return prepare(d);
+  }
+  const demoRom = (at) => {
+    if (!at) return emptyEdit();
+    const title = BANKS[at.b].titles[at.n], kinds = KIND_WORDS.filter(([re]) => re.test(title)).map(([, k]) => k).slice(0, 2);
+    const d = startPreset(kinds.length ? kinds : [['reverb', 'delay', 'chorus'][at.n % 3]], title);
+    for (const { t, i, offset } of paramList(cfgOf(d))) {
+      const P = TYPES[t].params[i];
+      if (t !== T.mix && inUse(d, t) && P.max - P.min > 10) d[offset] = P.min + varied(d[offset] - P.min, P.max - P.min, at.n + i);
+    }
+    d[E.blocks] |= 1; addEffect(d, T.eq);
+    return prepare(d);
+  };
   /** SE STORE (70A6): an empty edit buffer leaves the slot empty (OPEN, preset FFh); one equal to a ROM
    *  preset becomes a reference to it (banks in order, each from its last preset, 713C); else user RAM. */
-  function storeEntrySE(d) {
+  function storeEntrySE(d, banks = BANKS.map((x, b) => x.titles.map((_, n) => pack(demoRom({ b, n }))))) {
     if (isEmptyPreset(d)) return { rom: { h: 0, l: 0xff } };
     const pk = pack(prepare(d));
-    const h = Array.from(pk, (b) => b.toString(16).padStart(2, '0')).join('');
-    for (let b = 0; b < BANKS.length; b++) {
-      const k = BANKS[b].presets.lastIndexOf(h);
+    for (let b = 0; b < banks.length; b++) {
+      const k = banks[b].findLastIndex((x) => x.length === pk.length && x.every((v, i) => v === pk[i]));
       if (k >= 0) return { rom: { h: b + 1, l: k } };
     }
     return { packed: pk };
@@ -735,12 +790,12 @@ export function makeAlpha(FW, M) {
   /** What the unit keeps of an edit buffer it takes or recalls: settled, X-15 switches without an effect in use off. */
   const taken = (d0) => { const d = settle(Uint8Array.from(d0)); d[E.status] &= statusMask(d); return d; };
   function simulate() {
-    const st = { channel: 0, edit: factoryEdit(0), presets: Array(N_PRESETS).fill(null), sys: initSystem(), recalled: [] };
+    const st = { channel: 0, edit: demoRom({ b: DEFAULT_BANK, n: 0 }), presets: Array(N_PRESETS).fill(null), sys: initSystem(), recalled: [] };
     st.sys[S.channel] = 1;
     if (SE) for (let n = 0; n < N_PRESETS; n++) st.presets[n] = { rom: { h: 0, l: n } };
     const ctx = () => ({ channel: st.channel });
     const bank = () => st.sys[S.bank] ?? 0;
-    const presetOf = (n) => (SE ? entryEdit(n, st.presets[n], bank()) : st.presets[n] ? unpack(st.presets[n]) : romPreset(n));
+    const presetOf = (n) => (SE ? entryEdit(n, st.presets[n], bank(), demoRom) : st.presets[n] ? unpack(st.presets[n]) : demoRom(romAt(n)));
     return {
       state: st,
       handle(d) {
@@ -779,7 +834,7 @@ export function makeAlpha(FW, M) {
           case 0x11: if (SE && num(d, 7) < N_PRESETS && num(d, 5) < N_MAP) st.sys[SYS.map + num(d, 5)] = num(d, 7); return [];
           case 0x09: {
             const n = num(d, 5);
-            if (d[6] & 0x40) { if (n < N_FACTORY) st.edit = taken(SE ? bankEdit(bank(), n) : factoryEdit(n)); } else if (n < N_PRESETS) { st.sys[SYS.current] = n; st.edit = taken(presetOf(n)); st.recalled.push(n); }
+            if (d[6] & 0x40) { if (n < N_FACTORY) st.edit = taken(demoRom(romAt(n, null, bank()))); } else if (n < N_PRESETS) { st.sys[SYS.current] = n; st.edit = taken(presetOf(n)); st.recalled.push(n); }
             return [];
           }
           case 0x0a: {
@@ -829,7 +884,11 @@ export function makeAlpha(FW, M) {
   }
 
   /** The message(s) that put a preset back into slot n. */
-  const slotMessages = (n, e, d, ctx) => {
+  const slotMessages = (n, e, d, ctx, bank) => {
+    if (SE && !d) { // a ROM preset not read yet: recalled from its BANK by the unit itself, then STORE
+      const at = romAt(n, e.rom, bank), own = at.b === bank ? [] : [at.b, bank].map((b) => msg.setting(S.bank, b, ctx));
+      return [...own.slice(0, 1), msg.recallFactory(at.n, ctx), msg.store(n, ctx), ...own.slice(1)];
+    }
     if (SE) return [msg.edit(prepare(d), ctx), msg.store(n, ctx)];
     if (e.rom) return n >= N_FACTORY ? storeMessage(n, d, ctx) : [msg.presetRom(n, ctx)]; // a factory preset again: 06 n n 02 n n
     return [msg.preset(n, e.packed || pack(prepare(d)), ctx)];
@@ -841,7 +900,7 @@ export function makeAlpha(FW, M) {
     // the SE's OPEN slots follow its BANK setting: take it from the same dump when there
     let bank = DEFAULT_BANK;
     if (SE) for (const m of msgs) if (isAlpha(m) && id(m) === 0x03 && m[5] === S.bank) bank = Math.min(3, m[6]);
-    const addPreset = (n, d, ms) => items.push({ key: `p${n}`, label: `Preset ${n + 1}`, name: nameOf(d), object: 'effect', data: d, msgs: ms });
+    const addPreset = (n, e, d, ms) => items.push({ key: `p${n}`, label: `Preset ${n + 1}`, name: entryName(n, e, bank), object: d ? 'effect' : null, ...(d ? { data: d } : {}), msgs: ms }); // no values: a factory preset not read from the unit yet
     for (const m of msgs) {
       if (!isAlpha(m)) { items.push({ key: `x${items.length}`, label: 'Other message', name: '', object: null, msgs: [m] }); continue; }
       const k = id(m);
@@ -849,11 +908,11 @@ export function makeAlpha(FW, M) {
       if (k === 0x0b || k === 0x0f || (k === 0x12 && SE)) {
         presetsFrom(m).forEach((e, n) => {
           const d = entryEdit(n, e, bank);
-          addPreset(n, d, slotMessages(n, e, d, ctx));
+          addPreset(n, e, d, slotMessages(n, e, d, ctx, bank));
         });
       } else if (k === 0x06 && !SE) {
         const e = presetFrom(m);
-        addPreset(e.n, entryEdit(e.n, e), [m]);
+        addPreset(e.n, e, entryEdit(e.n, e), [m]);
       } else if (k === 0x05) {
         const d = unpair(m, 5, SIZE);
         items.push({ key: `e${items.length}`, label: 'Edit buffer', name: nameOf(d), object: 'effect', data: d, msgs: [m] });
@@ -877,11 +936,11 @@ export function makeAlpha(FW, M) {
   }
   async function readPreset(api, n) {
     if (SE) {
-      const bank = await readBank(api);
-      return entryEdit(n, (await readAll(api))[n] || { rom: { h: 0, l: 0xff } }, bank);
+      const bank = await readBank(api), e = (await readAll(api))[n] || { rom: { h: 0, l: 0xff } };
+      return e.rom ? readRom(api, romAt(n, e.rom, bank)) : entryEdit(n, e, bank);
     }
     const e = await api.request(msg.getPreset(n, api.ctx), (r) => isAlpha(r) && id(r) === 0x06 && num(r, 5) === n, (r) => presetFrom(r));
-    return entryEdit(n, e);
+    return e.rom ? readRom(api, romAt(n)) : entryEdit(n, e);
   }
   const editFromSyx = (msgs) => {
     const m = msgs.find((r) => isAlpha(r) && [0x05, 0x06, 0x0b, 0x0f, 0x12].includes(id(r)));
@@ -966,7 +1025,7 @@ export function makeAlpha(FW, M) {
     const want = [rvKind, on(fx.delay) && 'delay', modKind].filter(Boolean);
     if (!want.length) {
       r.dropped.push('No effect in the source sound: the preset keeps its settings');
-      return { data: Uint8Array.from(base || factoryEdit(0)), report: tidy(r) };
+      return { data: Uint8Array.from(base || startPreset(['reverb'], 'Init')), report: tidy(r) };
     }
     const cfg = pickConfig(want);
     const d = initEdit(cfg);
@@ -1015,33 +1074,34 @@ export function makeAlpha(FW, M) {
   // ---------------------------------------------------------------- definition
   const romName = (b, i) => (BANKS[b].titles[i] || '').trim();
   const bankLabel = (b) => (SE ? `ROM ${FW.BANK_UTIL.values[b]}` : 'Factory');
-  const slotBanks = SE ? [[0, 'Presets 1-200'], ...BANKS.map((_, b) => [b + 1, `${bankLabel(b)} (${BANKS[b].presets.length})`])] : [[0, 'Presets 1-200']];
+  const slotBanks = SE ? [[0, 'Presets 1-200'], ...BANKS.map((_, b) => [b + 1, `${bankLabel(b)} (${BANKS[b].titles.length})`])] : [[0, 'Presets 1-200']];
   const slots = {
     label: 'Presets', banks: slotBanks,
-    count: SE ? (bank) => (bank ? BANKS[bank - 1].presets.length : N_PRESETS) : N_PRESETS,
+    count: SE ? (bank) => (bank ? BANKS[bank - 1].titles.length : N_PRESETS) : N_PRESETS,
     slotLabel: (_bank, i) => pad3(i + 1),
     note: SE
       ? (bank) => (bank
-        ? `The ${bankLabel(bank - 1)} presets built into the unit: Edit shows one here, Play sends it to the unit to play. Store it into a preset slot from the Presets 1-200 list.`
+        ? `Edit reads the preset from the unit, which has to be connected. Each is read once and kept in the Branch Library. These are the ${bankLabel(bank - 1)} presets built into the unit; Play sends one to the unit to play. Store it into a preset slot from the Presets 1-200 list.`
         : 'Each slot holds a preset of your own or points to a built-in one (SLOT page: OPEN = the selected BANK\'s preset of the same number, or BANK A-D #n). Edit and Read names read all 200 at once. Store sends the preset to the unit and has it STORE it, since the unit cannot take a single preset over MIDI; a preset equal to a built-in one is stored as a reference to it, an empty one leaves the slot empty. Play recalls the preset.')
-      : () => `Edit reads one preset; Read names reads all 200 at once. Store writes the preset without changing what the unit is playing; an empty preset from ${N_FACTORY + 1} on empties the slot the way the panel deletes one (the unit then plays the empty preset). Presets 1-${N_FACTORY} are the factory presets until overwritten (storing over MIDI ignores the 1..${N_FACTORY} lock). Play recalls the preset.`,
+      : () => `Edit reads one preset; Read names reads all 200 at once. Store writes the preset without changing what the unit is playing; an empty preset from ${N_FACTORY + 1} on empties the slot the way the panel deletes one (the unit then plays the empty preset). Presets 1-${N_FACTORY} are the factory presets until overwritten; the editor reads each from the unit once and keeps it in the Branch Library (storing over MIDI ignores the 1..${N_FACTORY} lock). Play recalls the preset.`,
     writable: (bank) => !bank,
     name: nameOf,
     names: SE ? (bank) => (bank ? BANKS[bank - 1].titles.map((_, i) => romName(bank - 1, i)) : null) : undefined,
-    recall: (bank, i, ctx) => (bank ? [msg.edit(prepare(bankEdit(bank - 1, i)), ctx)] : [msg.recall(i, ctx)]),
-    fetch: (api, bank, i) => (bank ? Promise.resolve(bankEdit(bank - 1, i)) : readPreset(api, i)),
+    recall: (_bank, i, ctx) => [msg.recall(i, ctx)],
+    play: SE ? async (api, bank, i) => api.send(bank ? msg.edit(prepare(await readRom(api, { b: bank - 1, n: i })), api.ctx) : msg.recall(i, api.ctx)) : undefined,
+    fetch: (api, bank, i) => (bank ? readRom(api, { b: bank - 1, n: i }) : readPreset(api, i)),
     scanBank: async (api, bank, onName) => {
       if (bank) return;
       const b = SE ? await readBank(api) : DEFAULT_BANK;
       const list = await readAll(api);
-      list.forEach((e, n) => onName(n, nameOf(entryEdit(n, e, b))));
+      list.forEach((e, n) => onName(n, entryName(n, e, b)));
     },
     store: (_bank, i, ctx, data) => storeMessage(i, data, ctx),
   };
-  if (!SE) delete slots.names;
+  if (!SE) { delete slots.names; delete slots.play; }
 
   const def = {
-    coverage: `Edits the ${WHO}'s presets (all ${CONFIGS.length - BROKEN.length} configurations, each value shown as the edit display shows it; MIX, EQUALIZER, A.E.S., the X-15 FX ON/OFF states, the title and the eight PERFORMANCE MIDI assignments), ${SE ? `shows the four built-in preset banks (${BANKS.map((b) => `${b.name} ${b.presets.length}`).join(', ')}) and the slots that point to them` : `shows the ${N_FACTORY} factory presets`}, and edits the UTILITY and MIDI settings, the FX ON/OFF controllers and the MIDI program table. Every change is sent as you make it; ${SE ? 'all presets can be read and written at once, stored and recalled' : 'presets can be read, written, recalled and stored one by one or all at once'}. Checked against the ${WHO}'s own software running in an emulator, not on hardware.`,
+    coverage: `Edits the ${WHO}'s presets (all ${CONFIGS.length - BROKEN.length} configurations, each value shown as the edit display shows it; MIX, EQUALIZER, A.E.S., the X-15 FX ON/OFF states, the title and the eight PERFORMANCE MIDI assignments), ${SE ? `reads the four built-in preset banks (${BANKS.map((b) => `${b.name} ${b.titles.length}`).join(', ')}) and the slots that point to them` : `reads the ${N_FACTORY} factory presets`}, and edits the UTILITY and MIDI settings, the FX ON/OFF controllers and the MIDI program table. Every change is sent as you make it; ${SE ? 'all presets can be read and written at once, stored and recalled' : 'presets can be read, written, recalled and stored one by one or all at once'}. Checked against the ${WHO}'s own software running in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x1a], model: 0x11 },
     minGap: 120, // the edit buffer is 202 bytes; the unit applies it from its main loop
     describe,
@@ -1061,7 +1121,7 @@ export function makeAlpha(FW, M) {
     objects: [
       {
         key: 'effect', page: 'Preset', icon: '◆', label: 'Edit buffer', size: SIZE, autoLoad: true,
-        init: () => factoryEdit(0),
+        init: () => startPreset(['reverb'], 'Init'),
         request: (ctx) => msg.getEdit(ctx),
         match: (raw) => isAlpha(raw) && id(raw) === 0x05,
         decode: (raw) => unpair(raw, 5, SIZE),
@@ -1107,10 +1167,11 @@ export function makeAlpha(FW, M) {
             const f = await api.form('Recall factory preset', [{ key: 'n', label: `Factory preset (1-${N_FACTORY})`, value: '1', type: 'number', min: 1, max: N_FACTORY }]);
             if (!f) return;
             const n = Math.max(1, Math.min(N_FACTORY, Math.round(Number(f.n) || 1))) - 1;
-            let bank = DEFAULT_BANK;
-            if (SE) try { bank = await readBank(api); } catch { /* no answer: the factory BANK */ }
-            api.send(msg.recallFactory(n, api.ctx));
-            api.setData(SE ? bankEdit(bank, n) : factoryEdit(n));
+            await api.send(msg.recallFactory(n, api.ctx));
+            api.setData(inBank(await api.request(msg.getEdit(api.ctx), (r) => isAlpha(r) && id(r) === 0x05, (r) => unpair(r, 5, SIZE))));
+          } },
+          { label: 'Read factory presets', title: `Reads all ${BANKS.reduce((s, b) => s + b.titles.length, 0)} built-in presets from the unit, ${SE ? 'about four minutes' : 'about a minute'}. Each is read once and kept in the Branch Library; a complete dump then holds their values too (the unit sends only their numbers).`, run: async (api) => {
+            try { await readAllFactory(api, (n, total) => api.g?.setBusy?.(1, `Reading factory preset ${n} of ${total}`)); } finally { api.g?.setBusy?.(0); }
           } },
         ],
         // the configurations as their chains of effects (fx-blocks.js: the rule for every effects gallery)
@@ -1162,12 +1223,13 @@ export function makeAlpha(FW, M) {
     ],
   };
 
+  withUnitPresets(def, factory);
   return {
-    def,
+    def, factory, startPreset, demoRom, romAt, readAllFactory,
     TYPES, CONFIGS, TEXTS, UTIL, PM_TITLES, FX_STATUS, CTRL, X15, DEFAULTS, FIRMWARE, BANKS, BROKEN, N_FACTORY, N_MAP, DEFAULT_BANK,
     sizeOf, cfgOf, textsOf, labelOf, valueText, switchOf, fxOffset, inUse, paramList, paramName, CONFIG_NAMES, summary,
     initEdit, titleOf, nameOf, setName, isEmptyPreset, fitEdit, prepare, pack, unpack, packedLength, unpackA2, packA2,
-    bankEdit, factoryEdit, emptyEdit, romPreset, slotText, msg, presetsFrom, presetFrom, storeMessage,
+    emptyEdit, slotText, msg, presetsFrom, presetFrom, storeMessage,
     S, SYS, ADDR, SETTINGS, initSystem, systemMessages, setConfig,
     _test: { presetParams, systemParams, simulate, toCommon, fromCommon, unpair, pairs, packTitle, unpackTitle, applySystem, pickConfig, storeEntrySE },
   };

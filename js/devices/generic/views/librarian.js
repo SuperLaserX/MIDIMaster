@@ -57,7 +57,7 @@ export function librarianView(root, g) {
         h('div.row', h('span.spinner'), jobEls.title, jobEls.time,
           job.kind === 'transfer' ? null : h('button.btn.small.primary', { title: 'Stop now and save what has arrived', onclick: () => job.stop(true) }, 'Stop and save'),
           job.kind === 'transfer'
-            ? h('button.btn.small.danger', { title: 'Stop the transfer', onclick: async () => { if (await confirmDialog('Stop', job.direction === 'read' ? `Stop ${job.title}? What was read so far is not kept.` : `Stop ${job.title}? What was sent so far stays incomplete on the ${g.entry.model}.`, 'Stop', true)) job.stop(); } }, 'Stop')
+            ? h('button.btn.small.danger', { title: 'Stop the transfer', onclick: async () => { if (await confirmDialog('Stop', job.direction === 'read' ? `Stop ${job.title}? ${job.stopped ?? 'What was read so far is not kept.'}` : `Stop ${job.title}? What was sent so far stays incomplete on the ${g.entry.model}.`, 'Stop', true)) job.stop(); } }, 'Stop')
             : h('button.btn.small', { title: 'Stop and discard what has arrived', onclick: async () => { if (job.count < 50 || await confirmDialog('Cancel', `Discard the ${job.count} messages received so far?`, 'Discard', true)) job.stop(false); } }, 'Cancel')),
         job.text ? h('div.small.muted', job.text) : null,
         job.kind === 'dump' || job.kind === 'transfer' ? h('div.progress', jobEls.bar) : null,

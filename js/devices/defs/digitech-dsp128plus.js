@@ -25,9 +25,11 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { fxGenerator } from './fx-generator.js';
-import { FIRMWARE, CONFIGS, TABLES, MIDI, FACTORY, STARTS, FIRST_POWER_UP } from './digitech-dsp128plus-fw.js';
+import { FIRMWARE, CONFIGS, TABLES, MIDI, FACTORY, STARTS } from './digitech-dsp128plus-fw.js';
+import { findBytes, firmwarePresets, withFirmware } from './firmware-presets.js';
+import { fromBase64 } from '../../core/mainlib/format.js';
 
-export { FIRMWARE, CONFIGS, TABLES, MIDI, FACTORY, STARTS };
+export { FIRMWARE, CONFIGS, TABLES, MIDI, STARTS };
 
 const NAME = 'DSP-128 Plus';
 export const MODEL = 0x03;
@@ -37,7 +39,17 @@ export const AT = { programs: 0, settings: PROG * COUNT, channel: PROG * COUNT, 
 export const LINKS = 50;
 export const DUMP_SIZE = PROG * COUNT + 1 + LINKS; // 5000h-55FFh, 4049h-407Bh
 const hex = (s) => Uint8Array.from(s.match(/../g).map((x) => parseInt(x, 16)));
-export const FIRST = hex(FIRST_POWER_UP);
+// The dump holds the user programs only: the 128 factory programs are here for their list, from the user's own firmware when it was
+// opened. In the ROM the start programs of the configurations follow them.
+export const firmware = firmwarePresets({
+  id: 'digitech-dsp128plus', unit: NAME, what: 'factory programs', file: 'its program EPROM (32 KB)', size: PROG * COUNT, shipped: () => fromBase64(FACTORY),
+  find: (b) => { const at = findBytes(b, hex(STARTS.join(''))) - PROG * COUNT; return at < 0 ? null : b.slice(at, at + PROG * COUNT); },
+});
+const memoryWith = (programs) => { const d = new Uint8Array(DUMP_SIZE); d.set(programs); return d; }; // channel 1, no controllers: zeros
+/** The memory after the first power-up: the factory programs. */
+export const firstPowerUp = () => memoryWith(firmware.tables());
+/** A memory of our own: the start programs of the configurations in turn. */
+const ownMemory = () => memoryWith(Array.from({ length: COUNT }, (_, i) => Array.from(start(1 + (i % (STARTS.length - 1))))).flat());
 
 // ------------------------------------------------------------------ messages
 const HDR = [0xf0, 0x00, 0x00, 0x10];
@@ -82,7 +94,7 @@ export const configInfo = (d) => CONFIGS[d[0]] || null;
 export const configName = (d) => configInfo(d)?.name ?? `configuration ${d[0]}`;
 /** The unit's program display: "P  1" - "P128". */
 export const programText = (i) => `P${String(i + 1).padStart(3, ' ')}`;
-export const factory = (i) => hex(FACTORY[i]);
+export const factory = (i) => firmware.tables().slice(PROG * i, PROG * (i + 1));
 export const start = (c) => hex(STARTS[c]);
 export const programFromDump = (dump, i) => Uint8Array.from(dump.slice(PROG * i, PROG * (i + 1)));
 export function programIntoDump(dump, i, d) { dump.set(d.slice(0, PROG), PROG * i); }
@@ -167,7 +179,7 @@ export const settingsParams = [
 
 // ------------------------------------------------------------------ simulator
 function simulate() {
-  const st = { dump: Uint8Array.from(FIRST), current: 0, bypass: false, hold: false };
+  const st = { dump: ownMemory(), current: 0, bypass: false, hold: false };
   const accepts = (ch) => { const c = st.dump[AT.channel]; return c === 16 || c === ch; };
   function control(n, v) {
     const s = st.dump;
@@ -286,7 +298,7 @@ function fromCommon(c, base) {
   };
   if (!want.reverb && !want.delay && !want.chorus && !want.flange) {
     r.dropped.push('No effect in the source sound: the program keeps its configuration and values');
-    return { data: Uint8Array.from(base || factory(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || start(1)), report: tidy(r) };
   }
   let best = 1;
   let bestScore = -1e9;
@@ -367,7 +379,7 @@ const def = {
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: PROG,
-      init: () => factory(0),
+      init: () => start(1),
       fetch: async (api) => programFromDump(await fetchAll(api), unit.target),
       receive: (raw) => { const m = parse(raw); return m?.kind === 'all' && unit.target < m.programs ? programFromDump(m.data, unit.target) : null; },
       params: programParams,
@@ -421,13 +433,13 @@ const def = {
         slotLabel: (bank, i) => (bank ? `F${i + 1}` : programText(i)),
         note: (bank) => (bank ? 'The factory programs built into the unit, which the first power-up writes into the user programs (its restore key also puts one back into the program shown): Edit loads one from the editor\'s own copy.'
           : 'Edit and Read names read the whole memory; Store rewrites programs 1 to n (the ones before n as read); Play sends a program change.'),
-        names: (bank) => (bank === 1 ? FACTORY.map((h) => configName(hex(h))) : null),
+        names: (bank) => (bank === 1 ? Array.from({ length: COUNT }, (_, i) => configName(factory(i))) : null),
         writable: (bank) => bank === 0 && !!unit.dump,
         name: configName,
         recall: (bank, i, ctx) => { if (bank) return []; unit.target = i; return [programChange(i, chOf(ctx))]; },
         fetch: async (api, bank, i) => { if (bank === 1) return factory(i); unit.target = i; return programFromDump(unit.dump || await fetchAll(api), i); },
         scanBank: async (api, bank, onName) => {
-          if (bank === 1) { FACTORY.forEach((h, i) => onName(i, configName(hex(h)))); return; }
+          if (bank === 1) { for (let i = 0; i < COUNT; i++) onName(i, configName(factory(i))); return; }
           const d = await fetchAll(api);
           for (let i = 0; i < COUNT; i++) onName(i, configName(programFromDump(d, i)));
         },
@@ -437,7 +449,7 @@ const def = {
     },
     {
       key: 'system', page: 'Settings', icon: '⚙', label: 'MIDI settings', size: DUMP_SIZE, notLive: true,
-      init: () => Uint8Array.from(FIRST),
+      init: ownMemory,
       fetch: async (api) => fetchAll(api),
       receive: (raw) => { const m = parse(raw); if (m?.kind !== 'all' || !m.complete) return null; unit.dump = Uint8Array.from(m.data); return m.data; },
       params: settingsParams,
@@ -449,7 +461,7 @@ const def = {
           const ok = await api.confirm('Send all memory', 'This replaces every user program and the MIDI settings with the copy read last (Get first).', 'Send');
           if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
         } },
-        { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory programs, channel 1, no controllers)', run: (api) => api.setData(Uint8Array.from(FIRST)) },
+        { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory programs, channel 1, no controllers)', run: (api) => api.setData(firstPowerUp()) },
       ],
       toSyx: (data, ctx) => allMessage(data, chOf(ctx)),
       fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'all' && m.complete) return m.data; } return null; },
@@ -464,4 +476,4 @@ const def = {
 };
 
 export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, blocks, drawPages, gapAfter };
-export default def;
+export default withFirmware(def, firmware, ['effect']);

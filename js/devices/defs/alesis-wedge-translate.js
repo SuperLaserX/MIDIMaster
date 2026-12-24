@@ -6,8 +6,8 @@
 //   0..1 of each parameter's range and delay times as ms / 2500 (the Wedge's longest delay, 2.499 s).
 //   The program itself goes in extra (family 'alesis-wedge'), so Wedge -> Wedge is exact.
 // fromCommon: the same family loads the exact bytes; anything else picks the configuration that holds
-//   the wanted effects, starts from the first preset that uses it, and sets decay, pre-delay, delay
-//   time, feedback, rate, depth and the mixes. Everything else keeps the preset's values (reported).
+//   the wanted effects, starts from neutral settings of it (start), and sets decay, pre-delay, delay
+//   time, feedback, rate, depth and the mixes. Everything else stays neutral (reported).
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { effectKind, hashBytes, tidy } from './translate-helpers.js';
@@ -30,7 +30,7 @@ export function wedgeKind(title) {
 
 /** Translator for an Alesis Wedge-family program: parameters at byte `at` (24 on the Wedge, 16 on the
  *  MIDIVerb 4 from byte 10), exact copies within one `family`. */
-export function wedgeTranslator({ ALGORITHMS, paramInfo, presetData, fitProgram, setName, nameOf, SIZE, at = 14, count = 24, family = FAMILY, model = 'alesis-wedge', presets = 128 }) {
+export function wedgeTranslator({ ALGORITHMS, paramInfo, start, fitProgram, setName, nameOf, SIZE, at = 14, count = 24, family = FAMILY, model = 'alesis-wedge' }) {
   /** The configuration's effects: [{title, kind, params: [{i, label, max}]}] in page order. */
   function effectsOf(cfg) {
     const a = ALGORITHMS[cfg];
@@ -107,17 +107,13 @@ export function wedgeTranslator({ ALGORITHMS, paramInfo, presetData, fitProgram,
     const cfg = pickConfig(fx);
     let d;
     if (cfg < 0) {
-      d = Uint8Array.from(base || presetData(0));
+      d = Uint8Array.from(base || start(0));
       r.dropped.push('No effect in the source sound: the program keeps its configuration and settings');
       return { data: d, report: tidy(r) };
     }
-    let n = 0;
-    for (; n < presets; n++) if (presetData(n)[1] === cfg) break;
-    if (n >= presets) n = 0;
-    d = presetData(n);
-    d[1] = cfg;
+    d = start(cfg);
     fitProgram(d);
-    r.approximated.push(`Configuration ${ALGORITHMS[cfg].name}, starting from preset ${String(n).padStart(3, '0')} "${nameOf(presetData(n))}"`);
+    r.approximated.push(`Configuration ${ALGORITHMS[cfg].name}, the rest at neutral values`);
     const put = (p, u, what) => {
       if (!p || u === undefined || u === null || Number.isNaN(u)) return;
       d[at + p.i] = Math.max(0, Math.min(p.max, Math.round(u * p.max)));

@@ -33,8 +33,8 @@ const WHERE = {
 const SOUNDS = { solo: [null, 'noise', 'sine', 'saw', 'rom:Brass', 'rom:Sax', 'rom:Guitar'], moss: [null, 'noise', 'sine', 'noise', 'saw', 'saw', 'saw', 'rom:Organ', 'rom:E.Piano', 'rom:Brass', 'rom:Sax', 'rom:Guitar', 'rom:Strings'] };
 const MIX = { osc1: 0, osc2: 6, sub: 12, noise: 18 };
 
-export function voiceTranslators(which, T) {
-  const M = VOICES[which];
+/** M, size: another unit's program with the same engine (the Prophecy's, which has the pages and items of a Solo program). */
+export function voiceTranslators(which, T, M = VOICES[which], size = VOICE.size) {
   const W = WHERE[which];
   const solo = which === 'solo';
   const lfoAms = (n) => (solo ? n : 6 + n); // Solo picks an LFO by itself, MOSS among all sources
@@ -83,10 +83,10 @@ export function voiceTranslators(which, T) {
   }
 
   function fromCommon(c, base) {
-    const same = T.whole(c, which, VOICE.size, 'program');
+    const same = T.whole(c, which, size, 'program');
     if (same) return same;
     const r = emptyReport();
-    const d = Uint8Array.from(base?.length === VOICE.size ? base : M.init());
+    const d = Uint8Array.from(base?.length === size ? base : M.init());
     const set = (id, sub, v, what) => { if (!num(v)) return; M.put(d, id, sub, v); if (what) r.mapped.push(what); };
     const all = (c?.osc || []).filter((o) => o && o.on !== false);
     if (!all.length) all.push({ wave: 'saw' });

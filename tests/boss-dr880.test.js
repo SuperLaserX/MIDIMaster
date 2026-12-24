@@ -7,6 +7,7 @@ import * as M from '../js/devices/defs/boss-dr880-memory.js';
 import * as S from '../js/devices/defs/boss-dr880-model.js';
 import * as D from '../js/devices/defs/boss-dr880-data.js';
 import * as Tr from '../js/devices/defs/boss-dr880-translate.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 
 const obj = (k) => def.objects.find((o) => o.key === k);
@@ -41,6 +42,27 @@ test('messages: a file goes out in 128-byte pieces and comes back the same; dama
   const bent = msgs.map((m) => Uint8Array.from(m)); bent[4][20] ^= 1;
   assert.equal(M.filesOf(bent).files.sys, undefined, 'a wrong checksum');
   assert.deepEqual([...M.askFile('kit', 0x12)].slice(0, 12), [0xf0, 0x41, 0x12, 0, 0, 2, 0x11, 0x20, 0, 0, 0, 0]);
+});
+
+const update = firmware('Boss/DR-880/DR880v2.00.zip');
+test('the presets here are those of the update; loaded from it, they are used', { skip: !update && NO_FIRMWARE }, async () => {
+  await S.loadPresets();
+  const here = S.firmware.tables(), kit = S.presetKit(41), gfx = S.presetGfx(7), notes = S.presets().patterns[77].notes, fill = S.presets().fills[9].notes;
+  const t = await S.firmware.read(update);
+  assert.deepEqual(t, here);
+  assert.deepEqual(S.firmware.open(S.firmware.pack(t)), t);
+  S.firmware.use(t);
+  const P = await S.loadPresets();
+  assert.deepEqual([S.presetKit(41), S.presetGfx(7), P.patterns[77].notes, P.fills[9].notes], [kit, gfx, notes, fill]);
+});
+test('init and demo hold no factory preset', async () => {
+  await S.loadPresets();
+  const f = def.simulate().state.files;
+  for (const [key, size, count, preset] of [['kit', S.KIT_SIZE, 100, S.presetKit], ['tsc', S.TSC_SIZE, 20, S.presetTsc], ['gfx', S.GFX_SIZE, 50, S.presetGfx]]) {
+    const all = new Set(Array.from({ length: count }, (_, i) => preset(i).slice(12).join())), mine = obj(key).init();
+    assert.ok(!all.has(mine.slice(12).join()), key); assert.deepEqual(f[key].slice(0, size), mine); assert.equal(S.fault(key, f[key]), null);
+  }
+  assert.ok(S.SLOTS.every(({ note }) => S.instAt(S.firstKit(), note) > 0));
 });
 
 test('every parameter shows and takes its whole range', () => {

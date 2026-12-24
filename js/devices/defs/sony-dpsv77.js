@@ -7,6 +7,8 @@
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { programChoices } from '../generic/program-list.js';
+import { firmwarePresets, findRecords, withFirmware } from './firmware-presets.js';
+import { needsUnit } from './unit-presets.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import * as FW from './sony-dpsv77-fw.js';
 import { signed, bytes64, UNITS as COMMON_UNITS, NUMBER, amount, parseText, svgOf } from './sony-values.js';
@@ -80,11 +82,22 @@ export function parse(raw) {
 
 // ------------------------------------------------------------------ the program
 const used = (d) => !!(d[0] & 0x80);
-const ROMS = FW.PRESETS.map(bytes64);
-const FACTORY = FW.FACTORY.map(([n, t]) => [n, bytes64(t)]);
-export const ROM = ROMS.length, FACTORIES = FACTORY.length;
-export const preset = (n) => Uint8Array.from(ROMS[n]);
-export const factory = (i) => Uint8Array.from(FACTORY[i][1]);
+// The presets and the programs a new unit has in its user memories are in the unit: the editor has their names, and marks (sums)
+// that tell which of them plays; it reads them from the unit.
+const PRESET_NAMES = FW.PRESET_NAMES.split('|'), PRESET_MARKS = FW.PRESET_MARKS.split(' ');
+/** [place counted from U1-01, name, mark of its sound, mark of the whole program]. */
+const { FACTORY } = FW;
+export const ROM = PRESET_NAMES.length, FACTORIES = FACTORY.length;
+/** The demo unit's presets, then its factory programs. of: the check against the unit's own OS puts that unit's programs here. */
+export const demoRom = { of: null };
+export const preset = (n) => Uint8Array.from((demoRom.of ?? demoPreset)(n));
+export const factory = (i) => preset(ROM + i);
+/** A program of our own that stands for preset n. */
+function demoPreset(n) {
+  const all = [...TYPES.keys()].filter((t) => t >= BLOCKS[2].types[0]), d = started([16, all[(n * 7) % all.length], 16, all[(n * 11 + 3) % all.length], n % 5]);
+  d[0] = 0x80; d[1] = n % ICON_NAMES.length;
+  return setName(fit(d), PRESET_NAMES[n] ?? FACTORY[n - ROM][1]);
+}
 const charOf = (c) => (c === 0x60 ? '°' : c < 0x20 || c > 0x7e ? ' ' : String.fromCharCode(c));
 export const nameText = (d) => Array.from(d.subarray(NAME, NAME + CHARS), charOf).join('').trimEnd();
 export function setName(d, t) {
@@ -377,8 +390,24 @@ async function readMemory(api, n) {
 /** The same types and values, whatever name, picture, controllers and PLAY page. */
 const sameSound = (a, b) => [1, 2, 3, 4, 5].every((x) => typeOf(a, x) === typeOf(b, x) && placesOf(a, x).every(([k]) => valueOf(a, x, k) === valueOf(b, x, k)));
 const sameTypes = (a, b) => [1, 2, 3, 4, 5].every((x) => typeOf(a, x) === typeOf(b, x));
-/** A program of these five types with the unit's own starting values. */
-function started(types) { const d = preset(0); types.forEach((t, i) => { if (typeOf(d, i + 1) === t) setValue(d, i + 1, 0, BLOCKS[i + 1].types[0] === t ? t + 1 : BLOCKS[i + 1].types[0]); setType(d, i + 1, t); }); setName(d, ''); d[1] = 0; d.fill(0, DATE, DATE + 4); return d; }
+/** A program of these five types with the unit's own starting values: both effects at 0 dB, no controllers, three parameters of each effect on the PLAY page. */
+export function started(types) {
+  const d = new Uint8Array(SIZE); d[0] = 0x80;
+  for (let i = 0; i < 6; i++) { d.set(OFF, CONTROL + 8 * i); d.set([(i < 3 ? 2 : 4) << 5, 0], ACTIVE + 2 * i); }
+  types.forEach((t, i) => { setValue(d, i + 1, 0, BLOCKS[i + 1].types[0] === t ? t + 1 : BLOCKS[i + 1].types[0]); setType(d, i + 1, t); });
+  for (const [k, id] of placesOf(d, 5)) if (k) setValue(d, 5, k, /^Dry/.test(longOf(id)) ? PARAMS[id][3] : 0);
+  return setName(d, '');
+}
+/** Marks of what a program plays (types and values), and of all of it but its date and protection. */
+export const soundMark = (d) => { const x = asLoaded(d); return hashBytes([1, 2, 3, 4, 5].flatMap((b) => [typeOf(x, b), ...placesOf(x, b).flatMap(([k]) => { const v = valueOf(x, b, k); return [(v >> 8) & 255, v & 255]; })])); };
+export const wholeMark = (d) => { const x = asLoaded(d); return hashBytes([...x.subarray(1, DATE), ...x.subarray(DATE + 4)]); };
+/** The presets and factory programs that play like d, out of the user's firmware or the unit. */
+async function* likely(api, d) {
+  if (api.g.demo) { for (let n = 0; n < ROM + FACTORIES; n++) yield preset(n); return; }
+  const mark = soundMark(d);
+  for (let n = 0; n < ROM; n++) if (PRESET_MARKS[n] === mark) yield readMemory(api, n);
+  for (let i = 0; i < FACTORIES; i++) if (FACTORY[i][2] === mark) yield fromFirmware(i) ?? readMemory(api, FIRST[0] + FACTORY[i][0]);
+}
 const readValue = async (api, b, k) => (await ask(api, askValue(chOf(api.ctx), b, k), (y) => y.kind === 'value' && y.block === b && y.place === k, 12500)).value; // it answers when a type is loaded, or one program has turned into the next
 async function readTypes(api) { const out = []; api.send([clean()]); for (let b = 1; b <= 5; b++) out.push(await readValue(api, b, 0)); return out; }
 /** What plays: its values one by one, which changes nothing in the unit. The unit does not tell the name, picture, controllers and PLAY page. */
@@ -391,8 +420,10 @@ async function readPlaying(api, again = 0) {
     for (let b = 1; b <= 5; b++) for (const [k] of placesOf(d, b)) setValue(d, b, k, await readValue(api, b, k));
     if ((await readTypes(api)).join() !== types.join()) { if (again < 2) return readPlaying(api, again + 1); throw new Error('The program changed while it was read. Try again', { cause: 'empty' }); }
   } catch (err) { if (err?.cause === 'empty') throw err; failed(err); }
-  const shownNow = api.g.objectData?.program, all = [unit.last, shownNow, ...unit.known.values(), ...ROMS, ...FACTORY.map(([, x]) => x)].filter(Boolean).flatMap((x) => (typeOf(x, 2) === PITCHER || typeOf(x, 4) === PITCHER ? [x, asLoaded(x)] : [x]));
-  const exact = all.find((x) => sameSound(d, x)), near = exact ?? [unit.last, shownNow].filter(Boolean).find((x) => sameTypes(d, x));
+  const shownNow = api.g.objectData?.program, all = [unit.last, shownNow, ...unit.known.values()].filter(Boolean), as = (x) => [x, asLoaded(x)].find((y) => sameSound(d, y));
+  let exact = all.map(as).find(Boolean);
+  if (!exact) for await (const x of likely(api, d)) if (x && (exact = as(x))) break;
+  const near = exact ?? [unit.last, shownNow].filter(Boolean).find((x) => sameTypes(d, x));
   if (exact) { unit.unsure = false; return Uint8Array.from(exact); }
   if (near) { d.set(near.subarray(0, at(5, 0))); d.set(near.subarray(CONTROL), CONTROL); }
   unit.unsure = true;
@@ -417,15 +448,35 @@ function stamped(d, now = new Date()) {
   o[0] |= 0x80; o.set([(y << 1) | (m >> 3), ((m & 7) << 5) | now.getDate(), now.getHours(), now.getMinutes()], DATE);
   return o;
 }
-const PRESET_NAMES = ROMS.map(nameOf), FACTORY_NAMES = FACTORY.map(([, d]) => nameOf(d));
 const BANKS = ['P1', 'P2', 'U1', 'U2'];
 const placeText = (n) => (n >= 4 * BANK ? 'BYPASS' : `${BANKS[Math.floor(n / BANK)]}-${two((n % BANK) + 1)}`);
 const numberOf = (bank, i) => bank * BANK + i;
 const took = (d) => { unit.last = Uint8Array.from(d); unit.unsure = false; return d; };
+// The unit sends a program it had when new only while its user memory still holds it; a copy of the user's ROM has them all.
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'DPS-V77', what: 'factory user programs', why: 'The DPS-V77 sends a factory user program only while its memory still holds it.', file: "the DPS-V77's program ROM (512 KB)", size: FACTORIES * SIZE,
+  find: (image) => {
+    const names = range(0, FACTORY.at(-1)[0]).map(() => null); for (const [n, t] of FACTORY) names[n] = setName(new Uint8Array(SIZE), t).slice(NAME, NAME + CHARS);
+    const from = findRecords(image, names, SIZE, NAME); if (from < 0) return null;
+    const out = new Uint8Array(FACTORIES * SIZE); FACTORY.forEach(([n], i) => out.set(image.subarray(from + n * SIZE, from + (n + 1) * SIZE), i * SIZE));
+    return range(0, FACTORIES - 1).every((i) => genuine(out.subarray(i * SIZE, (i + 1) * SIZE))) ? out : null;
+  },
+});
+/** Factory program i of the user's firmware, or null. */
+const fromFirmware = (i) => firmware.whole()?.slice(i * SIZE, (i + 1) * SIZE) ?? null;
+/** Factory program i: played from its memory while that still holds it, else the one of the firmware sent as single values. */
+async function openFactory(api, i) {
+  const [n, name, , mark] = FACTORY[i], here = await readMemory(api, FIRST[0] + n);
+  if (here && (api.g.demo ? nameOf(here) === name : wholeMark(here) === mark)) { api.send(loadMessages(api.ctx, FIRST[0] + n, here)); return took(asLoaded(here)); }
+  const d = fromFirmware(i); if (!d) throw new Error(`${placeText(FIRST[0] + n)} no longer holds "${name}". Load from firmware brings it back here`);
+  let now; try { now = await readTypes(api); } catch (err) { failed(err); }
+  api.send(playMessages(chOf(api.ctx), d, now)); return took(d);
+}
 /** Loads a memory on the unit and gives its program. An empty one is not loaded: the unit takes it for a program with no effects. */
 async function open(api, bank, i) {
-  if (bank === 4) { const d = factory(i); let now; try { now = await readTypes(api); } catch (err) { failed(err); } api.send(playMessages(chOf(api.ctx), d, now)); return took(d); }
-  const n = numberOf(bank, i), d = isUser(n) ? await readMemory(api, n) : preset(n);
+  needsUnit(api, 'DPS-V77', isUser(numberOf(bank, 0)) ? 'its memories' : 'its presets');
+  if (bank === 4) return openFactory(api, i);
+  const n = numberOf(bank, i), d = await readMemory(api, n);
   if (!d) throw new Error(`${placeText(n)} is empty`);
   api.send(loadMessages(api.ctx, n, d));
   return took(asLoaded(d));
@@ -433,7 +484,7 @@ async function open(api, bank, i) {
 
 const program = {
   key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => started([16, 62, 16, 32, 0]),
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'eqa', label: 'EQ A' }, { key: 'fxa', label: 'Effect A' }, { key: 'eqb', label: 'EQ B' }, { key: 'fxb', label: 'Effect B' }, { key: 'control', label: 'Controllers' }, { key: 'play', label: 'PLAY page' }],
   layout,
@@ -458,8 +509,8 @@ const program = {
     label: 'Memories', banks: [[0, 'Presets P1'], [1, 'Presets P2'], [2, 'User U1'], [3, 'User U2'], [4, 'Factory user programs']],
     count: (bank) => (bank === 4 ? FACTORIES : BANK),
     slotLabel: (bank, i) => (bank === 4 ? placeText(FIRST[0] + FACTORY[i][0]) : placeText(numberOf(bank, i))),
-    names: (bank) => (bank < 2 ? PRESET_NAMES.slice(bank * BANK, (bank + 1) * BANK) : bank === 4 ? FACTORY_NAMES : null),
-    note: (bank) => (bank === 4 ? 'The programs a new unit has in its user memories. Edit opens one here and plays it, which takes up to 12 seconds.' : bank > 1 ? 'Edit reads a program and plays it; Store writes the one edited here. Read names takes 17 seconds.' : 'Edit opens a preset here and plays it.'),
+    names: (bank) => (bank < 2 ? PRESET_NAMES.slice(bank * BANK, (bank + 1) * BANK) : bank === 4 ? FACTORY.map(([, t]) => t) : null),
+    note: (bank) => (bank === 4 ? 'The programs a new unit has in its user memories: Edit reads one while its memory still holds it. Load from firmware brings the others back; playing one of those takes up to 12 seconds.' : bank > 1 ? 'Edit reads a program and plays it; Store writes the one edited here. Read names takes 17 seconds.' : 'Edit reads the preset from the unit, which has to be connected, and plays it.'),
     writable: (bank) => bank === 2 || bank === 3,
     name: nameOf,
     fetch: open,
@@ -612,10 +663,10 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'DPS-V77', type: kindText(d), data, match: hashBytes(data) } };
 }
-/** Values inside the ranges of the unit's pages; no program at all becomes preset P1-01. */
+/** Values inside the ranges of the unit's pages; no program at all becomes a new one. */
 export function fit(d) {
   const o = Uint8Array.from(d.subarray(0, SIZE));
-  if (o.length < SIZE || !genuine(o)) return preset(0);
+  if (o.length < SIZE || !genuine(o)) return started([16, 62, 16, 32, 0]);
   o[0] |= 0x80; o[1] = Math.min(ICON_NAMES.length - 1, o[1]);
   for (let b = 1; b <= 5; b++) for (const [k, id] of placesOf(o, b)) { const [, , , lo, hi] = PARAMS[id], v = valueOf(o, b, k); if (!onOff(id) && !button(id)) setValue(o, b, k, Math.max(lo, Math.min(hi, v))); }
   for (let i = 0; i < 6; i++) {
@@ -693,8 +744,8 @@ function fromCommon(c) {
 // ------------------------------------------------------------------ demo mode: the unit as its OS acts
 export function simulate() {
   const st = { users: range(1, USERS).map(() => new Uint8Array(SIZE)), edit: preset(0), system: initSystem(), clock: [26, 1, 1, 0, 0] };
-  for (const [n, d] of FACTORY) st.users[n] = Uint8Array.from(d);
-  const held = (n) => (n < ROM ? ROMS[n] : st.users[n - ROM]);
+  FACTORY.forEach(([n], i) => { st.users[n] = factory(i); });
+  const held = (n) => (n < ROM ? preset(n) : st.users[n - ROM]);
   return {
     state: st,
     handle(raw) {
@@ -747,7 +798,7 @@ function libraryItems(msgs) {
 const WIRE = 0.32;
 const step = (n) => { const bank = BANKS[Math.floor(n / BANK)]; return { label: `User program ${placeText(n)}`, group: 'user programs', entry: `User programs ${bank}-01 to ${bank}-99`, bytes: (ctx) => [clean(), programRequest(chOf(ctx), n)], expect: 1, timeout: 1500, seconds: 0.18, accept: (raw) => { const x = parse(raw); return x?.kind === 'program' && x.n === n; } }; };
 
-export default {
+export default withFirmware({
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // it does not answer an identity request
   coverage: 'Edits what the DPS-V77 plays, heard at once: the 61 types of the two effects and the three of the two equalizers with every parameter, name and value text its EDIT pages show, the five structures and the levels. Name, picture, protection, the six controllers and the PLAY page go with Store. Reads what plays, reads and writes the 198 user programs, opens the 198 presets and the 67 programs of a new unit. System page: MIDI, the program change table, pedals, noise gate, display, morphing, clock. Set on the unit only: EXCLV, Panel transmit, the digital input.',
@@ -779,6 +830,6 @@ export default {
     'Control changes, bend, pressure, notes and the MIDI clock move what the program\'s controllers say. Program changes load what the table on the System page says.',
     'After a note off (8n), a key pressure (An) or a message that was cut off, the OS loses the next SysEx message: it does not count its bytes from 0. The editor sends a tune request (F6), which the unit does not use, before its messages: that sets the count to 0.',
   ],
-};
+}, firmware, ['program']);
 
-export const _test = { unit, fresh, program, system, params, valueMessage, playMessages, setType, genuine, typeOf, kindOf, placesOf, stamped, started, sameSound, askValue, open, shape, blank, longOf, dateOf, clean, loaded, typed, FIRST, STRUCTURES, ICON_NAMES, SOURCES, typeName };
+export const _test = { FACTORY, unit, fresh, program, system, params, valueMessage, playMessages, setType, genuine, typeOf, kindOf, placesOf, stamped, started, sameSound, took, readTypes, askValue, open, shape, blank, longOf, dateOf, clean, loaded, typed, FIRST, STRUCTURES, ICON_NAMES, SOURCES, typeName };

@@ -2,7 +2,8 @@
 // translators. What its own OS does with them: tests/yamaha-sy35-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import def, { VOICE, MULTI, PRESET_VOICES, PRESET_MULTIS, initVoice, initMulti, readMemory, storeAt, voiceOptions, _test } from '../js/devices/defs/yamaha-sy35.js';
+import { existsSync, readFileSync } from 'node:fs';
+import def, { VOICE, MULTI, presetVoices, presetMultis, firmware, initVoice, initMulti, readMemory, storeAt, voiceOptions, _test } from '../js/devices/defs/yamaha-sy35.js';
 import * as B from '../js/devices/defs/yamaha-sy35-bulk.js';
 import { readVector, vectorWrites } from '../js/devices/defs/yamaha-sy35-vector.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
@@ -32,9 +33,20 @@ test('SY35 is registered; every byte of a voice and a multi has a parameter or i
   }
 });
 
+const ROM = new URL('../re/yamaha/sy35/ic6.bin', import.meta.url);
+test('SY35 presets: the tables here are those of the ROM', { skip: !existsSync(ROM) && 'no firmware file here' }, async () => {
+  assert.deepEqual(firmware.needed(await firmware.read([{ name: 'ic6.bin', bytes: new Uint8Array(readFileSync(ROM)) }])), firmware.tables());
+});
+test('SY35: init and demo hold no preset', () => {
+  const rom = new Set(Array.from({ length: 64 }, (_, i) => _test.presetVoice(i).slice(10).join())), multis = new Set(Array.from({ length: 16 }, (_, i) => _test.presetMulti(i).slice(10).join()));
+  const { mem } = rig().sim.state;
+  for (let i = 0; i < 64; i++) { const d = B.voiceIn(mem, i); assert.ok(!rom.has(d.slice(10).join())); assert.deepEqual(B.checked(d), d); }
+  for (let i = 0; i < 16; i++) assert.ok(!multis.has(B.multiIn(mem, i).slice(10).join()));
+});
+
 test('SY35 presets: 64 voices and 16 multis, every value of theirs with a text', () => {
-  assert.equal(PRESET_VOICES.length, 64); assert.equal(PRESET_MULTIS.length, 16);
-  assert.equal(PRESET_VOICES[0], 'AP:Rock');
+  assert.equal(presetVoices().length, 64); assert.equal(presetMultis().length, 16);
+  assert.equal(presetVoices()[0], 'AP:Rock');
   const check = (d, list) => list.filter((p) => p.options && !p.readOnly).forEach((p) => assert.ok(p.options.some(([v]) => v === readParam(d, p)), `${p.section} ${p.label} ${readParam(d, p)}`));
   for (let i = 0; i < 64; i++) { const d = _test.presetVoice(i); assert.deepEqual([...B.checked(d)], [...d]); check(d, VOICE); }
   for (let i = 0; i < 16; i++) check(_test.presetMulti(i), MULTI);
@@ -128,10 +140,10 @@ test('SY35 dump: the edited voice and the memory; a preset voice, which the SY35
 test('SY35 translators: its own sounds come back byte for byte, other ones make a voice the SY35 has texts for', () => {
   for (let i = 0; i < 64; i++) {
     const d = _test.presetVoice(i), c = voice.toCommon(d);
-    assert.deepEqual([...voice.fromCommon(c, initVoice()).data].slice(10, 0x1aa), [...d].slice(10, 0x1aa), PRESET_VOICES[i]);
+    assert.deepEqual([...voice.fromCommon(c, initVoice()).data].slice(10, 0x1aa), [...d].slice(10, 0x1aa), presetVoices()[i]);
     delete c.extra;
     const { data } = voice.fromCommon(c, initVoice());
-    for (const p of VOICE.filter((x) => x.options && !x.readOnly)) assert.ok(p.options.some(([v]) => v === readParam(data, p)), `${PRESET_VOICES[i]} ${p.section} ${p.label} ${readParam(data, p)}`);
+    for (const p of VOICE.filter((x) => x.options && !x.readOnly)) assert.ok(p.options.some(([v]) => v === readParam(data, p)), `${presetVoices()[i]} ${p.section} ${p.label} ${readParam(data, p)}`);
   }
   const m = _test.presetMulti(1), c = multi.toCommon(m);
   assert.equal(c.parts.length, 8);

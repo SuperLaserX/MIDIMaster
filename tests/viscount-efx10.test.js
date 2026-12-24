@@ -6,6 +6,18 @@ import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import efx, * as E from '../js/devices/defs/viscount-efx10.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
+
+const files = firmware('Viscount/viscount_efx-10.zip');
+test('EFX-10 ROM presets: the tables here are those of the EPROM', { skip: !files && NO_FIRMWARE }, async () => {
+  const slots = efx.objects.find((o) => o.slots).slots, whole = await E.firmware.read(files);
+  assert.deepEqual(E.firmware.needed(whole), E.firmware.tables());
+  assert.equal(slots.banks().length, 2); E.firmware.use(whole); assert.equal(slots.banks().length, 3);
+  const names = slots.names(2); assert.ok(names.length === 101 && names.every((n) => /^[ -~]*$/.test(n) && n.trim()));
+  const alg = eff.params.find((p) => p.key === 'alg');
+  for (let i = 0; i < 101; i++) { const d = await slots.fetch({}, 2, i); assert.equal(d.length, 64); assert.ok(readParam(d, alg) < 27, `algorithm of ${i}`); }
+  E.firmware.clear();
+});
 
 const eff = efx.objects.find((o) => o.key === 'effect');
 const sys = efx.objects.find((o) => o.key === 'system');
@@ -13,6 +25,9 @@ const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const visible = (obj, d) => obj.params.filter((p) => !(p.hidden || view(p, d).hidden));
 const textOf = (p, d) => { const v = view(p, d); const x = readParam(d, v); return v.options ? v.options.find(([o]) => o === x)?.[1] : v.format ? v.format(x) : String(x); };
 const page = (a, block, label) => E.findPage(a, block, label);
+// the demo's user presets are our own
+const demo = new LoopbackTransport({ id: 'viscount-efx10', model: 'EFX-10', sysex: '31' }, efx).sim.state.presets.map((d) => Uint8Array.from(d));
+const userPreset = (n) => Uint8Array.from(demo[n]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const texts = (a, pg) => E.pageInfo(a, pg).texts;
 
@@ -20,9 +35,7 @@ test('EFX-10: algorithms, ROM presets and pages from the v1.02 tables', () => {
   assert.equal(E.ALGOS.length, 27);
   assert.deepEqual(E.ALGOS.slice(0, 5).map((x) => x.name), ['LARGE HALL', 'MEDIUM HALL', 'LARGE ROOM', 'MEDIUM ROOM', 'SMALL ROOM']);
   assert.deepEqual(E.ALGOS.slice(-2).map((x) => x.name), ['HUM  CANCELLER', 'VOCAL  CANCELLER']);
-  assert.deepEqual([E.ROM_PRESETS[0].line1, E.ROM_PRESETS[26].line1], ['001 Large Hall  ', '027 Voc. Canc.  ']);
-  // the page count each ROM record ends with (1D6A2 + 50h) is what the unit steps through
-  E.ALGOS.forEach((x, a) => assert.equal(x.pageCount, E.ROM_PRESETS[a].pages, x.name));
+  assert.deepEqual([E.ROM_TITLES[0], E.ROM_TITLES[26]], ['001 Large Hall  ', '027 Voc. Canc.  ']);
   // every page of every algorithm was shown and walked
   E.ALGOS.forEach((x) => assert.equal(x.pages.length, x.pageCount, x.name));
   const hall = E.ALGOS[0].pages;
@@ -47,13 +60,11 @@ test('EFX-10: algorithms, ROM presets and pages from the v1.02 tables', () => {
   assert.deepEqual([cct.map.get(0x80), cct.map.get(0x60), cct.map.get(0), cct.map.get(31), cct.map.get(64), cct.raws.length], ['OFF', 'PB', '#00', '#31', '#64', 66]);
   const tgt = E.ALGOS[0].pages.find((p) => p.kind === 'ctrl');
   assert.deepEqual(E.pageInfo(0, tgt).texts.slice(0, 3), ['HALL SIZE', 'REV TIME', 'REV DELAY']);
-  assert.equal(E.USER_PRESETS.length, 101);
-  assert.deepEqual([E.nameOf(E.factoryUser(0)), E.nameOf(E.factoryUser(100))], ['Dark Cave', 'Crunched']);
   assert.deepEqual(E.IDENTITY, [0xf0, 0x7e, 0x0f, 0x06, 0x02, 0x31, 0x00, 0x1c, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf7]);
 });
 
 test('EFX-10 blocks: nibbles, XOR checksum, numbers', () => {
-  const d = E.factoryUser(3);
+  const d = userPreset(3);
   const m = E.blockMessage(0x1e, d, 4);
   assert.equal(m.length, 137);
   assert.deepEqual(m.slice(0, 7), [0xf0, 0x31, 0x14, 0x02, 0x12, 0x01, 0x0e]);
@@ -70,8 +81,8 @@ test('EFX-10 blocks: nibbles, XOR checksum, numbers', () => {
   // the checksum byte 62 a recall checks
   const x = E.withChecksum(d);
   assert.equal(x[62], E.checksum(x));
-  assert.equal(E.checksum(E.factoryUser(50)), E.factoryUser(50)[62]);
-  assert.match(efx.describe(Uint8Array.from(m)), /preset 031 "Old Library" \(LARGE ROOM\)/);
+  assert.equal(E.checksum(userPreset(50)), userPreset(50)[62]);
+  assert.match(efx.describe(Uint8Array.from(m)), /preset 031 "Preset 4" \(MEDIUM ROOM\)/);
 });
 
 test('EFX-10 preset editor: pages per algorithm, every value of every preset has its text', () => {
@@ -81,10 +92,10 @@ test('EFX-10 preset editor: pages per algorithm, every value of every preset has
   const alg = eff.params.find((p) => p.key === 'alg');
   writeParam(d, alg, 9);
   assert.match(alg.after(d), /ROM preset 010/);
-  assert.deepEqual(Array.from(d.subarray(16, 62)), Array.from(Uint8Array.from(E.ROM_PRESETS[9].data.match(/../g).map((h) => parseInt(h, 16)))).slice(0, 46));
+  assert.deepEqual(Array.from(d.subarray(16, 62)), Array.from(E.firmware.tables().slice(48 * 9, 48 * 9 + 46)));
   assert.equal(d[62], E.checksum(d));
   assert.deepEqual([...new Set(visible(eff, d).map((p) => p.group))], ['Preset', 'MONO DELAY', 'LEVELS', 'MIDI CTRL']);
-  for (const src of [...Array.from({ length: 27 }, (_, a) => E.romPreset(a)), ...Array.from({ length: 101 }, (_, n) => E.factoryUser(n))]) {
+  for (const src of [...Array.from({ length: 27 }, (_, a) => E.romPreset(a)), ...Array.from({ length: 101 }, (_, n) => userPreset(n))]) {
     for (const p of visible(eff, src)) {
       const t = textOf(p, src);
       assert.ok(t !== undefined, `${E.nameOf(src)} ${p.group} ${p.label} ${readParam(src, p)}`);
@@ -92,6 +103,10 @@ test('EFX-10 preset editor: pages per algorithm, every value of every preset has
   }
   E.setName(d, 'My Echo');
   assert.equal(E.titleOf(d), 'My Echo     ');
+});
+
+test('EFX-10: init and demo hold no factory preset', () => {
+  for (const d of [eff.init(), ...demo]) assert.notDeepEqual(Array.from(d.subarray(16, 62)), Array.from(E.romPreset(E.algOf(d)).subarray(16, 62)), E.nameOf(d));
 });
 
 test('EFX-10 MIDI EDIT EXC. messages', () => {
@@ -205,7 +220,7 @@ test('EFX-10 against its simulator: blocks, bulk load, edit buffer, edits, progr
   assert.equal(all.length, efx.panelDump.expect);
   all.forEach((m, i) => t._reply(m, 1 + i));
   await scan;
-  assert.deepEqual([names[0], names[3], names[100]], ['Dark Cave', 'SENT', 'Crunched']);
+  assert.deepEqual([names[0], names[3], names[100]], ['Preset 1', 'SENT', 'Preset 101']);
   // the Branch Library splits a complete dump
   const items = efx.libraryItems(all.map((m) => Uint8Array.from(m)));
   assert.equal(items.filter((x) => x.object === 'effect').length, 101);
@@ -216,14 +231,14 @@ test('EFX-10 against its simulator: blocks, bulk load, edit buffer, edits, progr
 
 test('EFX-10 translator: exact within the family, effects to an algorithm that has them', () => {
   for (let n = 0; n < 101; n += 9) {
-    const d = E.factoryUser(n);
+    const d = userPreset(n);
     assert.deepEqual(Array.from(eff.fromCommon(eff.toCommon(d), null).data), Array.from(d));
   }
   for (let a = 0; a < 27; a++) assert.equal(eff.toCommon(E.romPreset(a)).kind, 'effect');
-  const rv = eff.fromCommon({ model: 1, kind: 'effect', effects: { reverb: { type: 'Plate', time: 0.1, level: 0.5 } } }, E.factoryUser(0));
+  const rv = eff.fromCommon({ model: 1, kind: 'effect', effects: { reverb: { type: 'Plate', time: 0.1, level: 0.5 } } }, userPreset(0));
   assert.equal(E.algOf(rv.data), 7);
   assert.equal(E.pageText(7, page(7, 'REVERB', '^REV TIME$'), rv.data), '2.0s');
-  assert.equal(E.nameOf(rv.data), 'Dark Cave');
+  assert.equal(E.nameOf(rv.data), 'Preset 1');
   const dl = eff.fromCommon({ model: 1, kind: 'effect', effects: { delay: { time: 0.5, feedback: 0.3, level: 1 } } }, null);
   assert.equal(E.algOf(dl.data), 9);
   assert.equal(E.pageText(9, page(9, 'MONO DELAY', '^TIME$'), dl.data), '1490ms');

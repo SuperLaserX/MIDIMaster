@@ -23,7 +23,7 @@
 import * as FW from './alesis-quadraverb-fw.js';
 import { makeQuadraverb, quadraverbUnit } from './alesis-quadraverb-common.js';
 
-export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS } from './alesis-quadraverb-fw.js';
+export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESET_COUNT } from './alesis-quadraverb-fw.js';
 export { SIZE, PACKED, EDIT, ALL, USER_COUNT, FUNCS, pack, unpack, valueBytes, valueOf } from './alesis-quadraverb-common.js';
 
 // What the v1.07 set-up rewrites (8E3A -> 698E per configuration; checked in the emulator): flange clears LFO
@@ -32,5 +32,5 @@ export { SIZE, PACKED, EDIT, ALL, USER_COUNT, FUNCS, pack, unpack, valueBytes, v
 const UNIT = quadraverbUnit({ pitch: { cfgs: [0, 3], flange: [2, 3] }, delay: { pingPong: 2 }, reverse: { cfgs: [4] }, input1: { cfgs: [4] } });
 
 const Q = makeQuadraverb(FW, { id: 'alesis-quadraverb', name: 'Quadraverb', model: 0x02, unit: UNIT, emulated: 'v1.07 and v1.03' });
-export const { msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
+export const { firmware, presetWith, msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
 export default Q.def;

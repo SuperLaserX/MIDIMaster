@@ -6,6 +6,8 @@ import { DeviceClient } from '../js/core/midi/device-client.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import mv3, * as M from '../js/devices/defs/alesis-midiverb3.js';
 import qv, * as Q from '../js/devices/defs/alesis-quadraverb.js';
+import { firmwareFiles } from '../js/devices/defs/firmware-presets.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 
 const eff = mv3.objects.find((o) => o.key === 'effect');
 const sys = mv3.objects.find((o) => o.key === 'system');
@@ -13,11 +15,13 @@ const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const param = (key) => eff.params.find((p) => p.key === key);
 const texts = (n) => M.FORMATS[M.DESCRIPTORS[n].fmt].texts;
 const ctx = { channel: 0 };
+/** The demo unit's factory programs: made up. */
+const demo = M._test.simulate().state.factory, program = (n) => Uint8Array.from(demo[n]);
 
 test('MIDIVerb III: descriptors, button positions and LED texts from the v1.01 tables', () => {
   assert.equal(M.DESCRIPTORS.length, 21);
   assert.equal(M.PAGES.length, 15);
-  assert.equal(M.FACTORY.length, 100);
+  assert.equal(M.FACTORY_NAMES.length, 100);
   assert.deepEqual([M.DELAY_MAX[0], M.DELAY_MAX[12], M.DELAY_MAX[13], M.DELAY_MAX[14]], [100, 100, 490, 490]);
   // EQ: the -3 dB point in kHz, OFF last (manual figure 7)
   assert.deepEqual([texts(8)[0], texts(8)[17], texts(8)[29], texts(8)[30]], ['0.16', '4.11', '13.8', 'OFF']);
@@ -34,9 +38,10 @@ test('MIDIVerb III: descriptors, button positions and LED texts from the v1.01 t
   assert.ok(M.hasReverb(0) && M.hasReverb(12) && !M.hasReverb(13) && !M.hasReverb(14));
   assert.equal(M.PAGES[13][6], 17);
   assert.deepEqual([M.DESCRIPTORS[17].min, M.DESCRIPTORS[17].max, M.DESCRIPTORS[17].def], [1, 490, 250]);
-  // every factory program is within the recall limits and its configuration's delay
-  for (let n = 0; n < 100; n++) assert.equal(M.fitProgram(M.factoryProgram(n)), 0, `factory ${n}`);
-  assert.equal(M.nameOf(M.factoryProgram(0)), 'Config 05 PL4 SC2 100ms');
+  // the starting values of every configuration and the demo unit's programs are within the limits, these under the names of the list
+  for (let c = 0; c < 15; c++) { const d = M.initProgram(c); assert.deepEqual([d[11], M.fitProgram(d)], [c, 0], `configuration ${c}`); }
+  for (let n = 0; n < 100; n++) { const d = program(n); assert.equal(M.nameOf(d), M.FACTORY_NAMES[n]); assert.equal(M.fitProgram(d), 0, `program ${n}`); }
+  assert.equal(M.FACTORY_NAMES[0], 'Config 05 PL4 SC2 100ms');
   // SysEx parameter numbers: 4 = delay time over bytes 4 / 5, then one byte further on
   assert.deepEqual([0, 3, 4, 5, 10, 12, 14].map(M.paramOffset), [0, 3, 4, 6, 11, 13, 15]);
   assert.deepEqual(M.msg.param(4, 490), [0xf0, 0, 0, 0x0e, 0x03, 0x03, 4, 0x6a, 0x03, 0xf7]);
@@ -44,7 +49,7 @@ test('MIDIVerb III: descriptors, button positions and LED texts from the v1.01 t
 });
 
 test('MIDIVerb III: the editor pages follow the configuration', () => {
-  const d = M.factoryProgram(0);
+  const d = program(0);
   const time = param('dlTime');
   assert.deepEqual([view(time, d).max, readParam(d, time)], [100, 100]);
   d[11] = 13;
@@ -69,7 +74,7 @@ test('MIDIVerb III against its simulator: all data, parameter edits, program wri
     request: async (bytes, match, decode) => decode((await c.request(Uint8Array.from(bytes), { match: (_m, r) => match(r) })).raw, ctx),
   };
   const d = eff.decode((await c.request(Uint8Array.from(eff.request(ctx)), { match: (_m, r) => eff.match(r) })).raw);
-  assert.deepEqual(Array.from(d), Array.from(M.factoryProgram(0)));
+  assert.deepEqual(Array.from(d), Array.from(program(0)));
   // live edits (opcode 03)
   for (const [key, v] of [['rvDecay', 77], ['dlTime', 64], ['modAmp', 150], ['chAlg', 19]]) {
     const p = param(key);
@@ -97,7 +102,7 @@ test('MIDIVerb III against its simulator: all data, parameter edits, program wri
   await c.drain();
   assert.equal(M.delayOf(s.slice(M.MEM.edit)), 100);
   // a user program (opcode 01, n < 100) is stored and selected
-  const p = M.factoryProgram(40);
+  const p = program(40);
   await c.send(Uint8Array.from(eff.slots.store(0, 7, ctx, p)));
   await c.drain();
   assert.deepEqual([s[M.MEM.current], s[M.MEM.edited]], [107, 0]);
@@ -121,23 +126,49 @@ test('MIDIVerb III: library items and the shared model', () => {
   assert.equal(items.filter((i) => i.object === 'effect').length, 101);
   assert.equal(items.filter((i) => i.object === 'system').length, 1);
   assert.equal(items[0].label, 'User 100');
-  assert.deepEqual(Array.from(items[0].data), Array.from(M.factoryProgram(0)));
+  assert.deepEqual(Array.from(items[0].data), Array.from(program(0)));
   // the same family is exact, spare bytes included
   for (const n of [0, 4, 80, 96]) {
-    const d = M.factoryProgram(n);
+    const d = program(n); d[14] = n; d[15] = 0xf0;
     assert.deepEqual(Array.from(eff.fromCommon(eff.toCommon(d), d).data), Array.from(d), `factory ${n}`);
   }
-  const c = eff.toCommon(M.factoryProgram(0));
+  const c = eff.toCommon(program(0));
   assert.equal(c.kind, 'effect');
   assert.equal(c.effects.reverb.type, 'VOCAL PLATE');
   assert.ok(c.effects.chorus && c.effects.delay);
-  // from a Quadraverb program: a configuration with reverb, starting from a factory program
+  // from a Quadraverb program: a configuration with reverb, starting from its starting values
   const qe = qv.objects.find((o) => o.key === 'effect');
   const r = eff.fromCommon(qe.toCommon(Q.presetData(0)));
   assert.ok(M.hasReverb(r.data[11]));
   assert.equal(M.fitProgram(Uint8Array.from(r.data)), 0);
   assert.ok(r.report.approximated.some((l) => l.startsWith('Configuration ')));
   // nothing usable keeps the base program
-  const base = M.factoryProgram(9);
+  const base = program(9);
   assert.deepEqual(Array.from(eff.fromCommon({ model: 1, kind: 'effect', effects: {} }, base).data), Array.from(base));
+});
+
+test('MIDIVerb III: a factory program is read from the unit through its program map, once', async () => {
+  const sim = M._test.simulate(), sent = [];
+  const g = { connected: true };
+  const api = { g, ctx, send: (out) => out.forEach((b) => { sent.push(b); sim.handle(b); }), request: async (bytes, match, decode) => decode(sim.handle(bytes).find(match)) };
+  const m = sim.state.mem;
+  m[M.MEM.map + 12] = 0; m[M.MEM.map + 120] = 12; m[M.MEM.channel] = 5;
+  assert.deepEqual(await eff.slots.fetch(api, 1, 12), program(12));
+  assert.deepEqual(sent, [[0xc5, 120]]);
+  assert.deepEqual(await eff.slots.fetch({ g: { connected: false } }, 1, 12), program(12), 'kept');
+  await assert.rejects(eff.slots.fetch({ g: { connected: false } }, 1, 13), /Connect the MIDIVerb III first/);
+  m[M.MEM.map + 13] = 0; await assert.rejects(eff.slots.fetch(api, 1, 13), /Memory page.*program 013/);
+  m[M.MEM.map + 13] = 13; m[M.MEM.progChange] = 0; await assert.rejects(eff.slots.fetch(api, 1, 13), /Program change is off/);
+  // Factory contents: the programs not read yet first
+  m[M.MEM.progChange] = 1;
+  let out = null;
+  await sys.actions.find((a) => a.label === 'Factory contents').run({ ...api, confirm: async () => true, setData: (d) => { out = d; } });
+  assert.deepEqual(out, M.initMemory(demo));
+  M.factoryPrograms.clear();
+});
+
+const rom = firmware('Alesis/Alesis Midiverb3 V1.01.zip');
+test('MIDIVerb III: the names of the factory programs are those of the v1.01 EPROM', { skip: rom ? false : NO_FIRMWARE }, async () => {
+  const image = (await firmwareFiles(rom)).find((f) => f.bytes.length === 32768).bytes;
+  assert.deepEqual(M.FACTORY_NAMES, Array.from({ length: 100 }, (_, n) => M.nameOf(image.slice(0x4000 + 16 * n, 0x4010 + 16 * n))));
 });

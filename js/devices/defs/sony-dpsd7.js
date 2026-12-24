@@ -12,7 +12,8 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import * as FW from './sony-dpsd7-fw.js';
 import * as M from './sony-dps-common.js';
-import { makeKit, range, list, cap, bit, shown, spread, dateWord, controlOptions, hzText, nearestOf, keepInRange, PHASE, ON } from './sony-dps-kit.js';
+import { neutralize } from './sony-dps-start.js';
+import { makeKit, onTwoLines, range, list, cap, bit, shown, spread, dateWord, controlOptions, hzText, nearestOf, keepInRange, PHASE, ON } from './sony-dps-kit.js';
 
 const { FIRMWARE, STRUCTS, COMMON, PARAMS, LISTS, FACTORY } = FW;
 export { FIRMWARE, STRUCTS, COMMON, PARAMS, LISTS };
@@ -80,12 +81,19 @@ const PAN_TOP = 390; // the unit's dial ends at 290 (20 Hz), but its own preset 
 const K = makeKit({
   model: 'd7', label: 'DPS-D7', full: 2048, fs: 48, area: 0x6600, fw: FW, expand, compress, recordLength, nameOf,
   kindOf: (d) => STRUCTS[structOf(d) - 1][0], guarded: (r) => !!(r[0] & 0x80), genuine, seconds: 9.7,
-  scanNote: 'Read names takes ten seconds: the unit sends all its memories.', timeUnits: ['word', 'msec', 'm', 'BPM'], demo: [1, 12, 26, 33, 50, 70, 80],
+  scanNote: 'Read names takes ten seconds: the unit sends all its memories.', timeUnits: ['word', 'msec', 'm', 'BPM'], demo: [1, 12, 26, 33, 50, 70, 80], demoPreset: (n) => setName(start((n % 7) + 1, n + 1), onTwoLines(K.PRESET_NAMES[n])),
 });
 const { unit, fresh, values: V, midi, system } = K;
-export const { ROM, BYPASS, preset, programRequest, programDump, usersDump, parse, levelText, initMidi, initSystem, playMessages, numberText } = K;
-/** The first preset with structure s: where a newly chosen structure starts from. */
-export const presetWith = (s) => K.ROMS.findIndex((d) => structOf(d) === s);
+export const { ROM, BYPASS, preset, demoRom, programRequest, programDump, usersDump, parse, levelText, initMidi, initSystem, playMessages, numberText } = K;
+/** A program with structure s and neutral values: where a new program and a newly chosen structure start from. seed: another one of them. */
+export function start(s, seed = 0) {
+  const d = new Uint8Array(SIZE), end = TAPS_END[s] ?? 0;
+  d[0] = s << 2; d.set(DEFAULTS.eq, EQ_BLOCK); d.set(DEFAULTS.pan, PAN_BLOCK); d.fill(0x20, DATA);
+  for (let i = 0x48; end && i + 8 <= end; i += 8) d.set(DEFAULTS.tap, i);
+  neutralize(unit, d, params.filter((p) => p.type !== undefined && (!p.s || p.s === s) && !(p.offset >= 0x68 && p.offset < end)), { seed, off: /autopan/ });
+  for (const i of range(0, 3)) d[0x38 + i] = 125; // the MIDI controls are off
+  return d;
+}
 /** The parameter fields of a value type of the OS: [min, max] of its record and where it is. */
 function shape(type, lo, hi, at) {
   switch (type) {
@@ -149,9 +157,9 @@ function add(s, [name, type, lo, hi, one, two], [section, group, label]) {
 params.push(
   {
     key: 'structure', label: 'Structure', group: 'Program', section: 'main', offset: 0, options: STRUCTS.map(([n], i) => [i + 1, `${n} DELAY`]), control: 'list', get: structOf, set: (d, v) => { d[0] = (d[0] & 0x83) | (v << 2); },
-    help: 'The kind of delay. On the unit it comes with the program; here a new one starts from the first preset that has it',
+    help: 'The kind of delay. On the unit it comes with the program; here a new one starts with plain settings',
     after: (d, s) => {
-      const from = K.ROMS[presetWith(s)], len = lengthOf(s);
+      const from = start(s), len = lengthOf(s);
       d.fill(0, 0x44, DATA); d.set(from.subarray(0x44, len), 0x44);
       for (const i of range(0, 3)) if (word(d, 0x3c + 2 * i) >= SHARED.length) { d[0x38 + i] = 125; setWord(d, 0x3c + 2 * i, 0); }
     },
@@ -188,7 +196,7 @@ curves(0, COMMON.eq, 'EQ');
 const taps = range(0, 4).map((i) => ({ key: `taps${8 * i}`, label: `Taps ${8 * i + 1}-${Math.min(38, 8 * i + 8)}` }));
 const program = {
   ...K.programPart, key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => start(1),
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'delay', label: 'Delay' }, ...taps, { key: 'early', label: 'Early reflections' }, { key: 'cross', label: 'Cross delays' }, { key: 'eq', label: 'EQ' }, { key: 'pan', label: 'Autopan' }, { key: 'control', label: 'MIDI controls' }],
   groupInfo,
@@ -215,10 +223,10 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'DPS-D7', type, data, match: hashBytes(data) } };
 }
-/** Values inside the ranges of the unit's pages; an unknown structure becomes preset 1. */
+/** Values inside the ranges of the unit's pages; an unknown structure becomes a new program. */
 export function fit(d) {
   const o = Uint8Array.from(d.subarray(0, SIZE)), s = structOf(o);
-  if (!STRUCTS[s - 1]) return preset(0);
+  if (!STRUCTS[s - 1]) return start(1);
   o[0] &= 0xfc; o[1] = 0; o.fill(0, lengthOf(s), DATA);
   for (const p of params) keepInRange(o, p, p.type === 16 ? PAN_TOP : undefined);
   for (let i = DATA; i < SIZE; i++) if (o[i] < 0x10) o[i] = 0x20;
@@ -231,7 +239,7 @@ function fromCommon(c, base) {
     return { data: fit(Uint8Array.from(x.data, (y) => y & 0xff)), report: tidyReport(r) };
   }
   const fx = c?.effects || {}, has = (k) => fx[k] && (fx[k].level ?? 1) > 0, e = has('delay') ? fx.delay : null, done = [];
-  const fb = clamp01(e?.feedback ?? 0), d = e ? preset(presetWith(fb ? 2 : 1)) : base?.length === SIZE ? Uint8Array.from(base) : preset(0);
+  const fb = clamp01(e?.feedback ?? 0), d = e ? start(fb ? 2 : 1) : base?.length === SIZE ? Uint8Array.from(base) : start(1);
   if (c?.name) setName(d, String(c.name));
   if (e) {
     const ms = e.ms ?? (Number.isFinite(e.time) && e.time <= 1 ? e.time * 1366 : NaN), t = find(d, FIRST), v = Math.round(ms * 48);

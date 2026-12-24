@@ -6,6 +6,8 @@
 // Nothing can be read, so the editor keeps what the unit does along with a change: the part mode and the kit of a voice, the kit of
 // a drum setup and its settings. Where the unit would go back to something it kept, the editor sends the whole of it.
 //
+// The SW1000XG (yamaha-sw1000xg.js) uses the same editor with its own tables (unit.tables): 32 parts, four drum setups.
+//
 // "System" data: 0-6 XG system (00 00 00-06), 7 the sound module mode the editor works in.
 
 import * as MU from './yamaha-mu50-xg.js';
@@ -15,7 +17,7 @@ import { xgEditor } from './yamaha-xg-editor.js';
 import { xgTranslator } from './yamaha-xg-translate.js';
 import { boardSimulator } from './yamaha-xg-boards-sim.js';
 
-const { MODE, PART_SIZE, PARTS, modeOf, xgSet } = MU;
+const { MODE, PART_SIZE, PARTS } = MU;
 const MODE_AT = 7;
 const FAMILY = ['yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'];
 
@@ -41,126 +43,153 @@ export function startOf(key, mode) {
 }
 
 // ------------------------------------------------------------------ a voice, a kit, a part mode
-const isKit = (d, o, mode) => (mode === MODE.TG300B ? d[o + 7] > 0 : MU.isKitBank(d[o + 1]));
 /**
- * A changed voice or part mode of part p (already in d) with all that goes with it. Changes d; returns { msgs, setup }:
- * setup: the drum setup that gets its kit's settings, or -1.
+ * What goes with a change on a unit that answers nothing. T: {
+ *   MU: the unit's tables, startOf(key, mode), loadKit(mode, d, setup, msb, pgm, ctx), TG: the number of its mode TG300B, DOC: of DOC (or none),
+ *   tgKits: its TG300B kits by program, reserve: the most element reserves in all,
+ *   send(p, v, d, ctx): optional, the message(s) for a parameter without anything that goes with it,
+ *   freed: true where MU.objectMessages sets the element reserves free itself,
+ *   joinLoads: true where a part that joins a drum setup in TG300B does not get its kit,
+ *   afterParts(d, ctx): optional, messages for what the parts as a whole change elsewhere.
+ * And what the pages of a larger unit have besides: SYSTEM: { size, init(), params, messages(d, ctx), apply(msgs, base), open(d): the data to
+ *   send before the other pages, last(d, ctx): messages after them }, moduleMessages(mode, ctx), labels: { object: label }, sections:
+ *   { effects, parts } }
  */
-export function settle(what, d, p, ctx) {
-  const o = p * PART_SIZE, mode = modeOf(ctx), tg = mode === MODE.TG300B;
-  const set = (a) => xgSet(ctx, [8, p, a], [d[o + a]]);
-  const voice = () => [set(1), set(2), set(3)];
-  const keyAssign = () => set(6); // a change between a voice and a kit sets it: sent again as shown
-  if (what === 'mode') {
-    const now = d[o + 7];
-    const other = now > 1 ? Array.from({ length: PARTS }, (_, q) => q).find((q) => q !== p && d[q * PART_SIZE + 7] === now) : undefined;
-    if (other !== undefined) { // it joins a drum setup: that has its kit already
-      d.set(d.slice(other * PART_SIZE + 1, other * PART_SIZE + 4), o + 1);
-      return { msgs: [set(7), keyAssign()], setup: -1 };
+function boardTables(T) {
+  const { MU, startOf, loadKit, tgKits } = T;
+  const { PART_SIZE, PARTS, modeOf, xgSet } = MU, SETUP_MODES = Array.from({ length: MU.SETUPS ?? 2 }, (_, s) => s + 2);
+  const isKit = (d, o, mode) => (mode === T.TG ? d[o + 7] > 0 : MU.isKitBank(d[o + 1]));
+  /**
+   * A changed voice or part mode of part p (already in d) with all that goes with it. Changes d; returns { msgs, setup }:
+   * setup: the drum setup that gets its kit's settings, or -1.
+   */
+  function settle(what, d, p, ctx) {
+    const o = p * PART_SIZE, mode = modeOf(ctx), tg = mode === T.TG;
+    const set = (a) => xgSet(ctx, [8, p, a], [d[o + a]]);
+    const voice = () => [set(1), set(2), set(3)];
+    const keyAssign = () => set(6); // a change between a voice and a kit sets it: sent again as shown
+    if (what === 'mode') {
+      const now = d[o + 7];
+      const other = now > 1 ? Array.from({ length: PARTS }, (_, q) => q).find((q) => q !== p && d[q * PART_SIZE + 7] === now) : undefined;
+      if (other !== undefined) { // it joins a drum setup: that has its kit already
+        d.set(d.slice(other * PART_SIZE + 1, other * PART_SIZE + 4), o + 1);
+        // where the unit brings the mode's first kit instead, the kit is chosen again, which loads its settings
+        return tg && T.joinLoads ? { msgs: [set(7), ...voice(), keyAssign()], setup: now - 2 } : { msgs: [set(7), keyAssign()], setup: -1 };
+      }
+      if (!now) { if (tg || isKit(d, o, mode)) d.set([0, 0, 0], o + 1); } else if (tg ? d[o + 1] || tgKits[d[o + 3]] === undefined : !isKit(d, o, mode)) d.set([tg ? 0 : 127, 0, 0], o + 1);
+      return { msgs: [set(7), ...voice(), keyAssign()], setup: now - 2 };
     }
-    if (!now) { if (tg || isKit(d, o, mode)) d.set([0, 0, 0], o + 1); } else if (tg ? d[o + 1] || D.TG_KIT_SETUPS[d[o + 3]] === undefined : !isKit(d, o, mode)) d.set([tg ? 0 : 127, 0, 0], o + 1);
-    return { msgs: [set(7), ...voice(), keyAssign()], setup: now - 2 };
+    if (tg) { MU.shareKit(d, p); return { msgs: voice(), setup: d[o + 7] - 2 }; }
+    if (!isKit(d, o, mode)) { d[o + 7] = 0; return { msgs: [...voice(), keyAssign()], setup: -1 }; }
+    if (!d[o + 7]) { d[o + 7] = 1; return { msgs: [set(7), ...voice(), keyAssign()], setup: -1 }; }
+    MU.shareKit(d, p);
+    return { msgs: voice(), setup: d[o + 7] - 2 };
   }
-  if (tg) { MU.shareKit(d, p); return { msgs: voice(), setup: d[o + 7] - 2 }; }
-  if (!isKit(d, o, mode)) { d[o + 7] = 0; return { msgs: [...voice(), keyAssign()], setup: -1 }; }
-  if (!d[o + 7]) { d[o + 7] = 1; return { msgs: [set(7), ...voice(), keyAssign()], setup: -1 }; }
-  MU.shareKit(d, p);
-  return { msgs: voice(), setup: d[o + 7] - 2 };
-}
-const whatOf = (p) => (p.kind === 'voice' ? 'voice' : p.label === 'Part Mode' ? 'mode' : null);
+  const whatOf = (p) => (p.kind === 'voice' ? 'voice' : p.label === 'Part Mode' ? 'mode' : null);
 
-function sendParam(p, v, d, ctx) {
-  const mode = modeOf(ctx), what = p.part === undefined ? null : whatOf(p);
-  // DOC: no change over SysEx; the voice by a program change on the part's channel
-  if (mode === MODE.DOC) { const c = what === 'voice' ? d[p.part * PART_SIZE + 4] : 127; return c < 16 ? [0xc0 | c, d[p.part * PART_SIZE + 3]] : null; }
-  if (what) return settle(what, d, p.part, ctx).msgs;
-  return xgSet(ctx, p.addr, Array.from(d.subarray(p.offset, p.offset + (p.nibbles || p.size || 1))));
-}
+  function sendParam(p, v, d, ctx) {
+    const mode = modeOf(ctx), what = p.part === undefined ? null : whatOf(p);
+    // DOC: no change over SysEx; the voice by a program change on the part's channel
+    if (mode === T.DOC) { const c = what === 'voice' ? d[p.part * PART_SIZE + 4] : 127; return c < 16 ? [0xc0 | c, d[p.part * PART_SIZE + 3]] : null; }
+    if (what) return settle(what, d, p.part, ctx).msgs;
+    if (T.send) return T.send(p, v, d, ctx);
+    return xgSet(ctx, p.addr, Array.from(d.subarray(p.offset, p.offset + (p.nibbles || p.size || 1))));
+  }
 
-/** A drum setup that is one of the kits as they come (nothing in it was edited). */
-function isPlain(drums, s, mode) {
-  const probe = new Uint8Array(drums.length), at = s * MU.DRUM_SIZE;
-  const kits = mode === MODE.TG300B ? Object.keys(D.TG_KIT_SETUPS).map((k) => [0, Number(k)]) : MU.KITS.map((k) => [k.msb, k.pgm]);
-  return kits.some(([msb, pgm]) => { probe.set(drums); loadKit(mode, probe, s, msb, pgm); for (let i = at; i < at + MU.DRUM_SIZE; i++) if (probe[i] !== drums[i]) return false; return true; });
-}
-/** The kit each drum setup plays, from the parts: [msb, program] or null. */
-const kitsOf = (parts) => [2, 3].map((m) => { const p = Array.from({ length: PARTS }, (_, q) => q).findLast((q) => parts[q * PART_SIZE + 7] === m); return p === undefined ? null : [parts[p * PART_SIZE + 1], parts[p * PART_SIZE + 3]]; });
+  /** A drum setup that is one of the kits as they come (nothing in it was edited). */
+  function isPlain(drums, s, mode, ctx) {
+    const probe = new Uint8Array(drums.length), at = s * MU.DRUM_SIZE;
+    const kits = mode === T.TG ? Object.keys(tgKits).map((k) => [0, Number(k)]) : MU.KITS.map((k) => [k.msb, k.pgm]);
+    return kits.some(([msb, pgm]) => { probe.set(drums); loadKit(mode, probe, s, msb, pgm, ctx); for (let i = at; i < at + MU.DRUM_SIZE; i++) if (probe[i] !== drums[i]) return false; return true; });
+  }
+  /** The kit each drum setup plays, from the parts: [msb, program] or null. */
+  const kitsOf = (parts) => SETUP_MODES.map((m) => { const p = Array.from({ length: PARTS }, (_, q) => q).findLast((q) => parts[q * PART_SIZE + 7] === m); return p === undefined ? null : [parts[p * PART_SIZE + 1], parts[p * PART_SIZE + 3]]; });
 
-/**
- * An object as bulk dumps. The parts make the unit load the kit of each drum setup: a setup without edits becomes its kit here
- * too, and the rows of an edited one are sent again after the parts.
- */
-function objectMessages(key, d, ctx) {
-  if (modeOf(ctx) === MODE.DOC && key !== 'parts') return [];
-  const msgs = MU.objectMessages(key, key === 'system' ? d.subarray(0, MODE_AT) : d, ctx);
-  if (key === 'parts') msgs.unshift(...MU.freeReserves(ctx));
-  const drums = key === 'parts' ? ctx?.data?.drums : null;
-  if (!drums) return msgs;
-  kitsOf(d).forEach((kit, s) => {
-    if (!kit) return;
-    const mode = modeOf(ctx);
-    if (isPlain(drums, s, mode)) { loadKit(mode, drums, s, ...kit); return; }
-    const own = new Uint8Array(drums.length);
-    loadKit(mode, own, s, ...kit);
-    MU.BLOCKS.drums.filter((b) => b.addr[0] === 0x30 + s).forEach((b) => { const row = drums.subarray(b.at, b.at + b.size); if (row.some((v, i) => v !== own[b.at + i])) msgs.push(MU.xgBulk(ctx, b.addr, Array.from(row))); });
+  /**
+   * An object as bulk dumps. The parts make the unit load the kit of each drum setup: a setup without edits becomes its kit here
+   * too, and the rows of an edited one are sent again after the parts.
+   */
+  function objectMessages(key, d, ctx) {
+    if (modeOf(ctx) === T.DOC && key !== 'parts') return [];
+    const msgs = MU.objectMessages(key, key === 'system' ? d.subarray(0, MODE_AT) : d, ctx);
+    if (key === 'parts' && !T.freed) msgs.unshift(...MU.freeReserves(ctx));
+    if (key === 'parts' && T.afterParts) msgs.push(...T.afterParts(d, ctx));
+    const drums = key === 'parts' ? ctx?.data?.drums : null;
+    if (!drums) return msgs;
+    kitsOf(d).forEach((kit, s) => {
+      if (!kit) return;
+      const mode = modeOf(ctx);
+      if (isPlain(drums, s, mode, ctx)) { loadKit(mode, drums, s, ...kit, ctx); return; }
+      const own = new Uint8Array(drums.length);
+      loadKit(mode, own, s, ...kit, ctx);
+      MU.BLOCKS.drums.filter((b) => b.addr[0] === 0x30 + s).forEach((b) => { const row = drums.subarray(b.at, b.at + b.size); if (row.some((v, i) => v !== own[b.at + i])) msgs.push(MU.xgBulk(ctx, b.addr, Array.from(row))); });
+    });
+    return msgs;
+  }
+
+  // ------------------------------------------------------------------ parameters
+  const loadsKit = (p) => ({
+    after: (d, _v, ctx) => {
+      const { setup } = settle(whatOf(p), d, p.part, ctx), o = p.part * PART_SIZE;
+      if (setup < 0 || !ctx?.data) return;
+      ctx.data.drums ??= startOf('drums', modeOf(ctx));
+      loadKit(modeOf(ctx), ctx.data.drums, setup, d[o + 1], d[o + 3], ctx);
+    },
   });
-  return msgs;
+  // DOC does not take the program numbers it has no voice for (the MU50's display showed the voice before again)
+  const DOC_VOICES = T.DOC === undefined ? [] : MU.voicesOf(T.DOC).filter(([v]) => !((v > 31 && v < 40) || v === 21 || v === 58 || v === 59 || (v > 82 && v < 88) || v > 92));
+  const TG_PART_MODES = MU.PART_MODES.filter(([v]) => v !== 1);
+  const parts = MU.PARAMS.parts.map((p) => {
+    if (p.kind === 'voice') {
+      return {
+        ...p, ...loadsKit(p), help: 'The unit takes a bank together with a voice, so the editor sends both.',
+        dynamic: (d, ctx) => (modeOf(ctx) === T.DOC && p.label === 'Voice' ? { options: DOC_VOICES } : p.dynamic(d, ctx)),
+      };
+    }
+    if (p.label === 'Part Mode') return { ...p, kind: undefined, ...loadsKit(p), dynamic: (_d, ctx) => (modeOf(ctx) === T.TG ? { options: TG_PART_MODES } : {}) };
+    if (p.label !== 'Element Reserve') return p;
+    // the unit does not take a value that brings the sum over the most there are
+    return { ...p, kind: undefined, relayout: true, help: `Notes kept for this part. All parts together: at most ${T.reserve}.`, dynamic: (d) => ({ max: T.reserve - Array.from({ length: PARTS }, (_, q) => (q === p.part ? 0 : d[q * PART_SIZE])).reduce((a, b) => a + b, 0) }) };
+  });
+  return { settle, sendParam, objectMessages, parts };
 }
-
-// ------------------------------------------------------------------ parameters
-const loadsKit = (p) => ({
-  after: (d, _v, ctx) => {
-    const { setup } = settle(whatOf(p), d, p.part, ctx), o = p.part * PART_SIZE;
-    if (setup < 0 || !ctx?.data) return;
-    ctx.data.drums ??= startOf('drums', modeOf(ctx));
-    loadKit(modeOf(ctx), ctx.data.drums, setup, d[o + 1], d[o + 3]);
-  },
-});
-// DOC does not take the program numbers it has no voice for (the MU50's display showed the voice before again)
-const DOC_VOICES = MU.voicesOf(MODE.DOC).filter(([v]) => !((v > 31 && v < 40) || v === 21 || v === 58 || v === 59 || (v > 82 && v < 88) || v > 92));
-const TG_PART_MODES = MU.PART_MODES.filter(([v]) => v !== 1);
-const parts = MU.PARAMS.parts.map((p) => {
-  if (p.kind === 'voice') {
-    return {
-      ...p, ...loadsKit(p), help: 'The unit takes a bank together with a voice, so the editor sends both.',
-      dynamic: (d, ctx) => (modeOf(ctx) === MODE.DOC && p.label === 'Voice' ? { options: DOC_VOICES } : p.dynamic(d, ctx)),
-    };
-  }
-  if (p.label === 'Part Mode') return { ...p, kind: undefined, ...loadsKit(p), dynamic: (_d, ctx) => (modeOf(ctx) === MODE.TG300B ? { options: TG_PART_MODES } : {}) };
-  if (p.label !== 'Element Reserve') return p;
-  // the unit does not take a value that brings the sum over 32
-  return { ...p, kind: undefined, relayout: true, help: 'Notes kept for this part. All parts together: at most 32.', dynamic: (d) => ({ max: 32 - Array.from({ length: PARTS }, (_, q) => (q === p.part ? 0 : d[q * PART_SIZE])).reduce((a, b) => a + b, 0) }) };
-});
+const MU50_TABLES = { MU, startOf, loadKit, TG: MODE.TG300B, DOC: MODE.DOC, tgKits: D.TG_KIT_SETUPS, reserve: 32, freed: false };
 
 // ------------------------------------------------------------------ the definition
 /**
  * unit: { id, name, modes: sound module modes besides XG, coverage, unitSetup: optional, connection: what the MIDI output leads to (a
- *   tooltip), note: optional, more about the connection }
+ *   tooltip), note: optional, more about the connection, tables: a larger unit's own (T above; left out: the MU50's), translator: its Head
+ *   Library translator, simulate: its simulator, noteOf(key, ctx): more for a page's note }
  */
 export function xgBoard(unit) {
-  const { name } = unit;
-  const modes = MU.MODES.filter(([v]) => v === MODE.XG || unit.modes.includes(v));
+  const { name } = unit, T = unit.tables ?? MU50_TABLES, { MU: M, startOf: start, SYSTEM } = T;
+  const { sendParam, objectMessages, parts } = boardTables(T);
+  const PARTS_SHOWN = M.ALL_PARTS ?? M.PARTS, SETUPS = M.SETUPS ?? 2, SETUP_SIZE = M.DRUM_SIZE;
+  const partKey = T.partKey ?? ((p) => `p${p}`), moduleMessages = T.moduleMessages ?? M.moduleMessages;
+  const system0 = SYSTEM?.init ?? systemInit;
+  const modes = M.MODES.filter(([v]) => v === MODE.XG || unit.modes.includes(v));
   const modeOptions = modes.map(([v, l]) => [v, l]);
   const system = [
     { key: 'module', label: 'Sound module', offset: MODE_AT, min: 0, max: 4, options: modeOptions, group: 'Sound module', readOnly: true, relayout: true, help: 'The mode this editor works in. Change it with the button Sound module.' },
-    ...MU.PARAMS.system.filter((p) => ['tune', 'volume', 'transpose'].includes(p.key)),
+    ...(SYSTEM?.params ?? M.PARAMS.system.filter((p) => ['tune', 'volume', 'transpose'].includes(p.key))),
   ];
   const X = {
-    ...MU, systemInit, objectMessages, sendParam, SYSTEM_SIZE: MODE_AT + 1,
-    effectsInit: () => startOf('effects', MODE.XG),
-    PARAMS: { ...MU.PARAMS, system, parts },
-    INIT: { system: systemInit, effects: () => startOf('effects', MODE.XG), parts: () => startOf('parts', MODE.XG), drums: () => startOf('drums', MODE.XG) },
+    ...M, systemInit: system0, sendParam, SYSTEM_SIZE: SYSTEM?.size ?? MODE_AT + 1,
+    objectMessages: (key, d, ctx) => (key === 'system' && SYSTEM ? SYSTEM.messages(d, ctx) : objectMessages(key, d, ctx)),
+    effectsInit: () => start('effects', MODE.XG),
+    PARAMS: { ...M.PARAMS, system, parts },
+    INIT: { system: system0, effects: () => start('effects', MODE.XG), parts: () => start('parts', MODE.XG), drums: () => start('drums', MODE.XG) },
   };
-  const LABELS = { system: 'System', effects: 'Effects', parts: 'Parts 1-16', drums: 'Drum setups 1-2' };
-  const { KIT, files, libraryItems } = xgEditor({ X, name, labels: LABELS, kitOf: MU.kitOf, kitTexts: { playTitle: `Play an instrument on the ${name} when its name is clicked.` } });
-  const TR = xgTranslator({ X, family: unit.id, name, relatives: FAMILY.filter((f) => f !== unit.id) });
+  const LABELS = T.labels ?? { system: 'System', effects: 'Effects', parts: 'Parts 1-16', drums: 'Drum setups 1-2' };
+  const { KIT, files, libraryItems } = xgEditor({ X, name, labels: LABELS, kitOf: M.kitOf, kitTexts: { playTitle: `Play an instrument on the ${name} when its name is clicked.` } });
+  const TR = unit.translator ?? xgTranslator({ X, family: unit.id, name, relatives: FAMILY.filter((f) => f !== unit.id) });
 
   const KEYS = ['system', 'effects', 'parts', 'drums'];
   const dataOf = (g, key) => g.objectData[key] ?? X.INIT[key]();
-  function setPages(g, mode, system0) {
-    const sys = system0 ? Uint8Array.from(system0) : systemInit();
+  function setPages(g, mode) {
+    const sys = Uint8Array.from(system0());
     sys[MODE_AT] = mode;
-    const next = { system: sys, effects: startOf('effects', mode), parts: startOf('parts', mode), drums: startOf('drums', mode) };
+    const next = { system: sys, effects: start('effects', mode), parts: start('parts', mode), drums: start('drums', mode) };
     for (const k of KEYS) { g.objectData[k] = next[k]; }
     for (const k of KEYS) g.emit('object', k);
   }
@@ -169,31 +198,31 @@ export function xgBoard(unit) {
     const sys = dataOf(g, 'system'), mode = sys[MODE_AT];
     const data = Object.fromEntries(KEYS.map((k) => [k, dataOf(g, k)]));
     const ctx = { ...g.ctx, data: { ...g.objectData, system: sys, drums: null } }; // the drum setups follow whole
-    return [...MU.moduleMessages(mode, ctx), ...KEYS.flatMap((k) => X.objectMessages(k, data[k], ctx))];
+    return [...moduleMessages(mode, ctx), ...KEYS.flatMap((k) => X.objectMessages(k, k === 'system' && SYSTEM ? SYSTEM.open(sys) : data[k], ctx)), ...(SYSTEM?.last(sys, ctx) ?? [])];
   }
   async function changeModule(api) {
     const r = await api.form('Sound module', [{ key: 'mode', label: 'Mode', type: 'select', value: String(api.data[MODE_AT]), options: modes.map(([v, l]) => ({ value: String(v), label: l })) }], 'Change',
       `The ${name} goes to the start values of the mode, and so do the pages here: save what you want to keep first.`);
     if (!r) return;
     const mode = Number(r.mode);
-    api.send(MU.moduleMessages(mode, api.ctx));
+    api.send(moduleMessages(mode, api.ctx));
     setPages(api.g, mode);
   }
   const reset = async (api) => {
     const mode = api.data[MODE_AT];
-    if (!(await api.confirm('Start values', `Set the ${name} and every page here to the start values of the mode ${MU.MODES[mode][1]}? Save what you want to keep first.`, 'Set'))) return;
-    api.send(MU.moduleMessages(mode, api.ctx));
+    if (!(await api.confirm('Start values', `Set the ${name} and every page here to the start values of the mode ${M.MODES.find(([v]) => v === mode)[1]}? Save what you want to keep first.`, 'Set'))) return;
+    api.send(moduleMessages(mode, api.ctx));
     setPages(api.g, mode);
   };
   const ALWAYS = `The ${name} never answers: the pages show what was set here. Start values (System page) brings both to the same state.`;
-  const note = (key) => (ctx) => (modeOf(ctx) === MODE.DOC
+  const note = (key) => (ctx) => (T.DOC !== undefined && M.modeOf(ctx) === T.DOC
     ? `In the sound module mode DOC the ${name} takes no changes over SysEx${key === 'parts' ? ': only the voice works, as a program change on the part\'s channel' : ''}. Choose XG on the System page to edit.`
-    : `Live over MIDI, lost at power off. ${ALWAYS}`);
+    : `Live over MIDI, lost at power off. ${ALWAYS}${unit.noteOf?.(key, ctx) ?? ''}`);
 
-  const isAllReset = (raw) => MU.isXg(raw) && (raw[2] & 0xf0) === 0x10 && !raw[4] && !raw[5] && raw[6] === 0x7f;
+  const isAllReset = (raw) => M.isXg(raw) && (raw[2] & 0xf0) === 0x10 && !raw[4] && !raw[5] && raw[6] === 0x7f;
   const neverSend = (raw) => {
     if (isAllReset(raw)) return 'the message All Parameter Reset (use Start values on the System page)';
-    return MU.isTestStart(raw) ? `the message that stops the ${name} for its test program` : null;
+    return M.isTestStart(raw) ? `the message that stops the ${name} for its test program` : null;
   };
 
   const def = {
@@ -201,23 +230,23 @@ export function xgBoard(unit) {
     // no def.sysex: it takes every device number, so there is none to show. No pause between messages was needed at the wire's
     // speed; the default one stays
     // a mode's message: the OS sets up everything again before it takes the next one
-    gapAfter: (b) => (MU.isModuleChange(b) ? 500 : 0),
+    gapAfter: (b) => (M.isModuleChange(b) ? 500 : 0),
     link: ({ output = '' } = {}) => ({ key: 'din', label: `${unit.connection} ("${output}")`, short: 'MIDI IN', can: ['sysex', 'cc', 'nrpn', 'pc', 'notes', 'bend'], note: `The ${name} never answers: the editor sends, nothing comes back.${unit.note ? ` ${unit.note}` : ''}` }),
     linkNeeds: { reply: `answers, which the ${name} does not give` },
     ...(unit.unitSetup ? { unitSetup: unit.unitSetup } : {}),
-    recognise: (raw) => { const x = MU.parseXg(raw); return !!x && !!MU.placeOf(x.addr); },
-    isOwn: MU.isXg,
-    simulate: () => boardSimulator({ X, name, startOf, loadKit, docMode: unit.modes.includes(MODE.DOC) }),
+    recognise: unit.recognise ?? ((raw) => { const x = M.parseXg(raw); return !!x && !!M.placeOf(x.addr); }),
+    isOwn: unit.isOwn ?? M.isXg,
+    simulate: unit.simulate ? () => unit.simulate(X) : () => boardSimulator({ X, name, startOf, loadKit, docMode: unit.modes.includes(MODE.DOC) }),
     neverSend,
-    libraryItems,
-    groove: { pages: ['mixer'], mixer: { object: 'parts', label: (i) => MU.partLabel(i) } },
+    libraryItems: unit.libraryItems ? (msgs) => unit.libraryItems(msgs, libraryItems, LABELS) : libraryItems,
+    groove: { pages: ['mixer'], mixer: { object: 'parts', label: (i) => M.partLabel(i) } },
     objects: [
       {
         key: 'system', page: 'System', icon: '⚙', label: 'System', size: X.SYSTEM_SIZE,
-        init: systemInit, params: system, sendParam: X.sendParam, note: note('system'),
+        init: system0, params: system, sendParam: X.sendParam, note: note('system'),
         sendAll: { label: `Send to ${name}`, build: (d, ctx) => X.objectMessages('system', d, ctx) },
         toSyx: (d, ctx) => X.objectMessages('system', d, { ...ctx, data: null }).flat(),
-        fromSyx: (msgs) => { const r = MU.applyMessages('system', msgs, systemInit()); return r.count ? r.data : null; },
+        fromSyx: (msgs) => { const r = (SYSTEM?.apply ?? ((m, base) => MU.applyMessages('system', m, base)))(msgs, system0()); return r.count ? r.data : null; },
         actions: [
           { label: 'Sound module…', title: `Change the sound module mode: ${modes.map(([, l]) => l).join(', ')}`, run: changeModule },
           { label: 'Start values', title: `Set the ${name} and every page to the start values of the present mode`, run: reset },
@@ -225,35 +254,35 @@ export function xgBoard(unit) {
         ],
       },
       {
-        key: 'effects', page: 'Effects', icon: '≋', label: 'Effects', size: MU.EFFECTS_SIZE,
+        key: 'effects', page: 'Effects', icon: '≋', label: 'Effects', size: X.INIT.effects().length,
         init: X.INIT.effects, params: X.PARAMS.effects, sendParam: X.sendParam, cols: 3,
-        sections: [{ key: 'reverb', label: 'Reverb' }, { key: 'chorus', label: 'Chorus' }, { key: 'variation', label: 'Variation' }], sectionLabel: 'Effect',
+        sections: [{ key: 'reverb', label: 'Reverb' }, { key: 'chorus', label: 'Chorus' }, { key: 'variation', label: 'Variation' }, ...(T.effects ?? [])], sectionLabel: 'Effect',
         toCommon: TR.effectsToCommon, fromCommon: TR.effectsFromCommon, note: note('effects'),
         groupInfo: { 'Not on the unit\'s screens': { note: `Without a screen on the units that have one; the ${name} takes them as well.` } },
         ...files('effects'),
       },
       {
-        key: 'parts', page: 'Parts', icon: '▦', label: 'Parts', size: PARTS * PART_SIZE,
+        key: 'parts', page: 'Parts', icon: '▦', label: 'Parts', size: PARTS_SHOWN * PART_SIZE,
         init: X.INIT.parts, params: parts, sendParam: X.sendParam, cols: 3,
-        sections: Array.from({ length: PARTS }, (_, p) => ({ key: `p${p}`, label: MU.partLabel(p) })), sectionLabel: 'Part',
+        sections: Array.from({ length: PARTS_SHOWN }, (_, p) => ({ key: partKey(p), label: M.partLabel(p) })), sectionLabel: 'Part',
         toCommon: TR.partsToCommon, fromCommon: TR.partsFromCommon,
         multi: {
-          page: 'MIDI channels', label: 'Parts', count: PARTS, section: (i) => `p${i}`, partLabel: MU.partLabel,
+          page: 'MIDI channels', label: 'Parts', count: PARTS_SHOWN, section: partKey, partLabel: M.partLabel,
           columns: [
-            { label: 'Channel', params: ['Channel'], role: 'channel' }, { label: 'Bank', params: ['Bank'] }, { label: 'Voice', params: ['Voice'], role: 'patch' },
+            { label: 'Channel', params: ['Channel'], role: 'channel' }, { label: 'Bank', params: ['Bank'] }, { label: 'Voice', params: ['Voice', ...(T.programs ?? [])], role: 'patch' },
             { label: 'Volume', params: ['Volume'], role: 'level' }, { label: 'Pan', params: ['Pan'], role: 'pan' },
             { label: 'Reverb', params: ['Reverb Send'], role: 'send' }, { label: 'Chorus', params: ['Chorus Send'], role: 'send' }, { label: 'Variation', params: ['Variation Send'], role: 'send' },
             { label: 'Note shift', params: ['Note Shift'], role: 'keyShift' },
           ],
-          on: (i, d) => d[i * PART_SIZE + 4] < 16,
+          on: (i, d) => d[i * PART_SIZE + 4] < M.PARTS,
         },
         note: note('parts'),
         ...files('parts'),
         toSyx: (d, ctx) => X.objectMessages('parts', d, { ...ctx, data: null }).flat(),
       },
       {
-        key: 'drums', page: 'Drum setup', icon: '▤', label: 'Drum setups', size: 2 * MU.DRUM_SIZE,
-        init: X.INIT.drums, params: MU.PARAMS.drums, sendParam: X.sendParam, cols: 4, kit: KIT,
+        key: 'drums', page: 'Drum setup', icon: '▤', label: 'Drum setups', size: SETUPS * SETUP_SIZE,
+        init: X.INIT.drums, params: M.PARAMS.drums, sendParam: X.sendParam, cols: 4, kit: KIT,
         toCommon: (d) => TR.drumsToCommon(d), fromCommon: (c, base) => TR.drumsFromCommon(c, base),
         note: note('drums'),
         ...files('drums'),

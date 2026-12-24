@@ -6,6 +6,20 @@ import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import ifx, * as I from '../js/devices/defs/rocktron-intellifex.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
+
+const files = firmware('Rocktron/Rocktron Intellifex LDT firmware v1.0 - Jan-1995 eprom 27C256.zip');
+test('Intellifex factory presets: the tables here are those of the EPROM', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(I.firmware.needed(await I.firmware.read(files)), I.firmware.tables());
+});
+test('Intellifex: init and demo hold no factory preset', () => {
+  const rom = new Set(I.ROM_NAMES.map((_, n) => I.romRecord(n).join()));
+  const own = [eff.init(), ...Array.from({ length: 80 }, (_, n) => I.userPreset(sys.init(), n))];
+  own.forEach((d) => {
+    assert.ok(!rom.has(d.slice(0, 55).join()));
+    assert.equal(I.fitPreset(Uint8Array.from(d)), 0, 'every value within its page');
+  });
+});
 
 const eff = ifx.objects.find((o) => o.key === 'effect');
 const sys = ifx.objects.find((o) => o.key === 'system');

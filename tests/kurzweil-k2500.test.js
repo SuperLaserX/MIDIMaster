@@ -1,9 +1,10 @@
-// Kurzweil K2500 and K2600 (one definition): the editor's parameters, messages and live editing, against their own demo units.
+// Kurzweil K2500, K2600 and K2661 (one definition): the editor's parameters, messages and live editing, against their own demo units.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import k2500 from '../js/devices/defs/kurzweil-k2500.js';
 import k2600 from '../js/devices/defs/kurzweil-k2600.js';
+import k2661 from '../js/devices/defs/kurzweil-k2661.js';
 import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import { slotId, slotOf, slotsIn, readDisk } from '../js/devices/defs/kurzweil-k2500-def.js';
 import { view } from '../js/devices/defs/kurzweil-k2500-params.js';
@@ -11,7 +12,7 @@ import { build, parse, MSG } from '../js/devices/kurzweil-k2000/protocol.js';
 
 const flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);
 
-for (const [unit, def] of [['K2500', k2500], ['K2600', k2600]]) {
+for (const [unit, def] of [['K2500', k2500], ['K2600', k2600], ['K2661', k2661]]) {
 const obj = (key) => def.objects.find((o) => o.key === key);
 /** An editor page connected to a demo unit. */
 function page(key) {
@@ -169,6 +170,18 @@ test(`${unit}: ` + 'settings that move others with them, as the unit\'s own edit
   by('95.5').set(d, 0); assert.deepEqual([d[at + 0xfc], d[at + 0x148], d[L + 0x92], d[L + 0xb2]], [14, 0, 40, 0], 'and back');
   by('95.3').set(d, 24); assert.equal(d[L + 0x92], 12, 'tone wheels');
   for (const [v, code, flag] of [[2, 23, 16], [1, 23, 0], [3, 27, 0], [4, 29, 0]]) { by('95.1').set(d, v); assert.deepEqual([d[L + 0xb1], d[L + 0x9b] & 16, by('95.1').get(d)], [code, flag, v]); }
+  // the organ's pitch lies twice: the keymap's wheels and the lower ones, which the unit's hook keeps together
+  d = P.init(); by('95.0').set(d, 1); const low = () => [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => d[L + 0xb0 + i]), up = () => [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => d[L + 0xa0 + i]);
+  for (let i = 2; i < 12; i++) d[L + 0xb0 + i] = d[L + 0xa0 + i] = 0;
+  d[at + 0x148] = 0; by('102.0').set(d, 7); assert.deepEqual([d[L + 0xa2], d[L + 0xb2]], [7, 7], 'Coarse'); by('95.8').set(d, 5); assert.deepEqual([d[at + 0x148], d[L + 0xa2], d[L + 0xb2]], [5, 7, 12], 'LowerXpose'); by('102.0').set(d, 2); assert.equal(d[L + 0xb2], 7);
+  d[L + 0xa4] = 9; d[L + 0xa5] = 8; d[L + 0xb4] = 3; d[L + 0xb5] = 4; for (let n = 1; n < 8; n++) { const p = by(`102.${n}`); p.set(d, p.get(d) === 1 ? 2 : 1); }
+  assert.deepEqual([low().slice(1, 2), low().slice(4)], [up().slice(1, 2), up().slice(4)], 'Fine and the sources'); assert.deepEqual([d[L + 0xb4], d[L + 0xb5], d[L + 0xa4], d[L + 0xa5]], [3, 4, 9, 8], 'the key and velocity bytes stay apart');
+  // settings the unit reads and has no page for: each in its own byte
+  for (const [k, o, v] of [['tilt', at + 0x10b, 5], ['tiltfreq', at + 0x10c, 60], ['clicktrim', at + 0x117, 3], ['kb.up.xposefine', L + 0x93, 5], ['kb.up.keytrk', L + 0xa4, 5], ['kb.up.veltrk', L + 0xa5, 5], ['kb.up.finehz', L + 0xaf, 5], ['kb.low.keytrk', L + 0xb4, 5], ['kb.low.veltrk', L + 0xb5, 5], ['kb.low.finehz', L + 0xbf, 5]]) {
+    const p = by(k), was = Uint8Array.from(d); d[o] = was[o] = 0; p.set(d, v); assert.deepEqual([[...d.keys()].filter((i) => d[i] !== was[i]), p.get(d)], [[o], v], k);
+  }
+  d = P.init(); d[L + 8] = 0xbf; by('catch').set(d, 1); assert.equal(d[L + 8], 0xff, 'Pedal Catch off'); by('catch').set(d, 0); assert.equal(d[L + 8], 0xbf); by('xposefine').set(d, -3); assert.equal(d[L + 0x93], 253);
+  assert.match(by('98.1').help, /TypeA/); assert.match(by('102.0').help, /./);
   d = P.init(); view.layer = 0; d[L + 0xae] = 1; d[L + 0xe1] = 1;
   const S = def.objects[1], z = (k) => S.params.find((p) => p.key === k); d = S.init(); d[M.HEAD + 5] = 3;
   z('z1.45.0').set(d, 754); assert.deepEqual([d[M.zoneAt(0) + 5], d[M.zoneAt(0) + 6]], [7, 54], 'bank and program follow');

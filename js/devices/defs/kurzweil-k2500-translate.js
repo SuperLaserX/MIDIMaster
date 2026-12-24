@@ -1,4 +1,4 @@
-// K2500 and K2600 programs <-> the shared synth model (core/mainlib/common.js), by way of the K2000's translator: these
+// K2500, K2600 and K2661 programs <-> the shared synth model (core/mainlib/common.js), by way of the K2000's translator: these
 // units take K2000 programs as they are, and their first layers mean the same. Only the numbers of the keymaps differ: they
 // are matched by name. KDFX, KB3 and further settings the K2000 lacks stay in the program itself, which goes along in `extra`.
 

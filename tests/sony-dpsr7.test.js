@@ -16,7 +16,7 @@ const P = (key) => program.params.find((p) => p.key === key);
 const set = (d, key, v) => { writeParam(d, view(P(key), d), v); return d; };
 const whole = (d, what) => { assert.equal(hex(D.fit(d)), hex(d), `${what}: inside the ranges`); assert.equal(hex(D.expand(D.compress(d))), hex(d), `${what}: stored whole`); };
 
-test('DPS-R7: every preset comes back from its stored form and its message', () => {
+test('DPS-R7: every demo preset comes back from its stored form and its message', () => {
   for (let i = 0; i < D.ROM; i++) {
     const d = D.preset(i), r = D.compress(d); whole(d, `P${i + 1}`);
     assert.equal(T.recordLength(r, 0), r.length);
@@ -51,7 +51,7 @@ test('DPS-R7: every parameter of every reverb and effect reads, shows, writes an
   assert.equal(seen.size, program.params.length, `never shown: ${program.params.filter((p) => !seen.has(p.key)).slice(0, 5).map((p) => p.key)}`);
 });
 
-test('DPS-R7: a new reverb or effect starts from a preset and keeps the rest', () => {
+test('DPS-R7: a new reverb or effect starts with plain settings and keeps the rest', () => {
   const d = D.preset(1); T.setName(d, 'Mine'); set(d, 'pre', 1);
   const io = hex(d.subarray(0x10, 0x20)) + hex(d.subarray(0x38, 0x48)), eq = hex(d.subarray(0x20, 0x30));
   for (const r of [3, 1, 12, 9, 5, 0, 10, 4]) { set(d, 'rev1', r); assert.equal(D.kindsOf(d).rev1, r); assert.equal(D.kindsOf(d).rev2 > 8, r > 8, `${r}`); whole(d, `reverb ${r}`); }
@@ -62,7 +62,7 @@ test('DPS-R7: a new reverb or effect starts from a preset and keeps the rest', (
 });
 
 test('DPS-R7: MIDI controls name the unit\'s parameters; one whose block goes away is switched off', () => {
-  const d = D.preset(1), names = D.targetsOf(d);
+  const d = D.start([2, 4, 1]); M.setWord(d, 14, [...D.targetsOf(d)].find(([, t]) => t === 'exciter level sync')[0]); const names = D.targetsOf(d);
   assert.deepEqual([names.get(0x6000), names.get(0x1000), names.get(M.word(d, 14))], ['input level sync', 'time scale', 'exciter level sync']);
   set(d, 'cc4', 11); set(d, 'pre', 0); assert.deepEqual([d[7], M.word(d, 14)], [125, 0x6000]);
   for (let i = 0; i < D.ROM; i++) { const x = D.preset(i), n = D.targetsOf(x); for (const k of [8, 10, 12, 14]) assert.ok(n.has(M.word(x, k)), `P${i + 1}`); }
@@ -90,6 +90,18 @@ test('DPS-R7: a memory is asked for by itself only where the OS does no harm wit
   reset();
 });
 
+test('DPS-R7: presets come from the user\'s firmware only; no message asks the unit for one', async () => {
+  reset(); D.firmware.clear(); const sent = [], api = { ctx: ctx(), send: (o) => sent.push(...o), g: { client: { request: async (m) => { sent.push(m); throw new Error('timeout'); } } } };
+  await assert.rejects(program.slots.fetch(api, 0, 3), /Load from firmware/); assert.deepEqual(sent, []);
+  // an image of our own: the places of the 100 programs, then the programs without the zero and the sum at their end
+  const mine = Array.from({ length: 100 }, (_, i) => D.start([1 + (i % 5), i % 7, i % 8], i)).map((d, i) => { T.setName(d, T.PRESET_NAMES[i]); [...T.PRESET_NAMES[i]].forEach((c, k) => { if (c === M.SIGN) d[D.DATA + k] = 0xb1; }); return d; }), image = new Uint8Array(0x20000); let at = 200;
+  mine.forEach((d, i) => { const r = D.compress(d).slice(0, -2); M.setWord(image, 0x10000 + 2 * i, at); image.set(r, 0x10000 + at); at += r.length + 1; });
+  assert.deepEqual(mine.map(D.nameOf), T.PRESET_NAMES);
+  D.firmware.use(await D.firmware.read([{ name: 'r7.bin', bytes: image }])); assert.equal(hex(await program.slots.fetch(api, 0, 42)), hex(mine[42]));
+  image[0x10000 + 2 * 50] ^= 1; await assert.rejects(D.firmware.read([{ name: 'other.bin', bytes: image }]), /no DPS-R7 presets/);
+  assert.ok(sent.every((m) => m[0] !== 0xf0 || m[4] < 0x14 || m[4] > 0x16)); D.firmware.clear(); reset();
+});
+
 test('DPS-R7: what an empty memory answers is not taken for a program', () => {
   const junk = new Uint8Array(200); for (let i = 0; i < 100; i++) M.setWord(junk, 2 * i, i ? 0x100 + 77 * i : 0);
   for (const r of [new Uint8Array(98), junk]) { const x = D.parse(U8(M.message('r7', 0, 0x1c, [5, ...M.pack(r)]))); assert.equal(x.kind, 'empty'); assert.equal(r7.recognise(U8(M.message('r7', 0, 0x1c, [5, ...M.pack(r)]))), false); }
@@ -110,7 +122,7 @@ test('DPS-R7: demo model, files, descriptions, pacing', () => {
   reset(); const sim = r7.simulate(), raws = r7.fullDump.map((s) => { const r = U8(sim.handle(U8(s.bytes({ channel: 0 })))[0]); assert.ok(s.entry && s.accept(r)); assert.ok(r.length * 0.64 < s.timeout); return r; });
   assert.equal(raws[0].length, 138688);
   const items = r7.libraryItems(raws); assert.deepEqual([items.length, items.at(-1).object, items[0].name], [11, 'system', D.nameOf(D.preset(0))]);
-  assert.match(r7.describe(items[1].msgs[0]), /^DPS-R7 program U2: .+ \(SXE \+ RMR \+ SEQ\)/);
+  assert.match(r7.describe(items[1].msgs[0]), /^DPS-R7 program U2: .+ \(SEQ \+ RMR \+ SEQ\)/);
   const dump = U8(D.programDump(0, 0, D.preset(4))), wire = dump.length * 0.32;
   assert.ok(r7.gapAfter(dump) > wire + 515, 'memories not read: as if they were full'); unit.used = Array(256).fill(0); assert.ok(r7.gapAfter(dump) < wire + 60); reset();
   assert.ok(r7.skipOnSend(U8(D.programDump(0, 300, D.preset(0)))) && !r7.skipOnSend(dump));

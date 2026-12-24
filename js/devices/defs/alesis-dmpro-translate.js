@@ -43,7 +43,7 @@ export function dmproTranslator(U) {
   function kitFromCommon(c, base) {
     const r = emptyReport(), mine = c?.extra?.family === FAMILY && c.extra.kit ? fromBase64(c.extra.kit) : null;
     if (mine?.length === U.KIT_DATA) { r.mapped.push('the whole kit and its effect'); return { data: Uint8Array.from(mine), report: r }; }
-    const d = Uint8Array.from(base?.length === U.KIT_DATA ? base : U.factoryKit());
+    const d = Uint8Array.from(base?.length === U.KIT_DATA ? base : U.initKit());
     if (typeof c?.name === 'string' && c.name) U.setKitName(d, ascii(c.name));
     const notes = (c?.notes || []).filter((n) => typeof n?.note === 'number');
     if (notes.length) for (let i = 0; i < PADS; i++) { U.padSet(d, i, 'on', 0); U.padSet(d, i, 'link', 0); U.padSet(d, i, 'mute', 0); }

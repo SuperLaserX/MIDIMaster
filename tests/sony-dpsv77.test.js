@@ -90,7 +90,7 @@ test('DPS-V77: live: one message a value; types, order and EQ position with the 
 });
 
 test('DPS-V77: what plays is read by its values; name, picture and controllers from the program they fit, else a word of warning', async () => {
-  reset(); const { sim, asked, api } = rig(); sim.state.edit = D.factory(12); let d = await program.fetch(api); assert.equal(hex(d), hex(D.factory(12))); assert.equal(program.warning(), null);
+  reset(); const { sim, asked, api } = rig(); api.g.demo = true; sim.state.edit = D.factory(12); let d = await program.fetch(api); assert.equal(hex(d), hex(D.factory(12))); assert.equal(program.warning(), null);
   assert.ok(asked.every((x) => x.kind === 'request' && x.what === 'value'), 'nothing is written'); assert.ok(asked.length < 130, String(asked.length));
   sim.state.edit[D.BLOCKS[5].at + 6] = 0xf0; d = await program.fetch(api); assert.equal(hex(d.subarray(0x14, 0x20)), hex(sim.state.edit.subarray(0x14, 0x20))); assert.ok(program.warning());
   sim.state.edit = new Uint8Array(D.SIZE).fill(0x20); await assert.rejects(program.fetch(api), /empty memory/); reset();
@@ -98,13 +98,24 @@ test('DPS-V77: what plays is read by its values; name, picture and controllers f
 });
 
 test('DPS-V77: memories: names, Edit, Store, an empty one, the programs of a new unit', async () => {
-  reset(); const { sim, asked, api } = rig(), d = D.preset(9); D.setName(d, 'Mine 5°'); set(d, 'icon', 3);
+  reset(); const { sim, asked, api } = rig(), d = D.preset(9); api.g.demo = true; D.setName(d, 'Mine 5°'); set(d, 'icon', 3);
   api.send(program.slots.store(3, 40, api.ctx, d)); assert.equal(hex(sim.state.users[139].subarray(20)), hex(d.subarray(20))); assert.match(show(sim.state.users[139], 'date'), /^20\d\d-\d\d-\d\d \d\d:\d\d$/); assert.equal(D.nameOf(sim.state.edit), 'Mine 5°');
   const names = []; await program.slots.scanBank(api, 3, (i, t) => { names[i] = t; }); assert.deepEqual([names[40], names[90], names.length], ['Mine 5°', '', 99]);
   for (const f of ['fetch', 'play']) { const n = asked.length; await assert.rejects(program.slots[f](api, 3, 90), /U2-91 is empty/); assert.ok(asked.slice(n).every((x) => x.kind === 'request'), 'not loaded'); }
   assert.equal(hex(await program.slots.fetch(api, 4, 20)), hex(D.asLoaded(D.factory(20)))); for (const b of [1, 2, 3, 4, 5]) assert.equal(D.typeOf(sim.state.edit, b), D.typeOf(D.factory(20), b));
   assert.match(program.slots.storeQuestion(3, 40, ctx(new Map([['3:40', 'Mine 5°']])), d), /U2-41 .*holds "Mine 5°"/); assert.deepEqual([0, 1, 2, 3, 4].map((b) => [program.slots.count(b), program.slots.writable(b)]), [[99, false], [99, false], [99, true], [99, true], [67, false]]);
   assert.deepEqual([program.slots.slotLabel(1, 0), program.slots.slotLabel(2, 98)], ['P2-01', 'U1-99']); reset();
+});
+
+test('DPS-V77: a factory program is read while its memory holds it, else it comes from the firmware; what plays is known by its mark', async () => {
+  reset(); D.firmware.clear(); const { sim, asked, api } = rig();
+  // the demo unit's programs are not the real ones: the marks say so
+  let n = asked.length; await assert.rejects(program.slots.fetch(api, 4, 20), /no longer holds "[^"]+"\. Load from firmware/); assert.ok(asked.slice(n).every((x) => x.kind === 'request'), 'nothing is loaded');
+  const image = new Uint8Array(0x40000); T.FACTORY.forEach(([at], i) => image.set(D.factory(i), 0x2345 + at * D.SIZE));
+  D.firmware.use(await D.firmware.read([{ name: 'v77.bin', bytes: image }])); assert.equal(hex(await program.slots.fetch(api, 4, 20)), hex(D.factory(20)));
+  sim.state.edit = D.factory(12); unit.last = null; const d = await program.fetch(api); assert.ok(unit.unsure && T.sameSound(d, D.factory(12)), 'an unknown program: its values, and the warning');
+  assert.equal(D.soundMark(D.preset(3)), D.soundMark(D.setName(D.preset(3), 'Other'))); assert.notEqual(D.wholeMark(D.preset(3)), D.wholeMark(D.setName(D.preset(3), 'Other'))); assert.notEqual(D.soundMark(D.preset(3)), D.soundMark(D.preset(4)));
+  await assert.rejects(program.slots.fetch({ ...api, g: { ...api.g, connected: false } }, 0, 3), /Connect the DPS-V77 first/); D.firmware.clear(); reset();
 });
 
 test('DPS-V77: system settings: from the unit\'s own page only, not written before they are read, every one in its place', async () => {

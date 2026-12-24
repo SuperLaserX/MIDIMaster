@@ -2,10 +2,12 @@
 // SysEx header and program format (alesis-qs-common.js). None of them was checked with its own OS: the ROM inside their CPU is
 // in no image. The QuadraSynth and S4 are built from the maker's SysEx document and from their EPROM's parameter tables, dump
 // sizes and factory data; the S4 Plus from its EPROM, whose tables and dump code are the QS6's. docs/devices/alesis-quadrasynth.md.
-import { qsDefinition } from './alesis-qs-common.js';
+import { getName, qsDefinition } from './alesis-qs-common.js';
 import * as P from './alesis-qs-params.js';
 import * as QS from './alesis-qs-data.js';
 import * as DATA from './alesis-quadra-data.js';
+import { firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
+import { fromBase64 } from '../../core/mainlib/format.js';
 
 // ---------------------------------------------------------------- QuadraSynth and S4: where they differ from the QS line
 const amt = { min: 0, max: 99 }, cut = (spec, n) => ({ ...spec, options: spec.options.slice(0, n) });
@@ -42,13 +44,23 @@ const PRG_SEL = [{ name: 'MIDI PRG SEL', value: 'ON', need: 'choosing presets.' 
 const unchecked = 'Built from Alesis\' documents and the unit\'s program memory, not checked with a unit.';
 const OLD = { old: true, early: true, wholeFx: true, aux: true, cards: CARDS, global: WORDS, clock: false, reset: false, banks: [[0, 'User'], [1, 'Preset']], moreGroups: [], moreDrums: [], unitSetup: PRG_SEL };
 
-export const quadraSynth = () => qsDefinition({
-  ...OLD, id: 'alesis-quadrasynth', name: 'QuadraSynth', keyboard: true, set: 'QUADRA', layout: layout(3), data: { ...DATA, FX_DEFAULTS },
+/** The 128 preset effects of the QuadraSynth and S4: their user programs may name one, and no message asks for it by its number. */
+const EFFECT = 65, PROGRAM = 350;
+const presetEffects = (id, unit, set) => firmwarePresets({
+  id, unit, what: 'preset effects', file: `the ${unit}'s program EPROM (256 KB)`, size: 128 * EFFECT,
+  // known by the names of the 128 preset programs before them
+  find: (b) => { for (let at = 0; at + 0xdf0c + 128 * EFFECT <= b.length; at += 0x8000) if (DATA[`PROGRAMS_${set}`][0].every((t, n) => getName(b.subarray(at + PROGRAM * n, at + PROGRAM * n + PROGRAM), P.PROG_NAME_AT).trimEnd() === t)) return b.slice(at + 0xdf0c, at + 0xdf0c + 128 * EFFECT); return null; },
+  shipped: () => unpackDiffs(DATA[`EFFECTS_${set}`], 128, fromBase64(DATA[`FX_BASE_${set}`])),
+});
+const old = (o) => { const effects = presetEffects(o.id, o.name, o.set); return withFirmware(qsDefinition({ ...OLD, ...o, effects }), effects, ['program']); };
+
+export const quadraSynth = () => old({
+  id: 'alesis-quadrasynth', name: 'QuadraSynth', keyboard: true, set: 'QUADRA', layout: layout(3), data: { ...DATA, FX_DEFAULTS },
   globalInit: [55, 0, 0, 30, 0, 0, 0, 8, 9, 10, 11, 2, 4, 1, 0, 0, 1],
   coverage: `Edits the QuadraSynth's programs (four sounds or drums each, with one of three effect configurations), its mixes of 16 channels and its global settings. ${unchecked}`,
 });
-export const s4 = () => qsDefinition({
-  ...OLD, id: 'alesis-s4', name: 'S4', keyboard: false, set: 'S4', layout: layout(4), data: { ...DATA, FX_DEFAULTS },
+export const s4 = () => old({
+  id: 'alesis-s4', name: 'S4', keyboard: false, set: 'S4', layout: layout(4), data: { ...DATA, FX_DEFAULTS },
   globalInit: [55, 0, 0, 50, 1, 0, 0, 8, 9, 10, 11, 2, 4, 1, 0, 0, 1],
   coverage: `Edits the S4's programs (four sounds or drums each, with one of four effect configurations), its mixes of 16 channels and its global settings. ${unchecked}`,
 });

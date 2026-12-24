@@ -27,16 +27,14 @@ const rig = (c = ctx()) => {
   return { sim, asked, api: { ctx: c, send: (o) => { for (const x of o) { asked.push(...said([x])); sim.handle(U8(x)); } }, g: { client: { request: async (msg, { match }) => { asked.push(D.parse(U8(msg))); for (const x of sim.handle(U8(msg))) if (match(null, U8(x))) return { raw: U8(x) }; throw new Error('timeout'); } } } } };
 };
 
-test('HR-MP5: every preset is a program of its pages and comes back from its message', () => {
+test('HR-MP5: every demo preset is a program of its pages and comes back from its message', () => {
   assert.deepEqual([D.ROM, FW.KINDS.E1.length, FW.KINDS.E2.length, FW.ICONS.length], [100, 29, 20, 26]);
-  let outside = 0;
   for (let i = 0; i < D.ROM; i++) {
     const d = D.preset(i), x = D.parse(U8(D.programDump(3, 7, d)));
     assert.deepEqual([x.kind, x.n, x.ch, hex(x.data)], ['program', 7, 3, hex(d)]);
-    assert.ok(T.genuine(d)); if (hex(D.fit(d)) !== hex(d)) outside++;
+    assert.ok(T.genuine(d)); assert.equal(hex(D.fit(d)), hex(d));
     assert.equal(hex(program.fromSyx([U8(program.toSyx(d, ctx()))])), hex(d));
   }
-  assert.equal(outside, 3, 'three presets hold numbers the pages do not reach: shown as they are');
   assert.equal(D.nameText(D.preset(0)), 'Plate Hall     E2→RvT');
   assert.equal(D.parse(U8([0xf0, 0x4c, 0, 0x23, 0x1c, 0, 1, 2, 0xf7])), null, 'cut short'); assert.equal(D.parse(U8([0xf0, 0x4c, 0, 0x14, 0x12, 0xf7])), null, 'another Sony unit');
 });
@@ -45,7 +43,7 @@ test('HR-MP5: every parameter of every effect reads, shows, writes and takes its
   assert.equal(new Set(program.params.map((p) => p.key)).size, program.params.length);
   const seen = new Set(), started = new Set();
   for (const b of [2, 4]) for (let type = 0; type < FW.KINDS[D.BLOCKS[b].g].length; type++) {
-    const d = set(D.preset(0), `type${b}`, type); set(d, 'pedal1_block', b); set(d, 'midi1_block', 5); set(d, 'midi2_block', 1); set(d, 'midi3_block', 2); set(d, 'midi4_block', 3); set(d, 'pedal2_block', 4);
+    const d = set(D.start(+!type, +!type), `type${b}`, type); set(d, 'pedal1_block', b); set(d, 'midi1_block', 5); set(d, 'midi2_block', 1); set(d, 'midi3_block', 2); set(d, 'midi4_block', 3); set(d, 'pedal2_block', 4);
     // the unit starts three types one step over the top of their page
     const over = program.params.filter((p) => p.row && !view(p, d).hidden && readParam(d, p) > p.row[7]); for (const p of over) { started.add(`${b} ${FW.KINDS[D.BLOCKS[b].g][type][0]} ${p.row[1]}`); assert.match(formatParam(p, readParam(d, p)), /^[\d.]+ ms$/); }
     if (!over.length) assert.equal(hex(D.fit(d)), hex(d), `type ${b} ${type}`);
@@ -101,7 +99,7 @@ test('HR-MP5: Intelligent Pitch: pitch, key and scale set the intervals, an inte
 
 test('HR-MP5: live: a value goes to both copies, a type or structure as the whole program; files and memories', async () => {
   reset(); const { sim, asked, api } = rig(), d = D.preset(5);
-  assert.equal(hex(await program.slots.fetch(api, 0, 5)), hex(d)); assert.equal(hex(sim.state.playing), hex(d));
+  api.g.demo = true; assert.equal(hex(await program.slots.fetch(api, 0, 5)), hex(d)); assert.equal(hex(sim.state.playing), hex(d));
   const delay = program.params.find((p) => p.size === 2 && !view(p, d).hidden); writeParam(d, delay, 77); api.send(program.sendParam(delay, 77, d, api.ctx)); assert.deepEqual([hex(sim.state.edit), hex(sim.state.playing)], [hex(d), hex(d)]);
   assert.deepEqual(said(program.sendParam(P('structure'), 2, d, api.ctx)).map((x) => x.kind), ['program', 'program']);
   D.setName(d, 'Mine ¥'); api.send(program.nameField.send(d, api.ctx)); assert.equal(D.nameOf(sim.state.playing), 'Mine ¥');
@@ -125,6 +123,16 @@ function cable({ full = false, cut = Infinity, half = false } = {}) {
   };
   return { sim, log, line, settings, toasts, g, api: { ctx: ctx(), g, send: (o) => { for (const x of o) through(x); }, toast: (t) => toasts.push(t) }, users: () => sim.state.users.map(hex).join() };
 }
+
+test('HR-MP5: a preset is loaded on the unit, then read once and kept; or all come from the firmware', async () => {
+  D.presets.clear(); D.firmware.clear(); const c = cable({ full: true }), asked = [], was = c.users(); let yes = true; c.api.confirm = async (_t, text) => { asked.push(text); return yes; };
+  c.sim.state.edit = D.preset(33); assert.equal(hex(await program.slots.fetch(c.api, 0, 33)), hex(D.preset(33))); assert.match(asked[0], /press EXIT and load preset P34/); assert.equal(c.users(), was);
+  await program.slots.fetch(c.api, 0, 33); assert.equal(asked.length, 1, 'kept'); await assert.rejects(program.slots.fetch(c.api, 0, 34), /not preset P35/); assert.equal(D.presets.get(34), null);
+  yes = false; const n = c.log.length; await assert.rejects(program.slots.fetch(c.api, 0, 35), /was not read/); assert.equal(c.log.length, n, 'nothing is sent');
+  const image = new Uint8Array(0x20000); range(100).forEach((i) => image.set(D.preset(i), 0x1234 + i * D.SIZE)); D.firmware.use(await D.firmware.read([{ name: 'mp5.bin', bytes: image }]));
+  assert.equal(hex(await program.slots.fetch(c.api, 0, 34)), hex(D.preset(34))); assert.equal(hex(c.sim.state.playing), hex(D.preset(34)));
+  D.presets.clear(); D.firmware.clear(); reset();
+});
 
 test('HR-MP5: only Get from device reads what plays; an empty user program is borrowed for it, U100 when none is empty', async () => {
   assert.equal(program.fetchOnOpen, false); assert.ok(!program.autoLoad && !mp5.connectTasks); assert.ok(program.readNeedsButton);

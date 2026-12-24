@@ -46,6 +46,7 @@
 //                                  tracker: the lane's own reading and writing of its text (value: the
 //                                  step's value now; i: the step), e.g. a column that merges several stored
 //                                  states
+//       blank(i) -> bool,          the step has no value now (a rest has no velocity): an empty cell that takes none
 //       hint,                      tracker: the column title's tooltip (what to type)
 //       width,                     tracker: the input's width in characters
 //     }],
@@ -119,7 +120,7 @@ export function patternEditor(opts) {
   el.append(tabs, body);
 
   const endOf = (x) => (typeof x === 'function' ? x() : x);
-  const inUse = (i, lane) => i < (endOf(lane?.end) ?? endOf(model.end) ?? model.length);
+  const inUse = (i, lane) => !lane?.blank?.(i) && i < (endOf(lane?.end) ?? endOf(model.end) ?? model.length);
   const stepLabel = (i) => (model.stepLabel ? model.stepLabel(i) : String(i + 1));
   // groups: the folded ones (opts.state.folded keeps them across redraws)
   const groups = model.groups || null;
@@ -176,10 +177,12 @@ export function patternEditor(opts) {
       for (const lane of lanes) {
         const head = h('div.pg-head', h('div.pg-label', lane.hint ? { title: lane.hint } : null, lane.label), opts.header?.(lane, 'lane') || null);
         const cells = lane.steps.map((s, i) => h('div.pg-cell' + (inUse(i, lane) ? '' : '.off'), { title: `${lane.label}, step ${stepLabel(i)}` }));
-        if (lane.end != null) dims.push(() => cells.forEach((c, i) => c.classList.toggle('off', !inUse(i, lane))));
         const row = h('div.pg-steps.lane-' + lane.kind + (isToggle(lane) ? '.lane-toggle' : '') + (lane.muted ? '.muted' : ''), lane.height ? { style: `--cell-h: ${lane.height}px` } : null, cells);
         const paint = (i) => { if (i < cells.length) paintCell(lane, i, cells[i]); };
         painters.push(paint);
+        const lit = (i) => { if (i < cells.length) cells[i].classList.toggle('off', !inUse(i, lane)); };
+        if (lane.end != null || lane.blank || model.end != null) dims.push(() => cells.forEach((_, i) => { if (lane.blank) paint(i); lit(i); }));
+        if (lane.blank) painters.push(lit);
         lane.steps.forEach((_, i) => paint(i));
         attachPointer(row, lane, cells, paintStep);
         wrap.append(head, row);
@@ -208,6 +211,7 @@ export function patternEditor(opts) {
   function paintCell(lane, i, cell) {
     const v = opts.read(lane.steps[i]);
     clear(cell);
+    if (lane.blank?.(i)) { cell.title = `${lane.label}, step ${stepLabel(i)}: not used`; return; }
     cell.title = `${lane.label}, step ${stepLabel(i)}: ${opts.format(lane.steps[i], v)}`;
     if (lane.kind === 'bar') {
       const span = lane.max - lane.min || 1;
@@ -242,7 +246,7 @@ export function patternEditor(opts) {
       return Math.round(lane.min + t * (lane.max - lane.min));
     };
     const set = (i, v) => {
-      if (opts.read(lane.steps[i]) === v) return;
+      if (lane.blank?.(i) || opts.read(lane.steps[i]) === v) return;
       opts.write(lane.steps[i], v);
       paint(i);
     };
@@ -349,6 +353,8 @@ export function patternEditor(opts) {
         const out = h('span.small.muted', '');
         const inp = h('input.tr-cell', { value: shown(lane, s, i), spellcheck: false, 'data-r': i, 'data-c': c, style: lane.width ? `width: ${lane.width + 1}ch` : null });
         const show = () => {
+          inp.disabled = !!lane.blank?.(i);
+          if (inp.disabled) { inp.value = ''; out.textContent = ''; return; }
           inp.value = shown(lane, s, i);
           const text = side(lane, s, opts.read(s));
           out.textContent = text.replace(/\s+/g, '') === inp.value ? '' : text; // only when it says more
@@ -356,6 +362,7 @@ export function patternEditor(opts) {
         show();
         shows[i].push(show);
         const commit = () => {
+          if (inp.disabled) return;
           const v = parse(lane, inp.value, opts.read(s), i);
           if (v === null) { show(); return; }
           if (v !== opts.read(s)) opts.write(s, v);
@@ -374,7 +381,7 @@ export function patternEditor(opts) {
         });
         inputs[i][c] = inp;
         const td = h('td' + (x.first ? '.tr-gstart' : '') + (inUse(i, lane) ? '' : '.off'), h('div.row.tr-wrap', inp, out));
-        if (lane.end != null) dims.push(() => td.classList.toggle('off', !inUse(i, lane)));
+        if (lane.end != null || lane.blank || model.end != null) dims.push(() => { td.classList.toggle('off', !inUse(i, lane)); if (lane.blank) show(); });
         return td;
       });
       const tr = h('tr' + (inUse(i) ? '' : '.off'), h('td.mono.muted', stepLabel(i)), tds);

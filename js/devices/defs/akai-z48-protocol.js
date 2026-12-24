@@ -194,6 +194,9 @@ export function setProgram(d, u) {
 export const maskBit = (d, ch, t) => (d[MASK + 4 * t + (ch >> 3)] >> (ch & 7)) & 1;
 export const setMask = (d, ch, t, v) => { const o = MASK + 4 * t + (ch >> 3), b = 1 << (ch & 7); d[o] = v ? d[o] | b : d[o] & ~b; };
 /** The MIDI channels whose filter is on, of the parts of a multi. */
+/** MIDI filter ON is one value a channel: a change in a part counts for every part on its channel, and a part that moves takes the channel's. */
+export function setFilter(d, i, v) { const ch = g16(d, partAt(i) + T.at(0x10, 0)); for (let j = 0; j < partCount(d); j++) if (g16(d, partAt(j) + T.at(0x10, 0)) === ch) p16(d, partAt(j) + T.at(0x40, 0), v); }
+export function setPartChannel(d, i, v) { const n = partCount(d); let there = null; for (let j = 0; j < n; j++) if (j !== i && there === null && g16(d, partAt(j) + T.at(0x10, 0)) === v) there = g16(d, partAt(j) + T.at(0x40, 0)); p16(d, partAt(i) + T.at(0x10, 0), v); if (there !== null) p16(d, partAt(i) + T.at(0x40, 0), there); }
 export const filtered = (d) => [...new Set(Array.from({ length: partCount(d) }, (_, i) => partAt(i)).filter((b) => g16(d, b + T.at(0x40, 0))).map((b) => g16(d, b + T.at(0x10, 0))))];
 const partRef = ([item, , , o], i) => [item, i, o];
 /** Some items of all parts: a solo changes the mutes, the MIDI filter is one switch for all parts on a channel. */
@@ -206,10 +209,10 @@ export function multiAsks(handle, n) {
   return out;
 }
 /** The second round: the parameters of the effects chosen, and what the channels with a filter ignore. */
-export function multiAsks2(handle, d, paramsOf) {
+export function multiAsks2(handle, d, paramsOf, on = filtered(d)) {
   const out = [], fx = [], mask = [];
   for (let c = 0; c < FX; c++) for (let p = 0; p < paramsOf(g16(d, fxAt(c, 3))); p++) fx.push({ ask: [0x50, c, 0, p], put: (x, v) => p16(x, fxAt(c, 5 + p), v) });
-  for (const ch of filtered(d)) for (let t = 0; t < TYPES_N; t++) mask.push({ ask: [0x42, ch, t], put: (x, v) => setMask(x, ch, t, v) });
+  for (const ch of on) for (let t = 0; t < TYPES_N; t++) mask.push({ ask: [0x42, ch, t], put: (x, v) => setMask(x, ch, t, v) });
   for (const [kind, l] of [['fx', fx], ['multi', mask]]) for (const b of batches(kind, false, handle, 0, l.map((e) => e.ask))) { const mine = l.splice(0, b.entries.length); out.push({ body: b.body, take: (x, v) => { if (v?.length !== mine.length) return false; mine.forEach((e, i) => e.put(x, v[i])); return true; } }); }
   return out;
 }

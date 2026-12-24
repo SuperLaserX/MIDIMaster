@@ -43,6 +43,10 @@ test('resampleCycle: band-limited, exact for a cycle, no harmonics past the new 
   const up = T.resampleCycle(down, 2048);
   assert.ok(harmonics(up, 1025).mag.slice(33).every((m) => m < 1e-6), 'going up adds nothing');
   assert.deepEqual([...T.resampleCycle(s, 2048)], [...s], 'the same length: a copy');
+  // a raw 128-sample wave uses its Nyquist harmonic too: longer, it still passes through every sample
+  const raw = Float32Array.from({ length: 128 }, (_, i) => ((i * 53) % 128) / 64 - 1);
+  const long = T.resampleCycle(raw, 1024);
+  assert.ok(maxDiff(raw, Float32Array.from({ length: 128 }, (_, i) => long[8 * i])) < 1e-6, 'lengthened through its own samples');
 });
 
 test('tables: create, check, resize frames (pick / blend) and length, quantize and words', () => {

@@ -21,12 +21,13 @@
 // the working copy only, so the editor sends the limited delay time with it.
 // Checked against the v1.01 and v1.00 firmware run in an 8031 emulator (tools/alesis/emu, tests/alesis-emu.test.js).
 
-import { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY, FIRMWARE } from './alesis-midiverb3-fw.js';
+import { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY_NAMES, FIRMWARE } from './alesis-midiverb3-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, nearestName, tidy } from './translate-helpers.js';
 import { fxGenerator } from './fx-generator.js';
+import { needsUnit, unitPresets, withUnitPresets } from './unit-presets.js';
 
-export { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY, FIRMWARE };
+export { DESCRIPTORS, FORMATS, PAGES, DELAY_MAX, SYSEX_PARAMS, RECALL_LIMIT, FACTORY_NAMES, FIRMWARE };
 
 const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x03];
 export const SIZE = 16;
@@ -35,7 +36,6 @@ export const EDIT_ONLY = 0x7f; // opcode 01 with a number of 100 or more loads t
 const FAMILY = 'alesis-midiverb3';
 const DELAY_MAX_MS = 1500; // the delay scale the Alesis translators share (Quadraverb)
 
-const hex = (s) => Uint8Array.from(s.match(/../g).map((x) => parseInt(x, 16)));
 const pad2 = (n) => String(n).padStart(2, '0');
 const pad3 = (n) => String(n).padStart(3, '0');
 export const isMidiverb3 = (raw) => raw?.[0] === 0xf0 && raw.length > 6 && HDR.every((b, i) => raw[i] === b);
@@ -70,7 +70,16 @@ export function memFrom(raw) {
 const programFrom = (raw) => unpair(raw, 7, SIZE);
 
 // ------------------------------------------------------------------ programs
-export const factoryProgram = (n) => hex(FACTORY[Math.max(0, Math.min(99, n))]);
+/** The starting values of configuration `cfg`: what both VALUE buttons together set each parameter to (the descriptors' defaults). */
+export function initProgram(cfg = 0) {
+  const d = new Uint8Array(SIZE);
+  for (const [off, pos] of Object.entries(POS_OF)) {
+    const { def } = DESCRIPTORS[PAGES[0][pos]];
+    if (Number(off) === 4) { const ms = DESCRIPTORS[PAGES[cfg][pos]].def; d[4] = ms >> 8; d[5] = ms & 0xff; } else d[off] = def;
+  }
+  d[11] = cfg;
+  return d;
+}
 export const userProgram = (mem, n) => Uint8Array.from(mem.slice(16 * n, 16 * n + 16));
 const texts = (desc) => FORMATS[DESCRIPTORS[desc].fmt].texts;
 const cfgOf = (d) => Math.min(14, d[11]);
@@ -173,12 +182,13 @@ const programParams = [
 ];
 
 // ------------------------------------------------------------------ memory (MIDI settings, program map)
-export function initMemory() {
-  // what INT. PROG + STORE at power-on leaves (010B-0169): the factory programs in 100-199, program 000 current
-  // and unedited, MIDI channel 1, program change and echo on, the map 000-127 to programs 000-127
+export function initMemory(programs = null) {
+  // what INT. PROG + STORE at power-on leaves (010B-0169): the factory programs in 100-199 (programs: those 100, read from the
+  // unit; without them starting values), program 000 current and unedited, MIDI channel 1, program change and echo on, the map
+  // 000-127 to programs 000-127
   const m = new Uint8Array(MEM.size);
-  for (let n = 0; n < 100; n++) m.set(factoryProgram(n), 16 * n);
-  m.set(factoryProgram(0), MEM.edit);
+  for (let n = 0; n < 100; n++) m.set(programs?.[n] ?? initProgram(), 16 * n);
+  m.set(programs?.[0] ?? initProgram(), MEM.edit);
   m[MEM.current] = 0; m[MEM.edited] = 0; m[MEM.mapSel] = 0; m[MEM.channel] = 0; m[MEM.progChange] = 1; m[MEM.echo] = 1;
   for (let i = 0; i < 128; i++) m[MEM.map + i] = i;
   return m;
@@ -199,11 +209,24 @@ const systemParams = [
 ];
 
 // ------------------------------------------------------------------ simulator
+/** A program of our own that fits the name in the factory list: its configuration, reverb, chorus and delay time. */
+function demoProgram(n) {
+  const words = FACTORY_NAMES[n].split(' '), cfg = texts(10).indexOf(words[1]), d = initProgram(cfg), ms = parseInt(words.at(-1), 10);
+  for (const w of words.slice(2, -1)) { if (texts(5).includes(w)) d[7] = texts(5).indexOf(w); else d[2] = texts(7).indexOf(w); }
+  d[4] = ms >> 8; d[5] = ms & 0xff; d[8] = 20 + ((n * 13) % 70); d[10] = (n * 7) % 60;
+  return d;
+}
 function simulate() {
-  const st = { mem: initMemory(), restarts: 0 };
+  const factory = FACTORY_NAMES.map((_, n) => demoProgram(n));
+  const st = { mem: initMemory(factory), factory, restarts: 0 };
   return {
     state: st,
     handle(d) {
+      if ((d[0] & 0xf0) === 0xc0) {
+        const m = st.mem, p = m[MEM.map + d[1]];
+        if (m[MEM.progChange] && (d[0] & 15) === m[MEM.channel]) { m.set(p < 100 ? factory[p] : m.slice(16 * (p - 100), 16 * (p - 100) + 16), MEM.edit); m[MEM.current] = p; m[MEM.edited] = 0; }
+        return [];
+      }
       if (!isMidiverb3(d)) return null;
       const k = op(d);
       const m = st.mem;
@@ -270,6 +293,22 @@ function libraryItems(msgs) {
 async function readMemory(api) {
   return api.request(msg.request(), (r) => isMidiverb3(r) && op(r) === 0, (r) => memFrom(r));
 }
+/** Factory program n: a program change through the unit's map selects it, then the memory dump holds it as the edit buffer. */
+async function readFactory(api, n, last) {
+  const has = (m) => m[MEM.current] === n && !m[MEM.edited], edit = (m) => m.slice(MEM.edit, MEM.edit + SIZE);
+  const m = last?.mem ?? await readMemory(api).catch((err) => { throw new Error(`${err.message} A unit with software 1.00 does not answer: choose program ${pad3(n)} on it and send the data from its MIDI page (Snd, then STORE).`); });
+  if (has(m)) return edit(m);
+  const pc = Array.from(m.slice(MEM.map, MEM.map + 128)).indexOf(n), panel = `Or choose program ${pad3(n)} on the unit, then press Get from device.`;
+  if (!m[MEM.progChange]) throw new Error(`Program change is off on the MIDIVerb III: switch it on (MIDI button, Pon). ${panel}`);
+  if (pc < 0) throw new Error(`No number of the unit's MIDI program map selects program ${pad3(n)}: give it one on the Memory page. ${panel}`);
+  api.send([[0xc0 | (m[MEM.channel] & 15), pc]]);
+  const after = await readMemory(api);
+  if (last) last.mem = after;
+  if (!has(after)) throw new Error(`The MIDIVerb III did not select program ${pad3(n)}.`);
+  return edit(after);
+}
+export const factoryPrograms = unitPresets({ id: FAMILY, unit: 'MIDIVerb III', what: 'factory programs', count: 100, size: SIZE, read: readFactory });
+
 const programFromSyx = (msgs) => {
   const m = msgs.find((r) => isMidiverb3(r) && (op(r) === 0 || op(r) === 1));
   if (!m) return null;
@@ -312,15 +351,12 @@ function fromCommon(c, base) {
   const md = [fx.modulation, fx.chorus].find(on);
   if (!rv && !dl && !md) {
     r.dropped.push('No effect in the source sound: the program keeps its settings');
-    return { data: Uint8Array.from(base || factoryProgram(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || initProgram()), report: tidy(r) };
   }
   // reverb with pre-delay: configuration 1; reverb: 2 (chorus to reverb and delay); no reverb: 14 (490 ms delay)
   const cfg = rv ? ((fx.reverb.preDelay ?? 0) > 0 ? 0 : 1) : 13;
-  let n = FACTORY.findIndex((h) => hex(h)[11] === cfg);
-  if (n < 0) n = 0;
-  const d = factoryProgram(n);
-  d[11] = cfg;
-  r.approximated.push(`Configuration ${CONFIGS[cfg]}, starting from factory program ${pad3(n)}`);
+  const d = initProgram(cfg);
+  r.approximated.push(`Configuration ${CONFIGS[cfg]}, starting from its starting values`);
   const put = (o, v, max, what, min = 0) => {
     if (v === undefined || v === null || Number.isNaN(v)) return;
     d[o] = Math.max(min, Math.min(max, Math.round(v * max)));
@@ -355,9 +391,7 @@ function fromCommon(c, base) {
 }
 
 // ------------------------------------------------------------------ definition
-const FACTORY_NAMES = FACTORY.map((h) => nameOf(hex(h)));
-
-export default {
+const def = {
   coverage: 'Edits the MIDIVerb III\'s programs (each value shown as its display shows it; parameter names from the Alesis manuals, since the unit shows none), its MIDI settings and its MIDI program map, and shows the 100 factory programs. Sends each change as you make it, sends programs to play or to store, and reads and writes all the unit\'s data at once. Checked against the MIDIVerb III\'s own software running in an emulator, not yet on a real MIDIVerb III.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x03 },
   // a program message writes 34 EEPROM bytes (each polled at 06D6) while MIDI waits in a 256-byte ring
@@ -371,7 +405,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Edit buffer', size: SIZE, autoLoad: true,
-      init: () => factoryProgram(0),
+      init: () => initProgram(),
       request: () => msg.request(),
       match: (raw) => isMidiverb3(raw) && op(raw) === 0,
       decode: (raw) => memFrom(raw).slice(MEM.edit, MEM.edit + SIZE),
@@ -405,14 +439,14 @@ export default {
       slots: {
         label: 'Programs', banks: [[0, 'User 100-199'], [1, 'Factory 000-099']], count: 100,
         slotLabel: (bank, i) => pad3(bank ? i : 100 + i),
-        note: (bank) => (bank ? 'Factory programs are built into the unit; a reset copies them into 100-199. '
+        note: (bank) => (bank ? 'Edit reads the program from the unit, which has to be connected. The unit selects it for that, so store your changes first. Each is read once and kept in the Branch Library. '
           : 'Reading a user program reads all data (the unit sends nothing smaller). Writing one also selects it. ')
           + 'Play sends a program change, which recalls what the MIDI program map holds for it (000-127 to themselves after a reset; 128-199 only through the map).',
         names: (bank) => (bank === 1 ? FACTORY_NAMES : null),
         writable: (bank) => bank === 0,
         name: nameOf,
         recall: (bank, i, ctx) => { const p = bank ? i : 100 + i; return p < 128 ? [[0xc0 | ((ctx?.channel ?? 0) & 15), p]] : []; },
-        fetch: async (api, bank, i) => (bank === 1 ? factoryProgram(i) : userProgram(await readMemory(api), i)),
+        fetch: async (api, bank, i) => (bank === 1 ? factoryPrograms.fetch(api, i) : userProgram(await readMemory(api), i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { FACTORY_NAMES.forEach((s, i) => onName(i, s)); return; }
           const mem = await readMemory(api);
@@ -435,7 +469,13 @@ export default {
           const ok = await api.confirm('Send all data', 'This replaces all user programs 100-199, the MIDI settings and the program map of the MIDIVerb III with what this page holds. The unit stores it (about 10 seconds) and restarts.', 'Send');
           if (ok) api.send(msg.dump(api.data));
         } },
-        { label: 'Factory contents', title: 'What a reset (INT. PROG + STORE at power-on) leaves: factory programs in 100-199, channel 1, Pon, Eon, the map 000-127 to themselves', run: (api) => api.setData(initMemory()) },
+        { label: 'Factory contents', title: 'What a reset (INT. PROG + STORE at power-on) leaves: factory programs in 100-199, channel 1, Pon, Eon, the map 000-127 to themselves', run: async (api) => {
+          if (!factoryPrograms.complete) {
+            needsUnit(api, 'MIDIVerb III', 'its factory programs');
+            if (!(await api.confirm('Factory contents', 'The editor reads the 100 factory programs from the MIDIVerb III first, about 4 minutes, once only. The unit selects each program: store your changes first. Nothing is stored on the unit.', 'Read them'))) return;
+          }
+          try { api.setData(initMemory(await factoryPrograms.all(api, (n, total) => api.g?.setBusy?.(1, `Reading factory program ${n} of ${total}`)))); } finally { api.g?.setBusy?.(0); }
+        } },
       ],
       toSyx: (data) => msg.dump(data),
       fromSyx: (msgs) => { const m = msgs.find((r) => isMidiverb3(r) && op(r) === 0); return m ? memFrom(m) : null; },
@@ -450,5 +490,6 @@ export default {
     'The unit sends SysEx only when asked (opcode 02) or from the MIDI SEND page (Snd, then STORE).',
   ],
 };
+export default withUnitPresets(def, factoryPrograms);
 
 export const _test = { programParams, systemParams, simulate, toCommon, fromCommon, unpair, pairs };

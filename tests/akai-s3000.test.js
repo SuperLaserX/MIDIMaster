@@ -54,7 +54,8 @@ test('live edits are parts of a record, a keygroup\'s with its number; the effec
 test('effects: read with the gaps between them, edited in place, too large values held', () => fast(async () => {
   const x = device(); const e = await x.read('effect'); eq(e, D.effectAt(0)); cd3000._test.cur.fx = 49; eq(await x.read('effect'), D.effectAt(49)); x.set('effect', 'output', 12); assert.equal(x.sim.state.effects[64 * 49 + 15], 12); eq(x.sim.state.effects.subarray(0, 64 * 49), new Uint8Array(Array.from({ length: 49 }, (_, i) => [...D.effectAt(i)]).flat()));
   await x.read('fxmap'); x.set('fxmap', 'fx127', 49); assert.equal(x.sim.state.fxMap[127], 49); assert.equal(x.sim.state.fxMap[126], 0);
-  const f = D.fixEffect(new Uint8Array(64).fill(127)); assert.equal(f[13], 9); assert.equal(f[27] | (f[28] << 8), 999); assert.equal(f[45] | (f[46] << 8), 180); assert.equal(f[16], 50); eq(D.fixEffect(D.effectAt(7)), D.effectAt(7));
+  const f = D.fixEffect(new Uint8Array(64).fill(127)); assert.equal(f[13], 9); assert.equal(f[27] | (f[28] << 8), 999); assert.equal(f[45] | (f[46] << 8), 180); assert.equal(f[16], 50); for (let i = 0; i < 50; i++) { eq(D.fixEffect(D.effectAt(i)), D.effectAt(i)); eq(D.fixReverb(D.reverbAt(i)), D.reverbAt(i)); }
+  const r = D.reverbAt(25); r[32] = 222; eq(D.fixReverb(r), r); r[32] = 150; assert.equal(D.fixReverb(r)[32], 99);
 }));
 
 test('translators: whole within the family, from an S1000 with its keygroups, the envelopes from elsewhere', () => {

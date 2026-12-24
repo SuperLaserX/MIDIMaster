@@ -9,7 +9,9 @@
 //      ROM), 13 system, 15 edit buffer; dumps 20 t n (into RAM n; loaded when it suits the active unit), 21 t bank,
 //      23 system (1312 bytes), 25 u edit buffer (sent only: the active unit, then a Config preset's 163 bytes)
 
-import { NAMES, TABLES, PTR2, TEXTS, FRAC, PDEFS, ALGS, CONFIGS, SYSTEM, PRESETS, SYSTEM_INIT, EDIT_INIT } from './ensoniq-dp4-fw.js';
+import { NAMES, TABLES, PTR2, TEXTS, FRAC, PDEFS, ALGS, CONFIGS, SYSTEM, ROM_NAMES, SYSTEM_INIT } from './ensoniq-dp4-fw.js';
+
+import { emptyUnit } from './ensoniq-dp-start.js';
 
 export const TYPES = ['1U', '2U', '4U', 'Config'];
 export const SIZE = [51, 87, 158, 163];
@@ -46,17 +48,23 @@ export const unb64 = (s) => {
   const bin = typeof atob === 'function' ? atob(s) : Buffer.from(s, 'base64').toString('binary');
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
-const romBanks = PRESETS.rom.map(unb64);
-const altBanks = PRESETS.alt.map(unb64);
-/** Preset n (0-49) of the ROM bank (alt: the alternate ROM bank) of type t. */
-export const romPreset = (t, n, alt = false) => (alt ? altBanks : romBanks)[t].slice(SIZE[t] * n, SIZE[t] * (n + 1));
-export const romBank = (t, alt = false) => (alt ? altBanks : romBanks)[t].slice();
+/** What the demo unit holds as ROM presets: made-up ones under the ROM's names, set by the definition ((type, alt) => bank).
+ *  The emulator checks put the EPROM's here. The editor itself reads ROM presets from the unit. */
+export const demoRom = { of: null };
+/** The name of ROM preset n of type t (alt: of the alternate set). */
+export const romName = (t, n, alt = false) => nameText(ROM_NAMES[alt ? 'alt' : 'rom'][t].split('|')[n]);
+/** The demo unit's ROM bank of type t, and preset n (0-49) of it. */
+export const romBank = (t, alt = false) => demoRom.of(t, alt).slice();
+export const romPreset = (t, n, alt = false) => romBank(t, alt).slice(SIZE[t] * n, SIZE[t] * (n + 1));
 export const initSystem = () => unb64(SYSTEM_INIT);
-export const initEdit = () => unb64(EDIT_INIT);
+/** A new preset of type t: No Effect in every unit, 1 Source, all in series. */
+export function newPreset(t) { const d = new Uint8Array(SIZE[t]); d[0] = SIZE[t]; d.fill(0x20, 1, 17); for (const o of UNIT_AT[t]) d.set(emptyUnit(), o); return d; }
+export const initEdit = () => { const d = newPreset(3); d.fill(0, 0, 17); return d; };
 
 /** The name a preset shows (16 characters at 1; 7Eh / 7Fh are the display's arrows). */
 export const nameChar = (c) => (c === 0x7e ? '→' : c === 0x7f ? '←' : c >= 0x20 && c < 0x7e ? String.fromCharCode(c) : ' ');
-export const presetName = (d) => Array.from(d.subarray(C.name, C.name + 16), nameChar).join('').replace(/\s+$/, '');
+const nameText = (s) => Array.from(s, (ch) => nameChar(ch.charCodeAt(0))).join('').replace(/\s+$/, '');
+export const presetName = (d) => nameText(String.fromCharCode(...d.subarray(C.name, C.name + 16)));
 /** The name editor's characters (OS AF26: the knob steps a character between 20h and 7Fh). */
 export const NAME_CHARS = Array.from({ length: 0x60 }, (_, i) => nameChar(0x20 + i)).join('');
 export function setName(d, text) {

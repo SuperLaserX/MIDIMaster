@@ -1,4 +1,4 @@
-// Sample memory of the K2500 / K2600 demo unit: Sample Dumps both ways, and what the operating systems do with the audio of
+// Sample memory of the K2500 / K2600 / K2661 demo unit: Sample Dumps both ways, and what the operating systems do with the audio of
 // samples that are split, replaced or deleted (as run in tools/k2500/os_sds.py): stretches no sample uses any more are closed
 // at once, and the later samples move down with their pointers.
 

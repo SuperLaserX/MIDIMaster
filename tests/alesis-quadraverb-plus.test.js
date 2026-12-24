@@ -11,10 +11,21 @@ const eff = plus.objects.find((o) => o.key === 'effect');
 const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const param = (key) => eff.params.find((p) => p.key === key);
 
+import { firmware as firmwareFiles, NO_FIRMWARE } from './helpers/firmware.js';
+const files = firmwareFiles('Alesis/Alesis_QuadraVerb+_Firmware_v2.03.zip');
+test('Alesis programs: the tables here are those of the EPROM', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(await P.firmware.read(files), P.firmware.tables());
+});
+test('init and demo hold no Alesis program', () => {
+  const rom = new Set(Array.from({ length: P.PRESET_COUNT }, (_, n) => P.presetData(n).slice(0, 0x6a).join()));
+  const own = [P._test.simulate().state.edit, ...P._test.simulate().state.user];
+  own.forEach((d) => { assert.ok(!rom.has(d.slice(0, 0x6a).join())); assert.equal(P.fitProgram(Uint8Array.from(d)), 0, P.nameOf(d)); });
+});
+
 test('Quadraverb Plus: v2.03 tables (eight configurations, new pages, multi-tap storage)', () => {
   assert.equal(P.FIRMWARE, 'Quadraverb Plus v2.03');
   assert.deepEqual(P.CONFIGS.slice(5), ['RING→DL→REVERB', 'RESONATOR→DL→REV', 'SAMPLING']);
-  assert.equal(P.PRESETS.length, 90);
+  assert.equal(P.PRESET_COUNT, 90);
   assert.equal(P.TAP_MAP.length, 40);
   assert.deepEqual(P.SPARE, [0x7c, 0x7d, 0x7e, 0x7f]);
   const d = P.presetData(0);

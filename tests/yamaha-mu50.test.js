@@ -69,11 +69,11 @@ test('.syx of every object comes back the same', () => {
   }
 });
 
-test('performances: the stored form packs the switches and comes back the same; the presets have their names', () => {
+test('performances: the stored form packs the switches and comes back the same; the demo presets have the real names', () => {
   for (let i = 0; i < 32; i++) {
-    const d = P.preset(i);
+    const d = P.demoPreset(i);
     assert.equal(P.perfName(d), PRESETS[i].trim());
-    const r = P.applyStored(P.storedMessages(d, 9, {}).map((m) => Uint8Array.from(m)), P.preset((i + 1) % 32));
+    const r = P.applyStored(P.storedMessages(d, 9, {}).map((m) => Uint8Array.from(m)), P.demoPreset((i + 1) % 32));
     assert.deepEqual(r, { data: d, count: 6, slot: 9 });
   }
 });
@@ -87,7 +87,7 @@ test('performance: read, edit, name, store, play, in the mode PERFORM only', asy
   assert.equal(o.g.objectData.system[7], X.MODE.PERFORM);
   await assert.rejects(o.load('parts'), /PERFORM/);
   const d = await o.load('performance');
-  assert.deepEqual(d, P.preset(0));
+  assert.deepEqual(d, P.demoPreset(0));
   for (const p of perf.params) {
     const v = shown(p, d, o.g.ctx);
     if (v.hidden) continue;
@@ -104,11 +104,11 @@ test('performance: read, edit, name, store, play, in the mode PERFORM only', asy
   assert.deepEqual(await perf.slots.fetch(o.api('performance'), 'int', 100), d);
   assert.equal(await perf.slots.fetchName(o.api('performance'), 'int', 100), 'LD:My sound');
   for (const m of perf.slots.recall('pre', 3, o.g.ctx)) o.sim.handle(Uint8Array.from(m));
-  assert.deepEqual(o.sim.own.edit, P.preset(3));
+  assert.deepEqual(o.sim.own.edit, P.demoPreset(3));
   for (const m of perf.slots.recall('int', 100, o.g.ctx)) o.sim.handle(Uint8Array.from(m));
   assert.deepEqual(o.sim.own.edit, d);
-  for (const m of perf.sendAll.build(P.preset(8), o.g.ctx)) o.sim.handle(Uint8Array.from(m));
-  assert.deepEqual(o.sim.own.edit, P.preset(8));
+  for (const m of perf.sendAll.build(P.demoPreset(8), o.g.ctx)) o.sim.handle(Uint8Array.from(m));
+  assert.deepEqual(o.sim.own.edit, P.demoPreset(8));
 });
 
 test('the sound module: chosen from the page, recognised from the parts, with its own voices and kits', async () => {

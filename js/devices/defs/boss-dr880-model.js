@@ -2,6 +2,7 @@
 // pattern and song models of the groove pages. No DOM. boss-dr880.js is the definition, boss-dr880-memory.js the bytes.
 import { fromBase64 } from '../../core/mainlib/format.js';
 import * as D from './boss-dr880-data.js';
+import { findRecords, firmwarePresets, unpackDiffs, updateParts } from './firmware-presets.js';
 import * as M from './boss-dr880-memory.js';
 
 export const PPQ = 96;
@@ -50,32 +51,97 @@ export const FIRST_NOTE = 35;
 export const instAt = (d, note) => { const o = 0x10 + 12 * (note - FIRST_NOTE); return d[o] | (d[o + 1] << 8); };
 
 // ---------------------------------------------------------------- presets
-const tscPresets = fromBase64(D.TSC_PRESETS), gfxPresets = fromBase64(D.GFX_PRESETS);
-let store = null, loading = null;
+// The DR-880 never sends them. One block: 20 total sound controls, 50 guitar effects, 100 kits, the 28 byte headers of 500
+// patterns and 100 fill-ins, then 1100 event lists (each pattern's chords and its drums and bass, then the fill-ins).
+const ENDS = [800, 7400, 96200, 113000], [TSC_END, GFX_END, KIT_END, HEADS_END] = ENDS;
 async function inflate(b64) {
   const s = new Blob([fromBase64(b64)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
 /** Records that were turned on their side, back as they are. */
 function upright(b, n) { const rows = b.length / n, out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[(i % rows) * n + Math.floor(i / rows)] = b[i]; return out; }
-/** The preset kits and patterns (loaded once): { kits, patterns: [{ head, chords, notes }], fills: [{ head, notes }] }. */
-export function loadPresets() {
-  loading ??= import('./boss-dr880-presets.js').then(async (P) => {
-    const kits = upright(await inflate(P.KITS), KIT_SIZE), heads = upright(await inflate(P.HEADS), M.HEAD), ev = upright(await inflate(P.EVENTS), 6);
-    const lists = [];
-    for (let a = 0, from = 0; a < ev.length; a += 6) if (ev[a + 1] === 0x8f) { lists.push(ev.slice(from, a + 6)); from = a + 6; }
-    const head = (i) => heads.slice(M.HEAD * i, M.HEAD * (i + 1));
-    store = { kits, patterns: Array.from({ length: 500 }, (_, i) => ({ head: head(i), chords: lists[2 * i], notes: lists[2 * i + 1] })), fills: Array.from({ length: 100 }, (_, i) => ({ head: head(500 + i), notes: lists[1000 + i] })) };
-    return store;
-  });
-  return loading;
+const small = [[D.TSC_PRESETS, 20], [D.GFX_PRESETS, 50]].map(([p, n]) => unpackDiffs(p.diffs, n, fromBase64(p.base)));
+let shippedBlock = null, shippedLoading = null, store = null;
+
+/** The update's image: MIDI files with SysEx F0 41 10 7F 12, the first byte at 100000h. */
+function updateImage(files) {
+  const parts = updateParts(files, [0x41, 0x10, 0x7f, 0x12]);
+  if (!parts.length) return null;
+  const from = parts[0][0], out = new Uint8Array(parts.at(-1)[0] + parts.at(-1)[1].length - from);
+  for (const [at, b] of parts) out.set(b, at - from);
+  return out;
+}
+const BASE = 0x100000;
+/** The block out of the OS image: each table by the names in its first records, the event lists by the addresses before the headers. */
+function presetsIn(b) {
+  const pad = (list, n) => list.map((t) => t.padEnd(n)), names = (d, size) => [0, 1, 2].map((i) => latin(d, size * i, 12).padEnd(12));
+  const tsc = findRecords(b, names(small[0], TSC_SIZE), TSC_SIZE), gfx = findRecords(b, names(small[1], GFX_SIZE), GFX_SIZE), kits = findRecords(b, pad(D.KIT_NAMES.slice(0, 3), 12), KIT_SIZE), heads = findRecords(b, pad(D.PATTERN_NAMES.slice(0, 3), 14), M.HEAD);
+  const addresses = heads - 12 - 4 * 1100, v = new DataView(b.buffer, b.byteOffset, b.length);
+  if (tsc < 0 || gfx < 0 || kits < 0 || addresses < 0) return null;
+  const lists = [];
+  for (let i = 0; i < 1100; i++) {
+    const a = v.getUint32(addresses + 4 * i, true) - BASE; let e = a;
+    while (e >= 0 && e + 6 <= b.length && b[e + 1] !== 0x8f) e += 6;
+    if (a < 0 || e + 6 > b.length) return null;
+    lists.push(b.subarray(a, e + 6));
+  }
+  return joinBytes([b.subarray(tsc, tsc + TSC_END), b.subarray(gfx, gfx + GFX_END - TSC_END), b.subarray(kits, kits + KIT_END - GFX_END), b.subarray(heads, heads + HEADS_END - KIT_END), ...lists]);
+}
+function joinBytes(list) { const out = new Uint8Array(list.reduce((a, x) => a + x.length, 0)); let at = 0; for (const x of list) { out.set(x, at); at += x.length; } return out; }
+/** All 1100 event lists are there, each with its end. */
+function complete(t) { let n = 0; for (let a = HEADS_END; a < t.length; a += 6) if (t[a + 1] === 0x8f) n++; return n === 1100 && t[t.length - 5] === 0x8f && (t.length - HEADS_END) % 6 === 0; }
+export const firmware = firmwarePresets({
+  id: 'boss-dr880', unit: 'DR-880', what: 'preset kits, patterns and effects', file: 'its system program (the .zip Boss offers)',
+  shipped: () => shippedBlock, join: updateImage, find: presetsIn, complete, changed: () => { store = null; },
+});
+function unpackStore(t) {
+  const lists = [];
+  for (let a = HEADS_END, from = a; a < t.length; a += 6) if (t[a + 1] === 0x8f) { lists.push(t.slice(from, a + 6)); from = a + 6; }
+  const head = (i) => t.slice(KIT_END + M.HEAD * i, KIT_END + M.HEAD * (i + 1));
+  return { kits: t.subarray(GFX_END, KIT_END), patterns: Array.from({ length: 500 }, (_, i) => ({ head: head(i), chords: lists[2 * i], notes: lists[2 * i + 1] })), fills: Array.from({ length: 100 }, (_, i) => ({ head: head(500 + i), notes: lists[1000 + i] })) };
 }
 /** The presets when they are loaded, else null. */
-export const presets = () => store;
-export const presetTsc = (i) => tscPresets.slice(TSC_SIZE * i, TSC_SIZE * (i + 1));
-export const presetGfx = (i) => gfxPresets.slice(GFX_SIZE * i, GFX_SIZE * (i + 1));
-export const firstKit = () => fromBase64(D.KIT_1);
-export const presetKit = (i) => (store ? store.kits.slice(KIT_SIZE * i, KIT_SIZE * (i + 1)) : null);
+export const presets = () => { const t = firmware.tables(); return t ? store ??= unpackStore(t) : null; };
+/** The preset kits and patterns (loaded once): { kits, patterns: [{ head, chords, notes }], fills: [{ head, notes }] }. */
+export async function loadPresets() {
+  if (!firmware.own) {
+    shippedLoading ??= import('./boss-dr880-presets.js').then(async (P) => { shippedBlock = joinBytes([...small, upright(await inflate(P.KITS), KIT_SIZE), upright(await inflate(P.HEADS), M.HEAD), upright(await inflate(P.EVENTS), 6)]); });
+    await shippedLoading;
+  }
+  return presets();
+}
+const smallAt = (k, from, size, i) => (firmware.own ? firmware.tables().subarray(from) : small[k]).slice(size * i, size * (i + 1));
+export const presetTsc = (i) => smallAt(0, 0, TSC_SIZE, i);
+export const presetGfx = (i) => smallAt(1, TSC_END, GFX_SIZE, i);
+export const presetKit = (i) => presets()?.kits.slice(KIT_SIZE * i, KIT_SIZE * (i + 1)) ?? null;
+
+// ---------------------------------------------------------------- records of our own, to start from
+/** Everything off or in the middle, levels at 100, reverb 1.5 s and low (rows: parameters of the data). */
+function neutral(d, rows) {
+  for (const [, label, off, lo, hi, list] of rows) {
+    const flat = textsOf(list)?.findIndex((x) => /^0(\s*dB)?$/.test(x)) ?? -1;
+    const v = /^(On\/Off|Rev\.Send|Out Assign|Type|Fx Select|Polarity)$/.test(label) ? lo : /^(Rev\.|E\.|ER )Level$/.test(label) ? 30 : list === 17 ? 14 : /Level|^Decay Lev|^Attack Lev/.test(label) ? Math.min(hi, 100) : flat >= 0 ? lo + flat : (lo + hi) >> 1;
+    if (hi > 255) { d[off] = v >> 8; d[off + 1] = v & 255; } else d[off] = v & 255;
+  }
+  return d;
+}
+// notes 35-97: a sound of the usual (General MIDI) kind on each, our own choice above them; '' on the notes without a pad
+const START = 'Reg.Kick 1|StdioKick1|Side Stick|Reg.Snare1|Hand Clap|Stdio1 Rim|Reg.Tom 4|Reg.ClHH 1||Reg.PdHH|Reg.Tom 3|Reg.OpHH||Reg.Tom 2|Reg.CrCym1|Reg.Tom 1|Rock Ride1|Rock China|Reg.RdBell|Tambourin1|RockSplash|Cowbell|Reg.CrCym2|Vibraslap|Rock Ride2|Bongo H|Bongo L|Conga H Mt|Conga H Op|Conga L Op|Timbale H|Timbale L|Agogo H|Agogo L|Cabasa Up|Maracas|Whistle 1S|Whistle 1L|Guiro|Guiro Long|Claves|WoodBlockH|WoodBlockL|Mute Cuica|Open Cuica|TriangleMt|TriangleOp|Shaker 1|Sleighbell|Wind Chime|Castanet|Mute Surdo|Open Surdo||TR909Kick1|TR909 Snr1|TR909 CHH1|TR909 OpHH|TR909Clap1|R&B Kick 1|R&B Snre 1|R&B ClHH 1|Snap'.split('|');
+/** The kit the Kit page starts with. */
+export function firstKit() {
+  const d = putName(new Uint8Array(KIT_SIZE), 0, 12, 'New Kit');
+  START.forEach((name, i) => {
+    if (!name) return;
+    const inst = D.INSTS.indexOf(name), note = FIRST_NOTE + i;
+    d.set([inst & 255, inst >> 8, 110, 64, 10, 60, 0, 50, 50, 127, 0, [42, 44, 46].includes(note) ? 1 : 0], 0x10 + 12 * i);
+  });
+  d[0x0c] = 102; // the drum level of every kit the unit comes with
+  neutral(d, [...D.FX_KICK, ...D.FX_SNARE, ...D.FX_OTHERS, ...D.FX_BASS]);
+  d.set([0, 110, 64, 10, 50, 50, 20, 127, 100, 0], 0x310);
+  return d;
+}
+export const firstTsc = () => neutral(putName(new Uint8Array(TSC_SIZE), 0, 12, 'New'), D.TSC);
+export function firstGfx() { const d = neutral(putName(new Uint8Array(GFX_SIZE), 0, 12, 'New'), D.GFX); d[13] = 100; d[14] = 50; return d; } // (13, 14: the same in all of the unit's)
 
 // ---------------------------------------------------------------- the memory: files, and what a file must hold
 const EMPTY_HEAD = Uint8Array.from([...Array(14).fill(32), 2, 0, 0xff, 0, 0, 0, 0, 1, 0, 0, 4, 0, 120, 0]);
@@ -276,9 +342,9 @@ export const refText = (v) => (v < 500 ? `P${pp(v + 1)}` : v < 1000 ? `U${pp(v -
 export function refName(st, v) { return v < 500 ? D.PATTERN_NAMES[v] : v < 1000 ? itemName('patterns', itemAt(st, 'patterns', v - 500)) : ''; }
 /** The pattern of a step (null: a user pattern not read yet). Needs the presets loaded. */
 export function refPattern(st, v) {
-  if (v < 500) return store?.patterns[v] ?? null;
+  if (v < 500) return presets()?.patterns[v] ?? null;
   if (v < 1000) return itemAt(st, 'patterns', v - 500);
-  const f = store?.fills[v - 1000];
+  const f = presets()?.fills[v - 1000];
   return f ? { head: f.head, notes: f.notes, chords: new Uint8Array(0) } : null;
 }
 export const songModel = (s) => ({ name: latin(s.head, 0, 14), loop: 0, tempo: u16(s.head, 22) >= 20 ? u16(s.head, 22) : 0, head: Array.from(s.head), steps: s.steps.map((pattern) => ({ pattern })) });

@@ -193,6 +193,28 @@ test('DP/2: translator exact within the family, approximate from others', () => 
   assert.equal(M.presetName(x), 'Other');
 });
 
+test('DP/2: ROM presets are read from the unit; the alternate set by loading each', async () => {
+  reset();
+  const sim = dp2.simulate(), sent = [];
+  const client = {
+    send: async (m) => { sent.push(Array.from(m)); sim.handle(m); },
+    request: async (m, { match }) => { for (const r of sim.handle(m)) if (match(null, Uint8Array.from(r))) return { raw: Uint8Array.from(r) }; throw new Error('no reply'); },
+  };
+  const sys = M.initSystem();
+  const api = { ctx: ctx(M.initEdit(), sys), send: () => {}, g: { client } };
+  assert.equal(hex(await T.preset1.slots.fetch(api, 3, 2)), hex(M.factory(0, 52)));
+  assert.equal(sent.length, 0);
+  sys[427] = 1; sim.state.system[427] = 1;
+  const before = hex(sim.state.system.subarray(24));
+  assert.equal(hex(await T.preset1.slots.fetch(api, 1, 6)), hex(M.factory(0, 6, true)));
+  assert.equal(hex(await T.preset1.slots.fetch(api, 3, 6)), hex(M.factory(0, 56, true)), 'through a map entry');
+  assert.equal(hex(await T.preset2.slots.fetch(api, 1, 6)), hex(M.factory(1, 6, true)), 'with the 1 Source configuration');
+  assert.equal(hex(sim.state.system.subarray(24)), before, 'the maps as before');
+  assert.equal(sim.state.system[15], 0);
+  sim.state.system[12] = 0;
+  await assert.rejects(T.preset1.slots.fetch(api, 1, 7), /Program Changes of A to on/);
+});
+
 test('DP/2: pacing, library items, complete dump, Set on the unit first', () => {
   reset();
   const g = (m) => T.gapAfter(Uint8Array.from(m));

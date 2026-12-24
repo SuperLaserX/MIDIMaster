@@ -12,6 +12,7 @@
 // Memory the unit left in unused header bytes and behind texts is never shown and never counts as a difference.
 
 import { categorize } from '../categories.js';
+import { toBase64 } from '../format.js';
 import { Output, nativeFile, wavetableEntry, contentSum, concat, words, latin } from './common.js';
 
 const MAGIC = 0x0033ecb4;
@@ -100,9 +101,9 @@ export const categoryOfAttributes = (list) => ATTRIBUTES.find(([a]) => list.incl
 
 const shown = (p) => p.text.trim() || String(Number(p.value.toFixed(4)));
 const ENGINES = { waveform: 'Waveform', wavetable: 'Wavetable', particle: 'Particle', resonator: 'Resonator' };
-const EFFECTS = ['Reverb', 'Chorus', 'Phaser', 'Flanger', 'Delay', 'Eq', 'Drive', 'Compressor'];
+const EFFECTS = ['Reverb', 'Chorus', 'Phaser', 'Flanger', 'Delay', 'Eq', 'Drive', 'Compressor', 'Tremolo'];
 // what the unit's screen had selected, and settings of the unit rather than the patch
-const SCREEN = /^(Selected|Load[A-Z]|Calib|Last|CV|Codec|Playback|Recording|ButtonPress|LFOSelect|EnvGroupSelect|Change[TP]|KeymapNote|MatrixSlotSelection|SeqSelStep|KomplexStep[AB]Selection|IRPadSelected|FXOff|.*TableChanged$)/;
+const SCREEN = /^(Selected|Load[A-Z]|Calib|Last|CV|Codec|Playback|Recording|ButtonPress|LFOSelect|EnvGroupSelect|Change[TP]|KeymapNote|MatrixSlotSelection|SeqSelStep|KomplexStep[AB]Selection|IRPadSelected|FXOff|Development|CCGot|AfterTouch(Value|Key)|MainVolume|MainCompression|Input[A-Z]|Global[A-Z]|LocalController|V4Macro(Dest)?Selection|.*TableChanged$)/;
 
 /** Settings by group, with the unit's own words; the parts not in use are left out. {settings, left} */
 export function quantumSettings(params) {
@@ -143,7 +144,7 @@ export function quantumSettings(params) {
       if (![...effects].some((e) => e.startsWith(m[1].toLowerCase()))) { left++; continue; }
       put(`${m[1] === 'Eq' ? 'EQ' : m[1]}`, words(m[2]), shown(p));
     } else {
-      const g = (m = /^(AmpEnv|Filter[12]Env|FreeEnv[123]|Lfo\d|Komplex|Filter[12]|Filter|DigiFormer|RingMod|Arp|Seq|FX|Pad1|Unisono|Layer|Glide|Osc)/.exec(k)) ? GROUPS[m[1].replace(/\d/, '')]?.replace('#', /\d/.exec(m[1])?.[0] ?? '') : 'Other';
+      const g = (m = /^(AmpEnv|Filter[12]Env|FreeEnv[123]|Lfo\d|Komplex|Filter[12]|Filter|DigiFormer|RingMod|Arp|Seq|FX|Pad1|Unisono|Layer|Glide|Osc)/.exec(k)) ? GROUPS[m[1].replace(/\d/, '')]?.replace('#', /\d/.exec(m[1])?.[0] ?? '') : 'Playing';
       put(g, words(k), shown(p));
     }
   }
@@ -178,6 +179,18 @@ function zonesOf(pack, zones) {
     settings[`${i + 1}. ${z.path.split('/').pop()}`] = `root ${Number(z.root.toFixed(2))}, keys ${z.low}-${z.high}, velocity ${z.lowVel}-${z.highVel}${z.loop ? ', looped' : ''}${ref ? '' : ' (sample not in this import)'}`;
   });
   return { settings, samples: [...samples.values()], missing: [...missing] };
+}
+
+/** What the editor takes: the patch as its data (native.bytes, beside the whole file) and the shared model. */
+async function editorPatch(bytes, iridium) {
+  const { decode } = await import('../../../devices/defs/waldorf-quantum-file.js');
+  const { toCommon } = await import('../../../devices/defs/waldorf-quantum-translate.js');
+  try {
+    const data = decode(bytes, iridium ? 'iridium' : 'quantum');
+    const common = toCommon(data);
+    delete common.extra.patch; // native.bytes has it
+    return { native: { object: 'patch', bytes: toBase64(data) }, common };
+  } catch { return { native: {} }; }
 }
 
 export async function importQuantumPatch(bytes, file, pack, opts) {
@@ -216,12 +229,13 @@ export async function importQuantumPatch(bytes, file, pack, opts) {
     missing.size ? `Samples not in this import: ${[...missing].join(', ')}. Import them together with the patch to keep them with it.` : '',
   ].filter(Boolean).join(' ');
   const slot = /^(\d{3,5})-/.exec(file)?.[1] || '';
+  const { native, common } = module ? { native: {} } : await editorPatch(bytes, device.id === 'waldorf-iridium');
   const patch = out.add({
     name: first.name || file.replace(/\.[^.]+$/, ''), kind: module ? 'module-preset' : 'patch', device,
     category: categorize(module ? '' : first.name, categoryOfAttributes(attributes.slice(1))),
     tags: [...new Set([...attributes, first.author, ...(module ? [first.attributes[0]] : [])].filter(Boolean))],
-    source: { file, bank: attributes[0] || '', slot }, settings, samples: [...samples.values()], links, notes,
-    native: await nativeFile(bytes, file, { sum: await soundSum(layers) }),
+    source: { file, bank: attributes[0] || '', slot }, settings, samples: [...samples.values()], links, notes, common,
+    native: { ...(await nativeFile(bytes, file, { sum: await soundSum(layers) })), ...native },
   });
   out.patches.sort((a, b) => (b === patch) - (a === patch));
   return out.result(file, device.model, missing.size ? `${missing.size} sample(s) not in this import` : undefined);

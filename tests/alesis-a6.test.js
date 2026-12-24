@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import def, { _test as T } from '../js/devices/defs/alesis-a6.js';
 import * as P from '../js/devices/defs/alesis-a6-params.js';
+import { canScan } from '../js/devices/generic/objects.js';
 
 const [PROGRAM, MIX, SETUP] = def.objects, H = [0xf0, 0, 0, 0x0e, 0x1d], CTX = { data: {}, loaded: new Set(), names: {} };
 const eq = (a, b, m) => assert.deepEqual(Array.from(a), Array.from(b), m);
@@ -177,10 +178,10 @@ test('Andromeda: a knob turned on the panel shows at once, and the edit buffer i
 
 test('Andromeda: memory cards are read only when asked and stored to only when they answered', { timeout: 20000 }, async () => {
   const sim = def.simulate(), api = apiOf(sim), st = sim.state, s = PROGRAM.slots; start(); T.cards.program.clear();
-  assert.equal(s.banks.length, 11); assert.equal(MIX.slots.banks.length, 16); assert.ok(s.banks.slice(3).every(([b, t]) => /needs the card/.test(t) && !s.scannable(b) && !s.writable(b) && !s.names(b)));
+  assert.equal(s.banks.length, 11); assert.equal(MIX.slots.banks.length, 16); assert.ok(s.banks.slice(3).every(([b, t]) => /needs the card/.test(t) && canScan(PROGRAM, b, CTX) && !s.namesOnOpen(b) && !s.writable(b) && !s.names(b))); assert.ok(s.namesOnOpen(0));
   await assert.rejects(s.fetch(api, 3, 0), /memory card/); await assert.rejects(MIX.slots.fetch(api, 2, 0), /memory card/); assert.ok(!s.writable(3));
   st.card = { programs: [st.user.map((d) => Uint8Array.from(d))], mixes: [st.mixes.map((d) => Uint8Array.from(d))] };
-  await s.fetch(api, 3, 0); assert.ok(s.writable(3) && !s.writable(4));
+  await s.fetch(api, 3, 0); assert.ok(s.writable(3) && !s.writable(4) && s.namesOnOpen(3) && !s.namesOnOpen(4));
   const d = PROGRAM.init(), user = Uint8Array.from(st.user[8]), out = s.store(3, 8, CTX, d); assert.equal(out.length, 3); assert.ok(def.gapAfter(out[0]) > 0);
   api.send(out); eq(st.card.programs[0][8], d); eq(st.user[8], user); assert.equal(st.global[62], 0); assert.ok(await s.stored(api, 3, 8, d)); assert.ok(!(await s.stored(api, 3, 9, d)));
   await s.play(api, 3, 8); assert.equal(PROGRAM.name(st.buffers[T.PROGRAM]), PROGRAM.name(d));
@@ -193,4 +194,9 @@ test('Andromeda: the Chord button\'s notes by name', () => {
   assert.deepEqual(shown().map((p) => formatParam(p, p.get(d))), ['E 4 (+4)', 'G 4 (+7)']); assert.ok(shown().every((p) => p.readOnly));
   d.set([0, 0, 0, 15], P.CHORD + 8); d.set([255, 255, 255, 255], P.CHORD + 12); assert.equal(formatParam(shown()[2], 15), 'D# 5 (+15)');
   d.set([255, 255, 255, 255], P.CHORD); assert.equal(shown().length, 0);
+});
+
+test('Andromeda: a trigger source set on the panel that the list leaves out shows by its name', () => {
+  const p = PROGRAM.params.find((x) => x.key === 'q.trsrc'), d = PROGRAM.init(), own = P.SOURCES.find(([v]) => !P.PROGRAM_SOURCES.some(([x]) => x === v));
+  d[1714] = own[0]; assert.deepEqual(p.dynamic(d, CTX).options.at(-1), own);
 });

@@ -6,6 +6,7 @@ import * as XG from './yamaha-mu50-xg.js';
 import * as P from './yamaha-mu50-perf.js';
 import * as TR from './yamaha-mu50-translate.js';
 import { PRESETS } from './yamaha-mu50-data.js';
+import { muPresets } from './yamaha-mu-presets.js';
 import { mu50Simulator } from './yamaha-mu50-sim.js';
 import { xgEditor } from './yamaha-xg-editor.js';
 
@@ -154,6 +155,12 @@ const xgNote = (text) => (ctx) => {
 };
 const live = (p, v, d, ctx) => (X.modeOf(ctx) === MODE.DOC ? null : apart(X.sendParam(p, v, d, ctx), ctx));
 const perfChannel = (ctx) => { const c = ctx.data?.system?.[X.SETTINGS_AT + 6] ?? 0; return c > 15 ? 0 : c; };
+const recall = (bank, slot, ctx) => { const c = perfChannel(ctx); return [[0xb0 | c, 0, bank === 'pre' ? 1 : 2], [0xb0 | c, 32, 0], [0xc0 | c, slot]]; };
+const PRE = muPresets({
+  id: 'yamaha-mu50', unit: 'MU50', names: PRESETS, P, perform: MODE.PERFORM, pfm: 'PERFORM', seconds: 45, readSystem, recall: (n, ctx) => recall('pre', n, ctx),
+  ask: (ctx, addr) => X.ownAsk(ctx, addr), answer: (addr) => ownAnswer(addr, false), values: (raw) => X.parseOwn(raw).data, restOf: () => REST,
+  rom: { record: P.RECORD, file: "the MU50's program EPROM (512 KB)" },
+});
 const NAME = {
   length: 12,
   help: '12 characters: letters, digits, signs and spaces. The MU50\'s own names start with a category of two letters and a colon ("LD:Whistlead").',
@@ -161,7 +168,7 @@ const NAME = {
   send: (d, ctx) => P.nameMessages(d, ctx),
 };
 
-export default {
+const def = {
   coverage: 'Edits the MU50 live: system and its own settings, the three effects with every type\'s parameters, the 16 parts (MIDI channels page and mixer) and the two drum setups, with every voice and kit by name in the sound module modes XG, TG300B and C/M; the performances of the mode PERFORM with their 128 internal memories. The mode DOC can be chosen, but the MU50 takes no edits there.',
   sysex: { manufacturer: [X.YAMAHA], deviceIdDefault: 0 },
   minGap: REST,
@@ -260,11 +267,12 @@ export default {
       fromSyx: (msgs) => { const r = P.applyStored(msgs, P.perfInit()); return r.count ? r.data : null; },
       slots: {
         label: 'Memory', banks: [['int', 'Internal'], ['pre', 'Preset']], count: 128, slotLabel: (_b, i) => n3(i), name: P.perfName,
-        names: (bank) => (bank === 'pre' ? Array.from({ length: 128 }, (_, i) => PRESETS[i % 32].trim()) : null),
+        note: (bank) => (bank === 'pre' ? PRE.note : ''),
+        names: (bank) => (bank === 'pre' ? Array.from({ length: 128 }, (_, i) => P.PRESET_NAMES[i % 32]) : null),
         writable: (bank) => bank === 'int',
-        fetch: (api, bank, slot) => (bank === 'pre' ? Promise.resolve(P.preset(slot)) : readStored(api, slot)),
+        fetch: (api, bank, slot) => (bank === 'pre' ? PRE.fetch(api, slot) : readStored(api, slot)),
         fetchName: async (api, _bank, slot) => P.perfName(await readStored(api, slot, [[0x30, 0]])),
-        recall: (bank, slot, ctx) => { const c = perfChannel(ctx); return [[0xb0 | c, 0, bank === 'pre' ? 1 : 2], [0xb0 | c, 32, 0], [0xc0 | c, slot]]; },
+        recall,
         store: (_bank, slot, ctx, data) => P.storedMessages(data, slot, ctx),
       },
       toCommon: TR.perfToCommon, fromCommon: TR.perfFromCommon,
@@ -272,4 +280,6 @@ export default {
   ],
 };
 
-export const _test = { readSystem, readXg, readPerformance, readStored, readModule, changeModule, libraryItems, neverSend, live };
+export default PRE.onto(def);
+
+export const _test = { PRE, readSystem, readXg, readPerformance, readStored, readModule, changeModule, libraryItems, neverSend, live };

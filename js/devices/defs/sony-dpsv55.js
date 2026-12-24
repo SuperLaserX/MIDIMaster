@@ -8,7 +8,8 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { programChoices } from '../generic/program-list.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import * as FW from './sony-dpsv55-fw.js';
-import { signed, bytes64, amount, parseText } from './sony-values.js';
+import { needsUnit } from './unit-presets.js';
+import { signed, amount, parseText } from './sony-values.js';
 import { range, list, cap, clampTo, nearestOf, knob, ON } from './sony-dps-kit.js';
 
 export const { FIRMWARE, PARAMS } = FW;
@@ -64,8 +65,17 @@ export function parse(raw) {
 }
 
 // ------------------------------------------------------------------ the program
-const ROMS = FW.PRESETS.map(bytes64);
-export const preset = (n) => Uint8Array.from(ROMS[n]);
+// The presets are in the unit: the editor has their names and reads one when it is opened.
+const PRESET_NAMES = FW.PRESET_NAMES.split('|');
+/** The demo unit's presets. of: the check against the unit's own OS puts the unit's here. */
+export const demoRom = { of: null };
+export const preset = (n) => Uint8Array.from((demoRom.of ?? demoPreset)(n));
+/** A program of our own that stands for preset n: two effects as they start, or one that takes the whole unit. */
+function demoPreset(n) {
+  const d = start(n % 5 ? 10 + ((n * 7) % 36) : 1 + ((n / 5) % 9), 10 + ((n * 11 + 3) % 36));
+  d[TYPE[0]] |= 64; d[TYPE[1]] |= 64; d[LEVEL] = ((n & 1) << 7) | (100 - (n % 4) * 5);
+  return setName(d, PRESET_NAMES[n]);
+}
 /** The display's own signs at 5C, 7E and 7F. */
 const SIGNS = new Map([[0x5c, '¥'], [0x7e, '→'], [0x7f, '←']]), CODES = new Map([...SIGNS].map(([c, t]) => [t, c]));
 const LETTERS = [...new Set(FW.CHARS)].map((c) => SIGNS.get(c) ?? String.fromCharCode(c)).join('');
@@ -85,6 +95,8 @@ export const valueOf = (d, b, k) => signed(d[at(b, k)] | (d[at(b, k) + 1] << 8),
 const setValue = (d, b, k, v) => { d[at(b, k)] = v & 255; d[at(b, k) + 1] = (v >> 8) & 255; };
 /** Another type, as the OS does it: its starting values in all eight places; on or off stays. */
 export function setType(d, b, type) { if (typeOf(d, b) === type) return; d[TYPE[b]] = (d[TYPE[b]] & 0xc0) | type; for (let i = 0; i < 8; i++) setValue(d, b, i, TYPES.get(type).init[i]); }
+/** Two effects of these types as they start, one after the other, both off, full level. */
+function start(a, b) { const d = new Uint8Array(SIZE); setType(d, 0, a); setType(d, 1, b); d[LEVEL] = 0x80 | 100; return setName(d, ''); }
 const heard = (d) => (single(d) ? [0] : [0, 1]);
 export const kindText = (d) => heard(d).map((b) => kindOf(d, b).name).join(d[LEVEL] & 0x80 ? ' > ' : ', ');
 export const nameOf = (d) => nameText(d).trim() || kindText(d);
@@ -201,12 +213,12 @@ export function playMessages(ch, d) {
   const other = (i) => valueMessage(ch, 2, i, otherOf(d, i));
   return [...AT.type.filter((_i, b) => alive(b, typeOf(d, b))).map(other), ...[0, 1].flatMap((b) => (alive(b, typeOf(d, b)) ? range(0, 7).map((k) => valueMessage(ch, b, k, valueOf(d, b, k))) : [])), ...[AT.serial, ...AT.on, AT.level, ...range(AT.name, OTHERS - 1)].map(other)];
 }
-const PRESET_NAMES = ROMS.map(nameOf), numberOf = (bank, i) => bank * BANK + i;
+const numberOf = (bank, i) => bank * BANK + i;
 const nameField = { length: CHARS, get: nameText, set: setName, send: (d, ctx) => range(0, CHARS - 1).map((i) => valueMessage(chOf(ctx), 2, AT.name + i, d[NAME + i])), chars: LETTERS, label: 'Name', help: `Up to ${CHARS} characters` };
 
 const program = {
   key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => start(19, 10),
   params,
   groupInfo,
   nameField,
@@ -223,7 +235,7 @@ const program = {
     count: () => BANK,
     slotLabel: (bank, i) => numberText(numberOf(bank, i)),
     names: (bank) => (bank < 2 ? PRESET_NAMES.slice(bank * BANK, (bank + 1) * BANK) : null),
-    note: (bank) => (bank > 1 ? 'Edit reads a program and plays it; Store writes the one edited here. Read names takes 5 seconds.' : 'Edit opens a preset here and plays it.'),
+    note: (bank) => (bank > 1 ? 'Edit reads a program and plays it; Store writes the one edited here. Read names takes 5 seconds.' : 'Edit reads the preset from the unit, which has to be connected. It plays there too, so store your changes first.'),
     writable: (bank) => bank > 1,
     name: nameOf,
     fetch: open,
@@ -239,7 +251,8 @@ const program = {
 };
 /** Loads a memory on the unit and gives its program. */
 async function open(api, bank, i) {
-  const n = numberOf(bank, i), d = isUser(n) ? await readMemory(api, n) : preset(n);
+  needsUnit(api, 'DPS-V55', bank < 2 ? 'a preset' : 'a program');
+  const n = numberOf(bank, i), d = await readMemory(api, n);
   if (!genuine(d)) throw new Error(`Memory ${numberText(n)} holds no program`);
   api.send([recall(chOf(api.ctx), n)]);
   return d;
@@ -326,16 +339,16 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'DPS-V55', type: kindText(d), data, match: hashBytes(data) } };
 }
-/** Values inside the ranges of the unit's pages; no program at all becomes preset 001. */
+/** Values inside the ranges of the unit's pages; no program at all becomes a new one. */
 export function fit(d) {
-  const o = Uint8Array.from(d.subarray(0, SIZE)); if (o.length < SIZE || !genuine(o)) return preset(0);
+  const o = Uint8Array.from(d.subarray(0, SIZE)); if (o.length < SIZE || !genuine(o)) return start(19, 10);
   if (!alive(1, typeOf(o, 1))) setType(o, 1, 28);
   o[0] = 0; o[LEVEL] = (o[LEVEL] & 0x80) | Math.min(100, o[LEVEL] & 127); for (let i = NAME; i < NAME + CHARS; i++) if (o[i] < 0x20 || o[i] > 0x7f) o[i] = 0x20;
   for (const b of [0, 1]) for (const [k, id] of placesOf(o, b)) setValue(o, b, k, Math.max(PARAMS[id][1], Math.min(PARAMS[id][2], valueOf(o, b, k))));
   return o;
 }
-/** Two effects one after the other, both off, full level: the start of a translated program. */
-function blank() { const d = new Uint8Array(SIZE); setType(d, 0, 19); setType(d, 1, 10); d[LEVEL] = 0x80 | 100; return setName(d, ''); }
+/** A new program and the start of a translated one. */
+const blank = () => start(19, 10);
 function fromCommon(c) {
   const r = emptyReport(), x = c?.extra;
   if (x?.family === FAMILY && Array.isArray(x.data) && x.data.length === SIZE) { r.mapped.push('Program (exact)'); const d = Uint8Array.from(x.data, (y) => y & 0xff); return { data: genuine(d) ? d : fit(d), report: tidyReport(r) }; }
@@ -380,7 +393,7 @@ function fromCommon(c) {
 // ------------------------------------------------------------------ demo mode: the unit as its OS acts
 export function simulate() {
   const st = { users: range(0, USERS - 1).map(preset), edit: preset(0), system: initSystem(), current: 0 }; // as after "All Initialize": the user memories hold the presets
-  const held = (n) => (n < ROM ? ROMS[n] : st.users[n - ROM]), load = (n) => { st.current = n; st.edit = Uint8Array.from(held(n)); };
+  const held = (n) => (n < ROM ? preset(n) : st.users[n - ROM]), load = (n) => { st.current = n; st.edit = Uint8Array.from(held(n)); };
   const mine = (ch) => !(st.system[0] & 0x10) || ch === (st.system[0] & 15), out = () => !(st.system[0] & 0x20);
   return {
     state: st,
@@ -438,7 +451,7 @@ export default {
   deviceId: false, // its messages carry the MIDI channel only
   identity: false, // it does not answer an identity request
   keyboard: false, // it takes no notes
-  coverage: 'Edits what the DPS-V55 plays, heard at once: the 45 effect types with every parameter, name and value text its Edit pages show, the two structures, on and off, master level and name. Reads what plays, reads and writes the 200 user programs, opens the 200 presets. System page: channel, omni, MIDI Out or Thru, BYPASS key, tap mode, the 128 program changes. The unit has no message for its BYPASS key and does not tell which memory plays.',
+  coverage: 'Edits what the DPS-V55 plays, heard at once: the 45 effect types with every parameter, name and value text its Edit pages show, the two structures, on and off, master level and name. Reads what plays, reads and writes the 200 user programs, reads the 200 presets. System page: channel, omni, MIDI Out or Thru, BYPASS key, tap mode, the 128 program changes. The unit has no message for its BYPASS key and does not tell which memory plays.',
   unitSetup: [
     { name: 'PLAY page', value: 'shown', where: 'press EXIT until the program name shows', need: 'everything: on its other pages the unit takes no MIDI.', required: true },
     { name: 'MIDI Out', value: 'Out', where: 'SYSTEM, MIDI Out', need: 'reading from the unit.', required: true },

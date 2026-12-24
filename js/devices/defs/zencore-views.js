@@ -60,6 +60,7 @@ export function zencoreViews(Z, TR) {
       if (s === 'filter') return env('tvf', lv('tvf', P4), `${p}_tvf_env_level_0`);
       return s === 'amp' ? env('tva', [...lv('tva', [1, 2, 3]), 0], 0) : false;
     } };
+    for (const l of [1, 2]) groupInfo[`Partial ${n} LFO ${l} steps`] = { note: `The wave of LFO ${l} drawn by hand, used when its waveform is STEP. A step pushes up (+) or down (-); what moves (pitch, filter, level, pan) and how far is set by the LFO's depths. Curve is the shape of each step, 0 to 36 as in Roland's list.`, steps: { lanes: { '': 'Step level' } } };
     groupInfo[`Partial ${n} EQ`] = { eq: { range: 24, bands: [{ type: 'lowshelf', freq: `${p}_low_frequency`, gain: `${p}_low_gain` }, { type: 'peak', freq: `${p}_mid_frequency`, gain: `${p}_mid_gain`, q: `${p}_mid_q` }, { type: 'highshelf', freq: `${p}_high_frequency`, gain: `${p}_high_gain` }] } };
   }
   layout.push(...LAST);

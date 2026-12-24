@@ -490,10 +490,13 @@ pre.ascii-logo {
 .dev-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-items: start; }
 .dev-group h2 { font-size: var(--fs-m); margin-bottom: 8px; }
 .dev-list { display: flex; flex-direction: column; }
+.dev-group.wide { grid-column: 1 / -1; }
+.dev-group.wide .dev-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); column-gap: 14px; }
 .dev-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: auto; background: none; border: 0; border-radius: 6px; padding: 5px 8px; color: var(--text); cursor: pointer; text-align: left; font-weight: 400; white-space: normal; }
 .dev-row:not(:disabled):hover { background: var(--panel-2); }
 .dev-row .dev-model { font-weight: 600; font-size: var(--fs-s); }
 .dev-row .dev-type { flex: 1; text-align: right; }
+.dev-row .dev-type.by { flex: none; text-align: left; }
 .dev-row.off { opacity: .45; cursor: default; }
 .dev-sections { display: flex; flex-direction: column; gap: 26px; }
 .dev-section-head { font-size: 1.2rem; margin: 0 0 12px; display: flex; align-items: baseline; gap: 8px; }

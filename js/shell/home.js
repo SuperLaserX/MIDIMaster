@@ -1,4 +1,4 @@
-// Device picker: every device in the firmware collection, searchable and grouped by maker.
+// Device picker: every device in the firmware collection, searchable, sorted by type, manufacturer or name.
 
 import { h, clear, badge, shortNote } from '../core/ui/dom.js';
 import { missingPortHelp, rescanButton } from '../core/ui/ports.js';
@@ -71,12 +71,41 @@ const TYPE_NAMES = {
   voc: 'Vocal', cpu: 'Computer/card', data: 'Sound data', oth: 'Other',
 };
 const STORE = 'midimaster.homeFilter';
+const SORT_STORE = 'midimaster.homeSort'; // kept between visits, unlike the filters
+
+/** The front page's orders: [key, text]. The first is the default (the user, 2026-12-23). */
+export const SORTS = [['type', 'Sort by type'], ['maker', 'Sort by manufacturer'], ['name', 'Sort by name']];
+
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * Devices in the chosen order, as groups [{ label, devices }]: by type (devices/families.js: FM, analog, samplers,
+ * effects...), by manufacturer (alphabetical), or by name (one group without a label, by model name).
+ */
+export function groupDevices(list, sort = SORTS[0][0]) {
+  const byName = (a, b) => natural(a.model, b.model) || natural(a.maker, b.maker);
+  if (sort === 'name') return list.length ? [{ label: '', devices: [...list].sort(byName) }] : [];
+  const groups = new Map();
+  const add = (label, d) => { if (!groups.has(label)) groups.set(label, []); groups.get(label).push(d); };
+  if (sort === 'maker') {
+    for (const d of list) add(d.maker, d);
+    return [...groups].sort((a, b) => natural(a[0], b[0])).map(([label, devices]) => ({ label, devices: devices.sort(byName) }));
+  }
+  for (const d of list) add(deviceFamily(d), d);
+  return FAMILIES.filter((f) => groups.has(f.key)).map((f) => ({
+    label: f.label, devices: groups.get(f.key).sort((a, b) => natural(a.maker, b.maker) || byName(a, b)),
+  }));
+}
 
 export function homeView(root, shell) {
   let saved = {};
   try { saved = JSON.parse(sessionStorage.getItem(STORE) || '{}'); } catch { /* ignore */ }
   const st = { q: saved.q || '', maker: saved.maker || '', type: saved.type || '', status: saved.status || 'midi' };
   const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify(st)); } catch { /* ignore */ } };
+
+  let sort = '';
+  try { sort = localStorage.getItem(SORT_STORE) || ''; } catch { /* ignore */ }
+  if (!SORTS.some(([k]) => k === sort)) sort = SORTS[0][0];
 
   // devices without MIDI are not listed: there is nothing to edit over MIDI (the user, 2026-12-02, removed the setting)
   const universe = DEVICES.filter((d) => d.openable);
@@ -90,6 +119,8 @@ export function homeView(root, shell) {
     h('option', { value: '' }, 'All types'), ...types.map((t) => h('option', { value: t, selected: t === st.type }, TYPE_NAMES[t] || t)));
   const statusSel = h('select', { onchange: () => { st.status = statusSel.value; save(); render(); } },
     [['midi', 'All devices'], ['editors', 'Devices with an editor'], ['verified', VERIFIED_TAG]].map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
+  const sortSel = h('select', { 'aria-label': 'Sort devices', title: 'The order of the devices below', onchange: () => { sort = sortSel.value; try { localStorage.setItem(SORT_STORE, sort); } catch { /* ignore */ } render(); } },
+    SORTS.map(([v, l]) => h('option', { value: v, selected: v === sort }, l)));
   const count = h('span.small.muted');
   const grid = h('div.dev-sections');
 
@@ -126,21 +157,14 @@ export function homeView(root, shell) {
 ${TYPE_NAMES[d.type] || d.type}${d.cpu?.length ? `, CPU ${d.cpu[0]}` : ''}
 ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openable && !available(d) ? '\nNo editor yet: opens the generic MIDI tools.' : ''}`,
       onclick: () => { if (d.openable) shell.go(`#/d/${d.id}`); },
-    }, h('span.dev-model', d.model), h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag,
+    }, h('span.dev-model', sort === 'type' ? d.title : d.model), sort === 'name' ? h('span.dev-type.by', d.maker) : null, h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag,
     verifiedBadge(d), holdBadge(d));
   }
 
-  /** Devices grouped by maker, one card per maker. */
-  const byMaker = (list) => {
-    const groups = new Map();
-    for (const d of list) {
-      if (!groups.has(d.maker)) groups.set(d.maker, []);
-      groups.get(d.maker).push(d);
-    }
-    return [...groups].map(([maker, devs]) => h('section.card.dev-group',
-      h('h2.dev-family-head', maker, h('span.count', String(devs.length))),
-      h('div.dev-list', devs.map(row))));
-  };
+  /** Rows of devices, one card per group. */
+  const rowGroups = (list) => groupDevices(list, sort).map((g) => h('section.card.dev-group' + (sort === 'maker' ? '' : '.wide'),
+    g.label ? h('h2.dev-family-head', g.label, h('span.count', String(g.devices.length))) : null,
+    h('div.dev-list', g.devices.map(row))));
 
   function render() {
     const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -158,20 +182,17 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
     const rest = list.filter((d) => !available(d));
     clear(grid);
     if (ready.length) {
-      // grouped by what each instrument is (devices/families.js): grooveboxes, FM, analog, VA, effects...
-      const byFamily = new Map(FAMILIES.map((f) => [f.key, []]));
-      for (const d of ready) byFamily.get(deviceFamily(d))?.push(d);
       grid.append(h('section.dev-section',
         h('h2.dev-section-head', 'Available editors', h('span.count', String(ready.length))),
-        ...FAMILIES.filter((f) => byFamily.get(f.key).length).map((f) => h('div.dev-family',
-          h('h3.dev-family-head', f.label, h('span.count', String(byFamily.get(f.key).length))),
-          h('div.dev-grid', byFamily.get(f.key).map(card))))));
+        ...groupDevices(ready, sort).map((g) => h('div.dev-family',
+          g.label ? h('h3.dev-family-head', g.label, h('span.count', String(g.devices.length))) : null,
+          h('div.dev-grid', g.devices.map(card))))));
     }
     if (rest.length) {
       grid.append(h('section.dev-section.pending',
         h('h2.dev-section-head', 'Not yet available', h('span.count', String(rest.length))),
         h('div.dev-section-note', 'These open the generic MIDI tools (controllers, programs, SysEx Branch Library and console) until an editor is built.'),
-        h('div.dev-groups', byMaker(rest))));
+        h('div.dev-groups', rowGroups(rest))));
     }
     if (!list.length) grid.append(h('div.empty', 'No device matches.'));
   }
@@ -238,7 +259,7 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
         h('div.sub', { title: countsTitle(stats) }, countsText(stats))),
       h('div.hero-stats', stat(stats.editors, 'With an editor'), stat(stats.planned, 'Planned', countsTitle(stats)))),
     h('div.home-top', recentBox, connBox),
-    h('div.row.dev-filters', h('div.search', icon('magnifying-glass'), q), makerSel, typeSel, statusSel, count),
+    h('div.row.dev-filters', h('div.search', icon('magnifying-glass'), q), makerSel, typeSel, statusSel, sortSel, count),
     grid));
   render();
   renderRecent();

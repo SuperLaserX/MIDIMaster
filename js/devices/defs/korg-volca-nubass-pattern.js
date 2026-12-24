@@ -16,8 +16,8 @@
 // The motion knob slots are the panel's order, not the CC order: slot 5 is EG INT (CC 47), 6 ATTACK (CC 45),
 // 7 DECAY (CC 46) (recording table 0x08019B5C, playback table 0x0801D7A8).
 
-import { fromBase64 } from '../../core/mainlib/format.js';
 import { FACTORY_PATTERNS } from './korg-volca-nubass-fw.js';
+import { firmwarePresets, unpackDiffs } from './firmware-presets.js';
 
 export const SIZE = 960;
 export const STEPS = 16;
@@ -56,10 +56,69 @@ export function initPattern() {
   return d;
 }
 
+// ------------------------------------------------------------------ the 16 factory patterns
+/**
+ * The flash image a volca update .wav holds, or null: 16-bit mono sound, a 10-sample cycle a 1, a 20-sample cycle a 0; after a
+ * run of 1s and a 0 each frame, least significant bit first: A9h, 512 bytes, 55 55 55, their 8-bit sum; or 4Eh n ~n for 512
+ * bytes of n.
+ */
+export function updateImage(b) {
+  const text = (at, s) => [...s].every((c, i) => b[at + i] === c.charCodeAt(0));
+  if (!text(0, 'RIFF') || !text(8, 'WAVE')) return null;
+  let at = 12, size = 0;
+  while (at + 8 < b.length && !text(at, 'data')) at += 8 + (b[at + 4] | (b[at + 5] << 8) | (b[at + 6] << 16) | (b[at + 7] << 24));
+  size = Math.min(b.length - at - 8, (b[at + 4] | (b[at + 5] << 8) | (b[at + 6] << 16)) + b[at + 7] * 0x1000000) >> 1; at += 8;
+  // half cycles between two crossings of zero, paired to cycles
+  const bits = new Uint8Array(size >> 3); let count = 0, before = 0, cross = -1, half = 0;
+  for (let i = 0; i < size; i++) {
+    const v = ((b[at + 2 * i] | (b[at + 2 * i + 1] << 8)) << 16) >> 16;
+    if (i && (before < 0) !== (v < 0)) {
+      const x = i - 1 + before / (before - v);
+      if (cross >= 0) { const s = x - cross < 7.5 ? 1 : 2; if (half === s) { bits[count++] = s === 1 ? 1 : 0; half = 0; } else half = s; }
+      cross = x;
+    }
+    before = v;
+  }
+  const out = [];
+  for (let i = 0, ones = 0; i < count; i++) {
+    if (bits[i]) { ones++; continue; }
+    const start = i + 1, lead = ones; ones = 0;
+    if (lead < 300) continue;
+    const byte = (n) => { let v = 0; for (let k = 0; k < 8; k++) v |= bits[start + 8 * n + k] << k; return v; };
+    if (byte(0) === 0x4e && byte(1) === (byte(2) ^ 0xff)) { for (let n = 0; n < 512; n++) out.push(byte(1)); i = start + 23; continue; }
+    if (byte(0) !== 0xa9 || byte(513) !== 0x55 || byte(514) !== 0x55 || byte(515) !== 0x55) continue;
+    let sum = 0; for (let n = 1; n <= 512; n++) { out.push(byte(n)); sum += byte(n); }
+    if ((sum & 0xff) !== byte(516)) return null;
+    i = start + 8 * 517 - 1;
+  }
+  return Uint8Array.from(out);
+}
+export const firmware = firmwarePresets({
+  id: 'korg-volca-nubass', unit: 'volca nubass', what: 'factory patterns', file: 'its system update (the .wav, or the .zip Korg offers)', size: 16 * SIZE,
+  shipped: () => unpackDiffs(FACTORY_PATTERNS, 16, initPattern()),
+  find: (b) => {
+    const image = updateImage(b) ?? b;
+    for (let at = 0; at + 16 * SIZE <= image.length; at++) if (image[at] === 0x50 && Array.from({ length: 16 }, (_, n) => image.subarray(at + n * SIZE, at + (n + 1) * SIZE)).every(isPattern)) return image.slice(at, at + 16 * SIZE);
+    return null;
+  },
+});
 /** Factory pattern n (0-15) as FUNC + MEMORY at power-on loads it. */
-export const factoryPattern = (n) => (FACTORY_PATTERNS[n] ? fromBase64(FACTORY_PATTERNS[n]) : initPattern());
+export const factoryPattern = (n) => firmware.tables().slice(SIZE * n, SIZE * (n + 1));
 /** The factory memories that hold no steps (CLEAR ALL's pattern). */
-export const FACTORY_EMPTY = FACTORY_PATTERNS.flatMap((x, n) => (x ? [] : [n]));
+export const factoryEmpty = () => { const empty = initPattern().join(); return Array.from({ length: 16 }, (_, n) => n).filter((n) => factoryPattern(n).join() === empty); };
+/** Pattern n of the demo: a bass line of our own, a new one for each memory. */
+export function demoPattern(n) {
+  const d = initPattern(), line = [0, 0, 12, 0, 7, 0, 10, 12];
+  for (let s = 0; s < STEPS; s++) {
+    if ((s * (n + 3)) % 5 === 4) continue;
+    setStepOn(d, s, true); setNote(d, s, 0x24 + (n % 5) + line[(s + n) % 8]);
+    if (s % 4 === n % 4) d[O.acc + s] = 1;
+    if (s % 8 === 6) setSlide(d, s, 1 + (n % 2));
+    if (n % 3 === 1) setMotion(d, s, 3, 0, (s * 8 + 11 * n) % 128);
+  }
+  if (n % 3 === 1) d[O.motionOn] = 1;
+  return d;
+}
 /** The panel's memory after a reset (0x080125F8): LFO RATE 0xAF0, LFO INT 0, SWING 0, LFO TARGET CUTOFF; 8 bytes as RAM 0x200050FC keeps them. */
 export const PANEL_DEFAULT = Uint8Array.from([0xf0, 0x0a, 0, 0, 0, 0, 0x10, 0]);
 export const isPattern = (d) => d?.length === SIZE && d[0] === 0x50 && d[1] === 0x54 && d[2] === 0x48 && d[3] === 0x44;

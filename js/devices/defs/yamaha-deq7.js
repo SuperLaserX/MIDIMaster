@@ -15,10 +15,12 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { programChoices } from '../generic/program-list.js';
 import { eqResponse } from '../../core/ui/eqgraph.js';
-import { FIRMWARE, TYPES, RECORDS, LISTS, DELAY_UNITS, PRESETS, BANKS, CHARS, TIMES } from './yamaha-deq7-fw.js';
+import { FIRMWARE, TYPES, RECORDS, LISTS, DELAY_UNITS, PRESET_TITLES, BANKS, CHARS, TIMES } from './yamaha-deq7-fw.js';
+import { needsUnit } from './unit-presets.js';
+import { neutral } from './yamaha-fx-start.js';
 import * as M from './yamaha-deq7-common.js';
 
-export { FIRMWARE, TYPES, RECORDS, LISTS, DELAY_UNITS, PRESETS, BANKS, CHARS, TIMES };
+export { FIRMWARE, TYPES, RECORDS, LISTS, DELAY_UNITS, BANKS, CHARS, TIMES };
 const { O, SIZE, ROM, MEMORIES } = M;
 const FAMILY = 'yamaha-deq7';
 const USER = MEMORIES - ROM; // 60
@@ -66,8 +68,20 @@ export function valueText(r, v) {
 const typeOf = (d) => d[O.type] & 0x1f;
 const TYPE_BY = new Map(TYPES.map((t) => [t.type, t]));
 export const typeName = (t) => TYPE_BY.get(t)?.name ?? `type ${t}`;
-export const preset = (i) => M.unhex(PRESETS[i]);
-export const PRESET_NAMES = PRESETS.map((h) => titleOf(M.unhex(h)));
+/** The titles of the ROM memories, all the editor holds of them: their settings are read from the unit. */
+export const PRESET_NAMES = PRESET_TITLES.split('|');
+/** Neutral settings of type t (graphic bands flat, filters open) under its ROM memory's title. */
+export function start(t, seed = 0) {
+  const T = TYPE_BY.get(t), d = new Uint8Array(SIZE);
+  setTitle(d, PRESET_NAMES[T.preset - 1]);
+  d[O.lOut] = d[O.rOut] = 100;
+  d[O.type] = t;
+  T.records.forEach((r, p) => { const R = RECORDS[r]; d[O.eq + p] = neutral(T.labels[p].replace(/^[LR] /, ''), R.lo, R.hi, (v) => valueText(r, v), seed && seed + p) & 0xff; });
+  return d;
+}
+/** What the demo unit's ROM memories hold: made up, or what a check puts here (the EPROM's, by memory). */
+export const demoRom = { of: null };
+export const demoPreset = (i) => (demoRom.of ? Uint8Array.from(demoRom.of[i]) : start(TYPES[i].type, i + 1));
 /** Memory m's place in the slots: ROM 1-30 bank 0, user 31-90 bank 1. */
 const slotOf = (m) => (m <= ROM ? [0, m - 1] : [1, m - ROM - 1]);
 const memOf = (bank, i) => (bank ? ROM + 1 + i : i + 1);
@@ -145,8 +159,8 @@ const isFilterCard = (g) => /^(Left filters|Right filters|Filters):/.test(g);
 const memParams = [
   {
     key: 'type', label: 'EQ type', group: 'Memory', offset: O.type, bits: 5, options: TYPES.map((t) => [t.type, t.name]),
-    help: 'The kind of EQ (the 30 types of the ROM memories). A new type starts from its ROM memory\'s values; it reaches the DEQ7 with Send',
-    after: (d, v) => { const p = preset(TYPE_BY.get(v).preset - 1); d.set(p.subarray(O.eq, O.type), O.eq); },
+    help: 'The kind of EQ (the 30 types of the ROM memories). A new type starts with neutral values; it reaches the DEQ7 with Send',
+    after: (d, v) => { d.set(start(v).subarray(O.eq, O.type), O.eq); },
   },
   { key: 'bypass', label: 'EQ BYPASS', group: 'Memory', offset: O.type, shift: 7, bits: 1, options: [[0, 'Off'], [1, 'On']], control: 'switch', help: 'The BYPASS key: kept with the memory; it reaches the DEQ7 with Send' },
   ...[['lDelay', 3, 0], ['rDelay', 4, 1], ['lOut', 1, 2], ['rOut', 2, 3]].map(([key, r, p]) => ({
@@ -237,7 +251,7 @@ const nearest = (values, want, f = (x) => x) => values.reduce((a, x) => (Math.ab
 /** Values inside each parameter's range for the memory's type (what the unit would keep). */
 export function fit(d) {
   const out = Uint8Array.from(d);
-  if (!TYPE_BY.has(typeOf(out))) out.set(preset(0).subarray(O.eq, SIZE), O.eq);
+  if (!TYPE_BY.has(typeOf(out))) out.set(start(1).subarray(O.eq, SIZE), O.eq);
   const T = TYPE_BY.get(typeOf(out));
   for (const [p, r] of T.records.entries()) {
     const R = RECORDS[r];
@@ -264,7 +278,7 @@ function fromCommon(c, base) {
   const geq = [1, 2, 3, 12, 13, 14];
   const t = !src.length ? baseType || 1 : graphic ? (geq.includes(baseType) ? baseType : 3) : (peq.includes(baseType) ? baseType : 5);
   const T = TYPE_BY.get(t) || TYPE_BY.get(1);
-  const d = base?.length === SIZE && baseType === T.type ? Uint8Array.from(base) : preset(T.preset - 1);
+  const d = base?.length === SIZE && baseType === T.type ? Uint8Array.from(base) : start(T.type);
   if (c?.name) setTitle(d, String(c.name).slice(0, 16));
   if (!src.length) {
     r.dropped.push('No EQ bands in the source: the memory keeps its EQ');
@@ -387,15 +401,15 @@ export function convert(d) {
   const out = Uint8Array.from(d);
   if (c.copy) out.copyWithin(O.eq + c.copy, O.eq, O.eq + c.copy);
   out[O.type] = (out[O.type] & M.BYPASS) | c.to;
-  out.set(preset(TYPE_BY.get(c.to).preset - 1).subarray(0, 16), 0);
+  setTitle(out, PRESET_NAMES[TYPE_BY.get(c.to).preset - 1]);
   return out;
 }
 export function initMemories() {
-  const mem = range(1, MEMORIES).map((m) => preset((m - 1) % ROM));
+  const mem = range(1, MEMORIES).map((m) => demoPreset((m - 1) % ROM));
   return mem;
 }
 export function simulate(o = {}) {
-  const st = { channel: o.channel ?? null, memories: initMemories(), tables: BANKS.map((h) => M.unhex(h)), bank: 0, playing: 1, buffer: preset(0) };
+  const st = { channel: o.channel ?? null, memories: initMemories(), tables: BANKS.map((h) => M.unhex(h)), bank: 0, playing: 1, buffer: demoPreset(0) };
   const mine = (ch) => st.channel === null || ch === st.channel;
   const recall = (m) => { st.playing = m; st.buffer = Uint8Array.from(st.memories[m - 1]); };
   return {
@@ -475,7 +489,7 @@ const storeQuestion = (m, d) => `Write "${nameOf(d)}" into memory ${m} of the DE
 
 const effect = {
   key: 'effect', page: 'Memory', icon: '◆', label: 'Memory', size: SIZE, cols: 4,
-  init: () => preset(0),
+  init: () => start(1),
   params,
   layout,
   groupInfo,
@@ -514,7 +528,7 @@ const effect = {
   actions: [
     {
       label: 'Convert', title: 'CONVERT (UTILITY): an L=R type into its L/R type (the left values copied to the right), or a 1/3 octave Lch type into Rch and back. Send writes it',
-      disabled: (g) => (convert(g.objectData?.effect || preset(0)) ? null : 'This type has no CONVERT'),
+      disabled: (g) => (convert(g.objectData?.effect || start(1)) ? null : 'This type has no CONVERT'),
       run: (api) => { const c = convert(api.data); if (c) api.setData(c); },
     },
   ],
@@ -524,19 +538,20 @@ const effect = {
     slotLabel: (bank, i) => String(memOf(bank, i)),
     names: (bank) => (bank ? null : PRESET_NAMES),
     note: (bank) => (bank ? 'Edit reads a memory and plays it; Store writes the editor\'s memory there (the DEQ7 then plays it); Play sends the program change a bank table gives for it.'
-      : 'The 30 ROM memories, one for each type: Edit loads it and plays it; Store into a user memory to keep changes.'),
+      : 'Edit reads the memory from the unit, which has to be connected, and plays it. There is one ROM memory for each type; Store into a user memory to keep changes.'),
     writable: (bank) => bank === 1,
     name: nameOf,
     fetch: async (api, bank, i) => {
       const m = memOf(bank, i);
       if (bank) unit.target = m;
-      return editMemory(api, m, bank ? await readMemory(api, m) : preset(i));
+      else needsUnit(api, 'DEQ7', 'its ROM memories');
+      return editMemory(api, m, await readMemory(api, m));
     },
     fetchName: async (api, bank, i) => (bank ? nameOf(await readMemory(api, memOf(bank, i))) : PRESET_NAMES[i]),
     recall: (bank, i, ctx) => {
       const m = memOf(bank, i);
       const out = playMessages(m, ctx);
-      if (out.length) unit.playing = { m, type: bank ? (unit.playing?.m === m ? unit.playing.type : null) : typeOf(preset(i)) };
+      if (out.length) unit.playing = { m, type: bank ? (unit.playing?.m === m ? unit.playing.type : null) : TYPES[i].type };
       return out;
     },
     store: (bank, i, ctx, d) => { const m = memOf(bank, i); unit.target = m; playing(m, d); return [M.memoryDump(chOf(ctx), m, d)]; },

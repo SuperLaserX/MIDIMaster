@@ -15,6 +15,10 @@ const byKey = (obj, k) => obj.params.find((p) => p.key === k);
 const texts = (pg) => E.pageValues(pg).texts;
 const page = (cfg, label) => E.typeOf(cfg).pages.find((p) => p.label === label);
 
+// programs of our own: chorus, two plates, two delays / delay and hall
+const five = () => E.startProgram([0x40, 0x83, 0x83, 0x60, 0x60], 'Five Blocks');
+const two2 = () => E.startProgram([0x61, 0x82], 'Delay + Hall');
+
 test('Quadraverb 2: block types, pages and presets from the v2.01e tables', () => {
   assert.equal(E.TYPES.length, 53);
   assert.deepEqual([1, 2, 3, 4].map((f) => E.TYPES.filter((t) => t.f === f).length), [19, 13, 7, 14]);
@@ -41,7 +45,7 @@ test('Quadraverb 2: block types, pages and presets from the v2.01e tables', () =
   assert.deepEqual(E.typeOf(0x31).pages.filter((p) => p.stub).map((p) => [p.off, p.mod]), [[0, 'PANNING TRIGGER 1'], [1, 'PANNING TRIGGER 2']]);
   // stereo outputs: LEFT / RIGHT route sources
   assert.deepEqual([E.typeOf(0x8a).outs, E.typeOf(0x40).outs], [['INMIX', 'MIX', 'LEFT', 'RIGHT'], ['INMIX', 'MIX', 'MIX', 'MIX']]);
-  assert.equal(E.PRESETS.length, 100);
+  assert.equal(E.PRESET_NAMES.length, 100);
   assert.deepEqual([E.PRESET_NAMES[0], E.PRESET_NAMES[3], E.PRESET_NAMES[99]], ['Concert Hall', 'Rich Delays', '*** Bypass ***']);
   assert.deepEqual([E.MOD_SOURCES.length, E.MOD_SOURCES[0], E.MOD_SOURCES[129]], [130, 'PITCH BEND', 'LOCAL GENERATOR 2']);
   assert.deepEqual([E.ROUTE_LEVELS.length, E.ROUTE_LEVELS[0], E.ROUTE_LEVELS[58]], [59, 'OFF', '+0.0dB']);
@@ -49,13 +53,13 @@ test('Quadraverb 2: block types, pages and presets from the v2.01e tables', () =
 });
 
 test('Quadraverb 2 programs: layout, routes, SysEx codecs as the firmware checked them', () => {
-  const d = E.presetData(3);
+  const d = five();
   const lay = E.layout(d);
   assert.deepEqual(lay.blocks.map((b) => [b.k, b.type.name, b.off]), [[0, 'MONO CHORUS', 92], [1, 'PLATE   1', 97], [2, 'PLATE   1', 112], [3, 'MONO DELAY', 127], [4, 'MONO DELAY', 131]]);
   const rs = E.readRoutes(d);
-  assert.equal(rs.length, 14);
+  assert.equal(rs.length, 22);
   const name = (r) => `${E.sourceName(d, r.cell % 34)} -> ${E.destName(d, Math.floor(r.cell / 34))} ${E.ROUTE_LEVELS[r.level]}`;
-  assert.deepEqual([name(rs[0]), name(rs[8])], ['INPUT LEFT -> PCH 1 -9.5dB', 'RVB 2 LEFT -> OUT L -3.0dB']);
+  assert.deepEqual([name(rs[0]), name(rs[12])], ['INPUT LEFT -> PCH 1 -12.0dB', 'RVB 2 LEFT -> OUT L -6.0dB']);
   const w = Uint8Array.from(d);
   E.writeRoutes(w, rs);
   assert.deepEqual(Array.from(w), Array.from(d));
@@ -76,14 +80,14 @@ test('Quadraverb 2 programs: layout, routes, SysEx codecs as the firmware checke
     const b = hex(c.before);
     const a = hex(c.after);
     if (b[E.P.cfg + c.block] === a[E.P.cfg + c.block] && c.cfg !== b[E.P.cfg + c.block]) continue; // refused (DSP)
-    assert.deepEqual(Array.from(E.setBlockTypes(b, { [c.block]: c.cfg })), Array.from(a), `${c.preset} ${c.block} ${c.cfg}`);
+    assert.deepEqual(Array.from(E.setBlockTypes(b, { [c.block]: c.cfg })), Array.from(a), `${c.base} ${c.block} ${c.cfg}`);
     n++;
   }
   assert.equal(n, 8);
 });
 
 test('Quadraverb 2 parameters: blocks, pages, MODs, routes, name, globals', () => {
-  const d = E.presetData(3);
+  const d = five();
   const vis = visible(prog, d).map((p) => view(p, d).label);
   assert.ok(vis.includes('PCH 1: MONO CHORUS'));
   assert.ok(vis.includes('SPEED'));
@@ -91,7 +95,7 @@ test('Quadraverb 2 parameters: blocks, pages, MODs, routes, name, globals', () =
   // a block page reads and writes its bytes in the block's data
   const sp = byKey(prog, 'b0p0');
   assert.equal(view(sp, d).label, 'SPEED');
-  assert.equal(readParam(d, sp), 0x24);
+  assert.equal(readParam(d, sp), 15);
   writeParam(d, sp, 50);
   assert.equal(d[92], 50);
   assert.deepEqual(sp.send(50, {}, d), E.editMessage(0, 1, 1, 1, 50));
@@ -104,20 +108,20 @@ test('Quadraverb 2 parameters: blocks, pages, MODs, routes, name, globals', () =
   const cfg = byKey(prog, 'b0cfg');
   writeParam(d, cfg, 0x41);
   assert.equal(E.layout(d).blocks[1].off, 98);
-  assert.equal(E.readRoutes(d).length, 14);
+  assert.equal(E.readRoutes(d).length, 22);
   // MOD target lists follow the blocks and routes
   const tg = E.modTargets(d, 2).map(([, s]) => s);
   assert.equal(tg[0], 'DECAY');
-  assert.ok(tg.includes('PCH 1 MIX LEVEL'));
+  assert.ok(tg.includes('INPUT LEFT LEVEL'));
   assert.equal(E.modTargets(d, 11).at(-1)[1], 'MSTR EFFECT LEVEL');
   // routes: delete, add
   const r0 = byKey(prog, 'r0c');
   writeParam(d, r0, 0xffff);
-  assert.equal(E.readRoutes(d).length, 13);
-  const add = byKey(prog, 'r13c');
+  assert.equal(E.readRoutes(d).length, 21);
+  const add = byKey(prog, 'r21c');
   assert.ok(!view(add, d).hidden);
   writeParam(d, add, E.cellOf(9, 0));
-  assert.equal(E.readRoutes(d).length, 14);
+  assert.equal(E.readRoutes(d).length, 22);
   assert.equal(E.readRoutes(d)[0].cell, 0x301 - 0x300);
   // name
   E.setName(d, 'Edited');
@@ -143,7 +147,7 @@ test('Quadraverb 2 against its simulator: requests, stores, page values, globals
   const sim = t.sim;
   const got = await c.request(Uint8Array.from(prog.request()), { match: (_m, r) => prog.match(r) });
   assert.equal(E.nameOf(prog.decode(got.raw)), 'Concert Hall');
-  const d = E.presetData(4);
+  const d = five();
   E.setName(d, 'STORED');
   for (const m of prog.slots.store(1, 7, {}, d)) await c.send(Uint8Array.from(m));
   await c.drain();
@@ -163,7 +167,7 @@ test('Quadraverb 2 against its simulator: requests, stores, page values, globals
 });
 
 test('Quadraverb 2 translator, monitor and library', () => {
-  const d = E.presetData(48);
+  const d = two2();
   const c = prog.toCommon(d);
   assert.equal(c.kind, 'effect');
   assert.ok(c.effects.reverb && c.effects.delay);
@@ -171,6 +175,7 @@ test('Quadraverb 2 translator, monitor and library', () => {
   const f = prog.fromCommon({ effects: { reverb: { type: 'HALL', time: 0.5, level: 1 } } });
   assert.ok(E.layout(f.data).blocks.some((b) => b.type.f === 4));
   assert.ok(f.report.approximated.length > 0);
+  assert.equal(E.dspRefusal(f.data), 0);
   const m = E.programMessage(3, d);
   assert.match(qv2.describe(m), /User 0-03/);
   const items = qv2.libraryItems([Uint8Array.from(m), Uint8Array.from(E.globalsMessage(sys.init()))]);
@@ -184,7 +189,7 @@ const withBlocks = (names) => { const d = E.setBlockTypes(E.initProgram(), names
 const setWord = (d, k, off, v) => { const o = E.blockOf(d, k).off + off; d[o] = v >> 8; d[o + 1] = v & 0xff; };
 
 test('Quadraverb 2 unit model: the MOD check of a program load (797D), GLOBAL rules, bypass, pacing', () => {
-  const d = E.presetData(0);
+  const d = two2();
   d.set([130, 0, 5, 40], E.P.mods); // SOURCE beyond 129 and TO block 0
   d.set([3, 12, 5, 40], E.P.mods + 4); // TO block 12
   d.set([3, 2, 0x92, 40], E.P.mods + 8); // MIX target 18
@@ -207,7 +212,7 @@ test('Quadraverb 2 unit model: the MOD check of a program load (797D), GLOBAL ru
   assert.deepEqual(E.expandTexts(E.GLOBAL_PAGES.find((p) => p.off === 0xfb).t), ['1', '2', '3', '4', '5', '6', '7', '8']);
   // bypass goes live as 0F; the unit's 0F (BYPASS key) and 0A (a refusal) are taken
   const bp = byKey(prog, 'b2bypass');
-  const x = E.presetData(4);
+  const x = five();
   writeParam(x, bp, 1);
   assert.deepEqual(bp.send(1, {}, x), E.bypassMessage(x[E.P.bypass]));
   assert.deepEqual(E.bypassMessage(0x66), [0xf0, 0, 0, 0x0e, 0x0f, 0x0f, 0x33, 0x00, 0xf7]);
@@ -225,7 +230,7 @@ test('Quadraverb 2 unit model: the MOD check of a program load (797D), GLOBAL ru
   assert.equal(qv2.gapAfter(E.editMessage(1, 1, 2, 1, 5)), 120);
   assert.equal(qv2.gapAfter(E.globalsMessage(s)), 120);
   // a block changed on the CONFIG pages is no longer bypassed
-  const y = E.presetData(4);
+  const y = five();
   y[E.P.bypass] = 0xff;
   assert.equal(E.setBlockTypes(y, { 2: 0x20 })[E.P.bypass], 0xfb);
 });
@@ -233,8 +238,8 @@ test('Quadraverb 2 unit model: the MOD check of a program load (797D), GLOBAL ru
 test('Quadraverb 2 DSP resources: delay memory, LFOs, trigger units, multi taps; refused changes are not sent', () => {
   // the delay memory of a time t (0.1 mS): checked for every t against the firmware's compiler
   assert.deepEqual([1, 2, 3, 6, 10, 16, 1500, 50000].map(E.delayWords), [5, 10, 14, 30, 48, 78, 7200, 240000]);
-  for (let n = 0; n < 100; n++) assert.equal(E.dspRefusal(E.presetData(n)), 0, `preset ${n} runs`);
-  assert.equal(E.dspUse(E.presetData(0)).memory, 0x100 + 225584);
+  for (let n = 0; n < 100; n++) assert.equal(E.dspRefusal(E.demoProgram(n)), 0, `demo preset ${n} runs`);
+  assert.equal(E.dspUse(E.startProgram([0x8a])).memory, 0x100 + 225584);
   const two = withBlocks(['STEREO DELAY', 'STEREO DELAY']);
   setWord(two, 0, 0, 50000); setWord(two, 0, 4, 50000); setWord(two, 1, 0, 50000);
   assert.equal(E.dspRefusal(two), 1);
@@ -273,8 +278,23 @@ test('Quadraverb 2 DSP resources: delay memory, LFOs, trigger units, multi taps;
   assert.ok(view(byKey(prog, 'b0p5'), sm).readOnly && view(byKey(prog, 'b0p6'), sm).readOnly, 'START / END follow the recording');
 });
 
-test('Quadraverb 2 Play sends the program to the edit buffer', async () => {
-  const sent = [];
-  await prog.slots.play({ send: async (m) => { sent.push(m); } }, 2, 7);
-  assert.deepEqual(sent, [E.programMessage(E.EDIT_BUFFER, E.presetData(7))]);
+test('Quadraverb 2 presets: Edit reads one from the unit through the program table, Play sends it', async () => {
+  const sim = E._test.simulate(), sent = [];
+  let answers = [];
+  const send = async (m) => { sent.push(Array.from(m)); answers = sim.handle(Uint8Array.from(m)) || []; };
+  const api = { ctx: { channel: 0 }, g: { demo: true, connected: true }, send, request: async (m, match, parse) => { await send(m); return parse(answers.find(match)); } };
+  assert.equal(sim.state.system[E.TABLE_AT + 15], 0, 'the table as a reset leaves it: every number selects Preset00');
+  const d = await prog.slots.fetch(api, 2, 7);
+  assert.deepEqual(Array.from(d), Array.from(E.demoProgram(7)));
+  assert.equal(sim.state.system[E.TABLE_AT + 15], 0, 'the table is put back');
+  assert.deepEqual(sent.filter((m) => m[0] !== 0xf0), [[0xc0, 7]]);
+  sent.length = 0;
+  await prog.slots.play(api, 2, 7);
+  E.unitLoad(d);
+  assert.deepEqual(sent.at(-1), E.programMessage(E.EDIT_BUFFER, d));
+  // MIDI PROGRAM CHANGE OFF: said in plain words, and the unit plays what it did
+  const was = Uint8Array.from(sim.state.edit), off = { ...api, send: async (m) => { if (m[0] === 0xf0) await send(m); } };
+  await assert.rejects(prog.slots.fetch(off, 2, 9), /MIDI PROGRAM CHANGE to TABLE/);
+  assert.deepEqual(Array.from(sim.state.edit), Array.from(was));
+  await assert.rejects(prog.slots.fetch({ ...api, g: { connected: false } }, 2, 9), /Connect the Quadraverb 2/);
 });

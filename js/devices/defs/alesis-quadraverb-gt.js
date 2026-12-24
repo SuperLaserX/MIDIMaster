@@ -14,7 +14,7 @@
 import * as FW from './alesis-quadraverb-gt-fw.js';
 import { makeQuadraverb, quadraverbUnit, FUNCS } from './alesis-quadraverb-common.js';
 
-export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS, TAP_MAP, TAP_DEFAULTS, TAP_RESET, PACK, INDEXED, GLOBAL, EFFECTS } from './alesis-quadraverb-gt-fw.js';
+export { FIRMWARE, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESET_COUNT, TAP_MAP, TAP_DEFAULTS, TAP_RESET, PACK, INDEXED, GLOBAL, EFFECTS } from './alesis-quadraverb-gt-fw.js';
 export { SIZE, PACKED, EDIT, ALL, USER_COUNT, pack, unpack, valueBytes, valueOf } from './alesis-quadraverb-common.js';
 
 /** A Quadraverb / Quadraverb Plus program as the GT stores it when one arrives with the Quadraverb header
@@ -54,5 +54,5 @@ const Q = makeQuadraverb(FW, {
     if (od || dist) fx.distortion = { type: dist >= od ? 'DISTORTION' : 'OVERDRIVE', drive: Math.max(od, dist), level: d[0x7f] / 99 };
   },
 });
-export const { msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
+export const { firmware, presetWith, msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE, _test } = Q;
 export default Q.def;

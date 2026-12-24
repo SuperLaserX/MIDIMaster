@@ -17,10 +17,13 @@ const { readObject, follow, KIT, files, libraryItems, fullDump, request } = xgEd
 const TR = xgTranslator({ X, family: 'yamaha-mu15', name: 'MU15', relatives: ['yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'] });
 
 // ------------------------------------------------------------------ the sound module
-/** The MU15 has no message that tells its mode: a note that is silent in every TG300B kit does (drum setup 1, note 13). */
+/** The MU15 has no message that tells its mode: notes that are silent in every TG300B kit do (yamaha-mu15-xg.js MODE_BLOCKS). */
 async function readModule(api) {
-  const own = (raw) => { const m = X.parseXg(raw); return !!m?.bulk && m.addr.every((v, i) => v === X.MODE_BLOCK[i]); };
-  return X.modeOfNote(await api.request(X.xgRequest(api.ctx, X.MODE_BLOCK), own, (raw) => X.parseXg(raw).data));
+  for (const addr of X.MODE_BLOCKS) {
+    const own = (raw) => { const m = X.parseXg(raw); return !!m?.bulk && m.addr.every((v, i) => v === addr[i]); };
+    if (X.modeOfNote(await api.request(X.xgRequest(api.ctx, addr), own, (raw) => X.parseXg(raw).data)) === MODE.TG300B) return MODE.TG300B;
+  }
+  return MODE.XG;
 }
 async function readSystem(api) {
   const d = await readObject(api, 'system');
@@ -47,14 +50,14 @@ const neverSend = (raw) => {
 };
 
 // ------------------------------------------------------------------ pages
-const LIVE = 'Live over MIDI, lost at power off. The MU15 sends no panel changes: Read shows them.';
+const LIVE = 'Live over MIDI, lost at power off. The MU15 sends no panel changes: Get from device shows them.';
 const TG_NOTE = 'In TG300B the panel key Play/Edit takes the MU15 back to XG.';
 const note = (text = '') => (ctx) => [LIVE, text, X.modeOf(ctx) === MODE.TG300B ? TG_NOTE : ''].filter(Boolean).join(' ');
 
 export default {
   coverage: 'Edits the MU15 live: system, the three effects with every type\'s parameters, the 16 parts (MIDI channels page and mixer) and the two drum setups, with every voice and kit by name in the sound module modes XG and TG300B. The unit has no memories.',
-  sysex: { manufacturer: [X.YAMAHA], deviceIdDefault: 0 },
-  deviceId: false, // it takes every device number and always answers with 1
+  // no def.sysex: it takes every device number and always answers with 1, so there is none to show
+  deviceId: false,
   gapAfter: (b) => (X.isModuleChange(b) ? 500 : 0), // it sets up everything again before it takes the next message
   unitSetup: [
     { name: 'Host select switch', value: 'MIDI', when: 'on the MIDI sockets', need: 'everything this editor does.', required: true, more: 'Its other positions are for the computer connection (TO HOST).' },
@@ -62,7 +65,7 @@ export default {
   recognise: (raw) => { const m = X.parseXg(raw); return !!m && !!X.placeOf(m.addr); },
   isOwn: X.isXg,
   isRequest: (raw) => raw?.length === 8 && raw[0] === 0xf0 && raw[1] === X.YAMAHA && (raw[2] & 0xf0) === 0x20 && raw[3] === X.XG,
-  simulate: () => boardSimulator({ X, name: 'MU15', startOf: X.startOf, loadKit: X.loadKitIn, docMode: false, identity: [0x51, 0x03, 0, 0, 0, 0x01] }),
+  simulate: () => boardSimulator({ X, name: 'MU15', startOf: X.startOf, loadKit: X.loadKitIn, docMode: false, pushLimits: false, identity: [0x51, 0x03, 0, 0, 0, 0x01] }),
   neverSend,
   skipOnSend: (raw) => neverSend(raw) ?? (X.isXg(raw) && X.parseXg(raw)?.addr[0] === 1 ? 'the unit\'s XG name (read only)' : null),
   requests: [request('System', [0, 0, 0]), request('XG name', [1, 0, 0]), request('Reverb', [2, 1, 0]), request('Chorus', [2, 1, 0x20]), request('Variation', [2, 1, 0x40]), request('Part 1', [8, 0, 0])],
@@ -90,7 +93,7 @@ export default {
     },
     {
       key: 'parts', page: 'Parts', icon: '▦', label: 'Parts', size: X.PARTS * X.PART_SIZE, autoLoad: true,
-      init: X.partsInit, fetch: (api) => readObject(api, 'parts'), params: X.PARAMS.parts, sendParam: X.sendParam, cols: 3,
+      init: X.partsInit, fetch: async (api) => X.asShown(await readObject(api, 'parts'), X.modeOf(api.ctx)), params: X.PARAMS.parts, sendParam: X.sendParam, cols: 3,
       sections: Array.from({ length: X.PARTS }, (_, p) => ({ key: `p${p}`, label: X.partLabel(p) })), sectionLabel: 'Part',
       toCommon: TR.partsToCommon, fromCommon: TR.partsFromCommon,
       multi: {

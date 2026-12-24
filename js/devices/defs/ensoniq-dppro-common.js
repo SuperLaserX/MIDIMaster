@@ -9,7 +9,7 @@
 // The DP Pro has no message for one parameter: an edit reaches its sound by a preset written into the RAM and a program
 // change (bank select controller 32, then the number) that loads it.
 
-import { TABLES, PARAMS, MIXERS, ALGS, TEXTS, SYS, PRESETS, SYSTEM_INIT } from './ensoniq-dppro-fw.js';
+import { TABLES, PARAMS, MIXERS, ALGS, TEXTS, SYS, ROM_NAMES, SYSTEM_INIT } from './ensoniq-dppro-fw.js';
 
 export { TABLES, PARAMS, MIXERS, ALGS, TEXTS, SYS };
 export const SIZE = 340;
@@ -89,10 +89,21 @@ export const unb64 = (s) => {
   const bin = typeof atob === 'function' ? atob(s) : Buffer.from(s, 'base64').toString('binary');
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
-const rom = PRESETS.map(unb64);
-/** ROM preset n of bank 2 or 3, as the unit dumps it (its bank and number filled in). */
-export const factory = (bank, n) => rom[bank - 2].slice(SIZE * n, SIZE * (n + 1));
-export const factoryBank = (bank) => rom[bank - 2].slice();
+const romNames = ROM_NAMES.map((x) => x.split('|'));
+/** The name of ROM preset n of bank 2 or 3. */
+export const romName = (bank, n) => romNames[bank - 2][n];
+/** The demo unit's ROM preset n of bank 2 or 3, as a unit dumps it: made-up settings under the ROM's name (the emulator
+ *  check puts the ROM's here). The editor itself reads ROM presets from the unit. */
+export const demoRom = { of: demoPreset };
+export const factory = (bank, n) => demoRom.of(bank, n);
+function demoPreset(bank, n) {
+  const d = emptyPreset(), i = 128 * (bank - 2) + n;
+  setName(d, romName(bank, n));
+  loadAlgorithm(d, 0, i % ALGS.length, 0); loadAlgorithm(d, 1, (i * 5 + 3) % ALGS.length, 0);
+  d[P.routing] = i % 6;
+  d[P.bank] = bank; d[P.number] = n;
+  return finished(d);
+}
 export const initSystem = () => unb64(SYSTEM_INIT);
 const readText = (d, o, n) => Array.from(d.subarray(o, o + n), (c) => (c >= 0x20 && c < 0x7f ? String.fromCharCode(c) : ' ')).join('');
 const writeText = (d, o, n, text) => { const t = [...String(text ?? '')].filter((c) => c >= ' ' && c <= '~'); for (let i = 0; i < n; i++) d[o + i] = i < t.length ? t[i].charCodeAt(0) : 0x20; return d; };
@@ -105,9 +116,11 @@ export const setKnobName = (d, side, text) => writeText(d, P.block[side] + K.kno
 /** Song names (11 characters; the twelfth byte ends them). */
 export const songName = (d, s) => readText(d, S.songs + SONG.size * s, SONG.name).trimEnd();
 export const setSongName = (d, s, text) => writeText(d, S.songs + SONG.size * s, SONG.name, text);
-/** An unused RAM preset: the unit fills these with "Undefined <bank>:<number>" and no algorithm data. */
+/** A new preset: No Effect in both, the inputs at 0 dB in series, both mixes full wet. */
 export function emptyPreset() {
-  const d = factory(3, 0);
+  const d = new Uint8Array(SIZE);
+  d[P.fx] = 0x80; d[P.lfo[0]] = d[P.lfo[1]] = 0x1e;
+  for (const s of [0, 1]) d.set([0xc6, 0x64, 0xc6, 0x64, s ? 0xc6 : 0, 0x64, 0xc6, 0x64], P.block[s] + K.mixer);
   setName(d, 'New preset');
   loadAlgorithm(d, 0, 0, 0); loadAlgorithm(d, 1, 0, 0);
   return d;
@@ -189,7 +202,7 @@ export function finished(d) {
   for (let i = 0; i < NAME; i++) if (o[i] < 0x20 || o[i] > 0x7e) o[i] = 0x20;
   return o;
 }
-/** What an unused RAM preset holds. */
+/** What an unused RAM preset holds: "Undefined <bank>:<number>" and no algorithm data. */
 export function undefinedPreset(bank, n) {
   const d = new Uint8Array(SIZE);
   d.set([...`Undefined ${bank}:${n}`].map((c) => c.charCodeAt(0))); // zeros after it

@@ -18,15 +18,17 @@
 //   6n 70 rr         store the active setup into register rr; 6n 71 rr: load register rr
 // cs = the sum of the data bytes AND 7Fh. Receiver 3687 (bank A), dispatcher 04A5, sender 2BC5.
 
-import { FIRMWARE, ALGS, SYS, TABLES, PRESETS, MAPVALS, SETUP0, PARAM_NAMES } from './lexicon-lxp15-fw.js';
+import { FIRMWARE, ALGS, SYS, TABLES, PRESETS, MAPVALS, SETTINGS0, PARAM_NAMES } from './lexicon-lxp15-fw.js';
 import { TABLES as PATCH_TABLES, DEST as PATCH_DEST } from './lexicon-lxp15-patch.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 import { fxGenerator } from './fx-generator.js';
+import { neutralIndex } from './neutral-values.js';
+import { unitPresets, withUnitPresets } from './unit-presets.js';
 
-export { FIRMWARE, ALGS, SYS, PRESETS, MAPVALS, SETUP0, PARAM_NAMES };
+export { FIRMWARE, ALGS, SYS, PRESETS, MAPVALS, PARAM_NAMES };
 const SETUP_NAMES = PARAM_NAMES;
 
 export const SIZE = 67;            // a register, and the register part of the active setup
@@ -40,7 +42,6 @@ export const P = { alg: 0, setupNum: 77, preNum: 76, regNum: 75, midiChannel: 79
 export const REQ = { setup: 0x60, register: 0x61, param: 0x62, param14: 0x65, all: 0x64, map: 0x66 };
 
 const pad3 = (n) => String(n).padStart(3, ' ');
-const hex = (s) => Uint8Array.from(s.match(/../g).map((x) => parseInt(x, 16)));
 
 // ------------------------------------------------------------------ text tables
 const RUN_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -148,9 +149,7 @@ export function setName(d, name) {
   const s = String(name).replace(/[^\x20-\x7e]/g, ' ').slice(0, NAME_LEN).padEnd(NAME_LEN, ' ');
   for (let i = 0; i < NAME_LEN; i++) d[NAME_AT + i] = s.charCodeAt(i);
 }
-/** ROM preset i (0-127) as the unit copies it into register i on first power-up (42DCh + 67 i). */
-export const romPreset = (i) => hex(PRESETS[i][1]);
-export const PRESET_NAMES = PRESETS.map((p) => p[0].trimEnd());
+export const PRESET_NAMES = PRESETS.map((p) => p[0]);
 
 // ------------------------------------------------------------------ setup parameters
 const ITEMS = new Map(); // key -> {alg, page, item}
@@ -159,17 +158,6 @@ const get14 = (o, signed) => (d) => { const v = (d[o] & 0x7f) | ((d[o + 1] & 0x7
 const set14 = (o) => (d, v) => { const u = v & 0x3fff; d[o] = u & 0x7f; d[o + 1] = (u >> 7) & 0x7f; };
 /** The values ADJUST reaches for item it, in order. */
 export const valuesOf = (it) => it.vals || Array.from({ length: it.max - it.min + 1 }, (_, i) => it.min + i);
-function presetValuesOutside(a, it) {
-  if (it.form === 2 || it.t == null) return [];
-  const reach = new Set(valuesOf(it));
-  const out = new Set();
-  for (const [, h] of PRESETS) {
-    if (parseInt(h.slice(0, 2), 16) !== a) continue;
-    const v = parseInt(h.slice(2 * it.p, 2 * it.p + 2), 16);
-    if (!reach.has(v) && itemText(it, v) != null) out.add(v);
-  }
-  return [...out].sort((x, y) => x - y);
-}
 const PATCH_CACHE = new Map();
 /** The text the unit shows for a patch Scale (kind 0, 0-511) or Offset (kind 1, -8192..8191) with Dest `dest` in algorithm a. */
 export function patchText(a, dest, kind, v) {
@@ -217,9 +205,11 @@ function itemParam(a, page, it) {
   const reach = valuesOf(it);
   if (reach.length <= 130) {
     const opts = reach.map((v) => [v, itemText(it, v)]);
-    // values the ROM presets keep outside the panel's range (an unused patch: Src / Dest 127), with the unit's text
-    for (const v of presetValuesOutside(a, it)) opts.push([v, `${itemText(it, v)} (ROM preset value, not on the panel)`]);
-    return { ...base, options: opts };
+    // a value outside the panel's range (some ROM presets hold one) is listed with the unit's text while it is there
+    return { ...base, options: opts, dynamic: (d) => {
+      const v = d[it.p], t = it.form === 2 || opts.some(([x]) => x === v) ? null : itemText(it, v);
+      return { hidden: algOf(d) !== a, options: t == null ? opts : [...opts, [v, `${t} (not on the panel)`]] };
+    } };
   }
   return { ...base, min: it.min, max: it.max, input: 'number', format: (v) => itemText(it, v) ?? String(v) };
 }
@@ -242,6 +232,34 @@ export function textOfParam(a, p, d) {
   if (!x) return null;
   return itemText(x.it, readParam(d, PARAM_BY_KEY.get(`a${a}p${p}`)));
 }
+
+/** Where a new setup differs from the neutral values: the filters open, the levels up. */
+const START = { 'Pitch Intrvl': 24 / 36, 'High Cut Frq': 1, 'Low Cut Freq': 0, 'Input Level': 1, 'Output Level': 1 };
+const STARTS = new Map();
+/** A setup of our own to start from: algorithm a with neutral settings, no patches. */
+export function startSetup(a, name = '') {
+  let d = STARTS.get(a);
+  if (!d) {
+    d = new Uint8Array(SIZE);
+    d[P.alg] = a;
+    for (const pg of ALGS.find((x) => x.v === a).pages) for (const it of pg.items) {
+      if (it.none || pg.page >= 7) continue;
+      const v = valuesOf(it), at = START[it.long] ?? null;
+      writeParam(d, paramOf(a, it.p), v[at === null ? neutralIndex(it.long, v.map((x) => itemText(it, x) ?? '')) : at * (v.length - 1)]);
+    }
+    for (let k = 0; k < PATCH.count; k++) d.set([0x7f, 0, 0x7f, 0, 2, 0, 0], PATCH.first + PATCH.size * k); // Src and Dest off, Scale 0 %
+    STARTS.set(a, d);
+  }
+  d = d.slice();
+  setName(d, name);
+  return d;
+}
+/** What the simulated unit holds as ROM preset i: the unit's name for it, neutral settings. */
+export const demoPreset = (i) => { const d = startSetup(PRESETS[i][1], PRESET_NAMES[i]); d[24] = 90 + (i % 30); return d; };
+/** Where the simulator gets its ROM presets (the emulator checks and tests give it the EPROM's). */
+export const demoRom = { of: demoPreset };
+/** The active setup the simulator starts with: a setup of our own, and the unit's settings after its first power-up. */
+export const SETUP0 = Uint8Array.from([...startSetup(1, 'DEMO'), ...SETTINGS0]);
 
 /** The name as parameter messages (55-66, one character each). */
 export const nameMessages = (d, ch = 0) => Array.from({ length: NAME_LEN }, (_, i) => paramMessage(NAME_AT + i, d[NAME_AT + i], 1, ch));
@@ -284,7 +302,7 @@ const w14 = (d, o) => (d[o] & 0x7f) | ((d[o + 1] & 0x7f) << 7);
 const readBack = (p, v, form, ctx) => [paramMessage(p, v, form, chOf(ctx)), requestMessage(REQ.setup, null, chOf(ctx))];
 // side effects the editor reproduces (after) or reads back from the unit (send: the parameter, then a setup request)
 const SIDE = {
-  76: { after: (d, v) => { d.set(romPreset(v), 0); d[77] = v; d[78] = 1; return `The LXP-15 loads preset ${v + 1} into the active setup.`; } },
+  76: { send: (v, ctx) => readBack(76, v, 1, ctx), after: (d, v) => { d[77] = v; d[78] = 1; return `The LXP-15 loads preset ${v + 1} into the active setup.`; } },
   75: { send: (v, ctx) => readBack(75, v, 1, ctx), after: (d, v) => { d[77] = v; d[78] = 0; return `The LXP-15 loads register ${v + 1} into the active setup.`; } },
   74: { after: (d, v) => { d[71] = v; d[72] = 1; } },
   73: { after: (d, v) => { d[71] = v; d[72] = 0; } },
@@ -367,7 +385,7 @@ export function unitParam(st, p, v, form = 1) {
   const s = st.setup;
   if (form === 2) { s[p] = v & 0x7f; s[p + 1] = (v >> 7) & 0x7f; } else s[p] = v & 0x7f;
   v = form === 2 ? v & 0x3fff : v & 0x7f;
-  const load = (kind, n) => { s.set(kind ? romPreset(n) : st.registers[n], 0); s[77] = n; s[78] = kind; };
+  const load = (kind, n) => { s.set(kind ? demoRom.of(n) : st.registers[n], 0); s[77] = n; s[78] = kind; };
   switch (p) {
     case 76: load(1, v); return true;
     case 75: load(0, v); return true;
@@ -417,7 +435,7 @@ export const mapParams = Array.from({ length: 128 }, (_, n) => ({
 // ------------------------------------------------------------------ simulator
 function simulate() {
   const st = {
-    setup: Uint8Array.from(SETUP0), registers: PRESETS.map((_, i) => romPreset(i)), map: new Uint8Array(MAP_SIZE),
+    setup: Uint8Array.from(SETUP0), registers: PRESETS.map((_, i) => demoRom.of(i)), map: new Uint8Array(MAP_SIZE),
     display: '', stored: 0,
   };
   const channel = () => st.setup[P.midiChannel];
@@ -526,10 +544,9 @@ function libraryItems(msgs) {
 // Left Delay; Glide / PreDly / Feedback) and modulation (Pch/Dly: pitch shift while Pitch Enable is On;
 // ChorDly: chorus at Chorus Rate) become effects.*, each value as a fraction of its panel range. Exact bytes in
 // extra (family 'lexicon-lxp15'). fromCommon: the same family loads the bytes; anything else picks the
-// algorithm that has the effects, starts from the first ROM preset with it and sets what maps; the name of the
+// algorithm that has the effects, starts from neutral settings and sets what maps; the name of the
 // register it replaces is kept.
 const FAMILY = 'lexicon-lxp15';
-const firstPresetOf = (a) => Math.max(0, PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === a));
 function frac(a, name, d) {
   const it = findItem(a, name);
   if (!it) return undefined;
@@ -593,11 +610,10 @@ function fromCommon(c, base) {
   const a = pickAlgorithm(fx);
   if (a < 0) {
     r.dropped.push('No effect in the source sound: the register keeps its algorithm and settings');
-    return { data: Uint8Array.from(base || romPreset(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || startSetup(1)), report: tidy(r) };
   }
-  const n = firstPresetOf(a);
-  const d = romPreset(n);
-  r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from preset ${n + 1} (${PRESET_NAMES[n]})`);
+  const d = startSetup(a);
+  r.approximated.push(`Algorithm ${ALGS.find((g) => g.v === a).name}, starting from neutral settings`);
   if (fx.reverb && REVERB[a]) {
     setFrac(a, a === 3 ? 'Slope' : 'Decay Time', d, fx.reverb.time, r, 'Reverb time');
     setFrac(a, 'Pre Delay', d, fx.reverb.preDelay, r, 'Pre-delay');
@@ -651,11 +667,25 @@ const isSetup = (r) => parse(r)?.kind === 'setup';
 async function fetchRegister(api, n) {
   return api.request(requestMessage(REQ.register, n, chOf(api.ctx)), (r) => { const m = parse(r); return m?.kind === 'register' && m.n === n; }, (r) => parse(r).data);
 }
+/**
+ * A ROM preset is loaded by Preset (76). The unit loads only when the number changes, so another number goes first: within the
+ * 297 ms the load waits, only the last one loads.
+ */
+const presetMessages = (i, ch = 0) => [paramMessage(P.preNum, i ^ 1, 1, ch), paramMessage(P.preNum, i, 1, ch)];
+/** ROM preset i from the unit: it loads the preset, then sends its active setup. An Offset the LFO moves is the moment's: left out. */
+export const kept = unitPresets({ id: FAMILY, unit: 'LXP-15', what: 'ROM presets', count: PRESETS.length, size: SIZE, read: async (api, i) => {
+  api.send(presetMessages(i, chOf(api.ctx)));
+  const d = await api.request(requestMessage(REQ.setup, null, chOf(api.ctx)), isSetup, (r) => parse(r).data.slice(0, SIZE));
+  if (nameOf(d) !== PRESET_NAMES[i]) throw new Error(`The LXP-15 has "${nameOf(d)}" loaded, not preset ${i + 1}. Try again.`);
+  for (let k = 0; k < PATCH.count; k++) { const at = PATCH.first + PATCH.size * k; if (d[at] === LFO && d[at + 2] !== 0x7f) d.fill(0, offsetOf(k), offsetOf(k) + 2); }
+  return d;
+} });
+const LFO = 0x45; // the patch Src LFO Out
 function sendParam(p, v, d, ctx) {
   if (!p.lxp) return null;
   return paramMessage(p.lxp.p, v, p.lxp.form || 1, chOf(ctx));
 }
-export default {
+const def = {
   coverage: 'Edits the LXP-15\'s active setup (all five algorithms: every PAGE 1-10 soft button with its name, long name and value texts; four patches; the name), its 128 registers, its settings (MIDI channel, display, memory protect, program change and global patch, setup numbers) and its program map, and shows the 128 ROM presets. Sends each change as you make it, reads the setup, the registers and the map, stores and loads registers, and makes a complete dump. Not checked on hardware: checked against its own firmware running in an emulator.',
   sysex: { manufacturer: [0x06], model: 0x06 },
   minGap: 20,
@@ -689,7 +719,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Setup', icon: '◆', label: 'Active setup', size: SIZE,
-      init: () => romPreset(0),
+      init: () => startSetup(1, 'INIT'),
       request: (ctx) => requestMessage(REQ.setup, null, chOf(ctx)),
       match: isSetup,
       decode: (raw) => parse(raw).data.slice(0, SIZE),
@@ -731,16 +761,14 @@ export default {
         label: 'Registers and presets', banks: [[0, 'Registers 1-128'], [1, 'Presets 1-128 (ROM)']],
         count: () => 128,
         slotLabel: (bank, i) => `${bank ? 'P' : 'R'}${i + 1}`,
-        note: (bank) => (bank ? 'ROM presets: Edit loads one from the editor\'s own copy; Play loads it on the unit (as Preset on PAGE 0 does).'
+        note: (bank) => (bank ? 'Edit reads the preset from the unit, which has to be connected. The LXP-15 loads it for that, so store your changes first. Each is read once and kept in the Branch Library. Play loads it on the unit, as Preset on PAGE 0 does.'
           : 'Edit reads the register; Store writes it (Memory Protect Off); Play loads it.'),
         names: (bank) => (bank === 1 ? PRESET_NAMES : null),
         writable: (bank) => bank === 0,
         name: nameOf,
-        // a ROM preset is loaded by Preset (76); Setup # (77) loads from the kind loaded last (78): a register after one
-        // (the unit loads only when the number changes, so another number goes first: within the 297 ms the load waits, only the
-        // last one loads)
-        recall: (bank, i, ctx) => (bank ? [paramMessage(P.preNum, i ^ 1, 1, chOf(ctx)), paramMessage(P.preNum, i, 1, chOf(ctx))] : [loadMessage(i, chOf(ctx))]),
-        fetch: async (api, bank, i) => (bank === 1 ? romPreset(i) : fetchRegister(api, i)),
+        // a ROM preset by Preset (76), not Setup # (77), which loads from the kind loaded last (78)
+        recall: (bank, i, ctx) => (bank ? presetMessages(i, chOf(ctx)) : [loadMessage(i, chOf(ctx))]),
+        fetch: async (api, bank, i) => (bank === 1 ? kept.fetch(api, i) : fetchRegister(api, i)),
         scanBank: async (api, bank, onName) => {
           if (bank === 1) { PRESET_NAMES.forEach((s, i) => onName(i, s)); return; }
           for (let i = 0; i < 128; i++) onName(i, nameOf(await fetchRegister(api, i)));
@@ -789,5 +817,7 @@ export default {
     'While a patch has a Src and a Dest, the unit writes the patch output into its Offset; with the global patch on, MIDI controllers set parameters themselves.',
   ],
 };
+
+export default withUnitPresets(def, kept);
 
 export const _test = { simulate, toCommon, fromCommon, sendParam, describe, libraryItems };

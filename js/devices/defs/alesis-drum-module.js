@@ -21,6 +21,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { byteName } from '../generic/namefield.js';
 import { programList } from '../generic/program-list.js';
+import { demoKit, DEMO_KIT_NAMES } from './demo-sounds.js';
 import { clamp, hashBytes, nearestName, tidy } from './translate-helpers.js';
 
 export const SET_SIZE = 334;
@@ -66,7 +67,7 @@ export function cleanSet(d, counts) {
  *      displayLength, map (display characters), chars, text: { mode, modes, outputs, foot, ... }, alsoTriggers (the DM5: D4 trigger dumps) , coverage }
  */
 export function drumModule(o) {
-  const { VOICES, FACTORY_SETS, FACTORY_TRIGGERS, FACTORY_TABLE, FACTORY_SYSTEM } = o.data;
+  const { VOICES, FACTORY_TRIGGERS, FACTORY_TABLE, FACTORY_SYSTEM } = o.data;
   const COUNTS = VOICES.map(([, v]) => v.length);
   const HDR = [0xf0, 0x00, 0x00, 0x0e, o.model];
   const T = o.text;
@@ -101,8 +102,19 @@ export function drumModule(o) {
 
   // ---------------------------------------------------------------- the drum set
   const NAME = byteName({ at: 0, length: 14, map: o.map });
-  const factorySet = (n) => fromBase64(FACTORY_SETS[n]);
   const VOICE_OPTIONS = VOICES.flatMap(([, list], g) => list.map((_, v) => [(g << 7) | v, voiceText(g, v)]));
+  /** A drum set of our own (n: which of the unit's sounds), notes from 036. Used for a new set and by the demo unit. */
+  function madeSet(n, name) {
+    const d = new Uint8Array(SET_SIZE), list = demoKit(n, VOICE_OPTIONS.map(([, t]) => t)), at = new Map(list.map((x) => [x.note - 36, x]));
+    NAME.set(d, name); d[14] = 36; d[15] = 8; d[16] = 6;
+    [0, 2, 6, 10, 9, 5, 13, 15, 3, 18, 20, 25].forEach((k, t) => { d[17 + t] = k; });
+    for (let i = 0; i < NOTES; i++) {
+      const x = at.get(i) ?? list[(i * 3) % list.length], v = VOICE_OPTIONS[x.sound][0], a = recordAt(i);
+      d[a] = Math.round(x.level * 99); d[a + 1] = (v >> 7) | (Math.round(3 + x.pan * 3) << 4); d[a + 2] = v & 0x7f; d[a + 4] = 4 | (x.muteGroup ? 2 << 3 : 0);
+    }
+    return cleanSet(d, COUNTS);
+  }
+  const initSet = () => madeSet(0, 'Init');
   const MODES = T.modes.map((t, i) => [i, t]);
   const OUTPUTS = T.outputs.map((t, i) => [i, t]);
   // every change sends the whole set to the edit buffer (the unit takes no smaller piece of one)
@@ -233,7 +245,7 @@ export function drumModule(o) {
     const r = emptyReport();
     const ex = c?.extra?.family === FAMILY && c.extra.set ? fromBase64(c.extra.set) : null;
     if (ex?.length === SET_SIZE && c.extra.model === o.id) { r.mapped.push('the whole drum set'); return { data: cleanSet(ex, COUNTS), report: r }; }
-    const d = Uint8Array.from(ex?.length === SET_SIZE ? ex : base?.length === SET_SIZE ? base : factorySet(0));
+    const d = Uint8Array.from(ex?.length === SET_SIZE ? ex : base?.length === SET_SIZE ? base : initSet());
     if (typeof c?.name === 'string' && c.name) NAME.set(d, [...c.name].filter((ch) => o.chars.includes(ch)).join(''));
     if (ex?.length === SET_SIZE) r.mapped.push('root, footswitch and trigger notes, volume, pan, pitch, output and mode of every note');
     let exact = 0, near = 0;
@@ -261,7 +273,8 @@ export function drumModule(o) {
 
   // ---------------------------------------------------------------- demo mode: a unit answering as its OS does
   function simulate() {
-    const st = { edit: factorySet(0), sets: FACTORY_SETS.map((s) => fromBase64(s)), system: Uint8Array.from(FACTORY_SYSTEM), triggers: fromBase64(FACTORY_TRIGGERS), table: fromBase64(FACTORY_TABLE), lastOp: 0, display: '', errors: 0 };
+    const sets = Array.from({ length: SETS }, (_, n) => madeSet(n, n < DEMO_KIT_NAMES.length ? DEMO_KIT_NAMES[n] : `Demo Set ${pp2(n)}`));
+    const st = { edit: Uint8Array.from(sets[0]), sets, system: Uint8Array.from(FACTORY_SYSTEM), triggers: fromBase64(FACTORY_TRIGGERS), table: fromBase64(FACTORY_TABLE), lastOp: 0, display: '', errors: 0 };
     const out = (code, d) => { st.lastOp = code; const b = Array.from(d); return [...HDR, st.system[1], code, ...b, sum7(b), 0xf7]; };
     const load = (n) => { st.edit = Uint8Array.from(st.sets[n]); st.system[2] = n; st.system[0] &= ~EDITED; };
     /** The receiver's checks of a drum set (it refuses the message whole). */
@@ -340,7 +353,7 @@ export function drumModule(o) {
     objects: [
       {
         key: 'set', page: 'Drum set', icon: '▦', label: 'Drum set', size: SET_SIZE, autoLoad: true,
-        init: () => factorySet(0),
+        init: initSet,
         request: () => msg.request(0x41), match: isEdit, decode: setData,
         params: SET_PARAMS,
         sections: [{ key: 'notes', label: 'Notes' }, { key: 'setup', label: 'Root, triggers, footswitch' }],
@@ -421,6 +434,6 @@ export function drumModule(o) {
     afterFullDump: async ({ results }) => { for (const r of results) if (r.messages) r.messages = r.messages.map((m) => (isSystem(m) ? normal(m) : m)); },
     midiNotes: o.midiNotes,
   };
-  def._test = { msg, SET_PARAMS, SETUP_PARAMS, VOICES, COUNTS, simulate, voiceText, noteText, factorySet, initSetup, setupFrom, setupMessages, toCommon, fromCommon, libraryItems, normal, isSystem, isEdit, isTriggers, isTable, isDisplay, setNumber, setData, voiceFor, TRIG_AT, TABLE_AT, NAME };
+  def._test = { msg, SET_PARAMS, SETUP_PARAMS, VOICES, COUNTS, simulate, voiceText, noteText, initSet, initSetup, setupFrom, setupMessages, toCommon, fromCommon, libraryItems, normal, isSystem, isEdit, isTriggers, isTable, isDisplay, setNumber, setData, voiceFor, TRIG_AT, TABLE_AT, NAME };
   return def;
 }

@@ -106,8 +106,9 @@ const STEP_ROWS = [
 export const steps = (b) => STEP_ROWS.flatMap(([label, key, texts, at, mask, shift]) => Array.from({ length: 16 }, (_, i) => ({
   key: `${key}${i + 1}`, section: 'arp', group: 'User pattern', label: `Step ${i + 1} ${label}`, options: named(texts), ...(key === 'gli' ? { control: 'switch' } : {}), ...bits(b + 16 + at + i, mask, shift), dynamic: (d) => ({ hidden: i > d[b + 12] }),
 })));
-export const stepLayout = { group: 'User pattern', wide: true, rows: Array.from({ length: 16 }, (_, i) => ({ label: `Step ${i + 1}`, keys: STEP_ROWS.map(([, key]) => `${key}${i + 1}`) })) };
-export const STEP_NOTE = 'Played with Pattern "User". Accent, Timing and Steplen: steps of the arrows on the display, 0 = the middle.';
+export const stepLayout = { group: 'User pattern', wide: true };
+export const STEP_NOTE = 'The arpeggiator\'s own rhythm, played with Pattern "User". Note: which of the held notes plays. Accent: louder (+) or softer (-) than played. Timing: earlier (-) or later (+) than the beat. Steplen: shorter (-) or longer (+); legato holds the note until the next one. The numbers are the steps of the arrows on the display, 0 = the middle.';
+const STEP_GRID = { end: 'Pattern Length', height: 56, zero: { Note: 0 }, lanes: { Steplen: 'Length' }, short: { Note: ['norm', 'off', 'prev', '1st', 'last', '1+L', 'chrd', 'rnd'], Accent: ['sil'], Timing: ['rnd'], Steplen: ['leg'] } };
 
 // ------------------------------------------------------------------ a sound: [byte, label, type or spec, help]
 const SHAPES = ['Pulse', 'Saw', 'Triangle', 'Sine', 'Alt1 Waves', 'Alt2 Waves'];
@@ -168,7 +169,7 @@ const envelope = (b) => ({
 });
 export const GROUP_INFO = {
   'Filter envelope': envelope(196), 'Amplifier envelope': envelope(208), 'Envelope 3': envelope(220), 'Envelope 4': envelope(232),
-  'User pattern': { note: STEP_NOTE },
+  'User pattern': { note: STEP_NOTE, steps: STEP_GRID },
   'Not on the panel': { note: 'The OS has these values, the panel and the manual do not.' },
   ...Object.fromEntries(['Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'LFO 1', 'LFO 2', 'LFO 3'].map((g) => [g, { envelope: false }])),
 };

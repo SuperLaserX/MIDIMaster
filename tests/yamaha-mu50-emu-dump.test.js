@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import def from '../js/devices/defs/yamaha-mu50.js';
+import def, { _test } from '../js/devices/defs/yamaha-mu50.js';
+import * as P from '../js/devices/defs/yamaha-mu50-perf.js';
 import { fullDumpSteps } from '../js/devices/generic/fulldump.js';
 
 const file = (f) => new URL(`../tools/yamaha/${f}`, import.meta.url);
@@ -18,7 +19,9 @@ test('the complete dump: every request answered at the first try, with the dump\
     assert.ok(r, s.label);
     msgs.push(r);
   }
-  const sim = def.simulate(), want = fullDumpSteps(def).flatMap((s) => sim.handle(Uint8Array.from(s.bytes({ deviceId: 0 })))).map((x) => Buffer.from(x).toString('hex'));
+  const sim = def.simulate(), rom = _test.PRE.fw.open(fs.readFileSync(new URL('../re/yamaha/mu/img/mu50_106.bin', import.meta.url)));
+  sim.own.memory.forEach((_m, i, l) => { l[i] = P.fromRecord(rom.subarray((i % 32) * P.RECORD, (i % 32 + 1) * P.RECORD)); }); // a new unit's memories hold the presets
+  const want = fullDumpSteps(def).flatMap((s) => sim.handle(Uint8Array.from(s.bytes({ deviceId: 0 })))).map((x) => Buffer.from(x).toString('hex'));
   assert.deepEqual(msgs.map((x) => Buffer.from(x).toString('hex')), want, 'a unit with its start values: the simulator gives the same dump');
   assert.equal(def.libraryItems(msgs).length, 132);
 });

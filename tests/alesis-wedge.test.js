@@ -5,25 +5,23 @@ import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import wedge, * as W from '../js/devices/defs/alesis-wedge.js';
+import { firmwareFiles, findRecords } from '../js/devices/defs/firmware-presets.js';
+import { firmware, NO_FIRMWARE } from './helpers/firmware.js';
 
 const obj = (k) => wedge.objects.find((o) => o.key === k);
 const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const ctx = { channel: 0 };
+/** The demo unit's presets: made up. */
+const demo = W._test.simulate().state.presets, preset = (n) => Uint8Array.from(demo[n]);
 
-test('Wedge: 28 configurations, presets and user defaults within their maxima (W1 v1.02 tables)', () => {
+test('Wedge: 28 configurations, starting values and demo programs within their maxima (W1 v1.02 tables)', () => {
   assert.equal(W.ALGORITHMS.length, 28);
   assert.deepEqual(W.ALGORITHMS.slice(0, 4).map((a) => a.name), ['ROOM+CHORUS', 'ROOM+HALL', 'PLATE', 'HALL REVERB']);
-  for (const list of [W.PRESETS, W.USER_FACTORY]) {
-    assert.equal(list.length, 128);
-    for (const h of list) {
-      const d = Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
-      const a = W.ALGORITHMS[d[1]];
-      assert.ok(a, h);
-      a.max.forEach((m, i) => assert.ok(d[14 + i] <= m, `${W.nameOf(d)} parameter ${i}`));
-    }
-  }
-  assert.equal(W.nameOf(W.presetData(0)), 'Concert Hall');
-  assert.equal(W.nameOf(W.userFactoryData(127)), 'BlankProgram', '6FE3 copied into users 100-127');
+  assert.deepEqual([demo.length, W.PRESET_NAMES.length], [128, 128]);
+  assert.deepEqual(demo.map(W.nameOf), W.PRESET_NAMES);
+  W.ALGORITHMS.forEach((_, c) => assert.deepEqual([W.startProgram(c)[1], W.fitProgram(W.startProgram(c))], [c, 0]));
+  for (const d of demo) assert.equal(W.fitProgram(Uint8Array.from(d)), 0, W.nameOf(d));
+  assert.equal(W.PRESET_NAMES[0], 'Concert Hall');
   // every parameter in use has a display text for each value 0..max
   for (const a of W.ALGORITHMS) {
     for (let i = 0; i < 24; i++) {
@@ -35,14 +33,15 @@ test('Wedge: 28 configurations, presets and user defaults within their maxima (W
 
 test('Wedge: program parameters read as the LCD shows them', () => {
   const eff = obj('effect');
-  const d = eff.init(); // preset 000 Concert Hall, LARGE HALL
+  const d = eff.init(); // neutral settings of LARGE HALL
+  d[14] = 60; d[17] = 30; d[18] = 60; d[20] = 67;
   const p = (label) => view(eff.params.find((x) => view(x, d).label === label), d);
   assert.equal(W.ALGORITHMS[d[1]].name, 'LARGE HALL');
   const show = (label) => { const q = p(label); return q.options.find((o) => o[0] === readParam(d, q))[1]; };
-  assert.equal(show('Decay'), '2.93 s');
-  assert.equal(show('LPF'), '2.83 kHz');
+  assert.equal(show('Decay'), '4.17 s');
+  assert.equal(show('LPF'), '963 Hz');
   assert.equal(show('PDly'), '067 ms');
-  assert.equal(show('Dens'), '093%');
+  assert.equal(show('Dens'), '060%');
   assert.equal(show('LDamp'), 'OFF');
   // a two-effect configuration names each effect's parameters after it
   const rc = Uint8Array.from(d);
@@ -63,7 +62,7 @@ test('Wedge: program parameters read as the LCD shows them', () => {
 });
 
 test('Wedge: message formats (receiver 194D, transmitters 1B07-1C8B)', () => {
-  const d = W.presetData(3);
+  const d = preset(3);
   const e = W.msg.edit(ctx, d);
   assert.equal(e.length, 70);
   assert.deepEqual(e.slice(0, 7), [0xf0, 0x00, 0x00, 0x0e, 0x15, 0x00, 0x02]);
@@ -125,11 +124,20 @@ test('Wedge against its simulator: read, live edit, configuration change, store,
   await c.drain();
   const fetched = await eff.slots.fetch(api, 0, 5);
   assert.deepEqual(Array.from(fetched), Array.from(data));
-  assert.equal(W.nameOf(await eff.slots.fetch(api, 1, 0)), 'Concert Hall', 'presets come from the firmware');
+  assert.equal(W.nameOf(await eff.slots.fetch(api, 1, 0)), 'Concert Hall');
+  // a preset is recalled on the unit: with PChg On, or through the table (tbL), which is as before afterwards; OFF: an error, nothing changed
+  const table = Uint8Array.from(sim.system);
+  for (const mode of [1, 2]) { sim.pchg = mode; for (const n of [3, 127]) assert.deepEqual((await eff.slots.fetch(api, 1, n)).slice(1), demo[n].slice(1), `PChg ${mode}, preset ${n}`); }
+  await c.drain();
+  assert.deepEqual(sim.system, table);
+  sim.pchg = 0; const held = Uint8Array.from(sim.edit);
+  await assert.rejects(eff.slots.fetch(api, 1, 5), /PChg/); await c.drain(); assert.deepEqual(sim.edit, held);
+  await assert.rejects(eff.slots.fetch({ ...api, g: { connected: false } }, 1, 5), /Connect the/);
+  sim.pchg = 2;
   const names = [];
   await eff.slots.scanBank(api, 0, (i, n) => { names[i] = n; });
-  assert.equal(names[0], W.nameOf(W.userFactoryData(0)));
-  assert.equal(names[127], 'BlankProgram');
+  assert.equal(names[0], 'User 000');
+  assert.equal(names[127], 'User 127');
   assert.deepEqual(eff.slots.recall(1, 33, ctx), [[0xb0, 0, 0], [0xc0, 33]]);
 
   // system: read, change a level, the table, and the flags
@@ -161,7 +169,7 @@ test('Wedge: complete dump splits into the Head Library items', () => {
   assert.equal(items.filter((i) => i.object === 'effect').length, 129, '128 user programs and the edit buffer');
   assert.equal(items.filter((i) => i.object === 'global').length, 2);
   const one = items.find((i) => i.key === 'u7');
-  assert.equal(one.name, W.nameOf(W.userFactoryData(7)));
+  assert.equal(one.name, 'User 007');
   assert.deepEqual(Array.from(obj('effect').fromSyx(one.msgs)), Array.from(one.data));
   const s = obj('global').fromSyx(all.slice(0, 2).map((m) => Uint8Array.from(m)));
   assert.equal(s[W._test.TABLE_AT + 3], 0x83);
@@ -170,11 +178,11 @@ test('Wedge: complete dump splits into the Head Library items', () => {
 test('Wedge programs through the shared model: exact for the Wedge, a matching configuration otherwise', () => {
   const eff = obj('effect');
   for (const n of [0, 40, 60, 91, 127]) {
-    const d = W.presetData(n);
+    const d = preset(n);
     const back = eff.fromCommon(eff.toCommon(d), d);
     assert.deepEqual(Array.from(back.data), Array.from(d), W.nameOf(d));
   }
-  const hall = eff.toCommon(W.presetData(0));
+  const hall = eff.toCommon(W.startProgram(20));
   assert.equal(hall.effects.reverb.type, 'LARGE HALL');
   assert.ok(hall.effects.reverb.time > 0 && hall.effects.reverb.level > 0);
   const valid = (d) => W.ALGORITHMS[d[1]].max.every((m, i) => d[14 + i] <= m);
@@ -193,4 +201,9 @@ test('Wedge programs through the shared model: exact for the Wedge, a matching c
   }
   const dly = eff.fromCommon({ effects: { delay: { time: 0.1, level: 1 } } }).data;
   assert.equal(dly[14] * 100 + dly[15] * 10 + dly[16], 250, 'MONO DELAY 100mS/10mS/1mS digits');
+});
+
+const rom = firmware('Alesis/Alesis Wedge (W1 v1.02 2-31-0077 06-30-97) [TMS27C512].zip');
+test('the preset names are those of the EPROM', { skip: rom ? false : NO_FIRMWARE }, async () => {
+  assert.ok((await firmwareFiles(rom)).some((f) => findRecords(f.bytes, W.PRESET_NAMES.map((n) => n.padEnd(12)), W.SIZE, 2) >= 0));
 });

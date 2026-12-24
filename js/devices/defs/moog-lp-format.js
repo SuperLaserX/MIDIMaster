@@ -1,15 +1,26 @@
 // Moog Little Phatty: the bytes of a preset, the settings, the performance sets and a tuning scale, and its SysEx.
-// Read from its operating system 3.12 (build 680, Stage and Tribute) run in an emulator (tools/moog/lp/check_lp.mjs).
+// Read from its operating systems 3.12 (build 680; Stage, Tribute, Slim) and 3.21 (691 Stage, 690 Slim) run in an emulator
+// (tools/moog/lp/check_lp.mjs).
 // Every byte and where it comes from: docs/devices/moog-little-phatty.md.
 
 import { named } from '../../core/model/memmap.js';
 import { programList } from '../generic/program-list.js';
 
 export const PSIZE = 0x71;   // a preset
-export const GSIZE = 0x34;   // the global settings
+export const GSIZE = 0x39;   // the global settings here: the 52 bytes of OS 3.12 in their order, then the five of EXTRA
 export const FSIZE = 0x20;   // the performance sets: 4 x 8 preset numbers
 export const TSIZE = 0x29;   // a tuning scale: name 15, root note, 12 words, (checksum, never sent from here)
 export const PRESETS = 100;
+// OS 3.21 has 53 settings: a new one at 0F, and bits of 0E and 2F moved. The unit copies a settings message as it comes, so
+// one in the other OS's layout would shift them all: every message is written for the OS it goes to (settingsFor).
+const OLD = 0x34, NEW = 0x35, ADDED = 0x0f;
+const EXTRA = { added: 0x34, build: 0x35, count: 0x37, member: 0x38 }; // byte 0F of 3.21, build (2 bytes, 7 bits each), bytes in the message, 0 Tribute 1 Stage 2 Slim
+/** Settings of OS 3.21 (53 bytes on the wire). */
+export const isNew = (d) => d[EXTRA.count] === NEW;
+export const isSlim = (d) => d[EXTRA.member] === 2;
+export const buildOf = (d) => d[EXTRA.build] | (d[EXTRA.build + 1] << 7);
+const OS_OF = { 680: '3.12', 690: '3.21', 691: '3.21' };
+export const versionText = (b) => (b ? `${OS_OF[b] ? `OS ${OS_OF[b]}, ` : ''}build ${b}` : 'not read');
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 export const two = (v) => String(v).padStart(2, '0');
 
@@ -49,20 +60,45 @@ function unpack(raw, from, count) {
   }
   return o;
 }
-/** A data message as the unit's own: header, build number 680 (28 05), zeros, 01, then the data. */
-function message(type, n, zeros, bytes) {
-  return [...HEAD, type, SUB[type], n, 0, 0, 0, 0, 0, 0, type === TYPE.all ? 0 : 1, 0x28, 0x05, ...new Array(zeros).fill(0), 1, ...pack(bytes), 0xf7];
+/** A data message as the unit's own: header, build number 680 (28 05; the settings' own), zeros, 01, then the data. */
+function message(type, n, zeros, bytes, build = [0x28, 0x05], member = type === TYPE.all ? 0 : 1) {
+  return [...HEAD, type, SUB[type], n, 0, 0, 0, 0, 0, 0, member, ...build, ...new Array(zeros).fill(0), 1, ...pack(bytes), 0xf7];
 }
 const counted = (d) => [0, d.length, ...d];
+/** The settings as their OS writes them: 52 or 53 bytes. */
+const wire = (d) => (isNew(d) ? [...d.slice(0, ADDED), d[EXTRA.added], ...d.slice(ADDED, OLD)] : [...d.slice(0, OLD)]);
+const buildBytes = (d) => (buildOf(d) ? [d[EXTRA.build], d[EXTRA.build + 1]] : [0x28, 0x05]);
+/** 52 or 53 settings bytes as they are here. */
+export function fromBytes(bytes, build, member) {
+  const d = new Uint8Array(GSIZE), wide = bytes.length === NEW;
+  d.set(wide ? [...bytes.slice(0, ADDED), ...bytes.slice(ADDED + 1)] : bytes);
+  d[EXTRA.added] = wide ? bytes[ADDED] : 1;
+  d[EXTRA.build] = build & 127; d[EXTRA.build + 1] = build >> 7; d[EXTRA.count] = bytes.length; d[EXTRA.member] = member;
+  return d;
+}
+/** Settings d written for the OS and the model of `unit` (the unit's own settings, or null: d as it is). */
+export function settingsFor(d, unit) {
+  if (!unit) return d;
+  const o = Uint8Array.from(d);
+  if (isNew(d) !== isNew(unit)) {
+    const lock = local.get(d), source = arpSource.get(d);
+    o[EXTRA.count] = unit[EXTRA.count];
+    if (isNew(unit)) { o[0x0e] &= 0x8f; o[0x2f] = (o[0x2f] & 0xf8) | 1; o[EXTRA.added] = 1; } else { o[0x0e] = (o[0x0e] & 0x8f) | 0x40; o[0x2f] &= 0xf8; }
+    local.set(o, isNew(unit) || lock !== 2 ? lock : 0); arpSource.set(o, source);
+  }
+  for (const i of [EXTRA.build, EXTRA.build + 1, EXTRA.member]) o[i] = unit[i];
+  if (local.get(o) === 2 && isSlim(o)) local.set(o, 0);
+  return o;
+}
 export const M = {
   request: (what, n = 0) => [...HEAD, TYPE.request, REQ[what], n, ...new Array(11).fill(0), 0xf7],
   current: (d) => message(TYPE.current, 1, 6, d),
   panel: (d) => message(TYPE.panel, 1, 6, d),
   preset: (n, d) => message(TYPE.preset, n, 6, d),
-  global: (d) => message(TYPE.global, 1, 7, counted(d)),
+  global: (d) => message(TYPE.global, d[EXTRA.member], 7, counted(wire(d)), buildBytes(d), d[EXTRA.member]),
   sets: (d) => message(TYPE.sets, 1, 7, counted(d)),
   all: (list) => message(TYPE.all, 1, 7, list.flatMap((d) => [...d])),
-  bulk: (g, f, list) => message(TYPE.bulk, 1, 7, [...counted(g), ...counted(f), ...list.flatMap((d) => [...d])]),
+  bulk: (g, f, list) => message(TYPE.bulk, 1, 7, [...counted(wire(g)), ...counted(f), ...list.flatMap((d) => [...d])], buildBytes(g), g[EXTRA.member]),
 };
 /** Where the data starts: behind the zeros and the 01 that follow the build number. */
 function dataAt(raw) {
@@ -71,26 +107,29 @@ function dataAt(raw) {
   return raw[i] === 1 ? i + 1 : -1;
 }
 const chars = (n) => (n >> 1) * 3 + (n & 1) * 2;
-const NEED = { 1: 101 * PSIZE, 2: PSIZE, 3: GSIZE + FSIZE + 4 + 101 * PSIZE, 4: PSIZE, 5: PSIZE, 7: GSIZE + 2, 8: FSIZE + 2 };
+const NEED = { 1: 101 * PSIZE, 2: PSIZE, 3: OLD + FSIZE + 4 + 101 * PSIZE, 4: PSIZE, 5: PSIZE, 7: OLD + 2, 8: FSIZE + 2 };
+const sized = (raw) => (raw[3] === TYPE.global || raw[3] === TYPE.bulk ? unpack(raw, dataAt(raw), 2)[1] : 0);
 /** The type of a whole Little Phatty message (TYPE), or null. A request counts; its other messages (firmware, test) do not. */
 export function kindOf(raw) {
   if (!raw || raw.length < 16 || HEAD.some((b, i) => raw[i] !== b) || raw[raw.length - 1] !== 0xf7) return null;
   const t = raw[3];
   if (t === TYPE.request) return raw[4] <= 6 && raw.length <= 20 ? t : null;
   if (!NEED[t] || raw[4] !== SUB[t]) return null;
-  const at = dataAt(raw);
-  return at > 0 && raw.length - 1 - at === chars(NEED[t]) ? t : null;
+  const at = dataAt(raw), count = at > 0 ? sized(raw) : 0;
+  if (count && count !== OLD && count !== NEW) return null;
+  return at > 0 && raw.length - 1 - at === chars(NEED[t] + (count === NEW ? 1 : 0)) ? t : null;
 }
 export const decodePreset = (raw) => unpack(raw, dataAt(raw), PSIZE);
-export const decodeGlobal = (raw) => unpack(raw, dataAt(raw), GSIZE + 2).slice(2);
+const versionIn = (raw) => raw[13] | (raw[14] << 7);
+export const decodeGlobal = (raw) => fromBytes(unpack(raw, dataAt(raw), sized(raw) + 2).slice(2), versionIn(raw), raw[12]);
 export const decodeSets = (raw) => unpack(raw, dataAt(raw), FSIZE + 2).slice(2);
 /** All presets, or a bulk dump: {global, sets, presets}. The 101st stored preset is the unit's own spare: left out. */
 export function decodeMany(raw) {
   const bulk = raw[3] === TYPE.bulk;
-  const d = unpack(raw, dataAt(raw), NEED[raw[3]]);
-  const from = bulk ? GSIZE + FSIZE + 4 : 0;
+  const count = sized(raw), d = unpack(raw, dataAt(raw), NEED[raw[3]] + (count === NEW ? 1 : 0));
+  const from = bulk ? count + FSIZE + 4 : 0;
   return {
-    global: bulk ? d.slice(2, 2 + GSIZE) : null, sets: bulk ? d.slice(GSIZE + 4, from) : null,
+    global: bulk ? fromBytes(d.slice(2, 2 + count), versionIn(raw), raw[12]) : null, sets: bulk ? d.slice(count + 4, from) : null,
     presets: range(PRESETS).map((i) => d.slice(from + i * PSIZE, from + (i + 1) * PSIZE)),
   };
 }
@@ -137,6 +176,7 @@ export const wordOfBpm = (t) => 0xffff - (t < 1200 ? (t - 200) * 32 : 0x8000 + (
 export const MAX_BPM = 3200;
 
 export const DIVS = ['1/32 T', '1/32', '1/16 T', '1/16', '1/8 T', '1/16 DOT', '1/8', '1/4 T', '1/8 DOT', '1/4', '1/2 T', '1/4 DOT', '1/2', 'WH T', '1/2 DOT', 'WH', 'WH+1/4', 'WH+1/2', 'WH+1/2DT', '2 WHOLE', '3 WHOLE', '4 WHOLE'];
+const NEW_DIVS = DIVS.map((x) => x.replace('WHOLE', 'WH')); // as OS 3.21 writes them
 const ONOFF = [[0, 'OFF'], [1, 'ON']];
 const FEET = ["16'", "8'", "4'", "2'"];
 const BEND = ['0', '2', '3', '4', '5', '7', '12'];
@@ -181,7 +221,7 @@ const PRESET_ROWS = [
   ['p24_1', G.trig, 'Volume sens', { offset: 0x24, shift: 1, bits: 4, min: 0, max: 15, control: 'knob', cc: 92, step: 8, help: `Velocity to the volume. ${NOT_TRIBUTE}` }],
   bits(0x14, 0, 3, 89, G.keys, 'KB octave', ['-2', '-1', '0', '+1', '+2'], 16, { bits: 8 }), bits(0x25, 6, 2, 111, G.keys, 'KB priority', ['GLOB', 'LOW', 'HIGH', 'LAST'], 32),
   ['p61', G.arp, 'Rate', { offset: 0x61, size: 2, min: 200, max: MAX_BPM, control: 'number', format: (v) => `${(v / 10).toFixed(1)} BPM`, parse: (t) => { const x = parseFloat(t); return Number.isFinite(x) ? Math.round(x * 10) : null; }, get: (d) => bpmOf(u16(d, 0x61)), set: (d, v) => { const w = wordOfBpm(v); d[0x61] = w >> 8; d[0x62] = w & 0xff; }, cc: 4, help: 'With the internal clock' }],
-  bits(0x27, 1, 2, 114, G.arp, 'Clock source', ['INT', 'MIDI', 'GLOBAL'], 43), ['p6d', G.arp, 'Clock division', { offset: 0x6d, ...list([...DIVS, 'GLOBAL']), cc: 115, ccOf: (v) => (v === 22 ? 127 : v * 6), ccVal: (c) => (c === 127 ? 22 : Math.floor(c / 6)) }],
+  bits(0x27, 1, 2, 114, G.arp, 'Clock source', ['INT', 'MIDI', 'GLOBAL'], 43), ['p6d', G.arp, 'Clock division', { offset: 0x6d, ...list([...DIVS, 'GLOBAL']), dynamic: (_d, ctx) => (ctx?.data?.global && isNew(ctx.data.global) ? { options: named([...NEW_DIVS, 'GLOBAL']) } : {}), cc: 115, ccOf: (v) => (v === 22 ? 127 : v * 6), ccVal: (c) => (c === 127 ? 22 : Math.floor(c / 6)) }],
   bits(0x28, 0, 3, 116, G.arp, 'Octaves', OCT_ARP, 0, { ccOf: (v) => OCT_CC[v] ?? 71, ccVal: (c) => nearest(OCT_CC, c) }),
   bits(0x28, 3, 2, 117, G.arp, 'Pattern', ['UP', 'DN', 'ORDER'], 43), bits(0x28, 5, 2, 118, G.arp, 'Mode', ['LOOP', 'BACK/FORTH', 'ONCE'], 43),
   ['p6e', G.arp, 'Gate length', { offset: 0x6e, ...list(['50%', '100%', '>100%', 'GLOBAL']), cc: 95, step: 32 }],
@@ -193,8 +233,8 @@ const PRESET_ROWS = [
   ].map(([at, label, options]) => [`p${at.toString(16)}`, G.knobs, label, { offset: at, ...list(options) }]),
   ...Object.values(KNOBS).flatMap((label, k) => [
     [`map${k}`, G.map, `${label}: controller`, { offset: 0x1b + 2 * k, ...list(POT_CCS) }],
-    [`mapm${k}`, G.map, `${label}: goes to`, { offset: 0x23, shift: 2 * k, bits: 2, ...list(['EXT', 'INT', 'BOTH']), stored: true, help: 'EXT: MIDI. INT: the unit itself. Works after Store and Play' }],
-    [`mapv${k}`, G.map, `${label}: knob value`, { offset: 0x1c + 2 * k, min: 0, max: 255, get: (d) => 255 - d[0x1c + 2 * k], set: (d, v) => { d[0x1c + 2 * k] = 255 - v; }, control: 'knob', stored: true, help: 'Where the mapped knob stood. Works after Store and Play' }],
+    [`mapm${k}`, G.map, `${label}: goes to`, { offset: 0x23, shift: 2 * k, bits: 2, ...list(['EXT', 'INT', 'BOTH']), stored: true, help: 'EXT: MIDI. INT: the unit itself. OS 3.12: works after Store and Play' }],
+    [`mapv${k}`, G.map, `${label}: knob value`, { offset: 0x1c + 2 * k, min: 0, max: 255, get: (d) => 255 - d[0x1c + 2 * k], set: (d, v) => { d[0x1c + 2 * k] = 255 - v; }, control: 'knob', stored: true, help: 'Where the mapped knob stood. OS 3.12: works after Store and Play' }],
   ]),
   // no code of the OS reads these
   ...[[0x00, 0, 8], [0x0e, 0, 1], [0x0f, 2, 1], [0x0f, 7, 1], [0x26, 0, 8], [0x27, 0, 1], [0x27, 3, 5], [0x28, 7, 1], [0x29, 0, 8], [0x2a, 0, 8], [0x3b, 0, 8], [0x3c, 0, 8], [0x43, 0, 8], [0x44, 0, 8],
@@ -265,12 +305,24 @@ const OUTS = ['NONE', 'DIN OUT', 'USB OUT', 'BOTH OUT'];
 /** The Tribute Edition has no headphone volume in its settings; the Stage's is never 0. */
 export const isTribute = (d) => d[0x1d] === 0;
 const USB_ONLY = 'Used with the USB board';
+// 0E: local control off is bit 4 in 3.12; 3.21 has a value in bits 4-5. 2F: 3.21 put SYNC LOCK in bit 0 and moved the clock source up.
+const local = {
+  get: (d) => (isNew(d) ? (d[0x0e] >> 4) & 3 : (d[0x0e] >> 4) & 1 ? 0 : 1),
+  set: (d, v) => { d[0x0e] = isNew(d) ? (d[0x0e] & 0xcf) | (v << 4) : (d[0x0e] & 0xef) | (v ? 0 : 0x10); },
+};
+const arpSource = {
+  get: (d) => (isNew(d) ? (d[0x2f] >> 1) & 3 : d[0x2f] & 7),
+  set: (d, v) => { d[0x2f] = isNew(d) ? (d[0x2f] & 0xf9) | (v << 1) : (d[0x2f] & 0xf8) | v; },
+};
+const divs = (d) => (isNew(d) ? { options: named(NEW_DIVS) } : {});
+const only = (test) => (d) => ({ hidden: !test(d) });
+const SEND_CCS = ['ALL CCs', 'ALL-Vol', 'WHEELS', 'NONE'];
 const GLOBAL_ROWS = [
-  ['g4', 'MIDI', 'MIDI channel in', { offset: 4, ...list([[0, 'OFF'], ...CH]) }], ['g5', 'MIDI', 'MIDI channel out', { offset: 5, ...list([[0, 'OFF'], ...CH]) }],
-  ['g0e_4', 'MIDI', 'Local control', { offset: 0x0e, shift: 4, bits: 1, ...list([[0, 'ON'], [1, 'OFF']]) }],
+  ['g4', 'MIDI', 'MIDI channel in', { offset: 4, ...list([[0, 'OFF'], ...CH, [17, 'OMNI']]), dynamic: (d) => ({ options: [[0, 'OFF'], ...CH, ...(isSlim(d) ? [[17, 'OMNI']] : [])] }) }], ['g5', 'MIDI', 'MIDI channel out', { offset: 5, ...list([[0, 'OFF'], ...CH]) }],
+  ['g0e_4', 'MIDI', 'Local control', { offset: 0x0e, shift: 4, bits: 2, ...list([[1, 'ON'], [0, 'OFF'], [2, 'noKB']]), ...local, dynamic: (d) => ({ options: [[1, 'ON'], [0, 'OFF'], ...(isNew(d) && !isSlim(d) ? [[2, 'noKB']] : [])] }) }],
   ['g0e_1', 'MIDI', 'Program change send', { offset: 0x0e, shift: 1, bits: 1, ...list(ONOFF) }], ['g0e_2', 'MIDI', 'Program change receive', { offset: 0x0e, shift: 2, bits: 1, ...list(ONOFF) }],
-  ['g26_6', 'MIDI', 'Send CCs', { offset: 0x26, shift: 6, bits: 2, ...list(['ALL CCs', 'ALL-Vol', 'WHEELS', 'NONE']), dynamic: (d) => ({ options: named(isTribute(d) ? ['ALL CCs', 'WHEELS', 'NONE'] : ['ALL CCs', 'ALL-Vol', 'WHEELS', 'NONE']) }) }],
-  ['g2f_3', 'MIDI', 'Send 14bit', { offset: 0x2f, shift: 3, bits: 1, ...list(ONOFF) }], ['g23_1', 'MIDI', 'MIDI merge', { offset: 0x23, shift: 1, bits: 1, ...list(ONOFF) }],
+  ['g26_6', 'MIDI', 'Send CCs', { offset: 0x26, shift: 6, bits: 2, ...list(SEND_CCS), dynamic: (d) => ({ options: named(SEND_CCS.filter((x) => x !== (isTribute(d) ? 'ALL-Vol' : isSlim(d) ? 'WHEELS' : ''))) }) }],
+  ['g2f_3', 'MIDI', 'Send 14bit', { offset: 0x2f, shift: 3, bits: 1, ...list(ONOFF) }], ['g23_1', 'MIDI', 'MIDI merge', { offset: 0x23, shift: 1, bits: 1, ...list(ONOFF), help: 'Passes MIDI IN on to MIDI OUT. ON: it also mixes the editor\'s requests into the answers, so reading fails' }],
   ['g24_0', 'USB', 'MIDI in', { offset: 0x24, shift: 0, bits: 2, ...list(PORTS), help: USB_ONLY }], ['g24_2', 'USB', 'MIDI out', { offset: 0x24, shift: 2, bits: 2, ...list(PORTS), help: USB_ONLY }],
   ['g24_4', 'USB', 'From USB to', { offset: 0x24, shift: 4, bits: 2, ...list(OUTS), help: USB_ONLY }], ['g24_6', 'USB', 'From DIN to', { offset: 0x24, shift: 6, bits: 2, ...list(OUTS), help: USB_ONLY }],
   ['poly', 'Keyboard', 'Poly', { offset: 0x0c, size: 2, options: [[0, 'OFF'], ...range(15).flatMap((k) => range(k + 2).map((i) => [(k + 2) * 256 + i + 1, `${i + 1} of ${k + 2}`]))], control: 'list', get: (d) => (d[0x0d] ? d[0x0c] * 256 + d[0x0d] : 0), set: (d, v) => { if (v) d[0x0c] = v >> 8; d[0x0d] = v & 0xff; }, help: 'Several units in a chain, a note each' }],
@@ -278,24 +330,29 @@ const GLOBAL_ROWS = [
   ['g0f', 'Tuning', 'Fine tune knob', { offset: 0x0f, ...list(['OFF', 'ON', 'AUTO']) }],
   ['g10', 'Tuning', 'Fine tune', { offset: 0x10, size: 2, min: -1024, max: 1023, get: (d) => u16(d, 0x10) - 1024, set: (d, v) => { const w = v + 1024; d[0x10] = w >> 8; d[0x11] = w & 0xff; }, control: 'knob', format: (v) => (v > 0 ? `+${v}` : String(v)) }],
   ['g28', 'Tuning', 'Tuning scale', { offset: 0x28, ...list([[0, '0 Equal Temp'], ...range(31).map((i) => [i + 1, String(i + 1)])]) }],
-  ['g26_0', 'LFO clock', 'Clock source', { offset: 0x26, shift: 0, bits: 2, ...list(['INTERNAL', 'MIDI']), cc: 102, step: 64 }], ['g30', 'LFO clock', 'Clock division', { offset: 0x30, ...list(DIVS), cc: 103, step: 6, help: 'With the MIDI clock' }],
-  ['g2f_0', 'Arpeggiator', 'Clock source', { offset: 0x2f, shift: 0, bits: 3, ...list(['INTERNAL', 'MIDI']) }], ['g31', 'Arpeggiator', 'Clock division', { offset: 0x31, ...list(DIVS) }], ['g27', 'Arpeggiator', 'Gate length', { offset: 0x27, ...list(['50%', '100%', '>100%']) }],
+  ['g26_0', 'LFO clock', 'Clock source', { offset: 0x26, shift: 0, bits: 2, ...list(['INTERNAL', 'MIDI']), cc: 102, step: 64 }], ['g30', 'LFO clock', 'Clock division', { offset: 0x30, ...list(DIVS), cc: 103, step: 6, help: 'With the MIDI clock', dynamic: divs }],
+  ['g2f_0', 'Arpeggiator', 'Clock source', { offset: 0x2f, shift: 0, bits: 3, ...list(['INTERNAL', 'MIDI']), ...arpSource }], ['g31', 'Arpeggiator', 'Clock division', { offset: 0x31, ...list(DIVS), dynamic: divs }], ['g27', 'Arpeggiator', 'Gate length', { offset: 0x27, ...list(['50%', '100%', '>100%']) }],
   ['g2f_5', 'Arpeggiator', 'Send MIDI', { offset: 0x2f, shift: 5, bits: 2, ...list(['OFF', 'ARP', 'KEYS']) }], ['g2f_4', 'Arpeggiator', 'Send clock', { offset: 0x2f, shift: 4, bits: 1, ...list(ONOFF) }],
+  ['lock', 'Arpeggiator', 'Sync lock', { offset: 0x2f, shift: 0, bits: 1, ...list(ONOFF), get: (d) => (isNew(d) ? d[0x2f] & 1 : 0), set: (d, v) => { if (isNew(d)) d[0x2f] = (d[0x2f] & 0xfe) | v; }, cc: 87, step: 64, help: 'The arpeggiator keeps its beat; OFF: a new note restarts it. Also CC 87', dynamic: only(isNew) }],
   ['g2', 'Panel', 'Analogue mode', { offset: 2, ...list(['PASS-THRU', 'SNAP', 'TRACK']), help: 'What a knob does when it stands elsewhere than the stored value' }], ['g23_0', 'Panel', 'Menu wrap', { offset: 0x23, shift: 0, bits: 1, ...list([[0, 'ON'], [1, 'OFF']]) }],
   ['g0e_7', 'Panel', 'Output', { offset: 0x0e, shift: 7, bits: 1, ...list(ONOFF), help: 'The output button on the panel' }],
   ['g1d', 'Panel', 'Headphone volume', { offset: 0x1d, min: 1, max: 255, control: 'knob', dynamic: (d) => ({ hidden: isTribute(d) }) }],
   ['g13_2', 'Panel', 'EGR matrix', { offset: 0x13, shift: 2, bits: 2, ...list(['OFF', 'ON', 'AUTO']), help: 'Tribute Edition', dynamic: (d) => ({ hidden: !isTribute(d) }) }],
+  ['g29', 'Panel', 'ENTER plays note', { offset: 0x29, ...list(range(95).map((i) => [i, String(i + 4)])), dynamic: only(isSlim) }],
   ['g0', 'Panel', 'Current preset', { offset: 0, ...programList({ object: 'preset', count: PRESETS }), control: 'list' }],
   // the unit's own notes, and bytes no code of the OS reads
-  ...[[1, 0, 8], [3, 0, 8], ...[7, 8, 9, 0x0a, 0x0b].map((i) => [i, 0, 8]), [0x0e, 0, 1], [0x0e, 3, 1], [0x0e, 5, 2], [0x12, 0, 8], [0x13, 0, 2], [0x13, 4, 4], ...range(9).map((i) => [0x14 + i, 0, 8]), ...range(5).map((i) => [0x1e + i, 0, 8]), [0x23, 2, 6], [0x25, 0, 8],
-    [0x26, 2, 4], ...range(6).map((i) => [0x29 + i, 0, 8]), [0x2f, 7, 1], [0x32, 0, 4], [0x32, 6, 2], [0x33, 0, 8]]
+  ...[[1, 0, 8], [3, 0, 8], ...[7, 8, 9, 0x0a, 0x0b].map((i) => [i, 0, 8]), [0x0e, 0, 1], [0x0e, 3, 1], [0x0e, 6, 1], [0x12, 0, 8], [0x13, 0, 2], [0x13, 4, 4], ...range(9).map((i) => [0x14 + i, 0, 8]), ...range(5).map((i) => [0x1e + i, 0, 8]), [0x23, 2, 6], [0x25, 0, 8],
+    [0x26, 2, 4], ...range(5).map((i) => [0x2a + i, 0, 8]), [0x2f, 7, 1], [0x32, 0, 4], [0x32, 6, 2], [0x33, 0, 8], [EXTRA.added, 0, 8], [EXTRA.count, 0, 8], [EXTRA.member, 0, 8]]
     .map(([at, shift, n]) => [`h${at.toString(16)}_${shift}`, G.rest, `Byte ${at.toString(16).padStart(2, '0').toUpperCase()}`, { offset: at, shift, bits: n, readOnly: true, hidden: true }]),
+  ['build', 'Panel', 'Firmware', { offset: EXTRA.build, size: 2, min: 0, max: 0x3fff, readOnly: true, get: buildOf, set: () => {}, control: 'number', format: versionText }],
 ];
 export const globalParams = build(GLOBAL_ROWS);
-/** The settings the unit starts with (its own defaults, 77D2h). */
-export function initGlobal() {
+/** The settings the unit starts with (its own defaults: 77D2h in 3.12). build: 680 (OS 3.12), 690 or 691 (3.21). */
+export function initGlobal(build = 691, member = 1) {
   const d = new Uint8Array(GSIZE);
   for (const [i, v] of [[2, 2], [3, 1], [4, 1], [5, 1], [6, 2], [8, 8], [0x0a, 5], [0x0b, 10], [0x0c, 3], [0x0e, 0xc6], [0x0f, 1], [0x10, 4], [0x12, 3], [0x1c, 1], [0x1d, 0xff], [0x1e, 0x3c], [0x24, 0x0f], [0x27, 1], [0x2b, 2], [0x31, 3]]) d[i] = v;
+  if (build >= 690) { d[0x0e] = 0x96; d[0x2f] = 1; }
+  d[EXTRA.added] = 1; d[EXTRA.build] = build & 127; d[EXTRA.build + 1] = build >> 7; d[EXTRA.count] = build >= 690 ? NEW : OLD; d[EXTRA.member] = member;
   return d;
 }
 

@@ -13,7 +13,7 @@ test('REV5: the editor against its own firmware run in an emulator (skipped with
   if (!tools() || !(await import(TOOLS.href)).present()) { t.skip('firmware or tools not present'); return; }
   const { check } = await import('../tools/yamaha/rev5/check_editor.mjs');
   const report = await check({ quick: true });
-  assert.ok(report.length === 15, `every step ran (${report.length})`);
+  assert.ok(report.length === 16, `every step ran (${report.length})`);
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
 });
 

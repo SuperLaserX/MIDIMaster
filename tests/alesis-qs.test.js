@@ -18,7 +18,7 @@ const obj = (def, key) => def.objects.find((o) => o.key === key);
 const par = (def, o, key) => obj(def, o).params.find((p) => p.key === key);
 const list = (o) => (!o ? [] : Array.isArray(o[0]) ? o : [o]);
 const eq = (a, b, m) => assert.deepEqual(Array.from(a), Array.from(b), m);
-const demo = (def) => def._test.demo().programs.map((t) => fromBase64(t));
+const demo = (def) => def._test.demo().programs; // made up
 
 /** g and api with a demo unit behind them. */
 function device(def) {
@@ -164,7 +164,7 @@ test('QS: translation: exact within the line, by name between the QS6 and the ot
   const k = P8.fromCommon(kit, init), n = P8.toCommon(k.data);
   assert.equal(n.kind, 'rhythm'); assert.equal(n.notes.length, 40); assert.equal(n.notes[0].note, 36); assert.equal(n.notes[0].pan, 1); assert.ok(k.report.dropped.some((x) => /^3 drum/.test(x)));
   assert.equal(P8.category(k.data), 'drums');
-  const m = fromBase64(qs8._test.demo().mixes[1]); eq(X8.fromCommon(X8.toCommon(m), X8.init()).data, m);
+  const m = qs8._test.demo().mixes[1]; eq(X8.fromCommon(X8.toCommon(m), X8.init()).data, m);
   const p = X8.toCommon(X8.fromCommon({ kind: 'performance', name: 'Two', parts: [{ channel: 3, level: 1, transpose: -13, low: 20, high: 60 }, { channel: 3, on: true }] }, X8.init()).data).parts.filter((x) => x.on);
   assert.equal(p.length, 2); assert.equal(p.find((x) => x.channel === 3).transpose, -13);
 });

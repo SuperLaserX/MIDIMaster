@@ -37,28 +37,28 @@ test('DEQ7: the firmware\'s types, pages and texts', () => {
 test('DEQ7: messages and the memory dump', () => {
   assert.deepEqual(M.param(0, 1, 3, -48), [0xf0, 0x43, 0x10, 1, 3, 0x0d, 0x00, 0xf7]);
   assert.deepEqual(M.requestMemory(2, 45), [0xf0, 0x43, 0x22, 0x7e, 0x4c, 0x4d, 0x20, 0x20, 0x38, 0x33, 0x35, 0x36, 0x4d, 45, 0xf7]);
-  // as the unit sends ROM memory 1 (captured from the firmware)
-  const dump = M.memoryDump(0, 1, S.preset(0));
+  // a flat memory of type 1, as the unit sends it
+  const dump = M.memoryDump(0, 1, S.start(1));
   assert.equal(hex(dump.slice(0, 26)), 'f0 43 00 7e 01 08 4c 4d 20 20 38 33 35 36 4d 01 04 07 04 05 05 01 02 00 03 01');
   assert.equal(dump.length, 144);
   assert.deepEqual(dump.slice(140), [1, 0, 0x63, 0xf7]);
   const x = M.parse(Uint8Array.from(dump));
   assert.equal(x.kind, 'memory');
   assert.ok(x.ok);
-  assert.equal(hex(x.data), hex(S.preset(0)));
+  assert.equal(hex(x.data), hex(S.start(1)));
   const bad = Uint8Array.from(dump); bad[20] ^= 1;
   assert.equal(M.parse(bad).ok, false, 'checksum');
   const t = Array.from({ length: 128 }, (_, i) => (i % 90) + 1);
   const bk = M.parse(Uint8Array.from(M.bankDump(0, 3, t)));
   assert.deepEqual([bk.kind, bk.b, bk.ok, Array.from(bk.table)], ['bank', 3, true, t]);
-  assert.equal(M.checkByte(S.preset(0)), 0x36 + 0, 'ROM memory 1\'s check byte');
+  assert.equal(M.checkByte(S.start(1)), 0x36 + 0, 'the check byte');
   assert.match(deq7.describe(M.param(0, 0, 0, 7)), /L DELAY = 7/);
   assert.match(deq7.describe(dump), /memory 1: GEQ 1\/1oct L=R/);
 });
 
 test('DEQ7: the memory page: parameters by type, texts, title, type change', () => {
   reset();
-  const d = S.preset(0);
+  const d = S.start(1);
   const shown = (t) => effect.params.filter((p) => p.type !== undefined && !view(p, Uint8Array.from(d.map((v, i) => (i === 62 ? t : v)))).hidden).length;
   assert.equal(shown(1), 10);
   assert.equal(shown(14), 34);
@@ -74,10 +74,10 @@ test('DEQ7: the memory page: parameters by type, texts, title, type change', () 
   const tp = P('type');
   writeParam(d, tp, 5);
   tp.after(d, 5);
-  assert.equal(hex(d.subarray(20, 62)), hex(S.preset(12).subarray(20, 62)), 'a new type: its ROM memory\'s values');
-  assert.equal(label('t5p0', d), S.valueText(98, S.preset(12)[20]));
+  assert.equal(hex(d.subarray(20, 62)), hex(S.start(5).subarray(20, 62)), 'a new type: neutral values');
+  assert.equal(label('t5p0', d), S.valueText(98, S.start(5)[20]));
   // the foot controller note on the parameter Ft.CTRL hands to it
-  const lfo = S.preset(26);
+  const lfo = S.demoPreset(26);
   lfo[20 + 5] = 1;
   assert.match(view(P('t30p3'), lfo).help, /foot controller/);
   assert.doesNotMatch(view(P('t30p4'), lfo).help, /foot controller/);
@@ -88,13 +88,13 @@ test('DEQ7: the memory page: parameters by type, texts, title, type change', () 
 test('DEQ7: live edits go to the memory the unit plays, of the same type', () => {
   reset();
   const ctx = { channel: 0, data: {} };
-  const d = S.preset(0);
+  const d = S.start(1);
   assert.deepEqual(effect.sendParam(P('t1p2'), 5, d, ctx), [M.param(0, 1, 2, 5)]);
   assert.deepEqual(effect.sendParam(P('lOut'), 50, d, ctx), [M.param(0, 0, 2, 50)]);
   assert.deepEqual(effect.sendParam(P('type'), 5, d, ctx), [], 'TYPE only with Send');
   const out = effect.sendAll.build(d, ctx);
   assert.equal(M.parse(Uint8Array.from(out[0])).m, 31);
-  const other = S.preset(12);
+  const other = S.start(5);
   ctx.data.effect = other;
   assert.deepEqual(effect.sendParam(P('t5p0'), 5, other, ctx), [], 'the unit plays another type');
   assert.match(effect.warning(ctx), /Send/);
@@ -103,8 +103,8 @@ test('DEQ7: live edits go to the memory the unit plays, of the same type', () =>
   // the unit's own messages
   const r = effect.receive(Uint8Array.from(M.param(0, 1, 0, 9)), other, ctx);
   assert.equal(r[20], 9);
-  const m = effect.receive(Uint8Array.from(M.memoryDump(0, 52, S.preset(3))), other, ctx);
-  assert.equal(hex(m), hex(S.preset(3)));
+  const m = effect.receive(Uint8Array.from(M.memoryDump(0, 52, S.demoPreset(3))), other, ctx);
+  assert.equal(hex(m), hex(S.demoPreset(3)));
   assert.deepEqual([S._test.unit.playing.m, effect.target.value()], [52, 52]);
 });
 
@@ -129,27 +129,27 @@ test('DEQ7: playing a memory through the bank tables', () => {
 });
 
 test('DEQ7: CONVERT', () => {
-  const d = S.preset(0);
+  const d = S.start(1);
   for (let p = 0; p < 10; p++) d[20 + p] = p;
   const c = S.convert(d);
   assert.equal(c[62] & 31, 12);
   assert.deepEqual(Array.from(c.subarray(20, 40)), [...Array(10).keys(), ...Array(10).keys()]);
   assert.equal(S.titleOf(c), 'GEQ 1/1oct L/R');
-  const r = S.convert(S.preset(9));
+  const r = S.convert(S.demoPreset(9));
   assert.equal(r[62] & 31, 4, 'Rch to Lch');
-  assert.equal(S.convert(S.preset(1)), null);
+  assert.equal(S.convert(S.demoPreset(1)), null);
 });
 
 test('DEQ7: demo mode answers as the unit', () => {
   const sim = deq7.simulate();
   const [rep] = sim.handle(Uint8Array.from(M.requestMemory(0, 5)));
-  assert.equal(hex(rep), hex(M.memoryDump(0, 5, S.preset(4))));
-  const d = S.preset(7);
+  assert.equal(hex(rep), hex(M.memoryDump(0, 5, S.demoPreset(4))));
+  const d = S.demoPreset(7);
   sim.handle(Uint8Array.from(M.memoryDump(0, 70, d)));
   assert.equal(hex(sim.state.memories[69]), hex(d));
   assert.equal(sim.state.playing, 70);
-  sim.handle(Uint8Array.from(M.memoryDump(0, 7, S.preset(0))));
-  assert.equal(hex(sim.state.memories[6]), hex(S.preset(6)), 'ROM memories are not written');
+  sim.handle(Uint8Array.from(M.memoryDump(0, 7, S.start(1))));
+  assert.equal(hex(sim.state.memories[6]), hex(S.demoPreset(6)), 'ROM memories are not written');
   sim.handle(Uint8Array.from(M.param(0, 1, 0, 200)));
   assert.equal(sim.state.buffer[20], 0xd0, 'kept in the page\'s range: 200 is -56 dB steps, the lower end -48');
   sim.handle(Uint8Array.from(M.selectBank(0, 2)));
@@ -161,7 +161,7 @@ test('DEQ7: demo mode answers as the unit', () => {
 
 test('DEQ7: translator, library, pacing', () => {
   reset();
-  const d = S.preset(12);
+  const d = S.start(5);
   const c = effect.toCommon(d);
   assert.equal(c.effects.eq.bands.length, 4);
   assert.equal(hex(effect.fromCommon(c).data), hex(d), 'exact back');
@@ -176,10 +176,26 @@ test('DEQ7: translator, library, pacing', () => {
   assert.ok(gb.find((b) => b.hz === 1000).gain > 5 && gb.find((b) => b.hz === 125).gain < -5);
   const items = deq7.libraryItems([M.memoryDump(0, 33, d), M.bankDump(0, 1, Array(128).fill(5))].map((m) => Uint8Array.from(m)));
   assert.deepEqual(items.map((i) => [i.label, i.object]), [['Memory 33', 'effect'], ['Bank A', 'system']]);
-  const ctx = { data: { effect: S.preset(0) } };
+  const ctx = { data: { effect: S.start(1) } };
   assert.ok(deq7.gapAfter(Uint8Array.from(M.param(0, 1, 0, 1)), ctx) >= 65, 'a graphic band');
   assert.ok(deq7.gapAfter(Uint8Array.from([0xc0, 1]), ctx) >= 900, 'a recall');
   assert.ok(deq7.gapAfter(Uint8Array.from(M.memoryDump(0, 31, d)), ctx) >= 400, 'a memory dump');
   assert.equal(deq7.fullDump.length, 64);
   assert.match(deq7.coverage, /emulator of its OS \(v1\.6\), not on hardware/);
+});
+
+test('DEQ7: a ROM memory is read from the unit; the editor holds its title only', async () => {
+  const sim = deq7.simulate(), sent = [], rom = Uint8Array.from({ length: M.SIZE }, (_, i) => S.demoPreset(3)[i]);
+  rom[17] = 77; // settings no table of the editor has
+  sim.state.memories[3] = rom;
+  const take = (m) => { sent.push(...m); return m.flatMap((x) => sim.handle(Uint8Array.from(x))); };
+  const api = { ctx: { channel: 0, data: {}, names: {} }, send: take, g: { connected: true, client: { request: async (b, { match }) => { const raw = Uint8Array.from(take([b])[0]); assert.ok(match(null, raw)); return { raw }; } } } };
+  const d = await effect.slots.fetch(api, 0, 3);
+  assert.equal(hex(d), hex(rom));
+  assert.equal(hex(sim.state.buffer), hex(rom), 'and played');
+  assert.equal(await effect.slots.fetchName(api, 0, 3), effect.slots.names(0)[3]);
+  const before = sent.length;
+  await assert.rejects(effect.slots.fetch({ ...api, g: { connected: false } }, 0, 0), /Connect the DEQ7 first/);
+  assert.equal(sent.length, before);
+  assert.match(effect.slots.note(0), /^Edit reads the memory from the unit, which has to be connected/);
 });

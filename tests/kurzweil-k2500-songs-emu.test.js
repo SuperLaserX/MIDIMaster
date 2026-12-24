@@ -1,4 +1,4 @@
-// Songs and samples of the K2500 and K2600 against the units' own operating systems (5.01 and 4.11) in the emulator
+// Songs and samples of the K2500, K2600 and K2661 against the units' own operating systems (5.01, 4.11 and 1.30) in the emulator
 // (tools/k2500/os_songs.py and os_sds.py; not runnable without the systems' files, then skipped): the page texts, MIDI files out
 // and in, and the messages the Samples and Object files pages send, answered by the system as by the demo unit.
 
@@ -19,12 +19,12 @@ import { installFakeDom } from './helpers/fakedom.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/'), work = `${root}re/tmp/erica-linn/`;
 const there = fs.existsSync(`${root}tools/k2500/os_songs.py`) && fs.existsSync(`${work}k25/fw/K25V501.KOS`) && spawnSync('python', ['-I', '-c', 'import unicorn']).status === 0;
-const skip = there ? false : 'the operating systems and their tools are not here';
+const skipped = there ? false : 'the operating systems and their tools are not here';
 const python = (tool, args, input) => { const r = spawnSync('python', ['-I', `${root}tools/k2500/${tool}.py`, ...args], { input, maxBuffer: 1e9, env: { ...process.env, TEMP: work, TMP: work, TMPDIR: work } }); assert.equal(r.status, 0, String(r.stderr).slice(-1500)); return r.stdout; };
 const hex = (b) => Buffer.from(b).toString('hex'), bytes = (x) => Uint8Array.from(Buffer.from(x, 'hex'));
 
-for (const unit of ['k2500', 'k2600']) {
-const id = `kurzweil-${unit}`;
+for (const unit of ['k2500', 'k2600', 'k2661']) {
+const id = `kurzweil-${unit}`, skip = skipped || (unit === 'k2661' && !fs.existsSync(`${work}k25/fw/2661s130.kos`) ? 'the K2661\'s operating system is not here' : false);
 
 test(`${unit}: songs: page texts, MIDI files out and in, as the OS`, { skip }, () => {
   const out = `${work}songs-test-${unit}.json`;

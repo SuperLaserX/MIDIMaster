@@ -12,7 +12,9 @@
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import { programChoices } from '../generic/program-list.js';
-import { FIRMWARE, TYPES, EQS, LEVELS, PARAMS, TEXTS, PAGES, FACTORY, PRESETS, CHARS, TIMES } from './yamaha-spx1000-fw.js';
+import { FIRMWARE, TYPES, EQS, LEVELS, PARAMS, TEXTS, PAGES, FACTORY, CHARS, TIMES } from './yamaha-spx1000-fw.js';
+import { needsUnit } from './unit-presets.js';
+import { neutral } from './yamaha-fx-start.js';
 import * as M from './yamaha-spx1000-common.js';
 import { FACTOR, number, parseText, shape } from './yamaha-spx1000-common.js';
 
@@ -45,12 +47,23 @@ export function setTitle(d, text) {
 }
 
 // ------------------------------------------------------------------ memories
-const ROMS = PRESETS.map(M.unhex);
-export const preset = (i) => Uint8Array.from(ROMS[i]);
+/** Neutral settings of program type t (1-40) under its ROM memory's title. The ROM memories' own settings are read from the unit. */
+export function start(t, seed = 0) {
+  const d = setTitle(new Uint8Array(SIZE), typeName(t)), T = TYPES[t - 1];
+  const of = (k, i) => { const p = par(k); return shown(k) ? neutral(p.name, p.min, p.max, (v) => valueText(k, v), seed && seed + i) : p.min; };
+  d[O.type] = t;
+  for (const [i, [off, k]] of [...T[1], ...T[2], ...LEVELS[T[4]]].entries()) M.setWord(d, O.data + off, of(k, i));
+  for (const [i, [off, k]] of EQS[T[3]].entries()) d[O.data + off] = of(k, i) & 0xff;
+  for (const n of [0, 1]) { M.setWord(d, O.data + 98 + 6 * n, footChoices(t)[0][0]); M.setWord(d, O.data + 102 + 6 * n, 1000); } // the first parameter, 0 to 100%
+  return d;
+}
+/** What the demo unit's ROM memories 1-40 hold: made up, or what a check puts here (the EPROM's). */
+export const demoRom = { of: null };
+export const demoPreset = (i) => (demoRom.of ? Uint8Array.from(demoRom.of[i]) : start(i + 1, i + 1));
 export const typeOf = (d) => d[O.type];
 export const typeName = (t) => TYPES[t - 1]?.[0] ?? `type ${t}`;
 export const nameOf = (d) => titleOf(d).trim() || typeName(typeOf(d));
-const PRESET_NAMES = ROMS.map((d) => M.tidy(titleOf(d)));
+const PRESET_NAMES = TYPES.map(([name]) => name); // each type's name is its ROM memory's title
 
 const shapes = new Map();
 const shapeOf = (k) => { if (!shapes.has(k)) { const p = par(k); shapes.set(k, { signed: p.signed, ...shape((v) => valueText(k, v), p.min, p.max) }); } return shapes.get(k); };
@@ -123,10 +136,10 @@ const ANY_FOOT = range(0, 63).map((v) => [v, `Parameter ${v}`]);
 const effectParams = [
   {
     key: 'type', label: 'Program type', group: 'Memory', section: 'main', offset: O.type, options: TYPES.map((T, i) => [i + 1, T[0]]), control: 'list',
-    help: 'The kind of effect (the 40 ROM memories\' types). A new one starts from its ROM memory\'s settings',
+    help: 'The kind of effect (the 40 ROM memories\' types). A new one starts with neutral settings',
     after: (d, v) => {
       const own = PRESET_NAMES.includes(M.tidy(titleOf(d))); // still a ROM memory's title: the new type's then
-      d.set(ROMS[v - 1].subarray(own ? 0 : O.data), own ? 0 : O.data);
+      d.set(start(v).subarray(own ? 0 : O.data), own ? 0 : O.data);
     },
   },
   { key: 'bypass', label: 'BYPASS', group: 'Memory', section: 'main', offset: O.bypass, get: (d) => d[O.bypass] & 1, set: (d, v) => { d[O.bypass] = (d[O.bypass] & 0xfe) | (v & 1); }, options: [[0, 'Off'], [1, 'On']], control: 'switch', help: 'Kept with the memory: On plays the direct sound only' },
@@ -244,7 +257,7 @@ const memOf = (bank, i) => (bank ? ROM + 1 : 1) + i;
 
 const effect = {
   key: 'effect', page: 'Memory', icon: '◆', label: 'Memory', size: SIZE, cols: 4, notLive: true, namesFrom: ['effect', 'system'],
-  init: () => preset(0),
+  init: () => start(1),
   params: effectParams,
   sections: [{ key: 'main', label: 'Effect' }, { key: 'internal', label: 'Internal parameters' }, { key: 'eq', label: 'Equaliser' }, { key: 'level', label: 'Levels and pedals' }],
   groupInfo,
@@ -265,11 +278,13 @@ const effect = {
     count: (bank) => (bank ? MEMORIES - ROM : ROM),
     slotLabel: (bank, i) => String(memOf(bank, i)),
     names: (bank) => (bank ? null : PRESET_NAMES),
-    note: (bank) => (bank ? 'Edit reads a memory and plays it; Store writes the one edited here.' : 'The unit\'s ROM memories, one of each type: Edit opens one here and plays it.'),
+    note: (bank) => (bank ? 'Edit reads a memory and plays it; Store writes the one edited here.' : 'Edit reads the memory from the unit, which has to be connected, and plays it. There is one ROM memory for each type.'),
     writable: (bank) => bank === 1,
     name: nameOf,
     fetch: async (api, bank, i) => {
-      const m = memOf(bank, i), d = bank ? await readMemory(api, m) : preset(i);
+      const m = memOf(bank, i);
+      if (!bank) needsUnit(api, 'SPX1000', 'its ROM memories');
+      const d = await readMemory(api, m);
       if (bank) unit.target = m;
       const out = playMessages(m, api.ctx);
       if (out.length) api.send(out);
@@ -287,7 +302,14 @@ const effect = {
 };
 
 // ------------------------------------------------------------------ user early reflections
+/** What the factory initialisation writes into pattern n; the unit sends it only until it is overwritten. */
 export const factoryEr = (n) => M.unhex(FACTORY.er[n]);
+/** A pattern of our own to start from: reflections that get denser and weaker, left and right in turn. */
+export function startEr(n = 0) {
+  const d = new Uint8Array(ER.size);
+  for (let i = 0; i < ER.taps; i++) [100 + (90 + 20 * n) * i - 2 * i * i, Math.round(85 * 0.88 ** i), i % 2 ? 13 : 5].forEach((v, k) => M.setWord(d, 6 * i + 2 * k, v));
+  return d;
+}
 const erParams = range(0, ER.taps - 1).flatMap((n) => [['d', 'DLY', 'erDelay', 'Time of this reflection'], ['l', 'LVL', 'erLevel', 'Its level; minus turns the phase'], ['p', 'PAN', 'erPan', 'Its place between left (-45deg) and right']].map(([key, label, page, help], i) => ({
   key: `${key}${n}`, label, group: `Reflection ${n + 1}`, offset: 6 * n + 2 * i, size: 2, signed: PAGES[page][0] < 0, min: PAGES[page][0], max: PAGES[page][1], format: pageText(page), parse: (t) => parseText(pageText(page), PAGES[page][0], PAGES[page][1], t), control: 'knob', knobScale: 'raw', help,
 })));
@@ -309,7 +331,7 @@ const erQuestion = (n) => `Replace the user early reflections ${BANK_NAMES[n]} o
 const erSend = (n, d, ctx) => { unit.er = n; unit.erRead = true; return [M.erDump(chOf(ctx), n + 1, d)]; };
 const er = {
   key: 'er', mainlib: false, page: 'User ER', icon: '⋮', label: 'User early reflections', size: ER.size, cols: 4, autoLoad: true,
-  init: () => factoryEr(0),
+  init: () => startEr(0),
   params: erParams,
   groupInfo: { 'Reflection 1': { draw: drawPattern } },
   warning: () => (unit.erRead ? null : 'This pattern has not been read from the unit: changes stay here until Get from device or Send.'),
@@ -445,10 +467,10 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'SPX1000', type, data, match: hashBytes(data) } };
 }
-/** Values inside the ranges the unit's pages have for the memory's type; an unknown type becomes ROM memory 1. */
+/** Values inside the ranges the unit's pages have for the memory's type; an unknown type becomes the first. */
 export function fit(d) {
   const o = Uint8Array.from(d.subarray(0, SIZE));
-  if (!TYPES[typeOf(o) - 1]) o.set(ROMS[0].subarray(O.data), O.data);
+  if (!TYPES[typeOf(o) - 1]) o.set(start(1).subarray(O.data), O.data);
   const T = TYPES[typeOf(o) - 1];
   for (const [off, k] of [...T[1], ...T[2], ...LEVELS[T[4]]]) {
     const p = par(k), v = wordAt(o, off, k), c = Math.max(p.min, Math.min(p.max, v));
@@ -485,7 +507,7 @@ function fromCommon(c, base) {
   else if (has('delay')) { t = 12; used = ['delay']; }
   else if (mod) { t = named('modulation', fx[mod]) ?? 15; used = [mod]; }
   else if (has('distortion')) { t = 27; used = ['distortion']; }
-  const d = t ? preset(t - 1) : base?.length === SIZE ? Uint8Array.from(base) : preset(0);
+  const d = t ? start(t) : base?.length === SIZE ? Uint8Array.from(base) : start(1);
   if (c?.name) setTitle(d, String(c.name));
   if (!t) r.dropped.push('No reverb, delay or modulation in the source: the memory keeps its effect');
   const set = (re, v, what) => { const p = find(d, re); const n = p && Number.isFinite(v) ? parseText((y) => valueText(p.k, y), PARAMS[p.k][1], PARAMS[p.k][2], what.unit ? `${v}${what.unit}` : String(v)) : null; if (n === null) return; M.setWord(d, O.data + p.off, n); r.approximated.push(what.name); };
@@ -526,7 +548,7 @@ function fromCommon(c, base) {
 
 // ------------------------------------------------------------------ demo mode: the unit as its OS acts
 export function simulate() {
-  const st = { memories: range(1, MEMORIES).map((m) => (m <= ROM ? preset(m - 1) : preset(FACTORY.user[m - ROM - 1] - 1))), system: initSystem(), er: range(0, 3).map(factoryEr), playing: 3, buffer: preset(2), protect: false };
+  const st = { memories: range(1, MEMORIES).map((m) => demoPreset((m <= ROM ? m : FACTORY.user[m - ROM - 1]) - 1)), system: initSystem(), er: range(0, 3).map(startEr), playing: 3, buffer: demoPreset(2), protect: false };
   const channel = () => st.system[S.channel + st.system[S.bank]];
   const mine = (ch) => channel() === 0 || ch === channel() - 1;
   return {

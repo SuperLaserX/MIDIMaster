@@ -12,7 +12,8 @@ import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import * as FW from './sony-dpsf7-fw.js';
 import * as M from './sony-dps-common.js';
-import { makeKit, range, list, cap, bit, shown, dateWord, clampTo, hzText, nearestOf, keepInRange, knob, PHASE, ON } from './sony-dps-kit.js';
+import { neutralize } from './sony-dps-start.js';
+import { makeKit, onTwoLines, range, list, cap, bit, shown, dateWord, clampTo, hzText, nearestOf, keepInRange, knob, PHASE, ON } from './sony-dps-kit.js';
 
 const { FIRMWARE, KINDS, BLOCKS, LISTS, TEXTS, OTHER, EXPANDER, TARGETS, FREQS } = FW;
 export { FIRMWARE, KINDS, BLOCKS, LISTS, TARGETS };
@@ -92,9 +93,10 @@ const K = makeKit({
   },
   seconds: 10.4, settle: (x) => (x.kind === 'edit' ? 2 : 25),
   scanNote: 'Read names takes 10 seconds: the unit sends all its memories.', timeUnits: LISTS.timeUnit, demo: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  demoPreset: (n) => setName(start(KINDS[n === 99 ? 0 : (n % 10) + 1][0], n), onTwoLines(K.PRESET_NAMES[n])),
 });
 const { unit, fresh, values: V, midi, system } = K;
-export const { ROM, BYPASS, preset, programRequest, programDump, usersDump, parse, initMidi, initSystem, playMessages, numberText } = K;
+export const { ROM, BYPASS, preset, demoRom, programRequest, programDump, usersDump, parse, initMidi, initSystem, playMessages, numberText } = K;
 
 // ------------------------------------------------------------------ values
 /** The texts of a list, in the unit the System page has. */
@@ -226,10 +228,19 @@ const sectionOf = (...a) => { const [section, group] = placeOf(...a); return { s
 /** An end of a range of MIDI values at base, base + 1: from never over to. */
 const midiEnd = (base, i, span) => ({ offset: base + i, size: 1, min: 0, max: 127, ...knob, span, get: (d) => d[base + i], set: (d, v) => { d[base + i] = v; if (i ? d[base] > v : d[base + 1] < v) d[base + 1 - i] = v; }, format: String, parse: (t) => clampTo(amount(t), 0, 127) });
 
-/** Another effect: its values and MIDI controls come from the first preset that has it; name and protection stay. */
-function setKind(d, k) { if (d[1] === k) return; const from = K.ROMS.find((x) => x[1] === k); d[1] = k; d.set(from.subarray(2, DATE), 2); }
+const STARTS_OFF = /gate|link|control|clipper|offset|adjuster|distortion|booster|enhancer|HPF|pass|vibrato|direct|decay/;
+/** Another effect, with neutral values and its MIDI controls off; name and protection stay. seed: another one of them. */
+function setKind(d, k, seed = 0) {
+  if (d[1] === k) return;
+  d[1] = k; d.fill(0, 2, DATE);
+  neutralize(unit, d, params.filter((p) => p.kind === k && p.name && p.name !== 'expander ratio'), { seed, off: STARTS_OFF, hidden: true });
+  if (k === 11) BLOCKS[11].forEach(([, rows], i) => rows.forEach((r) => { if (r[0] === 'trigger source') d[r[4]] = r[2] + i; })); // each drum on a key of its own
+  if (LEN.get(k)[1]) for (const n of range(1, 4)) { const at = controlAt(n); d[at] = OFF; d[at + 1] = 0; d[at + 2] = 127; d[at + 3] = 0; fullRange(d, n); }
+}
+/** A new program with effect k. */
+export function start(k, seed = 0) { const d = new Uint8Array(SIZE); d[1] = 255; setKind(d, k, seed); d.fill(0x20, DATA, DATA + NAME); return d; }
 params.push(
-  { key: 'kind', label: 'Effect', group: 'Program', section: 'main', offset: 1, options: KINDS.map(([n, t]) => [n, n ? `${t} ${WORDS[n]}` : 'off']), control: 'list', whole: true, set: setKind, help: 'What the unit does. A new one starts from the first preset that has it' },
+  { key: 'kind', label: 'Effect', group: 'Program', section: 'main', offset: 1, options: KINDS.map(([n, t]) => [n, n ? `${t} ${WORDS[n]}` : 'off']), control: 'list', whole: true, set: setKind, help: 'What the unit does. A new one starts with plain settings' },
   { key: 'protect', label: 'Protect', group: 'Program', section: 'main', ...bit(0, 0x80), offset: 0, options: ON, control: 'switch', whole: true, help: 'On: the unit\'s own SAVE does not overwrite this memory. A program stored over MIDI does all the same' },
   { key: 'date', label: 'Saved', group: 'Program', section: 'main', offset: DATE, ...shown((d) => word(d, DATE), dateWord), help: 'The date the unit stored with the program' },
 );
@@ -284,7 +295,7 @@ for (const p of params) if (p.section !== 'env' || /follower|^LFO/.test(p.group)
 groupInfo['Vocoder bands'].wide = true;
 const program = {
   ...K.programPart, key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => start(1),
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'eq', label: 'Equalizer' }, { key: 'dyn', label: 'Dynamics' }, { key: 'bands', label: 'Bands' }, { key: 'osc', label: 'Oscillators' }, { key: 'filter', label: 'Filters' }, { key: 'env', label: 'Envelopes' }, { key: 'sine', label: 'Sine drums' }, { key: 'noise', label: 'Noise drums' }, { key: 'pulse', label: 'Pulse drums' }, { key: 'control', label: 'MIDI controls' }],
   layout: [...new Set(params.map((p) => p.group))].map((group) => ({ group, ...(group === 'Vocoder bands' ? { rows: range(1, 16).map((b) => ({ label: `Band ${b}`, keys: [...params.filter((p) => p.kind === 9 && p.title === `BAND${b}`).map((p) => p.key), `e9_band${b}`] })) } : {}) })),
@@ -350,7 +361,7 @@ function toCommon(d) {
 /** Values inside the ranges of the unit's pages; an unknown effect becomes preset 1. */
 export function fit(d) {
   const o = clean(Uint8Array.from(d.subarray(0, SIZE)));
-  if (!o) return preset(0);
+  if (!o) return start(1);
   for (const n of range(1, 4)) { const at = controlAt(n); if (!LEN.get(o[1])[1]) break; if (o[at] > OFF) o[at] = OFF; for (const a of [1, 2]) o[at + a] = Math.min(127, o[at + a]); if (o[at + 1] > o[at + 2]) o.set([o[at + 2], o[at + 1]], at + 1); if (TARGETS[o[1]] && !targetRow(o, n)) { o[at] = OFF; o[at + 3] = 0; fullRange(o, n); } }
   for (const p of params) if (p.kind === undefined ? p.section === 'control' : p.kind === o[1]) keepInRange(o, p);
   for (let i = DATA; i < DATA + NAME; i++) if (o[i] < 0x10) o[i] = 0x20;
@@ -362,7 +373,7 @@ function fromCommon(c, base) {
     r.mapped.push('Program (exact)');
     return { data: fit(Uint8Array.from(x.data, (y) => y & 0xff)), report: tidyReport(r) };
   }
-  const fx = c?.effects || {}, d = base?.length === SIZE ? Uint8Array.from(base) : preset(0), done = [];
+  const fx = c?.effects || {}, d = base?.length === SIZE ? Uint8Array.from(base) : start(1), done = [];
   const dyn = fx.dynamics && (Array.isArray(fx.dynamics.stages) ? fx.dynamics.stages : [fx.dynamics]).find((s) => /comp|limit|expand|gate|ess/i.test(s?.type ?? '')), mod = String(fx.modulation?.type ?? '');
   const bands = (Array.isArray(fx.eq?.bands) ? fx.eq.bands : []).filter((b) => Number.isFinite(b?.hz) && b.hz > 0 && Number.isFinite(b.gain) && b.gain);
   if (c?.name) setName(d, String(c.name));

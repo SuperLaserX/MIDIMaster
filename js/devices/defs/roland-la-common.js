@@ -97,11 +97,12 @@ export function la(cfg) {
   const sentAll = async (api) => { while (api.g?.client?.pending) await sleep(4); };
   /** False while a part plays a preset tone, whose settings nobody can ask for. */
   const toneKnown = (ctx, part = target.part) => copyOf(ctx)?.known(part) ?? true;
-  // The D-10's OS 1.02 gives the second message of a long answer a wrong address, and never answers for what is stored.
+  // The D-10's OS 1.02 gives the second message of a long answer a wrong address. cfg.readHint(address): why no answer may have come.
   const read = blind ? async (api, at, n) => { await sentAll(api); return copyOf(api.ctx).get(at, n); } : !d10 ? readBytes : async (api, at, n) => {
     const out = new Uint8Array(n);
     try { for (let i = 0; i < n; i += 256) out.set(await readBytes(api, at + i, Math.min(256, n - i)), i); } catch (err) {
-      throw at < AT.timbres ? err : new Error(`${err.message} An old OS (1.02) takes stored sounds, patterns and tuning over MIDI but cannot send them back.`);
+      const hint = cfg.readHint?.(at);
+      throw hint ? new Error(`${err.message} ${hint}`) : err;
     }
     return out;
   };

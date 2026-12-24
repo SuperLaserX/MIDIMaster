@@ -58,15 +58,23 @@ export function muChecks({ def, _test: T }) {
       }
     },
     files() {
+      // an effect type's own start values lie inside the ranges of its parameters
+      for (const kind of ['reverb', 'chorus', 'variation', 'insertion']) for (const t of X.EFFECT_TYPES[kind] ?? []) for (let i = 0; i < 16; i++) {
+        const s = X.fxParam(kind, t, i);
+        if (!s || (t[2] === 'PHASER 2' && i === 11)) continue; // the units start it at 1 and take 4 to 124
+        const v = kind === 'variation' ? (i < 10 ? t[6][i * 2] * 128 + t[6][i * 2 + 1] : t[6][i + 10]) : t[6][i];
+        assert.ok(v >= (s.min ?? s.options[0][0]) && v <= (s.max ?? s.options.at(-1)[0]), `${kind} ${t[2]} ${s.label} ${v}`);
+      }
       for (const o of def.objects) {
         const d = o.init();
+        assert.equal(d.length, o.size, `${o.key}: every parameter has its place`);
         if (o.key === 'parts') d[11] = 33;
         assert.deepEqual(o.fromSyx(splitSysex(Uint8Array.from(o.toSyx(d, ctxOf())))), d, o.key);
       }
       for (let i = 0; i < P.PRESET_NAMES.length; i++) {
-        const d = P.preset(i);
+        const d = P.demoPreset(i);
         assert.equal(P.perfName(d), P.PRESET_NAMES[i]);
-        assert.deepEqual(P.applyStored(P.storedMessages(d, 9, {}).map((m) => Uint8Array.from(m)), P.preset(i + 1)), { data: d, count: P.BLOCKS.length, slot: 9 });
+        assert.deepEqual(P.applyStored(P.storedMessages(d, 9, {}).map((m) => Uint8Array.from(m)), P.demoPreset(i + 1)), { data: d, count: P.BLOCKS.length, slot: 9 });
       }
     },
     async performances() {
@@ -77,7 +85,7 @@ export function muChecks({ def, _test: T }) {
       assert.equal(o.g.objectData.system[7], X.MODE.PERFORM);
       await assert.rejects(o.load('parts'), /PFM/);
       const d = await o.load('performance');
-      assert.deepEqual(d, P.preset(0));
+      assert.deepEqual(d, P.demoPreset(0));
       for (const p of perf.params) {
         const v = shown(p, d, o.g.ctx);
         if (v.hidden) continue;
@@ -94,9 +102,9 @@ export function muChecks({ def, _test: T }) {
       for (const m of perf.slots.store('int', 90, o.g.ctx, d)) o.sim.handle(Uint8Array.from(m));
       assert.deepEqual(await perf.slots.fetch(o.api('performance'), 'int', 90), d);
       assert.equal(await perf.slots.fetchName(o.api('performance'), 'int', 90), 'LD:My sound');
-      for (const [bank, slot, want] of [['pre', 3, P.preset(3)], ['int', 90, d]]) { for (const m of perf.slots.recall(bank, slot, o.g.ctx)) o.sim.handle(Uint8Array.from(m)); assert.deepEqual(o.sim.own.edit, want); }
-      for (const m of perf.sendAll.build(P.preset(8), o.g.ctx)) o.sim.handle(Uint8Array.from(m));
-      assert.deepEqual(o.sim.own.edit, P.preset(8));
+      for (const [bank, slot, want] of [['pre', 3, P.demoPreset(3)], ['int', 90, d]]) { for (const m of perf.slots.recall(bank, slot, o.g.ctx)) o.sim.handle(Uint8Array.from(m)); assert.deepEqual(o.sim.own.edit, want); }
+      for (const m of perf.sendAll.build(P.demoPreset(8), o.g.ctx)) o.sim.handle(Uint8Array.from(m));
+      assert.deepEqual(o.sim.own.edit, P.demoPreset(8));
     },
     async modes() {
       const o = open();
@@ -106,6 +114,31 @@ export function muChecks({ def, _test: T }) {
         assert.equal(o.sim.own.mode, mode);
         assert.equal(o.g.objectData.system[7], mode, X.modeName(mode));
       }
+      // in PFM: only what the unit sends there is asked for, shown and saved; after leaving it (here on the panel) the rest is read
+      const sys = obj('system'), quiet = [...X.PFM_SILENT], gone = () => sys.params.filter((p) => shown(p, o.g.objectData.system, o.g.ctx).hidden).map((p) => p.key).sort();
+      const inSim = () => { for (const [i, v] of [[4, 77], ...(X.adStereo ? [[X.STEREO_AT, 1]] : [])]) o.sim.mem.system[i] = v; };
+      await T.changeModule(o.api('system', { form: async () => ({ mode: String(X.MODE.PERFORM) }) }));
+      inSim();
+      delete o.g.objectData.system;
+      const inPfm = await o.load('system');
+      assert.equal(inPfm[7], X.MODE.PERFORM);
+      assert.deepEqual(gone(), quiet.sort());
+      for (const p of sys.params) if (quiet.includes(p.key)) assert.ok(sys.note(o.g.ctx).includes(p.label), p.key);
+      assert.equal(/does not send/.test(sys.note(o.g.ctx)), quiet.length > 0);
+      if (X.unit.pfmDeaf) {
+        const map = sys.params.find((p) => p.key === 'set12');
+        assert.match(obj('performance').note(o.g.ctx), /Map MU100Native/);
+        o.g.objectData.system[map.offset] = 0; // known from another mode: the names stay with it
+        assert.equal((await o.load('system'))[map.offset], 0);
+        assert.match(obj('performance').note(o.g.ctx), /Map MU basic/);
+      }
+      assert.equal(sys.toSyx(inPfm, o.g.ctx).some((v, i, l) => v === 0xf0 && l[i + 3] === X.XG && !l[i + 4]), !X.unit.pfmDeaf, 'nothing unread in a file');
+      for (const m of X.moduleMessages(X.MODE.XG, {})) o.sim.handle(Uint8Array.from(m));
+      inSim();
+      await o.load('parts');
+      if (quiet.length) { assert.equal(o.g.objectData.system[4], 77); assert.equal(o.g.objectData.system[X.STEREO_AT], 1); }
+      assert.equal(o.g.objectData.system[7], X.MODE.XG);
+      assert.deepEqual(gone(), []);
       // RcvGMExcl off: the unit takes no such change, so none is sent
       o.g.objectData.system[X.SETTINGS_AT + 3] = 0;
       const said = [], n = o.sent.length;
@@ -204,6 +237,10 @@ export function muUnitChecks({ def, _test: T }, img) {
   };
   /** AD PartLock and EQ Lock off: with them on the OS takes no change of the A/D parts and the EQ. */
   const unlock = (u, e) => { for (const i of [1, 2]) live(u, e, 'system', obj('system').params.find((p) => p.key === `set${i}`), 0); };
+  /** The presets as its own ROM holds them, where they are plain records there (not the MU128's and MU1000's). */
+  const romPresets = () => ({ rom: T.PRE.fw ? T.PRE.fw.open(fs.readFileSync(new URL(`../../re/yamaha/mu/img/${img}.bin`, import.meta.url))) : null, size: X.unit.data.PRESET_SIZE });
+  /** A new unit's memories hold the presets, again and again. */
+  const romMemories = (sim) => { const { rom, size } = romPresets(); if (rom) sim.own.memory.forEach((_m, i, l) => { const k = i % T.PRE.names.length; l[i] = P.fromRecord(rom.subarray(k * size, (k + 1) * size)); }); };
   return {
     /** Start values and every parameter sent live. */
     async live(keys, seed) {
@@ -264,7 +301,19 @@ export function muUnitChecks({ def, _test: T }, img) {
         if (process.env.MU_LOG) console.log('mode', mode, new Date().toISOString().slice(11, 19));
         await change(u, e, mode);
         assert.equal(e.g.objectData.system[7], mode, X.modeName(mode));
-        if (mode === X.MODE.PERFORM) assert.match(u.show().join(' '), /Pre 001/);
+        if (mode === X.MODE.PERFORM) {
+          // the System page of an editor opened now: the unit answers each request made, and none of those left out
+          assert.match(u.show().join(' '), /Pre 001/);
+          const sys = obj('system'), was = e.g.objectData.system, tran = sys.params.find((p) => p.label === 'SysTran');
+          delete e.g.objectData.system;
+          same(was, await e.load('system'), 'System page in PFM');
+          live(u, e, 'system', tran, 0x43);
+          same(e.g.objectData.system, await e.load('system'), 'SysTran set in PFM');
+          live(u, e, 'system', tran, 0x40);
+          u.m.ms(400);
+          const ask = (key) => (key === 'adStereo' ? X.ownAsk({}, [0x11, 0, 0], X.XG) : key === 'set12' ? X.ownAsk({}, [0, 0, 0x12]) : X.xgRequest({}, [0, 0, 0]));
+          for (const key of X.PFM_SILENT) assert.equal(u.ask(ask(key), (r) => r[1] === 0x43, { rest: 300 }), null, `${key} is silent in PFM`);
+        } else if (X.PFM_SILENT.size && mode === X.MODE.XG) same(e.g.objectData.system, await e.load('system'), 'all of the System page after PFM');
         if (mode === X.MODE.XG || mode === X.MODE.PERFORM) continue;
         await e.load('parts');
         assert.equal(e.g.objectData.system[7], mode, 'reading the parts keeps the mode');
@@ -295,13 +344,17 @@ export function muUnitChecks({ def, _test: T }, img) {
       }
     },
     async performances() {
-      const { u, e, rnd } = begin(), perf = obj('performance');
+      const { u, e, rnd } = begin(), perf = obj('performance'), { PRE } = T;
+      const { rom, size } = romPresets();
+      if (PRE.fw) assert.equal(rom?.length, size * PRE.names.length);
+      const inRom = (i, d, what) => { if (rom) same(P.fromRecord(rom.subarray(i * size, (i + 1) * size)), d, what); assert.equal(P.perfName(d).trim(), PRE.names[i]); };
       await e.load('system');
       await assert.rejects(e.load('performance'), /PFM/);
+      await assert.rejects(u.onItsClock(() => perf.slots.fetch(e.api('performance'), 'pre', 5)), /PFM/, 'nothing is recalled in another mode');
       await change(u, e, X.MODE.PERFORM);
       await assert.rejects(e.load('parts'), /PFM/);
       const d = await e.load('performance');
-      same(P.preset(0), d, 'the edit buffer is preset 1');
+      inRom(0, d, 'the edit buffer is preset 1');
       for (const p of P.PERF) {
         const v = C.shown(p, d, e.g.ctx);
         if (v.hidden) continue;
@@ -313,8 +366,8 @@ export function muUnitChecks({ def, _test: T }, img) {
       perf.nameField.set(d, 'MM:Test 1x+z');
       u.all(perf.nameField.send(d, e.g.ctx));
       same(d, await e.load('performance'), 'live');
-      u.all(perf.sendAll.build(P.preset(17), e.g.ctx));
-      same(P.preset(17), await e.load('performance'), 'Send all');
+      u.all(perf.sendAll.build(P.demoPreset(17), e.g.ctx));
+      same(P.demoPreset(17), await e.load('performance'), 'Send all');
       u.all(perf.slots.store('int', 77, e.g.ctx, d));
       same(used('performance', d), used('performance', await u.onItsClock(() => perf.slots.fetch(e.api('performance'), 'int', 77))), 'stored');
       u.all(perf.slots.recall('int', 77, e.g.ctx));
@@ -323,13 +376,16 @@ export function muUnitChecks({ def, _test: T }, img) {
       for (const i of [5, P.PRESET_NAMES.length - 1]) {
         u.all(perf.slots.recall('pre', i, e.g.ctx));
         u.m.ms(400);
-        same(P.preset(i), await e.load('performance'), `preset ${i + 1}`);
+        inRom(i, await e.load('performance'), `preset ${i + 1}`);
       }
+      const read = await u.onItsClock(() => perf.slots.fetch(e.api('performance'), 'pre', 9)); // recalled, read and kept
+      inRom(9, read, 'preset 10 by the editor'); assert.deepEqual(PRE.kept.get(9), read); same(read, await e.load('performance'), 'the unit plays it'); PRE.kept.clear();
     },
     /** The complete dump: every request answered at the first try, with its own pause; a unit with its start values gives what the
      *  simulator gives. every: only each such step of the long lists */
     dump(every = 1) {
       const { u } = begin(), all = fullDumpSteps(def), steps = all.filter((s, i) => i % every === 0 || !(/Drum|Performance/.test(s.label))), sim = def.simulate();
+      romMemories(sim);
       xgOn(u);
       for (const s of steps) {
         // asked again once, as the app does it

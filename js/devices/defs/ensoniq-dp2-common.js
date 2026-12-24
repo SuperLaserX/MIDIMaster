@@ -12,8 +12,9 @@
 // Preset numbers as the unit counts them: 0-199, shown "00" to "99", then "00." to "99."; 00-49 and 00.-49. are RAM,
 // 50-99 and 50.-99. ROM.
 
-import { NAMES, TABLES, WORDS, EXISTS, NO_FEEDBACK, PTR2, TEXTS, FRAC, PDEFS, ALGS, CONFIGS, SYSTEM, PRESETS, SYSTEM_INIT, EDIT_INIT } from './ensoniq-dp2-fw.js';
+import { NAMES, TABLES, WORDS, EXISTS, NO_FEEDBACK, PTR2, TEXTS, FRAC, PDEFS, ALGS, CONFIGS, SYSTEM, ROM_NAMES, SYSTEM_INIT } from './ensoniq-dp2-fw.js';
 import { dp2Rom } from './ensoniq-dp2-render.js';
+import { emptyUnit } from './ensoniq-dp-start.js';
 
 export const TYPES = ['1U', '2U', 'Config'];
 export const SIZE = [51, 87, 91];
@@ -53,13 +54,19 @@ export const unb64 = (s) => {
   const bin = typeof atob === 'function' ? atob(s) : Buffer.from(s, 'base64').toString('binary');
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
-const sets = { rom: PRESETS.rom.map(unb64), alt: PRESETS.alt.map(unb64) };
-/** Factory preset n (0-99) of type t: 0-49 the unit's ROM 50-99, 50-99 its ROM 50.-99. (alt: the alternate set). */
-export const factory = (t, n, alt = false) => sets[alt ? 'alt' : 'rom'][t].slice(SIZE[t] * n, SIZE[t] * (n + 1));
-/** Half `half` (0, 1) of a factory set, 50 presets: what a ROM bank request answers (alt: what a cold start puts into the RAM). */
-export const factoryBank = (t, half, alt = false) => sets[alt ? 'alt' : 'rom'][t].slice(SIZE[t] * BANK * half, SIZE[t] * BANK * (half + 1));
+/** What the demo unit holds as ROM presets: made-up ones under the ROM's names, set by the definition ((type, alt) => bank).
+ *  The emulator checks put the EPROM's here. The editor itself reads ROM presets from the unit. */
+export const demoRom = { of: null };
+/** The name of ROM preset n of type t (alt: of the alternate set). */
+export const romName = (t, n, alt = false) => nameText(ROM_NAMES[alt ? 'alt' : 'rom'][t].split('|')[n]);
+/** The demo unit's ROM preset n (0-99) of type t: 0-49 ROM 50-99, 50-99 ROM 50.-99. (alt: the alternate set). */
+export const factory = (t, n, alt = false) => demoRom.of(t, alt).slice(SIZE[t] * n, SIZE[t] * (n + 1));
+/** Half `half` (0, 1) of a set, 50 presets: what a ROM bank request answers (alt: what a cold start puts into the RAM). */
+export const factoryBank = (t, half, alt = false) => demoRom.of(t, alt).slice(SIZE[t] * BANK * half, SIZE[t] * BANK * (half + 1));
 export const initSystem = () => unb64(SYSTEM_INIT);
-export const initEdit = () => unb64(EDIT_INIT);
+/** A new preset of type t: No Effect in both units, 1 Source, in series. */
+export function newPreset(t) { const d = new Uint8Array(SIZE[t]); d[0] = SIZE[t]; d.fill(0x20, 1, 17); for (const o of UNIT_AT[t]) d.set(emptyUnit(), o); return d; }
+export const initEdit = () => { const d = newPreset(CONFIG); d[0] = 0; return d; };
 
 /** A preset number as the unit shows it: 0-99 "00"-"99", 100-199 "00."-"99.". */
 export const presetNo = (n) => `${String(n % 100).padStart(2, '0')}${n >= 100 ? '.' : ''}`;
@@ -69,7 +76,8 @@ export const slotOf = (n) => [n >= 100 ? 0x40 : 0, (n % 100) % 50];
 
 /** The name a preset shows (16 characters at 1; 7Eh / 7Fh are the display's arrows). */
 export const nameChar = (c) => (c === 0x7e ? '→' : c === 0x7f ? '←' : c >= 0x20 && c < 0x7e ? String.fromCharCode(c) : ' ');
-export const presetName = (d) => Array.from(d.subarray(C.name, C.name + 16), nameChar).join('').replace(/\s+$/, '');
+const nameText = (s) => Array.from(s, (ch) => nameChar(ch.charCodeAt(0))).join('').replace(/\s+$/, '');
+export const presetName = (d) => nameText(String.fromCharCode(...d.subarray(C.name, C.name + 16)));
 /** The name editor's characters (the knob steps a character between 20h and 7Fh). */
 export const NAME_CHARS = Array.from({ length: 0x60 }, (_, i) => nameChar(0x20 + i)).join('');
 export function setName(d, text) {

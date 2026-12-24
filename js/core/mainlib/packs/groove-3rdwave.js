@@ -1,8 +1,8 @@
 // Groove Synthesis 3rd Wave files: programs (.pro), programs with their wavetables and samples (.pgdata), wavetables
 // (.wt) and multisamples (.bin). Layouts read from the factory packs, docs/devices/waldorf-packs.md.
 //
-//   .pro     text: W3_PROG_n, the name, then a number a line. The list's order is not documented, so only the three
-//            oscillators' wavetables of each part are named (checked against the .pgdata of the same programs)
+//   .pro     text: W3_PROG_n, the name, then a number a line. Which setting each is: devices/defs/groove-3rdwave-pro.js, which turns them into a
+//            program of the 3rd Wave editor
 //   .pgdata  W3_UNIPROG_1; u8 count, count x {u8 index, u8 type, u16 number}; a block for each {type, index, u8 has data}
 //            and its wavetable (type 0 P, 1 U) or multisample (4 S); the name and the .pro's values as 32-bit words
 //   .wt      text: UNAME or PNAME, the name, the values. P: 64 waves of 128, each sample followed by the step to the
@@ -13,6 +13,7 @@
 
 import { writeWav } from '../../wav.js';
 import { categorize } from '../categories.js';
+import { toBase64 } from '../format.js';
 import { Output, nativeFile, wavetableEntry, latin } from './common.js';
 
 const DEVICE = { id: 'groove-synthesis-3rd-wave', maker: 'Groove Synthesis', model: '3rd Wave', types: ['Synthesizer', 'Sampler'] };
@@ -148,7 +149,15 @@ function programSettings(values, version, nameOf) {
   partWaves(values).forEach((w, p) => w.forEach((n, o) => { osc[`Part ${p + 1} oscillator ${o + 1}`] = nameOf(n); }));
   return { Wavetables: osc, File: { ...(version ? { Version: String(version) } : {}), Values: String(values.length) } };
 }
-const NOTE = 'Only the wavetables of the oscillators are named: what the other values of the file mean is not documented. The whole file is kept.';
+const NOTE = 'Only the wavetables of the oscillators are named: this version of the file is not known. The whole file is kept.';
+/** What the editor takes: the program's settings (native.bytes, beside the whole file) and the shared model. */
+async function editorProgram(values, name, isWords, waveNames) {
+  const { programOf, NOTES } = await import('../../../devices/defs/groove-3rdwave-pro.js');
+  const r = programOf(values, name, isWords);
+  if (!r) return { native: {}, notes: NOTE };
+  const { programToCommon } = await import('../../../devices/defs/groove-3rdwave-translate.js');
+  return { native: { object: 'program', bytes: toBase64(r.data) }, common: programToCommon(r.data, waveNames), notes: [...new Set(r.notes), NOTES].join(' ') };
+}
 const slotOf = (file) => { const m = /^(B\d+)(P\d+)/i.exec(file); return m ? { bank: m[1].toUpperCase(), slot: m[2].toUpperCase() } : {}; };
 /** v1 banks are folders of 000.PRO..099.PRO. */
 const folderSlot = (pack, file) => { const m = /^(\d{2,3})\.pro$/i.exec(file); const dir = pack.where.path.split('/').slice(-2, -1)[0]; return m ? { bank: dir || '', slot: m[1] } : {}; };
@@ -156,9 +165,10 @@ const folderSlot = (pack, file) => { const m = /^(\d{2,3})\.pro$/i.exec(file); c
 export async function importPro(bytes, file, pack, opts) {
   const p = readPro(latin(bytes, 0, bytes.length));
   const out = new Output(pack, opts);
+  const { native, common, notes } = await editorProgram(p.values, p.name, false);
   out.add({
     name: p.name || file.replace(/\.[^.]+$/, ''), kind: 'program', device: DEVICE, category: categorize(p.name),
-    source: { file, ...folderSlot(pack, file), ...slotOf(file) }, settings: programSettings(p.values, p.version, waveName), native: await nativeFile(bytes, file), notes: NOTE,
+    source: { file, ...folderSlot(pack, file), ...slotOf(file) }, settings: programSettings(p.values, p.version, waveName), native: { ...(await nativeFile(bytes, file)), ...native }, common, notes,
   });
   return out.result(file, DEVICE.model);
 }
@@ -187,10 +197,14 @@ export async function importPgdata(bytes, file, pack, opts) {
   }
   // the program's words name its wavetables by their place in the file's list
   const byIndex = new Map(p.waves.map((w) => [w.index, w]));
+  const values = p.words.slice();
+  for (let i = 0; i < 4; i++) for (let o = 0; o < 3; o++) { const at = 4 + i * values[0] + o; values[at] = byIndex.get(values[at])?.number ?? values[at]; }
+  const { waveOf } = await import('../../../devices/defs/groove-3rdwave-pro.js');
+  const { native, common, notes } = await editorProgram(values, p.name, true, new Map(p.waves.filter((w) => w.name).map((w) => { const v = waveOf(w.number); return [`${v >> 7}:${v & 127}`, w.name]; })));
   const patch = out.add({
     name: p.name || file.replace(/\.[^.]+$/, ''), kind: 'program', device: DEVICE, category: categorize(p.name),
     source: { file, ...slotOf(file) }, settings: { ...programSettings(p.words, 0, (n) => label(byIndex.get(n))), ...groups },
-    samples, links, native: await nativeFile(bytes, file, { cuts }), notes: NOTE,
+    samples, links, native: { ...(await nativeFile(bytes, file, { cuts })), ...native }, common, notes,
   });
   out.patches.sort((a, b) => (b === patch) - (a === patch));
   return out.result(file, DEVICE.model);

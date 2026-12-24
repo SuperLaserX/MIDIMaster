@@ -1,4 +1,4 @@
-// Head Library import: which of the Kurzweil K2000, K2500 and K2600 an object file's or a SysEx dump's material goes to.
+// Head Library import: which of the Kurzweil K2000, K2500, K2600 and K2661 an object file's or a SysEx dump's material goes to.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import k2500 from '../js/devices/defs/kurzweil-k2500.js';
 import * as D26 from '../js/devices/defs/kurzweil-k2600-data.js';
 
-const A = 'kurzweil-k2000', B = 'kurzweil-k2500', C = 'kurzweil-k2600';
+const A = 'kurzweil-k2000', B = 'kurzweil-k2500', C = 'kurzweil-k2600', D = 'kurzweil-k2661';
 const demo = await readKrz(new BlobSource(buildDemoKrz(), 'DEMO.KRZ')), plain = demo.objects.filter((o) => o.type < 137).map((o) => ({ type: o.type, id: o.id, name: o.name, data: o.data })), words = new Int16Array(demo.audioBytes / 2 + 2000);
 const start = (def, key) => def.objects.find((o) => o.key === key).init(), whole = (def, key, type, id, name) => ({ type, id, name, data: M.objectForm(type, start(def, key)) });
 const v3 = whole(k2500, 'program', 132, 300, 'New Kind'), setup = whole(k2500, 'setup', 137, 300, 'Eight Zones'), preset = whole(k2500, 'preset', 141, 300, 'Reverb'), studio = whole(k2500, 'studio', 140, 300, 'Room');
@@ -33,6 +33,7 @@ const CASES = [
   ['plain material, a .K26', plain, 'A.K26', null, [C]],
   ['plain material, said to be the K2500\'s', plain, 'A.KRZ', B, [B]],
   ['plain material, said to be the K2600\'s', plain, 'A.KRZ', C, [C]],
+  ['plain material, said to be the K2661\'s', plain, 'A.K26', D, [D]],
   ['a program of version 3', [...plain, v3], 'A.KRZ', null, [B]],
   ['a program of version 3, said to be the K2000\'s', [...plain, v3], 'A.KRZ', A, [B]],
   ['a program of version 3, said to be the K2600\'s', [v3], 'A.KRZ', C, [C]],
@@ -43,6 +44,7 @@ const CASES = [
   ['an FX preset among a K2000\'s programs', [...plain, preset], 'A.KRZ', null, [A, B]],
   ['a triple', [triple], 'A.KRZ', null, [C]],
   ['a triple, said to be the K2500\'s', [triple], 'A.K25', B, [C]],
+  ['a triple, said to be the K2661\'s', [triple], 'A.K26', D, [D]],
 ];
 for (const [what, objects, name, hint, to] of CASES) {
   test(`Kurzweil import: ${what}: ${to.map((x) => x.slice(9).toUpperCase()).join(' and ')}`, async () => {

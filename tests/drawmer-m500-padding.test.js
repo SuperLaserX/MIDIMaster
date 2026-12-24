@@ -17,7 +17,7 @@ import { createMidiHub, hostNow } from '../server/midi/hub.mjs';
 import { MidiSchedule } from '../server/midi/schedule.mjs';
 
 const bank = new Uint8Array(6400);
-for (let i = 0; i < 50; i++) bank.set(M.sealed(S.preset(i)), i * 128);
+for (let i = 0; i < 50; i++) bank.set(M.sealed(S.demoPreset(i)), i * 128);
 const DUMP = Uint8Array.from(M.dump(0, M.T.bank, bank));
 const same = (got, what) => { assert.equal(got.length, 1, `${what}: one message`); assert.deepEqual(Uint8Array.from(got[0]), DUMP, `${what}: unchanged`); };
 const until = async (fn) => { for (let i = 0; i < 2000 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
@@ -107,12 +107,12 @@ test('M500 pauses: no Store where Web MIDI moves them', async () => {
   try {
     let n = 0;
     const g = { transport: { native: false }, client: { send: async () => { n++; }, request: async () => { n++; } } };
-    await assert.rejects(S.storePatch({ ctx: { deviceId: 0 }, g }, 1, S.preset(0)), /Nothing was written/);
+    await assert.rejects(S.storePatch({ ctx: { deviceId: 0 }, g }, 1, S.demoPreset(0)), /Nothing was written/);
     assert.equal(n, 0, 'nothing sent');
     const link = m500.link({ native: false });
     assert.ok(!link.can.includes('pauses') && link.can.includes('sysex'));
     assert.match(m500.skipOnSend(DUMP, { link }), /pauses/);
-    assert.equal(m500.skipOnSend(Uint8Array.from(M.dump(0, 1, S.preset(0))), { link }), null, 'one patch goes');
+    assert.equal(m500.skipOnSend(Uint8Array.from(M.dump(0, 1, S.demoPreset(0))), { link }), null, 'one patch goes');
     assert.equal(m500.link({ native: true }), null);
     assert.equal(m500.skipOnSend(DUMP, {}), null);
   } finally { if (was) Object.defineProperty(globalThis, 'navigator', was); }

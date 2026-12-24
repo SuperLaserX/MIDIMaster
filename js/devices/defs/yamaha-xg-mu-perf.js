@@ -17,7 +17,7 @@
 //     four parts, 36 (stored 34)        100       09 00-03 00    30-33 pp 00; the MU100R's and MU128's bank MSB and LSB: 09 00-03 24, 30-33 pp 30
 //     plug-in boards 1-3, 100 (MU128)   behind      none           60-62 pp 00: which board (7F: none) and its settings, kept as they are
 
-import { fromBase64 } from '../../core/mainlib/format.js';
+import { plainPerformance, demoPerformance } from './yamaha-mu-presets.js';
 
 /** X: the unit's tables (yamaha-xg-mu.js); data: its generated tables. unit.perf: { later: true for the second format, memories: how
  *  many, bank2: true where a part's bank has two bytes of its own (its byte 1 is then unused; oldBank: true where the presets hold something there), plugins: how many plug-in boards'
@@ -82,15 +82,12 @@ export function muPerformance({ X, data }) {
     }
     return { data: d, count, slot };
   }
-  const ROM = fromBase64(data.PRESET_DATA);
-  const PRESETS = data.PRESETS.length, PRESET_PART = STORED_PART + tail;
-  /** A preset performance (the presets again and again): its record in the ROM has the blocks in this order, the parts packed. */
-  function preset(n) {
-    const r = ROM.subarray((n % PRESETS) * data.PRESET_SIZE, ((n % PRESETS) + 1) * data.PRESET_SIZE);
+  const PRESET_PART = STORED_PART + tail, PRESET_NAMES = data.PRESETS.map((x) => x.trim());
+  /** A preset performance from its record in the ROM, which has the blocks in this order, the parts packed. */
+  function fromRecord(r) {
     const part = (p) => { const s = r.subarray(PART_AT + p * PRESET_PART, PART_AT + (p + 1) * PRESET_PART); const e = unpackPart(s.subarray(0, STORED_PART)); if (bank2 && !oldBank) e[1] = 0; return [...e, ...s.subarray(STORED_PART)]; };
     return Uint8Array.from([...r.subarray(0, PART_AT), ...range(PERF_PARTS, part).flat(), ...range(plugins, () => NO_PLUGIN).flat()]);
   }
-  const perfInit = () => preset(0);
   const perfName = (d) => String.fromCharCode(...d.subarray(0, 12)).trimEnd();
 
   // ------------------------------------------------------------------ parameters
@@ -232,6 +229,11 @@ export function muPerformance({ X, data }) {
     ...effectParams(),
     ...partParams(),
   ];
+  const START = plainPerformance({ size: PERF_SIZE, PERF, partAt: at0, types: Object.values(FX).map((f) => ({ kind: f.kind, list: X.EFFECT_TYPES[f.kind], at: f.type.at, load: (t, d) => loadPerfType(f, t, d) })) });
+  for (let i = 0; i < plugins; i++) START.set(NO_PLUGIN, PLUG_AT + i * PLUG_LEN);
+  const perfInit = () => Uint8Array.from(START);
+  /** The demo unit's preset n (the presets again and again). */
+  const demoPreset = (n) => demoPerformance(START, at0, PRESET_NAMES[n % PRESET_NAMES.length], n % PRESET_NAMES.length);
   const perfVoice = (d, p) => X.voiceName(...bankOf(d, p), d[at0(p, 0)]);
 
   // ------------------------------------------------------------------ the edit buffer
@@ -255,5 +257,5 @@ export function muPerformance({ X, data }) {
   });
   /** The whole performance into the edit buffer (it takes no bulk dump). */
   const editMessages = (d, ctx) => EDIT_ORDER.map(([addr, at, n]) => set(ctx, addr, Array.from(d.subarray(at, at + n))));
-  return { MODEL, memories, later, plugins, PERF_SIZE, PERF_PARTS, partAt: at0, AT, BLOCKS, STORED_BLOCKS, isMemory, storedMessages, applyStored, preset, PRESET_NAMES: data.PRESETS.map((x) => x.trim()), perfInit, perfName, PERF, FX, EQ_AT, AD_PART, adPartChanged, loadPerfType, loadEq, perfVoice, sendPerf, nameMessages, EDIT_ORDER, editMessages };
+  return { MODEL, memories, later, plugins, PERF_SIZE, PERF_PARTS, partAt: at0, AT, BLOCKS, STORED_BLOCKS, isMemory, storedMessages, applyStored, fromRecord, demoPreset, PRESET_NAMES, perfInit, perfName, PERF, FX, EQ_AT, AD_PART, adPartChanged, loadPerfType, loadEq, perfVoice, sendPerf, nameMessages, EDIT_ORDER, editMessages };
 }

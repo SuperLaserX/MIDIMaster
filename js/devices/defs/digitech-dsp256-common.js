@@ -35,10 +35,11 @@ import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
+import { findRecords, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 
 /** The editor of one model: opt = { id, name } (name as the messages and notes say it). */
 export function makeDsp256(FW, opt) {
-  const { FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, FIRST_POWER_UP, LAYOUT } = FW;
+  const { FIRMWARE, CONFIGS, TABLES, UTILITY, PRESET_TITLES, PRESET_BASE, PRESETS, FIRST_SETTINGS, LAYOUT } = FW;
   const NAME = opt.name;
   const PROG = 22;                 // program bytes
   const TITLE_LEN = 16;
@@ -46,7 +47,39 @@ export function makeDsp256(FW, opt) {
   const DUMP_SIZE = LAYOUT.dumpSize;
   const AT = LAYOUT;                 // offsets in the 41h dump
   const hex = (s) => Uint8Array.from(s.match(/../g).map((x) => parseInt(x, 16)));
-  const FIRST = hex(FIRST_POWER_UP);
+  // The dump holds the user programs only: the 128 presets (titles, then programs, as in the ROM and at the start of the dump) are here for
+  // their list and as the start of a configuration, from the user's own firmware when it was opened.
+  const COUNT = 128, titleBytes = PRESET_TITLES.map((t) => Uint8Array.from({ length: TITLE_LEN }, (_, k) => (k < t.length ? t.charCodeAt(k) : 0x20)));
+  const firmware = firmwarePresets({
+    id: opt.id, unit: NAME, what: 'factory presets', file: 'its program EPROM (64 KB)', size: SIZE * COUNT,
+    shipped: () => Uint8Array.from([...titleBytes.flatMap((t) => [...t]), ...unpackDiffs(PRESETS, COUNT, hex(PRESET_BASE))]),
+    find: (b) => { const at = findRecords(b, titleBytes.slice(0, 8), TITLE_LEN); return at < 0 || at + SIZE * COUNT > b.length ? null : b.slice(at, at + SIZE * COUNT); },
+  });
+  const presetProgram = (i) => firmware.tables().subarray(TITLE_LEN * COUNT + PROG * i, TITLE_LEN * COUNT + PROG * (i + 1));
+  /** The first preset with configuration c, or -1. */
+  const presetWith = (c) => PRESET_TITLES.findIndex((_, i) => presetProgram(i)[0] === c);
+  /** A whole memory: titles and programs, each configuration's memory, the settings of the first power-up. */
+  function memoryWith(programs, memory) {
+    const d = new Uint8Array(DUMP_SIZE); d.set(programs);
+    for (let c = 0; c * PROG < AT.current - AT.memory; c++) d.set(memory(c), AT.memory + PROG * c);
+    d.set(hex(FIRST_SETTINGS), AT.current);
+    return d;
+  }
+  /** The memory after the first power-up: the presets, and the first one with it as each configuration's memory. */
+  const firstPowerUp = () => memoryWith(firmware.tables(), (c) => { const n = presetWith(c); return n < 0 ? [c] : presetProgram(n); });
+  /** A program of our own for configuration c: levels up, the EQ flat, the rest in the middle. */
+  function plain(c) {
+    const d = new Uint8Array(PROG); d[0] = c;
+    for (const { p, label, max } of CONFIGS[c]?.params ?? []) d[p] = Math.round(max * (/^Mix|Lvl|Levl| In:|Subsequent Level|Dry Level|Accent Level/.test(label) ? 0.8 : /Feedback|Depth/.test(label) ? 0.3 : /Source/.test(label) ? 0 : 0.5));
+    return d;
+  }
+  const own = (c, title) => { const d = new Uint8Array(SIZE).fill(0x20); d.set(plain(c)); for (let k = 0; k < title.length; k++) d[PROG + k] = title.charCodeAt(k); return d; };
+  /** A memory of our own: a program of each configuration in turn. */
+  function ownMemory() {
+    const all = Array.from({ length: COUNT }, (_, i) => own(1 + (i % (CONFIGS.length - 1)), `Program ${i + 1}`));
+    return memoryWith([...all.flatMap((d) => [...d.slice(PROG)]), ...all.flatMap((d) => [...d.slice(0, PROG)])], plain);
+  }
+  const INIT = CONFIGS.findIndex((c) => /Cho.*Hall/.test(c.name));
 
   // ------------------------------------------------------------------ messages
   const HDR = [0xf0, 0x00, 0x00, 0x10];
@@ -103,12 +136,11 @@ export function makeDsp256(FW, opt) {
     const chars = Array.from(String(s)).map((ch) => TAKE[ch] ?? ch.charCodeAt(0)).map((c) => (isTitleChar(c) ? c : 0x20)).slice(0, TITLE_LEN);
     for (let i = 0; i < TITLE_LEN; i++) d[PROG + i] = chars[i] ?? 0x20;
   }
-  const PRESET_NAMES = PRESETS.map((p) => Array.from(p[0]).map((ch) => SHOW[ch.charCodeAt(0)] ?? ch).join(''));
+  const PRESET_NAMES = PRESET_TITLES.map((t) => Array.from(t).map((ch) => SHOW[ch.charCodeAt(0)] ?? ch).join(''));
   function factory(i) {
     const d = new Uint8Array(SIZE);
-    d.set(hex(PRESETS[i][1]), 0);
-    const t = PRESETS[i][0];
-    for (let k = 0; k < TITLE_LEN; k++) d[PROG + k] = k < t.length ? t.charCodeAt(k) : 0x20;
+    d.set(presetProgram(i), 0);
+    d.set(firmware.tables().subarray(TITLE_LEN * i, TITLE_LEN * (i + 1)), PROG);
     return d;
   }
   /** User program i (0-127) from a 41h dump. */
@@ -133,7 +165,7 @@ export function makeDsp256(FW, opt) {
   // what the editor knows of the unit: the user program edits go to, the last memory read (kept up to date with the
   // editor's own writes)
   const unit = { target: 0, dump: null, version: opt.versions?.[0]?.[0] ?? null };
-  const memorySource = () => unit.dump || FIRST;
+  const memorySource = () => unit.dump || firstPowerUp();
   const RING_BUG = !!opt.ringBug;
   const NEED_READ = `Read the ${NAME}'s memory first (Get, or Read names): the ${NAME} stores a single program message into the wrong program most of the time, so the editor writes programs with the memory before them, as read.`;
 
@@ -266,7 +298,7 @@ export function makeDsp256(FW, opt) {
 
   // ------------------------------------------------------------------ simulator
   function simulate() {
-    const st = { dump: Uint8Array.from(FIRST), stored: 0 };
+    const st = { dump: ownMemory(), stored: 0 };
     const loaded = () => st.dump[AT.current];
     return {
       state: st,
@@ -393,20 +425,20 @@ export function makeDsp256(FW, opt) {
     };
     if (!want.reverb && !want.delay && !want.chorus && !want.flange) {
       r.dropped.push('No effect in the source sound: the program keeps its configuration and values');
-      return { data: Uint8Array.from(base || factory(0)), report: tidy(r) };
+      return { data: Uint8Array.from(base || own(INIT, 'Init')), report: tidy(r) };
     }
     // the configuration with every wanted block and the fewest others
     let best = -1;
     let bestScore = -1e9;
     for (const cf of CONFIGS) {
       const b = blocks(cf.v);
-      if (!PRESETS.some((p) => parseInt(p[1].slice(0, 2), 16) === cf.v)) continue;
+      if (presetWith(cf.v) < 0) continue;
       let s = 0;
       for (const k of Object.keys(want)) s += want[k] ? (b[k] ? 10 : -20) : (b[k] ? -1 : 0);
       if (b.eq) s -= 1;
       if (s > bestScore) { bestScore = s; best = cf.v; }
     }
-    const n = PRESETS.findIndex((p) => parseInt(p[1].slice(0, 2), 16) === best);
+    const n = presetWith(best);
     const d = factory(n);
     r.approximated.push(`Configuration ${CONFIGS[best].name}, starting from factory preset ${129 + n} (${PRESET_NAMES[n]})`);
     if (fx.reverb) { for (const l of ['Reverb Decay', 'Reverse Time', 'Gate Decay Time']) setFrac(d, l, fx.reverb.time, r, 'Reverb time'); setFrac(d, 'Reverb Predelay', fx.reverb.preDelay, r, 'Pre-delay'); setFrac(d, 'Pre-Delay Time', fx.reverb.preDelay, r, 'Pre-delay'); }
@@ -470,7 +502,7 @@ export function makeDsp256(FW, opt) {
     objects: [
       {
         key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: SIZE,
-        init: () => factory(0),
+        init: () => own(INIT, 'Init'),
         fetch: async (api) => (unit.target < 128 ? programFromDump(await fetchAll(api), unit.target) : factory(unit.target - 128)),
         receive: (raw) => {
           const m = parse(raw);
@@ -568,7 +600,7 @@ export function makeDsp256(FW, opt) {
             options: () => VERSIONS.map(([v]) => [v, `v${v}`]), value: () => unit.version, set: (v) => { unit.version = v; },
           },
         } : {}),
-        init: () => Uint8Array.from(FIRST),
+        init: ownMemory,
         fetch: async (api) => fetchAll(api),
         receive: (raw) => { const m = parse(raw); if (m?.kind !== 'all') return null; unit.dump = Uint8Array.from(m.data); return m.data; },
         params: settingsParams,
@@ -580,7 +612,7 @@ export function makeDsp256(FW, opt) {
             const ok = await api.confirm('Send all memory', 'This replaces every user program, the configuration memories and the settings with the copy read last (Get first). The unit restarts (about 5 s).', 'Send');
             if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
           } },
-          { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory presets in the user programs, channel 1, map 1:1)', run: (api) => api.setData(Uint8Array.from(FIRST)) },
+          { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory presets in the user programs, channel 1, map 1:1)', run: (api) => api.setData(firstPowerUp()) },
         ],
         toSyx: (data, ctx) => allMessage(data, chOf(ctx)),
         fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'all') return m.data; } return null; },
@@ -597,7 +629,8 @@ export function makeDsp256(FW, opt) {
     ],
   };
 
+  withFirmware(def, firmware, ['effect']);
   const _test = { simulate, toCommon, fromCommon, describe, libraryItems, unit, setConfig, blocks, storeMessage, gapAfter, replaceQuestion };
 
-  return { def, _test, FIRMWARE, CONFIGS, TABLES, UTILITY, PRESETS, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, FIRST, isDsp256, pairs, unpairs, requestAll, programMessage, allMessage, cutMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle, PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf, findPage, writeAndLoad, settingsParams, blocksOf };
+  return { def, _test, FIRMWARE, CONFIGS, TABLES, UTILITY, firmware, presetWith, firstPowerUp, LAYOUT, PROG, TITLE_LEN, SIZE, DUMP_SIZE, AT, isDsp256, pairs, unpairs, requestAll, programMessage, allMessage, cutMessage, programChange, parse, isRequest, configOf, configInfo, isTitleChar, titleOf, setTitle, PRESET_NAMES, factory, programFromDump, programIntoDump, memoryOf, pageOf, textOf, tableOf, groupOf, programParams, paramOf, findPage, writeAndLoad, settingsParams, blocksOf };
 }

@@ -3,6 +3,7 @@
 // alesis-sr16-memory.js the memory's bytes.
 import { fromBase64, toBase64 } from '../../core/mainlib/format.js';
 import * as M from './alesis-sr16-memory.js';
+import { findBytes, firmwarePresets, unpackDiffs } from './firmware-presets.js';
 import { SOUNDS, PRESET_KITS, PRESET_PATTERNS, RESET_HEAD } from './alesis-sr16-data.js';
 
 export const HDR = [0xf0, 0x00, 0x00, 0x0e, 0x05];
@@ -40,7 +41,43 @@ export function cleanSet(d) {
   }
   return x;
 }
-export const presetSet = (i) => fromBase64(PRESET_KITS[i]);
+
+// ---------------------------------------------------------------- the presets: the unit never sends its preset patterns
+const KIT_BYTES = SETS * SET_SIZE;
+const shipped = () => Uint8Array.from([...unpackDiffs(PRESET_KITS.diffs, SETS, fromBase64(PRESET_KITS.base)), ...fromBase64(PRESET_PATTERNS)]);
+/** The preset sets, then the preset patterns 00 A ... 49 B, out of the program EPROM: found by the first two sets, and the table of the patterns' addresses. */
+function presetsIn(image) {
+  const kits = findBytes(image, shipped().subarray(0, 2 * SET_SIZE)), first = shipped().subarray(KIT_BYTES, KIT_BYTES + 14), p0 = findBytes(image, first);
+  if (kits < 0 || p0 < 0) return null;
+  const p1 = p0 + first[0] + (first[1] << 8), table = findBytes(image, Uint8Array.from([(p0 >> 8) & 255, p0 & 255, (p1 >> 8) & 255, p1 & 255]));
+  if (table < 0) return null;
+  const out = [...image.subarray(kits, kits + KIT_BYTES)];
+  for (let i = 0; i < 100; i++) {
+    const p = (p0 & ~0xffff) + (image[table + 2 * i] << 8) + image[table + 2 * i + 1], n = image[p] + (image[p + 1] << 8);
+    if (!(n >= 16) || p + n > image.length || image[p + n - 1] !== 0xff) return null;
+    for (let k = 0; k < n; k++) out.push(image[p + k]);
+  }
+  return Uint8Array.from(out);
+}
+/** All 100 patterns are there, each with its end. */
+function complete(t) { let p = KIT_BYTES, n = 0; while (p + 16 <= t.length && n < 100) { const size = t[p] | (t[p + 1] << 8); if (size < 16 || t[p + size - 1] !== 0xff) return false; p += size; n++; } return n === 100 && p === t.length; }
+export const firmware = firmwarePresets({
+  id: 'alesis-sr16', unit: 'SR-16', what: 'preset drum sets and patterns', file: 'its program EPROM (v1.04, 64 KB)', shipped, find: presetsIn, complete,
+});
+export const presetSet = (i) => firmware.tables().slice(i * SET_SIZE, (i + 1) * SET_SIZE);
+let patternsOf = null, patternList = [];
+export function presetPattern(i) {
+  const t = firmware.tables();
+  if (t !== patternsOf) {
+    patternsOf = t; patternList = [];
+    for (let p = KIT_BYTES; p < t.length;) { const n = t[p] | (t[p + 1] << 8); patternList.push(t.slice(p, p + n)); p += n; }
+  }
+  return patternList[i].slice();
+}
+// each pad's kind of sound: first, last, the usual one
+export const KIND = [[0, 48, 12], [49, 107, 55], [108, 126, 109], [108, 126, 120], [191, 232, 221], [191, 232, 202], [139, 190, 149], [139, 190, 150], [139, 190, 151], [127, 132, 127], [133, 138, 133], [191, 232, 199]];
+/** A drum set of our own: a usual sound on each pad (n: the n-th next one of its kind), in the middle, the hi-hats one group. */
+export const plainSet = (n = 0) => Uint8Array.from(KIND.flatMap(([lo, hi, usual], p) => [lo + (usual - lo + n) % (hi - lo + 1), 90, 3 << 5 | (p === 2 || p === 3 ? 2 : 0) << 3 | 4]));
 
 // ---------------------------------------------------------------- the settings, at their addresses
 const HEAD0 = fromBase64(RESET_HEAD);
@@ -175,7 +212,6 @@ export function patternBytes(p, st) {
   if (!d.main.length && !d.fill.length && d.name.trim() === EMPTY_PATTERN.name && d.beats === EMPTY_PATTERN.beats && d.kit === EMPTY_PATTERN.kit) return null;
   return M.encodePattern(d);
 }
-export const presetPattern = (i) => fromBase64(PRESET_PATTERNS[i]);
 
 // a step's pattern as one number: 0-99 user, 100-199 preset (00A, 00B, 01A ...)
 const refOf = (x) => (x.preset ? 100 : 0) + 2 * x.number + (x.b ? 1 : 0);

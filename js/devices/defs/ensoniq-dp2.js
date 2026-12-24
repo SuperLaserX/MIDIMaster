@@ -23,6 +23,8 @@ import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
 import { renderPage, valueText } from './ensoniq-dp4-render.js';
 import { hasDry, dryText } from './ensoniq-dp2-render.js';
 import { FIRMWARE, ALGS, CONFIGS, SYSTEM, USED, TABLES, WORDS } from './ensoniq-dp2-fw.js';
+import { startUnit } from './ensoniq-dp-start.js';
+import { needsUnit } from './unit-presets.js';
 import * as M from './ensoniq-dp2-common.js';
 
 const { ROM, TYPES, SIZE, SYS_SIZE, UNIT_AT, UNIT_SIZE, LETTERS, CONFIG, CONFIG_UNIT, SYSTEM_UNIT, C, U } = M;
@@ -107,25 +109,14 @@ const algText = (a) => `${M.algName(a)}${NO_PRESET.includes(a) ? ' (no factory p
 const algOptions = (list) => list.map((a) => [a, algText(a)]);
 const OFFERED_1U = [...USED, ...NO_PRESET].sort((x, y) => x - y).filter((a) => !TWO_U[a] && !SECOND.has(a));
 const OFFERED_2U = [...OFFERED_1U, ...Object.keys(TWO_U).map(Number)].sort((x, y) => x - y);
-/** The defaults of algorithm a for a unit block (34 bytes): its preset in the ROM bank (the 1U bank holds one per
- *  algorithm, the 2U bank the 2U ones). */
-export function algDefaults(a) {
-  const own = presetBlock(a);
-  if (own) return own;
-  // in no preset: the factory settings of an algorithm with the same OS parameter list (57 Octave Divider: 14
-  // VCF-Distort 1's, 56 Ring Modulator: 28 VandrPolFilter's)
-  for (const b of USED) {
-    const p = b !== a && ALGS[a] && ALGS[b] && ALGS[a].list.join() === ALGS[b].list.join() && !TWO_U[b] && !SECOND.has(b) ? presetBlock(b) : null;
-    if (p) { const d = new Uint8Array(UNIT_SIZE); d[0] = a; for (const pd of M.algList(a).slice(1)) for (let k = 0; k < (M.isWord(pd) ? 2 : 1); k++) d[pd.o + k] = p[pd.o + k]; return d; }
-  }
-  const d = new Uint8Array(UNIT_SIZE); d[0] = a; return d;
-}
-function presetBlock(a) {
-  for (const alt of [false, true]) {
-    for (let n = 0; n < 100; n++) { const p = M.factory(0, n, alt); if (p[17] === a) return p.slice(17, 17 + UNIT_SIZE); }
-    for (let n = 0; n < 100; n++) { const p = M.factory(1, n, alt); for (const o of [17, 51]) if (p[o] === a) return p.slice(o, o + UNIT_SIZE); }
-  }
-  return null;
+/** Where algorithm a starts in a unit block (34 bytes): neutral values (seed: a little away, for the demo unit). An
+ *  algorithm without a place of its own among the presets has the parameter list of another, and starts like it. */
+const starts = new Map();
+export function algDefaults(a, seed = null) {
+  const make = () => startUnit({ a, list: M.algList(a), label: (n) => LABEL(a, n).filter(Boolean).join(' '), rangeOf, textOf, isMeter: M.isMeter, isWord: M.isWord, seed });
+  if (seed !== null) return make();
+  if (!starts.has(a)) starts.set(a, make());
+  return starts.get(a).slice();
 }
 /** The factory test algorithms preset d (type t: 0 1U, 1 2U, 2 Config / edit buffer) holds. */
 const testsIn = (d, t) => UNIT_AT[t].map((o) => d[o]).filter((a) => TEST_ALGS.has(a));
@@ -143,10 +134,6 @@ function sendQuestion(msgs) {
     else if (x?.kind === 'bank') for (let n = 0; n < M.BANK; n++) found.push(...testsIn(x.data.subarray(SIZE[x.t] * n, SIZE[x.t] * (n + 1)), x.t));
   }
   return found.length ? { title: 'Factory test algorithm', text: `${testWarning(found)}Send it to the DP/2?`, ok: 'Send' } : null;
-}
-function twoUnitDefaults(a) {
-  for (const alt of [false, true]) for (let n = 0; n < 100; n++) { const p = M.factory(1, n, alt); if (p[17] === a && p[51] === TWO_U[a]) return p; }
-  return null;
 }
 /** The mod destination's choices: Off, then the algorithm's parameters by number. */
 function destOptions(a, max) {
@@ -217,20 +204,17 @@ function unitParams(o) {
   return out;
 }
 
-const ALG_HELP = 'The algorithm this unit runs. A new one starts from its settings in the factory presets; the DP/2 takes it with Send (a preset load). Ring Modulator and Octave Divider are in no factory preset: they start from the settings of the algorithm with the same parameters.';
+const ALG_HELP = 'The algorithm this unit runs. A new one starts with neutral settings; the DP/2 takes it with Send (a preset load). Ring Modulator and Octave Divider are in no factory preset: they start like the algorithm with the same parameters.';
 /** Algorithm v into a unit block: its defaults (the mix and volume kept); a 2U algorithm fills its partner too. */
 function setAlgorithm(d, o, v) {
   const was = d[o.base];
   if (was === v) return;
   const keep = [d[o.base + U.volume], d[o.base + U.mix]];
   if (TWO_U[v] && o.partner?.first) {
-    const p = twoUnitDefaults(v);
-    if (p) {
-      d.set(p.subarray(17, 17 + UNIT_SIZE), o.base);
-      d.set(p.subarray(51, 51 + UNIT_SIZE), o.partner.base);
-      if (o.routing !== undefined) { d[o.routing] = p[85]; d[o.routing + 1] = p[86]; }
-      return;
-    }
+    d.set(algDefaults(v), o.base);
+    d.set(algDefaults(TWO_U[v]), o.partner.base);
+    if (o.routing !== undefined) { d[o.routing] = 6; d[o.routing + 1] = 0; } // Not Available: the pair's own routing goes
+    return;
   }
   d.set(algDefaults(v), o.base);
   if (!SECOND.has(v)) { d[o.base + U.volume] = keep[0]; d[o.base + U.mix] = keep[1]; }
@@ -370,10 +354,10 @@ const S_AT = { master: 408, wrap: 417, alt: 427, sysexReceive: 10, sysexId: 11, 
 const PART_LABELS = ['Chan', 'MIDI is', 'Program Changes', 'Program Change Map', null, null, 'Bypass'];
 /** The factory set the unit's ROM presets play (Use Alternate ROM Presets). */
 const altOf = (sys) => !!sys?.[S_AT.alt];
-/** The name of preset number n (0-199) of type t where it is known: RAM as read, ROM from the EPROM. */
+/** The name of preset number n (0-199) of type t where it is known: RAM as read, ROM known. */
 function nameOf(t, n, sys, ctx) {
   const i = (n % 100) % 50, half = n >= 100 ? 1 : 0;
-  const nm = M.isRam(n) ? ctx?.names?.[OBJ_OF[t]]?.get?.(`${2 * half}:${i}`) : M.presetName(M.factory(t, 50 * half + i, altOf(sys)));
+  const nm = M.isRam(n) ? ctx?.names?.[OBJ_OF[t]]?.get?.(`${2 * half}:${i}`) : M.romName(t, 50 * half + i, altOf(sys));
   return String(nm ?? '').trim();
 }
 /** A map's choices: "Loads Preset 05" and the preset's name where it is known (a unit's map: 1U presets). */
@@ -521,6 +505,11 @@ export function simulate(o = {}) {
           }
           const n = st.system[17] ? st.system[MAP_AT(2) + b[1]] : b[1];
           if (n < (st.system[17] ? 200 : 100)) { st.active = CONFIG_UNIT; loadPreset(st, CONFIG, presetOf(CONFIG, n)); }
+        } else {
+          // a unit's channel: a 1U preset with 2 Sources, a 2U one with 1 Source
+          const u = [0, 1].find((k) => st.system[S_AT.master] && st.system[3 + 2 * k] && st.system[12 + k] && chanOf(k) === ch);
+          const n = u === undefined ? -1 : st.system[15 + u] ? st.system[MAP_AT(u) + b[1]] : b[1], t = st.edit[C.type] ? 0 : 1;
+          if (n >= 0 && n < (st.system[15 + u] ? 200 : 100)) { st.active = t ? 0 : u; loadPreset(st, t, presetOf(t, n)); }
         }
         return [];
       }
@@ -650,13 +639,13 @@ async function readEdit(api) {
   unit.active = x.unit;
   return d;
 }
-async function readBank(api, t, half) {
-  const reply = await api.g.client.request(Uint8Array.from(M.requestBank(devOf(api.ctx), t, half)), {
-    match: (_x, raw) => { const y = M.parse(raw); return y?.kind === 'bank' && y.t === t && y.half === half && !y.rom; }, timeout: 15000,
+async function readBank(api, t, half, rom = false) {
+  const reply = await api.g.client.request(Uint8Array.from(M.requestBank(devOf(api.ctx), t, half, rom)), {
+    match: (_x, raw) => { const y = M.parse(raw); return y?.kind === 'bank' && y.t === t && y.half === half && y.rom === rom; }, timeout: 15000,
   });
   return M.parse(reply.raw ?? reply).data;
 }
-/** A RAM bank's names from one bank dump (the ROM banks' come from the EPROM). */
+/** A RAM bank's names from one bank dump (the ROM banks' are known). */
 const scanBank = (t) => async (api, bank, onName) => {
   if (bank & 1) return;
   const d = await readBank(api, t, bank >> 1);
@@ -668,7 +657,53 @@ async function readPreset(api, t, n) {
   });
   return M.parse(reply.raw ?? reply).data;
 }
-const romSlot = (t, bank, i, ctx) => M.factory(t, 50 * (bank >> 1) + i, altOf(sysOf(ctx)));
+const romAt = (bank, i) => 50 * (bank >> 1) + i;
+/** ROM preset i of a slot bank, from the unit. It sends its ROM presets as banks of 50 (up to 4 seconds, once); with Use
+ *  Alternate ROM Presets = Yes it still sends the other set, so it is told to load the preset and its edit buffer is read. */
+const romRead = new Map();
+async function readRom(api, t, bank, i) {
+  needsUnit(api, 'DP/2', 'its ROM presets');
+  const half = bank >> 1, kept = api.g.demo ? new Map() : romRead;
+  const alt = altOf(sysOf(api.ctx)), key = alt ? `a${t}/${romAt(bank, i)}` : `${t}/${half}`;
+  if (!kept.has(key)) {
+    api.g.setBusy?.(1, alt ? `Loading ${TYPES[t]} preset ${M.presetNo(numberOf(bank, i))}` : `Reading the ${TYPES[t]} ROM presets`);
+    kept.set(key, alt ? await loadAndRead(api, t, numberOf(bank, i), M.romName(t, romAt(bank, i), true)) : await readBank(api, t, half, true));
+  }
+  const d = kept.get(key);
+  return alt ? d.slice() : d.slice(SIZE[t] * i, SIZE[t] * (i + 1));
+}
+/** Load preset n of type t on the unit by program change, and read it from the edit buffer. A 1U preset needs the 2 Source
+ *  configuration, a 2U one 1 Source: a ROM Config preset is loaded first where the unit has the other. Program changes that
+ *  the map does not hold go through its entry 127, which is put back. */
+async function loadAndRead(api, t, n, name) {
+  const dev = devOf(api.ctx), sys = await readSystem(api);
+  const send = async (list) => { for (const m of list) await api.g.client.send(Uint8Array.from(m)); };
+  const sp = (k, v) => M.param(dev, SYSTEM_UNIT, k, v);
+  const play = async (part, no) => {
+    if (!sys[S_AT.master] || !sys[3 + 2 * part] || !sys[12 + part]) throw new Error(`The DP/2 loads this preset by program change: set MasterSwitch, "MIDI is" and Program Changes of ${PARTS[part]} to on (System page), or Use Alternate ROM Presets to No.`);
+    const ch = sys[2 + 2 * part], map = MAP_AT(part), on = !!sys[15 + part];
+    const pc = on ? Array.from(sys.subarray(map, map + 128)).indexOf(no) : no < 100 ? no : -1;
+    const entry = (v) => [sp(MAP_PC(part), 127), sp(MAP_SEL(part), v)], leave = sp(7 * part, ch);
+    if (pc >= 0) { await send([leave, [0xc0 | (ch & 15), pc]]); return; }
+    await send([sp(3 + 7 * part, 1), ...entry(no), leave, [0xc0 | (ch & 15), 127], ...entry(sys[map + 127]), sp(3 + 7 * part, on ? 1 : 0), leave]);
+  };
+  unit.mapPage = false;
+  if (t === CONFIG) await play(2, n);
+  else {
+    const want = t === 1 ? 0 : 1; // the config type
+    if ((await readEdit(api))[C.type] !== want) await play(2, CONFIG_FOR[want]);
+    await readEdit(api);
+    if (unit.active !== 0) await send([M.button(dev, 0, false), M.button(dev, 0, true)]); // the active unit's own button would switch its bypass
+    await play(0, n);
+  }
+  const e = await readEdit(api);
+  if (M.presetName(e) !== name) throw new Error(`The DP/2 did not load preset ${M.presetNo(n)}: it holds "${M.presetName(e)}".`);
+  const d = e.slice(0, SIZE[t]);
+  d[0] = SIZE[t];
+  return d;
+}
+/** A preset of the alternate ROM set with 1 Source, and one with 2 Sources. */
+const CONFIG_FOR = [50, 83];
 /** The program change that loads Config preset n (0-199) on the Config channel: the map's entry for it when the map is
  *  on, else n itself (0-99 only); none when the unit cannot be told (its Config channel off, program changes ignored).
  *  After a map entry was sent, the Config channel first (as it is): with its map editor on the display the DP/2 takes a
@@ -721,20 +756,20 @@ const edit = {
     label: 'Config presets', banks: BANKS,
     count: () => 50,
     slotLabel: (bank, i) => M.presetNo(numberOf(bank, i)),
-    names: (bank, ctx) => (bank & 1 ? range(0, 49).map((i) => M.presetName(romSlot(CONFIG, bank, i, ctx))) : null),
-    note: (bank) => (bank & 1 ? 'The factory Config presets (with Use Alternate ROM Presets = Yes the alternate set, the RAM\'s own factory presets): Edit loads one here and on the DP/2 (a program change on the Config channel; 50.-99. only when the Config map holds it).'
+    names: (bank, ctx) => (bank & 1 ? range(0, 49).map((i) => M.romName(CONFIG, romAt(bank, i), altOf(sysOf(ctx)))) : null),
+    note: (bank) => (bank & 1 ? 'Edit reads the preset from the unit, which has to be connected. It also loads there (a program change on the Config channel; 50.-99. only when the Config map holds it), so store your changes first. The first one of a list takes about 4 seconds: the DP/2 sends all 50. With Use Alternate ROM Presets = Yes these are the alternate set, read one at a time.'
       : 'Edit reads a preset and loads it on the DP/2 (a program change on the Config channel; 00.-49. only when the Config map holds it); Store writes the edit buffer there and loads it.'),
     writable: (bank) => !(bank & 1),
     name: (d) => M.presetName(d),
     fetch: async (api, bank, i) => {
       const n = numberOf(bank, i);
-      const d = bank & 1 ? romSlot(CONFIG, bank, i, api.ctx) : await readPreset(api, CONFIG, n);
+      const d = bank & 1 ? await readRom(api, CONFIG, bank, i) : await readPreset(api, CONFIG, n);
       const out = recallMessages(n, api.ctx);
       if (out.length) { api.send(out); sent(d); }
       if (!(bank & 1)) unit.target = n;
       return d;
     },
-    fetchName: async (api, bank, i) => M.presetName(bank & 1 ? romSlot(CONFIG, bank, i, api.ctx) : await readPreset(api, CONFIG, numberOf(bank, i))),
+    fetchName: async (api, bank, i) => (bank & 1 ? M.romName(CONFIG, romAt(bank, i), altOf(sysOf(api.ctx))) : M.presetName(await readPreset(api, CONFIG, numberOf(bank, i)))),
     scanBank: scanBank(CONFIG),
     recall: (bank, i, ctx) => recallMessages(numberOf(bank, i), ctx),
     store: (bank, i, ctx, d) => { unit.target = numberOf(bank, i); return configSend(devOf(ctx), unit.target, d); },
@@ -761,7 +796,7 @@ function presetObject(t) {
   };
   return {
     key, page: `${TYPES[t]} presets`, icon: '◇', label: `${TYPES[t]} preset`, size: SIZE[t], cols: 3, notLive: true,
-    init: () => M.factory(t, 0),
+    init: () => firstPreset(t),
     params: [...presetUnits(t, '', t > 0, false, null), ...(t ? routingParams() : [])],
     sections,
     nameField: { length: 16, get: (d) => M.presetName(d), set: M.setName, chars: M.NAME_CHARS, label: 'Name', help: 'ASCII 32-125 and the arrows → ←, as the DP/2 name page steps them; stored with the preset (Send, Store)' },
@@ -780,12 +815,12 @@ function presetObject(t) {
       label: `${TYPES[t]} presets`, banks: BANKS,
       count: () => 50,
       slotLabel: (bank, i) => M.presetNo(numberOf(bank, i)),
-      names: (bank, ctx) => (bank & 1 ? range(0, 49).map((i) => M.presetName(romSlot(t, bank, i, ctx))) : null),
-      note: (bank) => (bank & 1 ? `The factory ${TYPES[t]} presets: Edit loads one here.` : `Edit reads a preset; Store writes the one edited here.`),
+      names: (bank, ctx) => (bank & 1 ? range(0, 49).map((i) => M.romName(t, romAt(bank, i), altOf(sysOf(ctx)))) : null),
+      note: (bank) => (bank & 1 ? `Edit reads the preset from the unit, which has to be connected. The first one of a list takes up to 4 seconds: the DP/2 sends all 50. With Use Alternate ROM Presets = Yes it loads each preset instead, so store your changes first.` : `Edit reads a preset; Store writes the one edited here.`),
       writable: (bank) => !(bank & 1),
       name: (d) => M.presetName(d),
-      fetch: async (api, bank, i) => { if (!(bank & 1)) target.n = numberOf(bank, i); return bank & 1 ? romSlot(t, bank, i, api.ctx) : readPreset(api, t, numberOf(bank, i)); },
-      fetchName: async (api, bank, i) => M.presetName(bank & 1 ? romSlot(t, bank, i, api.ctx) : await readPreset(api, t, numberOf(bank, i))),
+      fetch: async (api, bank, i) => { if (!(bank & 1)) target.n = numberOf(bank, i); return bank & 1 ? readRom(api, t, bank, i) : readPreset(api, t, numberOf(bank, i)); },
+      fetchName: async (api, bank, i) => (bank & 1 ? M.romName(t, romAt(bank, i), altOf(sysOf(api.ctx))) : M.presetName(await readPreset(api, t, numberOf(bank, i)))),
       scanBank: scanBank(t),
       store: (bank, i, ctx, d) => { target.n = numberOf(bank, i); return [M.presetDump(devOf(ctx), t, target.n, withSize(d, t))]; },
       storeQuestion: (bank, i, ctx, d) => question(numberOf(bank, i), d, ctx),
@@ -796,9 +831,31 @@ function presetObject(t) {
     fromCommon: (c, base) => fromCommon(c, base, t),
   };
 }
+/** A new preset: a hall reverb in unit A. */
+const firstPreset = (t) => { const d = M.setName(M.newPreset(t), 'New preset'); d.set(algDefaults(1), 17); return d; };
 const withSize = (d, t) => { const o = Uint8Array.from(d.subarray(0, SIZE[t])); o[0] = SIZE[t]; return o; };
 const preset1 = presetObject(0);
 const preset2 = presetObject(1);
+
+// ------------------------------------------------------------------ the demo unit's presets
+/** Made-up presets under the ROM's names: the algorithm a name says (else one after another), its start moved a little. */
+const demoBanks = new Map();
+M.demoRom.of = (t, alt) => {
+  const k = `${t}${alt ? 'a' : ''}`;
+  if (!demoBanks.has(k)) {
+    const out = new Uint8Array(SIZE[t] * 100);
+    for (let n = 0; n < 100; n++) {
+      const d = M.newPreset(t), name = M.romName(t, n, alt);
+      const named = OFFERED_1U.find((a) => a && name.includes(M.algName(a)));
+      M.setName(d, name);
+      UNIT_AT[t].forEach((at, u) => d.set(algDefaults(!u && named ? named : OFFERED_1U[1 + ((n * 7 + u * 5) % (OFFERED_1U.length - 1))], n + u + 1), at));
+      if (t === CONFIG) d[C.type] = /^[1-4] Src/.test(name) ? Number(name[0]) - 1 : Number(n >= 50 || (alt && n === 33));
+      out.set(d, SIZE[t] * n);
+    }
+    demoBanks.set(k, out);
+  }
+  return demoBanks.get(k);
+};
 
 // ------------------------------------------------------------------ the system object
 function sendSystemParam(p, v, d, ctx) {
@@ -924,7 +981,7 @@ const OF_KIND = { reverb: [1, 2, 3, 5, 6], delay: [10, 9, 11], modulation: [21, 
 function fromCommon(c, base, t) {
   const r = emptyReport();
   const x = c?.extra;
-  const blank = () => (t === CONFIG ? M.initEdit() : M.factory(t, 0));
+  const blank = () => (t === CONFIG ? M.initEdit() : firstPreset(t));
   if (x?.family === FAMILY && Array.isArray(x.data) && x.type === TYPES[t] && x.data.length === SIZE[t]) {
     r.mapped.push(`${TYPES[t]} preset (exact)`);
     return { data: fit(Uint8Array.from(x.data, (y) => y & 0xff), t), report: tidyReport(r) };

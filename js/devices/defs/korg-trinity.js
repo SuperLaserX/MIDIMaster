@@ -8,6 +8,7 @@ import * as S from './korg-trinity-song.js';
 import { VOICES } from './korg-trinity-voice.js';
 import { translators } from './korg-trinity-translate.js';
 import { voiceTranslators } from './korg-trinity-voice-translate.js';
+import { soloFromProphecy } from './korg-prophecy-translate.js';
 import { trinityFiles } from './korg-trinity-files.js';
 
 const { M, FN, SIZE } = X;
@@ -21,7 +22,7 @@ function build({ unit, ch, ask, sound, partTable, step, programObj, combiObj, ki
   // ---------------------------------------------------------------- Solo and MOSS programs
   const voice = (kind, word, letter, about) => {
     const V = VOICES[kind];
-    const to = voiceTranslators(kind, T);
+    const to = voiceTranslators(kind, kind === 'solo' ? { ...T, whole: (c, ...a) => soloFromProphecy(c) ?? T.whole(c, ...a) } : T);
     return sound(kind, {
       page: `${word} program`, label: `${word} program`, icon: '◇', params: V.params, sections: V.sections, init: V.init, banks: [[X.OPTION_BANK, `Bank ${letter}`]],
       one: kind === 'solo' ? FN.program : FN.moss, many: FN.programs, req: M.programsReq, write: (c, _b, n, d) => M.voices(c, kind, n, d),

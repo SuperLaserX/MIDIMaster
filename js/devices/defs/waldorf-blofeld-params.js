@@ -128,14 +128,17 @@ export const SECTIONS = [['osc', 'Oscillators'], ['mix', 'Mixer'], ['filter', 'F
 export const LAYOUT = [
   ...GROUPS.map(([, group]) => (group === 'Modulation' ? { group, rows: MODS.map((b, i) => ({ label: String(i + 1), keys: [0, 1, 2].map((k) => `s${b + k}`) })) } : { group })),
   { group: 'Category' },
-  { group: 'User pattern', wide: true, rows: STEPS.map((i) => ({ label: `Step ${i + 1}`, keys: STEP_ROWS.map(([, k]) => `${k}${i + 1}`) })) },
+  { group: 'User pattern', wide: true },
 ];
 const envelope = (b) => ({
   envelope: (_ps, d) => (d[b] & 0x1f ? { times: [3, 5, 7, 9].map((o) => `s${b + o}`), levels: [`s${b + 4}`, `s${b + 6}`, `s${b + 8}`, 0], start: 0, sustain: 2 } : { times: [3, 5, 9].map((o) => `s${b + o}`), levels: [1, `s${b + 6}`, 0], start: 0, sustain: 1 }),
 });
 export const GROUP_INFO = {
   'Filter Envelope': envelope(196), 'Amp Envelope': envelope(208), 'Envelope 3': envelope(220), 'Envelope 4': envelope(232),
-  'User pattern': { note: 'Played with Pattern "User".' },
+  'User pattern': {
+    note: 'The arpeggiator\'s own rhythm, played with Pattern "User". Step: which of the held notes plays. Accent: the velocity times or divided by that number. Timing: earlier (-) or later (+) than the beat, as far as Timing Factor allows. Length: shorter (-) or longer (+) than Length says; legato holds the note until the next one.',
+    steps: { end: 'Ptn Length', height: 56, lanes: { '': 'Step' }, zero: { '': 0, Accent: 4 }, short: { '': ['norm', 'pause', 'prev', '1st', 'last', '1+L', 'chrd', 'rnd'], Accent: ['sil'], Timing: ['rnd'], Length: ['leg'] } },
+  },
   'Effect 2': { note: 'In a multi, all parts share the effect 2 of part 1. Parts 1-4 have their own effect 1.' },
   ...Object.fromEntries(['Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'LFO 1', 'LFO 2', 'LFO 3'].map((g) => [g, { envelope: false }])),
 };

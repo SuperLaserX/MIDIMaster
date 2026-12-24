@@ -43,6 +43,7 @@ export function p2kTranslator(M, params) {
   function keep(c, d, r, choices) {
     const from = fromBase64(c.extra.preset); d.set(from.subarray(0, d.length));
     r.mapped.push(`all values (same family: ${c.extra.model})`);
+    if (!!M.a2k !== (c.extra.model === 'emu-audity2000')) { const fit = P.fitPreset(M, d); if (fit.some((x, i) => x !== d[i])) { d.set(fit); r.dropped.push('What only the other unit has (some cords, wider transpositions, post-delay)'); } }
     const roms = layoutNow().roms, has = (rom, n) => { const x = roms.find((q) => q.id === rom); return !!x && n < (x.instruments?.length ?? 0); };
     for (let k = 0; k < P.LAYERS; k++) {
       const n = P.pv(d, 1409, k), rom = P.pv(d, 1439, k); if (has(rom, n) || (!n && P.pv(d, 1410, k) <= -96)) continue;

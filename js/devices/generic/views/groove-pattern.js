@@ -41,7 +41,7 @@ export function gridChoices(ppq) {
 }
 
 /** The rows a drum grid shows for a part: the kit's notes (named as the unit names them) plus notes in the pattern. */
-export function drumRows(pattern, part, kit, { all = false } = {}) {
+export function drumRows(pattern, part, kit, { all = false, octave = -1 } = {}) {
   const map = kit?.map ?? [];
   const used = new Set(M.partEvents(pattern, part.key).filter(M.isNote).map((e) => e.note));
   const notes = new Set([...map.map((m) => m.note), ...used]);
@@ -49,7 +49,7 @@ export function drumRows(pattern, part, kit, { all = false } = {}) {
   return [...notes].sort((a, b) => b - a).map((note) => {
     const m = map.find((x) => x.note === note);
     const name = m ? (m.label ?? padLabel(m.pad, m.type, m.sound).label) : '';
-    return { key: note, note, label: `${noteName(note)} ${name}`.trim(), title: `Note ${note} (${noteName(note)})${m?.sound ? `: ${m.sound}` : ''}`, unused: !m };
+    return { key: note, note, label: `${noteName(note, { octave })} ${name}`.trim(), title: `Note ${note} (${noteName(note, { octave })})${m?.sound ? `: ${m.sound}` : ''}`, unused: !m };
   });
 }
 
@@ -59,6 +59,7 @@ const samePattern = (a, b) => !!a && !!b && JSON.stringify([a.events, a.length, 
 export function view(root, g, def) {
   const gr = def.groove;
   const P = gr.patterns;
+  const octave = gr.noteOctave ?? -1;
   const st = (g.grooveState ??= {});
   const ps = (st.pattern ??= { bank: P.banks[0][0], index: 0, pattern: null, dirty: false, part: null, views: {}, audition: true, gm: false, all: false, kits: {} });
   const top = h('div.obj-top.groove-top');
@@ -337,7 +338,7 @@ export function view(root, g, def) {
     const col0 = w ? Math.round(w.t0 / grid) : 0;
     const stepLabel = (c) => String(c + 1 + col0);
     if (kind === 'drum') {
-      const rows = drumRows(p, part, kitOf(part), { all: ps.all });
+      const rows = drumRows(p, part, kitOf(part), { all: ps.all, octave });
       const cell = (row, c) => {
         const cs = M.rowCells(shown(), part.key, row.note, grid, cols)[c];
         return cs.length ? { on: true, vel: Math.max(...cs.map((x) => x.event.vel ?? 100)), offset: cs[0].offset, count: cs.length } : null;
@@ -367,7 +368,7 @@ export function view(root, g, def) {
         notes, length: p.length, snap: grid, beat: p.ppq, bar: M.barTicks(p), range: [Math.min(lo, ...used), Math.max(hi, ...used)],
         zoom: 64 / p.ppq, defaultVel: part.vel ?? 100, overlap: part.overlap !== false,
         onChange: (list) => { const sp = shown(); edit(M.sortEvents({ ...sp, events: [...sp.events.filter((e) => !(e.part === part.key && M.isNote(e))), ...list.map((n) => ({ ...n, part: part.key }))] })); },
-        onAudition: play,
+        onAudition: play, noteLabel: (n) => noteName(n, { octave }),
       });
     } else if (kind === 'steps' || kind === 'tracker') {
       editor = stepsEditor(p, part, grid, cols, edit, play, kind === 'tracker' ? 'tracker' : 'grid', stepLabel);
@@ -379,11 +380,22 @@ export function view(root, g, def) {
         events: p.events, ppq: p.ppq, beats: p.timeSig?.[0] ?? 4, parts: p.parts, part: part.key, maxTick: p.length, offset: w ? w.t0 : 0,
         ctlLabel: (k, e) => motion().find((c) => c.key === k)?.label ?? gr.ctlLabel?.(k, e) ?? `CC ${k}`,
         ctlRange: (k) => { const c = motion().find((x) => x.key === k) ?? gr.ctlRange?.(k); return c ? [c.min ?? 0, c.max ?? 127] : [0, 127]; },
-        noteFields: P.noteFields,
+        noteFields: P.noteFields, octave,
         onChange: (list) => edit(M.sortEvents({ ...shown(), events: list })),
       });
     }
-    right.append(h('div.groove-scroll', editor));
+    const area = h('div.groove-scroll', editor);
+    right.append(area);
+    if (kind === 'drum') { // opens at the lowest row with hits (the bottom when there is none), then stays where it was scrolled
+      const at = `${ps.bank}:${ps.index}:${part.key}`;
+      const low = drumRows(p, part, kitOf(part), { all: ps.all, octave }).findLastIndex((r) => M.partEvents(p, part.key).some((e) => M.isNote(e) && e.note === r.note));
+      area.onscroll = () => { ps.drumScroll = { at, top: area.scrollTop }; };
+      setTimeout(() => {
+        const row = editor?.childNodes?.[low + 1 + 3]; // the head, then three rows more below it
+        area.scrollTop = ps.drumScroll?.at === at && ps.drumScroll.top != null ? ps.drumScroll.top
+          : low >= 0 && row ? row.offsetTop - area.offsetTop + row.offsetHeight - area.clientHeight : area.scrollHeight;
+      }, 0);
+    }
     const lanes = motion(part);
     if (lanes.length && kind !== 'events') {
       const knobEv = M.partEvents(p, part.key).filter((e) => M.isCtl(e) && lanes.some((c) => c.key === e.ctl));
@@ -398,7 +410,7 @@ export function view(root, g, def) {
   // a knob lane of the part) as one more instrument
   function trRecEditor(p, part, grid, cols, edit, play, stepLabel) {
     const acc = R.trRec?.accent ?? null;
-    const rows = drumRows(p, part, kitOf(part), { all: ps.all });
+    const rows = drumRows(p, part, kitOf(part), { all: ps.all, octave });
     const instruments = [...rows.map((r) => ({ key: r.note, label: r.label, title: r.title, note: r.note })),
       ...(acc ? [{ key: 'accent', label: acc.label ?? 'Accent', accent: { levels: acc.levels ?? [[1, 'On']] } }] : [])];
     const at = (c, note) => { const sp = shown(); return sp.events.filter((e) => e.part === part.key && M.isNote(e) && e.note === note && M.cellOf(e.tick, grid, sp.swing).col === c); };
@@ -494,7 +506,7 @@ export function view(root, g, def) {
     const at = (c, note) => sp().events.filter((e) => e.part === part.key && M.isNote(e) && (note == null || e.note === note) && M.cellOf(e.tick, grid, sp().swing).col === c);
     const common = { view, tabs: false };
     if (part.kind === 'drum') {
-      const rows = drumRows(p, part, kitOf(part), { all: ps.all });
+      const rows = drumRows(p, part, kitOf(part), { all: ps.all, octave });
       return patternEditor({
         model: { length: cols, end: cols, stepLabel, lanes: rows.map((r) => ({ label: r.label, kind: 'note', steps: steps.map((c) => [r.note, c]), min: 0, max: 127, rest: 0, on: part.vel ?? 100, height: 24, width: 4 })) },
         read: ([note, c]) => (at(c, note)[0]?.vel ?? 0),
@@ -546,16 +558,16 @@ export function view(root, g, def) {
     return patternEditor({
       model: {
         length: cols, end: cols, stepLabel, lanes: [
-          { label: 'Note', kind: 'bar', steps: steps.map((c) => ['note', c]), min: 0, max: TIE, zero: 0, input: 'note', names: { [REST]: '—', [TIE]: '=' }, rest: REST, tie: TIE, height: 48, width: 4,
-            hint: 'A note number (60 = middle C) or name (C4, F#3); "-" a rest, "=" a tie (the note before goes on)',
-            parse: (t) => restText(t) ?? (t.trim() === '' ? REST : parseNote(t, { max: 127 })) },
+          { label: 'Note', kind: 'bar', steps: steps.map((c) => ['note', c]), min: 0, max: TIE, zero: 0, input: 'note', octave, names: { [REST]: '—', [TIE]: '=' }, rest: REST, tie: TIE, height: 48, width: 4,
+            hint: `A note number (60 = middle C) or name (${noteName(60, { octave })}, ${noteName(54, { octave })}); "-" a rest, "=" a tie (the note before goes on)`,
+            parse: (t) => restText(t) ?? (t.trim() === '' ? REST : parseNote(t, { octave, max: 127 })) },
           { label: 'Velocity', kind: 'bar', steps: steps.map((c) => ['vel', c]), min: 1, max: 127, zero: 0, height: 40, width: 3 },
           { label: 'Length', kind: 'bar', steps: steps.map((c) => ['gate', c]), min: 1, max: Math.max(grid * 8, p.ppq * 16), zero: 0, height: 32, hint: 'ticks', width: 5 },
         ],
       },
       read: ([k, c]) => { const e = at(c)[0]; if (k === 'note') return e ? e.note : tiedInto(c) ? TIE : REST; return e ? e[k] : k === 'vel' ? part.vel ?? 100 : Math.round(grid / 2); },
       write: ([k, c], v) => (k === 'note' ? setStep(c, { note: v }) : at(c)[0] ? setStep(c, { [k]: v }) : null),
-      format: ([k], v) => (k === 'note' ? (v === REST ? '—' : v === TIE ? 'tie' : noteName(v)) : String(v)),
+      format: ([k], v) => (k === 'note' ? (v === REST ? '—' : v === TIE ? 'tie' : noteName(v, { octave })) : String(v)),
       ...common,
     });
   }

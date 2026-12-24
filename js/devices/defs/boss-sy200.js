@@ -3,7 +3,9 @@
 // Its settings cannot be read or written: the SysEx commands in the OS belong to the factory test mode.
 
 import { programList } from '../generic/program-list.js';
-import { TYPES, KNOB2, FACTORY } from './boss-sy200-data.js';
+import { fromBase64 } from '../../core/mainlib/format.js';
+import { findBytes, firmwarePresets, updateParts, withFirmware } from './firmware-presets.js';
+import { TYPES, KNOB2, MEMORY_NAMES, MEMORIES } from './boss-sy200-data.js';
 
 // ------------------------------------------------------------------ values <-> controllers, as the OS turns them
 /** 03049032: a value to the CC 0-127 the unit sends for it. */
@@ -29,9 +31,28 @@ const KIND2 = {
   p: { label: 'PITCH', min: 0, max: 48, middle: 24, format: (v) => `${v > 24 ? '+' : ''}${v - 24}`, parse: (t) => { const n = parseInt(t, 10); return Number.isFinite(n) ? n + 24 : null; } },
   t: { label: 'TEMPO', min: 40, max: 250, middle: 120 },
 };
+// ------------------------------------------------------------------ what the memories hold as shipped: type, variation, tempo
+/** The image Boss's update makes: MIDI files with SysEx F0 41 10 00 00 00 00 03 12 ... */
+function updateImage(files) {
+  const parts = updateParts(files, [0x41, 0x10, 0, 0, 0, 0, 3, 0x12]);
+  return parts.length ? Uint8Array.from(parts.flatMap((p) => p[1])) : null;
+}
+const RECORD = 476; // a memory in the image: 119 values of 32 bits, name 0-15, tempo 16, type 17, the variation for each type 18-29
+export const firmware = firmwarePresets({
+  id: 'boss-sy200', unit: 'SY-200', what: 'factory memories', file: 'its system program (the .zip Boss offers)', size: RECORD * 128,
+  shipped: () => fromBase64(MEMORIES),
+  join: updateImage,
+  find: (b) => {
+    const name = Uint8Array.from({ length: 64 }, (_, i) => (i % 4 ? 0 : (MEMORY_NAMES[0].charCodeAt(i >> 2) || 32)));
+    const at = findBytes(b, name);
+    if (at < 0 || at + RECORD * 128 > b.length) return null;
+    return b.slice(at, at + RECORD * 128);
+  },
+  needed: (w) => Uint8Array.from(Array.from({ length: 128 }, (_, n) => { const r = RECORD * n, type = w[r + 68]; return [type, w[r + 4 * (18 + type)], w[r + 64]]; }).flat()),
+});
 /** What a memory holds as shipped. */
 export function factory(n) {
-  const [, type, variation, tempo] = FACTORY[n], d = new Uint8Array(SIZE);
+  const [type, variation, tempo] = firmware.tables().subarray(3 * n, 3 * n + 3), d = new Uint8Array(SIZE);
   d.set([n, type, variation, 50, 0, 50, 0, 50, 1]);
   d[O.knob2] = kind2(d) === 't' ? tempo : KIND2[kind2(d)].middle;
   return d;
@@ -91,7 +112,7 @@ export function follow(raw, data, ctx, st = {}, value = shownFor) {
 }
 
 // ------------------------------------------------------------------ parameters
-const NAMES = new Map(FACTORY.map(([name], i) => [`0:${i}`, name]));
+const NAMES = new Map(MEMORY_NAMES.map((name, i) => [`0:${i}`, name]));
 const three = (v) => String(v + 1).padStart(3, '0');
 /** A control goes grey when its number is OFF. */
 const wired = (key, more) => (d, ctx) => ({ ...more?.(d), ...(numberOf(ctx, key) ? {} : { readOnly: true, help: 'Its controller number is OFF on the CC numbers page.' }) });
@@ -154,7 +175,7 @@ export function simulate() {
 }
 
 const KNOBS = ['knob1', 'knob2', 'knob3', 'direct', 'effect'];
-export default {
+const def = {
   simulate,
   keyboard: false, // it takes only Program Change and Control Change (OS 1.03)
   unitSetup: [
@@ -176,7 +197,7 @@ export default {
   objects: [
     {
       key: 'utility', mainlib: false, page: 'Play', icon: '◆', label: 'Play', size: SIZE, cols: 3, needs: 'cc',
-      init: () => factory(0), params: PARAMS, name: (d) => FACTORY[d[O.memory]][0],
+      init: () => factory(0), params: PARAMS, name: (d) => MEMORY_NAMES[d[O.memory]],
       layout: [{ group: 'Memory' }, { group: 'Knobs' }, { group: 'Switches and pedal' }],
       groupInfo: { Memory: { note: 'The SY-200 cannot tell what a memory holds: this shows it as shipped.' } },
       note: 'Plays the SY-200 and follows its knobs. To keep a change, WRITE it on the unit.',
@@ -190,5 +211,7 @@ export default {
     },
   ],
 };
+
+export default withFirmware(def, firmware, ['utility']);
 
 export const _test = { O, KIND2, factoryNumbers, startFollowing, STORE };

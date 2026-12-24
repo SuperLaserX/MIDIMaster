@@ -362,6 +362,8 @@ export function generatorView(root, g, params, obj) {
   // ------------------------------------------------------------ files and memory
   const slots = obj.slots;
   const banksOf = () => (typeof slots.banks === 'function' ? slots.banks(g.ctx) : slots.banks) || [];
+  // slots.readable: false for a bank the unit never sends (its ROM)
+  const readBanks = () => banksOf().filter(([b]) => slots.readable?.(b, g.ctx) !== false);
   const countOf = (bank) => (typeof slots.count === 'function' ? slots.count(bank, g.ctx) : slots.count);
   const slotText = (bank, i) => `${slots.slotLabel ? slots.slotLabel(bank, i) : i + 1} ${g.slotNames?.[obj.key]?.get(`${bank}:${i}`) ?? ''}`.trim();
 
@@ -424,12 +426,12 @@ export function generatorView(root, g, params, obj) {
     out.push(h('button.btn.small', { title: cfg.file?.label || 'A .syx file', onclick: async () => {
       try { const d = await fromFile(title); if (d) onPick(d); } catch (err) { toast(err.message, 'warn'); }
     } }, 'File…'));
-    if (slots?.fetch && banksOf().length) {
-      const was = (st.pick[key] ??= { bank: String(banksOf()[0][0]), slot: '0' });
-      const bankSel = h('select', { 'aria-label': 'Bank' }, banksOf().map(([v, l]) => h('option', { value: String(v), selected: String(v) === was.bank }, l)));
+    if (slots?.fetch && readBanks().length) {
+      const was = (st.pick[key] ??= { bank: String(readBanks()[0][0]), slot: '0' });
+      const bankSel = h('select', { 'aria-label': 'Bank' }, readBanks().map(([v, l]) => h('option', { value: String(v), selected: String(v) === was.bank }, l)));
       const slotSel = h('select', { 'aria-label': 'Slot', onchange: () => { was.slot = slotSel.value; } });
       const fill = () => { clear(slotSel).append(...Array.from({ length: countOf(bankOf()) }, (_, i) => h('option', { value: String(i), selected: String(i) === was.slot }, slotText(bankOf(), i)))); };
-      const bankOf = () => banksOf().find(([v]) => String(v) === bankSel.value)?.[0] ?? banksOf()[0][0];
+      const bankOf = () => readBanks().find(([v]) => String(v) === bankSel.value)?.[0] ?? readBanks()[0][0];
       bankSel.addEventListener('change', () => { was.bank = bankSel.value; was.slot = '0'; fill(); });
       fill();
       const needs = slots.needs ?? obj.needs;

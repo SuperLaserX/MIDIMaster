@@ -75,6 +75,24 @@ export function makeSub(name, extra = {}) {
 /** A default name from a file, folder or dump name: underscores become spaces. */
 export function niceName(s) { return String(s ?? '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim(); }
 
+// names that say nothing of what is inside: a dump's or a recording's own name
+const PLAIN = /^((complete|partial|full|all|new|my|sysex|midi|data) )*(dump|recording|recorded sysex|sysex|import|backup|bank|data|untitled|sub-library)s?( ?\(?\d+\)?)?$|^settings and other data$|^recorded\b/i;
+
+/**
+ * The name offered for a new sub-library: what the data is called, or the device's model where that says nothing
+ * ("Complete dump" -> "TherapSID"); a bank of the unit goes after its model ("Virus TI2 ROM M"). A name one of `subs`
+ * already has gets a number.
+ */
+export function newSubName(name, { model = '', bank = false, subs = [] } = {}) {
+  const n = niceName(name);
+  const plain = !n || PLAIN.test(n);
+  const base = !model ? n || 'New sub-library' : plain ? model : bank && !n.toLowerCase().includes(model.toLowerCase()) ? `${model} ${n}` : n;
+  const taken = new Set(subs.map((s) => s.name.toLowerCase()));
+  let out = base;
+  for (let i = 2; taken.has(out.toLowerCase()); i++) out = `${base} ${i}`;
+  return out;
+}
+
 /** {id, maker, model} of a catalog entry, as kept on a sub-library. */
 export const deviceRef = (e) => (e ? { id: e.id, maker: e.maker, model: e.model } : null);
 

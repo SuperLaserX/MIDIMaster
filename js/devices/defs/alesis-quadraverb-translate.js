@@ -24,7 +24,7 @@ const PITCH_MODES = ['MONO CHORUS', 'STEREO CHORUS', 'MONO FLANGE', 'STEREO FLAN
 // configurations holding each effect (Quadraverb; the Plus adds RING / RESONATOR→DL→REVERB and SAMPLING)
 const QV_HAS = { reverb: [0, 1, 4], delay: [0, 1, 2, 3], pitch: [0, 3], lezlie: [1] };
 
-export function quadraverbTranslator({ has, family, model, CONFIGS, presetData, presets, fitProgram, setName, nameOf, locate, SIZE, fromFamily, moreEffects }) {
+export function quadraverbTranslator({ has, family, model, CONFIGS, presetData, presets, initial, fitProgram, setName, nameOf, locate, SIZE, fromFamily, moreEffects }) {
   const HAS = has || QV_HAS;
   const FAMILY_ID = family || FAMILY;
   const u = (v, max) => Math.max(0, Math.min(1, v / max));
@@ -84,7 +84,7 @@ export function quadraverbTranslator({ has, family, model, CONFIGS, presetData, 
     const cfg = pickConfig(fx);
     if (cfg < 0) {
       r.dropped.push('No effect in the source sound: the program keeps its configuration and settings');
-      return { data: Uint8Array.from(base || presetData(0)), report: tidy(r) };
+      return { data: Uint8Array.from(base || initial()), report: tidy(r) };
     }
     let n = 0;
     while (n < presets && presetData(n)[B.cfg] !== cfg) n++;

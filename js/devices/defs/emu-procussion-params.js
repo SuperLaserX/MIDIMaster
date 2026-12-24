@@ -3,6 +3,7 @@
 // An object's bytes are its values in the order of the unit's messages, 14 bits each, low seven bits first.
 import { fromBase64 } from '../../core/mainlib/format.js';
 import { programChoices } from '../generic/program-list.js';
+import { firmwarePresets, findRecords, unpackDiffs } from './firmware-presets.js';
 import * as FW from './emu-procussion-fw.js';
 
 export const ZONES = 24, STACKS = 8, LAYERS = 4, NAME_LENGTH = 12, STACK_NAME_LENGTH = 10, FIRST_ROM_STACK = STACKS + 1;
@@ -43,32 +44,57 @@ function unpack(types, x, d, from = 0) {
   types.forEach((t, i) => { let v = x[k++]; if (t === 2) { v |= x[k++] << 7; if (v > 8191) v -= 16384; } else if (t === 1 && v > 63) v -= 128; setWord(d, from + i, v); });
   return d;
 }
-export const KIT_PACKED = packedSize(KIT_PACK), MASTER_PACKED = packedSize(MASTER_PACK), KIT_PART = packedSize(KIT_PACK.slice(0, stackAt(0, 0))), STACK_PART = packedSize(STACK_TYPES);
+export const KIT_PACKED = packedSize(KIT_PACK), MASTER_PACKED = packedSize(MASTER_PACK), KIT_PART = packedSize(KIT_PACK.slice(0, stackAt(0, 0)));
 export const packKit = (d) => pack(KIT_PACK, d), unpackKit = (x) => unpack(KIT_PACK, x, new Uint8Array(KIT_SIZE));
 export const packMaster = (d) => pack(MASTER_PACK, d), unpackMaster = (x) => unpack(MASTER_PACK, x, new Uint8Array(MASTER_SIZE));
 
 // ------------------------------------------------------------------ what is in the ROM
-let rom = null;
-const ROM = () => (rom ??= { kits: fromBase64(FW.ROM_KITS), stacks: fromBase64(FW.ROM_STACKS), fresh: fromBase64(FW.DEFAULT_KIT) });
 export const ROM_KITS = 64, KITS = 128;
 /** The kit a new unit has in its user places. */
-export const initKit = () => unpackKit(ROM().fresh);
-/** ROM kit n, with the custom stacks the unit gives it. */
-export const romKit = (n) => { const x = Uint8Array.from(ROM().fresh); x.set(ROM().kits.subarray(KIT_PART * n, KIT_PART * (n + 1))); return unpackKit(x); };
+export const initKit = () => unpackKit(fromBase64(FW.DEFAULT_KIT));
+
+// The unit sends its ROM kits when asked, but a ROM stack only as a copy made on its panel: the 548 stacks are here for "Copy stack",
+// from the user's own firmware when it was opened. One is 78 bytes, bits packed: [first bit, bits, signed] of each value after the name.
+const STACK_BYTES = 78, ROM_STACK_COUNT = 548, ROM_STACKS_SIZE = STACK_BYTES * ROM_STACK_COUNT, ROM_KIT_BYTES = 218;
+const STACK_BITS = [[160, 4], [80, 8], [112, 8, 1], [164, 4], [88, 8], [120, 8, 1], [168, 4], [96, 8], [128, 8, 1], [172, 4], [104, 8], [136, 8, 1], [144, 8], [152, 8], [232, 8, 1], [224, 2], [226, 6],
+  [192, 4], [197, 3], [196, 1], [188, 4], [201, 7], [209, 7], [217, 7]];
+const LAYER_BITS = [[247, 9], [257, 7, 1], [265, 7, 1], [273, 7], [240, 4, 1], [256, 1], [280, 6], [320, 8], [272, 1], [286, 6], [292, 6], [298, 6], [313, 1], [314, 6], [304, 9, 1]];
+const bitsAt = (b, at, n, minus) => { let v = 0; for (let i = at; i < at + n; i++) v = v * 2 + ((b[i >> 3] >> (7 - (i & 7))) & 1); return minus && v >= 2 ** (n - 1) ? v - 2 ** n : v; };
+const ascii = (b) => String.fromCharCode(...b).replace(/[\0 ]+$/, '');
+const shippedStacks = () => unpackDiffs(FW.ROM_STACKS, ROM_STACK_COUNT, fromBase64(FW.NEW_STACK));
+const ROM_STACK_NAMES = (() => { const t = shippedStacks(); return seq(0, ROM_STACK_COUNT).map((n) => ascii(t.subarray(STACK_BYTES * n, STACK_BYTES * n + STACK_NAME_LENGTH))); })();
+export const firmware = firmwarePresets({
+  id: 'emu-procussion', unit: 'ProCussion', what: 'ROM kits and stacks', unsent: 'ROM stacks', file: "the ProCussion's two program EPROMs (64 KB each, both files or their .zip)", size: ROM_STACKS_SIZE + ROM_KIT_BYTES * ROM_KITS, shipped: shippedStacks,
+  find: (b) => { const at = findRecords(b, ROM_STACK_NAMES.slice(0, 12).map((t) => t.padEnd(STACK_NAME_LENGTH)), STACK_BYTES); return at < 0 ? null : b.slice(at, at + ROM_STACKS_SIZE + ROM_KIT_BYTES * ROM_KITS); }, // the kits follow the stacks
+  needed: (w) => w.slice(0, ROM_STACKS_SIZE),
+});
 /** The values of ROM stack n (9 is the first) or custom stack 1-8 of kit d, as words of a stack; null: not known here. */
 export function stackWords(d, n) {
-  const one = new Uint8Array(2 * WHOLE_STACK);
   if (n >= 1 && n <= STACKS) return Uint8Array.from(d.subarray(2 * stackAt(n - 1, 0), 2 * stackAt(n, 0)));
-  const x = ROM().stacks.subarray(STACK_PART * (n - FIRST_ROM_STACK), STACK_PART * (n - STACKS));
-  return n >= FIRST_ROM_STACK && x.length === STACK_PART ? unpack(STACK_TYPES, x, one) : null;
+  if (n < FIRST_ROM_STACK || n >= FIRST_ROM_STACK + ROM_STACK_COUNT) return null;
+  const x = firmware.tables().subarray(STACK_BYTES * (n - FIRST_ROM_STACK)), one = new Uint8Array(2 * WHOLE_STACK);
+  for (let i = 0; i < STACK_NAME_LENGTH; i++) setWord(one, i, x[i] & 127);
+  STACK_BITS.forEach(([at, k, minus], i) => setWord(one, STACK_NAME_LENGTH + i, bitsAt(x, at, k, minus)));
+  for (let l = 0; l < LAYERS; l++) LAYER_BITS.forEach(([at, k, minus], i) => setWord(one, STACK_WORDS + LAYER_WORDS * l + i, bitsAt(x, at + 96 * l, k, minus)));
+  return one;
+}
+// a ROM kit's bits: the values after its name, then of each zone (the first two 16 bits a zone, the others 48 bits a zone further on)
+const KIT_BITS = [[176, 4], [128, 8], [144, 8, 1], [180, 4], [136, 8], [152, 8, 1], [160, 8], [168, 8], [104, 16, 1], [96, 8]];
+const ZONE_BITS = [[630, 10], [208, 8], [216, 8], [593, 7, 1], [601, 7, 1], [609, 7], [616, 4, 1], [620, 4], [624, 4], [629, 1], [592, 1], [600, 1], [608, 1], [628, 1]];
+/** ROM kit n out of the user's own firmware, as the unit sends it (its own stacks: those of a new kit), or null without one. */
+export function romKit(n) {
+  const w = firmware.whole(); if (!w) return null;
+  const at = ROM_STACKS_SIZE + ROM_KIT_BYTES * n, x = w.subarray(at, at + ROM_KIT_BYTES), d = initKit();
+  for (let i = 0; i < NAME_LENGTH; i++) setWord(d, i, x[i] & 127);
+  KIT_BITS.forEach(([a, k, minus], i) => setWord(d, NAME_LENGTH + i, bitsAt(x, a, k, minus)));
+  for (let z = 0; z < ZONES; z++) ZONE_BITS.forEach(([a, k, minus], i) => setWord(d, zoneAt(z, i), bitsAt(x, a + (i === 1 || i === 2 ? 16 : 48) * z, k, minus)));
+  return d;
 }
 const text = (d, at, n) => String.fromCharCode(...seq(at, n).map((i) => word(d, i) & 127));
 const putText = (d, at, n, t) => { const s = String(t).padEnd(n); for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); setWord(d, at + i, c >= 32 && c <= (i ? 122 : 127) ? c : 32); } return d; };
 export const kitName = (d) => text(d, 0, NAME_LENGTH).trimEnd(), setKitName = (d, t) => putText(d, 0, NAME_LENGTH, t);
 export const stackName = (d, s) => text(d, stackAt(s, 0), STACK_NAME_LENGTH).trimEnd(), setStackName = (d, s, t) => putText(d, stackAt(s, 0), STACK_NAME_LENGTH, t);
-export const ROM_KIT_NAMES = seq(0, ROM_KITS).map((n) => String.fromCharCode(...ROM().kits.subarray(KIT_PART * n, KIT_PART * n + NAME_LENGTH)).trimEnd());
-const ROM_STACK_NAMES = seq(0, ROM().stacks.length / STACK_PART).map((n) => String.fromCharCode(...ROM().stacks.subarray(STACK_PART * n, STACK_PART * n + STACK_NAME_LENGTH)).trimEnd());
-rom = null;
+export const ROM_KIT_NAMES = FW.KIT_NAMES;
 
 /** The stacks (S009 first) and instruments (I001 first) of a unit without more sounds in it. */
 export const LAYOUT = { stacks: ROM_STACK_NAMES, instruments: FW.INSTRUMENTS };

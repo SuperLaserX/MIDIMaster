@@ -117,6 +117,7 @@ const EQ_LOAD = [
  *   modes: its sound module modes, where they are not MODES (without C/M: data has no CM_ tables), rcvOn: its name of RcvGMExcl,
  *   reservePool: how many parts share 64 element reserves (left out: all of them),
  *   perfAll: false where the channel of the mode PFM cannot be "all",
+ *   pfmDeaf: true where the mode PFM neither sends nor takes the XG system block and Map,
  *   adStereo: true where the two A/D inputs can be one stereo part (11 00 00),
  *   settingsMore: more settings [[place, label, extra]...] (place 10 on: addresses 00 00 10 on; without a gap in the data),
  *   perf: the performances' format (yamaha-xg-mu-perf.js) }
@@ -355,6 +356,10 @@ export function muTables(unit) {
 
   // ---------------------------------------------------------------- system and settings
   const setting = (i, label, extra) => ({ key: `set${i}`, label, offset: SETTINGS_AT + i, min: 0, max: 1, group: unit.name, own: [0, 0, i < SETTINGS ? i : 0x10 + i - SETTINGS], ...extra });
+  // In PFM the units with adStereo leave that request unanswered; those with pfmDeaf also those for the XG system block and Map, and
+  // they take no change of them (all seen in their OS). The page does not show them in PFM, and nothing sends or saves them there.
+  const PFM_SILENT = new Set([...(adStereo ? ['adStereo'] : []), ...(unit.pfmDeaf ? [...CORE.SYSTEM.map((p) => p.key), 'set12'] : [])]);
+  const silentNow = (d, key) => d[MODE_AT] === MODE.PERFORM && PFM_SILENT.has(key);
   const SYSTEM = [
     { key: 'module', label: 'Sound module', offset: MODE_AT, min: 0, max: 3, options: modes, group: 'Sound module', readOnly: true, relayout: true, help: `The mode the ${unit.name} was in when it was read. Change it with the button Sound module.` },
     ...CORE.SYSTEM,
@@ -369,15 +374,15 @@ export function muTables(unit) {
     setting(6, 'Receive channel', { group: 'PFM', options: [...Array.from({ length: 16 }, (_, v) => [v, String(v + 1)]), ...(unit.perfAll === false ? [] : [[16, 'all']])], control: 'list', help: 'The MIDI channel in the sound module mode PFM.' }),
     setting(7, 'SysTran', { group: 'PFM', min: 0x28, max: 0x58, format: semis, help: 'Transposes the performances.' }),
     ...(adStereo ? [{ key: 'adStereo', label: 'A/D input', offset: STEREO_AT, min: 0, max: 1, group: unit.name, options: [[0, 'Mono'], [1, 'Stereo']], addr: [0x11, 0, 0], help: `Stereo: both inputs go to A/D part 1, and A/D part 2 has no use. The ${unit.name} has no screen for it; XG System On sets it back to Mono.` }] : []),
-  ];
+  ].map((p) => (PFM_SILENT.has(p.key) ? { ...p, dynamic: (d) => (silentNow(d, p.key) ? { hidden: true } : {}) } : p));
   /** Whether the unit takes the messages that change its sound module (RcvGMExcl). */
   const takesModes = (system) => !system || !!system[SETTINGS_AT + 3];
   /** Whether the settings AD PartLock and EQ Lock are on. */
   const locks = (system) => ({ ad: !!system?.[SETTINGS_AT + 1], eq: !!system?.[SETTINGS_AT + 2] });
-  const systemInit = () => Uint8Array.from([...CORE.systemInit(), MODE.XG, ...data.SETTINGS]);
+  const systemInit = () => Uint8Array.from([...CORE.systemInit(), MODE.XG, ...data.SETTINGS, ...(adStereo ? [0] : [])]);
   const systemMessages = (d, ctx) => [
-    ...CORE.objectMessages('system', d.subarray(0, 7), ctx), ownBulk(ctx, [0, 0, 0], Array.from(d.subarray(SETTINGS_AT, SETTINGS_AT + SETTINGS))),
-    ...MORE_ADDR.map((a, i) => ownSet(ctx, [0, 0, a], [d[MORE_AT + i]])), ...(adStereo ? [xgSet(ctx, [0x11, 0, 0], [d[STEREO_AT]])] : []),
+    ...(silentNow(d, 'volume') ? [] : CORE.objectMessages('system', d.subarray(0, 7), ctx)), ownBulk(ctx, [0, 0, 0], Array.from(d.subarray(SETTINGS_AT, SETTINGS_AT + SETTINGS))),
+    ...MORE_ADDR.map((a, i) => (silentNow(d, `set${settingsMore[i][0]}`) ? null : ownSet(ctx, [0, 0, a], [d[MORE_AT + i]]))).filter(Boolean), ...(adStereo && !silentNow(d, 'adStereo') ? [xgSet(ctx, [0x11, 0, 0], [d[STEREO_AT]])] : []),
   ];
   /** Put system messages (both models) into the data; { data, count }. */
   function applySystem(msgs, base) {
@@ -474,6 +479,6 @@ export function muTables(unit) {
     PARAMS: { ...CORE.PARAMS, system: SYSTEM, effects, parts: [...xgParts, ...adParts], drums },
     INIT: { system: systemInit, effects: () => startOf('effects'), parts: () => startOf('parts'), drums: () => startOf('drums') },
     startOf, systemInit, effectsInit: () => startOf('effects'), partsInit: () => startOf('parts'), drumsInit: () => startOf('drums'),
-    locks, takesModes, RCV_ON: unit.rcvOn ?? 'RcvGMExcl', modeOf, isBasic, basicVoices, sounds, kitOf, noteText, partLabel, systemMessages, applySystem, applyMessages, freeReserves, objectMessages, sendParam, shareKit, moduleOfParts, placeOf, typeOf, loadType,
+    PFM_SILENT, locks, takesModes, RCV_ON: unit.rcvOn ?? 'RcvGMExcl', modeOf, isBasic, basicVoices, sounds, kitOf, noteText, partLabel, systemMessages, applySystem, applyMessages, freeReserves, objectMessages, sendParam, shareKit, moduleOfParts, placeOf, typeOf, loadType,
   };
 }

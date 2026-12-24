@@ -4,7 +4,7 @@
 //
 // "System" data: 0-6 XG system (00 00 00-06), 7 sound module (the editor's; the MU15 has no message that tells it).
 
-import { xgCore } from './yamaha-xg-core.js';
+import { xgCore, xgSet, PART_SIZE } from './yamaha-xg-core.js';
 import { MODE, TONE, modeOf, otherModes, toneParams, freeReserves } from './yamaha-mu50-xg.js';
 import * as data from './yamaha-mu15-data.js';
 
@@ -62,7 +62,12 @@ export const loadKitIn = (mode, d, s, msb, pgm) => { if (mode === MODE.TG300B) C
 const patch = (d, text) => { for (const x of text.split(' ')) { const [k, v] = x.split(':').map(Number); d[k] = v; } return d; };
 const XG_EFFECTS = '11:127 43:127 48:48 50:20';
 const TG_EFFECTS = '1:1 11:127 43:127 48:48 50:20 77:127';
-const TG_PARTS = '0:6 1152:2 1158:0 1280:0 1408:0 1536:0 1664:0 1792:0 1920:0';
+const TG_PARTS = '0:6 1152:2 1153:0 1158:0 1280:0 1408:0 1536:0 1664:0 1792:0 1920:0';
+/** The parts as read. TG300B starts its drum part with the bank MSB 127, and has 0 there once a kit was chosen, for the same kits: 0. */
+export function asShown(d, mode) {
+  if (mode === MODE.TG300B) for (let p = 0; p < PARTS; p++) if (d[p * PART_SIZE + 7] && d[p * PART_SIZE + 1] === 127) d[p * PART_SIZE + 1] = 0;
+  return d;
+}
 /** The data of an object right after the message for a mode. */
 export function startOf(key, mode) {
   if (key === 'system') return systemInit();
@@ -94,7 +99,8 @@ export const PARAMS = {
   ...CORE.PARAMS, system: SYSTEM, drums,
   // no effect parameter has a page on the MU15, so all of a type's stand in one group
   effects: CORE.PARAMS.effects.map((p) => (/P\d+$/.test(p.key) ? { ...p, dynamic: (d, ctx) => { const v = p.dynamic(d, ctx); return v.hidden ? v : { ...v, group: 'Parameters', help: v.label }; } } : onPanel(p, PANEL_FX[p.offset]))),
-  parts: parts.map((p) => (p.kind === 'voice' ? p : onPanel(p, PANEL_PART[p.addr[2]]))),
+  // its note limits do not take each other along, as the MU50's do
+  parts: parts.map((p) => (p.kind === 'voice' ? p : onPanel([0x0f, 0x10].includes(p.addr[2]) ? { ...p, after: undefined } : p, PANEL_PART[p.addr[2]]))),
 };
 export const INIT = { system: systemInit, effects: effectsInit, parts: partsInit, drums: drumsInit };
 export const { sendParam } = CORE;
@@ -102,9 +108,13 @@ export const { sendParam } = CORE;
 /** An object as bulk dumps, as the unit takes them. */
 export function objectMessages(key, d, ctx) {
   const msgs = CORE.objectMessages(key, key === 'system' ? d.subarray(0, MODE_AT) : d, ctx);
-  return key === 'parts' ? [...freeReserves(ctx), ...msgs] : msgs;
+  if (key !== 'parts') return msgs;
+  // in TG300B a bulk of a part sets its Key Assign to Multi: Single is sent again
+  const single = modeOf(ctx) === MODE.TG300B ? Array.from({ length: PARTS }, (_, p) => p).filter((p) => !d[p * PART_SIZE + 6]) : [];
+  return [...freeReserves(ctx), ...msgs, ...single.map((p) => xgSet(ctx, [8, p, 6], [0]))];
 }
 
-/** The mode a drum setup's note 13 belongs to: silent in every TG300B kit, with its filter and EG values at 0; in XG they are around 64. */
-export const MODE_BLOCK = [0x30, 13, 0];
+/** Notes that tell the mode: silent in every TG300B kit, with their filter and EG values at 0; in XG these are around 64. Three, in case
+ *  one was edited. */
+export const MODE_BLOCKS = [[0x31, 14, 0], [0x31, 15, 0], [0x31, 16, 0]];
 export const modeOfNote = (bytes) => (bytes.slice(11, 16).every((v) => v === 0) ? MODE.TG300B : MODE.XG);

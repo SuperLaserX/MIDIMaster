@@ -9,6 +9,7 @@ const run = (id, name, only) => test(`${name}: ${only}`, { skip: !T?.ready('cs20
   const [x] = await T.check(id, { quick: true, only: [only] }); assert.deepEqual(x.bad, []); assert.ok(x.n > 0);
 });
 for (const only of ['live', 'stores', 'setup']) run('emu-xl7', 'XL-7', only);
+run('emu-xl7', 'XL-7', 'names');
 run('emu-mp7', 'MP-7', 'ranges');
 run('emu-px7', 'PX-7', 'seq');
 run('emu-proteus2500', 'Proteus 2500', 'ranges');

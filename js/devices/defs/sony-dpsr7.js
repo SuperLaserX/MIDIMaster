@@ -9,9 +9,11 @@
 
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy as tidyReport } from './translate-helpers.js';
+import { firmwarePresets, withFirmware } from './firmware-presets.js';
+import { neutralize } from './sony-dps-start.js';
 import * as FW from './sony-dpsr7-fw.js';
 import * as M from './sony-dps-common.js';
-import { makeKit, range, list, cap, bit, shown, spread, dateWord, numeric, clampTo, controlOptions, hzText, nearestOf, keepInRange, knob, PHASE, ON } from './sony-dps-kit.js';
+import { makeKit, range, list, cap, bit, shown, spread, onTwoLines, dateWord, numeric, clampTo, controlOptions, hzText, nearestOf, keepInRange, knob, PHASE, ON } from './sony-dps-kit.js';
 
 const { FIRMWARE, KINDS, BLOCKS, LISTS } = FW;
 export { FIRMWARE, KINDS, BLOCKS, LISTS };
@@ -54,13 +56,43 @@ export const kindText = (d) => { const k = kindsOf(d); return [k.pre && nameOfKi
 export const nameOf = (d) => M.tidy(M.nameText(d.subarray(DATA, SIZE))) || kindText(d);
 const setName = (d, t) => { M.setNameText(d.subarray(DATA, SIZE), t); return d; };
 
+// ------------------------------------------------------------------ the presets
+// The request for one can hang these units, and the DPS-R7 has no message to load one or to read what plays: its presets come
+// from a copy of the user's EPROM. There a page begins with the place of each; a record ends with the name.
+const PAGE = 0x10000;
+/** The 100 presets of an image, each after its length (2 bytes), or null. */
+function findPresets(image) {
+  const names = FW.PRESET_NAMES.split('|');
+  for (let page = 0; page + 2 * names.length < image.length; page += PAGE) {
+    const out = [];
+    const ok = names.every((name, i) => {
+      const at = page + word(image, page + 2 * i), n = known(image.subarray(at, at + 4)) ? parts(image.subarray(at, at + 4)).reduce((p, [, x]) => p + x, 0) : 0, end = n ? image.indexOf(0, at + n) : -1;
+      if (end < 0 || end - at - n > NAME) return false;
+      const r = image.subarray(at, end); out.push(r.length >> 8, r.length & 255, ...r);
+      return nameOf(expand(r)) === name;
+    });
+    if (ok) return Uint8Array.from(out);
+  }
+  return null;
+}
+let split = null;
+const recordsIn = (t) => { const out = []; for (let i = 0; i + 2 <= t.length;) { const n = word(t, i); out.push(t.slice(i + 2, i + 2 + n)); i += 2 + n; } return out; };
+export const firmware = firmwarePresets({
+  id: FAMILY, unit: 'DPS-R7', what: 'presets', why: 'The DPS-R7 cannot be asked for its presets safely over MIDI.', file: "the DPS-R7's program EPROM (128 KB)",
+  find: findPresets, complete: (t) => { const r = recordsIn(t); return r.length === 100 && r.every((x) => expand(x)); }, changed: (t) => { split = t && recordsIn(t); },
+});
+
 const K = makeKit({
+  presets: (i) => (split ? expand(split[i]) : null),
+  noPresets: 'The DPS-R7 cannot be asked for its presets. Use Load from firmware, or store the preset in a user memory on the unit and edit that memory here',
+  presetNote: 'Edit needs Load from firmware: the DPS-R7 cannot be asked for its presets. Without it, store the preset in a user memory on the unit and edit that memory here. The unit plays a preset if a program change holds it (MIDI page).',
+  demoPreset: (n) => setName(start(DEMO_KINDS[n % DEMO_KINDS.length], n), onTwoLines(K.PRESET_NAMES[n])),
   model: 'r7', label: 'DPS-R7', full: 1024, fs: 40, area: 0x1da00, div: 2, fw: FW, expand, compress, stored, recordLength, nameOf,
   kindOf: kindText, guarded: (r) => !!(r[0] & 0x80), genuine, single: 0xfcc4, seconds: 44.5, settle: (x, unit) => 45 + (x.kind === 'program' ? (unit.used?.reduce((p, n) => p + n, 0) ?? 0x1da00) / 190 : 0), // a longer or shorter program moves all behind it: 515 ms in a full memory
   scanNote: 'Read names takes 45 seconds: the unit sends all its memories. Edit does that first if it has not been done.', timeUnits: LISTS.timeUnit, demo: [0, 1, 4, 7, 12, 30, 44, 62, 92],
 });
 const { unit, fresh, values: V, midi, system } = K;
-export const { ROM, BYPASS, preset, programRequest, programDump, usersDump, parse, levelText, initMidi, initSystem, playMessages, numberText } = K;
+export const { ROM, BYPASS, preset, demoRom, programRequest, programDump, usersDump, parse, levelText, initMidi, initSystem, playMessages, numberText } = K;
 
 /** The parameter fields of a value type of the OS: [min, max] of its record and where it is. */
 function shape(type, lo, hi, at) {
@@ -153,26 +185,36 @@ function add(id, [name, type, lo, hi, one, two], [section, group, label], on, sh
     });
   }
 }
-const firstWith = (test) => K.ROMS.find((d) => test(kindsOf(d)));
-const copy = (d, from, at, n) => d.set(from.subarray(at, at + n), at);
-/** Change a kind: its values come from the first preset that has it, whatever else the program has stays. */
-function setPre(d, k) { if (d[2] === k) return; const from = firstWith((x) => x.pre === k); d[2] = k; d.fill(0, PRE + 16, POST); copy(d, from, PRE + 16, LEN.pre[k] - 16); tidyControls(d); }
-function setPost(d, k) { if (d[3] === k) return; const from = firstWith((x) => x.post === k); d[3] = k; d.fill(0, POST + 16, REV1); copy(d, from, POST + 16, LEN.post[k] - 16); tidyControls(d); }
-function setRev1(d, k) {
+/** Neutral values into blocks of parameters. seed: another set of them. */
+const plain = (d, seed, ...blocks) => neutralize(unit, d, params.filter((p) => blocks.includes(p.block)), { seed });
+/** Change a kind: it starts with neutral values, whatever else the program has stays. */
+function setPre(d, k, seed = 0) { if (d[2] === k) return; d[2] = k; d.fill(0, PRE + 16, POST); plain(d, seed, `pre${k}`); tidyControls(d); }
+function setPost(d, k, seed = 0) { if (d[3] === k) return; d[3] = k; d.fill(0, POST + 16, REV1); plain(d, seed, `post${k}`); tidyControls(d); }
+function setRev1(d, k, seed = 0) {
   if (d[1] === k) return;
-  const from = firstWith((x) => x.rev1 === k), had = d[1], whole = !had || !k || had > 8 !== k > 8;
-  if (whole) { d.fill(0, REV1, DATE); d[0] &= 0x80; if (k) copy(d, from, REV1, DATE - REV1); if (k > 8) d[0] |= from[0] & 0x7f; } else { d.fill(0, REV1 + 8, k > 8 ? REV2 : DATE); copy(d, from, REV1 + 8, LEN.rev[k]); }
-  d[1] = k; tidyControls(d);
+  const had = d[1], whole = !had || !k || had > 8 !== k > 8;
+  d[1] = k;
+  if (whole) { d.fill(0, REV1, DATE); d[0] &= 0x80; if (k > 8) { d[0] |= 9; plain(d, seed, 'lev2', 'rev9x'); } else if (k) plain(d, seed, 'lev'); } else d.fill(0, REV1 + 8, k > 8 ? REV2 : DATE);
+  plain(d, seed, `rev${k}`); tidyControls(d);
 }
-function setRev2(d, k) { if ((d[0] & 0x7f) === k || !isDual(d)) return; const from = firstWith((x) => x.rev2 === k); d[0] = (d[0] & 0x80) | k; d.fill(0, REV2 + 8, DATE); copy(d, from, REV2 + 8, LEN.rev[k]); tidyControls(d); }
+function setRev2(d, k, seed = 0) { if ((d[0] & 0x7f) === k || !isDual(d)) return; d[0] = (d[0] & 0x80) | k; d.fill(0, REV2 + 8, DATE); plain(d, seed, `rev${k}x`); tidyControls(d); }
+const DEMO_KINDS = [[1], [2, 1, 1], [3, 2, 3], [4, 0, 1], [5, 4], [12, 1, 0, 9], [9, 0, 2, 10], [13, 3, 0, 11], [1, 5, 7], [10, 6, 5, 12]]; // reverb 1, pre-effect, post-effect, reverb 2
+/** A new program: a reverb, a pre- and a post-effect, for two reverbs the second. seed: other neutral values. */
+export function start([rev1, pre = 0, post = 0, rev2 = 0], seed = 0) {
+  const d = new Uint8Array(SIZE); d.fill(0x20, DATA);
+  for (const i of range(0, 3)) { d[4 + i] = 125; setWord(d, 8 + 2 * i, NO_TARGET); } // the MIDI controls are off
+  plain(d, seed, 'input', 'output');
+  setRev1(d, rev1, seed); if (rev2) setRev2(d, rev2, seed); setPre(d, pre, seed); setPost(d, post, seed);
+  return d;
+}
 const WORDS = { HLR: 'hall', RMR: 'room', PLR: 'plate', GTR: 'gate', ERF: 'early reflections', DL1: 'delay 1', DL2: 'delay 2', SEQ: 'stereo EQ', PHS: 'phase shifter', FLG: 'flanger', SXE: 'stereo exciter + EQ', MXE: 'mono exciter + EQ', GTE: 'gate', APN: 'autopan', OFF: 'off' };
 const kindList = (k, test = () => true) => KINDS[k].filter(([n]) => test(n)).map(([n, t]) => [n, t === 'OFF' ? 'off' : `${t} ${WORDS[t]}${n > 8 ? ' (one of two)' : ''}`]);
 const DUALS = kindList('rev', (n) => n > 8).map(([n, t]) => [n, t.replace(' (one of two)', '')]);
 params.push(
-  { key: 'pre', label: 'Pre-effect', group: 'Effects', section: 'main', offset: 2, options: kindList('pre'), control: 'list', set: setPre, help: 'Before the reverb. A new one starts from the first preset that has it' },
-  { key: 'rev1', label: 'Reverb 1', group: 'Effects', section: 'main', offset: 1, options: [[0, 'off'], ...kindList('rev')], control: 'list', set: setRev1, help: 'One reverb with the whole unit, or the first of two smaller ones. A new one starts from the first preset that has it' },
+  { key: 'pre', label: 'Pre-effect', group: 'Effects', section: 'main', offset: 2, options: kindList('pre'), control: 'list', set: setPre, help: 'Before the reverb. A new one starts with plain settings' },
+  { key: 'rev1', label: 'Reverb 1', group: 'Effects', section: 'main', offset: 1, options: [[0, 'off'], ...kindList('rev')], control: 'list', set: setRev1, help: 'One reverb with the whole unit, or the first of two smaller ones. A new one starts with plain settings' },
   { key: 'rev2', label: 'Reverb 2', group: 'Effects', section: 'main', offset: 0, options: DUALS, control: 'list', get: (d) => d[0] & 0x7f, set: setRev2, dynamic: (d) => (isDual(d) ? {} : { hidden: true }), help: 'The second of two: it gets the input and what Reverb 1 sends to it' },
-  { key: 'post', label: 'Post-effect', group: 'Effects', section: 'main', offset: 3, options: kindList('post'), control: 'list', set: setPost, help: 'After the reverb. A new one starts from the first preset that has it' },
+  { key: 'post', label: 'Post-effect', group: 'Effects', section: 'main', offset: 3, options: kindList('post'), control: 'list', set: setPost, help: 'After the reverb. A new one starts with plain settings' },
   { key: 'protect', label: 'Protect', group: 'Program', section: 'main', ...bit(0, 0x80), offset: 0, options: ON, control: 'switch', help: 'On: the unit\'s own SAVE does not overwrite this memory. A program sent over MIDI does all the same' },
   { key: 'date', label: 'Saved', group: 'Program', section: 'main', offset: DATE, ...shown((d) => word(d, DATE), dateWord), help: 'The date the unit stored with the program' },
 );
@@ -187,7 +229,7 @@ for (const [k] of KINDS.rev.filter(([n]) => n > 8)) BLOCKS[`rev${k}`].forEach((r
 /** The card of a pre- or post-effect's parameter. */
 const FX_TITLE = Object.fromEntries(['pre', 'post'].flatMap((b) => KINDS[b].filter(([n]) => n).map(([n, t]) => [`${b}${n}`, `${cap(b)}: ${WORDS[t]}`])));
 for (const b of ['pre', 'post']) for (const [k] of KINDS[b].filter(([n]) => n)) BLOCKS[`${b}${k}`].forEach((r) => add(`${b}${k}`, r, [b, FX_TITLE[`${b}${k}`], / on\/off$/.test(r[0]) ? 'On/off' : cap(r[0].replace(/^autopan /, '').replace(' : ', ' ').replace(/ +/g, ' ').replace('hysterisis', 'hysteresis'))], (d) => d[b === 'pre' ? 2 : 3] === k));
-const LIST0 = menusOf(preset(0)).options;
+const LIST0 = menusOf([0, 1, 0, 0]).options;
 range(1, 4).forEach((n) => {
   const group = `Control ${n}`, at = 6 + 2 * n;
   params.push(
@@ -204,7 +246,7 @@ for (const id of ['pre1', 'post1', 'pre4', 'post4', 'pre5', 'post5']) {
 const early = (n, count) => range(0, Math.ceil(count / 8) - 1).map((i) => ({ key: `early${n}_${8 * i}`, label: `${n === 2 ? 'Reverb 2: early' : 'Early'} ref. ${8 * i + 1}-${Math.min(count, 8 * i + 8)}` }));
 const program = {
   ...K.programPart, key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
-  init: () => preset(0),
+  init: () => start([1]),
   params,
   sections: [{ key: 'main', label: 'Program' }, { key: 'pre', label: 'Pre-effect' }, { key: 'rev1', label: 'Reverb 1' }, ...early(1, 48), { key: 'rev2', label: 'Reverb 2' }, ...early(2, 23), { key: 'post', label: 'Post-effect' }, { key: 'control', label: 'MIDI controls' }],
   groupInfo,
@@ -248,10 +290,10 @@ function toCommon(d) {
   const data = Array.from(d.slice(0, SIZE));
   return { model: 1, kind: 'effect', name: nameOf(d), effects, extra: { family: FAMILY, model: 'DPS-R7', type: kindText(d), data, match: hashBytes(data) } };
 }
-/** Values inside the ranges of the unit's pages; an unknown combination becomes preset 1. */
+/** Values inside the ranges of the unit's pages; an unknown combination becomes a new program. */
 export function fit(d) {
   const o = new Uint8Array(SIZE), from = d.subarray(0, SIZE);
-  if (!known(from)) return preset(0);
+  if (!known(from)) return start([1]);
   for (const [at, n] of [...parts(from), [DATA, NAME]]) o.set(from.subarray(at, at + n), at);
   if (!isDual(o)) o[0] &= 0x80;
   tidyControls(o);
@@ -267,7 +309,7 @@ function fromCommon(c, base) {
     return { data: fit(Uint8Array.from(x.data, (y) => y & 0xff)), report: tidyReport(r) };
   }
   const fx = c?.effects || {}, has = (k) => fx[k] && (fx[k].level ?? 1) > 0, rv = has('reverb') ? fx.reverb : null, e = has('delay') ? fx.delay : null, done = [];
-  const d = base?.length === SIZE ? Uint8Array.from(base) : preset(0), both = (at, v) => { for (const a of at) if (a !== null) setWord(d, a, v); };
+  const d = base?.length === SIZE ? Uint8Array.from(base) : start([1]), both = (at, v) => { for (const a of at) if (a !== null) setWord(d, a, v); };
   if (c?.name) setName(d, String(c.name));
   if (rv || e) {
     const kind = REVERB_KINDS.find(([re]) => re.test(rv?.type || 'hall'))[1];
@@ -315,7 +357,7 @@ function fromCommon(c, base) {
   return { data: fit(d), report: tidyReport(r) };
 }
 
-export default {
+export default withFirmware({
   ...K.def,
   coverage: `Edits the DPS-R7's programs (one reverb of five kinds or two of five smaller ones, six pre-effects, seven post-effects, with every parameter, name and value text its EDIT pages show, input, output, the four MIDI controls, the name), reads and writes the 256 user memories, plays any memory a program change holds, and edits the program changes, the MIDI channel and the system settings. The unit takes no single parameter changes: Send writes a memory and plays it. Validated in an emulator of its OS (V${FIRMWARE.version}), not on hardware.`,
   identity: { family: [0x01, 0x00], model: [0x02, 0x00] },
@@ -327,8 +369,8 @@ export default {
     'A program: the kinds, four controls, input and pre-effect, output and post-effect, the reverbs that are there, the date, 46 characters of name, a sum of the bytes before the name. Times are samples at 40 kHz.',
     'A memory dump is stored and not played, even if that memory is playing: a program change plays it. Program changes go through a table of 128 (user, preset or BYPASS).',
     'Each program has four MIDI controls (control changes 0-121, note velocity, channel pressure, note number) that move a parameter while it plays; a note can trigger the autopan.',
-    'Other commands reach the unit\'s memory directly. This editor never sends them.',
+    'Other commands reach the unit\'s memory directly. This editor never sends them, nor the request for a preset.',
   ],
-};
+}, firmware, ['program']);
 
 export const _test = { ...K, unit, fresh, program, midi, system, params, toCommon, fromCommon, recordLength, setName, compress, stored, menusOf, setPre, setPost, setRev1, setRev2 };

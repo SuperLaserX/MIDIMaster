@@ -12,10 +12,21 @@ const glob = gt.objects.find((o) => o.key === 'global');
 const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const param = (label, d) => eff.params.find((p) => !view(p, d).hidden && view(p, d).label === label);
 
+import { firmware as firmwareFiles, NO_FIRMWARE } from './helpers/firmware.js';
+const files = firmwareFiles('Alesis/Alesis_QuadraVerb_GT_Firmware_v1.03.zip');
+test('Alesis programs: the tables here are those of the EPROM', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(await G.firmware.read(files), G.firmware.tables());
+});
+test('init and demo hold no Alesis program', () => {
+  const rom = new Set(Array.from({ length: G.PRESET_COUNT }, (_, n) => G.presetData(n).slice(0, 0x6a).join()));
+  const own = [G._test.simulate().state.edit, ...G._test.simulate().state.user];
+  own.forEach((d) => { assert.ok(!rom.has(d.slice(0, 0x6a).join())); assert.equal(G.fitProgram(Uint8Array.from(d)), 0, G.nameOf(d)); });
+});
+
 test('Quadraverb GT: v1.03 tables (configurations, preamp packing, factory programs)', () => {
   assert.equal(G.FIRMWARE, 'Quadraverb GT v1.03');
   assert.equal(G.CONFIGS.length, 8);
-  assert.equal(G.PRESETS.length, 90);
+  assert.equal(G.PRESET_COUNT, 90);
   assert.deepEqual(G.SPARE, []);
   // 1476: COMPRESSION 7C bits 6-4, DISTORTION 7C bits 3-0, EQ MODE 7C bit 7, OVERDRIVE 7E bits 7-5,
   // NOISE GATE 7E bits 4-0, DIRECT LEVEL 45 bits 7-1, EQ PRESET 1C bits 7-1

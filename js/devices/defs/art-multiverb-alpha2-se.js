@@ -38,7 +38,7 @@ export const { N_FACTORY, N_MAP, DEFAULT_BANK } = A;
 export const {
   sizeOf, cfgOf, textsOf, labelOf, valueText, switchOf, fxOffset, inUse, paramList, paramName, CONFIG_NAMES, summary,
   initEdit, titleOf, nameOf, setName, isEmptyPreset, fitEdit, prepare, pack, unpack, packedLength, unpackA2, packA2,
-  bankEdit, factoryEdit, emptyEdit, romPreset, slotText, msg, presetsFrom, storeMessage,
+  emptyEdit, factory, startPreset, demoRom, romAt, slotText, msg, presetsFrom, storeMessage,
   S, SYS, ADDR, SETTINGS, initSystem, systemMessages, setConfig, _test,
 } = A;
 export default A.def;

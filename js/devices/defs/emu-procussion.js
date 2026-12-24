@@ -11,6 +11,7 @@
 // - There is no identity reply. It takes about 4 ms for each parameter set: a whole kit for the edit buffer is sent in 5 seconds.
 import { charRange } from '../generic/namefield.js';
 import * as P from './emu-procussion-params.js';
+import { withFirmware } from './firmware-presets.js';
 import { toCommon, fromCommon } from './emu-procussion-translate.js';
 
 // ------------------------------------------------------------------ messages
@@ -42,12 +43,19 @@ const shown = (ctx) => (ctx?.loaded?.has?.('master') && ctx.data?.master ? P.wor
 const chooseKit = (ctx, n) => setMessages(dev(ctx), [[P.channelNum(shown(ctx), 0), n]]);
 
 // ------------------------------------------------------------------ demo mode and tests
+/** A kit of our own under a ROM kit's name: stacks of the usual kinds, another set of them for each number. */
+function demoKit(n) {
+  const d = P.setKitName(P.initKit(), P.ROM_KIT_NAMES[n]), names = P.LAYOUT.stacks;
+  DEMO_KINDS.forEach((kind, z) => { const fit = names.flatMap((t, i) => (kind.test(t) ? [i] : [])); if (fit.length) P.setWord(d, P.zoneAt(z, 0), P.FIRST_ROM_STACK + fit[(n * 5 + z) % fit.length]); });
+  return d;
+}
+const DEMO_KINDS = [/kick/i, /snare/i, /snare|rim/i, /tom/i, /hat/i, /tom/i, /hat/i, /tom/i, /crash|cym/i, /ride/i, /tom/i, /clap/i, /cow/i, /conga/i, /bongo/i, /tamb/i, /shak|cabasa/i, /clave|block/i, /agogo|tri/i, /timb/i, /bass/i, /kick/i, /snare/i, /crash/i];
 function simulate() {
-  const st = { kits: Array.from({ length: P.KITS }, (_, n) => (n < USER ? P.romKit(n) : P.initKit())), master: P.initMaster(), map: P.initProgramMap(), zones: P.initZoneMaps(), edit: null };
-  for (let n = 0; n < 4; n++) { // a few kits of the user's own: a ROM kit whose first zones play custom stacks
-    const d = st.kits[USER + n] = P.romKit(n * 9);
+  const st = { kits: Array.from({ length: P.KITS }, (_, n) => (n < USER ? demoKit(n) : P.initKit())), master: P.initMaster(), map: P.initProgramMap(), zones: P.initZoneMaps(), edit: null };
+  for (let n = 0; n < 4; n++) { // a few kits of the user's own, whose first zones play custom stacks
+    const d = st.kits[USER + n] = demoKit(n * 9);
     P.setKitName(d, `My ${P.kitName(d)}`.slice(0, 12));
-    for (let z = 0, s = 0; z < P.ZONES && s < P.STACKS; z++) { const k = P.word(d, P.zoneAt(z, 0)); if (k >= P.FIRST_ROM_STACK) { d.set(P.stackWords(d, k), 2 * P.stackAt(s, 0)); P.setWord(d, P.zoneAt(z, 0), ++s); } }
+    for (let s = 0; s < P.STACKS; s++) { P.setStackName(d, s, `Mine ${s + 1}`); P.setWord(d, P.layerAt(s, 0, 0), 1 + ((n * 8 + s * 27) % P.LAYOUT.instruments.length)); P.setWord(d, P.zoneAt(s, 0), s + 1); }
   }
   const mw = (n) => P.word(st.master, P.masterAt(n)), kitNow = () => P.channelNum(mw(0x3000), 0), load = () => { st.edit = Uint8Array.from(st.kits[mw(kitNow())]); };
   load();
@@ -131,7 +139,7 @@ async function copyStack(api) {
   api.send(stackMessages(api.ctx, d, s), `kit:copy${s}`);
 }
 
-export default {
+const def = {
   simulate,
   identity: false,
   coverage: 'Edits every parameter of a kit (24 zones, eight custom stacks of four layers, modulation and footswitches), the master, channel, controller and submix output settings, the program map and both user zone maps; reads, names and stores the kits. Settings only on the panel: viewing angle, demo sequence.',
@@ -168,7 +176,7 @@ export default {
       ],
       slots: {
         label: 'Kits', banks: bankLabels, count: 64, slotLabel: (b, i) => P.three(b * 64 + i), name: P.kitName,
-        fetch: (api, b, i) => readKit(api, b * 64 + i),
+        fetch: async (api, b, i) => (b === 0 && P.romKit(i)) || readKit(api, b * 64 + i), // a ROM kit out of the user's own firmware at once
         scanBank: async (api, b, onName) => { (await kitNames(api)).slice(b * 64, b * 64 + 64).forEach((name, i) => onName(i, name)); },
         recall: (b, i, ctx) => chooseKit(ctx, b * 64 + i),
         writable: (b) => b === 1,
@@ -241,3 +249,4 @@ export default {
   ],
   _codec: { message, isOurs, kitMessage, isKit, kitData, numberOf, pairsOf, setMessages, editMessages, masterMessage, masterData, CMD },
 };
+export default withFirmware(def, P.firmware, ['kit']);

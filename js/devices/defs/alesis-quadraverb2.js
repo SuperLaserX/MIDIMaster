@@ -27,15 +27,17 @@
 
 import {
   FIRMWARE, TYPES, MOD_SOURCES, MOD_BLOCKS, MOD_AMOUNT, MIX_TARGETS, GENS, ROUTE_LEVELS, MIX_PAGES, GLOBAL_PAGES,
-  MIDI_PAGES, PRESETS, CHECKS,
+  MIDI_PAGES, PRESET_NAMES, CHECKS,
 } from './alesis-quadraverb2-fw.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
+import { unitPresets, withUnitPresets } from './unit-presets.js';
+import { varied } from './neutral-values.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 
-export { FIRMWARE, TYPES, MOD_SOURCES, MOD_BLOCKS, MOD_AMOUNT, MIX_TARGETS, GENS, ROUTE_LEVELS, MIX_PAGES, GLOBAL_PAGES, MIDI_PAGES, PRESETS, CHECKS };
+export { FIRMWARE, TYPES, MOD_SOURCES, MOD_BLOCKS, MOD_AMOUNT, MIX_TARGETS, GENS, ROUTE_LEVELS, MIX_PAGES, GLOBAL_PAGES, MIDI_PAGES, PRESET_NAMES, CHECKS };
 
 export const SIZE = 256;
 export const P = { name: 0, cfg: 14, mods: 22, levels: 54, gens: 72, blocks: 92, bypass: 255 };
@@ -514,13 +516,37 @@ export function initProgram() {
   d.set([0x10, 0xba, 0x33, 0xba, 0xff, 0xff], P.blocks);
   return d;
 }
-export function presetData(n) {
-  const d = new Uint8Array(SIZE);
-  d.set(hex(PRESETS[Math.max(0, Math.min(N_PRESETS - 1, n))]));
+/** A program of our own with block types `cfgs`: the unit's defaults of each type, the blocks side by side between the
+ * inputs and the outputs, beside the direct sound. */
+export function startProgram(cfgs, name = 'Init') {
+  const d = setBlockTypes(initProgram(), cfgs);
+  setName(d, name);
+  const at = (text) => ROUTE_LEVELS.indexOf(text);
+  const routes = readRoutes(d);
+  for (const b of layout(d).blocks) {
+    const out = 2 + 4 * b.k + 2; // LEFT / RIGHT, both the MIX of a mono type
+    routes.push({ cell: cellOf(b.k, 0), level: at('-12.0dB') }, { cell: cellOf(b.k, 1), level: at('-12.0dB') });
+    const st = b.type.outs[2] !== 'MIX';
+    routes.push({ cell: cellOf(8, st ? out : out - 1), level: at('-6.0dB') }, { cell: cellOf(9, st ? out + 1 : out - 1), level: at('-6.0dB') });
+  }
+  writeRoutes(d, routes);
   return d;
 }
-const PRESET_DATA = PRESETS.map((_, n) => presetData(n));
-export const PRESET_NAMES = PRESET_DATA.map(nameOf);
+// the demo unit's presets: blocks by the words of the preset's name, settings of our own
+const BY_WORD = [[/CHO?RU?S/i, 0x41], [/DE?LA?Y|DL$|STACCATO|AGAINST/i, 0x61], [/PNGPONG/i, 0x62], [/SUBDIV|TAPS/i, 0x63], [/FLA?NG/i, 0x44], [/PHASOR/i, 0x45], [/LEZL/i, 0x46], [/DETUNE|DOUBL|DUBL/i, 0x49],
+  [/5TH|FOURTH|SHARP|CAPPELLA/i, 0x48], [/TREMOLO/i, 0x2d], [/EQ$|MIXER|ENCDR/i, 0x28], [/RACK|STACK/i, 0x2f], [/SAMPL/i, 0x66], [/HALL/i, 0x82], [/PLATE|PLAT$/i, 0x83], [/ROOM|SPACE|SILO/i, 0x81], [/GATED?|NONLIN|SNARE/i, 0x8c], [/REVERSE|BACKWARDS/i, 0x8d]];
+export function demoProgram(n) {
+  const name = PRESET_NAMES[n];
+  const want = BY_WORD.filter(([re]) => re.test(name)).map(([, cfg]) => cfg).slice(0, 3);
+  if (!want.length && !/Bypass/.test(name)) want.push(TYPES[(n * 7) % TYPES.length].cfg);
+  const d = startProgram(want, name);
+  for (const b of layout(d).blocks) for (const pg of b.type.pages) {
+    if (pg.stub || pg.w || !/DECAY|SPEED|DEPTH|DAMP/.test(pg.label || '')) continue;
+    const { raws } = pageValues(pg), i = Math.max(0, raws.indexOf(readPage(d, b.off, pg)));
+    writePage(d, b.off, pg, raws[varied(i, raws.length - 1, n)]);
+  }
+  return d;
+}
 export const PROGRAM_NAMES = Array.from({ length: 300 }, (_, i) => (i < 100 ? `Preset${pad2(i)}` : `User${i < 200 ? 0 : 1}-${pad2(i % 100)}`));
 /** Program n as the user slot list names it: 0-99 User 0, 100-199 User 1. */
 const userLabel = (n) => `${n < 100 ? 0 : 1}-${pad2(n % 100)}`;
@@ -706,10 +732,11 @@ export const programParams = [
   ...Array.from({ length: 8 }, (_, m) => modParams(m)).flat(),
   ...genParams(0), ...genParams(1),
   ...routeParams(),
-  { key: 'preset', group: 'Name', label: 'ROM preset', offset: 0, size: SIZE, options: PRESET_NAMES.map((n, i) => [i, `Preset${pad2(i)} ${n}`]), hidden: true, relayout: true, send: sendProgram, after: afterProgram, sendKey: 'program',
-    help: 'Loads a ROM preset into the editor (the gallery uses it); the value shows the preset the program equals',
-    get: (d) => Math.max(0, PRESET_DATA.findIndex((p) => p.every((b, k) => b === d[k]))),
-    set: (d, v) => d.set(presetData(v)) },
+  { key: 'preset', group: 'Name', label: 'Preset', offset: 0, size: SIZE, options: [], hidden: true, relayout: true, send: sendProgram, after: afterProgram, sendKey: 'program',
+    help: 'Loads a preset read from the unit into the editor (the gallery uses it); the value shows the preset the program equals',
+    dynamic: () => ({ options: PRESET_NAMES.map((n, i) => [i, `Preset${pad2(i)} ${n}`]).filter(([i]) => presets.get(i)) }),
+    get: (d) => PRESET_NAMES.findIndex((_, n) => presets.get(n)?.every((b, k) => b === d[k])),
+    set: (d, v) => { const p = presets.get(v); if (p) d.set(p); } },
   ...Array.from({ length: NAME_LEN }, (_, i) => ({ key: `name${i}`, group: 'Name', label: `Name ${i + 1}`, offset: P.name + i, min: 0x20, max: 0x7f, kind: 'char', hidden: true, send: sendProgram, after: afterProgram, sendKey: 'program' })),
 ];
 
@@ -788,14 +815,14 @@ export const systemParams = [
 // ------------------------------------------------------------------ simulator
 function simulate() {
   const st = {
-    edit: presetData(0), users: Array.from({ length: 200 }, () => initProgram()), system: initialSystem(), bypass: 0,
+    edit: demoProgram(0), users: Array.from({ length: 200 }, () => initProgram()), system: initialSystem(), bypass: 0,
     sysexOn: true, edits: [], display: '',
   };
   const dump = (n) => programMessage(n, n === EDIT_BUFFER ? st.edit : st.users[n]);
   return {
     state: st,
     handle(d) {
-      if ((d[0] & 0xf0) === 0xc0) { const n = d[1]; st.edit = n < 100 ? presetData(n) : Uint8Array.from(st.users[n - 100]); return []; }
+      if ((d[0] & 0xf0) === 0xc0) { const at = TABLE_AT + 2 * d[1], n = (st.system[at] << 8) | st.system[at + 1]; st.edit = n < 100 ? demoProgram(n) : Uint8Array.from(st.users[n - 100]); return []; } // MIDI PROGRAM CHANGE: TABLE
       if (!isQv2(d) || !st.sysexOn) return d[0] === 0xf0 ? [] : null;
       const o = op(d);
       if (o === OP.request || o === OP.request1) {
@@ -894,7 +921,7 @@ function libraryItems(msgs) {
 // (its first delay time over 1500 ms, FEEDBACK), the first chorus / flange / phasor / lezlie (SPEED, DEPTH)
 // become effects.*; values on 0..1 of their page's range. The program goes in extra (family
 // 'alesis-quadraverb2'), so Quadraverb 2 -> Quadraverb 2 is exact. fromCommon: the same family loads the
-// bytes; anything else starts from the ROM preset that has the wanted blocks and sets what maps.
+// bytes; anything else starts from a program with one block for each effect of the sound and sets what maps.
 const FAMILY = 'alesis-quadraverb2';
 const frac = (pg, v) => { const r = pageValues(pg); const i = r.index.get(v); return r.raws.length > 1 && i !== undefined ? i / (r.raws.length - 1) : Math.max(0, Math.min(1, (v - pg.min) / ((pg.max - pg.min) || 1))); };
 const findPg = (type, re) => type.pages.find((pg) => !pg.stub && re.test(`${pg.label || ''} ${pg.mod || ''}`));
@@ -935,15 +962,17 @@ function fromCommon(c, base) {
   const fx = c?.effects || {};
   const on = (e) => e && (e.level ?? 1) > 0;
   const want = { 4: on(fx.reverb), 3: on(fx.delay), 2: on(fx.modulation) || on(fx.chorus) };
-  const score = (n) => { const fs = layout(presetData(n)).blocks.map((b) => b.type.f); return [4, 3, 2].reduce((s, f) => s + (want[f] === fs.includes(f) ? 1 : 0), 0) - fs.length / 100; };
-  let best = 0;
-  for (let n = 1; n < N_PRESETS - 1; n++) if (score(n) > score(best)) best = n;
   if (!want[4] && !want[3] && !want[2]) {
     r.dropped.push('No effect in the source sound: the program keeps its blocks and settings');
-    return { data: Uint8Array.from(base || presetData(0)), report: tidy(r) };
+    return { data: Uint8Array.from(base || initProgram()), report: tidy(r) };
   }
-  const d = presetData(best);
-  r.approximated.push(`Starting from Alesis preset ${pad2(best)} "${nameOf(d)}"`);
+  const kind = [fx.reverb, fx.modulation || fx.chorus].map((e) => String(e?.type || ''));
+  const cfgs = [];
+  if (want[2]) cfgs.push(/FLANG/i.test(kind[1]) ? 0x44 : /PHAS/i.test(kind[1]) ? 0x45 : /LE[SZ]L|ROTA/i.test(kind[1]) ? 0x46 : 0x41);
+  if (want[3]) cfgs.push(0x61);
+  if (want[4]) cfgs.push(/PLATE/i.test(kind[0]) ? 0x83 : /ROOM/i.test(kind[0]) ? 0x81 : 0x82);
+  const d = startProgram(cfgs, nameOf(base || initProgram()));
+  r.approximated.push(`Starting from ${layout(d).blocks.map((b) => b.type.name.replace(/ +/g, ' ')).join(', ')} with the unit's own defaults`);
   for (const b of layout(d).blocks) {
     const t = b.type;
     const set = (pg, v, what) => { if (!pg || v === undefined || v === null || Number.isNaN(v)) return; const rr = pageValues(pg); const i = Math.round(Math.max(0, Math.min(1, v)) * (rr.raws.length - 1)); writePage(d, b.off, pg, rr.raws[i]); r.approximated.push(what); };
@@ -953,14 +982,13 @@ function fromCommon(c, base) {
     if (t.f === 2 && m) { set(findPg(t, /SPEED/), m.rate, 'Modulation rate → SPEED'); set(findPg(t, /DEPTH/), m.depth, 'Modulation depth → DEPTH'); }
   }
   for (const k of Object.keys(fx)) if (!['reverb', 'delay', 'modulation', 'chorus'].includes(k)) r.dropped.push(`Effect ${k}`);
-  if (base) setName(d, nameOf(base));
   return { data: d, report: tidy(r) };
 }
 
 // ------------------------------------------------------------------ block diagram gallery
 /** A preset's blocks in block order, two to a row (fx-blocks.js: readable in a gallery tile). */
 function drawProgram({ value }) {
-  return blockChain(layout(presetData(value)).blocks.map((b) => ({ label: `${ABBR[b.type.f]} ${b.k + 1}`, sub: b.type.name.replace(/\s+/g, ' ') })));
+  return blockChain(layout(presets.get(value) || initProgram()).blocks.map((b) => ({ label: `${ABBR[b.type.f]} ${b.k + 1}`, sub: b.type.name.replace(/\s+/g, ' ') })));
 }
 
 // ------------------------------------------------------------------ definition
@@ -972,12 +1000,34 @@ async function readSystem(api) {
   await api.request([...HEAD, OP.tableReq, 0xf7], isOp(OP.table), (r) => applySystem(s, r));
   return s;
 }
+/** Preset n: the unit recalls it on a program change, through the MIDI program table (whose entry n points to the preset for
+ * the moment), and its edit buffer is read. A program with a name of our own goes out first, to tell whether it did. */
+async function readPreset(api, n) {
+  const before = await readProgram(api, EDIT_BUFFER), s = await readSystem(api), turned = Uint8Array.from(s), mark = initProgram();
+  const at = TABLE_AT + 2 * n;
+  turned[at] = 0; turned[at + 1] = n; setName(mark, '...');
+  const swap = s[at] !== 0 || s[at + 1] !== n;
+  if (swap) await api.send(tableMessage(turned));
+  let d;
+  try {
+    await api.send(programMessage(EDIT_BUFFER, mark));
+    await api.send([0xc0 | ((api.ctx?.channel ?? 0) & 15), n]);
+    d = await readProgram(api, EDIT_BUFFER);
+  } finally { if (swap) await api.send(tableMessage(s)); }
+  if (nameOf(d) !== PRESET_NAMES[n]) {
+    await api.send(programMessage(EDIT_BUFFER, before));
+    throw new Error('The Quadraverb 2 did not select the preset. Set MIDI PROGRAM CHANGE to TABLE on its MIDI page, and its MIDI channel to the one of the editor.');
+  }
+  return d;
+}
+export const presets = unitPresets({ id: FAMILY, unit: 'Quadraverb 2', what: 'presets', count: N_PRESETS, size: SIZE, read: readPreset });
 const blockLayout = Array.from({ length: N_BLOCKS }, (_, k) => ({ group: `Block ${k + 1}` }));
-export default {
+const def = {
   unitSetup: [
     { name: 'SYSTEM EXCLUSIVE RECEIVE', value: 'ON', where: 'MIDI page', need: 'everything this editor reads and sends.', required: true },
+    { name: 'MIDI PROGRAM CHANGE', value: 'TABLE', where: 'MIDI page', need: 'reading the built-in presets.', required: true },
   ],
-  coverage: 'Edits the Quadraverb 2\'s programs: the eight blocks (function, type and every EDIT page of all 53 types, each value shown as the display shows it), the MIX levels, MOD 1-8, GEN 1 / 2, the routes, the name and the bypass states; shows the 100 presets; and edits the GLOBAL pages and the MIDI program table. EDIT and MIX page changes and bypass are sent at once; other changes send the whole program. Changes the unit cannot run (too much effect memory, LFOs or a block combination it refuses) are refused as on the unit. Checked against the unit\'s own firmware in an emulator, not on hardware.',
+  coverage: 'Edits the Quadraverb 2\'s programs: the eight blocks (function, type and every EDIT page of all 53 types, each value shown as the display shows it), the MIX levels, MOD 1-8, GEN 1 / 2, the routes, the name and the bypass states; reads the 100 presets from the unit; and edits the GLOBAL pages and the MIDI program table. EDIT and MIX page changes and bypass are sent at once; other changes send the whole program. Changes the unit cannot run (too much effect memory, LFOs or a block combination it refuses) are refused as on the unit. Checked against the unit\'s own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x00, 0x0e], model: 0x0f },
   minGap: 60,
   gapAfter,
@@ -990,7 +1040,7 @@ export default {
   objects: [
     {
       key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: SIZE,
-      init: () => presetData(0),
+      init: () => startProgram([0x82]),
       request: () => requestMessage(EDIT_BUFFER),
       match: (raw) => parseProgram(raw)?.n === EDIT_BUFFER,
       decode: (raw, ctx) => { if (ctx) REFUSED.delete(ctx); return parseProgram(raw).data; },
@@ -1035,10 +1085,15 @@ export default {
       fromSyx: (msgs) => { const p = msgs.map(parseProgram).find(Boolean); return p ? p.data : null; },
       actions: [
         { label: 'Init program', title: 'The program a user memory holds after the unit is initialised: no blocks, INPUT -> OUT', run: (api) => api.setData(initProgram()) },
+        { label: 'Read all presets', title: 'Reads the 100 built-in presets from the unit, about three minutes. Each is read once and kept in the Branch Library; the Presets page then shows their blocks.', run: async (api) => {
+          const g = api.g;
+          try { await presets.all(api, (n, total) => g?.setBusy?.(1, `Reading preset ${n} of ${total}`)); } finally { g?.setBusy?.(0); }
+          g?.emit?.('object', 'effect');
+        } },
       ],
       galleries: [{
         key: 'presets', page: 'Presets', icon: '▦',
-        note: 'The 100 built-in presets and their blocks. Choosing one loads it into the editor, as a program change to Preset 00-99 recalls it on the unit.',
+        note: 'The built-in presets read from the unit so far, and their blocks. Read all presets on the Program page reads the rest.',
         param: 'preset',
         label: (v) => `Preset${pad2(v)} ${PRESET_NAMES[v]}`,
         draw: drawProgram,
@@ -1047,14 +1102,14 @@ export default {
         label: 'Programs', banks: [[0, 'User 0'], [1, 'User 1'], [2, 'Preset (ROM)']],
         count: () => 100,
         slotLabel: (bank, i) => (bank === 2 ? `Preset${pad2(i)}` : `${bank}-${pad2(i)}`),
-        note: (bank) => (bank === 2 ? 'Built-in presets: Edit loads one from the editor\'s own copy; Play sends it to the unit to play.' : 'Edit reads the program from the unit; Play sends it to the unit to play; Store sends it into this memory (the program the unit plays does not change).'),
+        note: (bank) => (bank === 2 ? 'Edit reads the preset from the unit, which has to be connected. The Quadraverb 2 selects it for that, so store your changes first. MIDI PROGRAM CHANGE must be TABLE on its MIDI page. Each preset is read once and kept in the Branch Library.' : 'Edit reads the program from the unit; Play sends it to the unit to play; Store sends it into this memory (the program the unit plays does not change).'),
         names: (bank) => (bank === 2 ? PRESET_NAMES : null),
         writable: (bank) => bank !== 2,
         name: nameOf,
         // Play sends the program to the edit buffer: a program change only recalls within the bank the unit is in
         // (MIDI PROGRAM CHANGE ON) or through the table (TABLE), and does nothing while it is OFF (the reset state)
-        play: async (api, bank, i) => { const d = bank === 2 ? presetData(i) : await readProgram(api, bank * 100 + i); unitLoad(d); await api.send(programMessage(EDIT_BUFFER, d)); },
-        fetch: async (api, bank, i) => (bank === 2 ? presetData(i) : readProgram(api, bank * 100 + i)),
+        play: async (api, bank, i) => { const d = bank === 2 ? await presets.fetch(api, i) : await readProgram(api, bank * 100 + i); unitLoad(d); await api.send(programMessage(EDIT_BUFFER, d)); },
+        fetch: async (api, bank, i) => (bank === 2 ? presets.fetch(api, i) : readProgram(api, bank * 100 + i)),
         store: (bank, i, ctx, data) => [programMessage(bank * 100 + i, data)],
       },
     },
@@ -1096,5 +1151,7 @@ export default {
     'Messages 05 (DSP microcode) and 06 (a DSP register) are factory functions and not offered.',
   ],
 };
+
+export default withUnitPresets(def, presets);
 
 export const _test = { simulate, toCommon, fromCommon, describe, libraryItems, sendBlockPage, GLOBAL_ORDER, gpage };

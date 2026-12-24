@@ -11,10 +11,21 @@ const glob = qv.objects.find((o) => o.key === 'global');
 const view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p);
 const param = (key) => eff.params.find((p) => p.key === key);
 
+import { firmware as firmwareFiles, NO_FIRMWARE } from './helpers/firmware.js';
+const files = firmwareFiles('Alesis/Alesis_QuadraVerb_Firmware_v1.07.zip');
+test('Alesis programs: the tables here are those of the EPROM', { skip: !files && NO_FIRMWARE }, async () => {
+  assert.deepEqual(await Q.firmware.read(files), Q.firmware.tables());
+});
+test('init and demo hold no Alesis program', () => {
+  const rom = new Set(Array.from({ length: Q.PRESET_COUNT }, (_, n) => Q.presetData(n).slice(0, 0x6a).join()));
+  const own = [Q._test.simulate().state.edit, ...Q._test.simulate().state.user];
+  own.forEach((d) => { assert.ok(!rom.has(d.slice(0, 0x6a).join())); assert.equal(Q.fitProgram(Uint8Array.from(d)), 0, Q.nameOf(d)); });
+});
+
 test('Quadraverb: configurations, pages and LCD texts from the v1.07 tables', () => {
   assert.equal(Q.CONFIGS.length, 5);
   assert.equal(Q.CONFIGS[0], 'EQ→PCH→DL→REVERB');
-  assert.equal(Q.PRESETS.length, 90);
+  assert.equal(Q.PRESET_COUNT, 90);
   assert.equal(Q.nameOf(Q.presetData(0)), 'EQ+CRS+DLY+RVB');
   const d = Q.presetData(0);
   assert.equal(d[0x44], 0);
@@ -102,7 +113,7 @@ test('Quadraverb against its simulator: edit buffer, page edits, programs, all-d
     request: async (bytes, match, decode) => decode((await c.request(Uint8Array.from(bytes), { match: (_m, r) => match(r) })).raw, ctx),
   };
   const d = eff.decode((await c.request(Uint8Array.from(eff.request(ctx)), { match: (_m, r) => eff.match(r) })).raw);
-  assert.equal(Q.nameOf(d), 'EQ+CRS+DLY+RVB');
+  assert.equal(Q.nameOf(d), 'PROGRAM 00');
   const decay = param('b39');
   writeParam(d, decay, 77);
   await c.send(Uint8Array.from(decay.send(77, ctx, d)));
@@ -123,7 +134,7 @@ test('Quadraverb against its simulator: edit buffer, page edits, programs, all-d
   await eff.slots.scanBank(api, 0, (i, n) => { names[i] = n; });
   assert.equal(names.length, 100);
   assert.equal(names[42], 'MIDIMASTER 1');
-  assert.equal(names[1], Q.nameOf(Q.presetData(1)));
+  assert.equal(names[1], 'PROGRAM 01');
   // MIDI page: the program change table goes out as two page edits
   const tbl = glob.params.find((p) => p.key === 't5');
   for (const m of tbl.send(17)) await c.send(Uint8Array.from(m));

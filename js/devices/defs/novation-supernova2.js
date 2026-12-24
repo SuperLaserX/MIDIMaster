@@ -24,7 +24,9 @@
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import * as FW from './novation-supernova2-fw.js';
 import * as TR from './novation-supernova2-translate.js';
-import { MONO_NAMES, POLY_NAMES, MONO_RECORDS, POLY_RECORDS } from './novation-supernova2-arp.js';
+import { MONO_NAMES, POLY_NAMES } from './novation-supernova2-arp.js';
+import { firmware, patternRecord } from './novation-supernova2-presets.js';
+import { withFirmware } from './firmware-presets.js';
 import { byteName, charRange } from '../generic/namefield.js';
 
 export const PROGRAM_SIZE = 286;
@@ -1093,10 +1095,8 @@ export function patternFrom(raw) {
  */
 export function presetPattern(bank, n, number = -1) {
   const mono = bank === 13;
-  const hex = mono ? (n >= 11 ? MONO_RECORDS[n - 11] : null) : POLY_RECORDS[n];
-  if (hex == null) return null;
-  const r = new Uint8Array(130);
-  for (let i = 0; i < hex.length / 2; i++) r[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  const r = patternRecord(mono, n);
+  if (!r) return null;
   const d = new Uint8Array(PAT_DATA);
   d[0] = mono ? (number >= 0 && number < 64 ? number : 0) : (number >= 64 && number < 128 ? number : 64);
   if (mono) { d[1] = r[0]; d[2] = r[1]; } else { d[1] = 0; d[2] = r[0]; }
@@ -1142,7 +1142,7 @@ const partSections = Array.from({ length: 8 }, (_, i) => ({ key: `part${i}`, lab
 const PTR = TR.perfTranslator({ PART, PFX });
 const isDrumBank = (b) => b >= 18 && b <= 25;
 
-export default {
+const def = {
   coverage: 'Edits the SuperNova II\'s programs, performances, arpeggio patterns and global settings. Programs (3 oscillators, mixer, 2 LFOs, 3 envelopes, filter, voice, arpeggiator with its program-mode settings, effects and the OS 2 settings), performances (8 parts with program, MIDI channel, level, key range, polyphony, MIDI filters, arpeggio pattern and effects, vocoder, and the SuperNova II Keyboard External Parts), every global setting (power-up sound, inputs, MIDI, SysEx, digital I/O card) and the program change map, read from and sent to a SuperNova II Rack or Keyboard; checked on a SuperNova II Rack. Program and performance memories with their names, Store, the Branch Library and Head Library.',
   sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x24, deviceIdDefault: 0x7f },
   minGap: 40,
@@ -1333,5 +1333,7 @@ export default {
     { label: 'Total data', bytes: (ctx) => msg.totalRequest(ctx) },
   ],
 };
+
+export default withFirmware(def, firmware, ['pattern']);
 
 export const _test = { unit, PROGRAM, PERFORMANCE, GLOBAL, PART, PFX, programFromSyx, performanceFromSyx, globalFromSyx, typeOf, dataOf, libraryItems, readParam };

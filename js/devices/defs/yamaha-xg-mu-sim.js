@@ -9,7 +9,7 @@ const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 /** X, P: the unit's tables; identity: its reply from the model bytes on (null: it does not answer an identity request). */
 export function muSimulator({ X, P, identity }) {
   const { MODE, PART_SIZE } = X;
-  const own = { mode: MODE.XG, menu: false, edit: P.preset(0), memory: Array.from({ length: P.memories }, (_, i) => P.preset(i)), int: false, bank: null };
+  const own = { mode: MODE.XG, menu: false, edit: P.demoPreset(0), memory: Array.from({ length: P.memories }, (_, i) => P.demoPreset(i)), int: false, bank: null };
   const bounds = (list, at) => new Map(list.filter((p) => !p.get && !p.nibbles && p.addr && (at ? at(p) : !p.dynamic)).map((p) => [p.offset, [p.options ? Math.min(...p.options.map(([v]) => v)) : p.min, p.options ? Math.max(...p.options.map(([v]) => v)) : p.max]]));
   const RANGE = bounds(P.PERF), AD_RANGE = bounds(X.PARAMS.parts, (p) => p.ad !== undefined);
   const DIST = new Map(X.PARAMS.effects.filter((p) => /^insert\d[PW]\d+$/.test(p.key)).map((p) => [p.offset, { i: Number(p.key[6]) - 1, k: Number(p.key.match(/\d+$/)[0]) - 1, bytes: p.size }]));
@@ -27,6 +27,8 @@ export function muSimulator({ X, P, identity }) {
       mem.parts.set(kit ? [0, 0, 127] : [127, 0, 0], p * PART_SIZE + 1);
     }
   }
+  /** Settings the unit neither sends nor takes in the mode PFM. */
+  const silent = (key) => own.mode === MODE.PERFORM && X.PFM_SILENT.has(key);
   const editing = (perf) => perf && own.mode === MODE.PERFORM;
   function own49(d, mem) {
     const ctx = { deviceId: d[2] & 15 }, kind = d[2] & 0xf0, addr = d.slice(4, 7), perf = d[3] === P.MODEL, settings = d[3] === X.OWN;
@@ -36,12 +38,14 @@ export function muSimulator({ X, P, identity }) {
       return !perf || i < 0 || !own.memory[addr[1]] ? [] : [P.storedMessages(own.memory[addr[1]], addr[1], ctx)[i]];
     }
     if (kind === 0x30) {
+      if (settings && silent(`set${addr[2] - 6}`)) return [];
       if (settings && !addr[0] && !addr[1] && X.MORE_ADDR.includes(addr[2])) return [X.ownSet(ctx, addr, [mem.system[X.MORE_AT + X.MORE_ADDR.indexOf(addr[2])]])];
       const step = editing(perf) && P.EDIT_ORDER.find(([a]) => eq(a, addr));
       return step ? [X.ownSet(ctx, addr, Array.from(own.edit.subarray(step[1], step[1] + step[2])), P.MODEL)] : [];
     }
     const m = X.parseOwn(d);
     if (!m) return [];
+    if (settings && !m.bulk && silent(`set${m.addr[2] - 6}`)) return [];
     if (settings && m.addr[0] === 0 && m.addr[1] === 0) { mem.system = X.applySystem([d], mem.system).data; return []; }
     if (m.bulk) { if (!perf || !own.memory[m.addr[1]]) return []; const r = P.applyStored([d], own.memory[m.addr[1]]); if (r.count) own.memory[r.slot] = r.data; return []; }
     if (settings && m.addr[0] === 0x0a && m.data[0]) {
@@ -67,10 +71,12 @@ export function muSimulator({ X, P, identity }) {
     if (X.isOwn(d) || (d[1] === X.YAMAHA && (d[3] === X.OWN || d[3] === P.MODEL))) return own49(d, mem);
     if (d[1] === 0x7e && !identity) return [];
     if (X.adStereo && d[3] === X.XG && d[4] === 0x11) {
+      if (silent('adStereo')) return [];
       if ((d[2] & 0xf0) === 0x30) return [X.xgSet({ deviceId: d[2] & 15 }, d.slice(4, 7), [mem.system[X.STEREO_AT]])];
       mem.system = X.applySystem([d], mem.system).data;
       return [];
     }
+    if (X.isXg(d) && !d[4] && silent('volume')) return [];
     if (!X.isXg(d) || d[4] < 2) return null;
     if (own.mode === MODE.PERFORM) return [];
     if (X.unit.eqTypeLast && d[4] === 2 && d[5] === 0x40 && !d[6] && !X.locks(mem.system).eq) {
@@ -159,7 +165,7 @@ export function muSimulator({ X, P, identity }) {
       if ((raw[0] & 0xf0) === 0xb0 && raw[1] === 0) own.bank = raw[2];
       if ((raw[0] & 0xf0) === 0xc0 && raw[1] < P.memories) {
         if (own.bank === 1) own.int = false; else if (own.bank === 2) own.int = true;
-        own.edit = own.int ? Uint8Array.from(own.memory[raw[1]]) : P.preset(raw[1]);
+        own.edit = own.int ? Uint8Array.from(own.memory[raw[1]]) : P.demoPreset(raw[1]);
       }
     }
     return handle(raw);

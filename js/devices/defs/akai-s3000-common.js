@@ -13,7 +13,7 @@ import { hashBytes, paramIO, clamp, tidy, adsr } from './translate-helpers.js';
 import { ask, sleep } from './akai-sampler-common.js';
 import { family, SETUP, CHARS, S8, s16, w16, put16, nameAt, putName, clean, plus, OFFON, NOTES, keys, channels, panText, tuneOf, tuneWord, isUnit } from './akai-s1000-common.js';
 import { demoScreen, keyMsg, dialMsg, screenPageOf } from './akai-s1100-screen.js';
-import { EFFECTS, REVERBS } from './akai-s3000-effects.js';
+import { EFFECT_NAMES, REVERB_NAMES } from './akai-s3000-effects.js';
 
 const REC = 192, FAMILY = 'akai-s3000', FX = 64, FX_COUNT = 50, NUMBERS = 128;
 
@@ -114,8 +114,15 @@ const miscTable = () => {
 };
 
 // ------------------------------------------------------------------ the effects: 50 of 64 bytes, and which one goes with each program number
-const factory = () => fromBase64(EFFECTS);
-export const effectAt = (n) => factory().slice(FX * n, FX * (n + 1));
+/** Plain records of our own, for the lists before a read, Init and the demo; the unit's own are read from it. */
+const FX_PLAIN = { 12: 1, 14: 1, 15: 99, 17: 99, 24: 99, 36: 20, 37: 25, 63: 20 }, FX_KIND = [8, 6, 7, 9, 9];
+function plainEffect(name, type) {
+  const d = putName(bytes(FX_PLAIN).slice(0, FX), name, 0); d[13] = type; put16(d, 27, 400); d[26] = 30; put16(d, 39, tuneWord(0, 8)); put16(d, 41, tuneWord(0, -8));
+  for (const [i, t] of [[45, 10], [47, 20], [49, 120], [51, 240], [53, 360]]) put16(d, i, t); for (const [i, v] of [[55, 30], [56, 20], [57, 10], [58, -25 & 255], [60, 25]]) d[i] = v; return d;
+}
+const records = (list) => { const o = new Uint8Array(FX * FX_COUNT); list.forEach((r, i) => o.set(r, FX * i)); return o; };
+const plainEffects = () => records(EFFECT_NAMES.map((n, i) => plainEffect(n, FX_KIND[Math.floor(i / 10)])));
+export const effectAt = (n) => plainEffects().slice(FX * n, FX * (n + 1));
 const TYPES = [[6, 'Chorus'], [7, 'Pitch shift'], [8, 'Echo'], [9, 'Delay']], MS = [[27, 999], [29, 999], [45, 180], [47, 180], [49, 360], [51, 360], [53, 360], [61, 180]];
 const LEVELS = [15, 17, 24, 26, 31, 36, 37, 38, 43, 44, 55, 56, 57, 63], PANS = [16, 58, 59, 60];
 /** Values its display can live with: larger times stop it with an error. */
@@ -144,20 +151,22 @@ function reverbParams() {
   const P = (key, label, at, o) => ({ group: 'Reverb', key, label, offset: at, size: 1, sendKey: 'all', get: (d) => d[at], set: (d, v) => { d[at] = v & 255; }, ...o }), level = (key, label, at, help) => P(key, label, at, { min: 0, max: 99, help });
   return [P('room', 'Type', 13, { options: ROOMS, get: (d) => Math.min(d[13], 5) }), level('decay', 'Decay', 33), P('damping', 'High damping', 32, { min: 0, max: 99, format: (v) => (v === ODD ? '222 (shown as 22)' : String(v)), help: 'How much faster the highs die away' }), P('before', 'Delay', 21, { min: 0, max: 360, control: 'number', bytes: 2, format: (v) => `${v} ms`, help: 'Before the reverb begins', get: (d) => w16(d, 21), set: (d, v) => put16(d, 21, v) }), level('diffuse', 'Diffusion', 35), level('rvCut', 'High cut', 24), level('rvOut', 'Output', 15), P('rvPan', 'Pan', 16, { min: -50, max: 50, format: panText, get: (d) => S8(d[16]) }), level('rvWidth', 'Width', 17)];
 }
-export const reverbAt = (n) => fromBase64(REVERBS).slice(FX * n, FX * (n + 1));
+const plainReverb = (name) => { const d = putName(bytes({ 14: 1, 15: 99, 17: 99, 24: 80, 32: 30, 33: 50, 35: 90 }).slice(0, FX), name, 0); put16(d, 21, 10); return d; };
+const plainReverbs = () => records(REVERB_NAMES.map(plainReverb));
+export const reverbAt = (n) => plainReverbs().slice(FX * n, FX * (n + 1));
 
 const FXNAME = { length: 12, upper: true, chars: CHARS, help: '12 characters: capitals, digits, # + - and a full stop' };
 const isFx = (sel, n) => (b) => { const p = partOf(b, 0x2e); return p && p.sel === sel && !p.at && p.data.length === n && p.item < (n === FX ? FX_COUNT : 1) ? p : null; };
 /** The effects and the reverbs: 50 records each, and a table that says which one goes with each program number. */
 const KINDS = [
-  { key: 'effect', map: 'fxmap', p: 'fx', sel: 2, mapSel: 1, all: 'effects', n: 'fx', one: 'Effect', many: 'Effects', factory, params: effectParams, fix: fixEffect, icon: '≋' },
-  { key: 'reverb', map: 'rvmap', p: 'rv', sel: 4, mapSel: 3, all: 'reverbs', n: 'rv', one: 'Reverb', many: 'Reverbs', factory: () => fromBase64(REVERBS), params: reverbParams, fix: fixReverb, icon: '⌂' },
+  { key: 'effect', map: 'fxmap', p: 'fx', sel: 2, mapSel: 1, all: 'effects', n: 'fx', one: 'Effect', many: 'Effects', plain: plainEffects, start: () => plainEffect('NEW EFFECT', 8), params: effectParams, fix: fixEffect, icon: '≋' },
+  { key: 'reverb', map: 'rvmap', p: 'rv', sel: 4, mapSel: 3, all: 'reverbs', n: 'rv', one: 'Reverb', many: 'Reverbs', plain: plainReverbs, start: () => plainReverb('NEW REVERB'), params: reverbParams, fix: fixReverb, icon: '⌂' },
 ].map((k) => ({ ...k, whole: isFx(k.sel, FX), wholeMap: isFx(k.mapSel, NUMBERS) }));
 
 /** The pages and dump steps for one of them. */
 function bank(K, { model, cur, T, chan, busy }) {
   const { whole, wholeMap, fix } = K, low = K.one.toLowerCase(), lows = K.many.toLowerCase(); cur[K.n] = 0; cur[K.all] = null; // all 50 as last read
-  const names = () => Array.from({ length: FX_COUNT }, (_, i) => nameAt(cur[K.all] ?? K.factory(), FX * i)), list = () => names().map((n, i) => [i, `${i + 1} ${n}`]), item = (g) => cur[K.all].slice(FX * g, FX * (g + 1));
+  const names = () => Array.from({ length: FX_COUNT }, (_, i) => nameAt(cur[K.all] ?? K.plain(), FX * i)), list = () => names().map((n, i) => [i, `${i + 1} ${n}`]), item = (g) => cur[K.all].slice(FX * g, FX * (g + 1));
   const part = async (api, item_, sel, at, n) => { const r = await ask(api, askPart(0x2d, item_, sel, at, n, chan(api.g)), (b) => { const p = partOf(b, 0x2e); return !!p && p.sel === sel && p.item === item_ && p.at === at; }, 2500); if (!r) throw new Error(`The ${model} does not send its ${lows}. This needs OS 1.50 or later.`); return partOf(r, 0x2e).data; };
   const readAll = async (api) => { // four at a time; between two effects lies a reverb, or room for one
     await T.ready(api); const d = new Uint8Array(FX * FX_COUNT); for (let i = 0; i < FX_COUNT; i += 4) { api.g.setBusy?.(1, `Reading the ${lows}: ${2 * i}%`); const n = Math.min(4, FX_COUNT - i), r = await part(api, i, K.sel, 0, 128 * n - FX); for (let k = 0; k < n; k++) d.set(r.subarray(128 * k, 128 * k + FX), FX * (i + k)); } cur[K.all] = d;
@@ -165,7 +174,7 @@ function bank(K, { model, cur, T, chan, busy }) {
   const keep = (d, n = cur[K.n]) => { if (cur[K.all]) cur[K.all].set(d, FX * n); };
   const fxMsg = (d, n, ch) => partMsg(0x2e, n, K.sel, 0, fix(d), ch), mapMsg = (d, ch) => partMsg(0x2e, 0, K.mapSel, 0, d.map((v) => Math.min(v, FX_COUNT - 1)), ch);
   const effect = {
-    key: K.key, page: K.many, icon: K.icon, label: K.one, size: FX, mainlib: false, init: () => K.factory().slice(0, FX), params: K.params(), cols: 3, name: (d) => nameAt(d, 0),
+    key: K.key, page: K.many, icon: K.icon, label: K.one, size: FX, mainlib: false, init: K.start, params: K.params(), cols: 3, name: (d) => nameAt(d, 0),
     target: { label: K.one, title: `The ${low} of the ${model} edited here`, options: list, value: () => cur[K.n], set: (v) => { cur[K.n] = Number(v); } },
     nameField: { ...FXNAME, get: (d) => nameAt(d, 0), set: (d, t) => putName(Uint8Array.from(d), t, 0), send: (d, ctx) => { keep(d); return partMsg(0x2e, cur[K.n], K.sel, 0, d.subarray(0, 12), chan(ctx)); } },
     fetch: (api) => busy(api, async () => { await readAll(api); return item(cur[K.n]); }),
@@ -283,7 +292,7 @@ export const config = (u) => ({
   version: (major, minor) => ({ major, version: `${major - 10}.${minor}` }), leavesHole: (info) => info?.version < '1.50', other: (s) => (s.major > 9 ? null : s.major > 4 ? 'S1100' : 'S1000'),
   /** ms it works on a record: a keygroup 168 (of 1) to 445 (of 99); on a sample's settings 721. Parts of records queue up, 10 ms each. */
   workMs: (_kind, kgs = 0) => 180 + 0.03 * kgs * kgs, partMs: 20, sampleMs: 760,
-  unit: () => ({ blocks: 1022, words: 0x400000, screen: demoScreen(-1), version: [0, 12], effects: factory(), fxMap: new Uint8Array(NUMBERS), ...(u.board ? { reverbs: fromBase64(REVERBS), rvMap: new Uint8Array(NUMBERS) } : {}) }),
+  unit: () => ({ blocks: 1022, words: 0x400000, screen: demoScreen(-1), version: [0, 12], effects: plainEffects(), fxMap: new Uint8Array(NUMBERS), ...(u.board ? { reverbs: plainReverbs(), rvMap: new Uint8Array(NUMBERS) } : {}) }),
   /** A single value of a program or keygroup, as the part of the record that holds it. OS 1.00 knows whole records only. */
   part: (p, d, n, ch, info) => { if (p.whole || (info && info.version < '1.50')) return null; const kg = p.kg, at = kg === undefined ? 0 : REC * (kg + 1); if (d.length < at + REC) return []; return partMsg(kg === undefined ? 0x28 : 0x2a, n, kg ?? 0, p.offset - at, d.subarray(p.offset, p.offset + (p.bytes || 1)), ch); },
   /** A part of no length has it load the effect anew: it does not by itself when the program number or the switch changes here. */

@@ -6,6 +6,7 @@ import { readText } from '../../core/model/memmap.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
 import { quadraverbTranslator } from './alesis-quadraverb-translate.js';
 import { fxGenerator } from './fx-generator.js';
+import { findRecords, firmwarePresets, unpackDiffs, withFirmware } from './firmware-presets.js';
 
 export const SIZE = 128;
 export const PACKED = 147;
@@ -115,7 +116,7 @@ export function quadraverbUnit(R) {
 
 /** A Quadraverb-family definition from its generated tables (FW) and model specifics. */
 export function makeQuadraverb(FW, opt) {
-  const { FIRMWARE, SELECTOR, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESETS } = FW;
+  const { FIRMWARE, SELECTOR, CONFIGS, DESCS, FORMATS, PAGES, TARGETS, PRESET_COUNT, PRESET_BASE, PRESETS } = FW;
   const FN = opt.funcs || FUNCS;
   const HDR = [0xf0, 0x00, 0x00, 0x0e, opt.model];
 
@@ -306,7 +307,39 @@ export function makeQuadraverb(FW, opt) {
   function setName(d, name) {
     for (let i = 0; i < NAME_LEN; i++) d[NAME_AT + i] = Math.max(32, Math.min(126, String(name).charCodeAt(i) || 32));
   }
-  const presetData = (i) => hex(PRESETS[i]);
+  // The Alesis programs never leave the ROM over MIDI (the panel copies them over user programs first), so the editor holds them,
+  // or takes them from the user's own EPROM. The board wires the EPROM's low address lines in reverse: a chip's image is
+  // put into the processor's order first.
+  const shipped = () => unpackDiffs(PRESETS, PRESET_COUNT, hex(PRESET_BASE));
+  const inOrder = (b) => b.map((_, a) => { let r = 0; for (let k = 0; k < 8; k++) if (a & (1 << k)) r |= 0x80 >> k; return b[(a & ~0xff) | r]; });
+  const firmware = firmwarePresets({
+    id: opt.id, unit: opt.name, what: 'Alesis programs', file: 'its EPROM (64 KB)', size: SIZE * PRESET_COUNT, shipped,
+    find: (b) => {
+      if (b.length < 0x8000 || b.length > 0x20000) return null;
+      const own = shipped(), names = Array.from({ length: 8 }, (_, n) => own.slice(SIZE * n + NAME_AT, SIZE * n + NAME_AT + NAME_LEN));
+      for (const x of [b, inOrder(b)]) { const at = findRecords(x, names, SIZE, NAME_AT); if (at >= 0 && at + SIZE * PRESET_COUNT <= x.length) return x.slice(at, at + SIZE * PRESET_COUNT); }
+      return null;
+    },
+  });
+  const presetData = (i) => firmware.tables().slice(SIZE * i, SIZE * (i + 1));
+  /** The first Alesis program with configuration cfg, or -1. */
+  const presetWith = (cfg) => Array.from({ length: PRESET_COUNT }, (_, n) => n).findIndex((n) => presetData(n)[CFG_AT] === cfg);
+  /** A program of our own: configuration cfg, every page at the initial value the firmware gives it, the levels up. */
+  function ownProgram(cfg, name) {
+    const d = new Uint8Array(SIZE);
+    d[CFG_AT] = cfg;
+    for (let pass = 0; pass < 2; pass++) { // (the types choose the pages)
+      for (const s of SLOTS) {
+        const at = s.off === CFG_AT ? null : locate(d, s.off, s.size);
+        if (!at) continue;
+        const { min, max, init, label } = at.desc;
+        setv(d, store(s.off, s.size), /LEVEL|VOLUME/.test(label) && max === 99 ? 80 : Math.max(min, Math.min(max, init)));
+      }
+    }
+    setName(d, name);
+    fitProgram(d);
+    return d;
+  }
 
   const sendWhole = (_v, _ctx, data) => msg.edit(fitted(data));
   const SELECTORS = new Set(Object.values(SELECTOR));
@@ -519,8 +552,8 @@ export function makeQuadraverb(FW, opt) {
   // ------------------------------------------------------------------ simulator (demo mode, tests)
   function simulate() {
     const st = {
-      edit: presetData(0),
-      user: Array.from({ length: USER_COUNT }, (_, n) => presetData(n < PRESETS.length ? n : 0)),
+      edit: ownProgram(0, 'PROGRAM 00'),
+      user: Array.from({ length: USER_COUNT }, (_, n) => ownProgram(n % CONFIGS.length, `PROGRAM ${pad2(n)}`)),
       midi: initMidi(), sysex: true, program: 0,
     };
     const dump = (n) => {
@@ -629,17 +662,17 @@ export function makeQuadraverb(FW, opt) {
   }
 
   // ------------------------------------------------------------------ definition
-  const TR = quadraverbTranslator({ has: opt.has, family: opt.family, model: opt.id, CONFIGS, presetData, presets: PRESETS.length, fitProgram, setName, nameOf, formatValue, locate, SIZE,
+  const TR = quadraverbTranslator({ has: opt.has, family: opt.family, model: opt.id, CONFIGS, presetData, presets: PRESET_COUNT, initial: () => ownProgram(0, 'INIT'), fitProgram, setName, nameOf, formatValue, locate, SIZE,
     fromFamily: opt.fromFamily, moreEffects: opt.moreEffects && ((d, fx) => opt.moreEffects(d, fx, (off) => getv(d, store(off)))) });
   const BANKS = [[0, 'User'], [1, 'Preset']];
-  const PRESET_NAMES = PRESETS.map((h) => nameOf(hex(h)));
+  const presetNames = () => Array.from({ length: PRESET_COUNT }, (_, n) => nameOf(presetData(n)));
   const dev = (ctx) => (ctx?.channel ?? 0) & 0x0f;
 
   const def = {
     unitSetup: [
       { name: 'SYSEX ENABLE', value: 'ON', where: 'MIDI page', need: 'everything this editor reads and sends.', required: true },
     ],
-    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, each page with the label and value texts its display shows), shows the ${PRESETS.length} factory programs, and sets the MIDI page. Reads and writes the current program, single programs and all 100 at once, and sends each change as you make it. The MIDI page can be sent but not read back. ${opt.emulated ? `Checked against its own ${opt.emulated} firmware in an emulator, not on hardware.` : 'Not checked on hardware.'}`,
+    coverage: `Edits the ${NAME}'s programs (all ${CONFIGS.length} configurations, each page with the label and value texts its display shows), shows the ${PRESET_COUNT} factory programs, and sets the MIDI page. Reads and writes the current program, single programs and all 100 at once, and sends each change as you make it. The MIDI page can be sent but not read back. ${opt.emulated ? `Checked against its own ${opt.emulated} firmware in an emulator, not on hardware.` : 'Not checked on hardware.'}`,
     sysex: { manufacturer: [0x00, 0x00, 0x0e], model: opt.model },
     minGap: 20,
     describe,
@@ -653,7 +686,7 @@ export function makeQuadraverb(FW, opt) {
     objects: [
       {
         key: 'effect', page: 'Program', icon: '◆', label: 'Program', size: SIZE, autoLoad: true,
-        init: () => presetData(0),
+        init: () => ownProgram(0, 'INIT'),
         request: () => msg.request(EDIT),
         match: (raw) => isQuadraverb(raw) && op(raw) === 0x02 && raw[6] === EDIT,
         decode: (raw) => unpack(raw, 7),
@@ -696,17 +729,17 @@ export function makeQuadraverb(FW, opt) {
           } },
         ],
         slots: {
-          label: 'Programs', banks: BANKS, count: (bank) => (bank === 1 ? PRESETS.length : USER_COUNT),
+          label: 'Programs', banks: BANKS, count: (bank) => (bank === 1 ? PRESET_COUNT : USER_COUNT),
           slotLabel: (bank, i) => `${bank ? 'Alesis' : 'Prog'} ${pad2(i)}`,
-          note: (bank) => (bank ? `The ${PRESETS.length} Alesis programs are built into the ${NAME}; the editor shows them from its own copy, and Play sends one to the unit to play. On the unit, STORE / RECALL ALESIS PROG copies them into memory. `
+          note: (bank) => (bank ? `The ${PRESET_COUNT} Alesis programs are built into the ${NAME}; the editor shows them from its own copy, and Play sends one to the unit to play. On the unit, STORE / RECALL ALESIS PROG copies them into memory. `
             : 'Programs 00-99 are read and written one at a time. ') + 'Play on a memory program sends a program change on the editor\'s channel (MIDI PROGRAM CHANGE must be ON).',
-          names: (bank) => (bank === 1 ? PRESET_NAMES : null),
+          names: (bank) => (bank === 1 ? presetNames() : null),
           writable: (bank) => bank === 0,
           name: nameOf,
           recall: (bank, i, ctx) => (bank === 1 ? [msg.edit(presetData(i))] : [[0xc0 | dev(ctx), i]]),
           fetch: async (api, bank, i) => (bank === 1 ? presetData(i) : readProgram(api, i)),
           scanBank: async (api, bank, onName) => {
-            const progs = bank === 1 ? PRESETS.map(hex) : await readAll(api);
+            const progs = bank === 1 ? Array.from({ length: PRESET_COUNT }, (_, n) => presetData(n)) : await readAll(api);
             progs.forEach((d, i) => onName(i, nameOf(d)));
           },
           store: (bank, i, _ctx, data) => msg.program(i, fitted(data)),
@@ -745,6 +778,6 @@ export function makeQuadraverb(FW, opt) {
   };
 
 
-  return { def, msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE,
+  return { def: withFirmware(def, firmware, ['effect']), firmware, presetWith, msg, isQuadraverb, cfgOf, pageList, locate, formatValue, targetName, fitProgram, unitLoad, fixTargets, nameOf, setName, presetData, initMidi, SLOTS, SPARE,
     _test: { programParams, midiParams, simulate, TABLE_AT, SLOTS } };
 }

@@ -10,7 +10,7 @@ import { CATEGORY_LABEL } from '../../../core/mainlib/categories.js';
 import { patchFromObject, objectFromPatch, dataPatch, dataMessages } from '../../patches.js';
 import { asList } from '../objects.js';
 import { translationView, filterRows, filterBar, chooseSub, folderStatus, kindLabel, settingsView, subLabel } from '../../../core/ui/mainlib.js';
-import { deviceRef } from '../../../core/mainlib/format.js';
+import { deviceRef, newSubName } from '../../../core/mainlib/format.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { fitFor, sendToDevice } from '../sendto.js';
 import { choicesForm, settleChoices, rememberOpen, openBadge } from './choices.js';
@@ -27,6 +27,8 @@ export function bankNamer(def) {
   for (const s of fullDumpSteps(def) || []) if (s.entry && s.label) byName.set(entryName(s.label), entryName(s.entry));
   return (name) => byName.get(name) || name;
 }
+/** Whether a Branch Library entry carries the name a complete dump gives a bank (not one the user chose). */
+const isBank = (def, name) => (fullDumpSteps(def) || []).some((s) => [s.entry, s.label].some((x) => x && entryName(x) === name));
 
 const PAGE = 200;
 // performances (and combinations, multis) are not listed here: the panel offers sounds (2026-11-30)
@@ -351,14 +353,15 @@ export function mainLibraryPanel(g, { sendMessages }) {
     if (!entries.length) return;
     const lib = st.lib;
     const bankOf = bankNamer(def);
+    const nameFor = (n) => newSubName(n, { model: g.entry.model, bank: isBank(def, n), subs: lib.subs() });
     const banks = new Map(); // bank name -> entries, in order
     for (const e of entries) { const b = bankOf(e.name); if (!banks.has(b)) banks.set(b, []); banks.get(b).push(e); }
     const subs = lib.subs().sort((a, b) => (b.device?.id === g.entry.id) - (a.device?.id === g.entry.id));
     const modeSel = h('wa-radio-group', { value: banks.size > 1 ? 'each' : 'one', orientation: 'vertical', 'aria-label': 'Sub-libraries' },
       h('wa-radio', { value: 'each' }, banks.size > 1 ? `Each bank its own sub-library (${banks.size})` : 'Its own sub-library'),
       h('wa-radio', { value: 'one' }, 'All into one sub-library'));
-    const subSel = h('select', [...subs.map((x) => h('option', { value: x.id }, subLabel(x))), h('option', { value: '', selected: !subs.length }, 'New sub-library...')]);
-    const nameInp = h('input', { type: 'text', value: banks.size === 1 ? [...banks.keys()][0] : `${g.entry.model} dumps` });
+    const subSel = h('select', [h('option', { value: '', selected: true }, 'New sub-library...'), ...subs.map((x) => h('option', { value: x.id }, subLabel(x)))]);
+    const nameInp = h('input', { type: 'text', value: nameFor(banks.size === 1 ? [...banks.keys()][0] : '') });
     const nameRow = h('label.field', 'Name of the new sub-library', nameInp);
     const oneBox = h('div.col', h('label.field', 'Sub-library', subSel), nameRow);
     const sync = () => { const one = (modeSel.value || 'each') === 'one'; oneBox.hidden = !one; nameRow.hidden = subSel.value !== ''; };
@@ -386,7 +389,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
         if (!patches.length) continue;
         let sub = target;
         if (!sub) {
-          sub = await lib.createSub(r.mode === 'one' ? r.name || `${g.entry.model} dumps` : bank, { device: deviceRef(g.entry) });
+          sub = await lib.createSub(r.mode === 'one' ? r.name || nameFor('') : nameFor(bank), { device: deviceRef(g.entry) });
           subsMade++;
           if (r.mode === 'one') target = sub;
         }
@@ -401,7 +404,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const counts = {};
     for (const p of patches) counts[p.kind] = (counts[p.kind] || 0) + 1;
     const what = Object.entries(counts).map(([k, n]) => `${n} ${kindLabel(k).toLowerCase()}${n === 1 ? '' : 's'}`).join(', ');
-    const sub = await chooseSub(st.lib, 'Add to the Head Library', { name, okLabel: 'Add', note: `${what}.`, device: g.entry });
+    const sub = await chooseSub(st.lib, 'Add to the Head Library', { name, bank: isBank(def, name), okLabel: 'Add', note: `${what}.`, device: g.entry });
     if (!sub) return;
     await st.lib.addPatches(sub, patches, samples);
     toast(`Added ${what} to "${st.lib.subs().find((s) => s.id === sub)?.name}".`, 'good');
