@@ -88,7 +88,7 @@ function settings(list, areas) {
   const fetch = async (api) => { const d = init(); for (const part of parts) d.set(await readBlock(api.g.client, MODEL, DEV, adr(part.address), part.size), part.offset); return d; };
   return { params, size, parts, places, init, send, all, take, fetch };
 }
-const PANEL_AREAS = [['01 00 00 00', 3], ['01 10 00 00', 6], ['01 20 00 00', 3], ['01 30 00 00', 16], ['02 00 00 00', 2]];
+const PANEL_AREAS = [['01 00 00 00', 3], ['01 10 00 00', 6], ['01 20 00 00', 3], ['01 30 00 00', 16], ['02 00 00 00', 3]];
 const SYSTEM_AREAS = [['00 00 00 00', 2], ['00 30 00 00', 4], ['00 30 01 00', 6], ['00 30 02 00', 1]];
 
 export function makeSystem1(which) {
@@ -108,12 +108,12 @@ export function makeSystem1(which) {
     if (hi === 3 && slot === 0) return { object: 'patch', base: PLAYED, end: PLAYED + PATCH_END, key: 'played', label: 'Patch being played' };
     const plug = hi >> 4 === 4, bank = hi & 15;
     if ((hi >> 4 === 2 || plug) && bank < 8 && slot < 8) { const base = memory(bank + (plug ? 8 : 0), slot); return { object: 'patch', base, end: base + PATCH_END, key: `m${(plug ? 64 : 0) + bank * 8 + slot}`, label: `${plug ? 'PLUG-OUT' : 'SYSTEM-1'} patch ${bank + 1}-${slot + 1}` }; }
-    if (a >= A('02 00 00 02') && a < A('02 00 00 06')) return { object: 'panel', base: A('02 00 00 00'), end: A('02 00 00 06'), key: 'panel', label: 'Panel settings' };
+    if (a >= A('02 00 00 03') && a < A('02 00 00 06')) return { object: 'panel', base: A('02 00 00 00'), end: A('02 00 00 06'), key: 'panel', label: 'Panel settings' };
     for (const [object, s, label] of [['panel', panel, 'Panel settings'], ['system', system, 'System settings']]) { const part = s.parts.find((x) => a >= x.address && a < x.address + x.size); if (part) return { object, base: part.address, end: part.address + part.size, key: object, label }; }
     return null;
   }
   /** May a message start here: at the first nibble of a value. */
-  const START = new Set([...[...PANEL, ...SYSTEM].flatMap((x) => [A(x[0]), ...(x[8]?.twin ? [A(x[8].twin)] : [])]), A('01 10 00 05'), A('02 00 00 02')]);
+  const START = new Set([...[...PANEL, ...SYSTEM].flatMap((x) => [A(x[0]), ...(x[8]?.twin ? [A(x[8].twin)] : [])]), A('01 10 00 05')]);
   function known(addr) {
     const w = place(addr), a = addrToInt(addr);
     if (!w || a >= w.end) return null;
@@ -257,7 +257,8 @@ export function makeSystem1(which) {
     // pauses are chosen, not measured: flash saving does not run in the emulator
     gapAfter: (b) => (b[0] === 0xf0 ? (isOwn(b) && b[6] === 0x12 ? (b[7] >= 0x20 ? 20 : b[7] === 1 && b[8] === 0 ? 60 : 5) : 5) : (b[0] & 0xf0) === 0xc0 ? 60 : 0),
     unitSetup: [
-      { name: 'MIDI channel', value: 'the channel chosen here', where: 'See "MIDI channel" in its manual: the SCATTER [TYPE] dial sets it', need: 'Notes from here.', more: 'Reading, editing, storing and Play work on any channel.' },
+      m1 ? { name: 'MIDI channel', value: 'the channel chosen here', where: 'See "MIDI channel" in its manual: the SCATTER [TYPE] dial sets it', need: 'Notes from here.', more: 'Reading, editing, storing and Play work on any channel.' }
+        : { name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold [SYSTEM-1] at power on. Turn the SCATTER [TYPE] dial. Press [ARPEGGIO]', need: 'Notes from here.', more: 'The SCATTER lights show it: 10 and 1 to 6 for 11 to 16, all for every channel. The first value is 1. Reading, editing and storing work on any channel.' },
     ],
     recognise: (raw) => !!parse(raw)?.ok, isOwn, isRequest, describe, libraryItems, fullDump, skipOnSend,
     files: [{

@@ -5,13 +5,13 @@
 // script's name and are typed as raw numbers, with a help text saying so.
 
 import { STRUCTS, STRINGS, INST_CTRL, INST_LFO, MFX_CTRL, INST_FX_CTRL } from './roland-tr-8s-map.js';
-import { KIT, SYS, STP, PTN, PTN_COMMON, structAt, INSTRUMENTS, VARIATIONS, toneInfo, toneLabel, getField, size7, USER_FIRST, tones } from './roland-tr-8s-mem.js';
+import { KIT, SYS, STP, PTN, PTN_COMMON, structAt, INSTRUMENTS as ALL, VARIATIONS, toneInfo, toneLabel, getField, size7, USER_FIRST } from './roland-tr-8s-mem.js';
+import { SLOTS, TR8S } from './roland-tr-models.js';
 
 const OFF_ON = ['OFF', 'ON'];
 const T = STRINGS;
 /** The characters of the unit's name screen (the script's character table) and space. */
 export const NAME_CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}';
-const NOT_SHOWN = 'Not on the unit\'s OS 3.00 screens (Reference manual); named as the maker\'s parameter script names it. Typed as the stored number.';
 const RESERVED = 'Reserved by the OS: kept as read.';
 
 // ------------------------------------------------------------------ shown values
@@ -49,6 +49,17 @@ function shown(p, r = {}) {
   return p;
 }
 
+const made = new Map();
+/**
+ * The parameters of a model (roland-tr-models.js): the tables and functions below, built once a model. The body is not
+ * indented (it is the whole rest of the module).
+ */
+export function makeParams(model = TR8S) {
+if (made.has(model)) return made.get(model);
+const INSTRUMENTS = model.instruments;
+const COUNT = INSTRUMENTS.length;
+const BITS = `bit 0 ${INSTRUMENTS[0]} ... bit ${COUNT - 1} ${INSTRUMENTS[COUNT - 1]}`;
+
 /** A parameter for field `name` of the struct instance at `inst` (an area's structAt). */
 function fieldParam(inst, name, rule, base) {
   const f = STRUCTS[inst.struct].fields.find((x) => x[0] === name);
@@ -59,7 +70,7 @@ function fieldParam(inst, name, rule, base) {
   else { p.nibbles = size7(form); if (form === 'n8') p.signed = true; }
   if (rule.help) p.help = rule.help;
   if (rule.reserved || /^RESERVE/.test(name)) { p.readOnly = true; p.input = 'number'; p.help = p.help ?? RESERVED; p.group = rule.group ?? base.reservedGroup ?? 'Reserved'; p.reserved = true; p.label = rule.label ?? name; p.generator = false; }
-  else if (rule.raw) { p.input = 'number'; p.help = p.help ?? NOT_SHOWN; p.generator = false; }
+  else if (rule.raw) { p.input = 'number'; p.help = p.help ?? model.texts.notShown; p.generator = false; }
   if (rule.readOnly) p.readOnly = true;
   shown(p, rule);
   if (rule.hidden) p.hidden = true;
@@ -68,13 +79,14 @@ function fieldParam(inst, name, rule, base) {
   return p;
 }
 
-/** Parameters for every field of a struct instance (rules by field name; strings skipped: they are name boxes). */
+/** Parameters for every field of a struct instance (rules by field name; strings skipped: they are name boxes; a
+ *  field of an instrument place or a jack the unit does not have (`drop`) gives none: its bytes are kept as read). */
 function structParams(inst, rules, base) {
-  return STRUCTS[inst.struct].fields.filter(([, , form]) => form[0] !== 's').map(([name]) => fieldParam(inst, name, rules[name] ?? (/^RESERVE/.test(name) ? { reserved: true } : { raw: true }), base));
+  return STRUCTS[inst.struct].fields.filter(([n, , form]) => form[0] !== 's' && !rules[n]?.drop).map(([name]) => fieldParam(inst, name, rules[name] ?? (/^RESERVE/.test(name) ? { reserved: true } : { raw: true }), base));
 }
 
 /** A name box over a 16-character text field. */
-export function nameFieldAt(offset, label, send) {
+function nameFieldAt(offset, label, send) {
   return {
     length: 16, label, chars: NAME_CHARS,
     get: (d) => String.fromCharCode(...d.subarray(offset, offset + 16)).replace(/[\x00-\x1f]/g, ' ').trimEnd(),
@@ -86,18 +98,22 @@ export function nameFieldAt(offset, label, send) {
 
 // ------------------------------------------------------------------ the system
 const NOTE_OFF = [...T.note.map((n, i) => `${i} (${n})`), 'OFF'];
-const INST_NOTE_NAMES = [...INSTRUMENTS, ...INSTRUMENTS.map((x) => `${x} Alt`), 'Trig'];
+// the notes by place: 11 instruments, 11 alternate sounds, the trigger (undefined: a place the unit does not have)
+const INST_NOTE_NAMES = [...SLOTS.map((_, i) => INSTRUMENTS[i]), ...SLOTS.map((_, i) => INSTRUMENTS[i] && `${INSTRUMENTS[i]} Alt`), model.trigger ? 'Trig' : undefined];
 const PTN_LABEL = (n) => `${Math.floor(n / 16) + 1}-${String((n % 16) + 1).padStart(2, '0')}`;
-export const patternLabel = PTN_LABEL;
-export const kitNumber = (k) => String(k + 1).padStart(3, '0');
+const patternLabel = PTN_LABEL;
+const kitNumber = (k) => String(k + 1).padStart(3, '0');
 
 // The UTILITY screens of OS 3.00 as the unit shows them (the user's screens, 2026-12-14, every value equal to the
 // unit's RQ1 reply; the Reference manual's UTILITY tables): the groups are the screen's sections, the labels and value
 // texts the screen's. The system settings no OS 3.00 screen shows are kept as read and read only (HIDDEN).
-export const HIDDEN_GROUP = 'Not on the OS 3.00 screens';
-const HIDDEN = 'Not on the TR-8S\'s OS 3.00 UTILITY screens (checked on the unit\'s screens); named as the maker\'s parameter script names it, kept as read.';
+const HIDDEN_GROUP = model.texts.hiddenGroup;
+const HIDDEN = model.texts.hidden;
 const hidden = (more = {}) => ({ raw: true, readOnly: true, group: HIDDEN_GROUP, help: HIDDEN, ...more });
 const hiddenList = (texts, help) => ({ ...list(texts), readOnly: true, group: HIDDEN_GROUP, help: `${help}. ${HIDDEN}`, extra: { generator: false } });
+
+/** Rules that leave out the fields of the instrument places the unit does not have. */
+const gone = (name) => Object.fromEntries(SLOTS.map((x, i) => [i, name(x, i)]).filter(([i]) => i >= COUNT).map(([, n]) => [n, { drop: true }]));
 
 const SYS_RULES = {
   sysGeneral: {
@@ -116,11 +132,11 @@ const SYS_RULES = {
     'Sync Out': { label: 'Sync Out', ...list(OFF_ON), group: 'SYNC/TEMPO', help: 'Whether clock, start and stop are sent to other devices' },
     Shuffle: { label: 'Shuffle', ...list(['PTN', 'SYSTEM']), group: 'GENERAL', help: 'PTN: each pattern\'s shuffle; SYSTEM: the SHUFFLE knob\'s' },
     'SEQ Mode': hidden(),
-    ManualMode: { label: 'ManualMode', ...list(['OFF', 'LVL', 'ALL']), group: 'GENERAL', help: 'OFF: the kit\'s settings; LVL: the level faders\' positions; ALL: the faders\' and knobs\' positions' },
+    ManualMode: { label: 'ManualMode', ...list(model.checked ? ['OFF', 'LVL', 'ALL'] : ['OFF', 'LVL']), group: 'GENERAL', help: `OFF: the kit's settings; LVL: the level faders' positions${model.checked ? '; ALL: the faders\' and knobs\' positions' : ''}` },
     KitSelect: { label: 'KitSel', ...list(['KIT', 'PTN']), group: 'GENERAL', help: 'KIT: switching patterns keeps the kit; PTN: the kit the pattern\'s settings name is selected' },
     'M.Trig': { label: 'M.Trig', ...list(['MOMENTARY', 'LATCH']), group: 'GENERAL', help: 'How [MANUAL TRIG] inserts the fill-in: MOMENTARY only while held; LATCH at once in the first half of the pattern, else from the next pattern start' },
-    'USB Mode': hidden({ help: `${HIDDEN} The screen's USB Audio is the next byte (checked with the unit's USB audio).` }),
-    'USB Audio': { label: 'USB Audio', ...list(['ASGN', 'INDIV']), group: 'GENERAL', help: 'What the unit sends to the computer on USB IN 1-12 (IN MIX always carries MIX OUT): ASGN the ASSIGN OUT / TRIGGER OUT jacks\' signals on IN 1-6 (7-12 silent); INDIV the 11 instruments and EXT IN, one mono input each (checked with the unit\'s USB audio)' },
+    'USB Mode': hidden(model.checked ? { help: `${HIDDEN} The screen's USB Audio is the next byte (checked with the unit's USB audio).` } : {}),
+    'USB Audio': !model.checked ? hidden() : { label: 'USB Audio', ...list(['ASGN', 'INDIV']), group: 'GENERAL', help: 'What the unit sends to the computer on USB IN 1-12 (IN MIX always carries MIX OUT): ASGN the ASSIGN OUT / TRIGGER OUT jacks\' signals on IN 1-6 (7-12 silent); INDIV the 11 instruments and EXT IN, one mono input each (checked with the unit\'s USB audio)' },
     'SCAT TRIG': hidden(),
     'HH Link': hidden(),
     'Start Ptn': { label: 'Start Ptn', ...list(['LAST', ...Array.from({ length: 128 }, (_, n) => PTN_LABEL(n))]), group: 'GENERAL', help: 'The pattern selected at start-up (LAST: the last one selected)' },
@@ -128,22 +144,23 @@ const SYS_RULES = {
     'Last Ptn': hiddenList(Array.from({ length: 128 }, (_, n) => PTN_LABEL(n)), 'The pattern selected last (what Start Ptn LAST selects); set by the unit'),
     'Last Kit': hiddenList(Array.from({ length: 128 }, (_, n) => kitNumber(n)), 'The kit selected last (what Start Kit LAST selects); set by the unit'),
     'Ptn Lock': { label: 'Ptn Lock', ...list(OFF_ON), group: 'GENERAL', help: 'ON: the saved pattern is loaded again when it is reselected' },
-    ...Object.fromEntries(INSTRUMENTS.map((x) => [`Slider Color ${x}`, { label: `Slider Color ${x}`, ...tbl('sliderColor'), group: 'LED', help: `The colour of the ${x} level fader when Slider is SYSTEM (the LED screen lists the Slider Colors only then)` }])),
-    'Inst Pad': { label: 'InstPad', ...list(['LIGHT', 'MEDIUM', 'HEAVY', 'FIX']), group: 'GENERAL', help: 'The sensitivity of the instrument pads (FIX: velocity fixed)' },
+    ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`Slider Color ${SLOTS[i]}`, { label: `Slider Color ${x}`, ...tbl('sliderColor'), group: 'LED', help: `The colour of the ${x} level fader when Slider is SYSTEM (the LED screen lists the Slider Colors only then)` }])),
+    ...gone((x) => `Slider Color ${x}`),
+    'Inst Pad': !model.checked ? hidden() : { label: 'InstPad', ...list(['LIGHT', 'MEDIUM', 'HEAVY', 'FIX']), group: 'GENERAL', help: 'The sensitivity of the instrument pads (FIX: velocity fixed)' },
     'Trig Adjust': hidden(),
   },
   sysSound: {
     'Local Sw': { label: 'LocalSw', ...list(['OFF', 'ON', 'SURFACE']), group: 'SOUND', help: 'OFF: the panel and sequencer do not play the sound engine; ON: connected (normal); SURFACE: the panel only controls external devices' },
-    'Mix Out': { label: 'MIX OUT Mode', ...list(['NORMAL', 'BOOST']), group: 'MIX OUT', help: 'Boost the MIX OUT level (lower the volume of the next device first)' },
-    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`Assign ${n}`, { label: `ASSIGN OUT ${n} Mode`, ...list(['NORMAL', 'BOOST', 'TRIGGER']), group: 'ASSIGN OUT 1-6', help: 'NORMAL / BOOST: an audio output (not in MIX OUT); TRIGGER: a trigger output (the sound also in MIX OUT)' }])),
-    ExtInMode: { label: 'EXT IN Type', ...list(['STEREO', 'MONO']), group: 'EXT IN', help: 'STEREO: the EXT IN jacks are one stereo input; MONO: two mono inputs' },
+    'Mix Out': !model.outputs ? hidden() : { label: 'MIX OUT Mode', ...list(['NORMAL', 'BOOST']), group: 'MIX OUT', help: 'Boost the MIX OUT level (lower the volume of the next device first)' },
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`Assign ${n}`, !model.outputs ? { drop: true } : { label: `ASSIGN OUT ${n} Mode`, ...list(['NORMAL', 'BOOST', 'TRIGGER']), group: 'ASSIGN OUT 1-6', help: 'NORMAL / BOOST: an audio output (not in MIX OUT); TRIGGER: a trigger output (the sound also in MIX OUT)' }])),
+    ExtInMode: !model.extIn ? { drop: true } : { label: 'EXT IN Type', ...list(['STEREO', 'MONO']), group: 'EXT IN', help: 'STEREO: the EXT IN jacks are one stereo input; MONO: two mono inputs' },
   },
   sysMidi: {
     'Device ID': { label: 'Device ID', add: 17, group: 'MIDI', help: 'The SysEx device ID (17-32); the editor follows it' },
     'Omni Mode': { label: 'Omni Mode', ...list(OFF_ON), group: 'MIDI', help: 'ON: messages on every channel are received' },
     'Pattern Ch': { label: 'Pattern Ch', add: 1, group: 'MIDI', help: 'The channel of the pattern sequencer (notes, pattern program changes)' },
     'Kit Ch': { label: 'Kit Ch', add: 1, group: 'MIDI', help: 'The channel of the program changes that switch kits' },
-    ...Object.fromEntries(INST_NOTE_NAMES.map((x, i) => [`Inst Note${String(i).padStart(2, '0')}`, { label: `Inst Note ${x}`, ...list(NOTE_OFF), group: 'Inst Note', help: `The MIDI note of ${x === 'Trig' ? 'TRIGGER OUT' : x.endsWith('Alt') ? `${x.slice(0, 2)}'s alternate sound` : x}` }])),
+    ...Object.fromEntries(INST_NOTE_NAMES.map((x, i) => [`Inst Note${String(i).padStart(2, '0')}`, !x ? { drop: true } : { label: `Inst Note ${x}`, ...list(NOTE_OFF), group: 'Inst Note', help: `The MIDI note of ${x === 'Trig' ? 'TRIGGER OUT' : x.endsWith('Alt') ? `${x.slice(0, 2)}'s alternate sound` : x}` }])),
     'USB MIDI Thru': { label: 'USBMidiThru', ...list(OFF_ON), group: 'MIDI', help: 'ON: messages from the USB port or MIDI IN are passed on to the other port (and played)' },
     'Soft Thru': { label: 'Soft Thru', ...list(OFF_ON), group: 'MIDI', help: 'ON: MIDI IN is passed on to MIDI OUT' },
     'TX Prog Chg': { label: 'Tx Prog Chg', ...list(OFF_ON), group: 'MIDI', help: 'Send program changes' },
@@ -160,7 +177,7 @@ const SYS_RULES = {
 // the system tempo: stored 400-3000 = 40.0-300.0 (shown with one decimal); the [TEMPO] knob's, not a UTILITY item
 SYS_RULES.sysGeneral.Tempo = { label: 'Tempo', group: 'SYNC/TEMPO', help: 'The system tempo, 40.0-300.0: the [TEMPO] knob\'s tempo, used with TempoSrc SYSTEM (not a UTILITY item)', format: (v) => (v / 10).toFixed(1) };
 
-export const SYS_SECTIONS = [
+const SYS_SECTIONS = [
   { key: 'general', label: 'General' }, { key: 'midi', label: 'MIDI' }, { key: 'sound', label: 'Sound and outputs' }, { key: 'names', label: 'Category names' },
 ];
 const SYS_SECTION_OF = { GENERAL: 'general', LED: 'general', 'SYNC/TEMPO': 'general', [HIDDEN_GROUP]: 'general', MIDI: 'midi', 'Inst Note': 'midi', SOUND: 'sound', 'MIX OUT': 'sound', 'ASSIGN OUT 1-6': 'sound', 'EXT IN': 'sound', Reserved: 'sound' };
@@ -173,7 +190,7 @@ const SYS_ITEM_ORDER = {
   'SYNC/TEMPO': ['TempoSync', 'Sync Out', 'RxStartStop', 'Tempo'],
 };
 
-export function systemParams() {
+function systemParams() {
   const out = [];
   for (const st of ['sysGeneral', 'sysSound', 'sysMidi']) {
     const inst = structAt(SYS, st);
@@ -189,7 +206,7 @@ export function systemParams() {
   return out.sort((a, b) => rank(a) - rank(b));
 }
 /** The 32 USER category names (system 00 01 00 00), as name boxes. */
-export const categoryNameOffset = (i) => structAt(SYS, 'sysCategory').offset + 16 * i;
+const categoryNameOffset = (i) => structAt(SYS, 'sysCategory').offset + 16 * i;
 
 // ------------------------------------------------------------------ the sequencer state (01 00 00 00)
 const STP_RULES = {
@@ -200,19 +217,22 @@ const STP_RULES = {
   // shown, not sent: writing it sets the panel state but plays nothing (checked on the unit with its audio, 2026-12-21);
   // the picture's START / STOP start the unit with MIDI Start and clock on its "TR-8S" port
   SEQ_START: { label: 'Playing', ...list(['STOP', 'PLAY']), readOnly: true, help: 'The sequencer runs (the [START/STOP] button). Shown as read: START / STOP in the picture above start and stop it.' },
-  MUTE: { label: 'Mute', help: 'The muted instruments, a bit each (bit 0 BD ... bit 10 RC)', format: (v) => INSTRUMENTS.filter((_, i) => v & (1 << i)).join('+') || 'none', extra: { input: 'number' } },
+  MUTE: { label: 'Mute', help: `The muted instruments, a bit each (${BITS})`, format: (v) => INSTRUMENTS.filter((_, i) => v & (1 << i)).join('+') || 'none', extra: { input: 'number' } },
   SOLO: { label: 'Solo', ...list(['OFF', ...INSTRUMENTS]), help: 'The instrument played alone' },
   // shown, not sent: the unit once stayed in TR-REC and dropped off USB after a motion recording on its own panel
   // (session 5); writing this state is not checked
   MOTION_REC: { label: 'MOTION_REC', raw: true, readOnly: true, help: 'The unit\'s motion recording state (the maker\'s script name). Shown as read; the editor does not write it.' },
 };
-export function stateParams() {
+function stateParams() {
   const rules = Object.fromEntries(STRUCTS.stpGeneral.fields.map(([n]) => [n, STP_RULES[n] ?? { raw: true, help: 'The unit\'s panel state (the sequencer state block, 01 00 00 00) as the maker\'s script names it; not on a settings screen. Typed as the stored number.' }]));
+  // the knobs and jacks the unit does not have
+  for (const n of Object.keys(gone((_, i) => `CTRL_KNOB${i + 1}`))) rules[n] = { drop: true };
+  if (!model.extIn) rules.EXT_IN = { drop: true };
   return structParams(structAt(STP, 'stpGeneral'), rules, { prefix: 'stp.', group: 'Panel state', section: undefined });
 }
 
 // ------------------------------------------------------------------ a kit
-export const KIT_SECTIONS = [
+const KIT_SECTIONS = [
   { key: 'inst', label: 'Instruments' },
   { key: 'kit', label: 'Kit' },
   { key: 'fx', label: 'Effects' },
@@ -230,7 +250,6 @@ const mask = (help) => ({ format: (v) => maskText(v), extra: { parse: maskParse(
 
 const MFX_TYPES = ['COMPRESSOR', 'DRIVE', 'OVERDRIVE', 'DISTORTION', 'FUZZ', 'CRUSHER', 'PHASER', 'FLANGER', 'TRANSIENT', 'TRANSIENT2', 'LPF', 'HPF', 'LPF/HPF', 'L BOOST', 'H BOOST', 'L/H BOOST', 'ISOLATOR', 'SBF', 'NOISE', 'FATTENER', 'VINYL SIM'];
 const INST_FX_TYPES = ['COMPRESSOR', 'DRIVE', 'CRUSHER', 'COMP+DRV', 'TRANSIENT', 'LPF', 'HPF', 'LPF/HPF', 'L BOOST', 'H BOOST', 'L/H BOOST', 'ISOLATOR', 'THRU', 'SATURATOR', 'FREQ SHIFT', 'RING MOD', 'SPREAD'];
-export { MFX_TYPES, INST_FX_TYPES };
 // the lists in the unit's own order (the script's mfxType / instFxType tables: the order the VALUE knob steps through)
 const MFX_ORDER = [11, 10, 12, 14, 13, 15, 16, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 17, 18, 19, 20];
 const INST_FX_ORDER = [12, 6, 5, 7, 9, 8, 10, 11, 4, 0, 1, 3, 2, 13, 14, 15, 16];
@@ -242,9 +261,10 @@ const KIT_RULES = {
   kitCmn: {
     'KIT LEVEL': { label: 'Level', ...tbl('gain127'), group: 'Kit', help: 'The volume of the kit' },
     'KIT GROUP(M)': { label: 'INST GROUP master', ...list(['OFF', ...INSTRUMENTS]), group: 'Instrument groups', help: 'The master instrument shown on the INST GROUP screen' },
-    'KIT GROUP(S)': { label: 'INST GROUP slaves', ...mask('The slave instruments shown on the INST GROUP screen (a bit each, bit 0 BD ... bit 10 RC)'), group: 'Instrument groups' },
-    ...Object.fromEntries(INSTRUMENTS.map((x) => [`INST GROUP(${x})`, { label: `${x} group`, ...mask(`The instruments that play with ${x} as its slaves (SHIFT + KIT, INST GROUP): a layered sound from one note`), group: 'Instrument groups' }])),
-    ...Object.fromEntries(INSTRUMENTS.map((x) => [`SLIDER COLOR(${x})`, { label: x, ...tbl('sliderColor'), group: 'Color', help: `The colour of the ${x} level fader when the system's Slider setting is KIT` }])),
+    'KIT GROUP(S)': { label: 'INST GROUP slaves', ...mask(`The slave instruments shown on the INST GROUP screen (a bit each, ${BITS})`), group: 'Instrument groups' },
+    ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`INST GROUP(${SLOTS[i]})`, { label: `${x} group`, ...mask(`The instruments that play with ${x} as its slaves (SHIFT + KIT, INST GROUP): a layered sound from one note`), group: 'Instrument groups' }])),
+    ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`SLIDER COLOR(${SLOTS[i]})`, { label: x, ...tbl('sliderColor'), group: 'Color', help: `The colour of the ${x} level fader when the system's Slider setting is KIT` }])),
+    ...gone((x) => `INST GROUP(${x})`), ...gone((x) => `SLIDER COLOR(${x})`),
   },
   kitRev: {
     'REVERB TYPE': { label: 'Type', ...tbl('reverbType'), group: 'Reverb' },
@@ -285,7 +305,7 @@ const KIT_RULES = {
     Sw: { label: 'Sw', ...list(OFF_ON), group: 'MASTER FX', help: 'MASTER FX [ON]' },
   },
   kitExtIn: {
-    SideChainSrc: { label: 'SideChnSrc', ...list([...INSTRUMENTS, 'TRG']), group: 'EXT IN', help: 'The instrument that triggers the side chain (TRG: TRIGGER OUT)' },
+    SideChainSrc: { label: 'SideChnSrc', ...list(model.trigger ? [...INSTRUMENTS, 'TRG'] : INSTRUMENTS), group: 'EXT IN', help: `The instrument that triggers the side chain${model.trigger ? ' (TRG: TRIGGER OUT)' : ''}` },
     SideChainType: { label: 'SideChnType', ...list(['1: Ducking, 1step', '2: Ducking, 2step (Fast Rise)', '3: Ducking, 1step (Slow Rise)', '4: Gate, 1step', '5: Ducking, Narrow', '6: Ducking, 2step (Slow Rise)', '7: Gate, Half step', '8: Ducking, 1step (Unique Rise)']), group: 'EXT IN' },
     SideChainDpt: { label: 'SideChnDpt', group: 'EXT IN', help: 'The depth of the side chain effect' },
     Gain: { label: 'Gain', ...tbl('gain40db'), group: 'EXT IN' },
@@ -301,18 +321,19 @@ const KIT_RULES = {
   kitCtrl: {
     Select: { label: 'Sel', ...tbl('ctrlSelect'), group: 'CTRL', help: 'What the [CTRL] knobs of the instruments control (CTRL SELECT)' },
   },
-  kitOut: {
+  kitOut: !model.outputs ? Object.fromEntries(STRUCTS.kitOut.fields.map(([n]) => [n, { drop: true }])) : {
     ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`INST${String(i + 1).padStart(2, '0')} OUT`, { label: x, ...tbl('instOutput'), group: 'Output', help: `Where ${x} goes: MIX OUT, ASSIGN 1-6 (mono, the ASSIGNABLE OUT jacks) or ASSIGN A-C (stereo pairs)` }])),
     'EXT IN OUT': { label: 'EXT IN', ...tbl('instOutput'), group: 'Output' },
   },
   kitRef: {
     ...Object.fromEntries(INSTRUMENTS.map((x, i) => [`KIT REF${i + 1 < 10 ? ' ' : ''}${i + 1}`, { label: x, ...list(['OFF', ...INSTRUMENTS]), group: 'Mute', help: `The instrument whose sound ${x} mutes when it plays (for example CH mutes OH)` }])),
+    ...gone((_, i) => `KIT REF${i + 1 < 10 ? ' ' : ''}${i + 1}`),
   },
 };
 
 /** The tone kind of an instrument's tone: { key, label, ctrl (INST_CTRL rows), overlay (struct) }. */
 const OVERLAY = { '1:1': 'instBd', '1:2': 'instSd', '1:3': 'instTom', 2: 'instPcm', 3: 'instFm', '4:1': 'instFmBd', '4:2': 'instFmSd', '4:3': 'instFmTom', '4:7': 'instFmCym', '4:5': 'instFmHc', '4:8': 'instFmPer' };
-export function toneKind(tone, user = null) {
+function toneKind(tone, user = null) {
   const i = toneInfo(tone, user);
   const type = i.user ? 2 : i.type;
   // FM tones of the CHORD category (19) take Morph and FM Coarse as FX/HIT ... OTHERS do (the Reference manual: "FX/HIT -
@@ -338,7 +359,7 @@ const UNIT_DEFAULTS = {
 const unitDefaults = (kind) => UNIT_DEFAULTS[kind.key] ?? UNIT_DEFAULTS[kind.type] ?? null;
 
 /** A tone's share parameters: [{ name, index, min, max, rule, def }] (PARAMnn = index; def: what the unit loads). */
-export function shareParams(kind) {
+function shareParams(kind) {
   const ov = kind.overlay ? STRUCTS[kind.overlay].fields : null;
   const ud = unitDefaults(kind);
   return kind.rows.map((r) => {
@@ -357,7 +378,7 @@ export function shareParams(kind) {
  * The share-area values an instrument gets with a tone of `kind`: [[PARAM index, value]] (the unit's defaults; also a
  * value the kind keeps without showing it, as FM Coarse of FM tones whose CTRL list has Morph alone).
  */
-export function shareDefaults(kind) {
+function shareDefaults(kind) {
   const ud = unitDefaults(kind);
   if (ud) return ud.map((v, k) => [k, v]);
   return shareParams(kind).filter((x) => x.def !== undefined).map((x) => [x.index, x.def]);
@@ -368,7 +389,7 @@ export function shareDefaults(kind) {
  * it when the instrument takes a tone of another group; checked session 5): ACB BD with 808 Chromatic Bs, CR78 Hi-Hat
  * with CR78 Cymbal, every FM tone, every sample (preset PCM and user); the others by kind. null: no tone parameters.
  */
-export function toneGroup(kind) {
+function toneGroup(kind) {
   if (!shareDefaults(kind).length) return null;
   if (kind.key === '1:1' || kind.key === '5:17') return 'ACB BD';
   if (kind.key === '5:6' || kind.key === '5:7') return 'CR78 Metallic';
@@ -380,14 +401,14 @@ export function toneGroup(kind) {
  * The LFO destinations of a tone kind: [[value, name]] (1-7 the instrument's own, then the tone's parameters). The
  * stored value is the entry's id in the script's instLfo table (the unit's kits hold 11-25 on sample tones, 36 on FM).
  */
-export function lfoDestinations(kind) {
+function lfoDestinations(kind) {
   const common = INST_LFO.find((c) => c.toneType == null)?.rows ?? [];
   const own = INST_LFO.find((c) => c.toneType === kind.type && (!c.cats.length || c.cats.includes(kind.category)))?.rows ?? [];
   return [...common, ...own].map((r) => [r.id, r.title]);
 }
 /** The CTRL knob choices of a tone kind (kit CTRL User): [[value, name]]; the stored value is the instCtrl id (the unit's
  *  kits hold 9-23 on sample tones, 34 / 35 on FM). */
-export function ctrlChoices(kind) {
+function ctrlChoices(kind) {
   const common = INST_CTRL.find((c) => c.toneType == null)?.rows ?? [];
   return [...common.map((r) => [r.id, r.title]), ...kind.rows.map((r) => [r.id, r.title])];
 }
@@ -450,7 +471,7 @@ const fxShown = (fxKind, type, name) => {
 };
 
 /** The share parameters of effect `type`: [{ name, index (-1 = Ctrl), min, max, rule, def }]. */
-export function fxParams(fxKind, type) {
+function fxParams(fxKind, type) {
   let fields;
   if (fxKind === 'mfx') fields = MFX_EXTRA[type] ? MFX_EXTRA[type].map(([n, f, lo, hi, def]) => [n, 0, f, lo, hi, def]) : STRUCTS[MFX_OVERLAY[type]]?.fields ?? [];
   else fields = STRUCTS[INST_FX_OVERLAY[type]]?.fields ?? [];
@@ -475,7 +496,7 @@ function dynView(name, min, max, rule) {
 }
 
 /** All parameters of a kit (sections: KIT_SECTIONS). ctx.tr8sUser: Map of the user samples' names. */
-export function kitParams() {
+function kitParams() {
   const out = [];
   const base = (section, group, prefix) => ({ section, group, prefix, reservedGroup: 'Reserved' });
   // kit common, outputs, mute, CTRL, colours, groups, EXT IN, LFO
@@ -492,14 +513,15 @@ export function kitParams() {
   STRUCTS.kitCtrl.fields.filter(([n]) => /^User/.test(n)).forEach(([n, off]) => {
     const row = Number(n.slice(4, 5));
     const i = Number(n.slice(5));
+    if (i >= COUNT) return;
     const p = { key: `kitCtrl.${n}`, offset: ctrl.offset + off, size: 1, min: 0, max: 35, section: 'kit' };
     if (row === 1) {
       Object.assign(p, {
         label: `${INSTRUMENTS[i]} User`, group: 'CTRL', inst: i, ctrlUser: true,
         help: `What ${INSTRUMENTS[i]}'s [CTRL] knob controls with Sel = User (the choices follow the instrument's tone)`,
-        dynamic: (d, ctx) => ({ options: ctrlChoices(toneKind(instTone(d, i), tones.user)) }),
+        dynamic: (d, ctx) => ({ options: ctrlChoices(toneKind(instTone(d, i), model.tones.user)) }),
       });
-    } else Object.assign(p, { label: `${INSTRUMENTS[i]} User${row}`, group: 'Reserved', readOnly: true, input: 'number', reserved: true, generator: false, help: `CTRL User${row} of ${INSTRUMENTS[i]}: in the kit's data, but never shown by the unit (OS 3.00) or the maker's editor (its CTRL list names User1 only); kept as read.` });
+    } else Object.assign(p, { label: `${INSTRUMENTS[i]} User${row}`, group: 'Reserved', readOnly: true, input: 'number', reserved: true, generator: false, help: `CTRL User${row} of ${INSTRUMENTS[i]}: in the kit's data, but never shown by ${model.checked ? 'the unit (OS 3.00) or ' : ''}the maker's editor (its CTRL list names User1 only); kept as read.` });
     out.push(p);
   });
   // effects: reverb, delay, MASTER FX
@@ -531,9 +553,9 @@ export function kitParams() {
 }
 
 /** An instrument's tone number in kit data. */
-export const instTone = (d, i) => getField(d, structAt(KIT, 'instCommon', i).offset, 'n4');
+const instTone = (d, i) => getField(d, structAt(KIT, 'instCommon', i).offset, 'n4');
 /** The MASTER FX / instrument FX type in kit data. */
-export const fxType = (d, fxKind, i = 0) => (fxKind === 'mfx' ? d[structAt(KIT, 'kitMfxCommon').offset] : d[structAt(KIT, 'instFxCommon', i).offset]);
+const fxType = (d, fxKind, i = 0) => (fxKind === 'mfx' ? d[structAt(KIT, 'kitMfxCommon').offset] : d[structAt(KIT, 'instFxCommon', i).offset]);
 
 /**
  * The parameters of a share area (MASTER FX, an INST FX, an instrument's tone): one named parameter per slot that the
@@ -544,7 +566,7 @@ function shareAreaParams(fxKind, inst, typeOff, section, group, i = null) {
   const out = [];
   const st = STRUCTS[inst.struct];
   const named = (d, ctx) => {
-    if (fxKind === 'tone') return shareParams(toneKind(instTone(d, i), tones.user));
+    if (fxKind === 'tone') return shareParams(toneKind(instTone(d, i), model.tones.user));
     return fxParams(fxKind, fxKind === 'mfx' ? d[typeOff] : d[typeOff]);
   };
   const what = fxKind === 'tone' ? 'tone' : 'effect type';
@@ -594,10 +616,10 @@ function instrumentParams(i) {
   for (const p of ps) {
     if (p.key.endsWith('INST TONE')) {
       p.inst = i;
-      p.dynamic = (_d, ctx) => ({ options: toneOptions(tones.user) });
+      p.dynamic = (_d, ctx) => ({ options: toneOptions(model.tones.user) });
       p.max = 1023;
     }
-    if (p.key.endsWith('INST LFO DEST')) p.dynamic = (d, ctx) => ({ options: [[0, '---'], ...lfoDestinations(toneKind(instTone(d, i), tones.user))] });
+    if (p.key.endsWith('INST LFO DEST')) p.dynamic = (d, ctx) => ({ options: [[0, '---'], ...lfoDestinations(toneKind(instTone(d, i), model.tones.user))] });
     out.push(p);
   }
   out.push(...shareAreaParams('tone', structAt(KIT, 'instShare', i), null, sec, `${INSTRUMENTS[i]} tone`, i));
@@ -611,7 +633,7 @@ function instrumentParams(i) {
 /** The tone picker's list: 1024 tones, number + name (presets from the unit's list, user samples as read). */
 const toneCache = new WeakMap();
 let toneNoUser = null;
-export function toneOptions(user = null) {
+function toneOptions(user = null) {
   if (!user) return (toneNoUser ??= Array.from({ length: 1024 }, (_, t) => [t, toneLabel(t, null)]));
   let c = toneCache.get(user);
   if (!c || c.size !== user.size) { c = { size: user.size, list: Array.from({ length: 1024 }, (_, t) => [t, toneLabel(t, user)]) }; toneCache.set(user, c); }
@@ -626,8 +648,8 @@ const PTN_RULES = {
   'KIT REFFERENCE SW': { label: 'Kit Sw', ...list(OFF_ON), group: 'Pattern', help: 'ON: selecting the pattern selects its kit (with KitSel PTN)' },
   'SCALE(COMMON)': { label: 'Scale', ...list(SCALES), group: 'Pattern', help: 'The length of a step' },
   'SHUFFLE(COMMON)': { label: 'Shuffle', bias: 128, group: 'Pattern', help: 'The shuffle (swing) of the pattern' },
-  'SHUFFLE SWITCH': { label: 'Shuffle per instrument', ...mask('The instruments with their own shuffle (a bit each, bit 0 BD ... bit 10 RC, bit 11 TRIGGER)'), group: 'Per instrument' },
-  'INST LAST STEP SWITCH': { label: 'Last step per instrument', ...mask('The instruments with their own last step (a bit each, bit 0 BD ... bit 11 TRIGGER)'), group: 'Per instrument' },
+  'SHUFFLE SWITCH': { label: 'Shuffle per instrument', ...mask(`The instruments with their own shuffle (a bit each, ${BITS}${model.trigger ? ', bit 11 TRIGGER' : ''})`), group: 'Per instrument' },
+  'INST LAST STEP SWITCH': { label: 'Last step per instrument', ...mask(`The instruments with their own last step (a bit each, ${model.trigger ? 'bit 0 BD ... bit 11 TRIGGER' : BITS})`), group: 'Per instrument' },
   VARIATION: { label: 'Variation', format: (v) => VARIATIONS.filter((_, i) => v & (1 << i)).join('+') || '---', extra: { input: 'number', parse: maskParse(VARIATIONS) }, group: 'Pattern', help: 'The variations that play in turn (a bit each, A ... H)' },
   'FLAM SPACING': { label: 'Flam Spacing', group: 'Pattern', help: 'The flam spacing interval' },
   'SCATTER TYPE': { label: 'Scatter Type', add: 1, group: 'Scatter' },
@@ -641,9 +663,9 @@ const PTN_RULES = {
   ACCENT: { label: 'Accent', group: 'Pattern', help: 'The accent amount' },
   'MASTER PROBABILITY': { label: 'MstrProb', bias: 101, unit: '%', group: 'Pattern', help: 'Master Probability: a value added to the probability of every step (no effect on steps without their own probability)' },
 };
-const TRACKS = [...INSTRUMENTS, 'TRIGGER'];
-TRACKS.forEach((x, i) => {
+[...SLOTS.map((_, i) => INSTRUMENTS[i]), model.trigger ? 'TRIGGER' : undefined].forEach((x, i) => {
   const nn = i < 11 ? `INST${String(i + 1).padStart(2, '0')}` : 'TRIGGER';
+  if (!x) { for (const k of ['SCALE', 'SHUFFLE', 'LAST STEP']) PTN_RULES[`${nn} ${k}`] = { drop: true }; return; }
   PTN_RULES[`${nn} SCALE`] = { label: `${x} Scale`, ...list(['COMMON', ...SCALES]), group: 'Per instrument' };
   PTN_RULES[`${nn} SHUFFLE`] = { label: `${x} Shuffle`, bias: 128, group: 'Per instrument' };
   PTN_RULES[`${nn} LAST STEP`] = { label: `${x} Last Step`, add: 1, group: 'Per instrument' };
@@ -656,11 +678,18 @@ VARIATIONS.slice(0, 8).forEach((x) => { PTN_RULES[`VARIATON ${x} LAST STEP`] = {
 for (let s = 1; s <= 16; s++) {
   const n = String(s).padStart(2, ' ');
   PTN_RULES[`SCATTER PATTERN STEP${n}`] = { label: `Scatter step ${s}`, add: 1, group: 'Scatter', hidden: true, extra: { generator: false }, help: 'The step played at this place (in the pattern\'s data, not on the unit\'s screens or the maker\'s editor): kept as read' };
-  PTN_RULES[`SCATTER DEPTH STEP${n}`] = { label: `Depth ${s}`, group: 'Scatter', control: 'fader', help: `Scatter depth of step ${s} (in the pattern's data; not on the unit's OS 3.00 screens)` };
+  PTN_RULES[`SCATTER DEPTH STEP${n}`] = { label: `Depth ${s}`, group: 'Scatter', control: 'fader', help: `Scatter depth of step ${s} (in the pattern's data; not on the unit's ${model.checked ? 'OS 3.00 ' : ''}screens)` };
 }
 
-export function patternParams() {
+function patternParams() {
   return structParams(structAt(PTN, 'ptnCmn'), PTN_RULES, { prefix: 'ptn.', group: 'Pattern', section: undefined, reservedGroup: 'Reserved' });
 }
 
-export { STRUCTS, STRINGS, INSTRUMENTS, VARIATIONS, USER_FIRST, PTN_COMMON };
+const all = { nameFieldAt, patternLabel, kitNumber, HIDDEN_GROUP, SYS_SECTIONS, systemParams, categoryNameOffset, stateParams, KIT_SECTIONS, toneKind, shareParams, shareDefaults, toneGroup, lfoDestinations, ctrlChoices, fxParams, kitParams, instTone, fxType, toneOptions, patternParams, MFX_TYPES, INST_FX_TYPES, STRUCTS };
+made.set(model, all);
+return all;
+}
+
+// the TR-8S's own, as the module's exports
+export const { nameFieldAt, patternLabel, kitNumber, HIDDEN_GROUP, SYS_SECTIONS, systemParams, categoryNameOffset, stateParams, KIT_SECTIONS, toneKind, shareParams, shareDefaults, toneGroup, lfoDestinations, ctrlChoices, fxParams, kitParams, instTone, fxType, toneOptions, patternParams, MFX_TYPES, INST_FX_TYPES } = makeParams(TR8S);
+export { STRUCTS, STRINGS, ALL as INSTRUMENTS, VARIATIONS, USER_FIRST, PTN_COMMON };

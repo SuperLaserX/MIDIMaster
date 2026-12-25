@@ -46,6 +46,7 @@ const clientOf = (answer) => {
 
 export async function osTests(t, { def, SC, u, T: { TONES, EFFECTS, EFX_TEXTS }, at, fx }) {
   const G = SC.COUNT / 16, GROUPS = [0, 1, 2, 3].slice(0, G), MAP = mapOf(at, GROUPS);
+  def = { ...def, objects: def.objects.filter((o) => o.key !== 'gsHidden') }; // tests/roland-sc8850-hidden.test.js
   const obj = (key) => def.objects.find((o) => o.key === key), sim = def.simulate(), mem = sim.state.gs;
   const off = () => { const out = []; for (const [a, r, n] of MAP) for (let i = 0; i < n; i++) if (u.ram[r + i] !== inRam(mem.ram, a + i, 16 * G) && !(FIRST.includes(a + i) && u.ram[r + i] === mem.ram[a + i])) out.push(`${(a + i).toString(16)}: unit ${u.ram[r + i].toString(16)}, demo ${inRam(mem.ram, a + i, 16 * G).toString(16)}`); return out; };
   const settle = (what) => { for (let n = 0; n < 15 && off().length; n++) u.ms(20); const o = off(); assert.equal(o.length, 0, `${what}: ${o.length} bytes, ${o.slice(0, process.env.MANY ? 400 : 8).join('; ')}`); };

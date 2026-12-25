@@ -11,6 +11,7 @@
 import { toast } from '../../core/ui/dom.js';
 import { charRange } from '../generic/namefield.js';
 import { demoUnit } from './gem-s2r-demo.js';
+import { samplesPage } from './gem-s2r-samples.js';
 import * as X from './gem-s2r-protocol.js';
 import * as P from './gem-s2r-params.js';
 import * as T from './gem-s2r-translate.js';
@@ -375,7 +376,8 @@ const gapAfter = (bytes, ctx) => {
 };
 
 export default {
-  coverage: 'Edits performances, sounds, kits, both effect libraries, general settings and the scale. Sounds and kits go only over ones that you saved on the unit before. Samples and songs are not edited. Checked with its operating system in an emulator, not on hardware.',
+  coverage: 'Edits performances, sounds, kits, both effect libraries, general settings and the scale. Sounds and kits go only over ones that you saved on the unit before. Samples go both ways as WAV files. Songs are not edited. Checked in an emulator, not on hardware.',
+  pages: [samplesPage],
   sysex: { manufacturer: [X.MAKER], deviceIdDefault: 0 }, identity: false, minGap: 20, gapAfter,
   unitSetup: [
     { name: 'Midi common ch', value: 'The device ID set here', where: 'On the Edit General, Midi page.', need: 'everything this editor reads and sends.', required: true, more: 'It must not be Off.' },

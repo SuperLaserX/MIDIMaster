@@ -260,10 +260,10 @@ test('shell: the top bar shows a port name once, and says where a click leads', 
   assert.match(conn.title, /^Input: Protein\. Output: Protein\. Open the Connect page of the Test\.$/);
   shell.real.input = { name: 'Hub In' };
   shell.renderTop();
-  assert.equal(conn.textContent, 'Hub In / Protein');
+  assert.equal(conn.textContent, 'Hub InProtein', 'the input, an arrow (an icon), the output: tests/polish-ui4-shell.test.js');
   shell.real.input = null;
   shell.renderTop();
-  assert.equal(conn.textContent, '- / Protein');
+  assert.equal(conn.textContent, '-Protein');
   shell.real.output = null;
   shell.renderTop();
   assert.equal(conn.textContent, 'No ports');

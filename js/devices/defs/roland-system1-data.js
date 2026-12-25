@@ -108,11 +108,12 @@ export const PANEL = [
   same('01 20 00 00', 'arp', G.arp), same('01 20 00 01', 'arpType', G.arp), same('01 20 00 02', 'arpStep', G.arp),
   same('01 30 00 00', 'scatter', G.scatter), same('01 30 00 01', 'scatterDepth', G.scatter, { bias: 7 }),
   same('01 10 00 00', 'octave', G.keys, { bias: 3 }), same('01 10 00 01', 'hold', G.keys),
+  ['02 00 00 02', 1, 'keyTranspose', 'KEY TRANSPOSE', G.keys, 11, 0, 'Moves the notes up by semitones. On the unit: hold both OCTAVE buttons and turn the SCATTER [TYPE] dial. It is not kept with a patch.', { ...KNOB, format: plus }],
   ['02 00 00 00', 2, 'volume', 'MASTER VOLUME', 'Volume', 255, 0, 'As the VOLUME knob, until you turn that knob.', KNOB],
   offset(0, 'offCutoff', 'LPF CUTOFF', 'the low-pass filter'), offset(1, 'offHpf', 'HPF CUTOFF', 'the high-pass filter'), offset(2, 'offReso', 'RESO', 'the resonance'), offset(3, 'offColor', 'COLOR', 'COLOR of the two oscillators'),
   offset(4, 'offPorta', 'PORTAMENTO', 'the glide'), offset(5, 'offCrusher', 'CRUSHER', 'the crusher'), offset(6, 'offXmod', 'CROSS MOD', 'cross modulation'),
 ];
-export const PANEL_LAYOUT = [rows('Patch', ['model', 'bank', 'memory']), rows('Volume', ['volume']), rows('Tempo', ['tempo']), rows(G.arp, ['arp', 'arpType', 'arpStep']), rows(G.scatter, ['scatter', 'scatterDepth']), rows(G.keys, ['octave', 'hold']), rows('Offsets', ['offCutoff', 'offHpf', 'offReso', 'offColor'], ['offPorta', 'offCrusher', 'offXmod'])];
+export const PANEL_LAYOUT = [rows('Patch', ['model', 'bank', 'memory']), rows('Volume', ['volume']), rows('Tempo', ['tempo']), rows(G.arp, ['arp', 'arpType', 'arpStep']), rows(G.scatter, ['scatter', 'scatterDepth']), rows(G.keys, ['octave', 'keyTranspose', 'hold']), rows('Offsets', ['offCutoff', 'offHpf', 'offReso', 'offColor'], ['offPorta', 'offCrusher', 'offXmod'])];
 const D = 'DELAY', R = 'REVERB';
 export const SYSTEM = [
   ['00 00 00 01', 1, 'tune', 'MASTER TUNE', 'System', 20, 10, 'The pitch of the note A4.', { ...KNOB, format: (v) => `${430 + v} Hz` }],

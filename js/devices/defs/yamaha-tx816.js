@@ -217,11 +217,11 @@ const def = buildDX({
   },
   simulateRequest: (unit, d) => {
     const c = d[2] & 15;
-    if (d[3] === 1) return [bulk(0, 1, unit.fn ||= initFn())];
+    if (d[3] === 1) return [bulk(0, 1, unit.functions ||= initFn())];
     if (d[3] === 0x7d) return [bulk(0, 0x7d, [...[...HDR].map((x) => x.charCodeAt(0)), 1, 1, 0x0a, c, 30, 0])];
     return simulateFmem(unit, d, initFn) || [];
   },
-  simulateBulk: (unit, b, d) => { if (b?.ok && b.format === 1) unit.fn = Uint8Array.from(b.data); else simulateFmem(unit, d, initFn); return []; },
+  simulateBulk: (unit, b, d) => { if (b?.ok && b.format === 1) unit.functions = Uint8Array.from(b.data); else simulateFmem(unit, d, initFn); return []; },
   extend(def2, { ch }) {
     const v = def2.objects.find((o) => o.key === 'voice');
     v.request = (ctx) => dumpRequest(ch(ctx), 0);

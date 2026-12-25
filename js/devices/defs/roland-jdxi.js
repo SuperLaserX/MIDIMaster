@@ -168,13 +168,15 @@ const DOC = [
   [/^part$/, /^Receive Channel$/, from1, true], [/^system$/, /^Program Control Channel$/, (v) => (v === 16 ? 'OFF' : String(v + 1)), true],
   [/^part$/, /^Part Pitch Bend Range$/, (v) => (v === 25 ? 'TONE' : String(v))], [/^part$/, /^Part Portamento Time$/, (v) => (v === 128 ? 'TONE' : String(v))],
   [/^program$/, /^Vocal Effect (Number|Part)$/, from1], [/^vocal$/, /^Auto Pitch Gender$/, (v) => plus(v - 10)], [/^vocal$/, /^Auto Pitch Octave$/, (v) => plus(v - 1)],
-  [/^vocal$/, /^Auto Pitch Balance$/, (v) => `D${100 - v}:${v}W`], [/^(setup|ctl)$/, /^Arpeggio Style$/, from1], [/^(setup|ctl)$/, /^Arpeggio Velocity$/, (v) => (v ? String(v) : 'REAL')],
+  [/^vocal$/, /^Auto Pitch Balance$/, (v) => `D${100 - v}:${v}W`], [/^(setup|ctl)$/, /^Arpeggio Style$/, from1], [/^(setup|ctl)$/, /^Arpeggio Accent Rate$/, (v) => `${v} %`], [/^(setup|ctl)$/, /^Arpeggio Velocity$/, (v) => (v ? String(v) : 'REAL')],
   [/^(partial|analog)$/, /Keyfollow$/, (v) => plus(v * 10)], [/^drum$/, /^Mute Group$/, (v) => (v ? String(v) : 'OFF')], [/^drum$/, /FXM Color$/, from1],
   [/^drum$/, /^Partial Alternate Pan Depth$/, (v) => (v === 64 ? '0' : v < 64 ? `L${64 - v}` : `${v - 64}R`)], [/^drum$/, /Velocity Curve( Type)?$/, (v) => (v ? String(v) : 'FIXED')],
 ];
 const waveOptions = (names) => [[0, 'OFF'], ...names.map((s, i) => [i + 1, `${num3(i + 1)} ${s}`])];
 const [PCM, DRUM] = [waveOptions(FW.WAVES.pcm), waveOptions(FW.WAVES.drum)];
+const CATEGORIES = FW.CATEGORIES.slice(0, 8).map((s, i) => [i, s]); // the last text is the vocoder's
 for (const built of Object.values(BUILT)) for (const p of built.params) {
+  if (p.plain === 'Tone Category') Object.assign(p, { options: CATEGORIES, format: undefined, dynamic: (d) => ({ options: withNow(CATEGORIES, p.read(d)) }) });
   if (p.block === 'partial' && p.plain === 'Wave Number') Object.assign(p, { max: FW.WAVES.pcm.length, format: undefined, dynamic: (d) => ({ options: withNow(PCM, p.read(d)) }), help: 'Plays when the oscillator wave is PCM.' });
   if (p.block === 'drum' && /Wave Number (L|R)/.test(p.plain)) Object.assign(p, { max: FW.WAVES.drum.length, format: undefined, dynamic: (d) => ({ options: withNow(DRUM, p.read(d)) }) });
   if (p.block === 'drum' && /Wave Group (Type|ID)$/.test(p.plain)) p.hidden = true; // one wave group only (INT)

@@ -15,6 +15,9 @@
 //     last) and bring it into the page; a program chosen on the opsix brings its name and category too.
 //   - The page starts live as it is shown or changed. When it holds another program than the opsix (one opened from a
 //     file before), nothing is sent until its next change, which sends it whole; until then the page does not follow.
+//   - Undo, redo and compare (obj.liveLink, step()): single SetValues only, never the whole program and never a store.
+//     A step they do not carry (a filter type, another program) is not sent: the page then differs from the opsix, the
+//     badge says so, and the next change sends it. A link that drops first: the step counts as not sent.
 //   - The Panel page's 22 values go as MIDI CC (MIDI-CI) only; the Program page's values go over the link only: one
 //     path per value, never both.
 
@@ -23,6 +26,7 @@ import { leaves, diffLeaves } from './korg-opsix-live-leaves.js';
 import { pack, unpack, isProgramData } from './korg-opsix-program.js';
 import { liveEdits, LinkError } from '../../core/link/korg-link.js';
 import { Emitter } from '../../core/emitter.js';
+import { noteLost, noteSent, isUnsent } from '../generic/edits.js';
 import { toast } from '../../core/ui/dom.js';
 import * as PB from './korg-opsix-pb.js';
 
@@ -103,6 +107,10 @@ const perfName = (perf) => { try { return String(PB.decode(perf, 'Performance').
 const sameMap = (a, b) => a.size === b.size && diffLeaves(a, b).length === 0;
 const leafName = (path) => path.split('|').slice(-2).filter((x) => x !== 'Object').join(' ');
 
+const LIVES = new Set();           // the live editings of the editors open now
+/** True while an editor's changes go to an opsix over the link (the Program object's notLive). */
+export const anyLive = () => [...LIVES].some((L) => L.live);
+
 const RETRY_MS = 5000;             // after a failed start, a change tries again this long after at the earliest
 
 /** state: 'idle' (not started) | 'none' (no bridge) | 'off' | 'connecting' | 'on' | 'differs' | 'unavailable' | 'ended'. */
@@ -112,7 +120,8 @@ export class OpsixLive extends Emitter {
     super();
     Object.assign(this, { g, obj, link, state: 'idle', why: '', session: null, edits: null, watch: null,
       synced: null, follow: false, unitDirty: false, recalled: false, busy: false, again: false, timer: null, starting: null,
-      reported: 0, last: null, stopped: false, adopting: false, tried: 0 });
+      reported: 0, last: null, stopped: false, adopting: false, tried: 0, single: false, held: false });
+    LIVES.add(this);
     this.offs = [
       g.on?.('object', (key) => { if (key === 'program') this.changed(); }),
       g.on?.('destroyed', () => this.close()),
@@ -149,7 +158,7 @@ export class OpsixLive extends Emitter {
           const e = await this.link.editBuffer();
           this.synced = leaves(unpack(e.data).perf);
           this.set({ state: 'on', why: '', follow: true });
-          this.put(e.data);
+          this.put(e.data, { fromUnit: true });
           return;
         }
         this.synced = U;
@@ -160,10 +169,17 @@ export class OpsixLive extends Emitter {
     return this.starting;
   }
   fail(e) {
+    this.missed();
     this.dropSession();
     if (e?.code === 'no-bridge') return this.set({ state: 'none', why: '' });
     if (e?.code === 'refused' && e.reason === 'not-live') return this.set({ state: 'ended', why: 'Another page edits the opsix live now.' });
     return this.set({ state: 'unavailable', why: e?.message || String(e) });
+  }
+  /** Something the page shows did not reach the opsix: its state line says "not sent". */
+  missed(always = false) {
+    const E = this.g.edits?.program;
+    if (this.pushing) this.pageChanged = true;
+    if (E && (always || this.pageChanged)) noteLost(E);
   }
   dropSession() {
     clearTimeout(this.timer); this.timer = null;
@@ -174,17 +190,18 @@ export class OpsixLive extends Emitter {
   }
   /** Live editing off (the badge), or on again. */
   toggle() {
-    if (this.live || this.state === 'connecting') { this.stopped = true; this.dropSession(); this.set({ state: 'off', why: '' }); return; }
+    if (this.live || this.state === 'connecting') { this.stopped = true; this.missed(); this.dropSession(); this.set({ state: 'off', why: '' }); return; }
     this.stopped = false;
     this.start();
   }
-  close() { this.stopped = true; this.dropSession(); for (const off of this.offs) off?.(); this.offs = []; }
+  close() { this.stopped = true; LIVES.delete(this); this.dropSession(); for (const off of this.offs) off?.(); this.offs = []; }
 
   // ---- changes
   /** The page's program changed (a value, the name, a program opened into it). */
   changed() {
     if (this.stopped || this.adopting) return;
     this.pageChanged = true;
+    this.single = this.held = false;
     if (!this.live) {
       if (!['idle', 'unavailable'].includes(this.state) || (this.state === 'unavailable' && Date.now() - this.tried < RETRY_MS)) return;
       this.start().then(() => { if (this.live) this.sync(); });
@@ -192,6 +209,24 @@ export class OpsixLive extends Emitter {
     }
     this.sync();
   }
+  /**
+   * A step of undo, redo or compare, from one program to another (the page holds `to` already): 'params' when single
+   * values carry it (they go in this round or the next), else false: nothing is sent and the page differs.
+   */
+  step(from, to) {
+    if (this.state !== 'on' || this.stopped) return false;
+    const base = this.busy ? leaves(unpack(from).perf) : this.synced;
+    const diff = diffLeaves(base, leaves(unpack(to).perf));
+    this.single = true;
+    if (planSync(diff).whole) { this.hold(); return false; }
+    if (!diff.length && !this.busy) return 'params';
+    this.pageChanged = true;
+    this.held = false;
+    this.sync();
+    return 'params';
+  }
+  /** A step stays in the page: the opsix keeps its program until the next change. */
+  hold() { this.held = true; this.pageChanged = this.pushing = false; this.missed(true); this.set({ state: 'differs', follow: false }); }
   /** One round now (or after the one running). */
   sync() {
     if (this.busy) { this.again = true; return this.running; }
@@ -209,24 +244,33 @@ export class OpsixLive extends Emitter {
       const P = leaves(perf);
       const diff = diffLeaves(this.synced, P);
       // a page that holds another program than the opsix sends it on its own next change only
-      const push = diff.length > 0 && (this.state !== 'differs' || this.pageChanged);
+      const single = this.single;   // a step: single values only
+      const push = diff.length > 0 && !this.held && (this.state !== 'differs' || this.pageChanged);
       this.pageChanged = false;
       this.pushing = push;
       let unit = null, results = [], info = null, wholeAnswer = null;
       if (push) {
         const plan = planSync(diff);
+        if (single && plan.whole) return this.hold();
         if (!plan.whole) {
           results = await this.edits.set(plan.sets.map((s) => ({ path: s.path, stored: s.stored })));
           if (results.some((r) => r.refused || r.problem || (r.result && r.result !== 'RESULT_OK'))) plan.whole = true;   // the map was wrong here: the whole program
         }
+        if (single && plan.whole) {   // refused: not the whole program instead
+          this.synced = leaves((await this.edits.read()).buffer);
+          this.pushing = false;
+          if (this.pageChanged) continue;   // changed meanwhile: its own round
+          return this.hold();
+        }
         if (plan.whole) { wholeAnswer = await this.whole(perf, P); unit = wholeAnswer.buffer; } else unit = (await this.edits.read()).buffer;
-        if (this.state === 'differs') this.set({ state: 'on', follow: true });
+        this.pushing = false;
+        if (this.state === 'differs' && !this.held) this.set({ state: 'on', follow: true });
         this.last = { at: Date.now(), sets: plan.whole ? 0 : plan.sets.length, whole: plan.whole, why: plan.why.slice(0, 5), ...(wholeAnswer ? { equal: wholeAnswer.equal, fixed: wholeAnswer.fixed } : {}) };
       } else if (this.unitDirty) {
         this.unitDirty = false;
         if (this.recalled && this.follow) { this.recalled = false; const e = await this.link.editBuffer(); info = e; unit = unpack(e.data).perf; } else { this.recalled = false; unit = (await this.edits.read()).buffer; }
       } else {
-        if (this.state === 'differs' && sameMap(this.synced, P)) this.set({ state: 'on', follow: true });
+        if (this.state === 'differs' && sameMap(this.synced, P)) { this.held = false; this.set({ state: 'on', follow: true }); }
         return;
       }
       const U = leaves(unit);
@@ -234,6 +278,13 @@ export class OpsixLive extends Emitter {
       this.report(results, wholeAnswer);
       const meanwhile = stampOf(this.g.objectData?.program) !== stamp;   // the page changed while this round ran
       if (this.follow && !meanwhile && (info || !sameMap(U, P))) this.adopt(unit, info);
+      if (this.follow && !meanwhile) this.held = false;
+      const E = this.follow && !meanwhile ? this.g.edits?.program : null;
+      if (E) {   // the opsix holds what the page shows
+        const said = isUnsent(E, this.g.objectData.program);
+        noteSent(E, this.g.objectData.program);
+        if (said) this.g.emit?.('badge', 'program');   // the page's state line said "not sent"
+      }
       if (!this.again && !this.unitDirty && !meanwhile) return;
     }
   }
@@ -257,18 +308,18 @@ export class OpsixLive extends Emitter {
   }
   /** What the opsix holds into the page (its program data; a program chosen on the opsix with its own name). */
   adopt(unit, e = null) {
-    if (e) { this.put(e.data); return; }
+    if (e) { this.put(e.data, { fromUnit: true }); return; }
     const d = this.g.objectData.program;
     const u = unpack(d);
     let next = pack(unit, u.info, d.length);
     const name = perfName(unit);
     if (name && name !== perfName(u.perf) && this.obj?.nameField?.set) next = this.obj.nameField.set(next, name) || next;
-    this.put(next);
+    this.put(next, { edit: true, key: 'unit', sent: true });   // a step of the page, not a load
   }
   /** Program data into the page without sending it back. */
-  put(data) {
+  put(data, how = null) {
     this.adopting = true;
-    try { this.g.setObjectData('program', data); } finally { this.adopting = false; }
+    try { this.g.setObjectData('program', data, how); } finally { this.adopting = false; }
   }
   /** Values the opsix did not take as sent: told now and then (the page shows what it holds). */
   report(results, whole) {
@@ -282,7 +333,7 @@ export class OpsixLive extends Emitter {
 
   // ---- the opsix's side
   onEvent(ev) {
-    if (ev.bridge === 'live-ended') { this.dropSession(); this.set({ state: 'ended', why: ev.why || 'Another page edits the opsix live now.' }); return; }
+    if (ev.bridge === 'live-ended') { this.missed(); this.dropSession(); this.set({ state: 'ended', why: ev.why || 'Another page edits the opsix live now.' }); return; }
     if (ev.echo || ev.own || !this.live) return;
     const path = ev.path || '';
     if (path === SELECT || ev.object_recall_completed) this.recalled = true;
@@ -293,9 +344,8 @@ export class OpsixLive extends Emitter {
   }
   onState(session, s, why) {
     if (session !== this.session) return;
-    if (s === 'lost') this.set({ state: 'unavailable', why: `The USB link is lost${why ? ` (${why})` : ''}.` });
-    else if (s === 'open' && this.state === 'unavailable') this.restart();
-    else if (s === 'closed' && this.live) { this.dropSession(); this.set({ state: 'unavailable', why: 'The live session ended.' }); }
+    if (s === 'lost') { this.missed(); this.set({ state: 'unavailable', why: `The USB link is lost${why ? ` (${why})` : ''}.` }); } else if (s === 'open' && this.state === 'unavailable') this.restart();
+    else if (s === 'closed' && this.live) { this.missed(); this.dropSession(); this.set({ state: 'unavailable', why: 'The live session ended.' }); }
   }
   /** A live session that stopped (the link was lost meanwhile): a new one, which reads the edit buffer again. */
   restart() {

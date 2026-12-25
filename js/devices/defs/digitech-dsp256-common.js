@@ -608,9 +608,9 @@ export function makeDsp256(FW, opt) {
         cols: 3,
         note: 'The unit\'s whole memory: the utility settings, the configuration memories and, not shown here, the 128 user programs. The unit has no message for the settings alone: Send writes the whole memory back, programs included, as they were read.',
         actions: [
-          { label: `Send to the ${NAME}`, title: 'Send the whole memory: settings, configuration memories and the 128 user programs as read', run: async (api) => {
+          { label: `Send to the ${NAME}`, sends: true, title: 'Send the whole memory: settings, configuration memories and the 128 user programs as read', run: async (api) => {
             const ok = await api.confirm('Send all memory', 'This replaces every user program, the configuration memories and the settings with the copy read last (Get first). The unit restarts (about 5 s).', 'Send');
-            if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
+            if (!ok) return false; api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); return true;
           } },
           { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory presets in the user programs, channel 1, map 1:1)', run: (api) => api.setData(firstPowerUp()) },
         ],

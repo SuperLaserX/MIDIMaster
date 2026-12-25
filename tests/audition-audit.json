@@ -127,7 +127,6 @@
 "roland-system8":{"patch":"f0 41 00 00 00 7e","performance":"f0 41 00 00 00 7e"},
 "roland-juno-x":{"tone":"f0 41 00 00 00 00","junox":"f0 41 00 00 00 00","junotone":"f0 41 00 00 00 00"},
 "roland-jupiter-x":{"tone":"f0 41 00 00 00 00","jupiterx":"f0 41 00 00 00 00","analogtone":"f0 41 00 00 00 00"},
-"roland-tr-8s":{"kit":"f0 41 00 00 00 00","pattern":"f0 41 00 00 00 00"},
 "roland-system8-jupiter8":{"patch":"f0 41 00 00 00 7e"},
 "roland-system8-sh101":{"patch":"f0 41 00 00 00 7e"},
 "roland-system8-juno106":{"patch":"f0 41 00 00 00 7e"},

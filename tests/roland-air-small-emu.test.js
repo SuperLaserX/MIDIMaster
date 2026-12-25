@@ -1,7 +1,7 @@
 // Roland SH-01A, TB-03, TR-09, VP-03, TR-8 and TR-08, and the backup files of the D-05: the controllers and the backup files against the units' own operating systems,
 // run in tools/roland/air/bq_run.py (Unicorn). The OS's own controller tables and conversions; files made by the editor go through
 // the OS's own reading and writing, and back. Skipped without the update files, the tool or Unicorn.
-// The controllers of the TR-8 are not a table in its OS: they are not checked here (docs/devices/roland-tr8.md).
+// The controllers of the TR-8 are not a table in its OS but code: every number and value is put through that code.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -91,6 +91,17 @@ test('D-05: patch and reverb files through its Restore and Backup', opt('bq3'), 
 test('an empty file: the first values are those of the units', opt('bq3'), async () => {
   for (const [k, name, def, key] of [['bq3', 'tr08.pattern', tr08, 'pattern'], ['bq3', 'tr08.track', tr08, 'track'], ['bq2', 'tb03.pattern', tb03, 'pattern'], ['bq2', 'tb03.track', tb03, 'track'], ['bq2', 'tr09.pattern', tr09, 'pattern'], ['bq2', 'tr09.track', tr09, 'track'], ['bq2', 'vp03.pattern', vp03, 'pattern'], ...(existsSync(FW.bq3) ? [['bq3', 'sh01a.patch', sh01a, 'patch'], ['bq3', 'sh01a.pattern', sh01a, 'pattern']] : [])]) {
     const { hex } = await os(k).ask({ load: [name, ''] }), { text } = await os(k).ask({ save: [name, hex] }), kind = def._test.KINDS[key]; assert.equal(text.replace(/ +$/gm, ''), kind.write(kind.read('')), name);
+  }
+});
+test('TR-8: every controller number and value through its receiving code', opt('tr8'), async () => {
+  const { cc } = await os('tr8').ask({ cc: 'tr8' }), mine = new Map(tr8.objects.filter((o) => o.byCc).flatMap((o) => [...o.byCc]));
+  assert.deepEqual(Object.keys(cc).map(Number), [...mine.keys()].sort((a, b) => a - b)); assert.equal(mine.size, 50);
+  assert.equal(new Set(Object.values(cc).map(([param]) => param)).size, 50, 'each sets a parameter of its own');
+  // the knobs are 0-255 in the unit; a SHUFFLE over 100 is not taken
+  const unitOf = { shuffle: (v) => v + 50, ten: (v) => v, switch: (v) => v };
+  for (const [number, [, values]] of Object.entries(cc)) {
+    const p = mine.get(Number(number));
+    for (let c = 0; c < 128; c++) assert.equal(values[c], p.how === 'shuffle' && c > 100 ? null : (unitOf[p.how] ?? ((v) => Math.floor((v * 255) / 127)))(valueOf(p, c)), `${p.key} controller ${number} value ${c}`);
   }
 });
 test('TR-8: kit and pattern files through its Restore and Backup', opt('tr8'), async () => {

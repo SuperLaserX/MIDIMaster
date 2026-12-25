@@ -243,7 +243,7 @@ export function jvGen2(cfg) {
     t.opt('Delay mode', O.delayMode), t.plain('Delay time'), t.plain('Velocity cross fade'),
     t.plain('Velocity range lower'), t.plain('Velocity range upper'), t.note('Key range lower'), t.note('Key range upper'),
     t.opt('Redamper control', O.onoff), t.opt('Volume control', O.onoff), t.opt('Hold-1 control', O.onoff), t.opt('Pitch bend control', O.onoff), t.opt('Pan control', O.panSw),
-    ...[1, 2, 3].flatMap((c) => [1, 2, 3, 4].flatMap((n) => [t.opt(`Ctrl ${c} dest ${n}`, O.dest, { keepNext: true }), t.s63(`Ctrl ${c} depth ${n}`)])),
+    ...[1, 2, 3].flatMap((c) => [1, 2, 3, 4].flatMap((n) => [t.opt(`Ctrl ${c} dest ${n}`, O.dest, { keepNext: true, lineStart: n === 1 }), t.s63(`Ctrl ${c} depth ${n}`)])),
     ...[1, 2].flatMap((n) => [t.opt(`LFO${n} waveform`, O.lfoWave), t.opt(`LFO${n} key sync`, O.onoff), t.plain(`LFO${n} rate`),
       t.opt(`LFO${n} offset`, O.lfoOffset), t.plain(`LFO${n} delay time`), t.opt(`LFO${n} fade mode`, O.fadeMode), t.plain(`LFO${n} fade time`),
       t.opt(`LFO${n} external sync`, O.extSync)]),

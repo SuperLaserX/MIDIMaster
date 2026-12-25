@@ -476,8 +476,15 @@ const asMsgs = (out) => (!out ? [] : Array.isArray(out[0]) || out[0] instanceof 
  * the parameter's key, never a sendKey others share, so a queue keyed on it drops no change; the name box's as 'name'),
  * or null when they do not account for every changed byte or a change has no message (then send the whole object).
  * partial: true gives the messages there are, without that check.
+ * report (an object; undo and compare): the messages there are, as with partial, and report.complete says whether they
+ * account for every change (what the call without partial gives a list for). For a caller that sends what it gets
+ * and has to call each sender once: a sender may keep what it sent (the DigiTech Studio's picture of the unit). A
+ * setting without a message that changes what other settings are (relayout: an algorithm, a structure) ends the
+ * list: the settings after it belong to what the unit did not get (the name still goes).
  */
-export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = false } = {}) {
+export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = false, report = null } = {}) {
+  if (report) { partial = true; report.complete = false; }
+  let short = false; // (report) a change has no message, or the unit does not take one
   const scratch = copy(from);
   const out = [];
   const seen = new Set();
@@ -491,7 +498,7 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
     out.push({ key, out: list });
   };
   const cfg = generatorOf(obj) || {};
-  const locks = !partial && !!cfg.locks;
+  const locks = (!partial || !!report) && !!cfg.locks;
   for (const p of obj.params || []) {
     if (p.readOnly || p.hidden) continue;
     const v = viewOf(p, to, ctx);
@@ -502,9 +509,9 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
     const vFrom = viewOf(p, from, ctx);
     if (x === readParam(from, vFrom) || typeof x !== 'number') continue;
     // generator.locks: the unit takes no change of a value read only in the sound sent before (the whole object)
-    if (locks && vFrom.readOnly) return null;
+    if (locks && vFrom.readOnly) { if (!report) return null; short = true; }
     const msg = p.send ? p.send(x, ctx, to, from) : obj.sendParam?.(p, x, to, ctx, from);
-    if (!msg) { if (partial) continue; return null; }
+    if (!msg) { short = true; if (report && p.relayout) break; if (partial) continue; return null; }
     if (Array.isArray(msg) && !msg.length) continue; // none: other parameters' messages carry these bytes
     store(scratch, v, p, x, ctx, cfg);
     // keyed by the parameter, not its sendKey: the page queues each change under its key, and a sendKey several
@@ -513,11 +520,12 @@ export function changeMessages(obj, from, to, ctx = DEFAULT_CTX, { partial = fal
   }
   for (const nf of names(obj).slice(0, 1)) {
     if (nf.get(to) === nf.get(from)) continue;
-    if (!nf.send) { if (partial) continue; return null; }
+    if (!nf.send) { short = true; if (partial) continue; return null; }
     const next = nf.set(copy(scratch), nf.get(to));
     if (next) scratch.set(next.subarray ? next.subarray(0, scratch.length) : next);
     add('name', nf.send(to, ctx, from));
   }
   if (!partial) for (let i = 0; i < to.length; i++) if (scratch[i] !== to[i]) return null;
+  if (report) { report.complete = !short; for (let i = 0; i < to.length && report.complete; i++) if (scratch[i] !== to[i]) report.complete = false; }
   return out;
 }

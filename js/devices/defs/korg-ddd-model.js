@@ -67,7 +67,7 @@ export const MODES = [[2, 'P POLY'], [1, 'M MONO'], [0, 'E EXCLUSIVE']];
 export const COLUMNS = [
   ['inst', 'INST ASSIGN', null],
   ['mode', 'Mode', 'INST ASSIGN, the letter after the instrument. POLY: hits sound over each other. MONO: a new hit ends the one before. EXCLUSIVE: a hit also ends every other EXCLUSIVE key'],
-  ['tune', 'TOTAL TUNE', 'TOTAL TUNE, 0-127: its pitch'],
+  ['tune', 'TOTAL TUNE', 'TOTAL TUNE, 0-127: its pitch, over one octave. 64 is the middle, a step is about 9.45 cents'],
   ['decay', 'TOTAL DECAY', 'TOTAL DECAY, 0-15: how long it sounds'],
   ['level', 'OUTPUT LEVEL', 'OUTPUT LEVEL, 0-15'],
   ['out', null, null],
@@ -125,7 +125,7 @@ export function patternBytes(T, p, i) {
 export const lengthsOf = () => upTo(99).map((i) => [i + 1, `BAR${pp(i + 1)}`]);
 export const GRIDS = [[6, '1/16'], [12, '1/8'], [8, '1/8T'], [4, '1/16T'], [3, '1/32'], [2, '1/32T'], [1, 'HIGH'], [24, '1/4']];
 export const NOTE_FIELDS = [
-  { key: 'tune', label: 'SEQ TUNE', min: -12, max: 12, default: 0, help: 'SEQ TUNE: the pitch of this hit, -12 to +12, added to the key\'s TOTAL TUNE' },
+  { key: 'tune', label: 'SEQ TUNE', min: -12, max: 12, default: 0, help: 'SEQ TUNE: the pitch of this hit, -12 to +12, added to the key\'s TOTAL TUNE, in semitones' },
   { key: 'decay', label: 'SEQ DECAY', min: 0, max: 15, default: 15, help: 'SEQ DECAY: how long this hit sounds, 0-15. 15 leaves the key\'s TOTAL DECAY as it is' },
   { key: 'flam', label: 'FLAM', min: 0, max: 1, default: 0, options: [[0, '-'], [1, 'FLAM']], help: 'A flam: two hits close together. The pattern\'s FLAM value sets how close' },
 ];

@@ -230,6 +230,18 @@ button.brand:not(:disabled):hover { background: var(--wa-color-neutral-fill-quie
   padding: 4px 11px; border: 1px solid var(--line); border-radius: 99px; background: var(--wa-color-neutral-fill-quiet);
 }
 .conn > span:last-child, .conn { overflow: hidden; text-overflow: ellipsis; }
+.conn { max-width: 320px; }
+.conn-ports { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.conn-ports > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.conn-ports > wa-icon { flex: none; font-size: var(--fs-2xs); }
+/* the state of the connection by shape as well as colour (UI report entry 18): the unit answers a full dot, ports
+   selected and no answer yet a half dot, reconnecting a ring that turns, not connected a hollow dot, MIDI off a
+   hollow dot with a slash */
+.conn .dot { box-sizing: border-box; width: 10px; height: 10px; }
+.conn .dot.half { background: linear-gradient(90deg, var(--warn) 50%, transparent 50%); border: 1.5px solid var(--warn); }
+.conn .dot.none { background: transparent; border: 1.5px solid var(--bad); }
+.conn .dot.off { background: linear-gradient(135deg, transparent 43%, var(--bad) 43%, var(--bad) 57%, transparent 57%); border: 1.5px solid var(--bad); }
+.conn .dot.wait { background: transparent; border: 2px solid var(--line-strong); border-top-color: var(--warn); animation: spin .8s linear infinite; }
 /* the connection is a link (to the Connect page, or to the Connected card of the device list) */
 .conn { cursor: pointer; }
 .conn:hover { border-color: var(--line-strong); color: var(--text); }
@@ -253,7 +265,17 @@ button.brand:not(:disabled):hover { background: var(--wa-color-neutral-fill-quie
 .mem { display: flex; gap: 14px; font-size: var(--fs-xs); color: var(--muted); }
 .mem .gauge { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .mem b { color: var(--text); font-weight: 600; }
-.busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+/* what gives way when the bar is full, in this order (the factors are far apart, so one is used up before the
+   next starts): the connection chip (down to its dot), the device name, then the busy text, which is cut with an
+   ellipsis (the whole text is its tooltip; the spinner stays whole). The channel and ID chips and the buttons come
+   last; what a device adds to the chips (memory gauges) is cut at the edge when nothing else can give */
+.busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; min-width: 14px; flex: 0 100 auto; }
+.busy > #busy-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.topbar > .conn { flex-shrink: 300; }
+.topbar > .crumb { flex-shrink: 200; }
+#module-status { overflow: clip; overflow-clip-margin: 4px; }
+/* a very narrow window: the name of the application gives way, so that every button of the bar stays in the window */
+@media (max-width: 480px) { .brand-name { display: none; } .brand { padding-right: 4px; margin-right: 0; } }
 .busy.link { cursor: pointer; text-decoration: underline dotted; }
 .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -398,6 +420,7 @@ table:not(.list) tbody tr { border-block-start-color: var(--line); }
    above: rows of faders, and the pages a device draws itself. */
 .params.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cell), 1fr)); gap: 0 8px; align-items: start; container: pgrid / inline-size; margin-bottom: calc(-1 * var(--cell-pad)); }
 .pgrid > * { grid-column: 1 / -1; } /* what is not a control (a note) takes the line */
+.pgrid > .pbreak { height: 0; } /* before a control that starts a line (lineStart): the line before ends here */
 :is(.pgrid, .pair) > :is(.knob, .pfield) { display: grid; grid-template-rows: subgrid; grid-row: span 3; grid-column: span 2; gap: 0; width: auto; min-width: 0; max-width: none; padding-bottom: var(--cell-pad); justify-items: center; align-items: center; }
 :is(.pgrid, .pair) > .pfield { grid-column: span 3; justify-items: stretch; }
 :is(.pgrid, .pair) > .w2 { grid-column: span 2; }
@@ -449,6 +472,10 @@ table:not(.list) tbody tr { border-block-start-color: var(--line); }
 .knob { width: 76px; display: flex; flex-direction: column; align-items: center; gap: 3px; user-select: none; position: relative; }
 .knob { outline: none; border-radius: 8px; }
 .knob:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* on the grid the cell of a dial ends where the name of the dial below starts: the ring keeps its place at the top
+   and the sides, and its lower edge is drawn inside the cell's own space under the value */
+:is(.pgrid, .pair) > .knob:focus-visible { outline: none; }
+:is(.pgrid, .pair) > .knob:focus-visible::after { content: ''; position: absolute; inset: -4px -4px calc(var(--cell-pad) / 3) -4px; border: 2px solid var(--accent); border-radius: 10px; pointer-events: none; }
 .knob svg { width: var(--knob); height: var(--knob); cursor: ns-resize; touch-action: none; overflow: visible; }
 .knob.s svg { width: 36px; height: 36px; } /* a small dial (knob({ size: 's' })): strips and table heads */
 .knob .k-label { font-size: var(--fs-xs); color: var(--muted); max-width: 76px; text-align: center; line-height: 1.25; overflow-wrap: anywhere; font-weight: 500; }
@@ -501,6 +528,32 @@ table:not(.list) tbody tr { border-block-start-color: var(--line); }
 .fader .f-value:hover { background: var(--wa-color-neutral-fill-quiet); }
 .fader.pending .f-value { color: var(--accent-text); }
 .fader.error .f-value { color: var(--bad); }
+/* a drawbar (devices/generic/drawbar.js): a fader whose handle is pulled down, out of the housing at the top. The rod
+   shows the numbers that came out; the handle has the colour of its footage. The height of the slot and of the handle
+   are two variables (the handle's way is their difference: the control sets top and height from them), so the compact
+   density makes the drawbar lower. The three colours are the instrument's, the same in both themes: the edge of the
+   handle is what shows a white one on a light card and a black one on a dark card */
+.fader.drawbar { --db-h: 132px; --db-cap: 20px; min-width: 32px; }
+:root[data-density="compact"] .fader.drawbar { --db-h: 108px; --db-cap: 18px; }
+.fader.drawbar.brown { --db-colour: #7b4a2a; --db-ridge: #f3efe4; }
+.fader.drawbar.white { --db-colour: #f3efe4; --db-ridge: #5c5a55; }
+.fader.drawbar.black { --db-colour: #1c1c1f; --db-ridge: #f3efe4; }
+.fader.drawbar .f-track { width: 30px; height: var(--db-h); margin: 5px 0 6px; box-shadow: 0 -3px 0 0 var(--control-line); } /* the housing is at the top */
+.fader.drawbar .f-value { min-width: 28px; }
+.fader.drawbar .f-label { max-width: 100%; }
+/* a line of drawbars only stays one line, close together as on the unit: in a narrow card the drawbars get narrower
+   (down to the handle's width; a footage may then take two lines) */
+.params:has(> .drawbar):not(:has(> :not(.drawbar))) { flex-wrap: nowrap; gap: 0 2px; max-width: 100%; }
+.card.wide .rows:has(.drawbar) { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); } /* (a row is not wider than a narrow card) */
+.fader.drawbar .f-track::before { content: ""; position: absolute; left: 14px; width: 2px; top: 0; bottom: 0; border-radius: 1px; background: var(--track); } /* the way it can go */
+.fader.drawbar .db-rod { position: absolute; left: 7px; right: 7px; top: 0; overflow: hidden; pointer-events: none; background: var(--raised); border: 1px solid var(--control-line); border-width: 0 1px; box-sizing: border-box; }
+.fader.drawbar .db-strip { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--db-h) - var(--db-cap)); display: flex; flex-direction: column; }
+.fader.drawbar .db-strip > span { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--control-line); box-sizing: border-box;
+  font-size: var(--fs-2xs); line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+.fader.drawbar .f-cap { left: 0; top: 0; width: 30px; height: var(--db-cap); border-radius: 3px 3px 8px 8px; background: var(--db-colour); border-color: color-mix(in srgb, var(--text) 55%, transparent); }
+.fader.drawbar .f-cap::after { left: 8px; right: 8px; top: auto; bottom: 5px; background: var(--db-ridge); opacity: 0.55; } /* the grip of the handle */
+.fader.drawbar .f-track:hover .f-cap { border-color: var(--accent); }
+.fader.drawbar.k-move :is(.f-cap, .db-rod) { transition: top var(--t-med) var(--ease), height var(--t-med) var(--ease); }
 
 .pfield { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
 .pfield .p-label { font-size: var(--fs-xs); color: var(--muted); display: flex; gap: 5px; align-items: center; max-width: 220px; overflow-wrap: anywhere; font-weight: 500; line-height: 1.25; }
@@ -841,8 +894,13 @@ wa-toast-item { font-size: var(--fs-s); }
 .log .ln .lname { color: var(--text); }
 
 /* ---------------------------------------------------------- dialogs (wa-dialog, core/ui/dom.js) */
-wa-dialog.mm-dialog { --width: 34rem; --spacing: 20px; }
-wa-dialog.mm-dialog.wide { --width: min(64rem, 94vw); }
+/* three widths (UI report entry 19): a question 420 px, a form 560 px, a list to select from 880 px */
+wa-dialog.mm-dialog { --width: 560px; --spacing: 20px; }
+wa-dialog.mm-dialog.confirm { --width: 420px; }
+wa-dialog.mm-dialog.wide { --width: min(880px, 94vw); }
+/* a form dialog: two columns, 12 px between; a text takes both (formDialog, core/ui/dom.js) */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid > .both { grid-column: 1 / -1; }
 wa-dialog.mm-dialog::part(dialog) { max-width: calc(100vw - 32px); border: 1px solid var(--line); }
 wa-dialog.mm-dialog::part(title) { font-size: var(--fs-l); font-weight: 600; letter-spacing: -0.005em; }
 wa-dialog.mm-dialog::part(body) { font-size: var(--fs-s); }
@@ -870,13 +928,22 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   .dock { position: fixed; right: 0; top: var(--topbar-h); bottom: 0; z-index: 30; box-shadow: -12px 0 32px rgba(0,0,0,.45); }
 }
 /* the top bar of a narrow window: its buttons keep their width, Ko-fi and Panic are icons (their words stay for a
-   screen reader), and the channel / device ID chips give way first */
-@media (max-width: 760px) {
-  .topbar { gap: 8px; padding: 0 10px; }
+   screen reader), and the channel / device ID chips give way first. The two become icons where the sidebar goes
+   (900 px): between 761 and 900 px their words left the busy line a few letters */
+@media (max-width: 900px) {
   .topbar .icon-btn { flex: none; }
   #link-kofi, #btn-panic { position: relative; width: var(--ctl-h); min-height: var(--ctl-h); padding: 0; justify-content: center; }
   #link-kofi > span, #btn-panic > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #module-status { overflow: hidden; flex-shrink: 8; }
+}
+/* Ko-fi is an icon without its word under 1400 px (UI report entry 18, decision D9); Panic keeps icon and word
+   down to 900 px */
+@media (max-width: 1399px) {
+  #link-kofi { position: relative; flex: none; width: var(--ctl-h); min-height: var(--ctl-h); padding: 0; justify-content: center; }
+  #link-kofi > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  .topbar { gap: 8px; padding: 0 10px; }
+  #module-status { overflow: hidden; flex-shrink: 2400; }
 }
 
 /* ---------------------------------------------------------- K2000 firmware pages */
@@ -889,11 +956,44 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .chan-row .params { gap: 6px 12px; }
 
 /* ---------------------------------------------------------- generic object editor (views/editor.js) */
-.obj-head { align-items: flex-start; gap: 8px 16px; flex-wrap: nowrap; margin-bottom: 10px; }
+.obj-head { align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 10px; }
 .obj-head h1 { margin: 0; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-top: 1px; }
 .obj-head h1 .obj-name { color: var(--muted); font-weight: 500; margin-left: 10px; }
 .obj-names { flex-wrap: wrap; gap: 8px 20px; margin: 0 0 10px; }
-.obj-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 1 1 360px; min-width: 0; }
+.obj-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 1 1 240px; min-width: 0; }
+/* One line of buttons (views/editor.js fitHead): the read (filled), the send, Store, the definition's own, the menu
+   "Library", "More" with what found no room, and after a rule the red ones. While it is measured the line does not
+   wrap, so its width is the room it has. tight: very little room ("Get", and the menus as their icons). */
+.obj-actions.measure { flex-wrap: nowrap; overflow: hidden; }
+.obj-actions > .btn, .obj-actions > .menu-wrap, .obj-actions > .target { flex: none; }
+.obj-actions > .act-rule { flex: none; width: 1px; align-self: stretch; min-height: 20px; margin: 2px 3px; background: var(--line-strong); }
+.obj-actions.tight .wide-only, .obj-actions.tight .menu-caret { display: none; }
+.obj-actions.tight .menu-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A menu button and its menu (core/ui/dom.js menuButton). The items are the page's own buttons, drawn as lines. */
+.menu-wrap { position: relative; display: inline-flex; }
+.menu-wrap[hidden] { display: none; }
+.menu-caret { width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; border-bottom-width: 0; opacity: 0.75; }
+.menu-btn[aria-expanded="true"] { background: var(--wa-color-neutral-fill-normal); border-color: var(--wa-color-neutral-border-loud); color: var(--text); }
+.menu-panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; display: flex; flex-direction: column; gap: 1px; width: max-content; min-width: 200px; max-width: min(360px, 88vw); overflow-y: auto;
+  padding: 5px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.32); }
+.menu-panel[hidden] { display: none; }
+.menu-wrap.end > .menu-panel { left: auto; right: 0; }
+.menu-panel > .btn { flex: none; justify-content: flex-start; width: 100%; min-height: 30px; height: auto; padding-block: 5px; text-align: left; white-space: normal;
+  background: transparent; border-color: transparent; box-shadow: none; font-weight: 500; }
+.menu-panel > .btn:not(:disabled):hover, .menu-panel > .btn:focus-visible { background: var(--wa-color-neutral-fill-normal); border-color: transparent; }
+.menu-panel > .btn.danger:not(:disabled):hover { background: var(--wa-color-danger-fill-quiet); }
+.menu-panel > .btn.attn:not(:disabled) { box-shadow: inset 3px 0 0 var(--wa-color-warning-border-normal); }
+.menu-rule { flex: none; height: 1px; margin: 4px 6px; background: var(--line); }
+/* a narrow page (main is the container: a narrow window, or a column made narrow by the sidebar or the dock): the
+   title keeps its whole text (it was cut to "P..." beside the buttons), the name boxes follow it, and the buttons
+   take the lines under them from the left (they stood one on a line in a narrow column) */
+@container (max-width: 700px) {
+  .obj-head { flex-wrap: wrap; }
+  .obj-head h1 { flex: 0 1 auto; max-width: 100%; }
+  .obj-head > .name-field { flex: 0 1 auto; min-width: 0; }
+  .obj-head > .name-field .name-input { min-width: 0; max-width: 100%; }
+  .obj-actions { flex: 1 1 100%; justify-content: flex-start; }
+}
 .obj-top { margin-bottom: 14px; }
 /* The head row (title, names, actions) and the section tabs stay at the top of the page while it scrolls.
    views/editor.js sets --obj-head-h (0 when the head is too high for the window: class loose). */
@@ -908,10 +1008,16 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .state-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 .state-chip.default::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .state-chip.read, .state-chip.loaded, .state-chip.stored { color: var(--wa-color-success-on-quiet); border-color: var(--wa-color-success-border-quiet); }
-.state-chip.changed, .state-chip.compare { color: var(--accent-text); border-color: var(--wa-color-brand-border-normal); }
+.state-chip.changed, .state-chip.compare, .state-chip.kept { color: var(--accent-text); border-color: var(--wa-color-brand-border-normal); }
 .state-chip.compare { background: var(--wa-color-brand-fill-quiet); }
 .state-chip.unsent { color: var(--wa-color-warning-on-quiet); border-color: var(--wa-color-warning-border-quiet); background: var(--wa-color-warning-fill-quiet); }
 .obj-state .state-note { margin-left: 4px; }
+/* "Changed only" (views/editor.js): a setting that differs from the sound as read, and a tab that holds one. The dot
+   says it; the colour only repeats it. */
+.differs > :is(.k-label, .p-label, .f-label) { color: var(--accent-text); }
+.differs > :is(.k-label, .p-label, .f-label)::after { content: ' \25CF'; font-size: 0.7em; vertical-align: 0.15em; }
+:is(input, select).differs { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+wa-tab[data-differs]::part(base)::after { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin: 0 -12px 0 6px; }
 .flip-x { transform: scaleX(-1); }
 /* a send button while the unit does not hold what the editor shows */
 .btn.attn:not(:disabled) { border-color: var(--wa-color-warning-border-normal); box-shadow: 0 0 0 1px var(--wa-color-warning-border-normal); }
@@ -960,6 +1066,9 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .key-hints { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-2xs); }
 .key-hints kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.6em; height: 1.6em; padding: 0 4px; margin-right: 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2, var(--panel)); font-size: var(--fs-2xs); }
 .key-hints kbd wa-icon { font-size: 0.85em; }
+/* the list of keys on the Settings page (shell/settings-view.js): the same key caps, one size up */
+.keys-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; align-items: baseline; font-size: var(--fs-s); }
+.keys-list kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.6em; height: 1.6em; padding: 0 5px; margin-right: 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2, var(--panel)); font-size: var(--fs-xs); }
 .names-job { flex-wrap: nowrap; margin: 4px 0; } /* names read in the background: n/total + Stop */
 /* name boxes drawn in a section's cards (obj.nameField section / card): labels in one column, boxes aligned */
 .name-table td:first-child { width: 1%; white-space: nowrap; padding-right: 12px; color: var(--muted); }

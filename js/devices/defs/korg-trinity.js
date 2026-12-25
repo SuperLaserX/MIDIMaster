@@ -66,7 +66,7 @@ function build({ unit, ch, ask, sound, partTable, step, programObj, combiObj, ki
     toSyx: (d, ctx) => M.multi(ch(ctx), S.writeMemory([{ n: unit.song, data: S.withSettings(S.newSong(), d) }])),
     actions: [
       {
-        label: 'Store in the Trinity...', title: 'These settings into a song; the other songs and all events stay', needs: 'reply',
+        label: 'Store in the Trinity...', title: 'These settings into a song; the other songs and all events stay', needs: 'reply', sends: true,
         run: async (api) => {
           const f = await api.form('Store the song settings', [{ key: 'n', label: 'Song', type: 'select', value: String(unit.song), options: Array.from({ length: S.SONGS }, (_, n) => ({ value: String(n), label: S.songName(n) })) }], 'Store');
           if (!f) return;
@@ -78,6 +78,7 @@ function build({ unit, ch, ask, sound, partTable, step, programObj, combiObj, ki
           await memory.write(api, [...songs.filter((s) => s.n !== n), { n, data }]);
           unit.song = n;
           api.toast(`Stored in ${S.songName(n)}${was ? '; its events stay' : ''}.`, 'good', 5000);
+          return true;
         },
       },
       saveSng,

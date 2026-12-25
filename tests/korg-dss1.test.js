@@ -131,6 +131,29 @@ test('multisounds: nothing is written before one was read; changes go one write 
   s.mode = 0; x.sim.handle = () => [u8([0xf0, 0x42, 0x30, 0x0b, 0x42, 0, 0xf7]), u8([0xf0, 0x42, 0x30, 0x0b, 0x24, 0xf7])]; multisound.sendParam(p('loop'), 0, g, x.ctx); await stateOf(x.ctx).writing; assert.match(x.errors[0], /refused/);
 });
 
+test('settings of more than 6 sounds: sent when the control rests; after 24 or no answer the unit is looked at and the kept copy offered', async () => {
+  const p = (k) => multisound.params.find((q) => q.key === k), isMsDump = (m) => fnOf(m) === 0x44;
+  /** spoil(d): what the unit keeps of the next message it refuses (null: it takes nothing); times: how many it refuses; yes: the answer to the question. */
+  async function big({ spoil, times = 1, answer = 0x24, yes = true }) {
+    const x = open(), s = x.sim.state, asked = [], d = s.ms[1].slice(), one = d.slice(P.SOUND_AT, P.SOUND_AT + P.SOUND_SIZE); d[11] = 7; for (let i = 4; i < 7; i++) d.set(one, P.SOUND_AT + i * P.SOUND_SIZE); s.ms[1] = d.slice();
+    x.api.setData = (v) => { x.obj.multisound = v; }; x.api.confirm = async (title, text, label) => { asked.push([title, text, label]); return yes; };
+    x.obj.multisound = await multisound.slots.fetch(x.api, 0, 1); const was = x.obj.multisound.slice(), handle = x.sim.handle; let left = times; x.sent.length = 0;
+    x.sim.handle = (b) => { if (!isMsDump(b) || !left) return handle(b); left--; const k = spoil(P.msOf(b).data); if (k) s.ms[1] = k; return answer ? [u8([0xf0, 0x42, 0x30, 0x0b, answer, 0xf7])] : []; };
+    const e = was.slice(); x.obj.multisound = e; for (const v of [3, 5, 9]) { writeParam(e, p('tune2'), v); multisound.sendParam(p('tune2'), v, e, x.ctx); await new Promise((r) => { setTimeout(r, 30); }); }
+    assert.equal(x.sent.length, 0, 'nothing goes while the control moves'); await stateOf(x.ctx).writing; return { ...x, was, want: e, asked, state: s, writes: x.sent.filter(isMsDump).length, st: stateOf(x.ctx) };
+  }
+  const bad = (d) => { const b = d.slice(); b.fill(0, P.SOUND_AT + 3 * P.SOUND_SIZE); return b; };
+  let r = await big({ times: 0 }); assert.deepEqual([r.state.ms[1], r.writes, r.errors, r.asked], [r.want, 1, [], []]);
+  r = await big({ spoil: (d) => d, answer: 0 }); assert.deepEqual([r.state.ms[1], r.errors, r.asked], [r.want, [], []], 'it arrived, only the answer was lost');
+  r = await big({ spoil: () => null }); assert.deepEqual([r.obj.multisound, r.asked], [r.was, []]); assert.match(r.errors[0], /did not take the change\. Its settings are as before/);
+  for (const answer of [0x24, 0]) { r = await big({ spoil: bad, answer }); assert.equal(r.asked.length, 1); assert.match(r.asked[0][1], /did not take all settings of multisound 02\..*Send the settings from before the change again\?/); assert.deepEqual([r.state.ms[1], r.obj.multisound, r.writes, r.st.ms], [r.was, r.was, 2, 1]); assert.match(r.errors[0], /as before the change/); }
+  r = await big({ spoil: bad, times: 9 }); assert.equal(r.writes, 3); assert.match(r.errors[0], /Load multisound 02 from disk again/); assert.equal(r.st.ms, undefined, 'nothing more goes there'); assert.match(multisound.warning(r.ctx), /Click Edit/);
+  r = await big({ spoil: bad, yes: false }); assert.equal(r.writes, 1); assert.match(r.errors[0], /may be damaged/); assert.equal(r.st.ms, undefined);
+  // another multisound opened while a change waits: the change still goes to its own
+  const x = open(), s = x.sim.state, d = s.ms[1]; d[11] = 7; x.obj.multisound = await multisound.slots.fetch(x.api, 0, 1); const zero = s.ms[0].slice(); writeParam(x.obj.multisound, p('tune0'), 21); multisound.sendParam(p('tune0'), 21, x.obj.multisound, x.ctx);
+  x.obj.multisound = await multisound.slots.fetch(x.api, 0, 0); await stateOf(x.ctx).writing; assert.equal(readParam(s.ms[1], p('tune0')), 21); assert.deepEqual(s.ms[0], zero); assert.deepEqual(x.errors, []);
+});
+
 test('a complete dump can be sent back: programs with their names, the multisounds the unit has, never its list', async () => {
   const x = open(), s = x.sim.state, results = [], held = s.programs.map((d) => d.slice()), ms = s.ms.map((d) => d.slice());
   assert.ok(def.fullDump.every((st) => st.label === 'Play mode' || st.entry || st.request)); assert.equal(def.fullDump.length, 1 + 1 + 32 + 1 + 16);

@@ -125,13 +125,13 @@ const zipSource = (bytes, name = 'samples.zip') => ({ size: bytes.length, name, 
 async function readManifest(bytes) {
   const z = await readZip(zipSource(bytes));
   const e = z.entries.find((x) => x.name === MANIFEST);
-  if (!e) throw new Error('This ZIP has no samples.json: not a TR-8S samples backup.');
+  if (!e) throw new Error('This ZIP has no samples.json: not a TR-8S / TR-6S samples backup.');
   const m = JSON.parse(new TextDecoder().decode(await z.read(e)));
   // the Samples page's ZIP export (a list: number 625-1024, category as text, loop true / false) goes back the same way
   if (Array.isArray(m) && m.every((x) => x && x.file && x.number)) {
     return { format: FORMAT, version: 0, samples: m.map((x) => ({ tone: x.number - 1, number: S.toneLabel(x.number - 1), name: x.name, category: Math.max(0, S.CATEGORIES.indexOf(x.category)), loop: x.loop ? 1 : 0, gain: x.gain ?? 0, start: x.start ?? 0, end: x.end, rate: x.rate, channels: x.channels === 2 ? 2 : 1, file: x.file })) };
   }
-  if (m.format !== FORMAT || !Array.isArray(m.samples)) throw new Error('samples.json is not a TR-8S samples backup.');
+  if (m.format !== FORMAT || !Array.isArray(m.samples)) throw new Error('samples.json is not a TR-8S / TR-6S samples backup.');
   return m;
 }
 

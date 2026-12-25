@@ -594,6 +594,8 @@ test('control grid: a control that says keepNext shares one cell of the grid wit
       { key: 'a1', label: 'Ctrl 1 depth 1', group: 'Controllers', offset: 2, min: 0, max: 127 },
       { key: 'd2', label: 'Ctrl 1 dest 2', group: 'Controllers', offset: 3, options: DEST, keepNext: true, dynamic: (d) => ({ options: d[0] ? DEST : DEST.slice(0, 2) }) },
       { key: 'a2', label: 'Ctrl 1 depth 2', group: 'Controllers', offset: 4, min: 0, max: 127 },
+      { key: 'd3', label: 'Ctrl 1 dest 3', group: 'Controllers', offset: 6, options: DEST, keepNext: true }, // (its depth is not shown: no pair, and not with the control after that)
+      { key: 'a3', label: 'Ctrl 1 depth 3', group: 'Controllers', offset: 7, min: 0, max: 127, hidden: true },
       { key: 'last', label: 'Last', group: 'Controllers', offset: 5, options: DEST, keepNext: true }, // (nothing after it: no pair)
     ],
   };
@@ -613,7 +615,7 @@ test('control grid: a control that says keepNext shares one cell of the grid wit
   const span = (el) => Number(el.className.split(/\s+/).find((c) => /^w\d+$/.test(c)).slice(1));
   const pairs = cls(grid, 'pair');
   assert.equal(pairs.length, 2);
-  assert.deepEqual(grid.childNodes.map((x) => (x.classList.contains('pair') ? 'pair' : 'one')), ['one', 'pair', 'pair', 'one'], 'the switch, two pairs, the last control alone');
+  assert.deepEqual(grid.childNodes.map((x) => (x.classList.contains('pair') ? 'pair' : 'one')), ['one', 'pair', 'pair', 'one', 'one'], 'the switch, two pairs, a destination without its depth, the last control alone');
   for (const p of pairs) {
     assert.equal(p.childNodes.length, 2);
     assert.match(p.childNodes[0].textContent, /dest/);
@@ -630,4 +632,38 @@ test('control grid: a control that says keepNext shares one cell of the grid wit
   assert.equal(pair.childNodes.length, 2);
   assert.equal(span(pair), span(pair.childNodes[0]) + span(pair.childNodes[1]));
   view.destroy();
+});
+
+test('control grid: a control that says lineStart starts a line of its card; the JV controllers start one each', async () => {
+  const { editorView } = await import('../js/devices/generic/views/editor.js');
+  const { GenericContext } = await import('../js/devices/generic/module.js');
+  const DEST = [[0, 'Off'], [1, 'Pitch']];
+  const set = (c, at) => [1, 2].flatMap((n) => [
+    { key: `d${c}${n}`, label: `Ctrl ${c} dest ${n}`, group: 'Controllers', offset: at + 2 * (n - 1), options: DEST, keepNext: true, lineStart: n === 1 },
+    { key: `a${c}${n}`, label: `Ctrl ${c} depth ${n}`, group: 'Controllers', offset: at + 2 * (n - 1) + 1, min: 0, max: 127 },
+  ]);
+  const obj = { key: 'tone', label: 'Tone', size: 12, init: () => new Uint8Array(12), params: [...set(1, 0), ...set(2, 4), { key: 'solo', label: 'Solo', group: 'Controllers', offset: 8, min: 0, max: 127, lineStart: true }] };
+  const g = new Emitter();
+  Object.assign(g, {
+    def: { objects: [obj] }, entry: { id: 'test-synth', model: 'Test', sysex: '7D' }, ctx: { deviceId: 0, channel: 0 }, deviceId: 0,
+    objectData: { tone: obj.init() }, slotNames: {}, loadedKeys: new Set(['tone']), loading: new Set(), setBusy() {}, connected: true,
+    pages: [{ key: 'tone', label: 'Tone' }], nav() {}, transport: { input: null, output: null, on: () => () => {} },
+    host: { error: (err) => { throw err; } }, error: GenericContext.prototype.error,
+    client: { on() {}, off() {}, sendNow() {}, send: async () => ({ sent: true }) },
+    setObjectData(k, d) { this.objectData[k] = Uint8Array.from(d); this.loadedKeys.add(k); this.emit('object', k); },
+  });
+  const root = document.createElement('div');
+  const view = editorView(root, g, { autoFetch: false }, obj);
+  await settle(2);
+  const grid = cls(root, 'pgrid')[0];
+  const kind = (x) => (x.classList.contains('pair') ? 'pair' : x.classList.contains('pbreak') ? 'break' : 'one');
+  assert.deepEqual(grid.childNodes.map(kind), ['pair', 'pair', 'break', 'pair', 'pair', 'break', 'one'], 'no empty line before the first control of the card');
+  assert.match(grid.childNodes[3].textContent, /Ctrl 2 dest 1/);
+  view.destroy();
+  // the JV-2080's tone: each of its three controllers starts a line (four destinations with their depths)
+  const { loadDef } = await import('../js/devices/registry.js');
+  const jv = await loadDef('roland-jv2080');
+  const starts = jv.objects.flatMap((o) => o.params || []).filter((p) => p.lineStart).map((p) => p.label);
+  assert.ok(starts.length >= 3 && starts.every((l) => /Ctrl [123] dest 1$/.test(l)), starts.slice(0, 6).join(', '));
+  assert.ok(jv.objects.flatMap((o) => o.params || []).filter((p) => /Ctrl [123] dest [234]$/.test(p.label)).every((p) => p.keepNext && !p.lineStart));
 });

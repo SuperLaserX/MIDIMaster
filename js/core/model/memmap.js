@@ -17,6 +17,9 @@
 //   get(data) / set(data, v)    custom access for anything else
 //   control: 'list' | 'knob' | 'fader' | 'switch' | 'number' | 'cc'   the control the editor shows (default: controlKind
 //                                                          below; 'switch': a lit button for two options)
+//            'drawbar'          a fader drawn as an organ's drawbar: 0 at the top, pulled down for more, for units
+//                               with real drawbars (devices/generic/drawbar.js); bar: 'brown' | 'white' | 'black'
+//                               sets the handle's colour where the footage in the label does not give it
 //   knobScale: 'shown' | 'raw'  a knob turns by the shown number or by the stored value (default: shownScale)
 
 import { ccName } from '../music.js';
@@ -392,6 +395,7 @@ export function isCcParam(p) {
  * not pick an item (EFFECT DEPTH OFF, 1..255 -> a knob); input: 'number' and readOnly give a typed value.
  */
 export function controlKind(p) {
+  if (p.control === 'drawbar') return 'fader'; // (a fader in all but its drawing: views/editor.js draws it)
   if (p.control) return p.control === 'list' ? 'select' : p.control === 'switch' && listOptions(p).length !== 2 ? 'select' : p.control;
   if (p.options) {
     if (p.readOnly) return 'select';

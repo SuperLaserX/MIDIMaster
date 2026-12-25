@@ -10,6 +10,8 @@
 // After it in a 42h message: TSR-24S 00 02 hold ramp; TSR-12 one byte, its mixer pages 0 displayed / 1 hidden.
 // RP-10: seven bytes a link, its number (0-9) first; no quick parameters, one word list, nothing after the record. Its
 // first eight values are the analogue preamp (module 128 here), then module 127 (noise gate, EQ, cabinet, mix).
+// An algorithm made on the unit (TSR-24S, TSR-24) goes along in the object: a program message with one makes the unit wait for that
+// algorithm (30h). Its record: 11 offsets, the count of modules, 23 bytes each (0 number, 2 letter, 3 count of parameters), then the rest.
 // The values belong to the algorithm's modules in order, each module's parameters in its page order.
 import { TEXTS, RT60, FREQS, MODULES, SAME, ALGORITHMS } from './digitech-tsr-fw.js';
 
@@ -17,7 +19,8 @@ export const NAME = 16, LINKS = 10, VALUES = 255, WORDS = 255, MODS = 60;
 export const AT = { alg: 0, name: 1, label: 17, nl: 33, links: 34, quick: 34 + 6 * LINKS };
 AT.nv = AT.quick + 4; AT.values = AT.nv + 1; AT.nc = AT.values + VALUES; AT.words = AT.nc + 2;
 AT.tail = AT.words + 8 * WORDS; AT.nm = AT.tail + 2; AT.mods = AT.nm + 1;
-export const SIZE = AT.mods + 3 * MODS;
+AT.own = AT.mods + 3 * MODS;            // the algorithm made on the unit: its length (2 bytes, 0: a factory algorithm), its record
+export const OWN_MAX = 0xa00;           // the longest one the OS takes
 export const NO_CC = 0x81, CHP = 0x80, NONE = 255;
 /** The mixers, and the Master Mix / dry path at the unit's outputs. */
 export const isMixer = (m) => !m || / Mixer$/.test(m.name) || (m.id >= 126 && !m.front);
@@ -28,6 +31,7 @@ const TIME = /^T(\d+)$/, t12 = (kind) => kind === 't12' || kind === 'rp';
 /** The program of one model: kind 's2' (TSR-24S), 'v122' (TSR-24), 't12' (TSR-12) or 'rp' (RP-10). */
 export function makeProgram(kind) {
   const rp = kind === 'rp', lists = t12(kind) ? 1 : 2, quick = !t12(kind), labelled = kind !== 'v122', maxLinks = kind === 's2' || rp ? 10 : 4;
+  const SIZE = AT.own + (quick ? 2 + OWN_MAX : 0);
   const own = MODULES[kind], rows = kind === 'v122' ? [...MODULES.s2.filter((m) => SAME.includes(m[0])), ...own].sort((a, b) => a[0] - b[0]) : rp ? [...own.filter((m) => m[0] > 126).reverse(), ...own.filter((m) => m[0] < 127)] : own; // the RP-10's front end first, as on the unit
   const MODULE = new Map(rows.map(([id, short, name, params]) => [id, { id, short, name: name || 'Input', front: rp && id >= 127, params: params.map(([n, t]) => ({ name: n, t })) }]));
   const ALG = new Map(ALGORITHMS[kind].map(([v, name, mods, words, icon]) => [v, { v, name, words, icon, mods: mods.map(([id, letter = 0, from = []]) => ({ id, letter, from, n: MODULE.get(id)?.params.length ?? 0 })) }]));
@@ -47,13 +51,27 @@ export function makeProgram(kind) {
   // ------------------------------------------------------------------ where a value is
   const modsOf = (d) => Array.from({ length: Math.min(d[AT.nm], MODS) }, (_, i) => ({ id: d[AT.mods + 3 * i], letter: d[AT.mods + 3 * i + 1], n: d[AT.mods + 3 * i + 2] }));
   function setMods(d, mods) {
-    d[AT.nm] = Math.min(mods.length, MODS); d.fill(0, AT.mods, SIZE);
+    d[AT.nm] = Math.min(mods.length, MODS); d.fill(0, AT.mods, AT.own);
     mods.slice(0, MODS).forEach((m, i) => { d[AT.mods + 3 * i] = m.id; d[AT.mods + 3 * i + 1] = m.letter; d[AT.mods + 3 * i + 2] = m.n; });
+  }
+  /** The modules in the record u of an algorithm made on the unit; null when it is none. */
+  function modulesIn(u) {
+    if (!quick || !(u?.length > 45 && u.length <= OWN_MAX)) return null;
+    for (let i = 0, last = 45; i < 11; i++) { const v = u[2 * i] | (u[2 * i + 1] << 8); if (v < last || v > u.length) return null; last = v; }
+    const n = u[22]; if (!n || n > MODS || 23 + 23 * n > (u[0] | (u[1] << 8))) return null;
+    return Array.from({ length: n }, (_, i) => ({ id: u[23 + 23 * i], letter: u[25 + 23 * i], n: u[26 + 23 * i] }));
+  }
+  /** The record of the algorithm made on the unit that d brings along, or null. */
+  const ownOf = (d) => { const n = quick ? d[AT.own] | (d[AT.own + 1] << 8) : 0; return n ? d.slice(AT.own + 2, AT.own + 2 + n) : null; };
+  function setOwn(d, u) {
+    if (!quick) return false; d.fill(0, AT.own, SIZE); const mods = modulesIn(u); if (!mods) return false;
+    d[AT.own] = u.length & 255; d[AT.own + 1] = u.length >> 8; d.set(u, AT.own + 2);
+    if (mods.reduce((n, m) => n + m.n, 0) === d[AT.nv]) setMods(d, mods); return true;
   }
   const seen = new Map();
   /** The values of d's algorithm in order: [{m (module), k (which one of its kind), j (its parameter), key, title, p}]. */
   function placesOf(d) {
-    const id = d.subarray ? d.subarray(AT.nm, SIZE).join() : d.slice(AT.nm, SIZE).join();
+    const id = d.subarray ? d.subarray(AT.nm, AT.own).join() : d.slice(AT.nm, AT.own).join();
     let out = seen.get(id);
     if (out) return out;
     out = { list: [], at: new Map() }; const count = new Map();
@@ -160,6 +178,7 @@ export function makeProgram(kind) {
   function setAlgorithm(d, v) {
     const a = ALG.get(v); if (!a) return;
     const old = placesOf(d), was = Array.from(d.slice(AT.values, AT.values + VALUES));
+    if (quick) d.fill(0, AT.own, SIZE);
     d[0] = v; setText(d, AT.label, labelled ? a.name : '', labelled ? a.icon : 0); setMods(d, a.mods);
     const now = placesOf(d).list; d.fill(0, AT.values, AT.nc); d[AT.nv] = now.length;
     now.forEach((x, i) => { const j = old.at.get(x.key); d[AT.values + i] = j !== undefined && !isMixer(MODULE.get(x.id)) ? was[j] : neutral(x.p, i, now); });
@@ -170,5 +189,5 @@ export function makeProgram(kind) {
   }
   function make(v, name) { const d = new Uint8Array(SIZE); setName(d, name); setAlgorithm(d, v); return d; }
 
-  return { kind, AT, MODULE, ALG, rows, maxLinks, quick, labelled, lists, cardOf, listOf, timeText, placesOf, placeOf, choices, modsOf, setMods, nameOf, setName, algName, encode, tailOf, decode, fromBody, setAlgorithm, make, isTime: (t) => TIME.test(t) };
+  return { kind, AT, SIZE, modulesIn, ownOf, setOwn, MODULE, ALG, rows, maxLinks, quick, labelled, lists, cardOf, listOf, timeText, placesOf, placeOf, choices, modsOf, setMods, nameOf, setName, algName, encode, tailOf, decode, fromBody, setAlgorithm, make, isTime: (t) => TIME.test(t) };
 }

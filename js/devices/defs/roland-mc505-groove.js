@@ -181,7 +181,7 @@ export function patternGroove(cfg) {
     preview: {
       label: 'Editor plays', unitLabel: `${N} plays`, note: `Editor plays: the notes and controllers as they are here, with the sounds the parts have now. Mutes and tempo changes are heard only when the ${N} plays.`,
       prepare: async (api) => { shown = api.g.ctx; return false; }, channel: (part) => channel(part, shown),
-      knob: (_part, ctl, v, ch) => (typeof ctl === 'number' ? [0xb0 | ch, ctl, v] : ctl === 'bend' ? [0xe0 | ch, v & 127, v >> 7] : ctl === 'pressure' ? [0xd0 | ch, v] : []),
+      knob: (_part, ctl, v, ch) => (typeof ctl === 'number' ? [[0xb0 | ch, ctl, v]] : ctl === 'bend' ? [[0xe0 | ch, v & 127, v >> 7]] : ctl === 'pressure' ? [[0xd0 | ch, v]] : []),
     },
     batch: {
       pending, send, refresh: async (api) => { const st = stateOf(api.g), mine = edited(st) ? st.data : null; const d = await readPattern(api.g, cfg); if (mine) st.data = mine; api.g.setObjectData?.('pattern', mine ?? d); redraw(api.g); },

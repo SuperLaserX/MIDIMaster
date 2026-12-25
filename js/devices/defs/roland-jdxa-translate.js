@@ -5,6 +5,7 @@
 
 import { COMMON_MODEL, unit, fromUnit, bipolar, fromBipolar, emptyReport } from '../../core/mainlib/common.js';
 import { tidy, optionFeatures, placeFeatureReported } from './translate-helpers.js';
+import { WAVES } from './roland-jdxa-fw.js';
 import { text, io, exact, extra as extraOf, env, setEnv, voice, setVoice, snSynthTranslator } from './roland-sn-translate.js';
 
 const DEV = 'roland-jdxa';
@@ -13,7 +14,7 @@ const FAMILIES = [`${DEV}-digital`, 'roland-integra7-synth']; // the same bytes,
 
 export function jdxaTranslator(BUILT, { PART }) {
   const extra = (family, d) => extraOf(family, 'JD-XA', d);
-  const { toCommon: digitalToCommon, fromCommon: digitalFromCommon } = snSynthTranslator(BUILT.digital, { dev: DEV, model: 'JD-XA', families: FAMILIES, what: 'digital synth tone', tag: 'jdxa' });
+  const { toCommon: digitalToCommon, fromCommon: digitalFromCommon } = snSynthTranslator(BUILT.digital, { dev: DEV, model: 'JD-XA', families: FAMILIES, what: 'digital synth tone', tag: 'jdxa', waves: WAVES.pcm });
 
   // ---------------------------------------------------------------- analog synth tone
   const AFILTERS = ['off', 'lpf', 'lpf', 'lpf', 'hpf', 'bpf']; // BYPASS, LPF1, LPF2, LPF3, HPF, BPF

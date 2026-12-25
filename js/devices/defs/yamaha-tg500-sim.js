@@ -1,6 +1,7 @@
 // A simulated TG500 (the demo and the tests): what the operating system does with the editor's messages (docs/devices/yamaha-tg500.md).
 // Its sounds are plain ones of our own.
 import * as F from './yamaha-tg500-format.js';
+import { simulateSamples } from './yamaha-tg500-samples.js';
 
 const DEMO = [['PD Demo', 126, 25, 40], ['KY Demo', 2, 63, 30], ['BR Demo', 97, 50, 34], ['BA Demo', 106, 60, 30], ['BL Demo', 142, 63, 20], ['ST Demo', 54, 35, 36], ['LD Demo', 220, 60, 50]];
 function demoVoice(n, bank) {
@@ -20,10 +21,11 @@ function demoMulti(n) {
   return d;
 }
 
-export function tg500Simulator() {
+export function tg500Simulator({ modules = 1 } = {}) {
   const banks = F.BANKS.map((_, b) => ({ voices: Array.from({ length: 63 }, (_v, i) => demoVoice(i, b)), drum: F.setName(F.drumInit(), `DR Demo${b + 1}`) }));
   const perfs = F.PERFORMANCE_BANKS.map(() => Array.from({ length: 64 }, (_, i) => demoPerformance(i))), copy = (d) => Uint8Array.from(d);
   const mem = { banks, performances: perfs, multis: Array.from({ length: 16 }, (_, i) => demoMulti(i)), system: F.systemInit(), voice: copy(banks[0].voices[0]), drum: new Uint8Array(F.SIZE.drum), performance: copy(perfs[0][0]), multiNo: 0, playing: 'performance', cc: [0, 0], at: { voice: [0, 0], drum: [-1, 63], performance: [0, 0] } };
+  const samples = simulateSamples({ modules, dev: () => (mem.system[F.DEVICE_AT] === 17 ? null : mem.system[F.DEVICE_AT] - 1) });
   const buffer = (kind) => (kind === 'multi' ? mem.multis[mem.multiNo] : mem[kind]);
   function choose(code, no) {
     const v = F.BANKS.findIndex((b) => b[1] === code), p = F.PERFORMANCE_BANKS.findIndex((b) => b[1] === code);
@@ -31,11 +33,12 @@ export function tg500Simulator() {
     else if (v >= 0) { const drum = no === F.DRUM_NO, kind = drum ? 'drum' : 'voice'; mem.playing = kind; mem[kind] = copy(drum ? banks[v].drum : banks[v].voices[no]); mem.at[kind] = [v, no]; } else if (p >= 0) { mem.playing = 'performance'; mem.performance = copy(perfs[p][no]); mem.at.performance = [p, no]; }
   }
   return {
-    mem, buffer,
+    mem, buffer, samples: samples.list,
     handle(raw) {
       const b = Array.from(raw), sys = mem.system, status = b[0] & 0xf0;
       if (status === 0xb0) { if (b[1] === 0) mem.cc[0] = b[2]; if (b[1] === 32) mem.cc[1] = b[2]; return []; }
       if (status === 0xc0) { if (sys[F.PROGRAM_AT] === 2) choose(mem.cc[1], b[1]); else if (sys[F.PROGRAM_AT] === 3) choose(sys[F.TABLE_AT + 2 * b[1]], sys[F.TABLE_AT + 2 * b[1] + 1]); else if (sys[F.PROGRAM_AT] === 1) choose(mem.playing === 'multi' ? F.MULTI_BANK : mem.playing === 'performance' ? F.PERFORMANCE_BANKS[mem.at.performance[0]][1] : F.BANKS[mem.at[mem.playing][0]][1], b[1]); return []; }
+      if (b[0] === 0xf0 && b[1] === 0x7e) return samples.handle(b);
       if (b[0] !== 0xf0 || b[1] !== F.YAMAHA) return null;
       const ctx = { deviceId: b[2] & 15 };
       if (sys[F.DEVICE_AT] !== 17 && sys[F.DEVICE_AT] !== ctx.deviceId + 1) return [];

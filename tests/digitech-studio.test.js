@@ -82,9 +82,27 @@ for (const [name, M, structures, id] of [['Studio Quad', Q, 12, 0x46], ['Studio 
   test(`${name}: settings`, async () => {
     const api = apiOf(M), d = await sett.fetch(api); assert.equal(d.length, sett.size); api.data = d;
     assert.equal(await M.sendSettings(api), 0); d[2] = 33; assert.equal(await M.sendSettings(api), 1); assert.equal(api.sim.state.settings[2], 33);
+    // on the store and level pages nothing goes out; the dialog asks again until the page is left
+    d[2] = 34; api.sim.state.mem.set(M.PAGE_AT, 2); api.sent.length = 0; await assert.rejects(M.sendSettings(api), /Store page/);
+    let asked = 0; assert.equal(await M.askAndSend({ ...api, confirm: async () => { if (++asked === 3) api.sim.state.mem.set(M.PAGE_AT, 0); return true; } }), true); assert.equal(asked, 3);
+    assert.equal(api.sim.state.settings[2], 34); api.sim.state.mem.set(M.PAGE_AT, 4); assert.equal(await M.askAndSend({ ...api, confirm: async () => ++asked < 5 }), false); api.sim.state.mem.set(M.PAGE_AT, 0);
+    assert.ok(def.sendQuestion(M.settingsMessages(d, 0))); assert.equal(!!def.sendQuestion([M.programMessage(3, P.make(1, 'Lib'), 0)]), !P.quad);
     for (const p of M.settingsParams) { const v = p.options ? p.options.at(-1)[0] : p.max; writeParam(d, p, v, api.ctx); assert.equal(readParam(d, p), v, p.key); }
     assert.equal(await M.sendSettings(api), 2); assert.deepEqual(Array.from(api.sim.state.settings), Array.from(d));
     assert.deepEqual(sett.fromSyx(M.settingsMessages(d, 0)), d); const items = def.libraryItems([M.programMessage(3, P.make(1, 'Lib'), 0), ...M.settingsMessages(d, 0)]); assert.deepEqual(items.map((x) => x.object), ['program', 'settings']); assert.deepEqual(items[1].data, d);
+  });
+
+  test(`${name}: while a new algorithm waits, nothing of that effect goes out and the unit's algorithm stays known`, async () => {
+    M.unit.target = 4; const api = apiOf(M), d = await prog.fetch(api), { ctx } = api; ctx.data.program = d; d.set(P.make(1, 'Wait')); api.send(prog.sendAll.build(d, ctx)); assert.ok(M.isLive(ctx));
+    const at = P.at(P.structure(d).effects[0].i), size = P.structure(d).effects[0].size, had = M.unit.mirror[at], before = Uint8Array.from(d), stereo = P.ALG[size].findIndex((m) => m.name === 'Delay');
+    // held back: the Quad never sends an algorithm alone; the Studio 400 holds it while something else waits (here a source's value)
+    if (P.quad) assert.equal(change(d, 'e0_alg', stereo, ctx), null); else { const level = d[AT.sources]; d[AT.sources] = level ^ 1; assert.equal(change(d, 'e0_alg', stereo, ctx), null); d[AT.sources] = level; }
+    for (const [key, v] of [['e0_v0', 11], ['e0_v1', 12], ['e0_on', 0], ['e0_on', 1], ['e0_pre', 1], ['e0_only', 1], ['e0_pre', 255], ['level', 40], ['e1_on', 0]]) { if (key !== 'e0_only' || !view(par(key), d).hidden) { const out = (change(d, key, v, ctx) || []).filter((m) => M.parse(m).kind !== 'read'); if (P.quad || key !== 'e0_pre') assert.deepEqual(out, [], `${key} waits too`); } if (!P.quad && key === 'e0_pre') break; }
+    assert.equal(M.unit.mirror[at], had, 'the mirror keeps the algorithm the unit has'); assert.equal(M.isLive(ctx), false);
+    { const q = Uint8Array.from(d); for (const i of M.waiting(q)) M.fillPreset(q, i, P.moduleOf(q, i).params.map((p) => P.neutral(p, P.moduleOf(q, i)))); d.set(q); }
+    api.send(prog.sendAll.build(d, ctx)); assert.equal(M.unit.mirror[at] & 127, stereo); assert.ok(M.isLive(ctx)); const x = change(d, 'e0_v1', 13, ctx) || change(d, 'e0_v0', 14, ctx); assert.ok(x?.length, 'after Store and load values go out again');
+    // back to the program the unit has (Undo): live again without a send
+    const now = Uint8Array.from(d); change(d, 'e0_alg', before[at] & 127, ctx); if (P.quad) assert.equal(M.isLive(ctx), false); d.set(now); if (P.quad) assert.ok(M.isLive(ctx)); M.unit.target = 0;
   });
 
   test(`${name}: translators`, () => {

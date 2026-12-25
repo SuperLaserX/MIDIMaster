@@ -32,6 +32,7 @@ export function dddDef(T, texts) {
   const redraw = (g) => g.emit?.('groove-batch', { reload: true });
   const MOST = M.mostMessages(L);
   const fail = (text, mark) => Object.assign(new Error(text), { [mark]: true });
+  const hexOf = (b) => [...b].join();
   const silentError = () => fail(`The ${NAME} did not answer. ${ON_PAGE}`, 'silent');
   const isSilent = (err) => /No reply/.test(err?.message ?? '');
   const ownOnly = (_m, raw) => M.isOwn(raw, L);
@@ -150,7 +151,7 @@ export function dddDef(T, texts) {
   }
   /** What a combination with a missing fill-in does to the unit (M.riskOf), said before it goes there. */
   const riskText = (combis) => (combis.some((rec) => M.riskOf(rec).length) ? 'A changed combination has a rhythm without a fill-in: the unit can lose its whole memory when it plays it (see Pattern details, Combinations). ' : '');
-  const sendAction = async (api) => { const lines = await sendChanges(api); if (lines?.length) api.toast(lines[0], 'warn', 9000); api.refresh(); };
+  const sendAction = async (api) => { const lines = await sendChanges(api); if (lines?.length) api.toast(lines[0], 'warn', 9000); api.refresh(); return !!lines; };
 
   // ------------------------------------------------------------------ the instrument settings
   const params = S.settingParams(T), byKey = new Map(params.map((p) => [p.key, p])), letterOf = new Map(keys.map((k) => [k.note, k.letter]));
@@ -202,7 +203,7 @@ export function dddDef(T, texts) {
     name: () => '', category: () => 'none', patchKinds: ['rhythm'],
     toCommon: setsToCommon, fromCommon: setsFromCommon,
     note: `Changes wait here until Send changes: the ${NAME} takes its settings only with its whole memory.`,
-    actions: [{ label: 'Send changes', title: `Read the ${NAME}, put in every change made here and on the other pages, send it back`, needs: 'reply', run: sendAction }],
+    actions: [{ label: 'Send changes', title: `Read the ${NAME}, put in every change made here and on the other pages, send it back`, needs: 'reply', sends: true, run: sendAction }],
     fromSyx: (msgs) => { const m = wholeOf(msgs); return m ? M.flat(m.sets) : null; },
   };
 
@@ -312,6 +313,7 @@ export function dddDef(T, texts) {
     const m = parsed(api.data);
     const r = await rewrite(api, { title: 'Replace everything', text: `Replaces all ${ALL} on the ${NAME} with this memory (${memoryTitle(api.data)}).`, button: 'Replace everything', change: () => m });
     if (r) api.toast(outcome(r)[0] ?? 'Sent and read back: the same.', r.diff.length ? 'warn' : 'good', 6000);
+    return !!r;
   }
   async function putBack(api) {
     const m = stateOf(api.g).before;
@@ -338,8 +340,8 @@ export function dddDef(T, texts) {
     fetch: async (api) => { await readMemory(api); return api.g.objectData.memory; },
     note: `All ${ALL}, as read. The system settings are not in it. Save it in the Branch Library before big changes.`,
     actions: [
-      { label: `Replace everything on the ${NAME}`, title: `Send this whole memory: it replaces all ${ALL}`, needs: 'reply', run: replaceAll },
-      { label: 'Put back', title: `Send the memory the ${NAME} had before the last send from here`, needs: 'reply', run: putBack },
+      { label: `Replace everything on the ${NAME}`, title: `Send this whole memory: it replaces all ${ALL}`, needs: 'reply', sends: true, run: replaceAll },
+      { label: 'Put back', title: `Send the memory the ${NAME} had before the last send from here`, needs: 'reply', sends: false, run: putBack },
     ],
     toSyx: (d) => M.encodeDump(M.buildMemory(parsed(d), L), L),
     fromSyx: (msgs) => { const m = wholeOf(msgs); return m ? M.buildMemory(m, L) : null; },
@@ -363,7 +365,40 @@ export function dddDef(T, texts) {
     return [{ key: `m${i}`, label: 'Whole memory', name: memoryTitle(data), object: 'memory', data, msgs: run }, { key: `s${i}`, label: 'Instrument settings', name: '', object: 'settings', data: M.flat(m.sets), msgs: run }];
   });
   /** Asked before a file goes out as it is. */
-  const sendQuestion = (msgs) => (msgs.some((raw) => M.kindOf(raw, L) === 'start') ? { title: 'Replace everything', text: `This replaces all ${ALL} on the ${NAME}. ${ON_PAGE}${texts.protect ? ` ${texts.protect}` : ''}${runs(msgs).length && runs(msgs).every(wholeOf) ? '' : ` This file is damaged or incomplete: the ${NAME} would lose its memory.`}`, ok: 'Replace everything' } : null);
+  const sendQuestion = (msgs) => (msgs.some((raw) => M.kindOf(raw, L) === 'start') ? { title: 'Replace everything', text: `This replaces all ${ALL} on the ${NAME}. ${ON_PAGE} ${texts.beforeSend}${runs(msgs).length && runs(msgs).every(wholeOf) ? '' : ` This file is damaged or incomplete: the ${NAME} would lose its memory.`}`, more: 'The editor first reads the memory of the unit and keeps it for Put back on the Memory page. After the send it reads the memory again.', ok: 'Replace everything' } : null);
+  // A dump sent from the Branch Library: the memory is read before it and kept for Put back, and read again after it.
+  const isIdentity = (raw) => M.kindOf(raw, L) === 'identity';
+  const rewriteOnSend = (raw, ctx) => {
+    if (M.kindOf(raw, L) !== 'start') return null;
+    Object.assign(stateOf(ctx), { keep: true, there: false });
+    return [M.identityRequest(), M.dumpRequest(L), M.identityRequest(), raw]; // (the last question gives the unit its time after the dump)
+  };
+  const awaitOnSend = (raw, ctx) => {
+    const st = stateOf(ctx);
+    if (!st.keep) return null;
+    if (hexOf(raw) === hexOf(M.identityRequest())) return st.there ? null : { answer: isIdentity, ok: () => (st.there = true), timeout: 3000 };
+    if (M.kindOf(raw, L) !== 'request') return null;
+    st.keep = false;
+    const got = [];
+    return {
+      timeout: st.there ? 90000 : 3000, // (a memory that a broken send left behind takes the unit a minute)
+      answer: (b) => { if (!M.isOwn(b, L)) return false; got.push(Uint8Array.from(b)); return M.kindOf(b, L) === 'end'; },
+      ok: () => { const m = wholeOf(got); if (m && !st.broken) st.before = m; return !!m; },
+    };
+  };
+  async function afterSend(api, msgs) {
+    const st = stateOf(api.g), run = runs(msgs).at(-1);
+    if (!msgs.some((raw) => M.kindOf(raw, L) === 'start')) return null;
+    st.broken = true; st.keep = false;
+    const sent = run && wholeOf(run), what = ['the memory (Put back is on the Memory page)'];
+    try {
+      await ready(api);
+      const back = await listen(api);
+      if (!sent || M.differences(sent, back, L).length) return { lost: what };
+      st.broken = false; take(api.g, back);
+      return {};
+    } catch { return { unread: what }; }
+  }
 
   // ------------------------------------------------------------------ demo mode: a unit answering as its program does
   function simulate() {
@@ -420,10 +455,10 @@ export function dddDef(T, texts) {
     minGap: 2,
     // the unit reads a dump with everything else stopped: it needs the time to show its page after the start block and to
     // put each block away (the pauses it leaves itself when it sends)
-    gapAfter: (bytes) => { const k = M.kindOf(bytes, L); return k === 'start' ? START_GAP : k === 'data' ? BLOCK_GAP : k === 'end' ? END_GAP : 0; },
+    gapAfter: (bytes) => { const k = M.kindOf(bytes, L); return k === 'start' ? START_GAP : k === 'data' ? BLOCK_GAP : k === 'end' || (k === null && hexOf(bytes) === hexOf(M.identityRequest())) ? END_GAP : 0; },
     unitSetup: texts.unitSetup,
     describe, recognise: (raw) => M.isOwn(raw, L), isOwn: (raw) => M.isOwn(raw, L), isRequest: (raw) => M.kindOf(raw, L) === 'request',
-    simulate, libraryItems, sendQuestion, groove,
+    simulate, libraryItems, sendQuestion, rewriteOnSend, awaitOnSend, afterSend, groove,
     requests: [{ label: 'Whole memory', bytes: () => M.dumpRequest(L) }],
     objects: [settings, memory],
     pages: [{

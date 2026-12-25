@@ -22,7 +22,7 @@ import { dt1, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../
 import xt, {
   MODEL, A, ZONES, build, defaults, fetchParts, readPatchOf, rq1Msg, userPatch, writeParts, patchBases, fromSyxInto, receiver,
   slotNo, libraryItemsFor, describeFor, CATEGORY_IDS, FROM_CATEGORY, PATCH_GENERATOR, select, nameOf, blockChange,
-  readAndRememberWaves, rememberedWaves, digitalOutMsg, DIGITAL_OUT,
+  readAndRememberWaves, rememberedWaves, renameWaveActions, digitalOutMsg, DIGITAL_OUT,
 } from './roland-vsynthxt.js';
 import { CATEGORIES } from './roland-vsynthxt-fw.js';
 import { PRESET_WAVES } from './roland-vsynthxt-waves.js';
@@ -202,6 +202,7 @@ export function simulate() {
       }
     }
   }
+  const renamed = new Map(); // as the unit: until power off
   return {
     handle(d) {
       if (d[0] !== 0xf0) return null;
@@ -212,9 +213,14 @@ export function simulate() {
         // the 5-byte address: kind << 28 | (n - 1) << 14 | low
         const kind = d[6], n = d[7] << 7 | d[8], low = d[9] << 7 | d[10];
         if ((kind !== 4 && kind !== 5) || low) return [];
-        const name = PRESET_WAVES[n] ? PRESET_WAVES[n].padEnd(16).slice(0, 16) : '';
+        const name = renamed.get(kind * 1000 + n) ?? (PRESET_WAVES[n] ? PRESET_WAVES[n].padEnd(16).slice(0, 16) : '');
         const body = [...Array.from(d.slice(6, 11)), ...Array.from({ length: 16 }, (_, i) => name.charCodeAt(i) || 0)];
         return [[0xf0, 0x41, 0x10, 0x00, 0x24, 0x12, ...body, checksum(body), 0xf7]];
+      }
+      if (d[3] === 0x00 && d[4] === 0x24 && d[5] === 0x12) {
+        const n = d[7] << 7 | d[8], text = d.slice(11, d.length - 2);
+        if ((d[6] === 4 || d[6] === 5) && !d[9] && !d[10] && PRESET_WAVES[n] && text.length === 16) renamed.set(d[6] * 1000 + n, String.fromCharCode(...text));
+        return [];
       }
       if (d[3] !== MODEL[0] || d[4] !== MODEL[1]) return [];
       const a = addrToInt(Array.from(d.slice(6, 10)));
@@ -315,7 +321,7 @@ export default {
       // the patch data is the XT's byte for byte, so its translator serves both
       toCommon: xtPatch.toCommon,
       fromCommon: xtPatch.fromCommon,
-      actions: [waveNamesAction, ...p00Actions],
+      actions: [waveNamesAction, ...renameWaveActions(WAVE_NAMES, 'V-Synth'), ...p00Actions],
       note: `Edits the patch being played (the temporary patch); changes are heard at once. Store writes it into a user patch. Reading a whole patch takes ${patchBuilt.parts.length} blocks, a few seconds.`,
       // The temporary patch only: the OS stores every DT1 at 10 00 00 00 in the temporary area and nowhere else
       // (tests/roland-vsynth-emu.test.js), and the temporary area is lost when a patch is selected or at power off.

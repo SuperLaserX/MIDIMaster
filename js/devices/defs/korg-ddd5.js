@@ -2,7 +2,7 @@
 // patterns, 24 songs, 8 combinations, 6 instrument settings. From its own program (27C512, uPD7810), run in an emulator
 // (tools/korg/ddd/board.mjs, check.mjs); docs/devices/korg-ddd5.md. The editor is korg-ddd-def.js.
 //
-// No manual was at hand: the names of its keys here are those its display gives the pages they open.
+// The key names are those of its owner's manual (programmable front panel; the preset panel names some keys differently).
 import { dddDef } from './korg-ddd-def.js';
 import { TABLES } from './korg-ddd-model.js';
 
@@ -29,23 +29,24 @@ const T = {
   demoKey: (c) => DEMO_KEYS[c] ?? c,
 };
 
-const SYSTEM = 'Fifth mode key (shows CLOCK)';
+const SYSTEM = 'MODE key 5';
 export default dddDef(T, {
-  page: 'the fifth mode key (shows CLOCK), then f8 until *MIDI* shows',
-  clock: 'fifth mode key, f1',
-  beforeSend: 'Do not press a key on the unit until it is read back.',
+  page: 'MODE key 5 (SYSTEM FUNCTION), then f-8 until *MIDI* shows',
+  clock: 'MODE key 5, f-1',
+  beforeSend: 'Do not press a key on the unit until it is read back: TAP TEMPO/CANCEL empties its memory.',
   ifDifferent: 'Send again. If it stays different,',
-  sections: 'The patterns the song plays after CHANGE OPERATION (PRESET). RHYTHM repeats, FILL-IN plays for the rest of a bar, ENDING plays once and stops. The fill-in key is the key that adds flams to a recording. When it starts the unit, INTRO plays first. On the unit: SONG CREATE, -1 before PART01.',
-  combis: 'A combination plays sections of several songs, each with the instrument setting of its song. The fill-in key plays Fa during Ra, and Fb during Rb. Press it again during the fill-in to go on with the other rhythm. The unit shows combinations only after CHANGE OPERATION (PRESET), as numbers 41 to 48.',
+  sections: 'The four patterns of the preset song: the unit plays them in PRESET mode (MODE key 5, f-7 OPERATION). START plays RHYTHM, which repeats. The INTRO/FILL-IN key starts with INTRO, and plays FILL-IN for the rest of a bar while the unit plays. The ENDING key plays ENDING once, then the unit stops. On the unit: SONG CREATE, -1 before PART01.',
+  combis: 'A combination plays sections of several songs, each with the instrument setting of its song. The INTRO/FILL-IN key plays Fa during Ra, and Fb during Rb. Press it again during the fill-in to go on with the other rhythm. The unit shows combinations only in PRESET mode (PRESET key 4, then A to H), as C41 to C48.',
   unitSetup: [
-    { name: 'Page DATA TRANSFER, *MIDI*', value: 'shown', required: true, where: `${SYSTEM}, then f8 until *MIDI* shows`, need: 'reading and sending its memory.', more: 'The unit takes and sends system exclusive only while this page shows. It stays on the page after a transfer.' },
-    { name: 'MIDI RECEIVE, NOTE', value: 'AVAILABLE', where: `${SYSTEM}, f2`, need: 'playing its keys from the editor.', more: 'Press f2 again for OMNI MODE, CHANNEL and INST NOTE. Set OMNI MODE to ON, or CHANNEL to the channel selected here.' },
-    { name: 'MIDI RECEIVE, INST NOTE', value: 'as after a reset', where: `${SYSTEM}, f2, f2, f2, f2`, need: 'playing the right key from the editor.', more: 'The unit does not send these notes. After a reset: A 36, B 38, C 42, D 46, E 56, F 39, G 37. H 48, I 45, J 41, K 49, L 51, M 57, N 69.' },
-    { name: 'CLOCK', value: 'MIDI', where: `${SYSTEM}, f1`, need: 'the tempo of the editor when the unit plays.' },
+    { name: 'Page DATA TRANSFER, *MIDI*', value: 'shown', required: true, where: `${SYSTEM}, then f-8 until *MIDI* shows`, need: 'reading and sending its memory.', more: 'The unit takes and sends system exclusive only while this page shows. With the preset front panel: PRESET key 5 (FUNCTION), then H until *MIDI* shows.' },
+    { name: 'MIDI RECEIVE, NOTE', value: 'AVAILABLE', where: `${SYSTEM}, f-2`, need: 'playing its keys from the editor.', more: 'Press f-2 again for OMNI MODE, CHANNEL and INST NOTE. Set OMNI MODE to ON, or CHANNEL to the channel selected here.' },
+    { name: 'MIDI RECEIVE, INST NOTE', value: 'as after a reset', where: `${SYSTEM}, f-2, f-2, f-2, f-2`, need: 'playing the right key from the editor.', more: 'The unit does not send these notes. After a reset: A 36, B 38, C 42, D 46, E 56, F 39, G 37. H 48, I 45, J 41, K 49, L 51, M 57, N 69.' },
+    { name: 'CLOCK', value: 'MIDI', where: `${SYSTEM}, f-1`, need: 'the tempo of the editor when the unit plays.' },
   ],
   midiNotes: [
-    'Notes play the instrument keys by INST NOTE (MIDI RECEIVE). The editor uses the notes a reset gives. They are on the Connect page.',
-    'Program change 0-5 selects the instrument setting while SET SELECT shows. Song select 0-23 selects a song while SONG SELECT shows, or after CHANGE OPERATION. No message selects a combination. It takes Start, Stop, Continue and the clock only with CLOCK at MIDI.',
+    'Notes 25-71 play the instrument keys by INST NOTE (MIDI RECEIVE). The editor uses the notes a reset gives. They are on the Connect page.',
+    'A note played while a note 72-96 is held gets a SEQ TUNE of -12 to +12. With a note 9-24 held, it gets a SEQ DECAY of 0-15.',
+    'Program change 0-5 selects the instrument setting while SET SELECT shows. Song select 0-23 selects a song while SONG SELECT shows, or in PRESET mode. No message selects a combination. It takes Start, Stop, Continue and the clock only with CLOCK at MIDI.',
     'Its keys send notes with MIDI TRANSMIT, NOTE at AVAILABLE, each on its own channel (INST CH).',
     'Not in its memory dump, and set on the unit only: clock, MIDI receive and transmit, metronome. ROM card sounds do not travel over MIDI.',
   ],

@@ -4,7 +4,9 @@
 //
 // Definition (def.objects[]):
 //   key, page, label, size
-//   notLive: true                        changes are not sent as they are made (an action sends them)
+//   notLive: true                        changes are not sent as they are made (an action sends them); undo, redo and
+//                                        compare then change the editor only. As a getter it says so by the unit's state
+//   history: false                       no undo steps and no state line (edits.js)
 //   init() -> Uint8Array                 default contents before anything is fetched
 //   request(ctx) -> bytes, match(raw) -> bool, decode(raw, ctx) -> Uint8Array
 //   fetch(api) -> Promise<Uint8Array>      instead of request/match/decode, for multi-message reads
@@ -40,7 +42,9 @@
 //                                        section (views/gallery.js); the others are pages of their own
 //   params: [...]                        see core/model/memmap.js; plus send(v, ctx, data) -> message(s),
 //                                        keepNext: true (this control and the next one read as one, e.g. a
-//                                        destination and its depth: they stay on one line of the card)
+//                                        destination and its depth: they stay on one line of the card),
+//                                        lineStart: true (this control starts a line of its card: the first
+//                                        setting of each of several like sets, e.g. of a controller)
 //                                        and dynamic(data, ctx) -> {label, options, format, max, hidden, help}
 //                                        for parameters whose meaning depends on other values. After every
 //                                        change the other shown controls follow at once: a new list, label
@@ -58,6 +62,10 @@
 //                                        for the second option: the panel buttons of the Prophet-600;
 //                                        'fader': a vertical slide fader, for panels of sliders: the Nymphes;
 //                                        it works as a knob does: typed values, wheel, envelope graphs)
+//                                        control: 'drawbar': a fader drawn as an organ's drawbar, for units with
+//                                        real drawbars: 0 at the top, pulled down for more, the handle in the
+//                                        colour of the footage in its label (or bar: 'brown' | 'white' |
+//                                        'black'): ../drawbar.js. Every rule for faders holds for it.
 //                                        ('list' without options lists every value with its shown text).
 //                                        control: 'cc' (or a label such as "CC", "Control No.", "Ctrl #" on
 //                                        0-127, or values shown as "CC 7"): a list "Modulation (1)",
@@ -112,7 +120,8 @@
 //                                        names it, a column per setting, Show all notes, a switch between the maps in
 //                                        use, the kit's own actions, a row's name playing its note; kit.section: the
 //                                        table is that section's tab only (the other sections show their cards)
-//   panel: (e) => {render(body, bar), shows(p), change?(p, v, ctl), settle?(), sync?(), received?(), sent?()}
+//   panel: (e) => {render(body, bar), shows(p), change?(p, v, ctl), settle?(), sync?(), received?(), sent?(),
+//                  state?(), undo?(), redo?(), compare?()}
 //                                        a page body of the definition's own instead of the section tabs and cards, made of
 //                                        this editor's controls: e has {g, obj, st, data, view, control, groupCard, graph,
 //                                        write, shown, render, send, api, slots, fetch, sendWhole, params}. render draws it
@@ -120,7 +129,10 @@
 //                                        control moved (default: write it, then shown); settle(): called before the object is
 //                                        read, sent whole, stored, exported, another target chosen or the page left; sync():
 //                                        at the start of every redraw; received(): the unit is about to change the data;
-//                                        sent(): the whole object went out. First user: the ZEN-Core tone page
+//                                        sent(): the whole object went out. A panel that keeps undo steps of its own
+//                                        gives the head's state line its facts: state() -> {compare, fromUnit, changed,
+//                                        unsent, canUndo, canRedo}, with undo(), redo() and compare(); it calls
+//                                        e.stateChanged() when they change. First user: the ZEN-Core tone page
 //                                        (defs/zencore-panel.js)
 //   sendAll: {label, build(data, ctx)}   sends the whole object (e.g. to the edit buffer)
 //     question(data, ctx) -> text        (opt-in) asked first, with Cancel, for a send that writes into the unit's
@@ -132,10 +144,21 @@
 //                                        Library's Audition never makes a send that writes memory, and library sends
 //                                        ask first (generic/sendto.js)
 //   actions: [{label, title, run(api)}]  extra buttons (store, initialise...); per action (opt-in, asked at each render):
+//     sends: true                        on a notLive object: this action sends the object as the editor shows it, and
+//                                        run() gives true when it did (not when the person cancelled): the state line
+//                                        then stops saying "not sent". sends: false: a label such as "Send..." that
+//                                        sends something else. A send action without `sends`: the state line does not
+//                                        say "not sent" at all (edits.js knowsSends)
 //     available(g) -> bool               false: not shown (e.g. a function that needs a link bridge this app has not)
 //     disabled(g) -> text | null         a text: shown disabled, the text as its tooltip (why not now)
 //   target: {label, options(ctx) -> [[value, label]], value(), set(value)}
 //                                        which copy on the device is edited (e.g. patch mode or a part)
+//   liveLink(g) -> null | {step(from, to) -> 'params' | false}   (opt-in) a live link of the definition's own (a USB
+//                                        network link) carries this object's changes now, not MIDI messages: a change
+//                                        counts as sent, and a step of undo, redo or compare is given to step(). It
+//                                        sends single settings only, never the whole sound and never a store; false:
+//                                        nothing was sent (the settings alone do not carry the step). When the link
+//                                        drops before a step has arrived, the definition says so (edits.js noteLost)
 //   receive(raw, data, ctx) -> Uint8Array | null   apply a message the device sent on its own
 //   name(data) -> string                 display name
 //   namesFrom: [object key]              other objects whose slot names its parameter lists show (dynamic options
@@ -222,10 +245,11 @@
 //   groove.ctlLabel / ctlRange, groove.patterns.embedded / window, groove.transport.unit: false   a device page that
 //                                        holds the Pattern page itself (the K2000's Songs: a song's events)
 
-import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge } from '../../../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge, menuButton, menuRule } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { rich, plainIcons } from '../../../core/ui/inline-icons.js';
 import { knob, fader, selectField, numberField, switchField, offOnPair, cellSpan, listSpan, textWidth } from '../../../core/ui/controls.js';
+import { drawbar, drawbarName } from '../drawbar.js';
 import { packCards } from '../../../core/ui/pack.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
 import { findStepLanes, stepModel } from '../step-lanes.js';
@@ -233,13 +257,14 @@ import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
 import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions, shownNumber } from '../../../core/model/memmap.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
-import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, askedRead } from '../objects.js';
-import { editState, look, noteChange, noteTold, noteSent, noteLost, stepBack, stepOn, isChanged, sameBytes, chip as stateChip } from '../edits.js';
+import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, askedRead, asList } from '../objects.js';
+import { editState, look, noteChange, noteTold, noteSent, noteLost, noteDiscard, stepBack, stepOn, isChanged, sameBytes, chip as stateChip, chipFor, waits, knowsSends } from '../edits.js';
 import { changeMessages } from '../generator.js';
 import { auditionRefusal } from '../sendto.js';
 import { checkStored, notStored } from '../storecheck.js';
+import { beforeWrite } from '../beforewrite.js';
 import { startNamesJob, autoNamesOn, readThisSession } from '../namesjob.js';
-import { importFromMainLibrary } from './mainlib-pick.js';
+import { soundMenu } from './soundmenu.js';
 import { openChoicesNotice } from './choices.js';
 import { galleryGrid, galleryNote } from './gallery.js';
 import { kitView } from './kit.js';
@@ -407,6 +432,7 @@ export function editorView(root, g, params = {}, obj) {
   let arrivedAt = -1e9;
   const landing = []; // [key, control]: built at the value it had, to move once the page is on the screen
   function arrive() {
+    st.differCards = null; // ("Changed only": the cards are worked out again)
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     const calm = typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && !document.hidden && !panel && now - arrivedAt > 400 && shownAs.size > 0;
     arrivedAt = now;
@@ -441,7 +467,7 @@ export function editorView(root, g, params = {}, obj) {
     const value = readParam(d, p);
     const out = p.send ? p.send(value, g.ctx, d) : obj.sendParam?.(p, value, d, g.ctx);
     if (out) send(out, out.sendKey === undefined ? `${obj.key}:${p.sendKey || p.key}` : out.sendKey);
-    edited(p.key, !!out && !!g.connected);
+    edited(p.key, (!!out && !!g.connected) || !!obj.liveLink?.(g));
     return true;
   }
   /** The page after parameter p was changed with control ctl. */
@@ -461,6 +487,7 @@ export function editorView(root, g, params = {}, obj) {
   // ------------------------------------------------------------ controls
   const view = (p) => (p.dynamic ? { ...p, ...p.dynamic(data(), g.ctx) } : p);
   const paramByKey = new Map((obj.params || []).map((p) => [p.key, p]));
+  const nextKey = new Map((obj.params || []).map((p, i, all) => [p.key, all[i + 1]?.key])); // (keepNext: the setting a control stays with)
   const asView = (p) => { try { return view(p); } catch { return p; } };
   const shownControls = new Map(); // key -> the control shown for it (graphs move them along)
 
@@ -642,15 +669,18 @@ export function editorView(root, g, params = {}, obj) {
       // a value that arrived (arrive()): the control starts at the value it showed and moves to the new one
       const from = arriving?.get(p0.key);
       const moves = typeof from === 'number' && from !== value && from >= min && from <= max;
-      el = (kind === 'fader' ? fader : knob)({
+      const bar = kind === 'fader' && p.control === 'drawbar'; // (memmap.js controlKind: a fader in all but its drawing)
+      el = (bar ? drawbar : kind === 'fader' ? fader : knob)({
         label, value: moves ? from : value, min, max, readOnly: p.readOnly, format: (v) => formatParam(p, v), onChange: (v) => change(p0, v, el), title: tip(),
         parse: (text, cur) => parseParam(p, text, cur), scale: scaleOf(p0, p), zero: cell.zero,
         reset: () => { try { return readParam((initData ??= obj.init()), p); } catch { return null; } }, // Delete: the value of "Default values"
+        ...(bar ? { name: drawbarName(p.label, row, group), colour: p.bar } : null),
       });
       if (moves) landing.push([p0.key, el]);
     }
     el.classList.add(`w${cell.span}`);
-    if (p0.keepNext) el.dataset.keep = 'next'; // (cells(): one cell of the grid with the control after it)
+    if (p0.keepNext && nextKey.get(p0.key)) el.dataset.keep = nextKey.get(p0.key); // (cells(): one cell of the grid with the control of the setting after it)
+    if (p0.lineStart) el.dataset.line = '1'; // (cells(): the line before it ends)
     if (label !== p.label) el.dataset.name = p.label; // the whole name, for the line that names the control under the pointer (core/ui/readout.js)
     shownControls.set(p0.key, el);
     shownAs.set(p0.key, { sig: sigOf(p, value), v: value, group, row });
@@ -757,8 +787,9 @@ export function editorView(root, g, params = {}, obj) {
   // A list on the grid has the width of its cell and holds only its choice until it is used (selectField lazy); in a
   // wrapping row its width comes from its choices, so it is made whole there.
   const whole = (el) => { el.fill?.(); return el; };
-  // Two controls that read as one (the first says keepNext) are one cell of the grid, as wide as both: the grid
-  // cannot put them on two lines (css .pgrid > .pair)
+  // Two controls that read as one (the first says keepNext; the second is the setting after it in the definition)
+  // are one cell of the grid, as wide as both: the grid cannot put them on two lines (css .pgrid > .pair). When the
+  // second is not shown, the first stands alone
   const widths = (el) => String(el.className || '').split(/\s+/).filter((c) => /^w\d+$/.test(c));
   const spanOf = (el) => Number(widths(el)[0]?.slice(1)) || 2;
   const fitPair = (pair) => {
@@ -769,7 +800,8 @@ export function editorView(root, g, params = {}, obj) {
   const paired = (els) => {
     const out = [];
     for (let i = 0; i < els.length; i++) {
-      if (els[i].dataset?.keep === 'next' && els[i + 1]) { out.push(fitPair(h('div.pair', els[i], els[i + 1]))); i++; } else out.push(els[i]);
+      if (els[i].dataset?.line && out.length) out.push(h('div.pbreak')); // lineStart: this control starts a line
+      if (els[i].dataset?.keep && els[i + 1] && shownControls.get(els[i].dataset.keep) === els[i + 1]) { out.push(fitPair(h('div.pair', els[i], els[i + 1]))); i++; } else out.push(els[i]);
     }
     return out;
   };
@@ -840,13 +872,13 @@ export function editorView(root, g, params = {}, obj) {
     return holder;
   }
 
-  function targetSelect() {
+  function targetSelect(options = obj.target?.options(g.ctx)) {
     const t = obj.target;
     if (!t) return null;
     const sel = h('select', {
       title: t.title || '',
       onchange: () => { panel?.settle?.(); t.set(sel.value); g.loadedKeys?.delete(obj.key); render(); if (g.connected) fetchObject(); },
-    }, t.options(g.ctx).map(([v, l]) => h('option', { value: v, selected: String(v) === String(t.value()) }, l)));
+    }, options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(t.value()) }, l)));
     return h('label.row.target', h('span.muted', t.label), sel);
   }
 
@@ -872,7 +904,7 @@ export function editorView(root, g, params = {}, obj) {
       const before = data();
       const d = nf.set(Uint8Array.from(before), text);
       st.naming = true; // (a typed name is no load: a failed read stays in the page head, and it is one undo step)
-      try { g.setObjectData(obj.key, d, { edit: true, key: `name${i || ''}`, sent: !obj.notLive && !!nf.send && !!g.connected }); } finally { st.naming = false; }
+      try { g.setObjectData(obj.key, d, { edit: true, key: `name${i || ''}`, sent: (!obj.notLive && !!nf.send && !!g.connected) || !!obj.liveLink?.(g) }); } finally { st.naming = false; }
       const out = obj.notLive ? null : nf.send?.(d, g.ctx, before);
       if (out) send(out, `${obj.key}:name${i || ''}`);
       renderHead(false);
@@ -918,6 +950,157 @@ export function editorView(root, g, params = {}, obj) {
     }
     return null;
   }
+  // ---- The buttons of the head (UI stage 4, entry 5; UX U6). One line, in tiers, from the left:
+  //   the target list, "Get from device" (the one filled button), the whole send, "Store" of the slot list, the
+  //   definition's own actions, the menu "Library" (the Head Library and files), "More" (what found no room), and
+  //   after a rule the actions that remove data (red).
+  // What does not fit in the line goes into "More": the red actions first, then the definition's own from the last
+  // one (action.pin: after the others), then Store and the send. A button in a menu is the same element with the
+  // same text: a key or a test finds and presses it there. In a head with very little room "Get from device" is
+  // "Get" and the menus are their icons (class tight).
+  let headParts = null; // of the head drawn last
+  const headFit = { sig: '', w: -1, out: 0, tight: false }; // the last fit (the head is drawn after every change: measured once)
+  let headW = 0; // the width of the head, from the watcher below (0: not laid out yet)
+  let headStore = null; // the head's "Store": presses the one of the slot list
+  let soundActs = null; // the Head Library, copy and paste (soundmenu.js): made once, false where the page has none
+  // The head is drawn again after every change of a setting. What stays the same is made once: an icon costs more
+  // than its button, and a menu with its items more than both.
+  const headIcons = new Map();
+  const headIcon = (name, at = name) => { let e = headIcons.get(at); if (!e) headIcons.set(at, e = icon(name)); return e; };
+  let headLib; // {menu} "Library" or "File", or {one}: the page's only file button (or null)
+  let headMore = null; // the menu "More"
+  let headRow = null; // the row of the title, the name boxes and the buttons
+  /** What the page writes after its title: the name of what it holds (where no name box shows it), and the density. */
+  function headSig() {
+    let density = '';
+    try { density = document.documentElement.dataset?.density || ''; } catch { density = ''; }
+    return `${density}\u0001${obj.name && !nf ? obj.name(data()) : ''}\u0001${headNames.length}`;
+  }
+  function headButtons() {
+    const what = obj.label.toLowerCase(), model = g.entry.model;
+    const own = (obj.actions || []).filter((a) => !a.available || a.available(g));
+    const targets = obj.target ? obj.target.options(g.ctx) : null;
+    // what the buttons show, as a text: while it is the same, the buttons of the head drawn before stay in the page
+    const cant = (needs) => (!needs || !g.cannot || g.can(needs) ? '' : String(g.cannot(needs)));
+    const key = [
+      canFetch(obj) ? `get\u0002${cant(obj.needs)}` : '',
+      obj.sendAll ? `${obj.sendAll.label}\u0002${obj.sendAll.title || ''}\u0002${cant(obj.sendAll.needs ?? obj.needs)}` : '',
+      ...own.map((a) => `${a.label}\u0002${a.disabled?.(g) || ''}\u0002${a.title || ''}\u0002${cant(a.needs)}`),
+      targets ? `${obj.target.value()}\u0002${targets.map(([v, l]) => `${v}\u0003${l}`).join('\u0002')}` : '',
+    ].join('\u0001');
+    if (headParts && headParts.key === key) {
+      const sig = `${key}\u0001${headSig()}`;
+      if (sig !== headParts.sig) { headParts.sig = sig; headFit.sig = ''; } // (the title takes another width: fitHead() measures again)
+      return headParts.acts;
+    }
+    sendBtn = null;
+    getBtn = null;
+    sendActs.length = 0;
+    getBtn = canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${what} from the ${model} (${MOD}+G)` }), headIcon('download'), h('span', 'Get', h('span.wide-only', ' from device'))) : null;
+    sendBtn = obj.sendAll ? h('button.btn', gate(obj.sendAll.needs ?? obj.needs, { onclick: sendWhole, title: obj.sendAll.title ? `${obj.sendAll.title} (${MOD}+Enter)` : `${MOD}+Enter` }), headIcon('paper-plane'), obj.sendAll.label) : null;
+    // the slot list's Store, also in the head (U6): not where the definition has a store or write button of its own
+    const ownStore = /^(Store|Write)\b/.test(obj.sendAll?.label || '') || own.some((a) => /^(Store|Write)\b/.test(a.label));
+    if (obj.slots && !ownStore) headStore ??= h('button.btn', { hidden: true, onclick: () => sl?.card?.store?.click() }, icon('floppy-disk'), 'Store...');
+    else headStore = null;
+    const flow = []; // {el, kind: 'send' | 'store' | 'own' | 'danger', pin}
+    if (sendBtn) flow.push({ el: sendBtn, kind: 'send' });
+    if (headStore) flow.push({ el: headStore, kind: 'store' });
+    const reds = [];
+    for (const a of own) {
+      const why = a.disabled?.(g) || null;
+      // an action that removes data is drawn as one: action.danger, or a label that starts with such a word
+      const danger = a.danger ?? /^(Delete|Erase|Format|Initiali[sz]e)\b/.test(a.label);
+      // action.sends: run() gives true when the object went to the unit as the editor shows it
+      const run = () => Promise.resolve(a.run(api)).then((r) => { if (a.sends === true && r === true && E && alive) { noteSent(E, data()); paintState(); } }).catch((err) => g.error(err, a.label));
+      const btn = h('button.btn' + (danger ? '.danger' : ''), gate(a.needs, { title: why || a.title || '', disabled: !!why, onclick: run }), a.icon ? headIcon(a.icon, a) : null, a.label);
+      if (a.sends === true) sendActs.push(btn);
+      (danger ? reds : flow).push({ el: btn, kind: danger ? 'danger' : 'own', pin: !!a.pin });
+    }
+    flow.push(...reds);
+    // the Head Library, copy and paste, files: one menu (one plain button when there is one thing only)
+    if (headLib === undefined) {
+      soundActs = obj.params?.length && obj.mainlib !== false && g.host?.shell?.mainLibrary ? soundMenu(g, obj, data, { load: !!obj.init && !obj.readOnly }) : false;
+      const files = [
+        obj.toSyx ? h('button.btn', { onclick: exportSyx }, icon('file-export'), 'Export .syx') : null,
+        obj.fromSyx ? h('button.btn', { onclick: importSyx }, icon('file-import'), 'Import .syx') : null,
+      ].filter(Boolean);
+      const groups = [...(soundActs ? soundActs.groups : []), files].filter((x) => x.length);
+      headLib = groups.flat().length > 1
+        ? { menu: menuButton(soundActs ? 'Library' : 'File', { icon: icon(soundActs ? 'book' : 'file'), title: soundActs ? 'The Head Library, copy and paste, files on this computer' : 'Files on this computer', onOpen: soundActs ? soundActs.sync : null })
+          .set(groups.flatMap((x, i) => (i ? [menuRule(), ...x] : x))) }
+        : { one: files[0] || null };
+    }
+    const lib = headLib.menu || null;
+    if (headLib.one) flow.splice(flow.length - reds.length, 0, { el: headLib.one, kind: 'own' });
+    const more = headMore ??= menuButton('More', { icon: icon('ellipsis-vertical'), title: 'More actions' });
+    const target = targetSelect(targets);
+    const acts = h('div.obj-actions');
+    // what goes first when the line is too short
+    const rank = { danger: 0, own: 1, store: 3, send: 4 };
+    const drop = flow.map((x, i) => ({ x, i, r: x.kind === 'own' && x.pin ? 2 : rank[x.kind] })).sort((a, b) => a.r - b.r || b.i - a.i).map((e) => e.x);
+    const sig = `${key}\u0001${headSig()}`;
+    headParts = { key, acts, target, flow, drop, lib, more, sig };
+    syncHeadStore(false);
+    // placed once: by the fit kept for this head and width, else all in the line until fitHead() has measured
+    const keptFit = headFit.sig === sig && headFit.w === headW;
+    placeHead(keptFit ? headFit.out : 0, keptFit && headFit.tight);
+    return acts;
+  }
+  /** The head's buttons with `out` of them (in the order of headParts.drop) in "More". */
+  function placeHead(out, tight) {
+    const P = headParts;
+    const gone = new Set(P.drop.slice(0, out));
+    const row = P.flow.filter((x) => !gone.has(x)), menu = P.flow.filter((x) => gone.has(x));
+    for (const x of row) x.el.removeAttribute('role');
+    const calm = row.filter((x) => x.kind !== 'danger'), red = row.filter((x) => x.kind === 'danger');
+    if (P.more.el.parentNode && P.more.el.parentNode !== P.acts) P.more.el.remove(); // (out of the head drawn before: its items join the page once)
+    P.more.set([...menu.filter((x) => x.kind !== 'danger').map((x) => x.el), menu.length ? menuRule() : null, ...menu.filter((x) => x.kind === 'danger').map((x) => x.el)]);
+    P.acts.classList.toggle('tight', !!tight);
+    clear(P.acts).append(P.target, getBtn, calm.map((x) => x.el), P.lib?.el, P.more.el, red.length ? h('span.act-rule', { 'aria-hidden': 'true' }) : null, red.map((x) => x.el));
+  }
+  /** One line of buttons: from the last fit of the same head, or measured (one or two layouts of the head). */
+  function fitHead() {
+    const P = headParts;
+    if (!P || !headW || !P.flow.length) return;
+    if (headFit.sig === P.sig && headFit.w === headW) return; // (placed by headButtons())
+    const GAP = 6;
+    const wide = (el) => (el && !el.hidden ? Math.ceil(el.getBoundingClientRect().width) + GAP : 0);
+    const measure = (tight) => {
+      placeHead(0, tight);
+      P.more.el.hidden = false; // (counted while something must go)
+      P.acts.classList.add('measure');
+      const room = P.acts.clientWidth;
+      const fixed = wide(P.target) + wide(getBtn) + wide(P.lib?.el), moreW = wide(P.more.el);
+      const ws = new Map(P.flow.map((x) => [x, wide(x.el) + (x === P.flow.find((y) => y.kind === 'danger') ? 13 : 0)])); // (the rule before the red ones)
+      P.acts.classList.remove('measure');
+      P.more.el.hidden = true;
+      let total = fixed - GAP;
+      for (const w of ws.values()) total += w;
+      let out = 0;
+      if (total > room) { total += moreW; while (out < P.drop.length && total > room) total -= ws.get(P.drop[out++]); }
+      return { room, out, fits: total <= room };
+    };
+    let fit = measure(false), tight = false;
+    if (!fit.room) return; // not laid out (a hidden page)
+    if (!fit.fits || fit.out > P.drop.filter((x) => x.kind === 'danger' || x.kind === 'own').length) {
+      // the send or Store would go, or nothing fits: the short forms first
+      const t = measure(true);
+      if (t.out < fit.out || !fit.fits) { fit = t; tight = true; }
+    }
+    Object.assign(headFit, { sig: P.sig, w: headW, out: fit.out, tight });
+    placeHead(fit.out, tight);
+  }
+  /** The head's Store follows the slot list's Store: shown, enabled and named as that one. */
+  function syncHeadStore(refit = true) {
+    const b = headStore, from = sl?.card?.store;
+    if (!b) return;
+    const was = b.hidden;
+    b.hidden = !from || from.hidden;
+    b.disabled = !from || from.disabled;
+    b.setAttribute('title', from?.getAttribute('title') || '');
+    if (refit && was !== b.hidden && headParts) { headFit.sig = ''; fitHead(); }
+  }
+
   /** The page head drawn again. keep false: nothing typed is kept (the name box's own change draws it). */
   function renderHead(keep = true) {
     const put = keep ? holdTyping([stick, head]) : null;
@@ -926,30 +1109,32 @@ export function editorView(root, g, params = {}, obj) {
   function drawHead() {
     // a change made behind the page (an action of the definition, what a setting's `after` derives): a step, or a
     // part of the step of the control that was moved just now
-    if (E) noteChange(E, data(), lastEdit && clockNow() - lastEdit.at < 100 ? lastEdit.key : null, true);
-    sendBtn = null;
+    if (E) noteChange(E, data(), lastEdit && clockNow() - lastEdit.at < 100 ? lastEdit.key : null, !obj.notLive);
     const name = nf ? null : obj.name?.(data());
     // more than two name boxes (a combo and its parts) get a row of their own under the title and the buttons
     const ownRow = headNames.length > 2;
     const warned = typeof obj.warning === 'function' ? obj.warning(g.ctx) : obj.warning; // it may say that nothing goes live
-    clear(stick).append(h('div.row.obj-head',
-      h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null, objBadge()),
-      ...(ownRow ? [] : headNames.map((f) => nameBox(f, nfs.indexOf(f)))),
-      h('div.obj-actions',
-      targetSelect(),
-      canFetch(obj) ? h('button.btn.primary', gate(obj.needs, { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }), icon('download'), 'Get from device') : null,
-      obj.sendAll ? (sendBtn = h('button.btn', gate(obj.sendAll.needs ?? obj.needs, { onclick: sendWhole, title: obj.sendAll.title || '' }), obj.sendAll.label)) : null,
-      ...(obj.actions || []).filter((a) => !a.available || a.available(g)).map((a) => {
-        const why = a.disabled?.(g) || null;
-        // an action that removes data is drawn as one: action.danger, or a label that starts with such a word
-        const danger = a.danger ?? /^(Delete|Erase|Format|Initiali[sz]e)\b/.test(a.label);
-        return h('button.btn' + (danger ? '.danger' : ''), gate(a.needs, { title: why || a.title || '', disabled: !!why, onclick: () => Promise.resolve(a.run(api)).catch((err) => g.error(err, a.label)) }), a.label);
-      }),
-      obj.toSyx ? h('button.btn', { onclick: exportSyx }, 'Export .syx') : null,
-      obj.fromSyx ? h('button.btn', { onclick: importSyx }, 'Import .syx') : null,
-      obj.init && obj.params?.length && !obj.readOnly && obj.mainlib !== false && g.host?.shell?.mainLibrary ? h('button.btn', { title: 'Load a Head Library patch into this page, send it to the edit buffer, or store it. A patch of another model goes through its translator.', onclick: () => importFromMainLibrary(g, obj).catch((err) => g.error(err, 'Import from Head Library')) }, 'Import from Head Library...') : null)),
-      stateLine());
+    // (the state line is the same element in the head drawn again: a button of it that has the focus keeps it)
+    const stateFocus = stateEl && typeof document !== 'undefined' ? ['undo', 'redo', 'compare'].find((k) => stateEl[k] === document.activeElement) : null;
+    // (a menu of the head that is open stays open in the head drawn again, with the focus on its item: the unit may
+    // send values at any time. The menus are the same elements in every head of this page.)
+    const panels = () => [headParts?.lib?.panel, headParts?.more.panel].filter(Boolean);
+    const menuItem = typeof document !== 'undefined' && panels().includes(document.activeElement?.parentNode) ? document.activeElement.textContent : null;
+    const acts = headButtons();
+    const lead = [h('h1', obj.label, name ? h('span.obj-name', `  ${name}`) : null, objBadge()), ...(ownRow ? [] : headNames.map((f) => nameBox(f, nfs.indexOf(f))))];
+    const line = stateLine();
+    if (headRow && headRow.parentNode === stick && acts.parentNode === headRow && (!line || line.parentNode === stick)) {
+      // the same buttons: they and the state line stay in the page, the title and the name boxes are put before them
+      while (headRow.firstChild && headRow.firstChild !== acts) headRow.firstChild.remove();
+      for (const x of lead) headRow.insertBefore(x, acts);
+    } else {
+      headRow = h('div.row.obj-head', lead, acts);
+      clear(stick).append(headRow, line);
+    }
+    fitHead();
+    if (menuItem !== null && !panels().includes(document.activeElement?.parentNode)) panels().flatMap((p) => [...p.childNodes]).find((x) => x.textContent === menuItem && !x.disabled)?.focus?.({ preventScroll: true });
     paintState();
+    if (stateFocus && !stateEl[stateFocus].disabled) stateEl[stateFocus].focus?.({ preventScroll: true });
     clear(head).append(
     failedBanner(),
     ownRow ? h('div.row.obj-names', headNames.map((f) => nameBox(f, nfs.indexOf(f)))) : null,
@@ -1008,13 +1193,18 @@ export function editorView(root, g, params = {}, obj) {
   // value change never swaps them.
   let tabs = null;
   let tabsSig = '';
+  let tabsMarked = false; // the tabs carry "Changed only" marks
+  /** Another section, picked by the person (a tab, the list, Alt+Left / Alt+Right). */
+  function pickSection(key) { if (key === st.section) return; st.section = key; keepView({ section: key }); st.entered = true; render(); }
   function sectionBar(list = sections) {
     if (!sections) return null;
-    const pick = (key) => { if (key === st.section) return; st.section = key; keepView({ section: key }); st.entered = true; render(); };
+    const pick = pickSection;
     const title = leftOutTitle(list);
+    const marked = differNow ? new Set(list.filter((x) => differsIn(differNow, x.key)).map((x) => x.key)) : null; // ("Changed only")
+    const keys = `${ALT}+Left, ${ALT}+Right: the one before, the next one`;
     if (sections.length > (obj.maxTabs ?? 12)) {
-      const sel = h('select', { onchange: () => pick(sel.value) }, list.map((x) => h('option', { value: x.key, selected: x.key === st.section }, x.label)));
-      return h('div.row.section-bar', { title: title || null }, h('span.muted', obj.sectionLabel || 'Section'), sel);
+      const sel = h('select', { onchange: () => pick(sel.value) }, list.map((x) => h('option', { value: x.key, selected: x.key === st.section }, marked?.has(x.key) ? `${x.label} (changed)` : x.label)));
+      return h('div.row.section-bar', { title: title ? `${title}\n${keys}` : keys }, h('span.muted', obj.sectionLabel || 'Section'), sel);
     }
     const sig = list.map((x) => x.key).join('\n');
     if (!tabs || sig !== tabsSig) {
@@ -1024,7 +1214,11 @@ export function editorView(root, g, params = {}, obj) {
       const own = tabs;
       tabs.addEventListener('wa-tab-show', (ev) => { if (ev.target === own && ev.detail?.name) pick(ev.detail.name); });
     } else if (tabs.getAttribute('active') !== st.section) tabs.setAttribute('active', st.section);
-    if (title) tabs.setAttribute('title', title); else tabs.removeAttribute('title');
+    tabs.setAttribute('title', title ? `${title}\n${keys}` : keys);
+    if (marked || tabsMarked) { // a dot on each tab that holds a setting which differs (css wa-tab[data-differs])
+      for (const t of tabs.childNodes || []) { if (!t.setAttribute) continue; if (marked?.has(t.getAttribute('panel'))) t.setAttribute('data-differs', ''); else t.removeAttribute('data-differs'); }
+      tabsMarked = !!marked;
+    }
     return tabs;
   }
   // the bar's tooltip: the sections left out, and why (the definition's emptySection texts of the first few)
@@ -1060,6 +1254,7 @@ export function editorView(root, g, params = {}, obj) {
       panel.render(clear(body), barEl);
       return;
     }
+    differNow = changedOnly() ? differKeys() : null;
     // the sections with something to draw: the one shown moves to the nearest of them when it has nothing now
     const shownSections = sectionsShown();
     if (shownSections) settleSection(shownSections);
@@ -1097,11 +1292,24 @@ export function editorView(root, g, params = {}, obj) {
       if (!groups.has(p.group)) groups.set(p.group, []);
       groups.get(p.group).push(p);
     }
+    // "Changed only": the cards with a setting that differs from the sound as read. A card that was shown stays
+    // until the next load, undo or compare, another tab or the switch: it does not go while a control of it is moved.
+    if (differNow) {
+      if (!st.differCards || st.differCards.section !== st.section) st.differCards = { section: st.section, groups: new Set() };
+      for (const [name, ps] of groups) if (ps.some((p) => differNow.has(p.key))) st.differCards.groups.add(name);
+      for (const name of [...groups.keys()]) if (!st.differCards.groups.has(name)) groups.delete(name);
+    }
     const layout = obj.layout || [...groups.keys()].map((group) => ({ group }));
     const cards = layout.map((l) => (groups.get(l.group) ? groupCard(l.group, groups.get(l.group), l.rows, l.wide) : null)).filter(Boolean);
-    cards.push(...nameCards(sections ? st.section : undefined));
+    if (!differNow) cards.push(...nameCards(sections ? st.section : undefined));
+    for (const key of differNow || []) shownControls.get(key)?.classList?.add('differs');
+    if (differNow && !cards.length) {
+      const origin = E.fromUnit ? 'read' : E.kept ? 'kept' : 'loaded';
+      body.append(h('div.notice.row', h('span', differNow.size && sections ? `No setting on this tab differs from the ${obj.label.toLowerCase()} as ${origin}. A dot marks the tabs with settings that differ.`
+        : `No setting differs from the ${obj.label.toLowerCase()} as ${origin}.`), h('button.btn.small', { onclick: toggleDiffer }, 'Show all settings')));
+    }
     // only when no section has anything to draw (the others are left out of the section list)
-    if (!cards.length && sections) body.append(h('div.notice', obj.emptySection?.(st.section, d) || 'Nothing in this section applies to the current settings.'));
+    if (!cards.length && sections && !differNow) body.append(h('div.notice', obj.emptySection?.(st.section, d) || 'Nothing in this section applies to the current settings.'));
     // a card alone between wide cards (or alone on the page) takes two columns where the grid has them (css .multi > .lone)
     const isWide = (c) => !!c && c.classList.contains('wide');
     cards.forEach((c, i) => { if (!isWide(c) && (i === 0 || isWide(cards[i - 1])) && (i === cards.length - 1 || isWide(cards[i + 1]))) c.classList.add('lone'); });
@@ -1119,6 +1327,7 @@ export function editorView(root, g, params = {}, obj) {
     panel?.settle?.();
     const q = obj.sendAll.question?.(data(), g.ctx);
     if (q && !(await confirmDialog(obj.sendAll.label, q, obj.sendAll.label, true))) return;
+    if (q && g.def?.beforeWrite && !(await beforeWrite(g, obj, asList(obj.sendAll.build(data(), g.ctx))))) return;
     send(obj.sendAll.build(data(), g.ctx));
     st.wholeSent = true; // a failure of this send offers "Try again" (the same call, with its question)
     if (E) noteSent(E, data());
@@ -1133,6 +1342,11 @@ export function editorView(root, g, params = {}, obj) {
   const UNDO_LIMIT = 24; // more changed settings than this go as the whole sound, where that send stores nothing
   const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd' : 'Ctrl';
   let sendBtn = null; // the head's whole send: marked while the unit does not hold what the editor shows
+  let getBtn = null; // the head's "Get from device" (the key Ctrl+G presses it)
+  const ALT = MOD === 'Cmd' ? 'Option' : 'Alt';
+  const sendActs = []; // and the actions that send the object (action.sends)
+  const waiting = waits(obj); // changes always wait for a send: undo, redo and compare change the editor only
+  const tracked = knowsSends(obj); // false: changes wait for a send that the page does not know of
   let stateEl = null; // the parts of the state line
   let lastEdit = null; // {key, at}: the control moved last (what its change brings with it joins its step)
   const clockNow = () => (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -1141,8 +1355,44 @@ export function editorView(root, g, params = {}, obj) {
     if (!E) return;
     lastEdit = { key, at: clockNow() };
     noteChange(E, data(), key, sent, lastEdit.at);
+    if (differNow) { const p = paramByKey.get(key); if (p) shownControls.get(key)?.classList?.toggle('differs', differs(p, E.base, data())); }
     paintState();
   }
+  // "Changed only" (U8 part 4): the switch of the state line. On: the page shows the cards that hold a setting which
+  // differs from the sound as read (with Compare on: the edited version against it), those settings are marked, and
+  // a dot marks the tabs that hold one. Kept for this session of the device, with the page's other view state.
+  let differNow = null; // the keys of the settings that differ, while the switch is on and the page is drawn
+  const canDiffer = !!E && !(obj.kit && !obj.kit.section);
+  const changedOnly = () => canDiffer && !!st.changedOnly;
+  /** True when setting p has another value in b than in a. */
+  function differs(p, a, b) {
+    try {
+      const vb = p.dynamic ? { ...p, ...p.dynamic(b, g.ctx) } : p;
+      if (vb.hidden) return false;
+      return readParam(b, vb) !== readParam(a, p.dynamic ? { ...p, ...p.dynamic(a, g.ctx) } : p);
+    } catch { return false; }
+  }
+  function differKeys() {
+    const out = new Set();
+    const a = E.base, b = E.compare ? E.compare.edited : data();
+    if (sameBytes(a, b)) return out;
+    for (const p of obj.params) if (!p.hidden && !inNameField(p) && differs(p, a, b)) out.add(p.key);
+    return out;
+  }
+  /** True when section `key` holds a setting of `keys`. */
+  const differsIn = (keys, key) => obj.params.some((p) => keys.has(p.key) && (p.section === undefined || p.section === key));
+  function toggleDiffer() {
+    st.changedOnly = !st.changedOnly;
+    st.differCards = null;
+    keepView({ changedOnly: st.changedOnly }, false);
+    if (st.changedOnly && sections) { // the first tab with a setting that differs, when the one shown has none
+      const keys = differKeys();
+      if (!differsIn(keys, st.section)) { const to = (sectionsShown() || []).find((x) => differsIn(keys, x.key)); if (to) { st.section = to.key; st.entered = true; } }
+    }
+    render();
+  }
+  /** True when a change goes to the unit as it is made (and so a step of undo, redo or compare does). */
+  const goes = () => !!obj.liveLink?.(g) || (!obj.notLive && !!g.connected && !(g.cannot && !g.can(obj.needs)));
   /** May undo and compare send the whole of d? Only a sound, and only where that send stores nothing in the unit and
    *  asks nothing (sendto.js auditionRefusal: sendAll.memory, sendAll.question, def.sendQuestion). */
   const wholeOk = (d) => { try { return !!obj.sendAll?.build && !auditionRefusal(g, obj, d) && (!g.cannot || g.can(obj.sendAll.needs ?? obj.needs)); } catch { return false; } };
@@ -1153,18 +1403,24 @@ export function editorView(root, g, params = {}, obj) {
    * allows it. Nothing is sent while changes wait for a send (notLive; some definitions say it by the unit's state:
    * live changes off) and without a connection: then the change is in the editor only. Where neither way carries
    * the whole change, the single messages there are go, and the state line says that something was not sent.
+   * A setting that the definition holds back (its sender gives nothing: a new algorithm on a unit that stops at
+   * one) is not sent here either: no message is made up for it, the whole sound goes only by the rule above, and
+   * when it is one that changes what other settings are (relayout), the settings after it stay back with it.
+   * Each sender is called once and what it gave is sent, or the whole sound in its place: a sender may keep what it
+   * sent (changeMessages report).
    * Returns 'params' | 'whole' | 'part' | false.
    */
   function tell(from, to) {
-    if (obj.notLive || !g.connected || (g.cannot && !g.can(obj.needs))) return false;
+    const link = obj.liveLink?.(g); // (a live link: single settings only, by the definition)
+    if (link) return link.step(from, to);
+    if (!goes()) return false;
+    const rep = {};
     let list = null;
-    try { list = changeMessages(obj, from, to, g.ctx); } catch { list = null; }
-    if (list && (list.length <= UNDO_LIMIT || !wholeOk(to))) { for (const c of list) send(c.out, `${obj.key}:${c.key}`); return 'params'; }
+    try { list = changeMessages(obj, from, to, g.ctx, { report: rep }); } catch { list = null; }
+    if (list && rep.complete && (list.length <= UNDO_LIMIT || !wholeOk(to))) { for (const c of list) send(c.out, `${obj.key}:${c.key}`); return 'params'; }
     if (wholeOk(to)) { send(obj.sendAll.build(to, g.ctx)); return 'whole'; }
-    let some = [];
-    try { some = changeMessages(obj, from, to, g.ctx, { partial: true }) || []; } catch { some = []; }
-    for (const c of some) send(c.out, `${obj.key}:${c.key}`);
-    return some.length ? 'part' : false;
+    for (const c of list || []) send(c.out, `${obj.key}:${c.key}`);
+    return list?.length ? 'part' : false;
   }
   /** Other data in the editor (a step of undo, redo or compare), and the unit told. No 'object' event: not a load. */
   function swap(next) {
@@ -1182,69 +1438,169 @@ export function editorView(root, g, params = {}, obj) {
     paintState();
     if (which && stateEl) [which, 'undo', 'redo', 'compare'].map((k) => stateEl[k]).find((b) => b && !b.disabled)?.focus?.({ preventScroll: true });
   }
-  function undo() { if (!E || E.compare) return; const x = stepBack(E, data()); if (x) put(x); else paintState(); }
-  function redo() { if (!E || E.compare) return; const x = stepOn(E, data()); if (x) put(x); else paintState(); }
+  /** A page of the definition's own that keeps its steps itself (panel.state): the state line shows and drives them. */
+  const own = () => (!E && panel?.state ? panel : null);
+  function undo() { if (!E) { own()?.undo?.(); return; } if (E.compare) return; const x = stepBack(E, data()); if (x) put(x); else paintState(); }
+  function redo() { if (!E) { own()?.redo?.(); return; } if (E.compare) return; const x = stepOn(E, data()); if (x) put(x); else paintState(); }
   /** Compare: the sound as read is shown (and heard); again: the edited version is back. */
   function compare() {
-    if (!E) return;
+    if (!E) { own()?.compare?.(); return; }
     look(E, data());
     if (E.compare) { const x = E.compare.edited; E.compare = null; put(x); return; }
     if (sameBytes(data(), E.base)) { paintState(); return; }
     E.compare = { edited: Uint8Array.from(data()) };
     put(E.base);
   }
+  // The version kept when the device was left (kept.js) is shown: when it was kept, in the person's own form
+  function keptWhen(at) {
+    const t = new Date(at || 0);
+    if (!at || Number.isNaN(t.getTime())) return 'earlier';
+    const time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return t.toDateString() === new Date().toDateString() ? `today, ${time}` : `${t.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}, ${time}`;
+  }
+  /** True when a page that is opened now reads its object: "Discard" then reads it in place of the kept version. */
+  const readsNow = () => canFetch(obj) && !!g.connected && !g.job && !(g.can && !g.can(obj.needs)) && !g.loading.has(obj.key) && params.autoFetch !== false && obj.fetchOnOpen !== false;
+  /**
+   * Discard: the kept version goes, and the page is as one opened first. It reads the object where it does that at
+   * open; a read that fails leaves the kept version. Else default values are shown. Nothing is sent. The kept
+   * version stays a step of this session: Undo brings it back.
+   */
+  async function discard() {
+    if (!E?.kept) return;
+    if (readsNow()) { await fetchObject(); g.keepNow?.(); return; }
+    const init = obj.init();
+    noteDiscard(g, obj.key, init);
+    g.objectData[obj.key] = init;
+    g.loadedKeys?.delete(obj.key);
+    g.keepNow?.();
+    arrive();
+  }
   function stateLine() {
-    stateEl = null;
-    if (!E) return null;
+    if (!E && !own()) return null;
+    if (stateEl) return stateEl.row; // built once: the head is drawn often, and the icons are not made again
     const s = {
       chip: h('span.state-chip', { role: 'status' }),
       undo: h('button.btn.small', { title: `Take the last change back (${MOD}+Z)`, onclick: undo }, icon('rotate-right', { cls: 'flip-x' }), 'Undo'),
       redo: h('button.btn.small', { title: `Make the change again (${MOD}+Y)`, onclick: redo }, icon('rotate-right'), 'Redo'),
       compare: h('button.btn.small.toggle', { onclick: compare }, icon('eye'), 'Compare'),
+      differ: canDiffer ? h('button.btn.small.toggle', { onclick: toggleDiffer }, icon('filter'), 'Changed only') : null,
       note: h('span.small.muted.state-note'),
+      discard: E ? h('button.btn.small', { hidden: true, onclick: () => discard().catch((err) => g.error(err, 'Discard')) }, icon('trash'), 'Discard') : null,
     };
+    s.row = h('div.row.obj-state', s.chip, s.undo, s.redo, s.compare, s.differ, s.note, s.discard);
     stateEl = s;
-    return h('div.row.obj-state', s.chip, s.undo, s.redo, s.compare, s.note);
+    return s.row;
+  }
+  /** What the state line shows: from the edit state, or from a panel that keeps its steps itself. */
+  function stateNow() {
+    const d = data();
+    if (E) return { c: stateChip(E, d, { loaded: loaded(), readable: canFetch(obj), tracked }), fromUnit: E.fromUnit, kept: E.kept, comparing: !!E.compare, stored: E.stored?.label,
+      canUndo: !E.compare && E.H.canUndo, canRedo: !E.compare && E.H.canRedo, changed: isChanged(E, d), heard: goes() };
+    const p = own().state();
+    return { c: chipFor({ compare: !!p.compare, fromUnit: !!p.fromUnit, changed: !!p.changed, unsent: !!p.unsent, loaded: loaded(), readable: canFetch(obj) }), fromUnit: !!p.fromUnit, comparing: !!p.compare,
+      canUndo: !!p.canUndo, canRedo: !!p.canRedo, changed: !!p.changed, heard: goes() && !p.unsent };
+  }
+  /** The mark on what sends the object, while the unit is known not to hold it. */
+  function markSends(unsent = stateEl?.chip.classList.contains('unsent')) {
+    sendBtn?.classList.toggle('attn', !!unsent);
+    for (const b of sendActs) b.classList.toggle('attn', !!unsent);
+    if (waiting && !obj.sendAll && !sendActs.length) sl?.card?.store?.classList.toggle('attn', !!unsent); // a slot's Store is the send
   }
   /** The state line (and the mark on the send button) as the data is now; the head is not drawn again. */
   function paintState() {
     const s = stateEl;
-    if (!E || !s) return;
-    const d = data();
-    const what = obj.label.toLowerCase(), model = g.entry.model, origin = E.fromUnit ? 'read' : 'loaded';
-    const c = stateChip(E, d, { loaded: loaded(), readable: canFetch(obj) });
-    const whole = obj.sendAll ? ` "${obj.sendAll.label}" sends the whole ${what}.` : '';
-    s.chip.className = `state-chip ${c.kind}`;
+    if (!s || (!E && !own())) return;
+    const now = stateNow(), c = now.c;
+    const what = obj.label.toLowerCase(), model = g.entry.model, origin = now.fromUnit ? 'read' : now.kept ? 'kept' : 'loaded';
+    const reads = canFetch(obj) ? ` Get from device reads the ${what} from the ${model}.` : '';
+    const whole = obj.sendAll ? ` "${obj.sendAll.label}" sends the whole ${what}.` : waiting && obj.slots?.store ? ` Store keeps it in the ${model}.` : '';
+    const stays = ' Changes stay in the editor until you send them.'; // (an object whose changes wait for a send)
+    // sendAll.memory: the unit keeps what a setting's own message changes (no edit buffer): Compare changes its memory
+    const keeps = obj.sendAll?.memory === true && goes() ? ` The ${model} stores what is shown.` : '';
+    s.chip.className = `state-chip ${c.kind}${c.kind === 'kept' && c.unsent ? ' unsent' : ''}`;
     s.chip.textContent = c.text;
     s.chip.title = {
-      compare: `The ${what} as it was ${origin} is shown.`,
-      stored: `The ${what} was stored in ${E.stored?.label}.`,
-      default: `Default values are shown.${canFetch(obj) ? ` Get from device reads the ${what} from the ${model}.` : ''}${obj.notLive ? '' : ' Changes are sent as you make them.'}`,
-      read: `The ${what} as it was read from the ${model}.`,
-      loaded: `The ${what} as it was loaded into the editor.`,
-      changed: `Changed since it was ${origin}.${obj.notLive ? '' : ' Changes are sent as you make them.'}`,
+      // (the name of an object can be a plural, "Instrument settings": no "it", no verb after the name)
+      compare: `The ${what}, as ${origin}.${keeps}`,
+      stored: `The ${what}, as stored in ${now.stored}.`,
+      default: `Default values are shown.${canFetch(obj) ? ` Get from device reads the ${what} from the ${model}.` : ''}${waiting ? stays : obj.notLive ? '' : ' Changes are sent as you make them.'}`,
+      read: `The ${what}, as read from the ${model}.`,
+      loaded: `The ${what}, as loaded into the editor.`,
+      kept: `The ${what}, as kept on this computer (${keptWhen(now.kept?.at)}). Nothing was sent when the page opened.${whole}${reads}`,
+      changed: `The ${what}, as ${origin} and then changed.${waiting ? (tracked ? '' : stays) : obj.notLive ? '' : ' Changes are sent as you make them.'}`,
       unsent: `The ${model} does not have all of this.${whole}`,
     }[c.kind] || '';
-    s.undo.disabled = !!E.compare || !E.H.canUndo;
-    s.redo.disabled = !!E.compare || !E.H.canRedo;
-    s.compare.disabled = !E.compare && !isChanged(E, d);
-    s.compare.classList.toggle('on', !!E.compare);
-    s.compare.setAttribute('aria-pressed', String(!!E.compare));
-    s.compare.title = E.compare ? 'Bring your version back' : `Show the ${what} as it was ${origin}. Press again for your version.`;
-    s.note.textContent = E.compare ? `The ${what} as ${origin} is shown. Compare again brings your version back.` : '';
-    sendBtn?.classList.toggle('attn', c.kind === 'unsent');
+    s.undo.disabled = !now.canUndo;
+    s.redo.disabled = !now.canRedo;
+    s.compare.disabled = !now.comparing && !now.changed;
+    s.compare.classList.toggle('on', now.comparing);
+    s.compare.setAttribute('aria-pressed', String(now.comparing));
+    s.compare.title = now.comparing ? 'Bring your version back' : `Show the ${what} as ${origin}. Press again for your version.${keeps}`;
+    if (s.differ) {
+      const on = changedOnly();
+      s.differ.disabled = !on && !now.changed;
+      s.differ.classList.toggle('on', on);
+      s.differ.setAttribute('aria-pressed', String(on));
+      s.differ.title = on ? 'Show all settings again' : `Show only the cards with a setting that differs from the ${what} as ${origin}. Those settings get a mark.`;
+    }
+    // (where nothing goes to the unit, the line says that what is shown is not what is heard)
+    s.note.textContent = now.comparing ? `Shown: the ${what} as ${origin}${now.heard ? '' : ', in the editor only'}. Compare again brings your version back.`
+      : now.kept ? `Kept on this computer: ${keptWhen(now.kept.at)}. Nothing was sent.` : '';
+    if (s.discard) {
+      s.discard.hidden = !now.kept || now.comparing;
+      s.discard.title = `Remove the kept version. ${readsNow() ? `The ${what} is then read from the ${model}.` : 'Default values are then shown.'} Undo brings the kept version back.`;
+    }
+    markSends(c.kind === 'unsent' || !!c.unsent);
+    g.keepSoon?.(); // (what is kept of this device on the computer follows: kept.js)
   }
-  // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (Cmd on a Mac) while this page is shown; a text box keeps its own undo, and a
-  // dialog over the page takes the keys
+  // The keys of the page while it is shown, all with a modifier (plain letters play the audition keyboard; U10
+  // part 3, decision D5). Cmd in place of Ctrl, and Option in place of Alt, on a Mac.
+  //   Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z   undo and redo (a text box keeps its own undo)
+  //   Ctrl+Enter                     the whole send;   Ctrl+G   Get from device
+  //   Ctrl+S                         Store in the slot (the question of the button is asked)
+  //   Alt+Left, Alt+Right            the tab before, the next tab (the list of sections likewise)
+  //   Alt+Up, Alt+Down               the slot before, the next slot of the list
+  // A key presses its button: a button that is not there or is disabled leaves the key without effect, and what a
+  // button asks, the key asks. What is typed in a text box is set first. Ctrl+S and Ctrl+G never reach the browser
+  // from an editor page (its "Save page" and "Find"), and Alt+Left / Alt+Right do not on a page with tabs (its Back
+  // and Forward). A text box and a list keep their own Alt keys. A dialog over the page takes the keys.
   function stateKey(ev) {
-    if (!alive || !E || ev.defaultPrevented || !(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+    if (!alive || ev.defaultPrevented) return;
+    const mod = !!(ev.ctrlKey || ev.metaKey), alt = !!ev.altKey;
+    if (mod === alt) return; // (none, or both: AltGr)
     const k = String(ev.key || '').toLowerCase();
-    if (k !== 'z' && k !== 'y') return;
     const t = ev.target;
-    if (t?.isContentEditable || /^textarea$/i.test(t?.tagName || '') || (/^input$/i.test(t?.tagName || '') && !/^(range|checkbox|radio|button)$/i.test(t.type || ''))) return;
-    if (document.querySelector?.('wa-dialog[open], dialog[open]')) return;
-    ev.preventDefault?.();
-    if (k === 'z' && !ev.shiftKey) undo(); else redo();
+    const textBox = !!(t?.isContentEditable || /^textarea$/i.test(t?.tagName || '') || (/^input$/i.test(t?.tagName || '') && !/^(range|checkbox|radio|button)$/i.test(t.type || '')));
+    const dialog = () => !!document.querySelector?.('wa-dialog[open], dialog[open]');
+    if (mod && (k === 'z' || k === 'y')) {
+      if ((!E && !own()) || textBox || dialog()) return;
+      ev.preventDefault?.();
+      if (k === 'z' && !ev.shiftKey) undo(); else redo();
+      return;
+    }
+    if (ev.shiftKey || dialog()) return;
+    if (mod && (k === 'enter' || k === 's' || k === 'g')) {
+      const btn = () => (k === 'enter' ? sendBtn : k === 's' ? (obj.slots ? sl?.card?.store : null) : getBtn);
+      if (k !== 'enter' || btn()) ev.preventDefault?.();
+      if (ev.repeat) return;
+      if (textBox) t.blur?.();
+      const b = btn();
+      if (b && !b.disabled && !b.hidden) b.click();
+      return;
+    }
+    if (!alt || textBox || /^select$/i.test(t?.tagName || '')) return;
+    if ((k === 'arrowleft' || k === 'arrowright') && sections && !panel) {
+      const list = sectionsShown() || [];
+      const at = list.findIndex((x) => x.key === st.section);
+      const to = at < 0 ? null : list[at + (k === 'arrowleft' ? -1 : 1)];
+      ev.preventDefault?.();
+      if (to) pickSection(to.key);
+    } else if ((k === 'arrowup' || k === 'arrowdown') && obj.slots && sl?.card && sl.shown.length) {
+      const list = sl.shown, at = list.indexOf(slotSel());
+      ev.preventDefault?.();
+      const to = k === 'arrowdown' ? at + 1 : at < 0 ? list.length - 1 : at - 1;
+      selectSlot(list[Math.max(0, Math.min(list.length - 1, to))]);
+    }
   }
 
   // ------------------------------------------------------------ files
@@ -1319,7 +1675,7 @@ export function editorView(root, g, params = {}, obj) {
     c.list = h('table.list', { role: 'grid', tabindex: 0, 'aria-label': obj.slots.label || 'Memory', onkeydown: slotKey }, c.body);
     c.wrap = h('div.table-wrap.slot-table', c.list);
     c.say = h('div.small.muted.slot-say', { 'aria-live': 'polite' });
-    c.keys = h('div.small.muted.slot-keys.key-hints');
+    c.keys = h('div.small.muted.slot-keys.key-hints', { title: `${ALT}+Up, ${ALT}+Down: the slot before, the next slot, from anywhere on the page` });
     c.el = h('div.card.slots',
       h('div.card-head', c.title, c.read, c.bank), c.note, c.status,
       c.find = h('div.row.slot-find', c.filter, c.auto),
@@ -1480,6 +1836,9 @@ export function editorView(root, g, params = {}, obj) {
     put(c.edit, a.edit, `Edit${word}`, i);
     const to = i ?? slotInEditor();
     put(c.store, a.store, to === null ? 'Store' : `Store in ${slotWord(to)}...`, to, i === null && to !== null ? 'Store the editor contents into the slot they came from' : '');
+    if (!c.store.hidden && !c.store.disabled) { const tip = c.store.getAttribute('title'); c.store.setAttribute('title', tip ? `${tip} (${MOD}+S)` : `${MOD}+S`); }
+    syncHeadStore();
+    markSends();
     c.auto.hidden = !a.play;
     c.auto.classList.toggle('on', sl.auto);
     c.auto.setAttribute('aria-pressed', sl.auto ? 'true' : 'false');
@@ -1544,6 +1903,7 @@ export function editorView(root, g, params = {}, obj) {
     const q = obj.slots.storeQuestion?.(st.bank, i, g.ctx, data()) || `Store the editor contents into ${label}? This replaces what is there.`;
     if (!(await confirmDialog('Store', q, 'Store', true))) return;
     const bank = st.bank, sent = Uint8Array.from(data()), put = () => send(obj.slots.store(bank, i, g.ctx, sent));
+    if (g.def?.beforeWrite && !(await beforeWrite(g, obj, asList(obj.slots.store(bank, i, g.ctx, sent))))) return;
     put();
     if (obj.slots.stored) { // a unit that may lose a store: read back (storecheck.js)
       g.setBusy(1, `Checking ${label}`);
@@ -1552,7 +1912,9 @@ export function editorView(root, g, params = {}, obj) {
     }
     if (st.bank === bank) nameSlot(i, sent);
     editorIsSlot(bank, i);
-    if (E && sameBytes(sent, data())) { E.stored = { label, data: sent }; paintState(); } // (the state line says so until the next change)
+    if (E && waiting) noteSent(E, sent); // (changes wait for a send: this was one)
+    if (E && sameBytes(sent, data())) { E.stored = { label, data: sent }; E.kept = null; } // (the state line says so until the next change)
+    paintState();
     if (alive && sl.card) { renderSlotRows(); if (st.bank === bank) flashSlot(i); }
     toast(`Stored into ${label}`, 'good', 1500);
   }
@@ -1594,6 +1956,7 @@ export function editorView(root, g, params = {}, obj) {
   // the section and the bank shown last come back; one that is no longer there leaves the first
   const last = keptView();
   if (sections?.some((x) => x.key === last.section)) st.section = last.section;
+  st.changedOnly = !!g.viewState?.[obj.key]?.changedOnly; // ("Changed only": this session of the device)
   if (obj.slots && last.bank !== undefined) {
     const banks = typeof obj.slots.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots.banks;
     if (banks?.some(([v]) => v === last.bank)) st.bank = last.bank;
@@ -1603,6 +1966,8 @@ export function editorView(root, g, params = {}, obj) {
   let headWatch = null;
   if (typeof ResizeObserver === 'function' && root.style?.setProperty) {
     headWatch = new ResizeObserver(() => {
+      const w = stick.clientWidth;
+      if (w !== headW) { headW = w; fitHead(); } // (the buttons that have room in one line)
       const tall = stick.offsetHeight > Math.max(E ? 96 : 64, root.clientHeight * 0.2); // (one row of buttons, and the state line)
       stick.classList.toggle('loose', tall);
       root.style.setProperty('--obj-head-h', `${tall ? 0 : stick.offsetHeight}px`);
@@ -1616,7 +1981,7 @@ export function editorView(root, g, params = {}, obj) {
   }
   // a page body of the definition's own (obj.panel)
   const panel = obj.panel?.({ g, obj, st, data, view, control, groupCard, graph, write, shown, render, send, api, fetch: fetchObject, sendWhole, params: paramByKey,
-    slots: () => { renderSlots(); autoNames(); return slotsEl; } }) || null;
+    slots: () => { renderSlots(); autoNames(); return slotsEl; }, stateChanged: () => paintState() }) || null;
   render();
   // a definition's kept state is put back first (def.restore, module.js): it may hold what this page shows
   if (g.restoring) offs.push(g.on('restored', () => (g.loadingStandard ? offs.push(g.on('standard-loaded', openReads)) : openReads())));
@@ -1631,7 +1996,7 @@ export function editorView(root, g, params = {}, obj) {
     const put = () => { if (alive) root.scrollTop = last.scroll; };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(put); else put();
   }
-  if (E && typeof document !== 'undefined' && document.addEventListener) {
+  if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('keydown', stateKey);
     offs.push(() => document.removeEventListener('keydown', stateKey));
   }

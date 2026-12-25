@@ -13,6 +13,7 @@ import * as X from './gem-equinox-protocol.js';
 import * as S from './gem-equinox-sound.js';
 import * as P from './gem-equinox-params.js';
 import * as T from './gem-equinox-translate.js';
+import { samplesPage, simulateSamples } from './gem-equinox-samples.js';
 
 const MODEL = 'Equinox';
 const upTo = (n) => Array.from({ length: n }, (_, i) => i);
@@ -178,8 +179,9 @@ function demoUnit() {
   ]);
   const perf = (name, k) => { const d = P.initPerformance(); P.putName(d, 7, name); d[4] = k >> 4; d[5] = k & 15; for (const t of upTo(4)) P.setTrackSound(d, P.TRACK + t * P.TRACK_SIZE, t, 3 * k + t); return { bank: k >> 4, program: k & 15, content: Array.from(d) }; };
   put(3, [perf('Demo Split', 0), perf('Demo Stage', 1)]);
-  let coming = null;
-  return { handle(raw) {
+  let coming = null; const samples = simulateSamples();
+  return { samples, handle(raw) {
+    const sample = samples.handle(raw); if (sample) return sample;
     const m = Array.from(raw), p = X.parseMessage(m);
     if (p?.step === X.STEP.request) { const files = [...(held.get(m[6])?.values() ?? [])]; return files.length ? X.buildDump(m[6], files, kindOf(m[6]), { channel: p.channel }) : []; }
     if (p?.step === X.STEP.header) { coming = [m]; return []; }
@@ -194,7 +196,8 @@ function demoUnit() {
 }
 
 export default {
-  coverage: `Edits the ${MODEL}'s user sounds, user performances and global settings. The sounds in the unit's own banks and the names of most MultiFX types are in a memory that no OS update holds. Checked with its own OS in an emulator, not on hardware.`,
+  coverage: 'Edits user sounds, user performances and global settings. Samples go both ways as WAV files. The own sounds of the unit and most MultiFX names are in a memory that no OS update holds. Checked in an emulator, not on hardware.',
+  pages: [samplesPage],
   sysex: { manufacturer: [X.MAKER], deviceIdDefault: 0 }, identity: false, minGap: 20,
   unitSetup: [
     { name: 'System excl.', value: 'On', where: 'MIDI page with 1. Common channel, item 9', need: 'everything this editor reads and sends.', required: true, more: 'Off: the unit neither answers nor takes anything.' },

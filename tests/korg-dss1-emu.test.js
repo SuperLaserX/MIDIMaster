@@ -141,6 +141,21 @@ test('multisounds through the editor: list, settings, changes, the name', opt, a
   unit.ask(M.dump(x.ctx, set(P.initProgram(), { ms1: 1 }))); assert.match(unit.page(12)[1], /^02:SNARE 2\s+L=006000/);
 });
 
+test('a multisound of 16 sounds on a main processor that is too slow: the damage is found, and the kept copy goes back when it can', opt, async () => {
+  const x = start(), { unit } = x, p = (k) => multisound.params.find((q) => q.key === k), asked = [], speed = (mhz) => { unit.u.clock = mhz; unit.u.cpu.cycles = (unit.u.voice.cycles * mhz) / 2; }; unit.play();
+  const d = P.withMsName(P.initMultisound(), 'BIG'); d[11] = 16; P.putWord24(d, 8, 9600);
+  for (let i = 0; i < 16; i++) { const at = P.SOUND_AT + P.SOUND_SIZE * i, from = 600 * i; d.set([30 + 6 * i, 28 + 6 * i, 60 + (i % 9), 40 + i, 20 + i], at); [600, from, 600, from + 100 + i, 500 - i].forEach((v, k) => P.putWord24(d, at + 5 + 3 * k, v)); d[at + 20] = i & 3; }
+  d[12] = P.highestShift(d);
+  unit.ask(M.setList(x.ctx, [{ name: 'BIG', words: 9600 }])); assert.equal(fnOf(unit.ask(M.msDump(x.ctx, 0, d))), 0x23);
+  x.api.setData = (v) => { x.obj.data = v; }; let then = () => {}; x.api.confirm = async (...a) => { asked.push(a); then(); return true; };
+  const table = () => u8(unit.ram(0xe000, d.length)), change = async (v) => { writeParam(x.obj.data, p('tune0'), v); multisound.sendParam(p('tune0'), v, x.obj.data, x.ctx); await stateOf(x.ctx).writing; };
+  x.obj.data = await multisound.slots.fetch(x.api, 0, 0); const was = x.obj.data.slice(); await change(11); assert.deepEqual(x.errors, []); assert.deepEqual(table(), x.obj.data); const good = x.obj.data.slice(); assert.notDeepEqual(good, was);
+  // at 3 MHz the message is longer than its queue bears; back at full speed the kept copy arrives
+  speed(3); then = () => speed(5); await change(-20); assert.equal(asked.length, 1); assert.match(x.errors[0], /as before the change/); assert.deepEqual(table(), good); assert.deepEqual(x.obj.data, good);
+  // it stays slow: said plainly, and nothing more is sent
+  speed(3); then = () => {}; await change(-21); assert.match(x.errors[1], /from disk again/); assert.equal(stateOf(x.ctx).ms, undefined); const n = x.sent.length; multisound.sendParam(p('tune0'), 1, x.obj.data, x.ctx); assert.equal(x.sent.length, n);
+});
+
 test('a complete dump, sent back into an emptied unit', opt, async () => {
   const x = start(), { unit } = x; unit.play();
   unit.ask(M.setList(x.ctx, [{ name: 'ONE', words: 100 }, { name: 'TWO', words: 200 }]));

@@ -1,6 +1,7 @@
 // A simulated SY99 (the demo and the tests): what its operating system does with the editor's messages (docs/devices/yamaha-sy99.md).
 // Its voices, drum sets, multis and tables are plain ones of our own.
 import * as F from './yamaha-sy99-format.js';
+import { simulateSamples } from './yamaha-sy99-samples.js';
 import { WAVES, WAVES2 } from './yamaha-sy99-data.js';
 import { paramRange, readParam, writeParam } from '../../core/model/memmap.js';
 
@@ -31,10 +32,11 @@ function demoMulti(n) {
 }
 function demoPan(n) { const d = F.setName(F.panInit(), n ? `Pan ${n + 1}` : 'Center', F.PAN_NAME); d[0] = n % 3; d[1] = n ? 40 : 0; d.set([32, 20 + (n % 24), 44 - (n % 24), 32, 32], 9); return d; }
 
-export function sy99Simulator() {
+export function sy99Simulator({ kb = 512 } = {}) {
   const copy = (l) => l.map((d) => Uint8Array.from(d));
   const voices = Array.from({ length: 64 }, (_, i) => (i > 60 ? F.setName(F.drumInit(), `Demo Set ${i - 60}`) : demoVoice(i < 48 && i % 6 === 5 ? i + 1 : i))), multis = Array.from({ length: 16 }, (_, i) => demoMulti(i)), pans = Array.from({ length: 32 }, (_, i) => demoPan(i));
   const mem = { voices, multis, pans, tunings: [0, 1].map((i) => F.setName(F.tuningInit(), `User ${i + 1}`, F.TUNING_NAME)), system: F.systemInit(), voice: Uint8Array.from(voices[0]), multi: Uint8Array.from(multis[0]), playing: 'voice', bank: 0, half: 0 };
+  const samples = simulateSamples({ kb, dev: () => (mem.system[F.DEVICE_AT] === 17 ? null : mem.system[F.DEVICE_AT] - 1), protect: () => !!mem.system[F.PROTECT_AT] });
   const presets = { 2: { voice: copy(voices), multi: copy(multis), pan: Array.from({ length: 64 }, (_, i) => demoPan(i)) }, 3: { voice: copy(voices) } };
   const LISTS = { voice: F.VOICE_PARAMS, drum: F.DRUM_PARAMS, multi: F.MULTI_PARAMS, pan: F.PAN_PARAMS, system: F.systemParams(false) };
   const byAt = Object.fromEntries(Object.entries(LISTS).map(([k, list]) => { const m = new Map(); for (const p of list) m.set(p.offset, [...(m.get(p.offset) ?? []), p]); return [k, m]; }));
@@ -80,15 +82,17 @@ export function sy99Simulator() {
   }
 
   return {
-    mem, kindNow,
+    mem, kindNow, samples: samples.list,
     handle(raw) {
       const b = Array.from(raw), sys = mem.system;
       if ((b[0] & 0xf0) === 0xc0) { if (sys[F.PROGRAM_AT] && b[1] < 64) { mem.playing = 'voice'; mem.voice = Uint8Array.from(mem.voices[b[1]]); } return []; }
+      if (b[0] === 0xf0 && b[1] === 0x7e) return samples.handle(b);
       if (b[0] !== 0xf0 || b[1] !== F.YAMAHA) return null;
       const ctx = { deviceId: b[2] & 15 };
       if (sys[F.DEVICE_AT] !== 17 && sys[F.DEVICE_AT] !== ctx.deviceId + 1) return [];
       if ((b[2] & 0xf0) === 0x20) {
         const id = String.fromCharCode(...b.slice(4, 14)), from = b[28], no = b[29], kind = { 'LM  0040VC': 'voice', 'LM  0040MU': 'multi', 'LM  8101PN': 'pan', 'LM  8101MT': 'tuning', 'LM  8101SY': 'system' }[id];
+        if (id === 'LM  0040SA') { const m = from === 0 ? samples.info(ctx, no) : null; return m ? [m] : []; }
         if (kind === 'system') return F.dumpMsgs(ctx, kind, from, no, sys);
         const d = kind && (from === F.INTERNAL ? { voice: mem.voices, multi: mem.multis, pan: mem.pans, tuning: mem.tunings } : presets[from])?.[kind]?.[no]; // what plays is never sent
         return d ? F.dumpMsgs(ctx, kind === 'voice' && d[F.MODE] === F.DRUM_MODE ? 'drum' : kind, from, no, d) : [];

@@ -17,4 +17,7 @@ export const UX = {
   // A device opened for the first time, with no ports remembered: true = a port pair that carries the model's
   // name is selected by itself when MIDI starts (the unit then gets the reads of a connection, nothing else)
   portByModelName: true,
+  // U15. true: a sound that was changed and not stored is kept on this computer when its device is left, and is in
+  // the editor again at the next open (devices/generic/kept.js); nothing is sent then. false: nothing is kept
+  keepEdits: true,
 };

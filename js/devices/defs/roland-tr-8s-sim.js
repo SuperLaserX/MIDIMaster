@@ -7,6 +7,7 @@
 import { SampleSim, dt1, parse, CMD, n7, unpack7 } from './roland-tr-8s-samples.js';
 import { KIT, PTN, SYS, STP, areaDefaults, fromBinary, toBinary, applyDt1, locate, structAt, setField, getField, areaBytes } from './roland-tr-8s-mem.js';
 import { STRUCTS } from './roland-tr-8s-map.js';
+import { TR8S } from './roland-tr-models.js';
 import { toneKind, toneGroup, shareDefaults, fxParams } from './roland-tr-8s-params.js';
 
 const named = (area, name, n) => { const d = areaDefaults(area); setField(d, 0, 's16', name.padEnd(16).slice(0, 16)); return d; };
@@ -14,10 +15,18 @@ const named = (area, name, n) => { const d = areaDefaults(area); setField(d, 0, 
 export class Tr8sSim extends SampleSim {
   constructor(opts = {}) {
     super(opts);
+    this.model = opts.model ?? TR8S;
     const kitBin = (k) => toBinary(KIT, named(KIT, `Kit ${String(k + 1).padStart(3, '0')}`));
     this.kits = Array.from({ length: 128 }, (_, k) => kitBin(k));
     this.patterns = new Map(); // binary, made when first touched
-    this.system = toBinary(SYS, areaDefaults(SYS));
+    const sys = areaDefaults(SYS);
+    // a model's own factory settings (its instrument notes)
+    if (this.model.system) {
+      const midi = structAt(SYS, 'sysMidi').offset;
+      const put = (name, v) => { const f = STRUCTS.sysMidi.fields.find(([n]) => n === name); setField(sys, midi + f[1], f[2], v); };
+      for (const [k, v] of Object.entries(this.model.system)) if (k === 'notes') v.forEach((x, i) => put(`Inst Note${String(i).padStart(2, '0')}`, x)); else put(k, v);
+    }
+    this.system = toBinary(SYS, sys);
     this.state = areaDefaults(STP);
     this.saved = { kits: this.kits.map((x) => Uint8Array.from(x)), patterns: new Map() };
   }

@@ -182,6 +182,13 @@ test('mixer strips from obj.multi columns with roles', async () => {
   assert.deepEqual(strips.map((s) => [s.label, s.cells.map((c) => c.role)]), [['P0', ['level', 'mute']], ['P1', ['level', 'mute']]]);
 });
 
+test('mixer: a cell of several settings shows each setting\'s own label', async () => {
+  const { _test } = await import('../js/devices/generic/views/groove-mixer.js');
+  const [bank, sound] = [{ label: 'Bank' }, { label: 'Sound' }];
+  assert.deepEqual([bank, sound].map((p) => _test.cellLabel({ label: 'Patch', params: [bank, sound] }, p)), ['Bank', 'Sound']);
+  assert.equal(_test.cellLabel({ label: 'Patch', params: [sound] }, sound), 'Patch');
+});
+
 test('event list: a column for each of the device\'s note fields (the MC-303\'s note-off velocity)', async () => {
   const restore = installFakeDom();
   try {
@@ -361,4 +368,13 @@ test('groovePreview plays a song: prepared with its first pattern, the song\'s o
   await pv.stop();
   assert.deepEqual(calls.at(-1), ['finish']);
   assert.equal(pv.step(), null);
+});
+
+test('A pattern played by the editor sends a knob message given bare or in a list', async () => {
+  const { patternMessages } = await import('../js/devices/generic/groove/player.js');
+  const p = { length: 96, parts: [{ key: 'A', channel: 2 }], events: [{ tick: 0, part: 'A', ctl: 'bend', value: 8192 }] };
+  for (const give of [(m) => m, (m) => [m]]) {
+    const out = patternMessages(p, { knob: (_part, _ctl, v, ch) => give([0xe0 | ch, v & 127, v >> 7]) });
+    assert.deepEqual(out.map((x) => x.msg), [[0xe2, 0, 64]]);
+  }
 });

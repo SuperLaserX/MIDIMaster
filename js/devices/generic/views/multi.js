@@ -37,6 +37,7 @@
 //                                        write the kit into data and return what to send (one message for
 //                                        the whole kit); without it each parameter goes the normal way
 
+import { beforeWrite } from '../beforewrite.js';
 import { h, clear, toast, badge } from '../../../core/ui/dom.js';
 import { plainIcons } from '../../../core/ui/inline-icons.js';
 import { readParam, writeShown, paramRange, formatParam } from '../../../core/model/memmap.js';
@@ -269,7 +270,7 @@ export function multiView(root, g, _params = {}, obj) {
       h('div.row.obj-head',
         h('h1.grow', m.page || 'MIDI channels', name ? h('span.muted', `  ${obj.label}: ${name}`) : null),
         canFetch(obj) ? h('button.btn.primary', { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }, 'Get from device') : null,
-        obj.sendAll ? h('button.btn', { onclick: () => sendOut(g, obj.sendAll.build(data(), g.ctx)) }, obj.sendAll.label) : null,
+        obj.sendAll ? h('button.btn', { onclick: async () => { const out = obj.sendAll.build(data(), g.ctx); if (g.def?.beforeWrite && !(await beforeWrite(g, obj, out[0]?.length ? out : [out]))) return; sendOut(g, out); } }, obj.sendAll.label) : null,
         h('button.btn', { onclick: () => g.nav(obj.key), title: `All of the ${obj.label.toLowerCase()} settings` }, `Open ${obj.page || obj.label}`)),
       !loaded() && canFetch(obj)
         ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`

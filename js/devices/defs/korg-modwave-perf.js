@@ -1680,7 +1680,7 @@ export async function openSound(g, kind, bytes, from) {
   if (!list.length) { toast(`No modwave ${kind === 'perf' ? 'performance' : 'program'} in ${from}.`, 'warn'); return; }
   const x = await pickSound(list, `Open a ${kind === 'perf' ? 'performance' : 'program'} of ${from}`);
   if (!x) return;
-  g.setObjectData(kind, x.data);
+  g.setObjectData(kind, x.data, { unsent: true });
   toast(`${x.name} (${from}) is in the ${kind === 'perf' ? 'Performance' : 'Program'} page. Nothing was written to the modwave.`, 'good', 4000);
   g.nav?.(kind);
 }

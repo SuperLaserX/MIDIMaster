@@ -415,7 +415,7 @@ const groove = {
     preparing: 'Choosing the pattern\'s kit',
     finish: async (api) => { stateOf(api.g).previewing = false; },
     channel: (part) => (part.key === 'C' ? null : part.channel ?? 0),
-    knob: (_part, ctl, value, ch) => (ctl === 'bend' ? [0xe0 | ch, value & 127, (value >> 7) & 127] : []),
+    knob: (_part, ctl, value, ch) => (ctl === 'bend' ? [[0xe0 | ch, value & 127, (value >> 7) & 127]] : []),
     setup: (part, pat, _ch, prev) => (part.key !== 'D' || (prev && kitPart(prev) === kitPart(pat)) ? [] : selectKit(shown ?? stateOf({}), kitPart(pat))),
   },
   ctlLabel: (ctl, e) => (ctl === 'chord' ? `Chord ${S.chordText(e?.value ?? 0x0f1b08)}` : ctl === 'fill' ? `Fill-in ${(e?.value ?? 0) + 1}` : ctl === 'bend' ? 'Pitch bend' : 'Other'),

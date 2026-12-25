@@ -165,7 +165,7 @@ const cc = (v) => `CC${two(v)}`;
 // where the OS prints the bare number, the display of Roland's documents (true: as a list)
 const DOC = [
   [/^part$/, /^Part Pitch Bend Range$/, (v) => (v === 25 ? 'TONE' : String(v))], [/^part$/, /^Part Portamento Time$/, (v) => (v === 128 ? 'TONE' : String(v))],
-  [/^program$/, /^Poly Stack Part$/, from1, true], [/^(sysctl)$/, /^Keyboard Velocity$/, (v) => (v ? String(v) : 'REAL')], [/^arp$/, /^Arpeggio Velocity$/, (v) => (v ? String(v) : 'REAL')],
+  [/^part$/, /^Velocity Curve Type$/, (v) => (v ? String(v) : 'OFF'), true], [/^program$/, /^Poly Stack Part$/, from1, true], [/^(sysctl)$/, /^Keyboard Velocity$/, (v) => (v ? String(v) : 'REAL')], [/^arp$/, /^Arpeggio Velocity$/, (v) => (v ? String(v) : 'REAL')],
   [/^arpnote$/, /^Step\d+ Data$/, (v) => (v === 0 ? 'OFF' : v === 128 ? 'TIE' : String(v))], [/^arpnote$/, /^Original Note$/, (v) => (v === 128 ? '---' : noteName(v))],
   [/^trigger$/, /^Bank Select MSB$/, (v) => (v === 128 ? 'OFF' : String(v))], [/^trigger$/, /^Program Number$/, (v) => String(v), true], // a program change for other gear: a list, as every program choice
   [/^trigger$/, /^CC Number$/, (v) => cc(v < 31 ? v + 1 : v + 2), true], [/^trigger$/, /^Note Number$/, noteName],
@@ -189,6 +189,7 @@ for (const built of Object.values(BUILT)) {
     if (p.block === 'tfx' && p.fxSlot !== undefined) { const dyn = p.dynamic; p.dynamic = (d, c) => { const x = dyn(d, c); return x.label === 'Resonancee' ? { ...x, label: 'Resonance' } : x; }; } // the OS's spelling
     if (p.block === 'part' && p.plain === 'Part Switch') p.help = 'Reserved in Roland\'s MIDI document; the unit\'s OS names and keeps it.';
     if (p.block === 'part' && /^Receive Src\d$/.test(p.plain)) p.help = 'Reserved in Roland\'s MIDI document; the unit\'s OS names and keeps it.';
+    if (p.plain === 'Tone Category') { const list = FW.CATEGORIES.map((s, i) => [i, s]); Object.assign(p, { options: list, format: undefined, dynamic: (d) => ({ options: withNow(list, p.read(d)) }) }); }
     if (p.block === 'lock') p.help = 'Not in Roland\'s MIDI document; the unit\'s OS names and keeps it.';
     if (p.block === 'midictl') p.help = 'A controller number the panel sends with MIDI CTRL on.';
     if (p.block === 'trigger') p.help = undefined; // what a trigger button sends, not what the part receives

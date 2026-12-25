@@ -4,6 +4,7 @@ import * as F from './yamaha-sy99-format.js';
 import * as D from './yamaha-sy99-data.js';
 import * as TR from './yamaha-sy99-translate.js';
 import { sy99Simulator } from './yamaha-sy99-sim.js';
+import { samplesPage } from './yamaha-sy99-samples.js';
 import { loadObject } from '../generic/objects.js';
 import { algorithmSvg, algorithmTile } from './yamaha-dx-draw.js';
 
@@ -226,7 +227,7 @@ export function sy99Unit(U) {
   const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && (!!F.parseMsg(raw) || F.parseChange(raw)?.group !== undefined);
 
   return {
-    coverage: `Edits the ${model} live: voices of one, two or four AFM and AWM elements, drum sets, multis, pan tables, micro tunings, system settings; the 64 voice and 16 multi memories. Checked with its own OS in an emulator, not on hardware.`,
+    coverage: `Edits the ${model} live: AFM and AWM voices, drum sets, multis, pan tables, micro tunings, system settings; the 64 voice and 16 multi memories. Saves its samples as WAV files and adds new ones. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 5, gapAfter: F.gapAfter,
     unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, MIDI (F2), 01 Setting, Dev', need: 'everything this editor does.', required: true, more: `off: the ${model} neither answers nor takes a change.` }],
     recognise: isOwn, isOwn,
@@ -241,7 +242,7 @@ export function sy99Unit(U) {
       const l = msgs.map((m) => F.parseMsg(m)).filter((m) => m?.id === 'VC' && !m.add && m.from === F.INTERNAL && !F.fits(m.body, m.no)).map((m) => F.voiceNumber(0, m.no));
       return l.length ? { title: 'Too large for this memory', text: `${l.join(', ')}: a voice with four elements or a drum set fits only ID01 to ID16. Sending it here also damages the voice after it.`, ok: 'Send anyway' } : null;
     },
-    libraryItems, objects: [VOICE, DRUM, MULTI, PAN, TUNING, SYSTEM],
+    libraryItems, objects: [VOICE, DRUM, MULTI, PAN, TUNING, SYSTEM], pages: [samplesPage],
   };
 }
 export default sy99Unit({ model: 'SY99' });

@@ -101,7 +101,7 @@ test('reads, whole sends, the dump', async () => {
   for (const o of def.objects) { const d = await o.fetch(api); same(o.fromSyx(split(o.toSyx(d, all()))), d, `${o.key} as a file`); }
   for (const m of [SC.reset(ctx), SC.textMessage('Hi', ctx)]) assert.ok(!def.recognise(u8(m)) && !def.isOwn(u8(m)) && def.describe(u8(m)));
   api.send(SC.reset(ctx)); // clears the user memories too
-  for (const o of def.objects) same(await o.fetch(api), o.init(), `${o.key} after a GS reset`);
+  for (const o of def.objects) if (o.key !== 'gsHidden') same(await o.fetch(api), o.init(), `${o.key} after a GS reset`); // that page: tests/roland-sc8850-hidden.test.js
   SC.cur.tone = 0;
 });
 
@@ -127,7 +127,7 @@ test('groups C and D: bulk messages do what single ones do in A and B', async ()
 test('four tone maps, user instruments and drum sets', async () => {
   const { api } = setup(), parts = obj('gsParts'), d = parts.init(), live = async () => same(await parts.fetch(api), d);
   const options = (p) => p.dynamic(d, ctx).options, user = (l) => l.some(([v]) => v === 64 * 256);
-  assert.deepEqual([SC.TOP, def.objects.length], [4, 5]);
+  assert.deepEqual([SC.TOP, def.objects.length], [4, 6]);
   for (const map of [4, 3, 2, 1]) {
     edit(api, parts, d, part(0, 1, 0, 0x40), map); await live();
     assert.equal(user(options(part(0, 1, 0))), map > 1);

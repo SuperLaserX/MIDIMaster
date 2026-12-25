@@ -79,7 +79,7 @@ const BY_SYNTHESIS = [
   [/^korg-(opsix|volca-fm|ds-?8|707|z3)/, 'fm'],
   [/^evolution-evs-?1/, 'fm'], // FM and PM algorithms, some with ring modulation or wave shaping
   // physical modelling
-  [/^(yamaha-vl|technics-wsa)/, 'model'],
+  [/^(yamaha-vl|technics-wsa|roland-v[bg]-?99)/, 'model'],
   // wavetable, then the other digital methods, before the analog makers' patterns (the Prophet VS is not analog)
   [/^(ppg-|groove-synthesis-3rd-wave|waldorf-(microwave|wave|xt|quantum|iridium|protein|m$))/, 'wave'], // the Protein: Microwave 1 wavetables
   [/^korg-modwave/, 'wave'],
@@ -115,6 +115,7 @@ const BY_SYNTHESIS = [
   // virtual analog
   [/^access-virus/, 'va'],
   [/^novation-(supernova|nova|k-?station|a-?station|ks-?(\d|rack)|xiosynth|x-?station|ultranova|mininova|peak|summit)/, 'va'],
+  [/^roland-varios$/, 'sampler'], // its own program plays samples; the VariOS-8 and the VariOS 303 are synthesizers
   [/^roland-(v-?synth|varios|jp-?80[08]0|jp-?08(?!\d)|ju-?06(?!\d)|jx-?03(?!\d)|sh-?(32|201|01)(?!\d)|tb-?03(?!\d)|vp-?03(?!\d)|gaia|system-?[18](?!\d)|jd-?x[ia]|jupiter-?xm?(?![a-z\d])|juno-?x(?![a-z\d]))/, 'va'],
   [/^(clavia-)?(nord-?(lead|modular|wave)|micro-?modular)/, 'va'],
   [/^korg-(ms-?2000|microkorg|radias|r3|z1|prophecy|kingkorg|rk-?100s)/, 'va'],
@@ -122,7 +123,7 @@ const BY_SYNTHESIS = [
   [/^waldorf-(q(?![a-z])|q-?rack|q-?plus|micro-?q|blofeld|kyra|streichfett|stvc)/, 'va'], // the Q, not the Quantum
   [/^(yamaha-(an-?1x|reface-?cs)|alesis-(micron|ion)|akai-miniak|studiologic-sledge|redsound-)/, 'va'],
   // ROMplers
-  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|jupiter-?(50|80)|cm-?32p|fantom-?xr|integra|sound-?canvas|scb?-?d?\d|sd-?[89]0(?!\d)|sk-?88|em-?\d)/, 'rompler'],
+  [/^roland-(jv|xv|jd-?(800|990)|u-?(20|110|220)|d-?70|xp-?(10|30)|gr-?55(?!\d)|jupiter-?(50|80)|cm-?32p|fantom-?xr|juno-?(d|ds|gi|stage)(?![a-z0-9])|integra|sound-?canvas|scb?-?d?\d|sd-?[89]0(?!\d)|sk-?88|em-?\d)/, 'rompler'],
   [/^korg-(0[135]r-?w|x5|n[15](?!\d)|ns5r|m3r|tr-?rack|trinity-?rack|p3|micro-?x|x50)/, 'rompler'], // micro-?x / x50: the microX and the X50 (one OS 1.05; no song sequencer)
   [/^yamaha-(mu|sw1000xg|db-?[56]0xg|tg-?(55|100|300|500)(?!\d)|motif-?rack|cs-?[126]x)/, 'rompler'],
   [/^kurzweil-(k1000|k1200|1000[pshg]x|pc|forte)/, 'rompler'],

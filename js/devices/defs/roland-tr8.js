@@ -92,7 +92,7 @@ const pages = [
 
 export default airDef({
   unit: UNIT, pages, programs: 16, extra: { 120: 'All sounds off', 123: 'All notes off' },
-  coverage: 'Plays all 50 controllers of the knobs, both ways, and changes the pattern. Opens and saves kits and patterns as backup files. The files are checked with its own OS 1.61 in an emulator, the controllers are read from its code. Not checked on hardware.',
+  coverage: 'Plays all 50 controllers of the knobs, both ways, and changes the pattern. Opens and saves kits and patterns as backup files. The controllers and the files are checked with its own OS 1.61 in an emulator. Not checked on hardware.',
   ports: { input: /TR-?8(?!\d|S)/i, output: /TR-?8(?!\d|S)/i },
   unitSetup: [{ name: 'MIDI channel', value: 'the channel chosen here', where: 'the MIDI channel setting of the unit', need: 'notes, controllers and pattern changes in both directions.', more: 'Play and Stop work only while the unit follows the clock of this connection.' }],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),

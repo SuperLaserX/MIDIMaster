@@ -18,6 +18,7 @@ import { vlObj, isVlBulk, decodeVl } from './yamaha-ex-vl.js';
 import { vlName } from './yamaha-vl.js';
 import { KEYS, DRUM_SIZE, KEY_COUNT, drumKeyParams, drumCommonParams, initDrum, drumFromBulk, drumToBulk, isDrumData } from './yamaha-ex-drum.js';
 import { drumToCommon, drumFromCommon, perfToCommon, perfFromCommon } from './yamaha-ex-translate.js';
+import { ex5Simulator } from './yamaha-ex5-sim.js';
 import { PERF_SIZE, PERF_COMMON_SIZE, PART_SIZE, PARTS, partBase, initPerf, perfCommonParams, perfPartParams, perfPcValue, clearEditFlags } from './yamaha-ex-perf.js';
 
 const dev = (ctx) => (ctx?.deviceId ?? 0) & 0x0f;
@@ -591,6 +592,7 @@ const def = {
     { name: 'Receive Pgm Chng', value: 'on', where: 'UTILITY, MIDI display', need: 'Play.' },
   ],
   sysex: { manufacturer: [YAMAHA], deviceIdDefault: 0 },
+  simulate: () => ex5Simulator({ objects: { voice: voiceObj, drum: drumObj, perf: perfObj, vl: vlObj }, keys: REMOTE }),
   minGap: 40,
   gapAfter,
   rewriteOnSend,

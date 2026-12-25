@@ -127,6 +127,8 @@ const def = buildTX81Z({
     return isDx11(m) ? [{ key: `x${k}`, label: `${parseBulk(m).header.trim()} (DX11 data, kept as it is)`, name: '', msgs: [m] }] : null;
   },
   moreRequests: [{ label: 'Setup (LM  8023S0)', bytes: (ctx) => dumpRequestHeader(ctx?.channel ?? 0, S0X) }],
+  simulateRequest: (unit, hdr, c) => (hdr === S0X ? [bulkHeader(c, S0X, unit.setup ||= initSetup())] : []),
+  simulateBulk: (unit, b) => { if (b.header === S0X && b.body.length === SETUP_SIZE) unit.setup = Uint8Array.from(b.body); },
   extend(def2, { ch }) {
     // SU is the DX11's Foot Sw (Por / Sus); PO follows it in memory
     const vp = def2.objects.find((o) => o.key === 'voice').params;

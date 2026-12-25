@@ -39,19 +39,24 @@ export const setVoice = (g, d, v) => {
 
 /**
  * The SuperNATURAL synth tone. built: its parameters (sections common, t0 to t2); dev: the catalog id; model: the unit's name; families:
- * the tones with the same bytes, the unit's own first; what: the tone in words; tag: marks a wave without a shared name.
+ * the tones with the same bytes, the unit's own first; what: the tone in words; tag: marks a wave without a shared name;
+ * waves: the names of the PCM waves, number 1 first. The units number them differently: a wave goes over by its name.
  */
-export function snSynthTranslator(built, { dev, model, families, what, tag }) {
+export function snSynthTranslator(built, { dev, model, families, what, tag, waves = null }) {
   const family = families[0];
   const DFILTERS = ['off', 'lpf', 'hpf', 'bpf', 'peak', 'lpf', 'lpf', 'lpf']; // BYPASS, LPF1, HPF, BPF, PKG, LPF2, LPF3, LPF4
   const DC = io(built, 'common');
   const DP = [0, 1, 2].map((n) => io(built, `t${n}`));
   const waveIds = () => optionFeatures('osc-wave', DP[0].options('OSC Wave'), dev);
   const lfoIds = () => optionFeatures('lfo-wave', DP[0].options('LFO Shape'), dev);
+  const PCM = 7; // OSC Wave
+  /** The number of a PCM wave with this very name, or 0. */
+  const waveNumber = (w) => { const name = /^rom:(.+)$/.exec(String(w ?? ''))?.[1]; return name && waves ? waves.indexOf(name) + 1 : 0; };
   function toCommon(d) {
     const on = [0, 1, 2].filter((n) => DC.get(d, `Partial${n + 1} Switch`));
     const g = DP[on[0] ?? 0];
-    const wave = (h) => waveIds().find((f) => f.value === h.get(d, 'OSC Wave'))?.id ?? `${tag}:${h.get(d, 'OSC Wave')}`;
+    const pcm = (h) => (waves && h.get(d, 'OSC Wave') === PCM && waves[h.get(d, 'Wave Number') - 1] ? `rom:${waves[h.get(d, 'Wave Number') - 1]}` : null);
+    const wave = (h) => pcm(h) ?? waveIds().find((f) => f.value === h.get(d, 'OSC Wave'))?.id ?? `${tag}:${h.get(d, 'OSC Wave')}`;
     return {
       model: COMMON_MODEL, kind: 'patch', name: text(d, 12),
       voice: voice(DC, d, DC.get(d, 'Mono Switch') ? 'mono' : DC.get(d, 'Unison Switch') ? 'unison' : 'poly'),
@@ -81,7 +86,7 @@ export function snSynthTranslator(built, { dev, model, families, what, tag }) {
       const o = oscs[n], g = DP[n];
       DC.set(d, `Partial${n + 1} Switch`, o || (!oscs.length && n === 0) ? 1 : 0); DC.set(d, `Partial${n + 1} Select`, o || n === 0 ? 1 : 0);
       if (!o) return;
-      if (o.wave !== undefined) g.set(d, 'OSC Wave', placeFeatureReported(report, choices, `Osc ${n + 1} wave`, 'osc-wave', o.wave, waveIds(), 'saw', { param: g.p('OSC Wave').key }));
+      if (waveNumber(o.wave)) { g.set(d, 'OSC Wave', PCM); g.set(d, 'Wave Number', waveNumber(o.wave)); } else if (o.wave !== undefined) g.set(d, 'OSC Wave', placeFeatureReported(report, choices, `Osc ${n + 1} wave`, 'osc-wave', o.wave, waveIds(), 'saw', { param: g.p('OSC Wave').key }));
       g.set(d, 'OSC Pitch', o.coarse ?? 0); g.set(d, 'OSC Detune', o.fine ?? 0); g.set(d, 'AMP Level', fromUnit(o.level ?? 1));
       if (o.control1 !== undefined) g.set(d, 'OSC Pulse Width', fromUnit(o.control1));
       const f = c.filter;

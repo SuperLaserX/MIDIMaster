@@ -3,6 +3,7 @@ import * as F from './yamaha-tg500-format.js';
 import * as D from './yamaha-tg500-data.js';
 import * as TR from './yamaha-tg500-translate.js';
 import { tg500Simulator } from './yamaha-tg500-sim.js';
+import { samplesPage } from './yamaha-tg500-samples.js';
 import { loadObject } from '../generic/objects.js';
 
 const TIMEOUT = 2500;
@@ -170,7 +171,7 @@ const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === F.YAMAHA && (!!F.parseDum
 const each = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
 export default {
-  coverage: 'Edits the TG500 live: voices, drum sets, performances of four voices, multis, both effects (all 90 types) and the system settings; the internal memories, and the presets by selecting them. Checked with its own OS in an emulator, not on hardware.',
+  coverage: 'Edits the TG500 live: voices, drum sets, performances of four voices, multis, all effects and the system settings; the internal memories, and the presets by selecting them. Saves its samples as WAV files and adds new ones. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [F.YAMAHA], deviceIdDefault: 0 }, identity: false, minGap: 4, gapAfter: F.gapAfter,
   unitSetup: [{ name: 'Device Number', value: 'this editor\'s device number, or all', where: 'UTILITY, 3:MIDI, 3-1:Parameter, DevNo', need: 'everything this editor does.', required: true, more: 'off: the TG500 neither answers nor takes a change.' }],
   recognise: isOwn, isOwn,
@@ -185,5 +186,5 @@ export default {
     ...[0, 1].flatMap((b) => each(63, (i) => step(`Voice ${F.BANKS[b][0]} ${F.bankText(i)}`, `Voices ${F.BANKS[b][0]}`, 'voice', F.BANKS[b][3], i, 0.13))), ...[0, 1].map((b) => step(`Drum set of ${F.BANKS[b][0]}`, 'Drum sets', 'drum', F.BANKS[b][3], 0, 0.3)),
     ...each(64, (i) => step(`Performance ${F.bankText(i)}`, 'Performances', 'performance', 0, i, 0.15)), ...each(16, (i) => step(`Multi ${F.bankText(i)}`, 'Multis', 'multi', 0, i, 0.15)),
   ],
-  libraryItems, objects: [VOICE, DRUM, PERFORMANCE, MULTI_OBJ, SYSTEM],
+  libraryItems, objects: [VOICE, DRUM, PERFORMANCE, MULTI_OBJ, SYSTEM], pages: [samplesPage],
 };

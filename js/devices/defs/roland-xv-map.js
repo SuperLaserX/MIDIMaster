@@ -13,7 +13,8 @@ export const noteName = (v) => `${KEYS[v % 12]}${Math.floor(v / 12) - 1}`;
 /**
  * A unit of another family that has these blocks (the SD-90 and SD-80): {rows: {block: rows}, cards: {block: (i) => card or undefined},
  * fx: {kind: {[type]: {name?, p?}}}, waves: {id, names}}; what is not given is the XV-5050's. A unit with effects of its own gives
- * types: {kind: [{name, dest?, p}]} (all of them, by number) and shape: {kind: what differs from FX}.
+ * types: {kind: [{name, dest?, p}]} (all of them, by number) and shape: {kind: what differs from FX}; fxBlocks: {block: kind} for effect
+ * blocks under other names.
  */
 const UNITS = new Map();
 export const addUnit = (model, unit) => { UNITS.set(model, unit); };
@@ -133,14 +134,14 @@ export function fxFirst(model, kind, type) {
   return range(fx.params, (i) => { const v = ZERO + (fxParam(model, kind, type, i)?.[4] ?? 0); return [v >> 12, (v >> 8) & 15, (v >> 4) & 15, v & 15]; }).flat();
 }
 /** Amp Presence (guitar amp simulator) counts below 0 with the amp type MATCH DRIVE. */
-const matchDrive = (d, p) => readN(d, p.typeOffset + FX.mfx.first + 4) - ZERO === 2;
+const matchDrive = (d, p, first) => readN(d, p.typeOffset + first + 4) - ZERO === 2;
 /** Effect parameter i of a block whose type byte is at typeOffset. */
 const fxRow = (model, kind, i) => ({
   label: `${fxShape(model, kind).name} parameter ${i + 1}`, bias: ZERO, fxSlot: i,
   dynamic: (d, _c, p) => {
     const x = fxParam(model, kind, d[p.typeOffset], i);
     if (!x || (x[6] && readN(d, p.typeOffset + fxShape(model, kind).first + x[6][0] * 4) - ZERO !== x[6][1])) return { hidden: true };
-    const look = x[1] === 'Amp Presence' && matchDrive(d, p) ? { format: (v) => (v ? `-${v}` : '0') } : lookOf(x[5], x[2], 0);
+    const look = x[1] === 'Amp Presence' && matchDrive(d, p, fxShape(model, kind).first) ? { format: (v) => (v ? `-${v}` : '0') } : lookOf(x[5], x[2], 0);
     return { label: x[1], min: x[2], max: x[3], ...look, ...(look.options ? { options: withNow(look.options, p.read(d), (v) => String(v)) } : {}) };
   },
 });
@@ -201,7 +202,7 @@ export const CARDS = {
 /** Parameters of the plain rows of a block: [{label, group, offset (in the block), bytes, min, max, default, ...control}]. */
 export function blockParams(model, block, { group, caps }) {
   const rows = rowsOf(model, block);
-  const kind = { pMfx: 'mfx', pChorus: 'chorus', pReverb: 'reverb', pInput: 'input' }[block];
+  const kind = UNITS.get(model)?.fxBlocks?.[block] ?? { pMfx: 'mfx', pChorus: 'chorus', pReverb: 'reverb', pInput: 'input' }[block];
   const fx = kind && fxShape(model, kind);
   const W = caps.wave ?? waveParams(caps);
   let offset = 0;

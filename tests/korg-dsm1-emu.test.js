@@ -152,6 +152,15 @@ test('multisounds through the editor: lists, settings in the unit\'s memory and 
   assert.deepEqual(x.errors, []);
 });
 
+test('the largest settings message (16 sounds) arrives whole, also with a main processor ten times slower', opt, () => {
+  const unit = new K.Unit(), big = (k) => {
+    const d = P.withMsName(P.initMultisound(), `BIG${k}`), one = d.slice(P.SOUND_AT, P.SOUND_AT + P.SOUND_SIZE), w = (at, v) => { d[at] = v & 255; d[at + 1] = (v >> 8) & 255; d[at + 2] = v >> 16; }; d[11] = 0x40 | 16; w(8, 9600);
+    for (let i = 0; i < 16; i++) { const at = P.SOUND_AT + i * P.SOUND_SIZE; d.set(one, at); d.set([30 + 5 * i, 28 + 5 * i, 40 + i + k], at); w(at + 5, 600); w(at + 8, 600 * i); w(at + 11, 600 * i + 100 + k); w(at + 14, 500 - k); } d[12] = P.highestShift(d); return d;
+  };
+  unit.play(); assert.equal(M.msDump(CTX, 0, big(0)).length, 309); // the MIDI processor's queue holds 1024 bytes
+  for (const [k, mhz] of [6.144, 0.6].entries()) { unit.u.mainClock(mhz); const a = unit.ask(M.msDump(CTX, 0, big(k))); unit.u.run(200); unit.u.mainClock(6.144); unit.u.run(100); assert.equal(fnOf(a), 0x23, `${mhz} MHz`); assert.ok(P.sameMultisound(u8(unit.ms(0)), big(k)), `${mhz} MHz`); }
+});
+
 test('pauses: with the definition\'s pauses nothing is lost; without them the unit loses a change', opt, () => {
   const x = start(), { unit } = x; unit.play(); K.setLists(unit);
   const d = K.pattern(11); let n = 0;

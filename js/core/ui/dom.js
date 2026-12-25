@@ -105,6 +105,83 @@ export function contextMenu(ev, items) {
   return dd;
 }
 
+// ------------------------------------------------------------ menu button
+let openMenu = null; // the one menu that is open
+/**
+ * A button that opens a menu under it (the page head's "Library" and "More"). The items are elements of the page:
+ * buttons, and a rule between groups (menuRule()). They stay in the document while the menu is closed, so a key of
+ * the page or a script can press one. label: the word on the button; opts: {icon (an element), title, cls,
+ * onOpen(menu): called before it opens, to set what is disabled now}.
+ * Returns {el, button, panel, set(items), open(), close()}. set() shows the button only while it has items.
+ * Click, Enter, Space or Arrow Down on the button opens it. In the menu the arrow keys, Home and End move. Escape
+ * closes it and gives the button the focus. A choice, a click elsewhere or the focus leaving closes it.
+ */
+export function menuButton(label, opts = {}) {
+  const panel = h('div.menu-panel', { role: 'menu', hidden: true });
+  const button = h(`button.btn.menu-btn${opts.cls ? `.${opts.cls}` : ''}`, { type: 'button', title: opts.title || null, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    opts.icon || null, h('span.menu-word', label), h('span.menu-caret', { 'aria-hidden': 'true' }));
+  const el = h('span.menu-wrap', button, panel);
+  const items = () => [...panel.childNodes].filter((x) => x.tagName === 'BUTTON' && !x.disabled && !x.hidden);
+  const outside = (ev) => { if (!el.contains(ev.target)) m.close(); };
+  const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); m.close(el.contains(document.activeElement)); } };
+  const m = {
+    el, button, panel,
+    set(list) {
+      const isRule = (x) => !!x.classList?.contains('menu-rule');
+      const out = [];
+      for (const it of [].concat(list || []).flat()) { if (it && !(isRule(it) && (!out.length || isRule(out[out.length - 1])))) out.push(it); } // (no rule first or twice)
+      while (out.length && isRule(out[out.length - 1])) out.pop(); // (and none last)
+      for (const it of out) if (it.tagName === 'BUTTON') it.setAttribute('role', 'menuitem');
+      clear(panel).append(...out);
+      el.hidden = !panel.firstChild;
+      if (el.hidden) m.close();
+      return m;
+    },
+    open(focusFirst = false) {
+      if (!panel.hidden || !panel.firstChild) return;
+      opts.onOpen?.(m); // (the items' state as it is now)
+      openMenu?.close();
+      openMenu = m;
+      // towards the side with more room; not higher than the room under the button
+      const r = button.getBoundingClientRect?.();
+      const vw = typeof innerWidth === 'number' ? innerWidth : 0, vh = typeof innerHeight === 'number' ? innerHeight : 0;
+      if (r && vw) el.classList.toggle('end', r.left + r.width / 2 > vw / 2);
+      if (r && vh) panel.style.maxHeight = `${Math.max(140, vh - r.bottom - 16)}px`;
+      panel.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      document.addEventListener?.('pointerdown', outside, true);
+      document.addEventListener?.('keydown', esc, true); // (Escape closes it from anywhere)
+      if (focusFirst) items()[0]?.focus?.();
+    },
+    close(refocus = false) {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      document.removeEventListener?.('pointerdown', outside, true);
+      document.removeEventListener?.('keydown', esc, true);
+      if (openMenu === m) openMenu = null;
+      if (refocus) button.focus?.();
+    },
+  };
+  button.addEventListener('click', () => { if (panel.hidden) m.open(); else m.close(); });
+  button.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); m.open(); items()[0]?.focus?.(); } else if (ev.key === 'Escape' && !panel.hidden) { ev.preventDefault(); ev.stopPropagation(); m.close(); }
+  });
+  // a choice closes the menu before the item's own handler runs: a handler that draws the page again finds it closed
+  const itemOf = (t) => { for (let x = t; x && x !== panel; x = x.parentNode) if (x.tagName === 'BUTTON') return x; return null; };
+  panel.addEventListener('click', (ev) => { if (itemOf(ev.target) && !panel.hidden) m.close(ev.detail === 0); }, true); // (by a key: the focus goes back)
+  panel.addEventListener('keydown', (ev) => {
+    const list = items(), at = list.indexOf(document.activeElement);
+    const to = ev.key === 'ArrowDown' ? list[(at + 1) % list.length] : ev.key === 'ArrowUp' ? list[(at - 1 + list.length) % list.length] : ev.key === 'Home' ? list[0] : ev.key === 'End' ? list[list.length - 1] : null;
+    if (to) { ev.preventDefault(); to.focus?.(); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); m.close(true); } else if (ev.key === 'Tab') m.close();
+  });
+  el.addEventListener('focusout', (ev) => { if (ev.relatedTarget && !el.contains(ev.relatedTarget)) m.close(); });
+  el.hidden = true;
+  return m;
+}
+/** A rule between two groups of a menu. */
+export const menuRule = () => h('div.menu-rule', { role: 'separator' });
+
 // ------------------------------------------------------------ toasts
 /**
  * A note shown by its first sentence, with the rest behind "More": long explanations stay available
@@ -136,6 +213,8 @@ export function toastRule(fn) {
   return () => { const i = toastRules.indexOf(fn); if (i >= 0) toastRules.splice(i, 1); };
 }
 const STICKY_MOST = 3; // messages that stay until closed: the oldest goes when a fourth comes
+const STACK_MOST = 3; // messages in the corner at one time (the list behind the bell has them all)
+const WARN_MS = 8000; // a warning stays at least this long
 
 // Every message is also given to listeners: the shell keeps the session's messages behind the bell (shell/messages.js).
 const toastSeen = [];
@@ -146,14 +225,18 @@ export function onToast(fn) {
 }
 
 /**
- * A short message in the corner (kind: info, good, warn, bad), gone after ms milliseconds.
+ * A short message in the corner (kind: info, good, warn, bad), gone after ms milliseconds. The time goes by the
+ * kind: done and notes 4 s when none is given, a warning at least 8 s, an error stays until it is closed.
  * opts.actions: [{label, run(), title?}]: buttons under the text; a click closes the message, then runs.
- * opts.sticky: the message stays until it is closed (errors: the person may be looking at the unit). The same
- * text shown again takes the place of the first.
+ * opts.sticky: the message stays until it is closed (errors: the person may be looking at the unit); false: an
+ * error that goes by itself. The same text shown again takes the place of the first. At most three messages
+ * show at a time: the oldest goes, one that goes by itself first.
  */
-export function toast(message, kind = 'info', ms = 4000, opts = {}) {
+export function toast(message, kind = 'info', ms = undefined, opts = {}) {
   const box = typeof document === 'undefined' ? null : document.getElementById('toasts');
   if (!box) return null;
+  const real = box.tagName === 'WA-TOAST' && !!globalThis.customElements?.get('wa-toast-item');
+  ms = real && kind === 'warn' ? Math.max(ms ?? 0, WARN_MS) : ms ?? 4000;
   const actions = [...(opts.actions || [])];
   if (typeof message === 'string') {
     for (const rule of [...toastRules]) {
@@ -162,7 +245,7 @@ export function toast(message, kind = 'info', ms = 4000, opts = {}) {
       for (const a of more || []) if (!actions.some((x) => x.label === a.label)) actions.push(a);
     }
   }
-  const sticky = !!opts.sticky;
+  const sticky = opts.sticky ?? (real && kind === 'bad');
   const text = typeof message === 'string' ? message : String(message?.textContent ?? message);
   for (const fn of [...toastSeen]) { try { fn({ text, kind, actions, sticky }); } catch (err) { console.error(err); } }
   let item = null;
@@ -177,7 +260,9 @@ export function toast(message, kind = 'info', ms = 4000, opts = {}) {
     const left = kept.filter((x) => x.parentNode);
     for (const x of left.slice(0, Math.max(0, left.length - (STICKY_MOST - 1)))) x.remove();
   }
-  if (box.tagName === 'WA-TOAST' && globalThis.customElements?.get('wa-toast-item')) {
+  if (real) {
+    const shown = [...(box.children || box.childNodes || [])].filter((x) => x.parentNode);
+    while (shown.length >= STACK_MOST) shown.splice(Math.max(0, shown.findIndex((x) => !x.dataset?.sticky)), 1)[0].remove();
     const [variant, name] = TOAST_KIND[kind] || TOAST_KIND.info;
     // duration 0: no timer (the item's own close button stays)
     item = h('wa-toast-item', { variant, duration: sticky ? 0 : ms, class: `toast-${kind}` }, h('wa-icon', { slot: 'icon', name }), message, row);
@@ -196,6 +281,8 @@ export function toast(message, kind = 'info', ms = 4000, opts = {}) {
  * A modal dialog (Web Awesome's wa-dialog) with buttons in its footer; resolves with the value of
  * the button pressed (a function is called for it), or null when closed with Escape or the close
  * button. opts.wide: a wider dialog (also chosen for bodies holding a table).
+ * opts.cls: a class for the dialog ('confirm': the narrow one). A button with focus: true has the focus when the
+ * dialog opens.
  */
 export function dialog(title, body, buttons = [{ label: 'OK', value: true, primary: true }], opts = {}) {
   return new Promise((resolve) => {
@@ -204,10 +291,13 @@ export function dialog(title, body, buttons = [{ label: 'OK', value: true, prima
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     const actions = h('div.actions', { slot: 'footer' });
     for (const b of buttons) {
-      actions.appendChild(h('button.btn' + (b.primary ? '.primary' : '') + (b.danger ? '.danger' : ''), {
+      const btn = actions.appendChild(h('button.btn' + (b.primary ? '.primary' : '') + (b.danger ? '.danger' : ''), {
+        autofocus: b.focus ? '' : null, // (the dialog gives it the focus when it opens)
         onclick: () => { const v = typeof b.value === 'function' ? b.value() : b.value; finish(v); dlg.open = false; },
       }, b.label));
+      if (b.focus) setTimeout(() => { if (!done) btn.focus?.(); }, 60);
     }
+    if (opts.cls) dlg.classList.add(opts.cls);
     dlg.appendChild(actions);
     // Escape, the close button: like Cancel (events from controls inside bubble up too: only the dialog's own)
     dlg.addEventListener('wa-hide', (ev) => { if (ev.target === dlg) finish(null); });
@@ -218,25 +308,28 @@ export function dialog(title, body, buttons = [{ label: 'OK', value: true, prima
   });
 }
 
+/** A question with Cancel and one answer. danger: the answer removes or replaces data; Cancel has the focus then. */
 export async function confirmDialog(title, message, okLabel = 'OK', danger = false) {
   return !!(await dialog(title, h('p', message), [
-    { label: 'Cancel', value: false },
+    { label: 'Cancel', value: false, focus: !!danger },
     { label: okLabel, value: true, primary: !danger, danger },
-  ]));
+  ], { cls: 'confirm' }));
 }
 
 /** fields: [{key, label, type:'text'|'number', value, min, max}] -> object or null */
 export async function formDialog(title, fields, okLabel = 'OK', note = null) {
   const inputs = {};
+  // two columns: a number or a list takes one, a text (or the only field) both
+  const both = (f) => fields.length === 1 || !(f.type === 'number' || f.type === 'select');
   const body = h('div.col',
     note ? h('p.muted.small', note) : null,
-    fields.map((f) => {
+    h('div.form-grid', fields.map((f) => {
       const inp = f.type === 'select'
         ? h('select', f.options.map((o) => h('option', { value: o.value, selected: o.value === f.value }, o.label)))
         : h('input', { type: f.type || 'text', value: f.value ?? '', min: f.min, max: f.max, maxlength: f.maxlength });
       inputs[f.key] = inp;
-      return h('label.field', f.label, inp);
-    }));
+      return h('label.field' + (both(f) ? '.both' : ''), f.label, inp);
+    })));
   Object.values(inputs)[0]?.setAttribute('autofocus', ''); // the dialog focuses it when it opens
   setTimeout(() => Object.values(inputs)[0]?.focus(), 60);
   return dialog(title, body, [

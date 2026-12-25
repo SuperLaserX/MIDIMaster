@@ -13,13 +13,17 @@
 //   17 01 / 17 02 -> 46 + 32 x 8   the names of the combinations / of the programs
 //   16 bb -> 45 bb nn (name 8, length 3, start 3) x nn, sum    the multisounds of bank bb;  45 ... -> 23
 //   15 mm -> 44 mm name 8, length 3, sounds, highest shift, 18 a sound, sum    a multisound's settings;  44 ... -> 23
-//   14 / 43 / 1E                   the wave memory: never sent by this editor
+//   14 bank start end -> 43 bank start end words sum    wave memory, four banks of 262144 words; end is the first word behind; a word is
+//                                  two bytes, (v & 1F) << 2 and v >> 5;  43 ... -> 23. Each word is written as it comes, before the sum is known
+//   1E 1 bank to, bank from, length / 1E 3 bank start length -> 25    copies / reverses in the wave memory (1E 2 fills)
 // A number of 21 bits travels as three bytes of 7 bits, low first. A sum is the low 7 bits of the total of the bytes behind
 // the function byte. The unit checks no value it is sent: nothing here builds a message outside its tables (M throws, tidy).
 import { programList } from '../generic/program-list.js';
 
 export const MODEL = 0x15, PROGRAMS = 32, COMBIS = 32, VALUES = 48, NAME_AT = 48, NAME_LEN = 8, SIZE = VALUES + NAME_LEN;
 export const BANKS = 4, PER_BANK = 8, SOUNDS = 16, SOUND_AT = 13, SOUND_SIZE = 18, MS_SIZE = SOUND_AT + SOUNDS * SOUND_SIZE, WORDS = 0x40000;
+/** 1E works in blocks of so many words. */
+export const BLOCK = 512;
 export const COMBI_SIZE = 78, TIMBRES = 4, TIMBRE_AT = 10, TIMBRE_SIZE = 17, VOICES = 16;
 export const MODES = ['Play', 'System', 'Combination', 'Edit System', 'Edit M.Sound', 'Program', 'Sample', 'Harmonic Synth', 'Edit Sound', 'Make M.Sound', 'Disk Utility', 'MIDI Remote Edit'];
 const upTo = (n) => Array.from({ length: n }, (_, i) => i);
@@ -177,6 +181,10 @@ export const combiLabel = (n) => `CMB${two(n + 1)}`;
 export const RATES = [32, 24, 16, 48]; // kHz, by the low two bits of a sound's last byte
 const SHIFT = [0, 5, 12, -7]; // semitones the unit allows for each rate when it works out the highest key shift
 const word = (at) => ({ min: 0, max: WORDS - 1, input: 'number', get: (d) => d[at] | (d[at + 1] << 8) | (d[at + 2] << 16), set: (d, v) => { d[at] = v & 255; d[at + 1] = (v >> 8) & 255; d[at + 2] = (v >> 16) & 255; } });
+const word24 = (d, at) => d[at] | (d[at + 1] << 8) | (d[at + 2] << 16);
+/** Start and loop start are kept from the multisound's first word; the unit's page F5 shows them from the sound's own (less the lengths of those before it). */
+const before = (d, i) => { let n = 0; for (let k = 0; k < i; k++) n += word24(d, SOUND_AT + k * SOUND_SIZE + 5); return n; };
+const place = (at, i) => { const w = word(at); return { ...w, get: (d) => Math.max(0, w.get(d) - before(d, i)), set: (d, v) => w.set(d, Math.min(0xffffff, v + before(d, i))) }; };
 export const soundsOf = (d) => Math.min(SOUNDS, d[11] & 0x1f);
 /** As the unit does when a key is set on its page: the highest shift up of any sound, less what its rate allows. */
 export function highestShift(d) {
@@ -194,8 +202,8 @@ const soundParams = (i) => {
     { key: `tune${i}`, label: 'Tune', offset: at + 2, min: -63, max: 63, bias: 64, help: 'Page F3.' },
     { key: `level${i}`, label: 'Level', offset: at + 3, min: 1, max: 64, help: 'Page F3.' },
     { key: `cutoff${i}`, label: 'Cutoff', offset: at + 4, min: 1, max: 64, help: 'Fc on the DSM-1. Page F3.' },
-    { key: `start${i}`, label: 'Sound Start', offset: at + 8, ...word(at + 8), help: 'In words, from the start of the multisound. Page F5.' },
-    { key: `loopStart${i}`, label: 'Loop Start', offset: at + 11, ...word(at + 11), help: 'In words, from the start of the multisound. The sound ends at loop start + loop length. Page F5.' },
+    { key: `start${i}`, label: 'Sound Start', offset: at + 8, ...place(at + 8, i), help: 'In words, from the first word of the sound. Page F5.' },
+    { key: `loopStart${i}`, label: 'Loop Start', offset: at + 11, ...place(at + 11, i), help: 'In words, from the first word of the sound. The sound ends at loop start + loop length. Page F5.' },
     { key: `loopLength${i}`, label: 'Loop Length', offset: at + 14, ...word(at + 14), help: 'In words. Page F5.' },
     { key: `length${i}`, label: 'Sound Length', offset: at + 5, ...word(at + 5), readOnly: true, generator: false, help: 'In words, as it was recorded.' },
     { key: `rate${i}`, label: 'Sampling Frequency', offset: at + 17, options: RATES.map((r, v) => [v, `${r} kHz`]), shift: 0, bits: 2, readOnly: true, generator: false, help: 'As it was recorded.' },
@@ -237,7 +245,23 @@ function msBody(n, d) {
   for (let i = 0; i < count; i++) { const at = SOUND_AT + i * SOUND_SIZE; body.push(...Array.from(d.subarray(at, at + 5), (v) => v & 127), ...[5, 8, 11, 14].flatMap((k) => triple(mem3(d, at + k))), d[at + 17] & 0x43); }
   return [...body, sum(body)];
 }
+/** A stretch of a bank. The unit checks none of this: an end that is not behind the start keeps it busy for 16 million words. */
+const stretch = (bank, from, to) => { inRange(bank, BANKS, 'Bank'); if (!(Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to > from && to <= WORDS)) throw new Error(`Words ${from} to ${to}: a bank of the DSM-1 has ${WORDS}.`); };
+/** Words of 12 bits on the wire, and back. */
+const wire = (values) => { const b = new Array(2 * values.length); values.forEach((v, i) => { b[2 * i] = (v & 31) << 2; b[2 * i + 1] = (v >> 5) & 127; }); return b; };
+export const wordsIn = (b) => Uint16Array.from({ length: (b.length - 14) >> 1 }, (_, i) => (b[12 + 2 * i] >> 2) | (b[13 + 2 * i] << 5));
+/** Copying to a place that is not lower goes from the end in blocks: the first block must not begin before the bank. */
+const copies = (from, to, words) => to < from || !(words % BLOCK) || from + (words % BLOCK) >= BLOCK;
 export const M = {
+  /** Wave memory: read words from..to - 1 of a bank, or write them. */
+  pcm: (ctx, bank, from, to) => { stretch(bank, from, to); return msg(ctx, 0x14, bank, ...triple(from), ...triple(to)); },
+  wave: (ctx, bank, from, values) => { const to = from + values.length; stretch(bank, from, to); const body = [bank, ...triple(from), ...triple(to), ...wire(values)]; return msg(ctx, 0x43, ...body, sum(body)); },
+  copyWave: (ctx, from, to, words) => {
+    stretch(from.bank, from.start, from.start + words); stretch(to.bank, to.start, to.start + words);
+    if (!copies(from.start, to.start, words)) throw new Error('The DSM-1 would read before the bank.');
+    return msg(ctx, 0x1e, 1, to.bank, ...triple(to.start), from.bank, ...triple(from.start), ...triple(words));
+  },
+  reverseWave: (ctx, bank, from, words) => { stretch(bank, from, from + words); return msg(ctx, 0x1e, 3, bank, ...triple(from), ...triple(words)); },
   ask: (ctx) => [0xf0, 0x42, 0x40 | chOf(ctx), 0xf7],
   mode: (ctx) => msg(ctx, 0x12),
   /** Play mode, from every mode; nothing is selected. */
@@ -285,6 +309,14 @@ export function fnOf(b) {
     return fn;
   }
   const summed = () => sum(b.slice(5, n - 2)) === b[n - 2];
+  const fits = (bank, from, to) => bank < BANKS && from >= 0 && to > from && to <= WORDS;
+  if (fn === 0x14) return n === 13 && fits(b[5], untriple(b, 6), untriple(b, 9)) ? fn : null;
+  if (fn === 0x43) { const from = untriple(b, 6), to = untriple(b, 9); return n >= 16 && fits(b[5], from, to) && n === 14 + 2 * (to - from) && summed() ? fn : null; }
+  if (fn === 0x1e) {
+    if (b[5] === 3) return n === 14 && fits(b[6], untriple(b, 7), untriple(b, 7) + untriple(b, 10)) ? fn : null;
+    const to = untriple(b, 7), from = untriple(b, 11), words = untriple(b, 14);
+    return b[5] === 1 && n === 18 && fits(b[6], to, to + words) && fits(b[10], from, from + words) && copies(from, to, words) ? fn : null;
+  }
   if (fn === 0x45) return n >= 9 && b[5] < BANKS && b[6] <= PER_BANK && n === 9 + 14 * b[6] && summed() ? fn : null;
   if (fn === 0x44) { const c = b[17]; return n >= 21 && isCode(b[5]) && c >= 1 && c <= SOUNDS && n === 21 + 18 * c && summed() ? fn : null; }
   return null;

@@ -9,16 +9,17 @@ import { parseShown } from '../model/memmap.js';
 const onOff = (v) => (v ? 'On' : 'Off');
 // Ctrl + click (the Command key on a Mac, where Ctrl + click opens the menu) sets a knob or fader back to its default
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
-const resetClick = (e) => (e.button === 0 || e.button === undefined) && (MAC ? e.metaKey : e.ctrlKey);
-const resetOf = (opts) => { const v = typeof opts.reset === 'function' ? opts.reset() : opts.reset; return typeof v === 'number' && !Number.isNaN(v) ? v : null; };
-const TYPE_TITLE = (lo, hi) => `Type a value as shown (${lo} to ${hi}). Enter sets it. Esc cancels.`;
+// (exported with typeOver for a control of the same kind in a file of its own: devices/generic/drawbar.js)
+export const resetClick = (e) => (e.button === 0 || e.button === undefined) && (MAC ? e.metaKey : e.ctrlKey);
+export const resetOf = (opts) => { const v = typeof opts.reset === 'function' ? opts.reset() : opts.reset; return typeof v === 'number' && !Number.isNaN(v) ? v : null; };
+export const TYPE_TITLE = (lo, hi) => `Type a value as shown (${lo} to ${hi}). Enter sets it. Esc cancels.`;
 
 /**
  * The value of a knob or fader typed in a box that lies over the shown value: the value keeps its place and its size,
  * so nothing on the page moves. box: the value's element (css .k-value / .f-value: .editing hides its text).
  * done(text | null): Enter or leaving the box gives the text, Esc null. Returns the input.
  */
-function typeOver(box, text, title, done) {
+export function typeOver(box, text, title, done) {
   const inp = h('input', { type: 'text', value: text, spellcheck: false, title });
   box.classList.add('editing');
   box.appendChild(inp);

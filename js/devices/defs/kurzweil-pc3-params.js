@@ -9,4 +9,4 @@ export const {
   view, FACTORY, OWN, nameFor, choicesOf, textOf, uiOf, tempoWord, MAX_FX, unitsOf, fxUi, startEffect, shownBox, shownLayer, algorithmOf, blockAfter, putFunction,
   programParams, shownZone, setupParams, chainParams, modAt, clearMod, presetParams, presetEffect, intonationParams, mapParams, patternParams, qaParams, masterParams,
   channelAt, infoOf, setInfo,
-} = vastParams({ D, N, FX, FX_TEXTS, M });
+} = vastParams({ D, N, FX, FX_TEXTS, M, drawbars: true }); // drawbars: "Pushing the sliders up is the equivalent of pushing the drawbars in" (the PC3's manual)

@@ -111,7 +111,7 @@ test('Prophet 12 messages, names and globals', () => {
 });
 
 test('Prophet 12 playlist (5D / 5C)', () => {
-  assert.equal(def.objects.length, 2, 'the playlist is on the Global page (device settings)');
+  assert.deepEqual(def.objects.map((o) => o.key), ['program', 'tuning', 'global'], 'the playlist is on the Global page (device settings)');
   const pls = glob.params.filter((x) => x.key.startsWith('pl'));
   assert.equal(pls.length, 320, '4 playlists x 10 sets x 4 programs: bank and program');
   const d = P.initPlaylist();

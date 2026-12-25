@@ -26,6 +26,10 @@
 //     holding another sound (opened from a file before) sends nothing until its next change, which sends it whole (or
 //     as the few values that differ); until then it does not follow.
 
+//   - Undo, redo and compare (obj.liveLink, step()): single SetValues only, never a whole sound and never a store. A
+//     step they do not carry is not sent: the page then differs from the unit, the badge says so, and the next change
+//     sends it. A link that drops first: the step counts as not sent.
+
 import { liveEdits, LinkError, bytesToB64 } from '../../core/link/korg-link.js';
 import { Emitter } from '../../core/emitter.js';
 import { toast } from '../../core/ui/dom.js';
@@ -33,6 +37,7 @@ import * as PB from './korg-modwave-pb.js';
 import * as M from './korg-modwave-model.js';
 import * as S from './korg-modwave-session.js';
 import { stepFixes } from './korg-modwave-link.js';
+import { noteLost, noteSent, isUnsent } from '../generic/edits.js';
 
 export const ROOT = '|Current Performance|Object';
 const SELECT = '|Current Performance|Select';
@@ -189,9 +194,13 @@ const WORDS = {
 /** A page's side: mode 'idle' (not live yet) | 'on' | 'differs' (holds another sound: sent on its next change). */
 class Page {
   constructor(kind, obj) {
-    Object.assign(this, { kind, obj, mode: 'idle', wanted: false, follow: false, synced: null, touched: new Map(), changed: false, pushing: false, last: null });
+    Object.assign(this, { kind, obj, mode: 'idle', wanted: false, follow: false, synced: null, touched: new Map(), changed: false, pushing: false, last: null, single: false, held: false });
   }
 }
+
+const LIVES = new Set();           // the live editings of the editors open now
+/** True while an editor's page of this kind goes to a modwave over the link (the objects' notLive). */
+export const anyLive = (kind) => [...LIVES].some((L) => L.live(kind));
 
 /** state: 'idle' (not started) | 'none' (no bridge) | 'connecting' | 'open' | 'off' | 'unavailable' | 'ended'. */
 export class ModwaveLive extends Emitter {
@@ -202,6 +211,7 @@ export class ModwaveLive extends Emitter {
       unitDirty: false, recalled: false, busy: false, again: false, running: null, timer: null, rereadTimer: null, opening: null,
       reported: 0, stopped: false, adopting: false, tried: 0, retried: false });
     this.pages = {};
+    LIVES.add(this);
     for (const k of KINDS) if (objs?.[k]) this.pages[k] = new Page(k, objs[k]);
     this.offs = [
       g.on?.('object', (key) => { if (this.pages[key]) this.changed(key); }),
@@ -257,10 +267,19 @@ export class ModwaveLive extends Emitter {
     return this.opening;
   }
   fail(e) {
+    this.missed();
     this.dropSession();
     if (e?.code === 'no-bridge') return this.set({ state: 'none', why: '' });
     if (e?.code === 'refused' && e.reason === 'not-live') return this.set({ state: 'ended', why: 'Another page edits the modwave live now.' });
     return this.set({ state: 'unavailable', why: e?.message || String(e) });
+  }
+  /** What the pages show and the modwave did not get: their state lines say "not sent". */
+  missed(P = null, always = false) {
+    for (const x of P ? [P] : Object.values(this.pages)) {
+      if (x.pushing) x.changed = true;
+      const E = this.g.edits?.[x.kind];
+      if (E && (always || x.changed)) noteLost(E);
+    }
   }
   dropSession() {
     clearTimeout(this.timer); this.timer = null;
@@ -273,11 +292,11 @@ export class ModwaveLive extends Emitter {
   }
   /** Live editing off (the badge), or on again (for the pages shown before). */
   toggle() {
-    if (this.open || this.state === 'connecting') { this.stopped = true; this.dropSession(); this.set({ state: 'off', why: '' }); return; }
+    if (this.open || this.state === 'connecting') { this.stopped = true; this.missed(); this.dropSession(); this.set({ state: 'off', why: '' }); return; }
     this.stopped = false;
     for (const P of Object.values(this.pages)) if (P.wanted) this.start(P.kind);
   }
-  close() { this.stopped = true; this.dropSession(); for (const off of this.offs) off?.(); this.offs = []; }
+  close() { this.stopped = true; LIVES.delete(this); this.dropSession(); for (const off of this.offs) off?.(); this.offs = []; }
 
   // ---- the pages' changes
   /** A parameter changed on a page (its sendParam), or several at once (a MIDI channels page value standing for
@@ -296,12 +315,32 @@ export class ModwaveLive extends Emitter {
   changed(kind) {
     const P = this.pages[kind];
     if (!P || this.stopped || this.adopting) return;
+    P.single = P.held = false;
     if (this.live(kind)) { P.changed = true; this.sync(); return; }
     const starts = this.open || this.state === 'connecting' || this.state === 'idle' || (this.state === 'unavailable' && Date.now() - this.tried >= RETRY_MS);
     if (!starts) return;
     P.changed = true;
     this.start(kind);
   }
+  /**
+   * A step of undo, redo or compare on a page, from one sound to another (the page holds `to` already): 'params' when
+   * single values carry it (they go in this round or the next), else false: nothing is sent and the page differs.
+   */
+  step(kind, from, to) {
+    const P = this.pages[kind];
+    if (!this.live(kind) || P.mode !== 'on' || this.stopped) return false;
+    const base = this.busy || !P.synced ? from : P.synced;
+    const differ = (p) => { try { return !p.meta?.alias && !p.readOnly && p.get(from) !== p.get(to) && !(p.dynamic && p.dynamic(to).hidden); } catch { return false; } };
+    for (const p of [...P.obj.params, ...(P.obj.stepParams?.(to) || [])]) if (differ(p)) { P.touched.delete(p.key); P.touched.set(p.key, p); }
+    P.single = true;
+    if (sameLeaves(leavesOf(to), leavesOf(base))) { if (!this.busy) return 'params'; } else if (planPage(P.obj, to, base, P.touched).whole) { this.hold(P); return false; }
+    P.changed = true;
+    P.held = false;
+    this.sync();
+    return 'params';
+  }
+  /** A step stays in the page: the modwave keeps its sound until the page's next change. */
+  hold(P) { P.held = true; P.changed = P.pushing = false; this.missed(P, true); this.setPage(P, { mode: 'differs', follow: false }); }
   /** One round now (or after the one running). */
   sync() {
     if (this.busy) { this.again = true; return this.running; }
@@ -346,9 +385,15 @@ export class ModwaveLive extends Emitter {
         if (!this.live(P.kind) || !P.follow || !P.synced) continue;
         const d = this.data(P.kind);
         if (stampOf(d) !== stamps.get(P)) continue;          // the page changed meanwhile: its next round
-        if (P.kind === 'perf' && recall) { this.adopt(P, recall.data); continue; }
-        if (!sameLeaves(leavesOf(d), leavesOf(P.synced))) this.adopt(P);
+        if (P.kind === 'perf' && recall) this.adopt(P, recall.data);
+        else if (!sameLeaves(leavesOf(d), leavesOf(P.synced))) this.adopt(P);
         else P.touched.clear();
+        const E = this.g.edits?.[P.kind];
+        if (E) {                                             // the modwave holds what the page shows
+          const said = isUnsent(E, this.data(P.kind));
+          noteSent(E, this.data(P.kind));
+          if (said) this.g.emit?.('badge', P.kind);          // the page's state line said "not sent"
+        }
       }
       const meanwhile = pages.some((P) => stampOf(this.data(P.kind)) !== stamps.get(P));
       if (!this.again && !this.unitDirty && !meanwhile && !pages.some((P) => P.wanted && P.mode === 'idle')) return;
@@ -365,7 +410,7 @@ export class ModwaveLive extends Emitter {
       if (!data) { this.setPage(P, { mode: 'differs', follow: false, synced: null }); return; }
       this.setPage(P, { mode: 'on', follow: true, synced: viewOf(P.kind, unit, data), changed: false });
       P.touched.clear();
-      this.put(P.kind, data);
+      this.put(P.kind, data, { fromUnit: true });
       return;
     }
     const synced = viewOf(P.kind, unit, d);
@@ -385,7 +430,8 @@ export class ModwaveLive extends Emitter {
   }
   /** One page's changes to the unit: null (nothing to send), else {results, answer}. */
   async push(P) {
-    const changed = P.changed;
+    if (P.held) return null;                                 // a step single values do not carry: its next change
+    const changed = P.changed, single = P.single;
     P.changed = false;
     const d = this.data(P.kind);
     if (M.kindOf(d) !== P.kind) return null;
@@ -402,6 +448,7 @@ export class ModwaveLive extends Emitter {
     if (P.mode === 'differs' && !changed) return null;       // another sound: sent on its next change
     P.pushing = true;
     const plan = planPage(P.obj, d, P.synced, P.touched, Pl);
+    if (single && plan.whole) { this.hold(P); return null; }
     let results = [], answer = null;
     if (!plan.whole) {
       results = await this.edits.set(plan.sets);
@@ -411,12 +458,17 @@ export class ModwaveLive extends Emitter {
       if (bad.length) { plan.whole = true; plan.why = bad.slice(0, 5).map((r) => `${r.path}: ${r.reason || r.problem || r.result}`); }
       if (results.some((r) => r.rebuilt)) this.rereadSoon();
     }
+    if (single && plan.whole) {                              // refused: not the whole sound instead
+      await this.readUnit();
+      if (P.changed) P.pushing = false; else this.hold(P);
+      return { results: [], answer: null };
+    }
     if (plan.whole) {
       answer = await this.whole(P.kind, d);
       this.took(answer.buffer);
       P.touched.clear();
     }
-    if (P.mode === 'differs') this.setPage(P, { mode: 'on', follow: true });
+    if (P.mode === 'differs' && !P.held) this.setPage(P, { mode: 'on', follow: true });
     const kept = results.filter((r) => r.taken === false && !r.superseded).map((r) => ({ path: r.path, text: r.text, ...(r.problem ? { problem: r.problem } : {}) }));
     P.last = { at: Date.now(), sets: plan.whole ? 0 : plan.sets.length, whole: plan.whole, why: plan.why.slice(0, 5), kept,
       rebuilt: results.filter((r) => r.rebuilt).map((r) => r.rebuilt), ...(answer ? { equal: answer.equal, tries: answer.tries } : {}) };
@@ -453,6 +505,7 @@ export class ModwaveLive extends Emitter {
   }
   /** What the modwave holds into a page (data: a sound read with its name and category; else the page's own info). */
   adopt(P, data = null) {
+    const how = data ? { fromUnit: true } : { edit: true, key: 'unit', sent: true };   // (a step of the page, not a load)
     if (!data) {
       const d = this.data(P.kind);
       const u = M.unpack(P.synced);
@@ -461,13 +514,13 @@ export class ModwaveLive extends Emitter {
       if (P.obj.nameField?.set && name.replace(/\s+$/, '') && name !== String(M.model(d).root.name ?? '')) data = P.obj.nameField.set(data, name) || data;
     }
     P.touched.clear();
-    this.put(P.kind, data);
+    this.put(P.kind, data, how);
     P.synced = viewOf(P.kind, this.unit, this.data(P.kind));
   }
   /** A sound into a page without sending it back. */
-  put(kind, data) {
+  put(kind, data, how = null) {
     this.adopting = true;
-    try { this.g.setObjectData(kind, data); } finally { this.adopting = false; }
+    try { this.g.setObjectData(kind, data, how); } finally { this.adopting = false; }
   }
   /** Values the modwave did not take as sent: told now and then (the page shows what it holds). */
   report(results) {
@@ -480,7 +533,7 @@ export class ModwaveLive extends Emitter {
 
   // ---- the modwave's side
   onEvent(ev) {
-    if (ev.bridge === 'live-ended') { this.dropSession(); this.set({ state: 'ended', why: ev.why || 'Another page edits the modwave live now.' }); return; }
+    if (ev.bridge === 'live-ended') { this.missed(); this.dropSession(); this.set({ state: 'ended', why: ev.why || 'Another page edits the modwave live now.' }); return; }
     if (ev.echo || ev.own || !this.open) return;
     const path = ev.path || '';
     if (path === SELECT || ev.object_recall_completed) this.recalled = true;
@@ -492,9 +545,9 @@ export class ModwaveLive extends Emitter {
   }
   onState(session, s, why) {
     if (session !== this.session) return;
-    if (s === 'lost') { this.set({ state: 'unavailable', why: `The USB link is lost${why ? ` (${why})` : ''}.` }); }
+    if (s === 'lost') { this.missed(); this.set({ state: 'unavailable', why: `The USB link is lost${why ? ` (${why})` : ''}.` }); }
     else if (s === 'open' && this.state === 'unavailable') this.restart();
-    else if (s === 'closed' && this.open) { this.dropSession(); this.set({ state: 'unavailable', why: 'The live session ended.' }); }
+    else if (s === 'closed' && this.open) { this.missed(); this.dropSession(); this.set({ state: 'unavailable', why: 'The live session ended.' }); }
   }
   /** A live session that stopped (the link was lost meanwhile): a new one, which reads the edit buffer again. */
   restart() {

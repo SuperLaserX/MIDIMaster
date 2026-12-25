@@ -60,3 +60,24 @@ export function bench(def, port, { ask = () => true, cable = null, tamper = null
   const api = { g, ctx: g.ctx, key: 'memory', get data() { return g.objectData[this.key]; }, toast: (t) => said.push(t), confirm: async (title, text) => { asked.push([title, text]); return ask(title, text); }, refresh() {} };
   return { g, api, port, sent, asked, said, busy, state, client };
 }
+/**
+ * A complete dump with the app's own code (js/devices/generic/fulldump.js) over a port. Messages wait in a queue for the pauses of
+ * def.gapAfter, and def.answer hears a message before the dump does, as in the app; the time is the port's. -> the results
+ */
+export async function dumpOver(def, port, { cable = (m) => m, onError = (e) => { throw e; } } = {}) {
+  const { runFullDump, fullDumpSteps } = await import('../../js/devices/generic/fulldump.js');
+  const ctx = { channel: 9, loaded: new Set() }, heard = new Set(), queue = [];
+  let ms = 0, due = 0, over = false;
+  const out = (m) => { const x = cable(u8(m)); if (x) port.wire(x); };
+  const client = { send(m) { queue.push(u8(m)); return Promise.resolve({ sent: true }); } }, transport = { on(e, f) { if (e === 'sysex') heard.add(f); return () => heard.delete(f); } };
+  const run = runFullDump({ transport, client, ctx, refusal: def.refusal }, fullDumpSteps(def)).finally(() => { over = true; });
+  for (let i = 0; !over; i++) {
+    if (queue.length && ms >= due) { const m = queue.shift(); out(m); due = ms + m.length * 0.32 + (def.gapAfter?.(m) ?? 0); }
+    ms += 1;
+    for (const m of port.run(1)) { if (m[0] !== 0xf0) continue; const a = def.answer(m, ctx); if (a) out(a); for (const f of [...heard]) f(m); await null; }
+    if (i % 50 === 0) await new Promise((r) => { setImmediate(r); });
+  }
+  const { results } = await run;
+  await def.afterFullDump?.({ g: { error: onError }, ctx, client, results });
+  return results;
+}

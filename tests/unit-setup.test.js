@@ -8,7 +8,7 @@ import { installFakeDom } from './helpers/fakedom.js';
 // Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
-  'oberheim-matrix1000', 'roland-mt32', 'roland-cm32l', 'roland-cm32p', 'roland-tr-8s', 'roland-srv2000', 'roland-mv1',
+  'oberheim-matrix1000', 'roland-mt32', 'roland-cm32l', 'roland-cm32p', 'roland-tr-8s', 'roland-tr-6s', 'roland-srv2000', 'roland-mv1',
   'novation-supernova2', 'novation-nova', 'novation-nova2', // Memory protect: a button on the Global page
   'yamaha-tx7', 'yamaha-dx7s', 'yamaha-tx816',
   'sequential-sixtrak', 'sequential-max', 'sequential-prophet600', 'sequential-prophet600-gligli', 'sequential-prophetvs',

@@ -10,7 +10,7 @@
 // SysEx (F0 01 2C ...): 05 bank program request, 06 edit buffer request, 0E globals request, 5D hotkeys request;
 // 02 bank program <1171 packed> a program, 03 <1171> the edit buffer, 0F <172 bytes> the globals (sent only: one byte
 // per global word, its low byte), 5C <128> the hotkeys (both ways). Parameter changes: NRPN, program 0-1023, globals
-// 1024-1176.
+// 1024-1176. F0 7E .. 08 01: a user tuning (taken, never sent; not in the manual: dsi-mts-tuning.js).
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
@@ -18,6 +18,7 @@ import { programList } from '../generic/program-list.js';
 import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest } from './dsi-common.js';
 import { LISTS, PROGRAM, STEP, NAME_DEFAULT, DESCRIPTOR, LIMITS, MUTE, GLOBALS as GLOBAL_ROWS, HOTKEYS } from './dsi-pro2-data.js';
 import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
+import { dsiTunings } from './dsi-mts-tuning.js';
 
 export const ID = 0x2c;
 export const PROGRAM_SIZE = 1024;
@@ -166,7 +167,7 @@ const SECTIONS = [{ key: 'osc', label: 'Oscillators' }, { key: 'filter', label: 
 const GLOBAL_COUNT = 172;
 const gspec = (kind, a, b) => (kind === 'T' ? { options: a.map((t, v) => [v, t]) } : kind === 'o' ? { format: (v) => (v - a > 0 && b ? `+${v - a}` : String(v - a)) } : {});
 const G_HELP = {
-  'Scale (Alt Tuning)': 'Set on the Pro 2 (no NRPN).', 'Arp Beat Sync': 'Set on the Pro 2 (no NRPN).',
+  'Scale (Alt Tuning)': 'Set on the Pro 2 (no NRPN). A tuning sent from the Alt Tunings page is selected too.', 'Arp Beat Sync': 'Set on the Pro 2 (no NRPN).',
   CV: 'Set on the Pro 2 (no NRPN).', Calibration: 'Written by Calibrate Sliders / Calibrate Wheels on the Pro 2; shown, not edited.',
 };
 export const GLOBALS = [
@@ -296,6 +297,7 @@ function simulate() {
   return {
     state: st,
     handle(b) {
+      if (TUNINGS.isTuning(b)) { TUNINGS.take(st, b, (v) => { st.globals[42] = v; }); return null; }
       if (isIdentityRequest(b)) return [IDENT.reply(0x7f, ID, 1, 4, 1)];
       if (!ours(b)) return null;
       if (b[3] === 0x05) return [programFrame(slot(b[4], b[5]), b[4], b[5])];
@@ -338,19 +340,25 @@ const track1Slews = {
   }),
 };
 
+const TUNINGS = dsiTunings({ unit: 'Pro 2', family: 'dsi-pro2-tuning',
+  select: 'To play in equal temperament again, set Scale (Alt Tuning) to 1 in the Global menu of the Pro 2.' });
+
 export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, item 9', 'MIDI Sysex Enable'), dsiCable('MIDI Sysex Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 10'),
     dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 7'), dsiControl('MIDI Control Enable', 'GLOBAL, item 8')],
-  coverage: 'Edits the Pro 2 programs live: every parameter, the 16-track sequencer as step grids and the name. Reads and stores the 792 programs. Also the globals and the 64 hotkeys. Checked with its own OS 1.4 in an emulator, not on hardware.',
+  coverage: 'Edits the Pro 2 programs live: every parameter, the 16-track sequencer as step grids and the name. Reads and stores the 792 programs. Also the globals and the 64 hotkeys. Writes the 16 user tunings. Checked with its own OS 1.4 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity: IDENT.describeIdentity,
   minGap: 15,
-  recognise: (raw) => isProgram(raw) || isEdit(raw),
-  isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID,
+  recognise: (raw) => isProgram(raw) || isEdit(raw) || TUNINGS.isTuning(raw),
+  isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || TUNINGS.isTuning(raw),
+  skipOnSend: (raw) => TUNINGS.skip(raw),
+  sendQuestion: (msgs) => TUNINGS.sendQuestion(msgs),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e, 0x5d].includes(raw[3]),
   describe: (raw) => {
+    if (TUNINGS.isTuning(raw)) return TUNINGS.describe(raw);
     if (!ours(raw)) return null;
     if (isProgram(raw)) return `Pro 2 program ${progLabel(raw[4], raw[5])} ${fullName(decodeProgram(raw).data)}`;
     if (isEdit(raw)) return `Pro 2 edit buffer ${fullName(decodeProgram(raw).data)}`;
@@ -358,6 +366,7 @@ export default {
   },
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.bank != null ? `Program ${progLabel(r.bank, r.prog)}` : 'Edit buffer', name: fullName(r.data), object: 'program', data: r.data, msgs: [m] }]; }
+    if (TUNINGS.isTuning(m)) return [TUNINGS.item(msgs, i)];
     return [];
   }),
   objects: [
@@ -385,6 +394,7 @@ export default {
       toCommon, fromCommon,
       generator: GENERATOR,
     },
+    TUNINGS.object,
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT, init: initGlobals, params: GLOBALS, cols: 2, layout: G_LAYOUT, namesFrom: 'program',
       name: () => '',

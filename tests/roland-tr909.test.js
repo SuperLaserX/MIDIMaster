@@ -7,7 +7,7 @@ const restore = installFakeDom();
 after(() => restore());
 const M = await import('../js/devices/defs/roland-tr909-memory.js');
 const S = await import('../js/devices/defs/roland-tr909-model.js');
-const { bench: open, simPort } = await import('./helpers/roland-tr-bench.js');
+const { bench: open, simPort, dumpOver } = await import('./helpers/roland-tr-bench.js');
 const def = (await import('../js/devices/defs/roland-tr909.js')).default, T = def._test, { groove } = T;
 const hex = (b) => Buffer.from(b).toString('hex'), u8 = (x) => Uint8Array.from(x), { upTo } = M;
 const bench = (o) => { const sim = def.simulate(), x = open(def, simPort(sim), o); return { ...x, sim: sim.state, st: M.stateOf(x.g) }; };
@@ -65,11 +65,11 @@ test('read, change, send, read back: only the bank that changes; what changed on
   const before = u8(x.sim.image), p = groove.patterns.open(x.api, 3, 5); p.events.push(hit(0, 3, { vel: 110 }), { part: 'R', tick: 3, ctl: 'accent', value: 1 });
   groove.patterns.keep(x.api, 3, 5, p); assert.equal(p.events.find((e) => e.note).vel, 127);
   const song = groove.songs.open(x.api, 4); song.steps.push({ pattern: 48 + 17, repeats: 5 }); groove.songs.keep(x.api, 4, song);
-  assert.deepEqual(T.pending(x.api).map((i) => i.label), ['Pattern II-1 6', 'Track II-1']); assert.equal(groove.songs.slotNote(x.api, 4, song).text, '889 bars free');
+  assert.deepEqual(T.pending(x.api).map((i) => i.label), ['Pattern II-1:6', 'Track II-1']); assert.equal(groove.songs.slotNote(x.api, 4, song).text, '889 bars free');
   x.sim.image[0x1605] ^= 1; x.sim.image[0x205] ^= 1; const from = x.sent.length; // both banks changed on the panel meanwhile
   assert.deepEqual(await T.sendChanges(x.api), []); assert.match(x.said.at(-1), /the same/); assert.equal(T.pending(x.api).length, 0);
   assert.equal(x.sent.slice(from).filter((m) => M.kindOf(m) === 'wsf').length, 1); assert.equal(x.sent.slice(from).filter((m) => M.kindOf(m) === 'dat').length, 16);
-  assert.deepEqual(M.differences(M.parseMemory(before), memoryOf(x)), ['Pattern I-1 1', 'Pattern II-1 6', 'Pattern II-2 1', 'Track II-1']);
+  assert.deepEqual(M.differences(M.parseMemory(before), memoryOf(x)), ['Pattern I-1:1', 'Pattern II-1:6', 'Pattern II-2:1', 'Track II-1']);
   assert.equal(x.sim.image[0x1605], before[0x1605] ^ 1); assert.equal(x.sim.image[0x205], before[0x205] ^ 1); assert.equal(M.barsOf(memoryOf(x).tracks[4]), 7);
   await T.memory.actions[1].run(x.api); assert.equal(x.said.at(-1), 'Put back.'); before[0x1605] ^= 1; before[0x205] ^= 1; assert.deepEqual(M.differences(M.parseMemory(before), memoryOf(x)), []);
   const y = bench({ ask: () => false }); await T.readMemory(y.api); M.keep(y.st, 'patterns', 9, y.st.copy.patterns[0]); const n = y.sent.length; assert.equal(await T.sendChanges(y.api), null); assert.equal(y.sent.length, n);
@@ -98,10 +98,10 @@ test('any mode works when stopped; running, damaged, lost and bank messages', as
 
 test('tracks: runs, room, chains with shuffle, the patterns of the own bank', async () => {
   const x = bench(); await T.readMemory(x.api);
-  const p = groove.songs.pattern(x.api, 2); assert.equal(p.ppq, 48); assert.equal(p.length, 16 * 12 + 8 * 12); assert.deepEqual(groove.songs.pattern(x.api, 3), p); // I-1 3 is chained to I-1 4
+  const p = groove.songs.pattern(x.api, 2); assert.equal(p.ppq, 48); assert.equal(p.length, 16 * 12 + 8 * 12); assert.deepEqual(groove.songs.pattern(x.api, 3), p); // I-1:3 is chained to I-1:4
   assert.ok(p.events.some((e) => e.note === 38 && e.tick === 12 * 12)); assert.ok(p.events.some((e) => e.tick === 9 * 12 + 3));
   groove.songs.open(x.api, 1); groove.songs.keep(x.api, 1, { steps: [{ pattern: 5, repeats: 896 }] }); assert.match(x.said.at(-1), /last 7 bars are left out/); assert.equal(M.barsOf(M.itemAt(x.st, 'tracks', 1)), 889);
-  groove.songs.open(x.api, 5); const own = groove.songs.patternChoices(x.g.ctx); assert.equal(own.length, 48); assert.equal(own[0][0], 48); assert.match(own[0][1], /^II-1 1 16 steps 1\/16, \d+ hits/);
+  groove.songs.open(x.api, 5); const own = groove.songs.patternChoices(x.g.ctx); assert.equal(own.length, 48); assert.equal(own[0][0], 48); assert.match(own[0][1], /^II-1:1 16 steps 1\/16, \d+ hits/);
   groove.songs.open(x.api, 0); assert.equal(groove.songs.tempo(x.api), 120);
 });
 
@@ -114,7 +114,7 @@ test('the details page', async () => {
   byText(root, 'button', 'Clear').click(); assert.deepEqual(M.itemAt(x.st, 'patterns', 0), M.emptyPattern());
   byText(root, 'button', 'Tracks').click(); set('INPUT', /^The tempo this track keeps/, 135); assert.equal(M.itemAt(x.st, 'tracks', 0)[0], 99); assert.equal(M.barsOf(M.itemAt(x.st, 'tracks', 0)), 7);
   set('INPUT', /^The tempo this track keeps/, 999); assert.equal(M.tempoOfTrack(M.itemAt(x.st, 'tracks', 0)), 290); set('INPUT', /^The tempo this track keeps/, ''); assert.equal(M.itemAt(x.st, 'tracks', 0)[0], 0);
-  byText(root, 'button', 'Clear').click(); assert.equal(M.barsOf(M.itemAt(x.st, 'tracks', 0)), 0); assert.deepEqual(T.pending(x.api).map((i) => i.label), ['Pattern I-1 1', 'Track I-1']); view.destroy();
+  byText(root, 'button', 'Clear').click(); assert.equal(M.barsOf(M.itemAt(x.st, 'tracks', 0)), 0); assert.deepEqual(T.pending(x.api).map((i) => i.label), ['Pattern I-1:1', 'Track I-1']); view.destroy();
 });
 
 test('library: complete dump, one bank, files, questions, translator, registered', async () => {
@@ -126,7 +126,8 @@ test('library: complete dump, one bank, files, questions, translator, registered
   assert.deepEqual(def.tidySend(blocks.slice(0, 9)), []); assert.match(def.sendQuestion(whole).text, /both banks/); assert.match(def.sendQuestion(one).text, /bank that is selected/); assert.equal(def.sendQuestion([u8([0x90, 1, 2])]), null);
   assert.equal(def.gapAfter(u8([0xf3, 4])), 400); assert.equal(def.gapAfter(blocks[0]), 0);
   const ctx = { loaded: new Set() }, w = def.awaitOnSend(M.word(M.OP.wsf), ctx); assert.ok(w.ok(M.word(M.OP.rqf))); assert.ok(w.answer(M.word(M.OP.rjc)) && !w.ok(M.word(M.OP.rjc))); assert.equal(def.awaitOnSend(blocks[0], ctx), null);
-  assert.equal(def.fullDump.length, 2); def.fullDump.forEach((step, k) => { assert.equal(step.entry, 'Whole memory'); assert.deepEqual(step.bytes().map(hex), [`f30${4 * k}`, 'f04151f7']); assert.ok(step.expect(blocks.slice(16 * k, 16 * k + 16)) && !step.expect(blocks.slice(1, 16))); assert.match(step.refusal(M.word(M.OP.rjc)), /it runs/); });
+  assert.equal(def.fullDump.length, 2); def.fullDump.forEach((step, k) => { assert.equal(step.entry, 'Whole memory'); assert.deepEqual(step.bytes().map(hex), [`f30${4 * k}`, 'f04151f7']); const own = blocks.slice(16 * k, 16 * k + 16), eof = M.word(M.OP.eof); assert.ok(step.expect([...own, eof]) && !step.expect(own) && !step.expect([...own.slice(1), eof]) && step.accept(eof)); assert.match(step.refusal(M.word(M.OP.rjc)), /it runs/); });
+  const sim = def.simulate(), got = await dumpOver(def, simPort(sim)); assert.deepEqual(got.map((r) => r.count), [16, 16]); assert.deepEqual(def.libraryItems(got.flatMap((r) => r.messages))[0].data, sim.state.image);
   assert.equal(def.describe(blocks[14]), 'TR-909 memory, part 15 of 16'); assert.equal(def.recognise(u8([0xf0, 0x41, 0x52, 2, 0x40, 0xf7])), false); // (a TR-707's)
   for (const [obj, d, msgs] of [[T.memory, image, blocks], [T.bank, half(0), blocks.slice(0, 16)]]) {
     assert.deepEqual(obj.fromSyx(msgs), d); assert.deepEqual(obj.toSyx(d).map(hex), msgs.map(hex)); assert.equal(obj.fromSyx(msgs.slice(1)), null);

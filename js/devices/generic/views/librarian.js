@@ -19,6 +19,7 @@ import { sysexMessages, isSmf } from '../../../core/midi/smf.js';
 import { mainLibraryPanel } from './mainlib-panel.js';
 import { importFromMainLibrary } from './mainlib-pick.js';
 import { objectApi } from '../objects.js';
+import { beforeWrite } from '../beforewrite.js';
 import { sendPaceBps } from '../speedtest.js';
 
 const QUIET_MS = 2500;
@@ -187,8 +188,10 @@ export function librarianView(root, g, params = {}) {
   //   def.sendQuestion(msgs, ctx) -> text | {title, text, more, ok} | null   (opt-in) asked with Cancel (msgs: what
   //                                                    would go, after the hooks above): a unit that must be put into
   //                                                    a receive mode first (the TherapSID's "rE"); more: the details
-  //                                                    behind "More". opts.asked: the caller already asked its own
+  //                                                    behind "More"; dumpFirst: a button "Complete dump first" (it
+  //                                                    dumps, then asks again). opts.asked: the caller already asked its own
   //                                                    question for this send (the Head Library's sendAll.question)
+  //   def.beforeWrite(api, msgs, {dumpAsked}) -> Promise<bool>   (opt-in) reads and keeps what they replace: beforewrite.js
   async function sendMessages(title, given, { asked = false } = {}) {
     if (st.sending || st.asking) return;
     if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
@@ -211,6 +214,7 @@ export function librarianView(root, g, params = {}) {
     if (msgs.length && g.def?.tidySend) msgs = g.def.tidySend(msgs, g.ctx);
     if (!msgs.length) { toast(all.length ? 'Nothing left to send.' : 'Nothing is selected.', 'warn'); return; }
     if (msgs.some((m) => m[0] === 0xf0) && g.cannot?.('sysex')) { toast(g.cannot('sysex'), 'warn', 6000); return; }
+    let dumpAsked = false;
     if (!asked && g.def?.sendQuestion) {
       let q = null;
       try { q = g.def.sendQuestion(msgs, g.ctx) || null; } catch { q = null; }
@@ -219,7 +223,12 @@ export function librarianView(root, g, params = {}) {
         let go = false;
         try { go = await askBeforeSend(q); } finally { st.asking = false; }
         if (!go) return;
+        dumpAsked = !!q.dumpFirst;
       }
+    }
+    if (g.def?.beforeWrite) { // before anything goes: only reads
+      st.asking = true;
+      try { if (!(await beforeWrite(g, g.def.objects?.[0], msgs, { dumpAsked }))) return; } finally { st.asking = false; }
     }
     st.sending = true;
     const bar = h('div');
@@ -267,9 +276,15 @@ export function librarianView(root, g, params = {}) {
 
   /** def.sendQuestion's answer: true to send. */
   async function askBeforeSend(q) {
-    const { title = 'Send', text = '', more = '', ok = 'Send' } = typeof q === 'string' ? { text: q } : q;
-    return !!(await dialog(title, h('div.col', h('p', text), more ? h('details.note-more.small.muted', h('summary', ''), h('div', more)) : null),
-      [{ label: 'Cancel', value: false }, { label: ok, value: true, danger: true }]));
+    const { title = 'Send', text = '', more = '', ok = 'Send', dumpFirst = false } = typeof q === 'string' ? { text: q } : q;
+    const steps = dumpFirst ? fullDumpSteps(g.def) : null;
+    for (;;) {
+      const said = await dialog(title, h('div.col', h('p', text), more ? h('details.note-more.small.muted', h('summary', ''), h('div', more)) : null),
+        [{ label: 'Cancel', value: false }, ...(dumpFirst && steps?.length ? [{ label: 'Complete dump first', value: 'dump', primary: true }] : []), { label: ok, value: true, danger: true }]);
+      if (said !== 'dump') return !!said;
+      try { await startCompleteDump(g, steps); } catch (err) { g.error(err, 'Complete dump'); }
+      if (g.destroyed) return false;
+    }
   }
 
   // ------------------------------------------------------------ contents of an entry

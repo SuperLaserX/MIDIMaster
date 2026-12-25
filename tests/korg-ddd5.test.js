@@ -90,7 +90,7 @@ test('DDD-5: instrument settings: every value has its place, the keys are named 
 
 test('DDD-5: a change goes into a fresh read; what changed on the unit stays, the combinations too; Put back', async () => {
   const x = bench();
-  assert.match(groove.batch.empty(x.api), /the fifth mode key \(shows CLOCK\), then f8 until \*MIDI\* shows/);
+  assert.match(groove.batch.empty(x.api), /MODE key 5 \(SYSTEM FUNCTION\), then f-8 until \*MIDI\* shows/);
   await T.readMemory(x.api); assert.equal(T.pending(x.api).length, 0);
   const p = groove.patterns.open(x.api, 'P', 0); assert.ok(p.events.length > 5); groove.patterns.keep(x.api, 'P', 0, { ...p, events: p.events.slice(1) });
   const s = groove.songs.open(x.api, 0); groove.songs.keep(x.api, 0, { ...s, steps: [...s.steps, { pattern: S.SONG_PART + 23, repFrom: 0, times: 1, tempoBy: 0 }] });
@@ -101,7 +101,7 @@ test('DDD-5: a change goes into a fresh read; what changed on the unit stays, th
   const mem = x.sim.state.memory; mem.patterns[50] = mem.patterns[1]; mem.sets[4][0] = 3; mem.combis[1][1] = 0x15; mem.songs[5] = M.encodeSong({ name: 'Panel', tempo: 90, set: 0, marks: [0, 1, 0x7f, 0x7f], parts: [{ pattern: 1 }] }, L);
   const before = structuredClone(mem);
   assert.deepEqual(await T.sendChanges(x.api), []);
-  assert.deepEqual(x.asked.map((a) => a[0]), ['Send to the DDD-5']); assert.match(x.asked[0][1], /Do not press a key on the unit until it is read back\.$/); assert.doesNotMatch(x.asked[0][1], /PROTECT|CANCEL/);
+  assert.deepEqual(x.asked.map((a) => a[0]), ['Send to the DDD-5']); assert.match(x.asked[0][1], /Do not press a key on the unit until it is read back: TAP TEMPO\/CANCEL empties its memory\.$/); assert.doesNotMatch(x.asked[0][1], /PROTECT/);
   const m = x.sim.state.memory; assert.equal(x.sim.state.loads, 1); assert.equal(x.sent.length, dumpOf(x.sim).length);
   assert.ok(!M.isEmptyPattern(m.patterns[50])); assert.equal(m.sets[4][0], 3); assert.equal(m.sets[1][35], 9); assert.equal(m.combis[1][1], 0x15); assert.deepEqual(M.decodeSong(m.songs[5], L).marks, [0, 1, 0x7f, 0x7f]);
   assert.equal(M.decodeSong(m.songs[0], L).parts.at(-1).song, 23); assert.equal(T.pending(x.api).length, 0); assert.match(x.said.at(-1), /read back: the same/);
@@ -141,7 +141,7 @@ test('DDD-5: translators; registered, as a drum machine; what the unit needs is 
   const mem = T.memory.init(), mc = T.memory.toCommon(mem); assert.equal(mc.extra.family, 'korg-ddd5-memory'); assert.deepEqual(T.memory.fromCommon(mc, null).data, mem);
   const { DEF_IDS, getDevice } = await import('../js/devices/registry.js'), { deviceFamily } = await import('../js/devices/families.js');
   assert.ok(DEF_IDS.includes('korg-ddd5')); assert.equal(deviceFamily(getDevice('korg-ddd5')), 'drum');
-  assert.equal(def.deviceId, false); assert.equal(def.identity, false); assert.ok(def.unitSetup[0].required); assert.match(def.unitSetup[0].where, /f8 until \*MIDI\* shows/); assert.match(def.coverage, /24 songs, 8 combinations and 6 instrument settings/);
+  assert.equal(def.deviceId, false); assert.equal(def.identity, false); assert.ok(def.unitSetup[0].required); assert.match(def.unitSetup[0].where, /f-8 until \*MIDI\* shows/); assert.match(def.coverage, /24 songs, 8 combinations and 6 instrument settings/);
   for (const o of def.objects) { assert.equal(o.autoLoad, false); assert.equal(o.notLive, true); assert.equal(o.sendAll, undefined); }
   assert.deepEqual(def.requests.map((r) => hex(r.bytes())), ['f042301610f7']); assert.equal(def.fullDump[0].entry, 'Whole memory');
 });

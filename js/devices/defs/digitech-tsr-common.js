@@ -6,12 +6,14 @@
 //   00                                     the unit answers 41 <address of its header, low byte first>
 //   06 a19-16 a15 a14-8 a7 a6-0 n          memory read: the unit answers 10 <the same address and n> <n bytes>
 //   42 <program number> <record> <tail>    a program into user memory; the unit loads it when that number is playing
+//   30 <algorithm record>                    TSR-24S, TSR-24: an algorithm made on a unit. After a 42 whose program has one, the unit waits for it;
+//                                          it keeps it once and gives it a number of its own
 //   48 a19-16 a15 a14-8 a7 a6-0 n (3x7)    memory write, only for the settings: only at addresses the unit's own header
 //      <n bytes>                           gives (and the RP-10's pedals), only after its header was read and is that of
 //                                          an OS the editor knows
 // and program changes. Never sent: 20 (stop; RP-10: restart), 21 (restart), 22 (clears the memory), 41 (all memory: an incomplete one
 // clears the memory), 47 (DSP registers).
-import { makeProgram, isMixer, AT, SIZE, LINKS, NAME, NO_CC, CHP, NONE, VALUES } from './digitech-tsr-program.js';
+import { makeProgram, isMixer, AT, LINKS, NAME, NO_CC, CHP, NONE, VALUES, OWN_MAX } from './digitech-tsr-program.js';
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
 import { emptyReport } from '../../core/mainlib/common.js';
@@ -26,7 +28,7 @@ const w16 = (b, o) => b[o] | (b[o + 1] << 8), w24 = (b, o) => w16(b, o) | (b[o +
 /** opt: {id, name, kind, product, header, version, os, tableAt, mixersAt, functions, firmware, places (user programs)} */
 export function makeTsr(opt) {
   const { name: UNIT, kind } = opt;
-  const P = makeProgram(kind);
+  const P = makeProgram(kind), { SIZE } = P;
   const s2 = kind === 's2', t12 = kind === 't12', rp = kind === 'rp', small = t12 || rp;
   const N = opt.places || 128; // user programs; the factory programs follow them
 
@@ -42,6 +44,15 @@ export function makeTsr(opt) {
   const readMessage = (p, n, ch) => msg(ch, 0x06, [...addr(p), n]);
   const writeMessage = (p, bytes, ch) => msg(ch, 0x48, [...addr(p), bytes.length & 127, (bytes.length >> 7) & 127, bytes.length >> 14, ...pairs(bytes)]);
   const programMessage = (n, d, ch) => msg(ch, 0x42, pairs([n & 0x7f, ...P.encode(d), ...P.tailOf(d)]));
+  const algorithmMessage = (u, ch) => msg(ch, 0x30, pairs(u));
+  const needsOwn = (d) => !small && d[0] < 0x40;
+  /** Program d for user place n, with the algorithm it brings along: without that one the unit would wait for it and take no other program. */
+  function programMessages(n, d, ch) {
+    const u = needsOwn(d) ? P.ownOf(d) : null;
+    if (needsOwn(d) && !u) throw new Error(`"${P.nameOf(d)}" uses an algorithm made on a ${UNIT}, and the editor does not have it. Read the program from that unit again.`);
+    return [programMessage(n, d, ch), ...(u ? [algorithmMessage(u, ch)] : [])];
+  }
+  const joined = (list) => Uint8Array.from(list.flatMap((m) => Array.from(m)));
   const programChange = (n, ch) => Uint8Array.of(0xc0 | (ch & 15), n & 0x7f);
   function parse(raw) {
     if (!isTsr(raw) || raw.at(-1) !== 0xf7) return null;
@@ -50,6 +61,7 @@ export function makeTsr(opt) {
       case 0x00: return { kind: 'ask', ch };
       case 0x06: return b.length === 6 ? { kind: 'read', ch, at: unaddr(b), n: b[5] } : null;
       case 0x10: return { kind: 'memory', ch, at: unaddr(b), n: b[5], data: unpairs(b.slice(6)) };
+      case 0x30: { const u = unpairs(b); return P.modulesIn(u) ? { kind: 'algorithm', ch, data: u } : { kind: 'other', ch, cmd: 0x30 }; }
       case 0x41: return b.length === 4 ? { kind: 'header', ch, at: unpairs(b)[0] | (unpairs(b)[1] << 8) } : { kind: 'all', ch };
       case 0x42: { const u = unpairs(b); const d = u.length > 6 ? P.fromBody(u.slice(1)) : null; return d ? { kind: 'program', ch, n: u[0] & 0x7f, data: d } : null; }
       case 0x48: { const data = unpairs(b.slice(8)); return data.length ? { kind: 'write', ch, at: unaddr(b), data } : null; }
@@ -94,7 +106,7 @@ export function makeTsr(opt) {
     if (!h || w16(h, 0) !== at || !opt.version(w16(h, 0x16))) throw new Error(`This unit does not have ${opt.os}, which this editor is made for.${opt.other ? ` ${opt.other}` : ''}`);
     const ptr = (o) => w16(h, o) + LOGICAL;
     const m = rp ? { flags: 0x38, output: 0x3f, sys: 0x45, map: 0x47, devices: 0x49, send: 0x4b } : { flags: 0x38, output: 0x51, foot: 0x41, sys: 0x43, map: 0x45, devices: 0x47, send: 0x49 };
-    unit.info = { factory: w24(h, 0x18), factoryAt: w24(h, 0x1c), user: w24(h, 0x28), userAt: w24(h, 0x2c), algs: w24(h, 0x30), algsAt: w24(h, 0x34), flags: at + LOGICAL + m.flags, output: at + LOGICAL + m.output, foot: rp ? 0 : ptr(m.foot), sys: ptr(m.sys), map: ptr(m.map), devices: ptr(m.devices), send: ptr(m.send) };
+    unit.info = { factory: w24(h, 0x18), factoryAt: w24(h, 0x1c), user: w24(h, 0x28), userAt: w24(h, 0x2c), algs: w24(h, 0x30), algsAt: w24(h, 0x34), algsEnd: w16(h, 0x14), flags: at + LOGICAL + m.flags, output: at + LOGICAL + m.output, foot: rp ? 0 : ptr(m.foot), sys: ptr(m.sys), map: ptr(m.map), devices: ptr(m.devices), send: ptr(m.send) };
     return unit.info;
   }
   /** Where program i (user, then factory) stands, or null. A user place that is empty plays the factory program of its number. */
@@ -104,15 +116,12 @@ export function makeTsr(opt) {
     const one = (t, base, i) => (w16(t, 2 * i) === 0xffff ? null : base + w16(t, 2 * i));
     return { I, user: (i) => one(u, I.user, i), of: (i) => (i < N ? one(u, I.user, i) ?? one(f, I.factory, i) : one(f, I.factory, i - N)) };
   }
-  const userAlgorithms = new Map();
-  /** The modules of the user algorithm v (0-63), read once. */
-  async function userModules(api, I, v) {
-    if (small || I.algsAt === 0xffffff) return null;
-    const t = await memory(api, I.algsAt + 2 * v, 2); if (w16(t, 0) === 0xffff) return null;
-    const at = I.algs + w16(t, 0), n = (await memory(api, at + 22, 1))[0]; if (!n || n > 40) return null;
-    const b = await memory(api, at + 23, 23 * n);
-    const mods = Array.from({ length: n }, (_, i) => ({ id: b[23 * i], letter: b[23 * i + 2], n: b[23 * i + 3] }));
-    userAlgorithms.set(v, mods); return mods;
+  /** The record of the algorithm v (0-63) made on the unit, read once for each table of pointers; null without one. */
+  async function userAlgorithm(api, T, v) {
+    const { I } = T; if (small || I.algsAt === 0xffffff) return null; T.own ??= new Map(); if (T.own.has(v)) return T.own.get(v);
+    T.algs ??= await memory(api, I.algsAt, 128); const at = w16(T.algs, 2 * v); let u = null;
+    if (at !== 0xffff) { const ends = Array.from({ length: 64 }, (_, i) => w16(T.algs, 2 * i)).filter((x) => x !== 0xffff && x > at), n = Math.min(I.algsEnd, ...ends) - at; if (n > 45 && n <= OWN_MAX) u = await memory(api, I.algs + at, n); }
+    T.own.set(v, u); return u;
   }
   async function readProgram(api, i, table = null) {
     const T = table || await pointers(api), at = T.of(i);
@@ -121,7 +130,7 @@ export function makeTsr(opt) {
     for (let n = 240; !r && n <= 2400; n += 240) { b = Uint8Array.from([...b, ...await memory(api, at + b.length, 240)]); r = P.decode(b, kind === 'v122' && at >= T.I.factory && at < T.I.factory + 0x10000); }
     if (!r) throw new Error(`Program ${i + 1} could not be read.`);
     const { d } = r;
-    if (d[0] < 0x40 && !d[AT.nm]) { const mods = await userModules(api, T.I, d[0]); if (mods && mods.reduce((n, m) => n + m.n, 0) === d[AT.nv]) P.setMods(d, mods); }
+    if (needsOwn(d)) { const u = await userAlgorithm(api, T, d[0]); if (u) P.setOwn(d, u); }
     if (t12) d[AT.tail] = i < N && T.user(i) !== null ? (await memory(api, opt.mixersAt + i, 1))[0] : 0;
     if (s2) { // hold and ramp come with the unit's own program dump only
       const x = await api.g.client.request(msg(chOf(api.ctx), 0x01, pairs([i])), { match: (_m, raw) => raw[6] === 0x42 && isTsr(raw), timeout: 3000 }).catch(() => null);
@@ -251,7 +260,7 @@ export function makeTsr(opt) {
     try { d = await readProgram(api, n); } catch (err) { throw new Error(`No backup of ${what}: ${err?.message || err}. Live changes stay off.`); }
     const lib = api.g.host?.library, name = `Backup of ${what} before live changes`;
     if (!lib) throw new Error(`There is no Branch Library to keep ${what} in. Live changes stay off.`);
-    await lib.put({ device: api.g.entry.id, name, bytes: Uint8Array.from(programMessage(n, d, chOf(api.ctx))), kind: 'sysex', notes: `"${P.nameOf(d)}", as the ${UNIT} held it on ${new Date().toLocaleString()}` });
+    await lib.put({ device: api.g.entry.id, name, bytes: joined(programMessages(n, d, chOf(api.ctx))), kind: 'sysex', notes: `"${P.nameOf(d)}", as the ${UNIT} held it on ${new Date().toLocaleString()}` });
     if (changes !== then) throw new Error('The connection changed meanwhile. Live changes stay off.');
     if (unit.target !== n) throw new Error('Another user program was selected meanwhile. Live changes stay off.');
     unit.live = n; api.g.setSlotName?.('program', 0, n, P.nameOf(d)); api.g.emit?.('library', name); api.toast?.(`Live changes on. "${P.nameOf(d)}" is kept in the Branch Library.`, 'good'); api.refresh?.();
@@ -262,7 +271,7 @@ export function makeTsr(opt) {
   /** The program into user place n; a program change first when the unit plays another one (it loads what it plays). */
   function write(d, n, ctx, force = false) {
     same(ctx);
-    const pc = changeFor(n), out = [...(pc >= 0 && (force || unit.loaded !== n) ? [programChange(pc, chOf(ctx))] : []), programMessage(n, d, chOf(ctx))];
+    const pc = changeFor(n), out = [...(pc >= 0 && (force || unit.loaded !== n) ? [programChange(pc, chOf(ctx))] : []), ...programMessages(n, d, chOf(ctx))];
     unit.loaded = pc >= 0 ? n : null; return out;
   }
   /** Load program i (0-255) with a program change, through the unit's own program map. */
@@ -272,9 +281,11 @@ export function makeTsr(opt) {
     api.send([programChange(pc, chOf(api.ctx))]); unit.loaded = i; if (i < N) unit.target = i;
   }
   // The unit shows "Storing program n from MIDI" for up to 1.8 s and takes no other program meanwhile (all five OS
-  // versions, measured in the emulator); a program change and the memory messages go in at once.
+  // versions, measured in the emulator); a program change and the memory messages go in at once
+  // (after one that loads an algorithm made on the unit, the next program needs a second more).
   // The RP-10 needs 3.8 s, and answers no memory request meanwhile.
-  const gapAfter = (bytes) => ((bytes[0] & 0xf0) === 0xc0 ? 100 : isTsr(bytes) && bytes[6] === 0x42 ? (rp ? 4300 : 2000) : isTsr(bytes) && bytes[6] === 0x48 ? 40 : 0);
+  // With an algorithm made on the unit the unit first waits for that (30h), then stores both: 3.4 s.
+  const gapAfter = (bytes) => ((bytes[0] & 0xf0) === 0xc0 ? (small ? 100 : 1200) : isTsr(bytes) && bytes[6] === 0x30 ? 4500 : isTsr(bytes) && bytes[6] === 0x42 ? (rp ? 4300 : !small && !(bytes[9] & 1) && bytes[10] < 0x40 ? 500 : 2000) : isTsr(bytes) && bytes[6] === 0x48 ? 40 : 0);
 
   // ------------------------------------------------------------------ settings
   const S = rp ? { sys: 0, map: 14, devices: 142, send: 146, flags: 1170, output: 1173, cabinet: 1174, pedal: 1175, transmit: 1176, steps: 1178, list: 1179, leds: 1211, pedals: 1212 }
@@ -419,7 +430,7 @@ export function makeTsr(opt) {
     set(I.userAt, new Array(256).fill(0xff)); if (!small) set(I.algsAt, new Array(128).fill(0xff));
     const at2 = { sys: L.sys + LOGICAL, foot: L.foot + LOGICAL, map: L.map + LOGICAL, devices: L.devices + LOGICAL, send: L.send + LOGICAL, flags: opt.header + LOGICAL + 0x38, output: opt.header + LOGICAL + (rp ? 0x3f : 0x51) };
     const first = initSettings(); for (const [o, n, a] of blocks(at2)) set(a, first.slice(o, o + n));
-    const st = { mem, current: 0, user: new Map(), writes: [], tails: new Map() };
+    const st = { mem, current: 0, user: new Map(), writes: [], tails: new Map(), algs: [], waiting: null };
     const get = (a, n) => Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
     return {
       state: st,
@@ -431,6 +442,11 @@ export function makeTsr(opt) {
         if (m.kind === 'ask') return [msg(m.ch, 0x41, pairs(le(opt.header, 2)))];
         if (m.kind === 'read') return [msg(m.ch, 0x10, [...addr(m.at), m.n, ...pairs(get(m.at, m.n))])];
         if (m.kind === 'write') { set(m.at, m.data); st.writes.push(m.at); return []; }
+        if (m.kind === 'algorithm' && !small) { // kept once, each with a number of its own; then the program that waits for it
+          let k = st.algs.findIndex((a) => a.join() === Array.from(m.data).join()); if (k < 0) k = st.algs.push(Array.from(m.data)) - 1;
+          let end = 0; st.algs.forEach((a, i) => { set(I.algsAt + 2 * i, le(end, 2)); set(I.algs + end, a); end += a.length; }); set(opt.header + LOGICAL + 0x14, le(end, 2));
+          if (!st.waiting) return []; const w = st.waiting; st.waiting = null; w.data[0] = k; m.kind = 'program'; m.n = w.n; m.data = w.data;
+        } else if (m.kind === 'program' && st.waiting) return []; else if (m.kind === 'program' && needsOwn(m.data)) { st.waiting = m; return []; }
         if (m.kind === 'program') { // the records lie one after another; one that does not fit is not kept
           const kept = new Map(st.user).set(m.n, P.encode(m.data)); let o = 0; const ptr = new Array(256).fill(0xff);
           for (const [n, r] of kept) { ptr[2 * n] = o & 255; ptr[2 * n + 1] = o >> 8; o += r.length; }
@@ -455,22 +471,33 @@ export function makeTsr(opt) {
       case 'memory': return `${UNIT} memory: ${m.n} bytes at ${hex(m.at)}`;
       case 'write': return `${UNIT} settings write: ${m.data.length} bytes at ${hex(m.at)}`;
       case 'program': return `${UNIT} program ${m.n + 1} "${P.nameOf(m.data)}" (${P.algName(m.data)})`;
+      case 'algorithm': return `${UNIT} algorithm made on the unit: ${P.modulesIn(m.data).length} modules`;
       case 'all': return `${UNIT} block of a whole memory dump`;
       default: return m.cmd === 0x01 ? `${UNIT} program request` : `${UNIT} command ${m.cmd.toString(16).toUpperCase().padStart(2, '0')}h`;
     }
   }
   function libraryItems(msgs) {
-    const items = [];
+    const items = []; let open = null; // the program whose algorithm comes next
     for (const raw of msgs) {
-      const m = parse(raw);
+      const m = parse(raw), last = open; open = null;
+      if (m?.kind === 'algorithm' && last) { P.setOwn(last.data, m.data); last.msgs.push(Uint8Array.from(raw)); continue; }
+      if (m?.kind === 'algorithm') { items.push({ key: `a${items.length}`, label: 'Algorithm made on the unit', name: '', object: null, msgs: [Uint8Array.from(raw)] }); continue; }
       if (m?.kind === 'program') items.push({ key: `p${m.n}`, label: `Program ${m.n + 1}`, name: P.nameOf(m.data), object: 'program', data: m.data, msgs: [Uint8Array.from(raw)] });
+      if (m?.kind === 'program') { if (needsOwn(m.data)) open = items.at(-1); }
       else if (m?.kind === 'all' || m?.kind === 'write') items.push({ key: `x${items.length}`, label: describe(raw), name: '', object: null, msgs: [Uint8Array.from(raw)] });
       else if (m?.kind === 'other' || !m) items.push({ key: `x${items.length}`, label: describe(raw) || 'Other message', name: '', object: null, msgs: [raw] });
     }
     return items;
   }
-  /** Why a stored message is not sent back: only programs go to the unit from a file. */
-  const skipOnSend = (raw) => { if (!isTsr(raw)) return null; const k = parse(raw)?.kind; return k === 'program' ? null : `message(s) that are no program: they could clear or damage the ${UNIT}'s memory`; };
+  /** The program of these messages, with its algorithm. */
+  const fromMessages = (msgs) => { const list = msgs.map(parse), i = list.findIndex((m) => m?.kind === 'program'); if (i < 0) return null; const d = list[i].data; if (needsOwn(d) && list[i + 1]?.kind === 'algorithm') P.setOwn(d, list[i + 1].data); return d; };
+  /** Programs of a file without the algorithm they use. */
+  function sendQuestion(msgs) {
+    const list = msgs.map(parse), bad = list.filter((m, i) => m?.kind === 'program' && needsOwn(m.data) && list[i + 1]?.kind !== 'algorithm').map((m) => `"${P.nameOf(m.data)}"`);
+    return bad.length ? { title: 'Algorithm missing', text: `${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}: made with an algorithm that is not in this file. The ${UNIT} then waits for that algorithm and takes no other program until you press a key on it. Leave ${bad.length > 1 ? 'these programs' : 'this program'} out.`, ok: 'Send all the same' } : null;
+  }
+  /** Why a stored message is not sent back: only programs and their algorithms go to the unit from a file. */
+  const skipOnSend = (raw) => { if (!isTsr(raw)) return null; const k = parse(raw)?.kind; return k === 'program' || k === 'algorithm' ? null : `message(s) that are no program: they could clear or damage the ${UNIT}'s memory`; };
   async function completeDump(g) {
     return startTransfer(g, {
       title: 'Complete dump', text: `The ${N} user programs.`, direction: 'read', exclusive: false, hold: false,
@@ -480,7 +507,7 @@ export function makeTsr(opt) {
           if (io.signal.aborted) throw new Error('Stopped.');
           io.progress(i, N, `Program ${i + 1}`);
           if (T.user(i) === null) continue;
-          const d = await readProgram(api, i, T), m = programMessage(i, d, chOf(g.ctx)); out.push(...m); io.tally(m.length); g.setSlotName?.('program', 0, i, P.nameOf(d));
+          const d = await readProgram(api, i, T), m = joined(programMessages(i, d, chOf(g.ctx))); out.push(...m); io.tally(m.length); g.setSlotName?.('program', 0, i, P.nameOf(d));
         }
         if (!out.length) throw new Error('The unit holds no user programs: every place still plays its factory program.');
         await g.host.library.put({ device: g.entry.id, name: `User programs ${new Date().toLocaleString()}`, bytes: Uint8Array.from(out), kind: 'sysex', notes: 'The user programs; places that play their factory program are left out' });
@@ -526,8 +553,8 @@ export function makeTsr(opt) {
   }
   function fromCommon(c, base) {
     const r = emptyReport(), x = c?.extra;
-    if (x?.family === FAMILY && x.kind === kind && Array.isArray(x.data) && x.data.length === SIZE) {
-      const d = Uint8Array.from(x.data, (v) => v & 255); r.mapped.push(`Program (exact, ${P.algName(d)})`); return { data: d, report: tidy(r) };
+    if (x?.family === FAMILY && x.kind === kind && Array.isArray(x.data) && (x.data.length === SIZE || x.data.length === AT.own)) { // (AT.own: kept before algorithms went along)
+      const d = new Uint8Array(SIZE); d.set(x.data.map((v) => v & 255)); r.mapped.push(`Program (exact, ${P.algName(d)})`); return { data: d, report: tidy(r) };
     }
     const fx = c?.effects || {}, on = (e) => e && (e.level ?? 1) > 0, mod = String(fx.modulation?.type || ''), want = new Set();
     if (on(fx.reverb)) want.add('reverb'); if (on(fx.delay)) want.add('delay'); if (on(fx.chorus) || /CHORUS/i.test(mod)) want.add('chorus'); if (/FLANG/i.test(mod)) want.add('flanger'); if (/PHASE/i.test(mod)) want.add('phaser');
@@ -577,7 +604,7 @@ export function makeTsr(opt) {
     isRequest: (raw) => { const m = parse(raw); return m?.kind === 'ask' || m?.kind === 'read' || (m?.kind === 'other' && m.cmd === 0x01); },
     requests: [{ label: 'Memory header address (which OS)', bytes: (ctx) => askHeader(chOf(ctx)), timeout: 3000 }],
     completeDump, completeDumpTitle: 'Read the user programs and save them in the Branch Library',
-    skipOnSend, simulate, libraryItems,
+    skipOnSend, simulate, libraryItems, sendQuestion,
     objects: [
       {
         key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, init,
@@ -597,13 +624,13 @@ export function makeTsr(opt) {
         target: { label: 'User program', title: 'The user program that Write and load and live changes overwrite', options: (ctx) => Array.from({ length: N }, (_, i) => [i, nameText(ctx, i)]), value: () => unit.target, set: (v) => { unit.target = Number(v); unit.live = null; } },
         namesFrom: ['program'],
         note: own128,
-        toSyx: (d, ctx) => programMessage(unit.target, d, chOf(ctx)),
-        fromSyx: (msgs) => { for (const r of msgs) { const m = parse(r); if (m?.kind === 'program') return m.data; } return null; },
+        toSyx: (d, ctx) => joined(programMessages(unit.target, d, chOf(ctx))),
+        fromSyx: fromMessages,
         sendAll: { label: 'Write and load', build: (d, ctx) => write(d, unit.target, ctx, true), question: (d, ctx) => replaces('Write', unit.target, d, ctx) },
         generator: fxGenerator({
           params: programParams, alg: 'alg',
           note: `The ${UNIT} plays a program only from its memory: Play writes the result into the user program selected on the Program page. That program is read and kept first; leaving the page asks whether to keep the result or put it back.`,
-          playInto: { slot: () => unit.target, bank: 0, label: (n) => `user program ${n + 1}`, held, read: (api, n) => readProgram(api, n), write: (d, n, ctx) => write(d, n, ctx, true), syx: (d, n, ctx) => [programMessage(n, d, chOf(ctx))] },
+          playInto: { slot: () => unit.target, bank: 0, label: (n) => `user program ${n + 1}`, held, read: (api, n) => readProgram(api, n), write: (d, n, ctx) => write(d, n, ctx, true), syx: (d, n, ctx) => programMessages(n, d, chOf(ctx)) },
         }),
         galleries: [{ key: 'algorithms', page: 'Algorithms', icon: '▦', param: 'alg', after: 'effects', note: s2 ? 'The modules of each algorithm; the small line says where a module takes its signal from.' : 'The modules of each algorithm, in the unit\'s order.', label: (v) => P.ALG.get(v)?.name ?? 'Your algorithm', draw: drawAlgorithm }],
         slots: {
@@ -613,7 +640,7 @@ export function makeTsr(opt) {
           play: (api, bank, i) => play(api, N * bank + i),
           fetch: async (api, bank, i) => { unit.live = null; const d = await readProgram(api, N * bank + i); if (!bank) unit.target = i; return d; },
           scanBank: (api, bank, onName, stop) => readNames(api, bank, onName, stop),
-          store: (_bank, i, ctx, d) => [programMessage(i, d, chOf(ctx))],
+          store: (_bank, i, ctx, d) => programMessages(i, d, chOf(ctx)),
           storeQuestion: (_bank, i, ctx, d) => replaces('Store', i, d, ctx),
         },
       },
@@ -622,8 +649,8 @@ export function makeTsr(opt) {
         init: initSettings, fetch: readSettings, params: settingsParams, cols: 4,
         sections: [{ key: 'midi', label: 'MIDI and unit' }, { key: 'foot', label: rp ? 'Pedals' : 'Foot switches' }, { key: 'map', label: 'Program map' }, { key: 'send', label: 'Send map' }, ...(GLOBALS ? [{ key: 'globals', label: 'Global CCs' }] : [])],
         note: `Changes stay here until you send them. The LCD contrast${rp ? ' and the pedal calibration are' : ' is'} set on the unit only.`,
-        actions: [{ label: `Send to the ${UNIT}`, title: 'Read the settings, write what differs, read them back', run: async (api) => {
-          if (await api.confirm('Send the settings', `Write these settings into the ${UNIT}? Read them first, so that you change only what you want.`, 'Send')) await sendSettings(api);
+        actions: [{ label: `Send to the ${UNIT}`, sends: true, title: 'Read the settings, write what differs, read them back', run: async (api) => {
+          if (!(await api.confirm('Send the settings', `Write these settings into the ${UNIT}? Read them first, so that you change only what you want.`, 'Send'))) return false; await sendSettings(api); return true;
         } }],
       },
     ],
@@ -634,6 +661,6 @@ export function makeTsr(opt) {
       `A program change loads a program through the program map. Controllers move the parameters linked to them. Notes are ignored${kind !== 'v122' ? '' : ' (MIDI Merge passes them on)'}.`,
     ],
   };
-  return { def, P, unit, S, N, parse, programMessage, programChange, writeMessage, readMessage, askHeader, readProgram, readSettings, sendSettings, readNames, play, changeFor, startLive, isLive, settingWrites, initSettings, globals, setGlobals, blocks, info, programParams, settingsParams, valueParams, toCommon, fromCommon, simulate, loose, targets, write, drawAlgorithm, LINKS };
+  return { def, P, unit, S, N, parse, programMessage, programMessages, algorithmMessage, programChange, writeMessage, readMessage, askHeader, readProgram, readSettings, sendSettings, readNames, play, changeFor, startLive, isLive, settingWrites, initSettings, globals, setGlobals, blocks, info, programParams, settingsParams, valueParams, toCommon, fromCommon, simulate, loose, targets, write, drawAlgorithm, LINKS };
 }
 const SENT = [...Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]), [128, 'Disabled']];

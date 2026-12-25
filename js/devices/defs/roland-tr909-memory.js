@@ -30,7 +30,7 @@ export const bankDiffers = (a, b) => a.some((v, i) => v !== b[i] && !WORK.has(i)
 // A pattern here is one record of 82 bytes: the four sets of 16 steps, 16 accents (bits 0-1), its two settings.
 export const PER_BANK = 48, PATTERNS = BANKS * PER_BANK, STEPS = 16, REC = 82;
 const R = { accent: 64, flags: 80, feel: 81 };
-export const patternName = (i) => `${['I', 'II'][Math.floor(i / 48)]}-${(i % 48 >> 4) + 1} ${(i & 15) + 1}`;
+export const patternName = (i) => `${['I', 'II'][Math.floor(i / 48)]}-${(i % 48 >> 4) + 1}:${(i & 15) + 1}`;
 /**
  * The unit's voices: [name, Main Keys, set, lowest bit, kind]. levels: two bits, 2 normal, 1 accent, 3 both: a flam.
  * The closed and the open hi-hat share two bits: 3 is the open one, so a step has one of them.

@@ -41,7 +41,7 @@ for (const [name, M, algs, id] of ALL) {
     // the TSR-24's OS counts two word lists that its own dumps leave out: without the zeros it takes 1 KB more
     if (name === 'TSR-24') { assert.deepEqual(Array.from(m.slice(-5, -1)), [0, 0, 0, 0]); assert.deepEqual(P.fromBody(P.encode(d).slice(0, -2)), d); }
     assert.deepEqual(Array.from(M.readMessage(0x8577a, 16, 0)), [0xf0, 0, 0, 0x10, 0, id, 6, 8, 0, 0x57, 0, 0x7a, 16, 0xf7]);
-    assert.equal(def.gapAfter(m), name === 'RP-10' ? 4300 : 2000); assert.equal(def.gapAfter(Uint8Array.of(0xc0, 1)), 100);
+    assert.equal(def.gapAfter(m), name === 'RP-10' ? 4300 : 2000); assert.equal(def.gapAfter(Uint8Array.of(0xc0, 1)), /12|RP/.test(name) ? 100 : 1200);
     // a file can hold what stops, restarts or clears the unit: only programs go back
     assert.equal(def.skipOnSend(m), null);
     for (const c of [0x20, 0x21, 0x22, 0x41, 0x47, 0x48]) assert.match(def.skipOnSend(Uint8Array.of(0xf0, 0, 0, 0x10, 0, id, c, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xf7)), /no program/);
@@ -140,12 +140,29 @@ for (const [name, M, algs, id] of ALL) {
     assert.deepEqual(M.fromCommon(JSON.parse(JSON.stringify(c))).data, d);
     const r = M.fromCommon({ name: 'Other', effects: { reverb: { type: 'HALL', time: 0.8, level: 0.5 }, chorus: { rate: 0.5, depth: 0.5, level: 0.5 } } });
     assert.match(P.algName(r.data), /./); assert.ok(r.report.approximated.length > 1); assert.equal(P.nameOf(r.data), 'Other'); assert.ok(M.toCommon(r.data).effects.reverb);
-    for (const [, O] of ALL) { const x = O.fromCommon(c); assert.ok(x.data.length === d.length && O.P.ALG.has(x.data[0])); }
+    for (const [, O] of ALL) { const x = O.fromCommon(c); assert.ok(x.data.length === O.P.SIZE && O.P.ALG.has(x.data[0])); }
     const items = def.libraryItems([M.programMessage(2, d, 0), Uint8Array.of(0xf0, 0, 0, 0x10, 0, id, 0x22, 0, 0xf7)]);
     assert.deepEqual([items[0].name, items[0].object, items[1].object], ['Trans', 'program', null]);
     assert.ok(P.ALG.has(prog.init()[0]));
   });
 }
+
+for (const [name, M] of [['TSR-24S', S], ['TSR-24', T]]) test(`${name}: a program with an algorithm made on the unit brings that algorithm along`, async () => {
+  const { P, def } = M, prog = def.objects[0], { AT } = P, alg = [...P.ALG.values()][3];
+  // a record of our own with the modules of a factory algorithm: 11 offsets, the modules, then nothing the editor reads
+  const record = (letter) => { const mods = alg.mods, n = 23 + 23 * mods.length, u = new Uint8Array(n + 40); for (let i = 0; i < 11; i++) { u[2 * i] = n + i & 255; u[2 * i + 1] = (n + i) >> 8; } u[22] = mods.length; mods.forEach((m, i) => { u[23 + 23 * i] = m.id; u[25 + 23 * i] = i ? m.letter : letter; u[26 + 23 * i] = m.n; }); return u; };
+  const own = (title, letter) => { const d = P.make(alg.v, title); d[0] = 0; assert.ok(P.setOwn(d, record(letter))); return d; }, api = apiOf(M), { ctx, sim } = api, a = own('Mine', 65), c = own('Yours', 66), kinds = (l) => l.map((m) => M.parse(m).kind);
+  assert.equal(shown(M, a).length, shown(M, P.make(alg.v, 'x')).length); assert.deepEqual(kinds(prog.slots.store(0, 2, ctx, a)), ['program', 'algorithm']); assert.equal(def.gapAfter(M.algorithmMessage(record(65), 0)), 4500);
+  api.send(prog.slots.store(0, 2, ctx, a)); api.send(prog.slots.store(0, 5, ctx, c)); api.send(prog.slots.store(0, 6, ctx, a)); assert.equal(sim.state.algs.length, 2, 'each algorithm once');
+  const r = await prog.slots.fetch(api, 0, 5); assert.equal(r[0], 1); assert.deepEqual(P.ownOf(r), record(66)); assert.deepEqual(r.slice(1), c.slice(1)); assert.deepEqual((await prog.slots.fetch(api, 0, 6)).slice(1), a.slice(1));
+  // files: the two messages are one item; a program without its algorithm is asked about
+  const syx = prog.toSyx(r, ctx), msgs = def.libraryItems([syx.slice(0, syx.indexOf(0xf7) + 1), syx.slice(syx.indexOf(0xf7) + 1)]); assert.equal(msgs.length, 1); assert.equal(msgs[0].msgs.length, 2); assert.deepEqual(msgs[0].data, r); assert.deepEqual(prog.fromSyx(msgs[0].msgs), r);
+  assert.equal(def.sendQuestion(msgs[0].msgs), null); assert.match(def.sendQuestion([msgs[0].msgs[0]]).text, /"Yours".*not in this file.*waits/); assert.ok(msgs[0].msgs.every((m) => def.skipOnSend(m) === null));
+  const bad = record(65); bad[0] = 0xff; bad[1] = 0xff; assert.match(def.skipOnSend(M.algorithmMessage(bad, 0)), /no program/);
+  assert.deepEqual(M.fromCommon(JSON.parse(JSON.stringify(M.toCommon(r)))).data, r); // through the Head Library too; an entry kept without the algorithm is not sent
+  const old = M.toCommon(r); old.extra.data.length = AT.own; const o = M.fromCommon(old).data; assert.equal(o.length, P.SIZE); assert.throws(() => prog.sendAll.build(o, ctx), /does not have it/);
+  writeParam(r, prog.params[0], alg.v); assert.equal(P.ownOf(r), null); assert.deepEqual(kinds(prog.slots.store(0, 1, ctx, r)), ['program']);
+});
 
 test('RP-10: preamp, numbered links, pedals', () => {
   const { P, def } = R, [prog, sett] = def.objects, d = P.make(0x40, 'Rig'), get = (k) => prog.params.find((p) => p.key === k);

@@ -65,15 +65,15 @@ function lanesOf(p, part) {
   for (const e of p?.events ?? []) if (e.part === part?.key && e.ctl !== undefined && !['prog', 'poly', 'param', 'sysex', 'code', 0, 32].includes(e.ctl)) used.add(e.ctl);
   return [...used].sort((a, b) => (typeof a === 'string') - (typeof b === 'string') || (a > b ? 1 : -1)).map((k) => ({ key: k, label: ctlLabel(k), min: 0, max: k === 'bend' ? 16383 : 127 }));
 }
-/** def.groove for one song or phrase. unit: the tables and texts of another unit with the same tracks (the QY70). */
-export function grooveOf(g, { label, open, keep, sounds, maxBars = 999, unit = {} }) {
+/** def.groove for one song or phrase. unit: the tables and texts of another unit with the same tracks (the QY70); preview: its own playback. */
+export function grooveOf(g, { label, open, keep, sounds = null, maxBars = 999, unit = {} }) {
   return { groove: {
     ppq: F.PPQ,
     patterns: { label: 'Events', banks: [['x', label]], count: 1, slotLabel: () => label, embedded: true, window: { bars: 8 }, open, keep: (_api, _bank, _i, p) => keep(p), writable: () => true,
       lengths: (p) => { const n = Math.ceil(p.length / barTicks(p)); return Array.from({ length: Math.min(maxBars, Math.max(64, n + 32)) }, (_, i) => [i + 1, `${i + 1} measure${i ? 's' : ''}`]); } },
     kits: (kit) => (unit.kitMap ?? W.kitMap)(kit),
     transport: { tempo: { min: 25, max: 300 }, unit: false, clock: 'none', note: unit.note ?? `${PLAYS} Tracks to parts 17-32 and to MIDI OUT are silent here; play effects and patterns play only on the QY700.` },
-    preview: previewOf(g, sounds, unit.X, unit.plays),
+    preview: unit.preview ?? previewOf(g, sounds, unit.X, unit.plays),
     motion: { controls: lanesOf },
     ctlLabel: (k) => LABELS[k] ?? ctlLabel(k),
     ctlRange: (k) => (k === 'bend' ? { min: 0, max: 16383 } : null),

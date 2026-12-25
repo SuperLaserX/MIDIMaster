@@ -291,7 +291,7 @@ const systemObject = {
   layout: [D.rows('MIDI', ['midiCh', 'sendCc', 'sendPc', 'thru'], ['sync', 'keyTrigger']), D.rows('Unit', ['chain', 'autoOff', 'saver']), D.rows('CV input', ['cvTune', 'cvFollow'])],
   fetch: (api) => readBlock(api.g.client, MODEL, DEV, adr(0), D.SYSTEM_SIZE), receive: (raw, d) => { const x = parse(raw), w = x?.ok ? place(x.addr) : null, out = Uint8Array.from(d); return w?.key === 'system' && put(out, 0, x) ? out : null; },
   sendAll: { label: `Send to ${UNIT}`, build: (d) => [data(0, d)] }, toSyx: (d) => Array.from(data(0, d)), fromSyx: (msgs) => entryFrom('system', msgs, init(D.SYSTEM_SIZE, SYSTEM_PARAMS)),
-  note: `The settings of the SETUP menu, with the words of its display. The channel here must be the one chosen for the ${UNIT} in this app.`,
+  note: `The settings of the System Setup ([EXIT] held at power on), with the words of the display. The channel here must be the one chosen for the ${UNIT} in this app.`,
 };
 for (const o of [patchObject, patternObject, songObject, systemObject]) OBJECTS[o.key] = o;
 
@@ -305,8 +305,8 @@ export default {
   gapAfter: (b) => (b[0] === 0xf0 ? (isOwn(b) && b[7] === 0x12 ? ([6, 0x11, 0x21].includes(b[8]) ? 60 : 5) : 5) : (b[0] & 0xf0) === 0xc0 ? 60 : 0),
   speedTest: { target: { object: 'patch', label: 'Patch in use' } },
   unitSetup: [
-    { name: 'MIDI Ch', value: 'the channel chosen here', where: 'SETUP, "MIDI Ch"', need: 'notes, Play and controllers from here.', more: 'The unit starts with channel 1. Reading, editing and storing work on any channel. The System page sets the channel too.' },
-    { name: 'Send CC', value: 'USB or MIDI, as the cable here', where: 'SETUP, "Send CC"', need: 'the Patch page to follow the knobs of the unit.', more: 'The System page can set it.' },
+    { name: 'MIDI Ch', value: 'the channel chosen here', where: 'Hold [EXIT] at power on. Press [1], turn [VALUE], press [VALUE]', need: 'notes, Play and controllers from here.', more: 'The display shows C 1 to C 16. The first value is 1. The System page sets the channel too. Reading, editing and storing work on any channel.' },
+    { name: 'Send CC', value: 'USb, or Nid for MIDI, as the cable here', where: 'Hold [EXIT] at power on. Press [5], turn [VALUE], press [VALUE]', need: 'the Patch page to follow the knobs of the unit.', more: 'The Owner\'s Manual names it CC Out. The System page can set it.' },
   ],
   recognise: (raw) => !!parse(raw)?.ok, isOwn, isRequest, describe, libraryItems, fullDump, skipOnSend, rewriteOnSend,
   files: [{

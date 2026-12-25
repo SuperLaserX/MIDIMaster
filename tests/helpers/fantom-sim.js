@@ -9,11 +9,15 @@ import xv from '../../js/devices/defs/roland-xv-5050.js';
 
 const ctx = { deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} };
 
-/** id, model: catalog; names: {patchA2: patch 2 of PRESET A, performance1: preset performance 1}; refused: what a refused store says; mfx: how many effects. */
-export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
+/** id, model: catalog; names: {patchA2: patch 2 of PRESET A, performance1: preset performance 1}; refused: what a refused store says; mfx: how many effects;
+ * banks: the labels of its banks (LABELS); null: it has none. */
+const LABELS = { a: 'PRESET A', b: 'PRESET B', user: 'USER 129-256', gm: 'GM2', gmKit: 'GM2 ROOM', perf: 'PRESET', card: 'CARD 1-128' };
+export function fantomSim({ id, model, def, T, names, refused, mfx = 79, banks }) {
+  const L = { ...LABELS, ...banks };
+  const presetsOnly = (k) => !!T.STYLE[k] && !T.USER[k];
   const obj = (k, d = def) => d.objects.find((o) => o.key === k);
   const par = (o, section, label) => { const p = o.params.find((x) => x.section === section && x.label.toLowerCase() === label.toLowerCase()); assert.ok(p, `${section} ${label}`); return p; };
-  const KINDS = def.objects.map((o) => o.key);
+  const KINDS = def.objects.map((o) => o.key).filter((k) => k !== 'sample'); // samples: tests/roland-sample-audio.test.js
   const text = (m) => String.fromCharCode(...m);
   const addr = (m) => { const p = parseDt1(Uint8Array.from(m), T.MODEL); return p && addrToInt(p.addr); };
 
@@ -44,20 +48,20 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
     assert.deepEqual([...g.loadedKeys].sort(), ['patch', 'performance', 'system']);
     const [patch, rhythm, perf] = ['patch', 'rhythm', 'performance'].map((k) => obj(k));
     const at = (k, l) => T.BANKS[k].findIndex((b) => b.label === l);
-    assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', 'PRESET A'), 1)).trim(), names.patchA2);
-    assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', 'USER 129-256'), 127)).trim(), 'Patch 256');
-    assert.equal(rhythm.name(await rhythm.slots.fetch(api('rhythm'), at('rhythm', 'GM2'), 8)).trim(), 'GM2 ROOM');
-    assert.equal(perf.name(await perf.slots.fetch(api('performance'), at('performance', 'PRESET'), 0)).trim(), names.performance1);
-    await assert.rejects(patch.slots.fetch(api('patch'), at('patch', 'CARD 1-128'), 0), /did not load CARD/);
+    assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', L.a), 1)).trim(), names.patchA2);
+    assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', L.user), 127)).trim(), 'Patch 256');
+    assert.equal(rhythm.name(await rhythm.slots.fetch(api('rhythm'), at('rhythm', L.gm), 8)).trim(), L.gmKit);
+    assert.equal(perf.name(await perf.slots.fetch(api('performance'), at('performance', L.perf), 0)).trim(), names.performance1);
+    if (L.card) await assert.rejects(patch.slots.fetch(api('patch'), at('patch', L.card), 0), /did not load CARD/);
     T.target.patch = 9;
     try {
-      await perf.slots.fetch(api('performance'), at('performance', 'PRESET'), 0);
-      await assert.rejects(patch.fetch(api('patch')), /Part 10 is a rhythm set now/);
-      assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', 'PRESET B'), 0)).trim(), T.BANKS.patch[at('patch', 'PRESET B')].known[0].trim());
+      await perf.slots.fetch(api('performance'), at('performance', L.perf), 0);
+      await assert.rejects(patch.fetch(api('patch')), /Part 10 is a (rhythm set|drum kit) now/);
+      assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', L.b), 0)).trim(), T.BANKS.patch[at('patch', L.b)].known[0].trim());
     } finally { T.target.patch = 'kbd'; }
     for (const mode of ['patch', 'perform']) {
       T.target.style = mode;
-      try { for (const k of ['arp', 'chord', 'group', 'pattern']) for (const bank of [0, 1]) assert.equal(obj(k).name(await obj(k).slots.fetch(api(k), bank, 5)).trim(), bank ? (T.PRESETS[k][5] ?? `Preset ${k} 006`).trim() : { arp: 'Arpeggio 006', chord: 'Chord 006', group: 'Group 006', pattern: 'Pattern 006' }[k], `${mode} ${k} ${bank}`); } finally { T.target.style = 'patch'; }
+      try { for (const k of ['arp', 'chord', 'group', 'pattern'].filter((x) => obj(x))) for (const bank of presetsOnly(k) ? [0] : [0, 1]) assert.equal(obj(k).name(await obj(k).slots.fetch(api(k), bank, 5)).trim(), bank || presetsOnly(k) ? (T.PRESETS[k][5] ?? `Preset ${k} 006`).trim() : { arp: 'Arpeggio 006', chord: 'Chord 006', group: 'Group 006', pattern: 'Pattern 006' }[k], `${mode} ${k} ${bank}`); } finally { T.target.style = 'patch'; }
     }
     g.destroy();
   });
@@ -108,9 +112,10 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
     assert.deepEqual(def.tidySend([danger, ...m], ctx), m);
     assert.ok(m.every((x) => addr(x) >> 21 !== 0x0f));
     assert.equal(def.skipOnSend(danger), 'command');
-    assert.equal(obj('system').actions, undefined);
-    assert.match(o.slots.note(0), /saves it by itself\. Open its Librarian page first/);
-    assert.ok(def.unitSetup.some((x) => x.name === 'Librarian' && x.when === 'for Store'));
+    const page = def.unitSetup.some((x) => x.name === 'Librarian' && x.when === 'for Store'); // the page the unit needs for a store, if it needs one
+    assert.equal(/saves it by itself\. Open its Librarian page first/.test(o.slots.note(0)), page);
+    assert.match(o.slots.note(0), /saves it by itself\./);
+    assert.equal(!!obj('system').actions, !page);
   });
   else test('storing opens the memories, writes, saves once and closes them; other commands never go out', () => {
     const { store } = obj('patch').slots;
@@ -166,7 +171,7 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
       const sim = Object.assign(def.simulate(), { refuse });
       const { g, errors } = await connected({ ...quick(), simulate: () => sim });
       const { objectApi } = await import('../../js/devices/generic/objects.js');
-      for (const [k, bank, i] of [['patch', 1, 5], ['performance', 0, 63], ['rhythm', 0, 2], ['arp', 0, 127], ['pattern', 0, 9], ['chord', 0, 3], ['group', 0, 31]]) {
+      for (const [k, bank, i] of [['patch', 1, 5], ['performance', 0, 63], ['rhythm', 0, 2], ['arp', 0, 127], ['pattern', 0, 9], ['chord', 0, 3], ['group', 0, 31]].filter(([k]) => T.USER[k])) {
         const o = obj(k), d = o.init(), told = [], before = [...sim.mem.values()], saves = sim.saves();
         if (o.setName) o.setName(d, `Stored ${k}`);
         const api = Object.assign(objectApi(g, o), { toast: (t) => told.push(t) });
@@ -202,6 +207,22 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
     }
   });
 
+  test('the two ends of a range do not cross: the other one goes along, as on the unit', () => {
+    let n = 0;
+    for (const [k, at] of [['patch', 'tmt'], ['rhythm', 'k60']]) {
+      const o = obj(k), ps = o.params.filter((p) => p.section === at);
+      for (const [i, low] of ps.entries()) if (/range lower$/i.test(low.label)) {
+        const high = ps[i + 1], d = o.init();
+        writeParam(d, high, 50); writeParam(d, low, 70); low.after(d, 70, ctx);
+        assert.deepEqual([readParam(d, low), readParam(d, high)], [70, 70]);
+        writeParam(d, high, 30); high.after(d, 30, ctx);
+        assert.deepEqual([readParam(d, low), readParam(d, high)], [30, 30]);
+        n++;
+      }
+    }
+    assert.equal(n, 12);
+  });
+
   test('files: every object goes to a file and back, and a file splits into its memories', () => {
     for (const key of KINDS) {
       const o = obj(key);
@@ -215,7 +236,7 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
       assert.equal(items.length, 1, key);
       assert.equal(items[0].object, key);
       if (o.setName) assert.equal(items[0].name.trim(), 'A name', key);
-      if (o.slots) {
+      if (o.slots?.store) {
         const stored = def.libraryItems(o.slots.store(0, 3, ctx, d).filter((x) => addr(x) >> 21 !== 0x0f).map((x) => Uint8Array.from(x)));
         assert.equal(stored.length, 1, key);
         assert.match(stored[0].label, /^User .* 004$/, key);
@@ -257,7 +278,7 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79 }) {
     assert.ok(def.identity(Uint8Array.from(id)));
     assert.ok(!def.identity(Uint8Array.from([0xf0, 0x7e, 0x10, 6, 2, 0x41, 0x10, 1, 0, 0, 0, 0, 0, 0, 0xf7])));
     assert.ok(def.recognise(Uint8Array.from(obj('patch').sendAll.build(obj('patch').init(), ctx)[0])));
-    assert.match(def.describe(Uint8Array.from(obj('arp').sendAll.build(obj('arp').init(), ctx)[0])), /Arpeggio being played \(patch mode\)/);
+    assert.match(def.describe(Uint8Array.from(obj('arp').sendAll.build(obj('arp').init(), ctx)[0])), /Arpeggio being played/);
     assert.equal(text(obj('patch').init().slice(0, 12)).trim(), '');
   });
   return Object.assign(connected, { quick });

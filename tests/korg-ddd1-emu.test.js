@@ -65,7 +65,7 @@ test('DDD-1 (emulated): system exclusive only on DATA TRANSFER, MIDI; the dump i
 
 test('DDD-1 (emulated): what is recorded on the panel is what the editor reads', opt, async () => {
   const u = new K.Unit('ddd1'); u.strength(255);
-  const rec = () => { u.hold('REC'); u.key('TAP'); u.release('REC'); };
+  const rec = () => { u.hold('REC'); u.key('STOP'); u.release('REC'); };
   // P00: 2 bars by step recording (a key puts its hit on the step and goes one on; +1 and -1 go a step on and back)
   u.key('F3', '0', '2'); rec(); u.key('K', 'YES', 'A'); for (let i = 0; i < 15; i++) u.key('YES'); u.key('B', 'YES', 'C', 'NO', 'NO', 'NO', 'D'); u.hold('FLAM'); u.key('H'); u.release('FLAM'); rec(); u.run(300);
   // P03 in 3/8
@@ -154,7 +154,7 @@ test('DDD-1 (emulated): the dynamics, SEQ TUNE and SEQ DECAY of a hit: the unit 
     groove.patterns.keep(x.api, 'P', 0, { name: 'Hits', timeSig: [4, 4], length: 96, events: hits.map((h) => ({ part: 'R', tick: 6 * h.step, note: key(h.c), vel: S.velOf(h.dyn), tune: h.tune, decay: h.decay })) });
     assert.deepEqual(await T.sendChanges(x.api), []);
     const sets = x.g.objectData.settings, name = (c) => S.instName(T.T, sets[L.entry * T.T.keys.indexOf(c)]);
-    u.strength(200); u.key('MODE1', 'F1', '0', '0'); u.hold('REC'); u.key('TAP'); u.release('REC'); assert.match(u.text(), /^STEP RECORD.*S001\/016/);
+    u.strength(200); u.key('MODE1', 'F1', '0', '0'); u.hold('REC'); u.key('STOP'); u.release('REC'); assert.match(u.text(), /^STEP RECORD.*S001\/016/);
     const held = (c) => { u.hold(c); u.run(200); const t = u.lcd()[0]; u.release(c); return [t.slice(0, 2), t.slice(2, 11).trim(), t.slice(11).trim()]; };
     for (const h of hits) {
       const pages = [['SEQ TUNE', `${h.tune < 0 ? '-' : '+'}${pp(Math.abs(h.tune))}`], ['SEQ DECAY', pp(h.decay)], ['SEQ DYNAMICS', pp(h.dyn)]];
@@ -162,16 +162,16 @@ test('DDD-1 (emulated): the dynamics, SEQ TUNE and SEQ DECAY of a hit: the unit 
       assert.equal(u.lcd()[1].slice(8), `S${pp(h.step + 1, 3)}/016`); u.key('YES');
     }
     // looking changed no hit (the unit may store the pattern's hits in another order)
-    u.hold('REC'); u.key('TAP'); u.release('REC'); u.run(300); const sent = M.parseMemory(x.g.objectData.memory, L), now = memoryOf(u);
+    u.hold('REC'); u.key('STOP'); u.release('REC'); u.run(300); const sent = M.parseMemory(x.g.objectData.memory, L), now = memoryOf(u);
     assert.deepEqual(M.differences(sent, now).filter((w) => w !== 'PTN00'), []); assert.deepEqual(M.decodePattern(now.patterns[0]), M.decodePattern(sent.patterns[0]));
   }
   {
     // over MIDI: a note records a hit with its velocity; a held note 72-96 gives it a SEQ TUNE, a held note 9-24 a SEQ DECAY
-    const u = new K.Unit('ddd1'); u.hold('REC'); u.key('TAP'); u.release('REC');
+    const u = new K.Unit('ddd1'); u.hold('REC'); u.key('STOP'); u.release('REC');
     const note = (n, v = 100) => { u.b.wire([0x90, n, v]); u.run(60); u.b.wire([0x80, n, 0]); u.run(60); }, with_ = (h, n) => { u.b.wire([0x90, h, 100]); u.run(60); note(n); u.b.wire([0x80, h, 0]); u.run(60); u.key('YES'); };
     const tunes = [72, 78, 84, 89, 96], decays = [9, 12, 16, 24], vels = [1, 64, 127];
     for (const h of tunes) with_(h, key('H')); for (const h of decays) with_(h, key('I')); for (const v of vels) { note(key('K'), v); u.key('YES'); }
-    u.hold('REC'); u.key('TAP'); u.release('REC'); u.run(300); u.midiPage();
+    u.hold('REC'); u.key('STOP'); u.release('REC'); u.run(300); u.midiPage();
     const x = bench(u); await T.readMemory(x.api); const p = groove.patterns.open(x.api, 'P', 0), of = (c) => p.events.filter((e) => e.note === key(c));
     assert.deepEqual(of('H').map((e) => [e.tick, e.tune, e.decay]), tunes.map((h, k) => [6 * k, h - 84, 15]));
     assert.deepEqual(of('I').map((e) => [e.tick, e.tune, e.decay]), decays.map((h, k) => [6 * (5 + k), 0, h - 9]));
@@ -324,4 +324,20 @@ test('DDD-1 (emulated): a song plays its parts in the order and at the tempos th
   check('a repeat and a tempo change on one part', [{ pattern: 1 }, { pattern: 1, repeat: { from: 1, times: 1 }, tempoBy: -100 }, { pattern: 1 }, { pattern: 1 }]);
   check('a tempo change inside a repeat', [{ pattern: 1, tempoBy: -40 }, { pattern: 1, repeat: { from: 1, times: 2 } }, { pattern: 1 }, { pattern: 1 }]);
   check('the tempo stops at 40', [{ pattern: 1, tempoBy: -99 }, { pattern: 1, tempoBy: -99 }, { pattern: 1, tempoBy: -99 }, { pattern: 1, tempoBy: 30 }, { pattern: 1 }, { pattern: 1 }]);
+});
+
+test('DDD-1 (emulated): a dump from the Branch Library: the memory before it is kept, a broken send is told, Put back restores it', opt, async () => {
+  const u = unit(), other = M.emptyMemory(L, M.parseMemory(M.decodeDump(unit().ask(M.dumpRequest(L), { quiet: 1500 }), L), L).sets), dump = (m) => M.encodeDump(M.buildMemory(m, L), L);
+  const first = structuredClone(other), second = structuredClone(other);
+  first.patterns[5] = M.encodePattern({ bars: 1, num: 4, den: 4, name: 'Kept', hits: [{ tick: 0, key: 0, dyn: 15 }] }); second.patterns[6] = M.encodePattern({ bars: 2, num: 4, den: 4, name: 'New', hits: [{ tick: 24, key: 1, dyn: 9 }] });
+  const e = bench(u, { cable: (b) => { if (hit && M.kindOf(b, L) === 'data' && ++blocks === 20) { hit(); hit = null; } return b; } }); let hit = null, blocks = 0;
+  assert.match(def.sendQuestion(dump(first)).text, /CANCEL\)? empties its memory/);
+  assert.deepEqual(await K.fromLibrary(e, def, dump(first)), { refused: 0, unanswered: 0, back: {} }); assert.deepEqual(M.differences(memoryOf(u), M.asKept(first, L), L), []);
+  assert.deepEqual(await K.fromLibrary(e, def, dump(second)), { refused: 0, unanswered: 0, back: {} }); assert.deepEqual(M.differences(e.st.before, M.asKept(first, L), L), []);
+  // the CANCEL key in the middle of a send
+  hit = () => u.key('N');
+  const r = await K.fromLibrary(e, def, dump(first)); assert.ok(r.back.lost || r.back.unread, JSON.stringify(r)); assert.ok(M.differences(memoryOf(u), M.asKept(second, L), L).length, 'the unit lost it');
+  assert.deepEqual(M.differences(e.st.before, M.asKept(second, L), L), []);
+  await def.objects.find((o) => o.key === 'memory').actions.find((a) => a.label === 'Put back').run(e.api);
+  assert.deepEqual(M.differences(memoryOf(u), M.asKept(second, L), L), []);
 });

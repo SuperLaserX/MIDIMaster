@@ -1,7 +1,8 @@
 // Roland SC-8850 Sound Canvas: 64 parts in four groups, 128 voices, four tone maps, an insertion effect
-// (roland-sc88-common.js, roland-sc88pro-efx.js; docs/devices/roland-sc8850.md).
+// (roland-sc88-common.js, roland-sc88pro-efx.js, what is not in its manual: roland-sc8850-hidden.js; docs/devices/roland-sc8850.md).
 import * as T from './roland-sc8850-data.js';
 import { soundCanvas88 } from './roland-sc88-common.js';
+import { addHidden } from './roland-sc8850-hidden.js';
 
 // Each of these was changed in the unit's own OS (emulator): without it the unit does not answer, or another group of parts does.
 const unitSetup = [
@@ -14,4 +15,6 @@ export const SC = soundCanvas88({
   id: 'roland-sc8850', name: 'SC-8850', groups: 4, tables: T, data: T.UNIT, kits: T.KITS, identity: T.UNIT.identity, kitClearsDelay: true, unitSetup,
   pro: { inputKeepsKit: true, EFFECTS: T.EFFECTS, EFX_TEXTS: T.EFX_TEXTS },
 });
+addHidden(SC);
+SC.def.coverage += ' The page More part settings sets values that are not in the manual.';
 export default SC.def;

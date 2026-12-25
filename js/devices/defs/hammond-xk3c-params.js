@@ -84,7 +84,8 @@ function row(section, group, [id, label, c, help, more = {}]) {
   };
 }
 const rows = (section, group, list) => list.map((x) => row(section, group, x));
-const bar = (id, label, help) => [id, label, [0, 8], help, { control: 'fader' }];
+// (a drawbar as on the unit: devices/generic/drawbar.js; colour: where the footage does not give it)
+const bar = (id, label, help, colour) => [id, label, [0, 8], help, { control: 'drawbar', ...(colour ? { bar: colour } : {}) }];
 
 /** A key range: the OS refuses a low key above the high one. */
 const lowHigh = (low, high, a, b, extra = []) => {
@@ -128,7 +129,7 @@ export const SOUND_SECTIONS = [
 export const SOUND_PARAMS = [
   ...rows('drawbars', 'Upper', FEET.map((f, i) => bar(`00.${18 + i}`, f))),
   ...rows('drawbars', 'Lower', FEET.map((f, i) => bar(`0B.${i}`, f))),
-  ...rows('drawbars', 'Pedal', [bar('0C.0', "16'"), bar('0C.1', "8'")]),
+  ...rows('drawbars', 'Pedal', [bar('0C.0', "16'"), bar('0C.1', "8'", undefined, 'brown')]), // the two pedal drawbars are brown
   ...rows('drawbars', 'Tone wheels', [
     ['00.0', 'Type', names(DRAWBAR_TYPES), 'The kind of tone wheels, for the upper and lower drawbars', { relayout: true }],
     ...DRAWBAR_TYPES.map((t, k) => { const n = named(5, (x) => x.wheels?.[k]); return [`00.${13 + k}`, 'Wheel set', n.options, `The custom set for ${t}: Tone wheels page`, { dynamic: (d, ctx) => ({ ...n.dynamic(d, ctx), hidden: d[0] !== k }) }]; }),

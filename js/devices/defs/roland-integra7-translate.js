@@ -19,7 +19,7 @@ export function integraTranslator(BUILT, { PART, INST_AT, INST, modifyFirst, KEY
   const same = (c, kind, base, what) => exact(c, `${DEV}-${kind}`, base, what);
 
   // ---------------------------------------------------------------- SuperNATURAL synth tone
-  const SN = snSynthTranslator(BUILT.synth, { dev: DEV, model: 'INTEGRA-7', families: [`${DEV}-synth`, 'roland-jdxa-digital'], what: 'SuperNATURAL synth tone', tag: 'integra7' });
+  const SN = snSynthTranslator(BUILT.synth, { dev: DEV, model: 'INTEGRA-7', families: [`${DEV}-synth`, 'roland-jdxa-digital'], what: 'SuperNATURAL synth tone', tag: 'integra7', waves: WAVES.synth });
 
   // ---------------------------------------------------------------- PCM waves
   /** The shared name of a wave: a synth wave's own, else rom:<name>. pre: '' or 'WMTn '. */

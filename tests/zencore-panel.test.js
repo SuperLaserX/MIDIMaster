@@ -121,9 +121,13 @@ test('solo reaches the unit only, and ends when the page is left; compare and ba
   let u = await p.unit();
   assert.deepEqual([1, 2, 3, 4].map((n) => get(u, `p${n}_partial_switch`)), [1, 0, 0, 0]);
   assert.deepEqual([...p.data()], [...mine], 'the tone in the editor is as it was');
+  const chip = () => p.root.findAll((e) => e.classList.contains('state-chip'))[0].textContent;
+  assert.equal(chip(), 'Changed', 'the state line of every page, in the head');
   p.button('Compare').click(); await settle(4);
   assert.deepEqual([...p.data()], [...first]);
-  assert.match(p.root.textContent, /as it was read/);
+  assert.equal(chip(), 'Compare: as read');
+  assert.match(p.root.textContent, /Shown: the tone as read\. Compare again brings your version back\./);
+  assert.equal(p.button('Undo').disabled, true, 'Undo waits while the tone as read is shown');
   p.view.destroy(); await settle(4);
   u = await p.unit();
   assert.deepEqual([...u], [...mine], 'leaving the page: the edited version, solo off');
@@ -133,8 +137,10 @@ test('solo reaches the unit only, and ends when the page is left; compare and ba
 test('a tone loaded into the editor is not sent by later edits until it is sent whole', async () => {
   const p = page(mv1, tone);
   await tone.fetch({ g: p.g, ctx: p.g.ctx, data: p.data() }).then((d) => p.g.setObjectData('tone', d));
+  assert.equal(p.root.findAll((e) => e.classList.contains('state-chip'))[0].textContent, 'As read');
   p.g.setObjectData('tone', startTone(Z, STARTS[1]));
   assert.match(p.root.textContent, /only in the editor/);
+  assert.equal(p.root.findAll((e) => e.classList.contains('state-chip'))[0].textContent, 'Changed, not sent');
   p.sent.length = 0;
   levelTo(p.root, 1, 50); await settle(4);
   assert.equal(p.sent.length, 0);

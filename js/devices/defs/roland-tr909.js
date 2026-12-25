@@ -273,7 +273,7 @@ const def = {
     { name: 'Sequencer', value: 'stopped', required: true, where: 'Press STOP/CONT if it runs', need: 'reading and sending its memory.', more: 'The editor selects Track Play and the memory bank by itself. While the unit runs, it refuses a transfer.' },
     { name: 'Receive channel', value: 'as after power on (all channels)', where: 'Press TRACK 1, hold SHUFFLE/FLAM, press Main Key 1-16', need: 'playing its voices from the editor.', more: 'After power on it takes notes on every channel. When you select a channel on the unit, select the same one here.' },
     { name: 'Sync mode', value: 'MIDI', where: 'Hold SHIFT, press TEMPO MODE', need: 'the tempo of the editor when the unit plays.', more: 'Each press selects the next one: INT, MIDI, DIN. After power on it is INT: the unit follows Start and Stop, with its own tempo.' },
-    { name: 'Cartridge', value: 'not selected', need: 'sending.', more: 'While the memory cartridge is selected, the unit sends the banks of the cartridge and refuses to take one.' },
+    { name: 'Cartridge', value: 'not selected', where: 'Press TRACK 1, then ENTER to change it', need: 'reading and sending the memory of the unit.', more: 'Only with a memory cartridge inserted. While it is selected, the unit sends the banks of the cartridge and refuses to take one.' },
   ],
   describe, recognise: (raw) => isBlock(raw), isOwn: (raw) => kindOf(raw) !== null, isRequest: (raw) => kindOf(raw) === 'rqf',
   simulate, libraryItems, groove,
@@ -288,7 +288,14 @@ const def = {
       return { destroy: () => { gone = true; v?.destroy?.(); } };
     },
   }],
-  fullDump: upTo(M.BANKS).map((k) => ({ label: `Memory bank ${['I', 'II'][k]}`, entry: 'Whole memory', separate: true, bytes: () => [select(k), word(OP.rqf)], accept: isBlock, expect: (got) => !!M.imageOf(got), timeout: 3000, quiet: 1500, seconds: 5, refusal: (raw) => (kindOf(raw) === 'rjc' ? `it runs. ${ON_PAGE}` : null) })),
+  // a step ends with the unit's EOF, not with the 16th block: a song select that comes before the EOF is lost, and the unit would
+  // send the same bank again
+  fullDump: upTo(M.BANKS).map((k) => ({ label: `Memory bank ${['I', 'II'][k]}`, entry: 'Whole memory', separate: true, bytes: () => [select(k), word(OP.rqf)], accept: (raw) => isBlock(raw) || kindOf(raw) === 'eof', expect: (got) => kindOf(got.at(-1)) === 'eof' && !!M.imageOf(got), timeout: 3000, quiet: 1500, seconds: 5, refusal: (raw) => (kindOf(raw) === 'rjc' ? `it runs. ${ON_PAGE}` : null) })),
+  afterFullDump: ({ g, results }) => {
+    for (const r of results) if (r.count) { r.messages = r.messages.filter(isBlock); r.count = r.messages.length; r.bytes = r.messages.reduce((n, m) => n + m.length, 0); }
+    const [one, two] = results.map((r) => M.imageOf(r.messages));
+    if (one && two && M.same(one, two)) g.error?.(new Error('Both memory banks read the same. If they are different on the unit, your MIDI interface does not pass Song Select messages, and this dump holds only one of them.'), 'Complete dump');
+  },
   midiNotes: [
     'Notes 35 to 51 play the voices, in every mode: 35 and 36 Bass Drum, 38 and 40 Snare Drum, 41 43 Low Tom, 45 47 Mid Tom, 48 50 Hi Tom, 37 Rim Shot, 39 Hand Clap, 42 44 Closed and 46 Open Hi-Hat, 49 Crash, 51 Ride. The velocity sets the level.',
     'Song select 0-3 selects tracks 1-4 of bank I, 4-7 those of bank II, and puts the stopped unit into Track Play. Song position sets the bar.',

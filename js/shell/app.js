@@ -573,8 +573,10 @@ export class Shell extends Emitter {
       setBusy(n, text) {
         shell.el.busy.hidden = !n;
         shell.el.busy.classList.toggle('link', !!shell.deviceJob());
-        shell.el.busy.title = shell.deviceJob() ? 'Show it on the Branch Library page' : '';
-        shell.el.busyText.textContent = text || (n > 1 ? `${n} queued` : `Talking to the ${entry.model}`);
+        const say = text || (n > 1 ? `${n} queued` : `Talking to the ${entry.model}`);
+        shell.el.busyText.textContent = say;
+        // (a narrow window cuts the text: the tooltip has all of it)
+        shell.el.busy.title = shell.deviceJob() ? `${say}. Show it on the Branch Library page.` : say;
       },
       async ensureMidi() {
         if (shell.transport !== shell.real) return true;
@@ -664,16 +666,19 @@ export class Shell extends Emitter {
     clear(this.el.crumb).append(this.device ? [h('span.crumb-sep', '/'), h('b', this.device.entry.title)] : '');
     // the connection is a link: to the open device's Connect page, else to the Connected card of the device list
     const where = this.device ? `Open the Connect page of the ${this.device.entry.model}.` : 'Show the connected units on the device list.';
-    if (!t.access && t === this.real) { conn.append(h('span.dot'), h('span', 'MIDI off')); conn.title = `MIDI is off. ${where}`; }
-    else if (!t.output && !t.input) { conn.append(h('span.dot'), h('span', 'No ports')); conn.title = `No MIDI port is selected. ${where}`; }
+    // the state by shape as well as colour (css/app.css .conn .dot): MIDI off a hollow dot with a slash, not
+    // connected a hollow dot, reconnecting a ring that turns, ports selected a half dot, the unit answers a full dot
+    if (!t.access && t === this.real) { conn.append(h('span.dot.off'), h('span', 'MIDI off')); conn.title = `MIDI is off. ${where}`; }
+    else if (!t.output && !t.input) { conn.append(h('span.dot.none'), h('span', 'No ports')); conn.title = `No MIDI port is selected. ${where}`; }
     else {
-      // one name when the input and the output have the same one
+      // one name when the input and the output have the same one; else the input, an arrow, the output
       const inName = t.input?.name || '', outName = t.output?.name || '';
-      const ports = inName && inName === outName ? inName : `${inName || '-'} / ${outName || '-'}`;
-      conn.append(h('span.dot' + (t.link === 'lost' || t.link === 'missing' ? '' : this.online ? '.on' : t.output ? '.half' : '')),
-        this.demo && t !== this.real ? h('span.badge.live', 'DEMO') : null,
-        h('span', `${ports}${t.link === 'lost' ? ' (reconnecting)' : t.link === 'missing' ? ' (not connected)' : ''}`));
-      conn.title = `Input: ${inName || 'none'}. Output: ${outName || 'none'}. ${where}`;
+      const state = t.link === 'lost' ? ' (reconnecting)' : t.link === 'missing' ? ' (not connected)' : '';
+      const ports = inName && inName === outName ? [h('span', `${inName}${state}`)]
+        : [h('span', inName || '-'), iconEl('arrow-right', { label: 'to' }), h('span', `${outName || '-'}${state}`)];
+      conn.append(h('span.dot' + (t.link === 'lost' ? '.wait' : t.link === 'missing' ? '.none' : this.online ? '.on' : t.output ? '.half' : '.none')),
+        this.demo && t !== this.real ? h('span.badge.live', 'DEMO') : null, h('span.conn-ports', ports));
+      conn.title = `Input: ${inName || 'none'}. Output: ${outName || 'none'}.${state ? ` ${t.link === 'lost' ? 'Reconnecting.' : 'Not connected.'}` : ''} ${where}`;
     }
   }
 }

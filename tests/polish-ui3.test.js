@@ -537,6 +537,12 @@ test('style sheet: the control grid, its tokens and the compact density', () => 
   assert.match(name, /grid-row: 1; align-self: end;/);
   assert.match(name, /margin-bottom: 4px/);
   assert.match(rule(':is(.pgrid, .pair) > .knob > svg'), /grid-row: 2; margin-top: -3px;/);
+  // a control that starts a line of its card: an empty line of no height ends the line before
+  assert.ok(app.includes('\n.pgrid > * { grid-column: 1 / -1; }'));
+  assert.match(rule('.pgrid > .pbreak'), /height: 0;/);
+  // the focus ring of a dial on the grid: drawn inside the cell at its lower edge (the name of the dial below starts there)
+  assert.match(rule(':is(.pgrid, .pair) > .knob:focus-visible'), /outline: none;/);
+  assert.match(rule(':is(.pgrid, .pair) > .knob:focus-visible::after'), /position: absolute; inset: -4px -4px calc\(var\(--cell-pad\) \/ 3\) -4px; border: 2px solid var\(--accent\);[^}]*pointer-events: none;/);
   // the rows of a card: narrower columns; a wide card on a wide page has the room for the usual ones
   assert.match(rule('.param-row > .params.pgrid'), /--cell: 28px; --cell-pad: 4px;/);
   assert.ok(app.includes('@container (min-width: 1000px) { .card.wide .param-row > .params.pgrid { --cell: 36px; } }'));
@@ -550,6 +556,19 @@ test('style sheet: the control grid, its tokens and the compact density', () => 
   assert.match(rule('.num-unit'), /position: absolute;[^}]*pointer-events: none;/);
   assert.match(app, /\n\.num-out:empty \{ display: none; \}/);
   assert.match(rule('.pfield.num.limited input'), /border-color: var\(--warn\)/);
+});
+
+test('style sheet: the busy line of the top bar gives way and is cut with an ellipsis; the chips keep their width', () => {
+  assert.match(rule('.busy'), /white-space: nowrap; min-width: 14px; flex: 0 100 auto;/, 'never narrower than its spinner');
+  assert.match(rule('.busy > #busy-text'), /min-width: 0; overflow: hidden; text-overflow: ellipsis;/);
+  // the order of giving way: connection, device name, busy text; the chips and the buttons last (factor 1)
+  assert.match(rule('.topbar > .conn'), /flex-shrink: 300;/);
+  assert.match(rule('.topbar > .crumb'), /flex-shrink: 200;/);
+  assert.ok(app.includes('\n#module-status { overflow: clip; overflow-clip-margin: 4px; }'), 'a device\'s gauges are cut at the edge, the bar stays in the window');
+  assert.ok(app.includes('\n  #module-status { overflow: hidden; flex-shrink: 2400; }'), 'under 760 px the chips give way first, as before');
+  assert.ok(app.includes('\n@media (max-width: 480px) { .brand-name { display: none; } .brand { padding-right: 4px; margin-right: 0; } }'), 'under 480 px the buttons of the bar need the place of the name');
+  assert.match(read('index.html'), /<span class="brand-name">MIDIMaster<\/span>/);
+  assert.match(read('js/shell/app.js'), /shell\.el\.busy\.title = shell\.deviceJob\(\) \? `\$\{say\}\. Show it on the Branch Library page\.` : say;/, 'the whole text is the tooltip');
 });
 
 test('style sheet: packed cards are marked by an attribute, not a class; the motion of this stage uses the tokens', () => {

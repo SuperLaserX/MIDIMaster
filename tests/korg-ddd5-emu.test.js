@@ -64,7 +64,7 @@ test('DDD-5 (emulated): system exclusive only on DATA TRANSFER, MIDI; the dump i
 
 test('DDD-5 (emulated): what is recorded on the panel is what the editor reads', opt, async () => {
   const u = new K.Unit('ddd5', BOOT); u.strength(255);
-  const rec = () => { u.hold('REC'); u.key('TAP'); u.release('REC'); };
+  const rec = () => { u.hold('REC'); u.key('STOP'); u.release('REC'); };
   // P00: 2 bars by step recording (a key puts its hit on the step and goes one on; +1 and -1 go a step on and back)
   u.key('F3', '0', '2'); rec(); u.key('A', 'YES', 'H'); for (let i = 0; i < 15; i++) u.key('YES'); u.key('B', 'YES', 'N', 'NO', 'NO', 'NO', 'D'); u.hold('FLAM'); u.key('G'); u.release('FLAM'); rec(); u.run(300);
   // P03 in 3/8
@@ -147,7 +147,7 @@ test('DDD-5 (emulated): the editor sends its changes; the unit loads them and sh
     }
   }
   // a hit's own values on the unit's pages: STEP RECORD, f6 (SEQ TUNE, SEQ DECAY, SEQ DYNAMICS), the key held
-  u.key('MODE4', 'F1', '0', 'MODE1', 'F1', '0', '0'); u.hold('REC'); u.key('TAP'); u.release('REC'); assert.match(u.text(), /^STEP RECORD.*S001\/016/);
+  u.key('MODE4', 'F1', '0', 'MODE1', 'F1', '0', '0'); u.hold('REC'); u.key('STOP'); u.release('REC'); assert.match(u.text(), /^STEP RECORD.*S001\/016/);
   u.key('YES', 'YES'); assert.match(u.text(), /S003\/016/);
   const held = (c) => { u.hold(c); u.run(200); const t = u.lcd()[0]; u.release(c); u.run(100); return t.slice(11).trim(); };
   u.key('F6'); assert.equal(u.lcd()[0].trim(), 'SEQ TUNE'); assert.equal(held('G'), '+05');
@@ -222,6 +222,15 @@ test('DDD-5 (emulated): the sections of a song and the combinations on the unit\
   assert.deepEqual(M.decodeCombi(M.itemAt(y.st, 'combis', 1, L)).steps[4], { song: 17, section: 1, flag: 0 }); assert.deepEqual(M.decodeSong(M.itemAt(y.st, 'songs', 5, L), L).marks, [0x7f, 0x7f, 42, 0x7f]);
 });
 
+test('DDD-5 (emulated): TAP TEMPO/CANCEL ends a waiting load and empties the memory', opt, async () => {
+  const { u } = await operated(), nv = u.nv(), dump = u.ask([0xf0, 0x42, 0x30, 0x16, 0x10, 0xf7]);
+  for (const n of [0, 3]) { // before the first message (REC/LOAD, YES), and in the middle of a dump
+    const v = new K.Unit('ddd5', { ...BOOT, nv }); v.midiPage(); if (n) K.load(v, dump.slice(0, n)); else v.key('REC', 'YES');
+    assert.match(v.text(), /MIDI LOAD\s+\|\s+Execute!/); assert.match(v.cancel().text(), /MIDI LOAD\s+\|\s+Cancel End\./);
+    assert.ok(M.parseMemory(v.nv().slice(L.from - v.base, L.top + 1 - v.base), L).patterns.every(M.isEmptyPattern));
+  }
+});
+
 test('DDD-5 (emulated): what each section and step does when the unit plays; a rhythm without a fill-in clears its memory', opt, async () => {
   const { u } = await operated({ 2: [[0, 0], [null, 0], [null, 0], [null, 0], [null, 0], [null, 0], 240] });
   const nv = u.nv(), FILL = 'FLAM', END = 'ROLL', on = (...keys) => { const v = new K.Unit('ddd5', { ...BOOT, nv }); v.key('MODE5', 'F7', 'YES', ...keys); return v; }, tap = (v, k) => v.b.press(...v.keys[k], 80);
@@ -284,4 +293,20 @@ test('DDD-5 (emulated): start, stop and continue only with CLOCK at MIDI; then i
   assert.equal(clocks(48), 'P00-01'); assert.equal(clocks(60), 'P00-02'); assert.equal(clocks(96), 'P00-01'); assert.equal(clocks(96), 'P00-02');
   u.run(3000); assert.equal(u.lcd()[1].slice(0, 6), 'P00-02'); // no clock, no step
   u.b.wire([0xfc]); u.run(300); assert.match(u.text(), /^PTN SELECT/); u.b.wire([0xfb]); clocks(30); assert.match(u.text(), /^PTN PLAY/); u.b.wire([0xfc]); u.run(200);
+});
+
+test('DDD-5 (emulated): a dump from the Branch Library: the memory before it is kept, a broken send is told, Put back restores it', opt, async () => {
+  const u = unit(), other = M.emptyMemory(L, M.parseMemory(M.decodeDump(unit().ask(M.dumpRequest(L), { quiet: 1500 }), L), L).sets), dump = (m) => M.encodeDump(M.buildMemory(m, L), L);
+  const first = structuredClone(other), second = structuredClone(other);
+  first.patterns[5] = M.encodePattern({ bars: 1, num: 4, den: 4, name: 'Kept', hits: [{ tick: 0, key: 0, dyn: 15 }] }); second.patterns[6] = M.encodePattern({ bars: 2, num: 4, den: 4, name: 'New', hits: [{ tick: 24, key: 1, dyn: 9 }] });
+  const e = bench(u, { cable: (b) => { if (hit && M.kindOf(b, L) === 'data' && ++blocks === 20) { hit(); hit = null; } return b; } }); let hit = null, blocks = 0;
+  assert.match(def.sendQuestion(dump(first)).text, /CANCEL\)? empties its memory/);
+  assert.deepEqual(await K.fromLibrary(e, def, dump(first)), { refused: 0, unanswered: 0, back: {} }); assert.deepEqual(M.differences(memoryOf(u), M.asKept(first, L), L), []);
+  assert.deepEqual(await K.fromLibrary(e, def, dump(second)), { refused: 0, unanswered: 0, back: {} }); assert.deepEqual(M.differences(e.st.before, M.asKept(first, L), L), []);
+  // the CANCEL key in the middle of a send
+  hit = () => u.cancel();
+  const r = await K.fromLibrary(e, def, dump(first)); assert.ok(r.back.lost || r.back.unread, JSON.stringify(r)); assert.ok(M.differences(memoryOf(u), M.asKept(second, L), L).length, 'the unit lost it');
+  assert.deepEqual(M.differences(e.st.before, M.asKept(second, L), L), []);
+  await def.objects.find((o) => o.key === 'memory').actions.find((a) => a.label === 'Put back').run(e.api);
+  assert.deepEqual(M.differences(memoryOf(u), M.asKept(second, L), L), []);
 });

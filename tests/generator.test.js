@@ -143,6 +143,33 @@ test('generator: send modes and the morpher\'s messages (each change, or the who
   assert.deepEqual(G.changeMessages(obj, a, lvl, CTX, { partial: true }), []);
   const ro = Uint8Array.from(a); ro[7] = 3; // a read-only byte: no message carries it
   assert.equal(G.changeMessages(obj, a, ro), null);
+  // report (undo and compare): one pass, the messages there are, and whether they are all of the change
+  let rep = {};
+  assert.deepEqual(G.changeMessages(obj, a, b, CTX, { report: rep }).map((c) => c.key), ['time', 'cutoff']);
+  assert.equal(rep.complete, true);
+  const both = Uint8Array.from(b); both[16] = 9;
+  rep = {};
+  assert.deepEqual(G.changeMessages(obj, a, both, CTX, { report: rep }).map((c) => c.key), ['time', 'cutoff'], 'Level has no message: the others');
+  assert.equal(rep.complete, false);
+  rep = {};
+  assert.deepEqual(G.changeMessages(obj, a, ro, CTX, { report: rep }), []);
+  assert.equal(rep.complete, false, 'a byte that no setting carries');
+  // each sender is called once; a setting without a message that changes what the others are ends the list
+  const calls = [];
+  const send = (key, out) => (v) => { calls.push(key); return out ? [[0xb0, out, v]] : null; };
+  const fx = { key: 'fx', label: 'Effect', size: 4, init: () => new Uint8Array(4), params: [
+    { key: 'mix', offset: 0, send: send('mix', 1) },
+    { key: 'hold', offset: 1, send: send('hold', 0) },
+    { key: 'alg', offset: 2, relayout: true, send: send('alg', 0) },
+    { key: 'depth', offset: 3, send: send('depth', 3) },
+  ] };
+  rep = {};
+  assert.deepEqual(G.changeMessages(fx, Uint8Array.of(0, 0, 0, 0), Uint8Array.of(5, 6, 0, 8), CTX, { report: rep }), [{ key: 'mix', out: [[0xb0, 1, 5]] }, { key: 'depth', out: [[0xb0, 3, 8]] }]);
+  assert.deepEqual([calls.splice(0).join(), rep.complete], ['mix,hold,depth', false]);
+  rep = {};
+  assert.deepEqual(G.changeMessages(fx, Uint8Array.of(0, 0, 0, 0), Uint8Array.of(5, 6, 7, 8), CTX, { report: rep }), [{ key: 'mix', out: [[0xb0, 1, 5]] }], 'the algorithm did not go: its depth stays back');
+  assert.deepEqual([calls.splice(0).join(), rep.complete], ['mix,hold,alg', false]);
+  assert.deepEqual(G.changeMessages(fx, Uint8Array.of(0, 0, 0, 0), Uint8Array.of(5, 6, 7, 8), CTX, { partial: true }).map((c) => c.key), ['mix', 'depth'], 'partial alone: as before');
 });
 
 // ------------------------------------------------------------------ every registered editor

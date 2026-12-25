@@ -304,7 +304,7 @@ export function w01Def({ name, members, os = 62, pro = false, unitSetup, coverag
     fromSyx: (msgs) => memory.fromSyx(msgs)?.songs[unit.song].settings ?? null,
     toSyx: (d, ctx) => { const m = Q.emptyMemory(I.initSong); m.songs[unit.song].settings = Uint8Array.from(d); return memory.toSyx(m, ctx); },
     actions: [{
-      label: `Store in the ${name}...`, title: 'These settings into a song; the other songs and all events stay', needs: 'reply',
+      label: `Store in the ${name}...`, title: 'These settings into a song; the other songs and all events stay', needs: 'reply', sends: true,
       run: async (api) => {
         const f = await api.form('Store the song settings', [{ key: 'n', label: 'Song', type: 'select', value: String(unit.song), options: list(Q.SONGS, (n) => ({ value: String(n), label: songLabel(n) })) }], 'Store');
         if (!f) return;
@@ -316,6 +316,7 @@ export function w01Def({ name, members, os = 62, pro = false, unitSetup, coverag
         await memory.write(api, m);
         unit.song = n;
         api.toast(`Stored in ${songLabel(n)}; its events stay.`, 'good', 5000);
+        return true;
       },
     }],
     slots: {

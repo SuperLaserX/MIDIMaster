@@ -50,7 +50,7 @@ export function patternMessages(p, { channel = (part) => part.channel ?? null, k
       out.push({ tick: loop ? Math.min(end, p.length) : end, msg: [0x80 | ch, note, clamp(Math.round(e.offVel ?? 0), 0, 127)], off: true });
     } else if (e.ctl !== undefined) {
       const msgs = typeof e.ctl === 'number' ? [[0xb0 | ch, e.ctl & 127, clamp(Math.round(e.value), 0, 127)]] : knob?.(part, e.ctl, e.value, ch, e) ?? [];
-      for (const m of msgs) out.push({ tick: e.tick, msg: Array.from(m) });
+      for (const m of typeof msgs[0] === 'number' ? [msgs] : msgs) out.push({ tick: e.tick, msg: Array.from(m) }); // one bare message counts as a list of one
     }
   }
   return out.sort(byTick);

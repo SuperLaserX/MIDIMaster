@@ -8,6 +8,8 @@
 //   F8 FA FB FC  its sequencer, with [85] External Clock on
 // Its parameters ([21]-[92]) and the samples have no MIDI in this OS. MASOS and SoundProcess are other programs on other disks.
 
+import { diskSamples } from './ensoniq-mirage-disk-page.js';
+
 const B = { half: 0, sound: 1, program: 2, omni: 3 };
 const SIZE = 4;
 export const BOTH = 0, LOWER = 1, UPPER = 2;
@@ -91,7 +93,7 @@ export function simulate({ channel = 0, omni = true, func = 2 } = {}) {
 }
 
 const def = {
-  coverage: 'With its own OS 3.1 / 3.2 the Mirage takes no SysEx: the editor loads the sounds of the disk in the drive, selects programs 1-4 of each keyboard half and sets Omni. Not covered: parameters and samples (no MIDI in this OS); MASOS. Checked with OS 3.2 and 3.1 in an emulator, not on hardware.',
+  coverage: 'OS 3.1 and 3.2 take no SysEx: the editor loads sounds from the disk, selects programs 1-4 of each half and sets Omni. The Disk samples page turns disk images into WAV files and back. Not covered: parameters (no MIDI in this OS); MASOS. Checked in an emulator, not on hardware.',
   deviceId: false, identity: false, noSysex: true,
   sds: false, // no SysEx of any kind, so no Sample Dump Standard either
   minGap: 5,
@@ -102,7 +104,7 @@ const def = {
     { name: 'Save the settings', value: 'On the boot disk', where: 'PARAM, 1, 4, ENTER', need: 'the settings above after power on.', more: 'The Mirage boots from a disk. It takes [21]-[25], [30], [73]-[79], [81]-[89], [91] and [92] from that disk.' },
   ],
   describe: () => null, simulate: () => simulate(),
-  objects: [panel],
+  objects: [panel], pages: [diskSamples],
   midiNotes: [
     'Program changes 0-11 load sound 1-3 into both halves with program 1-4; 12-15 select program 1-4. Add 16 for the lower half, 32 for the upper.',
     'A sound loaded on the panel sends the same program change.',

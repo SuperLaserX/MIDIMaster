@@ -14,6 +14,7 @@
 import * as S from './roland-tr-8s-samples.js';
 import * as M from './roland-tr-8s-mem.js';
 import { STRUCTS } from './roland-tr-8s-map.js';
+import { modelOf } from './roland-tr-models.js';
 
 const { KIT, PTN, STP } = M;
 const REF = STRUCTS.ptnCmn.fields.find(([x]) => x === 'KIT REFFERENCE'); // [name, offset, form, ...]
@@ -42,7 +43,7 @@ export function writeOf(raw) {
 export function readPatternKit(io, n, { dev = S.DEV, timeout = 1500 } = {}) {
   const size = M.size7(REF[2]);
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => { off(); reject(new Error('the TR-8S did not answer (check that input and output are TR-8S CTRL)')); }, timeout);
+    const t = setTimeout(() => { off(); reject(new Error(`the ${modelOf(io).name} did not answer (check that input and output are ${modelOf(io).name} CTRL)`)); }, timeout);
     const off = io.on((raw) => {
       const l = M.locate(raw);
       if (l?.area !== PTN || l.n !== n || l.offset !== REF[1] || l.data.length < size) return;
@@ -111,7 +112,7 @@ export async function findTone(io, from, { dev = S.DEV } = {}) {
   const kits = await S.readKits(io, { dev });
   const st = await readState(io, dev);
   const data = await M.readArea(io, KIT, st[0], { dev, inQueue: true });
-  kits[st[0]].tones = S.INSTRUMENTS.map((_, i) => toneOf(data, i));
+  kits[st[0]].tones = modelOf(io).instruments.map((_, i) => toneOf(data, i));
   const changes = [];
   for (const k of kits) k.tones.forEach((t, inst) => { if (t === from) changes.push({ kit: k.index, inst, name: k.name }); });
   return { changes, current: st[0], data, kits, state: st };
@@ -153,8 +154,8 @@ export async function replaceTone(io, from, to, { dev = S.DEV, progress = null }
     let tones;
     if (k === current) {
       const d = await M.readArea(io, KIT, k, { dev, inQueue: true });
-      tones = S.INSTRUMENTS.map((_, i) => toneOf(d, i));
-    } else tones = S.kitTones(await S.readBlock(io, S.CMD.readKits, [...S.n7(k), ...S.n7(1)], S.KIT_SIZE, { dev }));
+      tones = modelOf(io).instruments.map((_, i) => toneOf(d, i));
+    } else tones = S.kitTones(await S.readBlock(io, S.CMD.readKits, [...S.n7(k), ...S.n7(1)], S.KIT_SIZE, { dev }), modelOf(io));
     out.push({ kit: k, ok: byKit.get(k).every((i) => tones[i] === to) });
   }
   progress?.(order.length, order.length, 'done');

@@ -10,7 +10,7 @@
 
 import { svg } from '../../core/ui/dom.js';
 import { readParam, formatParam } from '../../core/model/memmap.js';
-import { INSTRUMENTS } from './roland-tr-8s-mem.js';
+import { TR8S } from './roland-tr-models.js';
 import { kitNumber, patternLabel } from './roland-tr-8s-params.js';
 
 const W = 960;
@@ -19,8 +19,9 @@ const ORANGE = '#ff6a13';
 const STEP_COLOURS = ['#e8402a', '#f08a1c', '#f2c94c', '#f4f1e8']; // the unit's four colour groups of step keys
 const GREY = '#8d8d92';
 
-/** groupInfo.draw for 'Panel state': {data, params, set, unit, kitName(k), ptnName(n)} -> an <svg>. */
-export function panelDraw({ data, params, set, unit = {}, kitName = () => '', ptnName = () => '', run = null }) {
+/** groupInfo.draw for 'Panel state': {data, params, set, unit, kitName(k), ptnName(n), model} -> an <svg>. */
+export function panelDraw({ data, params, set, unit = {}, kitName = () => '', ptnName = () => '', run = null, model = TR8S }) {
+  const INSTRUMENTS = model.instruments;
   const byKey = new Map(params.map((p) => [p.key, p]));
   const P = (name) => byKey.get(`stp.${name}`);
   const v = (name) => { const p = P(name); return p ? readParam(data, p) : 0; };
@@ -28,7 +29,7 @@ export function panelDraw({ data, params, set, unit = {}, kitName = () => '', pt
   const tip = (name, what = '') => `${what ? `${what}\n` : ''}${name}: ${v(name)}${shown(name) !== String(v(name)) ? ` (${shown(name)})` : ''}`;
   const live = !!unit.live;
 
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', class: 'tr8s-panel', role: 'img', 'aria-label': 'TR-8S panel state', style: `max-width:${W}px;display:block;margin-bottom:8px;font-family:system-ui,sans-serif` });
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', class: 'tr8s-panel', role: 'img', 'aria-label': `${model.name} panel state`, style: `max-width:${W}px;display:block;margin-bottom:8px;font-family:system-ui,sans-serif` });
   root.append(svg('rect', { x: 0, y: 0, width: W, height: H, rx: 14, fill: '#141416', stroke: '#2c2c30' }));
   const text = (x, y, s, o = {}) => svg('text', { x, y, fill: o.fill ?? '#e9e9ec', 'font-size': o.size ?? 11, 'text-anchor': o.anchor ?? 'middle', 'font-weight': o.weight ?? 400, 'font-family': o.mono ? 'ui-monospace,Consolas,monospace' : null, 'letter-spacing': o.spacing ?? null }, s);
   const titled = (el, t) => { el.append(svg('title', t)); return el; };
@@ -78,9 +79,9 @@ export function panelDraw({ data, params, set, unit = {}, kitName = () => '', pt
   root.append(titled(lcd, `${tip('KIT_NUM', 'Kit')}\n${tip('PTN_NUM', 'Pattern')}\n${tip('NEXT_PTN_NUM', 'Next pattern')}\n${tip('CUR TEMPO', 'Tempo')}\nCUR TEMPO SRC: ${v('CUR TEMPO SRC')}`));
 
   // ---- the knobs left of the screen
-  root.append(text(24, 24, 'TR-8S', { anchor: 'start', size: 15, weight: 800, spacing: 1 }));
-  root.append(knob(52, 70, 18, 'VOLUME', 'VOLUME', 255), knob(112, 70, 18, 'EXT_IN', 'EXT IN', 255), knob(172, 70, 18, 'ACCENT', 'ACCENT', 255),
-    knob(232, 70, 18, 'SHUFFLE', 'SHUFFLE', 255), knob(292, 70, 18, 'NUDGE', 'NUDGE', 48, '#6fb7ff'));
+  root.append(text(24, 24, model.name, { anchor: 'start', size: 15, weight: 800, spacing: 1 }));
+  const top = [['VOLUME', 'VOLUME', 255], ...(model.extIn ? [['EXT_IN', 'EXT IN', 255]] : []), ['ACCENT', 'ACCENT', 255], ['SHUFFLE', 'SHUFFLE', 255], ['NUDGE', 'NUDGE', 48, '#6fb7ff']];
+  top.forEach(([key, label, max, colour], i) => root.append(knob(52 + (240 / (top.length - 1)) * i, 70, 18, key, label, max, colour)));
 
   // ---- the buttons right of the screen
   const random = v('RANDOM_PTN');
@@ -96,14 +97,14 @@ export function panelDraw({ data, params, set, unit = {}, kitName = () => '', pt
     button(652, 80, 68, 'MOTION', v('MOTION_REC') === 1, 'MOTION_REC', { colour: '#e8402a' }),
     button(728, 80, 60, 'RANDOM', random > 0, 'RANDOM_PTN', { value: random > 1 ? String(random) : '' }),
     button(796, 80, 68, 'PAD', v('PAD PLAY MODE') === 1, 'PAD PLAY MODE'),
-    button(872, 80, 68, 'AIRA', v('AIRALINK_CNCT') > 0, 'AIRALINK_CNCT', { colour: '#6fb7ff' }),
-    button(652, 110, 136, 'SERATO', v('SERATO CONNECT') === 1, 'SERATO CONNECT', { colour: '#6fb7ff', value: v('SERATO GRADE') ? 'PRO' : '' }));
+    ...(!model.checked ? [] : [button(872, 80, 68, 'AIRA', v('AIRALINK_CNCT') > 0, 'AIRALINK_CNCT', { colour: '#6fb7ff' }),
+    button(652, 110, 136, 'SERATO', v('SERATO CONNECT') === 1, 'SERATO CONNECT', { colour: '#6fb7ff', value: v('SERATO GRADE') ? 'PRO' : '' })]));
 
-  // ---- the 11 instruments: CTRL knob, mute, solo
+  // ---- the instruments: CTRL knob, mute, solo
   const mute = v('MUTE');
   const solo = v('SOLO');
   const x0 = 34;
-  const dx = 82;
+  const dx = 82 * ((11 - 1) / Math.max(1, INSTRUMENTS.length - 1));
   root.append(svg('line', { x1: 20, y1: 160, x2: W - 20, y2: 160, stroke: '#2c2c30' }));
   INSTRUMENTS.forEach((name, i) => {
     const x = x0 + dx * i + 20;

@@ -72,7 +72,7 @@ export function detailsPage(root, g, def, T, texts = {}) {
       field('TEMPO', number(s.tempo, 40, 250, (tempo) => edit({ tempo }), 'The song\'s tempo')),
       field('Instrument setting', select(upTo(L.sets).map((k) => [k, S.setLabel(k)]), s.set, (set) => edit({ set }), 'SONG SELECT, I=: the instrument setting the song plays with'))),
     s.parts.length ? null : h('p.muted', 'No parts. Add them on the Song page.'),
-    L.combis ? h('div', h('h3', 'CHANGE OPERATION'), h('div.row', M.SECTIONS.map(([, name], k) => field(name, sectionSelect(s, k, edit)))),
+    L.combis ? h('div', h('h3', 'Preset song'), h('div.row', M.SECTIONS.map(([, name], k) => field(name, sectionSelect(s, k, edit)))),
       shortNote(texts.sections)) : null);
   }
   const patternList = () => upTo(L.patterns).map((n) => [n, `PTN${pp(n)} ${S.patternWord(item('patterns', n))}`]);
@@ -87,7 +87,7 @@ export function detailsPage(root, g, def, T, texts = {}) {
     const step = (k, change) => edit({ steps: c.steps.map((x, j) => (j === k ? { ...x, ...change } : x)) });
     const songs = [[-1, '-'], ...upTo(L.songs).map((n) => [n, `${place('songs', n)} ${S.songWord(item('songs', n), L)}`])], sections = M.SECTIONS.map(([l, name], n) => [n, `${l} ${name}`]);
     return h('div.card.wide', h('h2', place('combis', i)),
-      risk.length ? h('div.notice.warn', `${risk.join(' and ')} ${risk.length > 1 ? 'have' : 'has'} no song. The fill-in key then stops the unit's program, and the unit clears its whole memory. Select a song for ${risk.join(' and ')}.`) : null,
+      risk.length ? h('div.notice.warn', `${risk.join(' and ')} ${risk.length > 1 ? 'have' : 'has'} no song. The INTRO/FILL-IN key then stops the unit's program, and the unit clears its whole memory. Select a song for ${risk.join(' and ')}.`) : null,
       mute.length ? h('div.notice.warn', `${mute.join(' and ')} will not play: in a combination the unit ignores PTN31 as a fill-in. Use another pattern in that song.`) : null,
       h('table.list', h('thead', h('tr', ['Step', 'Song', 'Section'].map((t) => h('th', t)))), h('tbody', c.steps.map((x, k) => { const [letters, name, own] = M.STEPS[k]; return h('tr', h('td', `${letters} ${name}`),
         h('td', select(songs, x.song ?? -1, (n) => step(k, n < 0 ? { song: null, section: 0 } : { song: n, ...(x.song === null ? { section: own } : {}) }), `${letters}: the song`)),

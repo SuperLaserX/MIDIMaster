@@ -1,7 +1,8 @@
 // Korg DSM-1 (1987): the rack sister of the DSS-1. 16 voices play multisounds (samples spread over the keys) through an analog
 // filter and two six-stage envelopes; a combination puts up to four programs (timbres A to D) on key and velocity windows or on
 // MIDI channels. 32 programs, 32 combinations and four banks of multisounds in a memory that is loaded from disk.
-// This editor reaches programs, combinations and the settings of the multisounds; the samples themselves are for the sampler tools.
+// This editor reaches programs, combinations, the settings of the multisounds and their samples over MIDI (korg-dsm1-wav.js). The
+// samples also go as WAV files from and to images of its disks (korg-dsm1-disk.js).
 //
 // What shapes it (its own programs 1.3 in an emulator, docs/devices/korg-dsm1.md):
 //   it works on messages in Play mode only (and in MIDI REMOTE EDIT); in every other mode it answers 24. One message brings it
@@ -17,6 +18,8 @@
 import * as P from './korg-dsm1-params.js';
 import { toCommon, fromCommon, combiToCommon, combiFromCommon } from './korg-dsm1-translate.js';
 import { dsm1Sim } from './korg-dsm1-sim.js';
+import { diskSamples } from './korg-dsm1-disk-page.js';
+import { sampleWav } from './korg-dsm1-wav.js';
 
 const { G, PARAMS, COMBI_PARAMS, COMBI_SECTIONS, MS_PARAMS, MS_SECTIONS, PROGRAMS, COMBIS, BANKS, PER_BANK, SIZE, COMBI_SIZE, MS_SIZE, TIMBRES, TIMBRE_NAMES, M, isOurs, fnOf, isDump, isCombi, isNames, isCombiNames, isList, isMs, isMode,
   soundOf, combiOf, namesOf, listOf, msOf, nameOf, combiName, msName, tidy, tidyCombi, sameSound, sameCombi, progName, combiLabel, msLabel, codeOf, slotOf, timbreAt } = P;
@@ -194,8 +197,9 @@ const multisound = {
   layout: [{ group: 'Multisound' }, { group: 'Sound' }],
   // nothing is written into the unit before one of its multisounds was read: the page's start values are not a multisound of the unit
   warning: (ctx) => (stateOf(ctx).ms === undefined ? 'Click Edit on a multisound in the list first. Until then, changes are not sent.' : null),
-  note: (ctx) => { const { ms } = stateOf(ctx); return ms === undefined ? `This page edits the settings of a multisound. The samples stay in the ${name}.` : `Each change goes into multisound ${msLabel(ms)} of the ${name} at once. The unit loses it at power-off. Save it to disk on the unit.`; },
+  note: (ctx) => { const { ms } = stateOf(ctx); return ms === undefined ? 'This page edits the settings of a multisound. Save as WAV and Import WAV transfer its samples.' : `Each change goes into multisound ${msLabel(ms)} of the ${name} at once. The unit loses it at power-off. Save it to disk on the unit.`; },
   needs: ['sysex', 'reply'],
+  actions: sampleWav({ stateOf, inTurn }),
   fetch: (api) => inTurn(() => openMs(api, ...slotOf(stateOf(api.ctx).ms ?? 0))),
   sendParam: (_p, _v, _d, ctx) => writeMs(ctx),
   toSyx: (d, ctx) => M.msDump(ctx, stateOf(ctx).ms ?? 0, d),
@@ -216,11 +220,11 @@ const multisound = {
 const describe = (raw) => {
   if (!isOurs(raw)) return null;
   const fn = raw.length === 5 ? 0 : raw[4], n = raw[5];
-  const t = { 0: `${name} is there`, 0x10: 'request the program being edited', 0x11: `write into program ${progName(n & 31)}`, 0x12: 'request the mode', 0x14: 'request wave data', 0x15: `request multisound ${msLabel(n)}`,
-    0x16: `request the multisounds of bank ${n + 1}`, 0x17: n === 1 ? 'request the combination names' : 'request the program names', 0x19: 'request the combination', 0x1a: `write into combination ${combiLabel(n & 31)}`, 0x1e: 'wave memory operation',
+  const t = { 0: `${name} is there`, 0x10: 'request the program being edited', 0x11: `write into program ${progName(n & 31)}`, 0x12: 'request the mode', 0x14: `request samples of bank ${n + 1}`, 0x15: `request multisound ${msLabel(n)}`,
+    0x16: `request the multisounds of bank ${n + 1}`, 0x17: n === 1 ? 'request the combination names' : 'request the program names', 0x19: 'request the combination', 0x1a: `write into combination ${combiLabel(n & 31)}`, 0x1e: n === 1 ? 'copy in the wave memory' : 'reverse in the wave memory',
     0x21: 'write done', 0x23: 'done', 0x24: 'refused', 0x25: 'done',
     0x40: () => (isDump(raw) ? `program ${nameOf(soundOf(raw))}` : 'program'), 0x41: () => P.valueWord(raw),
-    0x42: () => `mode ${P.MODES[n] ?? n}${raw[6] < COMBIS ? `, combination ${combiLabel(raw[6])}` : ''}${raw[7] < PROGRAMS ? `, program ${progName(raw[7])}` : ''}`, 0x43: 'wave data',
+    0x42: () => `mode ${P.MODES[n] ?? n}${raw[6] < COMBIS ? `, combination ${combiLabel(raw[6])}` : ''}${raw[7] < PROGRAMS ? `, program ${progName(raw[7])}` : ''}`, 0x43: () => `samples of bank ${n + 1}, ${P.wordsIn(raw).length} words`,
     0x44: () => (isMs(raw) ? `multisound ${msLabel(n)} ${msName(msOf(raw).data)}` : 'multisound'), 0x45: `multisounds of bank ${n + 1}`, 0x46: n === 1 ? 'combination names' : 'program names',
     0x49: () => (isCombi(raw) ? `combination ${combiName(combiOf(raw))}` : 'combination') }[fn] ?? `${name} message`;
   return typeof t === 'function' ? t() : t;
@@ -245,12 +249,12 @@ const NAMES = 'Program names', COMBI_NAMES = 'Combination names';
 export default {
   simulate: () => dsm1Sim(),
   deviceIds: ['korg-dsm1'],
-  coverage: `Edits all ${PARAMS.length} settings and the name of a program live, and every setting of a combination. Reads and stores the 32 programs and 32 combinations. Edits the settings of the multisounds in the four banks (keys, tuning, levels, loops). The samples themselves are not transferred. For version 1.3. Checked against the unit's own programs in an emulator, not on hardware.`,
+  coverage: `Edits all ${PARAMS.length} settings and the name of a program live, and every setting of a combination. Reads and stores the 32 programs and 32 combinations. Edits the settings of the multisounds in the four banks (keys, tuning, levels, loops). Saves their samples as WAV files and imports WAV files into its memory over MIDI, and copies or reverses samples there. WAV files also go from and to images of its disks, on the Disk samples page. For version 1.3. Checked against the unit's own programs in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x42], model: P.MODEL },
   deviceId: false, identity: false, // the messages carry the MIDI channel; it answers only Korg's own request
-  sds: false, // its wave data travel in Korg's own message, not as a MIDI sample dump
+  sds: false, // its samples travel in Korg's own message, not as a MIDI sample dump
   recognise: (raw) => fnOf(raw) !== null,
-  isOwn: isOurs, isRequest: (raw) => [0x10, 0x12, 0x15, 0x16, 0x17, 0x19].includes(fnOf(raw)),
+  isOwn: isOurs, isRequest: (raw) => [0x10, 0x12, 0x14, 0x15, 0x16, 0x17, 0x19].includes(fnOf(raw)),
   unitSetup: [
     { name: 'SYSTEM COMMON MIDI Channel', value: 'the channel selected here', where: 'SYSTEM, 4', required: true, need: 'every message.' },
     { name: 'Mode', value: 'Play', where: 'Mode keys on the panel', need: `the names read when the ${name} connects.`, more: `The ${name} takes messages in Play mode only. The editor sets Play mode itself when you read, send or store.` },
@@ -260,14 +264,14 @@ export default {
   gapAfter: (raw) => { const fn = fnOf(raw); return fn === 0x42 ? (raw[6] < COMBIS || raw[7] < PROGRAMS ? 150 : 20) : fn === 0x41 ? (raw[5] ? 5 : 80) : ({ 0x40: 110, 0x49: 200, 0x11: 30, 0x1a: 30, 0x44: 40, 0x45: 40 }[fn] ?? 0); },
   awaitOnSend: (raw) => {
     const fn = fnOf(raw), w = fn === 0x11 || fn === 0x1a;
-    return w || [0x40, 0x42, 0x44, 0x45, 0x49].includes(fn) ? { answer: is(w ? 0x21 : 0x23, 0x24), ok: is(w ? 0x21 : 0x23), timeout: 3000 } : null;
+    return w || [0x40, 0x42, 0x43, 0x44, 0x45, 0x49].includes(fn) ? { answer: is(w ? 0x21 : 0x23, 0x24), ok: is(w ? 0x21 : 0x23), timeout: 3000 + (fn === 0x43 ? raw.length * 0.4 : 0) } : null;
   },
   skipOnSend: (raw) => {
     if (!isOurs(raw)) return null;
     const fn = fnOf(raw);
     // the unit checks no value and no number: a damaged message can write outside its tables
-    if (fn === null) return [0x14, 0x43, 0x1e].includes(raw[4]) ? 'wave memory' : 'damaged message';
-    return { 0x41: 'single change', 0x42: 'mode', 0x45: 'list of multisounds', 0x46: 'names', 0x21: 'answer', 0x23: 'answer', 0x24: 'answer', 0x25: 'answer' }[fn] ?? null;
+    if (fn === null) return [0x14, 0x43, 0x1e].includes(raw[4]) ? 'wave memory, outside a bank or damaged' : 'damaged message';
+    return { 0x1e: 'operation in the wave memory', 0x41: 'single change', 0x42: 'mode', 0x45: 'list of multisounds', 0x46: 'names', 0x21: 'answer', 0x23: 'answer', 0x24: 'answer', 0x25: 'answer' }[fn] ?? null;
   },
   // a file's messages are on the channel they were read on, may hold values the unit does not check, and need Play mode
   rewriteOnSend: (raw, ctx) => {
@@ -276,17 +280,18 @@ export default {
       case 0x11: return [M.write(ctx, raw[5])];
       case 0x49: return [M.play(ctx), M.combi(ctx, combiOf(raw))];
       case 0x1a: return [M.writeCombi(ctx, raw[5])];
+      case 0x43: return [M.play(ctx), M.wave(ctx, raw[5], P.untriple(raw, 6), P.wordsIn(raw))];
       case 0x44: { const { number, data } = msOf(raw); return [M.play(ctx), M.msDump(ctx, number, data)]; }
       default: return null;
     }
   },
   sendQuestion: (msgs) => {
-    const p = msgs.filter(is(0x11)).map((b) => progName(b[5])), c = msgs.filter(is(0x1a)).map((b) => combiLabel(b[5])), m = msgs.filter(isMs).map((b) => msLabel(b[5]));
-    const what = [p.length ? `program${p.length > 1 ? 's' : ''} ${few(p)}` : '', c.length ? `combination${c.length > 1 ? 's' : ''} ${few(c)}` : '', m.length ? `the settings of multisound${m.length > 1 ? 's' : ''} ${few(m)}` : ''].filter(Boolean);
-    return what.length ? `This replaces ${what.join(' and ')} of the ${name}.${m.length ? ' The samples they play must be in its memory.' : ''} Go on?` : null;
+    const p = msgs.filter(is(0x11)).map((b) => progName(b[5])), c = msgs.filter(is(0x1a)).map((b) => combiLabel(b[5])), m = msgs.filter(isMs).map((b) => msLabel(b[5])), w = [...new Set(msgs.filter(is(0x43)).map((b) => `${b[5] + 1}`))];
+    const what = [p.length ? `program${p.length > 1 ? 's' : ''} ${few(p)}` : '', c.length ? `combination${c.length > 1 ? 's' : ''} ${few(c)}` : '', m.length ? `the settings of multisound${m.length > 1 ? 's' : ''} ${few(m)}` : '', w.length ? `samples in bank ${few(w)}` : ''].filter(Boolean);
+    return what.length ? `This replaces ${what.join(' and ')} of the ${name}.${m.length && !w.length ? ' The samples they play must be in its memory.' : ''} Go on?` : null;
   },
   describe, libraryItems,
-  objects: [program, combination, multisound],
+  objects: [program, combination, multisound], pages: [diskSamples],
   requests: [{ label: NAMES, bytes: (ctx) => M.names(ctx) }, { label: COMBI_NAMES, bytes: (ctx) => M.combiNames(ctx) }],
   // a stored program or combination is read through the edit buffer: selected, then requested. That replaces what the unit
   // was editing, so the dump reads both edit buffers first and afterFullDump puts them back

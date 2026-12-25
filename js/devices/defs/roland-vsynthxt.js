@@ -313,7 +313,7 @@ export const p00Actions = [
 // address kind << 28 | (n - 1) << 14 | low. Kind 4 (or 5), low 0 is wave n's 16-character name
 // (unused numbers answer zeros); kind 6 gives facts about the sample. DT1 to the same addresses
 // rename waves (kind 4 is the name the XT shows), change their key-map rows and, kind 1, put wave
-// n on OSC 1/2 (also sets OSC Type PCM); checked on the unit, but the editor sends none of them.
+// n on OSC 1/2 (also sets OSC Type PCM); checked on the unit. The editor sends names only (renameWaveActions).
 // The names come from a table of the waves loaded into wave memory (FUN_89477740: n up to a count;
 // FUN_89480e30 enters wave n, 1-500, when FUN_893c5c60 loads it from the drive and raises the count
 // to the highest number loaded): numbers after the count answer zeros, so a read stops at the first
@@ -386,6 +386,68 @@ export const waveNamesAction = {
   title: 'Read the names of the waves loaded on the XT (about 40 s for the 224 factory waves); they are remembered for next time',
   run: (api) => readAndRememberWaves(api, WAVE_NAMES),
 };
+
+/** Rename a wave: a DT1 of 16 characters to its kind-4 name, the one the unit's pages show. Not in the manual. The OS puts the
+ *  characters into its table of loaded waves and nowhere else, checks neither the sum nor the length (a short message leaves
+ *  old text behind), and does not mark the wave as changed: Save Project writes only changed waves, a project saved under a
+ *  new name all of them, and the name goes into the files of preset waves (.w00) only (docs/devices/roland-vsynth-xt.md). */
+export function waveNameMsg(dev, n, name) {
+  const text = Array.from(String(name).padEnd(16).slice(0, 16), (c) => { const x = c.charCodeAt(0); return x > 31 && x < 127 ? x : 32; });
+  const body = [...intToAddr(4 * 2 ** 28 + (n - 1) * 16384, 5), ...text];
+  return [0xf0, 0x41, dev & 0x7f, ...MODEL_FILES, 0x12, ...body, checksum(body), 0xf7];
+}
+/** Wave n's name as the unit has it now, or null. */
+async function waveNameNow(api, n) {
+  const ask = fileRq1(api.ctx.deviceId, 4, n, 0, 16), at = ask.slice(6, 11).join();
+  let name = null;
+  await api.g.client.request(Uint8Array.from(ask), {
+    collect: (m, r) => { const raw = r ?? m.raw, p = parseDt1(raw, MODEL_FILES, 5); if (!p?.ok || Array.from(raw.slice(6, 11)).join() !== at) return false; name = String.fromCharCode(...p.data.subarray(0, 16)).replace(/\0/g, '').trimEnd(); return true; },
+    complete: () => name !== null, quiet: 300, resolveOnQuiet: true, timeout: 1500,
+  }).catch(() => null);
+  return name;
+}
+/** The two actions for a Map of wave names: unit = 'V-Synth' or 'V-Synth XT'. */
+export function renameWaveActions(into, unit) {
+  const before = new Map(); // number -> name before the first change
+  const write = async (api, n, name) => {
+    api.send([waveNameMsg(api.ctx.deviceId, n, name)]);
+    if ((await waveNameNow(api, n)) !== name.trimEnd()) return false;
+    into.set(n, name.trim());
+    const { saveList } = await import('../generic/namecache.js');
+    saveList(api.ctx.entry.id, api.ctx.deviceId, 'waves', into);
+    return true;
+  };
+  return [{
+    label: 'Rename a wave',
+    title: 'Gives a wave of the unit another name. This function is not in the manual',
+    run: async (api) => {
+      if (!into.size) { api.toast('Read the wave names first.', 'warn'); return; }
+      const r = await api.form('Rename a wave', [
+        { key: 'n', label: 'Wave', type: 'select', value: String([...into.keys()][0]), options: [...into].map(([n, name]) => ({ value: String(n), label: `${String(n).padStart(3, '0')} ${name}` })) },
+        { key: 'name', label: 'New name', type: 'text', value: '', maxlength: 16 },
+      ], 'Rename', `Up to 16 characters. The ${unit} shows the new name at once and forgets it at power off. A project saved under a new name keeps the new names of preset waves. This function is not in the manual.`);
+      const name = String(r?.name ?? '').trim();
+      if (!r) return;
+      if (!name || name.length > 16 || /[^ -~]/.test(name)) { api.toast('Type 1 to 16 letters, digits or signs.', 'warn'); return; }
+      const n = Number(r.n), was = await waveNameNow(api, n);
+      if (!was) { api.toast(`The ${unit} gives no name for wave ${n}. Nothing was changed.`, 'warn'); return; }
+      if (!before.has(n)) before.set(n, was);
+      if (await write(api, n, name)) api.toast(`Wave ${n} is now "${name}".`, 'good');
+      else { api.send([waveNameMsg(api.ctx.deviceId, n, was)]); api.toast('The unit did not take the name. The old name was sent back.', 'bad'); }
+      api.refresh();
+    },
+  }, {
+    label: 'Put wave names back',
+    title: 'Sends the names that the waves had before you renamed them here',
+    run: async (api) => {
+      if (!before.size) { api.toast('No wave was renamed here.', 'warn'); return; }
+      const all = before.size;
+      for (const [n, name] of [...before]) if (await write(api, n, name)) before.delete(n);
+      api.toast(before.size ? `${before.size} of ${all} names did not come back. Try again.` : `${all === 1 ? 'The old name is' : `${all} old names are`} back.`, before.size ? 'bad' : 'good');
+      api.refresh();
+    },
+  }];
+}
 
 // ------------------------------------------------------------------ the Generator page's changes (queue row 62)
 // A morph step changes many values of a block (a zone's tone, its envelopes): a DT1 per value waits the 20 ms gap each,
@@ -674,7 +736,7 @@ export default {
       },
       toCommon: (d) => TR.patchToCommon(d),
       fromCommon: (c, base) => TR.patchFromCommon(c, base),
-      actions: [waveNamesAction, ...p00Actions],
+      actions: [waveNamesAction, ...renameWaveActions(WAVE_NAMES, 'V-Synth XT'), ...p00Actions],
       note: `Edits the patch being played (the temporary patch); changes are heard at once. Store writes it into a user patch. Reading a whole patch takes ${patchBuilt.parts.length} requests, a few seconds.`,
       sendAll: { label: 'Send to V-Synth', title: 'Send the whole patch to the XT\'s temporary patch, to hear it', build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, PATCH) },
       generator: PATCH_GENERATOR,

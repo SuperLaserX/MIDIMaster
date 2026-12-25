@@ -11,7 +11,7 @@
 //
 // SysEx (F0 01 2A ...): 05 bank program request, 06 edit buffer request, 0E globals request, 5D playlist request; 02
 // bank program <1171 packed>, 03 <1171> the edit buffer, 0F <26 bytes> the globals (OS 1.4: globals 0-20 and 30-34 one
-// byte each), 5C <320> the playlist (both ways).
+// byte each), 5C <320> the playlist (both ways). F0 7E .. 08 01: a user tuning (taken, never sent; not in the manual: dsi-mts-tuning.js).
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
@@ -19,6 +19,7 @@ import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest, named } fr
 import { programList } from '../generic/program-list.js';
 import { LISTS, PROGRAM, NAME_DEFAULT, DESCRIPTOR, LIMITS, LAYER_LOAD_NRPNS } from './dsi-prophet12-data.js';
 import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
+import { dsiTunings } from './dsi-mts-tuning.js';
 
 export const ID = 0x2a;
 export const PROGRAM_SIZE = 1024;
@@ -321,6 +322,7 @@ function simulate() {
   return {
     state: st,
     handle(b) {
+      if (TUNINGS.isTuning(b)) { TUNINGS.take(st, b, (v) => { st.globals[25] = v; }); return null; }
       if (isIdentityRequest(b)) return [identityReply(0x7f)];
       if (!ours(b)) return null;
       if (b[3] === 0x05) return [programFrame(slot(b[4], b[5]), b[4], b[5])];
@@ -367,19 +369,25 @@ const nameBox = (label, layer) => ({
   },
 });
 
+const TUNINGS = dsiTunings({ unit: 'Prophet 12', family: 'dsi-prophet12-tuning',
+  select: 'To play in equal temperament again, set Alt. Tuning Scale to 1 on the Global page.' });
+
 export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, item 8', 'MIDI SysEx Enable'), dsiCable('MIDI SysEx Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 9'),
     dsiParam('MIDI Param Receive', 'NRPN', 'GLOBAL, item 6'), dsiControl('MIDI Control Enable', 'GLOBAL, item 7')],
-  coverage: 'Edits the Prophet 12 programs live: both layers, every named byte. Reads and stores the 792 programs, the globals and the playlist. Checked with its own OS 1.4.2.3 in an emulator, not on hardware.',
+  coverage: 'Edits the Prophet 12 programs live: both layers, every named byte. Reads and stores the 792 programs, the globals and the playlist. Writes the 16 user tunings. Checked with its own OS 1.4.2.3 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,
   minGap: 15,
-  recognise: (raw) => isProgram(raw) || isEdit(raw),
-  isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID,
+  recognise: (raw) => isProgram(raw) || isEdit(raw) || TUNINGS.isTuning(raw),
+  isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || TUNINGS.isTuning(raw),
+  skipOnSend: (raw) => TUNINGS.skip(raw),
+  sendQuestion: (msgs) => TUNINGS.sendQuestion(msgs),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e, 0x5d].includes(raw[3]),
   describe: (raw) => {
+    if (TUNINGS.isTuning(raw)) return TUNINGS.describe(raw);
     if (!ours(raw)) return null;
     if (isProgram(raw)) return `Prophet 12 program ${progLabel(raw[4], raw[5])} ${nameOf(decodeProgram(raw).data)}`;
     if (isEdit(raw)) return `Prophet 12 edit buffer ${nameOf(decodeProgram(raw).data)}`;
@@ -388,6 +396,7 @@ export default {
   },
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.bank != null ? `Program ${progLabel(r.bank, r.prog)}` : 'Edit buffer', name: nameOf(r.data), object: 'program', data: r.data, msgs: [m] }]; }
+    if (TUNINGS.isTuning(m)) return [TUNINGS.item(msgs, i)];
     return [];
   }),
   objects: [
@@ -418,6 +427,7 @@ export default {
       toCommon, fromCommon,
       generator: GENERATOR,
     },
+    TUNINGS.object,
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT + PLAYLIST_SIZE, init: initGlobals, params: [...GLOBALS, ...PLAYLIST], cols: 2, namesFrom: 'program',
       sections: [{ key: 'settings', label: 'Settings' }, ...Array.from({ length: PL.lists }, (_, l) => ({ key: `pl${l + 1}`, label: `Playlist ${l + 1}` }))],

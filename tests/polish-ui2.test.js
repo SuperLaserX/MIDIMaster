@@ -92,13 +92,16 @@ test('icons: the pages every device has carry different icons in the sidebar', a
 });
 
 test('narrow window: the top bar keeps its buttons whole; Ko-fi and Panic are icons whose words stay for a screen reader', () => {
-  const at = app.indexOf('@media (max-width: 760px) {');
-  assert.ok(at >= 0, 'the rule for a narrow top bar');
+  // from 900 px down (where the sidebar becomes a drawer): with their words the two left the busy line a few letters
+  const at = app.lastIndexOf('@media', app.indexOf('#link-kofi, #btn-panic {'));
+  assert.ok(app.startsWith('@media (max-width: 900px) {', at), 'the two are icons where the sidebar goes');
   const block = app.slice(at, app.indexOf('\n}', at));
   assert.match(block, /\.topbar \.icon-btn \{ flex: none; \}/, 'the bell and the other buttons are not squeezed');
   assert.match(block, /#link-kofi > span, #btn-panic > span \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\)/);
   assert.doesNotMatch(block, /display: none/, 'hidden to the eye only: the words are the names of the two buttons');
-  assert.match(block, /#module-status \{ overflow: hidden;/, 'the channel and device ID chips give way first');
+  const narrow = app.indexOf('@media (max-width: 760px) {');
+  assert.ok(narrow > at, 'the rule for a narrower top bar');
+  assert.match(app.slice(narrow, app.indexOf('\n}', narrow)), /#module-status \{ overflow: hidden;/, 'the channel and device ID chips give way first');
 });
 
 test('type scale: the breadcrumb separator and the key hints use sizes of the scale (15.6 px and 9.9 px before)', () => {

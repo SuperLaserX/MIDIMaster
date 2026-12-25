@@ -222,6 +222,7 @@ const setPick = soundPicker(BUILT.system, BUILT.system.parts[0], 4, ['Studio Set
 }
 
 // what the fw rows cannot say by themselves
+const plus = (v) => (v > 0 ? `+${v}` : String(v));
 const from1 = (v) => (v === 16 ? 'OFF' : String(v + 1));
 const lfoRate = (v) => (v < 128 ? String(v) : FW.TEXTS[70][v - 128]);
 const cats = (v) => FW.CATEGORIES[v] ?? String(v);
@@ -229,9 +230,13 @@ const DOC = [ // [block, name, text of a value, as a list]
   [/^part$/, /^Part Pitch Bend Range$/, (v) => (v === 25 ? 'TONE' : String(v))], [/^part$/, /^Part Portamento Time$/, (v) => (v === 128 ? 'TONE' : String(v))],
   [/^(system|studio|surround)$/, /Control Channel$/, from1, true], // the OS's text counts from 0
   [/./, /Keyboard Range (Lower|Upper)$/, noteName], [/^ptone$/, /^Bias Position$/, noteName], [/^kkey$/, /^Partial Coarse Tune$/, noteName],
-  [/^partial$/, /^FILTER Mode$/, (v) => ['BYPASS', 'LPF', 'HPF', 'BPF', 'PKG', 'LPF2', 'LPF3', 'LPF4'][v], true], // the OS's parameter text says LPF_J, LPF_M, LPF_P
+  [/^partial$/, /^FILTER Mode$/, (v) => ['BYPASS', 'LPF1', 'HPF', 'BPF', 'PKG', 'LPF2', 'LPF3', 'LPF4'][v], true], // the OS's parameter text says LPF_J, LPF_M, LPF_P
   [/^ptone$/, /^LFO\d Rate$|^Partial Delay Time$/, lfoRate],
-  [/^(ptone|pmt|kkey|part)$/, /Curve( Type)?$|^Structure Type/, (v) => String(v), true],
+  // the texts of the unit's screen where the parameter text is the bare number
+  [/^ptone$/, /Keyfollow$|^Bias Level$/, (v) => plus(v * 10)], [/^(ptone|kkey)$/, /Curve( Type)?$/, (v) => (v ? String(v) : 'FIXED'), true],
+  [/^part$/, /^Velocity Curve Type$/, (v) => (v ? String(v) : 'OFF'), true], [/^pmt$/, /^Structure Type/, (v) => String(v + 1), true],
+  [/^(ptone|kkey)$/, /FXM Color$/, (v) => String(v + 1), true], [/^pcommon$/, /^Stretch Tune Depth$/, (v) => (v ? String(v) : 'OFF'), true],
+  [/^dnote$/, /^Attack$/, (v) => `${v} %`], [/^kkey$/, /^Mute Group$/, (v) => (v ? String(v) : 'OFF')], [/^(ptone|kkey)$/, /^Partial Alternate Pan Depth$/, (v) => (v === 64 ? '0' : v < 64 ? `L${64 - v}` : `${v - 64}R`)],
 ];
 const AS_LIST = [[/^part$/, /^Receive Channel$/], [/^studio$/, /^(Solo Part|Drum Comp\/EQ Part)$/], [/^studio$/, /^(MFX Structure|Expansion Slot)/], [/./, /Source$|Output Assign$|^MFX Control \d Source/]];
 const HIDDEN = [[/^setup$/, /Live |Side [234]/], [/^system$/, /^Live Set/], [/./, /^Keyword Flag|^Meta \d$/]]; // kept as they are: the OS holds them, the INTEGRA-7 has nothing that uses them
@@ -245,6 +250,7 @@ for (const built of Object.values(BUILT)) {
   for (const p of built.params) {
     if (p.group === FURTHER) p.help = NOT_CHECKED;
     if (/(^|Tone )Category$/.test(p.plain)) Object.assign(p, { options: FW.CATEGORIES.map((s, i) => [i, s]), format: undefined, dynamic: (d) => ({ options: withNow(FW.CATEGORIES.map((s, i) => [i, s]), p.read(d), cats) }) });
+    if (p.plain === 'Phrase Number') { const list = (FW.PHRASES[{ acommon: 'acoustic', dcommon: 'snkit', kcommon2: 'pcmkit' }[p.block]] ?? FW.PHRASES.tone).map((s, i) => [i, i ? `${num3(i)} ${s}` : s]); Object.assign(p, { options: list, format: undefined, dynamic: (d) => ({ options: withNow(list, p.read(d)) }) }); }
     if (AS_LIST.some(([b, n]) => b.test(p.block) && n.test(p.plain)) && !p.options) Object.assign(p, { options: range(Math.min(p.max, 63) - p.min + 1, (i) => [p.min + i, p.format ? p.format(p.min + i) : String(p.min + i)]), format: undefined });
     if (/^Expansion Slot/.test(p.plain)) { const list = [[0, 'OFF'], ...EX.map((x, i) => [i + 1, `${x[0]} ${x[1]}`])]; Object.assign(p, { options: list, dynamic: (d) => ({ options: withNow(list, p.read(d)) }), help: 'Kept with the studio set. Changing it loads no expansion: load expansions on the unit.' }); }
     const doc = DOC.find(([b, n]) => b.test(p.block) && n.test(p.plain));

@@ -91,6 +91,7 @@ test('families: overlapping ids land in the right family', () => {
   assert.equal(fam('roland-sh201'), 'va', 'not the SH-2');
   assert.equal(fam('roland-jupiter8'), 'analog');
   assert.equal(fam('roland-jupiter80'), 'rompler', 'not the Jupiter-8');
+  assert.equal(fam('roland-juno-ds'), 'rompler');
   assert.equal(fam('roland-jupiter-x'), 'va');
   assert.equal(fam('roland-system100'), 'analog');
   assert.equal(fam('roland-system8'), 'va');

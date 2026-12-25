@@ -12,9 +12,9 @@ export const G = {
   control: 'CONTROL', osc1: 'OSC 1', osc2: 'OSC 2', osc3: 'OSC 3', osc: 'OSCILLATORS', xmod: 'XMOD', mixer: 'MIXER', filter: 'FILTER', fenv: 'FILTER ENVELOPE', aenv: 'AMP ENVELOPE', trig: 'ENVELOPES',
   lfo: 'LFO', delay: 'DELAY', play: 'Patch settings', keys: 'Keyboard',
 };
-const RANGE = names('LO', "32'", "16'", "8'", "4'", "2'"), SQUARES = ['square 1', 'square 2', 'square 3'];
-const WAVE = names('triangle', 'triangle + saw', 'saw', ...SQUARES), WAVE3 = names('triangle', 'reverse saw', 'saw', ...SQUARES);
-export const LFO_WAVES = ['random 1', 'sine', 'triangle', 'saw', 'reverse saw', ...SQUARES, 'random 2'];
+const RANGE = names('LO', "32'", "16'", "8'", "4'", "2'"), PULSES = ['square', 'wide pulse', 'narrow pulse'], SQUARES = ['square 1', 'square 2', 'square 3'];
+const WAVE = names('triangle', 'triangle + saw', 'saw', ...PULSES), WAVE3 = names('triangle', 'reverse saw', 'saw', ...PULSES);
+export const LFO_WAVES = ['sample & hold', 'sine', 'triangle', 'saw', 'reverse saw', ...SQUARES, 'random'];
 /** Values of two places each. [address in the patch, name in the backup files, key, label, group, highest value or texts, first value, help, more]. `ctl`: its number as the PRM of a
  *  step and on the analog board; `cc`: the controller the unit sends and takes for it. */
 export const PATCH = [
@@ -23,9 +23,9 @@ export const PATCH = [
   [0x2c, 'CTRL_WHL', 'whlMix', 'WHL MIX', G.control, 255, 0, 'What the modulation wheel brings in: the LFO at 0, half of each at 128, XMOD at 255.', { ...KNOB, ctl: 3, cc: 13 }],
   ...[1, 2, 3].map((n) => [0x30 + 2 * n, `OSC_RANGE${n}`, `range${n}`, 'RANGE', G[`osc${n}`], RANGE, 3, 'The octave of the oscillator. LO: very low, for modulation.', { ctl: 3 + n, cc: [22, 19, 25][n - 1] }]),
   ...[2, 3].map((n) => [0x36 + 2 * n, `OSC_FINE${n - 1}`, `fine${n}`, 'FINE', G[`osc${n}`], 255, 128, `Tuning of OSC ${n} against OSC 1. The knob goes from -7 to 7 semitones.`, { ...BI, ctl: 6 + n, cc: 25 + n }]),
-  ...[1, 2, 3].map((n) => [0x3c + 2 * n, `OSC_WAVEFORM${n}`, `wave${n}`, 'WAVEFORM', G[`osc${n}`], n === 3 ? WAVE3 : WAVE, 2, 'The wave of the oscillator. The square waves are narrower from 1 to 3.', { ctl: 9 + n, cc: [24, 20, 26][n - 1] }]),
+  ...[1, 2, 3].map((n) => [0x3c + 2 * n, `OSC_WAVEFORM${n}`, `wave${n}`, 'WAVEFORM', G[`osc${n}`], n === 3 ? WAVE3 : WAVE, 2, 'The wave of the oscillator. LFO PWM changes the width of the square and of the two pulses.', { ctl: 9 + n, cc: [24, 20, 26][n - 1] }]),
   [0x44, 'OSC_SYNC', 'sync', 'SYNC', G.osc, ONOFF, 1, 'OSC 2 starts its wave again with each one of OSC 1.', { ctl: 13, cc: 21 }],
-  [0x46, 'OSC_ENV1', 'oscEnv', 'ENV1', G.osc, 255, 128, 'How far, and which way, the filter envelope moves the pitch.', { ...BI, ctl: 14, cc: 29 }],
+  [0x46, 'OSC_ENV1', 'oscEnv', 'ENV1', G.osc, 255, 128, 'How far, and which way, the filter envelope moves the pitch of OSC 2.', { ...BI, ctl: 14, cc: 29 }],
   [0x48, 'OSC_KYBD', 'kybd', 'KYBD', G.osc, ONOFF, 1, 'OFF: OSC 3 does not follow the notes. Use it as a second LFO.', { ctl: 15, cc: 30 }],
   [0x4a, 'OSC_XMOD', 'xmodWheel', 'XMOD TO MW', G.osc, names('C', 'B', 'A'), 2, 'Which knob of XMOD the modulation wheel brings in. A: O2-FILTER. B: O3-O2. C: O3-PW1,2.', { ctl: 16, cc: 31 }],
   [0x50, 'XMOD_O2FLT', 'xmFilter', 'O2-FILTER', G.xmod, 255, 0, 'A. OSC 2 modulates the cutoff of the filter.', { ...KNOB, ctl: 17, cc: 16 }],
@@ -50,7 +50,7 @@ export const PATCH = [
   [0x88, 'FLT_REL', 'rel', 'REL', G.trig, names('OFF', '1,2', '2'), 0, 'Which envelopes use DECAY as their release time. 1: filter. 2: volume.', { ctl: 38, cc: 62 }],
   [0x8a, 'FLT_GATE', 'gate', 'LFO / GATE', G.trig, names('GATE', 'LFO'), 0, 'What starts the envelopes: the notes (GATE) or the LFO.', { ctl: 39, cc: 63 }],
   [0x96, 'LFO_RATE', 'lfoRate', 'RATE', G.lfo, 255, 128, 'Speed of the LFO. With SYNC on L or LD, a part of the tempo.', { ...KNOB, ctl: 40, cc: 102 }],
-  [0x9a, 'LFO_WAVE', 'lfoWave', 'WAVE', G.lfo, names(...LFO_WAVES), 1, 'The wave of the LFO. The two random waves are at the ends of the knob.', { ctl: 42, cc: 104 }],
+  [0x9a, 'LFO_WAVE', 'lfoWave', 'WAVE', G.lfo, names(...LFO_WAVES), 1, 'The wave of the LFO. Sample & hold is the first position of the knob, random the last.', { ctl: 42, cc: 104 }],
   [0x98, 'LFO_OSC', 'lfoOsc', 'OSC', G.lfo, 255, 0, 'How far the LFO moves the pitch.', { ...KNOB, ctl: 41, cc: 103 }],
   [0x9c, 'LFO_FILTER', 'lfoFilter', 'FILTER', G.lfo, 255, 0, 'How far the LFO moves the cutoff.', { ...KNOB, ctl: 43, cc: 105 }],
   [0x9e, 'LFO_OSC_SEL', 'wheelOsc', 'MWHL OSC', G.lfo, names('OFF', 'H', 'F'), 0, 'How much of the LFO the modulation wheel sends to the pitch. H: half. F: full.', { ctl: 44, cc: 106 }],
@@ -66,9 +66,9 @@ export const PATCH = [
   [0x02, 'COM_MOD_SENS', 'modVcf', 'mod to VCF', G.play, 127, 0, 'How far the modulation wheel opens the filter.', { ...KNOB, cc: 80 }],
   [0x04, 'COM_AFT_SENS1', 'afterWheel', 'After to WHL mix', G.play, 127, 0, 'How far channel pressure works as the modulation wheel (WHL MIX).', { ...KNOB, cc: 84 }],
   [0x06, 'COM_AFT_SENS2', 'afterVcf', 'After to VCF', G.play, 127, 0, 'How far channel pressure opens the filter.', { ...KNOB, cc: 85 }],
-  [0x08, 'COM_DYNAMICS', 'dynamics', 'Contour dynamics', G.play, 127, 0, 'How far the velocity changes the envelopes.', { ...KNOB, cc: 81 }],
-  [0x0c, 'COM_PWM_RATE', 'pwmRate', 'LFO PWM rate', G.play, 127, 0, 'Speed of the pulse width modulation.', { ...KNOB, cc: 116 }],
-  [0x0e, 'COM_PWM_DEPTH', 'pwmDepth', 'LFO PWM depth', G.play, 127, 0, 'Depth of the pulse width modulation.', { ...KNOB, cc: 117 }],
+  [0x08, 'COM_DYNAMICS', 'dynamics', 'Contour dynamics', G.play, 127, 0, 'How far the velocity changes the effect of CONTOUR.', { ...KNOB, cc: 81 }],
+  [0x0c, 'COM_PWM_RATE', 'pwmRate', 'LFO PWM rate', G.play, 127, 0, 'Speed of a second LFO, a triangle, that moves the pulse width of OSC 1 to 3.', { ...KNOB, cc: 116 }],
+  [0x0e, 'COM_PWM_DEPTH', 'pwmDepth', 'LFO PWM depth', G.play, 127, 0, 'How far that LFO moves the pulse width. It has no effect on the other waves.', { ...KNOB, cc: 117 }],
   [0x22, 'COM_OCT', 'octave', 'OCT', G.keys, 3, 0, 'Moves the notes by octaves.', { ...KNOB, min: -3, format: plus, cc: 112 }],
   [0x24, 'COM_TRNS', 'transpose', 'TRANSPOSE', G.keys, 12, 0, 'Moves the notes by semitones while TRANSPOSE is on.', { ...KNOB, min: -12, format: plus, cc: 113 }],
   [0x26, 'COM_TRNS_SW', 'transposeOn', 'TRANSPOSE on', G.keys, ONOFF, 0, 'Switches TRANSPOSE on.', { cc: 114 }],
@@ -140,9 +140,9 @@ export const SYSTEM = [
   [0x00, 1, 'midiCh', 'MIDI Ch', M, names('OFF', ...upTo(16).map((i) => String(i + 1)), 'OMNI'), 1, 'The channel for notes, controllers and program changes. OMNI: takes all channels.'],
   [0x01, 1, 'sendCc', 'Send CC', M, SENT, 0, 'Where the unit sends its knobs and switches. With USB or MIDI on, the Patch page follows the panel.'],
   [0x02, 1, 'sendPc', 'Send PC', M, SENT, 0, 'Where the unit sends the number of a patch you select.'], [0x03, 1, 'thru', 'MIDI thru', M, ONOFF, 1, 'ON: the unit sends on what its MIDI input receives.'],
-  [0x05, 1, 'sync', 'Sync', M, names('Ptn/Song', 'Internal', 'MIDI', 'USB', 'TrigIn'), 0, 'The clock for all patterns and songs. Ptn/Song: each pattern and song has its own.'], [0x06, 1, 'keyTrigger', 'MIDI Key trigger', M, ONOFF, 0, 'ON: a note from MIDI starts the pattern, as a key of the unit does.'],
+  [0x05, 1, 'sync', 'Sync', M, names('Ptn/Song', 'Internal', 'MIDI', 'USB', 'TrigIn'), 0, 'The clock for all patterns and songs. Ptn/Song: each pattern and song has its own.'], [0x06, 1, 'keyTrigger', 'MIDI Key trigger', M, ONOFF, 0, 'ON: Key trigger of the patterns and songs also works from MIDI.'],
   [0x04, 1, 'chain', 'Chain', U, ONOFF, 0, 'For two or more SE-02 in a chain: the unit sends its patch and its changes to the next one.'],
-  [0x07, 1, 'autoOff', 'Auto off', U, names('OFF', '30min', '240min'), 2, 'The unit switches itself off after this time without use.'], [0x08, 1, 'saver', 'Saver time', U, names('OFF', '1min', '3min', '10min'), 0, 'The screen saver of the display.'],
+  [0x07, 1, 'autoOff', 'Auto off', U, names('OFF', '30min', '240min'), 2, 'The unit switches itself off after this time without use, but not while its USB is connected.'], [0x08, 1, 'saver', 'Saver time', U, names('OFF', '1min', '3min', '10min'), 0, 'The time without use until the lights play a demo.'],
   [0x0a, 2, 'cvTune', 'CV fine tune', CV, 127, 0, 'Tuning of the notes from the CV input.', { ...KNOB, min: -128, format: plus }], [0x0c, 2, 'cvFollow', 'CV Keyfollow', CV, 127, -38, 'How far the CV input moves the pitch: set it so that one volt is one octave.', { ...KNOB, min: -128, format: plus }],
 ];
 export const SYSTEM_SIZE = 16;

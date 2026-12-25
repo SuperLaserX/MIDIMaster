@@ -8,19 +8,32 @@
 
 import * as S from './roland-tr-8s-samples.js';
 import * as M from './roland-tr-8s-mem.js';
-import * as P from './roland-tr-8s-params.js';
-import * as PT from './roland-tr-8s-pattern.js';
+import { makeParams } from './roland-tr-8s-params.js';
+import { makePattern } from './roland-tr-8s-pattern.js';
 import * as J from './roland-tr-8s-jobs.js';
 import { Tr8sSim } from './roland-tr-8s-sim.js';
-import { kitTranslators, sameFamily } from './roland-tr-8s-translate.js';
+import { makeTranslators } from './roland-tr-8s-translate.js';
 import * as B from './roland-tr-8s-backup.js';
 import { panelDraw } from './roland-tr-8s-panel.js';
+import { TR8S } from './roland-tr-models.js';
 import { padLabel } from './drum-pads.js';
 import { h, toast, confirmDialog } from '../../core/ui/dom.js';
 import { clockScheduler } from '../../core/ui/transport.js';
 
-const { KIT, PTN, SYS, STP, INSTRUMENTS } = M;
+const { KIT, PTN, SYS, STP } = M;
 const devOf = (ctx) => ctx?.deviceId ?? S.DEV;
+
+/**
+ * The editor of a model (roland-tr-models.js): the TR-8S here, the TR-6S in roland-tr-6s.js. Each call makes its own
+ * pages, its own copy of what was read and its own transfers. The body is not indented (it is the whole module).
+ */
+export function makeEditor(model = TR8S) {
+const N = model.name;
+const INSTRUMENTS = model.instruments;
+const tones = model.tones;
+const P = makeParams(model);
+const PT = makePattern(model);
+const { kitTranslators, sameFamily } = makeTranslators(model);
 
 /**
  * The TR-8S's plain USB MIDI output ("TR-8S", not "TR-8S CTRL") among the browser's ports, or null. Its sequencer
@@ -28,10 +41,10 @@ const devOf = (ctx) => ctx?.deviceId ?? S.DEV;
  * by DT1 sets the panel state but plays nothing; Start on TR-8S CTRL is ignored; Start without clock waits about a
  * bar; TempoSync INT ignores Start).
  */
-export function plainPort(g) {
+function plainPort(g) {
   const outs = g?.transport?.access?.outputs;
   if (!outs) return null;
-  for (const p of outs.values()) if (/TR-8S/i.test(p.name) && !/CTRL/i.test(p.name) && p.state !== 'disconnected') return p;
+  for (const p of outs.values()) if (model.port.test(p.name) && !/CTRL/i.test(p.name) && p.state !== 'disconnected') return p;
   return null;
 }
 
@@ -41,11 +54,11 @@ export function plainPort(g) {
  * unit's own START started (Rx Start/Stop). The Pattern page's Play stops this first (one clock at a time).
  * `back()` (opt-in) runs after Stop, unless stop(g, { back: false }) (the Pattern page's Play, which sets its own tempo).
  */
-export const runner = {
+const runner = {
   sched: null, timer: null, port: null, back: null,
   start(g, bpm, { shown = () => true, now = () => performance.now(), every = 10, back = null } = {}) {
     const port = plainPort(g);
-    if (!port) throw new Error('START needs the TR-8S\'s other USB port ("TR-8S"), which is not there.');
+    if (!port) throw new Error(`START needs the ${N}'s other USB port ("${N}"), which is not there.`);
     this.stop();
     this.port = port;
     this.sched = clockScheduler({ now, send: (b, at) => port.send(Uint8Array.from(b), at), bpm }); // at: each clock on time
@@ -69,21 +82,21 @@ export const runner = {
 };
 
 /** What the editor holds besides the objects' data: the kit / pattern edited, names read, the instruments' notes. */
-export const unit = { kit: 0, pattern: 0, kitNames: null, ptnNames: null, notes: null, channel: 9 };
-const notes = () => unit.notes ?? [...PT.DEFAULT_NOTES, 0];
+const unit = { kit: 0, pattern: 0, kitNames: null, ptnNames: null, notes: null, channel: 9 };
+const notes = () => unit.notes ?? PT.NOTES;
 
 /** What the open port carries (checked on the unit: SysEx is answered on TR-8S CTRL only). */
-export function link({ input, output } = {}) {
+function link({ input, output } = {}) {
   const name = String(output || input || '');
-  if (/TR-8S CTRL/i.test(name)) return { key: 'ctrl', label: 'USB (TR-8S CTRL)', short: 'USB CTRL', can: ['sysex', 'notes', 'cc', 'pc'], note: 'Roland SysEx: every read, the parameters and the samples; notes play here too. Checked on the unit.' };
-  if (/TR-8S/i.test(name)) return { key: 'usb', label: 'USB (TR-8S)', short: 'USB', can: ['notes', 'cc', 'pc'], note: 'Notes, CC, program change and clock. The unit takes a DT1 here but answers every read on TR-8S CTRL (checked).' };
-  return { key: 'din', label: `MIDI (${name || 'DIN'})`, short: 'DIN', can: ['notes', 'cc', 'pc'], note: 'The DIN sockets: notes, CC, program change and clock (the MIDI implementation chart). SysEx over DIN is not checked yet, and every reply would come out on TR-8S CTRL only.' };
+  if (model.ctrl.test(name)) return { key: 'ctrl', label: `USB (${N} CTRL)`, short: 'USB CTRL', can: ['sysex', 'notes', 'cc', 'pc'], note: `Roland SysEx: every read, the parameters and the samples; notes play here too. ${model.checked ? 'Checked on the unit.' : 'As on the TR-8S; not checked on a unit.'}` };
+  if (model.port.test(name)) return { key: 'usb', label: `USB (${N})`, short: 'USB', can: ['notes', 'cc', 'pc'], note: `Notes, CC, program change and clock. ${model.texts.startNote}` };
+  return { key: 'din', label: `MIDI (${name || 'DIN'})`, short: 'DIN', can: ['notes', 'cc', 'pc'], note: `The DIN sockets: notes, CC, program change and clock (the MIDI implementation chart). SysEx over DIN is not checked yet, and every reply would come out on ${N} CTRL only.` };
 }
 
 // ------------------------------------------------------------------ the simulator (demo, tests)
 /** Demo samples for the simulator (made up here: short synthetic hits, the unit ID zeroed). */
 function demoSim() {
-  const sim = new Tr8sSim();
+  const sim = new Tr8sSim({ model });
   const hit = (rate, secs, fn) => { const n = Math.round(rate * secs); const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = fn(i / rate); return x; };
   let seed = 7;
   const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
@@ -106,7 +119,7 @@ function demoSim() {
   });
   // kit 001 plays three of them (BD, SD, CH)
   const k = sim.kits[0];
-  [[0, S.USER_FIRST], [1, S.USER_FIRST + 1], [7, S.USER_FIRST + 2]].forEach(([inst, tone]) => { k[S.INST_TONE_AT + S.INST_STRIDE * inst] = tone & 255; k[S.INST_TONE_AT + S.INST_STRIDE * inst + 1] = tone >> 8; });
+  [[0, S.USER_FIRST], [1, S.USER_FIRST + 1], [INSTRUMENTS.indexOf('CH'), S.USER_FIRST + 2]].forEach(([inst, tone]) => { k[S.INST_TONE_AT + S.INST_STRIDE * inst] = tone & 255; k[S.INST_TONE_AT + S.INST_STRIDE * inst + 1] = tone >> 8; });
   // pattern 1-01 variation A: a four-on-the-floor with hats and a snare
   const p = M.fromBinary(PTN, sim.pattern(0));
   const m = PT.toModel(p, 0);
@@ -129,8 +142,8 @@ function simulate() {
 
 // ------------------------------------------------------------------ reading and writing
 /** An io over the device's transport for short reads (not a job: a kit or a pattern is one block, well under a second). */
-export function quickIo(g) {
-  return S.makeIo({ send: (b) => g.transport.send(Uint8Array.from(b)), on: (fn) => g.transport.on('sysex', fn) });
+function quickIo(g) {
+  return S.makeIo({ model, send: (b) => g.transport.send(Uint8Array.from(b)), on: (fn) => g.transport.on('sysex', fn) });
 }
 const io = (api) => api.io ?? quickIo(api.g);
 
@@ -146,7 +159,7 @@ async function readUserTones(api) {
     const hd = S.decodeHeader(h.subarray(i * S.HEADER_SIZE, (i + 1) * S.HEADER_SIZE));
     if (hd.name.trim()) user.set(S.USER_FIRST + i, { name: hd.name, category: hd.category });
   }
-  M.tones.user = user;
+  tones.user = user;
   return user;
 }
 
@@ -158,9 +171,9 @@ async function readSampleMemory(api) {
   const x = io(api);
   const opts = { dev: devOf(api.ctx) };
   const got = await M.serial(async () => ({ slots: await S.readUserSlots(x, opts), unit: await S.readUnitCounts(x, opts).catch(() => null) }));
-  S.noteMemory(got.slots, got.unit);
+  S.noteMemory(got.slots, got.unit, model.memory);
   api.g?.renderStatus?.();
-  return S.memoryState.summary;
+  return model.memory.summary;
 }
 /** The status bar's gauges: samples, free memory, deleted samples (details in their titles), and ↻; the patterns
  *  being read (Get all) with ✕ to stop. */
@@ -171,8 +184,8 @@ function status(g) {
     out.push({ key: 'patterns', label: 'Patterns', value: `${ptnRead.done}/${ptnRead.total}`, title: 'Reading every pattern into the editor (Get all). The other pages\' reads go between its steps.' },
       { icon: '✕', title: 'Stop reading the patterns', run: () => stopPatternRead() });
   }
-  if (S.memoryState.summary) {
-    out.push(...S.memoryGauges(S.memoryState.summary), {
+  if (model.memory.summary) {
+    out.push(...S.memoryGauges(model.memory.summary, model), {
       icon: '↻', title: 'Read the sample memory again',
       run: (gg) => readSampleMemory({ g: gg, ctx: gg.ctx }).catch((err) => gg.error?.(err, 'Reading the sample memory')),
     });
@@ -191,7 +204,7 @@ async function currentKit(api) {
 }
 async function readKit(api) {
   const x = io(api);
-  if (!M.tones.user) await readUserTones(api).catch(() => null);
+  if (!tones.user) await readUserTones(api).catch(() => null);
   const cur = await currentKit(api).catch(() => -1);
   if (!unit.kitNames) {
     const all = await readAllKits(api, cur);
@@ -241,14 +254,14 @@ const ptnRead = { running: false, done: 0, total: 128, at: 0, stop: null, finish
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Start reading every pattern (one run at a time); resolves when it is over. auto: started on connect (no toast). */
-export function startPatternRead(g, { auto = false } = {}) {
+function startPatternRead(g, { auto = false } = {}) {
   if (ptnRead.running) return ptnRead.finished;
   if (!g?.transport || !(g.connected || g.demo)) return Promise.resolve(null);
   const ac = new AbortController();
   const offs = [g.on?.('destroyed', () => ac.abort())];
   Object.assign(ptnRead, { running: true, done: 0, stop: () => ac.abort(), touched: new Set(), error: null });
   const signal = ac.signal;
-  const x = S.makeIo({ send: (b) => g.transport.send(Uint8Array.from(b)), on: (fn) => g.transport.on('sysex', fn), signal });
+  const x = S.makeIo({ model, send: (b) => g.transport.send(Uint8Array.from(b)), on: (fn) => g.transport.on('sysex', fn), signal });
   const api = { g, io: x, ctx: g.ctx };
   const dev = devOf(g.ctx);
   const progress = () => { g.renderStatus?.(); g.emit?.('groove-batch'); };
@@ -286,7 +299,7 @@ export function startPatternRead(g, { auto = false } = {}) {
       if (!g.destroyed) {
         g.emit?.('refresh');
         g.emit?.('groove-batch', { reload: true });
-        if (all) toast(`${g.entry?.model ?? 'TR-8S'}: the 128 patterns read (${Math.round((Date.now() - t0) / 1000)} s)`, 'good', auto ? 3000 : 5000);
+        if (all) toast(`${g.entry?.model ?? `${N}`}: the 128 patterns read (${Math.round((Date.now() - t0) / 1000)} s)`, 'good', auto ? 3000 : 5000);
         else if (signal.aborted && !auto) toast(`Get all stopped after ${ptnRead.done} patterns`, 'warn');
       }
     }
@@ -295,7 +308,7 @@ export function startPatternRead(g, { auto = false } = {}) {
   return ptnRead.finished;
 }
 /** Stop Get all (between two of its reads: at most about half a second). */
-export function stopPatternRead() { ptnRead.stop?.(); }
+function stopPatternRead() { ptnRead.stop?.(); }
 const kitName = (d) => String.fromCharCode(...d.subarray(0, 16)).trimEnd();
 /** The data of a pattern's kit (KIT REFFERENCE): the Kit page's, the kits read before, or read now. */
 async function patternKit(api, ptn) {
@@ -315,7 +328,7 @@ async function readPatternNamesNow(api) {
   for (let n = 0; n < 128; n++) {
     const d = M.areaDefaults(PTN);
     await new Promise((resolve, reject) => {
-      const t = setTimeout(() => { off(); reject(new Error('the TR-8S did not answer (check that input and output are TR-8S CTRL)')); }, 1500);
+      const t = setTimeout(() => { off(); reject(new Error(`the ${N} did not answer (check that input and output are ${N} CTRL)`)); }, 1500);
       const off = x.on((raw) => { const l = M.locate(raw); if (l?.area === PTN && l.n === n && l.offset === 0) { M.applyDt1(d, PTN, raw); clearTimeout(t); off(); resolve(); } });
       x.send(S.rq1(PTN.address(n, 0), 16, devOf(api.ctx)));
     });
@@ -342,14 +355,12 @@ function fromSyxArea(area, msgs, init = () => M.areaDefaults(area)) {
 /** The instruments' notes from the system data (Inst Note BD ... RC, Trig); defaults when one is OFF or two are equal. */
 function notesFromSystem(d) {
   const at = M.structAt(SYS, 'sysMidi').offset;
-  const out = [];
-  for (let i = 0; i < 12; i++) {
-    const v = M.getField(d, at + 4 + 2 * (i < 11 ? i : 22), 'n2');
-    out.push(v);
-  }
-  const inst = out.slice(0, 11);
-  const ok = inst.every((v) => v < 128) && new Set(inst).size === 11;
-  return ok ? [...inst, out[11] < 128 && !inst.includes(out[11]) ? out[11] : 0] : null;
+  const note = (i) => M.getField(d, at + 4 + 2 * i, 'n2');
+  const inst = INSTRUMENTS.map((_, i) => note(i));
+  const ok = inst.every((v) => v < 128) && new Set(inst).size === inst.length;
+  if (!ok) return null;
+  const trig = note(22);
+  return model.trigger ? [...inst, trig < 128 && !inst.includes(trig) ? trig : 0] : inst;
 }
 
 // ------------------------------------------------------------------ the objects
@@ -379,7 +390,7 @@ function withArea(p, areaEnd, changed, defaults) {
 }
 INSTRUMENTS.forEach((_, i) => {
   const share = M.structAt(KIT, 'instShare', i).offset;
-  const kind = (t) => P.toneKind(t, M.tones.user);
+  const kind = (t) => P.toneKind(t, tones.user);
   withArea(kitParams.find((x) => x.key === `inst[${i}].INST TONE`), share + P.STRUCTS.instShare.size,
     (a, b) => { const g = P.toneGroup(kind(b)); return g != null && g !== P.toneGroup(kind(a)); },
     (t) => P.shareDefaults(kind(t)).map(([k, x]) => [share + 2 * k, x, 'n2']));
@@ -413,7 +424,7 @@ const ptnOptions = () => Array.from({ length: 128 }, (_, n) => [n, `${P.patternL
 /** A kit or pattern list as number + name (the names read; row 69: the Pattern page's Kit list showed numbers only). */
 function named(params, key, options, from = 0) {
   const p = params.find((x) => x.key === key);
-  if (!p) throw new Error(`TR-8S: no parameter ${key}`);
+  if (!p) throw new Error(`${N}: no parameter ${key}`);
   const first = from ? p.options.filter(([v]) => v === 0) : []; // LAST (Start Kit / Start Ptn)
   p.dynamic = () => ({ options: [...first, ...options().map(([v, t]) => [v + from, t])] });
 }
@@ -426,8 +437,8 @@ const mixerToneParams = INSTRUMENTS.map((x, i) => {
   return {
     ...tone, key: `inst[${i}].mixerTone`, label: 'Tone (mixer)', hidden: true, generator: false, sendKey: tone.key,
     help: `${x}'s tone, for the Mixer (its name; the number in the tooltip)`,
-    dynamic: () => ({ options: P.toneOptions(M.tones.user).map(([t, l]) => [t, mixerToneLabel(t, l)]) }),
-    optionTitle: (t) => `${x}: ${M.toneLabel(t, M.tones.user)}`,
+    dynamic: () => ({ options: P.toneOptions(tones.user).map(([t, l]) => [t, mixerToneLabel(t, l)]) }),
+    optionTitle: (t) => `${x}: ${M.toneLabel(t, tones.user)}`,
     set: (d, v) => tone.set(d, v),
     send: (v, ctx, d, from) => tone.send(v, ctx, d, from),
   };
@@ -447,7 +458,7 @@ function mixerToneLabel(t, label) {
 // The Kit's Output card: two buttons (row 69). The unit has MIX OUT, six mono ASSIGN outs (1-6) and three stereo pairs
 // (A-C: 1+2, 3+4, 5+6). In order: BD 1, SD 2, the toms 3, RS and HC 4 (the hand percussion), CH and OH 5 (the hats),
 // CC and RC 6 (the cymbals); EXT IN stays on MIX.
-export const ASSIGN_ORDER = [1, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6];
+const ASSIGN_ORDER = [1, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6];
 const OUT_KEYS = INSTRUMENTS.map((_, i) => `kitOut.INST${String(i + 1).padStart(2, '0')} OUT`);
 const OUT_TITLE = 'With ASSIGN OUT Mode NORMAL or BOOST (System page, ASSIGN OUT 1-6; TRIGGER makes a jack a trigger out). With USB Audio ASGN they also come over USB (IN 1-6).';
 function outputButtons({ prev, set }) {
@@ -474,13 +485,14 @@ const kitObject = {
     options: kitOptions, value: () => unit.kit, set: (v) => { unit.kit = Number(v); },
   },
   groupInfo: Object.fromEntries([
-    ['Output', { draw: outputButtons }],
+    ...(model.outputs ? [['Output', { draw: outputButtons }]] : []),
+    ...(model.extIn ? [] : [['EXT IN', { note: `The ${N} has no EXT IN jacks. Its kits keep these values, and the maker's editor shows them.` }]]),
     ['Reserved', { table: true, note: 'Reserved by the OS: kept as read.' }],
     ['MASTER FX: unused bytes', { table: true }],
     ...INSTRUMENTS.flatMap((x) => [[`${x}: unused tone bytes`, { table: true, note: 'Bytes of the tone parameter area the current tone does not use (the unit keeps them).' }], [`${x} INST FX: unused bytes`, { table: true }], [`${x}: reserved`, { table: true }]]),
   ]),
   layout: [
-    ...['Kit', 'Output', 'Mute', 'CTRL', 'Instrument groups', 'Color', 'EXT IN', 'LFO', 'Reverb', 'Delay', 'MASTER FX', 'MASTER FX: unused bytes'].map((group) => ({ group })),
+    ...['Kit', ...(model.outputs ? ['Output'] : []), 'Mute', 'CTRL', 'Instrument groups', 'Color', 'EXT IN', 'LFO', 'Reverb', 'Delay', 'MASTER FX', 'MASTER FX: unused bytes'].map((group) => ({ group })),
     ...INSTRUMENTS.flatMap((x) => [x, `${x} LFO`, `${x} tone`, `${x} INST FX`, `${x}: unused tone bytes`, `${x} INST FX: unused bytes`, `${x}: reserved`].map((group) => ({ group, wide: /unused|reserved/.test(group) }))),
     { group: 'Reserved', wide: true },
   ],
@@ -489,19 +501,19 @@ const kitObject = {
     maps: (d) => [{
       key: 'kit', label: `Kit ${kitNumber(unit.kit)}`, title: 'The kit this page edits',
       kit: {
-        label: kitName(d), title: 'The 11 instruments: their tone and settings (each instrument\'s own tab has its tone parameters and INST FX)',
+        label: kitName(d), title: `The ${INSTRUMENTS.length} instruments: their tone and settings (each instrument's own tab has its tone parameters and INST FX)`,
         notes: INSTRUMENTS.map((x, i) => {
           const t = P.instTone(d, i);
-          const k = P.toneKind(t, M.tones.user);
-          const lbl = padLabel(x, '', M.toneInfo(t, M.tones.user).name || M.toneLabel(t, M.tones.user));
-          return { note: notes()[i], label: lbl.label, title: `${x}: tone ${M.toneLabel(t, M.tones.user)} (${k.label})` };
+          const k = P.toneKind(t, tones.user);
+          const lbl = padLabel(x, '', M.toneInfo(t, tones.user).name || M.toneLabel(t, tones.user));
+          return { note: notes()[i], label: lbl.label, title: `${x}: tone ${M.toneLabel(t, tones.user)} (${k.label})` };
         }),
       },
     }],
-    columns: [...KIT_COLUMNS.map(([key, label]) => ({ key, label })), { key: 'fx', label: 'INST FX' }, { key: 'out', label: 'Output' }, { key: 'mute', label: 'Mute' }],
+    columns: [...KIT_COLUMNS.map(([key, label]) => ({ key, label })), { key: 'fx', label: 'INST FX' }, ...(model.outputs ? [{ key: 'out', label: 'Output' }] : []), { key: 'mute', label: 'Mute' }],
     param: (_m, col, note) => {
       const i = notes().indexOf(note);
-      if (i < 0 || i > 10) return null;
+      if (i < 0 || i >= INSTRUMENTS.length) return null;
       const c = KIT_COLUMNS.find(([k]) => k === col);
       if (c) return kitParams.find((p) => p.key === kitKey(i, c[2]));
       if (col === 'fx') return kitParams.find((p) => p.key === `instFx[${i}].Type`);
@@ -510,11 +522,11 @@ const kitObject = {
       return null;
     },
     channel: () => unit.channel,
-    playTitle: 'Play an instrument on the TR-8S when its name is clicked (its note on the Pattern channel)',
-    note: 'Edits go to the TR-8S at once (its working memory). Write kit saves the kit; until then the unit keeps them until it is turned off.',
+    playTitle: `Play an instrument on the ${N} when its name is clicked (its note on the Pattern channel)`,
+    note: `Edits go to the ${N} at once (its working memory). Write kit saves the kit; until then the unit keeps them until it is turned off.`,
   },
   multi: {
-    page: false, label: 'Instruments', count: 11, section: (i) => `i${i}`, partLabel: (i) => INSTRUMENTS[i],
+    page: false, label: 'Instruments', count: INSTRUMENTS.length, section: (i) => `i${i}`, partLabel: (i) => INSTRUMENTS[i],
     columns: [
       { label: 'Tone', params: ['Tone (mixer)'], role: 'patch' }, { label: 'Tune', params: ['Tune'] }, { label: 'Decay', params: ['Decay'] },
       { label: 'Reverb', params: ['ReverbSend'], role: 'send' }, { label: 'Delay', params: ['DelaySend'], role: 'send' },
@@ -522,10 +534,10 @@ const kitObject = {
     ],
   },
   actions: [
-    { label: 'Write kit', needs: 'sysex', title: 'Save the kit on the TR-8S (WRITE: what the page edited stays after power off). The current kit and pattern stay as they were', run: (api) => writeKit(api, unit.kit) },
-    { label: 'Select on the TR-8S', needs: 'sysex', title: 'Make this kit the current kit on the unit (the pads and the sequencer play it)', run: (api) => api.send(J.selectKit(unit.kit, devOf(api.ctx))) },
+    { label: 'Write kit', needs: 'sysex', title: `Save the kit on the ${N} (WRITE: what the page edited stays after power off). The current kit and pattern stay as they were`, run: (api) => writeKit(api, unit.kit) },
+    { label: `Select on the ${N}`, needs: 'sysex', title: 'Make this kit the current kit on the unit (the pads and the sequencer play it)', run: (api) => api.send(J.selectKit(unit.kit, devOf(api.ctx))) },
   ],
-  sendAll: { label: 'Send kit', needs: 'sysex', title: 'Send the whole kit into the kit selected above (working memory: Write kit saves it)', build: (d, ctx) => M.areaDt1s(KIT, unit.kit, d, devOf(ctx)) },
+  sendAll: { memory: false, label: 'Send kit', needs: 'sysex', title: 'Send the whole kit into the kit selected above (working memory: Write kit saves it)', build: (d, ctx) => M.areaDt1s(KIT, unit.kit, d, devOf(ctx)) },
   toSyx: (d, ctx) => M.areaDt1s(KIT, unit.kit, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(KIT, msgs),
   toCommon: KIT_TR.toCommon,
@@ -559,10 +571,10 @@ const patternObject = {
   groupInfo: { Reserved: { table: true } },
   layout: ptnLayout,
   actions: [
-    { label: 'Write pattern', needs: 'sysex', title: 'Save the pattern on the TR-8S (WRITE: what the pages edited stays after power off). The unit saves the current pattern, so the editor selects it for the moment and puts the current pattern and kit back', run: (api) => writePattern(api, unit.pattern) },
+    { label: 'Write pattern', needs: 'sysex', title: `Save the pattern on the ${N} (WRITE: what the pages edited stays after power off). The unit saves the current pattern, so the editor selects it for the moment and puts the current pattern and kit back`, run: (api) => writePattern(api, unit.pattern) },
     { label: 'Get all patterns', needs: 'sysex', title: 'Read every pattern into the editor (names for the lists; the Pattern page opens them without Get). About 30 s in the background; ✕ on the status bar stops it', run: (api) => { startPatternRead(api.g); } },
   ],
-  sendAll: { label: 'Send pattern', needs: 'sysex', title: 'Send the whole pattern (settings and steps) into the pattern selected above (working memory: Write pattern saves it)', build: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)) },
+  sendAll: { memory: false, label: 'Send pattern', needs: 'sysex', title: 'Send the whole pattern (settings and steps) into the pattern selected above (working memory: Write pattern saves it)', build: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)) },
   toSyx: (d, ctx) => M.areaDt1s(PTN, unit.pattern, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(PTN, msgs),
   ...sameFamily('pattern', 'Pattern', () => M.areaDefaults(PTN)),
@@ -572,12 +584,12 @@ const patternObject = {
 /** WRITE pattern n (roland-tr-8s-jobs.js writePattern: selected for the moment; the current pattern and kit put back). */
 async function writePattern(api, n) {
   await M.serial(() => J.writePattern(io(api), n, { dev: devOf(api.ctx) }));
-  api.toast(`Pattern ${P.patternLabel(n)} written on the TR-8S`, 'good');
+  api.toast(`Pattern ${P.patternLabel(n)} written on the ${N}`, 'good');
 }
 /** WRITE kit k; the current kit and the current pattern's kit are put back (WRITE kit changes both). */
 async function writeKit(api, k) {
   await M.serial(() => J.writeKit(io(api), k, { dev: devOf(api.ctx) }));
-  api.toast(`Kit ${kitNumber(k)} written on the TR-8S`, 'good');
+  api.toast(`Kit ${kitNumber(k)} written on the ${N}`, 'good');
 }
 
 const sysParams = P.systemParams();
@@ -598,10 +610,10 @@ const systemObject = {
     if (p.key.startsWith('sysMidi.')) { unit.notes = notesFromSystem(d); unit.channel = d[M.structAt(SYS, 'sysMidi').offset + 2] & 15; }
     return M.dt1For(SYS, 0, d, p.offset, p.nibbles || p.size || 1, devOf(ctx));
   },
-  groupInfo: { Reserved: { table: true }, [P.HIDDEN_GROUP]: { note: 'Settings no OS 3.00 screen shows: kept as the unit has them.' } },
+  groupInfo: { Reserved: { table: true }, [P.HIDDEN_GROUP]: { note: model.texts.hiddenNote } },
   toSyx: (d, ctx) => M.areaDt1s(SYS, 0, d, devOf(ctx)).flat(),
   fromSyx: (msgs) => fromSyxArea(SYS, msgs),
-  note: 'Changes are lost at power off until saved on the TR-8S: [WRITE], [VALUE] to System, [ENTER], OK, [ENTER]. No MIDI message saves the system settings (with UTILITY Auto Save ON the unit saves them when turned off). The category names (USER01-32, edited on the Samples page) are saved the same way. Reference manual p. 18.',
+  note: model.texts.saveSystem,
 };
 
 const stateParams = P.stateParams();
@@ -613,7 +625,7 @@ const stateObject = {
   init: () => M.areaDefaults(STP),
   params: stateParams,
   // the panel drawn from the data (row 69): kit, pattern, tempo, knobs, mutes, steps; the values stay below as controls
-  groupInfo: { 'Panel state': { draw: (a) => panelDraw({ ...a, unit, kitName: (k) => unit.kitNames?.[k] ?? '', ptnName: (n) => unit.ptnNames?.[n] ?? '', run: (on) => runFromPanel(a.g, on) }), wide: true } },
+  groupInfo: { 'Panel state': { draw: (a) => panelDraw({ ...a, unit, model, kitName: (k) => unit.kitNames?.[k] ?? '', ptnName: (n) => unit.ptnNames?.[n] ?? '', run: (on) => runFromPanel(a.g, on) }), wide: true } },
   fetch: async (api) => {
     const d = await M.readArea(io(api), STP, 0, { dev: devOf(api.ctx) });
     unit.mute = M.getField(d, 0x0c, 'n4');
@@ -662,7 +674,7 @@ function tempoBack(g, tenths, wait = 150) {
  * keeps the tempo it measured from the clock (139.9 for 140.0, read on the unit), so START / STOP leave it as it was.
  */
 async function runFromPanel(g, on) {
-  if (!g?.connected) { toast('Connect the TR-8S first.', 'warn'); return; }
+  if (!g?.connected) { toast(`Connect the ${N} first.`, 'warn'); return; }
   try {
     if (on) {
       const d = await M.readArea(quickIo(g), STP, 0, { dev: devOf(g.ctx) });
@@ -692,15 +704,15 @@ const PATTERN_BANKS = M.VARIATIONS.map((x, v) => [v, `Variation ${x}`]);
 const groove = {
   pages: ['pattern', 'mixer'],
   ppq: 4,
-  parts: [{ key: 'TR', label: 'TR-8S', kind: 'drum', channel: 9 }],
-  // the rows: the 11 instruments at their notes (system Inst Note) and TRIGGER, named by the tones of the kit the Kit
+  parts: [{ key: 'TR', label: `${N}`, kind: 'drum', channel: 9 }],
+  // the rows: the instruments at their notes (system Inst Note) and TRIGGER, named by the tones of the kit the Kit
   // page holds
   kits: async (_kit, api) => {
     const d = api?.g?.objectData?.kit ?? null;
     return {
       key: 'current', label: d ? `Kit ${kitNumber(unit.kit)} ${kitName(d)}` : 'The current kit',
-      map: [...INSTRUMENTS, 'TRIGGER'].map((x, i) => {
-        const sound = i < 11 && d ? M.toneInfo(P.instTone(d, i), M.tones.user).name : '';
+      map: PT.TRACKS.map((x, i) => {
+        const sound = i < INSTRUMENTS.length && d ? M.toneInfo(P.instTone(d, i), tones.user).name : '';
         return { note: notes()[i], pad: x, sound, label: padLabel(x, '', sound).label };
       }),
     };
@@ -732,7 +744,7 @@ const groove = {
     lengths: Array.from({ length: 16 }, (_, k) => [k + 1, `${k + 1} step${k ? 's' : ''}`]), lengthTicks: true,
     limits: { grid: 1, length: 16, velocity: [1, 127] },
     noteFields: PT.NOTE_FIELDS,
-    note: () => 'Send puts the variation into the TR-8S\'s working memory; Write pattern (Pattern settings page) saves it.',
+    note: () => `Send puts the variation into the ${N}'s working memory; Write pattern (Pattern settings page) saves it.`,
   },
   // Get all (row 69): every pattern into the editor's copy, in the background (startPatternRead); on connect over
   // TR-8S CTRL it starts by itself. Edits are not kept here: the page's Send sends a pattern as before.
@@ -749,7 +761,7 @@ const groove = {
     // Start / Stop and the clock go on the plain "TR-8S" port (plainPort); the scheduler sends them with every Play
     port: (g) => plainPort(g),
     ready: async (api) => {
-      if (!plainPort(api.g)) throw new Error('Play needs the TR-8S\'s other USB port ("TR-8S"), which is not there.');
+      if (!plainPort(api.g)) throw new Error(`Play needs the ${N}'s other USB port ("${N}"), which is not there.`);
       if (runner.running) runner.stop(api.g, { back: false }); // the Panel state's START left running: one clock at a time (Play sets its own tempo)
       // the unit plays the pattern the page shows: select it first (PTN_NUM over TR-8S CTRL), sent before Start goes
       const st = api.g.grooveState?.pattern;
@@ -757,7 +769,7 @@ const groove = {
       return true;
     },
     clock: 'always',
-    note: 'Play starts the TR-8S on this pattern at the tempo here: MIDI Start and clock on its "TR-8S" port. Keep its TempoSync on AUTO.',
+    note: `Play starts the ${N} on this pattern at the tempo here: MIDI Start and clock on its "${N}" port. Keep its TempoSync on AUTO.`,
   },
   // perStep (row 66, automation.js): a step without motion plays the knob's own value; repeats on steps are kept
   motion: { perStep: true, controls: [{ key: 'accent', label: 'Accent', min: 0, max: 2, format: (v) => ['---', 'weak', 'ACCENT'][v] ?? String(v) }, ...PT.motionControls()] },
@@ -776,8 +788,8 @@ const baseFullDump = [
 ];
 /** The complete dump: system, kits, patterns, the current pattern and kit, then the user samples' audio (row 69; one
  *  checkbox, read as the sample memory was last read: the Complete dump button reads it first). */
-const fullDumpSteps = () => [...baseFullDump, ...B.sampleSteps(S.memoryState.slots, devOf)];
-const fullDumpPace = 'Kits take about 19 s, patterns about 71 s (each pattern is 49 KB of SysEx), the samples about 10 s a MiB. The samples become an entry of their own (User samples: a ZIP of WAVs and their settings), which Send to the TR-8S puts back.';
+const fullDumpSteps = () => [...baseFullDump, ...B.sampleSteps(model.memory.slots, devOf)];
+const fullDumpPace = `Kits take about 19 s, patterns about 71 s (each pattern is 49 KB of SysEx), the samples about 10 s a MiB. The samples become an entry of their own (User samples: a ZIP of WAVs and their settings), which Send to the ${N} puts back.`;
 
 /**
  * Complete dump (librarian.js def.completeDump): needs TR-8S CTRL; stops Get all, reads the sample memory (the dialog
@@ -787,7 +799,7 @@ const fullDumpPace = 'Kits take about 19 s, patterns about 71 s (each pattern is
 let samplesRead = null;
 async function completeDump(g, { standard }) {
   if (!g.connected && !g.demo) { toast('Select the MIDI ports on the Connect page first.', 'warn'); return; }
-  if (!g.can?.('sysex')) { toast(g.cannot?.('sysex') || 'The complete dump needs TR-8S CTRL (USB) as input and output.', 'warn', 6000); return; }
+  if (!g.can?.('sysex')) { toast(g.cannot?.('sysex') || `The complete dump needs ${N} CTRL (USB) as input and output.`, 'warn', 6000); return; }
   stopPatternRead();
   await ptnRead.finished?.catch?.(() => null);
   await readSampleMemory({ g, ctx: g.ctx }).catch((err) => toast(`The sample list could not be read (${err.message}): the dump goes without the samples.`, 'warn', 8000));
@@ -818,30 +830,33 @@ async function sendSamplesEntry(api, entry) {
   const x = quickIo(g);
   const dev = devOf(g.ctx);
   const slots = await M.serial(() => S.readUserSlots(x, { dev }));
+  const count = model.checked ? null : await M.serial(() => S.readUnitCounts(x, { dev })).catch(() => null);
+  const why = S.layoutProblem(slots, count, model);
+  if (why) { toast(why, 'bad', 10000); return; }
   const rp = B.restorePlan(list, slots);
   const bad = rp.rows.filter((r) => r.row.problem);
   const n = rp.plan.count;
   const lines = [
-    `${n} sample${n === 1 ? '' : 's'} to put on the TR-8S (${(rp.plan.bytes / 1048576).toFixed(1)} MiB, about ${Math.max(1, Math.round(rp.plan.bytes / 60000))} s).`,
+    `${n} sample${n === 1 ? '' : 's'} to put on the ${N} (${(rp.plan.bytes / 1048576).toFixed(1)} MiB, about ${Math.max(1, Math.round(rp.plan.bytes / 60000))} s).`,
     rp.skipped.length ? `${rp.skipped.length} already there (skipped).` : '',
     rp.moved.length ? `Their own slot is taken, so these go elsewhere (kits that used them play another sound): ${rp.moved.map((m) => `${m.sample.number} ${m.sample.name} -> ${S.toneLabel(m.tone)}`).join(', ')}.` : '',
     bad.length ? `Left out: ${bad.map((r) => `${r.sample.number} ${r.sample.name} (${r.row.problem})`).join(', ')}.` : '',
   ].filter(Boolean).join(' ');
-  if (!n) { toast(rp.skipped.length ? 'Every sample of this backup is on the TR-8S already.' : lines, rp.skipped.length ? 'good' : 'warn', 8000); return; }
+  if (!n) { toast(rp.skipped.length ? `Every sample of this backup is on the ${N} already.` : lines, rp.skipped.length ? 'good' : 'warn', 8000); return; }
   if (!(await confirmDialog('Send the samples', lines, 'Send'))) return;
   const { startTransfer } = await import('../generic/dumpjob.js');
   stopPatternRead();
-  const done = await M.serial(() => startTransfer(g, { title: 'Putting the samples back', run: (jio) => B.restore(S.ioForJob(g, jio), rp, slots, { dev }) }));
+  const done = await M.serial(() => startTransfer(g, { title: 'Putting the samples back', run: (jio) => B.restore(S.ioForJob(g, jio, model), rp, slots, { dev }) }));
   if (!done) return;
   await readSampleMemory({ g, ctx: g.ctx }).catch(() => null);
-  M.tones.user = null; // the tone lists read the names again
+  tones.user = null; // the tone lists read the names again
   g.emit?.('refresh');
-  toast(`${done.length} sample${done.length === 1 ? '' : 's'} put back on the TR-8S${rp.moved.length ? ` (${rp.moved.length} in other slots)` : ''}.`, 'good', 8000);
+  toast(`${done.length} sample${done.length === 1 ? '' : 's'} put back on the ${N}${rp.moved.length ? ` (${rp.moved.length} in other slots)` : ''}.`, 'good', 8000);
 }
 const files = [{
-  kind: B.KIND, label: 'TR-8S samples', accept: '.zip', ext: '.zip',
-  identify: (bytes, fileName) => (B.looksLikeBackup(bytes) ? { name: String(fileName || '').replace(/\.zip$/i, '') || 'User samples', notes: `TR-8S user samples (imported from ${fileName})` } : null),
-  actions: [{ label: 'Send to the TR-8S...', needs: 'sysex', title: 'Put the samples on the TR-8S (each into its own slot when free; the ones already there are skipped)', run: sendSamplesEntry }],
+  kind: B.KIND, label: `${N} samples`, accept: '.zip', ext: '.zip',
+  identify: (bytes, fileName) => (B.looksLikeBackup(bytes) ? { name: String(fileName || '').replace(/\.zip$/i, '') || 'User samples', notes: `${N} user samples (imported from ${fileName})` } : null),
+  actions: [{ label: `Send to the ${N}...`, needs: 'sysex', title: `Put the samples on the ${N} (each into its own slot when free; the ones already there are skipped)`, run: sendSamplesEntry }],
 }];
 
 /**
@@ -923,7 +938,7 @@ function libraryItems(msgs) {
     else if (l?.area === PTN) ptnItem(l.n, m);
     else if (l?.area === SYS) add('sys', 'System', 'system', m);
     else if (l?.area === STP) add('stp', 'Panel state', 'state', m);
-    else add('other', isOwn(m) ? 'Other TR-8S messages (tones, commands)' : 'Other messages', null, m);
+    else add('other', isOwn(m) ? `Other ${N} messages (tones, commands)` : 'Other messages', null, m);
   });
   for (const it of items) {
     const d = it.object === 'kit' ? fromSyxArea(KIT, it.msgs) : it.object === 'pattern' ? fromSyxArea(PTN, it.msgs) : null;
@@ -934,15 +949,15 @@ function libraryItems(msgs) {
 
 const isOwn = (raw) => !!S.parse(raw);
 
-export default {
-  coverage: 'Edits kits (11 instruments, tones, effects), patterns (steps and settings; motion shown as lanes), the system and the Mixer. Samples: the 400 user slots over USB (list, play, edit, import, export, delete). Checked on hardware.',
+const def = {
+  coverage: model.coverage,
   credits: 'With ideas and concepts adopted from Roland\'s TR Editor. Thanks to Roland.',
   sysex: { manufacturer: [0x41], model: S.MODEL, deviceIdDefault: S.DEV },
-  identity: { family: [0x45, 0x03] },
+  ...(model.identity ? { identity: model.identity } : {}),
   // only "TR-8S CTRL" answers SysEx; "TR-8S" is the plain MIDI port
-  ports: { input: /TR-8S CTRL/i, output: /TR-8S CTRL/i },
+  ports: { input: model.ctrl, output: model.ctrl },
   link,
-  linkNeeds: { sysex: 'the USB connection TR-8S CTRL (choose it as input and output)' },
+  linkNeeds: { sysex: `the USB connection ${N} CTRL (choose it as input and output)` },
   sds: false,
   isOwn,
   recognise: (raw) => !!M.locate(raw),
@@ -961,7 +976,7 @@ export default {
   groove,
   get fullDump() { return fullDumpSteps(); },
   fullDumpPace, afterFullDump, rewriteOnSend, awaitOnSend,
-  completeDump, completeDumpTitle: 'Read everything into the Branch Library: system, kits, patterns and the user samples (their own entry: a ZIP of WAVs and settings). Needs TR-8S CTRL',
+  completeDump, completeDumpTitle: `Read everything into the Branch Library: system, kits, patterns and the user samples (their own entry: a ZIP of WAVs and settings). Needs ${N} CTRL`,
   files,
   libraryItems,
   pages: [{
@@ -969,11 +984,18 @@ export default {
     view: (root, g) => {
       let v = null;
       let gone = false;
-      import('./roland-tr-8s-ui.js').then((m) => { if (!gone) v = m.samplesPage(root, g); }).catch((err) => g.error(err, 'Samples page'));
+      import('./roland-tr-8s-ui.js').then((m) => { if (!gone) v = m.samplesPage(root, g, model); }).catch((err) => g.error(err, 'Samples page'));
       return { destroy: () => { gone = true; v?.destroy?.(); } };
     },
   }],
   requests: [],
 };
 
-export const _test = { link, demoSim, simulate, unit, readSampleMemory, status, readKit, readPattern, readPatternNames, fromSyxArea, notesFromSystem, writePattern, writeKit, afterFullDump, rewriteOnSend, awaitOnSend, libraryItems, fullDump: baseFullDump, fullDumpSteps, completeDump, sendSamplesEntry, startPatternRead, stopPatternRead, ptnRead, mixerToneParams, outputButtons, toggleLive, keepPattern, kitObject, patternObject, systemObject, stateObject, groove, muteParams, readUserTones };
+const _test = { link, demoSim, simulate, unit, readSampleMemory, status, readKit, readPattern, readPatternNames, fromSyxArea, notesFromSystem, writePattern, writeKit, afterFullDump, rewriteOnSend, awaitOnSend, libraryItems, fullDump: baseFullDump, fullDumpSteps, completeDump, sendSamplesEntry, startPatternRead, stopPatternRead, ptnRead, mixerToneParams, outputButtons, toggleLive, keepPattern, kitObject, patternObject, systemObject, stateObject, groove, muteParams, readUserTones };
+
+return { def, _test, plainPort, runner, unit, link, quickIo, startPatternRead, stopPatternRead, ASSIGN_ORDER };
+}
+
+const editor = makeEditor(TR8S);
+export const { _test, plainPort, runner, unit, link, quickIo, startPatternRead, stopPatternRead, ASSIGN_ORDER } = editor;
+export default editor.def;

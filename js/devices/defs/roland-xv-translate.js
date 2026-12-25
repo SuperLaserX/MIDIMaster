@@ -13,7 +13,7 @@ import { CATEGORIES } from '../../core/mainlib/categories.js';
 import { clamp, tidy, nearestName, effectKind, hashBytes, placeFeatureReported, ownSynthWaves, romSynthWave, ownFeature } from './translate-helpers.js';
 import { WAVES } from './roland-xv-fw.js';
 import { SRJV80_BOARDS } from './roland-srjv80.js';
-import { waveName, fxFirst, fxTypes, fxMove, FX, boardLabel } from './roland-xv-map.js';
+import { waveName, fxFirst, fxTypes, fxMove, fxShape, FX, boardLabel } from './roland-xv-map.js';
 
 const FAMILY = 'roland-xv';
 const JV = 'roland-jv2080'; // the XV's internal waves keep the JV's names: the alias table lists those
@@ -42,7 +42,8 @@ function find(name, jv80 = true) {
  * number] of names[i], and nameOf(type, id, number)) and rhythmBanks (bank MSBs of rhythm sets). Effects of its own: mfx ({kind of effect:
  * its number}), chorus ({rate, rateMax, depth}: parameter numbers) and delay ({time: [numbers], off: [the sync switches], feedback});
  * partCount: how many parts (32); sameBlocks: the units of this family have the same blocks and effects and differ in their wave lists, so the
- * names of the waves are kept too and looked up again on the other unit.
+ * names of the waves are kept too and looked up again on the other unit; ownBoards: its expansions are not the SRX boards of the others. noFx: its patches and rhythm sets have no effects of their own (it
+ * has the unit's word for where they are); rhythmKeys: [first, last] note of a rhythm set, pads: [the usual drum notes of each of them].
  */
 export function xvTranslator(B, unit) {
   const family = unit.family ?? FAMILY;
@@ -68,7 +69,7 @@ export function xvTranslator(B, unit) {
     g: (s, l) => readParam(d, P(s, l)),
     set: (s, l, v, what) => { if (v === undefined || v === null || Number.isNaN(v)) return; put(d, P(s, l), Math.round(v)); if (what) r.mapped.push(what); },
   });
-  const keep = (kind, d) => ({ family, model: unit.id, [kind]: toBase64(d), sizes: B[kind].parts.map((p) => p.size), match: hashBytes(d.subarray(12)), ...(unit.sameBlocks ? { waves: waveNames(kind, d) } : {}) });
+  const keep = (kind, d) => ({ family, model: unit.id, [kind]: toBase64(d), sizes: B[kind].parts.map((p) => p.size), ...(unit.ownBoards ? { ownBoards: true } : {}), match: hashBytes(d.subarray(12)), ...(unit.sameBlocks ? { waves: waveNames(kind, d) } : {}) });
   /** The wave numbers of a sound with their type and group: [[type, id, number parameters]]. */
   function wavesOf(kind) {
     const out = [], now = {};
@@ -78,17 +79,27 @@ export function xvTranslator(B, unit) {
   const waveNames = (kind, d) => Object.fromEntries(wavesOf(kind).flatMap(([t, i, p]) => { const name = rom.nameOf(readParam(d, t), readParam(d, i), readParam(d, p)); return name ? [[p.offset, name]] : []; }));
   /** Data of a relative with the same blocks: its waves by name; samples are only in the unit they were made on. */
   function fromRelative(kind, d, x, r) {
-    d.set(fromBase64(x[kind]).subarray(0, d.length));
+    // block by block: a unit can have some bytes more at the end of a block
+    const src = fromBase64(x[kind]), parts = B[kind].parts, sizes = x.sizes?.length === parts.length ? x.sizes : parts.map((p) => p.size);
+    let from = 0;
+    const starts = sizes.map((n) => { const a = from; from += n; return a; });
+    parts.forEach((p, i) => d.set(src.subarray(starts[i], starts[i] + Math.min(p.size, sizes[i])), p.offset));
+    const there = (offset) => { const i = parts.findIndex((p) => offset >= p.offset && offset < p.offset + p.size); return starts[i] + offset - parts[i].offset; };
     for (const [t, i, p] of wavesOf(kind)) {
       if (!readParam(d, p)) continue;
       const type = readParam(d, t);
-      if (type === 1) continue; // a board: the same on both
-      const name = x.waves?.[p.offset];
+      const board = type === 1;
+      if (board && !x.ownBoards && !unit.ownBoards) continue; // the same on both
+      const name = x.waves?.[there(p.offset)];
       const n = name ? nearestName(name, rom.names) : -1;
-      if (n < 0) { put(d, t, 0); put(d, i, rom.id); put(d, p, 0); r.dropped.push(name ? `Wave ${name} (not in the ${unit.name})` : 'Samples (they are only in the unit they were made on)'); continue; }
+      if (n < 0) { put(d, t, 0); put(d, i, rom.id); put(d, p, 0); r.dropped.push(name ? `Wave ${name} (not in the ${unit.name})` : board ? 'Waves of an expansion the other unit cannot have' : 'Samples (they are only in the unit they were made on)'); continue; }
       const [, id, number] = rom.at(n);
       put(d, i, id); put(d, p, number);
       if (rom.names[n] !== name) r.approximated.push(`Wave ${name} → ${rom.names[n]}`);
+    }
+    for (const p of B[kind].params.filter((q) => q.fx && readParam(d, q) > q.max)) { // an effect only the other unit has
+      put(d, p, 0); d.set(fxFirst(model, p.fx, 0), p.offset + fxShape(model, p.fx).first);
+      r.dropped.push(`An effect the ${unit.name} does not have (${p.label})`);
     }
     for (const p of B[kind].params) { if (p.fxSlot !== undefined) continue; const v = readParam(d, p); const w = clamp(v, p.min, p.max); if (w !== v) { put(d, p, w); if (!p.hidden) r.approximated.push(`${p.label} ${v} → ${w}`); } }
     if (kind === 'performance') r.approximated.push('The parts keep their bank and program numbers: other sounds may lie there');
@@ -166,6 +177,7 @@ export function xvTranslator(B, unit) {
 
   // ------------------------------------------------------------ effects
   function effectsOf(d, P, sends) {
+    if (unit.noFx) return {};
     const g = (l) => readParam(d, P('mfx', l));
     const slot = (kind, i) => readParam(d, P('mfx', `${FX[kind].name} parameter ${i}`));
     const out = {};
@@ -183,6 +195,12 @@ export function xvTranslator(B, unit) {
     return out;
   }
   function effectsInto(d, P, fx, r, tones, set) {
+    if (unit.noFx) {
+      const used = ['modulation', 'chorus', 'delay', 'reverb'].filter((k) => fx?.[k]?.level > 0);
+      if (used.length) r.dropped.push(`Effects (${used.join(', ')}): ${unit.noFx}`);
+      for (const s of tones) { set(s, 'Output assign', 0); set(s, 'Dry send level', 127); set(s, 'Reverb send (not MFX)', (fx?.reverb?.level ?? 0) * 127); }
+      return;
+    }
     const type = (kind, v) => { // a type with its first values, as when chosen on the unit
       const part = P('mfx', `${FX[kind].name === 'MFX' ? 'MFX' : FX[kind].name} type`);
       put(d, part, v);
@@ -389,7 +407,20 @@ export function xvTranslator(B, unit) {
   }
 
   // ------------------------------------------------------------ rhythm set
-  const KEYS = Array.from({ length: 88 }, (_, i) => 21 + i);
+  const [K0, K1] = unit.rhythmKeys ?? [21, 108];
+  const KEYS = Array.from({ length: K1 - K0 + 1 }, (_, i) => K0 + i);
+  /** Notes of a set for a unit with other keys: each drum on the pad for its kind, the rest on the pads left. */
+  function onPads(notes, r) {
+    if (!unit.pads || notes.every((n) => n.note >= K0 && n.note <= K1)) return notes;
+    const free = new Set(KEYS), at = new Map();
+    const take = (n, k) => { if (k === undefined) return; free.delete(k); at.set(n, k); };
+    for (const n of notes) take(n, KEYS.find((k, i) => free.has(k) && unit.pads[i]?.includes(n.note)));
+    for (const n of notes) if (!at.has(n)) take(n, KEYS.find((k) => free.has(k)));
+    const lost = notes.filter((n) => !at.has(n));
+    r.approximated.push('Drums moved to the pads (' + [...at].slice(0, 4).map(([n, k]) => `${n.note} → ${k}`).join(', ') + (at.size > 4 ? ', ...' : '') + ')');
+    if (lost.length) r.dropped.push(`${lost.length} drum key(s) beyond the ${KEYS.length} pads`);
+    return [...at].map(([n, k]) => ({ ...n, note: k }));
+  }
   function rhythmToCommon(d) {
     const { g } = io(RP, d);
     const notes = KEYS.filter((k) => g(`k${k}`, 'Wave 1 switch') && g(`k${k}`, KEY_WAVE.l)).map((k) => {
@@ -411,8 +442,8 @@ export function xvTranslator(B, unit) {
     const quiet = emptyReport();
     for (const k of KEYS) for (const w of [1, 2, 3, 4]) set(`k${k}`, `Wave ${w} switch`, 0);
     let mapped = 0;
-    for (const nt of (c.notes || []).filter((x) => typeof x?.note === 'number')) {
-      if (nt.note < 21 || nt.note > 108) { r.dropped.push(`Key ${nt.note} (the rhythm set has keys 21-108)`); continue; }
+    for (const nt of onPads((c.notes || []).filter((x) => typeof x?.note === 'number'), r)) {
+      if (nt.note < K0 || nt.note > K1) { r.dropped.push(`Key ${nt.note} (the rhythm set has keys ${K0}-${K1})`); continue; }
       const s = `k${nt.note}`;
       set(s, 'Wave 1 switch', 1);
       setWave(set, RP, s, KEY_WAVE, nt, nt.note, r, null);

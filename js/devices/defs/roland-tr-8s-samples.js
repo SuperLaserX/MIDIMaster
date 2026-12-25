@@ -16,6 +16,8 @@
 
 import { checksum } from '../../core/midi/roland.js';
 
+import { SLOTS, TR8S, modelOf } from './roland-tr-models.js';
+
 export const MODEL = [0x00, 0x00, 0x00, 0x45];
 export const DEV = 0x10;
 export const USER_FIRST = 624; // tone numbers are 0-based here; the unit shows 1-1024 (user samples 625-1024)
@@ -237,32 +239,41 @@ export function memorySummary(slots, unit = null) {
  */
 export const OPTIMIZE = { deleted: 'kept' }; // checked on the unit 2026-12-15 (row 67): entries and audio kept; it moved a live sample into unused free memory and left the old copy
 /** The Samples page's advice on Optimize: [short text, details] when the free memory is in more than one run. */
-export function optimizeAdvice(m) {
+export function optimizeAdvice(m, model = TR8S) {
   if (!m || m.largest >= m.free) return null;
   const del = !m.deleted ? ''
     : OPTIMIZE.deleted === 'removed' ? ` It removes deleted samples: restore the ones you want first (${m.deleted} now).`
       : OPTIMIZE.deleted === 'kept' ? ' Deleted samples stay restorable unless a moved sample takes their memory.'
         : ` Whether it keeps deleted samples is not checked yet: restore the ones you want first (${m.deleted} now).`;
   return [`Free memory is split: the largest run is ${mib1(m.largest)} of ${mib1(m.free)} MiB.`,
-    `A sample needs one run. On the TR-8S, UTILITY > SAMPLE:Optimize joins them (its screen shows Free and Fragment): back up first; it may take tens of minutes; never switch off meanwhile (Reference manual p. 44).${del}`];
+    `${model.texts.optimize}${del}`];
+}
+
+/**
+ * Before the editor writes sample memory of a unit of a model nobody has checked (the TR-6S): its own count (21-23) must
+ * equal the count from the editor's memory layout. Returns why not, or null.
+ */
+export function layoutProblem(slots, unit, model = TR8S) {
+  if (model.checked || (unit && memorySummary(slots, unit).same)) return null;
+  return `Nothing sent: the ${model.name} does not count its sample memory as the editor does. Use its SD card import.`;
 }
 
 /** The sample memory last read from the unit (the connect task, the status bar's ↻, every read of the Samples page). */
-export const memoryState = { slots: null, unit: null, summary: null, at: 0 };
-export function noteMemory(slots, unit = null) {
-  Object.assign(memoryState, { slots, unit, summary: slots ? memorySummary(slots, unit) : null, at: Date.now() });
-  return memoryState.summary;
+export const memoryState = TR8S.memory;
+export function noteMemory(slots, unit = null, state = memoryState) {
+  Object.assign(state, { slots, unit, summary: slots ? memorySummary(slots, unit) : null, at: Date.now() });
+  return state.summary;
 }
 const mib1 = (n) => (n / 1048576).toFixed(1);
 /** The status bar's gauges for a memorySummary: [{label, value, title, warn}] (short labels, the rest in the title). */
-export function memoryGauges(m) {
+export function memoryGauges(m, model = TR8S) {
   if (!m) return [];
   const differs = m.same ? '' : ' The editor\'s count from the sample list differs: read again.';
   const out = [
     { key: 'samples', label: 'Samples', value: `${m.samples}/${m.slots}`, warn: !m.same,
-      title: `${m.samples} user samples as the TR-8S counts them; ${m.freeSlots} free slots${m.nextSlot != null ? `, its own import goes into ${toneLabel(m.nextSlot)} next` : ''}.${differs}` },
+      title: `${m.samples} user samples as the ${model.name} counts them; ${m.freeSlots} free slots${m.nextSlot != null ? `, its own import goes into ${toneLabel(m.nextSlot)} next` : ''}.${differs}` },
     { key: 'free', label: 'Free', value: `${mib1(m.free)} MiB`,
-      title: `Free sample memory as the TR-8S counts it: ${mib1(m.free)} of ${mib1(m.total)} MiB (${mib1(m.used)} MiB used). Largest free run ${mib1(m.largest)} MiB: a sample needs one run; UTILITY SAMPLE:Optimize joins them.` },
+      title: `Free sample memory as the ${model.name} counts it: ${mib1(m.free)} of ${mib1(m.total)} MiB (${mib1(m.used)} MiB used). Largest free run ${mib1(m.largest)} MiB: a sample needs one run; UTILITY SAMPLE:Optimize joins them.` },
   ];
   if (m.deleted) {
     out.push({ key: 'deleted', label: 'Deleted', value: String(m.deleted),
@@ -563,7 +574,8 @@ export function rowRecords(row, id, counter) {
 // most 256 files a folder: Reference manual p. 41), the unit's UTILITY SAMPLE:Import FOLDER takes them (each sample
 // named after its file), and the editor then finds them (new import numbers, name and length) and applies the planned
 // names, categories, settings and kit over USB.
-export const CARD_FOLDER = ['ROLAND', 'TR-8S', 'SAMPLE'];
+export const cardPath = (model = TR8S) => ['ROLAND', model.name, 'SAMPLE'];
+export const CARD_FOLDER = cardPath();
 export const CARD_MAX_FILES = 256;
 /** A file name for the card: the sample name with the characters a FAT card refuses as '_', unique in the folder. */
 export function cardFileName(name, taken) {
@@ -582,7 +594,7 @@ export const cardFolderName = (s) => String(s ?? '').replace(/[^A-Za-z0-9 _-]/g,
  * the largest import number on the unit now; known: [tone, import number] of each sample on the unit now (a sample
  * not among them afterwards is new; the import numbers look like the unit's running time, so they may restart).
  */
-export function cardImport(plan, slots, { folder = 'IMPORT', kit = -1, mode = 'category' } = {}) {
+export function cardImport(plan, slots, { folder = 'IMPORT', kit = -1, mode = 'category', model = TR8S } = {}) {
   const dir = cardFolderName(folder);
   const taken = new Set();
   // with the unit's samples unknown (slots null: not connected) only the files the unit cannot take at all are left out
@@ -594,7 +606,7 @@ export function cardImport(plan, slots, { folder = 'IMPORT', kit = -1, mode = 'c
     const n = r.conv.frames;
     const pcm = pcmBytes(r.conv);
     const bytes = wavBytes({ channels: r.conv.channels.length, rate: r.conv.rate }, pcm);
-    files.push({ path: [...CARD_FOLDER, dir, `${file}.wav`].join('/'), file: `${file}.wav`, bytes });
+    files.push({ path: [...cardPath(model), dir, `${file}.wav`].join('/'), file: `${file}.wav`, bytes });
     const s = r.settings ?? { loop: 0, gain: 0, start: 0, end: n - 1 };
     out.push({ file, name: r.name, category: r.category, frames: n, rate: r.conv.rate, channels: r.conv.channels.length, ...s });
   }
@@ -652,7 +664,7 @@ export async function applyCardImport(io, matches, { dev = DEV } = {}) {
 // ------------------------------------------------------------------ transfers
 // io: send(bytes), on(fn(raw)) -> off (every incoming SysEx), waitFor(match, ms) -> raw or null, progress?(done,
 // total, text), signal? (an AbortSignal). makeIo() adds waitFor to {send, on}; startTransfer's io gets `on` from
-// the transport (ioForJob).
+// the transport (ioForJob). model: the unit it serves (roland-tr-models.js; the TR-8S when not given).
 const STOPPED = () => Object.assign(new Error('Stopped.'), { cancelled: true });
 const hex = (cmd) => cmd.toString(16).toUpperCase().padStart(2, '0');
 
@@ -667,7 +679,7 @@ export function makeIo(base) {
   };
 }
 /** A startTransfer job's io (generic/dumpjob.js) with the incoming SysEx of the device's transport. */
-export const ioForJob = (g, io) => ({ ...io, on: (fn) => g.transport.on('sysex', fn) });
+export const ioForJob = (g, io, model = TR8S) => ({ ...io, model, on: (fn) => g.transport.on('sysex', fn) });
 
 /** A read command: the bytes (status 00 and `expect` bytes), else an error. */
 export function readBlock(io, cmd, args, expect, { timeout = 3000, dev = DEV, onBytes = null } = {}) {
@@ -685,13 +697,13 @@ export function readBlock(io, cmd, args, expect, { timeout = 3000, dev = DEV, on
     const arm = () => {
       clearTimeout(timer);
       timer = setTimeout(() => finish(new Error(status === null
-        ? `the TR-8S did not answer command ${hex(cmd)} (check that input and output are TR-8S CTRL)`
-        : `the TR-8S sent ${got} of ${expect} bytes (command ${hex(cmd)})`)), timeout);
+        ? `the ${modelOf(io).name} did not answer command ${hex(cmd)} (check that input and output are ${modelOf(io).name} CTRL)`
+        : `the ${modelOf(io).name} sent ${got} of ${expect} bytes (command ${hex(cmd)})`)), timeout);
     };
     off = io.on((raw) => {
       if (isStatus(raw, cmd)) {
         status = parse(raw).data[0];
-        if (status) finish(new Error(`the TR-8S refused command ${hex(cmd)} (status ${status})`)); else if (!expect) finish(); else arm();
+        if (status) finish(new Error(`the ${modelOf(io).name} refused command ${hex(cmd)} (status ${status})`)); else if (!expect) finish(); else arm();
       } else if (isChunk(raw) && status === 0) {
         const p = parse(raw);
         const bytes = unpack7(p.data).subarray(0, 1 << p.addr[3]);
@@ -713,22 +725,22 @@ export async function writeBlock(io, cmd, args, bytes, { timeout = 5000, dev = D
   io.send(command(cmd, args, dev));
   const s = await sw;
   if (io.signal?.aborted) throw STOPPED();
-  if (!s) throw new Error(`the TR-8S did not answer command ${hex(cmd)} (check that input and output are TR-8S CTRL)`);
+  if (!s) throw new Error(`the ${modelOf(io).name} did not answer command ${hex(cmd)} (check that input and output are ${modelOf(io).name} CTRL)`);
   const st = parse(s).data[0];
-  if (st) throw new Error(`the TR-8S refused command ${hex(cmd)} (status ${st}${cmd === CMD.writeMemory ? ': the sample memory takes whole 128 KiB blocks' : ''})`);
+  if (st) throw new Error(`the ${modelOf(io).name} refused command ${hex(cmd)} (status ${st}${cmd === CMD.writeMemory ? ': the sample memory takes whole 128 KiB blocks' : ''})`);
   let last = 0;
   for (const c of chunkPlan(bytes.length)) {
     const pw = io.waitFor(isProgress, timeout);
     io.send(chunkMessage(c.nn, bytes.subarray(c.offset, c.offset + c.size), dev));
     const r = await pw;
     if (io.signal?.aborted) throw STOPPED();
-    if (!r) throw new Error(`no answer from the TR-8S after ${c.offset + c.size} of ${bytes.length} bytes (command ${hex(cmd)})`);
+    if (!r) throw new Error(`no answer from the ${modelOf(io).name} after ${c.offset + c.size} of ${bytes.length} bytes (command ${hex(cmd)})`);
     last = parse(r).data[0];
     onBytes?.(c.offset + c.size, bytes.length);
-    if (last > 100) throw new Error(`the TR-8S refused the data of command ${hex(cmd)} (code ${last})`);
+    if (last > 100) throw new Error(`the ${modelOf(io).name} refused the data of command ${hex(cmd)} (code ${last})`);
     if (last === 100) break;
   }
-  if (last !== 100) throw new Error(`the TR-8S did not confirm the data of command ${hex(cmd)} (last progress ${last})`);
+  if (last !== 100) throw new Error(`the ${modelOf(io).name} did not confirm the data of command ${hex(cmd)} (last progress ${last})`);
   return true;
 }
 
@@ -745,7 +757,7 @@ export async function readUnitId(io, { timeout = 3000, dev = DEV } = {}) {
   const w = io.waitFor((raw) => isStatus(raw, CMD.unitId), timeout);
   io.send(command(CMD.unitId, [0], dev));
   const r = await w;
-  if (!r) throw new Error('the TR-8S did not answer the ID request (command 14)');
+  if (!r) throw new Error(`the ${modelOf(io).name} did not answer the ID request (command 14)`);
   return idFromNibbles(parse(r).data);
 }
 /** A command answered by its data on its own address (21 22 23 24): the data, else an error. */
@@ -753,7 +765,7 @@ async function ask(io, cmd, args, { timeout = 1000, dev = DEV } = {}) {
   const w = io.waitFor((raw) => isStatus(raw, cmd), timeout);
   io.send(command(cmd, args, dev));
   const r = await w;
-  if (!r) throw new Error(`the TR-8S did not answer command ${hex(cmd)}`);
+  if (!r) throw new Error(`the ${modelOf(io).name} did not answer command ${hex(cmd)}`);
   return parse(r).data;
 }
 const num7 = (d, at, n) => d.slice(at, at + n).reduce((v, b) => v * 128 + b, 0);
@@ -822,7 +834,7 @@ export async function importRows(io, plan, slots, { dev = DEV } = {}) {
 export async function deleteTones(io, tones, { dev = DEV } = {}) {
   for (const t of tones) {
     const st = (await ask(io, CMD.deleteSample, n7(t, 2), { dev, timeout: 3000 }))[0];
-    if (st) throw new Error(`the TR-8S refused to delete sample ${toneLabel(t)} (status ${st})`);
+    if (st) throw new Error(`the ${modelOf(io).name} refused to delete sample ${toneLabel(t)} (status ${st})`);
   }
   await saveTones(io, tones, { dev });
 }
@@ -845,15 +857,16 @@ export const KITS = 128;
 export const KIT_SIZE = 0x520;
 export const INST_TONE_AT = 388;
 export const INST_STRIDE = 52;
-export const INSTRUMENTS = ['BD', 'SD', 'LT', 'MT', 'HT', 'RS', 'HC', 'CH', 'OH', 'CC', 'RC'];
+export const INSTRUMENTS = SLOTS;
 export const kitName = (k) => decodeHeader(k).name;
-export const kitTones = (k) => INSTRUMENTS.map((_, i) => k[INST_TONE_AT + INST_STRIDE * i] | (k[INST_TONE_AT + INST_STRIDE * i + 1] << 8));
+/** The tones of a kit's instruments (model: the unit's). */
+export const kitTones = (k, model = TR8S) => model.instruments.map((_, i) => k[INST_TONE_AT + INST_STRIDE * i] | (k[INST_TONE_AT + INST_STRIDE * i + 1] << 8));
 export const kitLabel = (i) => String(i + 1).padStart(3, '0');
 
-/** All 128 kits (one block read, about 2 s): [{index, name, tones: [11]}]. */
+/** All 128 kits (one block read, about 2 s): [{index, name, tones: [one an instrument]}]. */
 export async function readKits(io, opts = {}) {
   const b = await readBlock(io, CMD.readKits, [...n7(0), ...n7(KITS)], KITS * KIT_SIZE, { timeout: 5000, ...opts });
-  return split(b, KIT_SIZE).map((k, index) => ({ index, name: kitName(k), tones: kitTones(k) }));
+  return split(b, KIT_SIZE).map((k, index) => ({ index, name: kitName(k), tones: kitTones(k, modelOf(io)) }));
 }
 /** tone -> [{kit, inst}] for every user sample a kit uses. */
 export function usedBy(kits) {
@@ -861,17 +874,16 @@ export function usedBy(kits) {
   for (const k of kits || []) k.tones.forEach((t, inst) => { if (t >= USER_FIRST) { if (!m.has(t)) m.set(t, []); m.get(t).push({ kit: k.index, inst }); } });
   return m;
 }
-const PREFER = { 1: [0], 2: [1], 3: [2, 3, 4], 4: [5], 5: [6], 6: [7, 8], 7: [9, 10] };
 /**
  * Which instrument each sample goes on: by its category (BD on BD, TOM on LT / MT / HT, CH/OH on CH then OH ...;
- * the others on the instruments left, in order) or in order (BD, SD, LT ...). At most 11.
+ * the others on the instruments left, in order) or in order (BD, SD, LT ...). At most one an instrument (11; the TR-6S 6).
  */
-export function assignPlan(samples, mode = 'category') {
-  const free = new Set(INSTRUMENTS.keys());
+export function assignPlan(samples, mode = 'category', model = TR8S) {
+  const free = new Set(model.instruments.keys());
   const out = [];
   const rest = [];
   for (const s of samples) {
-    const inst = mode === 'category' ? (PREFER[s.category] || []).find((i) => free.has(i)) : undefined;
+    const inst = mode === 'category' ? (model.prefer[s.category] || []).find((i) => free.has(i)) : undefined;
     if (inst === undefined) rest.push(s); else { free.delete(inst); out.push({ inst, tone: s.tone }); }
   }
   for (const s of rest) { const inst = [...free][0]; if (inst === undefined) break; free.delete(inst); out.push({ inst, tone: s.tone }); }
@@ -887,9 +899,9 @@ export async function assignTones(io, kit, pairs, { dev = DEV } = {}) {
   for (const p of pairs) io.send(instToneMessage(kit, p.inst, p.tone, dev));
   io.send(writeKitMessage(kit, dev));
   const b = await readBlock(io, CMD.readKits, [...n7(kit), ...n7(1)], KIT_SIZE, { dev, timeout: 10000 });
-  const tones = kitTones(b);
+  const tones = kitTones(b, modelOf(io));
   const wrong = pairs.filter((p) => tones[p.inst] !== p.tone);
-  if (wrong.length) throw new Error(`kit ${kitLabel(kit)}: ${wrong.map((p) => INSTRUMENTS[p.inst]).join(', ')} did not take the sample`);
+  if (wrong.length) throw new Error(`kit ${kitLabel(kit)}: ${wrong.map((p) => modelOf(io).instruments[p.inst]).join(', ')} did not take the sample`);
   return { index: kit, name: kitName(b), tones };
 }
 
@@ -1057,6 +1069,7 @@ export class SampleSim {
 export function simIo(sim) {
   const listeners = new Set();
   return makeIo({
+    model: sim.model,
     send(bytes) {
       const replies = sim.handle(Array.from(bytes));
       queueMicrotask(() => { for (const r of replies) for (const l of [...listeners]) l(Uint8Array.from(r)); });

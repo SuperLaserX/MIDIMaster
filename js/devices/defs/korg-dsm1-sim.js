@@ -26,7 +26,7 @@ function madeMs(i) {
 
 export function dsm1Sim() {
   const st = { ch: 0, mode: 0, combi: 0, prog: 0, edit: null, editCombi: null, programs: Array.from({ length: PROGRAMS }, (_, i) => made(i)), combis: Array.from({ length: COMBIS }, (_, i) => madeCombi(i)),
-    ms: new Map(), lists: Array.from({ length: BANKS }, () => []) };
+    wave: new Uint16Array(BANKS * P.WORDS).fill(0x800), ms: new Map(), lists: Array.from({ length: BANKS }, () => []) };
   // a bank's list of multisounds is a table of its own: a multisound's settings do not renew it
   [0, 1].forEach((i) => { const d = madeMs(i); st.ms.set(P.codeOf(0, i), d); st.lists[0].push({ name: P.msName(d), words: 60000, start: i * 60000 }); });
   st.edit = st.programs[0].slice(); st.editCombi = st.combis[0].slice();
@@ -53,7 +53,15 @@ export function dsm1Sim() {
       case 0x45: if (fn !== 0x45) return [say(0x24)]; { const l = P.listOf(b); st.lists[l.bank] = l.entries; } return [say(0x23)];
       case 0x15: return fn === 0x15 ? [Uint8Array.from(M.msDump(ctx(), b[5], st.ms.get(b[5]) ?? blank(b[5])))] : [say(0x24)];
       case 0x44: if (fn !== 0x44) return [say(0x24)]; { const { number, data: d } = P.msOf(b); st.ms.set(number, d); } return [say(0x23)];
-      default: return [say(0x24)]; // the wave memory (14, 43, 1E) is not kept here
+      case 0x14: if (fn !== 0x14) return [say(0x24)]; { const at = b[5] * P.WORDS; return [Uint8Array.from(M.wave(ctx(), b[5], P.untriple(b, 6), st.wave.subarray(at + P.untriple(b, 6), at + P.untriple(b, 9))))]; }
+      case 0x43: if (fn !== 0x43) return [say(0x24)]; st.wave.set(P.wordsIn(b), b[5] * P.WORDS + P.untriple(b, 6)); return [say(0x23)];
+      case 0x1e: {
+        if (fn !== 0x1e) return [say(0x24)];
+        const at = b[6] * P.WORDS + P.untriple(b, 7), from = b[10] * P.WORDS + P.untriple(b, 11);
+        if (b[5] === 1) st.wave.copyWithin(at, from, from + P.untriple(b, 14)); else st.wave.subarray(at, at + P.untriple(b, 10)).reverse();
+        return [say(0x25)];
+      }
+      default: return [say(0x24)];
     }
   }
   return {

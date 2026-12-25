@@ -9,8 +9,9 @@ import { clamp, tidy, hashBytes } from './translate-helpers.js';
 const num = (v) => typeof v === 'number' && !Number.isNaN(v);
 
 /** X: the unit's tables (xgCore) with the core's constants; family: its id in extra; name: as the reports call it;
- *  relatives: families whose bytes have the same layout. */
-export function xgTranslator({ X, family: FAMILY, name, relatives = [] }) {
+ *  relatives: families whose bytes have the same layout; voiceFor(common part): optional, { msb, lsb, pgm } of the unit's own voice for it,
+ *  or null; fixedChannels: true where part n is always on channel n: a part goes to the part of its channel, if that is free. */
+export function xgTranslator({ X, family: FAMILY, name, relatives = [], voiceFor = null, fixedChannels = false }) {
   const same = (c) => c.extra?.family === FAMILY || relatives.includes(c.extra?.family);
 
   /** The parts and their voices. */
@@ -44,13 +45,18 @@ export function xgTranslator({ X, family: FAMILY, name, relatives = [] }) {
       return { data: d, report: r };
     }
     const parts = (c.parts || []).filter(Boolean);
-    const rhythm = parts.find((p) => p.rhythm);
+    const place = [];
     // a rhythm part goes to part 10, the first others to the free parts in order
-    const free = Array.from({ length: X.PARTS }, (_, i) => i).filter((i) => !(rhythm && i === 9));
-    const place = rhythm ? [[9, rhythm]] : [];
-    parts.filter((p) => p !== rhythm).forEach((p, i) => { if (free[i] === undefined) r.dropped.push(`Part ${parts.indexOf(p) + 1} (${X.PARTS} parts at most)`); else place.push([free[i], p]); });
+    const rhythm = fixedChannels ? null : parts.find((p) => p.rhythm);
+    if (rhythm) place.push([9, rhythm]);
+    if (fixedChannels) for (const p of parts) if (num(p.channel) && p.channel < X.PARTS && !place.some(([i]) => i === p.channel)) place.push([p.channel, p]);
+    const free = Array.from({ length: X.PARTS }, (_, i) => i).filter((i) => !place.some(([k]) => k === i));
+    parts.filter((p) => !place.some(([, x]) => x === p)).forEach((p, i) => { if (free[i] === undefined) r.dropped.push(`Part ${parts.indexOf(p) + 1} (${X.PARTS} parts at most)`); else place.push([free[i], p]); });
+    let unnamed = 0;
     for (const [i, p] of place) {
       const o = i * X.PART_SIZE, name = X.partLabel(i);
+      const v = voiceFor?.(p);
+      if (v) { d.set([v.msb, v.lsb, v.pgm], o + 1); d[o + 7] = X.isKitBank(v.msb) ? 1 : 0; r.mapped.push(`${name} voice`); } else unnamed++;
       const set = (a, v, lo = 0, hi = 127, what = null) => { if (!num(v)) return; d[o + a] = clamp(v, lo, hi); if (what) r.mapped.push(`${name} ${what}`); };
       if (num(p.channel)) set(4, p.channel & 15, 0, 15, 'channel');
       if (p.on === false) set(4, 127, 0, 127, 'off');
@@ -63,7 +69,7 @@ export function xgTranslator({ X, family: FAMILY, name, relatives = [] }) {
       if (num(p.sends?.reverb)) set(0x13, p.sends.reverb * 127);
       for (const [k, a] of [['cutoff', 0x18], ['resonance', 0x19], ['attack', 0x1a], ['decay', 0x1b], ['release', 0x1c]]) if (num(p.modify?.[k])) set(a, 64 + p.modify[k] * 63);
     }
-    if (place.length) r.approximated.push(`Part voices left as they were (another model's program numbers do not apply to the ${name})`);
+    if (unnamed) r.approximated.push(`Part voices left as they were (another model's program numbers do not apply to the ${name})`);
     if (c.arpeggio?.on) r.dropped.push(`Arpeggio (the ${name} has none)`);
     return { data: d, report: tidy(r) };
   }

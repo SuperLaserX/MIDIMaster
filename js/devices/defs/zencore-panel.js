@@ -75,7 +75,7 @@ export function withPanel(obj, o) {
   const states = new WeakMap(); // device -> what the page keeps between visits
   const stateOf = (g) => {
     if (!states.has(g)) {
-      states.set(g, { part: 1, tab: 'partials', sub: 'lfo1', linked: new Set(), more: new Set(), hist: history(), last: null, unit: null, fresh: false, got: false, unsent: false, target: null, solo: 0, edited: null,
+      states.set(g, { part: 1, tab: 'partials', sub: 'lfo1', linked: new Set(), more: new Set(), hist: history(), last: null, unit: null, fresh: false, got: false, unsent: false, target: null, solo: 0, edited: null, fromUnit: false,
         wave: { q: '', category: '', pairs: true, play: true, note: 60 } });
     }
     return states.get(g);
@@ -105,8 +105,8 @@ function tonePanel(e, { Z, base, audition, store }, s) {
     if (ours) return;
     const d = data();
     const t = target();
-    const restart = (unsent) => { s.hist.reset(d); s.unsent = unsent; s.edited = null; s.solo = 0; };
-    if (s.fresh && same(d, s.unit)) { s.fresh = false; restart(false); } // just read
+    const restart = (unsent, read = false) => { s.hist.reset(d); s.unsent = unsent; s.edited = null; s.solo = 0; s.fromUnit = read; };
+    if (s.fresh && same(d, s.unit)) { s.fresh = false; restart(false, true); } // just read
     else if (s.target !== null && t !== s.target) { s.unit = null; restart(false); } else if (s.got) { if (s.last) s.hist.mark(s.last); s.unit = copy(d); } // turned on the unit
     else if (!s.last) restart(!!s.unit && !same(d, s.unit));
     else if (!same(d, s.last)) { s.hist.mark(s.last); s.edited = null; s.unsent = !!s.unit && !same(d, s.unit); } // loaded into the editor: not on the unit yet
@@ -162,8 +162,14 @@ function tonePanel(e, { Z, base, audition, store }, s) {
     if (s.solo) { s.solo = 0; soloSend(0); }
     stopNote();
   }
-  const undo = () => { if (s.edited) { compare(); return; } const x = s.hist.undo(data()); if (x) put(x); };
+  // Undo, Redo and Compare are the buttons of the head's state line (views/editor.js: panel.state), as on every page
+  const undo = () => { if (s.edited) return; const x = s.hist.undo(data()); if (x) put(x); };
   const redo = () => { if (s.edited) return; const x = s.hist.redo(data()); if (x) put(x); };
+  /** For the state line: what is shown against the tone as read, and what the unit has. */
+  const state = () => {
+    const first = s.hist.original();
+    return { compare: !!s.edited, fromUnit: !!s.fromUnit, changed: !!first && !same(first, s.edited || data()), unsent: !!s.unsent, canUndo: s.hist.canUndo && !s.edited, canRedo: s.hist.canRedo && !s.edited };
+  };
 
   // ------------------------------------------------------------ hearing it
   const listen = () => audition?.(g.ctx) ?? null;
@@ -213,17 +219,13 @@ function tonePanel(e, { Z, base, audition, store }, s) {
   }
   function drawTools() {
     const needs = needsOf(Z, data());
-    const first = s.hist.original();
-    const b = (label, on, title, run) => h('button.btn.small', { disabled: !on, title, onclick: run }, label);
+    e.stateChanged?.(); // (the head's state line: the chip, Undo, Redo, Compare)
     clear(tools).append(...[
       h('div.row.zen-tools',
-        b('Undo', s.hist.canUndo || !!s.edited, 'Ctrl+Z', undo), b('Redo', s.hist.canRedo && !s.edited, 'Ctrl+Y', redo),
-        h(`button.btn.small.toggle${s.edited ? '.on' : ''}`, { disabled: !s.edited && (!first || same(first, data())), 'aria-pressed': String(!!s.edited), title: 'Switch between your version and the tone as it was read', onclick: compare }, 'Compare'),
         h('button.btn.small', { title: 'Init, or a plain sound to build on', onclick: startMenu }, 'Start from...'),
         store && obj.slots?.store ? h('button.btn.small', { disabled: !g.connected, title: "Keep this tone in the unit's own memory", onclick: storeTone }, `${store.label}...`) : null,
         h('span.grow'), playButton()),
       s.unsent ? h('div.notice.warn.row', h('span.grow', 'This tone is only in the editor. Changes stay here until it is sent.'), h('button.btn.small.primary', { disabled: !g.connected, onclick: () => e.sendWhole() }, obj.sendAll?.label ?? 'Send')) : null,
-      s.edited ? h('div.notice', 'This is the tone as it was read. Compare again brings your version back.') : null,
       needs.length ? h('div.notice.warn', `This tone needs ${needs.map((x) => x.text).join(', ')}. Without it the sound is incomplete.`) : null].filter(Boolean));
   }
 
@@ -357,11 +359,6 @@ function tonePanel(e, { Z, base, audition, store }, s) {
     clear(bar).append(tabs(TABS.filter(([k]) => k !== 'memory' || obj.slots), s.tab, (k) => { s.tab = k; e.render(); }, 'Tone'));
     tools = h('div.col');
     const page = h('div.col.zen-page', tools);
-    page.addEventListener('keydown', (ev) => {
-      if (!(ev.ctrlKey || ev.metaKey) || (/^(input|textarea)$/i.test(ev.target.tagName) && !/^(range|checkbox)$/.test(ev.target.type))) return;
-      const k = ev.key.toLowerCase();
-      if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); undo(); } else if (k === 'y' || k === 'z') { ev.preventDefault(); redo(); }
-    });
     if (s.tab === 'partials' || s.tab === 'waves') { strips = h('div.col'); page.append(strips); }
     if (s.tab === 'partials') page.append(h('div.zen-path', CARDS.map(card)), tabs(SUBS, s.sub, (k) => { s.sub = k; e.render(); }, `Partial ${s.part}`), h('div.grid.cols-3', below()));
     else if (s.tab === 'waves') page.append(waveBrowser());
@@ -374,5 +371,6 @@ function tonePanel(e, { Z, base, audition, store }, s) {
     waves?.show();
   }
   const shows = (p) => (s.tab === 'partials' ? isPart(p) : s.tab === 'tone' ? isTone(p) : s.tab === 'mfx' && p.section === 'mfx');
-  return { render: (body, bar) => keepScroll(body, () => render(body, bar)), shows, change, settle, sync, received: () => { s.got = true; }, sent: () => { s.unsent = false; s.unit = copy(data()); drawTools(); } };
+  return { render: (body, bar) => keepScroll(body, () => render(body, bar)), shows, change, settle, sync, received: () => { s.got = true; }, sent: () => { s.unsent = false; s.unit = copy(data()); drawTools(); },
+    state, undo, redo, compare };
 }

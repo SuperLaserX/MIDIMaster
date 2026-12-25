@@ -26,6 +26,7 @@ import { galleryView } from './views/gallery.js';
 import { generatorView } from './views/generator.js';
 import { generatorOf } from './generator.js';
 import { noteLoad, noteEdit } from './edits.js';
+import { restoreKept, keepEdits } from './kept.js';
 import { groovePages } from './groove/views.js';
 import { resolveFunction, scaleToParam } from '../../core/midi/functions.js';
 import { readParam, writeShown, paramRange } from '../../core/model/memmap.js';
@@ -148,13 +149,28 @@ export class GenericContext extends Emitter {
 
   /** New data for object `key` (a read, a file, a library sound): its page is drawn again. how (edits.js noteLoad):
    *  {fromUnit: true} read from the unit, {unsent: true} known not to be on the unit, {edit: true, key, sent} a
-   *  change of the sound that goes this way (a typed name), not a load. */
+   *  change of the sound that goes this way (a typed name), not a load, {kept: {at}} the version kept when the
+   *  device was left (kept.js). */
   setObjectData(key, data, how = null) {
     const next = Uint8Array.from(data);
     noteLoad(this, key, next, how); // (a whole new sound is an undo step of its page, and its new "as read")
     this.objectData[key] = next;
     this.loadedKeys.add(key);
     this.emit('object', key);
+    this.keepSoon?.(); // (kept.js; a test's own context has none)
+  }
+
+  /** What is kept of this device's edits on this computer (kept.js) follows the editor: soon, after a change. */
+  keepSoon() {
+    if (this.destroyed || this.keepTimer) return;
+    this.keepTimer = setTimeout(() => { this.keepTimer = null; this.keepNow(); }, 1500);
+    this.keepTimer?.unref?.(); // (a test run does not wait for it)
+  }
+  /** ... and now: the device closes, or the page goes. */
+  keepNow() {
+    clearTimeout(this.keepTimer);
+    this.keepTimer = null;
+    try { keepEdits(this); } catch { /* nothing is kept */ }
   }
 
   /** Slot names remembered from earlier sessions with this device (catalog id + device ID). */
@@ -260,7 +276,8 @@ export class GenericContext extends Emitter {
     const v = readParam(d, p);
     const out = p.send ? p.send(v, ctx, d) : obj.sendParam?.(p, v, d, ctx);
     if (out && this.connected) sendOut(this, out, `${obj.key}:${p.sendKey || p.key}`);
-    noteEdit(this, obj.key, p.key, !!out && this.connected); // (an undo step of the object's page: edits.js)
+    noteEdit(this, obj.key, p.key, (!!out && this.connected) || !!obj.liveLink?.(this)); // (an undo step of the object's page: edits.js)
+    this.keepSoon?.();
     const said = p.after?.(d, v, ctx);
     if (said) toast(said, 'info');
     return true;
@@ -450,6 +467,7 @@ export class GenericContext extends Emitter {
   }
 
   destroy() {
+    this.keepNow(); // (the sounds that were changed and not stored: kept.js)
     this.destroyed = true;
     this.emit('destroyed');
     for (const off of this.offs) off?.();
@@ -520,9 +538,17 @@ export function createGenericModule(entry, def = null) {
       ].filter(Boolean);
       // def.restore(g) (opt-in): state the definition kept from an earlier session (the MC-303's sequencer memory, kept
       // as a Branch Library entry), put back as the device opens; editor pages wait for it before reading on open
+      // The sounds that were changed and not stored when the device was left (kept.js) come back after that: nothing is
+      // read over them and nothing is sent. They are written again when the page goes (a closed window).
+      const kept = () => { try { restoreKept(g); } catch (err) { g.error(err, 'Opening what was kept from last time'); } };
       if (def?.restore && !g.demo) {
         g.restoring = Promise.resolve().then(() => def.restore(g)).catch((err) => g.error(err, 'Opening what was kept from last time'))
-          .finally(() => { g.restoring = null; g.emit('restored'); });
+          .finally(() => { kept(); g.restoring = null; g.emit('restored'); });
+      } else kept();
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        const flush = () => g.keepNow();
+        window.addEventListener('pagehide', flush);
+        g.offs.push(() => window.removeEventListener('pagehide', flush));
       }
       g.pages = pages.map(({ key, label }) => ({ key, label })); // for pages that lead to another (Connect: "Open ...")
       g.start().catch(() => {});

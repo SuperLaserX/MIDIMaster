@@ -29,6 +29,7 @@ export function put(ws, kind, item) {
 export function remove(ws, kind, no) { ws[kind] = ws[kind].filter((x) => x.no !== no); ws.changed = true; }
 
 export const emptySong = (no) => ({ no, tracks: Array.from({ length: 36 }, () => new Uint8Array(0)), setup: emptySongSetup() });
+export const empty = (kind, no) => (kind === 'songs' ? emptySong(no) : emptyStyle(no));
 export const emptyStyle = (no) => ({ no, sections: Array.from({ length: F.SECTIONS }, () => new Uint8Array(0)), phrases: Array.from({ length: F.USER_PHRASES }, () => new Uint8Array(0)), setup: emptyStyleSetup() });
 /** The Utility settings a new .Q7A gets: as delivered, but with XG Parameter OUT on, which the editor needs. */
 export function newSettings() { const b = deliveredSettings(); b[10] = 3; return b; }
@@ -36,17 +37,21 @@ export function newSettings() { const b = deliveredSettings(); b[10] = 3; return
 export const nameOf = (kind, x) => get(x.setup, kind === 'songs' ? SF.name : YF.name);
 export const itemLabel = (kind, x) => `${n2(x.no + 1)} ${nameOf(kind, x) || (kind === 'songs' ? '(no name)' : '********')}`;
 
-/** Give a song or style another number; one already there takes the old number. The songs' pattern tracks follow a style. */
+/** Give a song or style another number; one already there takes the old number. The songs' pattern tracks follow a style;
+ *  those songs are the answer. */
 export function renumber(ws, kind, from, to) {
-  if (from === to) return;
+  const moved = [];
+  if (from === to) return moved;
   for (const x of ws[kind]) x.no = x.no === from ? to : x.no === to ? from : x.no;
   ws[kind].sort((a, b) => a.no - b.no);
   if (kind === 'styles') for (const s of ws.songs) {
     const t = readPatternTrack(s);
     if (!t.items.some((e) => e.style === from || e.style === to)) continue;
     s.tracks[F.PATTERN_TRACK] = F.writePatterns({ ...t, items: t.items.map((e) => ({ ...e, style: e.style === from ? to : e.style === to ? from : e.style })) });
+    moved.push(s);
   }
   ws.changed = true;
+  return moved;
 }
 
 /** The whole workspace as a .Q7A file. */

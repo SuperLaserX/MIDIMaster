@@ -457,9 +457,9 @@ const def = {
       note: 'The unit\'s whole memory: these settings, then the 99 programs (not shown here). The unit has no message for the settings alone: Send writes the whole memory back, programs included as they were read; at its end the unit loads the current program and restarts.',
       warning: (ctx) => { const l = ctx?.data?.system?.[AT.lock]; return l === 0xa5 ? 'The power-up lock is A5h (full lockout): after this memory arrives the unit restarts and stops. Set it Off before sending.' : null; },
       actions: [
-        { label: 'Send to the MEQ', title: 'Send the whole memory: these settings and the 99 programs as read; the unit restarts', run: async (api) => {
+        { label: 'Send to the MEQ', sends: true, title: 'Send the whole memory: these settings and the 99 programs as read; the unit restarts', run: async (api) => {
           const ok = await api.confirm('Send all memory', 'This replaces every program and setting with the copy read last (Get first); the unit restarts when it arrives.', 'Send');
-          if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
+          if (!ok) return false; api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); return true;
         } },
         { label: 'First power-up contents', title: 'The memory as the unit sets it at its first power-up (the 10 factory programs, flat programs 11-99, every channel, no controllers)', run: (api) => api.setData(first()) },
       ],

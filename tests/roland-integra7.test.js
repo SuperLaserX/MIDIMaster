@@ -113,7 +113,9 @@ test('every parameter starts in its range and in its list, with a text for every
   const st = obj('studio'), pcm = obj('pcm'), sy = obj('synth');
   const pt = (l) => par(st, 'p0', l);
   assert.deepEqual([pt('Receive Channel').options[15], pt('Pitch Bend Range').format(25), pt('Portamento Time').format(128), par(obj('system'), 'system', 'Studio Set Control Channel').options.slice(-2)], [[15, '16'], 'TONE', 'TONE', [[15, '16'], [16, 'OFF']]]);
-  assert.deepEqual(par(sy, 't0', 'Mode').options.map(([, s]) => s), ['BYPASS', 'LPF', 'HPF', 'BPF', 'PKG', 'LPF2', 'LPF3', 'LPF4']);
+  assert.deepEqual(par(sy, 't0', 'Mode').options.map(([, s]) => s), ['BYPASS', 'LPF1', 'HPF', 'BPF', 'PKG', 'LPF2', 'LPF3', 'LPF4']);
+  // the unit's screen: keyfollow in tens, curve 0 has a name, phrases have names
+  assert.deepEqual([par(pcm, 't0', 'Cutoff Keyfollow', 'Filter')?.format(-20), pcm.params.find((p) => p.plain === 'Bias Level').format(3), pcm.params.find((p) => p.plain === 'TVF Cutoff Velocity Curve').options[0][1], pcm.params.find((p) => p.plain === 'Phrase Number').options[1][1]], ['-200', '+30', 'FIXED', '001 Piano 01']);
   assert.deepEqual([127, 128, 134, 149].map((v) => par(pcm, 't0', 'Rate', 'LFO 1').format(v)), ['127', '64thTri', '16th', 'Double']);
   assert.deepEqual([par(pcm, 'common', 'Category').options.length, par(pcm, 'common', 'Category').options[1][1]], [36, 'Ac.Piano']);
   // the steps of the step LFO are a step grid

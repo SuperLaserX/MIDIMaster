@@ -16,7 +16,7 @@ import { modwaveWavetables } from './korg-modwave-wavetable.js';
 import * as S from './korg-modwave-session.js';
 import * as M from './korg-modwave-model.js';
 import { headCategoryId, modwaveCategory } from './korg-modwave-categories.js';
-import { liveOf, editorOf } from './korg-modwave-live.js';
+import { liveOf, editorOf, anyLive } from './korg-modwave-live.js';
 
 // ------------------------------------------------------------------ the objects
 const midi = MIDI.modwaveMidi({ key: 'setup', page: 'MIDI', label: 'MIDI' });
@@ -42,6 +42,9 @@ for (const [obj, type] of [[PERF, 5], [PROG, 4]]) {
 // each change of the Program page to its layer A, at once; the pages follow the unit. Nothing goes as MIDI.
 const liveFor = (g) => liveOf(g, { perf: PERF, prog: PROG }, S.linkOf(g));
 for (const obj of [PERF, PROG]) {
+  // changes wait for a send only while the link is not live; undo, redo and compare go over it as single values
+  Object.defineProperty(obj, 'notLive', { get: () => !anyLive(obj.key), enumerable: true, configurable: true });
+  obj.liveLink = (g) => { const L = g.modwaveLive; return L?.live(obj.key) ? { step: (from, to) => L.step(obj.key, from, to) } : null; };
   // a MIDI channels page copy (below) names the values it stands for: those go live, in one round
   obj.sendParam = (p, v, d, ctx) => { editorOf(ctx)?.modwaveLive?.param(obj.key, p.meta?.alias || p, d); return null; };
   obj.badge = (g) => {
@@ -122,8 +125,9 @@ PROG.note = 'Edits one layer\'s program from an .mwprog; Save writes the file. O
 // the USB link page and the writes it shares with the pages and the Branch Library (loaded when first used)
 const linkUi = () => import('./korg-modwave-link-ui.js');
 const overLink = () => S.bridgeKnown();
-const linkAction = (label, title, run) => ({ label, title, available: overLink, run: async (api) => {
-  try { await run(api); } catch (e) { api.g.error ? api.g.error(e, label) : toast(e.message, 'warn', 6000); }
+// sends: the action sends the page's sound; its run() gives true once it went
+const linkAction = (label, title, run, sends) => ({ label, title, available: overLink, ...(sends ? { sends } : {}), run: async (api) => {
+  try { const r = await run(api); return sends ? r != null && r !== false : undefined; } catch (e) { api.g.error ? api.g.error(e, label) : toast(e.message, 'warn', 6000); return undefined; }
 } });
 /** Send to edit buffer on a live page: through the live session (no writes session, no backup of the library). */
 async function sendLive(g, kind) {
@@ -141,25 +145,25 @@ PERF.actions = [
     api.g.setBusy?.(1, 'Reading the modwave edit buffer');
     try {
       const e = await S.editBuffer(api.g);
-      api.g.setObjectData('perf', e.data);
+      api.g.setObjectData('perf', e.data, { fromUnit: true });
       toast(`${e.name} (edit buffer) is in the Performance page.`, 'good', 4000);
     } finally { api.g.setBusy?.(0); }
   }),
   linkAction('Send to edit buffer', 'This performance into the modwave\'s edit buffer over the USB link: heard at once, nothing stored (a backup is read before the first write)',
-    async (api) => { if (!(await sendLive(api.g, 'perf'))) await S.sendEditBuffer(api.g, api.data); }),
+    async (api) => (await sendLive(api.g, 'perf')) || S.sendEditBuffer(api.g, api.data), true),
   linkAction('Store on the modwave', 'This performance as a new performance on the modwave over the USB link (a backup is read before the first write)',
-    (api) => S.storeSound(api.g, api.data)),
+    (api) => S.storeSound(api.g, api.data), true),
   linkAction('Write over a performance...', 'This performance over one of the user performances on the modwave (names what it replaces first; factory ones are not offered; a backup is read before writing)',
-    async (api) => (await linkUi()).writeOver(api.g, api.data)),
+    async (api) => (await linkUi()).writeOver(api.g, api.data), true),
 ];
 PROG.actions = [
   ...PROG.actions,
   linkAction('Send to edit buffer', 'This program as layer A of the modwave\'s performance in use, over the USB link: heard at once, nothing stored (a backup is read before the first write)',
-    async (api) => { if (!(await sendLive(api.g, 'prog'))) await (await linkUi()).sendProgramToBuffer(api.g, api.data); }),
+    async (api) => (await sendLive(api.g, 'prog')) || (await linkUi()).sendProgramToBuffer(api.g, api.data), true),
   linkAction('Store on the modwave', 'This program as a new program on the modwave over the USB link (a backup is read before the first write)',
-    (api) => S.storeSound(api.g, api.data)),
+    (api) => S.storeSound(api.g, api.data), true),
   linkAction('Write over a program...', 'This program over one of the user programs on the modwave (names what it replaces first; factory ones are not offered; a backup is read before writing)',
-    async (api) => (await linkUi()).writeOver(api.g, api.data)),
+    async (api) => (await linkUi()).writeOver(api.g, api.data), true),
 ];
 // the Generator page: Play (and the morpher as it moves) sends a result into the edit buffer over the USB link (a
 // program as layer A of the performance in use), quietly and without storing; the first write reads the backup

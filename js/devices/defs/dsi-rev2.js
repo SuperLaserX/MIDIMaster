@@ -11,12 +11,14 @@
 // SysEx (F0 01 2F ...): 05 bank program request, 06 edit buffer request, 0E globals request; 02 bank program <2339
 // packed: bytes 0-2045>, 03 <2339> the edit buffer, 0F <34 bytes> the globals (one byte each). Identity reply F0 7E ch 06
 // 02 01 2F 01 00 00 01 02 05 F7 (1.2.5 as three bytes), then NRPN 4191 = 0 (8 voices) / 1 (16 voices).
+// F0 7E .. 08 01: a user tuning (taken, never sent; not in the manual: dsi-mts-tuning.js).
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest } from './dsi-common.js';
 import { LISTS, PROGRAM, NAME_DEFAULT, DESCRIPTOR, POLY, DEPENDENT, GLOBALS as GLOBAL_ROWS, KEPT } from './dsi-rev2-data.js';
 import { dsiCable, dsiParam } from './unit-setup-common.js';
+import { dsiTunings } from './dsi-mts-tuning.js';
 
 export const ID = 0x2f;
 export const LAYER = 1024;
@@ -371,6 +373,7 @@ function simulate() {
   return {
     state: st,
     handle(b) {
+      if (TUNINGS.isTuning(b)) { TUNINGS.take(st, b, (v) => { st.globals[16] = v; }); return null; }
       if (isIdentityRequest(b)) return [identityReply(0x7f)];
       if (!ours(b)) return null;
       if (b[3] === 0x05) return [programFrame(slot(b[4], b[5]), b[4], b[5])];
@@ -418,18 +421,25 @@ const nameBox = (label, layer) => ({
 });
 const KEPT_NOTE = KEPT.map(([p]) => p);
 
+const TUNINGS = dsiTunings({ unit: 'Prophet Rev2', family: 'dsi-rev2-tuning',
+  select: 'To play in equal temperament again, set Alt. Tunings to 1 on the Global page.',
+  restore: 'The maker offers a file with the 16 original tunings.' });
+
 export default {
   simulate,
   unitSetup: [dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL'), dsiParam('MIDI Param Rcv', 'NRPN', 'GLOBAL')],
-  coverage: 'Edits the Prophet Rev2 programs live: both layers, every named parameter. Reads and stores the 1024 programs and the globals. Checked with its own OS 1.2.5 in an emulator, not on hardware.',
+  coverage: 'Edits the Prophet Rev2 programs live: both layers, every named parameter. Reads and stores the 1024 programs and the globals. Writes the 16 user tunings. Checked with its own OS 1.2.5 in an emulator, not on hardware.',
   sysex: { manufacturer: [DSI], deviceIdDefault: 0 },
   identity: IDENT.identity,
   describeIdentity,
   minGap: 15,
-  recognise: (raw) => isProgram(raw) || isEdit(raw),
-  isOwn: (raw) => raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID,
+  recognise: (raw) => isProgram(raw) || isEdit(raw) || TUNINGS.isTuning(raw),
+  isOwn: (raw) => (raw?.[0] === 0xf0 && raw[1] === DSI && raw[2] === ID) || TUNINGS.isTuning(raw),
+  skipOnSend: (raw) => TUNINGS.skip(raw),
+  sendQuestion: (msgs) => TUNINGS.sendQuestion(msgs),
   isRequest: (raw) => ours(raw) && [0x05, 0x06, 0x0e].includes(raw[3]),
   describe: (raw) => {
+    if (TUNINGS.isTuning(raw)) return TUNINGS.describe(raw);
     if (!ours(raw)) return null;
     if (isProgram(raw)) return `Prophet Rev2 program ${progLabel(raw[4], raw[5])} ${nameOf(decodeProgram(raw).data)}`;
     if (isEdit(raw)) return `Prophet Rev2 edit buffer ${nameOf(decodeProgram(raw).data)}`;
@@ -437,6 +447,7 @@ export default {
   },
   libraryItems: (msgs) => msgs.flatMap((m, i) => {
     if (isProgram(m) || isEdit(m)) { const r = decodeProgram(m); return [{ key: String(i), label: r.bank != null ? `Program ${progLabel(r.bank, r.prog)}` : 'Edit buffer', name: nameOf(r.data), object: 'program', data: r.data, msgs: [m] }]; }
+    if (TUNINGS.isTuning(m)) return [TUNINGS.item(msgs, i)];
     return [];
   }),
   objects: [
@@ -475,6 +486,7 @@ export default {
       toCommon, fromCommon,
       generator: GENERATOR,
     },
+    TUNINGS.object,
     {
       key: 'global', page: 'Global', icon: '⚙', label: 'Global', size: GLOBAL_COUNT, init: initGlobals, params: GLOBALS, cols: 2,
       sections: [{ key: 'settings', label: 'Settings' }],

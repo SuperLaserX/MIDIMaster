@@ -23,6 +23,7 @@
 // (g.leaveGuards, module.js beforeLeave: the shell's route()), with Stay. A Store into that slot settles it too; Store
 // asks slots.storeQuestion first when the definition gives one.
 
+import { beforeWrite } from '../beforewrite.js';
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { sendOut, objectApi, asList } from '../objects.js';
@@ -408,6 +409,7 @@ export function generatorView(root, g, params, obj) {
     // slots.storeQuestion: the definition names the slot and what it holds, with Cancel
     const q = slots.storeQuestion?.(bank, i, g.ctx, d);
     if (q && !(await confirmDialog('Store', q, 'Store', true))) return;
+    if (g.def?.beforeWrite && !(await beforeWrite(g, obj, asList(slots.store(bank, i, g.ctx, d))))) return;
     sendOut(g, slots.store(bank, i, g.ctx, d), `${obj.key}:store`);
     g.setSlotName?.(obj.key, bank, i, slots.name?.(d) ?? nameOf(d));
     toast(`Stored in ${slotText(bank, i)}`, 'good');

@@ -155,7 +155,7 @@ test('files and the complete dump: steps by entry, items with the message that w
   assert.match(def.sendQuestion(file), /^This replaces program P05 and combination CMB10 and the settings of multisound B2-MS1 of the DSM-1\. The samples they play must be in its memory\. Go on\?$/); assert.equal(def.sendQuestion([file[0]]), null);
   // a file's messages go on the channel in use, tidy, with Play mode first; single changes, lists, modes and answers stay here
   const other = u8(M.dump({ channel: 9 }, d)), out = def.rewriteOnSend(other, { channel: 2 }); assert.deepEqual(out.map((m) => m[2]), [0x32, 0x32]); assert.deepEqual(fns(out), [0x42, 0x40]);
-  for (const [m, why] of [[M.value(CTX, 3, d), 'single change'], [M.play(CTX), 'mode'], [M.setList(CTX, 0, []), 'list of multisounds'], [[0xf0, 0x42, 0x30, 0x15, 0x23, 0xf7], 'answer'], [[0xf0, 0x42, 0x30, 0x15, 0x43, 1, 2, 0xf7], 'wave memory'], [[0xf0, 0x42, 0x30, 0x15, 0x40, 1, 0xf7], 'damaged message']]) assert.equal(def.skipOnSend(u8(m)), why);
+  for (const [m, why] of [[M.value(CTX, 3, d), 'single change'], [M.play(CTX), 'mode'], [M.setList(CTX, 0, []), 'list of multisounds'], [[0xf0, 0x42, 0x30, 0x15, 0x23, 0xf7], 'answer'], [[0xf0, 0x42, 0x30, 0x15, 0x43, 1, 2, 0xf7], 'wave memory, outside a bank or damaged'], [[0xf0, 0x42, 0x30, 0x15, 0x40, 1, 0xf7], 'damaged message']]) assert.equal(def.skipOnSend(u8(m)), why);
   assert.equal(def.skipOnSend(u8(M.dump(CTX, d))), null); assert.equal(def.skipOnSend(u8([0x90, 60, 100])), null);
   assert.equal(program.fromSyx(file).length, 56); assert.equal(combination.fromSyx(file).length, 78); assert.equal(multisound.fromSyx(file).length, P.MS_SIZE); assert.deepEqual(program.toSyx(d, CTX), M.dump(CTX, d));
 });

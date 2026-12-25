@@ -70,22 +70,57 @@ function label(s, speed) {
   m = /^([\d.]+)k(Hz)?$/.exec(s); if (m) return `${m[1]} kHz`; m = /^([\d.]+)Hz$/.exec(s); if (m) return `${m[1]} Hz`;
   return s;
 }
-const LONG = { Cho: 'Chorus', Fla: 'Flanger', Pha: 'Phaser', Dtn: 'Detune', Dly: 'Delay', Pch: 'Pitch', Rvrb: 'Reverb', Rvb: 'Reverb', St: 'Stereo', StDual: 'Stereo Dual', StQuad: 'Stereo Quad', StAlog: 'Stereo Analog', GatRvrb: 'Gated Reverb', DualReverb: 'Dual Reverb', RotarySpkr: 'Rotary Speaker', PreDelay: 'Pre-Delay', 'Cho/Dly': '' };
+const LONG = { Pedl: 'Pedal', Cho: 'Chorus', Fla: 'Flanger', Pha: 'Phaser', Dtn: 'Detune', Dly: 'Delay', Pch: 'Pitch', Rvrb: 'Reverb', Rvb: 'Reverb', St: 'Stereo', StDual: 'Stereo Dual', StQuad: 'Stereo Quad', StAlog: 'Stereo Analog', GatRvrb: 'Gated Reverb', DualReverb: 'Dual Reverb', RotarySpkr: 'Rotary Speaker', PreDelay: 'Pre-Delay', 'Cho/Dly': '' };
 const long = (s) => s.split(' ').map((w) => LONG[w] ?? w.replace('/Dly', '/Delay')).join(' ').replace(/ Module$/, '');
-/** Every module both units know: {name, short, id, presets, params: [{t, name, label, p, i, hidden, time}]}; p: the parameter's number. */
-export const MODS_ALL = MODULES.map(([short, id, presets, params], index) => {
-  let speed = '', band = '';
-  const list = params.split('|').filter(Boolean).map((x, i) => {
-    let t = x.slice(0, 2), s = x.slice(2); if (t === '01') { t = x.slice(0, 3); s = x.slice(3); }
-    if (t === 'c0') speed = 'slow '; else if (t === 'bf') speed = 'fast ';
-    let name = label(s, /^(Horn|Rotr) (Speed|Depth|Doplr)/.test(s) ? speed : '');
-    const b = /^(Band \d|Low shelf|High shelf) frequency$/.exec(name); if (b) band = b[1]; else if (band && /^(Width|Level)$/.test(name)) name = `${band} ${name.toLowerCase()}`;
-    if (TIMES[t]) name = 'Delay time';
-    return { t, name: s, label: name, p: i + 3, i, hidden: QUIET.has(t), time: TIMES[t] || 0 };
+/** Parameter types with a list of texts that another unit of this family adds: {type: spec}. */
+export function addTypes(types) { for (const [t, spec] of Object.entries(types)) if (TYPES[t] === undefined) TYPES[t] = spec; }
+/** Modules in full words: {name, short, id, presets, params: [{t, name, label, p, i, hidden, time}]}; p: the parameter's number.
+ *  times: 16-bit times by the type of their low byte, highs: the types of their high bytes. */
+export function describeModules(modules, times = TIMES, highs = HIGHS) {
+  const all = modules.map(([short, id, presets, params], index) => {
+    let speed = '', band = '';
+    const list = params.split('|').filter(Boolean).map((x, i) => {
+      let t = x.slice(0, 2), s = x.slice(2); if (t === '01' || s[0] === '~') { t = x.slice(0, 3); s = x.slice(3); } // 01 and ~: a list of this module's own
+      if (t === 'c0') speed = 'slow '; else if (t === 'bf') speed = 'fast ';
+      let name = label(s, /^(Horn|Rotr) (Speed|Depth|Doplr)/.test(s) ? speed : '');
+      const b = /^(Band \d|Low shelf|High shelf) frequency$/.exec(name); if (b) band = b[1]; else if (band && /^(Width|Level)$/.test(name)) name = `${band} ${name.toLowerCase()}`;
+      if (times[t]) name = /^(Reverse|Start|End|Warp) Time$/.test(s) ? s.replace('T', 't') : 'Delay time';
+      return { t, name: s, label: name, p: i + 3, i, hidden: QUIET.has(t) || highs.has(t), time: times[t] || 0, high: highs.has(t) };
+    });
+    return { index, name: long(short), short, id, presets: presets ? presets.split('|') : [], params: list };
   });
-  return { index, name: long(short), short, id, presets: presets ? presets.split('|') : [], params: list };
-});
-MODS_ALL.forEach((m) => { for (const p of m.params) { const n = m.params.filter((q) => q.label === p.label && !q.hidden); if (n.length > 1 && !p.hidden) n.forEach((q, i) => { q.label = `${q.label} ${i + 1}`; }); } });
+  all.forEach((m) => { for (const p of m.params) { const n = m.params.filter((q) => q.label === p.label && !q.hidden); if (n.length > 1 && !p.hidden) n.forEach((q, i) => { q.label = `${q.label} ${i + 1}`; }); } });
+  return all;
+}
+/** Every module both units know. */
+export const MODS_ALL = describeModules(MODULES);
+
+/** The number of values a parameter takes (a time: its longest). */
+export const maxOf = (p) => (p.time ? p.time : p.high ? 14 : p.t === 'b3' || p.t === 'c1' || p.t === 'c0' || p.t === 'bf' ? 1 : listOf(p.t).at(-1)[0]);
+export const minOf = (p) => (p.time ? 0 : listOf(p.t)?.[0][0] ?? 0);
+/** The list a value reads now: reverb decay follows the type, or the size and the reflections. at(n): the value of parameter n. */
+export function choicesOf(p, at) {
+  if (p.t === 'd7') return listOf('d7').map(([v]) => [v, decay(Math.min(9, at(p.p - 1)), v)]);
+  if (p.t === 'de') return listOf('de').map(([v]) => [v, decay2(Math.min(4, at(p.p + 1)), Math.min(9, at(p.p + 2)), v)]);
+  return listOf(p.t);
+}
+/** Our own neutral start value of a parameter. */
+export function neutral(p, m) {
+  const { t, name: n } = p, L = maxOf(p);
+  if (p.high) return 1; if (p.time) return 44; // 300 ms
+  if (t === 'bf') return 1; if (/^(b3|c1|c0|d2|00|c6|c7|e3|b1|18|01)/.test(t)) return t === '00' ? 1 : t === 'c6' || t === 'c7' ? 1 : 0;
+  if (/^(c4|c8|cf|e0|94|95|96)$/.test(t)) return L >> 1; if (t === '97') return /[ACEG]$/.test(n) ? 44 : 56;
+  if (/^(84|8d|d5)$/.test(t)) return /Bal/.test(n) ? L >> 1 : /Pan$/.test(n) ? L >> 1 : /[ACEG]$/.test(n) ? 0 : L;
+  if (/^(9f|d6)$/.test(t)) return 99 + (t === 'd6' ? 30 : 20); if (t === 'e1' || t === 'e2') return 20;
+  if (/^(a7|a9|cb|aa)$/.test(t)) return n.includes('LoShlv') ? 6 : n === 'LPass' || n === 'Freq' ? L - 1 : n.includes('Band2') ? 16 : 10; if (t === 'd0') return n.includes('Band4') ? 9 : 5; if (t === 'c9') return 11; if (t === 'da') return L; if (/^(a8|d1)$/.test(t)) return 6;
+  if (t === 'd3') return { A: 100, B: 75, C: 50, D: 25 }[n.slice(-1)] ?? 100;
+  if (/^(9c|bc)$/.test(t)) return 44; if (/^(9d|bd)$/.test(t)) return 25; if (t === '9b') return 100; if (t === '9a') return 100;
+  if (t === 'b6') return 10; if (t === 'b5') return 5; if (t === 'b4') return 100; if (/^b[789]$/.test(t)) return 5; if (t === 'ab') return 145; if (t === 'ac') return 70; if (t === 'ad' || t === 'ae' || t === 'af' || t === 'b0') return 20; if (t === 'b2') return 20; if (t === 'dc') return 5; if (t === 'dd') return 6; if (t === 'db') return 50;
+  if (t === 'c2' || t === 'c3') return 30; if (t === '91') return 10; if (t === '90' || t === '8f') return 0;
+  if (/Lvl$/.test(n)) return n === 'Dry:Lvl' ? 100 : /Dly|Chorus|Flange|Delay/.test(m?.short || '') ? 50 : 70;
+  if (listOf(t).length === 101) return /Out|Level|Blend/.test(n) ? (/Blend/.test(n) ? 0 : 100) : 50;
+  return L >> 1;
+}
 
 /** The program of one unit: kind 'quad' or 's400'. */
 export function makeProgram(kind) {
@@ -125,26 +160,6 @@ export function makeProgram(kind) {
   // ------------------------------------------------------------------ names, neutral values
   const nameOf = (d) => String.fromCharCode(...Array.from(d.slice(AT.name, AT.name + NAME)).map((c) => (c >= 0x20 && c < 0x7f ? c : 0x20))).trimEnd();
   const setName = (d, s) => { for (let i = 0; i < NAME; i++) { const c = String(s).charCodeAt(i); d[AT.name + i] = c >= 0x20 && c < 0x7f ? c : 0x20; } };
-  /** The number of values a parameter takes (a time: its longest). */
-  const maxOf = (p) => (p.time ? p.time : HIGHS.has(p.t) ? 14 : p.t === 'b3' || p.t === 'c1' || p.t === 'c0' || p.t === 'bf' ? 1 : listOf(p.t).at(-1)[0]);
-  const minOf = (p) => (p.time ? 0 : listOf(p.t)?.[0][0] ?? 0);
-  /** Our own neutral start value of a parameter. */
-  function neutral(p, m) {
-    const { t, name: n } = p, L = maxOf(p);
-    if (HIGHS.has(t)) return 1; if (p.time) return 44; // 300 ms
-    if (t === 'bf') return 1; if (/^(b3|c1|c0|d2|00|c6|c7|e3|b1|18|01)/.test(t)) return t === '00' ? 1 : t === 'c6' || t === 'c7' ? 1 : 0;
-    if (/^(c4|c8|cf|e0|94|95|96)$/.test(t)) return L >> 1; if (t === '97') return /[ACEG]$/.test(n) ? 44 : 56;
-    if (/^(84|8d|d5)$/.test(t)) return /Bal/.test(n) ? L >> 1 : /Pan$/.test(n) ? L >> 1 : /[ACEG]$/.test(n) ? 0 : L;
-    if (/^(9f|d6)$/.test(t)) return 99 + (t === 'd6' ? 30 : 20); if (t === 'e1' || t === 'e2') return 20;
-    if (/^(a7|a9|cb|aa)$/.test(t)) return n.includes('LoShlv') ? 6 : n === 'LPass' || n === 'Freq' ? L - 1 : n.includes('Band2') ? 16 : 10; if (t === 'd0') return n.includes('Band4') ? 9 : 5; if (t === 'c9') return 11; if (t === 'da') return L; if (/^(a8|d1)$/.test(t)) return 6;
-    if (t === 'd3') return { A: 100, B: 75, C: 50, D: 25 }[n.slice(-1)] ?? 100;
-    if (/^(9c|bc)$/.test(t)) return 44; if (/^(9d|bd)$/.test(t)) return 25; if (t === '9b') return 100; if (t === '9a') return 100;
-    if (t === 'b6') return 10; if (t === 'b5') return 5; if (t === 'b4') return 100; if (/^b[789]$/.test(t)) return 5; if (t === 'ab') return 145; if (t === 'ac') return 70; if (t === 'ad' || t === 'ae' || t === 'af' || t === 'b0') return 20; if (t === 'b2') return 20; if (t === 'dc') return 5; if (t === 'dd') return 6; if (t === 'db') return 50;
-    if (t === 'c2' || t === 'c3') return 30; if (t === '91') return 10; if (t === '90' || t === '8f') return 0;
-    if (/Lvl$/.test(n)) return n === 'Dry:Lvl' ? 100 : /Dly|Chorus|Flange|Delay/.test(m?.short || '') ? 50 : 70;
-    if (listOf(t).length === 101) return /Out|Level|Blend/.test(n) ? (/Blend/.test(n) ? 0 : 100) : 50;
-    return L >> 1;
-  }
   /** Give the effect at place i the algorithm v, with neutral values (its own ones: Custom). */
   function setAlgorithm(d, i, v) {
     const a = at(i); d.fill(0, a, a + MOD); d[a] = v; d[a + 1] = CUSTOM; d[a + 2] = 1; const m = moduleOf(d, i);
@@ -243,11 +258,6 @@ export function makeProgram(kind) {
   function body(d, n) { const r = encode(d), id = ids(d); return [...version, 0, n, r.length & 255, r.length >> 8, id.length, ...id, ...r]; }
   function fromBody(b) { const n = b[6]; if (n === undefined || b.length < 9 + n) return null; const d = decode(b.slice(7 + n)); return d ? { d, bank: b[2], n: b[3] } : null; }
 
-  /** The list a value reads now: reverb decay follows the type, or the size and the reflections. */
-  function choices(d, i, p) {
-    if (p.t === 'd7') return listOf('d7').map(([v]) => [v, decay(Math.min(9, value(d, i, p.p - 1)), v)]);
-    if (p.t === 'de') return listOf('de').map(([v]) => [v, decay2(Math.min(4, value(d, i, p.p + 1)), Math.min(9, value(d, i, p.p + 2)), v)]);
-    return listOf(p.t);
-  }
+  const choices = (d, i, p) => choicesOf(p, (n) => value(d, i, n));
   return { kind, quad, version, ALG, STRUCT, PLACE, structure, moduleOf, at, value, setValue, known, nameOf, setName, maxOf, minOf, isOn, setOn, custom, neutral, setAlgorithm, setStructure, thru, make, linksOf, setLink, clearLink, modifiers, targets, targetOf, encode, decode, body, fromBody, choices, EFFECT, INPUT, OUTPUT, MIXER, DIGITAL };
 }

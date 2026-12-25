@@ -23,7 +23,7 @@ import * as CI from './korg-opsix-ci.js';
 import { graphOf, presetSpec, algorithmSvg, ALG_TITLE } from './korg-opsix-draw.js';
 import { programObject, readFile as readProgramFile, programsOf, categoryOf, batch } from './korg-opsix-program.js';
 import { linkOf, bridgeKnown, fileParts } from './korg-opsix-link.js';
-import { liveOf, editorOf } from './korg-opsix-live.js';
+import { liveOf, editorOf, anyLive } from './korg-opsix-live.js';
 import { readContainer } from './korg-opsix-pb.js';
 
 // ------------------------------------------------------------------ the 22 panel parameters
@@ -405,10 +405,10 @@ const overLink = () => bridgeKnown();
 const LINK_ACTIONS = [
   { label: 'Get edit buffer', title: 'The opsix\'s current program with its unsaved edits, over the USB link', available: overLink,
     run: async (api) => (await linkUi()).getEditBuffer(api.g) },
-  { label: 'Send to edit buffer', title: 'This program into the opsix\'s edit buffer over the USB link: heard at once, no slot changes (a backup is read before the first write)', available: overLink,
-    run: async (api) => (await linkUi()).sendEditBuffer(api.g, api.data) },
-  { label: 'Write to slot...', title: 'Store this program into a program slot of the opsix over the USB link (names what it replaces first; a backup is read before writing)', available: overLink,
-    run: async (api) => (await linkUi()).writeToSlot(api.g, api.data) },
+  { label: 'Send to edit buffer', sends: true, title: 'This program into the opsix\'s edit buffer over the USB link: heard at once, no slot changes (a backup is read before the first write)', available: overLink,
+    run: async (api) => (await (await linkUi()).sendEditBuffer(api.g, api.data)) != null },
+  { label: 'Write to slot...', sends: true, title: 'Store this program into a program slot of the opsix over the USB link (names what it replaces first; a backup is read before writing)', available: overLink,
+    run: async (api) => (await (await linkUi()).writeToSlot(api.g, api.data)) != null },
 ];
 // look for a bridge as the editor opens (quick, and nothing is asked of the unit); the pages redraw once it answers
 function probeLink(g) {
@@ -451,6 +451,9 @@ PROGRAM.actions = [...PROGRAM.actions, ...LINK_ACTIONS];
 // live editing: every change of the page (its controls, galleries, mapped controllers) starts a round over the link;
 // the name box and programs opened into the page come through the editor's 'object' event (korg-opsix-live.js).
 // Nothing goes as MIDI from here: the Panel page sends the 22 panel values as CC.
+// Changes wait for a send only while the link is not live; undo, redo and compare go over the link as single values.
+Object.defineProperty(PROGRAM, 'notLive', { get: () => !anyLive(), enumerable: true, configurable: true });
+PROGRAM.liveLink = (g) => (g.opsixLive?.live ? g.opsixLive : null);
 PROGRAM.sendParam = (p, v, d, ctx) => { editorOf(ctx)?.opsixLive?.changed(); return null; };
 PROGRAM.badge = (g) => {
   const L = programLive(g);

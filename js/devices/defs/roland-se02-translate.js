@@ -6,9 +6,9 @@ import { LFO_WAVES } from './roland-se02-data.js';
 
 const FAMILY = 'roland-se02', num = Number.isFinite, clampTo = (v) => Math.max(-1, Math.min(1, v));
 const bi = (v) => clampTo((v - 128) / 127), FINE = 7 * 100 / 127; // FINE: 7 semitones each way, in cents a step
-/** Pulse widths of square 1-3: the drawings on the panel; the figures are an estimate. */
+/** Pulse widths of the square, the wide and the narrow pulse (Owner's Manual); the figures are an estimate. */
 const WIDTHS = [0.5, 0.3, 0.12];
-const LFO = { 'random 1': 'sample-hold', 'random 2': 'random', 'reverse saw': 'saw-up' };
+const LFO = { 'sample & hold': 'sample-hold', 'reverse saw': 'saw-up' };
 
 export function se02Translator(params, { id, size, init, nameOf, setName }) {
   const { get: read } = paramIO(params);
@@ -21,7 +21,7 @@ export function se02Translator(params, { id, size, init, nameOf, setName }) {
     const type = g('glideType');
     return {
       model: COMMON_MODEL, kind: 'patch', name: nameOf(d).trim(), osc, mix: { crossMod: u('xmPitch') },
-      pitch: { lfo1: u('lfoOsc'), envDepth: bi(g('oscEnv')), env: { attack: u('fa'), decay: u('fd') }, target: 'osc1+2' },
+      pitch: { lfo1: u('lfoOsc'), envDepth: bi(g('oscEnv')), env: { attack: u('fa'), decay: u('fd') }, target: g('oscEnv') !== 128 && !g('lfoOsc') ? 'osc2' : 'osc1+2' },
       voice: { mode: g('mtrig') ? 'mono' : 'legato', portamento: { on: type > 0 && g('glide') > 0, time: u('glide') }, bendUp: g('bend'), bendDown: g('bend'), octave: clamp(g('octave'), -2, 2) },
       filter: { type: 'lpf', slope: 24, cutoff: u('cutoff'), resonance: u('reso'), keyTrack: g('key13') / 3 + 2 * g('key23') / 3, envDepth: (g('norm') ? 1 : -1) * u('contour'), lfo1: u('lfoFilter'), env: env('f', rel === 1) },
       amp: { level: g('volume') / 127, env: env('a', rel > 0) },

@@ -22,7 +22,7 @@ const today = () => new Date().toLocaleDateString();
 
 /** Put program data into the Program page and show it. */
 export function openProgram(g, p, from) {
-  g.setObjectData('program', p.data);
+  g.setObjectData('program', p.data, /^edit buffer/.test(from) ? { fromUnit: true } : { unsent: true });
   // live editing (korg-opsix-live.js) sends a program opened into the page to the edit buffer, as any change
   const sent = !!g.opsixLive?.live && !/^edit buffer/.test(from);
   toast(`${p.name || 'Program'} (${from}) is in the Program page${sent ? ' and the opsix\'s edit buffer (live); no slot changed' : '. Nothing was written to the opsix'}.`, 'good', 4000);

@@ -18,12 +18,12 @@ import * as M from './roland-tr-8s-mem.js';
 import * as J from './roland-tr-8s-jobs.js';
 import { NAME_CHARS } from './roland-tr-8s-params.js';
 import { zipBytes } from './roland-tr-8s-backup.js';
+import { TR8S, TR_MODELS } from './roland-tr-models.js';
 
 // The unit's sample categories as Head Library categories (the others by name)
 const LIB_CATEGORY = { 1: 'drums', 2: 'drums', 3: 'drums', 4: 'drums', 5: 'drums', 6: 'drums', 7: 'drums', 8: 'percussion', 9: 'percussion', 10: 'percussion', 11: 'percussion', 12: 'percussion', 13: 'sound-fx', 14: 'vox', 15: 'other-synth', 16: 'other-synth', 17: 'bass' };
-const PLAN_KEY = 'midimaster.tr8s.cardImport';
-const loadCardPlan = () => { try { return JSON.parse(localStorage.getItem(PLAN_KEY) || 'null'); } catch { return null; } };
-const saveCardPlan = (p) => { try { if (p) localStorage.setItem(PLAN_KEY, JSON.stringify(p)); else localStorage.removeItem(PLAN_KEY); } catch { /* storage unavailable */ } };
+const loadPlan = (key) => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+const savePlan = (key, p) => { try { if (p) localStorage.setItem(key, JSON.stringify(p)); else localStorage.removeItem(key); } catch { /* storage unavailable */ } };
 
 /** A Head Library sample patch for a TR-8S sample (entry: the device's catalog entry; wav: its WAV bytes). */
 export function libraryPatch(entry, slot, catName) {
@@ -58,7 +58,12 @@ const SORT_KEYS = [
 /** A stored (uncompressed) ZIP of [{name, bytes}] (roland-tr-8s-backup.js zipBytes). */
 export const zipStored = (files) => new Blob([zipBytes(files)], { type: 'application/zip' });
 
-export function samplesPage(root, g) {
+export function samplesPage(root, g, model = TR8S) {
+  const N = model.name;
+  const INSTRUMENTS = model.instruments;
+  const CARD = S.cardPath(model);
+  const loadCardPlan = () => loadPlan(model.planKey);
+  const saveCardPlan = (p) => savePlan(model.planKey, p);
   const st = {
     slots: null, kits: null, cats: null, used: new Map(), sel: null, checked: new Set(), edits: new Map(), audio: new Map(),
     filter: { cat: -1, unused: false, deleted: false, find: '' }, unit: null, sort: { col: 0, dir: 1 }, imp: null, busy: false, ctx: null, playing: null,
@@ -75,13 +80,13 @@ export function samplesPage(root, g) {
 
   /** Run a transfer as a background job (status line, Stop); fn gets the TR-8S io. */
   async function job(title, fn, { quiet = false } = {}) {
-    if (st.busy) { toast('A TR-8S transfer is already running.', 'warn'); return null; }
-    if (!can()) { toast(g.cannot('sysex') || 'Connect the TR-8S first (TR-8S CTRL as input and output).', 'warn'); return null; }
+    if (st.busy) { toast(`A ${N} transfer is already running.`, 'warn'); return null; }
+    if (!can()) { toast(g.cannot('sysex') || `Connect the ${N} first (${N} CTRL as input and output).`, 'warn'); return null; }
     st.busy = true;
     render();
     try {
       // one transfer at a time with the other pages' reads (roland-tr-8s-mem.js serial)
-      return await M.serial(() => startTransfer(g, { title, run: (io) => fn(S.ioForJob(g, io)), done: quiet ? () => null : undefined }));
+      return await M.serial(() => startTransfer(g, { title, run: (io) => fn(S.ioForJob(g, io, model)), done: quiet ? () => null : undefined }));
     } finally { st.busy = false; render(); }
   }
 
@@ -117,11 +122,11 @@ export function samplesPage(root, g) {
     if (!r) return;
     Object.assign(st, r);
     // the status bar's sample memory follows every read (imports, deletes, restores and edits read again)
-    S.noteMemory(st.slots, st.unit);
+    S.noteMemory(st.slots, st.unit, model.memory);
     g.renderStatus?.();
     st.used = S.usedBy(st.kits);
     // the user samples' names for the tone lists of the Kit page
-    M.tones.user = new Map(st.slots.filter((s) => s.used).map((s) => [s.tone, { name: s.header.name, category: s.header.category }]));
+    model.tones.user = new Map(st.slots.filter((s) => s.used).map((s) => [s.tone, { name: s.header.name, category: s.header.category }]));
     g.emit?.('refresh');
     st.edits.clear();
     if (st.sel !== null && !st.slots.find((s) => s.tone === st.sel)?.used) st.sel = null;
@@ -159,14 +164,14 @@ export function samplesPage(root, g) {
   }
 
   /**
-   * Play a sample on the TR-8S (the user's choice 4): kit 128 lends its RC for a moment. The editor reads the current
+   * Play a sample on the TR-8S (the user's choice 4): kit 128 lends its RC (the TR-6S its OH) for a moment. The editor reads the current
    * kit number and kit 128, makes kit 128 current, puts the sample on RC, plays RC's note, then writes kit 128 back as
    * it was read and selects the kit that was current: nothing is saved, nothing else changes.
    */
   async function playOnUnit(slot) {
     const BORROW = 127; // kit 128
-    const RC = 10;
-    await job(`Playing ${slot.header.name} on the TR-8S`, async (io) => {
+    const RC = model.lend; // the instrument lent: RC (the TR-6S: OH)
+    await job(`Playing ${slot.header.name} on the ${N}`, async (io) => {
       const opt = { dev: dev(), inQueue: true };
       const state = await M.readArea(io, M.STP, 0, opt);
       const [sys] = await M.readItems(io, M.SYS, 0, 1, opt);
@@ -204,9 +209,9 @@ export function samplesPage(root, g) {
   /** The USER01-32 category names (system 00 01 00 00): a box each, the changed ones sent. */
   async function editCategoryNames() {
     const inputs = Array.from({ length: 32 }, (_, i) => h('input.name-input', { type: 'text', maxLength: 16, value: st.cats?.[i] ?? '', spellcheck: false, style: { width: '19ch' } }));
-    const body = h('div.col', h('p.small.muted', 'Up to 16 characters each (the unit\'s name characters). Lost at power off until saved on the TR-8S: [WRITE], [VALUE] to System, [ENTER], OK, [ENTER] (no MIDI message saves them).'),
+    const body = h('div.col', h('p.small.muted', `Up to 16 characters each (the unit's name characters). ${model.texts.saveNames}`),
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '4px 12px' } }, inputs.map((inp, i) => h('label.row.small', h('span.mono', `USER${String(i + 1).padStart(2, '0')}`), inp))));
-    if (!(await dialog('Category names', body, [{ label: 'Cancel', value: false }, { label: 'Send to the TR-8S', value: true, primary: true }]))) return;
+    if (!(await dialog('Category names', body, [{ label: 'Cancel', value: false }, { label: `Send to the ${N}`, value: true, primary: true }]))) return;
     const allowed = new Set([...P.NAME_CHARS]);
     const names = inputs.map((inp) => [...inp.value].filter((c) => allowed.has(c)).join('').slice(0, 16));
     const changed = names.map((n, i) => [n, i]).filter(([n, i]) => n !== (st.cats?.[i] ?? ''));
@@ -215,7 +220,7 @@ export function samplesPage(root, g) {
       for (const [n, i] of changed) io.send(S.dt1([0x00, 0x01, Math.floor((i * 16) / 128), (i * 16) % 128], [...n.padEnd(16, ' ')].map((c) => c.charCodeAt(0) & 127), dev()));
       return true;
     }, { quiet: true });
-    if (ok) { st.cats = names; render(); toast(`${changed.length} category name${changed.length > 1 ? 's' : ''} sent: save on the TR-8S with [WRITE] > System`, 'good', 6000); }
+    if (ok) { st.cats = names; render(); toast(`${changed.length} category name${changed.length > 1 ? 's' : ''} sent: save on the ${N} with [WRITE] > System`, 'good', 6000); }
   }
 
   // ------------------------------------------------------------ edits (collected, saved with a button)
@@ -268,9 +273,9 @@ export function samplesPage(root, g) {
     if (!files) return;
     const fname = (s) => `${S.toneLabel(s.tone)} ${safeFileName(s.header.name)}.wav`;
     if (files.length === 1) { downloadBlob(files[0].wav, fname(files[0].s), 'audio/wav'); return; }
-    const list2 = files.map(({ s }) => ({ number: s.tone + 1, name: s.header.name, category: S.CATEGORIES[s.header.category], loop: !!s.header.loop, gain: s.record.gain, start: s.record.start, end: s.record.end, rate: s.record.rate, channels: s.record.channels, file: fname(s), kits: (st.used.get(s.tone) || []).map((u) => `${S.kitLabel(u.kit)} ${S.INSTRUMENTS[u.inst]}`) }));
+    const list2 = files.map(({ s }) => ({ number: s.tone + 1, name: s.header.name, category: S.CATEGORIES[s.header.category], loop: !!s.header.loop, gain: s.record.gain, start: s.record.start, end: s.record.end, rate: s.record.rate, channels: s.record.channels, file: fname(s), kits: (st.used.get(s.tone) || []).map((u) => `${S.kitLabel(u.kit)} ${INSTRUMENTS[u.inst]}`) }));
     const zip = zipStored([...files.map(({ s, wav }) => ({ name: fname(s), bytes: wav })), { name: 'samples.json', bytes: new TextEncoder().encode(JSON.stringify(list2, null, 1)) }]);
-    downloadBlob(zip, `TR-8S samples ${new Date().toISOString().slice(0, 10)}.zip`);
+    downloadBlob(zip, `${N} samples ${new Date().toISOString().slice(0, 10)}.zip`);
   }
   async function deleteSelected(tones) {
     const list = tones.map((t) => st.slots.find((s) => s.tone === t)).filter((s) => s?.used);
@@ -284,6 +289,7 @@ export function samplesPage(root, g) {
   }
   /** Deleted samples back as they were (their audio is still in the memory until another sample takes it). */
   async function restoreSelected(tones) {
+    if (!layoutOk()) return;
     let rows = S.planRestore(st.slots, tones);
     // the audio itself first: memory erased since the delete (it reads FF) holds nothing to bring back
     if (rows.some((r) => !r.problem)) {
@@ -294,7 +300,7 @@ export function samplesPage(root, g) {
     const bad = rows.filter((r) => r.problem);
     if (!ok.length) { toast(bad.length ? `${S.toneLabel(bad[0].tone)} ${bad[0].slot.header.name}: ${bad[0].problem}.` : 'Tick deleted samples to restore.', 'warn', 8000); return; }
     const yes = await confirmDialog(`Restore ${ok.length} sample${ok.length > 1 ? 's' : ''}`,
-      `${ok.slice(0, 12).map((r) => `${S.toneLabel(r.tone)} ${r.header.name}`).join(', ')}${ok.length > 12 ? ' ...' : ''}: back on the TR-8S with their audio, loop, gain, start and end; the category from the name.${bad.length ? ` ${bad.length} cannot come back (${bad[0].problem}).` : ''}`, 'Restore');
+      `${ok.slice(0, 12).map((r) => `${S.toneLabel(r.tone)} ${r.header.name}`).join(', ')}${ok.length > 12 ? ' ...' : ''}: back on the ${N} with their audio, loop, gain, start and end; the category from the name.${bad.length ? ` ${bad.length} cannot come back (${bad[0].problem}).` : ''}`, 'Restore');
     if (!yes) return;
     const n = await job('Restoring samples', (io) => S.restoreTones(io, ok, { dev: dev() }));
     if (n) { for (const r of ok) st.checked.delete(r.tone); toast(`${n} sample${n > 1 ? 's' : ''} restored.`, 'good'); await readAll(); }
@@ -359,7 +365,7 @@ export function samplesPage(root, g) {
           if (!got) continue;
           const b = got.bytes;
           const decoded = parseWav(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-          const t = got.info?.device === 'roland-tr-8s' ? got.info.tr8s : null;
+          const t = TR_MODELS.some((m) => m.id === got.info?.device) ? got.info.tr8s : null;
           files.push({ file: `${r.subName}/${patch.name}`, short: `${patch.name}.wav`, decoded, name: S.cleanName(got.info?.name || smp.name || patch.name), category: t ? t.category : null, settings: t ? { loop: t.loop, gain: t.gain, start: t.start, end: t.end } : null, keepAsIs: !!t });
         }
       } catch (err) { toast(`${r.name}: ${err.message}`, 'warn', 6000); }
@@ -376,7 +382,7 @@ export function samplesPage(root, g) {
     const body = h('div.col',
       h('p.small', `Every instrument that plays ${S.toneLabel(slot.tone)} ${slot.header.name} gets the sample selected here, keeping its own settings; each kit changed is saved (WRITE kit, which also saves any other unsaved change of that kit). The current kit stays current.`),
       h('label.field', 'Replace with', to),
-      h('p.small.muted', kits.length ? `As read: ${kits.map((u) => `${S.kitLabel(u.kit)} ${st.kits?.[u.kit]?.name || ''} ${S.INSTRUMENTS[u.inst]}`).join(', ')}. The current kit is read again first (its unsaved edits count too).` : 'No kit uses it as read; the current kit is read again first.'));
+      h('p.small.muted', kits.length ? `As read: ${kits.map((u) => `${S.kitLabel(u.kit)} ${st.kits?.[u.kit]?.name || ''} ${INSTRUMENTS[u.inst]}`).join(', ')}. The current kit is read again first (its unsaved edits count too).` : 'No kit uses it as read; the current kit is read again first.'));
     if (!(await dialog(`Replace ${slot.header.name} in every kit`, body, [{ label: 'Cancel', value: false }, { label: 'Replace and save', value: true, primary: true }]))) return;
     const target = Number(to.value);
     const res = await job(`Replacing ${slot.header.name}`, (io) => J.replaceTone(io, slot.tone, target, { dev: dev(), progress: (d, t, text) => io.progress?.(d, t, text) }));
@@ -391,7 +397,7 @@ export function samplesPage(root, g) {
   // ------------------------------------------------------------ the SD card (the unit's own import)
   async function cardFiles() {
     const plan = importPlan();
-    const c = S.cardImport(plan, st.slots, { folder: st.imp.folder, kit: st.imp.kit, mode: st.imp.mode });
+    const c = S.cardImport(plan, st.slots, { folder: st.imp.folder, kit: st.imp.kit, mode: st.imp.mode, model });
     if (!c.files.length) { toast('Nothing to put on the card: see the reasons in the list.', 'warn'); return null; }
     return c;
   }
@@ -403,8 +409,8 @@ export function samplesPage(root, g) {
     try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'tr8s-sd' }); } catch { return; }
     // the card itself, or its ROLAND, TR-8S or SAMPLE folder
     const top = String(dir.name || '').toUpperCase();
-    const path = [...S.CARD_FOLDER, c.folder];
-    const skip = { ROLAND: 1, 'TR-8S': 2, SAMPLE: 3 }[top] ?? 0;
+    const path = [...CARD, c.folder];
+    const skip = CARD.indexOf(top) + 1;
     try {
       for (const p of path.slice(skip)) dir = await dir.getDirectoryHandle(p, { create: true });
       for (const f of c.files) {
@@ -418,14 +424,14 @@ export function samplesPage(root, g) {
   async function toCardZip() {
     const c = await cardFiles();
     if (!c) return;
-    downloadBlob(zipStored(c.files.map((f) => ({ name: f.path, bytes: f.bytes }))), `TR-8S SAMPLE ${c.folder}.zip`);
+    downloadBlob(zipStored(c.files.map((f) => ({ name: f.path, bytes: f.bytes }))), `${N} SAMPLE ${c.folder}.zip`);
     planned(c);
   }
   function planned(c) {
     st.card = c.plan;
     saveCardPlan(c.plan);
     st.imp = null;
-    toast(`${c.files.length} file${c.files.length > 1 ? 's' : ''} for ${[...S.CARD_FOLDER, c.folder].join('/')}. Import them on the TR-8S, then Check the import here.`, 'good', 10000);
+    toast(`${c.files.length} file${c.files.length > 1 ? 's' : ''} for ${[...CARD, c.folder].join('/')}. Import them on the ${N}, then Check the import here.`, 'good', 10000);
     render();
   }
   async function checkCardImport() {
@@ -434,11 +440,11 @@ export function samplesPage(root, g) {
     await readAll();
     if (!st.slots) return;
     const { matches, missing } = S.matchCardImport(plan, st.slots);
-    if (!matches.length) { toast(`None of the ${plan.rows.length} samples is on the TR-8S yet (UTILITY > SAMPLE:Import > FOLDER > ${plan.folder}).`, 'warn', 8000); return; }
+    if (!matches.length) { toast(`None of the ${plan.rows.length} samples is on the ${N} yet (UTILITY > SAMPLE:Import > FOLDER > ${plan.folder}).`, 'warn', 8000); return; }
     const kit = plan.kit;
     const res = await job(`Applying the card import (${matches.length})`, async (io) => {
       await S.applyCardImport(io, matches, { dev: dev() });
-      if (kit >= 0) return S.assignTones(io, kit, S.assignPlan(matches.map((m) => ({ tone: m.slot.tone, category: m.row.category })), plan.mode), { dev: dev() });
+      if (kit >= 0) return S.assignTones(io, kit, S.assignPlan(matches.map((m) => ({ tone: m.slot.tone, category: m.row.category })), plan.mode, model), { dev: dev() });
       return true;
     });
     if (!res) return;
@@ -485,7 +491,10 @@ export function samplesPage(root, g) {
     const files = st.imp.rows.map((r) => ({ name: r.short, decoded: r.decoded, conv: convOf(r), unitName: r.name ?? undefined, category: r.category ?? undefined, settings: r.settings ?? undefined }));
     return S.planImport(files, st.slots ?? NO_UNIT, st.imp.opts);
   }
+  /** The memory layout of a unit of an unchecked model must agree before the editor writes there. */
+  const layoutOk = () => { const why = S.layoutProblem(st.slots, st.unit, model); if (why) toast(why, 'bad', 10000); return !why; };
   async function sendImport() {
+    if (!layoutOk()) return;
     const plan = importPlan();
     if (!plan.count) { toast('Nothing to send: see the reasons in the list.', 'warn'); return; }
     const slots = st.slots;
@@ -494,11 +503,11 @@ export function samplesPage(root, g) {
     const res = await job(`Importing ${plan.count} sample${plan.count > 1 ? 's' : ''}`, async (io) => {
       const out = await S.importRows(io, plan, slots, { dev: dev() });
       let k = null;
-      if (kit >= 0) k = await S.assignTones(io, kit, S.assignPlan(out.map((x) => ({ tone: x.row.tone, category: x.row.category })), mode), { dev: dev() });
+      if (kit >= 0) k = await S.assignTones(io, kit, S.assignPlan(out.map((x) => ({ tone: x.row.tone, category: x.row.category })), mode, model), { dev: dev() });
       return { out, k };
     });
     if (!res) return;
-    toast(`${res.out.length} sample${res.out.length > 1 ? 's' : ''} on the TR-8S${res.k ? `; kit ${S.kitLabel(res.k.index)} ${res.k.name} plays them now` : ''}.`, 'good', 8000);
+    toast(`${res.out.length} sample${res.out.length > 1 ? 's' : ''} on the ${N}${res.k ? `; kit ${S.kitLabel(res.k.index)} ${res.k.name} plays them now` : ''}.`, 'good', 8000);
     st.imp = null;
     await readAll();
   }
@@ -530,14 +539,14 @@ export function samplesPage(root, g) {
         `${sum.samples} of ${sum.slots} · free ${MB(sum.free)} of ${MB(sum.total)} MiB${sum.deleted ? ` · deleted ${sum.deleted} (${MB(sum.held)} MiB)` : ''}`) : h('span.small.muted', 'not read yet'),
       st.unit && st.slots ? unitCheck() : null,
       h('span.grow'),
-      h('button.btn.small', { disabled: dis, onclick: readAll, title: 'Read the sample list, the kits and the category names from the TR-8S (about 3 s)' }, 'Read'),
+      h('button.btn.small', { disabled: dis, onclick: readAll, title: `Read the sample list, the kits and the category names from the ${N} (about 3 s)` }, 'Read'),
       h('button.btn.small', { disabled: st.busy, onclick: () => fileInput.click(), title: 'WAV or AIFF files (or drop them on this page). Without the USB connection: for the SD card' }, 'Import files...'),
       h('button.btn.small', { disabled: st.busy, onclick: () => folderInput.click(), title: 'Every WAV and AIFF file in a folder and its subfolders' }, 'Import a folder...'),
-      h('button.btn.small', { disabled: st.busy, onclick: fromLibrary, title: 'Samples kept in the Head Library (a TR-8S sample keeps its name, category and settings)' }, 'From Head Library...'),
+      h('button.btn.small', { disabled: st.busy, onclick: fromLibrary, title: `Samples kept in the Head Library (a ${N} sample keeps its name, category and settings)` }, 'From Head Library...'),
       h('button.btn.small', { disabled: dis || !checked.length, onclick: () => exportTones(checked), title: 'The ticked samples as WAV (several: a ZIP with a list of their settings)' }, `Export${checked.length ? ` (${checked.length})` : ''}...`),
       h('button.btn.small', { disabled: dis || !checked.length, onclick: () => toLibrary(checked), title: 'The ticked samples into the Head Library as sample items (WAV, name, category, loop, gain, start, end)' }, 'To Head Library...'),
       st.filter.deleted ? h('button.btn.small', { disabled: dis || !checked.length, onclick: () => restoreSelected(checked), title: 'Bring the ticked deleted samples back (their audio is still in the memory)' }, 'Restore...')
-        : h('button.btn.small.danger', { disabled: dis || !checked.length, onclick: () => deleteSelected(checked), title: 'Delete the ticked samples from the TR-8S (the unit\'s own delete: they can be restored until their memory is used again)' }, 'Delete...'),
+        : h('button.btn.small.danger', { disabled: dis || !checked.length, onclick: () => deleteSelected(checked), title: `Delete the ticked samples from the ${N} (the unit's own delete: they can be restored until their memory is used again)` }, 'Delete...'),
       st.edits.size ? h('button.btn.small.primary', { disabled: dis, onclick: () => saveEdits([...st.edits.keys()]), title: 'Write and save every changed sample' }, `Save ${st.edits.size} change${st.edits.size > 1 ? 's' : ''}`) : null,
       h('button.btn.small', { disabled: dis || !st.cats, onclick: editCategoryNames, title: 'Name the categories USER01-32 (UTILITY SAMPLE: Category Name), so the unit\'s SAMPLE screen groups your samples by them' }, 'Category names...'),
     );
@@ -561,15 +570,15 @@ export function samplesPage(root, g) {
       }
     }
     clear(note);
-    if (!can() && !g.demo) note.append(h('div.notice.warn', g.cannot('sysex') || 'Connect the TR-8S (TR-8S CTRL as input and output) to read and write its samples.'));
+    if (!can() && !g.demo) note.append(h('div.notice.warn', g.cannot('sysex') || `Connect the ${N} (${N} CTRL as input and output) to read and write its samples.`));
     // free memory in more than one run: the unit's own Optimize (the steps and what it does in the tooltip)
-    const adv = S.optimizeAdvice(sum);
-    if (adv) note.append(h('div.notice', { title: adv[1] }, h('span.small', `${adv[0]} `, h('u', 'Optimize'), ' on the TR-8S joins them.')));
+    const adv = S.optimizeAdvice(sum, model);
+    if (adv) note.append(h('div.notice', { title: adv[1] }, h('span.small', `${adv[0]} `, h('u', 'Optimize'), ` on the ${N} joins them.`)));
     if (st.card) {
       note.append(h('div.notice.row',
-        h('span.small', `SD card import planned (${new Date(st.card.made).toLocaleString()}): ${st.card.rows.length} sample${st.card.rows.length > 1 ? 's' : ''} in ${[...S.CARD_FOLDER, st.card.folder].join('/')}. On the TR-8S: UTILITY, SAMPLE:Import, FOLDER, ${st.card.folder}, OK. Then:`),
+        h('span.small', `SD card import planned (${new Date(st.card.made).toLocaleString()}): ${st.card.rows.length} sample${st.card.rows.length > 1 ? 's' : ''} in ${[...CARD, st.card.folder].join('/')}. On the ${N}: UTILITY, SAMPLE:Import, FOLDER, ${st.card.folder}, OK. Then:`),
         h('span.grow'),
-        h('button.btn.small.primary', { disabled: dis, onclick: checkCardImport, title: 'Find the imported samples on the TR-8S and give them the planned names, categories, settings and kit' }, 'Check the import'),
+        h('button.btn.small.primary', { disabled: dis, onclick: checkCardImport, title: `Find the imported samples on the ${N} and give them the planned names, categories, settings and kit` }, 'Check the import'),
         h('button.btn.small', { onclick: () => { st.card = null; saveCardPlan(null); render(); }, title: 'Forget this plan (the samples on the unit stay as they are)' }, 'Forget')));
     }
   }
@@ -579,7 +588,7 @@ export function samplesPage(root, g) {
     const u = st.unit;
     const c = S.unitCounts(st.slots);
     const same = u.free === c.free && u.freeSlots === c.freeSlots && u.nextSlot === c.nextSlot;
-    return h('span.small' + (same ? '.muted' : '.c-warn'), { title: `The TR-8S itself counts ${S.USER_COUNT - u.freeSlots} samples, ${MB(u.free)} MiB free (largest free run ${MB(u.largest)} MiB), next import into ${u.nextSlot == null ? '-' : S.toneLabel(u.nextSlot)}${same ? ': the same as here' : `; here: ${S.USER_COUNT - c.freeSlots}, ${MB(c.free)} MiB. Read again.`}` }, same ? '✓ unit' : '≠ unit');
+    return h('span.small' + (same ? '.muted' : '.c-warn'), { title: `The ${N} itself counts ${S.USER_COUNT - u.freeSlots} samples, ${MB(u.free)} MiB free (largest free run ${MB(u.largest)} MiB), next import into ${u.nextSlot == null ? '-' : S.toneLabel(u.nextSlot)}${same ? ': the same as here' : `; here: ${S.USER_COUNT - c.freeSlots}, ${MB(c.free)} MiB. Read again.`}` }, same ? '✓ unit' : '≠ unit');
   }
 
   function rowsShown() {
@@ -597,7 +606,7 @@ export function samplesPage(root, g) {
     clear(filters).append(
       h('span.small', 'Show'), cat,
       h('label.small', h('input', { type: 'checkbox', checked: st.filter.unused, onchange: (e) => { st.filter.unused = e.target.checked; renderList(); } }), ' not in a kit'),
-      st.slots?.some((s) => s.deleted) || st.filter.deleted ? h('label.small', { title: 'Samples deleted on the TR-8S: the unit keeps their name and audio until another sample takes the slot or the memory' },
+      st.slots?.some((s) => s.deleted) || st.filter.deleted ? h('label.small', { title: `Samples deleted on the ${N}: the unit keeps their name and audio until another sample takes the slot or the memory` },
         h('input', { type: 'checkbox', checked: st.filter.deleted, onchange: (e) => { st.filter.deleted = e.target.checked; st.checked.clear(); render(); } }), ` deleted (${st.slots?.filter((s) => s.deleted).length ?? 0})`) : null,
       h('input', { type: 'search', placeholder: 'find', value: st.filter.find, oninput: (e) => { st.filter.find = e.target.value; renderList(); } }),
     );
@@ -613,13 +622,13 @@ export function samplesPage(root, g) {
       return h('tr' + (s.tone === st.sel ? '.sel' : '') + (s.deleted ? '.muted' : ''), { onclick: (ev) => { if (ev.target.type !== 'checkbox') select(s.tone); } },
         h('td', h('input', { type: 'checkbox', checked: st.checked.has(s.tone), onchange: (ev) => { if (ev.target.checked) st.checked.add(s.tone); else st.checked.delete(s.tone); renderHead(); } })),
         h('td.mono', S.toneLabel(s.tone)),
-        h('td', e.name, st.edits.has(s.tone) ? h('span.badge.c-warn', { title: 'Changed here, not saved on the TR-8S yet' }, 'unsaved') : null),
+        h('td', e.name, st.edits.has(s.tone) ? h('span.badge.c-warn', { title: `Changed here, not saved on the ${N} yet` }, 'unsaved') : null),
         h('td', catName(e.category)),
         h('td.mono', secs(S.frames(r), r.rate)),
         h('td.mono', rateText(r.rate)),
         h('td', r.channels === 2 ? 'stereo' : 'mono'),
         h('td.mono', KB(S.blocksOf(S.audioBytes(r)) * S.BLOCK)),
-        h('td.small', kits.length ? kits.slice(0, 3).map((u) => `${S.kitLabel(u.kit)} ${S.INSTRUMENTS[u.inst]}`).join(', ') + (kits.length > 3 ? ` +${kits.length - 3}` : '') : h('span.muted', '-')),
+        h('td.small', kits.length ? kits.slice(0, 3).map((u) => `${S.kitLabel(u.kit)} ${INSTRUMENTS[u.inst]}`).join(', ') + (kits.length > 3 ? ` +${kits.length - 3}` : '') : h('span.muted', '-')),
       );
     }));
     clear(listBox).append(h('table.list.tr8s-table',
@@ -628,7 +637,7 @@ export function samplesPage(root, g) {
         onclick: () => { st.sort = { col: i, dir: st.sort.col === i ? -st.sort.dir : 1 }; renderList(); },
       }, t, st.sort.col === i ? (st.sort.dir > 0 ? ' ▲' : ' ▼') : '')))),
       tbody));
-    if (!st.slots) listBox.append(h('p.muted.small', can() || g.demo ? 'Read the samples from the TR-8S (Read).' : 'Not connected.'));
+    if (!st.slots) listBox.append(h('p.muted.small', can() || g.demo ? `Read the samples from the ${N} (Read).` : 'Not connected.'));
   }
 
   // a click on a sample plays it here (row 69, the user: auto "Play here"); quietly nothing while a transfer runs or
@@ -669,7 +678,7 @@ export function samplesPage(root, g) {
     } else {
       ctx.fillStyle = css.getPropertyValue('--muted') || '#888';
       ctx.font = '12px sans-serif';
-      ctx.fillText('Play here reads the audio from the TR-8S and draws it.', 10, H / 2);
+      ctx.fillText(`Play here reads the audio from the ${N} and draws it.`, 10, H / 2);
     }
     return cv;
   }
@@ -698,17 +707,17 @@ export function samplesPage(root, g) {
         numberField({ label: 'End (frame)', value: e.end, min: 1, max: frames - 1, onChange: (v) => { edit(s, { end: Math.max(v, edited(s).start + 1) }); renderDetail(); } }),
         h('span.small.muted', `${secs(frames, r.rate)} · ${rateText(r.rate)} · ${r.channels === 2 ? 'stereo' : 'mono'} · ${KB(S.blocksOf(S.audioBytes(r)) * S.BLOCK)}`)),
       h('div.row',
-        h('button.btn.small', { disabled: st.busy, onclick: () => play(s), title: 'Play it in the browser with this start, end and gain (read from the TR-8S once). A click on a sample in the list plays it too' }, '▶ Play here'),
-        h('button.btn.small', { disabled: dis, onclick: () => playOnUnit(s), title: 'Play it on the TR-8S: kit 128 lends its RC for a moment and is put back as it was (nothing is saved)' }, '▶ Play on the TR-8S'),
+        h('button.btn.small', { disabled: st.busy, onclick: () => play(s), title: `Play it in the browser with this start, end and gain (read from the ${N} once). A click on a sample in the list plays it too` }, '▶ Play here'),
+        h('button.btn.small', { disabled: dis, onclick: () => playOnUnit(s), title: `Play it on the ${N}: kit 128 lends its ${INSTRUMENTS[model.lend]} for a moment and is put back as it was (nothing is saved)` }, `▶ Play on the ${N}`),
         h('button.btn.small', { disabled: dis, onclick: () => exportTones([s.tone]) }, 'Export WAV'),
         h('button.btn.small', { disabled: dis, onclick: () => toLibrary([s.tone]), title: 'Add it to the Head Library as a sample item' }, 'To Head Library...'),
         h('button.btn.small', { disabled: dis, onclick: () => replaceInKits(s), title: 'Put another sample in its place on every instrument that plays it (the kits are saved)' }, 'Replace in kits...'),
         (st.detailButtons = { tone: s.tone,
-          save: h('button.btn.small.primary', { disabled: dis || !st.edits.has(s.tone), onclick: () => saveEdits([s.tone]), title: 'Write the changes to the TR-8S and save them there' }, 'Save to the TR-8S'),
+          save: h('button.btn.small.primary', { disabled: dis || !st.edits.has(s.tone), onclick: () => saveEdits([s.tone]), title: `Write the changes to the ${N} and save them there` }, `Save to the ${N}`),
           revert: h('button.btn.small', { disabled: !st.edits.has(s.tone), onclick: () => { st.edits.delete(s.tone); renderHead(); renderList(); renderDetail(); } }, 'Revert') }).save,
         st.detailButtons.revert,
         h('span.grow'),
-        h('span.small.muted', kits.length ? `In kits: ${kits.map((u) => `${S.kitLabel(u.kit)} ${st.kits?.[u.kit]?.name || ''} ${S.INSTRUMENTS[u.inst]}`).join(', ')}` : 'In no kit')),
+        h('span.small.muted', kits.length ? `In kits: ${kits.map((u) => `${S.kitLabel(u.kit)} ${st.kits?.[u.kit]?.name || ''} ${INSTRUMENTS[u.inst]}`).join(', ')}` : 'In no kit')),
     ));
   }
 
@@ -745,17 +754,17 @@ export function samplesPage(root, g) {
     impBox.append(h('div.card.col',
       h('div.row', h('b', `Import ${imp.rows.length} file${imp.rows.length > 1 ? 's' : ''}`), h('span.small.muted', `${plan.count} fit: ${MB(plan.bytes)} of ${MB(free)} MiB free · ${plan.freeSlots + plan.count} free slots`), h('span.grow'),
         glob('halfRate', '96 kHz → 48 kHz', 'Half the memory for 96 kHz files'), glob('trim', 'trim silence', 'Cut silence (below -60 dBFS) at both ends'), glob('mono', 'stereo → mono', 'Mix stereo files to mono: half the memory'), glob('normalize', 'normalize', 'Raise each peak to full level')),
-      h('div.table-wrap', { style: { maxHeight: '40vh' } }, h('table.list.tr8s-table', h('thead', h('tr', ['File', 'Name on the TR-8S', 'Category', 'Convert', 'Sent as', 'Memory', 'Slot', ''].map((t) => h('th', t)))), body)),
+      h('div.table-wrap', { style: { maxHeight: '40vh' } }, h('table.list.tr8s-table', h('thead', h('tr', ['File', `Name on the ${N}`, 'Category', 'Convert', 'Sent as', 'Memory', 'Slot', ''].map((t) => h('th', t)))), body)),
       plan.rows.some((r) => r.problem) && /memory/.test(plan.rows.find((r) => r.problem)?.problem || '') ? h('div.notice.warn', 'Not enough memory for every file: convert them (96 kHz → 48 kHz, mono), or export and delete samples you do not use.') : null,
-      h('div.row', h('span.small', 'Then put them on'), kitSel, modeSel, h('span.small.muted', { title: 'The unit saves the kit and plays it (WRITE kit selects it). At most 11 samples go on a kit.' }, '(saves the kit)'), h('span.grow'),
+      h('div.row', h('span.small', 'Then put them on'), kitSel, modeSel, h('span.small.muted', { title: `The unit saves the kit and plays it (WRITE kit selects it). At most ${INSTRUMENTS.length} samples go on a kit.` }, '(saves the kit)'), h('span.grow'),
         h('button.btn.small', { onclick: () => { st.imp = null; renderImport(); } }, 'Cancel'),
-        h('button.btn.small.primary', { disabled: st.busy || !can() || !plan.count || !st.slots, onclick: sendImport, title: 'Write the files into free memory and slots over USB and save them on the TR-8S' }, `Send ${plan.count} to the TR-8S`)),
+        h('button.btn.small.primary', { disabled: st.busy || !can() || !plan.count || !st.slots, onclick: sendImport, title: `Write the files into free memory and slots over USB and save them on the ${N}` }, `Send ${plan.count} to the ${N}`)),
       h('div.row.small',
-        h('span', { title: 'Without USB, or as a second way: the files go into ROLAND/TR-8S/SAMPLE/<folder> on the SD card for the unit\'s own import (UTILITY, SAMPLE:Import, FOLDER). Then Check the import here (over USB) gives them the names, categories, settings and kit planned above. The TR-8S\'s folder list stops at folder 389 (seen on the unit): keep fewer folders in SAMPLE.' }, 'Or by the SD card: folder'),
-        h('input', { value: imp.folder, maxLength: 16, size: 14, title: 'The folder under ROLAND/TR-8S/SAMPLE (letters, digits, space, _ and -)', onchange: (ev) => { imp.folder = S.cardFolderName(ev.target.value); ev.target.value = imp.folder; } }),
-        h('button.btn.small', { disabled: st.busy, onclick: toCardFolder, title: 'Write the WAV files onto the card (pick the card, or its ROLAND, TR-8S or SAMPLE folder): a card reader, or the TR-8S in storage mode (hold SHIFT while connecting USB; MIDI stops meanwhile)' }, 'Write to the SD card...'),
-        h('button.btn.small', { disabled: st.busy, onclick: toCardZip, title: 'The WAV files in a ZIP with the ROLAND/TR-8S/SAMPLE/<folder> path: unpack it at the top of the card' }, 'Download ZIP'),
-        !st.slots ? h('span.muted', 'The TR-8S is not read: its free memory and slots are not checked.') : null),
+        h('span', { title: `Without USB, or as a second way: the files go into ROLAND/${N}/SAMPLE/<folder> on the SD card for the unit's own import (UTILITY, SAMPLE:Import, FOLDER). Then Check the import here (over USB) gives them the names, categories, settings and kit planned above.${model.texts.cardLimit}` }, 'Or by the SD card: folder'),
+        h('input', { value: imp.folder, maxLength: 16, size: 14, title: `The folder under ROLAND/${N}/SAMPLE (letters, digits, space, _ and -)`, onchange: (ev) => { imp.folder = S.cardFolderName(ev.target.value); ev.target.value = imp.folder; } }),
+        h('button.btn.small', { disabled: st.busy, onclick: toCardFolder, title: `Write the WAV files onto the card (pick the card, or its ROLAND, ${N} or SAMPLE folder): a card reader, or the ${N}${model.texts.storage}` }, 'Write to the SD card...'),
+        h('button.btn.small', { disabled: st.busy, onclick: toCardZip, title: `The WAV files in a ZIP with the ROLAND/${N}/SAMPLE/<folder> path: unpack it at the top of the card` }, 'Download ZIP'),
+        !st.slots ? h('span.muted', `The ${N} is not read: its free memory and slots are not checked.`) : null),
     ));
   }
 

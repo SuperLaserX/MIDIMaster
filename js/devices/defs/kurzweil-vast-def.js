@@ -193,7 +193,7 @@ const common = (key) => {
   const { type, label: one } = KINDS[key], liveKey = ['program', 'setup', 'master'].includes(key), sound = key === 'program' || key === 'setup' || key === 'chain' || key === 'preset';
   return {
     key, label: one, size: SIZE[type], init: () => NEW[key](), cols: 3, receive: (raw) => receive(raw),
-    ...(liveKey ? { sendParam: sendParam(key), badge: badge(key), ...(key === 'master' ? {} : { warning: () => 'Heard at once, but kept only when you store it. A new name reaches the unit then too.' }) } : { notLive: true, warning: () => 'Changed only here until you store it.' }),
+    ...(liveKey ? { sendParam: sendParam(key), badge: badge(key), ...(key === 'master' ? {} : { warning: () => 'Heard at once, but kept only when you store it. A new name reaches the unit then too.' }) } : { notLive: true }), // (the state line says "Changed, not sent", and Store carries the mark)
     ...(sound ? {} : { mainlib: false }),
     ...(key === 'master' ? {
       match: isMaster, decode: (raw) => masterFrom([raw]), toSyx: masterSegments, fromSyx: masterFrom,

@@ -2,6 +2,7 @@
 
 import * as X from './gem-s2r-protocol.js';
 import * as P from './gem-s2r-params.js';
+import { simulateSamples } from './gem-s2r-samples.js';
 import { SOUND, effectStart, ownSound } from './gem-s2r-data.js';
 
 const upTo = (n) => Array.from({ length: n }, (_, i) => i), copy = (d) => Uint8Array.from(d);
@@ -56,7 +57,9 @@ export function demoUnit() {
     if (!content) return [word(X.KINDS, n, X.CMD.wait), word(X.KINDS, n, X.CMD.error)];
     return [word(X.KINDS, n, X.CMD.wait), ...X.buildFile(n, { kind, bank, program, name: 'DEMO', folder: banks.get(bank)?.folder ?? 'DATA', content })];
   };
-  return { handle(raw) {
+  const samples = simulateSamples();
+  return { samples, handle(raw) {
+    const sample = samples.handle(raw); if (sample) return sample;
     const m = Array.from(raw), s = X.stepOf(m), a = X.parseLive(m); if (!s) return m[0] === 0xf0 ? [] : null;
     const n = s.n, yes = [word(s.group, n, X.CMD.ack)], no = [word(s.group, n, X.CMD.end)]; if (s.cmd === X.CMD.ack) return [];
     if (a?.cmd === X.CMD.request) { const p = live(a.cls, a.sub, a.item); return [X.setLive(n, a.cls === 3 && open?.kit ? 8 : a.cls, a.sub, a.item, p ? p[0].slice(p[1], p[1] + p[2]) : [])]; }

@@ -162,7 +162,7 @@ test('slot list: Store asks as before; without a selection it offers the slot th
   change(bank, '0');
   await settle(1);
   assert.deepEqual(p.acts().map((b) => [b.textContent, b.disabled]), [['Play', true], ['Edit', true], ['Store in A02...', false]]);
-  assert.equal(p.act('Store').getAttribute('title'), 'Store the editor contents into the slot they came from');
+  assert.equal(p.act('Store').getAttribute('title'), 'Store the editor contents into the slot they came from (Ctrl+S)');
   p.act('Store').click();
   await settle(2);
   assert.match(openDialog().textContent, /into A02\?/);

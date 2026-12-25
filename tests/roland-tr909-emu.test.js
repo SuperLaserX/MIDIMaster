@@ -7,7 +7,7 @@ import fs from 'node:fs';
 const M = await import('../js/devices/defs/roland-tr909-memory.js');
 const S = await import('../js/devices/defs/roland-tr909-model.js');
 const TOOL = '../tools/roland/tr/tr909_board.mjs', { Tr909Board, present = () => false } = fs.existsSync(new URL(TOOL, import.meta.url)) ? await import(TOOL) : {};
-const { bench: open, boardPort, simPort } = await import('./helpers/roland-tr-bench.js');
+const { bench: open, boardPort, simPort, dumpOver } = await import('./helpers/roland-tr-bench.js');
 const def = (await import('../js/devices/defs/roland-tr909.js')).default, T = def._test, { groove } = T;
 const { SHUFFLES, FLAM_TIMES } = await import('../js/devices/defs/roland-tr909-details.js');
 const u8 = (x) => Uint8Array.from(x), upTo = M.upTo;
@@ -86,7 +86,7 @@ for (const version of ['v4', 'v1']) {
     const NAMES = ['BD', 'SD', 'LT', 'MT', 'HT', 'RS', 'HC', 'CH', 'OH', 'CC', 'RC'], b = unit();
     // each voice's key number plays it, on every channel after power on
     S.NOTES.forEach((note, v) => { for (const ch of [0, 9]) { b.clear().send(groove.audition({ key: S.PART }, note, 90, { channel: ch })[0]).drain(60); assert.deepEqual([...new Set(b.triggers.map((t) => t[1]))], [NAMES[v]]); } });
-    const ms = 60000 / 119.3 / 48 /* (what the unit plays at 120) */, levels = new Map(), near = (x, y) => Math.abs(x - y) < 9, note = (k, l) => (levels.get(k) ?? levels.set(k, new Set()).get(k)).add(l); let hits = 0, ext = 0, flams = 0, merged = 0, early = 0, ties = 0;
+    const ms = 60000 / 119.3 / 48 /* (what the unit plays at 120) */, levels = new Map(), near = (x, y) => Math.abs(x - y) < 9, note = (k, l) => (levels.get(k) ?? levels.set(k, new Set()).get(k)).add(l); let hits = 0, ext = 0, flams = 0, merged = 0, early = 0, ties = 0, left = 0;
     for (let round = 0; round < 24; round++) {
       const m = M.emptyMemory(), t = rnd(8), at = (t >> 2) * 48 + rnd(3) * 16 + rnd(13); m.tracks[t] = u8([84, M.barOf(at)]);
       m.patterns[at] = somePattern({ chain: round % 3 === 0, scale: round & 3 }); m.patterns[at + 1] = somePattern();
@@ -99,6 +99,7 @@ for (const version of ['v4', 'v1']) {
       const t0 = voices.length && (!outs.length || voices[0].at <= outs[0].at) ? trig[0][0] - voices[0].at : on[0][0] - outs[0].at, leftOn = [...on], totals = new Set(p.events.filter((e) => e.part === S.PART && e.ctl === 'accent').map((e) => e.tick));
       // voice by voice, in time: a hit, and the second hit of a flam after the time the details page names, at the next step at the
       // latest (1/32 with much shuffle). When that step has the same voice, the two are one hit.
+      const behindLate = (tick) => { const d = M.decodePattern(m.patterns[tick > one ? at + 1 : at]); return d.scale === 1 && M.lateOf(1, d.shuffle) > 1; };
       const nextStep = (tick) => {
         const base = tick >= one ? one : 0, d = M.decodePattern(m.patterns[base ? at + 1 : at]), len = 48 / M.SCALES[d.scale][1], s = Math.floor((tick - base) / len) + 1;
         const next = base + (s < d.last ? s * len + (s & 1 ? M.lateOf(d.scale, d.shuffle) : 0) : d.last * len);
@@ -107,21 +108,27 @@ for (const version of ['v4', 'v1']) {
       for (const n of S.NOTES) {
         const mine = voices.filter((w) => w.note === n), got = trig.filter((x) => x[1] === n), kind = M.VOICES[S.NOTES.indexOf(n)][4]; let due = null;
         const take = (key, at) => { const g = got.shift(); assert.ok(g && near(g[0] - t0, at), `round ${round}: note ${n}, ${key} at ${Math.round(at)}: ${g && Math.round(g[0] - t0)}`); if (key) note(key, g[2]); hits++; return g[0]; };
+        // the other side of that tie: the second hit is due just as a step begins, and both the step and the timer play it
+        const second = (nextAt) => { const t = take(due.key, due.at); if (due.near && got[0] && got[0][0] - t < 6 && !near(got[0][0] - t0, nextAt)) { got.shift(); ties++; } };
         for (const [k, w] of mine.entries()) {
           let joined = false;
-          if (due && due.at < w.at - 5) take(due.key, due.at); else if (due) { joined = !(got[1] && near(got[1][0] - t0, w.at) && got[1][0] - got[0][0] < 9); if (!joined) take('', due.at); else merged++; }
-          // a tie in the unit's program: another drum's second hit is due just as a flam begins, and that flam can come as one hit
-          const tie = w.flam && voices.some((o) => o.flam && o.note !== n && Math.abs(o.at + nextStep(o.tick).flam - w.at) < 5) && !(got[1] && near(got[1][0] - got[0][0], nextStep(w.tick).flam));
+          if (due && due.at < w.at - 5) second(w.at); else if (due) { joined = !(got[1] && near(got[1][0] - t0, w.at) && got[1][0] - got[0][0] < 9); if (!joined) take('', due.at); else merged++; }
+          // a tie in the unit's program: another drum's second hit is due just as a flam begins, and that flam can come as one hit.
+          // So can a flam behind a step that shuffle makes 20 ms or more late at 1/32 (a few in a hundred)
+          const tie = w.flam && (behindLate(w.tick) || voices.some((o) => o.flam && o.note !== n && Math.abs(o.at + nextStep(o.tick).flam - w.at) < 5)) && !(got[1] && near(got[1][0] - got[0][0], Math.min(nextStep(w.tick).flam, nextStep(w.tick).at - w.at)));
           const first = take(joined || tie ? '' : `${kind === 'flam' ? 'drum' : n === 37 || n === 39 ? 'drum1' : n} ${w.vel}${w.vel === 127 && totals.has(w.tick) ? '+' : ''}`, w.at); due = null;
-          if (tie) ties++; else if (w.flam) { flams++; const next = nextStep(w.tick); const soon = next.at < first - t0 + next.flam; if (soon) early++; due = { key: Math.abs(next.at - (first - t0 + next.flam)) < 5 || first - t0 + next.flam > next.end - 21 ? '' : `flam ${(soon ? next.accent : totals.has(w.tick)) ? 100 : 80}`, at: Math.min(first - t0 + next.flam, next.at) }; }
-          if (due && k === mine.length - 1) take(due.key, due.at);
+          if (tie) ties++; else if (w.flam) { flams++; const next = nextStep(w.tick); const soon = next.at < first - t0 + next.flam; if (soon) early++; due = { near: Math.abs(next.at - (first - t0 + next.flam)) < 5, key: Math.abs(next.at - (first - t0 + next.flam)) < 5 || first - t0 + next.flam > next.end - 25 ? '' : `flam ${(soon ? next.accent : totals.has(w.tick)) ? 100 : 80}`, at: Math.min(first - t0 + next.flam, next.at) }; }
+          if (due && k === mine.length - 1) second(Infinity);
         }
         assert.deepEqual(got, [], `round ${round}: more than the page shows`);
       }
-      for (const w of outs) { const i = leftOn.findIndex(([a, s, n]) => s === 0x9a && n === w.note && near(a - t0, w.at)); assert.ok(i >= 0, `round ${round}: external ${w.note} at ${Math.round(w.at)} is not sent`); const [[, , , v]] = leftOn.splice(i, 1); assert.equal(v > 64, w.vel > 64); ext++; }
+      for (const w of outs) { const i = leftOn.findIndex(([a, s, n]) => s === 0x9a && n === w.note && near(a - t0, w.at));
+        // a chained pattern that begins with the note of the late last step before it (1/32, most shuffle): the unit leaves it out
+        if (i < 0 && w.tick === one && outs.some((o) => o.note === w.note && o.at < w.at && w.at - o.at < 35)) { left++; continue; }
+        assert.ok(i >= 0, `round ${round}: external ${w.note} at ${Math.round(w.at)} is not sent`); const [[, , , v]] = leftOn.splice(i, 1); assert.equal(v > 64, w.vel > 64); ext++; }
       assert.deepEqual(leftOn, []);
     }
-    assert.ok(hits > 250 && ext > 100 && flams > 20, `${hits} ${ext} ${flams}`); if (process.env.SHOW) console.log(version, JSON.stringify({ seed: process.env.SEED ?? 5, hits, ext, flams, merged, early, ties }));
+    assert.ok(hits > 250 && ext > 100 && flams > 20, `${hits} ${ext} ${flams}`); if (process.env.SHOW) console.log(version, JSON.stringify({ seed: process.env.SEED ?? 5, hits, ext, flams, merged, early, ties, left })); assert.ok(ties < 4, `${ties} ties`);
     const l = (k) => { const s = [...levels.get(k)]; assert.equal(s.length, 1, `${k}: ${s}`); return s[0]; }, up = (...k) => k.map(l).reduce((a, x) => { assert.ok(x > a, k.join()); return x; });
     up('drum 80', 'drum 100', 'drum 127', 'drum 127+'); assert.equal(l('drum 127'), l('flam 80')); up('flam 80', 'flam 100'); up('42 80', '42 100'); up('42 80', '42 127', '42 127+'); for (const k of ['drum1', 46, 49, 51]) up(`${k} 80`, `${k} 100`);
   });
@@ -144,12 +151,27 @@ for (const version of ['v4', 'v1']) {
     b.press('shift', 'pattern1').run(60); b.press('shift', 'ext').run(60); b.press('start').run(100); b.press('inst', 11).run(60); b.press(7).run(60); b.press('stop').run(100); assert.deepEqual((await first()).steps[6].ext, [10]);
     // chains, tracks and a track's tempo, in bank II
     b.press('track1').run(60); b.press('shift', 'bank2').run(60); b.press('shift', 'pattern2').run(60); b.set(3, 1); b.run(60); b.set(5, 1); b.run(60); b.press('enter'); b.set(3, 0); b.set(5, 0); b.run(100);
-    let c = await read(); assert.deepEqual(M.chainOf(48 + 16 + 3, (n) => c.patterns[n]), [66, 67, 68]); assert.equal(M.patternName(66), 'II-2 3');
+    let c = await read(); assert.deepEqual(M.chainOf(48 + 16 + 3, (n) => c.patterns[n]), [66, 67, 68]); assert.equal(M.patternName(66), 'II-2:3');
     b.press('track1').run(60); b.press('shift', 'bank2').run(60); b.press('shift', 'track2').run(60); for (const [g, k] of [[1, 5], [3, 16]]) { b.press(`pattern${g}`); b.press(k); b.press('enter').run(60); } b.press('track2').run(100); b.adc[0] = 0x60; b.run(100); b.press('step', 'enter').run(200);
-    c = await read(); assert.deepEqual(S.trackModel(5, c.tracks[5]).steps.map((s) => M.patternName(s.pattern)), ['II-1 5', 'II-3 16']); assert.ok(M.tempoOfTrack(c.tracks[5]) > 37); assert.equal(M.trackName(5), 'II-2');
+    c = await read(); assert.deepEqual(S.trackModel(5, c.tracks[5]).steps.map((s) => M.patternName(s.pattern)), ['II-1:5', 'II-3:16']); assert.ok(M.tempoOfTrack(c.tracks[5]) > 37); assert.equal(M.trackName(5), 'II-2');
     // the channels, as the setup list and the notes name the buttons; TEMPO MODE
     b.press('track1').run(60); b.press('shuffle', 3).run(60); const played = (ch) => { b.clear().send([0x90 | ch, 36, 90]).drain(50); return b.triggers.length; }; assert.deepEqual([played(2), played(9)], [1, 0]);
     b.press('last', 4).run(60); assert.equal(b.iram[0x3c], 3); b.press('shift', 'tempoMode').run(60); assert.equal(b.iram[0x63] & 3, 1);
+  });
+
+  test(`${name}: a complete dump, with the app's own code, holds both banks`, opt, async () => {
+    const m = someMemory(), results = await dumpOver(def, boardPort(unit(m))), msgs = results.flatMap((r) => r.messages);
+    assert.deepEqual(results.map((r) => r.count), [16, 16]); assert.deepEqual(M.differences(M.parseMemory(def.libraryItems(msgs)[0].data), m), []);
+    // an interface that drops song select: said, not saved in silence
+    const said = []; await dumpOver(def, boardPort(unit(m)), { cable: (x) => (x[0] === 0xf3 ? null : x), onError: (e) => said.push(e.message) }); assert.match(said.join(), /Both memory banks read the same/);
+  });
+
+  test(`${name}: a memory cartridge: ENTER in Track Play selects it; then it is read, and a send is refused`, opt, async () => {
+    const own = someMemory(), cart = someMemory(), b = new Tr909Board({ version, ram: M.buildMemory(own), cartridge: M.buildMemory(cart) }).boot(700), x = bench(b), held = Uint8Array.from(b.cart);
+    b.press('track1').run(100); await T.readMemory(x.api); assert.deepEqual(M.differences(x.st.copy, own), []); // inserted only
+    b.press('enter').run(100); await T.readMemory(x.api); assert.deepEqual(M.differences(x.st.copy, cart), []);
+    M.keep(x.st, 'patterns', 3, somePattern()); await assert.rejects(T.sendChanges(x.api), /refused/); assert.deepEqual(M.differences(M.parseMemory(b.cart), M.parseMemory(held)), []); assert.deepEqual(M.differences(memoryOf(b), own), []);
+    b.press('track1').run(60); b.press('enter').run(100); await T.readMemory(x.api); assert.deepEqual(M.differences(x.st.copy, own), []);
   });
 
   test(`${name}: a file from the Branch Library, sent as the page sends it`, opt, async () => {

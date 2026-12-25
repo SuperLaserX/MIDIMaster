@@ -37,7 +37,7 @@ const NAMES = {
   modAssign: 'MOD ASIGN', tempoSync: 'TEMPO SYNC(LFO,DLY)', modId1: 'MOD ID 1', modId2: 'MOD ID 2', modId3: 'MOD ID 3', modPrm1: 'MOD PRM 1', modPrm2: 'MOD PRM 2', modPrm3: 'MOD PRM 3', level: 'PATCH LEVEL', levelOn: 'PATCH LEVEL SW', extend1: 'OSC1 EXTEND', extend2: 'OSC2 EXTEND',
   jacks: 'INPUT JACK USING (SYSTEM1m)', arp: 'ARPEGGIO', arpType: 'ARP TYPE', arpStep: 'ARP STEP', scatter: 'SCATTER TYPE', scatterDepth: 'SCATTER DEPTH', octave: 'OCTAVE', hold: 'KEY HOLD', ...Object.fromEntries(upTo(40).map((i) => [`ext${i + 1}`, `EXTEND PRM${String(i + 1).padStart(2, '0')} for PLUGOUT`])),
   // outside a patch
-  model: 'PLUG OUT', bank: 'CURRENT BANK', tempo: 'TEMPO', volume: 'MASTER VOLUME', offCutoff: 'CTRL1 (LPF CUTOFF)', offHpf: 'CTRL2 (HPF CUTOFF)', offReso: 'CTRL3 (RESO)', offColor: 'CTRL4 (COLOR)', offPorta: 'CTRL5 (PORTAMENTO)', offCrusher: 'CTRL6 (CRUSHER)', offXmod: 'CTRL7 (CROSS MOD)',
+  model: 'PLUG OUT', bank: 'CURRENT BANK', tempo: 'TEMPO', volume: 'MASTER VOLUME', keyTranspose: 'KEY TRANSPOSE', offCutoff: 'CTRL1 (LPF CUTOFF)', offHpf: 'CTRL2 (HPF CUTOFF)', offReso: 'CTRL3 (RESO)', offColor: 'CTRL4 (COLOR)', offPorta: 'CTRL5 (PORTAMENTO)', offCrusher: 'CTRL6 (CRUSHER)', offXmod: 'CTRL7 (CROSS MOD)',
   tune: 'MASTER TUNE', local: 'LOCAL SW', delayType: 'DELAY TYPE', delayTap: 'DELAY TAP TIME', delayFeedback: 'DELAY FEEDBACK', delayLpf: 'DELAY LPF', reverbType: 'REVERB TYPE', reverbTime: 'REVERB TIME', reverbDelay: 'REVERB PRE DELAY', reverbHpf: 'REVERB HPF', reverbLpf: 'REVERB LPF', reverbDensity: 'REVERB DENSITY', crusherType: 'CRUSHER TYPE',
 };
 /** Texts the OS has only as numbers: the words of the panel and of the companion editor. */
@@ -152,12 +152,12 @@ test('SYSTEM-1: Play selects the patch, by messages and by program change', opt,
 });
 
 test('SYSTEM-1: the Panel and System pages', opt, async () => {
-  const ids = { model: 0x82, bank: 0x83, tempo: 0x92, arp: 0xa0, arpType: 0xa1, arpStep: 0xa2, scatter: 0xb0, scatterDepth: 0xb1, octave: 0x90, hold: 0x91, volume: 0x100, tune: 0x15, local: 0x14, ...Object.fromEntries(['offCutoff', 'offHpf', 'offReso', 'offColor', 'offPorta', 'offCrusher', 'offXmod'].map((k, i) => [k, 0xb2 + i])), ...Object.fromEntries(system.params.slice(2).map((p, i) => [p.key, 0x40 + i])) };
+  const ids = { model: 0x82, bank: 0x83, tempo: 0x92, arp: 0xa0, arpType: 0xa1, arpStep: 0xa2, scatter: 0xb0, scatterDepth: 0xb1, octave: 0x90, hold: 0x91, volume: 0x100, keyTranspose: 0x101, tune: 0x15, local: 0x14, ...Object.fromEntries(['offCutoff', 'offHpf', 'offReso', 'offColor', 'offPorta', 'offCrusher', 'offXmod'].map((k, i) => [k, 0xb2 + i])), ...Object.fromEntries(system.params.slice(2).map((p, i) => [p.key, 0x40 + i])) };
   for (const obj of [panel, system]) {
     const d = await obj.fetch(u.api);
     for (const p of obj.params) {
       if (p.key === 'memory' || p.key === 'model') continue; // the patch is chosen: the test before
-      const id = ids[p.key], rec = await u.record(id), group = id === 0x100 ? 2 : id < 0x80 ? 0 : 1;
+      const id = ids[p.key], rec = await u.record(id), group = id >= 0x100 ? 2 : id < 0x80 ? 0 : 1;
       if (p.key === 'octave') { assert.equal(rec.name, 'OCTAVE'); assert.deepEqual(upTo(7).map((v) => formatParam(p, v - 3)), rec.texts.split('|')); } else if (/^off/.test(p.key)) assert.deepEqual([rec.name, rec.min, rec.max, rec.default], [NAMES[p.key], p.min, p.max, 0]); else await checkRecord(p, rec);
       for (const v of tries(p)) {
         writeParam(d, p, v); assert.equal(readParam(d, p), v); await u.all(obj.sendParam(p, v, d, u.ctx));

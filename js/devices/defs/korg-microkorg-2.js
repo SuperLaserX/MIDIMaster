@@ -531,6 +531,7 @@ const writeFavorites = serial(async (api) => {
   g.set(api.data.subarray(FAV_OFFSET, FAV_OFFSET + 8), FAV_OFFSET);
   await ask(api, msg.global(api.ctx, g), 0x23);
   api.setData(g);
+  return true;
 });
 
 // ------------------------------------------------------------------ Branch Library
@@ -801,7 +802,7 @@ export default {
       init: initGlobal, fetch: fetchGlobal, params: GLOBAL, cols: 2, notLive: true,
       sections: [{ key: 'fav', label: 'Favorites' }],
       note: 'Only the favorites of the global are known. Write favorites reads the global, changes them and sends it back (as Korg\'s Sound Librarian does).',
-      actions: [{ label: 'Write favorites', title: 'Read the global from the microKORG 2, put these favorites in and send it back', run: (api) => writeFavorites(api) }],
+      actions: [{ label: 'Write favorites', title: 'Read the global from the microKORG 2, put these favorites in and send it back', sends: true, run: (api) => writeFavorites(api) }],
       toSyx: (data, ctx) => msg.global(ctx, data),
       fromSyx: globalFromSyx,
     },

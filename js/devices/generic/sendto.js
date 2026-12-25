@@ -5,6 +5,7 @@
 // are asked in the dialog (views/choices.js); a performance carrying its own patches (links) puts them
 // into its parts too (obj.linkedParts, below).
 
+import { beforeWrite } from './beforewrite.js';
 import { h, clear, toast, dialog, confirmDialog } from '../../core/ui/dom.js';
 import { objectFromPatch, kindsOf, sharedKindOf } from '../patches.js';
 import { rowKind, sharedKind, fromBase64 } from '../../core/mainlib/format.js';
@@ -60,6 +61,15 @@ export function fitFor(g, r) {
   return obj ? { obj, mode: 'translate' } : null;
 }
 
+/** How row `r` loads into object `obj` of the open device ({obj, mode}), or null: fitFor() names the first object
+ *  that takes the kind, this one asks for a given page (a sound pasted into it). */
+export function fitObject(g, r, obj) {
+  if (!obj || !kindsOf(obj).includes(r.kind)) return null;
+  const same = r.device === g.entry.id || (g.def?.deviceIds || []).includes(r.device);
+  if (same && r.native !== false) return { obj, mode: 'native' };
+  return r.hasCommon && obj.fromCommon ? { obj, mode: 'translate' } : null;
+}
+
 /** The writable (bank, slot) positions of an object's memory, in order. */
 export function slotList(g, obj) {
   const s = obj.slots;
@@ -89,10 +99,11 @@ async function sendPaced(g, msgs, onProgress) {
 
 /**
  * The send dialog and the job. g: the open device module; lib: the Head Library; rows: Head Library
- * rows ({sub, id, name, kind, device, model, hasCommon, native}).
+ * rows ({sub, id, name, kind, device, model, hasCommon, native}). opts.obj: the page the rows are meant for (taken
+ * where it can load them); opts.noStore: no memory slot is offered (a pasted sound: the page or the edit buffer only).
  */
-export async function sendToDevice(g, lib, rows) {
-  const items = rows.map((r) => ({ r, m: fitFor(g, r) }));
+export async function sendToDevice(g, lib, rows, opts = {}) {
+  const items = rows.map((r) => ({ r, m: fitObject(g, r, opts.obj) || fitFor(g, r) }));
   // files of the device (PLUG-OUT files): the definition's own action, one file at a time
   const files = items.filter((x) => x.m?.mode === 'file');
   if (files.length && files.length === items.length) {
@@ -118,7 +129,7 @@ export async function sendToDevice(g, lib, rows) {
   if (one) modes.push(['editor', `Load into the ${obj.page || obj.label} page (nothing is sent)`]);
   // a whole send that writes what the unit keeps (sendKeeps) is not named an edit buffer send, and asks first
   if (one && obj.sendAll) modes.push(['buffer', sendKeeps(obj) ? `Load and send to the ${g.entry.model} (replaces data in its memory)` : `Load and send to the ${g.entry.model}'s edit buffer (heard at once)`]);
-  if (slots.length) modes.push(['slots', one ? 'Store into a memory slot' : `Store into ${jobs.length} memory slots, one after another`]);
+  if (slots.length && !opts.noStore) modes.push(['slots', one ? 'Store into a memory slot' : `Store into ${jobs.length} memory slots, one after another`]);
   if (!modes.length) { toast(`The ${g.entry.model}'s ${obj.label} has no memory to store into.`, 'warn'); return; }
 
   // one patch: to the edit buffer when the device has one; several: into memory slots
@@ -237,6 +248,7 @@ export async function sendToDevice(g, lib, rows) {
         if (!q || asked.has(q)) continue;
         if (!(await confirmDialog(x.obj.sendAll.label || 'Send', q, x.obj.sendAll.label || 'Send', true))) return;
         asked.add(q);
+        if (g.def?.beforeWrite && !(await beforeWrite(g, x.obj, asList(x.obj.sendAll.build(x.data, g.ctx))))) return;
       }
     }
     const { shown, sent } = await putOne(g, obj, jobs[0].r, c, mode, andParts ? parts : [], partSel?.value);
@@ -258,6 +270,7 @@ export async function sendToDevice(g, lib, rows) {
   const agreed = new Set();
   let stopped = false;
   const storePart = andParts && obj.linkedParts?.store;
+  const namesLater = []; // the list shows them once the stores went
   const held = g.def?.tidySend ? [] : null; // these go together at the end, tidied (one store for all)
   try {
     for (let j = 0; j < n; j++) {
@@ -274,24 +287,28 @@ export async function sendToDevice(g, lib, rows) {
         if (!(await confirmDialog(title, `${p.label}: ${text}`, yes, true))) { stopped = true; break; }
         agreed.add(text);
       }
-      if (held) held.push(...out);
+      if (held) held.push(...out); // (def.beforeWrite once for all of them, below)
+      else if (g.def?.beforeWrite && !(await beforeWrite(g, obj, out))) { stopped = true; break; }
       else {
         await sendPaced(g, out);
         const kept = await checkStored(g, obj, p.bank, p.slot, c.data, () => sendPaced(g, out)); // slots.stored: a unit that may lose a store
         if (!kept) { lost.push(p.label); toast(notStored(g.entry.model, p.label, kept), 'warn', 8000); continue; }
       }
-      if (obj.slots.name) g.setSlotName(obj.key, p.bank, p.slot, obj.slots.name(c.data) ?? '');
+      const named = () => { if (obj.slots.name) g.setSlotName(obj.key, p.bank, p.slot, obj.slots.name(c.data) ?? ''); };
+      if (held) namesLater.push(named); else named();
       // its patches, into the stored performance (obj.linkedParts.store)
       if (storePart && jobs[j].r.links) {
         for (const part of j === 0 && one ? parts : await linkedParts(g, lib, jobs[j].r, obj)) {
           const msgs = storePart(p.bank, p.slot, part.role, g.ctx, part.data);
-          if (msgs?.length) { await sendPaced(g, asList(msgs)); partsStored++; }
+          if (msgs?.length && (!g.def?.beforeWrite || await beforeWrite(g, obj, asList(msgs)))) { await sendPaced(g, asList(msgs)); partsStored++; }
         }
       }
       done.push(p.label);
     }
     if (held?.length) {
       const tidied = g.def.tidySend(held, g.ctx);
+      if (g.def.beforeWrite && !(await beforeWrite(g, obj, tidied))) { toast('Nothing was stored.', 'info'); return; }
+      for (const f of namesLater) f();
       await sendPaced(g, tidied, (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`));
       // def.afterSend, as in the Branch Library: a unit that can lose what it is sent has it read back
       if (g.def.afterSend) {

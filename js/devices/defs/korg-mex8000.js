@@ -135,6 +135,7 @@ async function send(api) {
   if (!ok) return;
   if (result === 'same') api.toast('Sent and read back: the same.', 'good', 5000);
   else api.toast(`The ${NAME} read back different from what was sent. Send it again.`, 'warn', 12000);
+  return result === 'same';
 }
 
 // ------------------------------------------------------------------ taking the banks out
@@ -182,7 +183,7 @@ const memory = {
   note: `The buttons of the ${NAME} start each transfer. To read, select Get from device, then press LOAD on the unit. To send, press SAVE on it first.`,
   fetch: read, receive: (raw) => (isOurs(raw) ? memoryOf(raw) : null),
   actions: [
-    { label: `Send to the ${NAME}`, title: 'Send this memory, then compare it with what the unit has', needs: 'sysex', run: send },
+    { label: `Send to the ${NAME}`, title: 'Send this memory, then compare it with what the unit has', needs: 'sysex', sends: true, run: send },
     { label: 'Banks to Head Library', title: 'The programs of each bank, as sounds of their own synthesizer', run: toHead },
     { label: 'Banks as .syx', title: 'One file for each bank, as its synthesizer takes it', run: toFiles },
     { label: 'Recording as MIDI file', title: 'The notes recorded on the unit', run: toMidi },

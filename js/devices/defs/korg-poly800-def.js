@@ -181,10 +181,11 @@ export function poly800Def(L, texts) {
     groupInfo: { 'Chord Memory': { note: 'The chord that one key plays in CHORD mode: the key and up to 7 notes above it.' } },
     note: `Changes stay here until Send. ${texts.settingsNote ?? ''}`.trim(),
     fetch: async (api) => settingsOf(await readMemory(api)),
-    actions: [{ label: 'Send', title: `Read the ${NAME}, put these settings in, send its memory back`, needs: ['sysex', 'reply'], run: async (api) => {
+    actions: [{ label: 'Send', title: `Read the ${NAME}, put these settings in, send its memory back`, needs: ['sysex', 'reply'], sends: true, run: async (api) => {
       if (!api.g.loadedKeys.has('settings')) { api.toast('First select Get from device: these are only default values.', 'warn', 5000); return; }
       const d = Uint8Array.from(api.data), ok = await rewrite(api, { change: (m) => withSettings(m, d) });
       api.setData(settingsOf(stateOf(api.g).copy)); say(api, ok, 'Settings sent and read back.');
+      return true; // (the page shows what was read back)
     } }],
     fromSyx: (msgs) => { const m = wholeOf(msgs); return m ? settingsOf(m) : null; },
   };
@@ -253,7 +254,9 @@ export function poly800Def(L, texts) {
     const m = of(api);
     if (!m) { api.toast(`Nothing was sent to the ${NAME} since it was connected.`, 'info', 4000); return; }
     if (!(await api.confirm(ASK[what][0], ASK[what][1], what === 'back' ? 'Put back' : 'Replace everything', true))) return;
-    say(api, await rewrite(api, { whole: true, change: () => m }), 'Sent and read back: the same.');
+    const ok = await rewrite(api, { whole: true, change: () => m });
+    say(api, ok, 'Sent and read back: the same.');
+    return ok;
   };
   const memory = {
     key: 'memory', page: 'Memory', icon: '▤', label: 'Whole memory', size: L.size, init: image, cols: 2, name: () => '', notLive: true, autoLoad: false, fetchOnOpen: false, needs: ['sysex', 'reply'],
@@ -264,8 +267,8 @@ export function poly800Def(L, texts) {
     note: `All 64 programs, the sequence, the chord memory and the MIDI settings, as read. Save it in the Branch Library before big changes.${texts.memoryNote ? ` ${texts.memoryNote}` : ''}`,
     fetch: readMemory,
     actions: [
-      { label: `Replace everything on the ${NAME}`, title: 'Send this whole memory', needs: ['sysex', 'reply'], run: replace('replace', (api) => P.tidyMemory(L, api.data)) },
-      { label: 'Put back', title: `Send the memory the ${NAME} had before the last send from here`, needs: ['sysex', 'reply'], run: replace('back', (api) => stateOf(api.g).before) },
+      { label: `Replace everything on the ${NAME}`, title: 'Send this whole memory', needs: ['sysex', 'reply'], sends: true, run: replace('replace', (api) => P.tidyMemory(L, api.data)) },
+      { label: 'Put back', title: `Send the memory the ${NAME} had before the last send from here`, needs: ['sysex', 'reply'], sends: false, run: replace('back', (api) => stateOf(api.g).before) },
     ],
     toSyx: (d) => P.dump(L, asKept(d)), fromSyx: wholeOf,
     // to another of the family: its programs, and the sequence as far as it fits

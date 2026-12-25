@@ -154,20 +154,20 @@ export function makeStudio(opt) {
     return [...(pc >= 0 ? [programChange(pc, chOf(ctx))] : []), programMessage(n, d, chOf(ctx))];
   }
   // Measured with both OS versions in the emulator: a program is stored and loaded in up to 2.5 s, and another one that comes
-  // before is lost, as is a value that comes while the unit works on the one before: 0.2 s for a value (the type of a reverb 1.5 s, the time of a gated one 0.4 s), 0.4 s for on/off and the links, 2 s for an
+  // before is lost, as is a value that comes while the unit works on the one before: 0.2 s for a value (a waveform, a chorus delay, a shift or detune 0.3-0.4 s, the type of a reverb 1.5 s, the time of a gated one 0.4 s), 0.4 s for on/off and the links, 2 s for an
   // input or output mode, 0.4 s for a preset (a reverb 2 s), 2-4 s for another algorithm (a reverb 6 s).
   const reverb = (e) => /Reverb/.test(e?.name || '');
   const digitalOf = (l) => (l ? `${l[262]},${l[263]}` : ''); // of the 12h values: inputs 1-2, digital output
   function gapAfter(b) {
     if ((b[0] & 0xf0) === 0xc0) return 1000; if (!isStudio(b)) return 0;
     switch (b[6]) {
-      case 0x42: return 3000; case 0x12: return quad || digitalOf(parse(b)?.data) === unit.digital ? 3000 : 10000; // a new digital input or output: 8 s case 0x14: return 200;
+      case 0x42: return 3000; case 0x12: return quad || digitalOf(parse(b)?.data) === unit.digital ? 3000 : 10000; case 0x14: return 200; // a new digital input or output: 8 s
       case 0x18: {
         if (b[10] === 0) return 500;
         const e = unit.mirror && P.moduleOf(unit.mirror, b[8]);
         if (b[10] === 2) return !unit.mirror || reverb(e) ? 2600 : 1200;
-        const name = reverb(e) ? e.params.find((x) => x.p === b[10])?.name : '';
-        return /^Type/.test(name) ? 2600 : name === 'Time' ? 800 : 250;
+        const name = e?.params.find((x) => x.p === b[10])?.name || '';
+        return reverb(e) && /^Type/.test(name) ? 2600 : reverb(e) && name === 'Time' ? 800 : /WvFrm|Dly|Shft|De?tn|Spread/.test(name) ? 500 : 250;
       }
       case 0x24: { const v = parse(b)?.values || []; return v.length <= 2 ? 2500 : v.length === 64 ? 500 : P.ALG.some((l) => reverb(l[v[1]]) && l[v[1]].params.length + 3 === v.length) ? 7000 : 4500; }
       default: return 0;
@@ -178,9 +178,12 @@ export function makeStudio(opt) {
   // The Quad stops ("Err4", "Err9": off and on again) when a message gives an effect some algorithms (the Dual Phaser, Dual Reverb
   // and others), because the values of the old one are still there; the Stereo Reverb also when all its values come in one message. So on
   // the Quad a new algorithm goes out with Store and load only, and 24h never for an effect.
-  // Each parameter names the bytes it changes ("reach"); it goes out only when all the others are as in the mirror.
+  // Each parameter names the bytes it changes (spans); it goes out only when all the others are as in the mirror. So while a new
+  // algorithm waits for Store and load, nothing of that effect goes out, and the mirror keeps the algorithm the unit has.
   const differs = (d, spans) => { const m = unit.mirror; if (!m) return true; for (let i = 0; i < SIZE; i++) if (d[i] !== m[i] && !(i >= AT.name && i < AT.name + NAME) && !spans.some(([a, n]) => i >= a && i < a + n)) return true; return false; };
   const LINKSPAN = [AT.links, 7 * LINKS];
+  /** Does the unit have the algorithm that the editor shows for the effect at place i? */
+  const hasAlg = (d, i) => !!unit.mirror && i >= 0 && (d[P.at(i)] & 127) === (unit.mirror[P.at(i)] & 127) && d[0] === unit.mirror[0];
   const isLive = (ctx, d = ctx?.data?.program) => { same(ctx); return !!d && !differs(d, []); };
   const modIndex = (d, role) => P.structure(d).mods.findIndex((m) => m.role === role);
   function sendParam(p, _v, d, ctx) {
@@ -206,6 +209,11 @@ export function makeStudio(opt) {
   const idx = (d, k) => P.structure(d).effects[k]?.i ?? -1;
   const span = (i) => [P.at(i), MOD];
   const ON = [[0, 'Off'], [1, 'On']];
+  /** The gate closes below the level that opens it: the unit moves the other threshold along, and so does the editor. */
+  function gate(d, i, p) {
+    const other = p.name === 'ThrshO' ? 'ThrshC' : p.name === 'ThrshC' ? 'ThrshO' : '', q = other && P.moduleOf(d, i).params.find((x) => x.name === other); if (!q) return;
+    const v = P.value(d, i, p.p), w = P.value(d, i, q.p); if (p.name === 'ThrshO' ? w > v : w < v) P.setValue(d, i, q.p, v);
+  }
   const effectParams = Array.from({ length: MOST }, (_, k) => {
     const group = `Effect ${k + 1}`, base = { group, section: 'effects', sendKey: `e${k}` }, gone = (d) => idx(d, k) < 0;
     const e = (d) => P.moduleOf(d, idx(d, k));
@@ -216,26 +224,26 @@ export function makeStudio(opt) {
         live: (d) => { if (quad) return null; const i = idx(d, k); return { spans: [span(i), LINKSPAN], build: (ch, was) => [moduleMessage(d, i, ch), ...(P.linksOf(d).some((x) => d[AT.links + 7 * x.l] !== was[AT.links + 7 * x.l]) ? [moduleMessage(d, modIndex(d, 4), ch)] : [])] }; },
         help: 'What this effect is. It starts with neutral values' + (quad ? '. The Quad takes another algorithm only with Store and load' : '') },
       { ...base, key: `e${k}_on`, label: 'Effect', options: ON, get: (d) => (gone(d) || P.isOn(d, idx(d, k)) ? 1 : 0), set: (d, v) => { if (!gone(d)) P.setOn(d, idx(d, k), v); },
-        dynamic: (d) => ({ hidden: gone(d) }), live: (d) => { const i = idx(d, k); return { spans: [span(i)], build: (ch) => [valueMessage(i, 0, P.isOn(d, i) ? 1 : 0, ch)] }; }, help: 'Off: the program loads with this effect bypassed' },
+        dynamic: (d) => ({ hidden: gone(d) }), live: (d) => { const i = idx(d, k); return hasAlg(d, i) ? { spans: [[P.at(i), 1]], build: (ch) => [valueMessage(i, 0, P.isOn(d, i) ? 1 : 0, ch)] } : null; }, help: 'Off: the program loads with this effect bypassed' },
       { ...base, key: `e${k}_pre`, label: 'Preset', relayout: true, control: 'list', options: [[CUSTOM, 'Own values']],
         get: (d) => { const i = idx(d, k); return i < 0 || P.custom(d, i) ? CUSTOM : d[P.at(i) + 1] & 127; },
         set: (d, v) => { const i = idx(d, k); if (i < 0 || !e(d)?.presets.length) return; const a = P.at(i);
           if (v === CUSTOM) { if (P.known(d, i)) d[a + 1] = CUSTOM; else { const c = d[a], links = d.slice(AT.links, AT.links + 7 * LINKS); P.setAlgorithm(d, i, c & 127); d[a] = c; d.set(links, AT.links); } } else if ((d[a + 1] & 127) !== v || d[a + 1] === CUSTOM) { d.fill(0, a + 2, a + MOD); d[a + 1] = v; } },
         dynamic: (d) => { const m = gone(d) ? null : e(d); return m?.presets.length ? { hidden: false, options: [[CUSTOM, 'Own values'], ...m.presets.map((t, v) => [v, t])] } : { hidden: true }; },
-        live: (d) => { const i = idx(d, k); const was = unit.mirror, own = P.custom(d, i), unchanged = own && was && P.moduleOf(d, i).params.every((p) => P.value(d, i, p.p) === P.value(was, i, p.p)); if (own && !unchanged && quad) return null; return { spans: [span(i)], preset: i, build: (ch) => (unchanged ? [] : [own ? moduleMessage(d, i, ch) : valueMessage(i, 2, d[P.at(i) + 1], ch)]) }; },
+        live: (d) => { const i = idx(d, k); const was = unit.mirror, own = P.custom(d, i), unchanged = own && was && P.moduleOf(d, i).params.every((p) => P.value(d, i, p.p) === P.value(was, i, p.p)); if ((own && !unchanged && quad) || !hasAlg(d, i)) return null; return { spans: [[P.at(i) + 1, MOD - 1]], preset: i, build: (ch) => (unchanged ? [] : [own ? moduleMessage(d, i, ch) : valueMessage(i, 2, d[P.at(i) + 1], ch)]) }; },
         help: 'One of the unit\'s own settings of this algorithm. Changing a value below makes it Own values' },
       { ...base, key: `e${k}_only`, label: 'Dry signal', options: [[0, 'As in the preset'], [1, `None, effect at ${WET}%`]],
         get: (d) => { const i = idx(d, k); return i >= 0 && !P.custom(d, i) && d[P.at(i) + 1] & ONLY ? 1 : 0; },
         set: (d, v) => { const i = idx(d, k); if (i < 0 || P.custom(d, i)) return; const a = P.at(i), n = (d[a + 1] & 127) | (v ? ONLY : 0); if (n !== d[a + 1]) { d.fill(0, a + 2, a + MOD); d[a + 1] = n; } },
         dynamic: (d) => { const i = idx(d, k); return { hidden: i < 0 || P.custom(d, i) || !e(d)?.params.some((p) => p.name === 'Dry:Lvl') }; },
-        live: (d) => { const i = idx(d, k); return { spans: [span(i)], preset: i, build: (ch) => [valueMessage(i, 2, d[P.at(i) + 1], ch)] }; }, help: 'None: only the effect is heard, as for the send of a mixing desk' },
+        live: (d) => { const i = idx(d, k); return hasAlg(d, i) ? { spans: [[P.at(i) + 1, MOD - 1]], preset: i, build: (ch) => [valueMessage(i, 2, d[P.at(i) + 1], ch)] } : null; }, help: 'None: only the effect is heard, as for the send of a mixing desk' },
       ...Array.from({ length: room[k] }, (_v, j) => {
         const at = (d) => { const i = idx(d, k), p = i < 0 ? null : P.moduleOf(d, i)?.params[j]; return p && !p.hidden && P.known(d, i) ? { i, p } : null; };
         return { ...base, key: `e${k}_v${j}`, label: `Value ${j + 1}`, sendKey: `e${k}_v${j}`, min: 0, max: 255,
           get: (d) => { const x = at(d); return !x ? 0 : x.p.time ? P.value(d, x.i, x.p.p - 1) << 8 | P.value(d, x.i, x.p.p) : P.value(d, x.i, x.p.p); },
-          set: (d, v) => { const x = at(d); if (!x) return; if (x.p.time) P.setValue(d, x.i, x.p.p - 1, v >> 8); P.setValue(d, x.i, x.p.p, v & 255); if (P.moduleOf(d, x.i).presets.length) d[P.at(x.i) + 1] = CUSTOM; },
+          set: (d, v) => { const x = at(d); if (!x) return; if (x.p.time) P.setValue(d, x.i, x.p.p - 1, v >> 8); P.setValue(d, x.i, x.p.p, v & 255); gate(d, x.i, x.p); if (P.moduleOf(d, x.i).presets.length) d[P.at(x.i) + 1] = CUSTOM; },
           dynamic: (d) => { const x = at(d); if (!x) return { hidden: true, options: undefined }; return x.p.time ? { hidden: false, label: x.p.label, options: undefined, min: 0, max: x.p.time, format: timeText, knobScale: 'raw' } : { hidden: false, label: x.p.label, options: P.choices(d, x.i, x.p) }; },
-          live: (d) => { const x = at(d); if (!x) return null; return { spans: [span(x.i)], build: (ch) => [...(x.p.time ? [valueMessage(x.i, x.p.p - 1, P.value(d, x.i, x.p.p - 1), ch)] : []), valueMessage(x.i, x.p.p, P.value(d, x.i, x.p.p), ch)] }; },
+          live: (d) => { const x = at(d); if (!x || !hasAlg(d, x.i)) return null; const a = P.at(x.i), pair = /^Thrsh[OC]$/.test(x.p.name) ? P.moduleOf(d, x.i).params.filter((q) => /^Thrsh[OC]$/.test(q.name)) : [x.p]; return { spans: [[a + 1, 1], ...pair.map((q) => (q.time ? [a + q.p - 1, 2] : [a + q.p, 1]))], build: (ch) => [...(x.p.time ? [valueMessage(x.i, x.p.p - 1, P.value(d, x.i, x.p.p - 1), ch)] : []), valueMessage(x.i, x.p.p, P.value(d, x.i, x.p.p), ch)] }; },
           help: 'A value of the algorithm above' };
       }),
     ];
@@ -248,7 +256,7 @@ export function makeStudio(opt) {
     key, group: 'In and out', section: 'inout', label, options: options || PERCENT, control: o ? undefined : 'list',
     get: (d) => { const i = modIndex(d, role); return i < 0 ? 0 : d[P.at(i) + o]; }, set: (d, v) => { const i = modIndex(d, role); if (i >= 0) d[P.at(i) + o] = v; },
     dynamic: (d) => { const s = P.structure(d); if (modIndex(d, role) < 0) return { hidden: true }; return o ? { hidden: false } : { hidden: false, options: (role === P.INPUT ? s.inputs : s.outputs).map((t, v) => [v, t]) }; },
-    live: (d) => { const i = modIndex(d, role); return { spans: [span(i)], build: (ch) => [o ? valueMessage(i, 1, d[P.at(i) + 3], ch) : moduleMessage(d, i, ch)] }; }, // the whole module: on the Studio 400 a new mode alone sets the level to 0
+    live: (d) => { const i = modIndex(d, role); return { spans: [o ? [P.at(i) + o, 1] : span(i)], build: (ch) => [o ? valueMessage(i, 1, d[P.at(i) + 3], ch) : moduleMessage(d, i, ch)] }; }, // the whole module: on the Studio 400 a new mode alone sets the level to 0
     help,
   });
 
@@ -322,14 +330,35 @@ export function makeStudio(opt) {
     const l = await ask(api, msg(ch, 0x13), (m) => m.kind === 'levels'), s = await ask(api, msg(ch, 0x11), (m) => m.kind === 'settings');
     const d = Uint8Array.from([...l.data, ...s.data]); unit.map = mapOf(d); unit.digital = digitalOf(s.data); return d;
   }
+  // The page the unit shows, a byte of its OS (D884h): 0 program, 1 effect, 2 name and store, 3 utility, 4 input levels, 6 bypassed.
+  // On page 2 settings stop it until a key is pressed (on the Studio 400 a stored program too); on page 4 input levels flood the Quad's output.
+  const PAGE_AT = 0x81884, BUSY = { 2: 'Store', 4: 'input level' };
+  /** The name of the page that must be left before settings go out, or ''. */
+  async function busyPage(api) { await info(api); return BUSY[(await memory(api, PAGE_AT, 1))[0]] || ''; }
+  const LEAVE = `The ${UNIT} must show its program, not its Store page: there it stops answering until you press a key.`;
+  /** What the Branch Library asks before a dump with such messages goes back. */
+  function sendQuestion(msgs) {
+    const kinds = new Set(msgs.map((m) => parse(m)?.kind)); if (!kinds.has('settings') && !kinds.has('levels') && (quad || !kinds.has('program'))) return null;
+    return { title: 'Check the display first', text: kinds.has('levels') ? LEAVE.replace('Store page:', 'Store or input level page:') : LEAVE, ok: 'It shows its program' };
+  }
+  /** Ask, look at the unit's page, ask again while it is one that must be left, then send. */
+  async function askAndSend(api) {
+    let text = `Write these settings into the ${UNIT}? Read them first, so that you change only what you want.`, title = 'Send the settings', ok = 'Send';
+    for (;;) {
+      if (!(await api.confirm(title, text, ok))) return false;
+      const page = await busyPage(api); if (!page) { await sendSettings(api); return true; }
+      title = 'Leave this page first'; ok = 'Check again and send'; text = `The ${UNIT} shows its ${page} page and stops answering when settings arrive there. Go back to its program display.`;
+    }
+  }
   /** Read the settings, write what differs, read them back. */
   async function sendSettings(api) {
     const d = Uint8Array.from(api.data), old = await readSettings(api), ch = chOf(api.ctx), [levels, rest] = settingsMessages(d, ch);
     const out = [...(d.slice(0, 4).some((v, i) => v !== old[i]) ? [levels] : []), ...(d.slice(4).some((v, i) => v !== old[4 + i]) ? [rest] : [])];
     if (!out.length) { api.toast?.('The unit has these settings already.', 'good'); return 0; }
+    const page = await busyPage(api); if (page) throw new Error(`Nothing was sent: the unit shows its ${page} page. Go back to its program display.`);
     for (const m of out) await api.g.client.send(m);
     const now = await readSettings(api).catch(() => null);
-    if (!now) throw new Error('The unit does not answer. Press 0 on the unit (it may show its store or level page), then read the settings again.');
+    if (!now) throw new Error('The unit does not answer. Go back to its program display (it may show its Store or input level page), then read the settings again.');
     // the Studio 400 takes the last three bytes only with a digital interface, and the clock only while inputs 1-2 are analog (0AFA5h-0B0ABh in its OS)
     const wrong = (quad ? [] : [S.digital, S.digout, ...(now[S.digital] ? [] : [S.clock])]).filter((i) => (now[i] === 1) !== (d[i] === 1));
     if (now.some((v, i) => v !== d[i] && (quad || (i !== S.digital && i !== S.digout && i !== S.clock)))) throw new Error('The unit did not take every setting. Read them again and check.');
@@ -498,7 +527,7 @@ export function makeStudio(opt) {
       { label: 'Out', sub: `from ${s.to.map(who).join(', ').replaceAll('effect ', '')}` }]);
   }
   const held = (n, ctx) => ctx?.names?.program?.get?.(`0:${n}`) || null;
-  const replaces = (verb, n, d, ctx) => { const now = held(n, ctx); return `${verb} "${P.nameOf(d)}" into user program ${n + 1}? It replaces ${now ? `"${now}"` : 'what is there'}.`; };
+  const replaces = (verb, n, d, ctx) => { const now = held(n, ctx); return `${verb} "${P.nameOf(d)}" into user program ${n + 1}? It replaces ${now ? `"${now}"` : 'what is there'}.${quad ? '' : ` ${LEAVE}`}`; };
   const liveNote = (ctx) => {
     const d = ctx?.data?.program, unknown = d ? waiting(d).map((i) => P.structure(d).mods[i].letter) : [];
     const more = unknown.length ? ` The values of effect ${unknown.join(', ')} are those of the preset. Read preset values shows them.` : '';
@@ -517,7 +546,7 @@ export function makeStudio(opt) {
     isRequest: (raw) => ['ask', 'read', 'askProgram', 'askSettings', 'askLevels'].includes(parse(raw)?.kind),
     requests: [{ label: 'Memory header address (which OS)', bytes: (ctx) => msg(chOf(ctx), 0x00), timeout: 3000 }],
     completeDump, completeDumpTitle: 'Read the user programs and the settings and save them in the Branch Library',
-    skipOnSend, simulate, libraryItems,
+    skipOnSend, sendQuestion, simulate, libraryItems,
     objects: [
       {
         key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, init,
@@ -561,10 +590,8 @@ export function makeStudio(opt) {
         sections: [{ key: 'unit', label: 'Unit and MIDI' }, { key: 'map', label: 'Program map' }],
         toSyx: (d, ctx) => Uint8Array.from(settingsMessages(d, chOf(ctx)).flatMap((m) => Array.from(m))),
         fromSyx: (msgs) => { const L = msgs.map(parse), s = L.find((m) => m?.kind === 'settings'), l = L.find((m) => m?.kind === 'levels'); return s && l ? Uint8Array.from([...l.data, ...s.data]) : null; },
-        note: `Changes stay here until you send them. Before you send, leave the unit on its program display (press 0): on its store or level page it stops answering when settings arrive.`,
-        actions: [{ label: `Send to the ${UNIT}`, title: 'Read the settings, write what differs, read them back', run: async (api) => {
-          if (await api.confirm('Send the settings', `Write these settings into the ${UNIT}? Read them first, so that you change only what you want. The unit must show its program display (press 0).`, 'Send')) await sendSettings(api);
-        } }],
+        note: `Changes stay here until you send them. Before you send, leave the unit on its program display. The editor checks this first.`,
+        actions: [{ label: `Send to the ${UNIT}`, sends: true, title: 'Read the settings, write what differs, read them back', run: askAndSend }],
       },
     ],
     midiNotes: [
@@ -574,5 +601,5 @@ export function makeStudio(opt) {
       'A program change loads a program through the program map. Controllers and channel pressure move the values linked to them. Notes do nothing.',
     ],
   };
-  return { def, P, unit, S, N, parse, msg, pairs, programMessage, programChange, readMessage, valueMessage, moduleMessage, readProgram, readSettings, sendSettings, readNames, readMap, play, write, changeFor, isLive, sendParam, receive, waiting, presetAt, fillPreset, initSettings, settingsMessages, info, programParams, settingsParams, toCommon, fromCommon, simulate, drawStructure, init };
+  return { def, P, unit, S, N, parse, msg, pairs, programMessage, programChange, readMessage, valueMessage, moduleMessage, readProgram, readSettings, sendSettings, askAndSend, busyPage, PAGE_AT, sendQuestion, readNames, readMap, play, write, changeFor, isLive, sendParam, receive, waiting, presetAt, fillPreset, initSettings, settingsMessages, info, programParams, settingsParams, toCommon, fromCommon, simulate, drawStructure, init };
 }

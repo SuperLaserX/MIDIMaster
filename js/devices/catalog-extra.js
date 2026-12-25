@@ -12,15 +12,22 @@ export const CATALOG_FIXES = {
   // the K1rII has an entry of its own below (docs/devices/kawai-k1.md)
   'kawai-k1': { cpu: ['uPD78310'] },
   // its program has no serial port and no MIDI (intdocs/lanes/korg.md, row 12)
+  'yamaha-rm1x': { cpu: ['SH7043'] }, // docs/devices/yamaha-rm1x.md
   'yamaha-qy20': { cpu: ['H8/500'] }, // docs/devices/yamaha-qy20.md
   'yamaha-qy300': { cpu: ['H8/510'] }, // docs/devices/yamaha-qy300.md
   'korg-ddd1': { cpu: ['uPD7810'] }, // docs/devices/korg-ddd1.md
   'korg-ddd5': { cpu: ['uPD7810'] }, // docs/devices/korg-ddd5.md
+  'korg-es1': { cpu: ['H8S'] }, // docs/devices/korg-es1.md
   'korg-sas20': { cpu: ['8085'], midi: 'N', sysex: '' },
   'korg-poly800': { cpu: ['8085'] }, 'korg-ex800': { cpu: ['8085'] }, // docs/devices/korg-poly800.md
   'korg-mex8000': { cpu: ['HD6303'], type: 'oth' }, // keeps other units' sounds: docs/devices/korg-mex8000.md
   'evolution-evs1': { cpu: ['8051'], sysex: '00 20 08' },
   'roland-mks80': { cpu: ['8031'] }, // docs/devices/roland-mks80.md
+  'roland-s10': { cpu: ['8032'] }, 'roland-mks100': { cpu: ['8032'] }, 'roland-s220': { cpu: ['8032'] }, // docs/devices/roland-s10.md, roland-s220.md
+  'roland-dj70': { cpu: ['80C196KB'] }, 'roland-dj70mk2': { cpu: ['80C196KB'] }, // docs/devices/roland-dj70.md
+  'roland-s550': { cpu: ['8095'] }, // docs/devices/roland-s550.md
+  'roland-sp700': { cpu: ['80C196KB'] }, // docs/devices/roland-sp700.md
+  'roland-ms1': { cpu: ['H8/300H'] }, // docs/devices/roland-ms1.md
   'roland-juno106': { cpu: ['uPD7810'] }, // docs/devices/roland-juno106.md
   'roland-mks7': { cpu: ['uPD7810'] }, // docs/devices/roland-mks7.md
   'roland-u110': { cpu: ['P8098'] }, // docs/devices/roland-u110.md
@@ -167,6 +174,11 @@ export const CATALOG_EXTRA = [
     id: 'yamaha-mu15', maker: 'Yamaha', model: 'MU15', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['H8S'], archives: ['Yamaha/MU15/Yamaha MU15 (MAME mu15).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // a sampling sequencer of 2001: settings over MIDI, everything else in files (docs/devices/yamaha-rs7000.md)
+  {
+    id: 'yamaha-rs7000', maker: 'Yamaha', model: 'RS7000', type: 'seq', midi: 'Y', sysex: '43',
+    cpu: ['SH-3'], archives: ['Yamaha/RS7000/r7122up.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
   // a workstation of 1995: the QY700's voices with editable elements (docs/devices/yamaha-qs300.md)
   {
     id: 'yamaha-qs300', maker: 'Yamaha', model: 'QS300', type: 'syn', midi: 'Y', sysex: '43',
@@ -218,7 +230,11 @@ export const CATALOG_EXTRA = [
     id: 'roland-vsynth-gt', maker: 'Roland', model: 'V-Synth GT', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-4A'], archives: ['V-Synth GT/V_Synth_GT_Ver_200.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
   },
-  // The VariOS runs the program chosen at power on; these two have an SysEx map of their own (its base program: no editor yet).
+  // The VariOS runs the program chosen at power on: its own (a sample player), or one of these two. Each has an SysEx map of its own.
+  {
+    id: 'roland-varios', maker: 'Roland', model: 'VariOS', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-4'], archives: ['VariOSv107.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
   {
     id: 'roland-varios-8', maker: 'Roland', model: 'VariOS-8', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-4'], archives: ['VariOS-8_Win120.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
@@ -226,6 +242,14 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-varios-303', maker: 'Roland', model: 'VariOS 303', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-4'], archives: ['VariOS_303_Win120.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  {
+    id: 'korg-emx1', maker: 'Korg', model: 'Electribe EMX-1', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-emx1.md
+    cpu: ['SH-3'], archives: ['EMX_V102.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  {
+    id: 'korg-esx1', maker: 'Korg', model: 'Electribe ESX-1', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-esx1.md
+    cpu: ['SH-3'], archives: ['ESX_V102.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
   },
   // The XT's other two engines are separate applications with their own MIDI implementation.
   {
@@ -293,8 +317,64 @@ export const CATALOG_EXTRA = [
     cpu: ['Roland BMC'], archives: ['boutique2_sys_107.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-vp03.md' }, strings: [],
   },
   {
+    id: 'roland-sp-404mkii', maker: 'Roland', model: 'SP-404MKII', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['sp404mk2_sys_v552.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-sp-404mkii.md' }, strings: [],
+  },
+  {
+    id: 'roland-sp-606', maker: 'Roland', model: 'SP-606', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['V850'], archives: ['SP606v109.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-sp-606.md' }, strings: [],
+  },
+  {
+    id: 'roland-mv-8000', maker: 'Roland', model: 'MV-8000', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['SH'], archives: ['MV8000v354.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-mv-8000.md' }, strings: [],
+  },
+  {
+    id: 'roland-mv-8800', maker: 'Roland', model: 'MV-8800', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['SH'], archives: ['MV8800_V101.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-mv-8000.md' }, strings: [],
+  },
+  {
+    id: 'roland-sp-808', maker: 'Roland', model: 'SP-808', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['H8S'], archives: ['SP808v1050.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-sp-808.md' }, strings: [],
+  },
+  {
+    id: 'roland-sp-808ex', maker: 'Roland', model: 'SP-808EX', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['H8S'], archives: ['SP808EXv1001.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-sp-808.md' }, strings: [],
+  },
+  {
     id: 'roland-tr8', maker: 'Roland', model: 'TR-8', type: 'drm', midi: 'Y', sysex: '',
     cpu: ['Roland BMC'], archives: ['tr8_sys_v161.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-tr8.md' }, strings: [],
+  },
+  {
+    id: 'roland-td20', maker: 'Roland', model: 'TD-20', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['V850'], archives: ['Roland/TD-20/td20_sys_v110.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-td20.md' }, strings: [],
+  },
+  {
+    id: 'roland-td12', maker: 'Roland', model: 'TD-12', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['V850'], archives: ['Roland/TD-12/TD12v1.11.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-td12.md' }, strings: [],
+  },
+  {
+    id: 'roland-spds', maker: 'Roland', model: 'SPD-S', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['V850'], archives: ['Roland/SPD-S/SPD-S_CF_v120.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-spds.md' }, strings: [],
+  },
+  {
+    id: 'roland-spdsx', maker: 'Roland', model: 'SPD-SX', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['ARM'], archives: ['Roland/SPD-SX/spdsx_sys_v110.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-spdsx.md' }, strings: [],
+  },
+  {
+    id: 'roland-td8', maker: 'Roland', model: 'TD-8', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['SH-2'], archives: ['Roland/TD-8/TD8v110.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-td8.md' }, strings: [],
+  },
+  {
+    id: 'roland-td15', maker: 'Roland', model: 'TD-15', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/TD-15/td15_sys_v114.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-td15.md' }, strings: [],
+  },
+  {
+    id: 'roland-td11', maker: 'Roland', model: 'TD-11', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/TD-11/td11_sys_v115.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-td15.md' }, strings: [],
+  },
+  {
+    id: 'roland-hpd20', maker: 'Roland', model: 'HPD-20', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/HPD-20/hpd20_sys_v104.zip'], evidence: { added: 'by hand, 2026-12-25; docs/devices/roland-hpd20.md' }, strings: [],
   },
   {
     id: 'roland-system8-sh101', maker: 'Roland', model: 'SYSTEM-8 PLUG-OUT SH-101', type: 'syn', midi: 'Y', sysex: '41',
@@ -530,6 +610,11 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-tr-8s', maker: 'Roland', model: 'TR-8S', type: 'drm', midi: 'Y', sysex: '41',
     cpu: ['Roland BMC (ARM)'], archives: ['Roland/TR-8S/tr8s_sys_v300.zip'], evidence: { added: 'by hand, 2026-12-14' }, strings: [],
+  },
+  // The TR-6S: the TR-8S's messages for six instruments; its program is encrypted (docs/devices/roland-tr-6s.md).
+  {
+    id: 'roland-tr-6s', maker: 'Roland', model: 'TR-6S', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: ['Roland BMC (ARM)'], archives: ['Roland/TR-6S/tr6s_sys_v200.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
   },
   {
     id: 'korg-opsix', maker: 'Korg', model: 'opsix', type: 'syn', midi: 'Y', sysex: '42',
@@ -1164,10 +1249,64 @@ export const CATALOG_EXTRA = [
     id: 'roland-juno-g', maker: 'Roland', model: 'JUNO-G', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-4'], archives: ['Roland/JUNO-G'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
   },
+  // The JUNO-G's successor in sound: its blocks, 256 user patches and performances, a vocoder and auto pitch (docs/devices/roland-juno-ds.md).
+  {
+    id: 'roland-juno-ds', maker: 'Roland', model: 'JUNO-DS', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/JUNO-DS'], evidence: { added: 'by hand, 2026-12-25; from its update' }, strings: [],
+  },
+  // A groovebox with the XV family's sounds: 16 parts, patterns as MIDI files (docs/devices/roland-mc909.md).
+  {
+    id: 'roland-mc909', maker: 'Roland', model: 'MC-909', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-4'], archives: ['Roland/MC-909'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // A stage organ with two ensemble parts; 64 favorites, stored on its panel only (docs/devices/roland-vr700.md).
+  {
+    id: 'roland-vr700', maker: 'Roland', model: 'VR-700', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/VR-700'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // An organ with drawbars, a piano and a synth part; 64 registrations (docs/devices/roland-vr760.md).
+  {
+    id: 'roland-vr760', maker: 'Roland', model: 'VR-760', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: ['SH7709A'], archives: ['VR760v105.zip'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // Tone wheel organ with three orchestral parts, 64 registrations (docs/devices/roland-vk88.md).
+  {
+    id: 'roland-vk88', maker: 'Roland', model: 'VK-88', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: ['SH7709A'], archives: ['Roland/VK-88'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // Patches of two tones, rhythm sets and sixteen parts (docs/devices/roland-junod.md).
+  {
+    id: 'roland-junod', maker: 'Roland', model: 'JUNO-D', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2'], archives: ['Roland/Juno-D'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // Patches of two oscillators, rhythm sets and four parts (docs/devices/roland-sh32.md).
+  {
+    id: 'roland-sh32', maker: 'Roland', model: 'SH-32', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2'], archives: ['Roland/SH-32'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // The MC-909's relative with a USB MIDI port (docs/devices/roland-mc808.md).
+  {
+    id: 'roland-mc808', maker: 'Roland', model: 'MC-808', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-4'], archives: ['Roland/MC-808'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
   // Two SuperNATURAL synth tones, an analog tone and a drum kit to a program (docs/devices/roland-jdxi.md).
   {
     id: 'roland-jdxi', maker: 'Roland', model: 'JD-Xi', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-2A'], archives: ['Roland/JD-Xi'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // Guitar synthesizer: two PCM tones and a modeling tone (docs/devices/roland-gr55.md).
+  {
+    id: 'roland-gr55', maker: 'Roland', model: 'GR-55', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/GR-55'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // V-Guitar and V-Bass systems: two COSM instruments and two effect chains (docs/devices/roland-vg99.md).
+  {
+    id: 'roland-vg99', maker: 'Roland', model: 'VG-99', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['V850'], archives: ['Roland/VG-99'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  {
+    id: 'roland-vb99', maker: 'Roland', model: 'VB-99', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['V850'], archives: ['Roland/VB-99'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
   },
   // Four analog and four SuperNATURAL synth parts to a program (docs/devices/roland-jdxa.md).
   {
@@ -1178,6 +1317,11 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-integra7', maker: 'Roland', model: 'INTEGRA-7', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-2A'], archives: ['Roland/Integra-7'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // Two live sets of four SuperNATURAL layers, a solo and a percussion part (docs/devices/roland-jupiter80.md).
+  {
+    id: 'roland-jupiter80', maker: 'Roland', model: 'Jupiter-80', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: ['SH-2A'], archives: ['Roland/Jupiter-80'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
   },
   // Two of the SC-55 generation (docs/devices/roland-sc55.md).
   {

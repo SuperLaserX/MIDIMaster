@@ -448,14 +448,14 @@ export function buildTX81Z(V) {
       if (!full) return [];
       if (hdr === PM) return [bulkHeader(c, PM, unit.pmem ||= initPmem(templates))];
       const kd = kinds.find((x) => x.hdr === hdr);
-      return kd ? [bulkHeader(c, hdr, (unit[kd.object] ||= initOf(kd)))] : [];
+      return kd ? [bulkHeader(c, hdr, (unit[kd.object] ||= initOf(kd)))] : V.simulateRequest?.(unit, hdr, c) ?? [];
     },
     simulateBulk: (unit, b) => {
       if (b?.ok && b.header === PE) unit.perf = fitNotes(pcedFromTx(b.body));
       if (!full || !b?.ok) return;
       if (b.header === PM && b.body.length === PM_SIZE) unit.pmem = Uint8Array.from(b.body);
       const kd = kinds.find((x) => x.hdr === b.header && x.size === b.body.length);
-      if (kd) unit[kd.object] = Uint8Array.from(b.body);
+      if (kd) unit[kd.object] = Uint8Array.from(b.body); else V.simulateBulk?.(unit, b);
     },
     simulateParam: (unit, pc) => { if (pc.group === 4 && pc.num < PCED_SIZE) (unit.perf ||= initP())[pc.num] = pc.value; return []; },
     extend(def, { ch }) {

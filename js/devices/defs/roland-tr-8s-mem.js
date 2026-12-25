@@ -7,6 +7,7 @@
 
 import { STRUCTS, LAYOUTS, PRESET_TONES } from './roland-tr-8s-map.js';
 import { dt1, rq1, parse, n7, DEV, CMD, readBlock, writeBlock, command } from './roland-tr-8s-samples.js';
+import { SLOTS, TR8S, modelOf } from './roland-tr-models.js';
 
 export const a2i = (bytes) => bytes.reduce((v, b) => v * 128 + b, 0);
 export const i2a = (v, n = 3) => n7(v, n);
@@ -14,7 +15,7 @@ const SIZE7 = { b: 1, n2: 2, n4: 4, n8: 8 };
 const BIN = { b: 1, n2: 1, n4: 2, n8: 4 };
 export const size7 = (form) => (form[0] === 's' ? Number(form.slice(1)) : SIZE7[form]);
 
-export const INSTRUMENTS = ['BD', 'SD', 'LT', 'MT', 'HT', 'RS', 'HC', 'CH', 'OH', 'CC', 'RC'];
+export const INSTRUMENTS = SLOTS;
 export const VARIATIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'FILL 1', 'FILL 2'];
 
 /**
@@ -211,7 +212,7 @@ function readAreaNow(io, area, n, { dev = DEV, timeout = 1500, into = null } = {
   return new Promise((resolve, reject) => {
     let got = 0;
     let timer = null;
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => { off?.(); reject(new Error(`the TR-8S sent ${got} of ${want} bytes (check that input and output are TR-8S CTRL)`)); }, timeout); };
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => { off?.(); reject(new Error(`the ${modelOf(io).name} sent ${got} of ${want} bytes (check that input and output are ${modelOf(io).name} CTRL)`)); }, timeout); };
     const off = io.on((raw) => {
       const l = locate(raw);
       if (!l || l.area !== area || l.n !== n) return;
@@ -292,7 +293,7 @@ export const CATEGORY_NAMES = ['IMPORT', 'BD', 'SD', 'TOM', 'RS', 'HC', 'CH/OH',
 export const TONE_TYPES = { 0: 'empty', 1: 'ACB', 2: 'SAMPLE', 3: 'FM', 4: 'FM MODEL', 5: 'ACB MODEL' };
 export const USER_FIRST = 624;
 /** The user samples' names and categories as the editor read them (Map tone -> { name, category }); null until read. */
-export const tones = { user: null };
+export const tones = TR8S.tones;
 /** The tone shown as the unit numbers it (1-1024). */
 export const toneNumber = (t) => String(t + 1).padStart(4, '0');
 

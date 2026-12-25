@@ -8,6 +8,7 @@ import { countsText, countsTitle } from './home.js';
 import { slotsOf, channelValue } from '../core/midi/inputs.js';
 import { mappingTable } from '../core/ui/mappings.js';
 import { rescanButton } from '../core/ui/ports.js';
+import { keptCount, clearKept } from '../devices/generic/kept.js';
 
 const ACCENTS = ['#f2b544', '#5aa7f2', '#4fc28a', '#ef5d5d', '#b48cf2', '#f28cc2', '#3fd0d0'];
 
@@ -131,6 +132,34 @@ export function settingsView(root, shell) {
     empty: 'No global mappings yet. Add one, for example CC 74 to Filter Cutoff. Learn takes the controller you move.',
   });
 
+  // The keys of an editor page (devices/generic/views/editor.js stateKey), one list. Cmd and Option on a Mac.
+  const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
+  const C = MAC ? 'Cmd' : 'Ctrl', A = MAC ? 'Option' : 'Alt';
+  const KEYS = [
+    [[`${C}+Z`], 'Undo'],
+    [[`${C}+Y`, `${C}+Shift+Z`], 'Redo'],
+    [[`${C}+Enter`], 'Send the whole sound to the unit'],
+    [[`${C}+G`], 'Get from device'],
+    [[`${C}+S`], 'Store in the slot (asks first)'],
+    [[`${A}+Left`, `${A}+Right`], 'The tab before, the next tab'],
+    [[`${A}+Up`, `${A}+Down`], 'The slot before, the next slot'],
+    [['F6'], 'From the sidebar to the page, and back'],
+  ];
+  const keysList = () => h('div.keys-list', KEYS.flatMap(([keys, text]) => [h('span', keys.flatMap((k, i) => [i ? ' ' : null, h('kbd', k)])), h('span', text)]));
+  // The sounds kept when their device was left (devices/generic/kept.js)
+  const keptRow = () => {
+    const n = keptCount(shell.demo);
+    const info = h('span.small.muted', n.sounds ? `${n.sounds} changed sound${n.sounds === 1 ? '' : 's'} kept (${n.devices} device${n.devices === 1 ? '' : 's'})` : 'No changed sounds kept');
+    return h('div.row', { title: 'A sound that you changed and did not store is kept on this computer when you leave its device. It is in the editor again when the device opens. Nothing is sent then.' },
+      info, h('span.grow'),
+      h('button.btn.small.danger', {
+        disabled: !n.sounds,
+        onclick: async () => {
+          if (!(await confirmDialog('Discard kept sounds', 'Remove every changed sound that is kept on this computer? A device that is open keeps its editor as it is.', 'Discard all', true))) return;
+          clearKept(shell.demo); toast('Kept sounds removed', 'good'); render();
+        },
+      }, 'Discard kept sounds'));
+  };
   const libInfo = h('span.small.muted', '...');
   library.count().then((n) => { libInfo.textContent = `${n} saved dump(s)`; }).catch(() => { libInfo.textContent = 'not available'; });
 
@@ -175,6 +204,10 @@ export function settingsView(root, shell) {
             num('keyboard.octave', { label: 'Start octave', min: 0, max: 7 }),
             num('keyboard.patternBpm', { label: 'Test pattern BPM', min: 30, max: 300 }))),
         h('div.card.col',
+          cardTitle('list-ul', 'Keys'),
+          h('div.small.muted', 'On an editor page. Keys without Ctrl or Alt play the audition keyboard.'.replace('Ctrl', C).replace('Alt', A)),
+          keysList()),
+        h('div.card.col',
           cardTitle('grip', 'Devices'),
           h('div.small.muted', { title: countsTitle() }, countsText()),
           num('monitor.maxEntries', { label: 'Monitor lines kept', min: 50, max: 5000 })),
@@ -187,6 +220,7 @@ export function settingsView(root, shell) {
                 await library.clear(); libInfo.textContent = '0 stored dumps'; toast('Library cleared', 'good');
               },
             }, 'Clear library')),
+          keptRow(),
           h('div.row',
             h('button.btn', { onclick: () => downloadBlob(s.export(), 'midimaster-settings.json', 'application/json') }, 'Export settings'),
             h('button.btn', {

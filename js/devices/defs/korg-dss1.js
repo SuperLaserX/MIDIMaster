@@ -26,8 +26,9 @@ const is = (...fns) => (raw) => fns.includes(fnOf(raw));
 
 // what is known of the unit, by the device's data: the app makes ctx anew each time
 const states = new WeakMap(), nowhere = {};
-/** at: the program the editor's sound came from; tx: the channel the unit sends on; ms: the multisound being edited; count: how many it has. */
-const stateOf = (ctx) => { const k = ctx?.data ?? nowhere; if (!states.has(k)) states.set(k, { at: undefined, tx: undefined, ms: undefined, count: undefined, api: null, writing: null, dirty: false }); return states.get(k); };
+/** at: the program the editor's sound came from; tx: the channel the unit sends on; ms: the multisound being edited; count: how many it has;
+ *  want: { n, d } settings on their way to the unit; good: { n, d } the settings the unit is known to hold. */
+const stateOf = (ctx) => { const k = ctx?.data ?? nowhere; if (!states.has(k)) states.set(k, { at: undefined, tx: undefined, ms: undefined, count: undefined, api: null, writing: null, want: null, good: null }); return states.get(k); };
 let before = Promise.resolve();
 /** One exchange after the other. */
 const inTurn = (run) => { const mine = before.then(run); before = mine.catch(() => {}); return mine; };
@@ -117,31 +118,67 @@ async function listed(api) {
 }
 async function openMs(api, i) {
   const s = stateOf(api.ctx); s.api = api;
+  if (s.want) { const w = s.want; s.want = null; await putMs(api, w.n, w.d); } // a change that still waits belongs to the multisound open until now
   await enter(api);
   const list = await listed(api);
   if (i >= list.length) throw new Error(list.length ? `The ${name} has ${list.length} multisound${list.length > 1 ? 's' : ''}.` : `The ${name} has no multisound in its memory.`);
   const { data } = await api.request(M.multisound(api.ctx, i), (raw) => isMs(raw) && raw[5] === i, msOf);
-  s.ms = i;
+  s.ms = i; s.good = { n: i, d: Uint8Array.from(data) };
   return data;
+}
+// The unit's queue has 256 bytes and no guard. Settings of up to 6 sounds fit in it. A longer message arrives whole only when the unit
+// takes the bytes as fast as they come (from 3.25 MHz up; its clock is not known for sure). At 3 MHz it answers 24 and keeps damaged settings.
+const SAFE_SOUNDS = 6, REST = 400, isLong = (d) => P.soundsOf(d) > SAFE_SOUNDS;
+const readMs = (api, n) => api.request(M.multisound(api.ctx, n), (raw) => isMs(raw) && raw[5] === n, (raw) => msOf(raw).data);
+const sendMs = async (api, n, d) => fnOf(await api.request(M.msDump(api.ctx, n, d), is(0x23, 0x24), (raw) => raw)) === 0x23;
+/** After 24 or no answer to settings of many sounds: what does the unit hold now? Damaged settings are put right with the kept copy. */
+async function afterRefusal(api, n, d) {
+  const s = stateOf(api.ctx), good = s.good?.n === n ? s.good.d : null, label = `multisound ${msLabel(n)}`; let back = null;
+  const show = (x) => { s.want = null; s.good = { n, d: Uint8Array.from(x) }; if (s.ms === n) { api.setData?.(Uint8Array.from(x)); api.refresh?.(); } };
+  const look = async () => { try { await enter(api); back = await readMs(api, n); } catch { back = null; } return back; };
+  await wait(300); await look(); // (it can still be busy with the rest of the message)
+  if (back && P.sameMultisound(back, d)) return; // it arrived; only the answer was lost
+  if (back && good && P.sameMultisound(back, good)) { show(good); throw new Error(`The ${name} did not take the change. Its settings are as before.`); }
+  if (!good) throw new Error(`The settings of ${label} are damaged in the ${name}. Load the multisound from disk again.`);
+  if (!await api.confirm?.('Settings damaged', `The ${name} did not take all settings of ${label}. ${back ? 'It now holds others than before.' : 'They cannot be read back.'} Send the settings from before the change again?`, 'Send again')) {
+    s.want = null; s.ms = undefined; // nothing more goes there until it is read again
+    throw new Error(`${label[0].toUpperCase()}${label.slice(1)} may be damaged in the ${name}. Load it from disk again, then click Edit.`);
+  }
+  for (let i = 0; i < 2; i++) {
+    try { await enter(api); await sendMs(api, n, good); } catch { /* what it holds is looked at next */ }
+    await wait(300); if (await look() && P.sameMultisound(back, good)) { show(good); throw new Error(`The settings of ${label} are as before the change. The change was not taken.`); }
+  }
+  s.want = null; s.ms = undefined;
+  throw new Error(`The ${name} did not take the settings from before either. Load ${label} from disk again, then click Edit.`);
 }
 /** Write a multisound: only once the unit is seen in Play mode (the message is longer than its queue), then its name in the unit's list. */
 async function putMs(api, n, d) {
   await enter(api);
-  if (fnOf(await api.request(M.msDump(api.ctx, n, d), is(0x23, 0x24), (raw) => raw)) !== 0x23) throw new Error(`The ${name} refused the multisound.`);
+  if (isLong(d)) {
+    let ok = false; try { ok = await sendMs(api, n, d); } catch { /* no answer */ }
+    if (!ok) await afterRefusal(api, n, d);
+  } else if (!await sendMs(api, n, d)) throw new Error(`The ${name} refused the multisound.`);
+  stateOf(api.ctx).good = { n, d: Uint8Array.from(d) };
   const list = await listed(api);
   if (n >= list.length || list[n].name === msName(d)) return;
   list[n] = { ...list[n], name: msName(d) }; // read a moment ago: a list that is not the unit's would take multisounds off it
   if (fnOf(await api.request(M.setList(api.ctx, list), is(0x23, 0x24), (raw) => raw)) !== 0x23) throw new Error(`The ${name} refused the name.`);
   api.g?.setSlotName?.('multisound', 0, n, msName(d));
 }
-/** Changes go out by this path of their own, one write at a time with the latest settings. Nothing goes before a multisound was read. */
+/** Changes go out by this path of their own, one write at a time with the latest settings. Nothing goes before a multisound was read.
+ *  Settings of many sounds go when the control has rested for a moment. */
 function writeMs(ctx) {
   const s = stateOf(ctx);
   if (s.ms === undefined || !s.api) return null;
-  s.dirty = true;
-  s.writing ??= inTurn(async () => {
-    try { while (s.dirty) { s.dirty = false; await putMs(s.api, s.ms, Uint8Array.from(s.api.data)); } } catch (err) { s.dirty = false; s.api.g?.error?.(err, 'Multisound'); } finally { s.writing = null; }
-  });
+  s.want = { n: s.ms, d: Uint8Array.from(s.api.data) }; s.touched = Date.now();
+  s.writing ??= (async () => {
+    try {
+      while (s.want) {
+        for (let left; s.want && isLong(s.want.d) && (left = s.touched + REST - Date.now()) > 0;) await wait(left);
+        await inTurn(async () => { const w = s.want; s.want = null; if (w) await putMs(s.api, w.n, w.d); });
+      }
+    } catch (err) { s.want = null; s.api.g?.error?.(err, 'Multisound'); } finally { s.writing = null; }
+  })();
   return null;
 }
 const multisound = {

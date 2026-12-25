@@ -140,6 +140,8 @@ export function sampleWav({ stateOf, inTurn }) {
     return r;
   }
   const show = (api, n, list) => { const s = stateOf(api.ctx); s.count = list.length; list.forEach((e, i) => api.g.setSlotName?.('multisound', 0, i, e.name)); if (n !== null) s.ms = n; s.api = api; };
+  /** The page shows settings the unit is known to hold: the editor's copy for a change it does not take. */
+  const settle = (api, n, d) => { stateOf(api.ctx).good = { n, d: Uint8Array.from(d) }; api.setData(d); };
 
   async function save(api) {
     const n = stateOf(api.ctx).ms; let total = 1;
@@ -153,7 +155,7 @@ export function sampleWav({ stateOf, inTurn }) {
     if (!r) return;
     const name = safeFileName(P.msName(r.d).trim() || `multisound ${P.msLabel(n)}`), files = multisoundFiles(r.d, r.values, name);
     (api.save ?? downloadBlob)(zipBytes(files), `${name}.zip`, 'application/zip');
-    api.setData(r.d); api.refresh?.();
+    settle(api, n, r.d); api.refresh?.();
     api.toast(`Saved ${files.length - 1} WAV file${files.length > 2 ? 's' : ''} in a ZIP file. Import WAV makes the same multisound from it.`, 'good', 10000);
   }
 
@@ -214,7 +216,7 @@ export function sampleWav({ stateOf, inTurn }) {
     const w = make(places[Number(go.place) || 0]), entry = { name: P.msName(w.d), words: wordsOf(w.d) };
     const next = list.map((e) => ({ ...e })); next[w.n] = entry;
     if (!await write(api, { ...w, list: next, now, title: `Sending "${name}"` })) return;
-    show(api, w.n, next); api.setData(w.d); api.refresh?.();
+    show(api, w.n, next); settle(api, w.n, w.d); api.refresh?.();
     api.toast(`"${entry.name}" is in multisound ${P.msLabel(w.n)}. ${text} The ${NAME} loses it at power-off: keep it on disk with DISK UTILITY.`, 'good', 14000);
   }
 
@@ -232,7 +234,7 @@ export function sampleWav({ stateOf, inTurn }) {
     });
     if (!r) return;
     s.kept = null; show(api, k.d ? k.n : null, k.list);
-    if (k.d) api.setData(k.d); else if (s.ms === k.n) s.ms = undefined; // the page's multisound is no more
+    if (k.d) settle(api, k.n, k.d); else if (s.ms === k.n) s.ms = undefined; // the page's multisound is no more
     api.refresh?.(); api.toast(`Put back. The ${NAME} holds what it had before the import.`, 'good', 6000);
   }
   return [

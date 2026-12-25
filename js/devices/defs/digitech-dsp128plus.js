@@ -457,9 +457,9 @@ const def = {
       cols: 4,
       note: 'The unit\'s whole memory: the 128 programs (not shown here), then the MIDI channel and the controller of each link. The unit has no message for the settings alone: Send writes the whole memory back, programs included, as they were read.',
       actions: [
-        { label: `Send to the ${NAME}`, title: 'Send the whole memory: the 128 programs as read and these settings', run: async (api) => {
+        { label: `Send to the ${NAME}`, sends: true, title: 'Send the whole memory: the 128 programs as read and these settings', run: async (api) => {
           const ok = await api.confirm('Send all memory', 'This replaces every user program and the MIDI settings with the copy read last (Get first).', 'Send');
-          if (ok) { api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); }
+          if (!ok) return false; api.send([allMessage(api.data, chOf(api.ctx))]); unit.dump = Uint8Array.from(api.data); return true;
         } },
         { label: 'First power-up contents', title: 'The memory as the unit sets it after a battery failure (factory programs, channel 1, no controllers)', run: (api) => api.setData(firstPowerUp()) },
       ],

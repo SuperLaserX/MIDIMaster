@@ -16,19 +16,28 @@
 //   noteLoad(g, key, next, how)                     GenericContext.setObjectData: a whole new sound is an undo step and
 //                                                   the new "as read". how: {fromUnit} read from the unit, {unsent}
 //                                                   known not to be on the unit (a file), {edit, key, sent} a change
-//                                                   made through setObjectData, not a load (a typed name)
+//                                                   made through setObjectData, not a load (a typed name), {kept:
+//                                                   {at}} the version kept when the device was left (kept.js)
+//   noteDiscard(g, key, init)                       the kept version is given up and nothing is read in its place:
+//                                                   default values, and the kept version as the step before
 //   noteEdit(g, key, param)                         a parameter set and sent away from the page (GenericContext.setParam)
 //   stepBack(E, data) / stepOn(E, data)             the data of the step before / after, or null
-//   isChanged(E, data), isUnsent(E, data), chip(E, data, {loaded, readable}) -> {kind, text}   for the state line
+//   isChanged(E, data), isUnsent(E, data), chip(E, data, {loaded, readable, tracked}) -> {kind, text}   for the state line
+//   chipFor({compare, fromUnit, kept, stored, changed, unsent, loaded, readable}) -> {kind, text}   the same from plain
+//                                                   facts (a page that keeps its steps itself: obj.panel)
+//   waits(obj), knowsSends(obj)                     changes always wait for a send; the page knows when they went
 //
 // E: { H (history.js), cur (the data at the last look), base (as read or loaded), fromUnit (the base was read from the
 //      unit), unit (the data the unit is known to hold, or null), behind (without `unit`: something was not sent),
 //      stored ({label, data} after a Store, until the next change), compare ({edited} while the sound as read is
-//      shown), fresh (default values that nobody changed: the first load replaces them without a step) }
+//      shown), fresh (default values that nobody changed: the first load replaces them without a step), kept ({at}:
+//      the sound is the version kept when the device was left, kept.js; until a read, a load or a whole send) }
 //
-// An object opts out with history: false (its data is not one block of bytes, or its sends have side effects). Not
-// yet covered: pages of the definition's own (obj.panel) and objects whose changes always wait for a send
-// (notLive: true; a getter that says it by the unit's state is covered: nothing is sent while it says true).
+// An object opts out with history: false (its data is not one block of bytes, or its sends have side effects). A
+// page of the definition's own (obj.panel) keeps none here: it may keep its own and give the state line its facts
+// (panel.state, views/editor.js). An object whose changes wait for a send (notLive) keeps steps as any other: undo,
+// redo and compare then change the editor only, and the state line says "not sent" until a send that the page knows
+// of (knowsSends).
 
 import { history } from './history.js';
 
@@ -45,11 +54,27 @@ export function sameBytes(a, b) {
   return true;
 }
 
-// notLive as a plain value (changes always wait for a send); a getter says it by the unit's state (live changes on / off)
-const alwaysWaits = (obj) => !!obj.notLive && !Object.getOwnPropertyDescriptor(obj, 'notLive')?.get;
+/** True when changes of `obj` always wait for a send: notLive as a plain value. (A getter says it by the unit's
+ *  state: live changes on or off.) */
+export const waits = (obj) => !!obj?.notLive && !Object.getOwnPropertyDescriptor(obj, 'notLive')?.get;
+
+// an action that sends, by its label
+const SENDS = /^(Send|Write|Store|Transmit|Upload|Save to (the )?(card|drive)|Save as a file on|Replace (everything|all)|Add to the unit|Put in(to)? )/;
+/**
+ * Does the page know when the unit got an object whose changes wait for a send? It does for the whole send
+ * (sendAll), a slot's Store and an action that says so (action.sends: true, and its run() gives true when it sent).
+ * An action that sends by its label and does not say so (no `sends`) makes it unknown: the state line then says
+ * "Changed" and never "not sent", because it could not take that back.
+ */
+export function knowsSends(obj) {
+  if (!waits(obj)) return true;
+  const acts = obj.actions || [];
+  if (acts.some((a) => a.sends === undefined && SENDS.test(a.label || ''))) return false;
+  return !!obj.sendAll || !!obj.slots?.store || acts.some((a) => a.sends === true);
+}
 
 /** True when the page of `obj` keeps undo steps. */
-export const keepsHistory = (obj) => !!obj && obj.history !== false && !obj.panel && !obj.readOnly && !alwaysWaits(obj) && !!obj.params?.length;
+export const keepsHistory = (obj) => !!obj && obj.history !== false && !obj.panel && !obj.readOnly && !!obj.params?.length;
 
 /** The edit state of `obj` on device context g; made from `data` at the first call. null: this object keeps none. */
 export function editState(g, obj, data, { fresh = false } = {}) {
@@ -60,7 +85,8 @@ export function editState(g, obj, data, { fresh = false } = {}) {
   const H = history(Math.max(8, Math.min(100, Math.floor(BUDGET / Math.max(1, data.length)))));
   H.reset(data);
   const fromUnit = !!g.unitHolds?.has(obj.key);
-  all[obj.key] = { H, cur: copy(data), base: copy(data), fromUnit, unit: fromUnit ? copy(data) : null, behind: false, stored: null, compare: null, fresh };
+  const kept = (!fromUnit && g.kept?.[obj.key]) || null; // (kept.js: the unit was not told of it in this session)
+  all[obj.key] = { H, cur: copy(data), base: copy(data), fromUnit, unit: fromUnit ? copy(data) : null, behind: !!kept, stored: null, compare: null, fresh, kept };
   return all[obj.key];
 }
 
@@ -101,7 +127,7 @@ export function noteTold(E, from, to, told) {
 }
 
 /** The whole of `data` went to the unit. */
-export function noteSent(E, data) { E.unit = copy(data); E.behind = false; }
+export function noteSent(E, data) { E.unit = copy(data); E.behind = false; E.kept = null; }
 /** A send failed: what the unit holds is not known any more, and something is missing there. */
 export function noteLost(E) { E.unit = null; E.behind = true; }
 
@@ -110,6 +136,7 @@ export function noteLoad(g, key, next, how = null) {
   const edit = !!how?.edit;
   if (how?.fromUnit) (g.unitHolds ??= new Set()).add(key);
   else if (!edit) g.unitHolds?.delete(key);
+  if (!edit) { if (how?.kept) (g.kept ??= {})[key] = how.kept; else if (g.kept) delete g.kept[key]; }
   const E = g.edits?.[key];
   if (!E) return;
   const now = clock();
@@ -117,7 +144,7 @@ export function noteLoad(g, key, next, how = null) {
   if (before) look(E, before, null, now); // what was changed in place before this: a step of its own
   if (edit) { noteChange(E, next, how.key || 'edit', !!how.sent, now); return; }
   if (E.fresh) { // default values that nobody changed: nothing to go back to
-    E.H.reset(next);
+    if (!E.H.canUndo && !E.H.canRedo) E.H.reset(next); // (steps: a kept version that was discarded stays one, noteDiscard)
     E.cur = copy(next);
   } else if (!sameBytes(E.cur, next)) {
     endCompare(E);
@@ -128,7 +155,29 @@ export function noteLoad(g, key, next, how = null) {
   E.fresh = false;
   E.base = copy(next);
   E.fromUnit = !!how?.fromUnit;
-  if (how?.fromUnit) { E.unit = copy(next); E.behind = false; } else if (how?.unsent) { if (!E.unit) E.behind = true; } else { E.unit = null; E.behind = false; } // (else: not known, nothing is said)
+  E.kept = (!how?.fromUnit && how?.kept) || null;
+  if (how?.fromUnit) { E.unit = copy(next); E.behind = false; } else if (how?.kept) { E.unit = null; E.behind = true; } else if (how?.unsent) { if (!E.unit) E.behind = true; } else { E.unit = null; E.behind = false; } // (else: not known, nothing is said)
+}
+
+/**
+ * The kept version of `key` is given up (the page's "Discard") where nothing is read in its place: the editor shows
+ * default values (`init`) as on a page that was opened first, and the kept version is the step before, so Undo
+ * brings it back while the device is open. The caller puts `init` into the editor and takes the key out of the
+ * loaded ones.
+ */
+export function noteDiscard(g, key, init) {
+  if (g.kept) delete g.kept[key];
+  g.unitHolds?.delete(key);
+  const E = g.edits?.[key];
+  if (!E) return;
+  const before = g.objectData?.[key];
+  if (before) look(E, before);
+  endCompare(E);
+  if (!sameBytes(E.cur, init)) E.H.mark(E.cur);
+  E.cur = copy(init);
+  E.base = copy(init);
+  E.fromUnit = false; E.unit = null; E.behind = false; E.stored = null; E.kept = null;
+  E.fresh = true; // (the first read replaces the default values without a step of their own)
 }
 
 /** A parameter of `key` was set, and sent, away from its page (a mapped controller, a gallery): a step of that control. */
@@ -142,14 +191,14 @@ export function noteEdit(g, key, param, sent = true) {
 export function stepBack(E, data) {
   look(E, data);
   const x = E.compare ? null : E.H.undo(data);
-  if (x) { E.cur = copy(x); E.stored = null; }
+  if (x) { E.cur = copy(x); E.stored = null; E.fresh = false; }
   return x;
 }
 /** The data of the step after (redo), or null. */
 export function stepOn(E, data) {
   if (look(E, data) || E.compare) return null; // (a change made since then left nothing to do again)
   const x = E.H.redo(data);
-  if (x) { E.cur = copy(x); E.stored = null; }
+  if (x) { E.cur = copy(x); E.stored = null; E.fresh = false; }
   return x;
 }
 
@@ -159,15 +208,24 @@ export const isChanged = (E, data) => !sameBytes(E.compare ? E.compare.edited : 
 export const isUnsent = (E, data) => (E.unit ? !sameBytes(data, E.unit) : E.behind);
 
 /**
- * What the state line says. loaded: the object was read or loaded in this session; readable: it can be read from the
- * unit. kind: 'compare' | 'stored' | 'default' | 'read' | 'loaded' | 'unsent' | 'changed'.
+ * What the state line says, from plain facts. compare: the sound as read is shown; fromUnit: that sound was read
+ * from the unit; stored: the label of the slot it was stored in just now; changed: it differs from the sound as
+ * read; unsent: the unit is known not to hold it; loaded: the object was read or loaded in this session; readable:
+ * it can be read from the unit; kept: that sound is the version kept when the device was left (kept.js).
+ * kind: 'compare' | 'stored' | 'default' | 'read' | 'loaded' | 'kept' | 'unsent' | 'changed'.
  */
-export function chip(E, data, { loaded = true, readable = true } = {}) {
-  if (E.compare) return { kind: 'compare', text: 'Compare: as read' };
-  if (E.stored && sameBytes(E.stored.data, data)) return { kind: 'stored', text: `Stored in ${E.stored.label}` };
-  const unsent = isUnsent(E, data);
-  if (!sameBytes(data, E.base)) return unsent ? { kind: 'unsent', text: 'Changed, not sent' } : { kind: 'changed', text: 'Changed' };
+export function chipFor({ compare = false, fromUnit = false, kept = false, stored = null, changed = false, unsent = false, loaded = true, readable = true } = {}) {
+  if (compare) return { kind: 'compare', text: fromUnit ? 'Compare: as read' : kept ? 'Compare: as kept' : 'Compare: as loaded' };
+  if (stored) return { kind: 'stored', text: `Stored in ${stored}` };
+  if (changed) return unsent ? { kind: 'unsent', text: 'Changed, not sent' } : { kind: 'changed', text: 'Changed' };
   if (!loaded) return { kind: 'default', text: readable ? 'Not read: default values' : 'Default values' };
-  if (unsent) return { kind: 'unsent', text: E.fromUnit ? 'As read, not sent' : 'Loaded, not sent' };
-  return E.fromUnit ? { kind: 'read', text: 'As read' } : { kind: 'loaded', text: 'As loaded' };
+  if (kept && !fromUnit) return { kind: 'kept', text: unsent ? 'Kept, not sent' : 'Kept', unsent };
+  if (unsent) return { kind: 'unsent', text: fromUnit ? 'As read, not sent' : 'Loaded, not sent' };
+  return fromUnit ? { kind: 'read', text: 'As read' } : { kind: 'loaded', text: 'As loaded' };
+}
+/** What the state line says for edit state E. tracked false: the page does not know when the unit gets this object
+ *  (knowsSends), so "not sent" is never said. */
+export function chip(E, data, { loaded = true, readable = true, tracked = true } = {}) {
+  return chipFor({ compare: !!E.compare, fromUnit: E.fromUnit, kept: !!E.kept, stored: E.stored && sameBytes(E.stored.data, data) ? E.stored.label : null,
+    changed: !sameBytes(data, E.base), unsent: tracked && isUnsent(E, data), loaded, readable });
 }

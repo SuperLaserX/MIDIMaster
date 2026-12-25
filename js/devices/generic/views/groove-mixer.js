@@ -91,7 +91,7 @@ export function view(root, g, def) {
       const mp = muteOf(s);
       return h(`div.strip${st.solo === s.index ? '.solo' : ''}`,
         h('div.strip-name', s.label),
-        ...cells.filter((c) => c.role !== 'mute').flatMap((c) => c.params.map((p, k) => control(p, c.role, c.params.length > 1 ? `${c.label} ${k + 1}` : c.label))),
+        ...cells.filter((c) => c.role !== 'mute').flatMap((c) => c.params.map((p) => control(p, c.role, cellLabel(c, p)))),
         mp ? h('div.row.strip-buttons',
           switchField({ label: '', value: readParam(data(), mp), options: [[listOptions(shown(mp))[0][0], 'M'], [listOptions(shown(mp)).at(-1)[0], 'M']], title: 'Mute', onChange: (x) => { change(mp, x); } }),
           h(`button.btn.small.toggle.switch${st.solo === s.index ? '.on' : ''}`, { title: 'Solo: mute every other part', onclick: () => solo(s) }, h('span.lamp'), 'S')) : null);
@@ -102,5 +102,8 @@ export function view(root, g, def) {
   return { destroy() { for (const off of offs) off?.(); } };
 }
 
-export const _test = { mixerStrips };
+/** The label of a control: the column's, or in a cell of several settings each setting's own. */
+function cellLabel(cell, p) { return cell.params.length > 1 ? p.label : cell.label; }
+
+export const _test = { mixerStrips, cellLabel };
 void toast;
